@@ -11,8 +11,8 @@
  *
  * Ausführung: `npm run perf:lighthouse`
  *   - `LIGHTHOUSE_BIN` kann auf eine lokal installierte CLI zeigen.
- *   - `CHROME_PATH` wird durchgereicht (in CI findet chrome-launcher das
- *     vorinstallierte Google Chrome selbst).
+ *   - `CHROME_PATH` wird durchgereicht (CI setzt explizit den mit
+ *     Playwright installierten, gepinnten Chromium-Browser).
  *
  * Die Budgets sind konservativ und an der gemessenen, komprimierten
  * Auslieferung kalibriert (docs/design-2026-11/VERIFIKATION-2026-11-03.md).
@@ -23,10 +23,9 @@
  */
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -47,7 +46,10 @@ const MIME: Record<string, string> = {
 
 export type LighthouseBericht = {
   categories: Record<string, { score: number | null } | undefined>;
-  audits: Record<string, { numericValue?: number } | undefined>;
+  audits: Record<
+    string,
+    { numericValue?: number; scoreDisplayMode?: string; errorMessage?: string } | undefined
+  >;
 };
 
 export type Budget = {
@@ -102,13 +104,24 @@ export const BUDGETS: Readonly<Record<string, Budget>> = {
   },
 };
 
-const punkte = (bericht: LighthouseBericht, kategorie: string): number =>
-  Math.round((bericht.categories[kategorie]?.score ?? 0) * 100);
+const punkte = (bericht: LighthouseBericht, kategorie: string): number | null => {
+  const score = bericht.categories[kategorie]?.score;
+  return typeof score === 'number' && Number.isFinite(score) ? Math.round(score * 100) : null;
+};
 
 /** Leere Rückgabe = alles grün. Jeder Eintrag nennt die Zusage und den Wert. */
 export function pruefeBudgets(bericht: LighthouseBericht, budget: Budget): string[] {
   const verstoesze: string[] = [];
-  const pruefen = (name: string, wert: number, grenze: number, einheit: string, kleiner: boolean) => {
+  for (const [id, audit] of Object.entries(bericht.audits)) {
+    if (audit?.scoreDisplayMode === 'error') {
+      verstoesze.push(`Messfehler ${id}: ${audit.errorMessage ?? 'keine auswertbaren Messdaten'}`);
+    }
+  }
+  const pruefen = (name: string, wert: number | null, grenze: number, einheit: string, kleiner: boolean) => {
+    if (wert === null || !Number.isFinite(wert)) {
+      verstoesze.push(`${name}: nicht messbar (fehlender oder ungültiger Messwert)`);
+      return;
+    }
     const ok = kleiner ? wert <= grenze : wert >= grenze;
     if (!ok)
       verstoesze.push(`${name}: ${wert}${einheit} (Zusage ${kleiner ? '≤' : '≥'} ${grenze}${einheit})`);
@@ -176,13 +189,18 @@ async function starteServer(): Promise<{ origin: string; server: Server }> {
  * eigenen Statikserver lahmlegen: Lighthouse bekäme keine Antwort und bräche
  * mit „Target closed" ab. Der Server MUSS während des Laufs antworten können.
  */
+// Keine lokalen Single-Process-Workarounds in CI übernehmen: In der
+// Sandbox lieferten sie bei kombinierten Audits NO_SCREENSHOTS. Die normalen
+// Multiprozess-Flags bleiben unverändert; fehlende Messdaten bleiben rot.
+export const LIGHTHOUSE_CHROME_FLAGS = '--headless --no-sandbox --disable-dev-shm-usage --disable-gpu';
+
 function lighthouseAufruf(ziel: string, ausgabe: string): Promise<number> {
   const args = [
     ziel,
     '--only-categories=performance,accessibility,best-practices,seo',
     '--output=json',
     `--output-path=${ausgabe}`,
-    '--chrome-flags=--headless --no-sandbox --disable-dev-shm-usage --disable-gpu',
+    `--chrome-flags=${LIGHTHOUSE_CHROME_FLAGS}`,
     '--quiet',
   ];
   const bin = process.env.LIGHTHOUSE_BIN;
@@ -197,12 +215,15 @@ function lighthouseAufruf(ziel: string, ausgabe: string): Promise<number> {
 
 export async function haupt(): Promise<void> {
   const { origin, server } = await starteServer();
-  const temporaer = mkdtempSync(join(tmpdir(), 'lh-budget-'));
+  const reportDirectory =
+    process.env.LIGHTHOUSE_REPORT_DIR ?? join(process.cwd(), 'test-results', 'lighthouse');
+  mkdirSync(reportDirectory, { recursive: true });
   let verstoesze = 0;
 
   try {
     for (const [route, budget] of Object.entries(BUDGETS)) {
-      const ausgabe = join(temporaer, `${route.replaceAll('/', '_')}.json`);
+      const ausgabe = join(reportDirectory, `${route.replaceAll('/', '_')}.json`);
+      rmSync(ausgabe, { force: true }); // Kein veralteter Bericht nach einem CLI-Abbruch.
       const status = await lighthouseAufruf(`${origin}${route}`, ausgabe);
       if (status !== 0) {
         console.error(`[lighthouse] Lauf für ${route} fehlgeschlagen (exit ${status}).`);
@@ -212,14 +233,14 @@ export async function haupt(): Promise<void> {
       const bericht = JSON.parse(readFileSync(ausgabe, 'utf8')) as LighthouseBericht;
       const meldungen = pruefeBudgets(bericht, budget);
       console.log(
-        `[lighthouse] ${route.padEnd(36)} Perf ${punkte(bericht, 'performance')} · A11y ${punkte(bericht, 'accessibility')} · SEO ${punkte(bericht, 'seo')} · LCP ${Math.round(bericht.audits['largest-contentful-paint']?.numericValue ?? 0)} ms · CLS ${bericht.audits['cumulative-layout-shift']?.numericValue ?? 0}`
+        `[lighthouse] ${route.padEnd(36)} Perf ${punkte(bericht, 'performance') ?? 'n/a'} · A11y ${punkte(bericht, 'accessibility') ?? 'n/a'} · SEO ${punkte(bericht, 'seo') ?? 'n/a'} · LCP ${bericht.audits['largest-contentful-paint']?.numericValue ?? 'n/a'} ms · CLS ${bericht.audits['cumulative-layout-shift']?.numericValue ?? 'n/a'}`
       );
       for (const meldung of meldungen) console.error(`  VERSTOSS ${route}: ${meldung}`);
       verstoesze += meldungen.length;
     }
   } finally {
     server.close();
-    rmSync(temporaer, { recursive: true, force: true });
+    console.log(`[lighthouse] Rohberichte: ${reportDirectory}`);
   }
 
   if (verstoesze > 0) {

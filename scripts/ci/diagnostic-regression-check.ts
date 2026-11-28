@@ -88,6 +88,12 @@ function parseArgs(): RegressionConfig {
     process.exit(1);
   }
 
+  for (const [name, value] of Object.entries(config.thresholds)) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error(`Threshold ${name} muss endlich und nichtnegativ sein, erhalten: ${value}`);
+    }
+  }
+
   return config;
 }
 
@@ -202,11 +208,48 @@ function runRegressionCheck(config: RegressionConfig): RegressionResult {
 
   const baseline = loadExport(config.baselinePath);
   const current = loadExport(config.currentPath);
+  if (!baseline.meta?.planId || baseline.meta.planId !== current.meta?.planId) {
+    throw new Error('Nicht vergleichbare Routing-Diagnose: Plan-IDs fehlen oder unterscheiden sich.');
+  }
+  if (baseline.meta.schemaVersion !== current.meta.schemaVersion) {
+    throw new Error('Nicht vergleichbare Routing-Diagnose: Schema-Versionen unterscheiden sich.');
+  }
+  if (
+    !Number.isInteger(baseline.meta.routingTokensVersion) ||
+    !Number.isInteger(current.meta.routingTokensVersion) ||
+    baseline.meta.routingTokensVersion !== current.meta.routingTokensVersion
+  ) {
+    throw new Error(
+      'Nicht vergleichbare Routing-Diagnose: Routing-Token-Version unbekannt oder unterschiedlich.'
+    );
+  }
+  for (const data of [baseline, current]) {
+    if (!Array.isArray(data.captureErrors) || data.captureErrors.length > 0) {
+      throw new Error('Unvollständige Routing-Diagnose: Aufnahmefehler vorhanden oder Fehlerliste fehlt.');
+    }
+  }
+  for (const group of ['routingTokens', 'costWeights', 'gates'] as const) {
+    const baselineConfig = baseline.configuration?.[group];
+    const currentConfig = current.configuration?.[group];
+    const ordered = (value: Record<string, number | 'Infinity'>) =>
+      JSON.stringify(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    if (!baselineConfig || !currentConfig || ordered(baselineConfig) !== ordered(currentConfig)) {
+      throw new Error(`Nicht vergleichbare Routing-Diagnose: Konfiguration ${group} unterscheidet sich.`);
+    }
+  }
 
   const allViolations: RegressionViolation[] = [];
   const summary: RegressionResult['summary'] = [];
 
   const states: DiagnosticStateId[] = ['A', 'B', 'C', 'D', 'E'];
+  let comparedStates = 0;
+  const requiredMetrics = [
+    'totalCableLength',
+    'totalBends',
+    'totalCrossingPairs',
+    'clearanceViolations',
+    'edgeNodeViolations',
+  ] as const;
 
   for (const stateId of states) {
     const baselineMetrics = getMetricsForState(baseline, stateId);
@@ -214,9 +257,39 @@ function runRegressionCheck(config: RegressionConfig): RegressionResult {
 
     summary.push({ baselineMetrics, currentMetrics, stateId });
 
+    if (baselineMetrics && !currentMetrics) {
+      throw new Error(`Unvollständige Routing-Diagnose: State ${stateId} fehlt gegenüber der Baseline.`);
+    }
     if (!baselineMetrics || !currentMetrics) {
       console.log(`⚠️  State ${stateId}: Skipping (missing metrics)`);
       continue;
+    }
+    for (const metrics of [baselineMetrics, currentMetrics]) {
+      if (
+        metrics.stateId !== stateId ||
+        !Array.isArray(metrics.notMeasurable) ||
+        metrics.notMeasurable.length > 0
+      ) {
+        throw new Error(
+          `Unvollständige Routing-Diagnose: State ${stateId} nicht messbar oder falsch zugeordnet.`
+        );
+      }
+      for (const field of requiredMetrics) {
+        const value = metrics[field];
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+          throw new Error(
+            `Unvollständige Routing-Diagnose: State ${stateId}, ${field} ist keine endliche nichtnegative Messzahl.`
+          );
+        }
+      }
+    }
+    if (stateId === 'C' || stateId === 'D' || stateId === 'E') {
+      if (baselineMetrics.totalCableLength <= 0 || currentMetrics.totalCableLength <= 0) {
+        throw new Error(
+          `Unvollständige Routing-Diagnose: State ${stateId} enthält keine messbare Kabellänge.`
+        );
+      }
+      comparedStates += 1;
     }
 
     const violations = compareMetrics(baselineMetrics, currentMetrics, stateId, config.thresholds);
@@ -230,6 +303,12 @@ function runRegressionCheck(config: RegressionConfig): RegressionResult {
         console.log(`  - ${v.message}`);
       });
     }
+  }
+
+  if (comparedStates === 0) {
+    throw new Error(
+      'Unvollständige Routing-Diagnose: keine vergleichbaren Zustandsmetriken; kein PASS möglich.'
+    );
   }
 
   console.log('');

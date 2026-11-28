@@ -1,5 +1,12 @@
 # Abschlussbericht: 5-State-Diagnostik für den CAMP Elektroplaner
 
+> **Historischer Implementierungsbericht (2026-10-12):** Die damalige
+> Vollständigkeitsangabe und das Schema 1.x belegen nicht die spätere CI-
+> Producerstrecke. Aktueller Stand mit echter headless Sechsplan-Messung,
+> eingefrorener E-Referenz und Schema 2.0.0:
+> [Routing-Diagnostic-Kontext](docs/ai/ROUTING-DIAGNOSTIC.md) und
+> [Audit-Follow-up #618](docs/ABschlussbericht_Post-Merge-Quality-Audit.md#9-nachbesserung-des-eigenen-audit-prs-618).
+
 **Datum:** 2026-10-12  
 **Branch:** arena/2e050f49-camp  
 **Commit:** a27982c  

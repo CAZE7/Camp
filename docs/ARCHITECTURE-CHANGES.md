@@ -1,5 +1,144 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2026-11-27 — Nachbesserung #618: echte Diagnose, messbare UI/Performance, Dependencies
+
+**Umfang:** ausschließlich `arena/32fdc878-camp` / eigener Draft #618.
+Keine Änderung an elektrischen Formeln, Routing-Entscheidungen, Tokens,
+Grenzwerten, Sicherheitschecks oder eingefrorenen Fixtures. R-026/R-027
+und die unabhängigen Review-/Fachfreigaben bleiben ausdrücklich offen.
+Der ältere Ledger darunter beschreibt den Erstprüfstand vor diesem Follow-up.
+
+**Verhalten / Datenfluss (Regeln A/G/H/K/M/O-3):**
+
+- Platzhalter-CLIs durch die tatsächliche bestehende Golden-Pipeline ersetzt:
+  passive A/B-Observer, bestehende C/D-Hooks, produktives Final-Gate,
+  Veröffentlichung und E-Store-Rücklesen. Cleanup stellt Diagnoseaktivierung
+  und aktive Sitzung wieder her. Keine zweite Router-/Elektroimplementierung.
+- Referenzadapter liest nur `knownPlans` inklusive SHA-256. Finale E-Geometrie
+  ist eingefroren; historische A–D fehlen und bleiben null. Gegenmessung nutzt
+  denselben heutigen Diagnose-Evaluator. Headless-Fallbackmaße/no DOM handles
+  sind Metadaten, keine behauptete Browsermessung. Vereinfachte Diagnosezähler
+  sind nicht identisch mit I1–I10; Final-Validator unverändert separat.
+- Checker fail-closed bei Plan-/Schema-/Konfigurations-/Tokenversionsdrift,
+  Aufnahmefehlern, nicht messbaren Zuständen, Null-Platzhaltern und Messverlust.
+  A/B allein belegen keine Routingqualität. Schema **2.0.0**: tatsächliche
+  Tokens/Kosten/Gates; harte Infinity-Sperre als expliziter JSON-String,
+  unbekannte Adapter-Tokenversion null statt erfundener 3.
+- Read-only Workflow prüft alle sechs Pläne. Keine Referenzneuerfassung,
+  kein Router-Cache, kein Selbst-Commit/-Push, keine Credential-Erweiterung.
+  Fixture-Diffguard und Artefakte immer; Dokumentationsspiegel synchron.
+
+**UI / Messbarkeit:**
+
+- Cookie-Einstellungen folgen exakt derselben Host-Schranke wie das Tracking.
+  Auf Vorschau-/Testhosts gibt es keine funktionslose 44-px-Zusatzzeile; auf
+  `12v-planer.de` bleiben Link, Touchgröße, Zustimmung und Widerruf funktionsfähig.
+  SSR-Snapshot verhindert Hydration-Drift. Kein Tracking für Pixeltests aktiviert.
+- Heizlast-Einstieg wieder kompakt (`Heizlast-Rechner`, passendes SEO-H1-Inventar).
+  Zusätzliche 2-/4-kW-Erläuterung bleibt sichtbar als H2/Text nach dem Ergebnis;
+  keine Berechnungs- oder Empfehlungslogik geändert.
+- Inter/Outfit-Latin-Dateien werden wie die vorhandenen Mono-Schnitte vorab
+  geladen. Kontrollierte Messung bei gleicher Umgebung: Homepage CLS
+  **0,073624 → 0**, LCP **1210 → 1210 ms**, Perf **98 → 99**.
+- Lighthouse protokolliert fehlende Scores als **n/a/Messfehler**, nicht 0,
+  behält JSON-Rohberichte und verwendet im CI den Playwright-Browserstand.
+  Alle Audits/Budgets bleiben aktiv. Lokale Single-Process-/Fontconfig-
+  Versuchskonfigurationen werden nicht in Produkt oder CI übernommen.
+
+**Dependencies / Gate-Kompatibilität:**
+
+- `package.json` unverändert; kompatible Eltern-/Lockfile-Updates schließen
+  bestätigte Undici-/Zod-/Minimatch-Advisories. Vollständiges `npm audit`
+  vorher 11 Findings, danach 0. Kein pauschaler Exploit-/Sicherheitsnachweis.
+- Die aktualisierte TypeScript-ESLint-Version meldete 78 nun als unnötig bzw.
+  rein typisiert erkannte React-Imports. Nur diese Imports bereinigt; keine
+  Regel abgeschaltet, kein Assertion-/Laufzeitcode für Lint angepasst.
+
+**Regressionen / Gegenproben:** neue CLI-Sechsplan-Suite, echte negative
+Checker-Aufrufe, Konfigurations-/Schema-JSON-Tests, Workflow- und Dokumentschutz,
+Dependency-Versionsratchets, Footer-/Heizlast-/Font-Unitfälle sowie
+`tests/e2e/site-entry-consent.spec.ts`. Die UI-Gegenprobe mit den alten vier
+Quelldateien fällt in zwei neuen Browserfällen durch; die Live-Zustimmungs-
+und Widerrufskette besteht auch dort. Nach Korrektur **12/12** (vier Projekte).
+Vorher/Nachher-Bilder und Geometrie für 375/768/1440, hell/dunkel erfasst.
+**76/76** Pixelvergleiche ohne Baselineänderung. Acht letzte lokale
+Tablet-Diffs verschwanden allein durch Laden der normalen System-Fontconfig
+(gleicher Export; 768×3621 → 768×3613) — kein Produktfix dafür erfunden.
+
+**Vollständige Nachprüfung / exakter SHA:** Auditbericht §9 und
+[unveränderlicher Verifikationsnachtrag #618](https://github.com/CAZE7/Camp/pull/618#issuecomment-7246007053).
+Keine unabhängige Safety-Abnahme oder Merge-Erlaubnis durch Softwaregates.
+
+## LEDGER 2026-11-27 — Unabhängiges Nachaudit PR #609 (#604–#606)
+
+**Basis / Umfang:** `43ce7dcfb44b6bb97b612652c3cbee17cd54cecc`, eigener Branch
+`arena/32fdc878-camp`; PR #609 separat auf `a6cf041d4b4281817e760ceec3e0345322dde639`
+geprüft. Kein Merge, keine Änderung an fremden Branches oder Workflow-Dateien.
+Der Unterschied des später hinzugekommenen M-13-Gates ist keine Löschung
+in #609 (dessen echte Basis: `1cd4f81d`).
+
+**Nachgewiesene Korrekturen:**
+
+- `shortCircuit.ts`: Nur ungültige Deklarationen werden über das bestehende
+  Bank-Modell abgefangen (`null` statt Zahlen trotz widersprüchlicher Daten).
+  Ri-Faustformel, Parallelrechnung, Spannungsbasis, K-3-Prüfung und alle
+  Grenzwerte bleiben unverändert. Die unbestätigte Serienformel aus #609
+  wird ausdrücklich **nicht** übernommen. Undeklarierte Banken bleiben
+  legacy-kompatibel. AMP-004 bleibt sichtbar `UNVERIFIABLE`; Meldung nennt
+  nun auch Bankdeklaration/Spannungen statt fälschlich ausschließlich Ri.
+- Requirements-Validator samt 30 Tests/Fixtures aus #609 wiederverwendet;
+  falsche Zuordnung einer späteren Risikoannotation (F-609-4), übergangenes
+  `S` in `F/S` (F-609-5) und widersprüchliche Header-Alias-Auswahl korrigiert.
+  Die neuen Fälle waren vor der Korrektur rot. Keine Assertion abgeschwächt.
+- Bildexport: Download und Bericht nutzen denselben Aufnahmepfad. Auswahl
+  wird unmittelbar ab dem Löschen bis zum Renderende beobachtet; auch
+  Frame-Zeitfenster und ABA-Änderungen bleiben erhalten. Gemeinsamer DOM wird
+  bei parallelen Aufträgen seriell benutzt; Fehler sperren die Queue nicht.
+  Restaurierte Auswahl-Caches referenzieren die aktuellen Knoten/Kanten.
+- Dokumentation: aktuelle Strom-SSOT und Links, Gate-Status, historische
+  Merge-/CI-Angaben und M-13-Ausnahme berichtigt. Alle vier Jobs des historischen
+  #609-Laufs `42475319218` wurden wegen Billing nicht gestartet. Dagegen
+  startete der eigene #618-Lauf `46055876243` tatsächlich: Matrix/Quality/E2E
+  grün, Visual/Lighthouse rot (wie schon im Basislauf `44922014101`). S-03/S-3-Konflikt nicht durch eine Sicherheitsabschwächung
+  „gelöst“: CL-004/014 Teilweise; Risiken R-026–R-029 und CAMP-REQ-029 / CL-024
+  bilden offene Freigaben ab.
+
+**Gate-Dokumentation:** Das vorhandene `perf:edge-routing`-Ratchet wird
+korrekt als blockierend geführt; kein Budget angehoben und das offene
+16-ms-Live-Ziel nicht als erfüllt behauptet. Ein eigener Dokumentregressionstest
+prüft die Abnahmetabelle gegen den bestehenden Workflow-Schritt.
+
+**Zusätzlicher nachgewiesener Diagnostic-Defekt:** Der echte CLI-Checker
+meldete PASS, nachdem sämtliche Zustände wegen fehlender Metriken ausgelassen
+worden waren. Auch NaN als CLI-Schwelle sowie ungültige Messzahlen konnten
+Prüfungen neutralisieren. Jetzt kein PASS ohne mindestens einen vergleichbaren
+Zustand, bei Wegfall zuvor vorhandener Zustände oder bei nicht-endlichen /
+negativen Pflichtmetriken und Schwellen. Zehn neue Tests rufen tatsächlich den
+CI-CLI-Einstieg auf; die sechs bisherigen Fixture-Tests bleiben unangetastet.
+Die Platzhalter-Generator-/Runnerstrecke bleibt unintegriert und liefert nun
+korrekt Exit 2 statt falschem Grün (R-028). Kein Router oder Budget verändert.
+Der vollständige erste Check wies außerdem zwei bestehende Dashboard-Exporttests
+als rot aus: ihr `getState()`-Mock enthielt kein `waterEdges`, anders als der echte
+Store und der Selektormock derselben Datei. Das Mock-Feld ist vervollständigt;
+alle 36 Dashboard-Assertions und alle Exporttests bleiben unverändert erhalten
+und sind im fokussierten Nachlauf grün (4 Dateien / 56 Tests).
+`npm audit --omit=dev` meldet zwei high-Advisory-Pakete (R-029); keine
+Exploitierbarkeit ohne weiteren Nachweis behauptet und kein blindes Update.
+
+**Regressionsschutz:** `lib/shortCircuit.test.ts` (12 neue Fälle),
+`lib/verify/ampacity.test.ts` (2),
+`components/planner/utils/exportPlanImage.race.test.ts` (17),
+`verify-requirements-matrix.test.ts` (30 aus #609 plus 5 Nachauditfälle),
+`scripts/architecture/documentationReconciliation.test.ts` (11),
+`diagnostic-regression-check.test.ts` (10 neue echte CLI-Fälle).
+
+**Verifikation / offene DoD-Punkte:** tatsächliche Ergebnisse, Commit-SHAs,
+CI-Links und Umgebungsgrenzen im
+`docs/ABschlussbericht_Post-Merge-Quality-Audit.md`. Unabhängige fachliche
+Prüfung, Sicherheitsreviews, Browsernachweis und bestätigte Branch Protection
+sind keine durch diesen Ledger ersetzbare Freigabe. Bestehende Sicherungs-
+und Routing-Assertions bleiben bestehen; keine Baseline wird neu freigegeben.
+
 ## LEDGER 2026-11-03 (3) — P0: Fahrzeugspezifische Kabeldimensionierung
 
 **Anlass:** Review/ELE-001. Für ALLE Leitungen galt pauschal

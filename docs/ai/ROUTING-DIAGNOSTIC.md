@@ -1,5 +1,39 @@
 # Routing-Diagnostic-System
 
+> **Nachbesserungsstand PR #618 (R-028):** `diagnostic:run` misst jetzt die
+> bestehende AutoWire-/Routing-Pipeline tatsächlich in A–E. Der historische
+> Generatorname `diagnostic:generate-golden-master` bezeichnet nur noch einen
+> **lesenden Adapter** für `knownPlans/<plan>.json`, keinen Recapture. Diese
+> Dateien enthalten **keine historischen A–D**, daher bleibt ihre Referenz
+> ausdrücklich auf E beschränkt. Der Workflow prüft alle sechs Pläne ohne
+> Fixture-Schreibzugriff oder Router-Cache. Fehlende/null/ungültige Messungen,
+> Aufnahmefehler und nicht vergleichbare Pläne/Konfigurationen bleiben rot.
+>
+> **Geltungsbereich:** Headless-Pläne mit den offengelegten Router-Fallback-
+> Größen (192 × 120 px), ohne gemessene DOM-Handles und ohne Browser-Labels.
+> Die Diagnosezähler sind **nicht identisch mit I1–I10**: vereinfachte
+> Segment-/Abstandshelfer zählen z. B. legitime Port-Bündel anders. Harte
+> Urteile stammen separat aus `computeCableRouteFinalValidation`; dessen
+> tatsächlicher Status steht im Export und wird nicht zu PASS umgedeutet.
+> `routing:audit`, Golden Master, SVG-Regression und `ci:verify-routing`
+> bleiben eigenständige Pflichtnachweise, keine elektrische Abnahme.
+
+### Reproduzierbare CLI-Strecke
+
+```bash
+npm run diagnostic:generate-golden-master -- --plan=acdc --output=test-results/diagnostic-baseline.json
+npm run diagnostic:run -- --plan=acdc --output=test-results/diagnostic-current.json
+npx tsx scripts/ci/diagnostic-regression-check.ts --baseline=test-results/diagnostic-baseline.json --current=test-results/diagnostic-current.json
+```
+
+Pläne: `simple`, `camper`, `solar`, `inverter`, `acdc`, `complex`. Unbekannte
+Plan-IDs werden abgelehnt. Der Referenzexport nennt Dateipfad und SHA-256 der
+unveränderten eingefrorenen Geometrie. Beide E-Geometrien werden mit demselben
+heutigen Diagnose-Evaluator gemessen; historische Metrikimplementierungen
+werden nicht behauptet. Der Current-Runner beobachtet vorhandene Messgrenzen,
+validiert und veröffentlicht die Routen und liest E wieder aus dem Route-Store.
+Eine zweite Routing-/Elektroimplementierung wird nicht eingeführt.
+
 ## Übersicht
 
 Das Routing-Diagnostic-System ist eine Instrumentierungs-Infrastruktur für den CAMP Elektroplaner, die es ermöglicht, den vollständigen Optimierungsprozess eines Plans über **fünf definierte Zustände** zu verfolgen und zu analysieren.
@@ -92,9 +126,9 @@ const export_ = session.export();
 
 ### Abstände und Kollisionen
 
-- **edgeNodeViolations**: Edge-Node-Kollisionen (I1)
-- **edgeEdgeOverlapViolations**: Edge-Edge-Überdeckungen (I2)
-- **clearanceViolations**: Clearance-Verletzungen < 12 px (I3)
+- **edgeNodeViolations**: vereinfachte Edge-Node-Diagnosezählung, nicht das I1-Urteil
+- **edgeEdgeOverlapViolations**: geometrische Überdeckungszählung, nicht das I2-Urteil (Port-Bündel)
+- **clearanceViolations**: vereinfachte Abstands-Diagnosezählung anhand der Tokens, nicht das I3-Urteil
 - **minClearance**: Minimaler Abstand zwischen Kanten
 - **invalidSegments**: Segmente mit Länge ≈ 0
 
@@ -182,7 +216,7 @@ interface RoutingDiagnosticExport {
   meta: DiagnosticSessionMeta;
   configuration: {
     routingTokens: Record<string, number>;
-    costWeights: Record<string, number>;
+    costWeights: Record<string, number | 'Infinity'>;
     gates: Record<string, number>;
   };
   snapshots: Record<DiagnosticStateId, DiagnosticStateSnapshot | null>;
@@ -203,7 +237,14 @@ interface RoutingDiagnosticExport {
 
 ### Schema-Version
 
-Die Schema-Version (`DIAGNOSTIC_SCHEMA_VERSION = '1.0.0'`) wird bei Breaking Changes inkrementiert.
+Aktuell `DIAGNOSTIC_SCHEMA_VERSION = '2.0.0'`: Der Export liest Tokens,
+Kosten und Gates aus ihren echten Quellen statt aus hartkodierten Kopien.
+Die harte `overlap: Infinity`-Sperre wird JSON-treu als String `"Infinity"`
+exportiert (nicht still als `null` oder ausgelassen). Eine vom Adapter nicht
+angegebene `meta.routingTokensVersion` ist `null` statt der erfundenen Version 3;
+der CLI-Adapter liefert die echte Store-Version. Der Checker verweigert
+Vergleiche unbekannter/unterschiedlicher Versionen. Alte 1.x-Exporte sind
+kein austauschbarer Nachweis für 2.x. Bei Breaking Changes wird inkrementiert.
 
 ## Verwendung
 

@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Analytics, track } from './Analytics';
+import { Analytics, CookieSettingsLink, track } from './Analytics';
+import * as consentBoundary from './consent';
 import {
   ANALYTICS_CONSENT_KEY,
   clearAnalyticsConsent,
@@ -16,6 +17,22 @@ describe('GA4 consent boundary', () => {
     document.head.querySelector('#ga4-src')?.remove();
     delete window.gtag;
     delete window.dataLayer;
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('zeigt ohne aktive Host-Funktion keinen zusätzlichen Cookie-/Datenschutz-Link', () => {
+    render(<CookieSettingsLink />);
+    expect(screen.queryByRole('link', { name: 'Cookie-Einstellungen' })).not.toBeInTheDocument();
+  });
+
+  it('behält den erreichbaren Widerrufslink auf dem aktiven Live-Host', () => {
+    vi.spyOn(consentBoundary, 'isAnalyticsLiveHost').mockReturnValue(true);
+    render(<CookieSettingsLink />);
+    expect(screen.getByRole('link', { name: 'Cookie-Einstellungen' })).toHaveAttribute(
+      'href',
+      '/datenschutz/'
+    );
   });
 
   it('allows only the exact production hostname', () => {

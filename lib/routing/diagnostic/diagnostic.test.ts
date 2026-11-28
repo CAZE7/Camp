@@ -32,6 +32,8 @@ import {
   DIAGNOSTIC_SCHEMA_VERSION,
 } from './index';
 import type { DiagnosticConfig, DiagnosticStateSnapshot } from './types';
+import { ROUTING_TOKENS } from '../tokens';
+import { COST_WEIGHTS, ROUTING_GATES } from '../rules/costModel';
 
 const TEST_CONFIG: DiagnosticConfig = {
   enabled: true,
@@ -267,6 +269,20 @@ describe('Routing-Diagnostic-System', () => {
   });
 
   describe('JSON-Export', () => {
+    it('exportiert die echte Konfiguration einschließlich der harten Infinity-Sperre JSON-treu', () => {
+      const session = createDiagnosticSession('test-plan', 0, TEST_CONFIG);
+      const exported = session.export();
+      expect(exported.configuration.routingTokens).toEqual(ROUTING_TOKENS);
+      expect(exported.configuration.gates).toEqual(ROUTING_GATES);
+      expect(exported.configuration.costWeights).toEqual({ ...COST_WEIGHTS, overlap: 'Infinity' });
+      expect(JSON.parse(JSON.stringify(exported)).configuration.costWeights.overlap).toBe('Infinity');
+    });
+
+    it('erfindet ohne Adapterangabe keine Routing-Token-Version', () => {
+      const session = createDiagnosticSession('test-plan', 0, TEST_CONFIG);
+      expect(session.export().meta.routingTokensVersion).toBeNull();
+    });
+
     it('enthält alle erforderlichen Felder', () => {
       enableRoutingDiagnostics(true);
       const session = createDiagnosticSession('test-plan', 0, TEST_CONFIG);

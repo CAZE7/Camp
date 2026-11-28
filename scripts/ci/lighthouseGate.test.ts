@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { BUDGETS, pruefeBudgets, type LighthouseBericht } from './lighthouseGate';
+import { BUDGETS, LIGHTHOUSE_CHROME_FLAGS, pruefeBudgets, type LighthouseBericht } from './lighthouseGate';
 
 /**
  * M11-5 ohne Browser prüfen: Die Budgetlogik muss einen Verstoß melden, statt
@@ -60,6 +60,29 @@ describe('pruefeBudgets', () => {
   it('behandelt ein fehlendes Audit als Verstoß, nicht als Bestehen', () => {
     const meldungen = pruefeBudgets(kopie({ audits: {} }), VERGLEICH);
     expect(meldungen.filter((m) => m.startsWith('LCP') || m.startsWith('CLS'))).toHaveLength(2);
+  });
+
+  it('Trace-Aufnahmefehler bleiben ein roter Messfehler mit Ursache, kein Performance-Wert 0', () => {
+    const result = pruefeBudgets(
+      {
+        ...gruen,
+        categories: { ...gruen.categories, performance: { score: null } },
+        audits: {
+          ...gruen.audits,
+          'speed-index': { errorMessage: 'NO_SCREENSHOTS', scoreDisplayMode: 'error' },
+        },
+      },
+      VERGLEICH
+    );
+    expect(result.join(' ')).toContain('NO_SCREENSHOTS');
+    expect(result.join(' ')).not.toContain('Performance: 0');
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('übernimmt keine lokalen Single-Process-Workarounds in den Messlauf', () => {
+    expect(LIGHTHOUSE_CHROME_FLAGS).toContain('--headless');
+    expect(LIGHTHOUSE_CHROME_FLAGS).not.toContain('--single-process');
+    expect(LIGHTHOUSE_CHROME_FLAGS).not.toContain('--no-zygote');
   });
 
   it('die Startseite hat ein bewusst höheres CLS-Limit (Font-Swap)', () => {

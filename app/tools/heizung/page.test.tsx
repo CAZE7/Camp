@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import HeatingCalculatorPage from './page';
@@ -45,9 +45,7 @@ describe('HeatingCalculatorPage', () => {
     render(<HeatingCalculatorPage />);
 
     // Check main titles and headers
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Heizlastrechner Camper: 2 kW oder 4 kW?' })
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeInTheDocument();
     expect(screen.getByText(/Wunsch-Temperatur/i)).toBeInTheDocument();
     expect(screen.getByText(/Außen-Temperatur/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Isolierung/i).length).toBeGreaterThan(0);
@@ -56,6 +54,20 @@ describe('HeatingCalculatorPage', () => {
 
     // Check back button
     expect(screen.getByText(/Zurück/i)).toBeInTheDocument();
+  });
+
+  it('hält den kompakten Einstieg; zusätzliche SEO-Erläuterung bleibt nach dem Ergebnis sichtbar', () => {
+    render(<HeatingCalculatorPage />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+    const explanation = screen.getByRole('heading', {
+      level: 2,
+      name: 'Heizlastrechner Camper: 2 kW oder 4 kW?',
+    });
+    expect(explanation).toBeVisible();
+    expect(screen.getByText(/Bis etwa 2.200 W Heizlast/)).toBeVisible();
+    const results = document.getElementById('section-ergebnis');
+    expect(results).not.toBeNull();
+    expect(results!.compareDocumentPosition(explanation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('updates temperature values via inputs', () => {

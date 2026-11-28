@@ -112,6 +112,17 @@ vorher liegen die Kreuzungen noch woanders (`routeAll.ts`, WP-7).
 **Ablauf der Garantien (Rule F):** volle Freigabe > Trassensperre. Lieber zwei Kanten auf einer
 Trasse als eine Kante durch ein Bauteil.
 
+### Headless-Diagnose ohne zweite Pipeline
+
+Die CI-CLIs unter `scripts/ci/` nutzen passive Observer in der bestehenden
+`captureGoldenMaster`-Pipeline für A/B und die bestehenden `routeAllCables`-
+Hooks für C/D. E folgt auf produktive Finalvalidierung, Veröffentlichung und
+Store-Rücklesen. Der Gegenpart liest ausschließlich eingefrorene E-Geometrie
+aus `knownPlans` (mit Dateihash), nicht den aktuellen Router als eigene
+Referenz. Keine historischen A–D und keine DOM-/Label-Messung werden erfunden.
+Diagnosezähler ersetzen weder Kollisions-SSOT noch Final-Gate; Scope und
+Schema 2.0.0: [ROUTING-DIAGNOSTIC.md](./ROUTING-DIAGNOSTIC.md).
+
 ### Zuständigkeiten
 
 | Schritt          | Datei                                       | Einstiegssymbol                                                       |

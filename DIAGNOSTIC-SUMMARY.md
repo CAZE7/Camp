@@ -1,5 +1,12 @@
 # 5-State Routing-Diagnostic System — Zusammenfassung
 
+> **Historischer Implementierungsbericht (2026-10-12):** Die damalige
+> Vollständigkeitsangabe und das Schema 1.x belegen nicht die spätere CI-
+> Producerstrecke. Aktueller Stand mit echter headless Sechsplan-Messung,
+> eingefrorener E-Referenz und Schema 2.0.0:
+> [Routing-Diagnostic-Kontext](docs/ai/ROUTING-DIAGNOSTIC.md) und
+> [Audit-Follow-up #618](docs/ABschlussbericht_Post-Merge-Quality-Audit.md#9-nachbesserung-des-eigenen-audit-prs-618).
+
 ## Auftrag
 
 Implementierung einer vollständigen 5-State-Diagnostik für den CAMP Elektroplaner, um nachvollziehen zu können, warum ein Plan nach dem initialen Erstellen, „Automatisch verbinden" und anschließendem Optimieren unübersichtlicher werden kann.
