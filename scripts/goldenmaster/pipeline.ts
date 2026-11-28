@@ -7,6 +7,14 @@ import type { CableEdge } from '../../lib/autoWire/primitives';
 import { routeAllCables, type RouteEdgeRef } from '../../components/edges/utils/routeAll';
 import type { GoldenPlanInput } from './plans';
 import { compareIds } from '../../lib/sortOrder';
+import type { PathResult } from '../../components/edges/utils/pathfinding';
+
+/** Passive Messgrenze für die CI-Diagnose; keine zweite Pipeline/Geometrie. */
+export type GoldenPipelineObserver = {
+  onInput?: (nodes: Node[], edges: Edge[]) => void;
+  onAutoWire?: (nodes: Node[], edges: CableEdge[]) => void;
+  onRouting?: (nodes: Node[], edges: CableEdge[], routes: Map<string, PathResult>) => void;
+};
 
 /**
  * WP-0b (#402): Golden-Master-Pipeline.
@@ -124,7 +132,8 @@ const toGoldenEdge = (e: Edge | CableEdge): GoldenEdge => ({
 const byId = <T extends { id: string }>(arr: T[]): T[] => [...arr].sort((a, b) => compareIds(a.id, b.id));
 
 /** Führt die volle Alt-System-Pipeline aus und friert jede Stufe ein. */
-export function captureGoldenMaster(input: GoldenPlanInput): GoldenMaster {
+export function captureGoldenMaster(input: GoldenPlanInput, observer?: GoldenPipelineObserver): GoldenMaster {
+  observer?.onInput?.(input.nodes, input.edges);
   // Stufe 1: AutoWire (arbeitet auf Kopien; Rückgabe sind neue Arrays)
   const wired = performAutoWiring(input.nodes, input.edges as CableEdge[]);
   if (!wired) {
@@ -132,6 +141,7 @@ export function captureGoldenMaster(input: GoldenPlanInput): GoldenMaster {
   }
   const inputIds = new Set(input.nodes.map((n) => n.id));
   const { nodes, edges } = normalizeAutoIds(inputIds, wired.nodes, wired.edges);
+  observer?.onAutoWire?.(nodes, edges);
 
   // Stufe 2: Electrical (Systemspannung, Kantenströme, Spannungsfälle)
   const sysVoltage = getSystemVoltage(nodes);
@@ -154,6 +164,7 @@ export function captureGoldenMaster(input: GoldenPlanInput): GoldenMaster {
   // Stufe 3: Routing (globaler Pass des Ist-Systems, ohne gemessene Handles —
   // resolveHandlePoint fällt deterministisch auf die Flussrichtungs-Seite zurück)
   const routes = routeAllCables(nodes, edges as RouteEdgeRef[]);
+  observer?.onRouting?.(nodes, edges, routes);
   const routing: Record<string, GoldenRoute> = {};
   for (const e of byId(edges)) {
     const r = routes.get(e.id);

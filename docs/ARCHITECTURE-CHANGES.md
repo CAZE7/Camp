@@ -1,5 +1,74 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2026-11-27 — Nachbesserung #618: echte Diagnose, messbare UI/Performance, Dependencies
+
+**Umfang:** ausschließlich `arena/32fdc878-camp` / eigener Draft #618.
+Keine Änderung an elektrischen Formeln, Routing-Entscheidungen, Tokens,
+Grenzwerten, Sicherheitschecks oder eingefrorenen Fixtures. R-026/R-027
+und die unabhängigen Review-/Fachfreigaben bleiben ausdrücklich offen.
+Der ältere Ledger darunter beschreibt den Erstprüfstand vor diesem Follow-up.
+
+**Verhalten / Datenfluss (Regeln A/G/H/K/M/O-3):**
+
+- Platzhalter-CLIs durch die tatsächliche bestehende Golden-Pipeline ersetzt:
+  passive A/B-Observer, bestehende C/D-Hooks, produktives Final-Gate,
+  Veröffentlichung und E-Store-Rücklesen. Cleanup stellt Diagnoseaktivierung
+  und aktive Sitzung wieder her. Keine zweite Router-/Elektroimplementierung.
+- Referenzadapter liest nur `knownPlans` inklusive SHA-256. Finale E-Geometrie
+  ist eingefroren; historische A–D fehlen und bleiben null. Gegenmessung nutzt
+  denselben heutigen Diagnose-Evaluator. Headless-Fallbackmaße/no DOM handles
+  sind Metadaten, keine behauptete Browsermessung. Vereinfachte Diagnosezähler
+  sind nicht identisch mit I1–I10; Final-Validator unverändert separat.
+- Checker fail-closed bei Plan-/Schema-/Konfigurations-/Tokenversionsdrift,
+  Aufnahmefehlern, nicht messbaren Zuständen, Null-Platzhaltern und Messverlust.
+  A/B allein belegen keine Routingqualität. Schema **2.0.0**: tatsächliche
+  Tokens/Kosten/Gates; harte Infinity-Sperre als expliziter JSON-String,
+  unbekannte Adapter-Tokenversion null statt erfundener 3.
+- Read-only Workflow prüft alle sechs Pläne. Keine Referenzneuerfassung,
+  kein Router-Cache, kein Selbst-Commit/-Push, keine Credential-Erweiterung.
+  Fixture-Diffguard und Artefakte immer; Dokumentationsspiegel synchron.
+
+**UI / Messbarkeit:**
+
+- Cookie-Einstellungen folgen exakt derselben Host-Schranke wie das Tracking.
+  Auf Vorschau-/Testhosts gibt es keine funktionslose 44-px-Zusatzzeile; auf
+  `12v-planer.de` bleiben Link, Touchgröße, Zustimmung und Widerruf funktionsfähig.
+  SSR-Snapshot verhindert Hydration-Drift. Kein Tracking für Pixeltests aktiviert.
+- Heizlast-Einstieg wieder kompakt (`Heizlast-Rechner`, passendes SEO-H1-Inventar).
+  Zusätzliche 2-/4-kW-Erläuterung bleibt sichtbar als H2/Text nach dem Ergebnis;
+  keine Berechnungs- oder Empfehlungslogik geändert.
+- Inter/Outfit-Latin-Dateien werden wie die vorhandenen Mono-Schnitte vorab
+  geladen. Kontrollierte Messung bei gleicher Umgebung: Homepage CLS
+  **0,073624 → 0**, LCP **1210 → 1210 ms**, Perf **98 → 99**.
+- Lighthouse protokolliert fehlende Scores als **n/a/Messfehler**, nicht 0,
+  behält JSON-Rohberichte und verwendet im CI den Playwright-Browserstand.
+  Alle Audits/Budgets bleiben aktiv. Lokale Single-Process-/Fontconfig-
+  Versuchskonfigurationen werden nicht in Produkt oder CI übernommen.
+
+**Dependencies / Gate-Kompatibilität:**
+
+- `package.json` unverändert; kompatible Eltern-/Lockfile-Updates schließen
+  bestätigte Undici-/Zod-/Minimatch-Advisories. Vollständiges `npm audit`
+  vorher 11 Findings, danach 0. Kein pauschaler Exploit-/Sicherheitsnachweis.
+- Die aktualisierte TypeScript-ESLint-Version meldete 78 nun als unnötig bzw.
+  rein typisiert erkannte React-Imports. Nur diese Imports bereinigt; keine
+  Regel abgeschaltet, kein Assertion-/Laufzeitcode für Lint angepasst.
+
+**Regressionen / Gegenproben:** neue CLI-Sechsplan-Suite, echte negative
+Checker-Aufrufe, Konfigurations-/Schema-JSON-Tests, Workflow- und Dokumentschutz,
+Dependency-Versionsratchets, Footer-/Heizlast-/Font-Unitfälle sowie
+`tests/e2e/site-entry-consent.spec.ts`. Die UI-Gegenprobe mit den alten vier
+Quelldateien fällt in zwei neuen Browserfällen durch; die Live-Zustimmungs-
+und Widerrufskette besteht auch dort. Nach Korrektur **12/12** (vier Projekte).
+Vorher/Nachher-Bilder und Geometrie für 375/768/1440, hell/dunkel erfasst.
+**76/76** Pixelvergleiche ohne Baselineänderung. Acht letzte lokale
+Tablet-Diffs verschwanden allein durch Laden der normalen System-Fontconfig
+(gleicher Export; 768×3621 → 768×3613) — kein Produktfix dafür erfunden.
+
+**Vollständige Nachprüfung / exakter SHA:** Auditbericht §9 und
+[unveränderlicher Verifikationsnachtrag #618](https://github.com/CAZE7/Camp/pull/618#issuecomment-7246007053).
+Keine unabhängige Safety-Abnahme oder Merge-Erlaubnis durch Softwaregates.
+
 ## LEDGER 2026-11-27 — Unabhängiges Nachaudit PR #609 (#604–#606)
 
 **Basis / Umfang:** `43ce7dcfb44b6bb97b612652c3cbee17cd54cecc`, eigener Branch

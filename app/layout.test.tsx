@@ -98,6 +98,31 @@ describe('RootLayout', () => {
     expect(analyticsIndex).toBeGreaterThan(bodyChildren.indexOf(childElement!));
   });
 
+  it('lädt die beiden sichtbaren variablen UI-Schriften vor dem ersten Font-Swap vor', () => {
+    const element = RootLayout({ children: null }) as React.ReactElement<{ children: React.ReactNode }>;
+    const head = React.Children.toArray(element.props.children).find(
+      (child): child is React.ReactElement<{ children: React.ReactNode }> =>
+        React.isValidElement(child) && child.type === 'head'
+    );
+    const fonts = React.Children.toArray(head!.props.children)
+      .filter(
+        (child): child is React.ReactElement<React.LinkHTMLAttributes<HTMLLinkElement>> =>
+          React.isValidElement(child) && child.type === 'link'
+      )
+      .filter((child) => child.props.rel === 'preload' && child.props.as === 'font');
+    for (const name of [
+      'inter-latin-wght-normal',
+      'outfit-latin-wght-normal',
+      'ibm-plex-mono-latin-400-normal',
+      'ibm-plex-mono-latin-500-normal',
+    ]) {
+      const font = fonts.find((child) => child.props.href?.includes(name));
+      expect(font, name).toBeDefined();
+      expect(font!.props.type).toBe('font/woff2');
+      expect(font!.props.crossOrigin).toBe('anonymous');
+    }
+  });
+
   it('liefert nur globale Standards; Canonical und Vorschaukarten gehören zur jeweiligen Route', () => {
     expect(metadata.metadataBase?.toString()).toBe('https://12v-planer.de/');
     expect(metadata.title).toEqual({

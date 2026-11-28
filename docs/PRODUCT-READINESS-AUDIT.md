@@ -1059,3 +1059,14 @@ Pixel-Testfälle sowie Lighthouse 84/90 sind **historische Angaben aus dem
 PR-Bericht**, keine Messung dieses Branches und kein Beleg für einen grünen
 PR-Head. Dessen tatsächlicher CI-Lauf `42475319218` zu `a6cf041d` startete
 keinen der vier Jobs (GitHub-Billing-/Spending-Limit-Annotation).
+
+### 9.9 Nachbesserung des eigenen Audits #618
+
+Der aktuelle Folgeprüfstand steht in
+[Auditbericht §9](ABschlussbericht_Post-Merge-Quality-Audit.md#9-nachbesserung-des-eigenen-audit-prs-618).
+R-028 wird durch eine reale headless Sechsplan-Messstrecke mit eingefrorener
+E-Referenz behandelt, nicht durch neu erzeugte Routerwahrheit; R-029 durch
+kompatible Dependency-Updates und `npm audit` ohne Findings. UI-/Browser-
+Gegenproben und neue Rohberichte ersetzen keine unabhängige elektrische
+Prüfung. AUD-020 / R-026 und der S-03/S-3-Entscheid R-027 bleiben offen.
+Exakter Folge-SHA / CI-Runs: [Nachtrag](https://github.com/CAZE7/Camp/pull/618#issuecomment-7246007053).

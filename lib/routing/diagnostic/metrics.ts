@@ -5,8 +5,10 @@
  * Berechnet aus einem State-Snapshot einen einheitlichen Metrik-Katalog.
  * Alle fünf Zustände werden mit denselben Regeln bewertet.
  *
- * Die Metriken sind rein geometrisch und nutzen die produktiven Kollisions-
- * regeln aus `lib/routing/rules/collision.ts` sowie die Invarianten-Checker.
+ * Die Metriken sind geometrische Diagnosezähler mit vereinfachten lokalen
+ * Relationshelfern. Sie sind NICHT mit I1–I10 identisch (u. a. Port-Bündel).
+ * Sicherheits-/Publikationsurteile liefert getrennt der produktive Final-
+ * Validator; ein Diagnose-Delta ersetzt dessen Regeln nicht.
  */
 
 import type { Point, Segment } from '../geometry/types';
@@ -24,7 +26,7 @@ import { computePolylineLength, countBendsInWaypoints } from './snapshot';
 import { ROUTING_TOKENS } from '../tokens';
 
 const CABLE_CLEARANCE = ROUTING_TOKENS.cableClearance; // px
-const SEGMENT_MIN = 16; // px, aus lib/routing/tokens.ts
+const SEGMENT_MIN = ROUTING_TOKENS.segmentMin;
 const EPS = 1e-6;
 
 // ── Metrik-Berechnung ───────────────────────────────────────────────────────

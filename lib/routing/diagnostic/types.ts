@@ -17,7 +17,7 @@ import type { Point, Rect, Segment } from '../geometry/types';
 // ── Schema-Version ──────────────────────────────────────────────────────────
 
 /** Schema-Version des Diagnose-Exports. Bei Breaking Changes inkrementieren. */
-export const DIAGNOSTIC_SCHEMA_VERSION = '1.0.0';
+export const DIAGNOSTIC_SCHEMA_VERSION = '2.0.0';
 
 // ── Identität ───────────────────────────────────────────────────────────────
 
@@ -34,8 +34,8 @@ export interface DiagnosticSessionMeta {
   repoVersion: string;
   /** Schema-Version der Diagnose-Struktur. */
   schemaVersion: string;
-  /** Routing-Token-Version (aus cableRouteStore.ROUTING_TOKENS_VERSION). */
-  routingTokensVersion: number;
+  /** Vom Adapter angegebene Routing-Token-Version; null heißt unbekannt. */
+  routingTokensVersion: number | null;
   /** Aktive Feature-Flags zum Zeitpunkt der Aufnahme. */
   featureFlags: Record<string, unknown>;
   /** Dauer des gesamten Diagnose-Laufs in ms. */
@@ -268,7 +268,8 @@ export interface RoutingDiagnosticExport {
   /** Konfiguration und aktive Feature-Flags. */
   configuration: {
     routingTokens: Record<string, number>;
-    costWeights: Record<string, number>;
+    /** JSON besitzt keine Unendlichkeit: harte Sperren bleiben explizit. */
+    costWeights: Record<string, number | 'Infinity'>;
     gates: Record<string, number>;
   };
   /** Die fünf Snapshots. */

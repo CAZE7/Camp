@@ -35,6 +35,28 @@ M-13-Routing-Verifikation ist ausdrücklich PR-only (seit `c0ba909`,
 2026-11-21); sie wird hier nicht entfernt, nur um die ältere
 Dokumentationskopie bytegleich zu machen.
 
+## 1.1 Diagnostic-Nebenworkflow und Browser-Messbarkeit (Nachbesserung #618)
+
+`.github/workflows/routing-diagnostic.yml` ist ein zusätzlicher, pfadgefilterter
+PR-/Push-Workflow. Seine Matrix prüft `simple`, `camper`, `solar`, `inverter`,
+`acdc`, `complex`: eingefrorene E-Geometrie **nur lesen**, aktuelle A–E mit
+bestehender Pipeline erfassen, dann den echten CLI-Checker ausführen. Keine
+historischen A–D in den Fixtures; keine selbst erzeugte Referenz, kein
+Router-/Baseline-Cache, kein Commit-/Push-Job und keine erweiterten Rechte.
+`git diff --exit-code -- knownPlans` und Artefakt-Upload laufen auch bei
+Fehlern. Checkout ohne persistierte Credentials, SHA-Pins, `.nvmrc` und
+`npm ci` bleiben erhalten. Details: [Routing-Diagnose](ai/ROUTING-DIAGNOSTIC.md).
+
+Der vorhandene meldende Visual-Job bleibt meldend. Lighthouse verwendet jetzt
+explizit **denselben gepinnten Playwright-Chromium** wie E2E, nicht den
+wechselnden vorinstallierten Chrome. Rohberichte bleiben unter
+`test-results/lighthouse/` (überschreibbar über `LIGHTHOUSE_REPORT_DIR`)
+auch bei fehlgeschlagenen Audits erhalten; `visual-diff` lädt sie **immer**
+hoch. `score: null` und Auditfehler sind Messfehler, kein gemessener Score 0
+und kein grüner Lauf. Weder Budgets noch Pixelassertions wurden gelockert.
+Die exakte SHA-/Run-Zuordnung des Follow-ups steht im
+[Verifikationsnachtrag #618](https://github.com/CAZE7/Camp/pull/618#issuecomment-7246007053).
+
 ## 2. Härtungen gegenüber dem Vorgängerstand
 
 | Vorher (`deploy.yml` / `ci.yml` alt)                                                  | Jetzt                                                             | Warum                                                                                                        |

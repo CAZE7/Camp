@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import type React from 'react';
+import { useState, useMemo } from 'react';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -1035,12 +1036,11 @@ export default function HeatingCalculatorPage() {
               outfit.className
             )}
           >
-            Heizlastrechner Camper: 2 kW oder 4 kW?
+            Heizlast-Rechner
           </h1>
           <p className="mt-2 max-w-xl text-sm text-ink-soft">
             Berechne die benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur — inklusive
-            Empfehlung, welches Modell passt. Bis etwa 2.200 W Heizlast reicht eine kompakte
-            2-kW-Standheizung, zwischen 2.200 und 4.500 W braucht es 4 kW oder bessere Dämmung.
+            Empfehlung, welches Modell passt.
           </p>
         </div>
 
@@ -1109,6 +1109,18 @@ export default function HeatingCalculatorPage() {
             error={error}
             recommendedName={recommendedHeater?.name ?? null}
           />
+
+          {/* Zusätzlicher Such-/Erklärungstext bleibt erhalten, ohne den
+              eingefrorenen Rechner-Einstieg auf kleinen Displays zu verdrängen. */}
+          <section aria-labelledby="heizlast-einordnung">
+            <h2 id="heizlast-einordnung" className="h2">
+              Heizlastrechner Camper: 2 kW oder 4 kW?
+            </h2>
+            <p className="mt-2 text-sm text-ink-soft">
+              Bis etwa 2.200 W Heizlast reicht eine kompakte 2-kW-Standheizung, zwischen 2.200 und 4.500 W
+              braucht es 4 kW oder bessere Dämmung.
+            </p>
+          </section>
 
           {/* Bridge zu weiteren Tools */}
           <div className="warn-card warn-card-info">

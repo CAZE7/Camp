@@ -26,6 +26,7 @@ import { DIAGNOSTIC_SCHEMA_VERSION } from './types';
 import { evaluateRoutingSnapshot } from './metrics';
 import { compareRoutingSnapshots, prioritizeQualityLosses } from './compare';
 import { ROUTING_TOKENS } from '../tokens';
+import { COST_WEIGHTS, ROUTING_GATES } from '../rules/costModel';
 
 // ── Session-Klasse ──────────────────────────────────────────────────────────
 
@@ -77,7 +78,7 @@ export class RoutingDiagnosticSession {
       timestamp: new Date().toISOString(),
       repoVersion: repoVersion ?? 'unknown',
       schemaVersion: DIAGNOSTIC_SCHEMA_VERSION,
-      routingTokensVersion: routingTokensVersion ?? 3,
+      routingTokensVersion: routingTokensVersion ?? null,
       featureFlags: featureFlags ?? {},
       totalDurationMs: 0,
     };
@@ -263,25 +264,13 @@ export class RoutingDiagnosticSession {
     return {
       meta: { ...this.meta },
       configuration: {
-        routingTokens: {
-          cableClearance: ROUTING_TOKENS.cableClearance,
-          stubMin: 24,
-          segmentMin: 16,
-          laneGrid: 16,
-          bendRadius: 8,
-          crossDomainSpacing: 24,
-        },
-        costWeights: {
-          bend: 80,
-          uTurn: 400,
-          crossing: 120,
-          clearanceViolation: 400,
-          nearbyLane: 16,
-        },
-        gates: {
-          conflictGraphBatching: 0,
-          integerMilliPxCosts: 0,
-        },
+        routingTokens: { ...ROUTING_TOKENS },
+        // JSON.stringify(Infinity) wäre null und würde das harte Verbot
+        // verfälschen. Schema 2 exportiert es ausdrücklich als "Infinity".
+        costWeights: Object.fromEntries(
+          Object.entries(COST_WEIGHTS).map(([key, value]) => [key, value === Infinity ? 'Infinity' : value])
+        ),
+        gates: { ...ROUTING_GATES },
       },
       snapshots: snapshotRecord,
       metrics: metricsRecord,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react';
 
 import {
   clearAnalyticsConsent,
@@ -159,8 +159,16 @@ export function Analytics() {
   );
 }
 
-/** Link im Footer: widerruft die Einwilligung und öffnet das Banner erneut. */
+const subscribeToHost = () => () => {};
+const notLiveDuringSsr = () => false;
+
+/** Nur auf dem Analytics-Host gibt es eine Einwilligung zu verwalten. */
 export function CookieSettingsLink() {
+  // Derselbe Host-Vertrag wie Banner/Tracking. Der Server-Snapshot verhindert
+  // Hydration-Drift; auf der Live-Domain bleibt der Widerruf immer erreichbar.
+  const live = useSyncExternalStore(subscribeToHost, isLive, notLiveDuringSsr);
+  if (!live) return null;
+
   const openSettings = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!isLive()) return;
     event.preventDefault();

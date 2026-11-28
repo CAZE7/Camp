@@ -275,6 +275,64 @@ describe('CI Regression Check', () => {
     expect(result.stderr).toContain('totalCableLength');
   });
 
+  it('A/B ohne echte Routingphase belegen keine Routingqualität', () => {
+    const initial = createMockExport();
+    initial.metrics.A = { ...initial.metrics.C!, stateId: 'A', totalCableLength: 0 };
+    initial.metrics.C = null;
+    const result = runCli(initial, initial);
+    expect(result.status).toBe(2);
+    expect(result.stdout).not.toContain('Regression check PASSED');
+  });
+
+  it('reine Null-Platzhalter in einer Routingphase sind keine messbare Referenz', () => {
+    const empty = createMockExport();
+    empty.metrics.C!.totalCableLength = 0;
+    const result = runCli(empty, empty);
+    expect(result.status).toBe(2);
+    expect(result.stdout).not.toContain('Regression check PASSED');
+  });
+
+  it('vergleicht keine verschiedenen Pläne als vermeintliche Verbesserung', () => {
+    const baseline = createMockExport();
+    const current = createMockExport({ meta: { ...baseline.meta, planId: 'anderer-plan' } });
+    const result = runCli(baseline, current);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('Plan');
+  });
+
+  it('Aufnahmefehler dürfen trotz vorhandener Metriken kein PASS erzeugen', () => {
+    const current = createMockExport({ captureErrors: ['C nicht vollständig aufgenommen'] });
+    const result = runCli(createMockExport(), current);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('Aufnahmefehler');
+  });
+
+  it('nicht messbare Geometrie darf nicht als gemessene Null gelten', () => {
+    const current = createMockExport();
+    current.metrics.C!.notMeasurable = ['routing-geometry'];
+    const result = runCli(createMockExport(), current);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('nicht messbar');
+  });
+
+  it('verweigert Vergleiche mit unbekannter oder anderer Routing-Token-Version', () => {
+    const baseline = createMockExport();
+    const current = createMockExport({ meta: { ...baseline.meta, routingTokensVersion: 4 } });
+    expect(runCli(baseline, current).status).toBe(2);
+    const unknownVersion = JSON.parse(
+      JSON.stringify(baseline).replace('"routingTokensVersion":3', '"routingTokensVersion":null')
+    ) as RoutingDiagnosticExport;
+    expect(runCli(unknownVersion, unknownVersion).status).toBe(2);
+  });
+
+  it('ein anderer Messmaßstab darf nicht unbemerkt mit der Baseline verglichen werden', () => {
+    const current = createMockExport();
+    current.configuration.routingTokens.cableClearance = 0;
+    const result = runCli(createMockExport(), current);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('Konfiguration');
+  });
+
   it('ungültiger CLI-Schwellwert NaN darf keine Regression deaktivieren', () => {
     const baseline = createMockExport();
     const current = createMockExport({

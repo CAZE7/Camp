@@ -2,7 +2,7 @@
 
 **Auditdatum:** 2026-11-27 (UTC)
 
-**Status:** Lokale Softwaregates abgeschlossen; **keine Merge- oder elektrische Fachfreigabe**
+**Status:** Erstaudit und eigene Nachbesserung; aktueller Prüfstand in §9. **Keine Merge- oder elektrische Fachfreigabe.**
 
 **Arbeitsbranch:** `arena/32fdc878-camp`
 
@@ -26,6 +26,18 @@ rückwirkend durch vermeintlich damalige Ergebnisse. Er unterscheidet den
 historischen PR-Head, den neueren Arbeitsstand und die tatsächlich ausgeführten
 Prüfungen. Ein Softwareaudit und unabhängige Testimplementierungen sind **kein
 unabhängiger elektrotechnischer Fachnachweis**.
+
+## Aktueller Lesestand
+
+**§1–§8 dokumentieren den Erstprüfstand** des ursprünglichen Audit-Commits und
+seine damaligen Grenzen (einschließlich der damals roten Visual-/Lighthouse-
+und Platzhalterstrecke). Diese Ergebnisse werden nicht rückwirkend grün
+umgeschrieben. **§9 dokumentiert die danach beauftragte Nachbesserung**:
+echte Diagnostic-Producer, Dependencies sowie regressionstestgestützte
+UI-/Messbarkeitskorrekturen. Der unveränderliche
+[Verifikationsnachtrag im eigenen PR #618](https://github.com/CAZE7/Camp/pull/618#issuecomment-7246007053)
+ordnet den Folge-Commit den tatsächlich gestarteten CI-Runs und einzelnen
+Jobs/Schritten zu. Frühere Run-Ergebnisse gelten nicht automatisch für ihn.
 
 ## 1. Ergebnis und Abgrenzung
 
@@ -436,3 +448,196 @@ Dateibaums über den neueren Stand; insbesondere M-13 unverändert erhalten.
 - Historische PR-/Default-Branch-Unterlagen: Banner statt rückwirkender
   Ergebnisänderungen.
 - `ARCHITECTURE-CHANGES.md`: nachvollziehbarer Verhaltens-/Nachweisledger.
+
+## 9. Nachbesserung des eigenen Audit-PRs #618
+
+**Auftrag:** „ja dann mach alles fertig“ — die Software-/Integrationsrestpunkte
+im eigenen Branch abarbeiten, **nicht** unabhängige Sicherheitsfreigaben durch
+Selbstreview ersetzen. Ausgangspunkt dieses Follow-ups ist der bereits
+gepushte Auditstand `28e1bd25d5031dd74494dc802824aeece6591ed8`.
+Kein Merge, kein Wechsel auf `main` oder den Branch von #609.
+
+### 9.1 R-028: tatsächliche Producer und unabhängige eingefrorene Geometrie
+
+- `diagnostic:run` beobachtet die bestehende `captureGoldenMaster`-Pipeline:
+  tatsächliches Input A und AutoWire B, bestehende Router-Hooks C/D,
+  `computeCableRouteFinalValidation`, Veröffentlichung und Store-Rücklesen E.
+  Keine zweite Router-/Elektroimplementierung und keine algorithmische
+  Routingänderung. Cleanup stellt den vorherigen Diagnosestatus wieder her.
+- Der historisch benannte `generate-golden-master` liest **nur** die
+  unveränderten `knownPlans/<plan>.json` samt SHA-256. Er ruft keine aktuelle
+  Routing-Pipeline als seine eigene Referenz auf. Die eingefrorenen Daten
+  enthalten **nur E**, keine historischen A–D; diese bleiben ehrlich null.
+  Beide E-Geometrien werden mit demselben heutigen Diagnose-Lineal vermessen.
+- Alle sechs Pläne werden tatsächlich über die CLIs erzeugt und geprüft.
+  Jede Kante/jeder Wegpunkt wird gegen die eingefrorene Geometrie verglichen,
+  nach der bereits im Golden Master definierten Zwei-Dezimal-Normalisierung
+  und per Edge-ID statt irrelevanter Listenreihenfolge. Unveränderte SHA-256
+  der Fixtures sind Teil jeder Regression; Golden-/SVG-Baselines bleiben gleich.
+- Konfiguration stammt aus tatsächlichen `ROUTING_TOKENS`, `COST_WEIGHTS`
+  und `ROUTING_GATES`, nicht aus abweichenden Kopien. Schema **2.0.0** erhält
+  die harte Infinity-Sperre als JSON-String `"Infinity"`. Unbekannte
+  Adapter-Tokenversion ist null statt erfundener 3; CI liefert echte Version 4.
+- Der Checker beendet unbekannte/unterschiedliche Plan-/Token-/Schema-/
+  Konfigurationsangaben, Aufnahmefehler, nicht messbare Zustände, Messverlust
+  und reine Null-Platzhalter mit Exit 2. A/B allein sind kein Routing-PASS.
+  Bestehende Verschlechterungsassertions und Schwellen bleiben erhalten.
+- Workflow: sechsplanige read-only Matrix, keine selbstgenerierte Referenz,
+  kein Router-Cache, kein Baseline-Schreibjob/-Push und keine zusätzlichen
+  Credentials. `knownPlans`-Diffguard und Evidenz-Upload immer; Mirror synchron.
+
+**Aussagegrenze:** Headless-Referenzpläne mit offengelegten Fallbackmaßen
+192×120 px, ohne gemessene DOM-Handles und ohne Browser-Labelmessung.
+Diagnosezähler sind vereinfachte Geometrieanalysen, **nicht I1–I10** (z. B.
+Port-Bündel-Ausnahmen). Der unveränderte produktive Final-Validator wird
+separat mit tatsächlichem Status/Counts exportiert; kein Fail wird zu Pass
+umetikettiert. Golden Master, `routing:audit`, unabhängige Oracle-/Properties-
+und Browserprüfungen bleiben zusätzlich nötig. R-028 ist für diese deklarierte
+headless Strecke behandelt, keine neue elektrische/Safety-Freigabe.
+
+### 9.2 R-029: gezielte Dependency-Korrektur
+
+Vollständiges `npm audit` vorher **11 Findings (9 moderate, 2 high)**, nach
+kompatiblen Updates **0 Findings / Exit 0**. `package.json` unverändert;
+Lockfile enthält Undici **6.29.1 / 8.14.0**, Zod **4.6.7**, Minimatch
+**11.0.9** über ESLint **10.16.0** / TypeScript-ESLint **8.74.0**.
+Drei neue Versionsratchets waren vor dem Update rot. AI-/Chat-Tests und Build
+sind Teil der Nachprüfung; kein blindes `audit fix`, keine appseitige
+Major-Migration. Advisory-Erreichbarkeit ist nicht mit Exploitierbarkeit
+gleichgesetzt; laufende Triage bleibt nötig.
+
+Die aktualisierte Lint-Toolchain meldete **78** React-Imports als unbenutzt
+oder nur typisiert (automatische JSX-Runtime). Diese Imports wurden mechanisch
+entfernt bzw. in Type-Imports umgewandelt. Keine Lintregel deaktiviert, kein
+Test gelöscht und kein Laufzeit-/Formelcode für das neue Lintverhalten geändert.
+
+### 9.3 Visuelle Korrekturen mit Source-Gegenprobe
+
+1. **Footer:** Cookie-Einstellungen erschienen auch dort, wo Analytics durch
+   die exakte Host-Schranke abgeschaltet war. Der Link folgt jetzt demselben
+   Host-Vertrag mit hydrationsstabilem Server-Snapshot. Auf dem Live-Host
+   `12v-planer.de` bleiben Zustimmung und erreichbarer 44-px-Widerruf erhalten.
+   Browserregression simuliert diesen Host ausschließlich mit dem lokalen
+   Static Export und fängt Google-Anfragen ab; kein echtes Tracking im Test.
+2. **Heizlast-Einstieg:** H1 wieder **„Heizlast-Rechner“**, kurzes Intro vor
+   dem Werkzeug. Der längere Such-/Erklärungstext ist **nicht gelöscht**,
+   sondern sichtbar als H2 und 2-/4-kW-Einordnung **nach** dem Ergebnis.
+   Das SEO-H1-Inventar passt zum sichtbaren H1; JSON-LD/Exportprüfung 42 Seiten
+   ist grün. Keine Berechnungs-/Empfehlungsformeln geändert.
+
+Kontrollierter Gegenlauf mit den vier alten Quelldateien (`Analytics`, Root-
+Layout, Heizlastseite, SEO-Inventar) aus `28e1bd25`, identischen Dependencies
+und derselben Browserumgebung: zwei neue Browserfälle rot, Live-Zustimmung/
+Widerruf weiterhin grün. Danach restaurierter neuer Code: **12/12** über
+vier Projekte. Vorher/Nachher je 375/768/1440 px und hell/dunkel erfasst:
+
+| Geometrie (hell; dunkel gegengeprüft) | 375 px vorher → nachher | 768 px vorher → nachher | 1440 px vorher → nachher |
+| ------------------------------------- | ----------------------- | ----------------------- | ------------------------ |
+| Homepage-Gesamthöhe                   | 5479 → 5435             | 4053 → 4009             | 2731 → 2731              |
+| Impressum-Gesamthöhe                  | 2044 → 2000             | 1552 → 1508             | 1220 → 1220              |
+| Heizlast: erster Kartenbeginn Y       | 539 → 399               | 419 → 379               | 419 → 379                |
+
+Die 44-px-Abweichung ist durch den Footer-Block erklärt. Zusätzliche
+Heizlastinformationen bleiben unterhalb erhalten; die volle Heizlastseite
+muss daher nicht dieselbe Gesamthöhe haben. Kein Screenshot wird bloß an
+neuen Inhalt angepasst.
+
+**Pixel:** **76/76 bestanden**, keine Baseline geändert. Die zunächst noch
+acht roten Design-System-Tablet-Fälle wurden separat isoliert: unveränderter
+Export, lokale Minimal-Fontconfig 768×3621, reguläre System-Fontconfig
+768×3613 und alle acht grün. Gemessen: Fokusbutton 51 → 48,625 px; dadurch
+kein zusätzlicher Umbruch der Regel-ID. Keine Produkt-/CSS-Korrektur und keine
+Chromium-Ursachenvermutung daraus gemacht. Ein früherer Single-Process-
+Versuch mit Browserabbrüchen ist kein App-Regressionsnachweis.
+
+### 9.4 Lighthouse: messbar, Rohberichte erhalten, Font-Swap beseitigt
+
+Lokales scheinbares „Perf 0“ war zunächst ein **null-Score mit
+NO_SCREENSHOTS**, kein gemessener Performancewert 0. Der lokale Single-
+Process-Browserworkaround scheiterte bei kombinierten Audits; regulärer
+Multiprozessbetrieb liefert auswertbare Screenshots. Diese Ursache ist
+**nicht als belegte Ursache des alten Remote-Runs** ausgegeben (dessen
+Rohdownload war nicht auswertbar). Ein Lauf parallel zur Pixelprüfung
+(Perf 72/64/82, hohe TBT) wird nicht als isolierte Budgetmessung genutzt;
+derselbe Stand allein hielt 99/90/100.
+
+Korrekturen: fehlende Scores jetzt **n/a/Messfehler** statt 0; konkrete
+Auditfehler bleiben rot, JSON-Berichte bleiben erhalten und werden im
+Visual-Artefakt immer hochgeladen. CI verwendet explizit den gepinnten
+Playwright-Chromium statt eines wechselnden Runner-Chrome. Keine Audits,
+Schwellen oder Assertions entfernt; normale Chrome-Flags beibehalten.
+
+Der auswertbare Bericht benannte Inter-/Outfit-Font-Swap als CLS-Ursache.
+Die bereits lokal gehosteten Latin-Dateien werden nun zusätzlich zu Mono
+vorgeladen. Kontrollierte Messung mit identischer funktionsfähiger
+Browser-/Fontumgebung und ohne konkurrierende Suite:
+
+| Route       | Perf vorher → nachher | LCP vorher → nachher (ms) | CLS vorher → nachher | A11y / SEO nachher |
+| ----------- | --------------------- | ------------------------- | -------------------- | ------------------ |
+| Ladebooster | 100 → 100             | 1516 → 1514               | 0 → 0                | 100 / 100          |
+| Homepage    | 98 → 99               | 1210 → 1210               | 0,073624 → 0         | 100 / 100          |
+| Impressum   | 99 → 99               | 1055 → 1066               | 0,000289 → 0         | 100 / 100          |
+
+**Alle unveränderten Budgets eingehalten / Exit 0.** Raw JSON und Screenshots
+bleiben gemäß Repo-Konvention unter ignoriertem `test-results/`; Browser-
+Binaries, native Hilfsbibliotheken und große Testartefakte werden nicht
+committet. Kein Realgeräte-/Safari-/Firefox-Nachweis behauptet.
+
+### 9.5 Vollständige Nachprüfung und tatsächlicher Folge-SHA
+
+<!-- AUDIT-FOLLOWUP-LOCAL-BEGIN -->
+
+| Frischer lokaler Nachweis                             | Tatsächliches Ergebnis                                                                                                                  |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm ci` und vollständiges `npm audit --json`         | reproduzierbar installiert; **0 Findings**, alle Schweregrade 0                                                                         |
+| `SCALE_250=1 npm run check`                           | **Exit 0**, Lint/Format/beide Typechecks und Coverage; **4.443 Tests / 330 Dateien**, kein Skip                                         |
+| Vier explizit aus Coverage ausgelagerte M-13-Suites   | **66/66 / 4 Dateien** (Oracle 19, Properties 10, Fuzz 11, Failure-Records 26); zusammen mit Check **4.509 Tests / 334 Dateien**         |
+| `lib/**`-Coverage (ohne deklarierte Ausnahmen)        | Lines **97,34 %**, Branches **88,78 %**, Functions **97,20 %**, Statements **95,40 %**; Schwellen unverändert                           |
+| Golden Master / SVG-Regression / G4+G6 / Differential | **13 / 68 / 30 / 55** bestanden, eingefrorene Dateien unverändert                                                                       |
+| `routing:audit`                                       | sechs Pläne, **I1–I7/hart/orth/overlap/fallback = 0**, deterministisch                                                                  |
+| `perf:edge-routing` isoliert                          | N36/E134 Render **1,75 ms** (p90 2,00) ≤16; Live **191,01 ms** (p90 203,58) ≤300, Streuung **1,07** ≤2; 16-ms-Live-Ziel weiterhin offen |
+| Domain-/Lane-Proben, Replay, Prozessdeterminismus     | beide Proben Exit 0; **5/5** Failure-Replays erwartungsgemäß, **3/3** Prozess-/Reihenfolgevergleiche identisch                          |
+| Echte Diagnostic-/Viewer-/Export-Integration          | **133 Tests / 11 Dateien**; Sechsplan-CLI, JSON-Konfiguration, negative Checkerfälle und unveränderte Fixture-Hashes                    |
+| Neuer Cookie-/Heizlast-Browserpfad                    | **12/12**, Gegenprobe alte Quellen **2 rot / 1 grün** im Desktop-Projekt                                                                |
+| Vollständiger Pixelvergleich am finalen Static Export | **76/76**; kein PNG/Schwellwert geändert                                                                                                |
+| Build / SEO / Lighthouse                              | **42 Seiten**, Exportprüfung grün; Performance **100/99/99**, A11y/SEO je100, CLS je0, alle Budgets eingehalten                         |
+
+**Lokale Voll-Browsermatrix nicht als pauschal grün ausgegeben:** Der über
+816 Fälle gesammelte Lauf erreichte das 30-Minuten-Werkzeuglimit. Er wurde
+kontrolliert beendet: **365 passed, 3 failed, 2 interrupted, 214 bestehend
+bedingt skipped, 232 nicht ausgeführt**. Die drei roten Fälle (Druckbericht,
+Projektdatei-Reload, zehnfaches Panelumschalten) bestanden direkt danach
+**3/3 isoliert mit einem Worker**; es wurde nichts an ihren Assertions oder
+am Produkt dafür geändert. Das belegt noch keine Ursache der ersten Fehler
+und wird nicht zum vollständig bestandenen Gesamtlauf umetikettiert.
+Die übrigen 234 Fälle einschließlich der zwei unterbrochenen werden ohne
+Teständerung per expliziter Testliste fortgesetzt; abschließender Stand und
+die gesamte frische CI-Matrix werden im verlinkten SHA-Nachtrag festgehalten.
+
+<!-- AUDIT-FOLLOWUP-LOCAL-END -->
+
+Der **exakte Folge-Commit**, der abgeschlossene Pre-Push-Check auf diesem SHA,
+die tatsächlichen CI-Run-Links und die Einzelresultate einschließlich der
+nicht blockierenden Visual-/Lighthouse-Schritte werden im
+[Verifikationsnachtrag #618](https://github.com/CAZE7/Camp/pull/618#issuecomment-7246007053)
+zugeordnet. Ohne tatsächliches Einzelresultat wird kein Remote-Grün aus
+dem übergeordneten Workflowstatus abgeleitet. Dieser Verweis verhindert,
+dass ein selbstreferenzieller Berichtshash oder alte Runs als aktueller
+Prüfstand ausgegeben werden.
+
+### 9.6 Verbleibende Freigaben
+
+- **R-026:** Keine Übernahme der ungeprüften Serienrechnung aus #609.
+  Bestehende Guard-Korrektur ist Software, **kein** unabhängiger Fachnachweis.
+- **R-027:** Keine Herabstufung von `fuse-offset-missing`. Fachliche
+  S-03/S-3-Regelpriorität und zwei Safety-Reviews bleiben offen.
+- Repo-Admin muss Required Checks/Branch Protection bestätigen; ein API-403
+  beweist nicht, dass Schutz fehlt. Keine Administrationssperre umgangen.
+- R-028/R-029 sind im deklarierten Softwareumfang behandelt; laufende
+  Dependency-Triage, fehlende historische Diagnosephasen, DOM-/Realgeräte-
+  Grenzen und andere offene Modell-/Produktrisiken bleiben explizit.
+
+**Empfehlung nach Nachbesserung:** den eigenen #618 separat reviewen; #609
+nicht unverändert mergen. Auch vollständig grüne Softwaregates ersetzen die
+unabhängigen elektrischen/Safety-Freigaben nicht. Draft bleibt bis zu den
+notwendigen Entscheidungen bestehen. Kein Merge ohne ausdrückliche Erlaubnis.

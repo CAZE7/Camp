@@ -145,6 +145,36 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
+  it('Routing-Diagnostic vergleicht alle sechs eingefrorenen Pläne ohne Cache-/Schreibpfad', () => {
+    const workflow = readWorkflow('routing-diagnostic.yml');
+    const source = rawWorkflowCode('routing-diagnostic.yml');
+    expect(workflow.jobs).not.toHaveProperty('update-golden-master');
+    expect(source).not.toMatch(/git (push|commit)|continue-on-error:\s*true|actions\/cache@/);
+    const job = workflow.jobs['regression-check'] as Job & { strategy?: { matrix?: { plan?: string[] } } };
+    expect(job.strategy?.matrix?.plan).toEqual(['simple', 'camper', 'solar', 'inverter', 'acdc', 'complex']);
+    const runs = (job.steps ?? []).map((step) => step.run ?? '').join('\n');
+    for (const script of ['diagnostic:generate-golden-master', 'diagnostic:run']) {
+      expect(runs).toContain(`npm run ${script} -- --plan=\"\${{ matrix.plan }}\"`);
+    }
+    expect(runs).toContain('npx tsx scripts/ci/diagnostic-regression-check.ts');
+    expect(runs).toContain('git diff --exit-code -- knownPlans');
+    expect(allSteps(workflow).find((step) => step.uses?.startsWith('actions/upload-artifact'))?.if).toBe(
+      'always()'
+    );
+    for (const event of ['pull_request', 'push']) {
+      const trigger = workflow.on?.[event] as { paths?: string[] };
+      for (const path of [
+        'scripts/ci/**',
+        'scripts/goldenmaster/**',
+        'knownPlans/**',
+        'package-lock.json',
+        '.github/workflows/routing-diagnostic.yml',
+      ]) {
+        expect(trigger.paths, `${event}: ${path}`).toContain(path);
+      }
+    }
+  });
+
   it('M-13 Routing-Verifikation läuft nur auf Pull Requests', () => {
     const quality = readWorkflow('quality.yml');
     const m13 = allSteps(quality).find((step) => step.name === 'M-13 Produktivrouter-Verifikation (PR-only)');
@@ -196,6 +226,16 @@ describe('GitHub-Actions-Workflows', () => {
     expect(runs.some((run) => run.includes('npm run perf:edge-routing'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run build'))).toBe(true);
     expect(runs.some((run) => run.includes('npm ci'))).toBe(true);
+  });
+
+  it('Lighthouse nutzt denselben gepinnten Browser wie E2E und bewahrt Rohberichte auf', () => {
+    const steps = allSteps(readWorkflow('quality.yml'));
+    const lighthouse = steps.find((step) => step.name === 'Lighthouse-Budget (M11-5, Berichtsgate)');
+    expect(lighthouse?.run).toContain("require('playwright').chromium.executablePath()");
+    expect(lighthouse?.run).toContain('CHROME_PATH=');
+    const evidence = steps.find((step) => step.name === 'Diff-Artefakt für die Bewertung');
+    expect(evidence?.if).toBe('always()');
+    expect(evidence?.with?.path).toContain('test-results');
   });
 
   it('quality.yml ist als wiederverwendbarer Workflow aufrufbar', () => {

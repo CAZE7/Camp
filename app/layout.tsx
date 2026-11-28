@@ -3,6 +3,8 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/outfit';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
+import interLatinUrl from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2';
+import outfitLatinUrl from '@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2';
 import mono400LatinUrl from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2';
 import mono500LatinUrl from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2';
 import type { Metadata, Viewport } from 'next';
@@ -111,6 +113,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteDescriptionJsonLd() }} />
+        {/* Lighthouse ordnet den Layoutsprung im Homepage-Einstieg dem späten
+            Inter-/Outfit-Download zu. Dieselben lokalen Fontdateien früh laden,
+            ohne Schriftbild, Inhalt oder Messbudgets zu ändern. */}
+        <link rel="preload" as="font" type="font/woff2" href={interLatinUrl} crossOrigin="anonymous" />
+        <link rel="preload" as="font" type="font/woff2" href={outfitLatinUrl} crossOrigin="anonymous" />
         {/* Vorladen der lateinischen Schnitte der Werteschrift: ohne Preload
             beginnt ihr Download erst nach dem CSS-Parsen, und der Austausch der
             Ersatzschrift gegen IBM Plex Mono bricht denselben Text eine Zeile

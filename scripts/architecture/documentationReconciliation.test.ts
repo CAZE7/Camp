@@ -83,6 +83,30 @@ describe('PR-609 — Dokumentation und ausführbare Nachweise bleiben konsistent
     expect(read('.github/workflows/quality.yml')).toContain('run: npm run perf:edge-routing');
   });
 
+  it('R-028 beschreibt die echte sechsplanige Messstrecke und keine weiterhin aktiven Platzhalter', () => {
+    const row = read(riskPath)
+      .split('\n')
+      .find((line) => line.startsWith('| R-028 |'));
+    expect(row).toContain('Behandelt');
+    expect(row).toContain('headless');
+    expect(row).not.toContain('Runner bleibt Platzhalter');
+    const doc = read('docs/ai/ROUTING-DIAGNOSTIC.md');
+    expect(doc).toContain('knownPlans');
+    expect(doc).toContain('2.0.0');
+    expect(doc).toContain('keine historischen A–D');
+    expect(doc).not.toContain('erzeugen derzeit nur Platzhalter');
+  });
+
+  it('R-029 hält Advisory-Schließung und verbleibende laufende Triage auseinander', () => {
+    const row = read(riskPath)
+      .split('\n')
+      .find((line) => line.startsWith('| R-029 |'));
+    expect(row).toContain('Behandelt');
+    expect(row).toContain('0 Findings');
+    expect(row).toContain('laufend');
+    expect(row).not.toContain('Offen: Advisory-Befund');
+  });
+
   it('S-03/S-3-Konflikt wird nicht als vollständig erfüllte Sicherheitsgarantie ausgegeben', () => {
     const safety = read(safetyPath);
     for (const id of ['CL-004', 'CL-014']) {

@@ -350,10 +350,13 @@ jobs:
       # perf:lighthouse` dagegen ein hartes Gate.
       - name: Lighthouse-Budget (M11-5, Berichtsgate)
         if: always()
-        run: npm run perf:lighthouse
+        # Derselbe Browserstand wie die Pixel-/E2E-Läufe, nicht der wechselnde
+        # vorinstallierte Google-Chrome-Stand des Ubuntu-Runner-Images.
+        run: |
+          CHROME_PATH="$(node -e "console.log(require('playwright').chromium.executablePath())")" npm run perf:lighthouse
 
       - name: Diff-Artefakt für die Bewertung
-        if: ${{ failure() }}
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: visual-diff
