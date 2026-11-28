@@ -34,10 +34,11 @@ seine damaligen Grenzen (einschließlich der damals roten Visual-/Lighthouse-
 und Platzhalterstrecke). Diese Ergebnisse werden nicht rückwirkend grün
 umgeschrieben. **§9 dokumentiert die danach beauftragte Nachbesserung**:
 echte Diagnostic-Producer, Dependencies sowie regressionstestgestützte
-UI-/Messbarkeitskorrekturen. Der unveränderliche
+UI-/Messbarkeitskorrekturen. Der
 [Verifikationsnachtrag im eigenen PR #618](https://github.com/CAZE7/Camp/pull/618#issuecomment-7246007053)
-ordnet den Folge-Commit den tatsächlich gestarteten CI-Runs und einzelnen
-Jobs/Schritten zu. Frühere Run-Ergebnisse gelten nicht automatisch für ihn.
+ordnet die unveränderlichen Commit-SHAs den tatsächlich gestarteten CI-Runs und
+einzelnen Jobs/Schritten zu. Frühere Run-Ergebnisse gelten nicht automatisch
+für den Folge-Commit.
 
 ## 1. Ergebnis und Abgrenzung
 
@@ -610,20 +611,48 @@ Projektdatei-Reload, zehnfaches Panelumschalten) bestanden direkt danach
 **3/3 isoliert mit einem Worker**; es wurde nichts an ihren Assertions oder
 am Produkt dafür geändert. Das belegt noch keine Ursache der ersten Fehler
 und wird nicht zum vollständig bestandenen Gesamtlauf umetikettiert.
-Die übrigen 234 Fälle einschließlich der zwei unterbrochenen werden ohne
-Teständerung per expliziter Testliste fortgesetzt; abschließender Stand und
-die gesamte frische CI-Matrix werden im verlinkten SHA-Nachtrag festgehalten.
+Die übrigen 234 Fälle einschließlich der zwei unterbrochenen wurden ohne
+Teständerung per expliziter Testliste abgeschlossen: **168 passed / 66
+bestehende bedingte Skips**. Die disjunkten Falllisten sind vollständig
+abgeglichen: **536 eindeutige Fälle erfolgreich / 280 vorhandene bedingte
+Skips / kein nicht ausgeführter Fall**. Diese zusammengeführte lokale Abdeckung
+ist ausdrücklich **kein einzelner fehlerfreier Gesamtlauf**. Der nachfolgende
+GitHub-Lauf ist ein zusätzlicher, eigenständiger Nachweis auf demselben Code.
 
 <!-- AUDIT-FOLLOWUP-LOCAL-END -->
 
-Der **exakte Folge-Commit**, der abgeschlossene Pre-Push-Check auf diesem SHA,
-die tatsächlichen CI-Run-Links und die Einzelresultate einschließlich der
-nicht blockierenden Visual-/Lighthouse-Schritte werden im
+**Ausführbarer Folge-Commit:** `a044a1dcecb7ccfdda6b92740a302d93d55176ae`.
+Der unveränderte Pre-Push-Hook bestand auf diesem SHA mit `SCALE_250=1`
+das vollständige `npm run check` (**4.443 / 330**, kein Skip), bevor genau
+dieser Branch gepusht wurde. Danach wurden beide frischen GitHub-Workflows
+für **genau diesen Head** tatsächlich abgeschlossen:
+
+| Workflow / Job / Schritt                                                                                 | Tatsächliches Remote-Ergebnis                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [CI 46197065017](https://github.com/CAZE7/Camp/actions/runs/46197065017)                                 | **completed / success**; alle vier Jobs einzeln success                                                                                                                                               |
+| [Quality 141140561162](https://github.com/CAZE7/Camp/actions/runs/46197065017/job/141140561162)          | Lint, Format, beide Typechecks, Coverage, Architektur-/Safety-/Routing-/Perf-Gates und Static Export **success**; M-13 inklusive Autark-Browser **1 passed**; a11y **52 passed / 4 vorhandene Skips** |
+| [Requirements 141140561433](https://github.com/CAZE7/Camp/actions/runs/46197065017/job/141140561433)     | **success**, Konsistenzprüfung bestanden; Warnungen sind keine Fachfreigabe                                                                                                                           |
+| [Funktionales E2E 141140561330](https://github.com/CAZE7/Camp/actions/runs/46197065017/job/141140561330) | **460 passed / 280 vorhandene bedingte Skips**, keine fehlgeschlagenen oder als flaky ausgewiesenen Fälle                                                                                             |
+| [Visual 141140561370](https://github.com/CAZE7/Camp/actions/runs/46197065017/job/141140561370)           | Pixel-Schritt **76 passed**; Lighthouse-Budget-Schritt **success**; Evidenz-Upload **success**                                                                                                        |
+| [Diagnostic 46197065042](https://github.com/CAZE7/Camp/actions/runs/46197065042)                         | **6/6 Matrixjobs success**: simple, camper, solar, inverter, acdc, complex; jeweils eingefrorene Referenz, echte A–E-Aufnahme, Vergleich, unveränderte Fixtures und Upload **success**                |
+
+Der Visual-Job ist nach unveränderter Policy weiterhin nicht blockierend,
+ist diesmal jedoch **selbst erfolgreich**, ebenso sein Lighthouse-Schritt.
+Es wird nicht nur aus dem Gesamtworkflowstatus Grün abgeleitet. Die
+numerischen Lighthouse-Scores oben sind die **lokalen isolierten Messungen**;
+der Remote-Rohlogdownload war mit EOF nicht auswertbar, deshalb werden keine
+unbekannten Remote-Scores ergänzt. Die Remote-Einzelresultate und
+Browserzahlen stammen aus tatsächlichen Job-/Step-Abfragen und Annotations.
+`visual-diff` sowie sechs planweise Diagnostic-Artefakte wurden hochgeladen.
+Die vorhandene Node-20-Action-Runtime-Abkündigungswarnung bleibt sichtbar;
+gepinnte Action-SHAs und die App-Node-Version wurden dafür nicht still geändert.
+
+Der zusätzliche reine Berichtsnachtrag ändert keine Produktiv-/Testlogik.
+Seine **eigene abschließende Dokumentations-SHA**, ihr Pre-Push-Check und ihre
+neu gestarteten CI-Runs werden zusätzlich im
 [Verifikationsnachtrag #618](https://github.com/CAZE7/Camp/pull/618#issuecomment-7246007053)
-zugeordnet. Ohne tatsächliches Einzelresultat wird kein Remote-Grün aus
-dem übergeordneten Workflowstatus abgeleitet. Dieser Verweis verhindert,
-dass ein selbstreferenzieller Berichtshash oder alte Runs als aktueller
-Prüfstand ausgegeben werden.
+zugeordnet. So wird weder ein selbstreferenzieller Berichtshash erfunden noch
+der Softwarelauf als ein anderer Head ausgegeben.
 
 ### 9.6 Verbleibende Freigaben
 
