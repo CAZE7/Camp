@@ -42,15 +42,19 @@ test('Autark-Vorlage bleibt nach „Automatisch verbinden“ innerhalb des sicht
   await showCanvas(page);
 
   // React Flow renders and measures the actual template nodes in the browser.
+  // Seit Spec §16.3 lädt `applyTemplate` die Vorlage bereits automatisch
+  // verbunden (> 15 Kanten statt 0 Rohkanten); `autoWire` muss darauf
+  // idempotent laufen (exakt derselbe Kantenbestand).
   await expect
     .poll(async () => page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)').count())
     .toBeGreaterThan(10);
+  await expect.poll(async () => edgeCount(page)).toBeGreaterThan(15);
   const templateEdgeCount = await edgeCount(page);
 
   await autoWire(page);
   await expect
-    .poll(async () => edgeCount(page), { message: 'Auto-Wire added no electrical connections' })
-    .toBeGreaterThan(templateEdgeCount);
+    .poll(async () => edgeCount(page), { message: 'Auto-Wire must be idempotent on pre-wired template' })
+    .toBe(templateEdgeCount);
 
   const checkEntry = page.getByRole('button', { name: /Planungsprüfung öffnen/ });
   await expect(checkEntry).toBeVisible();

@@ -1,5 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addComponent, autoWire, edgeCount, nodeCount, openPlanner, showCanvas } from './helpers';
+import {
+  addComponent,
+  autoWire,
+  edgeCount,
+  nodeCount,
+  openPlanner,
+  showCanvas,
+  sidebarItem,
+} from './helpers';
 
 /**
  * React Flow platziert das 60-px-Touchziel außerhalb der Karte, damit es nicht
@@ -45,16 +53,33 @@ test.describe('Touch-Bedienung', () => {
     expect(await nodeCount(page)).toBe(1);
   });
 
-  test('die Bottom-Tabs wechseln zwischen den Bereichen', async ({ page }) => {
+  test('die vier Ansichten wechseln und öffnen Katalog und Eigenschaften', async ({ page }) => {
     await openPlanner(page);
 
-    await page.getByTestId('nav-tab-sidebar').tap();
+    // Startansicht ist Bauteile; der leere Plan zeigt „Batterie hinzufügen“
+    // (`phone-add-battery`), ein gefüllter Plan „Hinzufügen“ (`phone-add`).
+    await page.getByTestId('nav-tab-bauteile').tap();
+    const emptyAdd = page.getByTestId('phone-add-battery');
+    if (await emptyAdd.isVisible()) {
+      await emptyAdd.tap();
+    } else {
+      await page.getByTestId('phone-add').tap();
+    }
     await expect(page.getByTestId('sidebar')).toBeVisible();
 
-    await page.getByTestId('nav-tab-electric').tap();
+    // Kachel antippen legt ein Bauteil an und wählt es aus (Spec §6.1).
+    await sidebarItem(page, 'battery').tap();
+    expect(await nodeCount(page)).toBe(1);
+
+    // Fußziel schließt die Ebene und wechselt zur Fläche (Spec §7).
+    await page.getByTestId('nav-tab-schaltplan').tap();
     await expect(page.getByTestId('planner-canvas-column')).toBeVisible();
 
-    await page.getByTestId('nav-tab-inspector').tap();
+    // Karte antippen wählt sie aus; danach öffnet der Knopf der Werkzeugzone
+    // die Eigenschaften (Spec §6.2 / §7).
+    await page.locator('.react-flow__node-battery').first().tap();
+    await expect(page.getByTestId('phone-open-detail')).toBeEnabled();
+    await page.getByTestId('phone-open-detail').tap();
     await expect(page.getByTestId('inspector-panel')).toBeVisible();
   });
 

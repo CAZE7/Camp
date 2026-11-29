@@ -78,7 +78,10 @@ export function OnboardingWizard() {
   const hasOwnPlan = () => {
     const state = usePlannerStore.getState();
     if (state.waterNodes.length > 0) return true;
-    return state.nodes.length > 0 && !isStarterPlan(state.nodes, state.edges);
+    return (
+      state.nodes.length > 0 &&
+      !isStarterPlan(state.nodes, state.edges, { layoutPending: state.templateStructurePending })
+    );
   };
 
   const startEmpty = async () => {

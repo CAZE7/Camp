@@ -56,12 +56,21 @@ test.describe('Frischstart: Beispielplan', () => {
     expect(canvasText).not.toMatch(/Sicherung:\s*0(?!\d)/);
     expect(canvasText).toMatch(/Sicherung:\s*[1-9]\d*\s*A/);
 
-    await page.getByRole('button', { name: /Planungsprüfung öffnen/ }).click();
-    const warnings = page.getByRole('dialog', { name: 'Planungsprüfung' });
-    await expect(warnings).toBeVisible();
-    const warningText = await warnings.innerText();
-    expect(warningText).not.toMatch(/I_[bnz2]|AMP-\d{3}|\(In\s*[≤≥]/);
-    await warnings.getByRole('button', { name: 'Prüfhinweise schließen' }).click();
+    const checkTab = page.getByTestId('nav-tab-pruefung');
+    if (await checkTab.isVisible()) {
+      await checkTab.click();
+      const phoneView = page.getByTestId('planner-phone-view');
+      await expect(phoneView).toHaveAttribute('data-phone-view', 'pruefung');
+      const warningText = await phoneView.innerText();
+      expect(warningText).not.toMatch(/I_[bnz2]|AMP-\d{3}|\(In\s*[≤≥]/);
+    } else {
+      await page.getByRole('button', { name: /Planungsprüfung öffnen/ }).click();
+      const warnings = page.getByRole('dialog', { name: 'Planungsprüfung' });
+      await expect(warnings).toBeVisible();
+      const warningText = await warnings.innerText();
+      expect(warningText).not.toMatch(/I_[bnz2]|AMP-\d{3}|\(In\s*[≤≥]/);
+      await warnings.getByRole('button', { name: 'Prüfhinweise schließen' }).click();
+    }
 
     await page.getByTestId('verification-seal-toggle').click();
     const panel = page.getByTestId('verification-seal-panel');
@@ -82,13 +91,15 @@ test.describe('Frischstart: Beispielplan', () => {
 test.describe('Frischstart: Handy-Hochformat', () => {
   test.use({ viewport: { width: 393, height: 852 } });
 
-  test('Undo-Leiste überdeckt die Übersicht nicht', async ({ page }) => {
+  test('Rückgängig überdeckt die Übersicht nicht', async ({ page }) => {
     await openFreshExample(page);
+    // Die Werkzeugzone steht nur in der Ansicht „Schaltplan“ (Spec §6.2).
+    await page.getByTestId('nav-tab-schaltplan').click();
     await expect(page.getByTestId('mobile-overview')).toHaveCount(1);
     const overview = page.getByTestId('mobile-overview');
     const undo = page.getByTestId('mobile-undo');
     await expect(overview).toBeVisible();
-    await expect(overview).toHaveAccessibleName(/Planübersicht/);
+    await expect(overview).toHaveAccessibleName(/Übersicht/);
     await expect(overview).toContainText('Übersicht');
 
     const overviewBox = await overview.boundingBox();

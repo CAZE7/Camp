@@ -94,14 +94,21 @@ async function verifyPresentationInteractions(page: Page): Promise<void> {
     await expect(status).toBeVisible();
     await page.keyboard.press('Escape');
   }
+  await showCanvas(page);
   await waitForRoutingTraceToSettle(page);
 
   const beforePresentation = await routeResultCount(page);
   expect(beforePresentation).toBeGreaterThan(0);
 
+  const phoneDisplayToggle = page.getByTestId('phone-display-toggle');
   const displayOptions = page.getByTestId('canvas-display-options');
-  const hasCompactDisplayOptions = await displayOptions.isVisible();
-  if (hasCompactDisplayOptions) await displayOptions.click();
+  const hasPhoneDisplayToggle = await phoneDisplayToggle.isVisible();
+  const hasCompactDisplayOptions = !hasPhoneDisplayToggle && (await displayOptions.isVisible());
+  if (hasPhoneDisplayToggle) {
+    await phoneDisplayToggle.click();
+  } else if (hasCompactDisplayOptions) {
+    await displayOptions.click();
+  }
   const backboneToggle = page.getByRole('button', { name: 'Hauptstromkreis' });
   await expect(backboneToggle).toBeVisible();
 
@@ -132,7 +139,10 @@ async function verifyPresentationInteractions(page: Page): Promise<void> {
   // them before selecting a node so the click cannot hit an overlapping
   // detail-level button instead of the node.
   // B-22: Eine Auswahl schließt das Popover bereits; nur schließen, falls offen.
-  if (hasCompactDisplayOptions && (await displayOptions.getAttribute('aria-expanded')) === 'true') {
+  if (hasPhoneDisplayToggle && (await phoneDisplayToggle.getAttribute('aria-expanded')) === 'true') {
+    await phoneDisplayToggle.click();
+    await expect(phoneDisplayToggle).toHaveAttribute('aria-expanded', 'false');
+  } else if (hasCompactDisplayOptions && (await displayOptions.getAttribute('aria-expanded')) === 'true') {
     await page.getByRole('button', { name: 'Ansichtsoptionen schließen' }).click();
     await expect(displayOptions).toHaveAttribute('aria-expanded', 'false');
   }

@@ -1,6 +1,8 @@
 import { type Node, type Edge } from '@xyflow/react';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
+import { getNodeLayoutSize } from './utils/layout';
+import { performAutoWiring } from '../../lib/autoWire';
 
 /**
  * Konventioneller Auslösestrom der in den Vorlagen verwendeten 40-A-MIDI-
@@ -814,6 +816,95 @@ function starterPlanFingerprint(): string {
 }
 
 /**
+ * Der Starter sieht seit dem Auftrag „Vorlagen wie nach Automatisch verbinden“
+ * nicht mehr wie `TEMPLATE_KASTENWAGEN` aus, sondern wie dessen Rohgraph nach
+ * AutoWire **und** ELK-Struktur. Diese Karte wird nicht von Hand gepflegt: Das
+ * Layout rechnet mit gemessenen Kartenmaßen (`nodeHeight`/`nodeWidth` aus der
+ * Render-Geometrie) und genau den Maßen, die `applyAdvancedLayout` im Browser
+ * bekommt, wenn der Plan zum ersten Mal sichtbar wird. Die Berechnung ist
+ * deterministisch (kein Zufall, keine Zeit), deshalb ist der Fingerprint-Text
+ * über Aufrufe hinweg stabil.
+ *
+ * Erst nach dieser Struktur gilt ein Plan als „unveränderter Starter“; ein
+ * Zwischenstand während der Messung darf nicht als Starter zählen (sonst
+ * würde ein Benutzerplan ohne Rückfrage ersetzt).
+ */
+function topologyAndDataFingerprint(
+  nodes: readonly {
+    id: string;
+    type?: string;
+    data?: unknown;
+  }[],
+  edges: readonly {
+    id: string;
+    source?: string;
+    target?: string;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+    data?: unknown;
+  }[]
+): string {
+  const normNodes = [...nodes]
+    .map((node) => {
+      const rawData =
+        node.data && typeof node.data === 'object' ? { ...(node.data as Record<string, unknown>) } : {};
+      delete rawData.designator;
+      return {
+        id: node.id,
+        type: node.type ?? null,
+        data: canonicalizeValue(rawData),
+      };
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  const normEdges = [...edges]
+    .map((edge) => ({
+      id: edge.id,
+      source: edge.source ?? '',
+      target: edge.target ?? '',
+      sourceHandle: edge.sourceHandle ?? null,
+      targetHandle: edge.targetHandle ?? null,
+      data: canonicalizeValue(
+        edge.data && typeof edge.data === 'object' ? (edge.data as Record<string, unknown>) : {}
+      ),
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  return JSON.stringify({ nodes: normNodes, edges: normEdges });
+}
+
+type StarterStructuredPlan = { nodes: Node[]; edges: Edge<CableEdgeData>[] };
+let cachedStarterWired: StarterStructuredPlan | null = null;
+let cachedStarterStructured: StarterStructuredPlan | null = null;
+
+function getStarterWiredPlan(): StarterStructuredPlan {
+  if (!cachedStarterWired) {
+    const wired = performAutoWiring(TEMPLATE_KASTENWAGEN.nodes, TEMPLATE_KASTENWAGEN.edges);
+    cachedStarterWired = wired ? { nodes: wired.nodes, edges: wired.edges } : TEMPLATE_KASTENWAGEN;
+  }
+  return cachedStarterWired;
+}
+
+/**
+ * Erzeugt den strukturierten Starter-Graphen: derselbe Pfad wie
+ * `applyTemplate` im Store (performAutoWiring) plus ELK/Dagre-Layout mit den
+ * gemessenen Ersatzmaßen. Exportiert, damit Tests und der E2E-Vertrag dieselbe
+ * Funktion benutzen statt einer zweiten Kopie der Logik.
+ */
+export async function buildStructuredStarterPlan(): Promise<StarterStructuredPlan> {
+  if (cachedStarterStructured) return cachedStarterStructured;
+  const { applyAdvancedLayout } = await import('../../lib/planner/routingV2Adapter');
+  const source = getStarterWiredPlan();
+  const sized = source.nodes.map((node) => {
+    const size = getNodeLayoutSize(node);
+    return { ...node, measured: { width: size.width, height: size.height } };
+  });
+  const layout = await applyAdvancedLayout(sized, source.edges, 'LR');
+  cachedStarterStructured = { nodes: layout.nodes, edges: layout.edges };
+  return cachedStarterStructured;
+}
+
+/**
  * Ist der aktuelle Plan noch das unveränderte Beispiel-Setup? Dann ist er
  * kein eigener Plan: Ersetzen oder Leeren braucht keine Rückfrage. Sobald ein
  * Wert, eine Position oder eine Leitung geändert wurde (z. B. Batterie auf
@@ -833,9 +924,112 @@ export function isStarterPlan(
     sourceHandle?: string | null;
     targetHandle?: string | null;
     data?: unknown;
+  }[],
+  options?: { layoutPending?: boolean }
+): boolean {
+  // Drei gültige Stände desselben unveränderten Beispiels:
+  // 1) Rohvorlage (vor AutoWire, z. B. `restoreFirstVisit` oder Unit-Tests),
+  // 2) AutoWire-Stand direkt aus `applyTemplate` (Solange `templateStructurePending`
+  //    oder ELK mit echten Browser-DOM-Maßen `measured` gelaufen ist — die
+  //    DOM-Höhen im Browser weichen leicht von den statischen Schätzmaßen ab,
+  //    sodass ELK leicht andere x/y-Koordinaten vergibt, solange Topologie und
+  //    Daten exakt dem verdrahteten Starter entsprechen und die Positionen nicht
+  //    manuell vom Rohstand verschoben wurden).
+  if (isRawStarterPlan(nodes, edges)) return true;
+  if (nodes.length !== TEMPLATE_KASTENWAGEN.nodes.length) return false;
+  const wired = getStarterWiredPlan();
+  if (nodes.length !== wired.nodes.length || edges.length !== wired.edges.length) return false;
+  if (planFingerprint(nodes, edges) === wiredFingerprint(wired)) {
+    return options?.layoutPending !== false;
+  }
+  const structured = cachedStarterStructured;
+  if (structured && planFingerprint(nodes, edges) === structuredFingerprint(structured)) {
+    return true;
+  }
+  return isBrowserStructuredStarter(nodes, edges, wired);
+}
+
+function isBrowserStructuredStarter(
+  nodes: readonly { id: string; type?: string; position?: { x: number; y: number }; data?: unknown }[],
+  edges: readonly {
+    id: string;
+    source?: string;
+    target?: string;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+    data?: unknown;
+  }[],
+  wired: StarterStructuredPlan
+): boolean {
+  if (topologyAndDataFingerprint(nodes, edges) !== wiredTopologyFingerprint(wired)) return false;
+  // Rohpositionen vor ELK wurden oben bereits gegen `wiredFingerprint` geprüft
+  // (ein einzelner verschobener Rohknoten ohne ELK-Lauf fällt dort durch).
+  // Nach dem Browser-ELK-Lauf unterscheiden sich nahezu alle Knotenpositionen
+  // von der Rohvorlage, weil ELK das LR-Spaltenlayout aufbaut.
+  const rawById = new Map(wired.nodes.map((node) => [node.id, node.position]));
+  let movedFromRaw = 0;
+  for (const node of nodes) {
+    const rawPos = rawById.get(node.id);
+    if (!rawPos || !node.position) continue;
+    if (Math.abs(node.position.x - rawPos.x) > 1 || Math.abs(node.position.y - rawPos.y) > 1) {
+      movedFromRaw += 1;
+    }
+  }
+  return movedFromRaw >= Math.ceil(nodes.length / 2);
+}
+
+function isRawStarterPlan(
+  nodes: readonly { id: string; type?: string; position?: { x: number; y: number }; data?: unknown }[],
+  edges: readonly {
+    id: string;
+    source?: string;
+    target?: string;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+    data?: unknown;
   }[]
 ): boolean {
   const starter = TEMPLATE_KASTENWAGEN;
   if (nodes.length !== starter.nodes.length || edges.length !== starter.edges.length) return false;
   return planFingerprint(nodes, edges) === starterPlanFingerprint();
+}
+
+let cachedWiredFingerprint: string | null = null;
+function wiredFingerprint(plan: StarterStructuredPlan): string {
+  if (cachedWiredFingerprint === null) {
+    cachedWiredFingerprint = planFingerprint(plan.nodes, plan.edges);
+  }
+  return cachedWiredFingerprint;
+}
+
+let cachedWiredTopologyFingerprint: string | null = null;
+function wiredTopologyFingerprint(plan: StarterStructuredPlan): string {
+  if (cachedWiredTopologyFingerprint === null) {
+    cachedWiredTopologyFingerprint = topologyAndDataFingerprint(plan.nodes, plan.edges);
+  }
+  return cachedWiredTopologyFingerprint;
+}
+
+let cachedStructuredFingerprint: string | null = null;
+function structuredFingerprint(plan: StarterStructuredPlan): string {
+  if (cachedStructuredFingerprint === null) {
+    cachedStructuredFingerprint = planFingerprint(plan.nodes, plan.edges);
+  }
+  return cachedStructuredFingerprint;
+}
+
+/**
+ * Wärmt den strukturierten Starter-Fingerprint vor, sobald der Planer läuft.
+ * `isStarterPlan` bleibt synchron (viele Aufrufer lesen es im Render); dieser
+ * Aufruf füllt den Cache im Hintergrund, damit die erste Prüfung im
+ * Einstiegs-Hook bereits den strukturierten Stand kennt.
+ */
+export async function primeStarterPlanFingerprint(): Promise<void> {
+  try {
+    const plan = await buildStructuredStarterPlan();
+    structuredFingerprint(plan);
+  } catch {
+    // Kein Layout möglich (z. B. Testumgebung ohne ELK-CJS): Der Rohstand
+    // bleibt die gültige Referenz — kein stiller Fehler im Renderpfad.
+  }
 }

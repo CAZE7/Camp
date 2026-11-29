@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, Info, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
@@ -13,16 +12,16 @@ import { PlannerMenubar, PlannerPhoneMenu } from './ui/PlannerMenubar';
 import { PlannerToolbar } from './ui/PlannerToolbar';
 import { SaveIndicator } from './ui/SaveIndicator';
 import { WarningCenter } from './ui/WarningCenter';
+import { PlannerMessageSlot, type PlannerMessage } from './ui/PlannerMessageSlot';
+import { PHONE_CHROME_QUERY } from './ui/breakpoints';
+import { canOpenOverlay } from './ui/overlayRoute';
 import { VerificationSeal } from './ui/VerificationSeal';
 import { verificationSummary } from './utils/verificationWarnings';
 import { nextStepSummary } from './utils/verificationActions';
-import {
-  createPlannerError,
-  plannerErrorCodeFromRuleId,
-  plannerErrorCategoryFromValidation,
-} from '../../lib/planner/plannerError';
-import { isRouteLocked } from '../../lib/electricalGraph/intent';
+import { buildDomainWarnings, warningDedupeKey, warningToPlannerError } from './utils/domainWarnings';
 import { isStarterPlan } from './templates';
+
+export { buildDomainWarnings, warningDedupeKey, warningToPlannerError };
 
 /**
  * Chrome-Leiste des Planers: Menüleiste + Werkzeugleiste + geführte Schrittleiste.
@@ -34,49 +33,40 @@ import { isStarterPlan } from './templates';
  * Aktionspfad (und damit auch keinen zweiten, der abdriften könnte).
  */
 
-interface ActionFeedback {
-  type: 'success' | 'error' | 'info';
-  message: string;
-  actionLabel?: string;
-  onAction?: () => void;
-}
-
-/** Übersetzt einen Prüfbefund in den Store-Typ (eine Quelle für Zählung und Liste). */
-function warningToPlannerError(w: ValidationWarning) {
-  return createPlannerError({
-    code: plannerErrorCodeFromRuleId(w.ruleId),
-    severity: w.type === 'critical' ? 'critical' : w.type === 'warning' ? 'warning' : 'info',
-    category: plannerErrorCategoryFromValidation(w.category, w.ruleId),
-    nodeIds: w.focusType === 'node' && w.focusId ? [w.focusId] : [],
-    edgeIds: w.focusType === 'edge' && w.focusId ? [w.focusId] : [],
-    message: w.title ?? w.message,
-    explanation: w.message,
-    suggestedFix: w.remedy,
-    details: {
-      ruleId: w.ruleId ?? null,
-      measuredValue: w.measuredValue ?? null,
-      expectedValue: w.expectedValue ?? null,
-      unit: w.unit ?? null,
-      source: w.source ?? null,
-    },
-  });
-}
-
-/** Schlüssel wie `dedupePlannerErrors`: gleiche Meldung zählt einmal. */
-export function warningDedupeKey(w: ValidationWarning): string {
-  const error = warningToPlannerError(w);
-  return `${error.code}|${error.severity}|${[...error.nodeIds].sort().join(',')}|${[...error.edgeIds].sort().join(',')}`;
-}
+/** Eine Meldung im Meldungsplatz (siehe `ui/PlannerMessageSlot.tsx`). */
+type ActionFeedback = PlannerMessage;
 
 export function PlannerDashboard() {
-  const [feedback, setFeedback] = useState<ActionFeedback | null>(null);
-  const [resetOpen, setResetOpen] = useState(false);
-  const [openMenu, setOpenMenu] = useState<PlannerMenuId | 'more' | null>(null);
+  // EINE Meldung für den ganzen Planer (Meldungsplatz): Aktionsmeldungen und
+  // Einstiegstext schreiben in denselben Store-Eintrag. Kein zweiter Kanal.
+  const feedback = usePlannerStore((state) => state.plannerMessage) as ActionFeedback | null;
+  const setFeedback = usePlannerStore((state) => state.setPlannerMessage);
+  const [resetOpen, setResetOpenRaw] = useState(false);
+  const setResetOpen = useCallback((open: boolean) => setResetOpenRaw(open), []);
   const [phoneChrome, setPhoneChrome] = useState(false);
+  // Overlay-Manager: Menü und `⋯` sind DIESELBE Ebene. Zwei sichtbare Menüs
+  // (eines aus der Menüleiste, eines aus der Werkzeugleiste) gibt es nicht —
+  // das war auf dem Desktop ein Dauerzustand, sobald der Nutzer beide öffnete.
+  const overlay = usePlannerStore((state) => state.overlay);
+  const openOverlay = usePlannerStore((state) => state.openOverlay);
+  const closeOverlay = usePlannerStore((state) => state.closeOverlay);
+  const openMenu: PlannerMenuId | 'more' | null =
+    overlay?.id === 'menu' ? ((overlay.key as PlannerMenuId | 'more' | undefined) ?? null) : null;
+  const setOpenMenu = useCallback(
+    (menu: PlannerMenuId | 'more' | null) => {
+      if (menu === null) {
+        closeOverlay('menu');
+        return;
+      }
+      if (!canOpenOverlay(overlay, 'menu')) return;
+      openOverlay({ id: 'menu', key: menu });
+    },
+    [closeOverlay, openOverlay, overlay]
+  );
 
   useLayoutEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(max-width: 767px), (max-height: 500px)');
+    const query = window.matchMedia(PHONE_CHROME_QUERY);
     const apply = () => setPhoneChrome(query.matches);
     apply();
     query.addEventListener('change', apply);
@@ -123,7 +113,12 @@ export function PlannerDashboard() {
   useEffect(() => {
     return usePlannerStore.subscribe((state, previousState) => {
       const graphChanged = state.nodes !== previousState.nodes || state.edges !== previousState.edges;
-      if (!graphChanged || state.nodes.length === 0 || isStarterPlan(state.nodes, state.edges)) return;
+      if (
+        !graphChanged ||
+        state.nodes.length === 0 ||
+        isStarterPlan(state.nodes, state.edges, { layoutPending: state.templateStructurePending })
+      )
+        return;
       window.queueMicrotask(() => track('planner_start', { start_type: 'eigener_plan' }));
     });
   }, []);
@@ -136,114 +131,20 @@ export function PlannerDashboard() {
   // V2-CONFLICT-001: Der Auto-Wire-Bericht ist Teil derselben Liste — offene
   // Entscheidungen und Regelkonflikte stehen dort, wo der Nutzer Befunde sucht.
   const autoWireReport = usePlannerStore((state) => state.autoWireReport);
-  const setPlannerErrors = usePlannerStore((state) => state.setPlannerErrors);
   const lockedMutationErrors = usePlannerStore((state) => state.lockedMutationErrors);
   const liveWarnings = useLiveValidation(nodes, edges, verificationReport, autoWireReport);
-  const lockedMutationWarnings = useMemo<ValidationWarning[]>(
+  const warnings = useMemo(
     () =>
-      lockedMutationErrors.flatMap((error) => {
-        if (error.code !== 'ROUTING_LOCKED_MUTATION' && error.code !== 'ROUTING_LOCKED_MISSING_PATH')
-          return [];
-        return error.edgeIds.flatMap((edgeId) => {
-          const edge = edges.find((candidate) => candidate.id === edgeId);
-          if (!edge) return [];
-          if (error.code === 'ROUTING_LOCKED_MUTATION' && !isRouteLocked(edge)) return [];
-          return [
-            {
-              id: `locked-mutation-${error.code}-${edgeId}-${error.nodeIds.join('-')}`,
-              category: 'routing',
-              type: 'warning',
-              title:
-                error.code === 'ROUTING_LOCKED_MISSING_PATH'
-                  ? 'Leitung konnte nicht fixiert werden'
-                  : 'Änderung an fixierter Leitung blockiert',
-              focusId: edgeId,
-              focusType: 'edge',
-              ruleId:
-                error.code === 'ROUTING_LOCKED_MISSING_PATH'
-                  ? 'ROUTE-LOCK-MISSING-PATH'
-                  : 'ROUTE-LOCK-MUTATION',
-              source: 'Plan-Store: blockierte Mutation an einer explizit fixierten Leitung',
-              remedy: error.suggestedFix,
-              message: error.message,
-            } satisfies ValidationWarning,
-          ];
-        });
+      buildDomainWarnings({
+        viewMode,
+        nodes,
+        edges,
+        liveWarnings,
+        lockedMutationErrors,
+        waterWarning,
       }),
-    [lockedMutationErrors, edges]
+    [viewMode, nodes, edges, liveWarnings, lockedMutationErrors, waterWarning]
   );
-  const warnings = useMemo(() => {
-    // Der Prüfbericht ist domänenspezifisch: elektrische Regeln gehören nicht
-    // in den Wasser-Tab. Für Wasser gibt es derzeit den expliziten Hinweis aus
-    // dem Flussrichtungs-Check; sobald weitere Wasserregeln existieren, werden
-    // sie hier gemeinsam mit ihm angezeigt.
-    if (viewMode === 'water') {
-      return waterWarning
-        ? [
-            {
-              id: 'water-flow-hint',
-              category: 'topology',
-              type: 'info',
-              title: 'Wasserfluss verbessern',
-              ruleId: 'WATER-FLOW-DIRECT',
-              message: `${waterWarning} Ergänze zwischen Pumpe und Entnahmestelle ein Druckausgleichsgefäß.`,
-            } satisfies ValidationWarning,
-          ]
-        : [];
-    }
-
-    const supplemental: ValidationWarning[] = [];
-    // Landstrom/RCD wird nicht dupliziert: die kanonische Regel `missing-rcd-*`
-    // liefert useLiveValidation (Rule A2) — inklusive Node-Fokus. Eine
-    // Zweitvariante hier erzeugte dieselbe Warnung doppelt.
-    nodes
-      .filter((node) => node.type === 'inverter')
-      .forEach((node) => {
-        const selectedDeviceIds = new Set<string>(node.data?.concurrentDevices || []);
-        const total = nodes.reduce(
-          (sum, candidate) =>
-            selectedDeviceIds.has(candidate.id) ? sum + (Number(candidate.data?.watts) || 0) : sum,
-          0
-        );
-        if (Number(node.data?.continuousPower) > 0 && total > Number(node.data?.continuousPower))
-          supplemental.push({
-            id: `inverter-overload-${node.id}`,
-            category: 'safety',
-            type: 'critical',
-            title: 'Wechselrichter überlastet',
-            focusId: node.id,
-            focusType: 'node',
-            // AUD-005: Diese Prüfung betrifft die Dauerleistung des Geräts.
-            // Kabel und Schutzorgane werden unabhängig davon für die volle
-            // angeschlossene Insel-Last ausgelegt — der Hinweis sagt das, damit
-            // Karte, Warn-Zentrale und Kabelauslegung nicht zweierlei erzählen.
-            message: `Die gleichzeitig ausgewählten Geräte benötigen ${total} W, der Wechselrichter liefert dauerhaft nur ${node.data.continuousPower} W. Reduziere die gleichzeitige Nutzung oder plane ein stärkeres Gerät. Hinweis: Kabel und Sicherung werden für alle angeschlossenen 230-V-Verbraucher dieser Insel ausgelegt, nicht nur für die Auswahl.`,
-          });
-      });
-    // Leerrohr-Füllgrad wird hier NICHT zweitgeprüft: Die Regel AMP-006 der
-    // Verifikations-Engine rechnet ihn und meldet fehlende Angaben als „nicht
-    // entscheidbar“ statt mit einem unterstellten Kabel (Regel M).
-    // QA B-04: Kopfzeile, Fußzeile und Warnzentrale müssen dieselbe Zahl
-    // zeigen. Dieselbe Meldung (gleicher Code, gleiche Stufe, gleicher Fokus)
-    // zählt genau einmal — der Store dedupliziert genauso.
-    const seen = new Set<string>();
-    return [...liveWarnings, ...lockedMutationWarnings, ...supplemental].filter((w) => {
-      const key = warningDedupeKey(w);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [viewMode, liveWarnings, lockedMutationWarnings, nodes, waterWarning]);
-
-  /**
-   * Die Warnzentrale zeigt genau die Befunde, die das Dashboard bewertet hat:
-   * Der Store bekommt dieselbe Liste (Meldungen an einer Quelle, Anzeige an
-   * einer anderen wären zwei Wahrheiten).
-   */
-  useEffect(() => {
-    const errors = warnings.map((w) => warningToPlannerError(w));
-    setPlannerErrors(errors);
-  }, [warnings, setPlannerErrors]);
 
   const handleFix = useCallback((warning: ValidationWarning) => {
     if (warning.focusId && warning.focusType) {
@@ -251,35 +152,38 @@ export function PlannerDashboard() {
     }
   }, []);
 
+  // Der Kanal für `planner-action-feedback` / `planner-save` und die
+  // Befund-Synchronisation (`plannerErrors`) liegen in `PlannerInner` — die
+  // Shell lebt auf beiden Geräteklassen, diese Leiste nicht (Handy-Hülle,
+  // Spec §5). Zweite Kopien hier würden dieselbe Meldung doppelt schreiben.
   const actions = usePlannerActions({
     warnings,
     onFeedback: (next) => setFeedback(next),
     onRequestReset: () => setResetOpen(true),
   });
 
-  // Ctrl+S wird in PlannerInner abgefangen (kein Browser-Speichern-Dialog) und
-  // hier sichtbar bestätigt — der Plan liegt ohnehin laufend im Local Storage.
   useEffect(() => {
-    const onSave = () =>
-      setFeedback({ type: 'success', message: 'Plan gespeichert (lokal in diesem Browser).' });
-    const onActionFeedback = (event: Event) => {
-      const detail = (event as CustomEvent<{ type?: 'success' | 'error' | 'info'; message?: string }>).detail;
-      if (!detail?.message) return;
-      setFeedback({ type: detail.type ?? 'info', message: detail.message });
-    };
-    window.addEventListener('planner-save', onSave);
-    window.addEventListener('planner-action-feedback', onActionFeedback);
-    return () => {
-      window.removeEventListener('planner-save', onSave);
-      window.removeEventListener('planner-action-feedback', onActionFeedback);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!feedback) return;
+    if (!feedback || feedback.persistent) return;
     const timer = window.setTimeout(() => setFeedback(null), 5000);
     return () => window.clearTimeout(timer);
-  }, [feedback]);
+  }, [feedback, setFeedback]);
+
+  /**
+   * Ein sichtbarer modaler Dialog hat Vorrang (Overlay-Regel 1 und 3): Der
+   * Meldungsplatz zeichnet dann nichts, damit kein Toast über einem
+   * Bestätigungsdialog klebt. Beobachtet wird das DOM — Dialoge kommen aus
+   * vielen Komponenten (`AccessibleDialog`, `ConfirmDialog`, BoM, Review) und
+   * melden sich bewusst nicht über die Route, weil sie ihre Vorgängerebene
+   * beim Schließen wiederherstellen.
+   */
+  const [dialogOpen, setDialogOpen] = useState(false);
+  useEffect(() => {
+    const sync = () => setDialogOpen(document.querySelector('[role="dialog"]') !== null);
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: false });
+    return () => observer.disconnect();
+  }, []);
 
   const criticalCount = warnings.filter((warning) => warning.type === 'critical').length;
   const projectName = viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan';
@@ -376,50 +280,21 @@ export function PlannerDashboard() {
         }
       />
 
-      {feedback && (
-        <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
-          data-testid="action-feedback"
-          className={`planner-action-feedback flex w-11/12 max-w-md items-start gap-2 border border-l-4 border-border bg-surface-panel p-3 text-sm text-foreground ${
-            feedback.type === 'error'
-              ? 'border-l-destructive'
-              : feedback.type === 'success'
-                ? 'border-l-success'
-                : 'border-l-oxide'
-          }`}
-        >
-          {feedback.type === 'error' ? (
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
-          ) : feedback.type === 'success' ? (
-            <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-          ) : (
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-oxide" aria-hidden="true" />
-          )}
-          <span className="flex-1">{feedback.message}</span>
-          {feedback.actionLabel && feedback.onAction && (
-            <button
-              type="button"
-              data-testid="feedback-action"
-              onClick={() => {
-                feedback.onAction?.();
-                setFeedback(null);
-              }}
-              className="cad-btn cad-btn--line shrink-0"
-            >
-              {feedback.actionLabel}
-            </button>
-          )}
-          <button
-            type="button"
-            aria-label="Meldung schließen"
-            onClick={() => setFeedback(null)}
-            className="cad-btn min-h-11 min-w-11 shrink-0 justify-center px-1"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      )}
+      {/* Meldungsplatz: EINE Meldung im Fluss, direkt unter der Kopfleiste.
+          Auf jeder Geräteklasse derselbe Ort — kein `position: fixed`, keine
+          Überdeckung von Zoom, Rückgängig oder Karten. Während ein modaler
+          Dialog offen ist, bleibt der Platz leer; der Text wartet. */}
+      <PlannerMessageSlot
+        message={feedback}
+        onDismiss={() => {
+          if (feedback?.persistent) {
+            window.dispatchEvent(new CustomEvent('planner-dismiss-entry-notice'));
+          }
+          setFeedback(null);
+        }}
+        hidden={dialogOpen}
+        className="planner-message-slot--desktop"
+      />
 
       <AccessibleDialog
         open={resetOpen}
