@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { track } from '@/components/analytics/Analytics';
 import { usePlannerStore } from '../../store/usePlannerStore';
-import { useLiveValidation, useVerificationReport, type ValidationWarning } from './hooks/useLiveValidation';
+import type { ValidationWarning } from './hooks/useLiveValidation';
+import { WithPlannerValidation, type PlannerValidationState } from './hooks/usePlannerValidation';
 import { usePlannerActions, type PlannerMenuId } from './hooks/usePlannerActions';
 import { PlannerMenubar, PlannerPhoneMenu } from './ui/PlannerMenubar';
 import { PlannerToolbar } from './ui/PlannerToolbar';
@@ -16,8 +17,6 @@ import { PlannerMessageSlot, type PlannerMessage } from './ui/PlannerMessageSlot
 import { PHONE_CHROME_QUERY } from './ui/breakpoints';
 import { canOpenOverlay } from './ui/overlayRoute';
 import { VerificationSeal } from './ui/VerificationSeal';
-import { verificationSummary } from './utils/verificationWarnings';
-import { nextStepSummary } from './utils/verificationActions';
 import { buildDomainWarnings, warningDedupeKey, warningToPlannerError } from './utils/domainWarnings';
 import { isStarterPlan } from './templates';
 
@@ -37,6 +36,14 @@ export { buildDomainWarnings, warningDedupeKey, warningToPlannerError };
 type ActionFeedback = PlannerMessage;
 
 export function PlannerDashboard() {
+  return (
+    <WithPlannerValidation>
+      {(validation) => <PlannerDashboardContent validation={validation} />}
+    </WithPlannerValidation>
+  );
+}
+
+function PlannerDashboardContent({ validation }: { validation: PlannerValidationState }) {
   // EINE Meldung für den ganzen Planer (Meldungsplatz): Aktionsmeldungen und
   // Einstiegstext schreiben in denselben Store-Eintrag. Kein zweiter Kanal.
   const feedback = usePlannerStore((state) => state.plannerMessage) as ActionFeedback | null;
@@ -80,7 +87,6 @@ export function PlannerDashboard() {
     edges,
     waterNodes,
     waterEdges,
-    waterWarning,
     undo,
     redo,
     canUndo,
@@ -96,7 +102,6 @@ export function PlannerDashboard() {
       edges: state.edges,
       waterNodes: state.waterNodes,
       waterEdges: state.waterEdges,
-      waterWarning: state.waterWarning,
       undo: state.undo,
       redo: state.redo,
       canUndo: state.canUndo,
@@ -123,28 +128,10 @@ export function PlannerDashboard() {
     });
   }, []);
 
-  // EIN Prüfbericht für Warn-Liste UND Prüfsiegel: Die Engine rechnet einmal,
-  // beide Anzeigen lesen dasselbe Ergebnis (gleicher Hash, gleiche Abdeckung).
-  const verificationReport = useVerificationReport(nodes, edges);
-  const verification = useMemo(() => verificationSummary(verificationReport), [verificationReport]);
-  const nextStep = useMemo(() => nextStepSummary(verificationReport), [verificationReport]);
-  // V2-CONFLICT-001: Der Auto-Wire-Bericht ist Teil derselben Liste — offene
-  // Entscheidungen und Regelkonflikte stehen dort, wo der Nutzer Befunde sucht.
-  const autoWireReport = usePlannerStore((state) => state.autoWireReport);
-  const lockedMutationErrors = usePlannerStore((state) => state.lockedMutationErrors);
-  const liveWarnings = useLiveValidation(nodes, edges, verificationReport, autoWireReport);
-  const warnings = useMemo(
-    () =>
-      buildDomainWarnings({
-        viewMode,
-        nodes,
-        edges,
-        liveWarnings,
-        lockedMutationErrors,
-        waterWarning,
-      }),
-    [viewMode, nodes, edges, liveWarnings, lockedMutationErrors, waterWarning]
-  );
+  // Zentraler Prüfbericht & Warn-Liste aus `PlannerShell` (kein Zweitlauf am Desktop).
+  const verification = validation.verificationSummary;
+  const nextStep = validation.nextStep;
+  const warnings = validation.domainWarnings;
 
   const handleFix = useCallback((warning: ValidationWarning) => {
     if (warning.focusId && warning.focusType) {

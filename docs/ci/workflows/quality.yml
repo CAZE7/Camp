@@ -336,12 +336,16 @@ jobs:
       # M11-5: Lighthouse vermisst denselben gebauten Export über einen
       # gzip-Server (wie GitHub Pages). Die Budgets stehen in
       # scripts/ci/lighthouseGate.ts und sind ohne Browser unit-getestet.
-      # Der Job ist bewusst nicht blockierend (siehe Kommentar oben): Ein
-      # Lab-Wert soll den Deploy nicht stoppen. Lokal ist `npm run
-      # perf:lighthouse` dagegen ein hartes Gate.
+      # CHROME_PATH wird explizit auf das gepinnte Playwright-Chromium gesetzt,
+      # damit kein ungepinntes Runner-System-Chrome ungetestete Kaltstart-Brüche
+      # erzeugt. Der Job ist bewusst nicht blockierend (siehe Kommentar oben):
+      # Ein Lab-Wert soll den Deploy nicht stoppen. Lokal ist
+      # `npm run perf:lighthouse` dagegen ein hartes Gate.
       - name: Lighthouse-Budget (M11-5, Berichtsgate)
         if: always()
-        run: npm run perf:lighthouse
+        run: |
+          CHROME_PATH="$(node -e 'console.log(require("@playwright/test").chromium.executablePath())')" \
+            npm run perf:lighthouse
 
       - name: Diff-Artefakt für die Bewertung
         if: ${{ failure() }}

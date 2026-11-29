@@ -43,6 +43,14 @@ export interface CommonNodeData {
    * keine doppelten Kürzel trägt.
    */
   designator?: string;
+  /**
+   * Kontrollierter Anker der automatisch berechneten Starter-Position.
+   * Gesetzt ausschließlich durch den initialen Vorlagen-Strukturlauf, damit
+   * jede spätere manuelle Positionsänderung deterministisch vom Auto-Layout
+   * unterschieden wird.
+   */
+  starterAutoLayoutX?: number;
+  starterAutoLayoutY?: number;
   [key: string]: unknown;
 }
 

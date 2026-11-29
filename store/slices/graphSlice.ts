@@ -3,7 +3,12 @@ import type { Node, Edge } from '@xyflow/react';
 import { getLayoutedElements } from '../../components/planner/utils/layout';
 import { collidingNodeIds, findNearestFreePosition } from '../../components/planner/utils/collision';
 import { applyAdvancedLayout } from '../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
-import { TEMPLATES_DICT } from '../../components/planner/templates';
+import {
+  clearStarterAutoLayoutAnchor,
+  isStarterPlan,
+  stampStarterAutoLayoutAnchor,
+  TEMPLATES_DICT,
+} from '../../components/planner/templates';
 import { designatorMapFor, nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
 import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
@@ -1096,7 +1101,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // gemessenen Kartenmaßen — ein zweiter Layout-Pfad wäre eine zweite
     // Wahrheit über dieselben Positionen.
     if (!get().autoStructurePending && !get().templateStructurePending) return;
-    const { nodes, edges } = get();
+    const initialState = get();
+    const { nodes, edges } = initialState;
     if (nodes.length === 0) {
       set({ autoStructurePending: false, templateStructurePending: false });
       return;
@@ -1108,6 +1114,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return;
     }
 
+    const preserveStarterAnchor =
+      initialState.templateStructurePending && isStarterPlan(nodes, edges, { layoutPending: true });
     const mySeq = ++layoutV2Seq;
     set({ isLayoutPending: true });
 
@@ -1124,11 +1132,20 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
 
     if (mySeq !== layoutV2Seq) return;
 
+    const latest = get();
+    const stillUnmodifiedStarter =
+      preserveStarterAnchor &&
+      latest.templateStructurePending &&
+      isStarterPlan(latest.nodes, latest.edges, { layoutPending: true });
+    const structuredNodes = stillUnmodifiedStarter
+      ? stampStarterAutoLayoutAnchor(result.nodes)
+      : clearStarterAutoLayoutAnchor(result.nodes);
+
     // Bewusst OHNE eigenen History-Schritt: `historyPast` trägt bereits den
     // Stand vor dem Verbinden — ein Undo nimmt Verbinden UND Strukturieren
     // zusammen zurück (ADR 0018: Positionen sind das Ergebnis dieser Schicht).
     set({
-      nodes: [...result.nodes],
+      nodes: [...structuredNodes],
       edges: [...result.edges],
       isLayoutPending: false,
       autoStructurePending: false,
@@ -1142,8 +1159,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     }
   },
   onLayout: () => {
+    const initialState = get();
+    const wasUnmodifiedStarter =
+      initialState.viewMode !== 'water' &&
+      isStarterPlan(initialState.nodes, initialState.edges, {
+        layoutPending: initialState.templateStructurePending,
+      });
     // Wie bei onLayoutV2: Das Aufräumen erledigt die Auto-Wire-Struktur mit.
-    if (get().autoStructurePending || get().templateStructurePending)
+    if (initialState.autoStructurePending || initialState.templateStructurePending)
       set({ autoStructurePending: false, templateStructurePending: false });
     const { viewMode, nodes, edges, waterNodes, waterEdges } = get();
     if (viewMode !== 'water') {
@@ -1169,9 +1192,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       );
     } else {
       const { nodes: layoutedNodes, edges: layoutedEdges } = getLayoutedElements(nodes, edges, 'LR');
+      const anchoredNodes = wasUnmodifiedStarter
+        ? stampStarterAutoLayoutAnchor(layoutedNodes)
+        : clearStarterAutoLayoutAnchor(layoutedNodes);
       set((state) =>
         withHistory(state, {
-          nodes: [...layoutedNodes],
+          nodes: [...anchoredNodes],
           edges: [...layoutedEdges],
           isLayoutPending: true,
         })
@@ -1370,10 +1396,17 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   // Geometrie gehört exklusiv dem A*-Pass).
   onLayoutV2: async (): Promise<LayoutV2Outcome> => {
     const mySeq = ++layoutV2Seq;
+    const initialState = get();
+    const wasUnmodifiedStarter =
+      initialState.viewMode !== 'water' &&
+      isStarterPlan(initialState.nodes, initialState.edges, {
+        layoutPending: initialState.templateStructurePending,
+      });
     // Ein manuelles Layout erledigt die Struktur-Anforderung aus dem
-    // Auto-Wire mit: sonst liefe kurz danach ein zweiter ELK-Pass über den
-    // bereits geordneten Plan.
-    if (get().autoStructurePending) set({ autoStructurePending: false });
+    // Auto-Wire oder aus der Vorlagenladung mit: sonst liefe kurz danach ein
+    // zweiter ELK-Pass über den bereits geordneten Plan.
+    if (initialState.autoStructurePending || initialState.templateStructurePending)
+      set({ autoStructurePending: false, templateStructurePending: false });
     const { viewMode, nodes, edges, waterNodes, waterEdges } = get();
     const sourceNodes = viewMode === 'water' ? waterNodes : nodes;
     const sourceEdges = viewMode === 'water' ? waterEdges : edges;
@@ -1407,6 +1440,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return { applied: false, reason: 'stale' };
     }
 
+    const latest = get();
+    const stillUnmodifiedStarter =
+      wasUnmodifiedStarter &&
+      latest.viewMode !== 'water' &&
+      isStarterPlan(latest.nodes, latest.edges, { layoutPending: true });
+
     set((state) =>
       withHistory(
         state,
@@ -1417,7 +1456,11 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
               isLayoutPending: false,
             }
           : {
-              nodes: [...result.nodes],
+              nodes: [
+                ...(stillUnmodifiedStarter
+                  ? stampStarterAutoLayoutAnchor(result.nodes)
+                  : clearStarterAutoLayoutAnchor(result.nodes)),
+              ],
               edges: [...result.edges],
               isLayoutPending: false,
             }

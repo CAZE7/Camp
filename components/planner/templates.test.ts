@@ -1,9 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { verifyPlan } from '../../lib/verify';
 import { classifySystemVoltage } from '../../lib/electricalGraph/powerSystem';
 import { volts } from '../../lib/units';
+import { parsePlannerProject, serializePlannerProject } from '../../store/projectFile';
 import {
+  PLANNER_STORAGE_VERSION,
+  migratePlannerPersisted,
+  persistOptions,
+} from '../../store/slices/persistence';
+import { usePlannerStore } from '../../store/usePlannerStore';
+import {
+  buildStructuredStarterPlan,
   isStarterPlan,
   PLANNER_TEMPLATES,
   resolvePlannerTemplateId,
@@ -93,6 +101,249 @@ describe('Starter-Plan', () => {
     expect(shouldLoadStarterPlan({ ...basis, hasEntryPlan: true })).toBe(false);
     expect(shouldLoadStarterPlan({ ...basis, nodeCount: 1 })).toBe(false);
     expect(shouldLoadStarterPlan({ ...basis, waterNodeCount: 1 })).toBe(false);
+  });
+});
+
+describe('Starter-Erkennung — Schutz gegen manuelle Positionsänderungen (Regressionssuite)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+      autoStructurePending: false,
+      templateStructurePending: false,
+    });
+  });
+
+  const loadMeasuredStructuredStarter = async () => {
+    const applied = usePlannerStore.getState().applyTemplate(STARTER_TEMPLATE_ID);
+    expect(applied).toBe(true);
+    // Simuliert echte Browser-DOM-Messung (z. B. abweichende Schrifthöhen +8 px),
+    // damit ELK andere Koordinaten als die statische Schätz-Tabelle liefert.
+    usePlannerStore.setState((state) => ({
+      nodes: state.nodes.map((node, index) => ({
+        ...node,
+        measured: { width: 196, height: 138 + (index % 3) * 14 },
+      })),
+    }));
+    await usePlannerStore.getState().structureAutoWiring();
+  };
+
+  it('1. erkennt den unveränderten Rohstarter zuverlässig als Starter', () => {
+    expect(isStarterPlan(TEMPLATE_KASTENWAGEN.nodes, TEMPLATE_KASTENWAGEN.edges)).toBe(true);
+  });
+
+  it('2. erkennt den automatisch per ELK/Dagre strukturierten Starter (auch mit abweichenden Browser-DOM-Maßen und nach onLayout/onLayoutV2)', async () => {
+    const canonicalStructured = await buildStructuredStarterPlan();
+    expect(isStarterPlan(canonicalStructured.nodes, canonicalStructured.edges)).toBe(true);
+
+    await loadMeasuredStructuredStarter();
+    const afterInitialStructure = usePlannerStore.getState();
+    expect(afterInitialStructure.templateStructurePending).toBe(false);
+    expect(
+      isStarterPlan(afterInitialStructure.nodes, afterInitialStructure.edges, {
+        layoutPending: afterInitialStructure.templateStructurePending,
+      })
+    ).toBe(true);
+
+    // Auch ein erneutes automatisches Layout auf dem unveränderten Starter bleibt Starter:
+    usePlannerStore.getState().onLayout();
+    const afterGridLayout = usePlannerStore.getState();
+    expect(
+      isStarterPlan(afterGridLayout.nodes, afterGridLayout.edges, {
+        layoutPending: afterGridLayout.templateStructurePending,
+      })
+    ).toBe(true);
+
+    const v2Outcome = await usePlannerStore.getState().onLayoutV2();
+    expect(v2Outcome.applied).toBe(true);
+    const afterV2Layout = usePlannerStore.getState();
+    expect(
+      isStarterPlan(afterV2Layout.nodes, afterV2Layout.edges, {
+        layoutPending: afterV2Layout.templateStructurePending,
+      })
+    ).toBe(true);
+  });
+
+  it('3. erkennt bereits EIN einzelnes manuell verschobenes Bauteil als eigenen Nutzerplan', async () => {
+    await loadMeasuredStructuredStarter();
+    const before = usePlannerStore.getState();
+    const firstNode = before.nodes[0]!;
+
+    usePlannerStore.getState().onNodesChange([
+      {
+        type: 'position',
+        id: firstNode.id,
+        position: { x: firstNode.position.x + 24, y: firstNode.position.y },
+        dragging: false,
+      },
+    ]);
+
+    const after = usePlannerStore.getState();
+    expect(isStarterPlan(after.nodes, after.edges, { layoutPending: after.templateStructurePending })).toBe(
+      false
+    );
+  });
+
+  it('4. erkennt mindestens die Hälfte (und auch alle) manuell verschobenen Bauteile als eigenen Nutzerplan — keine Knoten-Zählheuristik', async () => {
+    // Fall A: Mindestens die Hälfte der Knoten vom Roh- bzw. AutoWire-Stand manuell verschoben (ohne Auto-Layout)
+    usePlannerStore.getState().applyTemplate(STARTER_TEMPLATE_ID);
+    const rawWired = usePlannerStore.getState();
+    const halfCount = Math.ceil(rawWired.nodes.length / 2);
+    usePlannerStore.getState().onNodesChange(
+      rawWired.nodes.slice(0, halfCount).map((node, index) => ({
+        type: 'position' as const,
+        id: node.id,
+        position: { x: node.position.x + 120 + index * 16, y: node.position.y + 80 },
+        dragging: false,
+      }))
+    );
+    const movedHalfFromWired = usePlannerStore.getState();
+    expect(isStarterPlan(movedHalfFromWired.nodes, movedHalfFromWired.edges, { layoutPending: false })).toBe(
+      false
+    );
+    expect(isStarterPlan(movedHalfFromWired.nodes, movedHalfFromWired.edges, { layoutPending: true })).toBe(
+      false
+    );
+
+    // Fall B: Alle Knoten nach dem automatischen ELK-Layout manuell umgeordnet
+    await loadMeasuredStructuredStarter();
+    const structured = usePlannerStore.getState();
+    usePlannerStore.getState().onNodesChange(
+      structured.nodes.map((node, index) => ({
+        type: 'position' as const,
+        id: node.id,
+        position: { x: 100 + (index % 4) * 260, y: 120 + Math.floor(index / 4) * 220 },
+        dragging: false,
+      }))
+    );
+    const movedAllStructured = usePlannerStore.getState();
+    expect(
+      isStarterPlan(movedAllStructured.nodes, movedAllStructured.edges, {
+        layoutPending: movedAllStructured.templateStructurePending,
+      })
+    ).toBe(false);
+
+    // Selbst ein nachträglicher Aufruf von „Plan ordnen“ auf dem bereits eigenen Plan
+    // macht ihn NICHT wieder stillschweigend zum überschreibbaren Starter:
+    await usePlannerStore.getState().onLayoutV2();
+    const afterReLayout = usePlannerStore.getState();
+    expect(
+      isStarterPlan(afterReLayout.nodes, afterReLayout.edges, {
+        layoutPending: afterReLayout.templateStructurePending,
+      })
+    ).toBe(false);
+  });
+
+  it('5. behält den Status „eigener Nutzerplan“ für manuell verschobene Pläne über Persistenz, Reload und Projektdatei-Export/Import hinweg (und erhält unveränderten Starter über Reload)', async () => {
+    await loadMeasuredStructuredStarter();
+
+    // Gegenprobe: Ein unveränderter strukturierter Starter bleibt nach localStorage-Roundtrip Starter
+    const untouchedPartial = persistOptions.partialize?.(usePlannerStore.getState() as never);
+    const untouchedHydrated = migratePlannerPersisted(
+      JSON.parse(JSON.stringify(untouchedPartial)) as unknown,
+      PLANNER_STORAGE_VERSION
+    );
+    expect(
+      isStarterPlan(untouchedHydrated.nodes ?? [], untouchedHydrated.edges ?? [], { layoutPending: false })
+    ).toBe(true);
+
+    // Jetzt die Hälfte der Knoten manuell verschieben und persistieren/rehydrieren
+    const current = usePlannerStore.getState();
+    const half = Math.ceil(current.nodes.length / 2);
+    usePlannerStore.getState().onNodesChange(
+      current.nodes.slice(0, half).map((node) => ({
+        type: 'position' as const,
+        id: node.id,
+        position: { x: node.position.x + 64, y: node.position.y + 48 },
+        dragging: false,
+      }))
+    );
+
+    const movedState = usePlannerStore.getState();
+    const partial = persistOptions.partialize?.(movedState as never);
+    const hydrated = migratePlannerPersisted(
+      JSON.parse(JSON.stringify(partial)) as unknown,
+      PLANNER_STORAGE_VERSION
+    );
+    expect(isStarterPlan(hydrated.nodes ?? [], hydrated.edges ?? [], { layoutPending: false })).toBe(false);
+
+    // Ebenso über Projektdatei-Serialisierung (.json / Share-Link-Basis):
+    const exportedJson = serializePlannerProject({
+      viewMode: movedState.viewMode,
+      season: movedState.season,
+      nodes: movedState.nodes,
+      edges: movedState.edges,
+      waterNodes: movedState.waterNodes,
+      waterEdges: movedState.waterEdges,
+    });
+    const parsed = parsePlannerProject(exportedJson);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(isStarterPlan(parsed.plan.nodes, parsed.plan.edges, { layoutPending: false })).toBe(false);
+    }
+  });
+
+  it('6. verhält sich über Undo und Redo deterministisch ohne unzulässige Statusänderung', async () => {
+    await loadMeasuredStructuredStarter();
+    expect(
+      isStarterPlan(usePlannerStore.getState().nodes, usePlannerStore.getState().edges, {
+        layoutPending: usePlannerStore.getState().templateStructurePending,
+      })
+    ).toBe(true);
+
+    const target = usePlannerStore.getState().nodes[0]!;
+    usePlannerStore.getState().onNodesChange([
+      {
+        type: 'position',
+        id: target.id,
+        position: { x: target.position.x + 96, y: target.position.y + 32 },
+        dragging: false,
+      },
+    ]);
+    expect(
+      isStarterPlan(usePlannerStore.getState().nodes, usePlannerStore.getState().edges, {
+        layoutPending: usePlannerStore.getState().templateStructurePending,
+      })
+    ).toBe(false);
+
+    // Undo stellt exakt den automatisch strukturierten Starter wieder her:
+    usePlannerStore.getState().undo();
+    expect(
+      isStarterPlan(usePlannerStore.getState().nodes, usePlannerStore.getState().edges, {
+        layoutPending: usePlannerStore.getState().templateStructurePending,
+      })
+    ).toBe(true);
+
+    // Redo stellt die manuelle Verschiebung wieder her — Plan ist wieder eigener Nutzerplan:
+    usePlannerStore.getState().redo();
+    expect(
+      isStarterPlan(usePlannerStore.getState().nodes, usePlannerStore.getState().edges, {
+        layoutPending: usePlannerStore.getState().templateStructurePending,
+      })
+    ).toBe(false);
+  });
+
+  it('7. behandelt geänderte Bauteildaten (data) niemals als unveränderten Starter — auch nicht nach Auto-Layout', async () => {
+    await loadMeasuredStructuredStarter();
+    usePlannerStore.getState().updateNodeData('battery-1', { capacity: 280 });
+
+    const edited = usePlannerStore.getState();
+    expect(
+      isStarterPlan(edited.nodes, edited.edges, { layoutPending: edited.templateStructurePending })
+    ).toBe(false);
+
+    // Selbst wenn die Positionen unverändert auf dem Starter-Anker stehen oder neu geordnet werden:
+    await usePlannerStore.getState().onLayoutV2();
+    const afterLayout = usePlannerStore.getState();
+    expect(
+      isStarterPlan(afterLayout.nodes, afterLayout.edges, {
+        layoutPending: afterLayout.templateStructurePending,
+      })
+    ).toBe(false);
   });
 });
 

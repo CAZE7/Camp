@@ -84,11 +84,7 @@ export function SiteFooter() {
                     </Link>
                   </li>
                 ))}
-                {column.title === 'Über uns' && (
-                  <li>
-                    <CookieSettingsLink />
-                  </li>
-                )}
+                {column.title === 'Über uns' && <CookieSettingsLink />}
               </ul>
             </nav>
           ))}

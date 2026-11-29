@@ -67,9 +67,11 @@ test.describe('Touch-Bedienung', () => {
     }
     await expect(page.getByTestId('sidebar')).toBeVisible();
 
-    // Kachel antippen legt ein Bauteil an und wählt es aus (Spec §6.1).
+    // Kachel antippen legt ein Bauteil an, wählt es aus und öffnet auf dem
+    // Handy direkt die Eigenschaften-Ebene (Spec §6.1 Schritt 2).
     await sidebarItem(page, 'battery').tap();
-    expect(await nodeCount(page)).toBe(1);
+    await expect(page.getByTestId('inspector-panel')).toBeVisible();
+    await expect.poll(async () => nodeCount(page)).toBe(1);
 
     // Fußziel schließt die Ebene und wechselt zur Fläche (Spec §7).
     await page.getByTestId('nav-tab-schaltplan').tap();

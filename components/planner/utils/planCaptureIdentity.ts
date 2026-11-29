@@ -39,19 +39,25 @@ const round = (value: number | undefined): number =>
 function describeNodes(nodes: readonly Node[]): unknown[] {
   return [...nodes]
     .sort((a, b) => a.id.localeCompare(b.id))
-    .map((node) => ({
-      id: node.id,
-      type: node.type ?? null,
-      // Die Lage ist der Punkt, den der Prüf-Fingerprint nicht abdeckt.
-      x: round(node.position?.x),
-      y: round(node.position?.y),
-      // RF 12: die flachen Felder sind die GESETZTEN Maße. Gelesen wird
-      // über die Messgrenze (nodeGeometry), damit eine abgeschlossene
-      // Messung die Identität ebenso ändert wie eine gesetzte Größe.
-      width: round(measuredWidth(node) ?? undefined),
-      height: round(measuredHeight(node) ?? undefined),
-      data: node.data ?? {},
-    }));
+    .map((node) => {
+      const rawData =
+        node.data && typeof node.data === 'object' ? { ...(node.data as Record<string, unknown>) } : {};
+      delete rawData.starterAutoLayoutX;
+      delete rawData.starterAutoLayoutY;
+      return {
+        id: node.id,
+        type: node.type ?? null,
+        // Die Lage ist der Punkt, den der Prüf-Fingerprint nicht abdeckt.
+        x: round(node.position?.x),
+        y: round(node.position?.y),
+        // RF 12: die flachen Felder sind die GESETZTEN Maße. Gelesen wird
+        // über die Messgrenze (nodeGeometry), damit eine abgeschlossene
+        // Messung die Identität ebenso ändert wie eine gesetzte Größe.
+        width: round(measuredWidth(node) ?? undefined),
+        height: round(measuredHeight(node) ?? undefined),
+        data: rawData,
+      };
+    });
 }
 
 function describeEdges(edges: readonly Edge[]): unknown[] {

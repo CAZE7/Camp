@@ -150,7 +150,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     label: 'Heizlastrechner Camper: 2 kW oder 4 kW?',
     kind: 'werkzeug',
     indexability: 'index',
-    h1: 'Heizlastrechner Camper: 2 kW oder 4 kW?',
+    h1: 'Heizlast-Rechner',
     title: 'Heizlastrechner Camper: 2 kW oder 4 kW?',
     description:
       'Heizlast für Camper berechnen: Fahrzeug, Dämmung und Temperaturen eingeben und sehen, ob eine 2-kW- oder 4-kW-Standheizung (z. B. Autoterm) reicht.',

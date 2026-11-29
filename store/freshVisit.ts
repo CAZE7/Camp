@@ -30,6 +30,7 @@ export function restoreFirstVisit(): void {
     canUndo: false,
     canRedo: false,
     autoStructurePending: false,
+    templateStructurePending: false,
   });
   useAppStore.getState().setHasOnboarded(false);
   if (typeof window === 'undefined') return;

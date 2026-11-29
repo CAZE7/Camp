@@ -1035,12 +1035,11 @@ export default function HeatingCalculatorPage() {
               outfit.className
             )}
           >
-            Heizlastrechner Camper: 2 kW oder 4 kW?
+            Heizlast-Rechner
           </h1>
           <p className="mt-2 max-w-xl text-sm text-ink-soft">
             Berechne die benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur — inklusive
-            Empfehlung, welches Modell passt. Bis etwa 2.200 W Heizlast reicht eine kompakte
-            2-kW-Standheizung, zwischen 2.200 und 4.500 W braucht es 4 kW oder bessere Dämmung.
+            Empfehlung, welches Modell passt.
           </p>
         </div>
 
@@ -1118,7 +1117,9 @@ export default function HeatingCalculatorPage() {
               <Link href="/planer" className="underline">
                 Plane die Stromversorgung im Schaltplan
               </Link>{' '}
-              — dort werden Heizung und Verbraucher automatisch abgesichert und verkabelt.
+              — dort werden Heizung und Verbraucher automatisch abgesichert und verkabelt. Bis etwa 2.200 W
+              Heizlast reicht meist eine kompakte 2-kW-Standheizung, zwischen 2.200 und 4.500 W braucht es 4
+              kW oder bessere Dämmung.
             </div>
           </div>
         </div>

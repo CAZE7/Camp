@@ -756,9 +756,73 @@ function canonicalizeValue(value: unknown): unknown {
 }
 
 /**
+ * Kontrollierte Positionsanker des automatischen Starter-Layouts.
+ *
+ * Nur die eigenen Layout-Läufe eines unveränderten Starters setzen diese
+ * Koordinaten (`stampStarterAutoLayoutAnchor`). Jede manuelle Bewegung eines
+ * Bauteils ändert `node.position`, ohne den Anker zu aktualisieren — dadurch
+ * weicht `position` deterministisch vom Anker ab und der Plan gilt ab dem
+ * ersten bewegten Knoten als eigener Nutzerplan (ohne Knoten-Zählheuristik).
+ */
+const STARTER_ANCHOR_X_KEY = 'starterAutoLayoutX';
+const STARTER_ANCHOR_Y_KEY = 'starterAutoLayoutY';
+
+const roundPositionCoord = (value: number | undefined): number => Math.round((value ?? 0) * 100) / 100;
+
+function stripStarterAutoLayoutFields(raw: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...raw };
+  delete out.designator;
+  delete out[STARTER_ANCHOR_X_KEY];
+  delete out[STARTER_ANCHOR_Y_KEY];
+  return out;
+}
+
+/**
+ * Stempelt die vom automatischen Layout vergebenen Koordinaten als
+ * kontrollierten Starter-Anker in `node.data`. Darf ausschließlich aufgerufen
+ * werden, wenn der Plan VOR dem Layout-Lauf nachweislich ein unveränderter
+ * Starter war.
+ */
+export function stampStarterAutoLayoutAnchor<
+  T extends { position: { x: number; y: number }; data?: unknown },
+>(nodes: readonly T[]): T[] {
+  return nodes.map((node) => {
+    const baseData = node.data && typeof node.data === 'object' ? (node.data as Record<string, unknown>) : {};
+    return {
+      ...node,
+      data: {
+        ...baseData,
+        [STARTER_ANCHOR_X_KEY]: roundPositionCoord(node.position.x),
+        [STARTER_ANCHOR_Y_KEY]: roundPositionCoord(node.position.y),
+      },
+    };
+  });
+}
+
+/**
+ * Entfernt eventuell vorhandene Starter-Layout-Anker aus `node.data` (z. B.
+ * wenn ein Layout auf einem bereits manuell bearbeiteten Plan läuft).
+ */
+export function clearStarterAutoLayoutAnchor<T extends { data?: unknown }>(nodes: readonly T[]): T[] {
+  let changed = false;
+  const next = nodes.map((node) => {
+    if (!node.data || typeof node.data !== 'object') return node;
+    const record = node.data as Record<string, unknown>;
+    if (!(STARTER_ANCHOR_X_KEY in record) && !(STARTER_ANCHOR_Y_KEY in record)) return node;
+    changed = true;
+    const copy = { ...record };
+    delete copy[STARTER_ANCHOR_X_KEY];
+    delete copy[STARTER_ANCHOR_Y_KEY];
+    return { ...node, data: copy };
+  });
+  return changed ? next : [...nodes];
+}
+
+/**
  * Inhalts-Fingerprint eines Plans (H5): vergleicht nicht nur IDs, sondern
  * Bauteil-Typen, Positionen und fachliche Datenwerte — ignoriert aber reine
- * Laufzeit-/Messfelder von React Flow (`measured`, `selected`, `internals`, …).
+ * Laufzeit-/Messfelder von React Flow (`measured`, `selected`, `internals`, …)
+ * sowie darstellungsinterne Kennungen (`designator`, Layout-Anker).
  */
 export function planFingerprint(
   nodes: readonly {
@@ -779,13 +843,14 @@ export function planFingerprint(
   const normNodes = [...nodes]
     .map((node) => {
       const rawData =
-        node.data && typeof node.data === 'object' ? { ...(node.data as Record<string, unknown>) } : {};
-      delete rawData.designator;
+        node.data && typeof node.data === 'object'
+          ? stripStarterAutoLayoutFields(node.data as Record<string, unknown>)
+          : {};
       return {
         id: node.id,
         type: node.type ?? null,
-        x: Math.round((node.position?.x ?? 0) * 100) / 100,
-        y: Math.round((node.position?.y ?? 0) * 100) / 100,
+        x: roundPositionCoord(node.position?.x),
+        y: roundPositionCoord(node.position?.y),
         data: canonicalizeValue(rawData),
       };
     })
@@ -847,8 +912,9 @@ function topologyAndDataFingerprint(
   const normNodes = [...nodes]
     .map((node) => {
       const rawData =
-        node.data && typeof node.data === 'object' ? { ...(node.data as Record<string, unknown>) } : {};
-      delete rawData.designator;
+        node.data && typeof node.data === 'object'
+          ? stripStarterAutoLayoutFields(node.data as Record<string, unknown>)
+          : {};
       return {
         id: node.id,
         type: node.type ?? null,
@@ -900,7 +966,8 @@ export async function buildStructuredStarterPlan(): Promise<StarterStructuredPla
     return { ...node, measured: { width: size.width, height: size.height } };
   });
   const layout = await applyAdvancedLayout(sized, source.edges, 'LR');
-  cachedStarterStructured = { nodes: layout.nodes, edges: layout.edges };
+  const anchoredNodes = stampStarterAutoLayoutAnchor(layout.nodes);
+  cachedStarterStructured = { nodes: anchoredNodes, edges: layout.edges };
   return cachedStarterStructured;
 }
 
@@ -908,7 +975,8 @@ export async function buildStructuredStarterPlan(): Promise<StarterStructuredPla
  * Ist der aktuelle Plan noch das unveränderte Beispiel-Setup? Dann ist er
  * kein eigener Plan: Ersetzen oder Leeren braucht keine Rückfrage. Sobald ein
  * Wert, eine Position oder eine Leitung geändert wurde (z. B. Batterie auf
- * 300 Ah, H5), gilt er als eigener Plan und wird geschützt.
+ * 300 Ah oder ein einzelnes Bauteil verschoben, H5), gilt er als eigener Plan
+ * und wird geschützt.
  */
 export function isStarterPlan(
   nodes: readonly {
@@ -927,16 +995,18 @@ export function isStarterPlan(
   }[],
   options?: { layoutPending?: boolean }
 ): boolean {
-  // Drei gültige Stände desselben unveränderten Beispiels:
+  // Drei deterministische Stände desselben unveränderten Beispiels:
   // 1) Rohvorlage (vor AutoWire, z. B. `restoreFirstVisit` oder Unit-Tests),
-  // 2) AutoWire-Stand direkt aus `applyTemplate` (Solange `templateStructurePending`
-  //    oder ELK mit echten Browser-DOM-Maßen `measured` gelaufen ist — die
-  //    DOM-Höhen im Browser weichen leicht von den statischen Schätzmaßen ab,
-  //    sodass ELK leicht andere x/y-Koordinaten vergibt, solange Topologie und
-  //    Daten exakt dem verdrahteten Starter entsprechen und die Positionen nicht
-  //    manuell vom Rohstand verschoben wurden).
+  // 2) AutoWire-Zwischenstand direkt aus `applyTemplate` vor Abschluss des
+  //    initialen ELK-Laufs (`options.layoutPending === true` oder Testumgebung
+  //    ohne explizites `layoutPending: false`), exakt an den Rohpositionen,
+  // 3) Automatisch gelayouteter Starter (ELK/Dagre): Topologie und alle
+  //    fachlichen Daten stimmen exakt mit dem verdrahteten Starter überein UND
+  //    jeder einzelne Knoten steht exakt auf seinem vom automatischen Layout
+  //    gestempelten Positionsanker (bzw. dem kanonischen Struktur-Fingerprint).
+  //    Jede manuelle Verschiebung — egal ob 1 Knoten, die Hälfte oder alle —
+  //    verändert `node.position` gegenüber dem Anker und invalidiert sofort.
   if (isRawStarterPlan(nodes, edges)) return true;
-  if (nodes.length !== TEMPLATE_KASTENWAGEN.nodes.length) return false;
   const wired = getStarterWiredPlan();
   if (nodes.length !== wired.nodes.length || edges.length !== wired.edges.length) return false;
   if (planFingerprint(nodes, edges) === wiredFingerprint(wired)) {
@@ -946,10 +1016,10 @@ export function isStarterPlan(
   if (structured && planFingerprint(nodes, edges) === structuredFingerprint(structured)) {
     return true;
   }
-  return isBrowserStructuredStarter(nodes, edges, wired);
+  return hasAnchoredStarterAutoLayout(nodes, edges, wired);
 }
 
-function isBrowserStructuredStarter(
+function hasAnchoredStarterAutoLayout(
   nodes: readonly { id: string; type?: string; position?: { x: number; y: number }; data?: unknown }[],
   edges: readonly {
     id: string;
@@ -962,20 +1032,21 @@ function isBrowserStructuredStarter(
   wired: StarterStructuredPlan
 ): boolean {
   if (topologyAndDataFingerprint(nodes, edges) !== wiredTopologyFingerprint(wired)) return false;
-  // Rohpositionen vor ELK wurden oben bereits gegen `wiredFingerprint` geprüft
-  // (ein einzelner verschobener Rohknoten ohne ELK-Lauf fällt dort durch).
-  // Nach dem Browser-ELK-Lauf unterscheiden sich nahezu alle Knotenpositionen
-  // von der Rohvorlage, weil ELK das LR-Spaltenlayout aufbaut.
-  const rawById = new Map(wired.nodes.map((node) => [node.id, node.position]));
-  let movedFromRaw = 0;
   for (const node of nodes) {
-    const rawPos = rawById.get(node.id);
-    if (!rawPos || !node.position) continue;
-    if (Math.abs(node.position.x - rawPos.x) > 1 || Math.abs(node.position.y - rawPos.y) > 1) {
-      movedFromRaw += 1;
+    if (!node.position || !node.data || typeof node.data !== 'object') return false;
+    const record = node.data as Record<string, unknown>;
+    const anchorX = record[STARTER_ANCHOR_X_KEY];
+    const anchorY = record[STARTER_ANCHOR_Y_KEY];
+    if (typeof anchorX !== 'number' || !Number.isFinite(anchorX)) return false;
+    if (typeof anchorY !== 'number' || !Number.isFinite(anchorY)) return false;
+    if (
+      roundPositionCoord(node.position.x) !== roundPositionCoord(anchorX) ||
+      roundPositionCoord(node.position.y) !== roundPositionCoord(anchorY)
+    ) {
+      return false;
     }
   }
-  return movedFromRaw >= Math.ceil(nodes.length / 2);
+  return true;
 }
 
 function isRawStarterPlan(

@@ -22,14 +22,16 @@ import {
   type PlannerMessage,
 } from './PlannerMessageSlot';
 import { usePlannerActions, type PlannerActions } from '../hooks/usePlannerActions';
-import { useLiveValidation, useVerificationReport, type ValidationWarning } from '../hooks/useLiveValidation';
-import { verificationSummary } from '../utils/verificationWarnings';
+import type { ValidationWarning } from '../hooks/useLiveValidation';
+import {
+  WithPlannerValidation,
+  useSharedPlannerValidation,
+  type PlannerValidationState,
+} from '../hooks/usePlannerValidation';
 import { VerificationSeal } from './VerificationSeal';
-import { nextStepSummary } from '../utils/verificationActions';
 import { PLANNER_TEMPLATES } from '../templates';
 import { PHONE_CHROME_QUERY as PHONE_CHROME_QUERY_SOURCE } from './breakpoints';
 import { requestConfirm } from '../../ui/ConfirmDialog';
-import { buildDomainWarnings } from '../utils/domainWarnings';
 import { toPlainGerman } from '../utils/plainGerman';
 import { useRoutingStatusView } from './routingStatusView';
 import { RoutingStatusSummary } from './RoutingStatusSummary';
@@ -126,9 +128,13 @@ export function PlannerPhoneNav({
   activeView: PhoneView;
   onSelectView: (view: PhoneView) => void;
 }) {
-  const criticalCount = usePlannerStore(
+  const sharedValidation = useSharedPlannerValidation();
+  const storeCriticalCount = usePlannerStore(
     (state) => state.plannerErrors.filter((error) => error.severity === 'critical').length
   );
+  const criticalCount = sharedValidation
+    ? sharedValidation.domainWarnings.filter((warning) => warning.type === 'critical').length
+    : storeCriticalCount;
   const icons: Record<PhoneView, React.ReactNode> = {
     bauteile: <Layers size={20} aria-hidden="true" />,
     schaltplan: <Workflow size={20} aria-hidden="true" />,
@@ -181,6 +187,7 @@ export function PlannerPhoneNav({
 export interface PlannerPhoneViewProps {
   view: Exclude<PhoneView, 'schaltplan'>;
   actions: PlannerActions;
+  validation?: PlannerValidationState;
   onSelectView: (view: PhoneView) => void;
   onOpenCatalog: () => void;
   onOpenDetail: () => void;
@@ -204,13 +211,22 @@ export interface PlannerPhoneLayerProps {
  * unter dem Schaltplan (Spec §5.3: Verbindungshinweise benutzen denselben
  * Platz). Auf dem Desktop sitzt derselbe Platz unter der Werkzeugleiste.
  */
-export function PlannerPhoneLayer({
+export function PlannerPhoneLayer(props: PlannerPhoneLayerProps) {
+  return (
+    <WithPlannerValidation>
+      {(validation) => <PlannerPhoneLayerContent {...props} validation={validation} />}
+    </WithPlannerValidation>
+  );
+}
+
+function PlannerPhoneLayerContent({
   view,
+  validation,
   onSelectView,
   onOpenCatalog,
   onOpenDetail,
-}: PlannerPhoneLayerProps) {
-  const actions = usePhoneActions();
+}: PlannerPhoneLayerProps & { validation: PlannerValidationState }) {
+  const actions = usePhoneActions(validation.domainWarnings);
   return (
     <div
       data-testid="planner-phone-layer"
@@ -222,6 +238,7 @@ export function PlannerPhoneLayer({
       <PlannerPhoneView
         view={view}
         actions={actions}
+        validation={validation}
         onSelectView={onSelectView}
         onOpenCatalog={onOpenCatalog}
         onOpenDetail={onOpenDetail}
@@ -273,28 +290,8 @@ function toPlainFindingText(message: string): string {
  * auf dem Handy aufgerufen; am Desktop bleibt es bei EINER Instanz in
  * `PlannerDashboard` (kein zweites Menümodell).
  */
-function usePhoneActions(): PlannerActions {
-  const nodes = usePlannerStore((state) => state.nodes);
-  const edges = usePlannerStore((state) => state.edges);
-  const viewMode = usePlannerStore((state) => state.viewMode);
-  const waterWarning = usePlannerStore((state) => state.waterWarning);
-  const lockedMutationErrors = usePlannerStore((state) => state.lockedMutationErrors);
-  const autoWireReport = usePlannerStore((state) => state.autoWireReport);
+function usePhoneActions(warnings: ValidationWarning[]): PlannerActions {
   const setPlannerMessage = usePlannerStore((state) => state.setPlannerMessage);
-  const report = useVerificationReport(nodes, edges);
-  const liveWarnings = useLiveValidation(nodes, edges, report, autoWireReport);
-  const warnings = useMemo(
-    () =>
-      buildDomainWarnings({
-        viewMode,
-        nodes,
-        edges,
-        liveWarnings,
-        lockedMutationErrors,
-        waterWarning,
-      }),
-    [viewMode, nodes, edges, liveWarnings, lockedMutationErrors, waterWarning]
-  );
   return usePlannerActions({
     warnings,
     onFeedback: setPlannerMessage,
@@ -317,6 +314,7 @@ function usePhoneActions(): PlannerActions {
 export function PlannerPhoneView({
   view,
   actions,
+  validation,
   onSelectView,
   onOpenCatalog,
   onOpenDetail,
@@ -329,7 +327,14 @@ export function PlannerPhoneView({
       className="planner-phone-view flex min-h-0 flex-1 flex-col"
     >
       {view === 'bauteile' && <PhonePartsList onOpenCatalog={onOpenCatalog} onOpenDetail={onOpenDetail} />}
-      {view === 'pruefung' && <PhoneCheckView onSelectView={onSelectView} />}
+      {view === 'pruefung' &&
+        (validation ? (
+          <PhoneCheckView validation={validation} onSelectView={onSelectView} />
+        ) : (
+          <WithPlannerValidation>
+            {(resolved) => <PhoneCheckView validation={resolved} onSelectView={onSelectView} />}
+          </WithPlannerValidation>
+        ))}
       {view === 'mehr' && <PhoneMoreView actions={actions} onSelectView={onSelectView} />}
     </section>
   );
@@ -443,30 +448,18 @@ function PhonePartsList({
  * und nächster Schritt der Verifikations-Engine. Dieses Modul rechnet nichts
  * nach und formuliert keine Norm.
  */
-function PhoneCheckView({ onSelectView }: { onSelectView: (view: PhoneView) => void }) {
-  const nodes = usePlannerStore((state) => state.nodes);
-  const edges = usePlannerStore((state) => state.edges);
+function PhoneCheckView({
+  validation,
+  onSelectView,
+}: {
+  validation: PlannerValidationState;
+  onSelectView: (view: PhoneView) => void;
+}) {
   const viewMode = usePlannerStore((state) => state.viewMode);
-  const waterWarning = usePlannerStore((state) => state.waterWarning);
-  const lockedMutationErrors = usePlannerStore((state) => state.lockedMutationErrors);
-  const autoWireReport = usePlannerStore((state) => state.autoWireReport);
   const focusElement = usePlannerStore((state) => state.focusElement);
-  const report = useVerificationReport(nodes, edges);
-  const summary = useMemo(() => verificationSummary(report), [report]);
-  const next = useMemo(() => nextStepSummary(report), [report]);
-  const liveWarnings = useLiveValidation(nodes, edges, report, autoWireReport);
-  const warnings = useMemo(
-    () =>
-      buildDomainWarnings({
-        viewMode,
-        nodes,
-        edges,
-        liveWarnings,
-        lockedMutationErrors,
-        waterWarning,
-      }),
-    [viewMode, nodes, edges, liveWarnings, lockedMutationErrors, waterWarning]
-  );
+  const summary = validation.verificationSummary;
+  const next = validation.nextStep;
+  const warnings = validation.domainWarnings;
   const routingView = useRoutingStatusView();
   const routing = viewMode === 'electric' ? routingView : null;
 
