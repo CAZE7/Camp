@@ -42,6 +42,13 @@ test.describe('Persistenz über einen Reload', () => {
     await openPlanner(page);
     await addComponent(page, 'battery');
 
+    // Der Speicher schreibt entprellt (Debounce). Auf den tatsächlichen Schreibvorgang warten,
+    // statt sofort zu lesen; kein fester Sleep.
+    await expect
+      .poll(async () => page.evaluate(() => window.localStorage.getItem('elektroplaner-planner-v1')), {
+        message: 'Kein persistierter Planstand gefunden',
+      })
+      .not.toBeNull();
     const stored = await page.evaluate(() => window.localStorage.getItem('elektroplaner-planner-v1'));
     expect(stored, 'Kein persistierter Planstand gefunden').not.toBeNull();
 
