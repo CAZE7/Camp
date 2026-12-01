@@ -295,6 +295,47 @@ describe('Recovery: nur tatsächliche Planänderungen zählen', () => {
     expect(nodeIds(store)).toEqual(['nutzer-knoten']);
   });
 
+  it('7. eine reine DOM-Messung (width/height) an einem Knoten ist keine Planänderung', async () => {
+    const { store, recover, gate } = await setup(planJson('gespeichert'));
+    // Der Knoten existiert schon bei Beginn der Recovery; nur seine Messwerte ändern sich danach.
+    store.setState({
+      nodes: [
+        { id: 'gespeichert', type: 'battery', position: { x: 0, y: 0 }, data: {} },
+      ] as unknown as PlannerState['nodes'],
+    });
+    const run = recover();
+    store.setState({
+      nodes: [
+        {
+          id: 'gespeichert',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {},
+          width: 240,
+          height: 96,
+          measured: { width: 240, height: 96 },
+        },
+      ] as unknown as PlannerState['nodes'],
+    });
+    gate.release();
+    await run;
+    await settle();
+    expect(nodeIds(store)).toEqual(['gespeichert']);
+    expect(recoveryEntries()).toHaveLength(0);
+  });
+
+  it('8. eine Darstellungsänderung des Nutzers (viewMode) während der Recovery bleibt, ohne Sicherung', async () => {
+    const { store, recover, gate } = await setup(planJson('gespeichert'));
+    const run = recover();
+    store.setState({ viewMode: 'water' } as Partial<PlannerState>);
+    gate.release();
+    await run;
+    await settle();
+    expect(store.getState().viewMode).toBe('water');
+    expect(nodeIds(store)).toEqual(['gespeichert']);
+    expect(recoveryEntries()).toHaveLength(0);
+  });
+
   it('6. reine UI-Änderungen erzeugen keine unnötige Recovery-Sicherung', async () => {
     const { store, recover, gate } = await setup(planJson('gespeichert'));
     const run = recover();
