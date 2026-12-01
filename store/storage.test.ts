@@ -425,3 +425,201 @@ describe('createDebouncedStorage — leerer Anfangsstand (AP-3)', () => {
     expect(isEmptyPlannerSnapshot('kein json')).toBe(false);
   });
 });
+
+/**
+ * AP-3 — Lesefehler, Konflikte und Wiederherstellung. Ein technischer Lesefehler
+ * ist KEIN leerer Speicher; ein extern neuer Stand gewinnt, der eigene Stand wird
+ * gesichert und als Konflikt gemeldet — nie still verworfen, nie als Erfolg gemeldet.
+ */
+describe('createDebouncedStorage — Lesefehler und Konflikte (AP-3)', () => {
+  type Backup = { key: string; value: string; reason: string };
+
+  function memoryStore(initial: Record<string, string> = {}) {
+    const values = new Map<string, string>(Object.entries(initial));
+    const state = { failRead: false, failWrite: false };
+    const storage = {
+      getItem: (key: string) => {
+        if (state.failRead) throw new Error('read boom');
+        return values.get(key) ?? null;
+      },
+      setItem: (key: string, value: string) => {
+        if (state.failWrite) throw new Error('write boom');
+        values.set(key, value);
+      },
+      removeItem: (key: string) => {
+        values.delete(key);
+      },
+    };
+    return { values, state, storage };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetSaveFailure();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetSaveFailure();
+  });
+
+  it('getItem wirft nach erfolgreicher Rehydration → Fehler nach außen, kein Verwerfen', () => {
+    const mem = memoryStore({ plan: '{"alt":1}' });
+    const cleared: string[] = [];
+    const backups: Backup[] = [];
+    const storage = createDebouncedStorage(
+      () => mem.storage,
+      200,
+      (key) => cleared.push(key),
+      undefined,
+      (key, value, reason) => backups.push({ key, value, reason })
+    );
+    expect(storage.getItem('plan')).toBe('{"alt":1}');
+    mem.state.failRead = true;
+    expect(() => storage.getItem('plan')).toThrow('read boom');
+    expect(getSaveFailure()?.kind).toBe('read');
+    expect(cleared).toEqual([]);
+  });
+
+  it('technischer Lesefehler beim Flush löst KEIN onExternalClear aus und verwirft den Stand nicht', () => {
+    const mem = memoryStore({ plan: '{"alt":1}' });
+    const cleared: string[] = [];
+    const backups: Backup[] = [];
+    const storage = createDebouncedStorage(
+      () => mem.storage,
+      200,
+      (key) => cleared.push(key),
+      undefined,
+      (key, value, reason) => backups.push({ key, value, reason })
+    );
+    expect(storage.getItem('plan')).toBe('{"alt":1}');
+    mem.state.failRead = true;
+    storage.setItem('plan', '{"neu":1}');
+    vi.advanceTimersByTime(200);
+    expect(cleared).toEqual([]);
+    expect(backups).toEqual([{ key: 'plan', value: '{"neu":1}', reason: 'read-failed' }]);
+    expect(getSaveFailure()).toMatchObject({ kind: 'read', recoverable: true });
+  });
+
+  it('der ausstehende Nutzerstand bleibt nach einem Lesefehler wiederherstellbar und wird nach Erholung geschrieben', () => {
+    const mem = memoryStore({ plan: '{"alt":1}' });
+    const storage = createDebouncedStorage(() => mem.storage);
+    expect(storage.getItem('plan')).toBe('{"alt":1}');
+    mem.state.failRead = true;
+    storage.setItem('plan', '{"neu":1}');
+    vi.advanceTimersByTime(200); // Lesefehler, Stand bleibt ausstehend
+    mem.state.failRead = false;
+    vi.advanceTimersByTime(1_000); // Wiederholung nach Backoff
+    expect(mem.values.get('plan')).toBe('{"neu":1}');
+    expect(getSaveFailure()).toBeNull();
+  });
+
+  it('ein externer neuer Plan wird nicht überschrieben (Konflikt)', () => {
+    const mem = memoryStore();
+    const storage = createDebouncedStorage(() => mem.storage);
+    expect(storage.getItem('plan')).toBeNull(); // Basis: leer
+    mem.values.set('plan', '{"fremd":true}'); // anderer Tab schreibt
+    storage.setItem('plan', '{"eigen":true}');
+    vi.advanceTimersByTime(200);
+    expect(mem.values.get('plan')).toBe('{"fremd":true}');
+  });
+
+  it('ein Konflikt wird nicht als erfolgreicher Save dargestellt und bleibt sichtbar', () => {
+    const mem = memoryStore();
+    const storage = createDebouncedStorage(() => mem.storage);
+    expect(storage.getItem('plan')).toBeNull();
+    mem.values.set('plan', '{"fremd":true}');
+    storage.setItem('plan', '{"eigen":true}');
+    vi.advanceTimersByTime(200);
+    expect(getSaveFailure()).toMatchObject({ key: 'plan', kind: 'conflict', recoverable: true });
+    vi.advanceTimersByTime(5_000); // Wiederholung darf den Konflikt nicht stillschweigend löschen
+    expect(getSaveFailure()?.kind).toBe('conflict');
+  });
+
+  it('der verworfene Konfliktstand wird gesichert', () => {
+    const mem = memoryStore();
+    const backups: Array<{ value: string; reason: string }> = [];
+    const storage = createDebouncedStorage(
+      () => mem.storage,
+      200,
+      undefined,
+      undefined,
+      (_key, value, reason) => backups.push({ value, reason })
+    );
+    expect(storage.getItem('plan')).toBeNull();
+    mem.values.set('plan', '{"fremd":true}');
+    storage.setItem('plan', '{"eigen":true}');
+    vi.advanceTimersByTime(200);
+    expect(backups).toEqual([{ value: '{"eigen":true}', reason: 'conflict' }]);
+  });
+
+  it('ein absichtlich geleerter Plan bleibt speicherbar, wenn eine Basis mit Inhalt bestand', () => {
+    const mem = memoryStore({ plan: '{"nodes":[{"id":"a"}]}' });
+    const storage = createDebouncedStorage(
+      () => mem.storage,
+      200,
+      undefined,
+      (key, value) => key === 'plan' && isEmptyPlannerSnapshot(value)
+    );
+    expect(storage.getItem('plan')).not.toBeNull();
+    storage.setItem('plan', '{"state":{"nodes":[],"edges":[],"waterNodes":[],"waterEdges":[]}}');
+    vi.advanceTimersByTime(200);
+    expect(mem.values.get('plan')).toContain('"nodes":[]');
+    expect(getSaveFailure()).toBeNull();
+  });
+
+  it('ein Erstbesuch mit Lesefehler erzeugt keinen leeren Planeintrag und keine Sicherung', () => {
+    const mem = memoryStore();
+    const backups: string[] = [];
+    mem.state.failRead = true;
+    const storage = createDebouncedStorage(
+      () => mem.storage,
+      200,
+      undefined,
+      (key, value) => key === 'plan' && isEmptyPlannerSnapshot(value),
+      (_key, value) => backups.push(value)
+    );
+    expect(() => storage.getItem('plan')).toThrow();
+    storage.setItem('plan', '{"state":{"nodes":[],"edges":[],"waterNodes":[],"waterEdges":[]}}');
+    vi.advanceTimersByTime(200);
+    expect(mem.values.has('plan')).toBe(false);
+    expect(backups).toEqual([]);
+  });
+
+  it('erfolgreicher Save meldet Erfolg erst, wenn nichts verworfen wurde', () => {
+    const mem = memoryStore({ a: '{"v":0}' });
+    const storage = createDebouncedStorage(() => mem.storage);
+    expect(storage.getItem('a')).toBe('{"v":0}');
+    storage.setItem('a', '{"v":1}');
+    vi.advanceTimersByTime(200);
+    expect(mem.values.get('a')).toBe('{"v":1}');
+    expect(getSaveFailure()).toBeNull();
+  });
+});
+
+describe('plannerDebouncedStorage — Wiederherstellung im Session-Speicher (AP-3)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetSaveFailure();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetSaveFailure();
+    window.sessionStorage.clear();
+  });
+
+  it('ein verworfener Konfliktstand ist danach über readPlannerRecoverySnapshots abrufbar', async () => {
+    const { plannerDebouncedStorage, readPlannerRecoverySnapshots } = await import('./storage');
+    const { PLANNER_STORAGE_KEY } = await import('../lib/storageKeys');
+    expect(plannerDebouncedStorage.getItem(PLANNER_STORAGE_KEY)).toBeNull();
+    window.localStorage.setItem(PLANNER_STORAGE_KEY, '{"state":{"nodes":[{"id":"fremd"}]},"version":1}');
+    plannerDebouncedStorage.setItem(PLANNER_STORAGE_KEY, '{"state":{"nodes":[{"id":"eigen"}]},"version":1}');
+    vi.advanceTimersByTime(200);
+    expect(window.localStorage.getItem(PLANNER_STORAGE_KEY)).toContain('fremd');
+    const recovered = readPlannerRecoverySnapshots();
+    expect(recovered).toHaveLength(1);
+    expect(recovered[0]).toMatchObject({ key: PLANNER_STORAGE_KEY, reason: 'conflict' });
+    expect(recovered[0]!.value).toContain('eigen');
+  });
+});

@@ -36,6 +36,13 @@ export const PLANNER_STORAGE_KEY = 'elektroplaner-planner-v1';
 /** Früherer Schlüssel des Planer-Stands — wird nur noch gelesen. */
 export const LEGACY_PLANNER_STORAGE_KEY = 'werft-planner-v1';
 
+/**
+ * Wiederherstellung (AP-3): Ungeschriebene oder verworfene Planstände (Lesefehler,
+ * Schreibfehler, Konflikt). Liegt im Session-Speicher, damit sie einen Reload der
+ * Seite überleben, ohne den dauerhaften Plan zu überschreiben.
+ */
+export const PLANNER_RECOVERY_STORAGE_KEY = 'elektroplaner-planner-recovery-v1';
+
 /** Speicher-Schlüssel der App-Einstellungen (Onboarding, Solarleistung). */
 export const APP_PREFERENCES_STORAGE_KEY = 'elektroplaner-preferences-v1';
 
