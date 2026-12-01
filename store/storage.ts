@@ -1,5 +1,7 @@
 import type { StateStorage } from 'zustand/middleware';
 
+import { PLANNER_STORAGE_KEY } from '../lib/storageKeys';
+
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 /**
@@ -104,11 +106,24 @@ export function subscribeSaveFailure(listener: SaveFailureListener): () => void 
 export function createDebouncedStorage(
   getStorage: () => StorageLike,
   delayMs = 200,
-  onExternalClear?: (key: string) => void
+  onExternalClear?: (key: string) => void,
+  /**
+   * Schreibt nicht, wenn der Stand als „nichts zu sichern“ gilt UND es für den
+   * Schlüssel noch keinen gespeicherten Eintrag gibt (Basis `null`). Gedacht
+   * für den leeren Anfangsstand: Er ist keine Nutzerarbeit und darf keinen
+   * Eintrag anlegen, der den Erstbesuch später verhindert (AP-3).
+   */
+  skipEmptyWithoutBaseline?: (key: string, value: string) => boolean
 ): StateStorage {
   const pending = new Map<string, string>();
   /** Schlüssel, die in dieser Sitzung gelesen oder geschrieben wurden. */
   const acknowledged = new Set<string>();
+  /**
+   * Basis je Schlüssel: der Wert, den diese Seite zuletzt gelesen oder selbst
+   * geschrieben hat (`null` = nichts vorhanden). Ein Flush darf nur schreiben,
+   * solange der Speicher noch genau dieser Basis entspricht.
+   */
+  const baseline = new Map<string, string | null>();
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   const flush = () => {
@@ -138,22 +153,34 @@ export function createDebouncedStorage(
 
     let failed = 0;
     pending.forEach((value, key) => {
-      // „Clear site data“ leert den Speicher, ohne removeItem zu rufen. Der
-      // ausstehende Stand darf ihn nicht beim Verlassen der Seite zurückschreiben.
+      // Compare-and-set gegen die Basis (AP-3): Ein ausstehender Stand stammt
+      // von der Basis dieser Seite. Hat sich der Speicher inzwischen von außen
+      // geändert (anderer Tab, „Clear site data“, Test-/Import-Injektion), ist
+      // der Stand veraltet und darf den neueren nicht überschreiben — sonst
+      // kippt der beim Verlassen der Seite gespülte Leerstand den frischen Plan.
       let current: string | null;
       try {
         current = storage.getItem(key);
       } catch {
         current = null;
       }
-      if (current === null && acknowledged.has(key)) {
+      const known = baseline.get(key);
+      if (known === null && skipEmptyWithoutBaseline?.(key, value)) {
         pending.delete(key);
-        acknowledged.delete(key);
-        onExternalClear?.(key);
+        return;
+      }
+      if (known !== undefined && current !== known) {
+        pending.delete(key);
+        baseline.set(key, current);
+        if (current === null && acknowledged.has(key)) {
+          acknowledged.delete(key);
+          onExternalClear?.(key);
+        }
         return;
       }
       try {
         storage.setItem(key, value);
+        baseline.set(key, value);
         pending.delete(key);
       } catch (error) {
         failed += 1;
@@ -185,6 +212,7 @@ export function createDebouncedStorage(
   return {
     getItem: (name) => {
       const value = getStorage().getItem(name);
+      baseline.set(name, value);
       if (typeof value === 'string') acknowledged.add(name);
       return value;
     },
@@ -196,6 +224,7 @@ export function createDebouncedStorage(
     removeItem: (name) => {
       pending.delete(name);
       acknowledged.delete(name);
+      baseline.set(name, null);
       getStorage().removeItem(name);
     },
   };
@@ -216,9 +245,29 @@ function describeError(error: unknown): string {
   return String(error);
 }
 
+/**
+ * Ein gespeicherter Planstand ohne jeden Knoten und jede Kante. Solche Stände
+ * entstehen nur aus dem Anfangszustand des Stores, bevor der Einstieg (Starter,
+ * Vorlage, geteilter Plan) entschieden hat — nie aus Nutzerarbeit, denn die
+ * würde Knoten oder Kanten enthalten.
+ */
+export function isEmptyPlannerSnapshot(value: string): boolean {
+  try {
+    const parsed = JSON.parse(value) as { state?: Record<string, unknown> };
+    const state = parsed.state;
+    if (!state || typeof state !== 'object') return false;
+    return ['nodes', 'edges', 'waterNodes', 'waterEdges'].every(
+      (field) => Array.isArray(state[field]) && (state[field] as unknown[]).length === 0
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Debounced Storage-Adapter des Planer-Stores. */
 export const plannerDebouncedStorage = createDebouncedStorage(
   () => window.localStorage,
   200,
-  (key) => plannerClearListeners.forEach((listener) => listener(key))
+  (key) => plannerClearListeners.forEach((listener) => listener(key)),
+  (key, value) => key === PLANNER_STORAGE_KEY && isEmptyPlannerSnapshot(value)
 );
