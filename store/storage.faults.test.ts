@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PLANNER_STORAGE_KEY } from '../lib/storageKeys';
+import { retainExternalValue } from './storage';
 import {
   clearPlannerRecoverySnapshots,
   createDebouncedStorage,
@@ -465,5 +466,33 @@ describe('AP-3 Fehler-Injektion — Recovery darf nie still Daten verlieren', ()
 
     expect(readPlannerRecoverySnapshots().filter((entry) => entry.value === plan('eigen'))).toHaveLength(1);
     expect(readPlannerRecoverySnapshots()).toHaveLength(1);
+  });
+  it('retainExternalValue: fremder Plan wird nicht überschrieben, solange er ungesichert ist; die Meldung folgt dem Zustand', () => {
+    externalWrite(plan('extern'));
+    const storage = planStorage();
+    void storage.getItem(KEY);
+    faults.sessionSet = [failing('Speicher voll', Infinity)];
+
+    const conflictFailure = () => listSaveFailures().find((f) => f.kind === 'conflict') ?? null;
+    retainExternalValue(storage, KEY, plan('extern'));
+    expect(conflictFailure()).toMatchObject({ recoverable: false, retrying: true });
+
+    void storage.setItem(KEY, plan('eigen'));
+    vi.advanceTimersByTime(200);
+    expect(rawLocal(KEY)).toBe(plan('extern'));
+    expect(conflictFailure()).toMatchObject({ recoverable: false });
+
+    // Sicherung wieder möglich: gesichert, Schreibvorgang steht noch aus → ehrlich „gesichert“.
+    faults.sessionSet = [];
+    vi.advanceTimersByTime(1_000);
+    expect(readPlannerRecoverySnapshots().map((entry) => entry.value)).toEqual([plan('extern')]);
+    expect(conflictFailure()).toMatchObject({ recoverable: true });
+    expect(conflictFailure()!.message).toContain('wurde gesichert');
+
+    // Nach dem erfolgreichen Schreiben ist die Warnung erledigt.
+    vi.advanceTimersByTime(60_000);
+    expect(rawLocal(KEY)).toBe(plan('eigen'));
+    expect(listSaveFailures().filter((f) => f.kind === 'conflict')).toEqual([]);
+    expect(getSaveFailure()).toBeNull();
   });
 });

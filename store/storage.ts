@@ -233,6 +233,9 @@ export function resetStorageAdaptersForTests(): void {
  *  - Fehler sind je Key und Art getrennt; ein erfolgreicher Save entfernt nur
  *    die tatsächlich erledigten.
  */
+/** Je Adapter die Funktion, mit der fremde Stände zurückgehalten werden (siehe `retainExternalValue`). */
+const retainers = new WeakMap<object, (key: string, value: string) => void>();
+
 export function createDebouncedStorage(
   getStorage: () => StorageLike,
   delayMs = 200,
@@ -262,6 +265,8 @@ export function createDebouncedStorage(
   const baseline = new Map<string, string | null>();
   /** Schlüssel, deren Hydration (zustand `getItem`) fehlgeschlagen ist. */
   const readFailed = new Set<string>();
+  /** Schlüssel, deren fremder Plan zurückgehalten wurde (Meldung folgt dem Sicherungszustand). */
+  const retainedKeys = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryDelay = 0;
@@ -521,6 +526,30 @@ export function createDebouncedStorage(
     }
   };
 
+  /**
+   * Meldung zu einem zurückgehaltenen fremden Plan. Der Text folgt dem Zustand: solange nicht
+   * gesichert, „nicht gesichert“ mit `recoverable: false`; danach „gesichert“.
+   */
+  const retainedFailure = (key: string, secured: boolean): SaveFailure =>
+    secured
+      ? {
+          key,
+          message:
+            'Der gespeicherte Plan wurde gesichert, bevor er ersetzt wird. Dein aktueller Stand ist im Arbeitsspeicher.',
+          at: Date.now(),
+          kind: 'conflict',
+          recoverable: true,
+        }
+      : {
+          key,
+          message:
+            'Der gespeicherte Plan konnte nicht gesichert werden. Er wird nicht überschrieben, solange die Sicherung fehlschlägt. Dein aktueller Stand bleibt in diesem Tab erhalten. Diesen Tab offen lassen.',
+          at: Date.now(),
+          kind: 'conflict',
+          recoverable: false,
+          retrying: retryTimer !== null,
+        };
+
   /** Fehlerzustände nach einem Lauf festlegen und den Wiederholungsversuch einplanen. */
   const finish = (retryWanted: boolean, touchedKeys: Set<string>) => {
     if (retryWanted || unsaved.length > 0 || readFailed.size > 0) scheduleRetry();
@@ -536,6 +565,20 @@ export function createDebouncedStorage(
       if (conflict && conflict.recoverable !== !unsecured) {
         failures.set(failureId(key, 'conflict'), { ...conflict, recoverable: !unsecured });
         notifyIfChanged();
+      }
+
+      if (retainedKeys.has(key)) {
+        if (unsecured) {
+          // Noch nicht gesichert: die Meldung bleibt ehrlich „nicht gesichert“.
+          setFailure(retainedFailure(key, false));
+        } else if (pending.has(key)) {
+          // Gesichert, der Schreibvorgang des Nutzerstandes steht aber noch aus.
+          setFailure(retainedFailure(key, true));
+        } else {
+          // Gesichert und geschrieben: die Warnung ist erledigt.
+          retainedKeys.delete(key);
+          clearFailure(key, ['conflict']);
+        }
       }
 
       if (unsecured) {
@@ -558,7 +601,14 @@ export function createDebouncedStorage(
 
   adapterHooks.add({ flush, hasUnsecured: () => unsaved.length > 0 || pending.size > 0 });
 
-  return {
+  const retainExternal = (key: string, value: string) => {
+    retainedKeys.add(key);
+    const secured = quarantine(key, value, 'conflict');
+    if (!secured) scheduleRetry();
+    setFailure(retainedFailure(key, secured));
+  };
+
+  const adapter: StateStorage = {
     getItem: (name) => {
       let value: string | null;
       try {
@@ -601,6 +651,19 @@ export function createDebouncedStorage(
       getStorage().removeItem(name);
     },
   };
+  retainers.set(adapter, retainExternal);
+  return adapter;
+}
+
+/**
+ * Hält einen fremden Planstand zurück, der NICHT gesichert werden konnte, bevor er ersetzt würde.
+ * Der Adapter blockiert Schreibvorgänge auf den Schlüssel, bis die Sicherung gelingt; die UI
+ * meldet `recoverable: false`, solange das so ist.
+ */
+export function retainExternalValue(adapter: StateStorage, key: string, value: string): void {
+  const retain = retainers.get(adapter);
+  if (!retain) throw new Error('retainExternalValue: unbekannter Speicher-Adapter');
+  retain(key, value);
 }
 
 function batched(work: () => void): void {

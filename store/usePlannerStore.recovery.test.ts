@@ -9,6 +9,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createJSONStorage } from 'zustand/middleware';
 import type { StateStorage } from 'zustand/middleware';
 import { PLANNER_STORAGE_KEY } from '../lib/storageKeys';
+import type { PlannerState } from './slices/types';
+
+/** Gesicherte Planstände dieses Schlüssels aus dem Session-Speicher (Rohzugriff, ohne Adapter). */
+const recoveryEntries = (): Array<{ key: string; value: string }> => {
+  const raw = window.sessionStorage.getItem('elektroplaner-planner-recovery-v1');
+  if (raw === null) return [];
+  return (JSON.parse(raw) as Array<{ key: string; value: string }>).filter((entry) => entry.key === KEY);
+};
 
 const KEY = PLANNER_STORAGE_KEY;
 
@@ -213,6 +221,93 @@ describe('Recovery-Single-Flight (asynchrone Rehydration)', () => {
     gate.release();
     await run;
     await settle();
+    expect(nodeIds(store)).toEqual(['gespeichert']);
+  });
+});
+
+describe('Recovery: nur tatsächliche Planänderungen zählen', () => {
+  const edgeFixture = [{ id: 'kante-nutzer', source: 'a', target: 'b' }];
+  const selectionFixture = [{ id: 'auswahl' }];
+
+  it('1. der gespeicherte Plan wird geladen, obwohl sich während der Recovery nur selectedNodes ändern', async () => {
+    const { store, recover, gate } = await setup(planJson('gespeichert'));
+    const run = recover();
+    store.setState({
+      selectedNodes: selectionFixture as unknown as PlannerState['selectedNodes'],
+    });
+    gate.release();
+    await run;
+    await settle();
+    expect(nodeIds(store)).toEqual(['gespeichert']);
+    expect(recoveryEntries()).toHaveLength(0);
+  });
+
+  it('2. der gespeicherte Plan wird geladen, obwohl sich ein nicht persistierter Overlay-Zustand ändert', async () => {
+    const { store, recover, gate } = await setup(planJson('gespeichert'));
+    const run = recover();
+    store.setState({ overlay: { id: 'help' }, focusMode: true, plannerErrors: [] });
+    gate.release();
+    await run;
+    await settle();
+    expect(nodeIds(store)).toEqual(['gespeichert']);
+    expect(store.getState().overlay).toEqual({ id: 'help' });
+    expect(recoveryEntries()).toHaveLength(0);
+  });
+
+  it('3. eine tatsächliche Änderung von nodes während der Recovery bleibt erhalten', async () => {
+    const { store, recover, gate } = await setup(planJson('gespeichert'));
+    const run = recover();
+    store.setState({
+      nodes: [{ id: 'nutzer-knoten', type: 'battery', position: { x: 1, y: 1 }, data: {} }],
+    });
+    gate.release();
+    await run;
+    await settle();
+    expect(nodeIds(store)).toEqual(['nutzer-knoten']);
+    expect(recoveryEntries().some((entry) => entry.value.includes('"gespeichert"'))).toBe(true);
+  });
+
+  it('4. eine tatsächliche Änderung von edges während der Recovery bleibt erhalten', async () => {
+    const { store, recover, gate } = await setup(planJson('gespeichert'));
+    const run = recover();
+    store.setState({ edges: edgeFixture as unknown as PlannerState['edges'] });
+    gate.release();
+    await run;
+    await settle();
+    expect(store.getState().edges.map((edge) => edge.id)).toEqual(['kante-nutzer']);
+    expect(recoveryEntries().some((entry) => entry.value.includes('"gespeichert"'))).toBe(true);
+  });
+
+  it('5. Nutzeränderung und mehrere Recovery-Benachrichtigungen gleichzeitig: Änderung bleibt, ein Nachlauf', async () => {
+    const { store, recover, gate } = await setup(planJson('gespeichert'));
+    const runs = [recover(), recover()];
+    store.setState({
+      nodes: [{ id: 'nutzer-knoten', type: 'battery', position: { x: 1, y: 1 }, data: {} }],
+    });
+    runs.push(recover());
+    gate.release();
+    await settle();
+    expect(gate.reads).toBe(2);
+    gate.release();
+    await Promise.all(runs);
+    await settle();
+    expect(gate.reads).toBe(2);
+    expect(nodeIds(store)).toEqual(['nutzer-knoten']);
+  });
+
+  it('6. reine UI-Änderungen erzeugen keine unnötige Recovery-Sicherung', async () => {
+    const { store, recover, gate } = await setup(planJson('gespeichert'));
+    const run = recover();
+    store.setState({
+      selectedNodes: selectionFixture as unknown as PlannerState['selectedNodes'],
+      overlay: { id: 'menu', key: 'datei' },
+      focusMode: true,
+      plannerErrors: [],
+    });
+    gate.release();
+    await run;
+    await settle();
+    expect(recoveryEntries()).toHaveLength(0);
     expect(nodeIds(store)).toEqual(['gespeichert']);
   });
 });
