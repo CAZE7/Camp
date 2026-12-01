@@ -411,4 +411,59 @@ describe('AP-3 Fehler-Injektion — Recovery darf nie still Daten verlieren', ()
     expect(keys.some((k) => k.startsWith('elektroplaner-planner-recovery-v1-unlesbar-'))).toBe(true);
     expect(readPlannerRecoverySnapshots().map((entry) => entry.value)).toEqual([plan('eigen')]);
   });
+  it('zwei beschädigte Wiederherstellungen im selben Zeitstempel gehen nicht verloren', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T10:00:00Z'));
+    window.sessionStorage.setItem('elektroplaner-planner-recovery-v1', '{kaputt-eins');
+    expect(writePlannerRecovery(KEY, plan('eins'), 'conflict')).toBe(true);
+    // Zweite Beschädigung, derselbe Zeitstempel (fake Timer friert Date.now ein).
+    window.sessionStorage.setItem('elektroplaner-planner-recovery-v1', '{kaputt-zwei');
+    expect(writePlannerRecovery(KEY, plan('zwei'), 'conflict')).toBe(true);
+    const archived = Object.keys(window.sessionStorage)
+      .filter((k) => k.startsWith('elektroplaner-planner-recovery-v1-unlesbar-'))
+      .map((k) => window.sessionStorage.getItem(k));
+    expect(archived.sort()).toEqual(['{kaputt-eins', '{kaputt-zwei']);
+  });
+  it('mehrere aufeinanderfolgende QuotaExceededErrors: jeder ungespeicherte Stand bleibt wiederherstellbar und wird danach geschrieben', () => {
+    const storage = planStorage();
+    void storage.getItem(KEY);
+    faults.localSet = [quota(3)];
+
+    // Jeder Schreibversuch scheitert genau einmal (Debounce 200 ms, Wiederholung frühestens nach 1 s).
+    void storage.setItem(KEY, plan('a'));
+    vi.advanceTimersByTime(200);
+    void storage.setItem(KEY, plan('b'));
+    vi.advanceTimersByTime(200);
+    void storage.setItem(KEY, plan('c'));
+    vi.advanceTimersByTime(200);
+
+    // Drei Fehlschläge: alle drei Stände sind gesichert, nichts wurde still verworfen.
+    expect(readPlannerRecoverySnapshots().map((entry) => entry.value)).toEqual([
+      plan('a'),
+      plan('b'),
+      plan('c'),
+    ]);
+    expect(getSaveFailure()).toMatchObject({ kind: 'write', recoverable: true, retrying: true });
+
+    // Die Fehler sind erschöpft: der Wiederholungsversuch schreibt den neuesten Stand.
+    vi.advanceTimersByTime(1_000);
+    expect(rawLocal(KEY)).toBe(plan('c'));
+    expect(getSaveFailure()).toBeNull();
+  });
+
+  it('wiederholte Lifecycle-Events (pagehide, beforeunload, visibilitychange) sichern einen Stand nur einmal', () => {
+    const storage = planStorage();
+    void storage.getItem(KEY);
+    faults.localSet = [quota()];
+    void storage.setItem(KEY, plan('eigen'));
+
+    for (let i = 0; i < 3; i += 1) {
+      window.dispatchEvent(new Event('pagehide'));
+      window.dispatchEvent(new Event('beforeunload'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+
+    expect(readPlannerRecoverySnapshots().filter((entry) => entry.value === plan('eigen'))).toHaveLength(1);
+    expect(readPlannerRecoverySnapshots()).toHaveLength(1);
+  });
 });

@@ -682,7 +682,12 @@ export function writePlannerRecovery(key: string, value: string, reason: BackupR
       // Beschädigter Inhalt: unangetastet als eigener Schlüssel erhalten, dann neu anfangen.
       const raw = window.sessionStorage.getItem(PLANNER_RECOVERY_STORAGE_KEY);
       if (raw === null) throw error;
-      window.sessionStorage.setItem(`${PLANNER_RECOVERY_STORAGE_KEY}-unlesbar-${Date.now()}`, raw);
+      // Eindeutiger Schlüssel: Zwei Beschädigungen im selben Zeitstempel dürfen sich nicht überschreiben.
+      let archiveKey = `${PLANNER_RECOVERY_STORAGE_KEY}-unlesbar-${Date.now()}`;
+      for (let n = 1; window.sessionStorage.getItem(archiveKey) !== null; n += 1) {
+        archiveKey = `${PLANNER_RECOVERY_STORAGE_KEY}-unlesbar-${Date.now()}-${n}`;
+      }
+      window.sessionStorage.setItem(archiveKey, raw);
       window.sessionStorage.removeItem(PLANNER_RECOVERY_STORAGE_KEY);
       entries = [];
     }
