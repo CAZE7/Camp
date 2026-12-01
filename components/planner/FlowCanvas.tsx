@@ -1085,8 +1085,11 @@ export function FlowCanvas() {
           role="alert"
           className="absolute top-8 left-1/2 z-overlay w-11/12 -translate-x-1/2 rounded border border-signal bg-signal/10 p-3 text-center text-sm font-semibold text-signal md:w-auto"
         >
-          Plan konnte nicht gespeichert werden ({saveFailure.message}). Änderungen gehen beim Neuladen
-          verloren — Browser-Speicher freigeben und den Plan erneut öffnen.
+          {saveFailure.kind === 'conflict'
+            ? `Plan wurde in einem anderen Tab geändert (${saveFailure.message}). Dein letzter Stand ist in dieser Sitzung gesichert.`
+            : saveFailure.kind === 'read'
+              ? `Browser-Speicher konnte nicht gelesen werden (${saveFailure.message}). Änderungen werden erneut versucht und bleiben bis dahin in dieser Sitzung gesichert.`
+              : `Plan konnte nicht gespeichert werden (${saveFailure.message}). Änderungen gehen beim Neuladen verloren — Browser-Speicher freigeben und den Plan erneut öffnen.`}
         </div>
       )}
 
