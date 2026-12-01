@@ -646,9 +646,26 @@ export function createDebouncedStorage(
       timer = setTimeout(flush, delayMs);
     },
     removeItem: (name) => {
-      pending.delete(name);
-      baseline.set(name, null);
+      // Explizites Entfernen (z. B. „Plan zurücksetzen“): erst der Speicher. Gelingt das nicht,
+      // bleibt alles unverändert. Danach verwerfen wir, was den Schlüssel sonst zurückschriebe:
+      // ausstehende Schreibvorgänge und ungesicherte Stände dieses Schlüssels. Fremde
+      // Konfliktsicherungen bleiben erhalten, weil es fremde Nutzerdaten sind.
       getStorage().removeItem(name);
+      batched(() => {
+        pending.delete(name);
+        readFailed.delete(name);
+        baseline.set(name, null);
+        for (let i = unsaved.length - 1; i >= 0; i -= 1) {
+          const entry = unsaved[i]!;
+          if (entry.key === name && entry.reason !== 'conflict') unsaved.splice(i, 1);
+        }
+        if (!hasUnsavedExternal(name)) {
+          retainedKeys.delete(name);
+          clearFailure(name, ['conflict']);
+        }
+        clearFailure(name, ['read', 'write']);
+        finish(false, new Set([name]));
+      });
     },
   };
   retainers.set(adapter, retainExternal);
@@ -733,9 +750,13 @@ export function readPlannerRecoverySnapshots(): PlannerRecoveryEntry[] {
  * Sichert einen Planstand im Session-Speicher. Gibt `true` nur zurück, wenn der
  * Eintrag nach dem Schreiben nachweislich wieder lesbar ist.
  *
- * Nichts wird abgeschnitten: Es gibt kein Limit, das ältere Sicherungen still
- * entfernt. Ein Speicher, der voll oder beschädigt ist, meldet `false`.
+ * Nichts wird abgeschnitten: Ältere Sicherungen werden nie still entfernt. Ist die
+ * Obergrenze {@link PLANNER_RECOVERY_LIMIT} erreicht, meldet die Funktion `false` (nicht
+ * gesichert). Ein Speicher, der voll oder beschädigt ist, ebenso.
  */
+/** Höchstzahl gesicherter Stände je Sitzung. Jeder Stand ist ein ganzer Plan; ohne Grenze füllt sich der Session-Speicher. */
+export const PLANNER_RECOVERY_LIMIT = 20;
+
 export function writePlannerRecovery(key: string, value: string, reason: BackupReason): boolean {
   try {
     let entries: PlannerRecoveryEntry[];
@@ -756,10 +777,38 @@ export function writePlannerRecovery(key: string, value: string, reason: BackupR
     }
     // Bereits gesichert (z. B. Wiederholung desselben Standes): nichts doppelt anlegen.
     if (entries.some((entry) => entry.key === key && entry.value === value)) return true;
+    // Obergrenze je Sitzung: Ist sie erreicht, wird NICHTS still entfernt. Die Sicherung gilt
+    // als nicht bestätigt; der Stand bleibt im Speicher des Tabs (siehe `unsaved`).
+    if (entries.length >= PLANNER_RECOVERY_LIMIT) return false;
     entries.push({ key, value, reason, at: Date.now() });
     const serialized = JSON.stringify(entries);
     window.sessionStorage.setItem(PLANNER_RECOVERY_STORAGE_KEY, serialized);
     // Nachweis: nur ein wieder lesbarer Eintrag gilt als gesichert.
+    return window.sessionStorage.getItem(PLANNER_RECOVERY_STORAGE_KEY) === serialized;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Entfernt genau EINEN gesicherten Stand (Schlüssel, Wert und Zeitstempel müssen passen).
+ * `false`, wenn der Stand nicht (mehr) vorhanden ist oder der Speicher nicht lesbar war.
+ */
+export function removePlannerRecoverySnapshot(entry: PlannerRecoveryEntry): boolean {
+  try {
+    const entries = readRecoveryStrict();
+    const index = entries.findIndex(
+      (candidate) =>
+        candidate.key === entry.key && candidate.value === entry.value && candidate.at === entry.at
+    );
+    if (index < 0) return false;
+    entries.splice(index, 1);
+    if (entries.length === 0) {
+      window.sessionStorage.removeItem(PLANNER_RECOVERY_STORAGE_KEY);
+      return true;
+    }
+    const serialized = JSON.stringify(entries);
+    window.sessionStorage.setItem(PLANNER_RECOVERY_STORAGE_KEY, serialized);
     return window.sessionStorage.getItem(PLANNER_RECOVERY_STORAGE_KEY) === serialized;
   } catch {
     return false;

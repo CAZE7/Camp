@@ -1,0 +1,126 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  readPlannerRecoverySnapshots,
+  removePlannerRecoverySnapshot,
+  type BackupReason,
+  type PlannerRecoveryEntry,
+} from '@/store/storage';
+import { restorePlannerRecoverySnapshot, type RestoreOutcome } from '@/store/usePlannerStore';
+import { useSaveFailure } from '../hooks/useSaveFailure';
+
+/**
+ * Wiederherstellung gesicherter Planstände dieser Sitzung.
+ *
+ * Gesicherte Stände entstehen, wenn ein Speichervorgang fehlschlägt oder ein fremder Plan den
+ * eigenen ersetzen würde. Ohne diese Oberfläche wären sie nur im Session-Speicher. Die Liste
+ * erscheint ausschließlich, wenn es Stände gibt; im normalen Betrieb ist sie nicht sichtbar.
+ *
+ * Jede Aktion ist ausdrücklich: Herunterladen ändert nichts. Übernehmen sichert zuerst den
+ * aktuellen Stand. Entfernen braucht eine zweite Bestätigung und betrifft nur diesen Eintrag.
+ */
+
+const REASON_TEXT: Record<BackupReason, string> = {
+  'read-failed': 'nach Lesefehler',
+  'write-failed': 'nach Schreibfehler',
+  conflict: 'fremder Stand im Speicher',
+};
+
+const OUTCOME_TEXT: Record<RestoreOutcome, string> = {
+  restored: 'Stand übernommen. Dein vorheriger Stand ist gesichert.',
+  invalid: 'Dieser gesicherte Stand ist unlesbar und wurde nicht übernommen. Er bleibt erhalten.',
+  'not-secured':
+    'Dein aktueller Stand konnte nicht gesichert werden. Es wurde nichts geändert. Diesen Tab offen lassen.',
+};
+
+function downloadEntry(entry: PlannerRecoveryEntry, index: number): void {
+  if (typeof document === 'undefined') return;
+  const url = URL.createObjectURL(new Blob([entry.value], { type: 'application/json' }));
+  const anchor = document.createElement('a');
+  const iso = new Date(entry.at).toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  anchor.href = url;
+  anchor.download = `camp-plan-sicherung-${iso}-${index + 1}.json`;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+export function RecoverySnapshotsPanel() {
+  // Abonnieren: Jede Speicherstörung und jeder Wechsel des Zustands zeichnet die Liste neu.
+  useSaveFailure();
+  const [message, setMessage] = useState<string | null>(null);
+  // Bestätigung je Eintrag: Zwei Stände können im selben Millisekundenstempel entstehen.
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+
+  const entries = readPlannerRecoverySnapshots();
+  if (entries.length === 0) return null;
+
+  const restore = (entry: PlannerRecoveryEntry) => {
+    const outcome = restorePlannerRecoverySnapshot(entry);
+    setConfirmId(null);
+    setMessage(OUTCOME_TEXT[outcome]);
+  };
+
+  const remove = (entry: PlannerRecoveryEntry, id: string) => {
+    if (confirmId !== id) {
+      setConfirmId(id);
+      setMessage('Zum Entfernen erneut auf „Endgültig entfernen“ tippen.');
+      return;
+    }
+    const removed = removePlannerRecoverySnapshot(entry);
+    setConfirmId(null);
+    setMessage(removed ? 'Gesicherter Stand entfernt.' : 'Der Stand konnte nicht entfernt werden.');
+  };
+
+  return (
+    <section
+      aria-labelledby="recovery-snapshots-title"
+      data-testid="recovery-snapshots"
+      className="absolute bottom-4 left-1/2 z-overlay w-11/12 -translate-x-1/2 rounded border border-rule-strong bg-surface-panel p-3 text-sm text-ink md:w-auto md:max-w-xl"
+    >
+      <h2 id="recovery-snapshots-title" className="text-sm font-semibold">
+        Gesicherte Stände dieser Sitzung
+      </h2>
+      <ul className="mt-2 flex flex-col gap-2">
+        {entries.map((entry, index) => {
+          const label = `${new Date(entry.at).toLocaleTimeString('de-DE')} · ${REASON_TEXT[entry.reason]}`;
+          const id = `${index}:${entry.at}:${entry.key}`;
+          return (
+            <li key={id} className="flex flex-wrap items-center gap-2">
+              <span className="mr-auto">{label}</span>
+              <button
+                type="button"
+                className="cad-btn cad-btn--line min-h-11 px-3"
+                onClick={() => downloadEntry(entry, index)}
+              >
+                Herunterladen
+              </button>
+              <button
+                type="button"
+                className="cad-btn cad-btn--line min-h-11 px-3"
+                onClick={() => restore(entry)}
+              >
+                Übernehmen
+              </button>
+              <button
+                type="button"
+                className="cad-btn cad-btn--line min-h-11 px-3"
+                onClick={() => remove(entry, id)}
+              >
+                {confirmId === id ? 'Endgültig entfernen' : 'Entfernen'}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {message && (
+        <p role="status" className="mt-2 text-xs">
+          {message}
+        </p>
+      )}
+    </section>
+  );
+}

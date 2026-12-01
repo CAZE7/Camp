@@ -17,6 +17,7 @@ import {
   resetSaveFailure,
   resetStorageAdaptersForTests,
   subscribePlannerStorageCleared,
+  PLANNER_RECOVERY_LIMIT,
   writePlannerRecovery,
 } from './storage';
 
@@ -494,5 +495,119 @@ describe('AP-3 Fehler-Injektion — Recovery darf nie still Daten verlieren', ()
     expect(rawLocal(KEY)).toBe(plan('eigen'));
     expect(listSaveFailures().filter((f) => f.kind === 'conflict')).toEqual([]);
     expect(getSaveFailure()).toBeNull();
+  });
+});
+
+describe('Zurücksetzen und Obergrenze der Wiederherstellung', () => {
+  it('R1. Zurücksetzen verwirft den ausstehenden Schreibvorgang: der Abschluss-Flush schreibt den Plan nicht zurück', () => {
+    const storage = planStorage();
+    void storage.getItem(KEY);
+    void storage.setItem(KEY, plan('eigen'));
+    storage.removeItem(KEY);
+
+    window.dispatchEvent(new Event('pagehide'));
+    vi.advanceTimersByTime(5_000);
+
+    expect(rawLocal(KEY)).toBeNull();
+    expect(getSaveFailure()).toBeNull();
+  });
+
+  it('R2. Zurücksetzen verwirft ungesicherte Stände des Schlüssels: keine Meldung bleibt stehen, nichts wird zurückgeschrieben', () => {
+    const storage = planStorage();
+    void storage.getItem(KEY);
+    faults.localSet = [quota()];
+    faults.sessionSet = [failing('Sitzung blockiert')];
+    void storage.setItem(KEY, plan('eigen'));
+    vi.advanceTimersByTime(200);
+    expect(listSaveFailures().some((f) => f.key === KEY && f.recoverable === false)).toBe(true);
+
+    faults.localSet = [];
+    storage.removeItem(KEY);
+    vi.advanceTimersByTime(60_000);
+
+    expect(rawLocal(KEY)).toBeNull();
+    expect(listSaveFailures()).toEqual([]);
+  });
+
+  it('R3. Zurücksetzen verliert keine fremde Konfliktsicherung: der externe Plan bleibt wiederherstellbar', () => {
+    externalWrite(plan('extern-alt'));
+    const storage = planStorage();
+    void storage.getItem(KEY);
+    faults.sessionSet = [failing('Sitzung blockiert')];
+    externalWrite(plan('extern-neu'));
+    void storage.setItem(KEY, plan('eigen'));
+    vi.advanceTimersByTime(200);
+    expect(listSaveFailures().some((f) => f.kind === 'conflict' && f.recoverable === false)).toBe(true);
+
+    storage.removeItem(KEY);
+    expect(listSaveFailures().some((f) => f.kind === 'conflict' && f.recoverable === false)).toBe(true);
+
+    faults.sessionSet = [];
+    vi.advanceTimersByTime(60_000);
+
+    expect(rawLocal(KEY)).toBeNull();
+    expect(readPlannerRecoverySnapshots().map((entry) => entry.value)).toContain(plan('extern-neu'));
+  });
+
+  it('R4. Schlägt das Entfernen selbst fehl, bleibt der Stand unverändert und wird weiter geschrieben', () => {
+    const storage = planStorage();
+    void storage.getItem(KEY);
+    void storage.setItem(KEY, plan('eigen'));
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementationOnce(() => {
+      throw new Error('Entfernen blockiert');
+    });
+
+    expect(() => storage.removeItem(KEY)).toThrow('Entfernen blockiert');
+    vi.advanceTimersByTime(200);
+
+    expect(rawLocal(KEY)).toBe(plan('eigen'));
+  });
+
+  it('R5. Die Obergrenze je Sitzung verwirft nichts still: der 21. Stand wird nicht gesichert, die ersten bleiben', () => {
+    for (let i = 0; i < PLANNER_RECOVERY_LIMIT; i += 1) {
+      expect(writePlannerRecovery(KEY, plan(`stand-${i}`), 'conflict')).toBe(true);
+    }
+    expect(writePlannerRecovery(KEY, plan('zu-viel'), 'conflict')).toBe(false);
+
+    const entries = readPlannerRecoverySnapshots();
+    expect(entries).toHaveLength(PLANNER_RECOVERY_LIMIT);
+    expect(entries[0]!.value).toBe(plan('stand-0'));
+    expect(entries.some((entry) => entry.value === plan('zu-viel'))).toBe(false);
+  });
+
+  it('R6. Bei erreichter Obergrenze wird ein fremder Plan NICHT überschrieben und die Meldung ist ehrlich', () => {
+    for (let i = 0; i < PLANNER_RECOVERY_LIMIT; i += 1) {
+      writePlannerRecovery(KEY, plan(`voll-${i}`), 'conflict');
+    }
+    const storage = planStorage();
+    void storage.getItem(KEY);
+    // Der fremde Stand entsteht NACH der Basis: erst dann ist es ein Konflikt.
+    externalWrite(plan('extern'));
+    void storage.setItem(KEY, plan('eigen'));
+    vi.advanceTimersByTime(200);
+
+    expect(rawLocal(KEY)).toBe(plan('extern'));
+    expect(listSaveFailures().some((f) => f.kind === 'conflict' && f.recoverable === false)).toBe(true);
+    expect(getSaveFailure()?.recoverable).toBe(false);
+    expect(readPlannerRecoverySnapshots()).toHaveLength(PLANNER_RECOVERY_LIMIT);
+  });
+
+  it('R7. Obergrenze bei eigener Schreibstörung: nichts geht verloren, nach Erholung wird der Stand geschrieben', () => {
+    for (let i = 0; i < PLANNER_RECOVERY_LIMIT; i += 1) {
+      writePlannerRecovery(KEY, plan(`voll-${i}`), 'conflict');
+    }
+    const storage = planStorage();
+    void storage.getItem(KEY);
+    faults.localSet = [quota()];
+    void storage.setItem(KEY, plan('eigen'));
+    vi.advanceTimersByTime(200);
+    expect(getSaveFailure()).toMatchObject({ recoverable: false });
+
+    faults.localSet = [];
+    vi.advanceTimersByTime(60_000);
+
+    expect(rawLocal(KEY)).toBe(plan('eigen'));
+    expect(getSaveFailure()).toBeNull();
+    expect(readPlannerRecoverySnapshots()).toHaveLength(PLANNER_RECOVERY_LIMIT);
   });
 });

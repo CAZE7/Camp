@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { createUiSlice } from './slices/uiSlice';
 import { createGraphSlice } from './slices/graphSlice';
-import { persistOptions, PLANNER_STORAGE_VERSION } from './slices/persistence';
+import { migratePlannerPersisted, persistOptions, PLANNER_STORAGE_VERSION } from './slices/persistence';
 import type { PlannerState } from './slices/types';
 import type { StateStorage } from 'zustand/middleware';
 import {
@@ -12,6 +12,7 @@ import {
   writePlannerRecovery,
 } from './storage';
 import { sameValue } from './persistedSnapshot';
+import { removePlannerRecoverySnapshot, type PlannerRecoveryEntry } from './storage';
 import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY, withLegacyTakeover } from '../lib/storageKeys';
 
 /**
@@ -207,6 +208,39 @@ export function recoverPlannerFromStorage(): Promise<void> {
 subscribePlannerStorageReadRecovered(() => {
   void recoverPlannerFromStorage();
 });
+
+export type RestoreOutcome = 'restored' | 'invalid' | 'not-secured';
+
+/**
+ * Übernimmt einen gesicherten Stand aus der Wiederherstellung.
+ *
+ * Reihenfolge ist entscheidend: Zuerst wird der AKTUELLE Nutzerstand gesichert. Gelingt das nicht,
+ * bleibt alles unverändert (`not-secured`). Erst dann wird der gesicherte Plan übernommen und genau
+ * dieser Eintrag aus der Wiederherstellung entfernt. Der Schreibvorgang läuft danach über den
+ * üblichen Adapter, also mit Konfliktschutz.
+ */
+export function restorePlannerRecoverySnapshot(entry: PlannerRecoveryEntry): RestoreOutcome {
+  let parsed: { state?: unknown; version?: unknown };
+  try {
+    parsed = JSON.parse(entry.value) as { state?: unknown; version?: unknown };
+  } catch {
+    return 'invalid';
+  }
+  if (!parsed || typeof parsed !== 'object' || !parsed.state || typeof parsed.state !== 'object') {
+    return 'invalid';
+  }
+  const current = usePlannerStore.getState();
+  const currentRaw = JSON.stringify({
+    state: persistedView(current),
+    version: PLANNER_STORAGE_VERSION,
+  });
+  if (!writePlannerRecovery(PLANNER_STORAGE_KEY, currentRaw, 'conflict')) return 'not-secured';
+
+  const migrated = migratePlannerPersisted(parsed.state, Number(parsed.version ?? 0));
+  usePlannerStore.setState(migrated);
+  removePlannerRecoverySnapshot(entry);
+  return 'restored';
+}
 
 export type { PlannerState, GraphSnapshot } from './slices/types';
 export { getDerivedSystemState, plannerGraphSignature } from './slices/graphInternals';

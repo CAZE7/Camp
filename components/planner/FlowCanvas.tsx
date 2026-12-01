@@ -42,6 +42,7 @@ import { useCoarsePointer, useMediaQuery } from './hooks/useMediaCapabilities';
 import { PHONE_CHROME_QUERY } from './ui/breakpoints';
 import { usePlannerDarkMode } from './hooks/usePlannerTheme';
 import { useSaveFailure } from './hooks/useSaveFailure';
+import { RecoverySnapshotsPanel } from './ui/RecoverySnapshotsPanel';
 import { useLongPressNodeDrag } from './hooks/useLongPressNodeDrag';
 import {
   getFlowInteractionProps,
@@ -1081,6 +1082,7 @@ export function FlowCanvas() {
 
   return (
     <>
+      <RecoverySnapshotsPanel />
       {saveFailure && (
         <div
           role="alert"
