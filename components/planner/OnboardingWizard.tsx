@@ -8,7 +8,7 @@ import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
 import { isStarterPlan, PLANNER_TEMPLATES } from './templates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
-import { scheduleAutoFit } from './utils/userZoomGeneration';
+import { requestAutoFit } from '../../lib/planner/viewportIntent';
 
 const STROMQUELLEN = [
   { id: 'solar', label: 'Solar' },
@@ -95,7 +95,7 @@ export function OnboardingWizard() {
       return;
     clearPlan();
     setHasOnboarded(true);
-    scheduleAutoFit((run) => window.requestAnimationFrame(run));
+    requestAutoFit();
   };
 
   const handleApplyTemplate = async (templateId: string) => {
@@ -108,7 +108,7 @@ export function OnboardingWizard() {
       return;
     applyTemplate(templateId);
     setHasOnboarded(true);
-    scheduleAutoFit((run) => window.setTimeout(run, 50));
+    requestAutoFit({ delayMs: 50 });
   };
 
   return (

@@ -73,7 +73,11 @@ import { BackboneGroupNode } from './ui/BackboneGroupNode';
 import { withNodePresentations } from './ui/NodePresentation';
 import { HANDLE_HIT_TARGET_SCREEN_PX, separateHandleHitTargets } from './utils/handleHitTargets';
 import dynamic from 'next/dynamic';
-import { bumpUserZoomGeneration, currentUserZoomGeneration } from './utils/userZoomGeneration';
+import {
+  currentUserViewportGeneration,
+  noteUserViewportChange,
+  requestAutoFit,
+} from '../../lib/planner/viewportIntent';
 
 const FLOW_ARIA_LABEL_CONFIG = {
   'node.a11yDescription.default':
@@ -496,7 +500,7 @@ export function FlowCanvas() {
       // einen Schritt (gemessen: ×1,25 statt ×1,5625). Ohne Animation ist der
       // Stand nach jeder Eingabe der echte Stand — kein Zustand, der veralten
       // kann. Gleiches Muster wie `TouchZoomFix` für Touch und Stift.
-      bumpUserZoomGeneration();
+      noteUserViewportChange();
       const current = getViewport().zoom;
       void zoomTo(clampZoom(current * factor), { duration: 0 });
     };
@@ -642,16 +646,19 @@ export function FlowCanvas() {
     previousViewMode.current = viewMode;
     // AP-2: Wie beim Ansichtswechsel in PlannerInner: Hat der Nutzer seither
     // gezoomt, bleibt seine Eingabe und der gespeicherte Viewport wird nicht eingespielt.
-    const generation = currentUserZoomGeneration();
+    const since = currentUserViewportGeneration();
     window.requestAnimationFrame(() => {
-      if (currentUserZoomGeneration() !== generation) return;
-      if (saved) void setViewport(saved, { duration: 200 });
-      // Nachtest Bug 25: Automatische Fits respektieren die Zoom-
-      // Untergrenze — sonst startet ein großer Plan bei 29 % unlesbar.
-      // Nur die bewusste „Gesamtübersicht“ darf weiter herauszoomen.
-      else void fitView({ duration: 400, padding: fitPanelPadding, minZoom: fitMinZoom });
+      if (saved) {
+        // Den gespeicherten Ausschnitt nur einspielen, wenn der Nutzer seither nicht gezoomt hat.
+        if (currentUserViewportGeneration() === since) void setViewport(saved, { duration: 200 });
+        return;
+      }
+      // Automatischer Einpass über die zentrale Zuständigkeit (viewportIntent). Der
+      // Auftrag respektiert die Zoom-Untergrenze über `handleFitView`; nur die
+      // bewusste „Gesamtübersicht“ darf weiter herauszoomen.
+      requestAutoFit({ since });
     });
-  }, [viewMode, fitView, getViewport, setViewport, fitMinZoom, fitPanelPadding]);
+  }, [viewMode, getViewport, setViewport]);
 
   /**
    * Tap/keyboard additions deliberately land in the currently visible canvas
@@ -737,7 +744,7 @@ export function FlowCanvas() {
         position.x + footprint.width > visibleBottomRight.x ||
         position.y + footprint.height > visibleBottomRight.y;
       if (outsideVisibleArea) {
-        void fitView({ duration: 300, padding: PLANNER_FIT_PADDING, minZoom: PLANNER_INITIAL_FIT_MIN_ZOOM });
+        requestAutoFit();
       }
     };
 
@@ -1101,7 +1108,7 @@ export function FlowCanvas() {
           actionLabel="Batterie hinzufügen"
           onAction={() => {
             addNode('battery', 'Batterie', { x: 0, y: 0 });
-            window.dispatchEvent(new CustomEvent('planner-fit-view'));
+            requestAutoFit();
           }}
         />
       )}
@@ -1116,7 +1123,7 @@ export function FlowCanvas() {
           actionLabel="Frischwassertank hinzufügen"
           onAction={() => {
             addNode('freshWaterTank', 'Frischwassertank', { x: 0, y: 0 });
-            window.dispatchEvent(new CustomEvent('planner-fit-view'));
+            requestAutoFit();
           }}
         />
       )}
@@ -1128,6 +1135,11 @@ export function FlowCanvas() {
             edges={reviewEdges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
+            onMoveStart={(event) => {
+              // Nur echte Nutzergesten zählen (Pinch, Wheel, Ziehen); programmatische
+              // Bewegungen kommen ohne Ereignis und dürfen den Einpass nicht verwerfen.
+              if (event) noteUserViewportChange();
+            }}
             onNodesChange={viewMode === 'water' ? onWaterNodesChange : onNodesChange}
             onEdgesChange={viewMode === 'water' ? onWaterEdgesChange : onEdgesChange}
             onConnect={handleConnect}

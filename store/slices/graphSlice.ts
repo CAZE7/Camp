@@ -20,6 +20,7 @@ import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/d
 import { createPlannerError } from '../../lib/planner/plannerError';
 import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEdgeData';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
+import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
 import {
   getDerivedSystemState,
   getNodeMap,
@@ -1092,9 +1093,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       preview.edges as unknown as Parameters<typeof recordPostAutoWireState>[1]
     );
 
+    requestAutoFit();
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
       window.requestAnimationFrame(() => {
-        window.dispatchEvent(new CustomEvent('planner-fit-view'));
         window.dispatchEvent(
           new CustomEvent('planner-auto-wired', { detail: { edgeCount: preview.edges.length } })
         );
@@ -1127,6 +1128,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // gemessenen Kartenmaßen — ein zweiter Layout-Pfad wäre eine zweite
     // Wahrheit über dieselben Positionen.
     if (!get().autoStructurePending && !get().templateStructurePending) return;
+    // Nutzer-Generation beim Start: ein Zoom während der Berechnung verwirft den Einpass (AP-2).
+    const layoutSince = currentUserViewportGeneration();
     const initialState = get();
     const { nodes, edges } = initialState;
     // Letzte Anfrage gewinnt: Jeder Strukturierungsstart überholt einen
@@ -1197,11 +1200,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       templateStructurePending: false,
     });
 
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(() => {
-        window.dispatchEvent(new CustomEvent('planner-fit-view'));
-      });
-    }
+    requestAutoFit({ since: layoutSince });
   },
   onLayout: () => {
     // Synchroner Lauf: überholt einen offenen asynchronen Auftrag.
@@ -1255,9 +1254,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const clearOwnPending = (): void => {
       if (mySeq === layoutV2Seq) set({ isLayoutPending: false });
     };
+    requestAutoFit();
     if (typeof window !== 'undefined') {
       window.requestAnimationFrame(() => {
-        window.dispatchEvent(new CustomEvent('planner-fit-view'));
         window.setTimeout(clearOwnPending, 300);
       });
     } else {
@@ -1454,6 +1453,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   onLayoutV2: async (): Promise<LayoutV2Outcome> => {
     // Letzte Anfrage gewinnt: Jeder Aufruf überholt einen laufenden Auftrag.
     const mySeq = ++layoutV2Seq;
+    // Nutzer-Generation beim Start (AP-2): ein Zoom während des Layouts gewinnt.
+    const layoutSince = currentUserViewportGeneration();
     const initialState = get();
     const wasUnmodifiedStarter =
       initialState.viewMode !== 'water' &&
@@ -1540,11 +1541,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
             }
       )
     );
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(() => {
-        window.dispatchEvent(new CustomEvent('planner-fit-view'));
-      });
-    }
+    // Genau EIN automatischer Einpass für dieses Layout (AP-2).
+    requestAutoFit({ since: layoutSince });
     return { applied: true, engine: result.engine };
   },
   undo: () => {
