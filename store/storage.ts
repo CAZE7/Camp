@@ -5,8 +5,17 @@ import { PLANNER_RECOVERY_STORAGE_KEY, PLANNER_STORAGE_KEY } from '../lib/storag
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 /**
- * Was beim Speichern schiefging — die Grundlage des `saveFailed`-Flags
- * (AUDIT D3).
+ * Art eines Fehlers (je Schlüssel und Art höchstens ein aktiver Eintrag):
+ * - `access`   Storage nicht erreichbar
+ * - `read`     Lesen fehlgeschlagen; Stand bleibt ausstehend und wird erneut gelesen
+ * - `write`    Schreiben fehlgeschlagen; Stand bleibt ausstehend und wird erneut geschrieben
+ * - `conflict` der Speicher hat sich extern geändert; der externe Stand bleibt unangetastet
+ * - `recovery` ein Stand existiert nur im Speicher dieses Tabs, die Sicherung ist gescheitert
+ */
+export type SaveFailureKind = 'access' | 'read' | 'write' | 'conflict' | 'recovery';
+
+/**
+ * Was beim Speichern schiefging — die Grundlage des Hinweises in der UI.
  */
 export type SaveFailure = {
   /** Betroffener Storage-Key (z. B. `elektroplaner-planner-v1`). */
@@ -15,59 +24,132 @@ export type SaveFailure = {
   message: string;
   /** Zeitpunkt in ms seit Epoch. */
   at: number;
+  kind?: SaveFailureKind;
   /**
-   * Art des Fehlers (AP-3): `read` = Speicher nicht lesbar, `write` = Schreiben
-   * fehlgeschlagen, `conflict` = extern geänderter Speicher, der Stand wurde NICHT übernommen.
+   * Der betroffene Stand ist NACHWEISLICH in der Wiederherstellung (Sitzung) gesichert.
+   * Nur dann `true`; ein fehlgeschlagener oder unbestätigter Sicherungsversuch ist `false`.
    */
-  kind?: 'access' | 'read' | 'write' | 'conflict';
-  /** Der verworfene oder ungeschriebene Stand liegt in der Wiederherstellung (Sitzung). */
   recoverable?: boolean;
+  /** Ein Wiederholungsversuch ist tatsächlich eingeplant (nie nur behauptet). */
+  retrying?: boolean;
 };
 
-/** Grund, warum ein ausstehender Stand gesichert wurde. */
+/** Grund, warum ein Stand gesichert wird. */
 export type BackupReason = 'read-failed' | 'write-failed' | 'conflict';
-export type BackupWriter = (key: string, value: string, reason: BackupReason) => void;
+
+/**
+ * Sichert einen Stand. Gibt `true` NUR zurück, wenn die Sicherung nachweislich
+ * gelungen ist (wieder lesbar). Alles andere — `false` oder ein Wurf — ist „nicht gesichert“.
+ */
+export type BackupWriter = (key: string, value: string, reason: BackupReason) => boolean;
 
 type SaveFailureListener = (failure: SaveFailure | null) => void;
 
 /**
- * Beobachtbares Signal für fehlgeschlagene Plan-Speicherungen.
+ * Beobachtbares Signal für Speicherprobleme. Bewusst KEIN Feld im persistierten
+ * Store (ein Fehlerzustand, der selbst persistiert würde, veraltete nach dem
+ * nächsten Laden). Komponenten lesen ihn über `useSyncExternalStore`.
  *
- * Bewusst KEIN Feld im persistierten Store: Ein Fehlerzustand, der selbst
- * persistiert würde, wäre nach dem nächsten Laden ein alter Eintrag — und er
- * müsste in den Persistenzvertrag (partialize/Migration) aufgenommen werden.
- * Komponenten lesen ihn über `useSyncExternalStore` (FlowCanvas zeigt die
- * Meldung), `getSaveFailure()` liefert den letzten Stand für Tests.
+ * Mehrere Fehler können gleichzeitig bestehen (je Key und Art). `getSaveFailure()`
+ * liefert den schwerwiegendsten: `access` > `recovery` > `conflict` > `read` > `write`.
  */
-const listeners = new Set<SaveFailureListener>();
-let lastFailure: SaveFailure | null = null;
+const SEVERITY: Record<SaveFailureKind, number> = {
+  access: 5,
+  recovery: 4,
+  conflict: 3,
+  read: 2,
+  write: 1,
+};
 
-function reportSaveFailure(failure: SaveFailure | null): void {
-  // Nur bei Zustandswechsel melden — ein voller Speicher schlägt bei jedem
-  // Flush erneut fehl, die UI soll nicht pro Tastendruck neu flackern.
-  const unchanged =
-    (failure === null && lastFailure === null) ||
-    (failure !== null &&
-      lastFailure !== null &&
-      failure.key === lastFailure.key &&
-      failure.message === lastFailure.message);
-  if (unchanged) return;
-  lastFailure = failure;
-  listeners.forEach((listener) => listener(failure));
+const listeners = new Set<SaveFailureListener>();
+const failures = new Map<string, SaveFailure>();
+let lastNotified: SaveFailure | null = null;
+
+const failureId = (key: string, kind: SaveFailureKind) => `${kind}\u0000${key}`;
+
+function currentFailure(): SaveFailure | null {
+  let best: SaveFailure | null = null;
+  for (const failure of failures.values()) {
+    if (!best || SEVERITY[failure.kind ?? 'access'] > SEVERITY[best.kind ?? 'access']) best = failure;
+  }
+  return best;
 }
 
-/** Letzter fehlgeschlagener Schreibvorgang (`null` = alles gespeichert). */
-export function getSaveFailure(): SaveFailure | null {
-  return lastFailure;
+/** Während eines Flush werden Änderungen gesammelt und am Ende EINMAL gemeldet (kein Zwischenzustand). */
+let batchDepth = 0;
+
+function notifyIfChanged(): void {
+  if (batchDepth > 0) return;
+  const current = currentFailure();
+  if (current === lastNotified) return;
+  lastNotified = current;
+  listeners.forEach((listener) => listener(current));
+}
+
+function sameFailure(a: SaveFailure, b: SaveFailure): boolean {
+  return (
+    a.key === b.key &&
+    a.kind === b.kind &&
+    a.message === b.message &&
+    a.recoverable === b.recoverable &&
+    a.retrying === b.retrying
+  );
+}
+
+/** Setzt einen Fehler. Nur bei inhaltlicher Änderung benachrichtigen (kein Flackern pro Flush). */
+function setFailure(failure: SaveFailure): void {
+  const id = failureId(failure.key, failure.kind ?? 'access');
+  const previous = failures.get(id);
+  if (previous && sameFailure(previous, failure)) return;
+  failures.set(id, failure);
+  notifyIfChanged();
+}
+
+/** Entfernt NUR die genannten Fehlerarten dieses Keys — andere Keys und Arten bleiben. */
+function clearFailure(key: string, kinds: SaveFailureKind[]): void {
+  let changed = false;
+  for (const kind of kinds) {
+    if (failures.delete(failureId(key, kind))) changed = true;
+  }
+  if (changed) notifyIfChanged();
+}
+
+/** Setzt `retrying` aller Fehler, die einen Wiederholungsversuch haben (oder nicht mehr). */
+function setRetrying(retrying: boolean): void {
+  let changed = false;
+  failures.forEach((failure, id) => {
+    if (failure.kind === 'conflict') return;
+    if (Boolean(failure.retrying) === retrying) return;
+    failures.set(id, { ...failure, retrying });
+    changed = true;
+  });
+  if (changed) notifyIfChanged();
+}
+
+function reportAccessOk(): void {
+  clearFailure('(storage)', ['access']);
 }
 
 /**
- * Setzt das Signal zurück — `@internal` für Unit-Tests: Der Zustand lebt
- * modulweit, Tests dürfen nicht voneinander erben, ob ein Schreibvorgang
- * fehlgeschlagen ist.
+ * Alle aktiven Fehler (je Key und Art). `@internal` für Tests und Diagnose.
+ * Die Oberfläche nutzt {@link getSaveFailure}.
+ */
+export function listSaveFailures(): SaveFailure[] {
+  return [...failures.values()];
+}
+
+/** Letzter/schwerwiegendster Speicherfehler (`null` = alles gespeichert). */
+export function getSaveFailure(): SaveFailure | null {
+  return currentFailure();
+}
+
+/**
+ * Setzt alle Signale zurück — `@internal` für Unit-Tests: Der Zustand lebt
+ * modulweit, Tests dürfen nicht voneinander erben.
  */
 export function resetSaveFailure(): void {
-  lastFailure = null;
+  failures.clear();
+  lastNotified = null;
   listeners.clear();
 }
 
@@ -79,40 +161,77 @@ export function subscribeSaveFailure(listener: SaveFailureListener): () => void 
   };
 }
 
+const plannerClearListeners = new Set<(key: string) => void>();
+const plannerReadRecoveredListeners = new Set<(key: string) => void>();
+
+/** Meldet, wenn ein bereits gelesener Plan-Schlüssel von außen geleert wurde. */
+export function subscribePlannerStorageCleared(listener: (key: string) => void): () => void {
+  plannerClearListeners.add(listener);
+  return () => {
+    plannerClearListeners.delete(listener);
+  };
+}
+
 /**
- * Debounced `StateStorage`-Adapter für Zustand-`persist` (Mission 5, Persistenz).
+ * Meldet, wenn das Rehydrieren des Planers nach einem Lesefehler wieder gelingt.
+ * Der Store lädt dann einmal neu (die Aufrufer sorgen für Einmaligkeit).
+ */
+export function subscribePlannerStorageReadRecovered(listener: (key: string) => void): () => void {
+  plannerReadRecoveredListeners.add(listener);
+  return () => {
+    plannerReadRecoveredListeners.delete(listener);
+  };
+}
+
+/** Lebenszyklus-Hooks je Adapter; die Browser-Listener werden EINMAL registriert. */
+type AdapterHooks = { flush: () => void; hasUnsecured: () => boolean };
+const adapterHooks = new Set<AdapterHooks>();
+
+if (typeof window !== 'undefined') {
+  // Mobil wird `beforeunload`/`pagehide` nicht zuverlässig geliefert: Ein Tab-Wechsel
+  // oder das Sperren des Bildschirms ist der letzte sichere Zeitpunkt (AUDIT D3).
+  window.addEventListener('pagehide', () => adapterHooks.forEach((hooks) => hooks.flush()));
+  window.addEventListener('beforeunload', (event) => {
+    adapterHooks.forEach((hooks) => hooks.flush());
+    // Ungesicherte Stände werden angekündigt, statt still verloren zu gehen. Der Browser
+    // fragt nach — das Verlassen ist eine bewusste Entscheidung des Nutzers.
+    if ([...adapterHooks].some((hooks) => hooks.hasUnsecured())) {
+      event.preventDefault();
+      (event as BeforeUnloadEvent).returnValue = '';
+    }
+  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') adapterHooks.forEach((hooks) => hooks.flush());
+    });
+  }
+}
+
+/** @internal Nur für Tests: entfernt alle registrierten Adapter. */
+export function resetStorageAdaptersForTests(): void {
+  adapterHooks.clear();
+}
+
+/**
+ * Debounced `StateStorage`-Adapter für Zustand-`persist`.
  *
- * Zustand ruft `storage.setItem` nach **jedem** `set` auf. Beim Ziehen eines
- * Knotens feuert React Flow mehrere `set` pro Sekunde, und die komplette
- * partialisierte Plan-Struktur (Nodes, Edges, …) wird jedes Mal serialisiert
- * und nach `localStorage` geschrieben — messbar teuer bei großen Plänen.
+ * Zustand ruft `setItem` nach jedem `set` auf; der Adapter fasst Schreibfolgen
+ * zusammen (Trailing-Debounce) und flusht bei `pagehide`, `beforeunload` und
+ * `visibilitychange`.
  *
- * Dieser Adapter fasst schnelle Schreibfolgen zu einem einzigen Schreibvorgang
- * zusammen (Trailing-Debounce) und flusht den letzten Stand bei `pagehide`,
- * `beforeunload` und `visibilitychange`, damit kein laufender Drag-Stand
- * verloren geht.
- *
- * Fehlerbehandlung (AUDIT D3)
- * ===========================
- * Vorher lief `pending.forEach((value, key) => storage.setItem(key, value))`
- * ungeschützt und danach `pending.clear()`. Ein `QuotaExceededError` (voller
- * localStorage, Safari Private Mode, Kontingent im Embed) brach den Flush ab —
- * UND warf den ausstehenden Wert weg, weil das `clear()` im normalen Ablauf
- * folgte bzw. der Timer nie wieder neu ansetzte. Ergebnis: Der Planer zeigte
- * einen gespeicherten Plan, der nie gespeichert wurde. Beim nächsten Laden war
- * der Stand weg, ohne dass irgendwo eine Meldung stand.
- *
- * Jetzt gilt pro Key:
- *  - `setItem` läuft in try/catch — ein voller Speicher wirft nicht mehr in
- *    den Debounce-Timer hinein (ein Wurf dort wäre unbeobachtet),
- *  - ein fehlgeschlagener Wert BLEIBT in `pending` und wird beim nächsten
- *    Flush erneut versucht (Speicher kann wieder frei werden),
- *  - jeder Fehlschlag wird über `reportSaveFailure` sichtbar, jeder
- *    erfolgreiche Flush nimmt die Meldung zurück.
- *
- * `getItem`/`removeItem` bleiben unverzögert: Rehydration und Löschen warten
- * nie. Es wird pro Storage-Key nur der jeweils letzte ausstehende Wert
- * gehalten, sodass kein Zwischenzustand durchsickert.
+ * Garantien (AP-1 / AP-2 / AP-3):
+ *  - Ein eigener Stand wird nur aus `pending` entfernt, wenn er geschrieben oder
+ *    nachweislich gesichert wurde. Ein fehlgeschlagener Sicherungsversuch lässt ihn
+ *    in der Warteschlange `unsaved` im Speicher des Tabs (erneut versucht).
+ *  - Ein Lesefehler ist kein leerer Speicher: Nichts wird verworfen, nichts als
+ *    „extern geleert“ gewertet.
+ *  - Ein externer Stand wird vor dem Überschreiben gesichert. Solange für einen
+ *    Schlüssel ungesicherte Stände existieren, wird er nicht überschrieben.
+ *  - Scheitert das initiale Rehydrieren, plant der Adapter ein kontrolliertes
+ *    Wiederlesen (eine Wiederholung, Backoff) und meldet den Erfolg über
+ *    `onReadRecovered`; der Store lädt dann einmal neu.
+ *  - Fehler sind je Key und Art getrennt; ein erfolgreicher Save entfernt nur
+ *    die tatsächlich erledigten.
  */
 export function createDebouncedStorage(
   getStorage: () => StorageLike,
@@ -120,27 +239,29 @@ export function createDebouncedStorage(
   onExternalClear?: (key: string) => void,
   /**
    * Schreibt nicht, wenn der Stand als „nichts zu sichern“ gilt UND es für den
-   * Schlüssel noch keinen gespeicherten Eintrag gibt (Basis `null`). Gedacht
-   * für den leeren Anfangsstand: Er ist keine Nutzerarbeit und darf keinen
-   * Eintrag anlegen, der den Erstbesuch später verhindert (AP-3).
+   * Schlüssel noch keinen gespeicherten Eintrag gibt (Basis `null`). Gedacht für
+   * den leeren Anfangsstand (Erstbesuch).
    */
   skipEmptyWithoutBaseline?: (key: string, value: string) => boolean,
-  /**
-   * Sichert einen ausstehenden Stand, der NICHT geschrieben werden konnte
-   * (Lesefehler, Schreibfehler, Konflikt). Ohne Sicherung bleibt der Stand nur
-   * im Speicher dieser Seite.
-   */
-  backup?: BackupWriter
+  /** Sichert einen Stand in der Wiederherstellung. `true` = nachweislich gesichert. */
+  backup?: BackupWriter,
+  /** Wird nach einem gelungenen Wiederlesen nach Lesefehler aufgerufen (einmal je Erfolg). */
+  onReadRecovered?: (key: string) => void
 ): StateStorage {
+  /** Ausstehende Werte, die in den Speicher geschrieben werden sollen. */
   const pending = new Map<string, string>();
-  /** Schlüssel, die in dieser Sitzung gelesen oder geschrieben wurden. */
-  const acknowledged = new Set<string>();
+  /**
+   * Stände, die NICHT geschrieben werden, aber noch nicht nachweislich gesichert sind.
+   * Eine Liste (nicht je Key), damit mehrere Planstände nicht gegenseitig überschrieben werden.
+   */
+  const unsaved: Array<{ key: string; value: string; reason: BackupReason }> = [];
   /**
    * Basis je Schlüssel: der Wert, den diese Seite zuletzt erfolgreich gelesen oder
-   * selbst geschrieben hat (`null` = nichts vorhanden). `undefined` = nie
-   * erfolgreich gelesen — dann ist der Speicher für diesen Schlüssel UNBEKANNT.
+   * geschrieben hat (`null` = nichts vorhanden). `undefined` = unbekannt.
    */
   const baseline = new Map<string, string | null>();
+  /** Schlüssel, deren Hydration (zustand `getItem`) fehlgeschlagen ist. */
+  const readFailed = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryDelay = 0;
@@ -159,154 +280,283 @@ export function createDebouncedStorage(
     retryDelay = 0;
   };
 
-  const backupSafely = (key: string, value: string, reason: BackupReason) => {
+  const secure = (key: string, value: string, reason: BackupReason): boolean => {
+    if (!backup) return false;
     try {
-      backup?.(key, value, reason);
+      return backup(key, value, reason) === true;
     } catch {
-      // Auch die Sicherung kann scheitern (blockierter Session-Speicher). Der Stand
-      // bleibt dann im Speicher dieser Seite und wird weiter versucht.
+      return false;
     }
   };
 
-  const flush = () => {
+  /** Sichert; gelingt es nicht, bleibt der Stand im Speicher (`unsaved`). */
+  const quarantine = (key: string, value: string, reason: BackupReason): boolean => {
+    if (secure(key, value, reason)) return true;
+    enqueueUnsaved(key, value, reason);
+    return false;
+  };
+
+  /** Reiht einen ungesicherten Stand ein — ein identischer Stand steht nur einmal in der Warteschlange. */
+  const enqueueUnsaved = (key: string, value: string, reason: BackupReason) => {
+    if (unsaved.some((entry) => entry.key === key && entry.value === value && entry.reason === reason))
+      return;
+    unsaved.push({ key, value, reason });
+  };
+
+  const hasUnsaved = (key: string) => unsaved.some((entry) => entry.key === key);
+  /** Fremde Daten (Konfliktsicherung) noch ungesichert: dann darf der Schlüssel nicht überschrieben werden. */
+  const hasUnsavedExternal = (key: string) =>
+    unsaved.some((entry) => entry.key === key && entry.reason === 'conflict');
+  /** Letzte Ursache je Key — wird in der Wiederherstellungsmeldung genannt. */
+  const lastCause = new Map<string, string>();
+  /** Ein Leerstand des Erstbesuchs ist keine Nutzerarbeit: nichts zu sichern, nichts zu melden. */
+  const nothingToSave = (key: string, value: string) => skipEmptyWithoutBaseline?.(key, value) === true;
+
+  /**
+   * Nach einem gelungenen Lesen eines zuvor fehlgeschlagenen Keys. Ein Nutzerstand, der vor dem
+   * Lesen entstanden ist, wird gesichert und NICHT geschrieben; der gespeicherte Plan gewinnt.
+   * Ein leerer Startzustand ist keine Nutzerarbeit und wird verworfen.
+   */
+  const absorbRecoveredRead = (key: string, current: string | null) => {
+    readFailed.delete(key);
+    baseline.set(key, current);
+    clearFailure(key, ['read']);
+    const value = pending.get(key);
+    if (value === undefined || current === null) return;
+    pending.delete(key);
+    if (nothingToSave(key, value)) return;
+    const secured = quarantine(key, value, 'conflict');
+    setFailure({
+      key,
+      message:
+        'Der gespeicherte Plan wurde nach einem Lesefehler übernommen. Dein Stand vor der Wiederherstellung ist gesichert.',
+      at: Date.now(),
+      kind: 'conflict',
+      recoverable: secured,
+    });
+  };
+
+  const flush = () => batched(flushNow);
+
+  const flushNow = () => {
     if (timer) {
       clearTimeout(timer);
       timer = null;
     }
-    if (pending.size === 0) return;
-    // Kein `window` mehr = kein Storage mehr: Der Flush kann feuern, nachdem die
-    // Seite (oder die jsdom-Umgebung eines Tests) bereits abgeräumt wurde.
-    if (typeof window === 'undefined') {
-      pending.clear();
+    // Kein `window` = kein Storage in dieser Umgebung. Stände bleiben erhalten.
+    if (typeof window === 'undefined') return;
+    if (pending.size === 0 && unsaved.length === 0 && readFailed.size === 0) {
+      clearRetry();
       return;
     }
+
+    // Keys, deren Speicherstatus in diesem Lauf betroffen ist (für die Fehlermeldungen).
+    const touchedKeys = new Set<string>([...pending.keys(), ...readFailed, ...unsaved.map((e) => e.key)]);
+    let retryWanted = false;
+    const recovered: string[] = [];
 
     let storage: StorageLike;
     try {
       storage = getStorage();
     } catch (error) {
-      // Der Storage selbst ist nicht erreichbar. Werte behalten, sichern, erneut versuchen.
-      pending.forEach((value, key) => backupSafely(key, value, 'read-failed'));
-      reportSaveFailure({
+      lastCause.set('(storage)', describeError(error));
+      pending.forEach((value, key) => {
+        if (!nothingToSave(key, value) && !secure(key, value, 'read-failed')) {
+          enqueueUnsaved(key, value, 'read-failed');
+        }
+      });
+      setFailure({
         key: '(storage)',
         message: describeError(error),
         at: Date.now(),
         kind: 'access',
-        recoverable: pending.size > 0,
+        recoverable: false,
       });
-      scheduleRetry();
+      secureUnsaved();
+      finish(true, touchedKeys);
       return;
     }
+    reportAccessOk();
 
-    let problems = 0;
-    let writes = 0;
-    pending.forEach((value, key) => {
-      // 1) Lesen. Ein Lesefehler ist KEIN leerer Schlüssel: Nichts schreiben,
-      //    nichts verwerfen, sichern und erneut versuchen.
+    // 1) Hydration nachlesen: nur für Keys, deren initiales Lesen fehlschlug.
+    for (const key of [...readFailed]) {
       let current: string | null;
       try {
         current = storage.getItem(key);
       } catch (error) {
-        problems += 1;
-        // Ein leerer Anfangsstand ist kein Nutzerdatum und wird nicht gesichert.
-        if (!skipEmptyWithoutBaseline?.(key, value)) backupSafely(key, value, 'read-failed');
-        reportSaveFailure({
+        retryWanted = true;
+        lastCause.set(key, describeError(error));
+        setFailure({
           key,
           message: `Lesen fehlgeschlagen (${describeError(error)})`,
           at: Date.now(),
           kind: 'read',
-          recoverable: true,
+          recoverable: false,
         });
-        return;
+        continue;
       }
+      absorbRecoveredRead(key, current);
+      recovered.push(key);
+    }
+
+    // 2) Ausstehende Stände schreiben.
+    for (const [key, value] of [...pending]) {
+      let current: string | null;
+      try {
+        current = storage.getItem(key);
+      } catch (error) {
+        // Lesefehler ist KEIN leerer Schlüssel: nichts schreiben, nichts verwerfen.
+        retryWanted = true;
+        lastCause.set(key, describeError(error));
+        const secured = nothingToSave(key, value) || secure(key, value, 'read-failed');
+        if (!secured) enqueueUnsaved(key, value, 'read-failed');
+        setFailure({
+          key,
+          message: `Lesen fehlgeschlagen (${describeError(error)})`,
+          at: Date.now(),
+          kind: 'read',
+          recoverable: secured,
+        });
+        continue;
+      }
+      clearFailure(key, ['read']);
 
       const known = baseline.get(key);
 
-      // 2) Leerer Anfangsstand ohne gespeicherte Basis: kein Eintrag anlegen.
-      if (known === null && skipEmptyWithoutBaseline?.(key, value)) {
+      // Leerer Anfangsstand ohne gespeicherte Basis: kein Eintrag anlegen.
+      if (known === null && nothingToSave(key, value)) {
         pending.delete(key);
-        return;
+        continue;
       }
 
       if (known !== undefined && current === known) {
-        // 3a) Speicher entspricht der Basis — sicher zu schreiben.
+        // Speicher entspricht der Basis — sicher zu schreiben.
       } else if (known === undefined && current === null) {
-        // 3b) Basis unbekannt, Speicher leer: nichts zu überschreiben.
-        if (skipEmptyWithoutBaseline?.(key, value)) {
+        // Basis unbekannt, Speicher leer: nichts zu überschreiben.
+        if (nothingToSave(key, value)) {
           pending.delete(key);
-          return;
+          continue;
         }
       } else if (known !== undefined && known !== null && current === null) {
-        // 3c) Bewusst geleert (z. B. „Clear site data“, anderer Tab): nicht zurückschreiben.
+        // Bewusst geleert (z. B. „Clear site data“, anderer Tab): nicht zurückschreiben.
         pending.delete(key);
         baseline.set(key, null);
-        acknowledged.delete(key);
+        const secured = quarantine(key, value, 'conflict');
+        setFailure({
+          key,
+          message:
+            'Der gespeicherte Plan wurde extern gelöscht. Dein letzter Stand ist in dieser Sitzung gesichert.',
+          at: Date.now(),
+          kind: 'conflict',
+          recoverable: secured,
+        });
         onExternalClear?.(key);
-        return;
+        continue;
       } else {
-        // 3d) Konflikt: Der Speicher enthält einen anderen Stand, als diese Seite kennt.
-        //     Regel: Der extern gespeicherte Stand gewinnt (er ist der neuere), der eigene
-        //     ausstehende Stand wird NICHT still verworfen, sondern gesichert und als
-        //     Konflikt gemeldet. Kein Erfolg wird gemeldet.
-        problems += 1;
+        // Konflikt: Der Speicher enthält einen anderen Stand als diese Seite kennt.
+        // Der eigene Stand wird gesichert, NICHT geschrieben. Der externe Stand bleibt
+        // unangetastet, wird aber VOR dem nächsten Überschreiben gesichert.
         pending.delete(key);
-        backupSafely(key, value, 'conflict');
-        baseline.set(key, current);
-        reportSaveFailure({
+        const external = current as string; // In diesem Zweig ist der Speicher nicht leer.
+        const ownSecured = quarantine(key, value, 'conflict');
+        const externalSecured = quarantine(key, external, 'conflict');
+        baseline.set(key, external);
+        setFailure({
           key,
           message:
             'Der Speicher wurde in einem anderen Tab oder extern geändert. Dein letzter Stand wurde nicht übernommen und ist in dieser Sitzung gesichert.',
           at: Date.now(),
           kind: 'conflict',
-          recoverable: true,
+          recoverable: ownSecured && externalSecured,
         });
-        return;
+        continue;
       }
 
-      // 4) Schreiben.
+      // Nie über fremde Daten schreiben, solange deren Sicherung nicht gelungen ist.
+      if (hasUnsavedExternal(key)) {
+        retryWanted = true;
+        continue;
+      }
+
       try {
         storage.setItem(key, value);
         baseline.set(key, value);
         pending.delete(key);
-        writes += 1;
+        clearFailure(key, ['read', 'write']);
+        // Ältere, nur vorübergehend gesicherte Stände dieses Keys sind durch den geschriebenen
+        // Stand ersetzt. Konfliktsicherungen bleiben — sie sind fremde Daten.
+        for (let i = unsaved.length - 1; i >= 0; i -= 1) {
+          const entry = unsaved[i]!;
+          if (entry.key === key && entry.reason !== 'conflict') unsaved.splice(i, 1);
+        }
       } catch (error) {
-        problems += 1;
-        backupSafely(key, value, 'write-failed');
-        reportSaveFailure({
+        retryWanted = true;
+        lastCause.set(key, describeError(error));
+        const secured = nothingToSave(key, value) || secure(key, value, 'write-failed');
+        if (!secured) enqueueUnsaved(key, value, 'write-failed');
+        setFailure({
           key,
           message: describeError(error),
           at: Date.now(),
           kind: 'write',
-          recoverable: true,
+          recoverable: secured,
         });
       }
-    });
-
-    if (problems > 0) {
-      scheduleRetry();
-      return;
     }
-    clearRetry();
-    // Nur melden, wenn wirklich etwas geschrieben wurde und nichts verworfen blieb.
-    if (writes > 0) reportSaveFailure(null);
+
+    secureUnsaved();
+    if (readFailed.size > 0 || unsaved.length > 0 || pending.size > 0) retryWanted = true;
+    finish(retryWanted, touchedKeys);
+
+    // Erst nach Abschluss des Laufs: das Rehydrieren darf den Adapter nicht mitten im Lauf verändern.
+    recovered.forEach((key) => onReadRecovered?.(key));
   };
 
-  const onVisibilityChange = () => {
-    // Mobil wird `beforeunload`/`pagehide` nicht zuverlässig geliefert: Ein
-    // Tab-Wechsel oder das Sperren des Bildschirms ist der letzte Zeitpunkt,
-    // an dem der Stand gesichert werden kann (AUDIT D3).
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-      flush();
+  /** Versucht alle ungesicherten Stände erneut zu sichern; gesicherte werden entfernt. */
+  const secureUnsaved = () => {
+    for (const entry of [...unsaved]) {
+      if (secure(entry.key, entry.value, entry.reason)) {
+        unsaved.splice(unsaved.indexOf(entry), 1);
+      }
     }
   };
 
-  if (typeof window !== 'undefined') {
-    window.addEventListener('pagehide', flush);
-    window.addEventListener('beforeunload', flush);
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', onVisibilityChange);
+  /** Fehlerzustände nach einem Lauf festlegen und den Wiederholungsversuch einplanen. */
+  const finish = (retryWanted: boolean, touchedKeys: Set<string>) => {
+    if (retryWanted || unsaved.length > 0 || readFailed.size > 0) scheduleRetry();
+    else clearRetry();
+    const retrying = retryTimer !== null;
+
+    for (const key of touchedKeys) {
+      // `unsaved` ist die einzige Wahrheit: Wer dort noch steht, ist nicht gesichert.
+      const unsecured = hasUnsaved(key);
+
+      // Konfliktmeldungen nachziehen, damit `recoverable` nicht veraltet.
+      const conflict = failures.get(failureId(key, 'conflict'));
+      if (conflict && conflict.recoverable !== !unsecured) {
+        failures.set(failureId(key, 'conflict'), { ...conflict, recoverable: !unsecured });
+        notifyIfChanged();
+      }
+
+      if (unsecured) {
+        setFailure({
+          key,
+          message: `Dieser Stand liegt nur im Speicher dieses Tabs, weil die Sicherung in der Sitzung fehlgeschlagen ist. Diesen Tab offen lassen.${
+            lastCause.has(key) ? ` Ursache: ${lastCause.get(key)}.` : ''
+          }`,
+          at: Date.now(),
+          kind: 'recovery',
+          recoverable: false,
+          retrying,
+        });
+      } else {
+        clearFailure(key, ['recovery']);
+      }
     }
-  }
+    setRetrying(retrying);
+  };
+
+  adapterHooks.add({ flush, hasUnsecured: () => unsaved.length > 0 || pending.size > 0 });
 
   return {
     getItem: (name) => {
@@ -314,18 +564,30 @@ export function createDebouncedStorage(
       try {
         value = getStorage().getItem(name);
       } catch (error) {
-        // Lesefehler beim Rehydrieren: nach außen melden, NICHT als leerer Speicher behandeln.
-        reportSaveFailure({
+        // Fehler beim Rehydrieren: nach außen melden, NICHT als leerer Speicher behandeln.
+        // Ein kontrollierter Wiederholungsversuch liest erneut und löst dann genau ein
+        // Nachladen aus. Bis dahin bleibt der Plan im Speicher unangetastet.
+        readFailed.add(name);
+        lastCause.set(name, describeError(error));
+        setFailure({
           key: name,
           message: `Lesen fehlgeschlagen (${describeError(error)})`,
           at: Date.now(),
           kind: 'read',
-          recoverable: pending.has(name),
+          recoverable: false,
+          retrying: true,
         });
+        scheduleRetry();
         throw error;
       }
-      baseline.set(name, value);
-      if (typeof value === 'string') acknowledged.add(name);
+      if (readFailed.has(name)) {
+        // Erfolgreiches Wiederlesen: ein Nutzerstand von vor dem Lesen wird gesichert, bevor
+        // zustand den gespeicherten Plan übernimmt.
+        absorbRecoveredRead(name, value);
+      } else {
+        baseline.set(name, value);
+        clearFailure(name, ['read']);
+      }
       return value;
     },
     setItem: (name, value) => {
@@ -335,21 +597,20 @@ export function createDebouncedStorage(
     },
     removeItem: (name) => {
       pending.delete(name);
-      acknowledged.delete(name);
       baseline.set(name, null);
       getStorage().removeItem(name);
     },
   };
 }
 
-const plannerClearListeners = new Set<(key: string) => void>();
-
-/** Meldet, wenn ein bereits gelesener Plan-Schlüssel von außen geleert wurde. */
-export function subscribePlannerStorageCleared(listener: (key: string) => void): () => void {
-  plannerClearListeners.add(listener);
-  return () => {
-    plannerClearListeners.delete(listener);
-  };
+function batched(work: () => void): void {
+  batchDepth += 1;
+  try {
+    work();
+  } finally {
+    batchDepth -= 1;
+    notifyIfChanged();
+  }
 }
 
 function describeError(error: unknown): string {
@@ -360,8 +621,7 @@ function describeError(error: unknown): string {
 /**
  * Ein gespeicherter Planstand ohne jeden Knoten und jede Kante. Solche Stände
  * entstehen nur aus dem Anfangszustand des Stores, bevor der Einstieg (Starter,
- * Vorlage, geteilter Plan) entschieden hat — nie aus Nutzerarbeit, denn die
- * würde Knoten oder Kanten enthalten.
+ * Vorlage, geteilter Plan) entschieden hat — nie aus Nutzerarbeit.
  */
 export function isEmptyPlannerSnapshot(value: string): boolean {
   try {
@@ -384,28 +644,57 @@ export type PlannerRecoveryEntry = {
   at: number;
 };
 
-const RECOVERY_LIMIT = 10;
-
 /**
- * Sichert einen Planstand im Session-Speicher. Es bleiben die letzten
- * {@link RECOVERY_LIMIT} Einträge, damit keine ältere Sicherung still
- * herausfällt, bevor sie gelesen wurde.
+ * Liest die Wiederherstellung. Wirft bei nicht lesbarem Speicher oder beschädigtem Inhalt.
+ * Ein beschädigter Inhalt wird vor einer Neuanlage NICHT überschrieben (siehe
+ * {@link writePlannerRecovery}).
  */
-function writePlannerRecovery(key: string, value: string, reason: BackupReason): void {
-  const entries = readPlannerRecoverySnapshots();
-  entries.push({ key, value, reason, at: Date.now() });
-  window.sessionStorage.setItem(PLANNER_RECOVERY_STORAGE_KEY, JSON.stringify(entries.slice(-RECOVERY_LIMIT)));
+function readRecoveryStrict(): PlannerRecoveryEntry[] {
+  const raw = window.sessionStorage.getItem(PLANNER_RECOVERY_STORAGE_KEY);
+  if (raw === null) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('Wiederherstellung hat ein unerwartetes Format');
+  return parsed as PlannerRecoveryEntry[];
 }
 
-/** Alle gesicherten Planstände dieser Sitzung (älteste zuerst). */
+/** Alle gesicherten Planstände dieser Sitzung (älteste zuerst). Fehler ergeben `[]`. */
 export function readPlannerRecoverySnapshots(): PlannerRecoveryEntry[] {
   try {
-    const raw = window.sessionStorage.getItem(PLANNER_RECOVERY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as PlannerRecoveryEntry[]) : [];
+    return readRecoveryStrict();
   } catch {
     return [];
+  }
+}
+
+/**
+ * Sichert einen Planstand im Session-Speicher. Gibt `true` nur zurück, wenn der
+ * Eintrag nach dem Schreiben nachweislich wieder lesbar ist.
+ *
+ * Nichts wird abgeschnitten: Es gibt kein Limit, das ältere Sicherungen still
+ * entfernt. Ein Speicher, der voll oder beschädigt ist, meldet `false`.
+ */
+export function writePlannerRecovery(key: string, value: string, reason: BackupReason): boolean {
+  try {
+    let entries: PlannerRecoveryEntry[];
+    try {
+      entries = readRecoveryStrict();
+    } catch (error) {
+      // Beschädigter Inhalt: unangetastet als eigener Schlüssel erhalten, dann neu anfangen.
+      const raw = window.sessionStorage.getItem(PLANNER_RECOVERY_STORAGE_KEY);
+      if (raw === null) throw error;
+      window.sessionStorage.setItem(`${PLANNER_RECOVERY_STORAGE_KEY}-unlesbar-${Date.now()}`, raw);
+      window.sessionStorage.removeItem(PLANNER_RECOVERY_STORAGE_KEY);
+      entries = [];
+    }
+    // Bereits gesichert (z. B. Wiederholung desselben Standes): nichts doppelt anlegen.
+    if (entries.some((entry) => entry.key === key && entry.value === value)) return true;
+    entries.push({ key, value, reason, at: Date.now() });
+    const serialized = JSON.stringify(entries);
+    window.sessionStorage.setItem(PLANNER_RECOVERY_STORAGE_KEY, serialized);
+    // Nachweis: nur ein wieder lesbarer Eintrag gilt als gesichert.
+    return window.sessionStorage.getItem(PLANNER_RECOVERY_STORAGE_KEY) === serialized;
+  } catch {
+    return false;
   }
 }
 
@@ -418,11 +707,17 @@ export function clearPlannerRecoverySnapshots(): void {
   }
 }
 
+/** Debounced Storage-Adapter für einen Planer-Speicher (Produktion: localStorage). */
+export function createPlannerStorage(getStorage: () => StorageLike): StateStorage {
+  return createDebouncedStorage(
+    getStorage,
+    200,
+    (key) => plannerClearListeners.forEach((listener) => listener(key)),
+    (key, value) => key === PLANNER_STORAGE_KEY && isEmptyPlannerSnapshot(value),
+    (key, value, reason) => writePlannerRecovery(key, value, reason),
+    (key) => plannerReadRecoveredListeners.forEach((listener) => listener(key))
+  );
+}
+
 /** Debounced Storage-Adapter des Planer-Stores. */
-export const plannerDebouncedStorage = createDebouncedStorage(
-  () => window.localStorage,
-  200,
-  (key) => plannerClearListeners.forEach((listener) => listener(key)),
-  (key, value) => key === PLANNER_STORAGE_KEY && isEmptyPlannerSnapshot(value),
-  (key, value, reason) => writePlannerRecovery(key, value, reason)
-);
+export const plannerDebouncedStorage = createPlannerStorage(() => window.localStorage);

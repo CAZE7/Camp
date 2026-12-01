@@ -317,15 +317,21 @@ describe('createDebouncedStorage — Compare-and-set gegen die Basis (AP-3)', ()
 
   it('nach einer externen Änderung schreibt die Seite eigene neue Stände wieder', () => {
     const values = new Map<string, string>([['plan', '{"alt":true}']]);
-    const storage = createDebouncedStorage(() => ({
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => {
-        values.set(key, value);
-      },
-      removeItem: (key) => {
-        values.delete(key);
-      },
-    }));
+    const storage = createDebouncedStorage(
+      () => ({
+        getItem: (key) => values.get(key) ?? null,
+        setItem: (key, value) => {
+          values.set(key, value);
+        },
+        removeItem: (key) => {
+          values.delete(key);
+        },
+      }),
+      200,
+      undefined,
+      undefined,
+      () => true
+    );
     expect(storage.getItem('plan')).toBe('{"alt":true}');
     values.set('plan', '{"extern":true}');
     storage.setItem('plan', '{"verworfen":true}');
@@ -471,7 +477,10 @@ describe('createDebouncedStorage — Lesefehler und Konflikte (AP-3)', () => {
       200,
       (key) => cleared.push(key),
       undefined,
-      (key, value, reason) => backups.push({ key, value, reason })
+      (key, value, reason) => {
+        backups.push({ key, value, reason });
+        return true;
+      }
     );
     expect(storage.getItem('plan')).toBe('{"alt":1}');
     mem.state.failRead = true;
@@ -489,7 +498,10 @@ describe('createDebouncedStorage — Lesefehler und Konflikte (AP-3)', () => {
       200,
       (key) => cleared.push(key),
       undefined,
-      (key, value, reason) => backups.push({ key, value, reason })
+      (key, value, reason) => {
+        backups.push({ key, value, reason });
+        return true;
+      }
     );
     expect(storage.getItem('plan')).toBe('{"alt":1}');
     mem.state.failRead = true;
@@ -525,7 +537,13 @@ describe('createDebouncedStorage — Lesefehler und Konflikte (AP-3)', () => {
 
   it('ein Konflikt wird nicht als erfolgreicher Save dargestellt und bleibt sichtbar', () => {
     const mem = memoryStore();
-    const storage = createDebouncedStorage(() => mem.storage);
+    const storage = createDebouncedStorage(
+      () => mem.storage,
+      200,
+      undefined,
+      undefined,
+      () => true
+    );
     expect(storage.getItem('plan')).toBeNull();
     mem.values.set('plan', '{"fremd":true}');
     storage.setItem('plan', '{"eigen":true}');
@@ -543,13 +561,21 @@ describe('createDebouncedStorage — Lesefehler und Konflikte (AP-3)', () => {
       200,
       undefined,
       undefined,
-      (_key, value, reason) => backups.push({ value, reason })
+      (_key, value, reason) => {
+        backups.push({ value, reason });
+        return true;
+      }
     );
     expect(storage.getItem('plan')).toBeNull();
     mem.values.set('plan', '{"fremd":true}');
     storage.setItem('plan', '{"eigen":true}');
     vi.advanceTimersByTime(200);
-    expect(backups).toEqual([{ value: '{"eigen":true}', reason: 'conflict' }]);
+    // Beide Seiten sind gesichert: der eigene Stand und der externe, der sonst beim
+    // nächsten eigenen Schreiben überschrieben würde.
+    expect(backups).toEqual([
+      { value: '{"eigen":true}', reason: 'conflict' },
+      { value: '{"fremd":true}', reason: 'conflict' },
+    ]);
   });
 
   it('ein absichtlich geleerter Plan bleibt speicherbar, wenn eine Basis mit Inhalt bestand', () => {
@@ -576,7 +602,10 @@ describe('createDebouncedStorage — Lesefehler und Konflikte (AP-3)', () => {
       200,
       undefined,
       (key, value) => key === 'plan' && isEmptyPlannerSnapshot(value),
-      (_key, value) => backups.push(value)
+      (_key, value) => {
+        backups.push(value);
+        return true;
+      }
     );
     expect(() => storage.getItem('plan')).toThrow();
     storage.setItem('plan', '{"state":{"nodes":[],"edges":[],"waterNodes":[],"waterEdges":[]}}');
@@ -618,8 +647,12 @@ describe('plannerDebouncedStorage — Wiederherstellung im Session-Speicher (AP-
     vi.advanceTimersByTime(200);
     expect(window.localStorage.getItem(PLANNER_STORAGE_KEY)).toContain('fremd');
     const recovered = readPlannerRecoverySnapshots();
-    expect(recovered).toHaveLength(1);
-    expect(recovered[0]).toMatchObject({ key: PLANNER_STORAGE_KEY, reason: 'conflict' });
-    expect(recovered[0]!.value).toContain('eigen');
+    // Eigener Stand und der externe Stand (vor dem Überschreiben) sind beide gesichert.
+    expect(recovered).toHaveLength(2);
+    expect(recovered.every((entry) => entry.key === PLANNER_STORAGE_KEY && entry.reason === 'conflict')).toBe(
+      true
+    );
+    expect(recovered.map((entry) => entry.value).join('|')).toContain('eigen');
+    expect(recovered.map((entry) => entry.value).join('|')).toContain('fremd');
   });
 });

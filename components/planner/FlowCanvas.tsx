@@ -73,6 +73,7 @@ import { BackboneGroupNode } from './ui/BackboneGroupNode';
 import { withNodePresentations } from './ui/NodePresentation';
 import { HANDLE_HIT_TARGET_SCREEN_PX, separateHandleHitTargets } from './utils/handleHitTargets';
 import dynamic from 'next/dynamic';
+import { saveFailureNotice } from './utils/saveFailureText';
 import {
   currentUserViewportGeneration,
   noteUserViewportChange,
@@ -1085,11 +1086,7 @@ export function FlowCanvas() {
           role="alert"
           className="absolute top-8 left-1/2 z-overlay w-11/12 -translate-x-1/2 rounded border border-signal bg-signal/10 p-3 text-center text-sm font-semibold text-signal md:w-auto"
         >
-          {saveFailure.kind === 'conflict'
-            ? `Plan wurde in einem anderen Tab geändert (${saveFailure.message}). Dein letzter Stand ist in dieser Sitzung gesichert.`
-            : saveFailure.kind === 'read'
-              ? `Browser-Speicher konnte nicht gelesen werden (${saveFailure.message}). Änderungen werden erneut versucht und bleiben bis dahin in dieser Sitzung gesichert.`
-              : `Plan konnte nicht gespeichert werden (${saveFailure.message}). Änderungen gehen beim Neuladen verloren — Browser-Speicher freigeben und den Plan erneut öffnen.`}
+          {saveFailureNotice(saveFailure)}
         </div>
       )}
 

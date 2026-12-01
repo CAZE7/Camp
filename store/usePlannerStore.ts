@@ -4,6 +4,7 @@ import { createUiSlice } from './slices/uiSlice';
 import { createGraphSlice } from './slices/graphSlice';
 import { persistOptions } from './slices/persistence';
 import type { PlannerState } from './slices/types';
+import { subscribePlannerStorageReadRecovered } from './storage';
 
 /**
  * Planner-Store — Komposition aus Zustand-Slices (M6-5).
@@ -28,6 +29,22 @@ export const usePlannerStore = create<PlannerState>()(
     persistOptions
   )
 );
+
+/**
+ * Scheitert das initiale Lesen des Plans (zustand bleibt dann im leeren Anfangszustand),
+ * plant der Speicher-Adapter ein Wiederlesen. Gelingt es, lädt der Store GENAU EINMAL neu.
+ * `rehydrating` verhindert parallele Rehydrationen.
+ */
+let rehydrating = false;
+subscribePlannerStorageReadRecovered(() => {
+  if (rehydrating) return;
+  rehydrating = true;
+  try {
+    void usePlannerStore.persist.rehydrate();
+  } finally {
+    rehydrating = false;
+  }
+});
 
 export type { PlannerState, GraphSnapshot } from './slices/types';
 export { getDerivedSystemState, plannerGraphSignature } from './slices/graphInternals';
