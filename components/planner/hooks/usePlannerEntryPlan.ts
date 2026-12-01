@@ -20,6 +20,7 @@ import {
   templateIdFromSearch,
   TEMPLATES_DICT,
 } from '../templates';
+import { scheduleAutoFit } from '../utils/userZoomGeneration';
 
 /**
  * components/planner/hooks/usePlannerEntryPlan.ts — was beim Öffnen von
@@ -78,11 +79,14 @@ let fitViewTimer: ReturnType<typeof setTimeout> | undefined;
 function fitViewSoon() {
   if (typeof window === 'undefined') return;
   if (fitViewTimer !== undefined) clearTimeout(fitViewTimer);
-  fitViewTimer = setTimeout(() => {
-    fitViewTimer = undefined;
-    if (typeof window === 'undefined') return;
-    window.dispatchEvent(new CustomEvent('planner-fit-view'));
-  }, 50);
+  // Generation bei der Planung erfassen (siehe scheduleAutoFit).
+  scheduleAutoFit((run) => {
+    fitViewTimer = setTimeout(() => {
+      fitViewTimer = undefined;
+      if (typeof window === 'undefined') return;
+      run();
+    }, 50);
+  });
 }
 
 function cancelFitViewSoon() {

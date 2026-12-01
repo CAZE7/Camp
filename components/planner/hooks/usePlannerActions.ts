@@ -47,6 +47,7 @@ import { parsePlannerProject, projectFileName, serializePlannerProject } from '.
 import { buildShareUrl } from '../../../store/sharePlan';
 import { isStarterPlan, PLANNER_TEMPLATES } from '../templates';
 import type { ValidationWarning } from './useLiveValidation';
+import { scheduleAutoFit } from '../utils/userZoomGeneration';
 
 /**
  * Werkzeug-/Menü-Modell des Planers.
@@ -149,7 +150,7 @@ export function dispatchPlannerEvent(name: string, detail?: unknown) {
 
 /** Nach einem Planwechsel die Gesamtansicht zeigen — leicht verzögert, damit der neue Graph schon liegt. */
 function fitViewAfterEntry() {
-  window.setTimeout(() => dispatchPlannerEvent('planner-fit-view'), 50);
+  scheduleAutoFit((run) => window.setTimeout(run, 50));
 }
 
 export function usePlannerActions({
@@ -267,7 +268,7 @@ export function usePlannerActions({
     if (outcome.applied) {
       // B-15 (QA): Nach dem Anordnen die Gesamtansicht neu einpassen, sonst
       // bleibt der Zoom auf dem alten Ausschnitt (44 %, Beschriftungen unlesbar).
-      window.requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('planner-fit-view')));
+      scheduleAutoFit((run) => window.requestAnimationFrame(run));
       onFeedback({
         type: outcome.engine === 'elk' ? 'success' : 'info',
         message:

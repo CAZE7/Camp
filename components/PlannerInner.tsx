@@ -38,6 +38,7 @@ import { PlannerValidationProvider, useComputePlannerValidation } from './planne
 import { warningToPlannerError } from './planner/utils/domainWarnings';
 import { track } from './analytics/Analytics';
 import { isStarterPlan } from './planner/templates';
+import { currentUserZoomGeneration } from './planner/utils/userZoomGeneration';
 
 /**
  * Layout-Container des Planers — drei Geräteklassen, ein DOM-Baum.
@@ -197,8 +198,13 @@ function PlannerShell() {
     }
     if (fittedInPhoneCanvasRef.current) return;
     fittedInPhoneCanvasRef.current = true;
+    const generation = currentUserZoomGeneration();
     const frame = window.requestAnimationFrame(() =>
-      window.requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('planner-fit-view')))
+      window.requestAnimationFrame(() => {
+        // AP-2: Hat der Nutzer seit dem Planen gezoomt, gewinnt seine Eingabe.
+        if (currentUserZoomGeneration() !== generation) return;
+        window.dispatchEvent(new CustomEvent('planner-fit-view'));
+      })
     );
     return () => window.cancelAnimationFrame(frame);
   }, [phoneView]);

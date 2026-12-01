@@ -73,6 +73,7 @@ import { BackboneGroupNode } from './ui/BackboneGroupNode';
 import { withNodePresentations } from './ui/NodePresentation';
 import { HANDLE_HIT_TARGET_SCREEN_PX, separateHandleHitTargets } from './utils/handleHitTargets';
 import dynamic from 'next/dynamic';
+import { bumpUserZoomGeneration, currentUserZoomGeneration } from './utils/userZoomGeneration';
 
 const FLOW_ARIA_LABEL_CONFIG = {
   'node.a11yDescription.default':
@@ -489,8 +490,15 @@ export function FlowCanvas() {
      * die Knöpfe dieselben React-Flow-Aufrufe aus wie die eingebauten.
      */
     const zoomBy = (factor: number) => {
+      // AP-2: Der Schritt wird sofort (`duration: 0`) ausgeführt. Eine Zoom-
+      // Animation hielt `getViewport().zoom` nur als Zwischenstand; zwei
+      // Eingaben im selben Tick rechneten vom selben Wert aus und verschluckten
+      // einen Schritt (gemessen: ×1,25 statt ×1,5625). Ohne Animation ist der
+      // Stand nach jeder Eingabe der echte Stand — kein Zustand, der veralten
+      // kann. Gleiches Muster wie `TouchZoomFix` für Touch und Stift.
+      bumpUserZoomGeneration();
       const current = getViewport().zoom;
-      void zoomTo(clampZoom(current * factor), { duration: 120 });
+      void zoomTo(clampZoom(current * factor), { duration: 0 });
     };
     const handleZoomIn = () => zoomBy(1.25);
     const handleZoomOut = () => zoomBy(0.8);
@@ -608,9 +616,20 @@ export function FlowCanvas() {
     // Zwei Auslöser, ein Lauf: „Automatisch verbinden“ und eine frisch
     // geladene Vorlage (die denselben Verbindungspfad nimmt, aber ohne
     // Review-Dialog). Beide warten auf gemessene Kartenmaße.
+    // Solange ein Lauf aktiv ist (`isLayoutPending`), wird nicht erneut gestartet:
+    // Eine Messänderung während des Laufs darf keinen zweiten ELK-Pass über
+    // einen inzwischen veränderten Plan auslösen. Eine neue Anforderung setzt
+    // `isLayoutPending` zurück und löst so den Lauf aus (AP-1).
+    if (isLayoutPending) return;
     if ((!autoStructurePending && !templateStructurePending) || !allNodesMeasured) return;
     void structureAutoWiring();
-  }, [autoStructurePending, templateStructurePending, allNodesMeasured, structureAutoWiring]);
+  }, [
+    autoStructurePending,
+    templateStructurePending,
+    allNodesMeasured,
+    isLayoutPending,
+    structureAutoWiring,
+  ]);
 
   React.useEffect(() => {
     if (previousViewMode.current === null) {
@@ -621,7 +640,11 @@ export function FlowCanvas() {
     viewportsRef.current[previousViewMode.current] = getViewport();
     const saved = viewportsRef.current[viewMode];
     previousViewMode.current = viewMode;
+    // AP-2: Wie beim Ansichtswechsel in PlannerInner: Hat der Nutzer seither
+    // gezoomt, bleibt seine Eingabe und der gespeicherte Viewport wird nicht eingespielt.
+    const generation = currentUserZoomGeneration();
     window.requestAnimationFrame(() => {
+      if (currentUserZoomGeneration() !== generation) return;
       if (saved) void setViewport(saved, { duration: 200 });
       // Nachtest Bug 25: Automatische Fits respektieren die Zoom-
       // Untergrenze — sonst startet ein großer Plan bei 29 % unlesbar.

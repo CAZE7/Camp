@@ -112,6 +112,29 @@ async function zoomPercent(page: Page): Promise<number> {
   return match ? Number(match[1]) : Number.NaN;
 }
 
+/** Exakter Skalenwert aus der React-Flow-Transform (ohne Rundung der Anzeige). */
+async function exactZoom(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const el = document.querySelector('.react-flow__viewport') as HTMLElement | null;
+    return Number(el?.style.transform.match(/scale\(([\d.]+)\)/)?.[1] ?? Number.NaN);
+  });
+}
+
+/** Wartet, bis der exakte Zoom über zwei Frames unverändert ist (eingeschwungen). */
+async function settleZoom(page: Page): Promise<number> {
+  await expect
+    .poll(async () => {
+      const first = await exactZoom(page);
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      );
+      return first > 0 && first === (await exactZoom(page));
+    })
+    .toBe(true);
+  return exactZoom(page);
+}
+
 /** Die Gruppenfläche liegt als erstes `.react-flow__node` über dem Plan und
  *  wählt kein Bauteil. Ein Strompfad entsteht nur auf einer sichtbaren Karte. */
 async function clickVisiblePart(page: Page, viewport: { width: number; height: number }): Promise<void> {
@@ -365,6 +388,20 @@ for (const viewport of [
       await expect(page.getByTestId('planner-toolbar')).toHaveCount(0);
       const nav = page.getByTestId('planner-bottom-nav');
       expect(boxesOverlap(wireBox, await boxOf(nav))).toBe(false);
+    });
+
+    test('zwei Zoom-Schritte im selben Tick gehen beide ein (AP-2)', async ({ page }) => {
+      await openFreshExample(page);
+      // Regression: Zwei Eingaben vor dem nächsten Frame rechneten vom selben
+      // Zwischenstand aus und verschluckten einen Schritt (×1,25 statt ×1,5625).
+      // Erst auf den eingeschwungenen Einstiegs-Fit warten (Wert über zwei Frames
+      // unverändert), sonst misst der Test auf einem laufenden Übergang.
+      const before = await settleZoom(page);
+      await page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('planner-zoom-in'));
+        window.dispatchEvent(new CustomEvent('planner-zoom-in'));
+      });
+      await expect.poll(() => exactZoom(page)).toBeCloseTo(Math.min(2, before * 1.25 * 1.25), 3);
     });
 
     test('zweiter Zoom-Tipp vergrößert, die Karte lässt sich am Körper ziehen', async ({ page }) => {
