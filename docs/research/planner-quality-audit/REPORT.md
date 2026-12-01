@@ -36,7 +36,7 @@ Der Planner ist handwerklich überdurchschnittlich: Lint und Typprüfung laufen 
 
 **Reifegrad:** Funktional produktionsnah; sicherheitlich noch nicht abnahmefähig (Befund 1); Performance bei großen Plänen nicht belegt (Befund 2, offene Browsermessung); Barrierefreiheit „teilweise konform“ (Befund 3).
 
-**Umfang dieser Fassung:** 18 Befunde (6 bestätigt, 12 strukturell nachgewiesen), 8 zurückgezogene oder präzisierte Aussagen. Keine künstliche Erhöhung der Zahl — die Zusammenlegung von `guidedMode` und die Rücknahmen haben die Liste **verkürzt**.
+**Umfang dieser Fassung:** 19 Befunde — 4 durch Ausführung oder lückenlose Code-Kette belegt, 13 strukturell nachgewiesen, 2 ausdrückliche Hypothesen (§10); dazu 8 zurückgezogene oder präzisierte Aussagen aus Fassung 1. Keine künstliche Erhöhung der Zahl — die Zusammenlegung von `guidedMode` und die Rücknahmen haben die Liste **verkürzt**.
 
 ---
 
@@ -412,7 +412,7 @@ Das ist reine Rechenzeit in Node ohne DOM. Das Wachstum ist überlinear (25× Ei
 
 ## 5. Befundliste
 
-### 5.1 Offene Befunde (18)
+### 5.1 Offene Befunde (19)
 
 Priorität: **C**ritical / **H**igh / **M**edium / **L**ow. Evidenz wie in §1.4.
 
@@ -451,7 +451,7 @@ Priorität: **C**ritical / **H**igh / **M**edium / **L**ow. Evidenz wie in §1.4
 | R7  | „`guidedMode` ist toter Zustand, der persistiert wird“                 | `uiSlice.ts` 115–124 dokumentiert die bewusste Beibehaltung für `persistence.ts`                                                                                                  | **zurückgezogen**                                        |
 | R8  | „drei Anzeigen zeigen drei Zahlen“                                     | Abzeichen, Liste und Statuszeile nutzen dieselbe Liste; nur das Siegel zählt Regeln                                                                                               | **präzisiert** (P-10)                                    |
 
-**Konsequenz:** Die Liste ist von 24 auf 18 Befunde geschrumpft, ohne einen echten Befund zu verlieren — zwei Rows waren Doppelzählungen, zwei Fehlklassifikationen, vier falsche Kollisionen.
+**Konsequenz:** Die Liste ist von 24 auf 19 Befunde geschrumpft, ohne einen echten Befund zu verlieren — zwei Rows waren Doppelzählungen, eine (`guidedMode`) eine Fehlklassifikation und vier Kollisionsbehauptungen schlicht falsch. P-10 und P-17 sind abgeschwächt formuliert, P-19 ist im Fix von P-05 enthalten.
 
 ---
 
@@ -585,15 +585,16 @@ Summe (aus den Einzelaufwänden addiert): ca. 3,5 Wochen für 1–9, mit 10 ca. 
 
 ### 10.2 Strukturell nachgewiesene Probleme
 
-P-02 (Aufrufpfad), P-03, P-04, P-05, P-06, P-08, P-12, P-13, P-15, P-16, P-18, P-19.
+P-02 (Aufrufpfad), P-03, P-04, P-05, P-06, P-08, P-10, P-12, P-13, P-15, P-16, P-18, P-19 — 13 Befunde.
 
 ### 10.3 Plausible Hypothesen (ohne Messung)
 
-| ID   | Hypothese                                                        | Was sie entscheidet                                            |
-| ---- | ---------------------------------------------------------------- | -------------------------------------------------------------- |
-| P-07 | Kanten-Rendern ist bei 50–100 Kanten der zweite Kostenblock      | `drag-profile.mts` + Variante mit deaktivierten Kanten-Labels  |
-| P-11 | Der unsichtbare Scrollstreifen versteckt bei 360–767 px Aktionen | Messung der sichtbaren Knöpfe bei 375/390                      |
-| P-10 | Die Zahl im Siegel wird als Widerspruch zum Abzeichen gelesen    | Nutzertest oder Analytics auf „Siegel geöffnet nach Abzeichen“ |
+Bei P-10 ist die **Doppelquelle** belegt (Befundliste vs. Regelsumme), nur die **Wirkung** auf Nutzer ist eine Annahme; der Befund bleibt deshalb strukturell geführt.
+
+| ID   | Hypothese                                                        | Was sie entscheidet                                           |
+| ---- | ---------------------------------------------------------------- | ------------------------------------------------------------- |
+| P-07 | Kanten-Rendern ist bei 50–100 Kanten der zweite Kostenblock      | `drag-profile.mts` + Variante mit deaktivierten Kanten-Labels |
+| P-11 | Der unsichtbare Scrollstreifen versteckt bei 360–767 px Aktionen | Messung der sichtbaren Knöpfe bei 375/390                     |
 
 ### 10.4 Nicht bestätigte Befunde
 
