@@ -7,12 +7,10 @@ import { expect, test, type Page } from '@playwright/test';
  */
 
 async function openFreshExample(page: Page): Promise<void> {
+  // Jeder Test läuft in einem frischen, isolierten Browserkontext (playwright.config.ts,
+  // kein storageState). Ein Speicher-Clear ist daher nicht nötig und könnte einen
+  // ausstehenden Debounce-Schreibvorgang nach dem Reload erst recht auslösen.
   await page.goto('/planer/');
-  await page.evaluate(() => {
-    localStorage.clear();
-    sessionStorage.clear();
-  });
-  await page.reload();
   await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
   const dialog = page.getByRole('dialog');
   await dialog
