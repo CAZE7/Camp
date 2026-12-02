@@ -99,17 +99,6 @@ async function criticalCount(page: Page): Promise<number> {
 }
 
 /** Zoom-Stand in Prozent — Handy: in der Werkzeugzone, Desktop: Statuszeile. */
-async function zoomPercent(page: Page): Promise<number> {
-  const phoneZoom = page.getByTestId('phone-zoom');
-  if (await phoneZoom.isVisible().catch(() => false)) {
-    const text = (await phoneZoom.innerText()).match(/(\d+)/);
-    return text ? Number(text[1]) : Number.NaN;
-  }
-  const text = await page.locator('.planner-statusbar').innerText();
-  const match = text.match(/Zoom\s+(\d+)/);
-  return match ? Number(match[1]) : Number.NaN;
-}
-
 /** Exakter Skalenwert aus der React-Flow-Transform (ohne Rundung der Anzeige). */
 async function exactZoom(page: Page): Promise<number> {
   return page.evaluate(() => {
@@ -407,13 +396,18 @@ for (const viewport of [
       // Handy-Hülle: Zoom steht in der Werkzeugzone (Spec §6.2); die
       // React-Flow-`Controls` werden dort nicht gerendert.
       const zoomIn = page.getByTestId('phone-zoom-in');
-      const before = await zoomPercent(page);
+      // Ausgangswert erst nach dem Einschwingen messen. Der Einstieg startet
+      // automatische Einpässe mit 400 ms Animation. Ein Wert mitten in dieser
+      // Animation ist veraltet, sobald sie endet: Der Schritt landet dann unter
+      // dem alten Wert, obwohl er gewirkt hat (CI-Fehler: 33 % gemessen, 25 %
+      // nach dem Einpass, ein Schritt ergibt 31 %). Siehe `settleZoom`.
+      const before = await settleZoom(page);
       expect(before).toBeGreaterThan(0);
       await zoomIn.click();
-      await expect.poll(() => zoomPercent(page)).toBeGreaterThan(before);
-      const afterFirst = await zoomPercent(page);
+      await expect.poll(() => exactZoom(page)).toBeGreaterThan(before);
+      const afterFirst = await settleZoom(page);
       await zoomIn.click();
-      await expect.poll(() => zoomPercent(page)).toBeGreaterThan(afterFirst);
+      await expect.poll(() => exactZoom(page)).toBeGreaterThan(afterFirst);
 
       const nodes = page.locator('.react-flow__node:not(.planner-backbone-group-node)');
       const nodeCount = await nodes.count();
