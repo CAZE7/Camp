@@ -164,6 +164,21 @@ describe('usePlannerEntryPlan — Einstieg in den Planer', () => {
     await waitFor(() => expect(applyTemplate).toHaveBeenCalled());
   });
 
+  it('fragt auch dann um Bestätigung, wenn beim Starter-Plan mindestens die Hälfte der Bauteile manuell verschoben wurde (kein stilles Überschreiben)', async () => {
+    const half = Math.ceil(TEMPLATE_KASTENWAGEN.nodes.length / 2);
+    plannerState.nodes = TEMPLATE_KASTENWAGEN.nodes.map((node, index) =>
+      index < half ? { ...node, position: { x: node.position.x + 140, y: node.position.y + 60 } } : node
+    );
+    plannerState.edges = [...TEMPLATE_KASTENWAGEN.edges];
+
+    requestConfirm.mockResolvedValueOnce(false);
+    window.history.pushState({}, '', '/planer/?template=autark');
+    render(<Probe />);
+
+    await waitFor(() => expect(requestConfirm).toHaveBeenCalledTimes(1));
+    expect(applyTemplate).not.toHaveBeenCalled();
+  });
+
   it('N7: erhält utm_*-Parameter beim Bereinigen von ?template= und #plan=', () => {
     expect(
       buildCleanEntryUrl({

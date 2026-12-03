@@ -46,6 +46,7 @@ const MIME: Record<string, string> = {
 };
 
 export type LighthouseBericht = {
+  runtimeError?: { code?: string; message?: string };
   categories: Record<string, { score: number | null } | undefined>;
   audits: Record<string, { numericValue?: number } | undefined>;
 };
@@ -203,13 +204,37 @@ export async function haupt(): Promise<void> {
   try {
     for (const [route, budget] of Object.entries(BUDGETS)) {
       const ausgabe = join(temporaer, `${route.replaceAll('/', '_')}.json`);
-      const status = await lighthouseAufruf(`${origin}${route}`, ausgabe);
-      if (status !== 0) {
-        console.error(`[lighthouse] Lauf für ${route} fehlgeschlagen (exit ${status}).`);
+      let bericht: LighthouseBericht | null = null;
+      const maxVersuche = 2;
+
+      for (let versuch = 1; versuch <= maxVersuche; versuch += 1) {
+        const status = await lighthouseAufruf(`${origin}${route}`, ausgabe);
+        if (status !== 0) {
+          console.error(
+            `[lighthouse] Lauf für ${route} (Versuch ${versuch}/${maxVersuche}) fehlgeschlagen (exit ${status}).`
+          );
+          continue;
+        }
+        const geladen = JSON.parse(readFileSync(ausgabe, 'utf8')) as LighthouseBericht;
+        const hatNullScore = ['performance', 'accessibility', 'best-practices', 'seo'].some(
+          (kat) => geladen.categories[kat]?.score == null
+        );
+        if (geladen.runtimeError || hatNullScore) {
+          const grund = geladen.runtimeError
+            ? `${geladen.runtimeError.code ?? 'RUNTIME_ERROR'}: ${geladen.runtimeError.message ?? ''}`
+            : 'Kategorie-Score null (z. B. NO_SCREENSHOTS beim Kaltstart)';
+          console.warn(`[lighthouse] ${route} (Versuch ${versuch}/${maxVersuche}) unvollständig (${grund}).`);
+          bericht = geladen;
+          continue;
+        }
+        bericht = geladen;
+        break;
+      }
+
+      if (!bericht) {
         verstoesze += 1;
         continue;
       }
-      const bericht = JSON.parse(readFileSync(ausgabe, 'utf8')) as LighthouseBericht;
       const meldungen = pruefeBudgets(bericht, budget);
       console.log(
         `[lighthouse] ${route.padEnd(36)} Perf ${punkte(bericht, 'performance')} · A11y ${punkte(bericht, 'accessibility')} · SEO ${punkte(bericht, 'seo')} · LCP ${Math.round(bericht.audits['largest-contentful-paint']?.numericValue ?? 0)} ms · CLS ${bericht.audits['cumulative-layout-shift']?.numericValue ?? 0}`

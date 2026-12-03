@@ -161,8 +161,19 @@ export function Analytics() {
 
 /** Link im Footer: widerruft die Einwilligung und öffnet das Banner erneut. */
 export function CookieSettingsLink() {
+  const [live, setLive] = useState(false);
+
+  useEffect(() => {
+    if (isLive()) {
+      window.queueMicrotask(() => {
+        setLive(true);
+      });
+    }
+  }, []);
+
+  if (!live) return null;
+
   const openSettings = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (!isLive()) return;
     event.preventDefault();
     // Die GA-Cookies werden nach dem Widerruf nicht mehr gelesen; beim Neuladen
     // bleibt das Google-Tag wegen fehlender Einwilligung ungeladen.
@@ -171,12 +182,14 @@ export function CookieSettingsLink() {
   };
 
   return (
-    <a
-      href="/datenschutz/"
-      onClick={openSettings}
-      className="inline-flex min-h-11 items-center text-sm text-ink-soft underline underline-offset-2 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-    >
-      Cookie-Einstellungen
-    </a>
+    <li>
+      <a
+        href="/datenschutz/"
+        onClick={openSettings}
+        className="inline-flex min-h-11 items-center text-sm text-ink-soft underline underline-offset-2 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+      >
+        Cookie-Einstellungen
+      </a>
+    </li>
   );
 }

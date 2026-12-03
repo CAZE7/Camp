@@ -116,7 +116,13 @@ function canonical(value: unknown): string {
 export function planFingerprintHash(input: VerificationInput): string {
   const nodes = [...input.nodes]
     .sort((a, b) => a.id.localeCompare(b.id))
-    .map((node) => ({ id: node.id, type: node.type ?? null, data: node.data ?? {} }));
+    .map((node) => {
+      const rawData =
+        node.data && typeof node.data === 'object' ? { ...(node.data as Record<string, unknown>) } : {};
+      delete rawData.starterAutoLayoutX;
+      delete rawData.starterAutoLayoutY;
+      return { id: node.id, type: node.type ?? null, data: rawData };
+    });
   const edges = [...input.edges]
     .sort((a, b) => a.id.localeCompare(b.id))
     .map((edge) => ({

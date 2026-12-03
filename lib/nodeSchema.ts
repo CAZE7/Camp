@@ -43,6 +43,10 @@ const COMMON_FIELDS: Record<string, NodeDataFieldSpec> = {
   label: { type: 'string' },
   /** Laufende Anlagenkennung (G1, G1.2, …). Anzeige, keine elektrische Größe. */
   designator: { type: 'string' },
+  /** Kontrollierter Anker des letzten automatischen Starter-Layouts (X-Koordinate). */
+  starterAutoLayoutX: { type: 'number', allowZero: true, min: -1_000_000, max: 1_000_000 },
+  /** Kontrollierter Anker des letzten automatischen Starter-Layouts (Y-Koordinate). */
+  starterAutoLayoutY: { type: 'number', allowZero: true, min: -1_000_000, max: 1_000_000 },
   watts: { type: 'number', allowZero: true, min: 0, max: 100_000 },
   concurrentDevices: { type: 'stringArray' },
   continuousPower: { type: 'number', allowZero: true, min: 0, max: 100_000 },

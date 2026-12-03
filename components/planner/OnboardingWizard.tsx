@@ -8,6 +8,7 @@ import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
 import { isStarterPlan, PLANNER_TEMPLATES } from './templates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
+import { requestAutoFit } from '../../lib/planner/viewportIntent';
 
 const STROMQUELLEN = [
   { id: 'solar', label: 'Solar' },
@@ -78,7 +79,10 @@ export function OnboardingWizard() {
   const hasOwnPlan = () => {
     const state = usePlannerStore.getState();
     if (state.waterNodes.length > 0) return true;
-    return state.nodes.length > 0 && !isStarterPlan(state.nodes, state.edges);
+    return (
+      state.nodes.length > 0 &&
+      !isStarterPlan(state.nodes, state.edges, { layoutPending: state.templateStructurePending })
+    );
   };
 
   const startEmpty = async () => {
@@ -91,7 +95,7 @@ export function OnboardingWizard() {
       return;
     clearPlan();
     setHasOnboarded(true);
-    window.requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('planner-fit-view')));
+    requestAutoFit();
   };
 
   const handleApplyTemplate = async (templateId: string) => {
@@ -104,7 +108,7 @@ export function OnboardingWizard() {
       return;
     applyTemplate(templateId);
     setHasOnboarded(true);
-    window.setTimeout(() => window.dispatchEvent(new CustomEvent('planner-fit-view')), 50);
+    requestAutoFit({ delayMs: 50 });
   };
 
   return (

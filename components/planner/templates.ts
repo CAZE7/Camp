@@ -1,6 +1,8 @@
 import { type Node, type Edge } from '@xyflow/react';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
+import { getNodeLayoutSize } from './utils/layout';
+import { performAutoWiring } from '../../lib/autoWire';
 
 /**
  * Konventioneller Auslösestrom der in den Vorlagen verwendeten 40-A-MIDI-
@@ -754,9 +756,73 @@ function canonicalizeValue(value: unknown): unknown {
 }
 
 /**
+ * Kontrollierte Positionsanker des automatischen Starter-Layouts.
+ *
+ * Nur die eigenen Layout-Läufe eines unveränderten Starters setzen diese
+ * Koordinaten (`stampStarterAutoLayoutAnchor`). Jede manuelle Bewegung eines
+ * Bauteils ändert `node.position`, ohne den Anker zu aktualisieren — dadurch
+ * weicht `position` deterministisch vom Anker ab und der Plan gilt ab dem
+ * ersten bewegten Knoten als eigener Nutzerplan (ohne Knoten-Zählheuristik).
+ */
+const STARTER_ANCHOR_X_KEY = 'starterAutoLayoutX';
+const STARTER_ANCHOR_Y_KEY = 'starterAutoLayoutY';
+
+const roundPositionCoord = (value: number | undefined): number => Math.round((value ?? 0) * 100) / 100;
+
+function stripStarterAutoLayoutFields(raw: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...raw };
+  delete out.designator;
+  delete out[STARTER_ANCHOR_X_KEY];
+  delete out[STARTER_ANCHOR_Y_KEY];
+  return out;
+}
+
+/**
+ * Stempelt die vom automatischen Layout vergebenen Koordinaten als
+ * kontrollierten Starter-Anker in `node.data`. Darf ausschließlich aufgerufen
+ * werden, wenn der Plan VOR dem Layout-Lauf nachweislich ein unveränderter
+ * Starter war.
+ */
+export function stampStarterAutoLayoutAnchor<
+  T extends { position: { x: number; y: number }; data?: unknown },
+>(nodes: readonly T[]): T[] {
+  return nodes.map((node) => {
+    const baseData = node.data && typeof node.data === 'object' ? (node.data as Record<string, unknown>) : {};
+    return {
+      ...node,
+      data: {
+        ...baseData,
+        [STARTER_ANCHOR_X_KEY]: roundPositionCoord(node.position.x),
+        [STARTER_ANCHOR_Y_KEY]: roundPositionCoord(node.position.y),
+      },
+    };
+  });
+}
+
+/**
+ * Entfernt eventuell vorhandene Starter-Layout-Anker aus `node.data` (z. B.
+ * wenn ein Layout auf einem bereits manuell bearbeiteten Plan läuft).
+ */
+export function clearStarterAutoLayoutAnchor<T extends { data?: unknown }>(nodes: readonly T[]): T[] {
+  let changed = false;
+  const next = nodes.map((node) => {
+    if (!node.data || typeof node.data !== 'object') return node;
+    const record = node.data as Record<string, unknown>;
+    if (!(STARTER_ANCHOR_X_KEY in record) && !(STARTER_ANCHOR_Y_KEY in record)) return node;
+    changed = true;
+    const copy = { ...record };
+    delete copy[STARTER_ANCHOR_X_KEY];
+    delete copy[STARTER_ANCHOR_Y_KEY];
+    return { ...node, data: copy };
+  });
+  return changed ? next : [...nodes];
+}
+
+/**
  * Inhalts-Fingerprint eines Plans (H5): vergleicht nicht nur IDs, sondern
  * Bauteil-Typen, Positionen und fachliche Datenwerte — ignoriert aber reine
- * Laufzeit-/Messfelder von React Flow (`measured`, `selected`, `internals`, …).
+ * Laufzeit-/Messfelder von React Flow (`measured`, `selected`, `internals`, …)
+ * sowie darstellungsinterne Kennungen (`designator`, Layout-Anker).
  */
 export function planFingerprint(
   nodes: readonly {
@@ -777,13 +843,14 @@ export function planFingerprint(
   const normNodes = [...nodes]
     .map((node) => {
       const rawData =
-        node.data && typeof node.data === 'object' ? { ...(node.data as Record<string, unknown>) } : {};
-      delete rawData.designator;
+        node.data && typeof node.data === 'object'
+          ? stripStarterAutoLayoutFields(node.data as Record<string, unknown>)
+          : {};
       return {
         id: node.id,
         type: node.type ?? null,
-        x: Math.round((node.position?.x ?? 0) * 100) / 100,
-        y: Math.round((node.position?.y ?? 0) * 100) / 100,
+        x: roundPositionCoord(node.position?.x),
+        y: roundPositionCoord(node.position?.y),
         data: canonicalizeValue(rawData),
       };
     })
@@ -814,10 +881,102 @@ function starterPlanFingerprint(): string {
 }
 
 /**
+ * Der Starter sieht seit dem Auftrag „Vorlagen wie nach Automatisch verbinden“
+ * nicht mehr wie `TEMPLATE_KASTENWAGEN` aus, sondern wie dessen Rohgraph nach
+ * AutoWire **und** ELK-Struktur. Diese Karte wird nicht von Hand gepflegt: Das
+ * Layout rechnet mit gemessenen Kartenmaßen (`nodeHeight`/`nodeWidth` aus der
+ * Render-Geometrie) und genau den Maßen, die `applyAdvancedLayout` im Browser
+ * bekommt, wenn der Plan zum ersten Mal sichtbar wird. Die Berechnung ist
+ * deterministisch (kein Zufall, keine Zeit), deshalb ist der Fingerprint-Text
+ * über Aufrufe hinweg stabil.
+ *
+ * Erst nach dieser Struktur gilt ein Plan als „unveränderter Starter“; ein
+ * Zwischenstand während der Messung darf nicht als Starter zählen (sonst
+ * würde ein Benutzerplan ohne Rückfrage ersetzt).
+ */
+function topologyAndDataFingerprint(
+  nodes: readonly {
+    id: string;
+    type?: string;
+    data?: unknown;
+  }[],
+  edges: readonly {
+    id: string;
+    source?: string;
+    target?: string;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+    data?: unknown;
+  }[]
+): string {
+  const normNodes = [...nodes]
+    .map((node) => {
+      const rawData =
+        node.data && typeof node.data === 'object'
+          ? stripStarterAutoLayoutFields(node.data as Record<string, unknown>)
+          : {};
+      return {
+        id: node.id,
+        type: node.type ?? null,
+        data: canonicalizeValue(rawData),
+      };
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  const normEdges = [...edges]
+    .map((edge) => ({
+      id: edge.id,
+      source: edge.source ?? '',
+      target: edge.target ?? '',
+      sourceHandle: edge.sourceHandle ?? null,
+      targetHandle: edge.targetHandle ?? null,
+      data: canonicalizeValue(
+        edge.data && typeof edge.data === 'object' ? (edge.data as Record<string, unknown>) : {}
+      ),
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  return JSON.stringify({ nodes: normNodes, edges: normEdges });
+}
+
+type StarterStructuredPlan = { nodes: Node[]; edges: Edge<CableEdgeData>[] };
+let cachedStarterWired: StarterStructuredPlan | null = null;
+let cachedStarterStructured: StarterStructuredPlan | null = null;
+
+function getStarterWiredPlan(): StarterStructuredPlan {
+  if (!cachedStarterWired) {
+    const wired = performAutoWiring(TEMPLATE_KASTENWAGEN.nodes, TEMPLATE_KASTENWAGEN.edges);
+    cachedStarterWired = wired ? { nodes: wired.nodes, edges: wired.edges } : TEMPLATE_KASTENWAGEN;
+  }
+  return cachedStarterWired;
+}
+
+/**
+ * Erzeugt den strukturierten Starter-Graphen: derselbe Pfad wie
+ * `applyTemplate` im Store (performAutoWiring) plus ELK/Dagre-Layout mit den
+ * gemessenen Ersatzmaßen. Exportiert, damit Tests und der E2E-Vertrag dieselbe
+ * Funktion benutzen statt einer zweiten Kopie der Logik.
+ */
+export async function buildStructuredStarterPlan(): Promise<StarterStructuredPlan> {
+  if (cachedStarterStructured) return cachedStarterStructured;
+  const { applyAdvancedLayout } = await import('../../lib/planner/routingV2Adapter');
+  const source = getStarterWiredPlan();
+  const sized = source.nodes.map((node) => {
+    const size = getNodeLayoutSize(node);
+    return { ...node, measured: { width: size.width, height: size.height } };
+  });
+  const layout = await applyAdvancedLayout(sized, source.edges, 'LR');
+  const anchoredNodes = stampStarterAutoLayoutAnchor(layout.nodes);
+  cachedStarterStructured = { nodes: anchoredNodes, edges: layout.edges };
+  return cachedStarterStructured;
+}
+
+/**
  * Ist der aktuelle Plan noch das unveränderte Beispiel-Setup? Dann ist er
  * kein eigener Plan: Ersetzen oder Leeren braucht keine Rückfrage. Sobald ein
  * Wert, eine Position oder eine Leitung geändert wurde (z. B. Batterie auf
- * 300 Ah, H5), gilt er als eigener Plan und wird geschützt.
+ * 300 Ah oder ein einzelnes Bauteil verschoben, H5), gilt er als eigener Plan
+ * und wird geschützt.
  */
 export function isStarterPlan(
   nodes: readonly {
@@ -833,9 +992,115 @@ export function isStarterPlan(
     sourceHandle?: string | null;
     targetHandle?: string | null;
     data?: unknown;
+  }[],
+  options?: { layoutPending?: boolean }
+): boolean {
+  // Drei deterministische Stände desselben unveränderten Beispiels:
+  // 1) Rohvorlage (vor AutoWire, z. B. `restoreFirstVisit` oder Unit-Tests),
+  // 2) AutoWire-Zwischenstand direkt aus `applyTemplate` vor Abschluss des
+  //    initialen ELK-Laufs (`options.layoutPending === true` oder Testumgebung
+  //    ohne explizites `layoutPending: false`), exakt an den Rohpositionen,
+  // 3) Automatisch gelayouteter Starter (ELK/Dagre): Topologie und alle
+  //    fachlichen Daten stimmen exakt mit dem verdrahteten Starter überein UND
+  //    jeder einzelne Knoten steht exakt auf seinem vom automatischen Layout
+  //    gestempelten Positionsanker (bzw. dem kanonischen Struktur-Fingerprint).
+  //    Jede manuelle Verschiebung — egal ob 1 Knoten, die Hälfte oder alle —
+  //    verändert `node.position` gegenüber dem Anker und invalidiert sofort.
+  if (isRawStarterPlan(nodes, edges)) return true;
+  const wired = getStarterWiredPlan();
+  if (nodes.length !== wired.nodes.length || edges.length !== wired.edges.length) return false;
+  if (planFingerprint(nodes, edges) === wiredFingerprint(wired)) {
+    return options?.layoutPending !== false;
+  }
+  const structured = cachedStarterStructured;
+  if (structured && planFingerprint(nodes, edges) === structuredFingerprint(structured)) {
+    return true;
+  }
+  return hasAnchoredStarterAutoLayout(nodes, edges, wired);
+}
+
+function hasAnchoredStarterAutoLayout(
+  nodes: readonly { id: string; type?: string; position?: { x: number; y: number }; data?: unknown }[],
+  edges: readonly {
+    id: string;
+    source?: string;
+    target?: string;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+    data?: unknown;
+  }[],
+  wired: StarterStructuredPlan
+): boolean {
+  if (topologyAndDataFingerprint(nodes, edges) !== wiredTopologyFingerprint(wired)) return false;
+  for (const node of nodes) {
+    if (!node.position || !node.data || typeof node.data !== 'object') return false;
+    const record = node.data as Record<string, unknown>;
+    const anchorX = record[STARTER_ANCHOR_X_KEY];
+    const anchorY = record[STARTER_ANCHOR_Y_KEY];
+    if (typeof anchorX !== 'number' || !Number.isFinite(anchorX)) return false;
+    if (typeof anchorY !== 'number' || !Number.isFinite(anchorY)) return false;
+    if (
+      roundPositionCoord(node.position.x) !== roundPositionCoord(anchorX) ||
+      roundPositionCoord(node.position.y) !== roundPositionCoord(anchorY)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isRawStarterPlan(
+  nodes: readonly { id: string; type?: string; position?: { x: number; y: number }; data?: unknown }[],
+  edges: readonly {
+    id: string;
+    source?: string;
+    target?: string;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+    data?: unknown;
   }[]
 ): boolean {
   const starter = TEMPLATE_KASTENWAGEN;
   if (nodes.length !== starter.nodes.length || edges.length !== starter.edges.length) return false;
   return planFingerprint(nodes, edges) === starterPlanFingerprint();
+}
+
+let cachedWiredFingerprint: string | null = null;
+function wiredFingerprint(plan: StarterStructuredPlan): string {
+  if (cachedWiredFingerprint === null) {
+    cachedWiredFingerprint = planFingerprint(plan.nodes, plan.edges);
+  }
+  return cachedWiredFingerprint;
+}
+
+let cachedWiredTopologyFingerprint: string | null = null;
+function wiredTopologyFingerprint(plan: StarterStructuredPlan): string {
+  if (cachedWiredTopologyFingerprint === null) {
+    cachedWiredTopologyFingerprint = topologyAndDataFingerprint(plan.nodes, plan.edges);
+  }
+  return cachedWiredTopologyFingerprint;
+}
+
+let cachedStructuredFingerprint: string | null = null;
+function structuredFingerprint(plan: StarterStructuredPlan): string {
+  if (cachedStructuredFingerprint === null) {
+    cachedStructuredFingerprint = planFingerprint(plan.nodes, plan.edges);
+  }
+  return cachedStructuredFingerprint;
+}
+
+/**
+ * Wärmt den strukturierten Starter-Fingerprint vor, sobald der Planer läuft.
+ * `isStarterPlan` bleibt synchron (viele Aufrufer lesen es im Render); dieser
+ * Aufruf füllt den Cache im Hintergrund, damit die erste Prüfung im
+ * Einstiegs-Hook bereits den strukturierten Stand kennt.
+ */
+export async function primeStarterPlanFingerprint(): Promise<void> {
+  try {
+    const plan = await buildStructuredStarterPlan();
+    structuredFingerprint(plan);
+  } catch {
+    // Kein Layout möglich (z. B. Testumgebung ohne ELK-CJS): Der Rohstand
+    // bleibt die gültige Referenz — kein stiller Fehler im Renderpfad.
+  }
 }

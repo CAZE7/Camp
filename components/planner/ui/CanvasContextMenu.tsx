@@ -12,6 +12,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { requestFullFit } from '../../../lib/planner/viewportIntent';
 
 export type ContextMenuState = {
   /** Bildschirmkoordinaten (clientX/clientY) des Rechtsklicks. */
@@ -244,7 +245,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         role="menuitem"
         className={ITEM_CLASS}
         onClick={() => {
-          window.dispatchEvent(new CustomEvent('planner-fit-view', { detail: { full: true } }));
+          requestFullFit();
           onClose();
         }}
       >

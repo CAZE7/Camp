@@ -1,16 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
 import simplePlan from '../../knownPlans/simple.json';
-import { openCheckEntry, openPlanner, showCanvas } from './helpers';
+import { isPhoneShell, openCheckEntry, openMoreMenuItem, openPlanner, showCanvas } from './helpers';
 
 /**
  * Seit 2026-10-26 steht „Kabel optimieren“ NICHT mehr als eigener Chip in der
  * Werkzeugleiste (Nutzer-Rückmeldung: dort lagen zwei widersprüchliche
  * Automatikknöpfe nebeneinander). Der einzige Weg ist der Eintrag
  * `action-optimize-routing` in der Menügruppe „Automatik“ — in Menüleiste →
- * Werkzeuge und im `⋯`-Überlauf derselbe Datensatz. Der Helfer toleriert
- * weiterhin einen sichtbaren Knopf, damit ein künftiger zweiter Zugang die
- * Suite nicht bricht; die Zusicherung selbst — Geräte bleiben stehen, ein
- * zweiter Lauf bleibt gesperrt — gilt unabhängig vom Weg.
+ * Werkzeuge, im `⋯`-Überlauf und auf dem Handy in der Ansicht „Mehr“ (§6.4)
+ * derselbe Datensatz. Der Helfer toleriert weiterhin einen sichtbaren Knopf,
+ * damit ein künftiger zweiter Zugang die Suite nicht bricht; die Zusicherung
+ * selbst — Geräte bleiben stehen, ein zweiter Lauf bleibt gesperrt — gilt
+ * unabhängig vom Weg.
  */
 async function runOptimize(page: Page): Promise<void> {
   const button = page.getByRole('button', { name: 'Kabel optimieren', exact: true });
@@ -20,11 +21,7 @@ async function runOptimize(page: Page): Promise<void> {
     await expect(button).toBeDisabled();
     return;
   }
-  await page.getByTestId('action-more').click();
-  const item = page.getByTestId('action-optimize-routing');
-  await expect(item).toBeVisible();
-  await expect(item).toBeEnabled();
-  await item.click();
+  await openMoreMenuItem(page, 'action-optimize-routing');
 }
 
 test('explicit optimization leaves device positions unchanged', async ({ page }) => {
@@ -61,19 +58,25 @@ test('explicit optimization leaves device positions unchanged', async ({ page })
     ).toBeVisible();
     await page.keyboard.press('Escape');
   }
+  await showCanvas(page);
   expect(await positions()).toEqual(before);
   // Der Live-Pfad rechnet in `cableRouteStore` auf dem Hauptthread.
   // Ein Turbopack-Modul-Worker lässt die Bootstrap-Datei offen und
   // blockiert `networkidle` (axe auf `/planer/`). Der Client
   // `routingWorkerClient` bleibt unit-getestet, hängt aber nicht im Lauf.
   expect(errors).toEqual([]);
-  // Ein zweiter Lauf auf derselben Eingabe bleibt gesperrt — in der Leiste
-  // oder, auf schmalen Fenstern, im Überlaufmenü.
+  // Ein zweiter Lauf auf derselben Eingabe bleibt gesperrt — in der Leiste,
+  // im Überlaufmenü oder auf dem Handy in „Mehr“.
   const button = page.getByRole('button', { name: 'Kabel optimieren', exact: true });
   if (await button.isVisible()) {
     await expect(button).toBeDisabled();
+  } else if (await isPhoneShell(page)) {
+    await page.getByTestId('nav-tab-mehr').click();
+    await expect(
+      page.getByTestId('planner-phone-view').getByTestId('action-optimize-routing')
+    ).toBeDisabled();
   } else {
     await page.getByTestId('action-more').click();
-    await expect(page.getByTestId('action-optimize-routing')).toBeDisabled();
+    await expect(page.getByRole('menu').getByTestId('action-optimize-routing')).toBeDisabled();
   }
 });

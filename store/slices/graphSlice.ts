@@ -3,7 +3,12 @@ import type { Node, Edge } from '@xyflow/react';
 import { getLayoutedElements } from '../../components/planner/utils/layout';
 import { collidingNodeIds, findNearestFreePosition } from '../../components/planner/utils/collision';
 import { applyAdvancedLayout } from '../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
-import { TEMPLATES_DICT } from '../../components/planner/templates';
+import {
+  clearStarterAutoLayoutAnchor,
+  isStarterPlan,
+  stampStarterAutoLayoutAnchor,
+  TEMPLATES_DICT,
+} from '../../components/planner/templates';
 import { designatorMapFor, nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
 import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
@@ -15,6 +20,7 @@ import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/d
 import { createPlannerError } from '../../lib/planner/plannerError';
 import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEdgeData';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
+import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
 import {
   getDerivedSystemState,
   getNodeMap,
@@ -26,6 +32,8 @@ import {
   resetHistoryCoalescing,
   pathDropCache,
   plannerGraphSignature,
+  captureLayoutBaseline,
+  isLayoutBaselineCurrent,
   HISTORY_LIMIT,
 } from './graphInternals';
 import type { PlannerSlice, LayoutV2Outcome, PlannerState } from './types';
@@ -89,6 +97,7 @@ export type GraphSlice = Pick<
   | 'autoWirePreview'
   | 'structureAutoWiring'
   | 'autoStructurePending'
+  | 'templateStructurePending'
   | 'onLayout'
   | 'applyTemplate'
   | 'onDrop'
@@ -100,6 +109,27 @@ export type GraphSlice = Pick<
   | 'calculatePathVoltageDrop'
   | 'onLayoutV2'
 >;
+
+/**
+ * Übernimmt die AKTUELLE Auswahl in ein Layout-Ergebnis (AP-1).
+ *
+ * Ein Lauf rechnet mit dem Stand seines Starts; die Auswahl ist aber keine
+ * fachliche Größe und darf durch das Commit nicht auf einen alten Stand
+ * zurückfallen. Verglichen wird pro Element-ID; Position, Daten und Kanten
+ * stammen weiterhin aus dem Ergebnis.
+ */
+function carryCurrentSelection<T extends { id: string; selected?: boolean }>(
+  result: readonly T[],
+  current: readonly { id: string; selected?: boolean }[]
+): T[] {
+  const selectedById = new Map(current.map((item) => [item.id, item.selected]));
+  return result.map((item) => {
+    if (!selectedById.has(item.id)) return item;
+    const selected = selectedById.get(item.id);
+    if (selected === item.selected || (selected === undefined && item.selected === undefined)) return item;
+    return { ...item, selected: selected ?? false };
+  });
+}
 
 /**
  * Setzt die Auswahl-Marke nur dort neu, wo sie sich wirklich ändert.
@@ -317,6 +347,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   canRedo: false,
   autoWirePreview: null,
   autoStructurePending: false,
+  templateStructurePending: false,
   onNodesChange: (changes) => {
     const current = get();
     const locked = lockedElectricalEdges(current.edges);
@@ -1043,8 +1074,11 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
       return;
     }
+    // Die neue Struktur überholt einen laufenden Auftrag (letzte Anfrage gewinnt).
+    ++layoutV2Seq;
     set((state) =>
       withHistory(state, {
+        isLayoutPending: false,
         nodes: [...preview.nodes],
         edges: [...preview.edges],
         autoStructurePending: true,
@@ -1059,9 +1093,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       preview.edges as unknown as Parameters<typeof recordPostAutoWireState>[1]
     );
 
+    requestAutoFit();
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
       window.requestAnimationFrame(() => {
-        window.dispatchEvent(new CustomEvent('planner-fit-view'));
         window.dispatchEvent(
           new CustomEvent('planner-auto-wired', { detail: { edgeCount: preview.edges.length } })
         );
@@ -1088,20 +1122,41 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
    * nicht.
    */
   structureAutoWiring: async (): Promise<void> => {
-    if (!get().autoStructurePending) return;
-    const { nodes, edges } = get();
+    // Zwei Auslöser teilen sich diesen einen Lauf: „Automatisch verbinden“
+    // (`autoStructurePending`) und eine frisch geladene Vorlage
+    // (`templateStructurePending`). Beide brauchen dieselbe ELK-Struktur mit
+    // gemessenen Kartenmaßen — ein zweiter Layout-Pfad wäre eine zweite
+    // Wahrheit über dieselben Positionen.
+    if (!get().autoStructurePending && !get().templateStructurePending) return;
+    // Nutzer-Generation beim Start: ein Zoom während der Berechnung verwirft den Einpass (AP-2).
+    const layoutSince = currentUserViewportGeneration();
+    const initialState = get();
+    const { nodes, edges } = initialState;
+    // Letzte Anfrage gewinnt: Jeder Strukturierungsstart überholt einen
+    // noch laufenden Auftrag. Nur der jeweils jüngste Auftrag darf Pending-
+    // Flags und Ergebnis anfassen.
+    const mySeq = ++layoutV2Seq;
+    const releaseOwnRequest = (): void => {
+      if (mySeq === layoutV2Seq) {
+        set({ isLayoutPending: false, autoStructurePending: false, templateStructurePending: false });
+      }
+    };
     if (nodes.length === 0) {
-      set({ autoStructurePending: false });
+      releaseOwnRequest();
       return;
     }
     const locked = lockedElectricalEdges(edges);
     if (locked.length > 0) {
       for (const edge of locked) reportLockedMutation(get(), edge, 'layout');
-      set({ isLayoutPending: false, autoStructurePending: false });
+      releaseOwnRequest();
       return;
     }
 
-    const mySeq = ++layoutV2Seq;
+    const preserveStarterAnchor =
+      initialState.templateStructurePending && isStarterPlan(nodes, edges, { layoutPending: true });
+    // Ausgangszustand vor dem ersten `await`: Nur was hier festgehalten ist,
+    // darf das Ergebnis später überschreiben (AP-1).
+    const baseline = captureLayoutBaseline(nodes, edges);
     set({ isLayoutPending: true });
 
     let result: Awaited<ReturnType<typeof applyAdvancedLayout>>;
@@ -1110,31 +1165,55 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       // Wasserplan bleibt von diesem Knopf unberührt.
       result = await applyAdvancedLayout(nodes, edges, 'LR');
     } catch {
-      if (mySeq === layoutV2Seq) set({ isLayoutPending: false, autoStructurePending: false });
+      releaseOwnRequest();
       return;
     }
 
+    // Überholt: Ein neuerer Auftrag hat Flags und Ergebnis übernommen.
     if (mySeq !== layoutV2Seq) return;
+
+    const latest = get();
+    if (!isLayoutBaselineCurrent(baseline, latest.nodes, latest.edges)) {
+      // Der Plan wurde während des Laufs verändert (Verschieben, Daten,
+      // Leitungen, Undo, Vorlage). Das Ergebnis passt nicht mehr: verwerfen,
+      // ohne History-Schritt, ohne Nachstrukturierung. Der Nutzerzustand bleibt.
+      releaseOwnRequest();
+      return;
+    }
+
+    const stillUnmodifiedStarter =
+      preserveStarterAnchor &&
+      latest.templateStructurePending &&
+      isStarterPlan(latest.nodes, latest.edges, { layoutPending: true });
+    const structuredNodes = stillUnmodifiedStarter
+      ? stampStarterAutoLayoutAnchor(result.nodes)
+      : clearStarterAutoLayoutAnchor(result.nodes);
 
     // Bewusst OHNE eigenen History-Schritt: `historyPast` trägt bereits den
     // Stand vor dem Verbinden — ein Undo nimmt Verbinden UND Strukturieren
     // zusammen zurück (ADR 0018: Positionen sind das Ergebnis dieser Schicht).
     set({
-      nodes: [...result.nodes],
-      edges: [...result.edges],
+      nodes: carryCurrentSelection([...structuredNodes], latest.nodes),
+      edges: carryCurrentSelection([...result.edges], latest.edges),
       isLayoutPending: false,
       autoStructurePending: false,
+      templateStructurePending: false,
     });
 
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(() => {
-        window.dispatchEvent(new CustomEvent('planner-fit-view'));
-      });
-    }
+    requestAutoFit({ since: layoutSince });
   },
   onLayout: () => {
+    // Synchroner Lauf: überholt einen offenen asynchronen Auftrag.
+    const mySeq = ++layoutV2Seq;
+    const initialState = get();
+    const wasUnmodifiedStarter =
+      initialState.viewMode !== 'water' &&
+      isStarterPlan(initialState.nodes, initialState.edges, {
+        layoutPending: initialState.templateStructurePending,
+      });
     // Wie bei onLayoutV2: Das Aufräumen erledigt die Auto-Wire-Struktur mit.
-    if (get().autoStructurePending) set({ autoStructurePending: false });
+    if (initialState.autoStructurePending || initialState.templateStructurePending)
+      set({ autoStructurePending: false, templateStructurePending: false });
     const { viewMode, nodes, edges, waterNodes, waterEdges } = get();
     if (viewMode !== 'water') {
       const locked = lockedElectricalEdges(edges);
@@ -1159,50 +1238,99 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       );
     } else {
       const { nodes: layoutedNodes, edges: layoutedEdges } = getLayoutedElements(nodes, edges, 'LR');
+      const anchoredNodes = wasUnmodifiedStarter
+        ? stampStarterAutoLayoutAnchor(layoutedNodes)
+        : clearStarterAutoLayoutAnchor(layoutedNodes);
       set((state) =>
         withHistory(state, {
-          nodes: [...layoutedNodes],
+          nodes: [...anchoredNodes],
           edges: [...layoutedEdges],
           isLayoutPending: true,
         })
       );
     }
+    // Nur der eigene Lauf beendet das Pending-Flag. Ein inzwischen gestarteter
+    // neuerer Auftrag behält es (AP-1: keine Pending-Flags eines neueren Laufs löschen).
+    const clearOwnPending = (): void => {
+      if (mySeq === layoutV2Seq) set({ isLayoutPending: false });
+    };
+    requestAutoFit();
     if (typeof window !== 'undefined') {
       window.requestAnimationFrame(() => {
-        window.dispatchEvent(new CustomEvent('planner-fit-view'));
-        window.setTimeout(() => set({ isLayoutPending: false }), 300);
+        window.setTimeout(clearOwnPending, 300);
       });
     } else {
-      set({ isLayoutPending: false });
+      clearOwnPending();
     }
   },
-  applyTemplate: (templateId: string) => {
+  /**
+   * Lädt eine offizielle Vorlage — und zwar so, wie sie nach
+   * „Automatisch verbinden“ aussieht.
+   *
+   * Warum der Umweg über AutoWire: Die Vorlagen in `components/planner/templates.ts`
+   * beschreiben die logische Stückliste (Bauteile, Nutzerleitungen, feste
+   * Startpositionen). „Automatisch verbinden“ ergänzt danach Bauteile (Smart
+   * Shunt, fehlende Schienen, Rückleitungen), setzt Sicherungen/Querschnitte
+   * nach dem bestehenden Modell und strukturiert den Plan per ELK neu. Genau
+   * das erwartet der Nutzer von einer fertigen Vorlage — heute änderte sich die
+   * Anordnung beim ersten Klick auf „Automatisch verbinden“ (Ist-Befund
+   * 2026-11-10). Deshalb läuft dieselbe Funktion, kein zweiter Pfad, keine
+   * zweiten Positionszahlen in `templates.ts`.
+   *
+   * Der Review-Dialog bleibt aus: Eine Vorlage ist das Produktversprechen
+   * „fertig verkabelt“, sie fragt nicht nach ihren eigenen Ergänzungen. Die
+   * ELK-Struktur wartet wie bei `autoWireSystem` auf gemessene Kartenmaße
+   * (`templateStructurePending` → `structureAutoWiring` im Canvas).
+   *
+   * Rückgabe `false`, wenn die Vorlage unbekannt ist oder wegen fixierter
+   * Leitungen nicht ersetzt werden durfte — der Aufrufer meldet das.
+   */
+  applyTemplate: (templateId: string): boolean => {
     const template = TEMPLATES_DICT[templateId];
-    if (template) {
-      const current = get();
-      const templateNodes = nodesWithUniqueDesignators(template.nodes);
-      const templateEdges = [...template.edges] as Edge<CableEdgeData>[];
-      const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, templateNodes, templateEdges);
-      if (lockedMutations.length > 0) {
-        for (const mutation of lockedMutations) {
-          reportLockedMutation(current, mutation.edge, 'replace-plan', mutation.nodeId);
-        }
-        return;
+    if (!template) return false;
+    const current = get();
+    const templateNodes = nodesWithUniqueDesignators(template.nodes);
+    const templateEdges = [...template.edges] as Edge<CableEdgeData>[];
+    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, templateNodes, templateEdges);
+    if (lockedMutations.length > 0) {
+      for (const mutation of lockedMutations) {
+        reportLockedMutation(current, mutation.edge, 'replace-plan', mutation.nodeId);
       }
-      set((state) =>
-        withHistory(state, {
-          nodes: templateNodes,
-          edges: templateEdges,
-          // Wasserbewusst NICHT zurücksetzen: die Templates beschreiben nur
-          // den Elektrikplan. Ein stiller Kollateralschaden auf waterNodes/
-          // waterEdges war Datenverlust (nur über Undo erkennbar zurückholbar).
-          selectedNodes: [],
-          selectedEdges: [],
-          // Eine offene ELK-Strukturierung gehört zum ersetzten Plan.
-          autoStructurePending: false,
-        })
-      );
+      return false;
     }
+
+    // Derselbe Pfad wie „Automatisch verbinden“: `performAutoWiring` prüft
+    // den Graphen und ergänzt ihn; danach gilt der Vorschlag als übernommen
+    // (hier ohne Dialog, weil es eine offizielle Vorlage ist).
+    const wired = performAutoWiring(templateNodes, templateEdges);
+
+    // Eine neue Vorlage überholt einen laufenden Strukturierungs-/Layout-Auftrag:
+    // dessen Ergebnis gehört zum ersetzten Plan (AP-1). Der Canvas startet den
+    // neuen Lauf, sobald `isLayoutPending` zurückfällt (siehe FlowCanvas).
+    ++layoutV2Seq;
+    set((state) =>
+      withHistory(state, {
+        isLayoutPending: false,
+        nodes: wired ? wired.nodes : templateNodes,
+        edges: wired ? wired.edges : templateEdges,
+        ...(wired ? { autoWireReport: wired.report } : {}),
+        // Wasserbewusst NICHT zurücksetzen: die Templates beschreiben nur
+        // den Elektrikplan. Ein stiller Kollateralschaden auf waterNodes/
+        // waterEdges war Datenverlust (nur über Undo erkennbar zurückholbar).
+        selectedNodes: [],
+        selectedEdges: [],
+        // Eine offene (alte) Automatik-Anforderung gehört zum ersetzten Plan;
+        // die neue ELK-Struktur der Vorlage wird hier angefordert.
+        autoStructurePending: false,
+        templateStructurePending: wired !== null,
+      })
+    );
+
+    // „Fertig verkabelt“ ist erst wahr, wenn ELK mit gemessenen Karten gelaufen
+    // ist. Der Canvas startet den Lauf; ohne ihn bleibt die Rohposition aus
+    // `templates.ts` stehen und der nächste Klick auf „Automatisch verbinden“
+    // würde den Plan trotzdem verschieben.
+    return true;
   },
   onDrop: (event, screenToFlowPosition) => {
     event.preventDefault();
@@ -1323,15 +1451,26 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   // ELK-`routes`/`junctions` werden nicht konsumiert (ADR 0014: die
   // Geometrie gehört exklusiv dem A*-Pass).
   onLayoutV2: async (): Promise<LayoutV2Outcome> => {
+    // Letzte Anfrage gewinnt: Jeder Aufruf überholt einen laufenden Auftrag.
     const mySeq = ++layoutV2Seq;
+    // Nutzer-Generation beim Start (AP-2): ein Zoom während des Layouts gewinnt.
+    const layoutSince = currentUserViewportGeneration();
+    const initialState = get();
+    const wasUnmodifiedStarter =
+      initialState.viewMode !== 'water' &&
+      isStarterPlan(initialState.nodes, initialState.edges, {
+        layoutPending: initialState.templateStructurePending,
+      });
     // Ein manuelles Layout erledigt die Struktur-Anforderung aus dem
-    // Auto-Wire mit: sonst liefe kurz danach ein zweiter ELK-Pass über den
-    // bereits geordneten Plan.
-    if (get().autoStructurePending) set({ autoStructurePending: false });
+    // Auto-Wire oder aus der Vorlagenladung mit: sonst liefe kurz danach ein
+    // zweiter ELK-Pass über den bereits geordneten Plan.
+    if (initialState.autoStructurePending || initialState.templateStructurePending)
+      set({ autoStructurePending: false, templateStructurePending: false });
     const { viewMode, nodes, edges, waterNodes, waterEdges } = get();
     const sourceNodes = viewMode === 'water' ? waterNodes : nodes;
     const sourceEdges = viewMode === 'water' ? waterEdges : edges;
     if (sourceNodes.length === 0) {
+      set({ isLayoutPending: false });
       return { applied: false, reason: 'empty' };
     }
     if (viewMode !== 'water') {
@@ -1343,6 +1482,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
     }
 
+    // Ausgangszustand der betroffenen Domäne (Elektrik oder Wasser) festhalten.
+    const baseline = captureLayoutBaseline(sourceNodes, sourceEdges);
     set({ isLayoutPending: true });
     let result: Awaited<ReturnType<typeof applyAdvancedLayout>>;
     try {
@@ -1351,8 +1492,11 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       // ELK wirft kontrolliert (Timeout → Adapter fängt über den
       // Dagre-Fallback); landet doch etwas hier, sind beide Engines
       // gescheitert — das ist in der UI eine echte Fehlermeldung wert.
-      if (mySeq === layoutV2Seq) set({ isLayoutPending: false });
-      return { applied: false, reason: mySeq === layoutV2Seq ? 'error' : 'stale' };
+      if (mySeq === layoutV2Seq) {
+        set({ isLayoutPending: false });
+        return { applied: false, reason: 'error' };
+      }
+      return { applied: false, reason: 'stale' };
     }
 
     if (mySeq !== layoutV2Seq) {
@@ -1361,27 +1505,44 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return { applied: false, reason: 'stale' };
     }
 
+    const latest = get();
+    const latestSourceNodes = viewMode === 'water' ? latest.waterNodes : latest.nodes;
+    const latestSourceEdges = viewMode === 'water' ? latest.waterEdges : latest.edges;
+    if (!isLayoutBaselineCurrent(baseline, latestSourceNodes, latestSourceEdges)) {
+      // Der Plan hat sich seit dem Start verändert (AP-1): Ergebnis verwerfen.
+      // Kein Undo-Schritt, keine Überschreibung, und „Erfolg“ wird nicht gemeldet.
+      set({ isLayoutPending: false });
+      return { applied: false, reason: 'stale' };
+    }
+
+    const stillUnmodifiedStarter =
+      wasUnmodifiedStarter &&
+      latest.viewMode !== 'water' &&
+      isStarterPlan(latest.nodes, latest.edges, { layoutPending: true });
+
     set((state) =>
       withHistory(
         state,
         viewMode === 'water'
           ? {
-              waterNodes: [...result.nodes],
-              waterEdges: [...result.edges],
+              waterNodes: carryCurrentSelection([...result.nodes], latest.waterNodes),
+              waterEdges: carryCurrentSelection([...result.edges], latest.waterEdges),
               isLayoutPending: false,
             }
           : {
-              nodes: [...result.nodes],
-              edges: [...result.edges],
+              nodes: carryCurrentSelection(
+                stillUnmodifiedStarter
+                  ? stampStarterAutoLayoutAnchor(result.nodes)
+                  : clearStarterAutoLayoutAnchor(result.nodes),
+                latest.nodes
+              ),
+              edges: carryCurrentSelection([...result.edges], latest.edges),
               isLayoutPending: false,
             }
       )
     );
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(() => {
-        window.dispatchEvent(new CustomEvent('planner-fit-view'));
-      });
-    }
+    // Genau EIN automatischer Einpass für dieses Layout (AP-2).
+    requestAutoFit({ since: layoutSince });
     return { applied: true, engine: result.engine };
   },
   undo: () => {
@@ -1411,6 +1572,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // Ein Schritt zurück nimmt eine offene Struktur-Anforderung mit —
         // sonst ordnete ELK einen Plan, den es so nicht mehr gibt.
         autoStructurePending: false,
+        templateStructurePending: false,
       };
     });
   },
@@ -1439,6 +1601,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         canUndo: true,
         canRedo: nextFuture.length > 0,
         autoStructurePending: false,
+        templateStructurePending: false,
       };
     });
   },
@@ -1460,6 +1623,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         firstTappedHandle: null,
         // Eine offene ELK-Strukturierung gehört zum gelöschten Plan.
         autoStructurePending: false,
+        templateStructurePending: false,
       })
     );
   },
@@ -1481,6 +1645,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         firstTappedHandle: null,
         // Eine offene ELK-Strukturierung gehört zum ersetzten Plan.
         autoStructurePending: false,
+        templateStructurePending: false,
       })
     );
     // Die Jahreszeit ist ein Planungsparameter, aber kein Teil der Undo-

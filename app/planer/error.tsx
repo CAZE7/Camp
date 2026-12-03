@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
+import { plannerDebouncedStorage } from '@/store/storage';
 
 function readStoredPlan(): string | null {
   if (typeof window === 'undefined') return null;
@@ -40,6 +41,11 @@ export default function PlanerError({ reset }: { error: Error & { digest?: strin
   const handleReset = () => {
     if (typeof window !== 'undefined') {
       try {
+        // Über den Speicher-Adapter: Er verwirft ausstehende Schreibvorgänge. Ohne das schriebe der
+        // Abschluss-Flush beim Verlassen der Seite den gelöschten Plan wieder zurück. Der Adapter
+        // ist bewusst der einzige Schreibweg; diese Seite bleibt klein (kein Planer-Bundle).
+        plannerDebouncedStorage.removeItem(PLANNER_STORAGE_KEY);
+        plannerDebouncedStorage.removeItem(LEGACY_PLANNER_STORAGE_KEY);
         window.localStorage.removeItem(PLANNER_STORAGE_KEY);
         window.localStorage.removeItem(LEGACY_PLANNER_STORAGE_KEY);
       } catch {

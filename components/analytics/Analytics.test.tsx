@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Analytics, track } from './Analytics';
+import { Analytics, CookieSettingsLink, track } from './Analytics';
 import {
   ANALYTICS_CONSENT_KEY,
   clearAnalyticsConsent,
@@ -26,10 +26,18 @@ describe('GA4 consent boundary', () => {
     expect(isAnalyticsLiveHost('preview.12v-planer.de')).toBe(false);
   });
 
-  it('does not show a consent banner or load Google Analytics on local/test hosts', () => {
-    render(<Analytics />);
+  it('does not show a consent banner, cookie-settings link, or load Google Analytics on local/test hosts', () => {
+    render(
+      <>
+        <Analytics />
+        <ul>
+          <CookieSettingsLink />
+        </ul>
+      </>
+    );
 
     expect(screen.queryByRole('dialog', { name: /reichweitenmessung/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /cookie-einstellungen/i })).not.toBeInTheDocument();
     expect(document.head.querySelector('#ga4-src')).toBeNull();
     expect(window.localStorage.getItem(ANALYTICS_CONSENT_KEY)).toBeNull();
   });

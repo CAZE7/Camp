@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { addComponent, openPlanner, showCanvas } from './helpers';
+import { addComponent, isPhoneShell, openPlanner, showCanvas } from './helpers';
 
 /**
  * tests/e2e/autowire-reachable.spec.ts
@@ -30,8 +30,16 @@ test.describe('Auto-Verbinden ist auffindbar, keine Schrittleiste', () => {
   test('Knopf steht sichtbar in der Werkzeugleiste und trägt seinen Namen', async ({ page }) => {
     await openPlanner(page);
     await showCanvas(page);
+    const phone = await isPhoneShell(page);
+    if (phone) {
+      // Handy-Hülle: „Automatisch verbinden“ steht genau einmal in der Ansicht
+      // „Mehr“ (Spec §6.4, AC-K1).
+      await page.getByTestId('nav-tab-mehr').click();
+    }
 
-    const button = page.getByTestId('action-autowire').first();
+    const button = phone
+      ? page.getByTestId('planner-phone-view').getByTestId('action-autowire')
+      : page.getByTestId('action-autowire').first();
     await expect(button).toBeVisible();
     await expect(button).toBeEnabled();
 
@@ -47,12 +55,12 @@ test.describe('Auto-Verbinden ist auffindbar, keine Schrittleiste', () => {
     // sonst trifft Sprachsteuerung den Knopf nicht.
     await expect(button).toHaveAccessibleName(/Automatisch verbinden/);
 
-    // Ab 520 px steht der volle Name. Die übrigen Beschriftungsstufen bleiben
-    // per CSS ausgeblendet im DOM, deshalb wird die GERENDERTE Beschriftung
-    // gemessen (Layout-Box vorhanden) statt der rohe `textContent` verglichen.
-    // Messung statt Styling-Klasse wahrt die Selektorregel aus AGENTS.md K5.
+    // Ab 520 px (bzw. in der „Mehr“-Ansicht auf dem Handy) steht der volle Name.
+    // Die übrigen Beschriftungsstufen bleiben per CSS ausgeblendet im DOM,
+    // deshalb wird die GERENDERTE Beschriftung gemessen (Layout-Box vorhanden)
+    // statt der rohe `textContent` verglichen.
     const width = page.viewportSize()?.width ?? 0;
-    if (width >= 520) {
+    if (width >= 520 || phone) {
       await expect
         .poll(() =>
           button.evaluate((element) =>
@@ -65,15 +73,15 @@ test.describe('Auto-Verbinden ist auffindbar, keine Schrittleiste', () => {
         .toContain('Automatisch verbinden');
     }
 
-    // Der Knopf liegt in der Leiste und wird nicht abgeschnitten.
-    const toolbar = page.getByTestId('planner-toolbar');
+    // Der Knopf liegt in seinem Container und wird nicht abgeschnitten.
+    const container = phone ? page.getByTestId('planner-phone-view') : page.getByTestId('planner-toolbar');
     const buttonBox = await button.boundingBox();
-    const toolbarBox = await toolbar.boundingBox();
+    const containerBox = await container.boundingBox();
     expect(buttonBox).not.toBeNull();
-    expect(toolbarBox).not.toBeNull();
-    if (buttonBox && toolbarBox) {
-      expect(buttonBox.x).toBeGreaterThanOrEqual(toolbarBox.x - 1);
-      expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(toolbarBox.x + toolbarBox.width + 1);
+    expect(containerBox).not.toBeNull();
+    if (buttonBox && containerBox) {
+      expect(buttonBox.x).toBeGreaterThanOrEqual(containerBox.x - 1);
+      expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(containerBox.x + containerBox.width + 1);
     }
   });
 
@@ -92,8 +100,15 @@ test.describe('Auto-Verbinden ist auffindbar, keine Schrittleiste', () => {
 
     await openPlanner(page);
     await showCanvas(page);
+    const phone = await isPhoneShell(page);
+    if (phone) {
+      await page.getByTestId('nav-tab-mehr').click();
+    }
 
-    await expect(page.getByTestId('action-autowire').first()).toBeVisible();
+    const button = phone
+      ? page.getByTestId('planner-phone-view').getByTestId('action-autowire')
+      : page.getByTestId('action-autowire').first();
+    await expect(button).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Planungsablauf' })).toHaveCount(0);
   });
 });

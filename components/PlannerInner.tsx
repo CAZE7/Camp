@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider, useStore as useFlowStore } from '@xyflow/react';
 import { usePlannerDarkMode } from './planner/hooks/usePlannerTheme';
 import '@xyflow/react/dist/style.css';
@@ -10,6 +10,18 @@ import { PlannerDashboard } from './planner/PlannerDashboard';
 import { FlowCanvas } from './planner/FlowCanvas';
 import { PlannerStatusBar } from './planner/ui/PlannerStatusBar';
 import { usePlannerEntryPlan } from './planner/hooks/usePlannerEntryPlan';
+import {
+  PlannerPhoneHeader,
+  PlannerPhoneLayer,
+  PlannerPhoneMessageBar,
+  PlannerPhoneNav,
+  PHONE_CHROME_QUERY,
+  PHONE_SHELL_ATTRIBUTE,
+  type PhoneView,
+} from './planner/ui/PlannerPhoneShell';
+import { PhoneCanvasTools } from './planner/ui/PhoneCanvasTools';
+import { PHONE_EXPERT_OPEN_ATTRIBUTE } from './planner/ui/breakpoints';
+
 import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
 import { ExpertPanel } from './planner/ExpertPanel';
@@ -17,22 +29,16 @@ import { OnboardingWizard } from './planner/OnboardingWizard';
 import { ShortcutOverlay } from './planner/ui/ShortcutOverlay';
 import { ConfirmDialogHost, requestConfirm } from './ui/ConfirmDialog';
 import { CanvasSkeleton } from './ui/Skeleton';
-import {
-  Frame,
-  Layers,
-  Map as MapIcon,
-  Minimize2,
-  Settings2,
-  Droplets,
-  X,
-  Undo2,
-  Redo2,
-  Zap,
-} from 'lucide-react';
+import { Minimize2, X } from 'lucide-react';
 import { useAppStore } from '../lib/store';
 import { usePlannerStore } from '../store/usePlannerStore';
 import { forgetAuxiliaryBrowserStorage, hasPlannerStorage, restoreFirstVisit } from '../store/freshVisit';
 import { subscribePlannerStorageCleared } from '../store/storage';
+import { PlannerValidationProvider, useComputePlannerValidation } from './planner/hooks/usePlannerValidation';
+import { warningToPlannerError } from './planner/utils/domainWarnings';
+import { track } from './analytics/Analytics';
+import { isStarterPlan } from './planner/templates';
+import { currentUserViewportGeneration, requestAutoFit, requestFullFit } from '../lib/planner/viewportIntent';
 
 /**
  * Layout-Container des Planers — drei Geräteklassen, ein DOM-Baum.
@@ -89,29 +95,193 @@ export default function PlannerInner() {
 
 function PlannerShell() {
   const [activeTab, setActiveTab] = useState<'sidebar' | 'canvas' | 'inspector'>('canvas');
-  const hasOnboarded = useAppStore((state) => state.hasOnboarded);
-  const setViewMode = usePlannerStore((state) => state.setViewMode);
+  /**
+   * Handy-Ansicht (Spezifikation §5–§7): Startansicht ist **Bauteile**.
+   *
+   * Der Zustand liegt hier und nicht im Store: Er ist reine Darstellung des
+   * Geräts, nicht Teil des Plans, und darf einen Reload nicht überleben
+   * (ein gespeicherter „Mehr“-Zustand wäre beim nächsten Öffnen eine
+   * Überraschung). Ein Ansichtswechsel wird nicht persistiert.
+   */
+  const [phoneView, setPhoneView] = useState<PhoneView>('bauteile');
+  const [phoneChrome, setPhoneChrome] = useState(false);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(PHONE_CHROME_QUERY);
+    const apply = () => setPhoneChrome(query.matches);
+    apply();
+    query.addEventListener('change', apply);
+    return () => query.removeEventListener('change', apply);
+  }, []);
+  /**
+   * Befunde → Store (`plannerErrors`) + zentraler Validierungs-Kontext:
+   * EINE Berechnung pro relevantem Graph-Zustand für Desktop (`PlannerDashboard`,
+   * `WarningCenter`), Handy-Fußleistenbadge (`PlannerPhoneNav`), Handy-Ansicht
+   * `Prüfung` und Aktionsleiste (`Mehr`). Reine Ansichtswechsel lösen keine
+   * erneute Verifikation oder Live-Validierung aus.
+   */
   const viewMode = usePlannerStore((state) => state.viewMode);
+  const setPlannerErrors = usePlannerStore((state) => state.setPlannerErrors);
+  const validation = useComputePlannerValidation();
+  useEffect(() => {
+    setPlannerErrors(validation.domainWarnings.map((warning) => warningToPlannerError(warning)));
+  }, [validation.domainWarnings, setPlannerErrors]);
+
+  // Eigene Pläne starten beim ersten echten Graph-Edit — auf Desktop UND Handy
+  // (in der Handy-Hülle ist `PlannerDashboard` nicht montiert). `track`
+  // dedupliziert pro Seitenaufruf, das Microtask lässt `usePlannerActions`
+  // geladene Vorlagen zuerst als `template` melden.
+  useEffect(() => {
+    if (typeof usePlannerStore.subscribe !== 'function') return;
+    return usePlannerStore.subscribe((state, previousState) => {
+      const graphChanged = state.nodes !== previousState.nodes || state.edges !== previousState.edges;
+      if (
+        !graphChanged ||
+        state.nodes.length === 0 ||
+        isStarterPlan(state.nodes, state.edges, { layoutPending: state.templateStructurePending })
+      )
+        return;
+      window.queueMicrotask(() => track('planner_start', { start_type: 'eigener_plan' }));
+    });
+  }, []);
+
+  /**
+   * Ansichtswechsel → Fläche EINMAL beim ersten Öffnen des Schaltplans
+   * einpassen, oder auf das ausgewählte Element zentrieren (Spec §7).
+   *
+   * Die Handy-Ansichten liegen ÜBER der Fläche: In „Bauteile“, „Prüfung“ und
+   * „Mehr“ hat die Fläche eine andere freie Höhe als im „Schaltplan“ (mit
+   * Werkzeugzone). Beim ersten Öffnen des Schaltplans eines Plans wird einmal
+   * neu eingepasst; spätere Ansichtswechsel (z. B. Prüfung → Schaltplan)
+   * lassen den vom Nutzer gewählten Ausschnitt unverändert stehen — außer es
+   * ist genau ein Element ausgewählt, dann zentriert `focusElement` darauf
+   * (Spec §7: „`planner-fit-view` bleibt die Gesamtübersicht und ist nicht
+   * dieser Schritt“).
+   */
+  const previousPhoneView = useRef<PhoneView | null>(null);
+  const fittedInPhoneCanvasRef = useRef(false);
+  useEffect(() => {
+    const onFit = () => {
+      if (phoneView !== 'schaltplan') {
+        fittedInPhoneCanvasRef.current = false;
+      }
+    };
+    const onTemplateLoaded = () => {
+      fittedInPhoneCanvasRef.current = false;
+      if (phoneChrome) {
+        setActiveTab('canvas');
+        setPhoneView('bauteile');
+      }
+    };
+    window.addEventListener('planner-fit-view', onFit);
+    window.addEventListener('planner-template-loaded', onTemplateLoaded);
+    return () => {
+      window.removeEventListener('planner-fit-view', onFit);
+      window.removeEventListener('planner-template-loaded', onTemplateLoaded);
+    };
+  }, [phoneChrome, phoneView]);
+
+  useEffect(() => {
+    const previous = previousPhoneView.current;
+    previousPhoneView.current = phoneView;
+    if (previous === null || previous === phoneView || phoneView !== 'schaltplan') return;
+    if (typeof window === 'undefined') return;
+    const state = usePlannerStore.getState();
+    const totalSelected = (state.selectedNodes?.length ?? 0) + (state.selectedEdges?.length ?? 0);
+    if (totalSelected === 1 && typeof state.focusElement === 'function') {
+      const targetId = state.selectedNodes?.[0]?.id ?? state.selectedEdges?.[0]?.id;
+      const targetType: 'node' | 'edge' = (state.selectedNodes?.length ?? 0) === 1 ? 'node' : 'edge';
+      if (targetId) {
+        const frame = window.requestAnimationFrame(() => state.focusElement(targetId, targetType));
+        return () => window.cancelAnimationFrame(frame);
+      }
+    }
+    if (fittedInPhoneCanvasRef.current) return;
+    fittedInPhoneCanvasRef.current = true;
+    // Zwei Frames warten, bis sich die Fläche der Ansicht gesetzt hat. Die Nutzer-
+    // Generation wird beim Ansichtswechsel erfasst: ein Zoom danach verwirft den Einpass.
+    const since = currentUserViewportGeneration();
+    let cancelled = false;
+    const frame = window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => {
+        if (!cancelled) requestAutoFit({ since });
+      })
+    );
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [phoneView]);
+
+  const hasOnboarded = useAppStore((state) => state.hasOnboarded);
   const isInspectorOpen = usePlannerStore((state) => state.isInspectorOpen);
   const setInspectorOpen = usePlannerStore((state) => state.setInspectorOpen);
   const focusMode = usePlannerStore((state) => state.focusMode);
   const setFocusMode = usePlannerStore((state) => state.setFocusMode);
-  const selectionCount = usePlannerStore((state) => state.selectedNodes.length + state.selectedEdges.length);
-  const canUndo = usePlannerStore((state) => state.canUndo);
-  const canRedo = usePlannerStore((state) => state.canRedo);
-  const undo = usePlannerStore((state) => state.undo);
-  const redo = usePlannerStore((state) => state.redo);
-  const showMobileOverview = usePlannerStore((state) =>
-    state.viewMode === 'water' ? state.waterNodes.length > 8 : state.nodes.length > 8
-  );
   const zoom = useFlowStore((state) => state.transform[2] ?? 1);
   // Einstieg: geteilter Plan (#plan=) → Vorlage (?template=) → Beispiel-Setup
   // beim ersten Besuch. Keine Stufe überschreibt einen eigenen Plan still.
   const { notice: entryNotice, dismissNotice: dismissEntryNotice } = usePlannerEntryPlan();
-  const [expandedNotice, setExpandedNotice] = useState<string | null>(null);
-  const entryNoticeExpanded = entryNotice?.message != null && expandedNotice === entryNotice.message;
   const plannerNodeCount = usePlannerStore((state) => state.nodes.length);
   const plannerWaterNodeCount = usePlannerStore((state) => state.waterNodes.length);
+
+  /**
+   * Einstiegsmeldung → Meldungsplatz.
+   *
+   * Vorher lag „Beispiel geladen: …“ als absolut positionierter Streifen über
+   * den Karten, blieb nach einem Vorlagenwechsel stehen und widersprach der
+   * Erfolgsmeldung der neuen Vorlage (Ist-Befund 2026-11-10). Jetzt schreibt
+   * der Einstieg in DENSELBEN Platz wie jede Aktionsmeldung; eine frische
+   * Aktionsmeldung hat Vorrang (`resolvePlannerMessage`), und der Text ist an
+   * den aktuellen Plan gebunden (der Hook verwirft ihn beim Leeren).
+   */
+  const setPlannerMessage = usePlannerStore((state) => state.setPlannerMessage);
+
+  /**
+   * Der eine Kanal für Aktionsmeldungen (`planner-action-feedback`) und für
+   * „Plan gespeichert“ (`planner-save`).
+   *
+   * Der Listener stand in `PlannerDashboard` — und das wird in der Handy-Hülle
+   * gar nicht gerendert. Auf dem Handy kam deshalb KEINE Aktionsmeldung im
+   * Meldungsplatz an (im Browser gemessen 2026-11-10: „Kabel optimieren“
+   * feuerte das Ereignis, im Platz stand weiter die Einstiegsmeldung). Die
+   * Shell lebt auf beiden Geräteklassen; hier ist der Kanal für beide.
+   */
+  useEffect(() => {
+    const onActionFeedback = (event: Event) => {
+      const detail = (event as CustomEvent<{ type?: 'success' | 'error' | 'info'; message?: string }>).detail;
+      if (!detail?.message) return;
+      setPlannerMessage({ type: detail.type ?? 'info', message: detail.message });
+    };
+    const onSave = () =>
+      setPlannerMessage({ type: 'success', message: 'Plan gespeichert (lokal in diesem Browser).' });
+    const onDismissEntry = () => dismissEntryNotice();
+    const onOpenWarningCenter = () => {
+      if (phoneChrome) {
+        setActiveTab('canvas');
+        setPhoneView('pruefung');
+      }
+    };
+    window.addEventListener('planner-action-feedback', onActionFeedback);
+    window.addEventListener('planner-save', onSave);
+    window.addEventListener('planner-dismiss-entry-notice', onDismissEntry);
+    window.addEventListener('open-warning-center', onOpenWarningCenter);
+    return () => {
+      window.removeEventListener('planner-action-feedback', onActionFeedback);
+      window.removeEventListener('planner-save', onSave);
+      window.removeEventListener('planner-dismiss-entry-notice', onDismissEntry);
+      window.removeEventListener('open-warning-center', onOpenWarningCenter);
+    };
+  }, [dismissEntryNotice, phoneChrome, setPlannerMessage]);
+
+  useEffect(() => {
+    if (!entryNotice) return;
+    setPlannerMessage({
+      type: entryNotice.type,
+      message: entryNotice.message,
+      persistent: true,
+    });
+  }, [entryNotice, setPlannerMessage]);
 
   // „Beispiel geladen“ beschreibt den Plan auf der Fläche. Wird er geleert
   // (Assistent, Datei → Neuer Plan), ist die Aussage falsch — sie lag dann
@@ -121,8 +291,11 @@ function PlannerShell() {
     if (!entryNotice || entryNotice.type === 'error') return;
     if (plannerNodeCount === 0 && plannerWaterNodeCount === 0) {
       dismissEntryNotice();
+      if (usePlannerStore.getState().plannerMessage?.persistent) {
+        setPlannerMessage(null);
+      }
     }
-  }, [entryNotice, plannerNodeCount, plannerWaterNodeCount, dismissEntryNotice]);
+  }, [entryNotice, plannerNodeCount, plannerWaterNodeCount, dismissEntryNotice, setPlannerMessage]);
 
   // „Clear site data“ leert localStorage, während der Plan noch im Speicher
   // der offenen Seite liegt. Ohne diese Wache schreibt der Flush ihn zurück
@@ -225,28 +398,35 @@ function PlannerShell() {
     // direkt nach dem Hinzufügen per Touch gewählt werden soll. Fehlermeldungen
     // bleiben dagegen stehen, bis sie ausdrücklich geschlossen werden.
     if (entryNotice && entryNotice.type !== 'error') {
-      setExpandedNotice(null);
       dismissEntryNotice();
     }
-    setActiveTab('canvas');
-  };
-
-  /**
-   * Blatt-Umschaltung der Fußleiste (Handy).
-   *
-   * `Bauteile` und `Details` sind dort keine Seiten mehr, sondern Blätter über
-   * der Zeichenfläche: Ein zweiter Tipp auf denselben Eintrag schließt wieder,
-   * ein Tipp auf `Elektrik`/`Wasser` ebenfalls. Auf Tablet und Desktop werden
-   * dieselben Schalter zu Spalten-/Overlay-Schaltern — deshalb setzt jede
-   * Aktion zusätzlich den Store-Zustand, den die Geräteklassen ab 768 px lesen.
-   */
-  const togglePanel = (panel: 'sidebar' | 'inspector') => {
-    setActiveTab((current) => (current === panel ? 'canvas' : panel));
-    if (panel === 'sidebar') usePlannerStore.getState().setSidebarOpen(true);
-    if (panel === 'inspector') usePlannerStore.getState().setInspectorOpen(true);
+    // Handy: Nach dem Hinzufügen öffnet sich das Detail des neuen Bauteils
+    // (Spec §6.1, Schritt 2). Der Auswahl-Effekt hat den Inspector bereits
+    // geöffnet — hier wird nur die Ebene sichtbar, in der er liegt.
+    setActiveTab(phoneChrome ? 'inspector' : 'canvas');
   };
 
   const closePanels = () => setActiveTab('canvas');
+
+  /**
+   * Handy: Katalog und Detail sind volle Ebenen über der Ansicht.
+   *
+   * Der Katalog ist der BESTEHENDE (`Sidebar`) — dieselbe Suche, dieselben
+   * Kategorien, dieselbe Einfügeposition („am sichtbaren Mittelpunkt“). Er
+   * wird nur anders geöffnet: als Blatt über der Ansicht, nicht als Spalte.
+   * Nach dem Hinzufügen schließt `handleMobileAdd` das Blatt und die Ansicht
+   * „Schaltplan“ zeigt den neuen Knoten dort, wo er eingefügt wurde
+   * (Spec §6.1, Schritt 1–3 übernimmt der bestehende Auswahl-Effekt).
+   */
+  const openPhoneCatalog = () => {
+    setActiveTab('sidebar');
+    usePlannerStore.getState().setSidebarOpen(true);
+    window.requestAnimationFrame(() => document.getElementById('component-search')?.focus());
+  };
+  const openPhoneDetail = () => {
+    setActiveTab('inspector');
+    usePlannerStore.getState().setInspectorOpen(true);
+  };
 
   /**
    * „Bauteile hinzufügen" aus der Schrittleiste (UX-Reset 2026-09).
@@ -270,11 +450,6 @@ function PlannerShell() {
   }, []);
 
   // 56 px Kantenlänge – deutlich über den geforderten 44 px Touch-Target.
-  const navClass = (active: boolean) =>
-    `relative flex min-h-14 min-w-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-      active ? 'bg-accent text-foreground' : 'text-muted-foreground'
-    }`;
-
   /**
    * Eigenschaften-Spalte: auf jeder Geräteklasse dieselbe Box, drei Zustände.
    *
@@ -303,6 +478,35 @@ function PlannerShell() {
 
   const isDarkPlanner = usePlannerDarkMode();
 
+  const projectName = viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan';
+  const entryMessage = entryNotice ? { type: entryNotice.type, message: entryNotice.message } : null;
+  /** Katalog/Detail sind auf dem Handy volle Ebenen (Spec §7) — dann schweigt die Ansicht. */
+  const sheetOpen = activeTab !== 'canvas';
+  /**
+   * Ist das Expertenblatt offen? Auf dem Handy ist es eine eigene volle Ebene
+   * (Spec §7) — dann schweigt die Ansicht darunter. Der Zustand liegt im
+   * `ExpertPanel` selbst; beobachtet wird sein DOM-Merkmal, statt denselben
+   * Zustand ein zweites Mal zu halten.
+   */
+  const [expertOpen, setExpertOpen] = useState(false);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const sync = () =>
+      setExpertOpen(document.querySelector(`[${PHONE_EXPERT_OPEN_ATTRIBUTE}='true']`) !== null);
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [PHONE_EXPERT_OPEN_ATTRIBUTE],
+    });
+    return () => observer.disconnect();
+  }, []);
+  const activeDomainList = usePlannerStore((state) => state.activeDomains);
+  const toggleDomain = usePlannerStore((state) => state.toggleDomain);
+  const activeDomains = useMemo(() => new Set(activeDomainList), [activeDomainList]);
+
   /**
    * Dokument-Sperre: Der Planer IST das Dokument auf `/planer/`, kein Abschnitt
    * einer Seite. `html`/`body` dürfen deshalb nicht mitscrollen — sonst schiebt
@@ -318,303 +522,223 @@ function PlannerShell() {
   }, []);
 
   return (
-    <div
-      data-testid="planner-shell"
-      data-panel-open={activeTab === 'canvas' ? 'false' : 'true'}
-      data-active-tab={activeTab}
-      className={`planner-shell relative flex h-dvh min-h-0 w-full shrink-0 flex-col overflow-hidden bg-background font-sans ${focusMode ? 'planner-shell--focus' : ''} ${isDarkPlanner ? 'dark' : ''}`.trimEnd()}
-    >
-      {!hasOnboarded && <OnboardingWizard />}
-      <ConfirmDialogHost />
-      <ShortcutOverlay />
-      {focusMode && (
-        <button
-          type="button"
-          data-testid="focus-mode-exit"
-          onClick={() => setFocusMode(false)}
-          className="planner-focus-exit cad-btn cad-btn--line min-h-11 min-w-11 justify-center"
-          aria-label="Fokusmodus verlassen"
-          title="Fokusmodus verlassen"
-        >
-          <Minimize2 size={18} aria-hidden="true" />
-        </button>
-      )}
-
-      {/* Chrome: Menüleiste + Werkzeugleiste (+ geführte Schrittleiste). */}
-      <PlannerDashboard />
-
+    <PlannerValidationProvider value={validation}>
       <div
-        data-testid="planner-workspace"
-        // `relative`: Bezug für die Blätter auf dem Handy und für die
-        // Panel-Umschalter, die als absolut positionierte Griffe auf der
-        // Panelkante sitzen. Bezug ist damit der Arbeitsbereich — nicht die
-        // Anwendungsshell, sonst lägen sie unter der Menüleiste.
-        className="planner-workspace relative flex min-h-0 min-w-0 flex-1 flex-col md:flex-row"
+        data-testid="planner-shell"
+        data-panel-open={activeTab === 'canvas' ? 'false' : 'true'}
+        data-active-tab={activeTab}
+        // Handy-Hülle: Der Arbeitsbereich bleibt montiert, aber die schwebenden
+        // Canvas-Griffe gehören zur Desktop-Bedienung und entfallen (CSS).
+        {...{ [PHONE_SHELL_ATTRIBUTE]: phoneChrome ? 'true' : 'false' }}
+        className={`planner-shell relative flex h-dvh min-h-0 w-full shrink-0 flex-col overflow-hidden bg-background font-sans ${focusMode ? 'planner-shell--focus' : ''} ${isDarkPlanner ? 'dark' : ''}`.trimEnd()}
       >
-        {/* Kein `w-auto`: die exakte Spaltenbreite (260 px Tablet / 248 px
+        {!hasOnboarded && <OnboardingWizard />}
+        <ConfirmDialogHost />
+        <ShortcutOverlay />
+        {focusMode && (
+          <button
+            type="button"
+            data-testid="focus-mode-exit"
+            onClick={() => setFocusMode(false)}
+            className="planner-focus-exit cad-btn cad-btn--line min-h-11 min-w-11 justify-center"
+            aria-label="Fokusmodus verlassen"
+            title="Fokusmodus verlassen"
+          >
+            <Minimize2 size={18} aria-hidden="true" />
+          </button>
+        )}
+
+        {/*
+        Zwei Geräteklassen, ein Baum: Ab `md` (und ohne flaches Fenster) steht
+        die bestehende Chrome-Leiste. Darunter übernimmt die Handy-Hülle mit
+        eigener Kopfzeile, vier Ansichten und Fußleiste (Spezifikation §5).
+        Beide lesen denselben Store; die Grenze ist derselbe Ausdruck wie in
+        `PHONE_CHROME_QUERY` — kein zweites Kriterium.
+      */}
+        {!phoneChrome && (
+          <div data-testid="planner-desktop-chrome" className="flex shrink-0 flex-col">
+            <PlannerDashboard />
+          </div>
+        )}
+        {phoneChrome && <PlannerPhoneHeader projectName={projectName} />}
+
+        <div
+          data-testid="planner-workspace"
+          // `relative`: Bezug für die Blätter auf dem Handy und für die
+          // Panel-Umschalter, die als absolut positionierte Griffe auf der
+          // Panelkante sitzen. Bezug ist damit der Arbeitsbereich — nicht die
+          // Anwendungsshell, sonst lägen sie unter der Menüleiste.
+          className="planner-workspace relative flex min-h-0 min-w-0 flex-1 flex-col md:flex-row"
+        >
+          {/* Kein `w-auto`: die exakte Spaltenbreite (260 px Tablet / 248 px
             Desktop) setzt das einklappbare Panel selbst, damit „eingeklappt“
             auch wirklich 0 px Spaltenbreite bedeutet. */}
-        <div
-          data-testid="planner-sidebar-slot"
-          className={`min-h-0 w-full flex-1 md:flex md:w-fit md:flex-none ${
-            activeTab === 'sidebar'
-              ? 'max-md:absolute max-md:inset-0 max-md:z-sheet max-md:flex max-md:flex-col'
-              : 'hidden md:flex'
-          }`}
-        >
-          <PlannerSidebar onMobileAdd={handleMobileAdd} onCloseMobile={closePanels} />
-        </div>
+          <div
+            data-testid="planner-sidebar-slot"
+            className={`min-h-0 w-full flex-1 md:flex md:w-fit md:flex-none ${
+              activeTab === 'sidebar'
+                ? 'max-md:absolute max-md:inset-0 max-md:z-sheet max-md:flex max-md:flex-col'
+                : 'hidden md:flex'
+            }`}
+          >
+            <PlannerSidebar onMobileAdd={handleMobileAdd} onCloseMobile={closePanels} />
+          </div>
 
-        {/* Zeichenfläche: auf jeder Breite sichtbar und montiert. `isolate`
+          {/* Zeichenfläche: auf jeder Breite sichtbar und montiert. `isolate`
             hält die schwebenden Canvas-Griffe (Undo/Redo, Expertenschalter,
             z-chrome) in dieser Spalte — sie dürfen nicht über die Blätter des
             Handys zeichnen, die eine Ebene höher liegen. */}
-        <div
-          data-testid="planner-canvas-column"
-          className="isolate flex min-h-0 min-w-0 flex-1 flex-col xl:min-w-[600px]"
-        >
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            {/* Einstiegs-Meldung in derselben Stapel-Ebene wie die Zeichenfläche.
-                Außerhalb läge sie über dem Fachwissen-Blatt, weil die Spalte
-                `isolate` ist und die Meldung dann eine höhere Ebene hat. */}
-            {entryNotice && (
-              <div
-                role={entryNotice.type === 'error' ? 'alert' : 'status'}
-                aria-live={entryNotice.type === 'error' ? 'assertive' : 'polite'}
-                className={`planner-entry-notice pointer-events-none absolute inset-x-2 top-2 z-popover flex items-start gap-2 rounded border border-border bg-surface-panel px-3 py-2 text-sm text-foreground ${entryNoticeExpanded ? 'planner-entry-notice--expanded' : ''}`}
-              >
-                <button
-                  type="button"
-                  className="planner-entry-notice__text"
-                  aria-expanded={entryNoticeExpanded}
-                  onClick={() =>
-                    setExpandedNotice((value) => (value === entryNotice.message ? null : entryNotice.message))
-                  }
-                >
-                  {entryNotice.message}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Meldung schließen"
-                  onClick={() => {
-                    setExpandedNotice(null);
-                    dismissEntryNotice();
-                  }}
-                  className="cad-btn pointer-events-auto shrink-0 px-1"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
+          <div
+            data-testid="planner-canvas-column"
+            className="isolate flex min-h-0 min-w-0 flex-1 flex-col xl:min-w-[600px]"
+          >
+            {/* Werkzeugzone des Handy-Schaltplans: liegt IM Fluss über der
+              Fläche (Spec §6.2) und nur in der Ansicht „Schaltplan“ — sonst
+              wäre sie hinter Katalog/Detail eine zweite, unsichtbare Leiste.
+              Bei offenem Fokusmodus entfällt sie wie Kopf und Fuß. */}
+            {phoneChrome && phoneView === 'schaltplan' && !focusMode && (
+              <PhoneCanvasTools
+                zoomPercent={zoom * 100}
+                onFitView={() => requestFullFit()}
+                onOpenDetail={openPhoneDetail}
+                activeDomains={activeDomains}
+                onToggleDomain={toggleDomain}
+              />
             )}
-            <React.Suspense fallback={<CanvasSkeleton />}>
-              {/* Fehlergrenze: Ein Werfen in einer Node-/Routing-Komponente
+            {/*
+            `inert` + `aria-hidden` gehören auf DIE FLÄCHE, nicht auf den
+            Workspace und nicht auf die Shell: Liegt eine Handy-Ansicht ODER
+            eine volle Ebene (Katalog, Detail) darüber, ist die Zeichenfläche
+            unsichtbar und nicht bedienbar (Spec §5/§7) — die Ebene selbst bleibt Geschwister dieses Blocks
+            und damit anklickbar. (Lag `inert` auf dem Workspace, ignorierte
+            der Browser jeden Klick in der Ebene; `pointer-events: none` auf
+            `<main>` nahm zusätzlich der ganzen Seite die Klicks — beides im
+            Browser gemessen 2026-11-10.)
+          */}
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div
+                data-testid="planner-canvas-surface"
+                className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+                inert={phoneChrome && (phoneView !== 'schaltplan' || sheetOpen) ? true : undefined}
+                aria-hidden={phoneChrome && (phoneView !== 'schaltplan' || sheetOpen) ? true : undefined}
+              >
+                <React.Suspense fallback={<CanvasSkeleton />}>
+                  {/* Fehlergrenze: Ein Werfen in einer Node-/Routing-Komponente
                   reißt nicht mehr die ganze Planer-Seite. Der Plan liegt im
                   Store/localStorage und bleibt über Katalog und Export
                   erreichbar. */}
-              <ErrorBoundary
-                fallback={(reset) => (
-                  <PlannerCrashFallback
-                    title="Die Planansicht konnte nicht dargestellt werden."
-                    description="Dein Plan ist nicht verloren — sichere die gespeicherten Rohdaten als Backup oder setze den Plan zurück."
-                    onRetry={reset}
-                  />
-                )}
-              >
-                <FlowCanvas />
-              </ErrorBoundary>
-            </React.Suspense>
-            <ExpertPanel />
+                  <ErrorBoundary
+                    fallback={(reset) => (
+                      <PlannerCrashFallback
+                        title="Die Planansicht konnte nicht dargestellt werden."
+                        description="Dein Plan ist nicht verloren — sichere die gespeicherten Rohdaten als Backup oder setze den Plan zurück."
+                        onRetry={reset}
+                      />
+                    )}
+                  >
+                    <FlowCanvas />
+                  </ErrorBoundary>
+                </React.Suspense>
+              </div>
+              {/*
+              Handy-Ansichten über der FLÄCHE (Spec §5, §7) — nicht über der
+              ganzen Shell: Der Bezug ist dieser relative Block, also bleiben
+              Kopfzeile und Fußleiste sichtbar und bedienbar. (Vorher lag die
+              Ebene `absolute inset-0` in der Shell und fing die Klicks auf die
+              Fußleiste ab — im Browser gemessen 2026-11-10.)
+            */}
+              {/* Expertenwissen („Hilfe & Fachwissen“ aus „Mehr“): Auf dem Handy
+                liegt es als EIGENE EBENE über der Fläche wie Katalog und
+                Detail — läge es im `inert`-Block der Fläche, wäre es
+                unsichtbar und nicht bedienbar; als Karte in der 346-px-Fläche
+                blieb davon 0×0 px (im Browser gemessen 2026-11-10). */}
+              <ExpertPanel />
+              {phoneChrome && !expertOpen && phoneView !== 'schaltplan' && !sheetOpen && (
+                <PlannerPhoneLayer
+                  view={phoneView}
+                  onSelectView={setPhoneView}
+                  onOpenCatalog={openPhoneCatalog}
+                  onOpenDetail={openPhoneDetail}
+                />
+              )}
+            </div>
+
+            {/* Statuszeile unter der Zeichenfläche: Cursor, Zoom, Raster,
+              Prüfstatus — wie in Konstruktionswerkzeugen üblich. In der
+              Handy-Hülle gibt es sie nicht: Dort trägt die Werkzeugzone den
+              Zoom, der Fuß die Prüfzahl (Spec §5.2). */}
+            {!phoneChrome && <PlannerStatusBar zoom={zoom} />}
           </div>
 
-          {/* Statuszeile unter der Zeichenfläche: Cursor, Zoom, Raster,
-              Prüfstatus — wie in Konstruktionswerkzeugen üblich. */}
-          <PlannerStatusBar zoom={zoom} />
-        </div>
-
-        {/* Backdrop nur im Slide-over-Bereich (768–1279 px). Ab 1280 px ist der
+          {/* Backdrop nur im Slide-over-Bereich (768–1279 px). Ab 1280 px ist der
             Inspector eine normale Spalte und darf den Canvas nicht abdecken. */}
-        {isInspectorOpen && (
-          // Reine Zeiger-Affordanz: `aria-hidden`, damit Screenreader nicht
-          // zwei gleichnamige „Schließen“-Elemente ansagen. Der barrierefreie
-          // Weg sind der Schließen-Knopf im Panel und die Escape-Taste.
-          <div
-            data-testid="inspector-backdrop"
-            aria-hidden="true"
-            onClick={() => setInspectorOpen(false)}
-            className="absolute inset-0 z-chrome hidden bg-ink/25 md:block xl:hidden"
-          />
-        )}
+          {isInspectorOpen && (
+            // Reine Zeiger-Affordanz: `aria-hidden`, damit Screenreader nicht
+            // zwei gleichnamige „Schließen“-Elemente ansagen. Der barrierefreie
+            // Weg sind der Schließen-Knopf im Panel und die Escape-Taste.
+            <div
+              data-testid="inspector-backdrop"
+              aria-hidden="true"
+              onClick={() => setInspectorOpen(false)}
+              className="absolute inset-0 z-chrome hidden bg-ink/25 md:block xl:hidden"
+            />
+          )}
 
-        <aside
-          id="inspector-panel"
-          data-testid="inspector-panel"
-          className={inspectorClass}
-          aria-label="Eigenschaften"
-        >
-          {/* Kopfzeile des Overlays — auf dem Handy (Blatt) und am Tablet
+          <aside
+            id="inspector-panel"
+            data-testid="inspector-panel"
+            className={inspectorClass}
+            aria-label="Eigenschaften"
+          >
+            {/* Kopfzeile des Overlays — auf dem Handy (Blatt) und am Tablet
               (Slide-over) derselbe Weg nach draußen. Am Desktop gehört sie zur
               Spalte und entfällt (`xl:hidden`). */}
-          <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2 xl:hidden">
-            <span className="panel-title">Eigenschaften</span>
-            <button
-              type="button"
-              onClick={() => {
-                setInspectorOpen(false);
-                closePanels();
-              }}
-              className="cad-btn h-11 w-11 justify-center"
-              aria-label="Eigenschaften schließen"
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
-          <PlannerInspector />
-        </aside>
-      </div>
-
-      {/* Touch-Undo/Redo bleibt über dem Canvas erreichbar, ohne die fünf
-          Bottom-Tabs auf 375 px zusammenzuquetschen. Sichtbar deaktivierte
-          Zustände spiegeln die History des Stores unmittelbar. */}
-      {activeTab === 'canvas' && (
-        <div
-          className="planner-mobile-history absolute bottom-20 left-3 z-chrome flex gap-1 md:hidden"
-          role="group"
-          aria-label="Änderungen rückgängig machen oder wiederholen"
-        >
-          <button
-            type="button"
-            data-testid="mobile-undo"
-            onClick={undo}
-            disabled={!canUndo}
-            className="cad-btn cad-btn--line h-12 w-12 justify-center"
-            aria-label="Rückgängig"
-            title="Rückgängig"
-          >
-            <Undo2 size={18} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            data-testid="mobile-redo"
-            onClick={redo}
-            disabled={!canRedo}
-            className="cad-btn cad-btn--line h-12 w-12 justify-center"
-            aria-label="Wiederholen"
-            title="Wiederholen"
-          >
-            <Redo2 size={18} aria-hidden="true" />
-          </button>
-          {showMobileOverview && (
-            <button
-              type="button"
-              data-testid="mobile-overview"
-              onClick={() => {
-                window.dispatchEvent(new CustomEvent('planner-fit-view', { detail: { full: true } }));
-                window.dispatchEvent(new CustomEvent('planner-toggle-minimap'));
-              }}
-              className="cad-btn cad-btn--line flex h-12 items-center gap-2 px-3"
-              aria-label="Planübersicht anzeigen"
-              title="Planübersicht anzeigen"
-            >
-              <MapIcon size={18} aria-hidden="true" />
-              Übersicht
-            </button>
-          )}
+            <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2 xl:hidden">
+              <span className="panel-title">Eigenschaften</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setInspectorOpen(false);
+                  closePanels();
+                }}
+                className="cad-btn h-11 w-11 justify-center"
+                aria-label="Eigenschaften schließen"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <PlannerInspector />
+          </aside>
         </div>
-      )}
 
-      {/* Fußleiste: nur Handy. Fünf Ziele in einer Zeile —
-          `planner-bottom-nav` ergänzt die iOS-Safe-Area, damit der
-          Home-Indicator nichts überdeckt.
+        {/*
+        Handy-Ansichten über der Fläche (Spec §6). Die Zeichenfläche bleibt
+        darunter montiert und gemessen; sie wird `inert`, solange eine andere
+        Ansicht sichtbar ist — genau eine Ebene ist bedienbar. „Schaltplan“
+        braucht keine eigene Ansicht: Dort IST die Fläche die Ansicht.
+      */}
+        {/* Auf dem Schaltplan ist die Fläche selbst die Ansicht — der
+          Meldungsplatz steht dann im Fluss darunter, nicht in einer Ebene
+          darüber (Spec §5.3). */}
+        {/* Genau EIN Meldungsplatz, immer in der Hülle: Auf dem Schaltplan
+          zwischen Fläche und Fußleiste, unter den anderen Ansichten unter der
+          Ansicht — in beiden Fällen schiebt er den Inhalt nach oben, statt ihn
+          zu überdecken (Spec §5.3). Vorher lag er zusätzlich im Layer, und
+          nach dem Schließen eines Blattes fehlte er in der Hülle. */}
+        {phoneChrome && <PlannerPhoneMessageBar entryMessage={entryMessage} />}
 
-          `Bauteile` und `Details` sind Blatt-Schalter (`aria-expanded`), keine
-          Seiten: Die Zeichenfläche bleibt darunter im Layout und montiert.
-          `Elektrik`/`Wasser` wählen den Planbereich und schließen ein offenes
-          Blatt mit — vorher war der Bereichswechsel auf dem Handy hinter dem
-          Katalog „versteckt“, weil der Katalog die Zeichenfläche ersetzte. */}
-      <nav
-        data-testid="planner-bottom-nav"
-        className="planner-bottom-nav z-chrome flex shrink-0 items-center border-t border-border bg-surface-panel md:hidden"
-        aria-label="Planerbereiche"
-      >
-        <button
-          type="button"
-          data-testid="nav-tab-sidebar"
-          onClick={() => togglePanel('sidebar')}
-          className={navClass(activeTab === 'sidebar')}
-          aria-expanded={activeTab === 'sidebar'}
-          aria-controls="component-palette-panel"
-        >
-          <Layers size={20} aria-hidden="true" />
-          <span>Bauteile</span>
-        </button>
-        <button
-          type="button"
-          data-testid="nav-tab-electric"
-          onClick={() => {
-            closePanels();
-            setViewMode('electric');
-          }}
-          className={navClass(activeTab === 'canvas' && viewMode === 'electric')}
-          aria-current={activeTab === 'canvas' && viewMode === 'electric' ? 'page' : undefined}
-        >
-          <Zap size={20} aria-hidden="true" />
-          <span>Elektrik</span>
-        </button>
-        <button
-          type="button"
-          data-testid="nav-tab-water"
-          onClick={() => {
-            closePanels();
-            setViewMode('water');
-          }}
-          className={navClass(activeTab === 'canvas' && viewMode === 'water')}
-          aria-current={activeTab === 'canvas' && viewMode === 'water' ? 'page' : undefined}
-        >
-          <Droplets size={20} aria-hidden="true" />
-          <span>Wasser</span>
-        </button>
-        <button
-          type="button"
-          data-testid="nav-tab-inspector"
-          onClick={() => togglePanel('inspector')}
-          className={navClass(activeTab === 'inspector')}
-          aria-expanded={activeTab === 'inspector'}
-          aria-controls="inspector-panel"
-          // Ohne Auswahl bleibt der sichtbare Name „Details“ der zugängliche
-          // Name — mit Auswahl nennt die Ansage Zahl und Ziel.
-          aria-label={
-            selectionCount > 0
-              ? `Eigenschaften öffnen, ${selectionCount} Element${selectionCount === 1 ? '' : 'e'} ausgewählt`
-              : undefined
-          }
-        >
-          <Settings2 size={20} aria-hidden="true" />
-          <span>Details</span>
-          {selectionCount > 0 && (
-            <span
-              className="absolute top-1 right-1 flex min-h-4 min-w-4 items-center justify-center border border-border bg-surface-panel px-0.5 text-xs leading-none text-foreground"
-              aria-hidden="true"
-            >
-              {selectionCount > 9 ? '9+' : selectionCount}
-            </span>
-          )}
-        </button>
-        {/* Fokusmodus auch auf dem Handy: der Planer nimmt sich den
-            Bildschirm, wenn der Nutzer das will — kein Zwangs-Vollbild. */}
-        <button
-          type="button"
-          data-testid="nav-tab-focus"
-          onClick={() => setFocusMode(!focusMode)}
-          className={navClass(focusMode)}
-          // `aria-pressed` trägt den Zustand; der sichtbare Name „Fokus“ bleibt
-          // der zugängliche Name (kein Label, das ihn überschreibt).
-          aria-pressed={focusMode}
-          title={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
-        >
-          {focusMode ? <Minimize2 size={20} aria-hidden="true" /> : <Frame size={20} aria-hidden="true" />}
-          <span>Fokus</span>
-        </button>
-      </nav>
-    </div>
+        {phoneChrome && (
+          <PlannerPhoneNav
+            activeView={phoneView}
+            // Ein Fußziel schließt offene Blätter (Katalog/Detail): Danach ist
+            // genau die gewählte Ansicht sichtbar (Spec §7, „eine Ebene“).
+            onSelectView={(view) => {
+              closePanels();
+              setPhoneView(view);
+            }}
+          />
+        )}
+      </div>
+    </PlannerValidationProvider>
   );
 }
