@@ -38,6 +38,7 @@ import { PlannerValidationProvider, useComputePlannerValidation } from './planne
 import { warningToPlannerError } from './planner/utils/domainWarnings';
 import { track } from './analytics/Analytics';
 import { isStarterPlan } from './planner/templates';
+import { currentUserViewportGeneration, requestAutoFit, requestFullFit } from '../lib/planner/viewportIntent';
 
 /**
  * Layout-Container des Planers — drei Geräteklassen, ein DOM-Baum.
@@ -197,10 +198,19 @@ function PlannerShell() {
     }
     if (fittedInPhoneCanvasRef.current) return;
     fittedInPhoneCanvasRef.current = true;
+    // Zwei Frames warten, bis sich die Fläche der Ansicht gesetzt hat. Die Nutzer-
+    // Generation wird beim Ansichtswechsel erfasst: ein Zoom danach verwirft den Einpass.
+    const since = currentUserViewportGeneration();
+    let cancelled = false;
     const frame = window.requestAnimationFrame(() =>
-      window.requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('planner-fit-view')))
+      window.requestAnimationFrame(() => {
+        if (!cancelled) requestAutoFit({ since });
+      })
     );
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
   }, [phoneView]);
 
   const hasOnboarded = useAppStore((state) => state.hasOnboarded);
@@ -589,9 +599,7 @@ function PlannerShell() {
             {phoneChrome && phoneView === 'schaltplan' && !focusMode && (
               <PhoneCanvasTools
                 zoomPercent={zoom * 100}
-                onFitView={() =>
-                  window.dispatchEvent(new CustomEvent('planner-fit-view', { detail: { full: true } }))
-                }
+                onFitView={() => requestFullFit()}
                 onOpenDetail={openPhoneDetail}
                 activeDomains={activeDomains}
                 onToggleDomain={toggleDomain}

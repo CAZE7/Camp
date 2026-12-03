@@ -219,6 +219,91 @@ export function plannerGraphSignature(nodes: Node[], edges: Edge[]): string {
   return lastPlannerGraphSignature;
 }
 
+/**
+ * Vollständige Identität des Layout-Eingangs (AP-1: Stale-Result-Erkennung).
+ *
+ * Ein asynchroner Layout-Lauf darf nur dann schreiben, wenn der Graph seit
+ * dem Start unverändert ist. Dafür reicht weder die Knotenanzahl noch die
+ * Knoten-ID-Liste: Die Signatur erfasst jede Eigenschaft, die ein Layout
+ * oder ein Nutzer ändern kann — Positionen, alle Bauteildaten, Kanten mit
+ * Endpunkten, Handles und Kantendaten (Länge, Querschnitt, Domäne, …).
+ *
+ * Bewusst AUSGENOMMEN sind reine Auswahl- und Darstellungszustände
+ * (`selected`, `dragging`, `resizing`, `focusable`, `selectable`) sowie
+ * Messwerte von React Flow (`measured`, `width`, `height`, `internals`).
+ * Sie ändern keinen fachlichen Plan; ein Abbruch wegen Auswahl wäre ein
+ * unnötiger Layout-Verlust. Routing schreibt nicht in Knoten/Kanten (eigener
+ * Store, `cableRouteStore`), darum entstehen hier keine Fehlalarme durch Routing.
+ */
+const LAYOUT_IDENTITY_IGNORED_FIELDS: ReadonlySet<string> = new Set([
+  'selected',
+  'dragging',
+  'resizing',
+  'focusable',
+  'selectable',
+  'measured',
+  'width',
+  'height',
+  'internals',
+]);
+
+function canonicalLayoutValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalLayoutValue);
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record).sort()) {
+      const entry = record[key];
+      if (entry === undefined || typeof entry === 'function') continue;
+      out[key] = canonicalLayoutValue(entry);
+    }
+    return out;
+  }
+  // Nicht-endliche Zahlen würden von JSON.stringify zu null verwischt.
+  if (typeof value === 'number' && !Number.isFinite(value)) return `#${String(value)}`;
+  return value;
+}
+
+function canonicalLayoutElement(element: object): unknown {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(element).sort()) {
+    if (LAYOUT_IDENTITY_IGNORED_FIELDS.has(key)) continue;
+    const entry = (element as Record<string, unknown>)[key];
+    if (entry === undefined || typeof entry === 'function') continue;
+    out[key] = canonicalLayoutValue(entry);
+  }
+  return out;
+}
+
+/** Reihenfolge-sensitiver Volltext-Fingerprint eines Graphen (Knoten + Kanten). */
+export function layoutGraphSignature(nodes: readonly object[], edges: readonly object[]): string {
+  return JSON.stringify([nodes.map(canonicalLayoutElement), edges.map(canonicalLayoutElement)]);
+}
+
+/**
+ * Ein Layout-Ausgangszustand: Referenzen plus Volltext-Signatur zum Startzeitpunkt.
+ * Gleiche Array-Referenzen gelten sofort als unverändert (schneller Pfad); sonst
+ * entscheidet die Signatur — Auswahl ändert nur die Referenz, nicht die Signatur.
+ */
+export interface LayoutBaseline {
+  readonly nodes: readonly object[];
+  readonly edges: readonly object[];
+  readonly signature: string;
+}
+
+export function captureLayoutBaseline(nodes: readonly object[], edges: readonly object[]): LayoutBaseline {
+  return { nodes, edges, signature: layoutGraphSignature(nodes, edges) };
+}
+
+export function isLayoutBaselineCurrent(
+  baseline: LayoutBaseline,
+  nodes: readonly object[],
+  edges: readonly object[]
+): boolean {
+  if (nodes === baseline.nodes && edges === baseline.edges) return true;
+  return layoutGraphSignature(nodes, edges) === baseline.signature;
+}
+
 export function graphSnapshot(
   state: Pick<PlannerState, 'nodes' | 'edges' | 'waterNodes' | 'waterEdges'>
 ): GraphSnapshot {

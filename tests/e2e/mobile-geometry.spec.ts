@@ -10,12 +10,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
  */
 
 async function openFreshExample(page: Page): Promise<void> {
+  // Jeder Test läuft in einem frischen, isolierten Browserkontext (playwright.config.ts,
+  // kein storageState). Ein Speicher-Clear ist daher nicht nötig und könnte einen
+  // ausstehenden Debounce-Schreibvorgang nach dem Reload erst recht auslösen.
   await page.goto('/planer/');
-  await page.evaluate(() => {
-    localStorage.clear();
-    sessionStorage.clear();
-  });
-  await page.reload();
   await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
   const dialog = page.getByRole('dialog');
   await dialog
@@ -101,15 +99,27 @@ async function criticalCount(page: Page): Promise<number> {
 }
 
 /** Zoom-Stand in Prozent — Handy: in der Werkzeugzone, Desktop: Statuszeile. */
-async function zoomPercent(page: Page): Promise<number> {
-  const phoneZoom = page.getByTestId('phone-zoom');
-  if (await phoneZoom.isVisible().catch(() => false)) {
-    const text = (await phoneZoom.innerText()).match(/(\d+)/);
-    return text ? Number(text[1]) : Number.NaN;
-  }
-  const text = await page.locator('.planner-statusbar').innerText();
-  const match = text.match(/Zoom\s+(\d+)/);
-  return match ? Number(match[1]) : Number.NaN;
+/** Exakter Skalenwert aus der React-Flow-Transform (ohne Rundung der Anzeige). */
+async function exactZoom(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const el = document.querySelector('.react-flow__viewport') as HTMLElement | null;
+    return Number(el?.style.transform.match(/scale\(([\d.]+)\)/)?.[1] ?? Number.NaN);
+  });
+}
+
+/** Wartet, bis der exakte Zoom über zwei Frames unverändert ist (eingeschwungen). */
+async function settleZoom(page: Page): Promise<number> {
+  await expect
+    .poll(async () => {
+      const first = await exactZoom(page);
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      );
+      return first > 0 && first === (await exactZoom(page));
+    })
+    .toBe(true);
+  return exactZoom(page);
 }
 
 /** Die Gruppenfläche liegt als erstes `.react-flow__node` über dem Plan und
@@ -367,18 +377,37 @@ for (const viewport of [
       expect(boxesOverlap(wireBox, await boxOf(nav))).toBe(false);
     });
 
+    test('zwei Zoom-Schritte im selben Tick gehen beide ein (AP-2)', async ({ page }) => {
+      await openFreshExample(page);
+      // Regression: Zwei Eingaben vor dem nächsten Frame rechneten vom selben
+      // Zwischenstand aus und verschluckten einen Schritt (×1,25 statt ×1,5625).
+      // Erst auf den eingeschwungenen Einstiegs-Fit warten (Wert über zwei Frames
+      // unverändert), sonst misst der Test auf einem laufenden Übergang.
+      const before = await settleZoom(page);
+      await page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('planner-zoom-in'));
+        window.dispatchEvent(new CustomEvent('planner-zoom-in'));
+      });
+      await expect.poll(() => exactZoom(page)).toBeCloseTo(Math.min(2, before * 1.25 * 1.25), 3);
+    });
+
     test('zweiter Zoom-Tipp vergrößert, die Karte lässt sich am Körper ziehen', async ({ page }) => {
       await openFreshExample(page);
       // Handy-Hülle: Zoom steht in der Werkzeugzone (Spec §6.2); die
       // React-Flow-`Controls` werden dort nicht gerendert.
       const zoomIn = page.getByTestId('phone-zoom-in');
-      const before = await zoomPercent(page);
+      // Ausgangswert erst nach dem Einschwingen messen. Der Einstieg startet
+      // automatische Einpässe mit 400 ms Animation. Ein Wert mitten in dieser
+      // Animation ist veraltet, sobald sie endet: Der Schritt landet dann unter
+      // dem alten Wert, obwohl er gewirkt hat (CI-Fehler: 33 % gemessen, 25 %
+      // nach dem Einpass, ein Schritt ergibt 31 %). Siehe `settleZoom`.
+      const before = await settleZoom(page);
       expect(before).toBeGreaterThan(0);
       await zoomIn.click();
-      await expect.poll(() => zoomPercent(page)).toBeGreaterThan(before);
-      const afterFirst = await zoomPercent(page);
+      await expect.poll(() => exactZoom(page)).toBeGreaterThan(before);
+      const afterFirst = await settleZoom(page);
       await zoomIn.click();
-      await expect.poll(() => zoomPercent(page)).toBeGreaterThan(afterFirst);
+      await expect.poll(() => exactZoom(page)).toBeGreaterThan(afterFirst);
 
       const nodes = page.locator('.react-flow__node:not(.planner-backbone-group-node)');
       const nodeCount = await nodes.count();

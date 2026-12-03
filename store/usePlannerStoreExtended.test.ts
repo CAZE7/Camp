@@ -17,6 +17,7 @@ import * as layoutUtils from '../components/planner/utils/layout';
 import { applyAdvancedLayout } from '../lib/planner/routingV2Adapter';
 import type { LayoutV2Outcome } from './slices/types';
 import type { Node, Edge } from '@xyflow/react';
+import { resetViewportIntentForTests } from '../lib/planner/viewportIntent';
 import { type CableEdgeData } from '../components/edges/CableEdge';
 
 vi.mock('../components/planner/utils/layout', () => ({
@@ -38,6 +39,8 @@ describe('usePlannerStore - extended coverage', () => {
   let idCounter: number;
 
   beforeEach(() => {
+    // Modulzustand der Ansichts-Zuständigkeit: ein früher angeforderter Frame darf nicht in den nächsten Test hineinwirken.
+    resetViewportIntentForTests();
     usePlannerStore.setState({
       viewMode: 'electric',
       nodes: TEMPLATE_MINIMALIST.nodes,

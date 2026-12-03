@@ -42,6 +42,7 @@ import { useCoarsePointer, useMediaQuery } from './hooks/useMediaCapabilities';
 import { PHONE_CHROME_QUERY } from './ui/breakpoints';
 import { usePlannerDarkMode } from './hooks/usePlannerTheme';
 import { useSaveFailure } from './hooks/useSaveFailure';
+import { RecoverySnapshotsPanel } from './ui/RecoverySnapshotsPanel';
 import { useLongPressNodeDrag } from './hooks/useLongPressNodeDrag';
 import {
   getFlowInteractionProps,
@@ -73,6 +74,12 @@ import { BackboneGroupNode } from './ui/BackboneGroupNode';
 import { withNodePresentations } from './ui/NodePresentation';
 import { HANDLE_HIT_TARGET_SCREEN_PX, separateHandleHitTargets } from './utils/handleHitTargets';
 import dynamic from 'next/dynamic';
+import { saveFailureNotice } from './utils/saveFailureText';
+import {
+  currentUserViewportGeneration,
+  noteUserViewportChange,
+  requestAutoFit,
+} from '../../lib/planner/viewportIntent';
 
 const FLOW_ARIA_LABEL_CONFIG = {
   'node.a11yDescription.default':
@@ -489,8 +496,15 @@ export function FlowCanvas() {
      * die Knöpfe dieselben React-Flow-Aufrufe aus wie die eingebauten.
      */
     const zoomBy = (factor: number) => {
+      // AP-2: Der Schritt wird sofort (`duration: 0`) ausgeführt. Eine Zoom-
+      // Animation hielt `getViewport().zoom` nur als Zwischenstand; zwei
+      // Eingaben im selben Tick rechneten vom selben Wert aus und verschluckten
+      // einen Schritt (gemessen: ×1,25 statt ×1,5625). Ohne Animation ist der
+      // Stand nach jeder Eingabe der echte Stand — kein Zustand, der veralten
+      // kann. Gleiches Muster wie `TouchZoomFix` für Touch und Stift.
+      noteUserViewportChange();
       const current = getViewport().zoom;
-      void zoomTo(clampZoom(current * factor), { duration: 120 });
+      void zoomTo(clampZoom(current * factor), { duration: 0 });
     };
     const handleZoomIn = () => zoomBy(1.25);
     const handleZoomOut = () => zoomBy(0.8);
@@ -608,9 +622,20 @@ export function FlowCanvas() {
     // Zwei Auslöser, ein Lauf: „Automatisch verbinden“ und eine frisch
     // geladene Vorlage (die denselben Verbindungspfad nimmt, aber ohne
     // Review-Dialog). Beide warten auf gemessene Kartenmaße.
+    // Solange ein Lauf aktiv ist (`isLayoutPending`), wird nicht erneut gestartet:
+    // Eine Messänderung während des Laufs darf keinen zweiten ELK-Pass über
+    // einen inzwischen veränderten Plan auslösen. Eine neue Anforderung setzt
+    // `isLayoutPending` zurück und löst so den Lauf aus (AP-1).
+    if (isLayoutPending) return;
     if ((!autoStructurePending && !templateStructurePending) || !allNodesMeasured) return;
     void structureAutoWiring();
-  }, [autoStructurePending, templateStructurePending, allNodesMeasured, structureAutoWiring]);
+  }, [
+    autoStructurePending,
+    templateStructurePending,
+    allNodesMeasured,
+    isLayoutPending,
+    structureAutoWiring,
+  ]);
 
   React.useEffect(() => {
     if (previousViewMode.current === null) {
@@ -621,14 +646,21 @@ export function FlowCanvas() {
     viewportsRef.current[previousViewMode.current] = getViewport();
     const saved = viewportsRef.current[viewMode];
     previousViewMode.current = viewMode;
+    // AP-2: Wie beim Ansichtswechsel in PlannerInner: Hat der Nutzer seither
+    // gezoomt, bleibt seine Eingabe und der gespeicherte Viewport wird nicht eingespielt.
+    const since = currentUserViewportGeneration();
     window.requestAnimationFrame(() => {
-      if (saved) void setViewport(saved, { duration: 200 });
-      // Nachtest Bug 25: Automatische Fits respektieren die Zoom-
-      // Untergrenze — sonst startet ein großer Plan bei 29 % unlesbar.
-      // Nur die bewusste „Gesamtübersicht“ darf weiter herauszoomen.
-      else void fitView({ duration: 400, padding: fitPanelPadding, minZoom: fitMinZoom });
+      if (saved) {
+        // Den gespeicherten Ausschnitt nur einspielen, wenn der Nutzer seither nicht gezoomt hat.
+        if (currentUserViewportGeneration() === since) void setViewport(saved, { duration: 200 });
+        return;
+      }
+      // Automatischer Einpass über die zentrale Zuständigkeit (viewportIntent). Der
+      // Auftrag respektiert die Zoom-Untergrenze über `handleFitView`; nur die
+      // bewusste „Gesamtübersicht“ darf weiter herauszoomen.
+      requestAutoFit({ since });
     });
-  }, [viewMode, fitView, getViewport, setViewport, fitMinZoom, fitPanelPadding]);
+  }, [viewMode, getViewport, setViewport]);
 
   /**
    * Tap/keyboard additions deliberately land in the currently visible canvas
@@ -714,7 +746,7 @@ export function FlowCanvas() {
         position.x + footprint.width > visibleBottomRight.x ||
         position.y + footprint.height > visibleBottomRight.y;
       if (outsideVisibleArea) {
-        void fitView({ duration: 300, padding: PLANNER_FIT_PADDING, minZoom: PLANNER_INITIAL_FIT_MIN_ZOOM });
+        requestAutoFit();
       }
     };
 
@@ -1050,13 +1082,13 @@ export function FlowCanvas() {
 
   return (
     <>
+      <RecoverySnapshotsPanel />
       {saveFailure && (
         <div
           role="alert"
           className="absolute top-8 left-1/2 z-overlay w-11/12 -translate-x-1/2 rounded border border-signal bg-signal/10 p-3 text-center text-sm font-semibold text-signal md:w-auto"
         >
-          Plan konnte nicht gespeichert werden ({saveFailure.message}). Änderungen gehen beim Neuladen
-          verloren — Browser-Speicher freigeben und den Plan erneut öffnen.
+          {saveFailureNotice(saveFailure)}
         </div>
       )}
 
@@ -1078,7 +1110,7 @@ export function FlowCanvas() {
           actionLabel="Batterie hinzufügen"
           onAction={() => {
             addNode('battery', 'Batterie', { x: 0, y: 0 });
-            window.dispatchEvent(new CustomEvent('planner-fit-view'));
+            requestAutoFit();
           }}
         />
       )}
@@ -1093,7 +1125,7 @@ export function FlowCanvas() {
           actionLabel="Frischwassertank hinzufügen"
           onAction={() => {
             addNode('freshWaterTank', 'Frischwassertank', { x: 0, y: 0 });
-            window.dispatchEvent(new CustomEvent('planner-fit-view'));
+            requestAutoFit();
           }}
         />
       )}
@@ -1105,6 +1137,11 @@ export function FlowCanvas() {
             edges={reviewEdges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
+            onMoveStart={(event) => {
+              // Nur echte Nutzergesten zählen (Pinch, Wheel, Ziehen); programmatische
+              // Bewegungen kommen ohne Ereignis und dürfen den Einpass nicht verwerfen.
+              if (event) noteUserViewportChange();
+            }}
             onNodesChange={viewMode === 'water' ? onWaterNodesChange : onNodesChange}
             onEdgesChange={viewMode === 'water' ? onWaterEdgesChange : onEdgesChange}
             onConnect={handleConnect}

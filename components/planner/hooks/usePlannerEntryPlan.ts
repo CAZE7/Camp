@@ -20,6 +20,7 @@ import {
   templateIdFromSearch,
   TEMPLATES_DICT,
 } from '../templates';
+import { cancelAutoFit, requestAutoFit } from '../../../lib/planner/viewportIntent';
 
 /**
  * components/planner/hooks/usePlannerEntryPlan.ts — was beim Öffnen von
@@ -73,22 +74,13 @@ export function buildCleanEntryUrl(location: Pick<Location, 'pathname' | 'search
   return `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${nextHash}`;
 }
 
-let fitViewTimer: ReturnType<typeof setTimeout> | undefined;
-
+/** Einstieg: automatischer Einpass nach dem Laden (Zuständigkeit: viewportIntent). */
 function fitViewSoon() {
-  if (typeof window === 'undefined') return;
-  if (fitViewTimer !== undefined) clearTimeout(fitViewTimer);
-  fitViewTimer = setTimeout(() => {
-    fitViewTimer = undefined;
-    if (typeof window === 'undefined') return;
-    window.dispatchEvent(new CustomEvent('planner-fit-view'));
-  }, 50);
+  requestAutoFit({ delayMs: 50 });
 }
 
 function cancelFitViewSoon() {
-  if (fitViewTimer === undefined) return;
-  clearTimeout(fitViewTimer);
-  fitViewTimer = undefined;
+  cancelAutoFit();
 }
 
 export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice: () => void } {
