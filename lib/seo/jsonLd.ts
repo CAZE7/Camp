@@ -136,6 +136,29 @@ export function itemListNode(input: {
   };
 }
 
+/**
+ * Übersichtsliste ohne Produktknoten. Die Einträge sind Seiten derselben
+ * Auslieferung; fremde Adressen würde das Gate `json-ld-adresse` ablehnen.
+ */
+export function collectionItemListNode(input: {
+  path: string;
+  name: string;
+  items: readonly { name: string; path: string }[];
+}): JsonLdNode {
+  return {
+    '@type': 'ItemList',
+    '@id': pageNodeId(input.path, 'itemlist'),
+    name: input.name,
+    numberOfItems: input.items.length,
+    itemListElement: input.items.map((item, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: item.name,
+      url: siteUrl(item.path),
+    })),
+  };
+}
+
 /** Ein Eintrag der Brotkrumenspur: Anzeigename und Ziel. */
 export type BreadcrumbItem = { name: string; path: string };
 

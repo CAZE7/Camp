@@ -88,7 +88,7 @@ export const AC_230V_CONTENT: SeoPageContent = {
       ],
       callout: {
         tone: 'warning',
-        text: 'Fehlerschutz ist keine Rechnung, die man selbst abschließt. Aufbau und Abnahme der 230-V-Anlage gehören in die Hände einer Elektrofachkraft — Camp liefert den Plan, nicht die Abnahme.',
+        text: 'Fehlerschutz ist keine Rechnung, die man selbst abschließt. Aufbau und Abnahme der 230-V-Anlage gehören in die Hände einer Elektrofachkraft — Der 12V-Planer liefert den Plan, nicht die Abnahme.',
       },
     },
     {
@@ -139,7 +139,7 @@ export const AC_230V_CONTENT: SeoPageContent = {
     {
       question: 'Darf ich die 230-V-Anlage im Camper selbst bauen?',
       answer:
-        'Eine 230-V-Anlage im Fahrzeug gehört in die Hände einer Elektrofachkraft — Aufbau und Abnahme. Camp liefert den Plan und prüft rechnerisch Abschaltbedingung, Schutzleiterquerschnitt und Absicherung; das ersetzt keine Erstprüfung nach DIN VDE 0100-600 und keine Abnahme durch eine Elektrofachkraft. Die Errichtung folgt DIN VDE 0100-721.',
+        'Eine 230-V-Anlage im Fahrzeug gehört in die Hände einer Elektrofachkraft — Aufbau und Abnahme. Der 12V-Planer liefert den Plan und prüft rechnerisch Abschaltbedingung, Schutzleiterquerschnitt und Absicherung; das ersetzt keine Erstprüfung nach DIN VDE 0100-600 und keine Abnahme durch eine Elektrofachkraft. Die Errichtung folgt DIN VDE 0100-721.',
     },
     {
       question: 'Brauche ich im Camper einen FI-Schutzschalter?',

@@ -14,6 +14,6 @@
   <rect x="432" y="156" width="140" height="96" fill="#dcfce7" rx="8"/>
   <text x="448" y="208" font-family="system-ui, sans-serif" font-size="34" font-weight="800" fill="#15803d">10 A</text>
   <text x="432" y="264" font-family="system-ui, sans-serif" font-size="14" fill="#374151">Hauptsicherung ≤ 0,2 m</text>
-  <text x="432" y="292" font-family="system-ui, sans-serif" font-size="14" fill="#374151">ab Batteriepol (ISO 10133)</text>
+  <text x="432" y="292" font-family="system-ui, sans-serif" font-size="12" fill="#374151">ab Batteriepol (ISO 13297:2020, früher ISO 10133)</text>
   <text x="24" y="416" font-family="system-ui, sans-serif" font-size="13" fill="#6b7280">κ = 58, 3 % Spannungsfall, Derating 0,7</text>
 </svg>

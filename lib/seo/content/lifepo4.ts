@@ -130,7 +130,7 @@ export const LIFEPO4_CONTENT: SeoPageContent = {
       },
       callout: {
         tone: 'info',
-        text: 'Ladespannung, Temperaturfenster und Zyklenzahlen sind Produktdaten. Camp gibt sie nicht als eigene Werte aus — die Datenblattangabe des Herstellers ist die Quelle.',
+        text: 'Ladespannung, Temperaturfenster und Zyklenzahlen sind Produktdaten. Der 12V-Planer gibt sie nicht als eigene Werte aus — die Datenblattangabe des Herstellers ist die Quelle.',
       },
     },
     {
@@ -187,7 +187,7 @@ export const LIFEPO4_CONTENT: SeoPageContent = {
     {
       label: 'Modellwerte für LiFePO4',
       detail:
-        'Entladetiefe 90 % (`VDE_BATTERY_DOD`), Peukert-Exponent 1,05 (`lib/peukert.ts`), Innenwiderstands-Anker 3 mΩ je 100 Ah (`lib/shortCircuit.ts`).',
+        'Entladetiefe 90 %, Peukert-Exponent 1,05 (Faustwert), Innenwiderstands-Anker 3 mΩ je 100 Ah. Modellwerte im 12V-Planer; das Datenblatt der konkreten Batterie geht vor.',
     },
     {
       label: 'Temperatur- und Ladegrenzen',

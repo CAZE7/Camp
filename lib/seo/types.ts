@@ -156,6 +156,11 @@ export type SeoPageContent = {
   assumptions?: readonly RichText[];
   /** Grenzen des Modells — was die Seite NICHT leistet. */
   limits?: readonly RichText[];
+  /**
+   * Übersichtseinträge. Sind sie gesetzt, ist der Seitenknoten eine
+   * `CollectionPage` und die Liste ein `ItemList` aus denselben Namen und Pfaden.
+   */
+  collection?: readonly { name: string; path: string }[];
   /** Stand der fachlichen Durchsicht als ISO-Monat (`2026-10`). */
   contentRevision: string;
   /** Änderungsfrequenz für die Sitemap (nur indexierbare Seiten). */

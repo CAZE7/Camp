@@ -1,0 +1,87 @@
+/**
+ * lib/seo/content/beispiele/hub.ts — Übersicht `/beispiele/`.
+ *
+ * Die drei Karten sind die Vorlagen aus `PLANNER_TEMPLATES`. Die Deep-Links
+ * sind dieselben `href`-Werte; ein Test hält das fest.
+ */
+
+import type { SeoPageContent } from '../../types';
+
+export const BEISPIELE_HUB: SeoPageContent = {
+  path: '/beispiele/',
+  slug: 'beispiele',
+  topicId: 'beispiele',
+  kind: 'cluster',
+  title: 'Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer',
+  absoluteTitle: true,
+  description:
+    'Drei echte Camper-Schaltplan-Beispiele: Wochenend-Camper, autarker Kastenwagen und großes Autark-Setup – mit Sicherungen, Querschnitten und Planer-Link.',
+  h1: 'Camper-Schaltplan: drei Beispiele zum Öffnen und Anpassen',
+  lead: 'Hier findest du drei vollständig verkabelte Camper-Schaltpläne aus dem 12V-Planer, vom Wochenend-Camper mit 100 Ah AGM bis zum Autark-Setup mit 200 Ah LiFePO4, 400 W Solar und Landstrom. Jedes Beispiel nennt Bauteile, Kabelquerschnitte, Leitungslängen und Sicherungen. Mit einem Klick öffnest du es im Planer und passt es an dein Fahrzeug an.',
+  priority: 'P1',
+  changeFrequency: 'monthly',
+  sitemapPriority: 0.6,
+  contentRevision: '2026-12',
+  collection: [
+    { name: 'Wochenend-Camper', path: '/beispiele/wochenend-camper/' },
+    { name: 'Autarker Kastenwagen', path: '/beispiele/autarker-kastenwagen/' },
+    { name: 'Großes Autark-Setup', path: '/beispiele/grosses-autark-setup/' },
+  ],
+  sections: [
+    {
+      id: 'karten',
+      heading: 'Die drei Vorlagen',
+      subsections: [
+        {
+          heading: 'Wochenend-Camper',
+          body: [
+            'Minicamper und Bulli ohne 230 V: 100 Ah AGM, Sicherungskasten, LED-Licht, USB und Kühlbox. [Zur Detailseite](/beispiele/wochenend-camper/). [Im Planer öffnen](/planer/?template=wochenende).',
+          ],
+        },
+        {
+          heading: 'Autarker Kastenwagen',
+          body: [
+            'Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](/beispiele/autarker-kastenwagen/). [Im Planer öffnen](/planer/?template=kastenwagen).',
+          ],
+        },
+        {
+          heading: 'Großes Autark-Setup',
+          body: [
+            'Lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, 20-A-Booster, Landstrom, Standheizung, 600-W-Wechselrichter. [Zur Detailseite](/beispiele/grosses-autark-setup/). [Im Planer öffnen](/planer/?template=autark).',
+          ],
+        },
+      ],
+    },
+    {
+      id: 'nutzen',
+      heading: 'So nutzt du die Beispiele',
+      list: {
+        ordered: true,
+        items: [
+          'Beispiel öffnen. Ein eigener Plan wird dabei nicht still überschrieben, der Planer fragt vorher nach.',
+          'Batterie, Verbraucher und Leitungslängen an dein Fahrzeug anpassen.',
+          'Der Planer rechnet Kabelquerschnitt, Sicherung und Spannungsabfall neu. Er meldet mehr als 3 % Spannungsabfall als Verstoß und mehr als 4 % als kritisch.',
+          'Stückliste und Druckbericht öffnen oder den Plan als Link teilen.',
+        ],
+      },
+      links: [
+        { href: '/camper-elektrik/schaltplan/', label: 'Camper-Schaltplan aufbauen und prüfen' },
+        { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt berechnen' },
+        { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen dimensionieren' },
+      ],
+    },
+  ],
+  related: [
+    { href: '/camper-elektrik/', label: 'Camper-Elektrik planen' },
+    { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan für den Camper aufbauen' },
+    { href: '/camper-elektrik/schaltplan-programme/', label: 'Schaltplan-Programme im Vergleich' },
+    { href: '/planer/', label: '12V-Planer öffnen' },
+  ],
+  assumptions: [
+    'Nutzungsdauer und Panel-Arbeitspunkt in den Vorlagen sind Annahmen für einen sinnvollen Erststart, keine Produktdaten.',
+    'Die Tagesenergie auf den Detailseiten ist Watt mal Stunden aus diesen Startwerten. Leerlauf des Wechselrichters und Ladeverluste rechnet der Planer selbst.',
+  ],
+  limits: [
+    'Die Beispiele sind Startpunkte. Sie ersetzen nicht die Anpassung an Leitungslängen, Verbraucher und die Abnahme einer 230-V-Anlage durch eine Elektrofachkraft.',
+  ],
+};

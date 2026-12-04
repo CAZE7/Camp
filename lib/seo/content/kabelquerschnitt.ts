@@ -313,7 +313,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
     },
     {
       label: 'Kupfer-Kennwerte in der Auslieferung',
-      detail: 'κ = 58 m/(Ω·mm²) bei 20 °C, dokumentiert in `lib/materials.ts`.',
+      detail: 'κ = 58 m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.',
     },
   ],
   assumptions: [

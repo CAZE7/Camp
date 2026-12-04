@@ -193,7 +193,7 @@ export const STROMVERBRAUCH_CONTENT: SeoPageContent = {
     {
       label: 'Rechenweg',
       detail:
-        'E = U · I · t; Tagesgesamtwert als Eingang für `lib/batterySizing.ts` (Entladetiefe 90 %, Peukert, Ladezeit-Aufschlag 1,15).',
+        'E = U · I · t; der Tagesgesamtwert ist der Eingang der Batterierechnung im 12V-Planer (Entladetiefe 90 %, Peukert, Ladezeit-Aufschlag 1,15).',
     },
   ],
   assumptions: [

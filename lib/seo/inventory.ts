@@ -377,6 +377,12 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
   ];
   const hasCalculator = calculators.length > 0;
   const structuredData = structuredDataOf((page.faq?.length ?? 0) > 0, hasCalculator);
+  const collection = page.collection ?? [];
+  const types: StructuredDataType[] =
+    collection.length > 0
+      ? structuredData.map((type) => (type === 'WebPage' ? 'CollectionPage' : type))
+      : [...structuredData];
+  if (collection.length > 0) types.push('ItemList');
   return {
     path: page.path,
     label: page.h1,
@@ -390,12 +396,11 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
     // Die Vergleichsseite zeigt eine Rangliste aus neun Geräten. Der Knoten
     // wird aus DERSELBEN Datenquelle erzeugt wie Tabelle und Karten; das
     // Inventar muss ihn ankündigen, sonst meldet das Gate json-ld-inventar.
-    structuredData:
-      page.path === '/camper-elektrik/ladebooster/'
-        ? [...structuredData, 'ItemList' as const]
-        : structuredData,
+    structuredData: page.path === '/camper-elektrik/ladebooster/' ? [...types, 'ItemList' as const] : types,
     sitemap: { changeFrequency: page.changeFrequency, priority: page.sitemapPriority },
-    source: `lib/seo/content/${page.slug}.ts`,
+    source: page.path.startsWith('/beispiele/')
+      ? `lib/seo/content/beispiele/${page.path === '/beispiele/' ? 'hub' : page.slug}.ts`
+      : `lib/seo/content/${page.slug}.ts`,
     title: page.title,
     description: page.description,
     ...(page.absoluteTitle ? { absoluteTitle: true } : {}),

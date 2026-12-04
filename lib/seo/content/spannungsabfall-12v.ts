@@ -108,7 +108,7 @@ export const SPANNUNGSABFALL_12V_CONTENT: SeoPageContent = {
         },
         {
           term: `${VOLTAGE_DROP_PCT_PLAN_LIMIT} % — Planungsgrenze`,
-          description: `Der Verlust liegt bei höchstens 0,36 V. Das ist die Zielmarke, mit der Camp dimensioniert — für die meisten Verbraucher ausreichend.`,
+          description: `Der Verlust liegt bei höchstens 0,36 V. Das ist die Zielmarke, mit der der 12V-Planer dimensioniert — für die meisten Verbraucher ausreichend.`,
         },
         {
           term: `> ${VOLTAGE_DROP_PCT_PLAN_LIMIT} bis ${VOLTAGE_DROP_PCT_CRITICAL} % — Verstoß`,
@@ -192,12 +192,12 @@ export const SPANNUNGSABFALL_12V_CONTENT: SeoPageContent = {
   sources: [
     {
       label: 'Kupfer-Kennwerte in der Auslieferung',
-      detail: `κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C in \`lib/materials.ts\`.`,
+      detail: `κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.`,
     },
     {
       label: 'Spannungsfall-Modell',
       detail:
-        'Die Grenzen 1 / 3 / 4 % und die Formel stehen in `lib/cableSizing.ts` und `lib/electrical.ts`.',
+        'Die Grenzen 1 / 3 / 4 % und die Formel sind die Modellwerte, mit denen Rechner und Planer dieselbe Leitung bewerten.',
     },
     {
       label: 'DIN VDE 0100-520',

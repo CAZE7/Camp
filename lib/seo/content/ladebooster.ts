@@ -216,7 +216,7 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
           ['25,0 mm²', maxSicherung(25), '50 A'],
           ['35,0 mm²', maxSicherung(35), '50 A (lange Leitung)'],
         ],
-        note: 'Modellwerte aus `lib/electrical.ts` (Belastbarkeit × Derating, auf die Normgrößen der Sicherungsreihe abgebildet). Die Spalte „größte zulässige Sicherung" ist die Obergrenze, nicht automatisch die richtige Dauerlast-Sicherung; für Dauerlast etwa 25 % Reserve einplanen. Das Abschaltvermögen der Sicherung muss zum Kurzschlussstrom der Batterie passen — bei LiFePO4-Bänken regelmäßig mindestens MRBF oder Class T, nicht die Flachsicherung. BMS und Datenblatt der konkreten Batterie prüfen.',
+        note: 'Modellwerte im 12V-Planer (Belastbarkeit × Derating, auf die Normgrößen der Sicherungsreihe abgebildet). Die Spalte „größte zulässige Sicherung" ist die Obergrenze, nicht automatisch die richtige Dauerlast-Sicherung; für Dauerlast etwa 25 % Reserve einplanen. Das Abschaltvermögen der Sicherung muss zum Kurzschlussstrom der Batterie passen — bei LiFePO4-Bänken regelmäßig mindestens MRBF oder Class T, nicht die Flachsicherung. BMS und Datenblatt der konkreten Batterie prüfen.',
       },
       subsections: [
         {

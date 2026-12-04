@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 
 import { RechnerLeiste } from '@/components/seo/RechnerLeiste';
+import { RichText } from '@/components/seo/RichText';
 import { pageByPath } from '@/lib/seo/inventory';
 
 import { PLANER_FAQ, PLANER_FUNKTIONEN, PLANER_SCHRITTE } from './planerSeoTexte';
@@ -163,6 +164,14 @@ export function PlanerSeoContent() {
               </article>
             ))}
           </div>
+          <p className="mt-6 text-sm leading-relaxed">
+            <Link
+              href="/beispiele/"
+              className="inline-flex min-h-11 items-center font-medium underline underline-offset-2"
+            >
+              Alle Beispiele ansehen
+            </Link>
+          </p>
         </section>
 
         <section aria-labelledby="planer-rechner-titel">
@@ -192,7 +201,9 @@ export function PlanerSeoContent() {
                     aria-hidden="true"
                   />
                 </summary>
-                <p className="px-4 pb-4 text-sm leading-relaxed text-muted-foreground">{entry.answer}</p>
+                <p className="px-4 pb-4 text-sm leading-relaxed text-muted-foreground">
+                  <RichText text={entry.answer} />
+                </p>
               </details>
             ))}
           </div>
