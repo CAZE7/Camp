@@ -55,8 +55,8 @@ export const WOCHENEND_CAMPER_CONTENT: SeoPageContent = {
       heading: 'Worauf du bei diesem Aufbau achten solltest',
       list: {
         items: [
-          'Hauptsicherung direkt am Pol: Die 25-A-Class-T-Sicherung sitzt 0,2 m hinter dem Pluspol. ISO 13297:2020 § 8 fordert das Schutzorgan nahe am Quellpunkt, bei Wasserfahrzeugen innerhalb von 200 mm. Für Caravans ist das eine Praxisempfehlung.',
-          'Selektivität: 25 A vorn und höchstens 10 A in den Abgängen ergibt ein Verhältnis von 2,5. Damit liegt es über dem Mindestverhältnis 1,6, das der Planer prüft. Ein Kurzschluss im Kühlbox-Kreis löst also nur dessen Sicherung aus.',
+          'Hauptsicherung direkt am Pol: Die 25-A-Class-T-Sicherung sitzt 0,2 m hinter dem Pluspol. ISO 13297:2020 § 8.1 fordert das Schutzorgan nahe am Quellpunkt, bei Wasserfahrzeugen innerhalb von 200 mm. Für Caravans ist das eine Praxisempfehlung.',
+          'Selektivität: 25 A vorn und höchstens 10 A in den Abgängen ergibt ein Verhältnis von 2,5. Der Planer prüft mindestens 1,6 als Daumenregel für gleichartige Sicherungen; das ist kein Normzitat und keine Garantie, welche Sicherung zuerst öffnet.',
           'Die Sicherung schützt die Leitung, nicht das Gerät: Wenn du einen Verbraucher tauschst oder die Leitung verlängerst, rechnet der Planer Querschnitt und Spannungsabfall neu (κ = 58 m/(Ω·mm²)). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch.',
           'Keine Ladequelle in der Vorlage: Die Batterie wird hier extern geladen. Wenn du in der Fahrt laden willst, ergänze im Planer einen Ladebooster, wie im Beispiel [Autarker Kastenwagen](/beispiele/autarker-kastenwagen/).',
         ],

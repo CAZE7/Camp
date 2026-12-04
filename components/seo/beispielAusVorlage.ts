@@ -210,15 +210,14 @@ export function bauteilTabelle(templateId: BeispielVorlageId): ContentTable {
   }
 
   const rows: string[][] = [];
-  const skip = new Set<string>();
-  if (byId.has('busbar-plus') && byId.has('busbar-minus')) {
-    rows.push(['Plus- und Minus-Sammelschiene', 'je eine']);
-    skip.add('busbar-plus');
-    skip.add('busbar-minus');
-  }
+  const combineBusbars = byId.has('busbar-plus') && byId.has('busbar-minus');
 
   for (const id of NODE_ORDER) {
-    if (skip.has(id) || !byId.has(id)) continue;
+    if (!byId.has(id)) continue;
+    if (combineBusbars && (id === 'busbar-plus' || id === 'busbar-minus')) {
+      if (id === 'busbar-plus') rows.push(['Plus- und Minus-Sammelschiene', 'je eine']);
+      continue;
+    }
     const node = byId.get(id)!;
     rows.push([NODE_LABEL[id]!, bauteilWert(node)]);
   }

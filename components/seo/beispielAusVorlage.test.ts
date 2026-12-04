@@ -21,6 +21,7 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
     expect(wochenende.rows[0]).toEqual(['Batterie + → Sicherungskasten', '0,2 m', '16 mm²', '25 A Class T']);
 
     const kasten = bauteilTabelle('kastenwagen');
+    expect(kasten.rows[0]?.[0]).toBe('Bordbatterie');
     expect(kasten.rows.find((row) => row[0] === 'Sicherungskasten')?.[1]).toBe('40 A Class T');
     expect(leitungsTabelle('kastenwagen').rows.find((row) => row[0]?.includes('Wechselrichter +'))?.[3]).toBe(
       '60 A Class T'
@@ -39,6 +40,8 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
     const page = mitVorlagenTabellen(GROSSES_AUTARK_CONTENT, 'autark');
     const text = JSON.stringify(page);
     expect(text).toContain('1.010 Wh');
+    expect(text).toContain('70,5 A');
+    expect(text).not.toContain('92,7');
     expect(text).not.toContain('{{tagesWh}}');
     expect(page.faq?.find((entry) => entry.question.startsWith('Wie groß'))?.answer).toContain('1.010 Wh');
   });

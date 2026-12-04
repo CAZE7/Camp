@@ -42,7 +42,7 @@ export const AUTARKER_KASTENWAGEN_CONTENT: SeoPageContent = {
       id: 'verkabelung',
       heading: 'Verkabelung und Absicherung',
       body: [
-        'Tagesenergie aus den Startwerten: {{tagesWh}} Wh, ohne Leerlauf des Wechselrichters. Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.',
+        'Tagesenergie aus den Startwerten: {{tagesWh}} Wh, ohne Leerlauf des Wechselrichters. Das sind Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.',
       ],
       table: {
         caption: 'Leitungen in der Vorlage',

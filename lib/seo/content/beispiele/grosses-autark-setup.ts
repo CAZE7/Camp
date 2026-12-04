@@ -42,7 +42,7 @@ export const GROSSES_AUTARK_CONTENT: SeoPageContent = {
       id: 'verkabelung',
       heading: 'Verkabelung und Absicherung',
       body: [
-        'Tagesenergie aus den Startwerten: {{tagesWh}} Wh, ohne Leerlauf des Wechselrichters. Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.',
+        'Tagesenergie aus den Startwerten: {{tagesWh}} Wh, ohne Leerlauf des Wechselrichters. Das sind Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.',
       ],
       table: {
         caption: 'Leitungen in der Vorlage',
@@ -55,7 +55,7 @@ export const GROSSES_AUTARK_CONTENT: SeoPageContent = {
       heading: 'Worauf du bei diesem Aufbau achten solltest',
       list: {
         items: [
-          'Hauptstrang bleibt unter 100 A: Laut Auslegung in der Vorlage fließen im ungünstigsten Fall 58,8 A Wechselrichter-Eingang, 11,7 A DC-Lasten und 22,2 A Booster-Eingang gleichzeitig, zusammen 92,7 A. Das passt zu 70 mm² und 100 A Class T. Einen größeren Wechselrichter darfst du nicht ohne neue Hauptsicherung einsetzen; der Planer meldet das.',
+          'Hauptstrang bleibt unter 100 A: Der Planer setzt auf der Batterie-Plusleitung die Entladung aus Wechselrichter (58,8 A) und DC-Lasten (11,7 A) an, zusammen 70,5 A. Das passt zu 70 mm² und 100 A Class T. Der Booster-Eingang von 22,2 A liegt auf der Leitung von der Starterbatterie, nicht zusätzlich auf diesem Strang. Einen größeren Wechselrichter darfst du nicht ohne neue Hauptsicherung einsetzen; der Planer meldet das.',
           'Standheizung braucht stabile Spannung: 4 mm² auf 4 m mit 15 A ATO. Zu viel Spannungsabfall in der Glühphase kann die Heizung abschalten. Der Planer meldet mehr als 3 % als Verstoß und mehr als 4 % als kritisch (κ = 58 m/(Ω·mm²)).',
           'Solar und Regler zusammen prüfen: Ein Arbeitspunkt von 31 V und eine Voc von 37 V stehen gegen 75 V maximale PV-Spannung. Wenn du weitere Module in Reihe ergänzt, prüft der Planer die Kälte-Leerlaufspannung gegen diese Grenze.',
           '230 V und Landstrom sind Sache der Elektrofachkraft: In der Vorlage sind beide 230-V-Leitungen über FI/LS mit Typ B geschützt (B16 Landstrom, B10 Verbraucher). Die Landstrominstallation muss nach DIN VDE 0100-721 eine Elektrofachkraft errichten und prüfen. Mehr dazu unter [230 V im Camper](/camper-elektrik/230v/).',
@@ -82,7 +82,7 @@ export const GROSSES_AUTARK_CONTENT: SeoPageContent = {
     {
       question: 'Warum hat der Ladebooster hier nur 20 A?',
       answer:
-        'Damit der Batterie-Hauptstrang im ungünstigsten Fall unter 100 A bleibt. Mit Wechselrichter, DC-Lasten und Booster-Eingang sind es zusammen 92,7 A. Ein größerer Booster braucht eine neue Auslegung des Hauptstrangs.',
+        'Die Vorlage hält den Batterie-Hauptstrang unter der 100-A-Class-T-Sicherung. Auf dieser Leitung rechnet der Planer 70,5 A Entladung (58,8 A Wechselrichter und 11,7 A DC-Lasten). Der Eingang des 20-A-Boosters, 22,2 A, liegt auf der Leitung von der Starterbatterie. Ein größerer Booster oder Wechselrichter braucht eine neue Auslegung; der Planer meldet das.',
     },
   ],
   related: [
@@ -94,7 +94,7 @@ export const GROSSES_AUTARK_CONTENT: SeoPageContent = {
   ],
   assumptions: [
     'Nutzungsdauer und der Panel-Arbeitspunkt sind Annahmen für einen sinnvollen Erststart, keine Produktdaten.',
-    'Die Ströme 58,8 A, 11,7 A, 22,2 A und die Summe 92,7 A sind die Auslegung dieser Vorlage, damit der Hauptstrang unter 100 A bleibt. Sie sind keine Messung an einem Fahrzeug.',
+    'Die Ströme 58,8 A, 11,7 A, 70,5 A und 22,2 A sind die Leitungsströme, die der Planer aus den Startwerten dieser Vorlage rechnet, keine Messung an einem Fahrzeug.',
   ],
   limits: [
     'Die Landstrominstallation muss nach DIN VDE 0100-721 eine Elektrofachkraft errichten und prüfen.',
