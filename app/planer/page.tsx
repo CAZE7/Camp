@@ -4,6 +4,7 @@ import { metadataForPage } from '@/app/seoMetadata';
 import Planner from '@/components/Planner';
 import { PlanerSeoContent } from '@/components/planner/PlanerSeoContent';
 import { PLANER_FAQ } from '@/components/planner/planerSeoTexte';
+import { richTextToPlain } from '@/components/seo/RichText';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { pageByPath } from '@/lib/seo/inventory';
 
@@ -55,7 +56,7 @@ export default function PlanerSeite() {
           Hauptinhalts, und ein JSON-LD-Block darin wäre Text, den niemand liest. */}
       <PageStructuredData
         path={PLANER_PFAD}
-        faqEntries={PLANER_FAQ}
+        faqEntries={PLANER_FAQ.map((entry) => ({ ...entry, answer: richTextToPlain(entry.answer) }))}
         breadcrumbItems={[
           { name: 'Startseite', path: '/' },
           { name: PLANER_H1, path: PLANER_PFAD },

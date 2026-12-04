@@ -8,22 +8,30 @@ import Link from 'next/link';
  * Schreibweise `[Anzeigetext](/ziel/)` — derselbe Text bleibt damit lesbar,
  * prüfbar und für die Inventarisierung auswertbar.
  *
- * Bewusst eng: Nur Ziele, die mit `/` beginnen, werden zu Verweisen. Ein
- * externer Link würde hier als Text erscheinen — die Inhalte enthalten keine,
- * und ein Link, der aussieht wie Markup, aber nicht funktioniert, wäre
- * schlimmer als einer, der sichtbar Text bleibt.
+ * Interne Ziele beginnen mit `/`. Externe Ziele sind nur `https://`-Adressen;
+ * sie werden mit `nofollow` ausgezeichnet, weil sie Quellen belegen und keine
+ * Empfehlung der verlinkten Seite sind.
  */
 
 export type RichTextSegment = { kind: 'text'; value: string } | { kind: 'link'; value: string; href: string };
 
-const LINK_PATTERN = /\[([^\]]+)\]\((\/[^)\s]*)\)/g;
+const LINK_SOURCE = String.raw`\[([^\]]+)\]\(((?:\/|https:\/\/)[^)\s]*)\)`;
+
+function linkPattern(): RegExp {
+  return new RegExp(LINK_SOURCE, 'g');
+}
+
+/** Dieselbe Zeichenkette ohne Link-Markup — für JSON-LD, das den sichtbaren Text trägt. */
+export function richTextToPlain(text: string): string {
+  return text.replace(linkPattern(), '$1');
+}
 
 /** Zerlegt einen Text in Abschnitte und interne Verweise (rein, testbar). */
 export function richTextSegments(text: string): RichTextSegment[] {
   const segments: RichTextSegment[] = [];
   let cursor = 0;
 
-  for (const match of text.matchAll(LINK_PATTERN)) {
+  for (const match of text.matchAll(linkPattern())) {
     const index = match.index ?? 0;
     if (index > cursor) segments.push({ kind: 'text', value: text.slice(cursor, index) });
     segments.push({ kind: 'link', value: match[1] ?? '', href: match[2] ?? '/' });
@@ -43,7 +51,17 @@ export function RichText({ text }: { text: string }) {
   return (
     <>
       {richTextSegments(text).map((segment, index) =>
-        segment.kind === 'link' ? (
+        segment.kind === 'link' && segment.href.startsWith('https://') ? (
+          <a
+            key={`${segment.href}-${index}`}
+            href={segment.href}
+            rel="nofollow noopener noreferrer"
+            target="_blank"
+            className="underline underline-offset-2 hover:text-ink"
+          >
+            {segment.value}
+          </a>
+        ) : segment.kind === 'link' ? (
           <Link
             key={`${segment.href}-${index}`}
             href={segment.href}

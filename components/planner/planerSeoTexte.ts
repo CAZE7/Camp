@@ -64,7 +64,7 @@ export const PLANER_FAQ: readonly FaqEntry[] = [
   {
     question: 'Gibt es ein kostenloses Programm für den Camper-Schaltplan?',
     answer:
-      'Ja — dieser 12V-Planer läuft direkt im Browser, kostet nichts und braucht kein Konto. Bauteile wie LiFePO4-Batterie, Ladebooster, MPPT-Regler und Sicherungskasten auf die Zeichenfläche ziehen, verbinden: Kabelquerschnitte, Sicherungen und Spannungsabfall werden automatisch berechnet, die Stückliste entsteht aus dem Plan. Der Unterschied zu einem Zeichenprogramm ist, dass der Planer elektrisch mitrechnet statt nur zu malen.',
+      'Ja — dieser 12V-Planer läuft direkt im Browser, kostet nichts und braucht kein Konto. Bauteile wie LiFePO4-Batterie, Ladebooster, MPPT-Regler und Sicherungskasten auf die Zeichenfläche ziehen, verbinden: Kabelquerschnitte, Sicherungen und Spannungsabfall werden automatisch berechnet, die Stückliste entsteht aus dem Plan. Der Unterschied zu einem Zeichenprogramm ist, dass der Planer elektrisch mitrechnet statt nur zu malen. Welche anderen kostenlosen Programme sich eignen, steht im [Vergleich der Camper-Schaltplan-Programme](/camper-elektrik/schaltplan-programme/).',
   },
   {
     question: 'Muss ich das Programm installieren oder herunterladen?',

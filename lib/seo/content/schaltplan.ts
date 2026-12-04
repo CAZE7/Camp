@@ -109,6 +109,7 @@ export const SCHALTPLAN_CONTENT: SeoPageContent = {
       heading: 'Im Planer weiterarbeiten',
       body: [
         'Der Planer läuft im Browser, ohne Anmeldung, und speichert lokal — der Plan kann unterbrochen und später fortgesetzt werden. Bauteile setzen, verdrahten lassen, prüfen; die Stückliste wird nebenbei erzeugt.',
+        'Welche anderen kostenlosen Programme sich eignen, wenn mitgerechnet oder nur gezeichnet werden soll, steht im [Vergleich der Camper-Schaltplan-Programme](/camper-elektrik/schaltplan-programme/). Fertige Aufbauten zum Öffnen und Anpassen stehen unter [Schaltplan-Beispiele](/beispiele/).',
       ],
       callout: {
         tone: 'info',
@@ -139,6 +140,8 @@ export const SCHALTPLAN_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/camper-elektrik/230v/', label: '230-V-Anlage im Camper' },
     { href: '/planer/', label: 'kostenlosen Camper-Schaltplan erstellen' },
+    { href: '/camper-elektrik/schaltplan-programme/', label: 'Schaltplan-Programme im Vergleich' },
+    { href: '/beispiele/', label: 'Schaltplan-Beispiele öffnen' },
     { href: '/guides/ausbau-fahrplan/', label: 'Reihenfolge der Gewerke' },
   ],
   sources: [

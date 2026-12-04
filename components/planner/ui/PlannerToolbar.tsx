@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import {
   Camera,
   Frame,
@@ -277,6 +278,9 @@ function TemplateMenuButton({ onLoadTemplate }: { onLoadTemplate: (templateId: s
                 <span className="flex-1 truncate">{template.label}</span>
               </button>
             ))}
+            <Link href="/beispiele/" className="cad-menu__item" data-testid="toolbar-template-examples">
+              Alle Beispiele ansehen
+            </Link>
           </div>,
           document.body
         )}

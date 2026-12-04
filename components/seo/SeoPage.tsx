@@ -7,6 +7,7 @@ import { PageShell } from '@/components/brand/PageShell';
 import { buttonVariants } from '@/components/ui/button';
 import {
   breadcrumbNode,
+  collectionItemListNode,
   faqNode,
   jsonLdGraph,
   pageNodeId,
@@ -43,6 +44,8 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
   const calculatorId = page.sections.find((section) => section.calculator)?.calculator;
 
   const faqEntries = page.faq ?? [];
+  const collection = page.collection ?? [];
+  const collectionId = collection.length > 0 ? pageNodeId(page.path, 'itemlist') : undefined;
   // Dieselbe Liste wie die Bild-Sitemap. Mit leerer Liste bleibt der Graph
   // bitidentisch zum vorherigen Stand — kein Bild wird erfunden.
   const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
@@ -54,12 +57,13 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       name: page.h1,
       description: page.description,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
-      mainEntityId: hasCalculator ? pageNodeId(page.path, 'webapplication') : undefined,
+      type: collectionId ? 'CollectionPage' : 'WebPage',
+      mainEntityId: collectionId ?? (hasCalculator ? pageNodeId(page.path, 'webapplication') : undefined),
       ...(bildKnoten.length > 0 ? { images: bildKnoten } : {}),
       hasPartIds: [
         ...(faqEntries.length > 0 ? [pageNodeId(page.path, 'faq')] : []),
         pageNodeId(page.path, 'breadcrumb'),
-        ...(extraNodes.some((node) => node['@type'] === 'ItemList')
+        ...(collectionId || extraNodes.some((node) => node['@type'] === 'ItemList')
           ? [pageNodeId(page.path, 'itemlist')]
           : []),
       ],
@@ -83,6 +87,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
         ]
       : []),
     ...(faqEntries.length > 0 ? [faqNode({ path: page.path, entries: faqEntries, pageId })] : []),
+    ...(collectionId ? [collectionItemListNode({ path: page.path, name: page.h1, items: collection })] : []),
     ...extraNodes,
   ]);
 }
