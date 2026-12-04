@@ -164,7 +164,7 @@ export const WECHSELRICHTER_CONTENT: SeoPageContent = {
   sources: [
     {
       label: 'Modellwerte des Wechselrichters',
-      detail: `Wirkungsgrad ${VDE_INVERTER_EFFICIENCY.toLocaleString('de-DE')} und Entladeschlussspannung (Faktor 0,9375) in \`lib/vde-standards.ts\`; die 230-V-Seite in \`lib/acProtection.ts\` (dort mit Normbezug).`,
+      detail: `Wirkungsgrad ${VDE_INVERTER_EFFICIENCY.toLocaleString('de-DE')} und Entladeschlussspannung (Faktor 0,9375) sind Modellwerte im 12V-Planer; die 230-V-Seite folgt demselben Modell mit Normbezug.`,
     },
     {
       label: 'IEC 60364-5-54 / 4-41, IEC 60898-1',

@@ -145,7 +145,7 @@ export const SCHALTPLAN_CONTENT: SeoPageContent = {
     {
       label: 'Prüfungen in der Auslieferung',
       detail:
-        'Spannungsfall-Grenzen und Absicherung: `lib/electrical.ts` · Schutzorgan am Quellpunkt: `FUSE_MAX_UNPROTECTED_LENGTH_M` (ISO 13297:2020 § 8.1, Small Craft) · Energiebilanz: `lib/verify/powerPath.ts`.',
+        'Spannungsfall-Grenzen und Absicherung sind Modellwerte im 12V-Planer. Das Schutzorgan am Quellpunkt prüft der Planer mit 0,2 m (ISO 13297:2020 § 8.1, Small Craft). Die Energiebilanz prüft er je Verbraucher.',
     },
     {
       label: 'DIN VDE 0100-430',

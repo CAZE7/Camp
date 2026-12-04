@@ -150,17 +150,17 @@ export const BATTERIE_CONTENT: SeoPageContent = {
   sources: [
     {
       label: 'Entladetiefen in der Auslieferung',
-      detail: 'LiFePO4 90 %, AGM und Gel 50 %, Nassblei 30 % — `VDE_BATTERY_DOD` in `lib/vde-standards.ts`.',
+      detail: 'LiFePO4 90 %, AGM und Gel 50 %, Nassblei 30 % — Modellwerte im 12V-Planer.',
     },
     {
       label: 'Peukert-Faustwerte',
       detail:
-        'LiFePO4 1,05 · AGM 1,12 · Gel 1,15 — `lib/peukert.ts`, dort ausdrücklich als Faustwerte gekennzeichnet.',
+        'LiFePO4 1,05 · AGM 1,12 · Gel 1,15 — Faustwerte im 12V-Planer, keine Messwerte einer konkreten Batterie.',
     },
     {
       label: 'Entladeschlussspannung',
       detail:
-        'Faktor 0,9375 auf die Nennspannung (`lib/vde-standards.ts`), dokumentierte Modellannahme mit 3,0 V je LiFePO4-Zelle.',
+        'Faktor 0,9375 auf die Nennspannung, dokumentierte Modellannahme im 12V-Planer mit 3,0 V je LiFePO4-Zelle.',
     },
   ],
   assumptions: [

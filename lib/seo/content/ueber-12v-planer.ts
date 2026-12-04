@@ -160,12 +160,12 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
     {
       label: 'Modellwerte in der Auslieferung',
       detail:
-        '`lib/materials.ts` (Kupfer), `lib/electrical.ts` (Normreihe, Derating, Sicherungsgrenzen), `lib/vde-standards.ts` (Entladetiefen, Systemspannungen, Solarfaktoren), `lib/shortCircuit.ts` (Abschaltvermögen), `lib/acProtection.ts` (230-V-Modell).',
+        'Modellwerte im 12V-Planer: Kupfer-Kennwerte, Normreihe, Derating und Sicherungsgrenzen, Entladetiefen, Systemspannungen und Solarfaktoren, Abschaltvermögen der Sicherungsbauformen und das 230-V-Modell.',
     },
     {
       label: 'Prüfungen der Auslieferung',
       detail:
-        'Der SEO-Prüflauf (`scripts/seo/auditExport.ts`) prüft den gebauten Export; die elektrischen Invarianten prüfen die Test-Suiten in `lib/` und `scripts/`.',
+        'Der gebaute Export wird maschinell auf Kopfdaten, Verlinkung und strukturierte Daten geprüft; die elektrischen Invarianten laufen in der Test-Suite derselben Auslieferung.',
     },
   ],
   assumptions: [

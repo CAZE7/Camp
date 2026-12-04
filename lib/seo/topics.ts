@@ -221,7 +221,7 @@ export const TOPICS: readonly Topic[] = [
     label: 'Über 12V-Planer',
     path: '/ueber-12v-planer/',
     role: 'nebenbereich',
-    summary: 'Wie Camp rechnet, worauf es sich stützt und wo die Grenzen des Modells liegen.',
+    summary: 'Wie der 12V-Planer rechnet, worauf er sich stützt und wo die Grenzen des Modells liegen.',
   },
   {
     id: 'rechtliches',

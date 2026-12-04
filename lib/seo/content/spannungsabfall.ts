@@ -109,7 +109,7 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
         {
           term: `${VOLTAGE_DROP_PCT_PLAN_LIMIT} % — Planungsgrenze des Modells`,
           description:
-            'Ausgangspunkt der Bemessung in Camp: 0,36 V bei 12 V. Ein guter Kompromiss aus Querschnitt, Gewicht und Kosten.',
+            'Ausgangspunkt der Bemessung im 12V-Planer: 0,36 V bei 12 V. Ein guter Kompromiss aus Querschnitt, Gewicht und Kosten.',
         },
         {
           term: '2 % — 0,24 V',
@@ -161,7 +161,7 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
     {
       question: 'Wie viel Spannungsabfall ist bei 12 V zulässig?',
       answer:
-        'Camp dimensioniert mit 3 % (0,36 V). Für empfindliche Verbraucher sind 2 % (0,24 V) die bessere Zielmarke; ab mehr als 3 % meldet der Planer einen Verstoß, ab mehr als 4 % gilt die Stufe als kritisch. Eine Normgrenze für 12-V-Bordnetze in Fahrzeugen gibt es nicht: DIN VDE 0298-4 nennt Strombelastbarkeiten, der Spannungsfall ist eine Planungsentscheidung.',
+        'Der 12V-Planer dimensioniert mit 3 % (0,36 V). Für empfindliche Verbraucher sind 2 % (0,24 V) die bessere Zielmarke; ab mehr als 3 % meldet der Planer einen Verstoß, ab mehr als 4 % gilt die Stufe als kritisch. Eine Normgrenze für 12-V-Bordnetze in Fahrzeugen gibt es nicht: DIN VDE 0298-4 nennt Strombelastbarkeiten, der Spannungsfall ist eine Planungsentscheidung.',
     },
     {
       question: 'Warum ist der Spannungsfall bei 12 V kritischer als bei 230 V?',
@@ -171,7 +171,7 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
     {
       question: 'Steigt der Spannungsfall, wenn das Kabel warm wird?',
       answer:
-        'Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,4 %/K; bei betriebswarmen 70 °C liegt der Widerstand rund 20 % über dem Wert bei 20 °C. Camp rechnet mit dem 20-°C-Wert — das ist die übliche Planungsgrundlage, weil die Last im Normalbetrieb unterhalb der Leitertemperaturgrenze bleibt. Wer sicher planen will, wählt die nächste Normgröße.',
+        'Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,4 %/K; bei betriebswarmen 70 °C liegt der Widerstand rund 20 % über dem Wert bei 20 °C. Der 12V-Planer rechnet mit dem 20-°C-Wert — das ist die übliche Planungsgrundlage, weil die Last im Normalbetrieb unterhalb der Leitertemperaturgrenze bleibt. Wer sicher planen will, wählt die nächste Normgröße.',
     },
   ],
   related: [
@@ -185,7 +185,7 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
   sources: [
     {
       label: 'Kupfer-Kennwerte in der Auslieferung',
-      detail: 'κ = 58 m/(Ω·mm²) bei 20 °C und der Temperaturkoeffizient 0,00393 1/K in `lib/materials.ts`.',
+      detail: 'κ = 58 m/(Ω·mm²) bei 20 °C und der Temperaturkoeffizient 0,00393 1/K, Modellwerte im 12V-Planer.',
     },
     {
       label: 'DIN VDE 0100-520',

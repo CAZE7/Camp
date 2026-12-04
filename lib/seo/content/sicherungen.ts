@@ -241,7 +241,7 @@ export const SICHERUNGEN_CONTENT: SeoPageContent = {
     {
       label: 'Abschaltvermögen in der Auslieferung',
       detail:
-        'Die Ankerwerte je Bauform stehen in `lib/shortCircuit.ts` — mit Quellenangabe (Herstellerdatenblätter) und dem Hinweis, dass das Datenblatt des konkreten Produkts vorgeht.',
+        'Die Ankerwerte je Bauform sind Modellwerte im 12V-Planer, abgestützt auf Herstellerdatenblätter. Das Datenblatt des konkreten Produkts geht vor.',
     },
   ],
   assumptions: [
