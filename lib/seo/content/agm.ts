@@ -34,7 +34,7 @@ export const AGM_CONTENT: SeoPageContent = {
       ],
       callout: {
         tone: 'info',
-        text: `Die Entladetiefen stehen als Modellwerte in Camp (AGM ${AGM_DOD} %, Gel ${AGM_DOD} %, Nassblei 30 %). Die Herstellerangabe der konkreten Batterie geht vor — sie steht im Datenblatt.`,
+        text: `Die Entladetiefen stehen als Modellwerte im 12V-Planer (AGM ${AGM_DOD} %, Gel ${AGM_DOD} %, Nassblei 30 %). Die Herstellerangabe der konkreten Batterie geht vor — sie steht im Datenblatt.`,
       },
     },
     {
@@ -149,7 +149,7 @@ export const AGM_CONTENT: SeoPageContent = {
     {
       label: 'Modellwerte für Blei',
       detail:
-        'Entladetiefe 50 % (AGM/Gel) und 30 % (Nassblei) in `lib/vde-standards.ts`; Peukert-Exponenten 1,12 und 1,15 in `lib/peukert.ts`; Innenwiderstands-Anker 5 und 6 mΩ je 100 Ah in `lib/shortCircuit.ts`.',
+        'Entladetiefe 50 % (AGM/Gel) und 30 % (Nassblei), Peukert-Exponenten 1,12 und 1,15, Innenwiderstands-Anker 5 und 6 mΩ je 100 Ah — Modellwerte im 12V-Planer.',
     },
     {
       label: 'Ladespannungen',

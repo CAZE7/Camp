@@ -249,7 +249,7 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
         'Bis etwa 1 000–1 500 W ist 12 V üblich; bei 2 000 W werden die Ströme so groß, dass 24 V oder eine größere, fachlich ausgelegte Leitung nötig werden. Der Rechenweg bleibt derselbe, nur die Zahlen ändern sich: Bei 24 V halbiert sich der Strom bei gleicher Leistung; der Spannungsfall-Querschnitt sinkt damit auf ein Viertel, thermisch halbiert er sich.',
     },
     {
-      question: 'Was prüft Camp automatisch, was muss ich selbst prüfen?',
+      question: 'Was prüft der 12V-Planer automatisch, was muss ich selbst prüfen?',
       answer:
         'Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sicherungsgröße, Abstand des Schutzorgans zur Quelle und ob Verbraucher Angaben für die Energiebilanz haben. Auch die 230-V-Seite wird rechnerisch geprüft (Zs, Schutzleiterquerschnitt, Absicherung); die Abnahme vor Ort, der Zustand von Batterien und die mechanische Verlegung bleiben außerhalb des Modells.',
     },
@@ -269,7 +269,7 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
     {
       label: 'DIN VDE 0298-4',
       detail:
-        'Strombelastbarkeit der verwendeten Normreihe (Modell: Verlegeart B2, 30 °C, zwei belastete Adern). Camp rechnet mit einem Derating von 0,7 auf die Tabellenwerte — eine dokumentierte, konservative Annahme.',
+        'Strombelastbarkeit der verwendeten Normreihe (Modell: Verlegeart B2, 30 °C, zwei belastete Adern). Der 12V-Planer rechnet mit einem Derating von 0,7 auf die Tabellenwerte — eine dokumentierte, konservative Annahme.',
     },
     {
       label: 'DIN VDE 0100-721',
@@ -284,7 +284,7 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
     {
       label: 'Modellwerte in der Auslieferung',
       detail:
-        'Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Entladetiefen je Chemie und die Grenzen 1 / 3 / 4 % Spannungsfall stehen in `lib/materials.ts`, `lib/vde-standards.ts` und `lib/electrical.ts`.',
+        'Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Entladetiefen je Chemie und die Grenzen 1 / 3 / 4 % Spannungsfall sind Modellwerte im 12V-Planer.',
     },
   ],
   assumptions: [
@@ -293,7 +293,7 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
     'Beispielverbraucher auf dieser Seite sind Beispielwerte zur Veranschaulichung — für die eigene Planung zählt die eigene Messung oder das Datenblatt.',
   ],
   limits: [
-    'Die 230-V-Seite des Fahrzeugs darf nur eine Elektrofachkraft errichten und abnehmen. Rechnerische Hinweise in Camp sind keine Abnahme.',
+    'Die 230-V-Seite des Fahrzeugs darf nur eine Elektrofachkraft errichten und abnehmen. Rechnerische Hinweise im 12V-Planer sind keine Abnahme.',
     'Batteriealterung, Zyklenzahl und Temperaturschwäche von Bleibatterien sind im Modell nicht abgebildet; der Reservezuschlag im Batterierechner ist ein bewusst sichtbarer Eingabewert.',
     'Eine mechanische Beurteilung (Scheuerstellen, Zugentlastung, Brandverhalten von Leitungen im Fahrzeug) leistet keine Rechnung.',
   ],

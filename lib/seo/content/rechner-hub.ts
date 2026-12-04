@@ -139,7 +139,7 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
     {
       label: 'Modell der Auslieferung',
       detail:
-        'Alle Rechner verwenden `lib/electrical.ts`, `lib/cableSizing.ts`, `lib/batterySizing.ts`, `lib/solarSizing.ts`, `lib/peukert.ts` und `lib/vde-standards.ts` — dieselben Module, die der Planer prüft.',
+        'Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung, Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge.',
     },
   ],
   assumptions: ['Jeder Rechner nennt seine Annahmen auf seiner Seite; die Übersicht wiederholt sie nicht.'],

@@ -109,6 +109,7 @@ export const SCHALTPLAN_CONTENT: SeoPageContent = {
       heading: 'Im Planer weiterarbeiten',
       body: [
         'Der Planer läuft im Browser, ohne Anmeldung, und speichert lokal — der Plan kann unterbrochen und später fortgesetzt werden. Bauteile setzen, verdrahten lassen, prüfen; die Stückliste wird nebenbei erzeugt.',
+        'Welche anderen kostenlosen Programme sich eignen, wenn mitgerechnet oder nur gezeichnet werden soll, steht im [Vergleich der Camper-Schaltplan-Programme](/camper-elektrik/schaltplan-programme/). Fertige Aufbauten zum Öffnen und Anpassen stehen unter [Schaltplan-Beispiele](/beispiele/).',
       ],
       callout: {
         tone: 'info',
@@ -139,13 +140,15 @@ export const SCHALTPLAN_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/camper-elektrik/230v/', label: '230-V-Anlage im Camper' },
     { href: '/planer/', label: 'kostenlosen Camper-Schaltplan erstellen' },
+    { href: '/camper-elektrik/schaltplan-programme/', label: 'Schaltplan-Programme im Vergleich' },
+    { href: '/beispiele/', label: 'Schaltplan-Beispiele öffnen' },
     { href: '/guides/ausbau-fahrplan/', label: 'Reihenfolge der Gewerke' },
   ],
   sources: [
     {
       label: 'Prüfungen in der Auslieferung',
       detail:
-        'Spannungsfall-Grenzen und Absicherung: `lib/electrical.ts` · Schutzorgan am Quellpunkt: `FUSE_MAX_UNPROTECTED_LENGTH_M` (ISO 13297:2020 § 8.1, Small Craft) · Energiebilanz: `lib/verify/powerPath.ts`.',
+        'Spannungsfall-Grenzen und Absicherung sind Modellwerte im 12V-Planer. Das Schutzorgan am Quellpunkt prüft der Planer mit 0,2 m (ISO 13297:2020 § 8.1, Small Craft). Die Energiebilanz prüft er je Verbraucher.',
     },
     {
       label: 'DIN VDE 0100-430',

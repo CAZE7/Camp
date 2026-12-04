@@ -164,11 +164,11 @@ export const BATTERIEKAPAZITAET_CONTENT: SeoPageContent = {
   sources: [
     {
       label: 'Entladetiefen',
-      detail: 'LiFePO4 90 %, AGM/Gel 50 %, Nassblei 30 % — `VDE_BATTERY_DOD` in `lib/vde-standards.ts`.',
+      detail: 'LiFePO4 90 %, AGM/Gel 50 %, Nassblei 30 % — Modellwerte im 12V-Planer.',
     },
     {
       label: 'Peukert',
-      detail: 'Exponenten 1,05 / 1,12 / 1,15 in `lib/peukert.ts` (dort als Faustwerte gekennzeichnet).',
+      detail: 'Exponenten 1,05 / 1,12 / 1,15, im 12V-Planer als Faustwerte gekennzeichnet.',
     },
     {
       label: 'Ladezeit-Aufschlag',

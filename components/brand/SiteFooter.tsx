@@ -31,6 +31,7 @@ const FOOTER_COLUMNS = [
     title: 'Wissen',
     links: [
       { href: '/camper-elektrik/', label: 'Camper-Elektrik' },
+      { href: '/beispiele/', label: 'Schaltplan-Beispiele' },
       { href: '/guides/', label: 'Guides' },
       { href: '/camper-ausbau/', label: 'Ausbau dokumentieren' },
       { href: '/heizung-daemmung/', label: 'Heizung & Dämmung' },

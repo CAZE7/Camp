@@ -91,7 +91,7 @@ export const MPPT_CONTENT: SeoPageContent = {
         caption: 'Abgeleitete Größen für ein Beispielmodul (100 Wp, Voc 22 V, Imp 5,5 A)',
         head: ['Größe', 'Wert', 'Woher'],
         rows: FACTOR_ROWS,
-        note: 'Alle Faktoren stammen aus `lib/solar.ts`; die Quellenlage ist dort dokumentiert (NEC 690.8 × 690.9 für den Sicherungsfaktor, IEC-62548-Kontext für den Stringkabel-Strom).',
+        note: 'Alle Faktoren sind Modellwerte im 12V-Planer (NEC 690.8 × 690.9 für den Sicherungsfaktor, IEC-62548-Kontext für den Stringkabel-Strom).',
       },
       body: [
         'Die Modulkabel werden nach dem höheren der beiden Ströme dimensioniert — Kurzschlussstrom mit Faktor oder Betriebsstrom. Die Sicherung sitzt in der Zuleitung und muss den Kurzschlussstrom des Strings abschalten können. Bei nur zwei parallelen Strings ist ein Stringschutz in vielen Regelwerken nicht zwingend — das Modell fordert ihn konservativ trotzdem, weil es Stringanzahlen nicht explizit führt.',
@@ -160,7 +160,7 @@ export const MPPT_CONTENT: SeoPageContent = {
     {
       label: 'Modellwerte des Solarkreises',
       detail:
-        'Isc/Imp-Fallback 1,25 · Stringkabel 1,25 × Isc · Sicherung 1,5625 × Isc · Temperaturkoeffizient −0,35 %/K · Auslegungstemperatur −20 °C — `lib/solar.ts`, dort mit Quellenlage.',
+        'Isc/Imp-Fallback 1,25 · Stringkabel 1,25 × Isc · Sicherung 1,5625 × Isc · Temperaturkoeffizient −0,35 %/K · Auslegungstemperatur −20 °C — Modellwerte im 12V-Planer.',
     },
     {
       label: 'NEC 690.8 / 690.9',

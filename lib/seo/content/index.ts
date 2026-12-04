@@ -6,6 +6,10 @@
  * Planungsreihenfolge, dann Rechner und Vertrauensseite.
  */
 
+import { AUTARKER_KASTENWAGEN_CONTENT } from './beispiele/autarker-kastenwagen';
+import { BEISPIELE_HUB } from './beispiele/hub';
+import { GROSSES_AUTARK_CONTENT } from './beispiele/grosses-autark-setup';
+import { WOCHENEND_CAMPER_CONTENT } from './beispiele/wochenend-camper';
 import { AC_230V_CONTENT } from './230v';
 import { AGM_CONTENT } from './agm';
 import { AUSAUS_DOKUMENTATION_CONTENT } from './ausbau-dokumentation';
@@ -22,6 +26,7 @@ import { MPPT_CONTENT } from './mppt';
 import { CAMPER_ELEKTRIK_PILLAR } from './pillar';
 import { RECHNER_HUB_CONTENT } from './rechner-hub';
 import { SCHALTPLAN_CONTENT } from './schaltplan';
+import { SCHALTPLAN_PROGRAMME_CONTENT } from './schaltplan-programme';
 import { SICHERUNGEN_CONTENT } from './sicherungen';
 import { SOLARANLAGE_CONTENT } from './solaranlage';
 import { SOLAR_CONTENT } from './solar';
@@ -47,6 +52,11 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   WECHSELRICHTER_CONTENT,
   AC_230V_CONTENT,
   SCHALTPLAN_CONTENT,
+  SCHALTPLAN_PROGRAMME_CONTENT,
+  BEISPIELE_HUB,
+  WOCHENEND_CAMPER_CONTENT,
+  AUTARKER_KASTENWAGEN_CONTENT,
+  GROSSES_AUTARK_CONTENT,
   RECHNER_HUB_CONTENT,
   SPANNUNGSABFALL_12V_CONTENT,
   BATTERIEKAPAZITAET_CONTENT,

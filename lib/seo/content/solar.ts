@@ -223,7 +223,7 @@ export const SOLAR_CONTENT: SeoPageContent = {
   sources: [
     {
       label: 'Modellwerte für Solar',
-      detail: `Winterertrag ${(VDE_SOLAR_WINTER_REDUCTION * 100).toLocaleString('de-DE')} % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %) und MPP-Spannung 18 V je 12-V-Modul in \`lib/vde-standards.ts\`; Ladezeit-Aufschlag 1,15 ebenda.`,
+      detail: `Winterertrag ${(VDE_SOLAR_WINTER_REDUCTION * 100).toLocaleString('de-DE')} % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %), MPP-Spannung 18 V je 12-V-Modul und Ladezeit-Aufschlag 1,15 — Modellwerte im 12V-Planer.`,
     },
     {
       label: 'Spezifischer Ertrag',

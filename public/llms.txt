@@ -1,0 +1,61 @@
+# 12V-Planer
+
+> Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH): 12-V-/24-V-Schaltplan mit automatisch berechnetem Kabelquerschnitt, Absicherung und Spannungsfall, dazu Rechner für Batterie, Solar und Heizlast. Ohne Konto, Pläne bleiben lokal im Browser. Früherer Name: Elektroplaner Camper (elektroplaner-camper.de).
+
+Rechengrundlagen: Kupfer mit κ = 58 m/(Ω·mm²), Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
+
+## Werkzeuge
+- [Kostenloses Programm: Camper-Schaltplan](https://12v-planer.de/planer/): Kostenloses Programm für den Camper-Schaltplan: Bauteile setzen, verdrahten lassen und Querschnitt, Sicherung und Spannungsfall prüfen — ohne Anmeldung.
+- [Dach-Planer: Solar & Dachluken platzieren](https://12v-planer.de/tools/dach/): Solarpanels, Dachluken und Kabeldurchlässe auf der Dachfläche platzieren, Belegung prüfen und die Gesamtleistung in Watt ablesen.
+- [Heizlastrechner Camper: 2 kW oder 4 kW?](https://12v-planer.de/tools/heizung/): Heizlast für Camper berechnen: Fahrzeug, Dämmung und Temperaturen eingeben und sehen, ob eine 2-kW- oder 4-kW-Standheizung (z. B. Autoterm) reicht.
+
+## Camper-Elektrik
+- [Camper-Elektrik berechnen: 12V-Kabelquerschnitt & Batterie](https://12v-planer.de/elektrik-planung/): Wohnmobil-Elektrik präzise dimensionieren: Leitungsquerschnitt nach DIN berechnen, Batteriekapazität bestimmen und autarkes 12V-System sicher planen.
+- [Camper-Elektrik planen: 12 V, Batterie, Solar und Schaltplan](https://12v-planer.de/camper-elektrik/): Der Weg durch die Camper-Elektrik: Verbrauch ermitteln, Kabel und Sicherungen auslegen, Batterie und Solar dimensionieren — mit Rechnern und Normbezug.
+- [Kabelquerschnitt-Tabelle 12 V nach Ampere: Rechner & Formel](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Kabelquerschnitt-Tabelle 12 V nach Ampere: Werte von 5 bis 100 A, Formel und Rechner. Max. 3 % Spannungsfall, dann auf die nächste Normgröße aufrunden.
+- [Spannungsabfall 12 V berechnen: Formel, Beispiel & Tabelle](https://12v-planer.de/camper-elektrik/spannungsabfall/): Spannungsabfall bei 12 V berechnen: Formel ΔU = 2·L·I/(κ·A), Rechenbeispiel mit 10 A über 5 m, Tabelle je Querschnitt und die 3-%-Grenze.
+- [Sicherung berechnen (12 V): Größe, Ort und Bauform im Camper](https://12v-planer.de/camper-elektrik/sicherungen/): Sicherung für 12 V berechnen: Betriebsstrom ≤ Sicherung ≤ Belastbarkeit der Leitung. Mit Tabelle je Querschnitt, Beispielen und Sitz am Batteriepol.
+- [Camper-Batterie dimensionieren: Kapazität richtig wählen](https://12v-planer.de/camper-elektrik/batterie/): Aufbaubatterie im Camper dimensionieren: Entladetiefe je Chemie, nutzbare Kapazität, Peukert-Effekt und Autarkie — vom Tagesbedarf zur Nennkapazität in Ah.
+- [LiFePO4 im Camper: Kapazität, BMS und Grenzen](https://12v-planer.de/camper-elektrik/lifepo4/): LiFePO4 im Camper einsetzen: 90 % Entladetiefe, Peukert-Faktor, Entladeschlussspannung, BMS und Kurzschlussstrom — mit Rechenbeispiel.
+- [AGM und Gel im Camper: 50 % Entladetiefe richtig planen](https://12v-planer.de/camper-elektrik/agm/): AGM und Gel im Camper: 50 % Entladetiefe, Peukert-Effekt, Ladungsverhalten und der ehrliche Vergleich zur LiFePO4 — mit Rechenbeispiel und Gewichtsabschätzung.
+- [Solar: Wie viel Watt braucht mein Camper?](https://12v-planer.de/camper-elektrik/solar/): Solaranlage im Camper berechnen: Wie viel Watt Solarleistung für den Tagesbedarf? Sommer- und Winterfall, Verschattung, Laderegler und Rechenbeispiele.
+- [MPPT-Laderegler auslegen: Spannung, Strom, Sicherung](https://12v-planer.de/camper-elektrik/mppt/): MPPT-Laderegler auslegen: Warum MPPT mehr bringt als PWM, wie das Spannungsfenster mit der Kalt-Leerlaufspannung gerechnet wird und welche Ströme gelten.
+- [Wechselrichter im Camper auslegen: Strom, Kabel, Sicherung](https://12v-planer.de/camper-elektrik/wechselrichter/): Wechselrichter im Camper dimensionieren: Eingangsstrom aus Leistung und Wirkungsgrad, Kabelquerschnitt, Absicherung und Leerlaufverbrauch.
+- [230 V im Camper: Landstrom, FI-Schutz und Absicherung](https://12v-planer.de/camper-elektrik/230v/): 230-V-Anlage im Camper: CEE-Einspeisung, FI-Schutz mit 30 mA, Leitungsschutzschalter, Schutzleiterquerschnitt und die Erstprüfung durch eine Elektrofachkraft.
+- [Schaltplan für den Camper zeichnen: Aufbau und Prüfung](https://12v-planer.de/camper-elektrik/schaltplan/): Camper-Schaltplan erstellen: von der Batterie über Verteiler, Sicherungen und Verbraucher bis zur Stückliste — mit Prüfliste für den Plan.
+- [Camper-Schaltplan-Programme im Vergleich (kostenlos)](https://12v-planer.de/camper-elektrik/schaltplan-programme/): Kostenlose Programme für den Camper-Schaltplan im Vergleich: 12V-Planer, VoltPlan, OCIP, draw.io und KiCad – Browser, Sprache, Konto und Berechnung.
+- [Stromverbrauch im Camper: Tabelle und Berechnung](https://12v-planer.de/camper-elektrik/stromverbrauch/): Tabelle typischer 12-V-Verbraucher im Camper mit Watt, Stunden und Wattstunden pro Tag — plus Rechenweg zur Batteriegröße.
+- [Die 15 häufigsten Elektrik-Fehler im Camper-Selbstausbau](https://12v-planer.de/camper-elektrik/fehler/): Die 15 häufigsten Elektrik-Fehler im Selbstausbau: jeder Fehler mit Folge und Gegenmaßnahme — von der Sicherung am Pol bis zum Kabelquerschnitt.
+- [Laden im Camper: Ladebooster, Landstrom und 230 V](https://12v-planer.de/camper-elektrik/laden/): Wie lädt die Bordbatterie im Camper? Ladebooster, Lichtmaschine, Landstrom und Wechselrichter — mit Vergleich, Absicherung und Rechenweg.
+- [Ladebooster im Camper: Vergleich 30–90 A](https://12v-planer.de/camper-elektrik/ladebooster/): Ladebooster auslegen und vergleichen: 30, 60 oder 90 A, Victron, Votronic, ECTIVE, Schaudt, Renogy und Sterling – mit Preisen, Forenwissen und Rechenweg.
+
+## Beispiele
+- [Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer](https://12v-planer.de/beispiele/): Drei echte Camper-Schaltplan-Beispiele: Wochenend-Camper, autarker Kastenwagen und großes Autark-Setup – mit Sicherungen, Querschnitten und Planer-Link.
+- [Wochenend-Camper Schaltplan: Beispiel mit 100 Ah AGM](https://12v-planer.de/beispiele/wochenend-camper/): Schaltplan für den Wochenend-Camper ohne 230 V: 100 Ah AGM, 25-A-Hauptsicherung am Pol, Sicherungskasten, LED, USB und Kühlbox – im 12V-Planer öffnen.
+- [Kastenwagen-Schaltplan: LiFePO4, Solar & Ladebooster](https://12v-planer.de/beispiele/autarker-kastenwagen/): Kastenwagen-Schaltplan: 100 Ah LiFePO4, 200 W Solar mit 30-A-MPPT, 30-A-Ladebooster und 500-W-Wechselrichter – mit Querschnitten und Sicherungen.
+- [Autark-Schaltplan mit Landstrom, 400 W Solar & 200 Ah](https://12v-planer.de/beispiele/grosses-autark-setup/): Großes Autark-Setup als Schaltplan: 200 Ah LiFePO4, 400 W Solar, 20-A-Booster, 16-A-Landstrom, Standheizung und 600-W-Wechselrichter mit FI/LS.
+
+## Rechner
+- [Rechner für Camper-Elektrik, Solar und Heizlast](https://12v-planer.de/rechner/): Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solar, Heizlast und Dachbelegung.
+- [Spannungsabfall-Rechner 12 V online: Leitung sofort prüfen](https://12v-planer.de/rechner/spannungsabfall-12v/): Spannungsabfall-Rechner für 12 V: Strom, Länge und Querschnitt eingeben, Ergebnis in Volt und Prozent, Einordnung 1/3/4 % und Querschnittsempfehlung.
+- [Batteriekapazität für den Camper berechnen](https://12v-planer.de/rechner/batteriekapazitaet/): Batteriekapazität berechnen: Tagesbedarf, Autarkietage, Entladetiefe und Peukert-Effekt ergeben die nötige Nennkapazität in Ah — mit Beispielrechnung.
+- [Solaranlage für den Camper berechnen](https://12v-planer.de/rechner/solaranlage/): Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und Modulstrom — mit Sommer- und Winterrechnung.
+
+## Heizung
+- [Heizung im Camper: Heizleistung, Dämmung und Standheizung](https://12v-planer.de/heizung-daemmung/): Wie viel Heizleistung braucht dein Camper? Heizlast-Rechner, Dämmung, Diesel-Standheizung und der Vergleich von Heizsystemen — mit Rechenweg.
+- [Diesel-Standheizung im Camper: Verbrauch, Kosten & Strombedarf](https://12v-planer.de/heizung-daemmung/diesel-standheizung/): Was verbraucht eine Diesel-Standheizung? 0,10–0,51 l Diesel pro Stunde (Autoterm 2D/4D), 10–57 W Strom fürs Gebläse, 6–12 A beim Start – mit Rechenweg.
+
+## Ausbau & Guides
+- [Ausbau-Fahrplan: Reihenfolge der Gewerke](https://12v-planer.de/guides/ausbau-fahrplan/): Vom Entkernen bis zum Möbelbau: die Reihenfolge für den Camper-Ausbau, mit den Fehlern, die dich sonst zwei Schritte zurückwerfen.
+- [Camper-Ausbau: Technik, Normen und Zulassung](https://12v-planer.de/guides/camper-ausbauguide/): Der Camper-Ausbau in der richtigen Reihenfolge: Fahrzeugwahl, Karosserie, Dämmung, 12-V-Elektrik, Heizung und Zulassung — mit Normbezug und Grenzen.
+- [Holzausbau im Camper: sechs Schritte](https://12v-planer.de/guides/holzausbau/): Möbelbau im Camper in sechs Schritten: Unterkonstruktion, Wandverkleidung, Stauraum, Befestigung und Oberflächen — mit Materialwahl.
+- [Guides für den Camper-Ausbau: Reihenfolge](https://12v-planer.de/guides/): Alle Leitfäden für den Camper-Ausbau: Reihenfolge der Gewerke, Technik mit Normbezug und Möbelbau — in der Reihenfolge, in der du sie brauchst.
+- [Camper-Ausbau: 12-V-Elektrik dokumentieren](https://12v-planer.de/camper-ausbau/): Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — eigene Einbau-Entscheidungen mit [Erfahrung]-Abschnitten.
+- [Wohnmobilzulassung 2026: Voraussetzungen und Ablauf](https://12v-planer.de/wohnmobilzulassung/): Wohnmobilzulassung für Selbstausbauer: Voraussetzungen, Ablauf, Kosten, Nachteile und die Nachweise für die 230-V-Anlage.
+
+## Über das Projekt
+- [Über 12V-Planer: Projekt, Methodik und Grenzen](https://12v-planer.de/ueber-12v-planer/): 12V-Planer ist ein kostenloses Planungswerkzeug für den Camper-Ausbau: was es rechnet, worauf es sich stützt und wo die Grenzen liegen.
+
+## Optional
+- [Impressum](https://12v-planer.de/impressum/)
+- [Datenschutz](https://12v-planer.de/datenschutz/)

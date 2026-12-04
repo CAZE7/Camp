@@ -178,12 +178,12 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
     {
       label: 'Modellwerte',
       detail:
-        'Winterertrag 35 % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %), MPP-Spannung 18 V je 12-V-Modul, Ladezeit-Aufschlag 1,15 — `lib/vde-standards.ts`.',
+        'Winterertrag 35 % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %), MPP-Spannung 18 V je 12-V-Modul, Ladezeit-Aufschlag 1,15 — Modellwerte im 12V-Planer.',
     },
     {
       label: 'Ertragsstandard',
       detail:
-        '3,0 kWh/kWp/Tag ist ein dokumentierter Eingabestandard in `lib/solarSizing.ts`, kein Messwert für einen konkreten Standort.',
+        '3,0 kWh/kWp/Tag ist ein dokumentierter Eingabestandard im 12V-Planer, kein Messwert für einen konkreten Standort.',
     },
   ],
   assumptions: [
