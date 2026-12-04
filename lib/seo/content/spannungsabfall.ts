@@ -185,7 +185,8 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
   sources: [
     {
       label: 'Kupfer-Kennwerte in der Auslieferung',
-      detail: 'κ = 58 m/(Ω·mm²) bei 20 °C und der Temperaturkoeffizient 0,00393 1/K, Modellwerte im 12V-Planer.',
+      detail:
+        'κ = 58 m/(Ω·mm²) bei 20 °C und der Temperaturkoeffizient 0,00393 1/K, Modellwerte im 12V-Planer.',
     },
     {
       label: 'DIN VDE 0100-520',
