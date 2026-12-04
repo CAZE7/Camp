@@ -38,7 +38,7 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.6,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   sections: [
     {
       id: 'projekt',
@@ -46,6 +46,7 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
       body: [
         '12V-Planer entstand aus einer wiederkehrenden Beobachtung: Beim Camper-Ausbau entscheidet die PLANUNG über Sicherheit und Kosten — und gleichzeitig ist die Planung der Teil, für den es die wenigsten Werkzeuge gibt. Ein Kabelquerschnitt wird über den Daumen gewählt, eine Batterie nach Bauchgefühl, und der Fehler fällt im ersten Winter auf.',
         'Deshalb ist 12V-Planer kein Katalog und kein Blog mit Rechnern, sondern eine Werkstatt: Der Kern ist der interaktive Planer — Bauteile setzen, verbinden lassen, und dabei werden Querschnitt, Sicherung, Spannungsfall und Energiebilanz für jede Leitung geprüft. Dazu kommen Einzelrechner für die Fragen, die man vor dem Plan beantwortet: Kabel, Batterie, Solar, Heizlast, Dachbelegung.',
+        '12V-Planer hieß früher „Elektroplaner Camper“ und war unter elektroplaner-camper.de erreichbar. Alte Links dorthin leiten automatisch auf 12v-planer.de weiter; es ist dasselbe Projekt.',
       ],
     },
     {

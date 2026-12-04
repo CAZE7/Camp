@@ -66,6 +66,8 @@ function siteDescriptionJsonLd() {
         '@type': 'Organization',
         '@id': siteNodeId('organization'),
         name: SITE_NAME,
+        // Frühere Bezeichnung und Adresse (Namensbrücke für Suchmaschinen).
+        alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
         url: siteUrl('/'),
         inLanguage: 'de-DE',
         logo: {
