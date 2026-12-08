@@ -264,6 +264,10 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
     { href: '/camper-ausbau/', label: 'Ausbau dokumentieren' },
     { href: '/rechner/', label: 'Alle Rechner im Überblick' },
     { href: '/planer/', label: 'kostenlosen Camper-Schaltplan erstellen' },
+    {
+      href: '/planer/#tuv-plan',
+      label: '12 V und 230 V im Plan für den Prüfer',
+    },
   ],
   sources: [
     {
