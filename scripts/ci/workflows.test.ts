@@ -242,9 +242,18 @@ describe('GitHub-Actions-Workflows', () => {
   it('Deploy hat keinen Notausgang, der Tests überspringt', () => {
     const raw = rawWorkflowCode('deploy.yml');
     expect(raw).not.toMatch(/skip_tests/);
-    expect(raw).not.toMatch(/continue-on-error:\s*true/);
     // `if: always()` würde Jobs auch nach rotem Gate starten.
     expect(raw).not.toMatch(/always\(\)/);
+    // continue-on-error nur am IndexNow-Ping: ein abgelehnter Ping darf den
+    // bereits erfolgreichen Deploy nicht rot färben. Jeder andere Schritt
+    // bleibt hart.
+    const lines = raw.split('\n');
+    const hits = lines
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => /continue-on-error:\s*true/.test(line));
+    expect(hits).toHaveLength(1);
+    const window = lines.slice(Math.max(0, hits[0]!.index - 12), hits[0]!.index + 1).join('\n');
+    expect(window).toContain('name: IndexNow');
   });
 
   it('Deploy triggert per Push auf den Ziel-Default-Branch `main`', () => {
