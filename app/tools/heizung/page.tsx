@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { StepperSlider } from '@/components/ui/StepperSlider';
 import { PageShell } from '@/components/brand/PageShell';
+import { HEIZUNG_CRUMBS } from '@/components/seo/toolCrumbs';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import {
@@ -1018,7 +1019,7 @@ export default function HeatingCalculatorPage() {
   }, [Q_total, Q_at_minus_10, error]);
 
   return (
-    <PageShell variant="tool" mainClassName="pb-16">
+    <PageShell variant="tool" breadcrumbs={HEIZUNG_CRUMBS} mainClassName="pb-16">
       <div className="mx-auto w-full max-w-3xl px-5 py-10">
         <Link
           href="/"

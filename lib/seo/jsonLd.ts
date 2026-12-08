@@ -15,8 +15,9 @@
  *   - Preise sind seit dem Ladebooster-Vergleich auf der Seite sichtbar,
  *     stehen aber bewusst NICHT im Schema: Ein beobachteter Straßenpreis mit
  *     Stand-Datum würde als maschinelle Zusage veralten. Deshalb kein `Offer`,
- *     kein `Review`, kein `aggregateRating` und keine fremde URL — letzteres
- *     meldet das Gate `json-ld-adresse` in `scripts/seo/checks.ts` als Fehler.
+ *     kein `Review`, kein `aggregateRating` und keine fremde URL als Seitenadresse.
+ *     `sameAs` an der Organisation ist die Ausnahme: das sind Profil-URLs,
+ *     keine Seiten dieser Auslieferung (`json-ld-adresse` lässt nur dieses Feld aus).
  *   - Texte kommen aus derselben Quelle wie die Anzeige; sonst beschreibt die
  *     Maschinenfassung etwas anderes als die Seite.
  */

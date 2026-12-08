@@ -135,7 +135,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     searchIntent: 'Solarpanels und Dachluken auf der Dachfläche platzieren und die Gesamtleistung ablesen.',
     topicId: 'dachplanung',
     priority: 'P1',
-    structuredData: ['WebPage', 'WebApplication'],
+    structuredData: ['WebPage', 'BreadcrumbList', 'WebApplication'],
     ogImage: {
       path: '/og/dach.png',
       width: 1200,
@@ -157,7 +157,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     searchIntent: 'die nötige Heizleistung berechnen und zwischen einer 2-kW- und 4-kW-Standheizung wählen.',
     topicId: 'heizlast',
     priority: 'P1',
-    structuredData: ['WebPage', 'WebApplication'],
+    structuredData: ['WebPage', 'BreadcrumbList', 'WebApplication'],
     ogImage: {
       path: '/og/heizung.png',
       width: 1200,
