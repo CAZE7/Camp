@@ -18,6 +18,7 @@ import { type RoofNodeData } from '@/components/nodes/types';
 import { SAFE_MARGINS } from './validation';
 import { withBauteilAria } from '@/components/planner/utils/bauteilAria';
 import { PageShell } from '@/components/brand/PageShell';
+import { DACH_CRUMBS } from '@/components/seo/toolCrumbs';
 import { Plus, AlertTriangle, CheckCircle2, ArrowRight, Info, X as XIcon } from 'lucide-react';
 
 // Outfit wird lokal über @fontsource-variable/outfit gebündelt.
@@ -189,7 +190,7 @@ function DachPlanerInner() {
   };
 
   return (
-    <PageShell variant="tool">
+    <PageShell variant="tool" breadcrumbs={DACH_CRUMBS}>
       {/* Sub-Header mit Titel + Watt-KPI */}
       <div className="border-b border-rule bg-bone px-5 py-3">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">

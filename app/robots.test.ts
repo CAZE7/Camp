@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
+import { INDEXNOW_KEY, INDEXNOW_KEY_FILE, INDEXNOW_KEY_PATH } from '@/lib/seo/indexnow';
+import { ROBOTS_ALLOW, ROBOTS_DISALLOW, robotsAllows, robotsExportViolations } from '@/lib/seo/robotsPolicy';
 import { siteUrl } from '@/lib/site';
 
 import robots from './robots';
@@ -8,16 +12,52 @@ describe('robots', () => {
   const rules = robots().rules;
   const first = Array.isArray(rules) ? rules[0] : rules;
 
-  it('erlaubt allen Crawlern das Abrufen der Seite', () => {
+  it('erlaubt Seiten, llms.txt und den IndexNow-Schlüssel und sperrt die RSC-Nutzlast', () => {
     expect(first?.userAgent).toBe('*');
-    expect(first?.allow).toBe('/');
+    expect(first?.allow).toEqual([...ROBOTS_ALLOW]);
+    expect(first?.disallow).toEqual([...ROBOTS_DISALLOW]);
+    expect(first?.allow).toContain('/llms.txt');
+    expect(first?.allow).toContain('/robots.txt');
+    expect(first?.allow).toContain(INDEXNOW_KEY_PATH);
+    expect(first?.allow).not.toContain('/');
   });
 
   it('verweist auf die Sitemap unter demselben Basis-Pfad', () => {
     expect(robots().sitemap).toBe(siteUrl('/sitemap.xml'));
   });
 
-  it('sperrt keine Verzeichnisse aus', () => {
-    expect(first?.disallow).toBeUndefined();
+  it('liefert den IndexNow-Schlüssel unter dem erlaubten Pfad', () => {
+    expect(readFileSync(`public/${INDEXNOW_KEY_FILE}`, 'utf8').trim()).toBe(INDEXNOW_KEY);
+  });
+
+  it('lässt Seiten und Render-Assets zu und sperrt txt-Nutzlast sowie _rsc-Queries', () => {
+    expect(robotsAllows('/camper-elektrik/kabelquerschnitt/')).toBe(true);
+    expect(robotsAllows('/llms.txt')).toBe(true);
+    expect(robotsAllows('/robots.txt')).toBe(true);
+    expect(robotsAllows(INDEXNOW_KEY_PATH)).toBe(true);
+    expect(robotsAllows('/sitemap.xml')).toBe(true);
+    expect(robotsAllows('/_next/static/chunks/app.js')).toBe(true);
+    expect(robotsAllows('/_next/static/chunks/app.css')).toBe(true);
+    expect(robotsAllows('/og/12v-planer.png')).toBe(true);
+    expect(robotsAllows('/index.txt')).toBe(false);
+    expect(robotsAllows('/camper-elektrik/kabelquerschnitt/index.txt')).toBe(false);
+    expect(robotsAllows('/__next._tree.txt')).toBe(false);
+    expect(robotsAllows('/tools/heizung/__next._full.txt')).toBe(false);
+    expect(robotsAllows('/?_rsc=abc')).toBe(false);
+    expect(robotsAllows('/planer/?_rsc')).toBe(false);
+    expect(robotsAllows('/tools/dach/?x=1&_rsc=1')).toBe(false);
+    expect(
+      robotsExportViolations([
+        '/index.txt',
+        '/tools/heizung/index.txt',
+        '/__next._tree.txt',
+        '/llms.txt',
+        '/robots.txt',
+        INDEXNOW_KEY_PATH,
+        '/sitemap.xml',
+        '/index.html',
+        '/_next/static/chunks/main.js',
+      ])
+    ).toEqual([]);
   });
 });

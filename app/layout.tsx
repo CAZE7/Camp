@@ -70,6 +70,7 @@ function siteDescriptionJsonLd() {
         alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
         url: siteUrl('/'),
         inLanguage: 'de-DE',
+        sameAs: ['https://github.com/CAZE7/Camp', 'https://www.reddit.com/user/12V-Planer/'],
         logo: {
           '@type': 'ImageObject',
           url: siteUrl('/og/12v-planer-mark.png'),

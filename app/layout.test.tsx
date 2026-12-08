@@ -111,4 +111,29 @@ describe('RootLayout', () => {
     expect(metadata.openGraph).toBeUndefined();
     expect(metadata.twitter).toBeUndefined();
   });
+
+  it('nennt in der Organisation nur die beiden realen Profile', () => {
+    const element = RootLayout({ children: null }) as React.ReactElement<{ children?: React.ReactNode }>;
+    const htmlChildren = React.Children.toArray(element.props.children);
+    const headElement = htmlChildren.find(
+      (child): child is React.ReactElement<{ children: React.ReactNode }> =>
+        React.isValidElement(child) && child.type === 'head'
+    );
+    const scripts = React.Children.toArray(headElement?.props.children).filter(
+      (
+        child
+      ): child is React.ReactElement<{ type?: string; dangerouslySetInnerHTML?: { __html?: string } }> =>
+        React.isValidElement(child) && child.type === 'script'
+    );
+    const jsonLd = scripts
+      .map((script) => script.props.dangerouslySetInnerHTML?.__html ?? '')
+      .find((source) => source.includes('"@type":"Organization"'));
+    expect(jsonLd).toBeDefined();
+    const graph = JSON.parse(jsonLd!) as { '@graph': Array<{ '@type': string; sameAs?: string[] }> };
+    const organization = graph['@graph'].find((node) => node['@type'] === 'Organization');
+    expect(organization?.sameAs).toEqual([
+      'https://github.com/CAZE7/Camp',
+      'https://www.reddit.com/user/12V-Planer/',
+    ]);
+  });
 });

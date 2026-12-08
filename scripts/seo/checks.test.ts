@@ -195,6 +195,32 @@ describe('checkStructuredData', () => {
     );
   });
 
+  it('lässt sameAs der Organisation zu und sperrt fremde Adressen an anderen Feldern', () => {
+    const html = graph([
+      {
+        '@type': 'Organization',
+        name: '12V-Planer',
+        url: `${ORIGIN}${BASE}/`,
+        sameAs: ['https://github.com/CAZE7/Camp', 'https://www.reddit.com/user/12V-Planer/'],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', html, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).not.toContain('json-ld-adresse');
+
+    const foreignUrl = graph([
+      {
+        '@type': 'Organization',
+        name: '12V-Planer',
+        url: 'https://github.com/CAZE7/Camp',
+        sameAs: ['https://github.com/CAZE7/Camp'],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', foreignUrl, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-adresse');
+  });
+
   it('lässt eine vollständige Beschreibung durch', () => {
     const html = graph([
       { '@type': 'WebSite', '@id': `${ORIGIN}${BASE}/#website`, url: `${ORIGIN}${BASE}/` },

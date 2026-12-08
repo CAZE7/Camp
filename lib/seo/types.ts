@@ -60,11 +60,19 @@ export type StructuredDataType =
  */
 export type RichText = string;
 
+/** Zelle als Text, oder als zusammengezogene Zelle über mehrere Spalten. */
+export type ContentTableCell = string | { text: string; colSpan: number };
+
 /** Tabelle im Inhalt — Kopfzeile plus Zeilen, alle Zellen als Klartext. */
 export type ContentTable = {
   caption?: string;
   head: readonly string[];
-  rows: readonly (readonly string[])[];
+  rows: readonly (readonly ContentTableCell[])[];
+  /**
+   * Fragment-Kennung je Zeile (`40-ampere`). Gleiche Länge wie `rows`.
+   * Wird zur `id` der Zeile, damit Sprungmarken auf den Strom zeigen.
+   */
+  rowIds?: readonly string[];
   note?: RichText;
 };
 
@@ -97,6 +105,8 @@ export type ContentSection = {
   /** Begriffsliste (dl) — für Normen, Einheiten, Chemien. */
   definitions?: readonly { term: string; description: RichText }[];
   table?: ContentTable;
+  /** Sprungmarken direkt über der Tabelle (`#40-ampere`). */
+  anchors?: readonly { id: string; label: string }[];
   formula?: ContentFormula;
   callout?: ContentCallout;
   /** Rechner, der in diesem Abschnitt steht (nur Rechner-Seiten). */

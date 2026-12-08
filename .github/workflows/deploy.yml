@@ -74,6 +74,7 @@ jobs:
       page_count: ${{ steps.size.outputs.pages }}
       asset_list: ${{ steps.size.outputs.asset_list }}
       smoke_asset: ${{ steps.size.outputs.asset }}
+      indexnow_urls: ${{ steps.indexnow.outputs.urls }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -129,6 +130,12 @@ jobs:
           # Canonical bekam und die eigene Domain aus dem Index warf.
           NEXT_PUBLIC_BASE_PATH: ''
         run: npm run build
+
+      - name: Sitemap-URLs für IndexNow
+        id: indexnow
+        # Eine Zeile `urls=<base64>` für den Deploy-Job. Die Sitemap ist die
+        # gerade gebaute, nicht eine später abgerufene Kopie.
+        run: node scripts/seo/pingIndexNow.mjs list ./out/sitemap.xml >> "$GITHUB_OUTPUT"
 
       - name: Jekyll deaktivieren
         run: touch ./out/.nojekyll
@@ -231,6 +238,22 @@ jobs:
             exit 1
           fi
           echo "✔ Asset erreichbar: ${SMOKE_ASSET}"
+
+      - name: Checkout (IndexNow-Skript)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # Läuft nur, wenn Deploy und Smoke-Check grün waren. Der Ping selbst
+      # darf den Deploy nicht kippen: das Skript beendet sich bei nicht-2xx
+      # und bei Netzwerkfehlern mit 0 und loggt die Antwort; continue-on-error
+      # fängt zusätzlich einen Absturz des Schritts ab. Die Schlüsseldatei
+      # bleibt unter public/ ausgeliefert.
+      - name: IndexNow
+        continue-on-error: true
+        env:
+          INDEXNOW_URLS_B64: ${{ needs.build.outputs.indexnow_urls }}
+        run: node scripts/seo/pingIndexNow.mjs ping
 
       - name: Zusammenfassung
         run: |

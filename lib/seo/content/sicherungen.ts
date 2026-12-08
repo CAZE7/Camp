@@ -82,7 +82,7 @@ export const SICHERUNGEN_CONTENT: SeoPageContent = {
           'Leitung mindestens (Modell)',
         ],
         rows: EXAMPLE_FUSE_ROWS,
-        note: 'Die Spalte „Leitung mindestens“ ist nur die Grenze aus der Strombelastbarkeit. Bei längeren Leitungen verlangt der Spannungsfall oft mehr: Der Kühlschrank mit 8 A über 4 m braucht 4 mm², die Sicherung bleibt trotzdem 10 A. Den Querschnitt rechnest du mit dem [Kabelquerschnitt-Rechner](/camper-elektrik/kabelquerschnitt/) nach.',
+        note: 'Die Spalte „Leitung mindestens“ ist nur die Grenze aus der Strombelastbarkeit. Bei längeren Leitungen verlangt der Spannungsfall oft mehr: Der Kühlschrank mit 8 A über 4 m braucht 4 mm², die Sicherung bleibt trotzdem 10 A. Den Querschnitt liest du in der [Kabelquerschnitt-Tabelle 12 V](/camper-elektrik/kabelquerschnitt/) ab.',
       },
     },
     {
@@ -219,7 +219,7 @@ export const SICHERUNGEN_CONTENT: SeoPageContent = {
   ],
   related: [
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
-    { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt berechnen' },
+    { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt-Tabelle 12 V' },
     { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall bei 12 V' },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan zeichnen' },

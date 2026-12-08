@@ -14,7 +14,9 @@
 
 import { maxCurrentForPlanLimit, sizeCable } from '@/lib/cableSizing';
 import {
+  DERATE_FACTOR,
   FUSE_MAP,
+  MAX_MODELED_AMPACITY_A,
   VDE_AMPACITY,
   VDE_SIZES,
   VOLTAGE_DROP_PCT_PLAN_LIMIT,
@@ -45,8 +47,13 @@ const NORM_ROWS = VDE_SIZES.map((size) => [
   `${FUSE_MAP[size] ?? '—'} A`,
 ]);
 
-const AMPERE_CURRENTS = [5, 10, 15, 20, 25, 30, 32, 40, 50, 60, 80, 100] as const;
+const AMPERE_CURRENTS = [10, 15, 20, 25, 32, 40, 50, 63, 80, 100, 150] as const;
 const AMPERE_LENGTHS = [1, 2, 3, 5, 7.5, 10] as const;
+/** Größter Strom, den 70 mm² im Design (Tabelle × 0,7) noch trägt. */
+const MAX_DESIGN_CURRENT_A = MAX_MODELED_AMPACITY_A * DERATE_FACTOR;
+const MAX_DESIGN_CURRENT_LABEL = MAX_DESIGN_CURRENT_A.toLocaleString('de-DE', {
+  maximumFractionDigits: 1,
+});
 
 /**
  * Nur zum Erkennen der mit * markierten Aufschläge. 0,75 / 1 / 95 mm² sind
@@ -64,21 +71,36 @@ const formatCrossSection = (size: number): string =>
  * 95 mm² wird nur als außer-Modell-Größe für die Spannungsfallrechnung gezeigt;
  * bei mehr als 95 mm² wird die Zelle ausdrücklich als nicht ausreichend markiert.
  */
-const AMPERE_ROWS = AMPERE_CURRENTS.map((current) => [
-  `${current} A`,
-  ...AMPERE_LENGTHS.map((length) => {
-    const sizing = sizeCable(current, length);
-    const rawVoltageDropArea = current / maxCurrentForPlanLimit(1, length);
-    const dropOnlySize = VOLTAGE_DROP_ROUNDING_SIZES.find((size) => size >= rawVoltageDropArea);
+const AMPERE_ANCHORS = AMPERE_CURRENTS.map((current) => ({
+  id: `${current}-ampere`,
+  label: `${current} A`,
+}));
+const AMPERE_ROW_IDS = AMPERE_ANCHORS.map((anchor) => anchor.id);
 
-    if (!dropOnlySize) return '—†';
-    if (sizing.exceedsStandardRange) return rawVoltageDropArea <= 95 ? '95‡' : '—†';
+/** Hinweis, wenn der Strom über der modellierten 70-mm²-Reihe liegt. */
+const BEYOND_MODEL_CELL = 'über 70 mm², bitte Fachbetrieb hinzuziehen';
 
-    const chosen = sizing.crossSectionMm2;
-    const upliftMarker = chosen > dropOnlySize ? '*' : '';
-    return `${formatCrossSection(chosen)}${upliftMarker}`;
-  }),
-]);
+const AMPERE_ROWS = AMPERE_CURRENTS.map((current) => {
+  // Die Modellgrenze hängt nur am Strom, nicht an der Länge.
+  if (sizeCable(current, 1).beyondModeledRange) {
+    return [`${current} A`, { text: BEYOND_MODEL_CELL, colSpan: AMPERE_LENGTHS.length }] as const;
+  }
+  return [
+    `${current} A`,
+    ...AMPERE_LENGTHS.map((length) => {
+      const sizing = sizeCable(current, length);
+      const rawVoltageDropArea = current / maxCurrentForPlanLimit(1, length);
+      const dropOnlySize = VOLTAGE_DROP_ROUNDING_SIZES.find((size) => size >= rawVoltageDropArea);
+
+      if (!dropOnlySize) return '—†';
+      if (sizing.exceedsStandardRange) return rawVoltageDropArea <= 95 ? '95‡' : '—†';
+
+      const chosen = sizing.crossSectionMm2;
+      const upliftMarker = chosen > dropOnlySize ? '*' : '';
+      return `${formatCrossSection(chosen)}${upliftMarker}`;
+    }),
+  ];
+});
 
 export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
   path: '/camper-elektrik/kabelquerschnitt/',
@@ -88,28 +110,30 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
   title: 'Kabelquerschnitt-Tabelle 12 V nach Ampere: Rechner & Formel',
   absoluteTitle: true,
   description:
-    'Kabelquerschnitt-Tabelle 12 V nach Ampere: Werte von 5 bis 100 A, Formel und Rechner. Max. 3 % Spannungsfall, dann auf die nächste Normgröße aufrunden.',
+    'Kabelquerschnitt-Tabelle 12 V nach Ampere: Werte von 10 bis 150 A, Formel und Rechner. Max. 3 % Spannungsfall, dann auf die nächste Normgröße aufrunden.',
   h1: 'Kabelquerschnitt-Tabelle 12 V nach Ampere',
   lead: 'Den Kabelquerschnitt für 12 V im Camper berechnest du mit der Formel A = (2 · L · I) / (κ · ΔU). Für 10 A über 5 m einfacher Leitung und 0,36 V zulässigem Spannungsfall (3 % von 12 V) ergibt das mit der Kupferleitfähigkeit κ = 58 m/(Ω·mm²) den Wert A = (2 · 5 · 10) / (58 · 0,36) = 4,79 mm² — aufgerundet auf 6 mm² bleibt der tatsächliche Spannungsfall bei 0,287 V (2,4 %).',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-11',
+  contentRevision: '2026-12',
   sections: [
     {
       id: 'ampere-tabelle',
-      heading: 'Kabelquerschnitt-Tabelle nach Ampere und Leitungslänge',
+      heading: 'Kabelquerschnitt-Tabelle 12 V nach Ampere',
+      anchors: AMPERE_ANCHORS,
       body: [
         'Ob eine geplante oder bereits verlegte Leitung die Grenze einhält, prüfst du im [Spannungsabfall-Rechner für 12 V](/rechner/spannungsabfall-12v/): Strom, einfache Länge und Querschnitt eintragen und den Verlust in Volt und Prozent ablesen.',
         'Plane mit höchstens 3 % Spannungsfall (0,36 V bei 12 V), setze für L die einfache Länge von der Batterie bis zum Verbraucher ein — der Faktor 2 in der Formel berücksichtigt Hin- und Rückleiter — und runde auf die nächste Normgröße auf. Bei empfindlichen Verbrauchern wie einer Kompressor-Kühlbox, einem Funkgerät oder einem Laderegler sind 2 % (0,24 V) die bessere Zielmarke.',
-        'Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, einschließlich 32 A. Bei 12 V entscheidet bei längeren Leitungen oft der Spannungsfall; bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit maßgeblich.',
+        `Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, von 10 A bis 150 A. Bei 12 V entscheidet bei längeren Leitungen oft der Spannungsfall; bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit nach DIN VDE 0298-4 maßgeblich. ${MAX_DESIGN_CURRENT_LABEL} A ist die Grenze des Modells.`,
       ],
       table: {
         caption:
           'Gewählter Kabelquerschnitt in mm² bei 12 V und höchstens 3 % Spannungsfall (0,36 V), gerechnet mit κ = 58 m/(Ω·mm²). L ist die einfache Länge; Hin- und Rückleiter stecken im Faktor 2 der Formel. Aufgerundet auf die nächste Normgröße.',
         head: ['Strom', '1 m', '2 m', '3 m', '5 m', '7,5 m', '10 m'],
         rows: AMPERE_ROWS,
-        note: '* Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt. ‡ 95 mm² liegt außerhalb der modellierten Belastbarkeitsreihe (1,5 bis 70 mm²). † Bei 100 A über 10 m reicht auch 95 mm² nicht: Der Spannungsfall wäre 0,363 V (3,02 %). Dann helfen eine kürzere Strecke, eine aufgeteilte Leitung oder ein 24-V-Bordnetz.',
+        rowIds: AMPERE_ROW_IDS,
+        note: `Ströme über etwa 120 A überschreiten die Design-Grenze von 70 mm² im Planer (${MAX_DESIGN_CURRENT_LABEL} A, Tabellenwert × 0,7). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt. ‡ 95 mm² liegt außerhalb der modellierten Belastbarkeitsreihe (1,5 bis 70 mm²). † Bei 100 A über 10 m reicht auch 95 mm² nicht (0,363 V, 3,02 %).`,
       },
     },
     {

@@ -568,7 +568,11 @@ export function checkStructuredData(
   for (const [index, types] of nodeTypes.entries()) {
     if (types.length === 0) add('fehler', 'json-ld', `Knoten ${index + 1} ohne @type.`);
 
-    for (const value of Object.values(nodes[index]!)) {
+    for (const [key, value] of Object.entries(nodes[index]!)) {
+      // sameAs nennt fremde Profile (GitHub, Reddit). Das sind Identitäten,
+      // keine Seiten, die diese Auslieferung beansprucht. Jede andere URL
+      // bleibt an die eigene Origin gebunden.
+      if (key === 'sameAs' && types.includes('Organization')) continue;
       const visit = (item: unknown): void => {
         if (typeof item === 'string' && /^https?:\/\//i.test(item)) {
           try {
