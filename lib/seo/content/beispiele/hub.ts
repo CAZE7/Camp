@@ -66,7 +66,7 @@ export const BEISPIELE_HUB: SeoPageContent = {
       },
       links: [
         { href: '/camper-elektrik/schaltplan/', label: 'Camper-Schaltplan aufbauen und prüfen' },
-        { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt berechnen' },
+        { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt-Tabelle 12 V' },
         { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen dimensionieren' },
       ],
     },

@@ -236,6 +236,11 @@ export function SeoPage({
 /** Ein Abschnitt: Überschrift, Inhaltsteile in fester Reihenfolge, Verweise. */
 function Section({ section }: { section: ContentSection }) {
   const headingId = `${section.id}-titel`;
+  if (section.table?.rowIds && section.table.rowIds.length !== section.table.rows.length) {
+    throw new Error(
+      `Tabelle „${section.heading}“: ${section.table.rowIds.length} Sprungmarken für ${section.table.rows.length} Zeilen.`
+    );
+  }
 
   return (
     <section id={section.id} aria-labelledby={headingId} className="scroll-mt-20">
@@ -289,6 +294,16 @@ function Section({ section }: { section: ContentSection }) {
         </ol>
       )}
 
+      {section.anchors && section.anchors.length > 0 && (
+        <nav aria-label="Ströme" className="mt-4 flex max-w-3xl flex-wrap gap-x-3 gap-y-1 text-sm">
+          {section.anchors.map((anchor) => (
+            <a key={anchor.id} href={`#${anchor.id}`} className="underline underline-offset-2 hover:text-ink">
+              {anchor.label}
+            </a>
+          ))}
+        </nav>
+      )}
+
       {section.table && (
         <figure className="mt-4 max-w-3xl">
           {section.table.caption && (
@@ -321,15 +336,22 @@ function Section({ section }: { section: ContentSection }) {
                 </tr>
               </thead>
               <tbody className="text-ink-soft">
-                {section.table.rows.map((row, rowIndex) => (
-                  <tr key={rowIndex} className="border-b border-rule last:border-b-0">
-                    {row.map((cell, cellIndex) => (
-                      <td key={cellIndex} className="px-3 py-2 font-mono">
-                        {cell}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+                {section.table.rows.map((row, rowIndex) => {
+                  const rowId = section.table?.rowIds?.[rowIndex];
+                  return (
+                    <tr
+                      key={rowId ?? rowIndex}
+                      id={rowId}
+                      className="scroll-mt-20 border-b border-rule last:border-b-0"
+                    >
+                      {row.map((cell, cellIndex) => (
+                        <td key={cellIndex} className="px-3 py-2 font-mono">
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

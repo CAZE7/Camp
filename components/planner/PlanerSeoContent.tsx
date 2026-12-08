@@ -86,8 +86,15 @@ export function PlanerSeoContent() {
             Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die
             komplette 12V- und 24V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede
             Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle
-            ihre Sicherung, jede Batterie ihre Energiebilanz. Ohne Konto, ohne Installation, ohne Download —
-            der Plan bleibt lokal in deinem Browser.
+            ihre Sicherung, jede Batterie ihre Energiebilanz. Die{' '}
+            <Link
+              href="/camper-elektrik/kabelquerschnitt/"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              Kabelquerschnitt-Tabelle 12 V
+            </Link>{' '}
+            listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der
+            Plan bleibt lokal in deinem Browser.
           </p>
           <ol className="mt-8 grid gap-6 md:grid-cols-3">
             {PLANER_SCHRITTE.map((schritt, index) => (
