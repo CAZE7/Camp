@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 
+import { ROBOTS_ALLOW, ROBOTS_DISALLOW } from '@/lib/seo/robotsPolicy';
 import { siteUrl } from '@/lib/site';
 
 /**
@@ -10,6 +11,10 @@ import { siteUrl } from '@/lib/site';
  *
  * `force-static` erzwingt die Vorabberechnung beim Export; ohne das würde die
  * Route zur Laufzeit erzeugt, die es in einem statischen Export nicht gibt.
+ *
+ * Was gesperrt ist, steht in `lib/seo/robotsPolicy.ts`: Next-RSC-Dateien
+ * (`index.txt`, `__next*.txt`, `*.rsc`) und `?_rsc`/`&_rsc`. Seiten, llms.txt,
+ * der IndexNow-Schlüssel, die Sitemap und die Render-Assets bleiben erlaubt.
  */
 export const dynamic = 'force-static';
 
@@ -18,7 +23,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: '/',
+        allow: [...ROBOTS_ALLOW],
+        disallow: [...ROBOTS_DISALLOW],
       },
     ],
     sitemap: siteUrl('/sitemap.xml'),

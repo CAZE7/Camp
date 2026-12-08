@@ -20,6 +20,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
+import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
   indexablePages,
@@ -103,6 +104,20 @@ const WOERTER_MINDESTBESTAND = 300;
 const OUT = 'out';
 
 const BASE = SITE_BASE_PATH ? `${SITE_ORIGIN}${SITE_BASE_PATH}` : SITE_ORIGIN;
+
+/** URL-Pfade aller Dateien im Export, z. B. `/index.txt`, `/_next/static/a.js`. */
+function listExportPaths(dir: string): string[] {
+  const paths: string[] = [];
+  const walk = (current: string) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) paths.push(`/${relative(dir, full).split(sep).join('/')}`);
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return paths.sort();
+}
 
 /** Seitenadresse einer Export-Datei (`out/a/index.html` → `/a/`). */
 function pagePathOf(file: string): string {
@@ -402,6 +417,20 @@ function main(): void {
         message: 'robots.txt verweist nicht auf die Sitemap unter dem Basis-Pfad.',
       });
     }
+    const exportPaths = listExportPaths(OUT);
+    const robotViolations = robotsExportViolations(exportPaths);
+    for (const violation of robotViolations) {
+      findings.push({
+        severity: 'fehler',
+        file: join(OUT, 'robots.txt'),
+        rule: 'robots-nutzlast',
+        message: violation.message,
+      });
+    }
+    const textFiles = exportPaths.filter((path) => path.endsWith('.txt'));
+    process.stdout.write(
+      `robots: ${textFiles.length} Textdateien im Export, ${robotViolations.length} Regelverstöße.\n`
+    );
   }
 
   if (!existsSync(join(OUT, '.nojekyll'))) {
