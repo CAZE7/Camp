@@ -21,7 +21,7 @@ describe('geprüfte Modellbeispiele in SEO-Inhalten', () => {
       ['63 A', '25*', '25*', '25', '35', '50', '70'],
       ['80 A', '50*', '50*', '50*', '50', '70', '95‡'],
       ['100 A', '70*', '70*', '70*', '70*', '95‡', '—†'],
-      ['150 A', '—†', '—†', '—†', '—†', '—†', '—†'],
+      ['150 A', { text: 'über 70 mm², bitte Fachbetrieb hinzuziehen', colSpan: 6 }],
     ]);
     expect(table?.rowIds).toContain('40-ampere');
     expect(table?.rowIds).toContain('150-ampere');
@@ -34,6 +34,7 @@ describe('geprüfte Modellbeispiele in SEO-Inhalten', () => {
     expect(table?.rows.find((row) => row[0] === '80 A')?.[6]).toBe('95‡');
     expect(table?.rows.find((row) => row[0] === '100 A')?.[5]).toBe('95‡');
     expect(table?.note).toContain('Bei 100 A über 10 m reicht auch 95 mm² nicht');
+    expect(table?.note).toContain('Ströme über etwa 120 A überschreiten die Design-Grenze von 70 mm²');
   });
 
   it('hält Sicherungsbeispiele an den Modell-Normwerten fest', () => {

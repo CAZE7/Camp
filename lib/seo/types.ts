@@ -60,11 +60,14 @@ export type StructuredDataType =
  */
 export type RichText = string;
 
+/** Zelle als Text, oder als zusammengezogene Zelle über mehrere Spalten. */
+export type ContentTableCell = string | { text: string; colSpan: number };
+
 /** Tabelle im Inhalt — Kopfzeile plus Zeilen, alle Zellen als Klartext. */
 export type ContentTable = {
   caption?: string;
   head: readonly string[];
-  rows: readonly (readonly string[])[];
+  rows: readonly (readonly ContentTableCell[])[];
   /**
    * Fragment-Kennung je Zeile (`40-ampere`). Gleiche Länge wie `rows`.
    * Wird zur `id` der Zeile, damit Sprungmarken auf den Strom zeigen.

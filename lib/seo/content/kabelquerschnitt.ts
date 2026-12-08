@@ -77,24 +77,30 @@ const AMPERE_ANCHORS = AMPERE_CURRENTS.map((current) => ({
 }));
 const AMPERE_ROW_IDS = AMPERE_ANCHORS.map((anchor) => anchor.id);
 
-const AMPERE_ROWS = AMPERE_CURRENTS.map((current) => [
-  `${current} A`,
-  ...AMPERE_LENGTHS.map((length) => {
-    const sizing = sizeCable(current, length);
-    const rawVoltageDropArea = current / maxCurrentForPlanLimit(1, length);
-    const dropOnlySize = VOLTAGE_DROP_ROUNDING_SIZES.find((size) => size >= rawVoltageDropArea);
+/** Hinweis, wenn der Strom über der modellierten 70-mm²-Reihe liegt. */
+const BEYOND_MODEL_CELL = 'über 70 mm², bitte Fachbetrieb hinzuziehen';
 
-    // Über der Design-Belastbarkeit gibt es keine Querschnittsempfehlung —
-    // auch dann nicht, wenn der reine Spannungsfall noch in 95 mm² passen würde.
-    if (sizing.beyondModeledRange) return '—†';
-    if (!dropOnlySize) return '—†';
-    if (sizing.exceedsStandardRange) return rawVoltageDropArea <= 95 ? '95‡' : '—†';
+const AMPERE_ROWS = AMPERE_CURRENTS.map((current) => {
+  // Die Modellgrenze hängt nur am Strom, nicht an der Länge.
+  if (sizeCable(current, 1).beyondModeledRange) {
+    return [`${current} A`, { text: BEYOND_MODEL_CELL, colSpan: AMPERE_LENGTHS.length }] as const;
+  }
+  return [
+    `${current} A`,
+    ...AMPERE_LENGTHS.map((length) => {
+      const sizing = sizeCable(current, length);
+      const rawVoltageDropArea = current / maxCurrentForPlanLimit(1, length);
+      const dropOnlySize = VOLTAGE_DROP_ROUNDING_SIZES.find((size) => size >= rawVoltageDropArea);
 
-    const chosen = sizing.crossSectionMm2;
-    const upliftMarker = chosen > dropOnlySize ? '*' : '';
-    return `${formatCrossSection(chosen)}${upliftMarker}`;
-  }),
-]);
+      if (!dropOnlySize) return '—†';
+      if (sizing.exceedsStandardRange) return rawVoltageDropArea <= 95 ? '95‡' : '—†';
+
+      const chosen = sizing.crossSectionMm2;
+      const upliftMarker = chosen > dropOnlySize ? '*' : '';
+      return `${formatCrossSection(chosen)}${upliftMarker}`;
+    }),
+  ];
+});
 
 export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
   path: '/camper-elektrik/kabelquerschnitt/',
@@ -127,7 +133,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
         head: ['Strom', '1 m', '2 m', '3 m', '5 m', '7,5 m', '10 m'],
         rows: AMPERE_ROWS,
         rowIds: AMPERE_ROW_IDS,
-        note: `* Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt. ‡ 95 mm² liegt außerhalb der modellierten Belastbarkeitsreihe (1,5 bis 70 mm²). † Keine Empfehlung: Bei 100 A über 10 m reicht auch 95 mm² nicht (0,363 V, 3,02 %). 150 A liegt auf jeder Länge über der Design-Belastbarkeit von 70 mm² (${MAX_DESIGN_CURRENT_LABEL} A, Tabellenwert × 0,7). Dann helfen eine kürzere Strecke, eine aufgeteilte Leitung oder ein 24-V-Bordnetz.`,
+        note: `Ströme über etwa 120 A überschreiten die Design-Grenze von 70 mm² im Planer (${MAX_DESIGN_CURRENT_LABEL} A, Tabellenwert × 0,7). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt. ‡ 95 mm² liegt außerhalb der modellierten Belastbarkeitsreihe (1,5 bis 70 mm²). † Bei 100 A über 10 m reicht auch 95 mm² nicht (0,363 V, 3,02 %).`,
       },
     },
     {

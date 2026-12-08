@@ -23,9 +23,12 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
     const kasten = bauteilTabelle('kastenwagen');
     expect(kasten.rows[0]?.[0]).toBe('Bordbatterie');
     expect(kasten.rows.find((row) => row[0] === 'Sicherungskasten')?.[1]).toBe('40 A Class T');
-    expect(leitungsTabelle('kastenwagen').rows.find((row) => row[0]?.includes('Wechselrichter +'))?.[3]).toBe(
-      '60 A Class T'
-    );
+    expect(
+      leitungsTabelle('kastenwagen').rows.find((row) => {
+        const label = row[0];
+        return typeof label === 'string' && label.includes('Wechselrichter +');
+      })?.[3]
+    ).toBe('60 A Class T');
 
     const autark = leitungsTabelle('autark');
     expect(autark.rows.find((row) => row[0] === 'Landstrom → Wechselrichter')?.[3]).toBe(

@@ -344,11 +344,19 @@ function Section({ section }: { section: ContentSection }) {
                       id={rowId}
                       className="scroll-mt-20 border-b border-rule last:border-b-0"
                     >
-                      {row.map((cell, cellIndex) => (
-                        <td key={cellIndex} className="px-3 py-2 font-mono">
-                          {cell}
-                        </td>
-                      ))}
+                      {row.map((cell, cellIndex) => {
+                        const text = typeof cell === 'string' ? cell : cell.text;
+                        const colSpan = typeof cell === 'string' ? undefined : cell.colSpan;
+                        return (
+                          <td
+                            key={cellIndex}
+                            colSpan={colSpan}
+                            className={colSpan ? 'px-3 py-2 text-ink' : 'px-3 py-2 font-mono'}
+                          >
+                            {text}
+                          </td>
+                        );
+                      })}
                     </tr>
                   );
                 })}
