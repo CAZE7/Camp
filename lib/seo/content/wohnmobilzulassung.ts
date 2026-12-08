@@ -87,9 +87,9 @@ export const WOHNMOBILZULASSUNG_CONTENT: SeoPageContent = {
           description: 'Vom Aufbau des Plans bis zur Stückliste.',
         },
         {
-          href: '/planer/',
-          label: '12V-Planer öffnen',
-          description: 'Schaltplan mit Querschnitt, Sicherung und Stückliste automatisch.',
+          href: '/planer/#tuv-plan',
+          label: '12 V und 230 V im Plan für den Prüfer',
+          description: 'Landstrom, Wechselrichter, Stückliste und Druckbericht aus demselben Plan.',
         },
       ],
     },

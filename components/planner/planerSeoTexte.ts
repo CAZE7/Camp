@@ -42,6 +42,28 @@ export const PLANER_SCHRITTE: readonly { titel: string; text: string }[] = [
  * Funktion, die der Planer tatsächlich hat (Katalog, `lib/electrical.ts`,
  * `lib/autoWire.ts`, Stückliste) — kein Versprechen ohne Code dahinter.
  */
+/**
+ * Abschnitt zur Dokumentation für den Prüfer. Kein FAQ-Eintrag: Neue Fragen
+ * würden sonst als `FAQPage` mit ausgeliefert. Nur Funktionen, die der Planer
+ * wirklich hat (`exportPlanImage`, `printReport`, Landstrom, Wechselrichter).
+ */
+export const PLANER_PRUEFUNG = {
+  id: 'tuv-plan',
+  heading: '12 V und 230 V im Plan: Unterlagen für den Prüfer',
+  paragraphs: [
+    'Du zeichnest die 12-V-Anlage und die 230-V-Seite im selben Plan. Landstrom, Wechselrichter und 230-V-Verbraucher sind eigene Bauteile. Am Landstrom steht, ob ein FI mit 30 mA vorhanden ist. Am Wechselrichter trägst du denselben FI am 230-V-Ausgang ein und, wenn du ihn kennst, den Fehlerstromtyp.',
+    'Querschnitt und Sicherung jeder 12-V-Leitung kommen aus dem Modell: Strombelastbarkeit nach DIN VDE 0298-4 mit dem Faktor 0,7 und Spannungsfall mit 3 % der Nennspannung. Die Stückliste nennt Bauteile, Querschnitte, Sicherungen und die 230-V-Mantelleitung.',
+    'Den Druckbericht öffnest du aus der Stückliste. Er enthält den Schaltplan ohne das Foren-Wasserzeichen, die Stückliste und die Prüfbefunde. Im Druckdialog des Browsers speicherst du ihn als PDF. „Plan als Bild exportieren“ schreibt ein PNG mit dem Hinweis „Erstellt mit 12v-planer.de“. Einen SVG-Export gibt es nicht.',
+    'Die 230-V-Anlage nach DIN VDE 0100-721 führt und nimmt eine Elektrofachkraft ab. Der Planer ist Planung und Dokumentation. Er ersetzt diese Abnahme nicht.',
+  ],
+  points: [
+    'Landstrom: Anschlusswert in Ampere, Netzform und FI 30 mA, ja oder nein.',
+    'Wechselrichter: Dauerleistung und FI am 230-V-Ausgang.',
+    '230-V-Leitung: Leitungsschutzschalter oder FI/LS, wenn du sie im Plan angibst. Was fehlt, bleibt im Prüfbericht offen.',
+    '12 V: Querschnitt und Sicherung aus demselben Modell wie die Kabelquerschnitt-Tabelle.',
+  ],
+} as const;
+
 export const PLANER_FUNKTIONEN: readonly string[] = [
   '12V- und 24V-Schaltplan online zeichnen — kostenlos und ohne Anmeldung',
   'Kabelquerschnitt berechnen aus Spannungsabfall und Strombelastbarkeit (DIN VDE 0298-4)',

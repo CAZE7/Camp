@@ -5,7 +5,7 @@ import { RechnerLeiste } from '@/components/seo/RechnerLeiste';
 import { RichText } from '@/components/seo/RichText';
 import { pageByPath } from '@/lib/seo/inventory';
 
-import { PLANER_FAQ, PLANER_FUNKTIONEN, PLANER_SCHRITTE } from './planerSeoTexte';
+import { PLANER_FAQ, PLANER_FUNKTIONEN, PLANER_PRUEFUNG, PLANER_SCHRITTE } from './planerSeoTexte';
 import { PLANNER_TEMPLATES } from './templates';
 
 /**
@@ -105,6 +105,31 @@ export function PlanerSeoContent() {
               </li>
             ))}
           </ol>
+        </section>
+
+        <section id={PLANER_PRUEFUNG.id} aria-labelledby="planer-tuv-titel">
+          <h2 id="planer-tuv-titel" className="font-display text-2xl font-semibold tracking-tight">
+            {PLANER_PRUEFUNG.heading}
+          </h2>
+          <div className="mt-3 max-w-3xl space-y-3 leading-relaxed text-muted-foreground">
+            {PLANER_PRUEFUNG.paragraphs.map((paragraph) => (
+              <p key={paragraph}>{paragraph}</p>
+            ))}
+          </div>
+          <ul className="mt-4 max-w-3xl list-disc space-y-2 pl-5 text-sm leading-relaxed">
+            {PLANER_PRUEFUNG.points.map((point) => (
+              <li key={point}>{point}</li>
+            ))}
+          </ul>
+          <p className="mt-4 text-sm leading-relaxed">
+            <Link href="/wohnmobilzulassung/" className="font-medium underline underline-offset-2">
+              Wohnmobilzulassung
+            </Link>
+            <span className="text-muted-foreground">
+              {' '}
+              — welche Unterlagen eine Prüfstelle sonst noch sehen will.
+            </span>
+          </p>
         </section>
 
         <section aria-labelledby="planer-funktionen-titel">
