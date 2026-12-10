@@ -96,7 +96,14 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
             className="text-xs text-muted-foreground tabular-nums"
             title="So viele Bauteile stehen im Katalog zur Auswahl — nicht die Anzahl im Plan"
           >
-            {isSearching ? `${resultCount} Treffer` : `${activeComponents.length} im Katalog`}
+            {/* Die Zahl muss die Liste zählen, die darunter steht. Vorher
+                standen hier nur die Bauteile („14 im Katalog“), während die
+                Liste zusätzlich zehn Geräte-Vorlagen zeigte — 24 Zeilen unter
+                einer 14. Das ist keine Kleinigkeit: Der Zähler ist die
+                einzige Aussage darüber, ob man alles sieht. */}
+            {isSearching
+              ? `${resultCount} Treffer`
+              : `${activeComponents.length + filteredDevices.length} im Katalog`}
           </span>
           {onCloseMobile && (
             <button

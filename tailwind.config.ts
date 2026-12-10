@@ -44,8 +44,25 @@ const config: Config = {
           panel: 'rgb(var(--surface-panel-rgb) / <alpha-value>)',
           raised: 'rgb(var(--surface-raised-rgb) / <alpha-value>)',
           hover: 'rgb(var(--surface-hover-rgb) / <alpha-value>)',
+          sheet: 'rgb(var(--surface-sheet-rgb) / <alpha-value>)',
         },
         'rule-strong': 'rgb(var(--rule-strong-rgb) / <alpha-value>)',
+        'sheet-rule': 'rgb(var(--sheet-rule-rgb) / <alpha-value>)',
+        // Chrome (Designkonzept 2026-12): dunkle Menü-/Werkzeugleiste. Die
+        // eigene Skala hält Text, Symbol und Status auf der dunklen Fläche
+        // gemessen — die Seiten-Tokens gelten dort nicht.
+        chrome: {
+          DEFAULT: 'rgb(var(--chrome-surface-rgb) / <alpha-value>)',
+          deep: 'rgb(var(--chrome-surface-deep-rgb) / <alpha-value>)',
+          rule: 'rgb(var(--chrome-rule-rgb) / <alpha-value>)',
+          'text-high': 'rgb(var(--chrome-text-high-rgb) / <alpha-value>)',
+          'text-med': 'rgb(var(--chrome-text-med-rgb) / <alpha-value>)',
+          'text-low': 'rgb(var(--chrome-text-low-rgb) / <alpha-value>)',
+          accent: 'rgb(var(--chrome-accent-rgb) / <alpha-value>)',
+          ok: 'rgb(var(--chrome-ok-rgb) / <alpha-value>)',
+          warn: 'rgb(var(--chrome-warn-rgb) / <alpha-value>)',
+          error: 'rgb(var(--chrome-error-rgb) / <alpha-value>)',
+        },
         // Kante von Feldern und Sekundärknöpfen: ≥ 3:1 zur Fläche (WCAG
         // 1.4.11). --rule bleibt reiner Trenner und wird nie Bedienkante.
         control: {

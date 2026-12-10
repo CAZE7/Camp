@@ -33,13 +33,13 @@
     --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
     --font-heading: var(--font-display);
 
-    /* 1 · Surface-Skala — kühle, neutrale CAD-Flächen */
-    --surface-canvas: #eceef0; /* Seiten- und Zeichenflächengrund */
-    --surface-panel: #f9fafb; /* Panels, Karten, Bauteile */
+    /* 1 · Surface-Skala — kühle, neutrale CAD-Flächen (Designkonzept 2026-12) */
+    --surface-canvas: #e4e8ea; /* Seiten- und Zeichenflächengrund */
+    --surface-panel: #f4f6f7; /* Panels: Palette, Inspector, Statuszeile */
     --surface-raised: #ffffff; /* raised: Popover, Inputs, Hover-Karten */
     /* Editorial-Startseite: warmes Papier + der Signalton der gelieferten
        Magazinreferenz. Die Ingenieurs-App behält --oxide als Hauptakzent. */
-    --surface-hover: #e7eaed; /* Hover/Active auf Panel */
+    --surface-hover: #e2e7ea; /* Hover/Active auf Panel */
 
     /* Flächenrollen — zwei getrennte Rollen, auch wenn sie in hell denselben
        Grund haben: außen die Seite mit Chrome und Panels, innen die technische
@@ -48,9 +48,32 @@
     --surface-page: var(--surface-canvas);
     --surface-drawing: var(--surface-canvas);
 
+    /* Zeichenblatt (2026-12): Der Canvas ist die hellste Fläche der Anwendung
+       — heller als Palette und Inspector. Das Blatt ist das Produkt, die
+       Leisten treten zurück. --sheet-rule ist das Raster auf diesem Blatt und
+       damit bewusst kräftiger als --rule (1,5:1 statt 1,3:1), aber weiterhin
+       dekorativ: gelesen wird der Plan, nicht das Papier. */
+    --surface-sheet: #f8fafb;
+    --sheet-rule: #d7dcdf;
+
+    /* Chrome (2026-12): dunkles Graphit für Menü- und Werkzeugleiste. Die
+       Leisten sind die einzige dunkle Fläche der hellen Anwendung; ihre Werte
+       stehen als eigene Skala hier, damit Text, Symbole und Statusfarben
+       darauf gemessen sind (≥ 4,5:1 Text, ≥ 3:1 Grafik). */
+    --chrome-surface: #23272b;
+    --chrome-surface-deep: #1b1f23; /* Menü-Dropdown, Fokus-Moment */
+    --chrome-rule: #3a4046; /* 1-px-Teiler in der Leiste */
+    --chrome-text-high: #f2f4f5;
+    --chrome-text-med: #b3bbc1;
+    --chrome-text-low: #8f979e;
+    --chrome-accent: #e09165; /* Oxid auf Graphit */
+    --chrome-ok: #79cf9f;
+    --chrome-warn: #e3b464;
+    --chrome-error: #ff8d82;
+
     /* Linien — das 1-px-Raster */
-    --rule: #d3d7db;
-    --rule-strong: #b4bac1;
+    --rule: #d2d7db;
+    --rule-strong: #b0b7bd;
 
     /* Der eine Akzent */
     --oxide: #a34a24;
@@ -145,8 +168,8 @@
     /* --- Planer: Semantische Leitungs- & Warn-Kodierung ---
        Zentral definiert, damit Canvas-Kanten, Rohre und Warnungen
        überall dieselbe Farbsprache nutzen (keine Inline-Hexwerte). */
-    --canvas-bg: var(--surface-drawing);
-    --canvas-grid: #a8aeb5;
+    --canvas-bg: var(--surface-sheet);
+    --canvas-grid: var(--sheet-rule);
     --canvas-dim: 0.32;
     --canvas-domain-dim: 0.18;
     --canvas-minimap-mask: rgba(22, 24, 26, 0.14);
@@ -192,12 +215,24 @@
        tailwind.config.ts referenzierte Farbtoken hat daher einen
        *-rgb-Zwilling; lib/designTokens.test.ts bewacht, dass beide in
        hell UND dunkel identische Farbe ergeben. */
-    --surface-canvas-rgb: 236 238 240;
-    --surface-panel-rgb: 249 250 251;
+    --surface-canvas-rgb: 228 232 234;
+    --surface-panel-rgb: 244 246 247;
     --surface-raised-rgb: 255 255 255;
-    --surface-hover-rgb: 231 234 237;
-    --rule-rgb: 211 215 219;
-    --rule-strong-rgb: 180 186 193;
+    --surface-hover-rgb: 226 231 234;
+    --rule-rgb: 210 215 219;
+    --rule-strong-rgb: 176 183 189;
+    --surface-sheet-rgb: 248 250 251;
+    --sheet-rule-rgb: 215 220 223;
+    --chrome-surface-rgb: 35 39 43;
+    --chrome-surface-deep-rgb: 27 31 35;
+    --chrome-rule-rgb: 58 64 70;
+    --chrome-text-high-rgb: 242 244 245;
+    --chrome-text-med-rgb: 179 187 193;
+    --chrome-text-low-rgb: 143 151 158;
+    --chrome-accent-rgb: 224 145 101;
+    --chrome-ok-rgb: 121 207 159;
+    --chrome-warn-rgb: 227 180 100;
+    --chrome-error-rgb: 255 141 130;
     --control-border-rgb: var(--text-low-rgb);
     --oxide-rgb: 163 74 36;
     --text-high-rgb: 22 24 26;
@@ -281,6 +316,24 @@
     --surface-page: var(--surface-canvas);
     --surface-drawing: var(--de-surface-0);
 
+    /* Zeichenblatt (2026-12): in dunkel bleibt das Blatt die tiefste Fläche —
+       die Hierarchie dreht sich nicht um, nur die Helligkeit. */
+    --surface-sheet: #0e1114;
+    --sheet-rule: #1f262e;
+
+    /* Chrome (2026-12): in dunkel liegt die Leiste *auf* der Seite, nicht
+       darunter — deshalb die tiefere Fläche und die hellere Tinte. */
+    --chrome-surface: #121518;
+    --chrome-surface-deep: #0c0e10;
+    --chrome-rule: #2a3035;
+    --chrome-text-high: #e8ebee;
+    --chrome-text-med: #a6adb3;
+    --chrome-text-low: #8b939a;
+    --chrome-accent: #e8a074;
+    --chrome-ok: #6fcf97;
+    --chrome-warn: #e5b45b;
+    --chrome-error: #ff7a7a;
+
     /* Linien */
     --rule: #2c3136;
     --rule-strong: #3d434a;
@@ -340,8 +393,8 @@
        Grund heller, damit sie ≥ 3:1 (grafisches Objekt) zur Fläche halten.
        Werte = gemessen gerendert (03.11.2026); die überholten Duplikate
        (#f87171, #cbd5e1, #7aa2f7, #fbbf24, #3d434a) sind entfernt. */
-    --canvas-bg: var(--surface-drawing);
-    --canvas-grid: #1f262e;
+    --canvas-bg: var(--surface-sheet);
+    --canvas-grid: var(--sheet-rule);
     --canvas-dim: 0.5;
     --canvas-domain-dim: 0.3;
     --canvas-minimap-mask: rgba(0, 0, 0, 0.55);
@@ -374,6 +427,18 @@
     --surface-hover-rgb: 35 40 45;
     --rule-rgb: 44 49 54;
     --rule-strong-rgb: 61 67 74;
+    --surface-sheet-rgb: 14 17 20;
+    --sheet-rule-rgb: 31 38 46;
+    --chrome-surface-rgb: 18 21 24;
+    --chrome-surface-deep-rgb: 12 14 16;
+    --chrome-rule-rgb: 42 48 53;
+    --chrome-text-high-rgb: 232 235 238;
+    --chrome-text-med-rgb: 166 173 179;
+    --chrome-text-low-rgb: 139 147 154;
+    --chrome-accent-rgb: 232 160 116;
+    --chrome-ok-rgb: 111 207 151;
+    --chrome-warn-rgb: 229 180 91;
+    --chrome-error-rgb: 255 122 122;
     --control-border-rgb: var(--text-low-rgb);
     --oxide-rgb: 226 136 95;
     --text-high-rgb: 232 235 238;
@@ -794,19 +859,19 @@
      Setzen die Karten-Hintergrundvariable; .node-card konsumiert sie.
      So bleiben Tint und Kartenrahmen eine Ebene, hell wie dunkel. */
   .tint-fresh {
-    --node-card-bg: color-mix(in srgb, var(--pipe-fresh) 16%, var(--surface-panel));
+    --node-card-bg: color-mix(in srgb, var(--pipe-fresh) 12%, var(--surface-raised));
   }
   .tint-gray-water {
-    --node-card-bg: color-mix(in srgb, var(--pipe-gray) 16%, var(--surface-panel));
+    --node-card-bg: color-mix(in srgb, var(--pipe-gray) 12%, var(--surface-raised));
   }
   .tint-pump {
-    --node-card-bg: color-mix(in srgb, var(--pipe-fresh) 26%, var(--surface-panel));
+    --node-card-bg: color-mix(in srgb, var(--pipe-fresh) 20%, var(--surface-raised));
   }
   .tint-acc {
-    --node-card-bg: color-mix(in srgb, var(--wire-ac) 14%, var(--surface-panel));
+    --node-card-bg: color-mix(in srgb, var(--wire-ac) 10%, var(--surface-raised));
   }
   .tint-filter {
-    --node-card-bg: color-mix(in srgb, var(--ok) 14%, var(--surface-panel));
+    --node-card-bg: color-mix(in srgb, var(--ok) 10%, var(--surface-raised));
   }
 
   /* --- D-4: Node-Card im CAD-Stil --------------------------------------
@@ -818,7 +883,7 @@
     position: relative;
     border: 1px solid var(--rule-strong);
     border-radius: 4px;
-    background: var(--node-card-bg, var(--surface-panel));
+    background: var(--node-card-bg, var(--surface-raised));
     color: var(--text-high);
     transition:
       border-color 150ms ease,
@@ -1034,31 +1099,31 @@
   /* D-4: Domain-Tints über Signaltokens gemischt — hell und dunkel korrekt. */
   .node-symbol--dc {
     --node-symbol-color: var(--wire-dc);
-    --node-symbol-bg: color-mix(in srgb, var(--wire-dc) 10%, var(--surface-panel));
+    --node-symbol-bg: color-mix(in srgb, var(--wire-dc) 8%, var(--surface-raised));
   }
   .node-symbol--ac {
     --node-symbol-color: var(--wire-ac);
-    --node-symbol-bg: color-mix(in srgb, var(--wire-ac) 10%, var(--surface-panel));
+    --node-symbol-bg: color-mix(in srgb, var(--wire-ac) 8%, var(--surface-raised));
   }
   .node-symbol--solar {
     --node-symbol-color: var(--wire-solar);
-    --node-symbol-bg: color-mix(in srgb, var(--wire-solar) 12%, var(--surface-panel));
+    --node-symbol-bg: color-mix(in srgb, var(--wire-solar) 10%, var(--surface-raised));
   }
   .node-symbol--load {
     --node-symbol-color: var(--ok);
-    --node-symbol-bg: color-mix(in srgb, var(--ok) 10%, var(--surface-panel));
+    --node-symbol-bg: color-mix(in srgb, var(--ok) 8%, var(--surface-raised));
   }
   .node-symbol--protect {
     --node-symbol-color: var(--wire-dc);
-    --node-symbol-bg: color-mix(in srgb, var(--wire-dc) 10%, var(--surface-panel));
+    --node-symbol-bg: color-mix(in srgb, var(--wire-dc) 8%, var(--surface-raised));
   }
   .node-symbol--ground {
     --node-symbol-color: var(--text-low);
-    --node-symbol-bg: color-mix(in srgb, var(--text-low) 10%, var(--surface-panel));
+    --node-symbol-bg: color-mix(in srgb, var(--text-low) 8%, var(--surface-raised));
   }
   .node-symbol--measure {
     --node-symbol-color: var(--wire-ac);
-    --node-symbol-bg: color-mix(in srgb, var(--wire-ac) 8%, var(--surface-panel));
+    --node-symbol-bg: color-mix(in srgb, var(--wire-ac) 6%, var(--surface-raised));
   }
   .node-drag-handle:active {
     cursor: grabbing;
@@ -1698,8 +1763,16 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
 }
 
 /* --- 1. Menüleiste -------------------------------------------------------
-   Klassische Anwendungsmenüs. Zurückhaltend: Textlinks, keine Kacheln,
-   Auswahl beim Öffnen markiert. */
+   Designkonzept 2026-12: Die Kopfzeile ist die einzige dunkle Fläche der
+   hellen Anwendung. Sie trägt die Marke, das offene Projekt, die Menüs und
+   den Planumfang — zurückhaltend in Typografie und Linien, nicht in Fläche:
+   Der Kontrast zwischen Graphit-Leiste und hellem Zeichenblatt ist die
+   Hierarchie der Anwendung.
+
+   `.cad-chrome` (Werkzeugleiste, siehe unten) teilt dieselbe Skala. Alle
+   Farben der Leisten kommen aus den `--chrome-*`-Tokens; die Seiten-Tokens
+   gelten hier nicht. Die Dropdowns sind bewusst wieder hell (`--surface-raised`)
+   — Lesbarkeit des Menüs schlägt Zugehörigkeit zur Leiste. */
 .cad-menubar {
   position: relative;
   z-index: var(--z-chrome);
@@ -1708,8 +1781,9 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
   align-items: stretch;
   min-height: 45px;
   height: var(--cad-menubar-h);
-  border-bottom: 1px solid var(--rule);
-  background: var(--surface-panel);
+  border-bottom: 1px solid var(--chrome-rule);
+  background: var(--chrome-surface);
+  color: var(--chrome-text-high);
   font-size: 0.8125rem;
   user-select: none;
 }
@@ -1719,10 +1793,10 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
   align-items: center;
   gap: 0.5rem;
   padding-inline: 0.75rem;
-  border-right: 1px solid var(--rule);
+  border-right: 1px solid var(--chrome-rule);
   font-weight: 600;
   letter-spacing: -0.01em;
-  color: var(--text-high);
+  color: var(--chrome-text-high);
   white-space: nowrap;
 }
 /* Die Wortmarke ist der Ausgang der Anwendung (Route `/planer/` ohne
@@ -1736,20 +1810,27 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
+  color: var(--chrome-text-high);
+  letter-spacing: -0.01em;
 }
 .cad-menubar__home:hover,
 .cad-menubar__home:focus-visible {
+  color: var(--chrome-text-high);
   text-decoration: underline;
-  text-underline-offset: 0.25em;
+  text-decoration-color: var(--chrome-accent);
+  text-underline-offset: 0.3em;
 }
+/* Projektname als Dateiname: zweite, leisere Zeile neben der Marke. Die
+   Trennlinie davor ist der einzige „Schmuck“ der Kopfzeile — sie markiert den
+   Übergang von Marke zu Dokument. */
 .cad-menubar__project {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: 0.5rem;
   padding-inline: 0.75rem;
-  border-right: 1px solid var(--rule);
-  color: var(--text-med);
+  border-right: 1px solid var(--chrome-rule);
+  color: var(--chrome-text-med);
   white-space: nowrap;
 }
 .cad-menubar__project-name {
@@ -1759,7 +1840,8 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
   font-family: var(--font-sans);
   font-size: 0.75rem;
   font-weight: 500;
-  color: var(--text-high);
+  letter-spacing: 0.01em;
+  color: var(--chrome-text-high);
 }
 .cad-menubar__menus {
   display: flex;
@@ -1779,27 +1861,31 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
   min-width: 44px;
   min-height: 44px;
   align-items: center;
-  padding-inline: 0.625rem;
+  padding-inline: 0.6875rem;
   border: 0;
   background: transparent;
-  color: var(--text-med);
+  color: var(--chrome-text-med);
   font-size: 0.8125rem;
+  letter-spacing: 0.005em;
   cursor: pointer;
 }
+/* Hover hellt die Schrift, nicht die Fläche: In einer 48-px-Leiste mit sechs
+   Menüs wirken Flächen-Hover wie sechs Schaltflächen. Die Fläche kommt erst
+   mit dem offenen Menü und bleibt dann auch (Offen ≠ Hover, Nachtest 14). */
 .cad-menubar__item:hover {
-  background: var(--surface-hover);
-  color: var(--text-high);
+  background: transparent;
+  color: var(--chrome-text-high);
 }
 /* Nachtest Bug 14: „Offen“ sah exakt wie „Hover“ aus — man erkannte nicht,
    welches Menü geöffnet ist. Offen bekommt Fläche + Akzentlinie unten. */
 .cad-menubar__item[data-open='true'] {
-  background: var(--surface-raised);
-  color: var(--text-high);
-  box-shadow: inset 0 -2px 0 var(--accent-line);
+  background: var(--chrome-surface-deep);
+  color: var(--chrome-text-high);
+  box-shadow: inset 0 -2px 0 var(--chrome-accent);
 }
 .cad-menubar__item:focus-visible {
-  outline: 2px solid var(--accent-line);
-  outline-offset: -2px;
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: -3px;
 }
 .cad-menubar__status {
   display: flex;
@@ -1808,10 +1894,21 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
   gap: 0.5rem;
   margin-left: auto;
   padding-inline: 0.75rem;
-  color: var(--text-med);
+  border-left: 1px solid var(--chrome-rule);
+  color: var(--chrome-text-med);
   font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* Statusfarben auf der dunklen Leiste: eigene, aufgehellte Werte. Die
+   Seiten-Statusfarben (--ok/--warn/--error) sind für helle Flächen gemessen
+   und verlieren auf Graphit (3,0:1 / 3,9:1 / 3,3:1). */
+.cad-menubar__status .text-destructive {
+  color: var(--chrome-error);
+}
+.cad-menubar__status .text-muted-foreground {
+  color: var(--chrome-text-med);
 }
 
 /* Dropdown eines Menüs — Popover-Ebene (Designkonzept 2026-10, Ebenen). */
@@ -1916,8 +2013,9 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
   min-height: var(--cad-toolbar-h);
   align-items: center;
   gap: 0.25rem;
-  border-bottom: 1px solid var(--rule);
-  background: var(--surface-panel);
+  border-bottom: 1px solid var(--chrome-rule);
+  background: var(--chrome-surface);
+  color: var(--chrome-text-high);
   padding-inline: 0.5rem;
   overflow: hidden;
   overscroll-behavior: contain;
@@ -1941,8 +2039,8 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
   flex: 0 0 auto;
   align-items: center;
   gap: 0.25rem;
-  padding-inline-start: 0.25rem;
-  border-inline-start: 1px solid var(--rule);
+  padding-inline-start: 0.375rem;
+  border-inline-start: 1px solid var(--chrome-rule);
 }
 .cad-toolbar__group {
   display: flex;
@@ -1957,7 +2055,7 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
   .cad-toolbar__views {
     margin-inline-end: 0.25rem;
     padding-inline-end: 0.375rem;
-    border-inline-end: 1px solid var(--rule);
+    border-inline-end: 1px solid var(--chrome-rule);
   }
 }
 /* Die Werkzeugleiste bekommt auf groben Zeigern etwas mehr Zeilenhöhe;
@@ -1973,9 +2071,9 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
 }
 .cad-toolbar__sep {
   width: 1px;
-  height: 1.5rem;
+  height: 1.25rem;
   margin-inline: 0.25rem;
-  background: var(--rule);
+  background: var(--chrome-rule);
   flex-shrink: 0;
 }
 
@@ -2015,6 +2113,72 @@ body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
 .cad-btn:focus-visible {
   outline: 2px solid var(--accent-line);
   outline-offset: 1px;
+}
+
+/* --- Knöpfe auf der dunklen Leiste (Designkonzept 2026-12) -----------------
+   Dieselben Varianten, aber auf Graphit gemessen: Ghost-Knöpfe tragen die
+   helle Tinte, Hover ist ein heller Tint statt `--surface-hover` (das auf
+   dunkel eine helle Fläche wäre und den Knopf zum Leuchtfeld macht). Die
+   Primärfläche bleibt Oxid — auf dunkel das hellere `--chrome-accent` mit
+   dunkler Schrift, damit sie nicht mit der Plus-Leitung konkurriert. */
+.planner-shell .cad-menubar .cad-btn,
+.planner-shell .cad-toolbar .cad-btn {
+  color: var(--chrome-text-med);
+}
+.planner-shell .cad-menubar .cad-btn:hover:not(:disabled),
+.planner-shell .cad-toolbar .cad-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chrome-text-high) 10%, transparent);
+  color: var(--chrome-text-high);
+}
+.planner-shell .cad-toolbar .cad-btn--line,
+.planner-shell .cad-menubar .cad-btn--line {
+  border-color: var(--chrome-rule);
+  background: transparent;
+  color: var(--chrome-text-high);
+}
+.planner-shell .cad-toolbar .cad-btn--line:hover:not(:disabled),
+.planner-shell .cad-menubar .cad-btn--line:hover:not(:disabled) {
+  border-color: var(--chrome-text-low);
+  background: color-mix(in srgb, var(--chrome-text-high) 10%, transparent);
+}
+.planner-shell .cad-toolbar .cad-btn--active,
+.planner-shell .cad-menubar .cad-btn--active {
+  border-color: var(--chrome-accent);
+  background: color-mix(in srgb, var(--chrome-accent) 16%, transparent);
+  color: var(--chrome-text-high);
+}
+.planner-shell .cad-toolbar .cad-btn--primary,
+.planner-shell .cad-menubar .cad-btn--primary {
+  border-color: var(--chrome-accent);
+  background: var(--chrome-accent);
+  color: var(--chrome-surface-deep);
+  font-weight: 600;
+}
+.planner-shell .cad-toolbar .cad-btn--primary:hover:not(:disabled),
+.planner-shell .cad-menubar .cad-btn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chrome-accent) 88%, var(--chrome-text-high));
+  border-color: color-mix(in srgb, var(--chrome-accent) 88%, var(--chrome-text-high));
+  color: var(--chrome-surface-deep);
+}
+.planner-shell .cad-toolbar .cad-btn--primary:focus-visible,
+.planner-shell .cad-menubar .cad-btn--primary:focus-visible {
+  outline: 2px solid var(--chrome-text-high);
+  outline-offset: 2px;
+}
+.planner-shell .cad-toolbar .cad-btn:focus-visible,
+.planner-shell .cad-menubar .cad-btn:focus-visible,
+.planner-shell .cad-toolbar .tool-btn:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: 1px;
+}
+/* Zustandschips in der Leiste: helle Tinte auf einer dunklen Fläche mit
+   Haarlinie — die helle `--surface-raised`-Fläche wäre auf Graphit ein
+   weißer Kasten und würde die Leiste in Einzelkacheln zerlegen. */
+.planner-shell .cad-toolbar__status .text-success {
+  color: var(--chrome-ok);
+}
+.planner-shell .cad-toolbar__status .text-warning {
+  color: var(--chrome-warn);
 }
 
 /* Chat panel: fill the safe mobile viewport without fixed 384×600 px
@@ -2207,6 +2371,12 @@ summary:active {
   height: auto;
   padding-inline: 0.75rem;
   border-bottom: 1px solid var(--rule);
+  /* Kopfzeile der Panels: Kapitälchen-Titel links, Zähler rechts in Zahlen-
+     breite. Der Zähler war eine eigene Zeile `text-xs text-muted-foreground`
+     ohne Bezug zum Titel — jetzt sitzt er auf derselben Grundlinie wie ein
+     Messwert (Konzept §3). */
+  background: var(--surface-panel);
+  color: var(--text-med);
 }
 .cad-panel__body {
   min-height: 0;
@@ -2284,9 +2454,14 @@ summary:active {
   border: 0;
   background: transparent;
   color: var(--text-med);
-  font-family: var(--font-mono), ui-monospace, monospace;
+  /* Designkonzept 2026-12 §3: Gruppenlabels sind die EINE Stelle mit
+     Kapitälchen — 12 px, 600, 0,04 em in der UI-Schrift. Vorher stand hier
+     Monospace mit 0,12 em Sperrung: Auf 248 px Palettenbreite wirkte das wie
+     ein Terminal, und die Maßschrift ist laut Konzept Messwerten vorbehalten. */
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   font-size: 0.75rem; /* 12 px – Lesbarkeits-Untergrenze */
-  letter-spacing: 0.12em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
 }
@@ -2318,9 +2493,11 @@ summary:active {
   text-align: left;
   cursor: grab;
 }
+/* Konzept §6: Hover zeigt Fläche ODER Kante, nie beides laut. Die Zeile
+   bekommt die Fläche; ihre Kante bleibt still. */
 .cad-item:hover {
   background: var(--surface-hover);
-  border-color: var(--rule);
+  border-color: transparent;
 }
 .cad-item:focus-visible {
   outline: 2px solid var(--accent-line);
@@ -2350,13 +2527,25 @@ summary:active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-mono), ui-monospace, monospace;
+  /* Die Kurzinfo ist Beschreibung, kein Messwert — deshalb UI-Schrift. Mono
+     bleibt den Werten in Karten, Statuszeile und Tastenkürzeln. */
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   font-size: 0.75rem; /* 12 px – Lesbarkeits-Untergrenze */
+  line-height: 1rem;
   color: var(--text-low);
 }
+/* Die Zeile hat zwei Textzeilen in 44 px: Label 13/16 plus Meta 12/16 und
+   2 px Luft. Vorher addierte der Innenabstand 0,25 rem oben und unten dazu —
+   die Zeile war real 48 px hoch und die Liste lief bei 20 Einträgen über den
+   Rahmen. */
+.cad-item {
+  padding-block: 0.125rem;
+}
 .cad-item[aria-selected='true'] {
-  /* B5: Auswahl ist Form, nicht nur Farbe — dunkle 1-px-Kante plus eigener
-     2-px-Umriss. Der Akzent-Tint bleibt die leise dritte Rückmeldung. */
+  /* B5 (Vertrag, `lib/designTokens.test.ts`): Auswahl ist Form, nicht nur
+     Farbe — dunkle 1-px-Kante, eigener 2-px-Umriss und der leise Akzent-Tint.
+     Die Reihenfolge der Signale bleibt, damit eine ausgewählte Zeile auch ohne
+     Farbwahrnehmung eindeutig ist. */
   border-color: var(--text-high);
   outline: 2px solid var(--accent-line);
   outline-offset: -3px;
@@ -2463,6 +2652,29 @@ summary:active {
   width: 1px;
   height: 0.875rem;
   background: var(--rule);
+}
+
+/* Designkonzept 2026-12 §5.6: Die Statuszeile ist die Messleiste des Blattes.
+   Sie erbt die Blatt-Sprache (heller als die Panels, Haarlinie oben) und trägt
+   den technischen Zustand in der Maßschrift — Koordinaten, Umfang, Domäne,
+   Raster, Zoom stehen dort als Werte, nicht als Fließtext. Die Farbe bleibt
+   dem Prüfstand vorbehalten: eine Statuszeile, in der jedes Feld eine eigene
+   Tönung trägt, ist ein Dashboard, keine Messleiste. */
+.planner-shell .cad-statusbar {
+  border-top: 1px solid var(--sheet-rule);
+  background: var(--surface-sheet);
+  color: var(--text-med);
+}
+.planner-shell .cad-statusbar__sep {
+  background: var(--sheet-rule);
+}
+/* Werte in Maßschrift-Ziffernbreite: `tabular-nums` steht schon am Container,
+   die Ziffernform kommt aus der UI-Schrift. Das bleibt so — Mono wäre auf
+   28 px Höhe lauter als der Plan darüber. Der Prüfstand bleibt die einzige
+   farbige Aussage. */
+.planner-shell .cad-statusbar__signal {
+  color: var(--error);
+  font-weight: 600;
 }
 .cad-statusbar__signal {
   color: var(--error);
@@ -2690,14 +2902,27 @@ summary:active {
   gap: 0.5rem;
   margin: -0.15rem -0.15rem 0.7rem;
   padding: 0.45rem 0.55rem;
-  border-bottom: 1px solid color-mix(in srgb, currentColor 28%, var(--rule));
+  /* Designkonzept 2026-12 §5.4: Der Kopf der Bauteilkarte ist eine
+     Haarlinie, kein getöntes Band. Vorher lag hier die Domänentönung als
+     Fläche — zusammen mit der Karte ergab das eine Karte in der Karte, und
+     beim Stapeln mehrerer Karten konkurrierten fünf Tönungen um dieselbe
+     Aufmerksamkeit. Die Domänenfarbe bleibt am Symbol und am Code; der Kopf
+     tritt zurück. Höhe, Innenabstand und Außenabstand sind unverändert —
+     Kartenbox und Anschlüsse bleiben Routing-Input. */
+  background: transparent;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 26%, var(--rule));
   border-radius: 0;
 }
 
 .planner-shell .node-symbol__icon {
   flex: 0 0 auto;
+  /* Technisches Zeichen, kein Abzeichen: Das Symbol saß in einem Kreis. Jetzt
+     steht es in einer quadratischen Feldmarke mit 2 px Radius — dieselbe
+     2-rem-Box, dieselbe Grundlinie, also derselbe Kopf. Die Domänentönung
+     bleibt als leise Fläche darin; sie markiert das Symbol, nicht den Kopf. */
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
   border-radius: 2px;
-  background: var(--surface-raised);
+  background: var(--node-symbol-bg, transparent);
 }
 
 .node-symbol__identity {
@@ -4431,6 +4656,10 @@ html.planner-root-active body {
     --planner-phone-sheet-top: 7.25rem;
   }
 
+  /* Designkonzept 2026-12: Die Telefon-Hülle übernimmt die Werkzeugleiste als
+     EINE Werkzeugzeile auf dunklem Graphit. Vorher stand hier Radius 8 px und
+     `--rule-strong` — genau die SaaS-Rundung, die das Konzept ausschließt, und
+     die helle Kante, die auf Graphit nicht messbar ist. */
   .cad-toolbar .cad-btn,
   .cad-toolbar .tool-btn,
   .cad-phone-menu__button,
@@ -4440,10 +4669,10 @@ html.planner-root-active body {
     height: 44px;
     min-height: 44px;
     max-height: 44px;
-    border-radius: 8px;
-    border: 1px solid var(--rule-strong);
+    border-radius: 4px;
+    border: 1px solid var(--chrome-rule);
     background: transparent;
-    color: var(--text-high);
+    color: var(--chrome-text-high);
     font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
     font-weight: 500;
     box-shadow: none;
@@ -4451,8 +4680,12 @@ html.planner-root-active body {
 
   .cad-toolbar .cad-btn--primary,
   [data-testid='verification-seal-toggle'] {
-    border-color: var(--rule-strong);
-    background: transparent;
+    border-color: var(--chrome-accent);
+  }
+
+  .cad-toolbar .cad-btn--primary {
+    background: var(--chrome-accent);
+    color: var(--chrome-surface-deep);
   }
 
   .cad-statusbar,
@@ -4464,15 +4697,15 @@ html.planner-root-active body {
 
   .cad-toolbar [data-testid='save-indicator'] svg,
   .cad-toolbar [data-testid='verification-seal-toggle'] svg {
-    color: var(--text-high);
+    color: var(--chrome-text-high);
   }
 
   .de-warning-center > button.bg-warn-info,
   .de-warning-center > button.bg-warn-warning,
   .de-warning-center > button.bg-warn-critical {
     background: transparent !important;
-    color: var(--text-high) !important;
-    border-color: var(--rule-strong);
+    color: var(--chrome-text-high) !important;
+    border-color: var(--chrome-rule);
   }
 
   .planner-mode-switch-panel {
@@ -4966,7 +5199,7 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
    „⋯“-Menü. */
 @media (max-width: 767px) {
   .cad-toolbar__status {
-    background: var(--surface-panel);
+    background: var(--chrome-surface);
   }
 }
 
@@ -5259,6 +5492,70 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   padding-top: env(safe-area-inset-top);
 }
 
+/* Designkonzept 2026-12: Auch die Handy-Hülle trägt den dunklen Rahmen. Die
+   Kopfzeile (Home · Projektname · Speicherzustand) war hell und setzte sich
+   damit optisch vom Desktop-Planer ab — auf dem Telefon sah dieselbe Anwendung
+   aus wie ein anderer Baustein. Sie übernimmt die Leisten-Sprache der
+   Menüleiste: Graphit, helle Tinte, Haarlinie darunter. Fußnavigation und
+   Werkzeugzeile folgen; die Ränder (#E4E8EA) verschwinden. */
+.planner-shell .planner-phone-header {
+  border-bottom-color: var(--chrome-rule);
+  background: var(--chrome-surface);
+  color: var(--chrome-text-high);
+}
+.planner-shell .planner-phone-header a,
+.planner-shell .planner-phone-header button {
+  color: var(--chrome-text-med);
+}
+.planner-shell .planner-phone-header a:hover,
+.planner-shell .planner-phone-header button:hover {
+  background: color-mix(in srgb, var(--chrome-text-high) 10%, transparent);
+  color: var(--chrome-text-high);
+}
+.planner-shell .planner-phone-header a:focus-visible,
+.planner-shell .planner-phone-header button:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: 1px;
+}
+.planner-shell .planner-phone-header [data-testid='save-indicator'] {
+  color: var(--chrome-text-med);
+}
+.planner-shell .planner-phone-header [data-testid='save-indicator'] svg {
+  color: var(--chrome-ok);
+}
+.planner-shell .planner-phone-header > span {
+  color: var(--chrome-text-high);
+}
+
+/* Fußnavigation: gleiche Fläche wie die Kopfzeile, aktiver Bereich über Form
+   (2-px-Akzentlinie oben) statt über eine gefüllte Zeile. Vorher war der
+   aktive Tab ein `bg-accent`-Block — eine 56-px-Fläche in derselben Tinte wie
+   die Warnzonen. */
+.planner-shell .planner-bottom-nav {
+  border-top-color: var(--chrome-rule);
+  background: var(--chrome-surface);
+  color: var(--chrome-text-med);
+}
+.planner-shell .planner-bottom-nav button {
+  color: var(--chrome-text-med);
+}
+.planner-shell .planner-bottom-nav button[aria-current='page'] {
+  background: transparent;
+  box-shadow: inset 0 2px 0 var(--chrome-accent);
+  color: var(--chrome-text-high);
+}
+.planner-shell .planner-bottom-nav button:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: -3px;
+}
+/* Die Zahl kritischer Befunde bleibt ein Umriss in der Warnfarbe, keine
+   gefüllte Blase (Konzept §2.2). */
+.planner-shell .planner-bottom-nav button > span[aria-hidden='true'] {
+  border-color: var(--chrome-rule);
+  background: var(--chrome-surface-deep);
+  color: var(--chrome-error);
+}
+
 /* Der Meldungsplatz im Fluss ist höchstens 4,5 rem hoch; längerer Text
    scrollt in der Meldung statt die Ansicht zusammenzudrücken (Spec §5.3). */
 .planner-message-slot--phone > * {
@@ -5405,4 +5702,357 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   .planner-phone-toolbar > div:first-child {
     flex-wrap: nowrap;
   }
+}
+
+/* ==========================================================================
+   DESIGNKONZEPT 2026-12 — PLANER-CHROME: ZUSTANDSCHIPS AUF GRAPHIT
+   ==========================================================================
+   Die drei Zustandselemente der Werkzeugleiste (Speicherung, Prüfsiegel,
+   Befunde) waren für helle Flächen gebaut: `bg-surface-raised` + dunkle Tinte.
+   Auf der dunklen Leiste lasen sie sich als drei weiße Kacheln — die Leiste
+   zerfiel in Einzelteile, und der Graphit-Rahmen verlor seine Rolle als
+   ruhige Navigationsfläche. Hier bekommen sie die Leisten-Sprache: Haarlinie,
+   transparente Fläche, helle Tinte. Statusfarbe bleibt Statusfarbe (Symbol),
+   nie die Füllung.
+
+   Die Regeln greifen nur innerhalb der Werkzeugleiste; dieselben Komponenten
+   erscheinen auf dem Handy in der Fußleiste und in den Blättern weiterhin auf
+   heller Fläche und behalten dort ihre bisherige Gestalt. */
+
+/* Speicherzustand: Textzeile ohne Rahmen. */
+.planner-shell .cad-toolbar [data-testid='save-indicator'] {
+  color: var(--chrome-text-med);
+}
+/* Das Häkchen war `text-success` (dunkles Grün für helle Flächen) — auf
+   Graphit 3,0:1 und damit unter der Textgrenze. Auf der Leiste gilt die
+   aufgehellte Statusfarbe; dieselbe Bedeutung, gemessener Kontrast. */
+.planner-shell .cad-toolbar [data-testid='save-indicator'] svg.text-success {
+  color: var(--chrome-ok);
+}
+.planner-shell .cad-toolbar [data-testid='save-indicator'] svg.text-warning {
+  color: var(--chrome-warn);
+}
+
+/* Der Befund-Container selbst trägt in `dark-engineering.css` die helle
+   Panel-Fläche (`.de-warning-center` war für das Blatt gedacht). In der Leiste
+   muss er durchlässig sein, sonst legt sich hinter dem Chip ein weißes Feld
+   über den Graphit. Fläche und Kante bleiben dort, wo der aufgeklappte
+   Bericht sie braucht — am Dialog, nicht am Anker. */
+.planner-shell .cad-toolbar .de-warning-center {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Prüfsiegel und Befund-Chip: 1-px-Haarlinie, keine Füllung. */
+.planner-shell .cad-toolbar [data-testid='verification-seal-toggle'],
+.planner-shell .cad-toolbar .de-warning-center > button {
+  border-color: var(--chrome-rule);
+  background: transparent;
+  color: var(--chrome-text-high);
+  box-shadow: none;
+}
+.planner-shell .cad-toolbar [data-testid='verification-seal-toggle']:hover,
+.planner-shell .cad-toolbar .de-warning-center > button:hover {
+  border-color: var(--chrome-text-low);
+  background: color-mix(in srgb, var(--chrome-text-high) 10%, transparent);
+  color: var(--chrome-text-high);
+}
+.planner-shell .cad-toolbar [data-testid='verification-seal-toggle']:focus-visible,
+.planner-shell .cad-toolbar .de-warning-center > button:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: 2px;
+}
+/* Das Verdikt-Abzeichen („Unvollständig belegt“) trägt helle Tönung und
+   dunkle Schrift aus dem Verdikt-Tone; auf Graphit wäre das eine helle
+   Schrift auf heller Fläche und damit unlesbar. Die Fläche fällt weg, der
+   Rahmen bleibt in der Statusfarbe, die Schrift wird hell. */
+.planner-shell .cad-toolbar .cad-seal-badge {
+  background: transparent;
+  color: var(--chrome-text-high);
+}
+/* Befund-Chip: Zahl immer in der hellen Tinte, Symbol in der Statusfarbe
+   (die Komponente setzt die Statusfarbe selbst — hier nur die Grundtinte). */
+.planner-shell .cad-toolbar .de-warning-center > button .cad-warn-chip__text,
+.planner-shell .cad-toolbar .de-warning-center > button .cad-warn-chip__count {
+  color: var(--chrome-text-high);
+}
+
+/* Die aufgeklappten Berichte (Prüfsiegel, Befunde) sind Leseflächen und
+   bleiben hell — sie liegen als schwebende Ebene über dem Blatt, nicht in
+   der Leiste. */
+
+/* ==========================================================================
+   DESIGNKONZEPT 2026-12 — INSPECTOR: EINE FELD-SPRACHE
+   ==========================================================================
+   Der Inspector hatte drei Idiome für dieselbe Sache: Kapitälchen-Labels
+   (`text-xs uppercase tracking-wider`, 34×), Satzschrift-Labels
+   (`text-sm font-medium`, 3×) und drei verschiedene Eingabefeld-Klassen mit
+   unterschiedlicher Höhe, Füllung und Fokusring. Auf derselben Fläche las sich
+   das als gewachsene Sammlung, nicht als Werkzeug. Die Felder heißen jetzt
+   `insp-field__label`, `insp-field__input`, `insp-field__help`,
+   `insp-field__mono` — eine Definition, alle Formulare.
+
+   Regeln aus dem Konzept §3/§5: Labels sind Inhalt, kein Ordnungszeichen —
+   deshalb Satzschreibung 13 px / 500, keine Kapitälchen (die bleiben den
+   Gruppen-Titeln). Werte stehen in der Maßschrift-Ziffernbreite
+   (`tabular-nums`), Hilfetexte in 12 px ruhigem Grau. */
+.insp-field__label {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--text-med);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8125rem; /* 13 px */
+  font-weight: 500;
+  line-height: 1.25rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.insp-label-light .insp-field__label,
+.insp-field__label--inline {
+  font-size: 0.75rem;
+  color: var(--text-low);
+}
+.insp-field__input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--text-high);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color var(--motion-press) var(--ease-out),
+    background-color var(--motion-press) var(--ease-out);
+}
+.insp-field__input:hover:not(:disabled):not(:focus) {
+  border-color: var(--text-low);
+}
+.insp-field__input:focus,
+.insp-field__input:focus-visible {
+  border-color: var(--accent-line);
+  outline: 2px solid var(--accent-line);
+  outline-offset: -1px;
+}
+.insp-field__input:disabled {
+  background: var(--surface-canvas);
+  color: var(--text-low);
+}
+.insp-field__help {
+  margin-top: 0.25rem;
+  color: var(--text-low);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem; /* 12 px — Lesbarkeits-Untergrenze */
+  line-height: 1.0625rem;
+  white-space: normal;
+}
+.insp-field__mono {
+  margin-top: 0.25rem;
+  color: var(--text-low);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Erklärender Absatz am Kopf eines Formulars (Sammelschiene, Wasserpumpe):
+   war eine gefüllte `bg-accent`-Fläche mit `rounded-lg` — eine Karte in der
+   Karte mit 8 px Radius. Jetzt eine ruhige Notiz: Haarlinie links, keine
+   Füllung, kein Radius. */
+.insp-note {
+  margin: 0;
+  padding: 0.125rem 0 0.125rem 0.625rem;
+  border-left: 2px solid var(--rule-strong);
+  color: var(--text-med);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8125rem;
+  line-height: 1.375rem;
+}
+
+/* Kopfzeile des Inspectors: Titel plus Art des ausgewählten Elements, darunter
+   eine Haarlinie. Die Zeile ist 44 px hoch und bleibt beim Scrollen stehen. */
+.de-inspector .panel-header {
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface-panel);
+}
+.de-inspector {
+  background: var(--surface-panel);
+}
+
+/* ==========================================================================
+   DESIGNKONZEPT 2026-12 — FLÄCHEN-ÜBERLAGERUNGEN AUF DEM ZEICHENBLATT
+   ==========================================================================
+   Über der Zeichenfläche liegen vier Bedienelemente: Arbeitsmodus, „Ansicht“,
+   Kennzahlen und „Hilfe & Fachwissen“. Sie waren in drei verschiedenen
+   Sprachen gebaut (gefüllte Fläche, Umriss, FAB mit Farbkante) und lasen sich
+   dadurch wie drei Anwendungen übereinander. Auf dem Blatt gilt jetzt eine:
+   deckende Fläche `--surface-raised`, 1-px `--rule-strong`, Radius 4,
+   kein Schatten (nur die Karte darf einen haben, weil sie schwebt).
+
+   Die Flächen bleiben deckend — durchscheinende Leitungen hinter Zahlen
+   wären ein HUD, kein Werkzeug (siehe `dark-engineering.css`, §11). */
+
+/* Die Griffe an den Panelkanten („Palette einklappen“, „Eigenschaften“) hatten
+   als `.cad-btn--line` die helle erhabene Fläche — auf dem hellen Blatt zwei
+   freistehende weiße Kacheln mitten in der Zeichnung, ohne Bezug zu einer
+   Kante. Sie bekommen die Blatt-Sprache: `--surface-panel`, Haarlinie, kein
+   Schatten; sie sitzen sichtbar auf der Kante, nicht darauf. */
+.planner-shell .planner-sidebar-toggle,
+.planner-shell .planner-inspector-toggle {
+  border-color: var(--rule-strong);
+  background: var(--surface-panel);
+  color: var(--text-med);
+  box-shadow: none;
+}
+.planner-shell .planner-sidebar-toggle:hover,
+.planner-shell .planner-inspector-toggle:hover {
+  border-color: var(--text-low);
+  background: var(--surface-panel);
+  color: var(--text-high);
+}
+.planner-shell .planner-sidebar-toggle:focus-visible,
+.planner-shell .planner-inspector-toggle:focus-visible {
+  outline: 2px solid var(--oxide);
+  outline-offset: 1px;
+}
+
+/* Moduszeile: Gruppe und Erklärzeile bilden eine Einheit, die Erklärzeile
+   sitzt ohne eigenen Rahmen darunter. */
+.planner-shell .planner-mode-switch-panel > div > [role='group'] {
+  border-color: var(--rule-strong);
+  background: var(--surface-raised);
+}
+/* Die Modusknöpfe tragen Satzschrift statt Maßschrift: „Planung“,
+   „Physisch“, „Prüfung“ sind Wörter, keine Messwerte. */
+.planner-shell .planner-mode-switch-panel .cad-btn {
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+/* Der Erklärsatz ist Beiwerk, kein zweiter Dialog: keine eigene Kante. Er
+   stand in der Maßschrift — ein ganzer Satz in Mono liest sich wie ein
+   Datenblatt. Fließtext in der UI-Schrift (Konzept §3), 12 px, ruhiges Grau. */
+.planner-mode-caption {
+  border: 0 !important;
+  background: transparent !important;
+  padding: 0.25rem 0 0 !important;
+  color: var(--text-low);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  text-wrap: pretty;
+}
+/* Aktiver Modus: Akzent als 2-px-Unterkante plus Tint — dieselbe Sprache wie
+   der offene Menüpunkt der Menüleiste, nicht ein gefüllter Primärknopf. */
+.planner-mode-switch-panel .cad-btn--active {
+  border-color: var(--rule-strong);
+  background: color-mix(in srgb, var(--oxide) 12%, var(--surface-raised));
+  box-shadow: inset 0 -2px 0 var(--oxide);
+  color: var(--text-high);
+}
+
+/* Kennzahlen: Kopfzeile als Textzeile, Werte als Zahlenzeile. Die Karte hatte
+   `p-4` und einen 44-px-Klappknopf mit `rounded-lg` — auf dem Blatt zu viel
+   Innenraum für vier Zahlen. */
+.planner-shell .de-hud-card {
+  border-color: var(--rule-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  box-shadow: none;
+}
+.planner-shell .de-hud-card > div {
+  padding: 0.5rem 0.75rem 0.625rem;
+}
+.planner-shell .de-hud-card [aria-expanded] {
+  margin-bottom: 0.375rem;
+  border-radius: 2px;
+}
+.planner-shell .de-hud-card [aria-expanded] > span > span:first-child {
+  color: var(--text-low);
+  /* Kapitälchen in der UI-Schrift, wie alle Gruppenlabels: Die Kopfzeile stand
+     in der Maßschrift mit weiter Sperrung und las sich wie ein Messwert —
+     sie ist aber eine Überschrift. */
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+/* Der Autarkie-Wert war eine gefüllte Pille (`rounded-full bg-moss/10`).
+   Status ist nie eine Pille (Konzept §2.2) — hier bleibt das Symbol/die
+   Zahl, die Fläche fällt weg. */
+.planner-shell .de-hud-card dd.rounded-full {
+  padding: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+/* „Hilfe & Fachwissen“: Der FAB war der einzige Knopf mit farbiger Fläche und
+   Schatten auf dem Blatt — er las sich wie ein Werbebanner über dem Plan.
+   Jetzt eine Werkzeugmarke in derselben Sprache wie die übrigen Überlagerungen;
+   das Symbol behält die Oxid-Kante als einzigen Akzent. */
+.planner-shell .planner-expert-panel--closed > button {
+  border-color: var(--rule-strong);
+  background: var(--surface-raised);
+  box-shadow: none;
+}
+.planner-shell .planner-expert-panel--closed > button:hover {
+  border-color: var(--text-low);
+  background: var(--surface-raised);
+}
+.planner-shell .planner-expert-panel--closed > button > span:first-child {
+  border-color: color-mix(in srgb, var(--oxide) 45%, var(--rule-strong));
+  background: transparent;
+  color: var(--oxide);
+}
+/* Der Hinweispunkt war ein 20-px-Kreis mit 2-px-Ring — eine Benachrichtigungs-
+   blase aus einer Chat-Anwendung. Er wird zur 6-px-Marke am Symbol. */
+.planner-shell .planner-expert-panel--closed > button > span[aria-hidden='true'] {
+  top: 0.25rem;
+  right: 0.25rem;
+  width: 0.375rem;
+  height: 0.375rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--oxide);
+  box-shadow: none;
+  font-size: 0;
+}
+
+/* Minimap, Zoom-Steuerung und React-Flow-Attribution liegen ebenfalls auf dem
+   Blatt. Sie bleiben funktional unverändert, bekommen aber dieselbe Kante und
+   Fläche wie die übrigen Überlagerungen — vorher trugen sie `--border` auf
+   `--surface-panel` und lasen sich als drei verschiedene Werkzeuge. */
+.planner-shell .react-flow__controls {
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  box-shadow: none;
+  overflow: hidden;
+}
+.planner-shell .react-flow__controls-button {
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--text-med);
+}
+.planner-shell .react-flow__controls-button:hover {
+  background: var(--surface-hover);
+  color: var(--text-high);
+}
+.planner-shell .react-flow__controls-button:focus-visible {
+  outline: 2px solid var(--oxide);
+  outline-offset: -2px;
+}
+.planner-shell .react-flow__controls-button svg {
+  fill: currentColor;
+}
+.planner-shell .planner-minimap {
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  box-shadow: none;
+}
+.planner-shell .react-flow__attribution {
+  background: transparent;
+  color: var(--text-low);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem; /* 12 px — Lesbarkeits-Untergrenze */
 }
