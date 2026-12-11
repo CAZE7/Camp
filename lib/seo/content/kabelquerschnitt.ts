@@ -2,10 +2,11 @@
  * lib/seo/content/kabelquerschnitt.ts — Cluster-Seite
  * `/camper-elektrik/kabelquerschnitt/`.
  *
- * Die Tabellen dieser Seite werden aus dem Modell GERECHNET (sizeCable,
- * voltageDropFor) statt abgeschrieben. Jede Zahl folgt der Formel
- * A = (2 · L · I) / (κ · ΔU) mit κ = 58 m/(Ω·mm²), ΔU = 0,36 V (3 % bei 12 V)
- * und Derating 0,7 nach DIN VDE 0298-4 (Verlegeart B2).
+ * Nachschlage-Seite: Die Tabellen werden aus dem Modell GERECHNET (sizeCable,
+ * maxCurrentForPlanLimit, designAmpacity, FUSE_MAP) statt abgeschrieben —
+ * Strom → Querschnitt und Querschnitt → größte Sicherung. Die Herleitung der
+ * Formel steht bewusst NICHT hier, sondern auf /camper-elektrik/spannungsabfall/,
+ * damit die beiden Seiten nicht um dieselbe Suchphrase konkurrieren.
  *
  * Information Gain: Die Zahlen stammen aus dem eigenen 12V-Planer,
  * nicht aus generischen KI-Tabellen. Praxis-Entscheidungen und Normverweise
@@ -19,10 +20,8 @@ import {
   MAX_MODELED_AMPACITY_A,
   VDE_AMPACITY,
   VDE_SIZES,
-  VOLTAGE_DROP_PCT_PLAN_LIMIT,
   designAmpacity,
 } from '@/lib/electrical';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
 
 import type { SeoPageContent } from '../types';
 
@@ -107,29 +106,29 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
   slug: 'kabelquerschnitt',
   topicId: 'kabelquerschnitt',
   kind: 'cluster',
-  title: 'Kabelquerschnitt-Tabelle 12 V nach Ampere: Rechner & Formel',
+  title: 'Kabelquerschnitt-Tabelle 12 V nach Ampere: Werte 10–150 A',
   absoluteTitle: true,
   description:
-    'Kabelquerschnitt-Tabelle 12 V nach Ampere: Werte von 10 bis 150 A, Formel und Rechner. Max. 3 % Spannungsfall, dann auf die nächste Normgröße aufrunden.',
+    'Kabelquerschnitt-Tabelle 12 V nach Ampere: mm² für 10 bis 150 A auf 1 bis 10 m. Dazu Belastbarkeit und größte zulässige Sicherung je Querschnitt.',
   h1: 'Kabelquerschnitt-Tabelle 12 V nach Ampere',
-  lead: 'Den Kabelquerschnitt für 12 V im Camper berechnest du mit der Formel A = (2 · L · I) / (κ · ΔU). Für 10 A über 5 m einfacher Leitung und 0,36 V zulässigem Spannungsfall (3 % von 12 V) ergibt das mit der Kupferleitfähigkeit κ = 58 m/(Ω·mm²) den Wert A = (2 · 5 · 10) / (58 · 0,36) = 4,79 mm² — aufgerundet auf 6 mm² bleibt der tatsächliche Spannungsfall bei 0,287 V (2,4 %).',
+  lead: 'Diese Seite ist zum Nachschlagen: Strom und einfache Leitungslänge wählen, der Tabellenwert ist der Kabelquerschnitt in mm² für 12 V bei höchstens 3 % Spannungsfall (0,36 V). Dazu die Belastbarkeit je Querschnitt und die größte zulässige Sicherung. Wer rechnen statt nachschlagen will, nimmt den Spannungsabfall-Rechner.',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-12',
+  contentRevision: '2026-12-11',
   sections: [
     {
       id: 'ampere-tabelle',
-      heading: 'Kabelquerschnitt-Tabelle 12 V nach Ampere',
+      heading: 'Tabelle: Strom über Leitungslänge',
       anchors: AMPERE_ANCHORS,
       body: [
         'Ob eine geplante oder bereits verlegte Leitung die Grenze einhält, prüfst du im [Spannungsabfall-Rechner für 12 V](/rechner/spannungsabfall-12v/): Strom, einfache Länge und Querschnitt eintragen und den Verlust in Volt und Prozent ablesen.',
-        'Plane mit höchstens 3 % Spannungsfall (0,36 V bei 12 V), setze für L die einfache Länge von der Batterie bis zum Verbraucher ein — der Faktor 2 in der Formel berücksichtigt Hin- und Rückleiter — und runde auf die nächste Normgröße auf. Bei empfindlichen Verbrauchern wie einer Kompressor-Kühlbox, einem Funkgerät oder einem Laderegler sind 2 % (0,24 V) die bessere Zielmarke.',
+        'Ablesen: Zeile ist der Strom, Spalte die einfache Länge von der Batterie bis zum Verbraucher — Hin- und Rückleiter stecken in der Rechnung bereits drin. Der Tabellenwert gilt für höchstens 3 % Spannungsfall (0,36 V bei 12 V) und ist immer die nächste Normgröße aufwärts. Für empfindliche Verbraucher wie Kompressor-Kühlbox, Funkgerät oder Laderegler eine Stufe größer wählen.',
         `Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, von 10 A bis 150 A. Bei 12 V entscheidet bei längeren Leitungen oft der Spannungsfall; bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit nach DIN VDE 0298-4 maßgeblich. ${MAX_DESIGN_CURRENT_LABEL} A ist die Grenze des Modells.`,
       ],
       table: {
         caption:
-          'Gewählter Kabelquerschnitt in mm² bei 12 V und höchstens 3 % Spannungsfall (0,36 V), gerechnet mit κ = 58 m/(Ω·mm²). L ist die einfache Länge; Hin- und Rückleiter stecken im Faktor 2 der Formel. Aufgerundet auf die nächste Normgröße.',
+          'Gewählter Kabelquerschnitt in mm² bei 12 V und höchstens 3 % Spannungsfall (0,36 V), gerechnet mit κ = 58 m/(Ω·mm²). L ist die einfache Länge von der Batterie bis zum Verbraucher, Hin- und Rückleiter sind enthalten. Aufgerundet auf die nächste Normgröße.',
         head: ['Strom', '1 m', '2 m', '3 m', '5 m', '7,5 m', '10 m'],
         rows: AMPERE_ROWS,
         rowIds: AMPERE_ROW_IDS,
@@ -150,39 +149,25 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
       calculator: 'kabelquerschnitt',
     },
     {
-      id: 'formel',
-      heading: 'Die Formel und was jeder Buchstabe bedeutet',
-      formula: {
-        expression: 'A = (2 · L · I) / (κ · ΔU)',
-        caption:
-          'A = Querschnitt in mm², L = einfache Leitungslänge in Metern, I = Betriebsstrom in A, κ = Leitfähigkeit von Kupfer in m/(Ω·mm²), ΔU = zulässiger Spannungsfall in V.',
-      },
-      definitions: [
-        {
-          term: '2 · L',
-          description:
-            'Hin- und Rückleitung — der Strom fließt zweimal durch die Strecke (hin zum Verbraucher, zurück zur Batterie).',
-        },
-        {
-          term: 'κ = ' + `${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²)`,
-          description:
-            'Leitfähigkeit von Kupfer bei 20 °C. Ältere Tabellenwerke rechnen mit 56 — das erhöht den errechneten Querschnitt um rund 3,6 %.',
-        },
-        {
-          term: 'ΔU = 0,36 V',
-          description: `${VOLTAGE_DROP_PCT_PLAN_LIMIT} % von 12 V — die Planungsgrenze des Modells. Für empfindliche Verbraucher (Kompressor-Kühlbox, Funkgerät, Laderegler) sind 2 % (0,24 V) die bessere Zielmarke.`,
-        },
-      ],
+      id: 'wie-gerechnet',
+      heading: 'Wie die Tabellenwerte entstehen',
       body: [
-        'Rechenbeispiel von Hand: 10 A über 5 m einfache Leitung. A = (2 · 5 · 10) / (58 · 0,36) = 100 / 20,88 = 4,79 mm². Aufgerundet auf die nächste Normgröße: 6 mm². Damit beträgt der tatsächliche Spannungsfall 100 / (58 · 6) = 0,287 V, also 2,4 % der Nennspannung.',
-        'Vier Punkte, die in einfachen Querschnittsrechnern oft fehlen: (1) Niedrigste Betriebsspannung als Basis (z. B. 10,7 V bei entladener Bleibatterie unter Last), nicht 12 V Nennspannung. (2) 20 % Sicherheitspuffer für Wandlerverluste. (3) Komponentenspezifischer Spannungsfall statt pauschaler Werte — über 4 % (0,48 V bei 12 V) können empfindliche Geräte wegen Unterspannung abschalten. (4) Temperatur-Derating im geschlossenen Sitzkasten.',
+        'Jeder Wert auf dieser Seite kommt aus demselben Rechenkern wie der Rechner: Spannungsfall über die Leitung, Strombelastbarkeit nach DIN VDE 0298-4 mit Derating 0,7 und daraus die größte zulässige Sicherung.',
+        'Diese Seite ist zum Nachschlagen gedacht. Die Formel, ihre Herleitung und ein Rechenweg von Hand stehen auf der Seite [Spannungsabfall bei 12 V berechnen](/camper-elektrik/spannungsabfall/) — wer rechnen statt nachschlagen will, nimmt den [Spannungsabfall-Rechner](/rechner/spannungsabfall-12v/).',
+      ],
+      links: [
+        {
+          href: '/camper-elektrik/spannungsabfall/',
+          label: 'Spannungsabfall bei 12 V: Formel und Rechenweg',
+          description: 'Herleitung, Buchstaben, Rechenbeispiel von Hand.',
+        },
       ],
     },
     {
       id: 'beispiele',
-      heading: 'Rechenbeispiele für typische Camper-Verbraucher',
+      heading: 'Beispiele: Strom, Querschnitt und Sicherung',
       body: [
-        'Die Tabelle unten zeigt die Bemessung über 5 m einfache Leitungslänge bei 12 V, berechnet mit dem eigenen 12V-Planer. Alle Werte folgen der Formel und werden auf verfügbare Normgrößen aufgerundet.',
+        'Die Tabelle zeigt Strom, rechnerisch nötigen Querschnitt, gewählte Normgröße, zu erwartenden Spannungsfall und die passende Sicherung — alles über 5 m einfache Leitungslänge bei 12 V.',
         'Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, nicht die Wärme. Die hier modellierte Normreihe endet bei 70 mm² — reicht sie nicht, helfen eine kürzere Strecke, eine aufgeteilte Leitung oder ein 24-V-Bordnetz.',
         '[Erfahrung] In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).',
       ],
@@ -236,21 +221,6 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
       ],
     },
     {
-      id: 'spannungsfall',
-      heading: 'Wann 2 % statt 3 % die richtige Zielmarke ist',
-      body: [
-        'Die 3-%-Grenze ist eine Planungsannahme, kein Normwert. Empfindliche Verbraucher — Kompressor-Kühlschränke, Funkgeräte, Laderegler, Spannungswandler — arbeiten mit 2 % deutlich zuverlässiger.',
-        'Der Unterschied ist nicht klein: 10 A über 5 m ergeben mit 3 % einen Querschnitt von 4,79 mm² (gewählt 6 mm²), mit 2 % von 7,19 mm² (gewählt 10 mm²). Bei empfindlichen Geräten lohnt sich der dickere Querschnitt, um Unterspannungsabschaltungen zu vermeiden.',
-      ],
-      links: [
-        {
-          href: '/camper-elektrik/spannungsabfall/',
-          label: 'Spannungsabfall bei 12 V nachrechnen',
-          description: 'Tabelle je Querschnitt und Strom — und wann der Verbraucher abschaltet.',
-        },
-      ],
-    },
-    {
       id: 'fehler',
       heading: 'Typische Fehler bei der Querschnittswahl',
       list: {
@@ -279,7 +249,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
     {
       question: 'Wie berechne ich den Kabelquerschnitt für 12 V im Camper?',
       answer:
-        'Mit der Formel A = (2 · L · I) / (κ · ΔU). L ist die einfache Länge in Metern, I der Betriebsstrom in Ampere, κ = 58 m/(Ω·mm²) die Leitfähigkeit von Kupfer bei 20 °C und ΔU der zulässige Spannungsfall — bei 3 % von 12 V also 0,36 V. Das Ergebnis rundest du auf die nächste Normgröße auf und prüfst zusätzlich die Strombelastbarkeit. Beispiel: 10 A über 5 m ergeben 4,79 mm², gewählt wird 6 mm².',
+        'Mit der Tabelle oben: Strom in der Zeile, einfache Leitungslänge in der Spalte — der Schnittpunkt ist der gewählte Querschnitt. Beispiel: 10 A über 5 m ergeben 6 mm², 32 A über 5 m ergeben 16 mm². Der Rechenweg mit der Formel steht auf der Spannungsabfall-Seite.',
     },
     {
       question: 'Ist L die einfache Länge oder der Hin- und Rückweg?',
@@ -289,7 +259,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
     {
       question: 'Welcher Querschnitt für 32 A bei 12 V?',
       answer:
-        'Das hängt von der einfachen Leitungslänge ab. Bei 12 V, höchstens 3 % Spannungsfall (0,36 V) und κ = 58 m/(Ω·mm²) brauchst du für 32 A über 2 m oder 3 m 10 mm², über 5 m 16 mm², über 7,5 m 25 mm² und über 10 m 35 mm². Auf nur 1 m würde der Spannungsfall 4 mm² erlauben (A = 64 / 20,88 = 3,07 mm²); die Strombelastbarkeit des Modells verlangt aber mindestens 10 mm², weil 6 mm² im Modell nur 26,6 A Design-Belastbarkeit und 25 A größte Sicherung hat, 10 mm² dagegen 36,4 A und 32 A.',
+        'Das hängt von der einfachen Leitungslänge ab. Bei 12 V, höchstens 3 % Spannungsfall (0,36 V) und κ = 58 m/(Ω·mm²) brauchst du für 32 A über 2 m oder 3 m 10 mm², über 5 m 16 mm², über 7,5 m 25 mm² und über 10 m 35 mm². Auf nur 1 m würde der Spannungsfall 4 mm² erlauben; die Strombelastbarkeit verlangt trotzdem mindestens 10 mm², weil 6 mm² im Modell nur 26,6 A Design-Belastbarkeit und 25 A größte Sicherung hat, 10 mm² dagegen 36,4 A und 32 A.',
     },
     {
       question: 'Welcher Kabelquerschnitt ist im Camper für 12 V üblich?',
