@@ -36,6 +36,9 @@ export default defineConfig({
         'lib/planner/**',
         'lib/routing/gpu/**',
         'lib/routing/diagnostic/**',
+        // Reine Typdatei ohne ausführbare Anweisung — eine 0-%-Zeile würde die
+        // Schwelle künstlich drücken, ohne etwas über die Prüfqualität zu sagen.
+        'content/schema/types.ts',
       ],
       thresholds: {
         'lib/**': {
@@ -43,6 +46,14 @@ export default defineConfig({
           branches: 85,
           functions: 90,
           statements: 95,
+        },
+        // Höher als lib/**, weil die Inhaltsprüfung reine Funktionen ohne IO
+        // ist: jeder Zweig ist erreichbar, jeder Zweig ist ein Fehlerfall.
+        'content/**': {
+          lines: 95,
+          branches: 92,
+          functions: 95,
+          statements: 98,
         },
       },
     },
