@@ -46,15 +46,24 @@
        Zeichenfläche. In dunkel trennt #131518 (Seite) und #0e1114 (Zeichnung);
        die Trennung ist Absicht und trägt die Hierarchie des Zeichenblatts. */
     --surface-page: var(--surface-canvas);
-    --surface-drawing: var(--surface-canvas);
 
     /* Zeichenblatt (2026-12): Der Canvas ist die hellste Fläche der Anwendung
        — heller als Palette und Inspector. Das Blatt ist das Produkt, die
        Leisten treten zurück. --sheet-rule ist das Raster auf diesem Blatt und
        damit bewusst kräftiger als --rule (1,5:1 statt 1,3:1), aber weiterhin
-       dekorativ: gelesen wird der Plan, nicht das Papier. */
+       dekorativ: gelesen wird der Plan, nicht das Papier.
+
+       Drei Stufen, nicht zwei: Seite/Panels/Blatt. Vorher teilten sich Seite
+       und Zeichenfläche denselben Wert (`--surface-drawing`), nur in dunkel
+       trennten sie sich. Mit dem Zeichenblatt bekommt die Fläche auch in hell
+       ihre eigene Stufe — sie ist die hellste der drei. */
     --surface-sheet: #f8fafb;
     --sheet-rule: #d7dcdf;
+    /* Die Zeichenfläche IST das Blatt. Vorher zeigte diese Rolle auf
+       `--surface-canvas`, während der Canvas selbst schon `--surface-sheet`
+       malte — zwei Werte für eine Fläche, sichtbar als 1-px-Rand um das Blatt.
+       Darum steht die Zeile hier und nicht bei `--surface-page`. */
+    --surface-drawing: var(--surface-sheet);
 
     /* Chrome (2026-12): dunkles Graphit für Menü- und Werkzeugleiste. Die
        Leisten sind die einzige dunkle Fläche der hellen Anwendung; ihre Werte
@@ -317,7 +326,9 @@
     --surface-drawing: var(--de-surface-0);
 
     /* Zeichenblatt (2026-12): in dunkel bleibt das Blatt die tiefste Fläche —
-       die Hierarchie dreht sich nicht um, nur die Helligkeit. */
+       die Hierarchie dreht sich nicht um, nur die Helligkeit. Der Wert ist
+       derselbe wie `--surface-drawing` (`--de-surface-0` = #0e1114) — in
+       dunkel fällt die Rolle des Blattes mit der Zeichenfläche zusammen. */
     --surface-sheet: #0e1114;
     --sheet-rule: #1f262e;
 

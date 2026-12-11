@@ -35,9 +35,20 @@ vi.mock('../../../lib/store', () => ({
     selector({ setHasOnboarded }),
 }));
 
+const entrySeen: string[] = [];
+
 function Probe() {
-  const { notice } = usePlannerEntryPlan();
-  return notice ? <p>{notice.message}</p> : null;
+  const { notice, entryPending } = usePlannerEntryPlan();
+  // Jeder Renderwert wird festgehalten: `render` flusht Effekte, der erste
+  // Render liegt aber VOR der Entscheidung — nur so ist prüfbar, dass der
+  // Einstieg überhaupt einmal offen war.
+  entrySeen.push(entryPending ? 'true' : 'false');
+  return (
+    <>
+      {notice ? <p>{notice.message}</p> : null}
+      <span data-testid="entry-pending">{entryPending ? 'true' : 'false'}</span>
+    </>
+  );
 }
 
 describe('usePlannerEntryPlan — Einstieg in den Planer', () => {
@@ -58,6 +69,34 @@ describe('usePlannerEntryPlan — Einstieg in den Planer', () => {
     await waitFor(() => expect(applyTemplate).toHaveBeenCalledWith('kastenwagen'));
     expect(await screen.findByText(/Beispiel geladen/)).toBeInTheDocument();
     expect(setHasOnboarded).not.toHaveBeenCalled();
+  });
+
+  /**
+   * `entryPending` ist der Einstiegs-Anteil von `data-plan-settled` an der
+   * Planer-Hülle. Es muss den Einstieg VOR der Entscheidung als offen melden
+   * und ihn danach schließen — sonst wartet ein Screenshot-Werkzeug entweder
+   * ewig oder es fotografiert zu früh.
+   */
+  it('meldet den Einstieg als offen, bis die Rangfolge entschieden ist', async () => {
+    entrySeen.length = 0;
+    render(<Probe />);
+
+    // Der erste Renderwert ist VOR der Entscheidung entstanden.
+    expect(entrySeen[0]).toBe('true');
+    await waitFor(() => expect(applyTemplate).toHaveBeenCalledWith('kastenwagen'));
+    expect(screen.getByTestId('entry-pending')).toHaveTextContent('false');
+  });
+
+  it('schließt den Einstieg auch, wenn ein eigener Plan im Speicher liegt', async () => {
+    window.localStorage.setItem(PLANNER_STORAGE_KEY, '{"state":{"nodes":[]},"version":1}');
+    entrySeen.length = 0;
+    render(<Probe />);
+
+    // Nichts wird geladen — aber der Einstieg ist trotzdem „durch“, sonst
+    // bliebe der Anker für immer falsch.
+    expect(entrySeen[0]).toBe('true');
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    expect(applyTemplate).not.toHaveBeenCalled();
   });
 
   it('lässt einen gespeicherten Plan unangetastet (kein Beispiel darüber)', async () => {

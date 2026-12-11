@@ -175,6 +175,16 @@ Dokuments, bewusst). Der Prüfstand ist die einzige Stelle mit Farbe.
 Der Zähler der Palette ist die einzige Änderung an einer Aussage, nicht nur an
 der Gestalt: Er zählte 14 Bauteile, während darunter 24 Zeilen standen.
 
+**Abnahmepunkt statt Aufnahmezeitpunkt (2026-12-11).** Die Hülle ist fertig,
+bevor ihr Inhalt steht: Einstieg (geteilter Plan → Vorlage → Beispiel) und
+`structureAutoWiring`/ELK laufen asynchron nach der Montage — gemessen am
+gebauten Export: Hülle ~200 ms, Vorlage ~900 ms, Struktur ~2,2 s. Für Bilder und
+für die E2E-Suite trägt die Hülle deshalb `data-plan-settled`, wahr erst wenn
+alle drei Stufen durch sind. Das ist keine Anzeige-Eigenschaft und ändert nichts
+am Verhalten; es macht abfragbar, was der Nutzer ohnehin erlebt. Ohne diesen
+Anker fotografierte das visuelle Gate einen halb aufgebauten Plan (13 · 13 bei
+78 %) und verglich ihn mit dem fertigen (14 · 22 bei 47 %).
+
 ## 7. Was ausdrücklich nicht passiert
 
 - Keine Änderung an elektrischer Logik, Berechnungen, Validierung oder Routing.

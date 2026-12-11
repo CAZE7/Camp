@@ -83,9 +83,32 @@ function cancelFitViewSoon() {
   cancelAutoFit();
 }
 
-export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice: () => void } {
+export function usePlannerEntryPlan(): {
+  notice: EntryPlanNotice;
+  dismissNotice: () => void;
+  /**
+   * Läuft der Einstieg noch? `true`, solange die Rangfolge (geteilter Plan →
+   * Vorlage → Beispiel) noch nicht entschieden hat. Der Wert ist rein
+   * informativ: Er steuert nichts, er macht nur abfragbar, wann ein Bild der
+   * Anwendung ihren Einstiegszustand zeigt und wann den fertigen Plan.
+   */
+  entryPending: boolean;
+} {
   const [notice, setNotice] = useState<EntryPlanNotice>(null);
   const handled = useRef(false);
+  // Startet als `true`: Auch der allererste Render liegt VOR der Entscheidung.
+  // Ein Plan, der beim Öffnen schon im Speicher lag, wird zwar nicht neu
+  // geladen — aber die Frage „ist das mein Plan?“ beantwortet erst der Effekt.
+  //
+  // Einzige Ausnahme: ein Store ohne die beiden Einstiegs-Aktionen. Dann gibt
+  // es nichts zu entscheiden, und der Einstieg ist von Anfang an durch — sonst
+  // bliebe der Anker für immer „offen“. Das steht im Initialisierer und nicht
+  // im Effekt: Ein synchrones `setState` im Effektkörper löste eine zweite
+  // Renderrunde aus (`react-hooks/set-state-in-effect`).
+  const [entryPending, setEntryPending] = useState(() => {
+    const state = usePlannerStore.getState();
+    return typeof state.applyTemplate === 'function' && typeof state.importProject === 'function';
+  });
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
 
   useEffect(() => {
@@ -97,6 +120,8 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
     };
 
     const initialState = usePlannerStore.getState();
+    // Ohne die beiden Aktionen gibt es keinen Einstieg zu entscheiden — der
+    // Initialisierer oben hat den Zustand dann schon geschlossen.
     if (typeof initialState.applyTemplate !== 'function' || typeof initialState.importProject !== 'function')
       return;
 
@@ -276,6 +301,11 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
           })
         : () => undefined;
 
+    /** Einstieg entschieden — ab hier zeigt die Fläche ihren endgültigen Plan. */
+    const concludeEntry = () => {
+      if (alive) setEntryPending(false);
+    };
+
     void (async () => {
       // Der Starter-Fingerprint braucht den strukturierten Graphen (AutoWire +
       // ELK). Er wird hier EINMAL im Hintergrund gebaut, damit die Prüfung
@@ -285,7 +315,10 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
       await primeStarterPlanFingerprint();
       unsubscribePlanMutation();
       if (!alive) return;
-      if (await loadSharedPlan()) return;
+      if (await loadSharedPlan()) {
+        concludeEntry();
+        return;
+      }
 
       const rawTemplateParam = new URLSearchParams(window.location.search).get('template');
       const templateId = templateIdFromSearch(window.location.search);
@@ -301,6 +334,7 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
           setNotice(vorlagenMeldung(targetLabel, templateId));
         }
         clearEntryFromUrl();
+        concludeEntry();
         return;
       }
 
@@ -328,6 +362,7 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
             message: `Vorlage „${rawTemplateParam.trim()}“ wurde nicht gefunden. Dein aktueller Plan bleibt unverändert.`,
           });
         }
+        concludeEntry();
         return;
       }
 
@@ -349,6 +384,9 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
             'Beispiel geladen: klassisches Kastenwagen-Setup (100 Ah LiFePO4, 200 W Solar, 30 A Ladebooster) — bereits automatisch verbunden und angeordnet. Werte anklicken und anpassen oder über „Vorlage laden“ neu starten.',
         });
       }
+      // Auch der Fall „nichts zu laden" (eigener Plan im Speicher, leere
+      // Adresszeile) endet hier — dann steht der Plan bereits auf der Fläche.
+      concludeEntry();
     })();
     return () => {
       alive = false;
@@ -359,5 +397,5 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
-  return { notice, dismissNotice };
+  return { notice, dismissNotice, entryPending };
 }
