@@ -218,12 +218,40 @@ function PlannerShell() {
   const setInspectorOpen = usePlannerStore((state) => state.setInspectorOpen);
   const focusMode = usePlannerStore((state) => state.focusMode);
   const setFocusMode = usePlannerStore((state) => state.setFocusMode);
+  // Die zwei Stufen der Strukturierung: Vorlage lädt/verbindet
+  // (`templateStructurePending`), „Automatisch verbinden“ ordnet (`isLayoutPending`).
+  const templateStructurePending = usePlannerStore((state) => state.templateStructurePending);
+  const isLayoutPending = usePlannerStore((state) => state.isLayoutPending);
   const zoom = useFlowStore((state) => state.transform[2] ?? 1);
   // Einstieg: geteilter Plan (#plan=) → Vorlage (?template=) → Beispiel-Setup
   // beim ersten Besuch. Keine Stufe überschreibt einen eigenen Plan still.
-  const { notice: entryNotice, dismissNotice: dismissEntryNotice } = usePlannerEntryPlan();
+  const {
+    notice: entryNotice,
+    dismissNotice: dismissEntryNotice,
+    entryPending: isEntryPlanPending,
+  } = usePlannerEntryPlan();
   const plannerNodeCount = usePlannerStore((state) => state.nodes.length);
   const plannerWaterNodeCount = usePlannerStore((state) => state.waterNodes.length);
+
+  /**
+   * Einstieg abgeschlossen? — der EINE Zustand, den ein Bild der Anwendung
+   * abwarten muss.
+   *
+   * Die Hülle ist lange vor ihrem Inhalt fertig: Sie steht schon da, während
+   * `usePlannerEntryPlan` im Hintergrund den Starter-Fingerprint baut und die
+   * Vorlage lädt, und während `structureAutoWiring` die ELK-Struktur rechnet
+   * (`templateStructurePending`, danach `isLayoutPending`). In dieser Zeit
+   * zeigt der Meldungsplatz noch niemanden, die Karten stehen unverbunden und
+   * die Zahl der Leitungen folgt erst später: Ein Foto in diesem Fenster zeigt
+   * einen halb aufgebauten Plan (gemessen am 2026-12-11: Hülle nach ~200 ms,
+   * Vorlage nach ~900 ms, Struktur nach ~2,2 s).
+   *
+   * Deshalb hängt an der Hülle ein Attribut, das GENAU das sagt. Es ist keine
+   * Anzeige-Eigenschaft und ändert nichts am Verhalten; es macht den Zustand
+   * abfragbar, den ein Screenshot-Werkzeug (oder ein Nutzer mit langsamer
+   * Verbindung) ohnedies erlebt. Vertrag: `components/PlannerInner.test.tsx`.
+   */
+  const planSettled = !templateStructurePending && !isLayoutPending && !isEntryPlanPending;
 
   /**
    * Einstiegsmeldung → Meldungsplatz.
@@ -527,6 +555,10 @@ function PlannerShell() {
         data-testid="planner-shell"
         data-panel-open={activeTab === 'canvas' ? 'false' : 'true'}
         data-active-tab={activeTab}
+        /* „fertig aufgebaut“ — siehe `planSettled` oben. Kein Anzeigezustand,
+           nur die ehrliche Antwort auf die Frage, ob Einstieg und Struktur
+           durch sind. */
+        data-plan-settled={planSettled ? 'true' : 'false'}
         // Handy-Hülle: Der Arbeitsbereich bleibt montiert, aber die schwebenden
         // Canvas-Griffe gehören zur Desktop-Bedienung und entfallen (CSS).
         {...{ [PHONE_SHELL_ATTRIBUTE]: phoneChrome ? 'true' : 'false' }}

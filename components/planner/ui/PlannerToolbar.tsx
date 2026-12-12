@@ -230,6 +230,11 @@ function TemplateMenuButton({ onLoadTemplate }: { onLoadTemplate: (templateId: s
 
   return (
     <div className="relative">
+      {/* Nur EIN gefüllter Akzentknopf pro Ansicht (Designkonzept 2026-12,
+          §2.2): Der steht auf „Automatisch verbinden“ — der Aktion, die den
+          Plan verändert. „Vorlage laden“ ist ein Einstieg, kein Eingriff und
+          trägt deshalb die Umriss-Variante. Der Name des Knopfes, das Menü und
+          die Testkennung bleiben unverändert. */}
       <button
         ref={buttonRef}
         type="button"
@@ -239,7 +244,7 @@ function TemplateMenuButton({ onLoadTemplate }: { onLoadTemplate: (templateId: s
         aria-expanded={open}
         aria-controls={open ? 'planner-template-menu' : undefined}
         onClick={() => setOpen((value) => !value)}
-        className="cad-btn cad-btn--primary"
+        className="cad-btn cad-btn--line"
         data-tooltip="Fertiges Setup laden und anpassen"
         title="Fertiges Setup laden und anpassen"
       >

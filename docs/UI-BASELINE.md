@@ -202,6 +202,38 @@ Nachzuholen ist das mit einem zweiten Baselinesatz im **bedienten Zustand**
 (Onboarding zu, Plan geladen, beide Themen, mindestens ein Plan mit tatsächlich
 gerendertem kritischen Warnzustand) — vorgesehen für AP-6.
 
+**Durchgeführter Refresh (2026-12-11, PR #633, Designkonzept 2026-12)** — der
+erste Refresh, bei dem die Ursache **nicht** in der Gestalt lag, sondern im
+Aufnahmezeitpunkt. Die drei roten Pixel-Tests aus CI #700 waren kein
+Baseline-Drift: `tests/e2e/visual.spec.ts` wartete auf `planner-shell`, und die
+Hülle ist fertig, lange bevor ihr Inhalt steht. Gemessen am gebauten Export
+(Desktop, 1440 × 900): Hülle nach **~200 ms**, Vorlage geladen nach **~900 ms**,
+ELK-Struktur fertig nach **~2,2 s**. Das alte Bild zeigte deshalb `13 Bauteile ·
+13 Leitungen`, `Zoom 78 %` (unverbundener Starter), das neue `14 · 22`,
+`47 %` (fertiger Plan) — derselbe Plan zu zwei Zeitpunkten.
+
+Behoben wurde der Anker, nicht die Erwartung: die Hülle trägt jetzt
+`data-plan-settled="true"`, sobald Einstieg, Vorlagestruktur **und** Layout
+durch sind (`components/PlannerInner.tsx`, `usePlannerEntryPlan`), und
+`visual.spec.ts` wartet darauf. Neu aufgenommen wurden **7** der 8
+`route-planung-*`-Bilder (die mobile-375-dark-Aufnahme war bereits korrekt,
+weil dort die Hülle den Ausschlag gibt):
+
+| Gruppe                                | Bilder | Diff        | Befund                                                                                                                                             |
+| ------------------------------------- | ------ | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `route-planung-light-desktop-1440`    | 1      | > 2 %       | Graphit-Leiste, Zeichenblatt `#f8fafb`, Statuszeile `14 · 22` / `47 %`.                                                                            |
+| `route-planung-light-tablet-768`      | 1      | 14,3 %      | Wie oben; zusätzlich fehlt der Hinweisstreifen — `PlannerMessageSlot` bleibt leer, solange ein modaler Dialog offen ist (bewusst, kein Verlust).   |
+| `route-planung-light-touch-pixel5`    | 1      | 2,5 %       | Nur die Blattkante: `.de-canvas` malte `--de-surface-0` (`#eceef0`), der Canvas darüber `#f8fafb`. Rolle korrigiert (`--surface-drawing` → Blatt). |
+| `route-planung-dark-{desktop,tablet}` | 2      | 8,4 / 5,7 % | Dieselbe Graphit- und Blattsprache in dunkel; Bild jetzt der **fertige** Plan.                                                                     |
+| `route-planung-dark-{mobile,touch}`   | 2      | < 1 %       | Unter der Schwelle, aber ebenfalls auf den fertigen Plan gezogen — sonst bliebe die alte 13 · 13-Aufnahme als Referenz stehen.                     |
+
+**Wichtig für die Zukunft:** Die vier dunklen Bilder hatten die 13 · 13-Aufnahme
+**innerhalb** der 2-%-Schwelle gehalten. Die Schwelle ist gegen Anti-Aliasing
+gedacht, nicht gegen einen strukturell anderen Plan — ein Bild, das nur
+„innerhalb der Toleranz" gleich ist, ist kein Nachweis. Wer `planung` künftig
+vergleicht, prüft die Statuszeile (Bauteile · Leitungen · Zoom) und nicht nur
+die Diff-Ratio.
+
 Auflage aus §3.4 Punkt 3, die bei **jedem** visuellen Vergleich der
 Zeichenfläche mitzubetrachten ist: die Backbone-Gruppen zeichnen ihre
 gestrichelte Umrandung in Oxid — dieselbe Farbe, die der Engstellen-Halo bis

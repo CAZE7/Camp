@@ -25,6 +25,15 @@ import { usePlannerStore } from '../store/usePlannerStore';
 const REPO_ROOT = resolve(__dirname, '..');
 
 /** Alle testids, die die E2E-Suite erwartet. */
+/**
+ * Attribute, die die E2E-Suite als Zustand abfragt (kein `data-testid`, aber
+ * derselbe Vertrag). `tests/e2e/visual.spec.ts` wartet auf
+ * `data-plan-settled="true"`, bevor der Planer fotografiert wird — ohne das
+ * Attribut friert der Test einen halb aufgebauten Plan ein (CI #700: Erwartung
+ * 13 Bauteile · 13 Leitungen bei 78 %, Bild 14 · 22 bei 47 %).
+ */
+const REQUIRED_ATTRIBUTES = ['data-plan-settled'] as const;
+
 const REQUIRED_TESTIDS = [
   'planner-shell',
   'planner-canvas-column',
@@ -115,6 +124,18 @@ describe('E2E-Selektoren — Vertrag mit tests/e2e', () => {
   it('alle vereinbarten data-testid-Attribute existieren im Anwendungscode', () => {
     const missing = REQUIRED_TESTIDS.filter((id) => !hasTestId(sources, id));
     expect(missing, `Fehlende Selektoren: ${missing.join(', ')}`).toEqual([]);
+  });
+
+  it('der Anker für fertig aufgebaute Pläne steht im Anwendungscode', () => {
+    const missing = REQUIRED_ATTRIBUTES.filter((name) => !sources.includes(`${name}=`));
+    expect(missing, `Fehlende Attribute: ${missing.join(', ')}`).toEqual([]);
+  });
+
+  it('die E2E-Suite wartet auf genau dieses Attribut', () => {
+    const spec = readFileSync(join(REPO_ROOT, 'tests', 'e2e', 'visual.spec.ts'), 'utf8');
+    // Kein Namensdrift: Wird das Attribut umbenannt, muss der Test mitziehen.
+    expect(spec).toContain("'data-plan-settled'");
+    expect(spec).toContain("'true'");
   });
 
   it('jede getByTestId-Verwendung in tests/e2e ist im Anwendungscode vorhanden', () => {

@@ -56,13 +56,13 @@ export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspe
     const busbar = node as unknown as TypedNode<'busbar'>;
     return (
       <div className="space-y-3">
-        <p className="rounded-lg bg-accent p-3 text-sm text-foreground">
+        <p className="insp-note">
           Die Sammelschiene verteilt Plus oder Minus auf mehrere Leitungen. Ihr Nennstrom muss mindestens dem
           maximalen Gesamtstrom entsprechen.
         </p>
         <InspectorSection title="Elektrisch" defaultOpen>
           <div>
-            <label htmlFor={`${node.id}-rating`} className="mb-1 block text-sm font-medium text-foreground">
+            <label htmlFor={`${node.id}-rating`} className="insp-field__label">
               Maximaler Strom in Ampere
             </label>
             <ValidatingInput
@@ -72,7 +72,7 @@ export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspe
               value={busbar.data?.rating || 250}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
-              className="min-h-11 rounded border border-border bg-card px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
         </InspectorSection>
@@ -80,7 +80,7 @@ export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspe
     );
   }
   return (
-    <p className="rounded-lg bg-accent p-3 text-sm leading-relaxed text-foreground">
+    <p className="insp-note">
       {COMPONENT_HELP[node.type || ''] || 'Für dieses Bauteil sind keine weiteren Werte erforderlich.'}
     </p>
   );
@@ -105,10 +105,7 @@ export function BatteryInspector({
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-capacity`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-capacity`}>
               Kapazität (Ah)
             </label>
             <ValidatingInput
@@ -118,37 +115,31 @@ export function BatteryInspector({
               value={node.data?.capacity || 0}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { capacity: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-chemistry`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-chemistry`}>
               Zellchemie
             </label>
             <select
               id={`${node.id}-chemistry`}
               value={node.data?.chemistry || 'LiFePO4'}
               onChange={(e) => onUpdateNodeData?.(node.id, { chemistry: e.target.value })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             >
               <option value="LiFePO4">LiFePO4</option>
               <option value="AGM">AGM</option>
               <option value="Gel">Gel</option>
             </select>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="insp-field__help">
               Verschiedene Blei-Varianten (AGM/Gel) dürfen nicht parallel geschaltet werden — ihre
               Ladeschlussspannungen unterscheiden sich (Gel ~14,1–14,4 V, AGM ~14,2–14,6 V; Schnellladung
               14,6–14,9 V, Float 13,5–13,8 V).
             </p>
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-role`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-role`}>
               Rolle im Verbund
             </label>
             <select
@@ -159,21 +150,18 @@ export function BatteryInspector({
                   role: e.target.value === 'starter' ? 'starter' : 'house',
                 })
               }
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             >
               <option value="house">Aufbaubatterie</option>
               <option value="starter">Starterbatterie</option>
             </select>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="insp-field__help">
               Explizite Angabe gewinnt über die Namens-Heuristik („Starter…") — umbenannte Batterien wechseln
               so nicht mehr still ihre Rolle.
             </p>
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-nominalVoltage`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-nominalVoltage`}>
               Nennspannung (V)
             </label>
             <ValidatingInput
@@ -190,9 +178,9 @@ export function BatteryInspector({
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { nominalVoltage: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { nominalVoltage: undefined })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="insp-field__help">
               Lässt du das Feld leer, wird 12,8 V (LiFePO4) bzw. 12,0 V (Blei) angenommen. 24-V-/48-V-Systeme
               müssen hier explizit eingetragen werden.
             </p>
@@ -206,10 +194,7 @@ export function BatteryInspector({
       <InspectorSection title="Anschluss">
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-bmsContinuousDischarge`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-bmsContinuousDischarge`}>
               BMS Dauerentladung (A)
             </label>
             <ValidatingInput
@@ -219,14 +204,11 @@ export function BatteryInspector({
               value={node.data?.bmsContinuousDischarge || 0}
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsContinuousDischarge: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-bmsPeakDischarge`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-bmsPeakDischarge`}>
               BMS Peak-Entladung (A)
             </label>
             <ValidatingInput
@@ -236,7 +218,7 @@ export function BatteryInspector({
               value={node.data?.bmsPeakDischarge || 0}
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsPeakDischarge: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
         </div>
@@ -265,10 +247,7 @@ export function BatteryInspector({
           {/* AUDIT DOM-002: Innenwiderstand treibt die Kurzschlussstrom-
               Schätzung (Abschaltvermögens-Check an Batterie-Hauptleitungen). */}
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-internalResistance`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-internalResistance`}>
               Innenwiderstand (mΩ)
             </label>
             <ValidatingInput
@@ -279,9 +258,9 @@ export function BatteryInspector({
               value={node.data?.internalResistance || 0}
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { internalResistance: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="insp-field__help">
               Datenblattwert (Block inkl. BMS). Bleibt das Feld leer, schätzt der Planer aus Chemie und
               Kapazität (≈ 3 mΩ je 100 Ah bei LiFePO4) — Schätzung, kein Grenzfalldatenblatt.
             </p>
@@ -289,10 +268,7 @@ export function BatteryInspector({
           {/* DOM-002-Nachpflege (Peukert): lastabhängige Kapazität der
           Autarkie-Rechnung — Faustwerte lib/peukert.ts (UNVERIFIED). */}
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-peukertExponent`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-peukertExponent`}>
               Peukert-Exponent (k)
             </label>
             <ValidatingInput
@@ -303,19 +279,16 @@ export function BatteryInspector({
               value={node.data?.peukertExponent || 0}
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { peukertExponent: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="insp-field__help">
               Datenblattwert; k = 1 bedeutet „kein Peukert-Effekt“. Bleibt das Feld leer, gilt der
               Chemie-Faustwert (LiFePO4 1,05 / AGM 1,12 / Gel 1,15). Höhere Entladeströme mindern dann die
               angezeigte Autarkie.
             </p>
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-bmsContinuousCharge`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-bmsContinuousCharge`}>
               BMS Dauer-Ladestrom (A)
             </label>
             <ValidatingInput
@@ -325,7 +298,7 @@ export function BatteryInspector({
               value={node.data?.bmsContinuousCharge || 0}
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsContinuousCharge: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col gap-2">
@@ -366,10 +339,7 @@ export function ConsumerInspector({
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-watts`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-watts`}>
               Leistung (W)
             </label>
             <ValidatingInput
@@ -379,14 +349,11 @@ export function ConsumerInspector({
               value={node.data?.watts || 0}
               rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-hours`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-hours`}>
               Nutzung (h/Tag)
             </label>
             <ValidatingInput
@@ -397,7 +364,7 @@ export function ConsumerInspector({
               value={node.data?.hours || 0}
               rules={[COMMON_RULES.hours]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
         </div>
@@ -419,10 +386,7 @@ export function ChargerInspector({
         <div className="flex flex-col gap-3">
           {node.type === 'mpptController' && (
             <div className="flex flex-col">
-              <label
-                className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                htmlFor={`${node.id}-maxPvVoltage`}
-              >
+              <label className="insp-field__label" htmlFor={`${node.id}-maxPvVoltage`}>
                 Max. PV-Eingangsspannung (V)
               </label>
               {/* ELE-007: Basis der Kalt-Voc-Fensterprüfung — 0/leer = Prüfung aus. */}
@@ -434,19 +398,16 @@ export function ChargerInspector({
                 value={node.data?.maxPvVoltage || 0}
                 rules={[COMMON_RULES.positive]}
                 onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvVoltage: val })}
-                className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                className="insp-field__input"
               />
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              <p className="insp-field__help">
                 Der Regler muss die Kalt-Leerlaufspannung des Strings verkraften — der Planer prüft Voc(−20
                 °C) gegen diesen Wert, sobald die Panels ihr Datenblatt-Voc tragen.
               </p>
             </div>
           )}
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-amps`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-amps`}>
               Ladeleistung (A)
             </label>
             <ValidatingInput
@@ -457,7 +418,7 @@ export function ChargerInspector({
               value={node.data?.amps || 0}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
         </div>
@@ -465,10 +426,7 @@ export function ChargerInspector({
       <InspectorSection title="Berechnung">
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-efficiency`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-efficiency`}>
               Effizienz in %
             </label>
             <ValidatingInput
@@ -479,7 +437,7 @@ export function ChargerInspector({
               value={node.data?.efficiency ?? 100}
               rules={[COMMON_RULES.efficiency]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { efficiency: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
         </div>
@@ -499,10 +457,7 @@ export function FuseInspector({
     <div className="flex flex-col">
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
-          <label
-            className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-            htmlFor={`${node.id}-rating`}
-          >
+          <label className="insp-field__label" htmlFor={`${node.id}-rating`}>
             Sicherung (A)
           </label>
           <ValidatingInput
@@ -512,7 +467,7 @@ export function FuseInspector({
             value={node.data?.rating || 0}
             rules={[COMMON_RULES.strictlyPositive]}
             onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
-            className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+            className="insp-field__input"
           />
         </div>
       </InspectorSection>
@@ -555,7 +510,7 @@ export function ShorePowerInspector({
               Optional und löschbar: leer = „Anschluss nicht deklariert", dann
               entscheidet die Leitung selbst (Normwert ≥ Astlast, ≤ Kabel-Max).
             */}
-            <label htmlFor={`${node.id}-rating`} className="mb-1 block text-sm font-medium text-foreground">
+            <label htmlFor={`${node.id}-rating`} className="insp-field__label">
               Absicherung des Anschlusses in Ampere (optional)
             </label>
             <ValidatingInput
@@ -566,14 +521,11 @@ export function ShorePowerInspector({
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { rating: undefined })}
-              className="min-h-11 rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-systemForm`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-systemForm`}>
               Netzform der Einspeisung
             </label>
             <select
@@ -585,7 +537,7 @@ export function ShorePowerInspector({
                   systemForm: value === '' ? undefined : (value as 'TN-S' | 'TN-C' | 'TT' | 'IT'),
                 });
               }}
-              className="min-h-11 rounded border border-border bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             >
               <option value="">— nicht angegeben —</option>
               <option value="TN-S">TN-S (ohne PEN)</option>
@@ -593,7 +545,7 @@ export function ShorePowerInspector({
               <option value="TT">TT</option>
               <option value="IT">IT</option>
             </select>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="insp-field__help">
               Für die Fahrzeuginstallation ist TN-S (getrennter N/PE, kein PEN) die Anforderung; ohne Angabe
               bleibt die PEN-Freiheit unbewertet.
             </p>
@@ -603,10 +555,7 @@ export function ShorePowerInspector({
       <InspectorSection title="Berechnung">
         <div className="flex flex-col gap-3">
           <div className="mt-2">
-            <label
-              htmlFor={`${node.id}-prospectiveIkA`}
-              className="mb-1 block text-sm font-medium text-foreground"
-            >
+            <label htmlFor={`${node.id}-prospectiveIkA`} className="insp-field__label">
               Prospektiver Kurzschlussstrom I<sub>k</sub> der Einspeisung in Ampere
             </label>
             <ValidatingInput
@@ -619,9 +568,9 @@ export function ShorePowerInspector({
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { prospectiveIkA: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { prospectiveIkA: undefined })}
-              className="min-h-11 rounded border border-border bg-card px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="insp-field__help">
               Optional, aber der stärkste Wert, den du hier eintragen kannst: Steht der gemessene oder vom
               Platzbetreiber genannte Kurzschlussstrom an der Einspeisestelle fest, prüft der Planer das
               Abschaltvermögen (Icn) deiner AC-Schutzorgane gegen diese Zahl statt gegen eine Annahme. Bleibt
@@ -684,10 +633,7 @@ export function InverterInspector({
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-continuousPower`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-continuousPower`}>
               Dauerleistung (W)
             </label>
             <ValidatingInput
@@ -697,10 +643,10 @@ export function InverterInspector({
               value={node.data?.continuousPower || 0}
               rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
               onValidChange={handlePowerChange}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
             {dcInputAmps > 0 && (
-              <span className="mt-1 font-mono text-xs text-muted-foreground">
+              <span className="insp-field__mono">
                 DC-Eingangsstrom ≈ {dcInputAmps.toFixed(1).replace('.', ',')} A (bei{' '}
                 {sysVoltage.toFixed(1).replace(/\.0$/, '').replace('.', ',')} V Systemspannung)
               </span>
@@ -722,10 +668,7 @@ export function InverterInspector({
             )}
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-idleWatts`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-idleWatts`}>
               Eigenverbrauch im Betrieb (W)
             </label>
             <ValidatingInput
@@ -735,7 +678,7 @@ export function InverterInspector({
               value={node.data?.idleWatts || 0}
               rules={[COMMON_RULES.positive, COMMON_RULES.maxPower]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { idleWatts: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           {/* AUDIT AC-001: FI-Schutz am AC-Ausgangskreis pflegbar (30 mA Typ A),
@@ -759,10 +702,7 @@ export function InverterInspector({
             {node.data?.hasRcd && (
               <div className="mt-2 flex flex-col gap-2 rounded border border-border p-3">
                 <div className="flex flex-col">
-                  <label
-                    className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                    htmlFor={`${node.id}-rcdType`}
-                  >
+                  <label className="insp-field__label" htmlFor={`${node.id}-rcdType`}>
                     FI-Typ des integrierten FI/LS
                   </label>
                   <select
@@ -774,7 +714,7 @@ export function InverterInspector({
                         rcdType: value === '' ? undefined : (value as 'AC' | 'A' | 'F' | 'B'),
                       });
                     }}
-                    className="min-h-11 rounded border border-border bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-ring focus:outline-none"
+                    className="insp-field__input"
                   >
                     <option value="">— nicht angegeben —</option>
                     <option value="A">A (Standard)</option>
@@ -782,7 +722,7 @@ export function InverterInspector({
                     <option value="F">F</option>
                     <option value="B">B (glatte Gleichfehlerströme)</option>
                   </select>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="insp-field__help">
                     Typ B ist für Halbleiterquellen belegt. Typ A/F gilt nur mit Herstellernachweis; Typ AC
                     ist unzureichend.
                   </p>
@@ -807,22 +747,20 @@ export function InverterInspector({
         <div className="flex flex-col gap-3">
           <div className="mt-4 flex flex-col">
             {/* Gruppenüberschrift, kein Steuerelement-Label (a11y: label bräuchte ein Control) */}
-            <span className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase">
-              Gleichzeitige Nutzung (Überlast-Prüfung)
-            </span>
+            <span className="insp-field__label">Gleichzeitige Nutzung (Überlast-Prüfung)</span>
             {/* AUD-005: Die Auswahl steuerte nur die Überlast-Warnung, während
                 das Strommodell (getCableCurrents → buildAcIslandWatts) die
                 VOLLE Insel-Summe ansetzt. Karte und Kabel erzählten dadurch
                 zwei Geschichten. Die Auslegung bleibt bewusst konservativ —
                 die Oberfläche sagt jetzt ehrlich, was die Auswahl bewirkt. */}
-            <p className="mb-2 text-xs leading-relaxed text-muted-foreground">
+            <p className="insp-field__help">
               Diese Auswahl prüft nur, ob der Wechselrichter die gleichzeitig laufenden Geräte dauerhaft
               liefern kann. Kabelquerschnitt und Schutzorgane werden unabhängig davon für{' '}
               <strong className="font-medium text-foreground">alle angeschlossenen 230-V-Verbraucher</strong>{' '}
               dieser Insel ausgelegt — das ist die sichere Seite und lässt sich nicht wegkonfigurieren.
             </p>
             {selectedWatts > 0 && (
-              <p className="mb-2 text-xs text-muted-foreground" data-testid="inverter-concurrent-watts">
+              <p className="insp-field__help" data-testid="inverter-concurrent-watts">
                 Ausgewählt: <strong className="font-medium text-foreground">{selectedWatts} W</strong>
                 {continuousPower > 0 && <> von dauerhaft {continuousPower} W</>}
               </p>
@@ -873,10 +811,7 @@ export function Consumer230VInspector({
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-watts230`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-watts230`}>
               Leistung 230V (W)
             </label>
             <ValidatingInput
@@ -886,14 +821,11 @@ export function Consumer230VInspector({
               value={node.data?.watts || 0}
               rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-hours230`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-hours230`}>
               Nutzung (h/Tag)
             </label>
             <ValidatingInput
@@ -904,13 +836,13 @@ export function Consumer230VInspector({
               value={node.data?.hours || 0}
               rules={[COMMON_RULES.hours]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
         </div>
       </InspectorSection>
       <InspectorSection title="230 V · Modellgrenzen">
-        <p className="text-xs leading-relaxed text-muted-foreground" data-testid="inspector-230v-scope-note">
+        <p className="insp-field__help" data-testid="inspector-230v-scope-note">
           Der Plan bildet 230 V einleiterig ab. L/N/PE als getrennte Leiter im Graphen, die Netzform, FI/LS
           als reale Schaltgeräte, die Umschaltung Landstrom/Wechselrichter, der Rückspeiseschutz und der
           PE-Anschluss zur Karosserie sind nicht modelliert. Der Prüfbericht weist sie unter NET-003 einzeln
@@ -958,10 +890,7 @@ export function SolarInspector({
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-wattsSolar`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-wattsSolar`}>
               Leistung (W)
             </label>
             <ValidatingInput
@@ -971,14 +900,11 @@ export function SolarInspector({
               value={node.data?.watts || 0}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-voltage`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-voltage`}>
               Arbeitsspannung (V)
             </label>
             <ValidatingInput
@@ -989,14 +915,11 @@ export function SolarInspector({
               value={node.data?.voltage || 0}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { voltage: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-ampsSolar`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-ampsSolar`}>
               Strom (A)
             </label>
             <ValidatingInput
@@ -1007,7 +930,7 @@ export function SolarInspector({
               value={node.data?.amps || 0}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           {/* ELE-007: Datenblattwerte für Isc/Voc — ohne sie schätzt/kappt der Planer
@@ -1017,10 +940,7 @@ export function SolarInspector({
       <InspectorSection title="Berechnung">
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-isc`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-isc`}>
               Kurzschlussstrom Isc (A)
             </label>
             <ValidatingInput
@@ -1031,18 +951,15 @@ export function SolarInspector({
               value={node.data?.isc || 0}
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { isc: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="insp-field__help">
               Fehlt der Wert, schätzt der Planer Isc = 1,25 × Imp (konservativ) und sichert die Zuleitung nach
               der 1,56 × Isc-Regel ab.
             </p>
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-voc`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-voc`}>
               Leerlaufspannung Voc, STC (V)
             </label>
             <ValidatingInput
@@ -1053,14 +970,11 @@ export function SolarInspector({
               value={node.data?.voc || 0}
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { voc: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-tempCoefficient`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-tempCoefficient`}>
               Temp.-Koeffizient Voc (%/K)
             </label>
             <ValidatingInput
@@ -1075,9 +989,9 @@ export function SolarInspector({
               value={solarTempCoefficientPercentOf(node.data?.tempCoefficient)}
               rules={[TEMP_COEFF_PERCENT_RULE]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { tempCoefficient: -Math.abs(val) / 100 })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="insp-field__help">
               Typisch c-Si: −0,25 bis −0,35 %/K. Der Planer rechnet Voc kalt bei −20 °C hoch und prüft es
               gegen das Regler-Fenster (falls dort ein Maximalwert steht).
             </p>
@@ -1100,10 +1014,7 @@ export function RoofWindowInspector({
       <InspectorSection title="Allgemein" defaultOpen>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-width`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-width`}>
               Breite (cm)
             </label>
             <ValidatingInput
@@ -1112,14 +1023,11 @@ export function RoofWindowInspector({
               value={node.data?.width || 0}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { width: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-height`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-height`}>
               Länge (cm)
             </label>
             <ValidatingInput
@@ -1128,7 +1036,7 @@ export function RoofWindowInspector({
               value={node.data?.height || 0}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { height: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
         </div>
@@ -1149,10 +1057,7 @@ export function RoofSolarInspector({
       <InspectorSection title="Allgemein" defaultOpen>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-width2`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-width2`}>
               Breite (cm)
             </label>
             <ValidatingInput
@@ -1161,14 +1066,11 @@ export function RoofSolarInspector({
               value={node.data?.width || 0}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { width: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-height2`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-height2`}>
               Länge (cm)
             </label>
             <ValidatingInput
@@ -1177,7 +1079,7 @@ export function RoofSolarInspector({
               value={node.data?.height || 0}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { height: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
         </div>
@@ -1185,10 +1087,7 @@ export function RoofSolarInspector({
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-wattsRoof`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-wattsRoof`}>
               Leistung (Wp)
             </label>
             <ValidatingInput
@@ -1198,7 +1097,7 @@ export function RoofSolarInspector({
               value={node.data?.watts || 0}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
           </div>
         </div>
@@ -1221,17 +1120,14 @@ export function ConduitInspector({
       <InspectorSection title="Allgemein" defaultOpen>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor="conduit-type-select"
-            >
+            <label className="insp-field__label" htmlFor="conduit-type-select">
               Rohrtyp
             </label>
             <select
               id="conduit-type-select"
               value={node.data?.conduitType || 'EN 20'}
               onChange={(e) => onUpdateNodeData?.(node.id, { conduitType: e.target.value })}
-              className="rounded border border-border bg-card px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             >
               <option value="EN 20">EN 20 (16.9 mm Innen-Ø)</option>
               <option value="EN 25">EN 25 (21.4 mm Innen-Ø)</option>
@@ -1245,9 +1141,7 @@ export function ConduitInspector({
         <div className="flex flex-col gap-3">
           <div className="mt-4 flex flex-col">
             {/* Gruppenüberschrift, kein Steuerelement-Label (a11y: label bräuchte ein Control) */}
-            <span className="mb-2 text-xs font-medium tracking-wider text-muted-foreground uppercase">
-              Zugewiesene Kabel
-            </span>
+            <span className="insp-field__label">Zugewiesene Kabel</span>
             {edges && edges.length > 0 ? (
               <div className="flex max-h-48 flex-col gap-2 overflow-y-auto rounded border border-rule p-2">
                 {(() => {

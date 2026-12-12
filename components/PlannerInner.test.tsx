@@ -82,9 +82,14 @@ const viewportMock = vi.hoisted(() => ({ phone: false }));
 const entryPlanMock = vi.hoisted(() => ({
   notice: null as null | { type: string; message: string },
   dismissNotice: vi.fn(),
+  entryPending: false,
 }));
 vi.mock('./planner/hooks/usePlannerEntryPlan', () => ({
-  usePlannerEntryPlan: () => ({ notice: entryPlanMock.notice, dismissNotice: entryPlanMock.dismissNotice }),
+  usePlannerEntryPlan: () => ({
+    notice: entryPlanMock.notice,
+    dismissNotice: entryPlanMock.dismissNotice,
+    entryPending: entryPlanMock.entryPending,
+  }),
 }));
 
 // --- Stores -------------------------------------------------------------
@@ -123,6 +128,10 @@ const plannerState: Record<string, unknown> = {
   // jeder Renderschritt mit „setPlannerErrors is not a function“ brechen.
   setPlannerErrors: vi.fn(),
   autoWireReport: null,
+  // Struktur-Pipeline (siehe `planSettled` in PlannerInner): Vorlage lädt und
+  // verbindet, danach ordnet „Automatisch verbinden“ per ELK.
+  templateStructurePending: false,
+  isLayoutPending: false,
 };
 
 vi.mock('./planner/hooks/useLiveValidation', () => ({
@@ -159,6 +168,9 @@ describe('PlannerInner — responsives Layout', () => {
     plannerState.canRedo = false;
     entryPlanMock.notice = null;
     entryPlanMock.dismissNotice.mockClear();
+    entryPlanMock.entryPending = false;
+    plannerState.templateStructurePending = false;
+    plannerState.isLayoutPending = false;
     viewportMock.phone = false;
     // Die Shell fragt `matchMedia(PHONE_CHROME_QUERY)`; der globale Stub in
     // `vitest.setup.ts` antwortet immer `false`. Hier wird die eine Abfrage
@@ -173,6 +185,56 @@ describe('PlannerInner — responsives Layout', () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     })) as unknown as typeof window.matchMedia;
+  });
+
+  /**
+   * `data-plan-settled` — der Anker für Bilder und langsame Verbindungen.
+   *
+   * Die Hülle ist lange vor ihrem Inhalt fertig: Einstieg (Vorlage/Beispiel),
+   * automatisches Verbinden und ELK laufen asynchron nach der Montage. Am
+   * 2026-12-11 gemessen: Hülle nach ~200 ms, Vorlage nach ~900 ms, Struktur
+   * nach ~2,2 s. Ein Pixel-Test, der auf die Hülle wartet, friert deshalb einen
+   * halb aufgebauten Plan ein — das war die Ursache der roten Pixel-Baselines
+   * in CI #700 (Erwartung 13 Bauteile · 13 Leitungen bei 78 %, Bild 14 · 22
+   * bei 47 %).
+   *
+   * Der Vertrag: Das Attribut steht IMMER an der Hülle, und es sagt `true`
+   * erst, wenn alle drei Stufen durch sind. Es steuert nichts — es macht nur
+   * abfragbar, was der Nutzer ohnehin sieht.
+   */
+  it('meldet den aufgebauten Plan — wahr erst, wenn Einstieg und Struktur durch sind', () => {
+    const { rerender } = render(<PlannerInner />);
+    expect(shell()).toHaveAttribute('data-plan-settled', 'true');
+
+    // Der Einstieg hält den Anker zurück, solange er noch entscheidet.
+    entryPlanMock.entryPending = true;
+    rerender(<PlannerInner />);
+    expect(shell()).toHaveAttribute('data-plan-settled', 'false');
+
+    entryPlanMock.entryPending = false;
+    rerender(<PlannerInner />);
+    expect(shell()).toHaveAttribute('data-plan-settled', 'true');
+  });
+
+  it('der Anker bleibt gesetzt, solange die Vorlage lädt oder das Layout läuft', () => {
+    // Beide Stufen stehen im Store und werden über Selektoren gelesen —
+    // deshalb wird hier der Store-Zustand gesteuert, nicht ein Prop.
+    plannerState.templateStructurePending = true;
+    plannerState.isLayoutPending = false;
+    const erste = render(<PlannerInner />);
+    expect(shell()).toHaveAttribute('data-plan-settled', 'false');
+    erste.unmount();
+
+    plannerState.templateStructurePending = false;
+    plannerState.isLayoutPending = true;
+    const zweite = render(<PlannerInner />);
+    expect(shell()).toHaveAttribute('data-plan-settled', 'false');
+    zweite.unmount();
+
+    plannerState.isLayoutPending = false;
+    const dritte = render(<PlannerInner />);
+    expect(shell()).toHaveAttribute('data-plan-settled', 'true');
+    dritte.unmount();
   });
 
   it('A1 (375 px): zeigt die Handy-Hülle statt der Chrome-Leiste', () => {
