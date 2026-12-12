@@ -1,3 +1,4 @@
+import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,6 +15,52 @@ const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.res
 vi.mock('../../ui/ConfirmDialog', () => ({
   requestConfirm: (message: string) => requestConfirm(message),
 }));
+
+/**
+ * Steuerbares Tor für `primeStarterPlanFingerprint()`.
+ *
+ * Der Hook wartet beim Einstieg auf diesen Aufruf; er ist die einzige echte
+ * Asynchronität vor der Entscheidung. Standardmäßig löst er sofort auf. Ein
+ * Test kann ihn über `primeGate.hold()` anhalten und damit den abgebrochenen
+ * beziehungsweise verzögerten Lauf erzwingen (Strict-Mode-Replay, Unmount
+ * mitten im `await`). Die übrigen Exporte von `../templates` bleiben echt.
+ */
+const primeGate = vi.hoisted(() => {
+  let release: (() => void) | null = null;
+  let held = false;
+  return {
+    hold() {
+      held = true;
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    },
+    release() {
+      held = false;
+      release?.();
+      release = null;
+    },
+    get isHeld() {
+      return held;
+    },
+    reset() {
+      held = false;
+      release?.();
+      release = null;
+    },
+  };
+});
+
+vi.mock('../templates', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../templates')>();
+  return {
+    ...actual,
+    primeStarterPlanFingerprint: () => {
+      if (!primeGate.isHeld) return Promise.resolve();
+      return primeGate.hold();
+    },
+  };
+});
 
 const plannerState = {
   nodes: [] as unknown[],
@@ -37,6 +84,15 @@ vi.mock('../../../lib/store', () => ({
 
 const entrySeen: string[] = [];
 
+/** Führt den Hook unter Reacts Strict Mode aus (Replay von Effekt + Cleanup). */
+function renderStrict() {
+  return render(
+    <React.StrictMode>
+      <Probe />
+    </React.StrictMode>
+  );
+}
+
 function Probe() {
   const { notice, entryPending } = usePlannerEntryPlan();
   // Jeder Renderwert wird festgehalten: `render` flusht Effekte, der erste
@@ -51,18 +107,21 @@ function Probe() {
   );
 }
 
-describe('usePlannerEntryPlan — Einstieg in den Planer', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    importProject.mockReturnValue(true);
-    plannerState.nodes = [];
-    plannerState.edges = [];
-    plannerState.waterNodes = [];
-    plannerState.waterEdges = [];
-    window.localStorage.clear();
-    window.history.pushState({}, '', '/planer/');
-  });
+/** Zurücksetzen zwischen ALLEN Tests beider Suiten — sie teilen sich Mocks. */
+beforeEach(() => {
+  vi.clearAllMocks();
+  importProject.mockReturnValue(true);
+  plannerState.nodes = [];
+  plannerState.edges = [];
+  plannerState.waterNodes = [];
+  plannerState.waterEdges = [];
+  window.localStorage.clear();
+  window.history.pushState({}, '', '/planer/');
+  primeGate.reset();
+  requestConfirm.mockResolvedValue(false);
+});
 
+describe('usePlannerEntryPlan — Einstieg in den Planer', () => {
   it('lädt beim ersten Besuch das Beispiel-Setup statt einer leeren Fläche', async () => {
     render(<Probe />);
 
@@ -235,5 +294,127 @@ describe('usePlannerEntryPlan — Einstieg in den Planer', () => {
     expect(await screen.findByText(/Unbekannte Vorlage „gibtsnicht“/)).toBeInTheDocument();
     expect(applyTemplate).toHaveBeenCalledWith('kastenwagen');
     expect(window.location.search).toBe('?utm_source=newsletter');
+  });
+});
+
+/**
+ * React Strict Mode — der Fall, der den Anker dauerhaft auf `false` hätte
+ * stehen lassen.
+ *
+ * Next.js schaltet Strict Mode im App Router standardmäßig ein
+ * (`next.config.mjs` setzt `reactStrictMode` nicht; `define-env.js` macht
+ * daraus `__NEXT_STRICT_MODE_APP = true`). Strict Mode montiert jede
+ * Komponente zweimal: Effekt → Cleanup → Effekt. Die alte Sperre setzte
+ * `handled.current = true` beim Betreten des ersten Effekts; der Replay stieg
+ * deshalb sofort aus, und der erste Lauf verwarf sein Ergebnis wegen
+ * `alive === false`. Niemand rief `concludeEntry()` — `entryPending` blieb für
+ * immer `true`. Vor der Korrektur schlugen die ersten beiden Tests hier fehl
+ * (gemessen: `data-plan-settled` blieb `false`).
+ *
+ * Geprüft wird ausschließlich beobachtbares Verhalten: was am Ende auf der
+ * Fläche liegt (Store-Aufrufe) und was der Hook meldet (`entryPending`).
+ */
+describe('usePlannerEntryPlan — React Strict Mode', () => {
+  it('Erstbesuch: Beispiel wird geladen und der Einstieg schließt ab', async () => {
+    renderStrict();
+
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    expect(applyTemplate).toHaveBeenCalledWith('kastenwagen');
+    expect(await screen.findByText(/Beispiel geladen/)).toBeInTheDocument();
+  });
+
+  it('Erstbesuch: der Strict-Mode-Replay lädt das Beispiel nur EINMAL', async () => {
+    renderStrict();
+
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    expect(applyTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it('gespeicherter eigener Plan: kein Starter darüber, Einstieg schließt ab', async () => {
+    window.localStorage.setItem(PLANNER_STORAGE_KEY, '{"state":{"nodes":[]},"version":1}');
+    renderStrict();
+
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    expect(applyTemplate).not.toHaveBeenCalled();
+    expect(importProject).not.toHaveBeenCalled();
+  });
+
+  it('angeforderte Vorlage: wird geladen, Einstieg schließt ab', async () => {
+    window.history.pushState({}, '', '/planer/?template=autark');
+    renderStrict();
+
+    await waitFor(() => expect(applyTemplate).toHaveBeenCalledWith('autark'));
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    expect(applyTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it('geteilter Plan: wird EINMAL importiert, Einstieg schließt ab', async () => {
+    const hash = await encodeSharePlan({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: TEMPLATE_MINIMALIST.nodes as never,
+      edges: TEMPLATE_MINIMALIST.edges as never,
+      waterNodes: [],
+      waterEdges: [],
+    });
+    window.history.pushState({}, '', `/planer/#${hash}`);
+    renderStrict();
+
+    await waitFor(() => expect(importProject).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    expect(applyTemplate).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Geteilter Plan geladen/)).toBeInTheDocument();
+  });
+
+  it('abgelehnte Überschreibung: Plan bleibt, Einstieg schließt trotzdem ab', async () => {
+    plannerState.nodes = TEMPLATE_KASTENWAGEN.nodes.map((node) =>
+      node.id === 'battery-1' ? { ...node, data: { ...node.data, capacity: 300 } } : node
+    );
+    plannerState.edges = [...TEMPLATE_KASTENWAGEN.edges];
+    requestConfirm.mockResolvedValue(false);
+    window.history.pushState({}, '', '/planer/?template=autark');
+    renderStrict();
+
+    await waitFor(() => expect(requestConfirm).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    // Der eigene Plan bleibt unangetastet — keine stille Überschreibung.
+    expect(applyTemplate).not.toHaveBeenCalled();
+    // Und die Rückfrage wird durch den Replay nicht doppelt gestellt.
+    expect(requestConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('abgebrochener Lauf: der nächste gültige Effect entscheidet den Einstieg', async () => {
+    // Der erste Lauf bleibt im `await` hängen; erst nach dem Cleanup darf er
+    // zurückkehren. Genau dieser Ablauf ließ den Anker vorher für immer offen.
+    void primeGate.hold();
+    const { unmount } = render(<Probe />);
+
+    // Solange der Lauf hängt, ist der Einstieg offen und nichts geladen.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.getByTestId('entry-pending')).toHaveTextContent('true');
+    expect(applyTemplate).not.toHaveBeenCalled();
+
+    // Cleanup mitten im `await`, dann ein frischer Lauf wie bei Strict Mode.
+    unmount();
+    primeGate.release();
+    render(<Probe />);
+
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    expect(applyTemplate).toHaveBeenCalledWith('kastenwagen');
+    expect(applyTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it('verzögerter Lauf: kein dauerhaftes Pending, am Ende genau ein Laden', async () => {
+    void primeGate.hold();
+    renderStrict();
+
+    // Erst wenn der Einstieg wirklich warten muss, ist er offen …
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.getByTestId('entry-pending')).toHaveTextContent('true');
+
+    primeGate.release();
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    expect(applyTemplate).toHaveBeenCalledTimes(1);
+    expect(applyTemplate).toHaveBeenCalledWith('kastenwagen');
   });
 });
