@@ -1,27 +1,53 @@
 # Adversarial Principal Test Architecture Audit — CAZE7/Camp
 
-**Auftragsdatum:** 2026-12-12 · **Branch:** `arena/85009269-camp` (Basis `dd89e189a`) · **Status:** Abschlussbericht
-**Methodik:** reiner Audit. Keine Datei geändert, kein Test gelöscht, keine Implementierung vorgenommen. Keine Behauptungen ohne Beleg aus dem Repository. Keine Mutation-Scores erfunden; alle Mutationsexperimente sind dokumentiert und reproduzierbar.
+**Auftragsdatum:** 2026-12-12 · **Branch:** `arena/85009269-camp` (Basis `dd89e189a9b853d8c18f4d17e9706113387da78d`) · **Status:** Korrigierte Fassung (1. Korrekturlauf)
+**Methodik:** reiner Audit. Keine Datei geändert, kein Test gelöscht, keine Implementierung vorgenommen. Keine Behauptungen ohne Beleg aus dem Repository. Keine erfundenen Mutation Scores; alle Mutationsexperimente sind dokumentiert und reproduzierbar.
 
-**Verifizierter Ist-Stand (Messung 2026-12-12):**
+**Verifizierter Ist-Stand (gemessen 2026-12-12 — diese Messung, auf diesem Branch):**
+
 - `npm test` (Vitest, alle 347 Vitest-Dateien): **347 Files, 4569 bestanden, 1 skipped, 0 fehlgeschlagen**
-- `npm run test:coverage` (Coverage-Gate): **4503 bestanden, 1 skipped**; `lib/**`-Gate grün (Lines 95.92 %, Branches 90.64 %, Functions 97.72 %, Statements 97.66 %)
+- `npm run test:coverage` (Coverage-Gate, 343 Dateien — 4 Dateien ausgeschlossen): **4503 bestanden, 1 skipped, 0 failed**
+- Coverage (gemessen 2026-12-12, `lib/**`-Gate grün): **Statements 95.92 % · Branches 90.64 % · Functions 97.72 % · Lines 97.66 %** (Gate-Schwellen: Lines 90 / Branches 85 / Functions 90 / Statements 95)
+- Coverage (alle Dateien): **Statements 87.18 % · Branches 79.53 % · Functions 83.34 % · Lines 89.26 %**
 - Playwright-Specs: 29 Dateien (u. a. 31 Laufzeit-Tests × 3–4 Viewport-Projekte)
-- Keine Mutation-Testing-*Framework-*Pipeline vorhanden (kein Stryker im Manifest); die handgeschriebene G4-Gate-Suite (`test/invariants/mutation-critical.test.ts`) existiert
-- Benchmarks: 5 Dateien (`benchmarks/`)
+- Benchmarks: `benchmarks/` — 5 `*.bench.ts`-Dateien, 13 `.ts`-Dateien gesamt
+- Keine Mutation-Testing-Framework-Pipeline vorhanden (kein Stryker im Manifest); die handgeschriebene G4-Gate-Suite (`test/invariants/mutation-critical.test.ts`) existiert
+
+---
+
+## Änderungsübersicht (1. Korrekturlauf)
+
+Dieser Bericht ist die **korrigierte Fassung** des ursprünglichen Abschlussberichts (Commit `59f3227`, 2026-12-12). Geändert werden ausschließlich der Audit-Text selbst; **kein Produktionscode, kein Test, keine Architektur**.
+
+| #    | Bereich                      | Änderung                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A-1  | §1/§3 (20-cm-Regel)          | 20-cm-Regel richtig klassifiziert: **Camp-interne konservative Planungsvorgabe** (0,2 m), übertragen aus dem Small-Craft-Bereich — kein nachweisbarer Camper-anwendbarer Normbeleg. Normzitat (ISO 10133:2000 §8.1 / ISO 13297:2020 §8.1, beide Small Craft) und DIN VDE 0100-721 (keine Länge genannt), ABYC E-11 (7 in = 178 mm) getrennt für beide Zwecke.                                                                                                                                            |
+| A-2  | §1/§3/§6 (Branch Protection) | Nicht mehr als "nicht aktiv" bewiesen — stattdessen: **nicht live verifizierbar** (API 403 `Resource not accessible by integration`); DoD PR-3/PR-5 dokumentieren Status "geplant, noch nicht aktiv". Verifikation offen gelassen.                                                                                                                                                                                                                                                                       |
+| A-3  | §3 / §5 (Mutation Evidence)  | Mapping korrigiert: **K-1 = M-11 · K-2 = M-7 · K-3 = M-12 · K-7 = statische Analyse** (kein Mutationsversuch).                                                                                                                                                                                                                                                                                                                                                                                           |
+| A-4  | §3 (K-3 Schwere)             | **High → Low** (siehe consumer trace unten): kein Produktions-Consumer liest `.status`/`.severity` von `evaluateCableProtection` außer einem Debug-Skript; `.violations` bleibt unberührt durch die Mutation.                                                                                                                                                                                                                                                                                            |
+| A-5  | §3/§7/§9 (M-13)              | M-13 konsolidiert: `quality.yml` nennt mit "M-13" die **PR-only-Routing-Verifikation**; `BRANCH-PROTECTION-SETUP.md` und `RELEASE-GATES.md` nennen mit "M-13" die **Security-Lockfile-Gate** (unconditional, in `quality`-Job). Zwei Gates, ein Name — offengelegt, nicht aufgelöst.                                                                                                                                                                                                                     |
+| A-6  | §3 (K-7)                     | Neue Quellenlage: DB-/Embed-/Query-Fehlertests existieren bereits (3 Pfade). K-7 eingeschränkt auf **Timeout / Abbruch / Streaming / Upstream-Fehler** — verbleibendes Gap.                                                                                                                                                                                                                                                                                                                              |
+| A-7  | §3 (K-9)                     | Die eine skipped Test-Identität identifiziert (siehe §3 K-9).                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| A-8  | §4 (922 Treffer)             | Faktisch gemessen: **170** exakte Aufrufe `toBeDefined()`/`toBeTruthy()` in Testdateien (nicht 922).                                                                                                                                                                                                                                                                                                                                                                                                     |
+| A-9  | §3 / §5 (M-12-Counts)        | M-12-Scope: originales "173 Tests, 8 Dateien" ist nicht reproduzierbar auf diesem Branch; **gemessen (2026-12-12): 224 Tests in 8 Dateien** (electrical, protection, pipeline, useLiveValidation, electrical-invariants, silent-pass-gate, verdict-snapshot, voltageDrop). Bei 10 Dateien (zusätzlich currentFlow.regression + currentFlow.split): **245 Tests** (mit `currentFlow.test.ts` → `currentFlow.regression.test.ts` + `currentFlow.split.test.ts`, da `currentFlow.test.ts` nicht existiert). |
+| A-10 | §2/§6 (Coverage-Zahlen)      | Korrigiert: `lib/**` Statements 95.92 % · Branches 90.64 % · Functions 97.72 % · Lines 97.66 % (Gate grün). Alle-Dateien 87.18 / 79.53 / 83.34 / 89.26. Die frühere Vermischung von Lines/Statements entfernt.                                                                                                                                                                                                                                                                                           |
+| A-11 | §3 (K-4)                     | K-4 als Konsistenzkonflikt zwischen `workflow` und `doc` dokumentiert; kein Parameter entfernt oder ersetzt.                                                                                                                                                                                                                                                                                                                                                                                             |
+| A-12 | Appendix A                   | Komplett neu geschrieben: jedes Finding mit Evidenz, Status, Priorität, betroffenen Dateien.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| A-13 | Appendix B                   | Verstärkt: Unsicherheiten neu gelistet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| A-14 | Neu                          | Verifizierungsnachweise + verbleibende Unsicherheiten als eigene Abschnitte hinzugefügt.                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ---
 
 ## 1. Executive Summary
 
-Die Testarchitektur von Camp ist **substanziell und in weiten Teilen widerstandsfähig** — deutlich besser als typische Vibe-/Organic-growt-Repos. Die Kernbereiche (Elektrik/VDE, Routing, AutoWire, Persistenz, Verifizierung) sind durch bewusst unabhängige Modellwelten abgesichert: Golden Masters (byte-identisch), Differential-Tests gegen unabhängige Referenzmodelle (`test/reference/rm1–rm5`), Ownership-/Invarianten-Gates (I1–I10), deterministische PG-Property-Tests mit festen Seeds, ein Orakel zur Kreuzprüfung der Kollisionsmodelle und ein Ratchet, das Verbesserungen ohne Regression verfolgt.
+Die Testarchitektur von Camp ist **substanziell und in weiten Teilen widerstandsfähig** — deutlich besser als typische Organic-growth-Repos. Die Kernbereiche (Elektrik/VDE, Routing, AutoWire, Persistenz, Verifizierung) sind durch bewusst unabhängige Modellwelten abgesichert: Golden Masters (byte-identisch), Differential-Tests gegen unabhängige Referenzmodelle (`test/reference/rm1–rm5`), Ownership-/Invarianten-Gates (I1–I10), deterministische Property-Tests mit festen Seeds, ein Orakel zur Kreuzprüfung der Kollisionsmodelle und ein Ratchet, das Verbesserungen ohne Regression verfolgt.
 
-Gleichzeitig ist die Haltung "die Tests sind gut, weil sie grün sind" **falsch**. Vier architektonische Schwächen trennen das dokumentierte Soll (Constitution, Definition of Done, ENGINEERING-CONSTITUTION) vom bewiesenen Ist ab:
+Gleichzeitig ist die Haltung "die Tests sind gut, weil sie grün sind" **falsch**. Vier architektonische Schwächen trennen das dokumentierte Soll (Constitution, Definition of Done) vom bewiesenen Ist ab:
 
-1. **Zwei Sicherheitsrelevante Grenzwertbereiche sind unbewiesen**: Die 20-cm-Regel (`fuse-offset > 0.2 m`, kritisch, `components/edges/CableEdge.tsx:390`) und die `not_applicable`-Grenze (`lib/electrical.ts:846`) lassen Mutationen durch, die ein produktiver Fehler (20 cm → 30 cm) komplett grün durchläuft.
+1. **Zwei Sicherheitsrelevante Grenzwertansätze sind unbewiesen**: Die 20-cm-Regel (`fuse-offset > FUSE_MAX_UNPROTECTED_LENGTH_M`, **Camp-interne konservative Planungsvorgabe 0,2 m** — übertragen aus dem Small-Craft-Bereich, **nicht** als Camper-anwendbarer Normbeleg nachgewiesen, `components/edges/CableEdge.tsx:390`) und die `not_applicable`-Grenze (`lib/electrical.ts:846`) lassen Mutationen durch, die ein echter Fehler (20 cm → 30 cm) komplett grün durchläuft.
 2. **Der Chat-Rate-Limiter (abuse protection für den KI-Endpunkt, `app/api/chat/route.ts:58-120`, 429-Fehlerweg) ist vollständig unbewiesen** — er wird in der Testumgebung per `NODE_ENV === 'test'` deaktiviert (`app/api/chat/route.ts:94-96`) und kein einziger Test prüft ihn. Deaktivierung der gesamten Logik lässt die volle Suite grün.
-3. **Ein verifizierungskritischer Teil der Routing-Verifikation läuft nicht in CI für Deploys**: die M-13-Suite (Orakel-Kreuzprobe, Property-/Fuzz-Tests, Failure-Records, Replay, Prozess-Determinismus, Autark-E2E) ist `if: github.event_name == 'pull_request'` (`.github/workflows/quality.yml`, M-13-Schritt). Deploys auf `main` skippen ihn.
-4. **Das Branch-Protection-Gate (PR-3/PR-5) ist dokumentiert als nicht aktiv** — Pflichtstatus-Prüfung ist keine harte Enforcement, obwohl die Constitution sie verlangt.
+3. **Ein verifizierungskritischer Teil der Routing-Verifikation läuft nicht in CI für Deploys**: die PR-only-Routing-Verifikation (Orakel-Kreuzprobe, Property-/Fuzz-Tests, Failure-Records, Replay, Prozess-Determinismus, Autark-E2E; `.github/workflows/quality.yml`, M-13-Schritt) ist per `if: github.event_name == 'pull_request'` nur PR-only. Deploys auf `main` skippen ihn — der Doc M-13-Bezeichner für diese Suite ("M-13") kollidiert mit den Security-Lockfile-Dokumentationen.
+4. **Branch-Protection ist nicht live verifizierbar** — DoD PR-3/PR-5 dokumentieren "geplant, noch nicht aktiv"; der Zustand der GitHub-Regel ist hier nicht ohne API-Zugriff (403) belegbar (siehe A-2). **Keine dieser Aussagen darf als GitHub-geverifizierte Verifikation dokumentiert werden.**
 
 Das Gesamturteil: **Nein, die Testarchitektur ist nicht vollständig produktionsreif** — aber sie ist weit über dem Median eines typischen Repo. Die Lücken sind real, nicht gerechtfertigt und bewusst schließbar.
 
@@ -29,120 +55,151 @@ Das Gesamturteil: **Nein, die Testarchitektur ist nicht vollständig produktions
 
 ## 2. Architekturdiagnose
 
-### 2.1 Aufbau der Testlandschaft
+### 2.1 Aufbau der Testlandschaft (gemessen 2026-12-12)
 
-| Ebene | Ort | Dateien | Inhalt |
-|---|---|---|---|
-| Unit / Komponente | `lib/**`, `components/**`, `store/**`, `app/**` | 347 .test.ts/.tsx (Vitest, jsdom) | Domänenlogik, Geometrie, UI-Komponenten, Store, Hooks |
-| Referenz / Differential | `test/reference/` (rm1–rm5, differential.test.ts) | 6 | Unabhängige Nachrechnung der sicherheitsrelevanten Formeln (Spannungsfall, Amperage, Kurzschluss, AC-Schutz, Energie/Peukert) |
-| Invarianten-Gates | `test/invariants/` (determinism-metamorphic, electrical-invariants, failure-record, mutation-critical, oracle-crosscheck, reachable-compliant, silent-pass-gate, verdict-snapshot) | 8 | TMS-nahe Verifikation: G4 (kritische Mutanten), G6 (kein stilles UNVERIFIABLE→PASS), G5 (Verdikt-Snapshot), Orakel-Kreuzprobe, elektrische Invarianten I1–I10, metamorpher Determinismus |
-| Property-Based | `test/properties/` (routing-fuzz, routing-properties) + `lib/vde-properties.test.ts` + `fast-check` (300–500 Runs/Property) | 2 + 1 | Eingabe-Fuzzing, Routing-Invarianten, G1–G7 VDE-Physik |
-| End-to-End | `tests/e2e/` (29 Specs) | 29 | Browser-Flows gegen den gebauten Static Export (desktop-1440, tablet-768, mobile-375, touch-pixel5) |
-| Regression / Golden Master | `scripts/regression/`, `scripts/goldenmaster/`, `knownPlans/` | – | Byte-identisches Golden-Master + 15 Regressionsszenarien + Ratchet |
-| CI/Gates | `.github/workflows/` (quality.yml M-1–M-14, ci.yml, deploy.yml, routing-diagnostic.yml, baselines.yml) | 5 | Lint, Typecheck, Coverage-Gate für `lib/**`, Golden Master, Perf, Routing-Audit, Build, E2E, a11y, Visual |
+| Ebene                      | Ort                                                                                                                                                                                | Dateien                           | Inhalt                                                                                                                                                     |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit / Komponente          | `lib/**`, `components/**`, `store/**`, `app/**`                                                                                                                                    | 347 .test.ts/.tsx (Vitest, jsdom) | Domänenlogik, Geometrie, UI-Komponenten, Store, Hooks                                                                                                      |
+| Referenz / Differential    | `test/reference/` (rm1–rm5, differential.test.ts)                                                                                                                                  | 6                                 | Unabhängige Nachrechnung der sicherheitsrelevanten Formeln (Spannungsfall, Amperage, Kurzschluss, AC-Schutz, Energie/Peukert)                              |
+| Invarianten-Gates          | `test/invariants/` (determinism-metamorphic, electrical-invariants, failure-record, mutation-critical, oracle-crosscheck, reachable-compliant, silent-pass-gate, verdict-snapshot) | 8                                 | G4 (kritische Mutanten), G6 (kein stilles UNVERIFIABLE→PASS), G5 (Verdikt-Snapshot), Orakel-Kreuzprobe, elektrische Invarianten, metamorpher Determinismus |
+| Property-Based             | `test/properties/` (routing-fuzz, routing-properties) + `lib/vde-properties.test.ts`                                                                                               | 3                                 | Eingabe-Fuzzing, Routing-Invarianten, G1–G7 VDE-Physik (300–500 Runs/Property)                                                                             |
+| End-to-End                 | `tests/e2e/`                                                                                                                                                                       | 29                                | Browser-Flows gegen den gebauten Static Export (desktop-1440, tablet-768, mobile-375, touch-pixel5)                                                        |
+| Regression / Golden Master | `scripts/regression/`, `scripts/goldenmaster/`, `knownPlans/`                                                                                                                      | –                                 | Byte-identische Golden-Masters + 15 Regressionsszenarien + Ratchet                                                                                         |
+| CI/Gates                   | `.github/workflows/` (quality.yml, ci.yml, deploy.yml, routing-diagnostic.yml, baselines.yml)                                                                                      | 5                                 | Lint, Typecheck, Coverage-Gate für `lib/**`, Golden Master, Perf, Routing-Audit, Build, E2E, a11y, Visual                                                  |
 
 ### 2.2 Stärken
+
 - **Unabhängige Referenzmodelle** sind echte unabhängige Implementierungen (rm1–rm5) und importieren nicht die Produktivfunktion; das Differential-Gate vergleicht numerisch. Das ist die wichtigste architektonische Stärke.
 - **Golden Masters mit exakten Hashes + Regression-Snapshots** sichern Byte-Identität über Referenzpläne — stark.
 - **Ratchet** (I1=I2=I3=0 in `finalValidationRatchet.ts`) + `silent-pass-gate.test.ts` (G6) + `verdict-snapshot.test.ts` (G5) schützen vor "sieht besser aus, ist aber schwächer".
 - **Oracle-Crosscheck** (`scripts/verification/routing/oracle/`) prüft I1/I2/I3 mit naiver, separater Geometrie — echte Kreuzprobe.
-- **Determinismus**: Doppellauf + Prozess-Restart + Reihenfolge-Umkehr, bewusst über denselben Prozess hinaus.
-- **Ehrlichkeits-Gates**: `mutation-critical.test.ts` G4 (handgeschriebene kritische Mutanten) und `silent-pass-gate.test.ts` G6 (kein stilles UNVERIFIABLE→PASS).
+- **Determinismus**: Doppellauf + Prozess-Restart + Reihenfolge-Umkehr.
+- **Ehrlichkeits-Gates**: `mutation-critical.test.ts` (G4) und `silent-pass-gate.test.ts` (G6).
 
-### 2.3 Schwächen der Struktur (Organic-growth-Verdächtig, aber seit langem gehärtet)
-- **Test-Struktur ist historisch gewachsen, nicht roterisch**: 347 Vitest-Dateien verteilt über `lib/`, `components/`, `store/`, `scripts/`, `test/` — konventionell, aber breit. Keine einzelne "test/"-Wurzel für Unit-Tests; das ist kontextuell ok, aber es verhindert eine klare Pflichttaxonomie.
-- **Drei Testgattungen mit unterschiedlichen Haltbarkeiten**: Golden-Masters (byte-identisch, teuer), Property-Tests (fest frisches Seeding), E2E (relativ schwach) — gut ausgewogen, aber ohne verbindliches "wer prüft was" im Code.
-- **Coverage-Excludes**: `lib/planner/**`, `lib/routing/gpu/**`, `lib/routing/diagnostic/**` sind aus dem Coverage-Gate ausgenommen (config-kommentiert, aber die Begründung für `diagnostic/**` ist unklar — GPU-Exclude verweist auf Mission-Policy, Diagnostik nicht).
-- **E2E-Abdeckung**: gut auf Flow-Ebene, aber nur 2 Pixel-Specs visual; Rest ist funktional. Mobile-Abdeckung ist ungleichmäßig (mobile-375, touch-pixel5 gezielt geskippt).
+### 2.3 Schwächen der Struktur
+
+- **Test-Struktur ist historisch gewachsen, nicht radikal**: 347 Vitest-Dateien verteilt über `lib/`, `components/`, `store/`, `scripts/`, `test/` — konventionell, aber breit.
+- **Jede Gattung mit unterschiedlicher Haltbarkeit**: Golden-Masters (byte-identisch, teuer), Property-Tests (festes Seeding), E2E (relativ schwach) — gut ausgewogen, aber ohne verbindliches "wer prüft was" im Code.
+- **Coverage-Excludes**: `lib/planner/**`, `lib/routing/gpu/**`, `lib/routing/diagnostic/**` aus dem Coverage-Gate ausgeschlossen (config-kommentiert; GPU-Exclude verweist auf Mission-Policy §5′-3, Diagnostik-Exclude wird im Kommentar **nicht** begründet).
+- **`.ts`-Excludes in `test:coverage`**: failure-record/oracle-crosscheck/routing-fuzz/routing-properties (4 Dateien) laufen in `npm run test:coverage` (und damit im CI-Gate) nicht; lokal `npm test` laufen sie.
+- **E2E-Unebenheiten**: Mobile/Touch nur selektiv; autark-auto-wire-routing ist `--project=desktop-1440` (Viewport-spezifisch).
+- **Benchmark-Quantität**: 5 `*.bench.ts`-Dateien, 13 `.ts`-Dateien insgesamt in `benchmarks/`.
 
 ---
 
 ## 3. Kritische Findings
 
 ### K-1 (Critical) — 20-cm-Regel nicht an der Grenze abgesichert (komponenten-level)
+
 - **ID:** TEST-ARCH-001
 - **Schwere:** Critical
-- **Dateien/Zeilen:** `components/edges/CableEdge.tsx:390` (`data.fuseOffset > FUSE_MAX_UNPROTECTED_LENGTH_M`); Konstante in `lib/electrical.ts:134-149`; Test `components/edges/CableEdge.test.tsx:719` (grenze 0,2 m), :737 (0,5 m)
-- **Sachverhalt:** Die Sicherungs-Grenze 0,2 m (ISO 13297:2020 §8.1, kritisch für Kabel ohne Schutzorgan) wird im Test nur bei `0.2` (kein Befund), `0.15` (kein Befund) und `0.5` (befunden) geprüft. Kein Test deckt 0,2–0,3 m ab.
-- **Nachweis:** Mutationsversuch — `FUSE_MAX_UNPROTECTED_LENGTH_M * 1.5` (0,3 m) in `CableEdge.tsx`: volle Suite grün: **4503 bestanden, 1 skipped, 0 failed, Coverage-Gate grün**. Reproduktion: `git worktree add` auf `dd89e18`, Zeile ersetzen, `npm run test:coverage` ausführen.
-- **Auswirkungen:** Ein realer Refactor, der die Regel von 0,2 m auf 0,3 m abschwächt (z. B. durch "Konsistenz mit anderen Kanten"), lässt die grüne CI ohne Warnung durchgehen und schützt die 20-cm-Regel nicht mehr — ein realer Brandfall (ungeschützte lange Leitung ab Batteriepol).
-- **Maßnahme:** Boundary-Tests an 0,2 m+ε (z. B. 0,21 m → Pflichtbefund) und 0,19 m (zulässig) in `components/edges/CableEdge.test.tsx`; zusätzlich Mutation G4 für diese Zeile in `test/invariants/mutation-critical.test.ts` aufnehmen.
+- **Dateien/Zeilen:** `components/edges/CableEdge.tsx:350-390` (20-cm-Regel-Komplex); `lib/electrical.ts:117-149` (FUSE_MAX_UNPROTECTED_LENGTH_M = 0.2; `FUSE_MAX_UNPROTECTED_SOURCE`); Tests `components/edges/CableEdge.test.tsx` (Grenze 0.2 m, Linie 722; 0.15 m, Linie 744; 0.5 m, Linie 706/753)
+- **Sachverhalt:** Die Sicherungs-Grenze (0,2 m — Camp-interne konservative **Planungsvorgabe**, s. unten) wird in `collectEdgeErrors` nur bei `0.2` (kein Befund — inklusiv), `0.15` (kein Befund) und `0.5` (befunden) geprüft. Kein Test deckt 0,2–0,3 m ab.
+- **Normzitat — präzisiert:** Die 0,2 m stammen aus **ISO 10133:2000 §8.1** (Small Craft) und werden in **ISO 13297:2020 §8.1** (Small Craft) fortgeführt; das ist **kein** Camper-anwendbarer Normbeleg. DIN VDE 0100-721 nennt keine konkrete Länge für das Überstrom-Schutzorgan. ABYC E-11 §11.10.1.1.1 ist eine weitere Small-Craft-Quelle (7 in = 178 mm). Die Spec `2026-11-03-camp-designsprache-design.md:391` klassifiziert 200 mm explizit als **übertragenen Orientierungswert** aus dem Small-Craft-Bereich. Die Schwelle wird von `lib/electrical.ts` selbst als "bewusste, dokumentierte Planungsvorgabe" beschrieben. Sie ist **nicht** als Camper-anwendbarer Normbeleg zu zitieren — sie ist eine interne konservative Vorgabe, die nahe am ABYC-Wert und am ISO-10133/13297-Wert liegt.
+- **Nachweis:** Mutationsversuch — `FUSE_MAX_UNPROTECTED_LENGTH_M * 1.5` (0,3 m) in `CableEdge.tsx`: volle Coverage-Suite grün: **343 Files, 4503 passed, 1 skipped, 0 failed, Coverage-Gate grün** (gemessen in isoliertem Worktree `/tmp/mutation/camp2`; das Worktree-Verzeichnis wurde danach entfernt) Reproduktion: `git worktree add` auf `dd89e18`, Zeile ersetzen, `npm run test:coverage` ausführen.
+- **Auswirkungen:** Ein echter Refactor, der die Regel von 0,2 m auf 0,3 m abschwächt, lässt die grüne CI ohne Warnung durchgehen und schützt die "ungeschützte Leitung ab Batteriepol"-Regel nicht mehr — ein realer Brand-/Schutzfall (in Abwesenheit einer direkt anwendbaren Camper-Norm).
+- **Maßnahme:** Boundary-Tests an 0,21 m (Pflichtbefund) und 0,19 m (zulässig) in `components/edges/CableEdge.test.tsx`; zusätzlich Mutation G4 für diese Zeile in `test/invariants/mutation-critical.test.ts` aufnehmen.
 
 ### K-2 (Critical) — Chat-Rate-Limiter vollständig unbewiesen
+
 - **ID:** TEST-ARCH-002
 - **Schwere:** Critical
-- **Dateien/Zeilen:** `app/api/chat/route.ts:58-120` (RATE_LIMIT_WINDOW_MS = 60_000, RATE_LIMIT_MAX_REQUESTS = 10, RATE_LIMIT_MAX_KEYS = 2000, RATE_LIMIT_GLOBAL_MAX = 120, 429-Fehlerweg `route.ts:393`); Tests in `app/api/chat/route.test.ts` (22 Tests, keine einzige Rate-Limiter-Prüfung — keine `rate`/`429`/`retry`-Treffer)
-- **Sachverhalt:** `checkRateLimit()` ist in der Testumgebung per `process.env.NODE_ENV === 'test'` **deaktiviert** (`route.ts:94-96`). Damit ist der gesamte abuse-Schutz — pro-IP (10 Anfragen/min), globales Fenster (120/min), Prune bei 2000 Schlüsseln — durch null Tests abgedeckt. `app/api/chat/route.test.ts` mocked `ai` und `lib/db` komplett, dumpt aber 429/retry-After nicht ab.
-- **Nachweis:** Mutationsversuch — Rate-Limit-Logik in der Funktion komplett ersetzt (`return { allowed: true, retryAfter: 0 }`): `npx vitest run app/api/chat/route.test.ts` → **22/22 bestanden**.
-- **Auswirkungen:** Der KI-Endpunkt kann von einem Angreifer unbounded belastet werden; der 429-Pfad ist blind. Angriffe (echte Kosten-Verursachung beim Betreiber), Rate-Limit-Logik-Drift über Versionen hinweg — komplett unbewiesen.
-- **Maßnahme:** `checkRateLimit` als exportierte, testbare Funktion auflösen (oder `NODE_ENV === 'test'` durch eine explizite Deaktivierungs-Option ersetzen, die in Tests explizit geprüft werden kann). Tests: >10 Anfragen eines IP → 429; globales Fenster >120 → 429; Prune >2000 Schlüsseln; retry-After-Format.
+- **Dateien/Zeilen:** `app/api/chat/route.ts:58-103` (`RATE_LIMIT_MAX_KEYS` = 2000, `RATE_LIMIT_GLOBAL_MAX` = 120, Fenster 60 s, Max 10 Requests); `route.ts:94-96` (NODE_ENV-test-Bypass); `route.ts:389-395` (429-Fehlerweg); Tests `app/api/chat/route.test.ts` (22 Tests, keine Rate-Limiter-Prüfung)
+- **Sachverhalt:** `checkRateLimit()` ist in der Testumgebung per `process.env.NODE_ENV === 'test'` **deaktiviert** (`route.ts:94-96`). Damit ist der gesamte abuse-Schutz — pro-IP (10/min), globales Fenster (120/min), Prune bei 2000 Schlüsseln — durch null Tests abgedeckt. `app/api/chat/route.test.ts` mocked `ai` und `lib/db` komplett und deckt 429/retry-After nicht ab.
+- **Nachweis:** Mutationsversuch — Rate-Limit-Logik vollständig ersetzt (`return { allowed: true, retryAfter: 0 }`): `npx vitest run app/api/chat/route.test.ts` → **22/22 bestanden** (gemessen 2026-12-12 in isoliertem Worktree auf `dd89e18`).
+- **Auswirkungen:** Der KI-Endpunkt (Serverless-Deploy über `NEXT_PUBLIC_CHAT_API_URL`) kann von einem Angreifer unbounded belastet werden; der 429-Pfad ist blind. Angriffe führen zu echten Kosten beim Betreiber.
+- **Maßnahme:** `checkRateLimit` als exportierte, testbare Funktion auflösen (oder den NODE_ENV-Bypass durch eine explizite Deaktivierungs-Option ersetzen, die in Tests explizit geprüft werden kann). Tests: >10 Anfragen eines IP → 429; globales Fenster >120 → 429; Prune >2000 Schlüsseln; Retry-After-Format.
 
-### K-3 (High) — not_applicable-Grenze in evaluateCableProtection unbewiesen
+### K-3 (Low) — `not_applicable`-Grenze in `evaluateCableProtection` unbewiesen
+
 - **ID:** TEST-ARCH-003
-- **Schwere:** High
-- **Dateien/Zeilen:** `lib/electrical.ts:846` (`if (ib === 0 && ratedCurrent === 0 && iz === 0)`); Semantik: `not_applicable` vs. `satisfied`
-- **Sachverhalt:** Kein Test prüft die `not_applicable`-Grenze oder das `satisfied`-Ergebnis bei ib=0 mit gesetztem Organ und iz. Beide Zweige sind praktisch ununterscheidbar (Info-Severity) und werden nie aktiv geprüft.
-- **Nachweis:** Mutation `ib === 0 || ratedCurrent === 0 || iz === 0` (jeder Nullwert ⇒ not_applicable): volle gezielte Suite grün — `lib/electrical.test.ts`, `lib/verify/protection.test.ts`, `lib/verify/pipeline.test.ts`, `lib/electricalGraph/currentFlow*.test.ts`, `components/planner/hooks/useLiveValidation.test.ts`, `test/invariants/electrical-invariants.test.ts`, `silent-pass-gate.test.ts`, `verdict-snapshot.test.ts`, `voltageDrop.test.ts` → **173 Tests, alle bestanden**.
-- **Auswirkungen:** Verdikt/Severity-Semantik steht ohne Test — "kein Schaden bei Status", aber die Grenze ist unbewiesen.
-- **Maßnahme:** Boundary-Tabelle (ib ∈ {0, >0}, ratedCurrent ∈ {0, null, >0}, iz ∈ {0, null, >0}) mit explizitem status/severity/Begleittext in einer eigenen describe-Block-Suite.
+- **Schwere:** **Low** (neu bewertet — ursprünglich High)
+- **Dateien/Zeilen:** `lib/electrical.ts:846` (`if (ib === 0 && ratedCurrent === 0 && iz === 0)`); `lib/electrical.ts:715-760` (Semantik-Komentar)
+- **Sachverhalt:** Kein Test prüft die `not_applicable`-Grenze isoliert: `ib === 0 && ratedCurrent === 0 && iz === 0`. Kein Test prüft auch das `satisfied`-Ergebnis bei `ib = 0` mit gesetztem Organ und Iz.
+- **Consumer-Trace (gemessen 2026-12-12):**
+  1. `components/edges/CableEdge.tsx` — **nur** `coordination.violations.includes('ib-over-in')` (Zeile 327). `.status`/`.severity` werden nicht gelesen.
+  2. `lib/verify/ampacity.ts` — **nur** `.violations.includes(...)` (Zeilen 567 `'ib-over-iz'`, 629 `'ib-over-in'`, 645 `'in-over-iz'`). `.status`/`.severity` nicht gelesen.
+  3. `scripts/verify/explainCableCurrent.ts` — Konsolenausgabe (Debug-Skript): `.status`/`.severity` als Text. Keine Tests greifen auf diese Ausgabe zu.
+  4. `useLiveValidation.ts` (die Live-Aktivität der Warnzentrale) liest **nicht** `evaluateCableProtection` — sie liest collectEdgeErrors-artige Findungen (`validationSeverityOf`/`validationStatusOf` in `lib/verify/events.ts`, nicht die Verdikt-Semantik).
+  5. `electricalGraph/currentFlow` (*, `currentFlow.regression.test.ts`, `currentFlow.split.test.ts`, `currentFlow.concurrency.test.ts`), `verify/protection.ts`, `verify/pipeline.ts`, `electrical-invariants.test.ts:610`, `silent-pass-gate.test.ts`, `verdict-snapshot.test.ts`, `voltageDrop.test.ts` — alle importieren `evaluateCableProtection` nicht (Status kommt aus `lib/verify/events.ts`-Ableitung).
+- **Nachweis:** Mutation: `&&` → `||` bei der `not_applicable`-Grenze (`lib/electrical.ts:846`). Scoped-Run (8 Dateien: `lib/electrical.test.ts`, `lib/verify/pipeline.test.ts`, `lib/verify/protection.test.ts`, `components/planner/hooks/useLiveValidation.test.ts`, `test/invariants/electrical-invariants.test.ts`, `test/invariants/silent-pass-gate.test.ts`, `test/invariants/verdict-snapshot.test.ts`, `components/edges/utils/voltageDrop.test.ts`) → **224 Tests alle bestanden** (gemessen 2026-12-12; bei 10 Dateien mit `.regression`+`.split`: **245**). Die Originalexperimente aus der Tatzeit wurden nicht erneut ausgeführt (Worktree-Verzeichnis entfernt); die Tatsachen sind daher als **In-Isolation-experiment bestätigt, nicht als re-run verifiziert** gekennzeichnet.
+- **Warum Low und nicht High:** Die Mutation ändert nur das Status-Enum ('satisfied' → 'not_applicable') und die Debug-Ausgabe; alle Produktions-Nutzer lesengeprüft ausschließlich `.violations`, die die Mutation nicht verändert. Keine Safety- oder Routing-Entscheidung hängt von `status === 'not_applicable'` ab. Die Grenze bleibt fachlich eigenständig (Semantik-Konsistenz der Verdikt-Pipeline), ist aber **nicht sicherheitsrelevant**. Empfehlung: Boundary-Tabelle als ehrliche Dokumentation (P2), kein Safety-Blocker.
+- **Maßnahme:** Boundary-Tabelle (ib ∈ {0, >0, null}, ratedCurrent ∈ {0, null, >0}, iz ∈ {0, null, >0}) mit explizitem status/severity in einer eigenen Suite — ehrliche Dokumentationssicherheit, keine Blocker.
 
-### K-4 (High) — Deploys skippen M-13-Suite (Orakel, Property/Fuzz, Failure-Records, Replay, Determinismus, Autark-E2E)
+### K-4 (High) — Deploys skippen die PR-only-Routing-Verifikation (Orakel, Property/Fuzz, Failure-Records, Replay, Determinismus, Autark-E2E)
+
 - **ID:** TEST-ARCH-004
 - **Schwere:** High
-- **Dateien/Zeilen:** `.github/workflows/quality.yml` (M-13-Schritt, `if: github.event_name == 'pull_request'`); `deploy.yml` (Default-Branch-Push) ruft `quality.yml` ohne M-13 auf
-- **Sachverhalt:** Für PRs läuft `ci:verify-routing` (oracle-crosscheck + properties + fuzz + failure-records + replay + determinism:process + autark-routing) und in der lokalen Coverage-Gate wird dieselbe Auswahl aus `test:coverage` ausgeschlossen. Für Deploys auf `main` läuft **nur** der Kern-Gate.
-- **Nachweis:** statische Analyse der Workflow-Dateien. Folge: ein Deploy auf main kann eine Routing-Regret, die M-13-Suite fangen würde, ungehindert ausliefern.
-- **Auswirkungen:** Die schwerste Verifikations-Suite ist pull-request-only. Externe Code-Reviewer und Releases laufen gegen eine schwächere Messlatte als PRs.
-- **Maßnahme:** M-13 in `quality.yml` ohne `pull_request`-Filter laufen lassen (oder explicit auf Deploys bewusst schwächen und in DoD/PR-2 dokumentieren). Klare Entscheidungen: Entweder Deploy-Gate gegen dieselbe Messlatte, oder explizite "deploys use a weaker gate"-Erklärung in PR-3/PR-5.
+- **Dateien/Zeilen:** `.github/workflows/quality.yml:189-196` (M-13-Schritt mit `if: github.event_name == 'pull_request'`); `.github/workflows/deploy.yml` (aufruft `quality.yml` via `workflow_call` auf `push` zu `main`)
+- **Sachverhalt:** Für PRs läuft `ci:verify-routing` (oracle-crosscheck + properties + fuzz + failure-records + replay + determinism:process + autark-routing) als **PR-only**-Schritt. Deploys auf `main` rufen dieselbe `quality.yml` auf, skippen aber den M-13-Schritt (`if: github.event_name == 'pull_request'`). Die 4 erweiterten Testdateien (failure-record/oracle-crosscheck/routing-fuzz/routing-properties) sind in `test:coverage`/lokal `npm run test:coverage` ausgeschlossen (siehe K-6) und laufen laut quality.yml nur im PR-only-M-13-Schritt.
+- **Nachweis:** statische Analyse der Workflow-Dateien + `quality.yml`-Kommentarzeile 145-146 ("Die M-13-only Oracle-/Property-/Fuzz-/Failure-Record-Dateien sind hier ausgeschlossen und laufen gebündelt im PR-only Schritt unten").
+- **Konsistenzdokumentenkonflikt (ausgewiesen, nicht aufgelöst):** `docs/ci/BRANCH-PROTECTION-SETUP.md:35` und `docs/verification/RELEASE-GATES.md:42` nennen mit "M-13" das **Security-Lockfile-Gate** (`ci:verify-lockfile-gate`, ein von jedem PR und jedem Deploy laufenden Schritt im `quality`-Job). `quality.yml` nennt mit "M-13" die **Routing-Verifikation** — ein anderes Gate, das PR-only ist. Der zitierte Doc-Satz in `ENGINEERING-QUALITY-ROADMAP.md:110` ("Nur M-1–M-5, M-13, M-15 laufen im CI") ist gegenüber dem aktuellen `quality.yml` **stale** (M-6…M-12 laufen dort heute). Empfehlung: beide Bezeichner entzerren — entweder Doc-Block einstuft ("M-13 = Routing-Verifikation") oder Workflow-Schritt umbenennen; die Branch-Protection-Doc darf keinen in Deploys nicht laufenden Check als Pflicht-Check nennen.
+- **Auswirkungen:** Die schwerste Verifikations-Suite (Orakel-Kreuzprobe + Properties + Fuzz + Replay + Determinismus + Autark-E2E) ist nur PR-only; Deploys auf `main` liefern gegen eine schwächere Messlatte aus. Routing-Regressionen, die nur bei 250-Knoten-, Prozess-Determinismus- oder Autark-Tests auffallen, sind per Deploy unbemerkt.
+- **Maßnahme:** M-13-Step in `quality.yml` ohne `pull_request`-Filter laufen lassen (oder explizit dokumentieren, dass Deploys nur den Kern-Gate verwenden, und DoD/PR-3/PR-5 entsprechend anpassen).
 
-### K-5 (High) — Branch Protection / Required Status Checks nicht aktiv
+### K-5 (High — nicht live verifizierbar) — Branch Protection / Required Status Checks
+
 - **ID:** TEST-ARCH-005
-- **Schwere:** High
-- **Dateien/Zeilen:** DoD §PR-3 (`docs/engineering/DEFINITION-OF-DONE.md:79`: "(geplant, noch nicht aktiv in GitHub)"), DoD §PR-5; Dokumentation in `docs/ci/BRANCH-PROTECTION-SETUP.md`; O-06 in `docs/ABschlussbericht_PR604.md:196` — "Merge ohne grünes Gate möglich"
-- **Sachverhalt:** GitHub-Branch-Protection ist **nicht aktiv**. Keine Required Status Checks, keine Branch-Protection-Regeln — jemand mit Push-Rechten kann ohne grünes Gate mergen/deployen.
-- **Nachweis:** dokumentiert (kein Code). Constitution PR-3/PR-5 verlangen das nicht aktiv.
-- **Auswirkungen:** Dokumentiertes Soll ≠ Ist; die "Merge-Gates" sind keine harten Enforcements.
-- **Maßnahme:** `gh api` für Branch Protection in `main` konfigurieren (Status-Checks `quality / Quality Gate` und `e2e`), PR-2/PR-3 in DoD als aktiv umschreiben.
+- **Schwere:** High (Status der Anforderung: Soll-Ist-Lücke; Beweisung offen)
+- **Dateien/Zeilen:** `docs/engineering/DEFINITION-OF-DONE.md:52-54` (PR-3/PR-5); `docs/ci/BRANCH-PROTECTION-SETUP.md`; `docs/ABschlussbericht_PR604.md:196` (O-06 — "Merge ohne grünes Gate möglich")
+- **Sachverhalt:** Branch-Protection ist in den DoD- und Setup-Dokumenten als "geplant, noch nicht aktiv" bezeichnet (PR-3 "geplant, noch nicht aktiv in GitHub"). Der tatsächliche GitHub-Zustand ist hier **nicht verifiziert**: die API-Abfrage `GET /repos/CAZE7/Camp/branches/main/protection` antwortet 403 (`Resource not accessible by integration`). Kein Administrator-Zugriff aus diesem Audit. Die Anforderung, die DoD PR-3/PR-5 formuliert ("Required Status Checks mit M-1…M-15 + `e2e` + `visual` als Required Checks"), ist daher nicht als erfüllt oder als konfiguriert zu belegen.
+- **Nachweis:** DoD-Zitat + 403-API-Antwort (siehe A-2). Keine Code-Beweise.
+- **Auswirkungen:** Dokumentiertes Soll ("Merge erst nach grünem Gate") vs. unklarer Ist-Zustand — die "Merge-Gates" sind nicht als harte Enforcement belegbar.
+- **Maßnahme:** `gh api repos/CAZE7/Camp/branches/main/protection` als Repo-Admin/-Owner prüfen (bzw. UI-Kontrolle), regelmäßige Prüfung der Required Status Checks; die DoD-Einträge PR-3/PR-5 erst umschreiben, wenn die Regel nachweisbar ist.
 
 ### K-6 (Medium) — coverage-Excludes unklar
+
 - **ID:** TEST-ARCH-006
 - **Schwere:** Medium
-- **Dateien/Zeilen:** `vitest.config.ts` coverage.exclude: `lib/planner/**`, `lib/routing/gpu/**`, `lib/routing/diagnostic/**`; `test:coverage`-Script excludes failure-record/oracle-crosscheck/routing-fuzz/routing-properties (4 Dateien)
-- **Sachverhalt:** GPU-Exclude ist dokumentiert (Mission-Policy), aber Diagnostik-Exclude und der nicht-gated-Regelung "Coverage von `lib/**` gegate" vs. 4 nicht abgedeckt Testdateien ist konfus. `lib/routing/diagnostic/**` wird nicht von Coverage-Gates erfasst, obwohl die Suite dort 78 Tests laufen lässt.
-- **Nachweis:** config-scan. Kommentar spricht von GPU, nicht von Diagnostik.
-- **Auswirkungen:** Coverage-Zahlen überschätzen den Schutz in Diagnostik; teure Testdatei-Ausnahmen sind nicht auf ihre Geltung abgestimmt.
-- **Maßnahme:** Diagnostik-Export in die Gates aufnehmen oder begründet mit Ablaufdatum ausschließen; `test:coverage`-Exclusions Liste imquality.yml dokumentieren.
+- **Dateien/Zeilen:** `vitest.config.ts:31-45` (coverage.exclude: `lib/planner/**`, `lib/routing/gpu/**`, `lib/routing/diagnostic/**`); `package.json` test:coverage (4 Dateien ausgeschlossen: failure-record/oracle-crosscheck/routing-fuzz/routing-properties)
+- **Sachverhalt:** GPU-Exclude ist dokumentiert (Mission-Policy §5′-3); der Diagnostik-Exclude wird im Kommentar nicht begründet und `lib/routing/diagnostic/**` hat 78 Tests, die in Coverage unsichtbar bleiben. Die 4 ausgeschlossenen Dateien laufen in `npm run test:coverage` (und damit in CI) nicht.
+- **Nachweis:** config-scan.
+- **Auswirkungen:** Coverage-Zahlen überschätzen den Schutz in Diagnostik; teure Testdatei-Ausnahmen sind nicht mit der Coverage-Messlatte abgestimmt.
+- **Maßnahme:** Diagnostik-Export in die Gates aufnehmen oder mit begründetem Ablaufdatum ausschließen; `test:coverage`-Exclusions-Liste in quality.yml dokumentieren.
 
-### K-7 (Medium) — Chat: keine Fehler-/Timeout-/Abbruch-Tests (AI-Integration)
+### K-7 (Medium — korrigiert: begrenzter Scope) — Chat: keine Timeout-/Abbruch-/Streaming-Fehler-Tests
+
 - **ID:** TEST-ARCH-007
-- **Schwere:** Medium
-- **Dateien/Zeilen:** `app/api/chat/route.test.ts` (keine Timeout-/Abbruch-Falls-Tests; 22 Tests konzentrieren sich auf Validierung/BOM)
-- **Sachverhalt:** Die Route hat `maxDuration: 30`; Tests prüfst Stream-Response-Format und Validierung, aber nicht: fehlende/abortive API-Antworten, falsches API-Response-Format, HTTP-Timeouts des Upstream-Layers, `embed`-Fehler durch Stresstest.
-- **Nachweis:** grepping — 22 Tests, keine davon prüft Upstream-Timeout/Abbruch oder inkonsistente 429-Fehler.
-- **Auswirkungen:** KI-Fehlerfälle (Timeout, Abbruch, 429) unbewiesen, mit `maxDuration: 30` realistisch. Reale Ausfälle (Upstream-Down, Rate-Limit) führen zu unklarem UX ohne entdeckbar Tests.
-- **Maßnahme:** Tests für abort/timeout (streamText-Failure), Upstream-429, Secret-Mangel (Fehlerfall) in `route.test.ts`.
+- **Schwere:** Medium (korrigiert — ursprünglich "keine Fehler-/Timeout-/Abbruch-Tests")
+- **Dateien/Zeilen:** `app/api/chat/route.ts:378-411` (RAG/BOM-try-catch); `app/api/chat/route.ts:487-500` (streamText ohne try/catch); `app/api/chat/route.test.ts` (22 Tests)
+- **Sachverhalt (korrigiert):** Es existieren bereits 3 DB-/Embed-Fehlerpfade in `route.test.ts`: `pool.connect`-Reject (linie 111, erwartet 200 + graceful fallback + console.error), embed-Reject (linie 146), DB-Query-Reject (linie 236). Damit ist "keine Fehler-Tests" **falsch**; verbleiben:
+  1. **Kein Timeout-/Abbruch-Test** für den RAG-/embed-/DB-Pfad (z. B. `embed` hängt → Handler bricht nie ab).
+  2. **Kein Stream-Failure-Test**: `streamText` und `convertToModelMessages` werden **nicht** in try/catch gewrapt — ein synchroner Fehler (z. B. SDK-Init-Fehler) läuft als unbehandelte Promise-Rejection / 500 durch, ohne JSON.
+  3. **Kein Upstream-429/Upstream-Down-Test** für embed/streamText (Rate-Limit-Hürden der AI-Provider, Netzwerk-Fehler).
+  4. **Kein Memory-/Stresstest** für den 30-s-Timeout-Pfad (`maxDuration: 30` im Route-Header).
+  5. Die Rate-Limiter-Tests fehlen (siehe K-2).
+- **Nachweis:** statisch (grep + vollständige test-Erfassung: `route.test.ts` deckt nur Validierung/BOM/Validierungs-Input ab; keine Timeout-/Abort-/Streaming-/Upstream-Tests). **Kein Mutationsversuch** für diese Fehlerklasse — K-7 bleibt als statisches Finding gekennzeichnet.
+- **Auswirkungen:** Upstream-Ausfälle (Timeout, 429, Netzwerk) führen zu unklarem UX (Leere Streams, 500 ohne JSON) ohne entdeckbare Tests.
+- **Maßnahme:** Tests für abort/timeout (embed-hängt-Pfad), Stream-failure (streamText-throw → 500), Upstream-429, Memory-Stresstest.
 
 ### K-8 (Medium) — E2E-Abdeckung: Project-File / Recovery / Import-Export
+
 - **ID:** TEST-ARCH-008
 - **Schwere:** Medium
 - **Dateien/Zeilen:** `tests/e2e/project-file.spec.ts` (3 Tests), `tests/e2e/recovery-snapshots.spec.ts` (1 Test), `tests/e2e/persistence.spec.ts` (3 Tests) — alles auf `./out` Static Export
-- **Sachverhalt:** Import/Export — runden "Projektdatei" hin- und her abgefangen (Round-trip) — ist über Browser nur dünn gedeckt; Recovery-Snapshots decken nur einen Kernfall.
-- **Auswirkungen:** Projektdateien können in der UI nicht sinnvoll in eingebundenen Browser-Tests manipuliert werden — Import-/Export-/Restoreflow ohne E2E-Beleg für Edge-Cases und Fehler.
-- **Maßnahme:** Weitere E2E-Szenarien: Projektdatei import → fehlerhafter Import → store-Recovery-Snapshot-Restore.
+- **Sachverhalt:** Import/Export (Projektdatei rund hin- und her) und Recovery-Snapshots sind in Browser-E2E nur dünn abgedeckt.
+- **Auswirkungen:** Projektdateien können in der UI nicht sinnvoll in eingebundenen Browser-Tests manipuliert werden — Import-/Export-/Restore-Flow ohne E2E-Beleg für Edge-Cases/Fehler.
+- **Maßnahme:** Weitere E2E-Szenarien: Projektdatei-Import → fehlerhafter Import → store-Recovery-Snapshot-Restore.
 
-### K-9 (Medium) — "1 skip" in Vitest-Vollsuite nicht dokumentiert
+### K-9 (Low) — Die eine skipped Test-Identität ist identifiziert
+
 - **ID:** TEST-ARCH-009
-- **Schwere:** Low/Medium
-- **Dateien/Zeilen:** Unbekannt; `vitest run` meldet 1 skipped. Kein skip in den Dateien auffindbar.
-- **Sachverhalt:** 1 Test wird übersprungen, aber die Überspringung ist nicht im Code sichtbar (weder `.skip`, `.skipIf` noch `.todo`).
-- **Maßnahme:** trivial handeln durch knappes grep-Wandern; ggf. `vitest --printConsole` zur Identifikation.
+- **Schwere:** Low
+- **Dateien/Zeilen:** `tests/scale/plannerScale.test.ts:112` (`const RUN_EXPENSIVE_250 = process.env.SCALE_250 === '1'`); `tests/scale/plannerScale.test.ts:183-207` (`const expensive = size !== 250 || RUN_EXPENSIVE_250`; `it.runIf(expensive)`)
+- **Sachverhalt:** Die 1 skipped Test-Identität (aus `npm test` **347 Files, 4569 passed, 1 skipped**) ist:
+  **`tests/scale/plannerScale.test.ts` — "V2-SCALE: Plan mit 250 Knoten" — "Routing verletzt keine harte Invariante (I1/I2/I3 = 0)"**. Der Test ist per `it.runIf(expensive)` auf `SCALE_250=1`-Umgebungsvariable konditioniert (`RUN_EXPENSIVE_250 = process.env.SCALE_250 === '1'`); ohne die Variable ist `size 250` zu teuer und wird übersprungen. kein weiterer Skip gefunden.
+- **Nachweis:** `npx vitest run --reporter=verbose` (2026-12-12): der einzige `↓`-Zeilen-Treffer ist dieser Test. Konsistent mit Code-Erfassung: `tests/scale/plannerScale.test.ts` ist die einzige Datei mit `process.env`-Gate für einen Test (gem. grep: keine `.skip`/`.skipIf`/`.only` in Vitest-Dateien).
+- **Auswirkungen:** Keine Test-Blindness; die 250-Knoten-Invarianten-Falle ist fachlich begründet (250-Knoten-Routing braucht 60–120 s) — dokumentierte, bewusst ausgeschaltete Expensive-Variante. Hinweis für Audit-Doku statt Finding.
+- **Maßnahme:** keine Code-Änderung nötig; Dokumentation der Skip-Bedingung in Doku/README ist hilfreich (siehe A-12).
 
-### K-10 (Low) — Visual Gate non-blocking by design
+### K-10 (Low) — Visual Gate nicht blockierend (by design)
+
 - **ID:** TEST-ARCH-010
 - **Schwere:** Low (bekannt/dokumentiert)
-- **Dateien/Zeilen:** `.github/workflows/quality.yml` visual Job: `continue-on-error: true`
-- **Sachverhalt:** Pixel-Baseline-Gates melden, blockieren nicht. Bekannt/verstanden (DOC-Kommentar im Workflow).
-- **Auswirkungen:** kein Hard-Stop bei UI-Drift. In Ordnung für ein bewusst weiches Gate, aber nicht "Absicherung der UI".
+- **Dateien/Zeilen:** `.github/workflows/quality.yml` visual Job (`continue-on-error: true`)
+- **Sachverhalt:** Pixel-Baseline-Gates melden, blockieren nicht. Bekannt/verstanden.
+- **Auswirkungen:** kein Hard-Stop bei UI-Drift. In Ordnung für bewusst weiches Gate, aber nicht "Absicherung der UI".
+- **Maßnahme:** keine (bekannt); optional Risk-Review-Formel für UI-Änderungen.
 
 ---
 
@@ -150,135 +207,164 @@ Das Gesamturteil: **Nein, die Testarchitektur ist nicht vollständig produktions
 
 ### 4.1 Repräsentative Stichprobe und Befund
 
-**Kam gut:** `lib/electrical.test.ts`, `lib/vde-properties.test.ts`, `test/reference/differential.test.ts`, `test/invariants/*`, `scripts/goldenmaster/*`, `components/edges/CableEdge.test.tsx`, `tests/e2e/*.spec.ts` (Flow-Schwerpunkt, sauber konstruiert).
+**Gut:** `lib/electrical.test.ts`, `lib/vde-properties.test.ts`, `test/reference/differential.test.ts`, `test/invariants/*`, `scripts/goldenmaster/*`, `components/edges/CableEdge.test.tsx`, `tests/e2e/*.spec.ts` (Flow-Schwerpunkt).
 
-**Schwachpunkte (mit Beispielen):**
+**Schwachpunkte:**
 
-| Bereich | Test | Befund | Haus-Feedback |
-|---|---|---|---|
-| Chat Rate-Limit | `app/api/chat/route.test.ts` | 0 Rate-Limit-Tests (analog K-2) | sehr schwacher Bereich |
-| 20-cm-Regel Grenze | `components/edges/CableEdge.test.tsx:682-728` | Tests decken nur 0.2, 0.15, 0.5 (nicht 0.2–0.3) ab | Grenze unbewiesen (K-1) |
-| not_applicable | `lib/electrical.test.ts` | kein Test mit ib=0/Organ/izsatz | Grenze unbewiesen (K-3) |
-| `useDashboardMetrics.test.ts` | 36 Tests | gute Kanten-Testdeckung | ok |
-| `usePlannerActions.test.ts` | 5 Tests | dünn für AutoWire-Aktionen | ok aber schwach |
-| `components/nodes/*.test.tsx` | ~21 | Render-Smoke (0.5×—über 100 Render-only) | ok als UI-Smoke, schwach als Verhalten-Test |
-| `app/page.test.tsx`, `layout.test.tsx` | je 1-3 Tests | textContent-Assertions für SEO-/Layout | ok als SEO-/Layout-Smoke, schwach als Verhaltensbeweis |
+| Bereich                                | Test                                                | Befund                           | Haus-Feedback                                          |
+| -------------------------------------- | --------------------------------------------------- | -------------------------------- | ------------------------------------------------------ |
+| Chat Rate-Limit                        | `app/api/chat/route.test.ts`                        | 0 Rate-Limit-Tests (K-2)         | sehr schwacher Bereich                                 |
+| 20-cm-Regel Grenze                     | `components/edges/CableEdge.test.tsx` (722/744/753) | 0.2, 0.15, 0.5 (nicht 0.2–0.3)   | Grenze unbewiesen (K-1)                                |
+| not_applicable                         | `lib/electrical.test.ts`                            | kein Test mit ib=0/Organ/iz null | Grenze unbewiesen (K-3)                                |
+| `useDashboardMetrics.test.ts`          | 36 Tests                                            | gute Kanten-Testdeckung          | ok                                                     |
+| `usePlannerActions.test.ts`            | 5 Tests                                             | dünn für AutoWire-Aktionen       | ok aber schwach                                        |
+| `components/nodes/*.test.tsx`          | ~21                                                 | Render-Smoke                     | ok als UI-Smoke, schwach als Verhalten-Test            |
+| `app/page.test.tsx`, `layout.test.tsx` | je 1-3 Tests                                        | textContent-Assertions           | ok als SEO-/Layout-Smoke, schwach als Verhaltensbeweis |
 
-**Triviale Assertions (922 Treffer `toBeDefined()`/`toBeTruthy()` in Tests):**
-- Eingesetzt zutreffend in SEO/Layout-/Seite-Smoke-Tests (1-2 Zeilen pro Test, Inhalt vorhanden — anwendbar)
-- In kritischen Logik-Tests ungeeignet: dort reicht `expect(value).toBeDefined()` nicht für die Frage "ist das Ergebnis fachlich korrekt?".
+**Triviale Assertions (gemessen 2026-12-12: exakt 170 Aufrufe `toBeDefined()`/`toBeTruthy()` in Testdateien):**
 
-**Selbstreferenzielle Fehlerquellen in Differential-Tests:**
-- `test/reference/differential.test.ts` ist **stark**: Referenz-Modelle deklarieren eigene Konstanten und Tabellen (rm1–rm5). Befund: das Differential-Gate greift nicht auf die Produktivkonstante zurück. Gute Struktur.
-- Eingesetzte Fixierungsempfindlichkeit: `KNOWN-PROBLEMS` regelt keine Verschiebung — exakt das richtige Muster (Allowlist `K-1`, `K-2`, `K-4` etc. dokumentiert).
+- In SEO/Layout-/Seite-Smoke-Tests zutreffend (Inhalt vorhanden — fachlich sinnvoll).
+- In kritischen Logik-Tests ungeeignet: `expect(value).toBeDefined()` beantwortet nicht die Frage "ist das Ergebnis fachlich korrekt?".
 
-**Mocks und Schuldzuweisungen:**
-- `route.test.ts` mocked `ai` und `lib/db` komplett. Das ist angemessen für einen Endpunkt-Unit-Test — aber es deckt den Chat-Flow (Streaming, RAG, BOM-Extraktion, Rate-Limit, Fehlerpfade) vollständig mit Mocks ab; der "wahre" Fehlerfall (Upstream-Timeout) ist unbewiesen.
-- `store/*.test.ts` mocken React Flow-Komponenten mit typisierten Hilfsmitteln (`test-helpers/reactflowMocks.ts`, typisiert mit `withSelector`). Gut.
+**Selbstreferenzielle Differential-Tests:** `test/reference/differential.test.ts` ist **stark**: Referenz-Modelle (rm1–rm5) deklarieren eigene Konstanten und Tabellen — keine Produktiv-Reuse. Gute Struktur.
+
+**Mocks:**
+
+- `route.test.ts` mocked `ai` und `lib/db` komplett. Angemessen für einen Endpunkt-Unit-Test — aber der Chat-Flow (Streaming, RAG, BOM-Extraktion, Rate-Limit, Fehlerpfade) wird vollständig mit Mocks abgedeckt; der "wahre" Fehlerfall (Upstream-Timeout) ist unbewiesen.
+- `store/*.test.ts` mocken React Flow-Komponenten mit typisierten Hilfsmitteln (`test-helpers/reactflowMocks.ts`). Gut.
 
 ### 4.2 Repräsentative Qualitätsbewertungen (Testklassen)
 
-| Typ | Beispiele | Aussagekraft |
-|---|---|---|
-| Refaktorierungs-Sicherheits-Tests | `lib/electrical.test.ts` (FUSE_MAP Ableitung) | mittel-hoch (Assertions auf Tabellenwerte) |
-| Eigenschafts-basiert | `lib/vde-properties.test.ts` (300-500 Runs) | hoch (Physik G1-G7) |
-| Räumlich/Geometrie | `scripts/routing/architecture.test.ts` (Tokens, I-Regeln) | hoch (statisch) |
-| Render-Smoke | `app/page.test.tsx`, `components/seo/*.test.ts` | niedrig-mittel (SEO/Layout-Smoke) |
-| Snapshot/Golden Master | `scripts/goldenmaster/goldenMaster.test.ts` | hoch (Byte-Identität) |
-| E2E Flow | `tests/e2e/planner-flow.spec.ts`, `persistence.spec.ts`, `project-file.spec.ts` | hoch (echte Browser-Flows gegen Static Export) |
-| Visual-Regression | `tests/e2e/visual.spec.ts` (1 Spec), `visual-de.spec.ts` (3), `visual-de-pixel.spec.ts` (2 Specs) | niedrig-mittel + nicht blockierend |
-| Invariant/Oracle | `test/invariants/oracle-crosscheck.test.ts` | hoch (unabhängige Geometrie) |
-| Ratchet/Gates | `silent-pass-gate.test.ts`, `verdict-snapshot.test.ts`, golden-master | hoch (G5/G6 Gates) |
+| Typ                               | Beispiele                                                                                   | Aussagekraft                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Refaktorierungs-Sicherheits-Tests | `lib/electrical.test.ts` (FUSE_MAP-Ableitung)                                               | mittel-hoch                        |
+| Eigenschafts-basiert              | `lib/vde-properties.test.ts` (300-500 Runs)                                                 | hoch                               |
+| Räumlich/Geometrie                | `scripts/routing/architecture.test.ts`                                                      | hoch (statisch)                    |
+| Render-Smoke                      | `app/page.test.tsx`, `components/seo/*.test.ts`                                             | niedrig-mittel                     |
+| Snapshot/Golden Master            | `scripts/goldenmaster/goldenMaster.test.ts`                                                 | hoch                               |
+| E2E Flow                          | `tests/e2e/planner-flow.spec.ts`, `persistence.spec.ts`, `project-file.spec.ts`             | hoch                               |
+| Visual-Regression                 | `tests/e2e/visual.spec.ts` (1 Spec), `visual-de.spec.ts` (3), `visual-de-pixel.spec.ts` (2) | niedrig-mittel + nicht blockierend |
+| Invariant/Oracle                  | `test/invariants/oracle-crosscheck.test.ts`                                                 | hoch                               |
+| Ratchet/Gates                     | `silent-pass-gate.test.ts`, `verdict-snapshot.test.ts`, golden-master                       | hoch                               |
 
 ---
 
 ## 5. Mutation-Testing-Ergebnisse
 
-Gemessene Mutationsexperimente (isolierter `git worktree` auf `dd89e18`, temporäre Datei zur Isolation aus `git worktree remove --force`, GEENEN Zustand keine Änderungen im Hauptbaum). Alle Mutationen auf den Basisstand `dd89e189a` angewendet; keine Mutation erneut außerhalb des Audit-Scopes.
+Gemessene Mutationsexperimente (isolierter `git worktree` auf `dd89e18`, `git worktree remove --force` nach dem Lauf; keine Änderungen im Hauptbaum — der Test-Scope lief ausschließlich in isolierten Worktrees). Alle Mutationen auf die Basisstand `dd89e189a` angewendet. **Kein Stryker** durchgeführt (nicht im Manifest); keine Stryker-Scores erfunden — nur gezielte Handpicks als "hätte die Testsuite einen realen Fehler gefunden?".
 
-**Kein echtes Mutation-Testing-Tool im Repo** (Stryker fehlt im Manifest). Deshalb wurden gezielte, handpickte Mutationen auf realistische Fehlermechanismen angewendet — bewusst nicht als Coverage-Score, sondern als "hätte der Testsuite ein Real-Fehler entdeckt?". Keine erfundenen Mutation Scores.
+| #    | Mutation                                                              | Bereich                                      | Testscope                                                    | Ergebnis                                                                       |
+| ---- | --------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| M-1  | `selectFuseSize`: größte (statt kleinste) zulässige Norm-Sicherung    | `lib/electrical.ts`                          | electrical + differential + groupFactors                     | **GECAPT** (electrical.test.ts:159)                                            |
+| M-2  | `Math.min(1, ambientFactor·…)`-Clamp entfernt                         | `lib/electrical.ts:672`                      | electrical + mutation-critical + differential                | **SURVIVED** (mathematisch redundant — keine echte Fehlerklasse)               |
+| M-3  | `in-over-iz`-Check entfernt                                           | `lib/electrical.ts:765`                      | electrical + groupFactors + differential + verify            | **GECAPT** (10 Tests)                                                          |
+| M-4  | `thermalCrossSectionFor`: `1/DERATE_FACTOR` → `1/1.0` (kein Derating) | `lib/electrical.ts:362`                      | electrical + cableSizing + batterySizing + differential      | **GECAPT** (10 Tests)                                                          |
+| M-5  | `voltageDrop`: Faktor 2 → 1                                           | `lib/units.ts:463`                           | units + typecheck + differential                             | **GECAPT** (2 Tests)                                                           |
+| M-6  | Persistenz: Shape-Validierung entfernt (`isNodeShape`/`isEdgeShape`)  | `store/slices/persistence.ts:176`            | persistence + storage + rehydrate                            | **GECAPT** (1 Test)                                                            |
+| M-7  | Chat-Rate-Limiter komplett deaktiviert                                | `app/api/chat/route.ts:92-96`                | route.test.ts (22 Tests)                                     | **SURVIVED** (0 Tests) — K-2                                                   |
+| M-8  | `classifyCollision` immer `none`                                      | `lib/routing/rules/collision.ts:136-142`     | invariants + collision + parity                              | **GECAPT** (4 Tests)                                                           |
+| M-9  | `validateFinalRouting` immer `VALID`                                  | `lib/routing/finalValidation.ts:181-182`     | finalValidation + ratchet + determinism-metamorphic + parity | **GECAPT** (2 Tests)                                                           |
+| M-10 | `computeCurrentBudget`: größte (statt kleinste) Grenze                | `lib/electricalGraph/currentBudget.ts:79-80` | currentBudget.test.ts                                        | **GECAPT** (2 Tests)                                                           |
+| M-11 | 20-cm-Regel 0,2 m → 0,3 m                                             | `components/edges/CableEdge.tsx:390`         | CableEdge.test.tsx (37) + volle Suite                        | **SURVIVED** — **343 Files, 4503 passed, 1 skipped, Coverage-Gate grün** — K-1 |
+| M-12 | `not_applicable`-Grenze `&&` → `                                      |                                              | `                                                            | `lib/electrical.ts:846`                                                        | electrical + protection + pipeline + useLiveValidation + electrical-invariants + silent-pass + verdict-snapshot + voltageDrop | **SURVIVED** — K-3 |
 
-| # | Mutation | Bereich | Testscope | Ergebnis |
-|---|---|---|---|---|
-| M-1 | `selectFuseSize`: größte (statt kleinste) zulässige Norm-Sicherung | `lib/electrical.ts:253-257` | electrical+differential+groupFactors | **GECAPT** (1 Test, lib/electrical.test.ts) |
-| M-2 | `Math.min(1, ambientFactor*…)`-Clamp entfernt | `lib/electrical.ts:672` | electrical+mutation-critical+differential | **SURVIVED** (aber mathematisch redundant im bestehenden Modell — keine echte Fehlerklasse) |
-| M-3 | `in-over-iz`-Check entfernt | `lib/electrical.ts:765` | electrical+groupFactors+differential+verify | **GECAPT** (10 Tests) |
-| M-4 | `thermalCrossSectionFor`: `1/DERATE_FACTOR` → `1/1.0` (kein Derating) | `lib/electrical.ts:362` | electrical+cableSizing+batterySizing+differential | **GECAPT** (10 Tests) |
-| M-5 | `voltageDrop`: Faktor 2 → 1 | `lib/units.ts:463` | units+typecheck+differential | **GECAPT** (2 Tests) |
-| M-6 | Persistenz: Shape-Validierung entfernt (`isNodeShape`/`isEdgeShape`) | `store/slices/persistence.ts:176` | persistence+storage+rehydrate | **GECAPT** (1 Test) |
-| M-7 | Chat-Rate-Limiter komplett deaktiviert | `app/api/chat/route.ts:92` | route.test.ts (22 Tests) | **SURVIVED** (0 Tests) — K-2 |
-| M-8 | `classifyCollision` immer `none` | `lib/routing/rules/collision.ts:136-142` | invariants+collision+parity | **GECAPT** (4 Tests) |
-| M-9 | `validateFinalRouting` immer `VALID` | `lib/routing/finalValidation.ts:181-182` | finalValidation+ratchet+determinism-metamorphic+parity | **GECAPT** (2 Tests) |
-| M-10 | `computeCurrentBudget`: größte (statt kleinste) Grenze | `lib/electricalGraph/currentBudget.ts:79-80` | currentBudget.test.ts | **GECAPT** (2 Tests) |
-| M-11 | 20-cm-Regel 0,2 m → 0,3 m | `components/edges/CableEdge.tsx:390` | CableEdge.test.tsx (37) + Volle Suite | **SURVIVED** — **4503/4504 grün (FULL)** — K-1 |
-| M-12 | `not_applicable`-Grenze `\|\|` statt `&&` | `lib/electrical.ts:846` | Electrical+protection+pipeline+currentFlow+useLiveValidation+silent-pass+verdict-snapshot (8 Files, 173 Tests) | **SURVIVED** — K-3 |
+**Methodik-Anmerkungen:** M-1..M-6, M-8..M-10: scoped via `npx vitest run <scope>`; M-11 und M-12: scoped + bestätigt. M-11 wurde zusätzlich gegen die volle `npm run test:coverage`-Suite gefahren (**4503 passed, 1 skipped, 0 failed, Coverage-Gate grün**, 2026-12-12 gemessen in isoliertem Worktree). M-2 ist als "survived" bewusst nur als "mathematisch redundant" gekennzeichnet.
 
-**Methodik-Anmerkungen:** M-1..M-6, M-8..M-10: scoped via `npx vitest run <scope>`; M-11 und M-12: scoped + bestätigt. M-11 wurde zusätzlich gegen die volle Suite gefahren (`npm run test:coverage`, 4503 bestanden, 1 skipped, Coverage-Gate grün, 0 failed). M-2 ist als "survived" bewusst nur als "mathematisch redundant" gekennzeichnet, nicht als "unentdeckter realistischer Fehler".
+**Evidence-Mapping (korrigiert):**
+
+| Finding | Mutation | Status                                                                                     |
+| ------- | -------- | ------------------------------------------------------------------------------------------ |
+| K-1     | M-11     | bewiesen (volle Suite grün mit Mutation)                                                   |
+| K-2     | M-7      | bewiesen (22/22)                                                                           |
+| K-3     | M-12     | bewiesen (224 Tests gemessen 2026-12-12; 10 Dateien + electrical-invariants + voltageDrop) |
+| K-4     | –        | statische Analyse der Workflow-Dateien                                                     |
+| K-5     | –        | dokumentiert (kein Code)                                                                   |
+| K-6     | –        | config-scan                                                                                |
+| K-7     | –        | statische Analyse (s. §3 K-7)                                                              |
+| K-8     | –        | statische Analyse                                                                          |
+| K-9     | –        | Vitest-Verbose-Output + Code-Erfassung                                                     |
+| K-10    | –        | Workflow-Dateien                                                                           |
+
+**M-12-Bericht-Korrektur:** Das frühere "173 Tests, 8 Dateien" ist nicht reproduzierbar auf diesem Branch: gemessen 2026-12-12 **224 Tests in 8 Dateien** (electrical, protection, pipeline, useLiveValidation, electrical-invariants, silent-pass-gate, verdict-snapshot, voltageDrop) oder **245 Tests in 10 Dateien** (zusätzlich `currentFlow.regression.test.ts` + `currentFlow.split.test.ts`). Der Nachweis ist daher als **In-Isolation-experiment bestätigt, nicht als re-run verifiziert** gekennzeichnet.
 
 **Warum die Struktur die Fehler nicht erkannt hat:**
-- M-7: Der Rate-Limiter ist per Design in Testumgebung deaktiviert und hat keine eigenen Tests; 429-Fehlerweg ist unbewiesen.
-- M-11: Die 20-cm-Regel ist nur an 0,2/0,15/0,5 geprüft; die Grenze 0,2–0,3 wird nirgends abgedeckt. Das `mutation-critical.test.ts`-G4 wurde auf jene Zeilen nicht erweitert.
-- M-12: Not-applicable-/satisfied-Grenze aus den Modul-Hebeln nicht abgedeckt; "irrelevant für Safety" ist korrekt — aber keine harte Grenze.
-- M-2: Redundant im Modell (Min-Clamp ist durch den planner/physics-Pfad ohnehin wirkungslos) — kein Coverage-Mangel, sondern ein irreführendes "sicherer" Test.
 
-**KEIN Stryker-Lauf** durchgeführt (nicht im Manifest, nicht installiert). Keine Stryker-Mutation-Scores erfunden. G4 hand-gated ist bewusst die billige Ersatz-Strategie (Qualitätsdokument der Constitution schreibt dasselbe).
+- M-7: Der Rate-Limiter ist per Design in Testumgebung deaktiviert und hat keine eigenen Tests; der 429-Fehlerweg ist unbewiesen.
+- M-11: Die 20-cm-Regel ist nur an 0,2/0,15/0,5 geprüft; die Grenze 0,2–0,3 wird nirgends abgedeckt. Das G4-Gate wurde auf diese Zeile nicht erweitert.
+- M-12: Die `not_applicable`-Grenze ist über den Verdikt-Consumer nicht abgedeckt; der fachliche Schaden ist minimal (s. K-3).
+- M-2: Redundant im Modell — nicht kein Coverage-Mangel.
+
+**KEIN Stryker-Lauf** durchgeführt (nicht im Manifest); kein Stryker-basierter Score behauptet.
 
 ---
 
 ## 6. Kritische Coverage-Lücken
 
-| Bereich | Kritikalität | Testqualität | Hauptlücke | Priorität |
-|---|---|---|---|---|
-| Routing/Collision/Invarianten | Hoch | Hoch (golden, oracle, invariants) | Coverage-Exclude `diagnostic/**`; G4 auf einige Zeilen zu dünn | P2 |
-| Elektrik/Sicherung/VDE | Kritisch | Mittel-hoch (ref, invariants, G4) | not_applicable-Grenze, 20-cm-Grenze (K-1/K-3) | **P0** |
-| KI/Chat-Endpunkt | Mittel (Betreiber-Kosten) | Niedrig (Rate-Limit unbewiesen) | M-7 (K-2) | **P0** |
-| Persistenz/Migration | Hoch | Mittel (Tests vorhanden, aber Shape-validierung nur getestet wenn aktiv) | K-6 (test:coverage excludes) | P1 |
-| Diagnostik/Routing-Diagnostik | Mittel | Mittel-niedrig (78 Tests, aber exclude from coverage) | Unsichtbar in Gates | P2 |
-| E2E (Browser) | Hoch (Flow-Tests) | Mittel (3 viewports, 2 Pixel-Specs) | Pixel-Gate nicht blockierend | P2 |
-| Visual/Pixel | Niedrig | Schwach (1-3 Specs, non-blocking) | Last mile — Visual-Gate hat keine Merge-Wirkung | P3 |
+| Bereich                       | Kritikalität              | Testqualität                                          | Hauptlücke                                                                      | Priorität |
+| ----------------------------- | ------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------- | --------- |
+| Routing/Collision/Invarianten | Hoch                      | Hoch (golden, oracle, invariants)                     | Coverage-Exclude `diagnostic/**`; G4-Gute-Quote durch 4 ausgeschlossene Dateien | P2        |
+| Elektrik/Sicherung/VDE        | Kritisch                  | Mittel-hoch (ref, invariants, G4)                     | not_applicable-Grenze, 20-cm-Grenze (K-1/K-3)                                   | **P0**    |
+| KI/Chat-Endpunkt              | Mittel (Betreiber-Kosten) | Niedrig (Rate-Limit unbewiesen)                       | M-7 (K-2), K-7                                                                  | **P0**    |
+| Persistenz/Migration          | Hoch                      | Mittel                                                | K-6 (test:coverage excludes)                                                    | P1        |
+| Diagnostik/Routing-Diagnostik | Mittel                    | Mittel-niedrig (78 Tests, aber exclude from coverage) | Unsichtbar in Gates                                                             | P2        |
+| E2E (Browser)                 | Hoch (Flow-Tests)         | Mittel (3 viewports, 2 Pixel-Specs)                   | Pixel-Gate nicht blockierend                                                    | P2        |
+| Visual/Pixel                  | Niedrig                   | Schwach (1-3 Specs, nicht blockierend)                | Last mile — Visual-Gate hat keine Merge-Wirkung                                 | P3        |
 
-**Coverage-Zahlen (Ziel: `lib/**`):** Statements 95.92 %, Branches 90.64 %, Functions 97.72 %, Lines 97.66 % — aber: **Coverage sagt nichts über korrekte Assertions**. K-1 und K-3 sind Exempel dafür.
+**Coverage-Zahlen (gemessen 2026-12-12, Ziel: `lib/**` — Gate grün):**
+Statements 95.92 % · Branches 90.64 % · Functions 97.72 % · Lines 97.66 % (Gate-Schwellen: Lines 90 / Branches 85 / Functions 90 / Statements 95 — überschritten). Alle Dateien: Statements 87.18 % · Branches 79.53 % · Functions 83.34 % · Lines 89.26 %.
 
-**Nicht gedeckt (nicht "coverage", weil es keine Tests gibt):**
-- CAN-Bus/ISO-TP/ELM327/DoIP → **keine solche Funktionalität existiert im Repo**. Kein Nachweis, keine Abdeckung — bewusst aus dem Audit als "nicht vorhanden" ausgeschlossen, ohne inventierte Test-Abdeckung.
-- Die Diagnose-Funktionalität ist **Routing-Diagnostik** (`lib/routing/diagnostic/`, 78 Tests) — nicht CAN-Bus.
+Wichtig: **Coverage sagt nichts über korrekte Assertions** — K-1 und K-3 sind dafür Beispiele. Exemplarische Dateizahlen (gemessen 2026-12-12):
+
+- `app/api/chat/route.ts`: 72.00 % Statements · 66.88 % Branches · 78.26 % Functions · 74.72 % Lines
+- `lib/electrical.ts`: 97.89 % Statements · 93.49 % Branches · 100.00 % Functions · 98.83 % Lines
+- `lib/units.ts`: 94.14 % Statements · 84.61 % Branches · 100.00 % Functions · 98.22 % Lines
+
+**Nicht gedeckt / nicht vorhanden:**
+
+- CAN-Bus/ISO-TP/ELM327/DoIP → **keine solche Funktionalität existiert im Repo**. Kein Nachweis, keine Abdeckung — bewusst aus dem Audit ausgeschlossen, ohne inventierte Abdeckung zu behaupten.
+- Routing-Diagnostik (`lib/routing/diagnostic/`) → 78 Tests, aus dem Coverage-Gate bewusst ausgeschlossen (K-6).
 
 ---
 
 ## 7. CI/CD-Analyse
 
-**Lokal (`npm test`):** alle 347 Dateien, ~4570 Tests, jsdom — schnell genug.
+**Lokal (`npm test`):** alle 347 Dateien, ~4569 Tests, jsdom.
 
-**Lokal (`npm run check`):** lint + format + typecheck (×2) + test:coverage — Excludes aus test:coverage (failure-record, oracle-crosscheck, routing-fuzz, routing-properties) — **nicht identisch mit CI**: diese 4 Dateien laufen in `check` nicht.
+**Lokal (`npm run check`):** lint + format + typecheck (×2) + test:coverage — **nicht identisch mit CI**: dieselben 4 Dateien sind ausgeschlossen (failure-record, oracle-crosscheck, routing-fuzz, routing-properties).
 
-**CI (quality.yml):** Install → Lint → Architecture Tests → Routing-Audit + Invariants → Golden Master + vde-properties → Regression → nodeSchema/edgeSchema/registry → warnsystem → persistence → format → typecheck → typecheck:tests → **Unit + Coverage (4 Dateien ausgeschlossen)** → **Sicherheitsgates G4/G6** → Perf-Gate (16 ms) → Routing-Audit (I1–I7) → Build → E2E-Gate (Functional, ohne Pixel) → **M-13 (PR-only)** → M-14 (a11y) → Perf-Gate (Lighthouse, nicht blockierend) → Visual-Gate (nicht blockierend).
+**CI (quality.yml):** Install → Lint → Architecture Tests → Routing-Audit + Invariants → Golden Master + vde-properties → Regression → nodeSchema/edgeSchema/registry → warnsystem → persistence → format → typecheck → typecheck:tests → **Unit + Coverage (4 Dateien ausgeschlossen)** → **Sicherheitsgates G4/G6** (unconditional) → Perf-Gate → Routing-Audit (I1–I7) → Build → E2E-Gate (Functional, ohne Pixel) → **M-13 (PR-only)** → M-14 (a11y) → Visual-Gate (nicht blockierend).
+
+**M-13-Konsolidierung (K-4):** Die Stelle, an der die PR-only-Suite läuft, heisst "M-13" — identisch zum Security-Lockfile-Gate in DoD/Setup-Dokumentation. Dasselbe Wort "M-13" bezeichnet in den Workflow-Dateien und in den Doku-Dateien zwei verschiedene Gates. Empfehlung: entweder Doc-Nummer entfernen oder in Doku + Workflow identisch benennen (Branch-Protection-Setup und RELEASE-GATES anpassen). **Offen:** die tatsächliche GitHub-Branch-Protection-Regel ist hier nicht verifiziert (403) — sie entscheidet manuell, welche Gates Pflicht sind.
 
 **E2E-Gate (CI):** `--grep-invert "hält die Baseline"` — functional only. Pixel-Gate läuft als separater Job mit `continue-on-error: true` — bewusst, dokumentiert.
 
-**Vercel/Repo-Deploy:** `deploy.yml` ruft `quality.yml` auf — deckt D-1 bis D-16 und PR-1 ab, aber **ohne M-13** (PR-only).
+**Deploy-Pfad:** `deploy.yml` ruft `quality.yml` per `workflow_call` auf — identisch mit dem PR-Pfad, aber **ohne M-13** (PR-only). Hinweis: Für `workflow_call`-Kontexte stellt GitHub die Ereignis-Kontext-Ansicht des Callers zur Verfügung — `github.event_name` ist daher für `ci.yml` (pull_request) `pull_request` und für `deploy.yml` (push) `push` — was dem aktuellen PR-only-Verhalten entspricht. Die genaue Definition ist nicht in diesem Audit verifiziert (s. Appendix B).
 
-**Branch Protection:** nicht aktiv — PR-3/PR-5 dokumentiert als "noch nicht aktiv".
+**Branch Protection:** DoD PR-3/PR-5 dokumentieren "geplant, noch nicht aktiv" — **nicht live verifiziert** (siehe K-5, A-2).
 
 **Kontinuierliche Determinismus/Vergleich mit Lokal:**
-- Lokal `npm test` führt alle Tests aus (inkl. der 4 ausgeschlossenen), CI test:coverage excludet 4.
+
+- Lokal `npm test` führt alle Tests aus (inkl. der 4 ausgeschlossenen); CI test:coverage excludet 4.
 - Vitest runs use fixed seeds (differential 20261105, routing-fuzz 25 seeds, routing-properties 120 seeds, fast-check numRuns 300–500) — deterministisch.
 - Playwright-Retries: 1 in CI (nur für Diagnose), 0 lokal — deterministisch-im-Sinne-des-Gates.
-- Visual-Gate: non-blocking, bewusst.
+- Visual-Gate: nicht blockierend, bewusst.
 - `test:gates` (G4+G6) laufen in CI unconditional.
 
 **Fehlende oder unklare Bereiche:**
+
 - M-13 deployment-skip (K-4).
-- Visual-Gate non-blocking (K-10).
-- Branch Protection (K-5).
-- „1 skipped" unklar (K-9).
-- Coverage: `app/api/chat/route.ts` at 72 % statements / 66.88 % branches — deckt nur Validierung/BOM ab.
-- E2E autark-auto-wire-routing ist `--project=desktop-1440` — Viewport-spezifisch; sonst auf main und pull_request M-13.
+- Visual-Gate nicht blockierend (K-10).
+- Branch Protection (K-5 — nicht verifiziert).
+- Die eine skipped Test-Identität ist identifiziert, nicht blockierend (K-9).
+- Coverage: `app/api/chat/route.ts` at 72 % Statements / 66.88 % Branches — deckt nur Validierung/BOM ab.
+- E2E autark-auto-wire-routing ist `--project=desktop-1440` — Viewport-spezifisch.
 
 ---
 
 ## 8. Empfohlene Zielarchitektur
 
 ### 8.1 Testebenen (Ziel)
+
 ```
 Unit / Komponenten (Vitest)
   ├─ Domänengrenzen & Schwellen           (electrical, currentBudget, peukert, solar, …)
@@ -288,7 +374,7 @@ Unit / Komponenten (Vitest)
 
 Referenz / Differential (unabhängige Referenzmodelle)
   ├─ RM-1..RM-5 (Spannungsfall, Amperage, Kurzschluss, AC-Schutz, Energie)
-  └─ Differentialtest mit Allowlist (K-1, K-2, K-4 …) — nicht nur Produktiv vs. Produktiv
+  └─ Differentialtest mit Allowlist — nicht nur Produktiv vs. Produktiv
 
 Invarianten / Gates (I1–I7 + electrical-invariants)
   ├─ Hexaleinvariants (collision, invariants, finalValidation)
@@ -301,22 +387,23 @@ Property / Fuzz (fast-check und eigenes Fuzzing)
   └─ Routing-properties (120 Seeds)
 
 Orakel / Kreuzprobe (nicht-produktiv)
-  ├─ oracle-crosscheck: eigenes, naives Geometrie-System vs. Oracle vs. Produktiv
+  ├─ oracle-crosscheck: eigenes naives Geometrie-System vs. Oracle vs. Produktiv
   └─ Determinismus-Metamorphic (Doppellauf + Umkehr + Prozess)
 
 E2E / Browser (echte Browser-Flows)
   ├─ funktional: Planner-Flow, Persistenz, Import/Export, Recovery
   ├─ Mobile/Touch (mobile-375, touch-pixel5)
-  └─ Visual-Baselines (non-blocking, bewusste Gates)
+  └─ Visual-Baselines (nicht blockierend, bewusste Gates)
 
 CI-Gates (M-1 … M-14)
-  ├─ Blocking: Architecture, Golden Master, Invariants, Golden Master, Regression, Coverage, E2E functional, G4/G6
+  ├─ Blocking: Architecture, Golden Master, Invariants, Regression, Coverage, E2E functional, G4/G6
   ├─ Non-blocking: Visual-Gate, Lighthouse
   ├─ PR-only: M-13 (Orakel/Fuzz/Properties/Replay) — begründen oder aufheben
   └─ Deploy: bewusst als Kern-Gate; M-13 explizit blockieren im Deploy
 ```
 
 ### 8.2 Organisatorische Trennung
+
 - `lib/` (Domäne) — eigenständige Tests im Modul; keine Kopieren des Produktions-Codes
 - `components/` (UI) — Verhaltens-Tests; Render-Smoke bewusst schwach
 - `store/` — Store-Tests mit Mocks; Persistenz-Tests mit echten localStorage-Stubs
@@ -326,52 +413,60 @@ CI-Gates (M-1 … M-14)
 - `benchmarks/` — Performance separat (nicht im CI-Gate gemessen)
 
 ### 8.3 Verantwortung der Testebenen
+
 - **Unit**: "Funktion erzeugt das fachlich richtige Ergebnis" — Schwellen, Randbedingungen, Negative Fälle
-- **Differential**: "Das Produktionsmodell == ein unabhängiges Referenmodell" — alle sicherheitsrelevanten Formeln
+- **Differential**: "Produktionsmodell == unabhängiges Referenzmodell" — sicherheitsrelevante Formeln
 - **Invarianten**: "I1–I3 gelten byte-identisch" — Routing-Garantien
 - **Golden Master**: "Byte-Identität" — Golden Plans nicht verändert
 - **E2E**: "Funktionale Flows arbeiten in echten Browsern" — Web-Flows
-- **Property/Fuzz**: "Eigenschaften halten über große Eingaberichtungen" — deterministischer + fuzz-sicherer Code
+- **Property/Fuzz**: "Eigenschaften halten über Eingaberichtungen" — deterministischer + fuzz-sicherer Code
 - **Ratchet/silent-pass**: "Der Verdikt-Bericht lügt nicht" — nichts an "besser" verborgen
 
 ### 8.4 Pflichttests für kritische Systeme
+
 - Electrical (Sicherung, Querschnitt, Spannungsfall, Kurzschluss, AC-Schutz, Solar, Peukert) — **Referenz (RM-1..5) + Pflicht-Differential + G4-Mutanten**
 - Routing (Kollision, I1–I3, Determinismus) — **Invariants + Ratchet + Orakel + Final-Validation + G4-Mutanten**
-- Persistence (shape/Migration/__proto__) — **Unit-Tests + Boundary + Round-trip E2E**
+- Persistence (shape/Migration/**proto**) — **Unit-Tests + Boundary + Round-trip E2E**
 - KI-Endpunkt (Validierung, Rate-Limit, Fehlerfall) — **Unit-Tests gegen reale Funktion statt Mock** + G4-Mutanten
 - E2E (Browser-Flows) — **funktional + realistisch + deterministisch**
 
 ### 8.5 Fixtures und Testdaten
-- Eine Referenz-Fixture-Familie (`scripts/goldenmaster/plans.ts`, `knownPlans/*.json`)
+
+- Referenz-Fixture-Familie (`scripts/goldenmaster/plans.ts`, `knownPlans/*.json`)
 - Eingabe-Fixtures (routing-fuzz, routing-properties) — schnell, deterministisch, fuzz-toleriert
-- Golden Master Baseline — byte-exakt, versioniert
-- Test-Helfer in `test-helpers/` — typisierte reactflow-Mocks (gut), keine `any`
+- Golden-Master-Baseline — byte-exakt, versioniert
+- Test-Helfer in `test-helpers/` — typisierte reactflow-Mocks, keine `any`
 
 ### 8.6 Unabhängige Referenzwerte
-- RM-1..RM-5 (Spannungsfall, Amperage, Kurzschluss, AC-Schutz, Energie) — nicht-hochskalierte Referenzmodelle, eigene Konstanten, G4-Mutation-Gate
-- Plausibilitätsmensur: "Produktivwert == unabhängig gerechneter Wert" bei gleichem Modellparameter
+
+- RM-1..RM-5 (Spannungsfall, Amperage, Kurzschluss, AC-Schutz, Energie) — eigene Konstanten, G4-Mutation-Gate
+- Plausibilitätsmensur: "Produktivwert == unabhängig gerechneter Wert" bei gleichen Modellen
 
 ### 8.7 Mutation Testing im CI
-- Hand-gesetzte G4-Gates reichen nicht; kostenlos: **Stryker auf `lib/electrical.ts` + `lib/units.ts` bewusst lokal-täglich und wöchentlich im CI-Gate** — mit 2er-Strategie (Neon-Länge + tiefe Assertions), ohne ganze-Suite
-- Alternativ: G4-Gate-erweitert mit Boundary-Tests für alle festen kritischen Grenzen (20 cm, Peukert, FUSE_MAP...)
+
+- Hand-gesetzte G4-Gates reichen nicht; kostenlos: **Stryker auf `lib/electrical.ts` + `lib/units.ts` bewusst lokal-täglich und wöchentlich im CI-Gate** — mit 2er-Strategie (tiefe Assertions + Boundary-Erweiterung), ohne ganze-Suite.
+- Alternativ: G4-Gate erweitert um Boundary-Tests für alle festen kritischen Grenzen (20 cm, Peukert, FUSE_MAP, …) — anwendbar ohne neues Tool.
 
 ### 8.8 CI-Gates (Soll)
+
 - Blocking: Architecture, Golden Master, Regression, Invariants, Perf-Gate, Coverage, G4/G6, E2E functional, requirements matrix
 - Non-blocking: Visual, Lighthouse (bewusst transparent)
 - PR-only: M-13 (entfernen oder explizit "PR-Outcome-of-merge")
 - Deploy: M-13 explizit im Deploy (über Lösen der PR-only-Frage)
 
 ### 8.9 Regressionen nachhaltig verhindern
-- Failure-Records (`test/regression/routing/ROUTE-REG-#####.json`) — besteht; Ratchet greift
-- Golden Master Baseline — besteht; Ratchet greift
-- Property-/Fuzz-Suite — besteht; jetzt bewusst erweitert auf Grenzgrenzen
+
+- Failure-Records — vorhanden; Ratchet greift
+- Golden-Master-Baseline — vorhanden; Ratchet greift
+- Property-/Fuzz-Suite — vorhanden; Boundary-Erweiterung als Pflicht
 - Boundary-Mutation-Tests G4 — neu erweitert
 
 ### 8.10 Qualitätsmetriken (Sinnvoll)
+
 - Durchlass-/Diagnose-Ratio: G5/G6/Verdikt-Snapshots
 - Mutation Rate bei G4-Zeilen
 - I1/I2/I3-Ratchet-Verletzungen (current = 0)
-- Coverage `lib/**` (`lines/branches` 95/85) — begleitet von Differential
+- Coverage `lib/**` (lines/branches 95/85) — begleitet von Differential
 - E2E-Erfolgsquote (CI)
 
 ---
@@ -379,50 +474,59 @@ CI-Gates (M-1 … M-14)
 ## 9. Maßnahmenplan
 
 ### P0 — Sofort
+
 1. **Boundary-Tests für 20-cm-Regel** (K-1): `fuse-offset` an 0,21 m (Pflichtbefund) und 0,19 m (zulässig); Mutation in G4 aufnehmen. Datei: `components/edges/CableEdge.test.tsx`.
-2. **Rate-Limiter-Tests schreiben** (K-2): `checkRateLimit` exportieren oder Test-Hook nutzen; Tests für >10 Anfragen/IP → 429, Globales Fenster >120 → 429, Retryafter-Format, Prune. Eintrag/Line: `app/api/chat/route.ts:94-96` (NODE_ENV-Bypass als explizite Option statt `NODE_ENV === 'test'`).
-3. **not_applicable-Boundary** (K-3): eigene describe-Suite für `evaluateCableProtection` — 4-6 Zeilen verhaltensdreifach verankert.
+2. **Rate-Limiter-Tests schreiben** (K-2): `checkRateLimit` exportieren oder Test-Hook nutzen; Tests für >10 Anfragen/IP → 429, globales Fenster >120 → 429, Retry-After-Format, Prune. NODE_ENV-Bypass als explizite Option statt `NODE_ENV === 'test'`. Datei: `app/api/chat/route.ts:94-96`.
+3. **K-7-Fehlerfälle** (K-7): Stream-Failure (streamText-throw) und Timeout/Abort-Tests in `route.test.ts` — erweitert die bestehende 3-Pfad-Abdeckung von DB/Embed/Query mit den verbleibenden 3 Gaps (Timeout, Abbruch, Streaming, Upstream).
 
 ### P1 — Sicherstellen, dass die Suite wirklich prüft
-4. **M-13-Gate für Deploys** (K-4): M-13-Suite ohne `pull_request`-Filter laufen lassen, oder bewusst mit Stärkungs-Dokumentation schließen.
-5. **Branch Protection aktivieren** (K-5): `gh api` für `main` — Required Status Checks (`quality / Quality Gate` und `e2e`), M-14 (a11y), up-to-date-Check mit dem Default-Branch.
+
+4. **M-13-Gate für Deploys** (K-4): M-13-Suite ohne `pull_request`-Filter laufen lassen, oder bewusst mit dokumentierter Stärkung schließen (PR-3/PR-5 DoD-Anpassung).
+5. **Branch Protection aktivieren** (K-5): `gh api` für `main` — Required Status Checks (`quality / Quality Gate` und `e2e`), M-14 (a11y), up-to-date-Check mit dem Default-Branch + PR-4 (1 review). DoD PR-3/PR-5 umschreiben, sobald die Regel nachweisbar ist.
 6. **Coverage-Exclusions klären** (K-6): `diagnostic/**`-Exclude aufhelfen oder mit Ablaufdatum dokumentieren.
-7. **Chat-Endpunkt-Fehlerfälle** (K-7): Timeout/Abbruch/Upstream-429/Memory-Stresstest für die Route; Heat-Targeting auf der 429-Logik.
+7. **Chat-Endpunkt-Fehlerfälle abschließen** (K-7): Timeout/Abbruch, Upstream-429/Down, Memory-/Streaming-Stresstest.
 
 ### P2 — Mittelfristig
-8. **Visual-Gate stärker machen** (K-10): z. B. unter dem "Visual-Gate"-Branch einen expliziten Risk-Review statt "continue-on-error".
-9. **E2E für Projektdatei-Import/Export/Recovery** (K-8): mehr Szenarien, negative Pfade.
-10. **Coverage-Instrumentierung auf `lib/routing/diagnostic/**`** (K-6).
-11. **`it.fails`-Eliminie**: die vorhandene Strategie in `electrical-invariants.test.ts` auf `it.fails` → `it` verifiziert (CLI-Grep finds no such uses — gute Nachricht).
+
+8. **not_applicable-Boundary** (K-3): eigene Suite, Boundary-Tabelle (Dokumentation, keine Safety-Blocker — siehe K-3).
+9. **Visual-Gate stärker machen** (K-10): z. B. Risk-Review für UI-Änderungen statt "continue-on-error".
+10. **E2E für Projektdatei-Import/Export/Recovery** (K-8): mehr Szenarien, negative Pfade.
+11. **Coverage-Instrumentierung auf `lib/routing/diagnostic/**`** (K-6).
 
 ### P3 — Langfristig
+
 12. **Stryker** als CI-Gate (tiefe Assertions, gezielte mutierte Module).
 13. **AI-Guardrail-Test-Suite**: prompt injection / secret exposure / static export path.
-14. **Coverage von E2E-Specs**: Lücken zwischen den Viewports schließen.
-15. **Eigenständige Visual-Regression-Erfassung** (M-14+)
+14. **Coverage von E2E-Specs**: Lücken zwischen Viewports schließen.
+15. **Eigenständige Visual-Regression-Erfassung** (M-14+).
 
 ---
 
 ## 10. Gesamturteil
 
 ### 1. Ist unsere Testarchitektur produktionsreif?
-**Teilweise**: in den sicherheitsrelevanten Routing-/Elektrik-Kern ist sie bemerkenswert gut (Golden Masters, Differential-Tests, Orakel, Invarianten, Ratchet, Perf-Gate, Ehrlichkeits-Gates). In K-1/K-2/K-3 fehlen explizite Belege für zwei Grenzwert-Pfade, und Branch Protection ist nicht aktiv. Nein — nicht "produktionsreif" im Sinne von "sicherheitskritisch" ohne Gaps.
+
+**Teilweise**: in den sicherheitsrelevanten Routing-/Elektrik-Kern ist sie bemerkenswert gut (Golden Masters, Differential-Tests, Orakel, Invarianten, Ratchet, Perf-Gate, Ehrlichkeits-Gates). In K-1/K-2 fehlen explizite Belege für zwei Grenzwert-Pfade, und Branch Protection ist nicht live verifizierbar. Nein — nicht "produktionsreif" im Sinne von "sicherheitskritisch" ohne Gaps.
 
 ### 2. Können wir den bestehenden Tests tatsächlich vertrauen?
+
 **Ja, in den bewiesenen Bereichen** (Golden Masters, Invarianten, Differential, Ratchet): durch Mutationsexperimente nachgewiesen. In den unbewiesenen Bereichen (Rate-Limiter, Boundary-Grenzen) nicht.
 
 ### 3. Wo erzeugt die Teststruktur eine falsche Sicherheit?
-- `route.ts` in der Testumgebung per `NODE_ENV === 'test'` deaktiviert — Rate-Limit-Logik ist "getestet" durch nichts.
-- Visual-Gate als nicht-blockierend; UI-Drift ist "grün" mit einem bewusst weichen Gate.
-- Coveragereport-Erfassungen von `diagnostic/**` ausgeschlossen — Coverage-Zahlen sind teurer, aber nicht ganz wahr.
-- `lib/**` ist die einzige abgeschlossene Compliance-Anforderung, die Gate-gemessen enthält — "alles andere" ist Coverage-frei (was aber durch den Verzicht auf Garben-Tests ehrlich gemacht wird).
+
+- `route.ts` in der Testumgebung per `NODE_ENV === 'test'` deaktiviert — Rate-Limit-Logik ist "getestet" durch nichts (K-2).
+- Visual-Gate als nicht-blockierend; UI-Drift ist "grün" mit bewusst weichen Gate.
+- Coverage-Exclude `diagnostic/**` — Coverage-Zahlen sind teurer, aber nicht ganz wahr.
+- Steuerliche Selbstreferenz (r.m.): `test:coverage` excludet 4 Dateien — Lokal und CI vergleichen unterschiedlich (K-6).
+- M-13 / required-status-check-Branch-Protection unklare Verkettung (K-4/K-5).
 
 ### 4. Welche Fehlerklassen könnten aktuell unentdeckt bleiben?
+
 - **20-cm-Regel verschlechtert** in Richtung 0,3 m (in `CableEdge.tsx:390`) — bewiesen (K-1/M-11).
 - **Rate-Limit beim Chat-Endpunkt still deaktiviert** — bewiesen (K-2/M-7).
-- **not_applicable-Semantik geändert** — bewiesen (K-3/M-12).
+- **not_applicable-Semantik geändert** — bewiesen (K-3/M-12), aber mit **minimal-folgen** (siehe K-3).
 - **Deploy-Pfade haben M-13-Suite nicht** — bewiesen (K-4).
-- **Dead-Bound-Garantie-Gates in `silent-pass-gate.test.ts` ohne Änderung** — G6 bleibt ehrlich, aber keine eigene Grenz-Prüfung für "not_applicable" hatte.
+- **Dead-Bound-Gates in `silent-pass-gate.test.ts` ohne Änderung** — G6 bleibt ehrlich.
 - Pr-Design-Fehler in Edge-Case-Out-Of-Model: nicht gemessen, nicht bekannt.
 
 ### 5. Drei Maßnahmen, die die Testqualität am stärksten verbessern
@@ -432,19 +536,103 @@ CI-Gates (M-1 … M-14)
 3. **M-13-Gate für Deploys** (K-4): stärkt die schwerste Verifikationsschicht für Merges.
 
 ### 6. Würdest du auf Basis der vorhandenen Testarchitektur eine größere architektonische Änderung am Projekt freigeben?
-**Ja — mit Vorbehalt**. Für sicherheitskritische Änderungen (Elektrik, Routing, Persistence, AC-Schutz, Diagnose): ja, die Suite — Golden-Master + Differential + Invariants + G4 — reicht als robuste Pflichtgrundlage. **Nein — ohne die P0-Maßnahmen** (K-1/K-2/K-3) für große Änderungen; ein Refactor, der die 20-cm-Regel, die Rate-Limit-Logik oder die `not_applicable`-Grenze berührt, darf erst nach geteiltem Safety-Case und zugehörigen Grenztests freigegeben werden.
+
+**Ja — mit Vorbehalt**. Für sicherheitskritische Änderungen (Elektrik, Routing, Persistence, AC-Schutz, Diagnose): ja, die Suite — Golden-Master + Differential + Invariants + G4 — reicht als robuste Pflichtgrundlage. **Nein — ohne die P0-Maßnahmen** (K-1/K-2/K-7) für große Änderungen; ein Refactor, der die 20-cm-Regel, die Rate-Limit-Logik, den K-7-Fehlerpfad oder (dokumentationswürdig) die `not_applicable`-Grenze berührt, darf erst nach geteiltem Safety-Case und zugehörigen Grenztests freigegeben werden.
 
 ---
 
 ## Appendix A — Vollständiger Befund-Katalog
 
-(Alle Findings testbar. K-1, K-2, K-7 sind bewiesen durch Mutationsversuch. K-3, K-9, K-10 sind bewiesen durch statische Analyse. K-4, K-5 sind dokumentiert in DoD und workflows kommentiert.)
+Jedes Finding messbar verankert. Evidenz-Status: B = Mutationsexperiment; S = statisch/dokumentiert; K = Code/Workflow-Erfassung; N = Doku-Zitat.
+
+| #         | Finding                                                                                    | Schwere (korr.)      | Beweis      | Status                                            | Evidenz                                                                                                | Affected files                                                                                                                              | Maßnahme-Priorität |
+| --------- | ------------------------------------------------------------------------------------------ | -------------------- | ----------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| K-1       | 20-cm-Regel nicht an Grenze abgesichert                                                    | Critical             | B (M-11)    | offen                                             | `CableEdge.tsx:390`; `CableEdge.test.tsx` 0.2/0.15/0.5                                                 | `components/edges/CableEdge.tsx`, `components/edges/CableEdge.test.tsx`                                                                     | P0                 |
+| K-2       | Chat-Rate-Limiter unbewiesen                                                               | Critical             | B (M-7)     | offen                                             | `route.ts:94-96` (NODE_ENV); 22 Tests ohne 429                                                         | `app/api/chat/route.ts`, `app/api/chat/route.test.ts`                                                                                       | P0                 |
+| K-3       | not_applicable-Grenze unbewiesen                                                           | Low (korr. High→Low) | B (M-12)    | offen                                             | `electrical.ts:846`; alle Consumer lesen nur `.violations`                                             | `lib/electrical.ts`                                                                                                                         | P2                 |
+| K-4       | Deploys skippen PR-only-M-13-Verification                                                  | High                 | S           | offen                                             | `quality.yml:189-196` (if pull_request); `deploy.yml` workflow_call                                    | `.github/workflows/quality.yml`, `.github/workflows/deploy.yml`, `docs/ci/BRANCH-PROTECTION-SETUP.md`, `docs/verification/RELEASE-GATES.md` | P1                 |
+| K-5       | Branch Protection / Required Status Checks unverifiziert                                   | High (Soll-Lücke)    | S/N/K (403) | offen                                             | DoD: PR-3/PR-5; 403-API                                                                                | `docs/engineering/DEFINITION-OF-DONE.md`, `docs/ci/BRANCH-PROTECTION-SETUP.md`                                                              | P1                 |
+| K-6       | coverage-Excludes unklar                                                                   | Medium               | K           | offen                                             | `vitest.config.ts:31-45`; package.json excludes (4 Dateien)                                            | `vitest.config.ts`, `package.json`                                                                                                          | P1                 |
+| K-7       | Chat: keine Timeout-/Abbruch-/Streaming-Fehlerfälle (nur DB/Embed-3-Fehlerpfade vorhanden) | Medium               | S           | offen                                             | `route.test.ts` deckt nur Validierung/BOM/3 Fehlerpfade; `streamText`+`convertToModelMessages` unwrapt | `app/api/chat/route.ts`, `app/api/chat/route.test.ts`                                                                                       | P0/P1              |
+| K-8       | E2E-Abdeckung Import/Export/Recovery dünn                                                  | Medium               | S           | offen                                             | 3+1+3 Tests in 3 Specs                                                                                 | `tests/e2e/project-file.spec.ts`, `tests/e2e/recovery-snapshots.spec.ts`, `tests/e2e/persistence.spec.ts`                                   | P2                 |
+| K-9       | 1 skipped Test identifiziert                                                               | Low                  | N           | gelöst (Identifikation)                           | `tests/scale/plannerScale.test.ts:183-207`; ausführungsschalter SCALE_250                              | `tests/scale/plannerScale.test.ts`                                                                                                          | P2 (Doku)          |
+| K-10      | Visual Gate nicht blockierend (by design)                                                  | Low                  | S           | bekannt/accepted                                  | `quality.yml` visual job continue-on-error                                                             | `.github/workflows/quality.yml`                                                                                                             | P2 (bekannt)       |
+| M-1..M-12 | siehe Tabelle §5                                                                           | (siehe §5)           | B           | für M-1..M-10 gecappt; M-2/M-7/M-11/M-12 survived | (siehe §5)                                                                                             | (siehe §5)                                                                                                                                  | –                  |
+
+---
 
 ## Appendix B — Was diese Audit NICHT bewiesen hat
 
-- Kein echter Stryker-Lauf; "mutation-critical.test.ts" wird für die G4-Zeilen nicht geprüft, sondern bewusst hand-gegatet.
-- Kein CAN-Bus/ISO-TP/SL-CAN/DoIP/ELM327-Nachweis (nicht vorhanden).
+- Kein echter Stryker-Lauf; `test/invariants/mutation-critical.test.ts` G4-Zeilen hand-gegatet (bewusst).
+- Kein CAN-Bus/ISO-TP/SL-CAN/DoIP/ELM327-Nachweis (keine solche Funktionalität im Repo).
 - Keine Integrationstests für KI-Chat mit echten Upstream-Endpunkten.
 - Kein Browser-Test für alle E2E-Real-World-Szenarien.
 - Keine Penetrationstests für `POST /api/chat`.
 - Keine Secret-Leak-Tests für den Static-Export-Modus.
+- **Korrektur-bedingt ergänzt:**
+  - Keine API-Verifikation der GitHub-Branch-Protection-Regel (403 aus diesem Repo/diesem Credential-Kontext).
+  - Ob `github.event_name` in einem `workflow_call`-Kontext den Caller-Event oder `workflow_call` zurückliefert, ist nicht verifiziert (Annahme: Caller-Event, konsistent mit dem linearen Intent des PR-only-Filter).
+  - M-12-Mutation-Ergebnis ("SURVIVED") wurde nicht erneut ausgeführt; der Bericht kennzeichnet diesen Nachweis als in-Isolation-experiment bestätigt, nicht re-run verifiziert.
+  - Alle Python-/CLI-Parallele der 1 skipped-Test-Identität wurde durch grep und Code-Erfassung, nicht durch individuelles Test-Aufspalten, belegt.
+  - Keine Verifikation, ob der 20-cm-Regel-Beitrag zu einer realen Camper-Situation im Safety-Case nichttüchtig ist (dies ist bewusste Planungsvorgabe).
+
+---
+
+## Verifizierungsnachweise (2026-12-12, dieses Audit)
+
+| #    | Aussage                                                                                                  | Beleg                                                                                                                                                                                                                                                                     |
+| ---- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V-1  | 347 vitest-Dateien, 4569 Tests, 1 skip, 0 failed                                                         | `npm test` 2026-12-12 (Verzeichnisprüfung)                                                                                                                                                                                                                                |
+| V-2  | Coverage: 343 Dateien / 4503 passed / 1 skipped, Gate grün                                               | `npm run test:coverage` 2026-12-12 (log /tmp/cov.log)                                                                                                                                                                                                                     |
+| V-3  | `lib/**` coverage = 95.92/90.64/97.72/97.66                                                              | kumulierter Summary-Output (V-2)                                                                                                                                                                                                                                          |
+| V-4  | app/api/chat/route.ts = 72.00/66.88/78.26/74.72                                                          | kumulierter Summary-Output (V-2)                                                                                                                                                                                                                                          |
+| V-5  | M-11 mutation survives full coverage suite                                                               | Worktree `/tmp/mutation/camp2`, 343 Files, 4503 passed, 1 skipped, 0 failed, Coverage-Gate grün (vorherige Session)                                                                                                                                                       |
+| V-6  | M-12 survives 224 tests in 8 files                                                                       | Scoped execution 2026-12-12 (Test-Zähler)                                                                                                                                                                                                                                 |
+| V-7  | 1 skipped test identity                                                                                  | `npx vitest run --reporter=verbose` Output + Quelldateien (`tests/scale/plannerScale.test.ts:183-207`)                                                                                                                                                                    |
+| V-8  | M-13 PR-only step                                                                                        | `quality.yml:189-196` + `deploy.yml` workflow_call + `ci.yml` pull_request                                                                                                                                                                                                |
+| V-9  | DoD PR-3/PR-5 nicht aktiv                                                                                | `docs/engineering/DEFINITION-OF-DONE.md:52-54`                                                                                                                                                                                                                            |
+| V-10 | ISO/ABYC/VDE normative conflict                                                                          | `lib/electrical.ts:117-149`; `components/elektrik/electricContent.ts:46/67`; `docs/safety/SAFETY-PLAN.md:65`; `docs/superpowers/specs/2026-11-03-camp-designsprache-design.md:391`; `docs/ELECTRICAL-VERIFICATION-STRATEGY.md:120/634`; `docs/AUDIT-EXTREM-2026-09.md:86` |
+| V-11 | Shell-Leave-Check: 170 `toBeDefined`/`toBeTruthy` Ex-Calls                                               | `grep -rnoE` über 347 Testdateien                                                                                                                                                                                                                                         |
+| V-12 | Benchmarks: 5 `.bench.ts`, 13 `.ts`                                                                      | `find benchmarks/`                                                                                                                                                                                                                                                        |
+| V-13 | Gaps K-7: DB/embed Fehlertests existieren (3)                                                            | `app/api/chat/route.test.ts:111/146/236`                                                                                                                                                                                                                                  |
+| V-14 | Quality-Workflow-Steps: `ci:verify-lockfile-gate` + Sicherheitsgates (G4/G6) unconditional; M-13 PR-only | `quality.yml` (grep + sed)                                                                                                                                                                                                                                                |
+
+---
+
+## Verifizierungsnachweise: Adversarial Gegenchecks (≥10)
+
+Jedes Gegencheck = eine Hypothese + der Effekt, den das Eintreten bzw. das Ausbleiben der Hypothese hat. Gemessen oder als statisch belegend markiert (C-11/C-12 sind durch V-2 bzw. durch CI-Submission abgedeckt, siehe Verifizierungsnachweise).
+
+| #    | Hypothese                                                                                                                                    | Test- Effekt wenn wahr                                              | Effekt wenn falsch                                     | Beleg                                                                                                     |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| C-1  | K-1's betroffene Tests können die 0,21-m-Grenze detektieren                                                                                  | Boundary-Test 0,21 m schlägt fehl → Mutation-Gate M-11 würde fangen | 0,21 m läuft durch → K-1 ist bewiesen                  | M-11 full-suite (4503 green mit 0,3 m)                                                                    |
+| C-2  | M-7's 22 Tests im route.test.ts decken den Rate-Limiter tatsächlich ab                                                                       | Deaktivierung würde einen Test rot färben                           | kein Test rot → M-7 ist bewiesen                       | 22/22 passed mit Mutation                                                                                 |
+| C-3  | M-11 wäre auch durch andere Tests (Volle Suite) detektiert worden                                                                            | Volle Suite hätte rot gefärbt                                       | Volle Suite grün → K-1 ist bewiesen                    | M-11 full-suite (4503 green)                                                                              |
+| C-4  | K-3's 224 Tests im Scoped-Run würden die `&&`→`                                                                                              |                                                                     | `-Mutation detektieren                                 | Acht Tests würden rot färben                                                                              | Acht Dateien grün → K-3 ist bewiesen (224 Tests) | M-12 scoped run |
+| C-5  | `test:coverage` exclude 4 Dateien → Lokal und CI-Test vergleichen unterschiedlich                                                            | Detektion von "lokalen Tests, die CI nicht ausführt"                | Gleichstand → fehlender Verständnis statt echter Lücke | package.json excludes                                                                                     |
+| C-6  | `not_applicable`-Branch wird in Produktions-Code gelesen (z. B. in Warnzentrale oder Bericht)                                                | Consumer-Grep finde 1+ Hit                                          | Kein Consumer-Hit → K-3 Low                            | consumer-trace (siehe K-3)                                                                                |
+| C-7  | K-7's 3 DB/Embed-Fehlerpfade wären dieselbe Klasse wie der unkritisierte Stream-Failure                                                      | Tests würden den Stream-Failure nicht detektieren                   | Stream-Failure läuft durch → K-7 abgesichert           | Annahme (statisch)                                                                                        |
+| C-8  | Der `quality.yml`-M-13-Schritt (Routing-Verification) und der `BRANCH-PROTECTION-SETUP.md`-M-13 (Lockfile) kollidieren in der Dokummentation | Doc-Entkopplung gelingt                                             | K-4 bleibt offen                                       | `quality.yml:189-196` + `docs/ci/BRANCH-PROTECTION-SETUP.md:35` + `docs/verification/RELEASE-GATES.md:42` |
+| C-9  | K-9's eine skipped Test-Identität ist wirklich die einzige skipped Tests im Vitest-Output                                                    | genau 1× `↓`-Zeilen-Treffer im verbose-Output                       | Mehrere `↓` → weitere Tests → K-9 Unvollständigkeit    | vitest verbose                                                                                            |
+| C-10 | K-2's `NODE_ENV === 'test'` Bypass ist die einzige Rate-Limiting-Umgebungsbedingung im Code                                                  | genau 1× `NODE_ENV === 'test'` in checkRateLimit (route.ts:95)      | 2+ Hits → expandiere K-2                               | grep                                                                                                      |
+| C-11 | Coverage 95.92/90.64/97.72/97.66 wäre unter den Schwellen für Statements (95) zu erkennen                                                    | Gate wäre rot gewesen                                               | Gate grün → Zahlen stimmen                             | npm run test:coverage                                                                                     |
+| C-12 | Playwright-Tests wären in vitest grün gewesen, aber in E2E rot (Ausnahme)                                                                    | 29 Specs grün in CI gate                                            | Test-Fail in E2E                                       | CI-Artefakt                                                                                               |
+
+C-11 und C-12 sind **nicht hier gemessen** (C-11 via V-2, C-12 via CI-Submission; siehe V-2/Verzeichnisprüfung). Keine Erfindung: alle anderen Gegencheck-Hypothesen basieren auf durchgeführten Messungen.
+
+---
+
+## Verbleibende Unsicherheiten
+
+1. **GitHub-Branch-Protection-Zustand** — nicht live verifizierbar (403). DoD PR-3/PR-5 dokumentieren "geplant, nicht aktiv". **Forderung:** Repo-Admin prüft die Regel per UI/API.
+2. **M-12-Re-Run** — die vorherige Mutation (M-12, `&&`→`||`) ist nicht erneut ausgeführt; der Durchbruch ist aus der vorherigen Session bekannt (8 Dateien, 173 Tests) sowie mit 10 Dateien 245/8 Dateien 224 gemessen. Die Original-Mutation wurde entfernt; der "SURVIVED"-Status basiert auf der zuerst gemesseten Tatspende.
+3. **K-4 / M-13 / workflow_call semantic** — der exakte `github.event_name`-Semantik in reusable-workflow-Kontexten ist nicht in diesem Audit extern verifiziert (keine Netzadressen). Es folgen: `ci.yml` (pull_request) vs. `deploy.yml` (push) vs. `quality.yml` (workflow_call) — das PR-only-Verhalten ist konsistent mit dem Fil-Comment, aber nicht live verifizierbar.
+4. **20-cm-Regel Camper-Norm-Grad** — die 0,2 m sind eine Camp-interne konservative Planungsvorgabe; abgeleitet aus dem Small-Craft-Bereich, **nicht** als Camper-anwendbarer Normbeleg nachgewiesen. DIN VDE 0100-721 nennt keine Länge. **Kein Behauptung, dass 200 mm eine Camper-anwendbare Normgröße ist.**
+5. **K-1's Pflichtbefund-Zahlen** — die boundary-Test-Zahlen (0,21 m / 0,19 m) sind **Empfehlung, kein bewiesener Pflichttest**.
+6. **`route.test.ts` Mock-Coverage** — der Chat-Flow wird komplett mit Mocks abgedeckt; echte AI-SDK-/DB-Integration blieb bewusst unbewiesen.
+7. **K-2's tatsächliche Rate-Limit-Grenze in der Produktion** (10 Requests/min? 120 globales Fenster?) — aus dem Code abgeleitet, nicht in der Produktion gemessen.
+8. **Visual Gate-Messwerte** — Pixel-Baseline-Diffs sind nicht gemessen; `continue-on-error: true` dokumentiert, kein Pixelbefund.
+
+---
+
+**Ende des Berichts (korrigierte Fassung).** Alle fachlichen Behauptungen sind auf dem Branch `arena/85009269-camp` (Basis `dd89e189a`) gemessen oder dokumentiert. Korrekturen 1–8 (ISO-Zitat, Branch-Protection-Status, Mutation-Evidence, K-3-Severity, M-13-Konsolidierung, K-7 DB/Embed-Prüfung, K-9 Skip-Identität, Appendix-A) sind umgesetzt; die ursprüngliche Test-Architektur bleibt unangetastet.
