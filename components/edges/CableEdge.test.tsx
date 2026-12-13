@@ -6,7 +6,11 @@ import { useReactFlow, Position, type Edge, type Node } from '@xyflow/react';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { clearCableRoutes, publishCableRoutes } from './utils/cableRouteStore';
 import type { PathResult } from './utils/pathfinding';
-import { FUSE_MAX_UNPROTECTED_LENGTH_M, FUSE_MAX_UNPROTECTED_SOURCE } from '../../lib/electrical';
+import {
+  FUSE_MAX_UNPROTECTED_LENGTH_M,
+  FUSE_MAX_UNPROTECTED_SOURCE,
+  fuseLimitForInstalledCrossSection,
+} from '../../lib/electrical';
 import { type MockBaseEdgeProps } from '../../test-helpers/reactflowMocks'; // AUDIT T1
 
 /**
@@ -648,6 +652,100 @@ describe('collectEdgeErrors — AUDIT ELE-003/008', () => {
       totalDropPercentage: 1,
     });
     expect(errors.some((err) => err.ruleId === 'fuse-too-large')).toBe(true);
+  });
+});
+
+describe('collectEdgeErrors — ELE-011 (Sicherung vs. Nicht-Normquerschnitt)', () => {
+  // Wie der Kaller in CableEdge.tsx: Grenzen aus fuseLimitForInstalledCrossSection,
+  // NICHT maxFuseForDisplay (das bleibt Anzeigewert / Untergrenze).
+  const limitsFor = (crossSection: number) => {
+    const limit = fuseLimitForInstalledCrossSection(crossSection);
+    return {
+      maxFuse: limit.status === 'modelCapped' ? limit.maxFuse : 0,
+      conservativeMaxFuse: limit.conservativeMaxFuse,
+    };
+  };
+
+  it('95 mm² + 125 A: KEIN kritisches „Sicherung zu groß“ (war false-critical, erwartet=100)', () => {
+    const { maxFuse, conservativeMaxFuse } = limitsFor(95);
+    const errors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 3, crossSection: 95, edgeDomain: 'DC_12V', fuseSize: 125, fuseOffset: 0.1 },
+      I: 83.3,
+      maxFuse,
+      conservativeMaxFuse,
+      crossSection: 95,
+      isPlus: true,
+      sourceNodeType: 'battery',
+      targetNodeType: 'consumer',
+      length: 3,
+      totalDropPercentage: 1,
+    });
+    expect(errors.some((err) => err.ruleId === 'fuse-too-large')).toBe(false);
+    // Datenlücke bleibt sichtbar (info), wie bei ampacity-outside-model — kein Verstoß.
+    const gap = errors.find((err) => err.ruleId === 'fuse-undetermined');
+    expect(gap).toBeDefined();
+    expect(gap!.severity).toBe('info');
+    expect(gap!.measuredValue).toBe(125);
+    expect(gap!.expectedValue).toBe(100);
+  });
+
+  it('95 mm² + 100 A: konservativ zulässig, keine Meldung', () => {
+    const { maxFuse, conservativeMaxFuse } = limitsFor(95);
+    const errors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 3, crossSection: 95, edgeDomain: 'DC_12V', fuseSize: 100, fuseOffset: 0.1 },
+      I: 80,
+      maxFuse,
+      conservativeMaxFuse,
+      crossSection: 95,
+      isPlus: true,
+      sourceNodeType: 'battery',
+      targetNodeType: 'consumer',
+      length: 3,
+      totalDropPercentage: 1,
+    });
+    expect(errors.some((err) => err.ruleId === 'fuse-too-large')).toBe(false);
+    expect(errors.some((err) => err.ruleId === 'fuse-undetermined')).toBe(false);
+  });
+
+  it('3 mm² + 20 A: KEIN kritisches „Sicherung zu groß“ (war false-critical, erwartet=16)', () => {
+    const { maxFuse, conservativeMaxFuse } = limitsFor(3);
+    const errors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 2, crossSection: 3, edgeDomain: 'DC_12V', fuseSize: 20, fuseOffset: 0.1 },
+      I: 15,
+      maxFuse,
+      conservativeMaxFuse,
+      crossSection: 3,
+      isPlus: true,
+      sourceNodeType: 'busbar',
+      targetNodeType: 'consumer',
+      length: 2,
+      totalDropPercentage: 1,
+    });
+    expect(errors.some((err) => err.ruleId === 'fuse-too-large')).toBe(false);
+  });
+
+  it('3 mm² + 25 A: über der aufrundenden Normstufe (4 mm² ⇒ 20 A) bleibt critical', () => {
+    const { maxFuse, conservativeMaxFuse } = limitsFor(3);
+    const errors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 2, crossSection: 3, edgeDomain: 'DC_12V', fuseSize: 25, fuseOffset: 0.1 },
+      I: 15,
+      maxFuse,
+      conservativeMaxFuse,
+      crossSection: 3,
+      isPlus: true,
+      sourceNodeType: 'busbar',
+      targetNodeType: 'consumer',
+      length: 2,
+      totalDropPercentage: 1,
+    });
+    const rule = errors.find((err) => err.ruleId === 'fuse-too-large');
+    expect(rule).toBeDefined();
+    expect(rule!.severity).toBe('critical');
+    expect(rule!.expectedValue).toBe(20);
   });
 });
 

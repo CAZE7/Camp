@@ -4,6 +4,7 @@ import {
   VDE_AMPACITY,
   FUSE_MAP,
   calculateMaxFuse,
+  fuseLimitForInstalledCrossSection,
   maxFuseForDisplay,
   lookupThermalCrossSection,
   calculateCrossSection,
@@ -202,6 +203,45 @@ describe('M11-1: maxFuseForDisplay — Anzeige-Klemmung statt Render-Crash', () 
     expect(maxFuseForDisplay(95)).toBe(calculateMaxFuse(70)); // Import-Fall
     expect(maxFuseForDisplay(0.5)).toBe(calculateMaxFuse(1.5)); // unter Minimum
     expect(() => calculateMaxFuse(95)).toThrow(RangeError); // strikt bleibt strikt
+  });
+});
+
+describe('ELE-011: fuseLimitForInstalledCrossSection — zweistufige Sicherungsgrenze', () => {
+  it('liefert für Normquerschnitte die Tabellenzeile (kritisch = konservativ)', () => {
+    for (const cs of [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70]) {
+      expect(fuseLimitForInstalledCrossSection(cs)).toEqual({
+        status: 'modelCapped',
+        maxFuse: FUSE_MAP[cs],
+        conservativeMaxFuse: FUSE_MAP[cs],
+      });
+    }
+  });
+
+  it('rundet Nicht-Norm unterhalb des Modellrands auf die nächstgrößere Normstufe', () => {
+    // 3 mm²: kritische Grenze = Zeile von 4 mm² (20 A), beweisbar = Zeile von 2,5 mm² (16 A)
+    expect(fuseLimitForInstalledCrossSection(3)).toEqual({
+      status: 'modelCapped',
+      maxFuse: 20,
+      conservativeMaxFuse: 16,
+    });
+    // 5.5 mm² → 6 mm² (25 A) / 4 mm² (20 A)
+    expect(fuseLimitForInstalledCrossSection(5.5)).toEqual({
+      status: 'modelCapped',
+      maxFuse: 25,
+      conservativeMaxFuse: 20,
+    });
+  });
+
+  it('führt Nicht-Norm oberhalb des Modellrands zu noModelAbove (kein kritisches Urteil)', () => {
+    // 95 mm²: Modell endet bei 70 mm² — keine Normstufe darüber mit Tabellenzeile.
+    expect(fuseLimitForInstalledCrossSection(95)).toEqual({
+      status: 'noModelAbove',
+      conservativeMaxFuse: 100,
+    });
+    expect(fuseLimitForInstalledCrossSection(240)).toEqual({
+      status: 'noModelAbove',
+      conservativeMaxFuse: 100,
+    });
   });
 });
 

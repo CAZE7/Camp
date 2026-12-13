@@ -26,6 +26,58 @@ Legende Severity: **hoch** = Agent kann falschen Code ändern / falsche Sicherhe
 
 ---
 
+## ELE-011 — „Sicherung zu groß“ feuerte gegen die geklemmte Zeile bei Nicht-Normquerschnitt — **behoben 2026-12-13**
+
+- **AREA:** Elektrik-Edge-Prüfung (UI) vs. Sizing und Verifikations-Engine
+- **FILE:** `components/edges/CableEdge.tsx` (`collectEdgeErrors`), `lib/electrical.ts`
+  (`maxFuseForDisplay`, `fuseLimitForInstalledCrossSection`)
+- **DESCRIPTION:** Die Kantenprüfung meldete `fuseSize > maxFuseForDisplay(verlegter
+Querschnitt)` als **kritisch** „Sicherung zu groß“. `maxFuseForDisplay` klemmt
+  Nicht-Normquerschnitte auf die größte Normstufe **darunter** (lib/electrical.ts:205) —
+  es wurde also gegen die Zeile eines Kabels geprüft, das nicht verlegt ist. Damit
+  widersprach die UI zwei eigenen Referenzen:
+  1. **Sizing** rundet Nicht-Normquerschnitte **nach oben** (`nextStandardCrossSection`,
+     lib/autoWire/primitives.ts:152; AutoWire „nie verkleinern“).
+  2. **Engine** führt dieselbe Datenlage als UNVERIFIABLE: „Querschnitt 95 mm² steht
+     nicht in der Belastbarkeitstabelle — kein Tabellenwert, keine Aussage“
+     (lib/verify/ampacity.ts:533).
+- **REPRO (2026-12-13):** Batterie (200 Ah LiFePO4) → Verbraucher (1000 W,
+  I_B ≈ 83,3 A), verlegt 95 mm² (keine Zeile — `VDE_AMPACITY` endet bei 70 mm²,
+  lib/electrical.ts:18–31) mit 125-A-Sicherung: UI kritisch `fuse-too-large`
+  (messend=125, erwartet=100 = geklemmte 70-mm²-Zeile, `FUSE_MAP[70]`), Engine
+  AMP-001: UNVERIFIABLE. Zweiter Fall: 3 mm² + 20 A: UI kritisch (erwartet=16,
+  geklemmt auf 2,5 mm²), während AutoWire 3 mm² selbst als 4 mm² behandelt
+  (Zeile 20 A, `FUSE_MAP[4]`).
+- **FIX (2026-12-13):** `fuseLimitForInstalledCrossSection` (lib/electrical.ts:261)
+  ist die eine Urteilsentscheidung: **Normquerschnitt** → Tabellenzeile (Urteile
+  byte-identisch wie vorher); **Nicht-Norm unter Modellrand** → kritische Grenze =
+  Zeile der nächstgrößeren Normstufe (dieselbe Aufrundung wie das Sizing),
+  `conservativeMaxFuse` = die geklemmte Zeile; **Nicht-Norm ≥ Modellrand** (70 mm²)
+  → `noModelAbove`: kein kritisches Urteil möglich, nur Lückenbefund. Der Kaller
+  (CableEdge.tsx:793/798) prüft gegen diese Grenze; die neue Regel
+  `fuse-undetermined` (info, **kein** critical) meldet die Lücke nach dem
+  `ampacity-outside-model`-Muster (Datenlücke ≠ Fehler). `maxFuseForDisplay`
+  bleibt der Anzeigewert („Max: … A“, CableEdge.tsx:724) — dort ist das
+  Klemmen nach unten die ehrliche Untergrenze.
+- **Bewusst NICHT geändert:** Engine AMP-001 (UNVERIFIABLE bleibt — korrekt),
+  `maxFuseForDisplay` und `FUSE_MAP` selbst, Conditions-Pfad
+  (`maxFuseForConditions` ist by design FUSE_MAP-geklemmt, Befund T-1),
+  Inspektor-Eigenreferenz (EdgeInspector.tsx:131), WarningCenter-Headlines
+  (laufen auf AMP-001-Events, nicht auf `collectEdgeErrors`).
+- **VERIFICATION:** `lib/electrical.test.ts` (Block „ELE-011“: Norm-Reihe,
+  3 mm² → {20, 16}, 5,5 mm² → {25, 20}, 95/240 mm² → `noModelAbove` {100});
+  `components/edges/CableEdge.test.tsx` (Block „ELE-011“: 95+125 → kein
+  critical, stattdessen info; 95+100 → still; 3+20 → kein critical; 3+25 →
+  critical erwartet=20). Der Normfall 1,5 mm² + 40 A bleibt kritisch und ist
+  unverändert gepinnt (AUDIT-ELE-008-Test). Gates: Golden Master 13/13
+  (byte-exakt), Regression 68/68, `npm run check` (Coverage lib/** 90/85/90/95).
+- **SEVERITY:** hoch (falscher kritischer Sicherheitsbefund auf einem
+  bestehenden Plan; UI-Widerspruch zur eigenen Engine) — Fehlarms behoben;
+  die konservative Richtung bleibt gewahrt (keine Sicherung wird zugelassen,
+  die über der Zeile der aufrundenden Normstufe läge).
+
+---
+
 ## AC-230V-001 — 230-V-Teilmodell ohne L/N/PE-Trennung, Umschaltung und Rückspeiselogik — **EXPLIZIT ABGESICHERT (2026-11-04), MODELLGRENZE BLEIBT**
 
 - **AREA:** 230-V-Seite / Verifikations-Engine (`lib/verify`), Warn-Zentrale, Inspektoren

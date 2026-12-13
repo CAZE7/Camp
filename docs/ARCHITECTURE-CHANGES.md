@@ -1,5 +1,49 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2026-12-13 — P1: ELE-011 — Sicherungsgrenze für Nicht-Normquerschnitte (UI↔Engine-Widerspruch)
+
+**Anlass:** Aufgabenstellung „Sicherung zu groß, obwohl die Sicherung zur
+Leitung passt“. Reproduziert: 95 mm² + 125 A (I_B ≈ 83,3 A) → UI kritisch
+`fuse-too-large` (erwartet=100 = `FUSE_MAP[70]`, geklemmt von `maxFuseForDisplay`),
+Engine AMP-001 auf demselben Plan: UNVERIFIABLE (lib/verify/ampacity.ts:533).
+Zweiter Fall: 3 mm² + 20 A → UI kritisch (erwartet=16, geklemmt auf 2,5 mm²),
+während das eigene Sizing 3 mm² auf 4 mm² aufrundet (`nextStandardCrossSection`,
+lib/autoWire/primitives.ts:152; Zeile `FUSE_MAP[4]` = 20 A). Ursache: die
+Kantenprüfung (collectEdgeErrors, CableEdge.tsx) verglich `fuseSize` gegen den
+für ANZEIGE entworfenen Klemm-Wert `maxFuseForDisplay`
+(lib/electrical.ts:205) — eine Urteilsentscheidung mit Anzeigewert.
+
+**Verhalten:** Neue `fuseLimitForInstalledCrossSection` (lib/electrical.ts:261)
+ist die EINE Urteilsentscheidung „Sicherung zu groß?“: **Normquerschnitt** →
+`FUSE_MAP`-Zeile (Urteile byte-identisch wie vorher); **Nicht-Norm unter
+Modellrand** (70 mm² = größter `VDE_AMPACITY`-Eintrag) → kritische Grenze =
+Zeile der nächstgrößeren Normstufe (dieselbe Aufrundung wie das Sizing),
+`conservativeMaxFuse` = die geklemmte Zeile; **Nicht-Norm ≥ Modellrand** →
+`noModelAbove`: kein kritisches Urteil möglich, nur Lückenbefund. Der Kaller
+(CableEdge.tsx:793/798) nutzt die zweistufige Grenze; die neue Regel
+`fuse-undetermined` (Severity **info**, kein critical) meldet die Lücke nach
+dem `ampacity-outside-model`-Muster („Datenlücke ≠ Fehler“).
+`maxFuseForDisplay` bleibt der Anzeigewert (Label „Max: … A“,
+CableEdge.tsx:724) — dort ist das Klemmen nach unten die ehrliche Untergrenze.
+
+**Bewusst NICHT Teil:** Engine AMP-001 (UNVERIFIABLE bleibt — korrekt),
+`FUSE_MAP`/`maxFuseForDisplay` selbst, Conditions-Pfad
+(`maxFuseForConditions` ist by design FUSE_MAP-geklemmt, Befund T-1),
+Inspektor-Eigenreferenz (EdgeInspector.tsx:131), WarningCenter-Headlines
+(laufen auf AMP-001-Events, nicht auf `collectEdgeErrors`).
+
+**Tests:** `lib/electrical.test.ts` (+3: Norm-Reihe {maxFuse=conservative},
+3 mm² → {20, 16}, 5,5 mm² → {25, 20}, 95/240 mm² → `noModelAbove` {100});
+`components/edges/CableEdge.test.tsx` (+4: 95+125 → kein critical, stattdessen
+`fuse-undetermined` info (messend=125, erwartet=100); 95+100 → still;
+3+20 → kein critical; 3+25 → critical erwartet=20). Der Normfall
+1,5 mm² + 40 A bleibt kritisch und ist unverändert gepinnt
+(AUDIT-ELE-008-Test). **Gates:** Golden Master 13/13 byte-exakt (keine
+Neuerfassung), Regression 68/68, `routing:audit` I1–I7 = 0 / `determ=true`,
+`npm run check` (lint, format, typecheck, typecheck:tests, test:coverage)
+exit 0 — keine Threshold-Verletzung, Verdict-Snapshots (G5) aller sechs
+Referenzpläne unverändert.
+
 ## LEDGER 2026-11-03 (3) — P0: Fahrzeugspezifische Kabeldimensionierung
 
 **Anlass:** Review/ELE-001. Für ALLE Leitungen galt pauschal

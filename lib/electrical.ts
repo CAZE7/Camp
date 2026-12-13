@@ -215,6 +215,63 @@ export const maxFuseForDisplay = (crossSection: number): number => {
 };
 
 /**
+ * Größter in der Belastbarkeitstabelle (`VDE_AMPACITY` oben) definierter
+ * Querschnitt (mm²) — Modellrand des I_z-Modells dieses Code-Stands
+ * (eine Tabelle, PVC/B2-Kupfer, keine weiteren Profile).
+ */
+const VDE_AMPACITY_MAX_MM2: number = Math.max(...Object.keys(VDE_AMPACITY).map(Number));
+
+/**
+ * Sicherungsgrenze des tatsächlich verlegten Querschnitts — die EINE
+ * Urteilsentscheidung „ist die Sicherung zu groß?“ für die Kanten-Prüfung.
+ *
+ * Für **Normquerschnitte** gilt die Tabellenzeile wie bisher (`FUSE_MAP`,
+ * byte-identisch). Für **Nicht-Normquerschnitte** hat die Tabelle keine
+ * Zeile für dieses Kabel. `maxFuseForDisplay` klemmt zwar auf die
+ * nächstkleinere Normstufe, aber ein *kritisches* „Sicherung zu groß“ gegen
+ * diese geklemmte Zeile wäre unbelegt — das Kabel trägt mindestens so viel
+ * wie die geklemmte Zeile. Das Altbild (ELE-011) widersprach damit
+ * (a) dem eigenen Sizing, das Nicht-Normquerschnitte **nach oben** rundet
+ * (`nextStandardCrossSection`, AutoWire „nie verkleinern“), und
+ * (b) der Verifikations-Engine, die dieselbe Datenlage als UNVERIFIABLE
+ * führt (kein Tabellenwert, keine Aussage).
+ *
+ * Zweistufiges Urteil für Nicht-Norm (Regel M: kein Urteil anstelle
+ * fehlender Tabellendaten):
+ * - `modelCapped` (Nicht-Norm unterhalb des Modellrands): die Grenze ist
+ *   die Zeile der nächstgrößeren Normstufe — dieselbe Aufrundung, die das
+ *   Sizing dem Kabel beimisst. Nur eine Sicherung über **auch** dieser
+ *   Grenze ist sicher zu groß (critical).
+ * - `noModelAbove` (Nicht-Norm ≥ Modellrand, z. B. 95 mm²): es existiert
+ *   keine Normstufe darüber mit Tabellenzeile → kein kritisches Urteil
+ *   möglich, nur der Lückenbefund.
+ *
+ * `conservativeMaxFuse` = die untere, geklemmte Zeile: Sicherungen bis
+ * hierher sind sicher zulässig; dazwischen entscheidet die Tabelle nicht
+ * (Lückenbefund, kein Verstoß).
+ *
+ * `maxFuseForDisplay` bleibt für ANZEIGE-Zwecke (Label „Max: … A“,
+ * Metriken, Abhilfe-Texte): dort ist das Klemmen auf die untere Zeile die
+ * ehrliche Untergrenze.
+ */
+export type InstalledFuseLimit =
+  | { status: 'modelCapped'; maxFuse: number; conservativeMaxFuse: number }
+  | { status: 'noModelAbove'; conservativeMaxFuse: number };
+
+export function fuseLimitForInstalledCrossSection(installedMm2: number): InstalledFuseLimit {
+  const row = FUSE_MAP[installedMm2];
+  if (row !== undefined) {
+    return { status: 'modelCapped', maxFuse: row, conservativeMaxFuse: row };
+  }
+  const conservativeMaxFuse = maxFuseForDisplay(installedMm2);
+  const ceiling = VDE_SIZES.find((size) => size > installedMm2 && size <= VDE_AMPACITY_MAX_MM2);
+  if (ceiling === undefined) {
+    return { status: 'noModelAbove', conservativeMaxFuse };
+  }
+  return { status: 'modelCapped', maxFuse: FUSE_MAP[ceiling] ?? conservativeMaxFuse, conservativeMaxFuse };
+}
+
+/**
  * Kleinste Norm-Sicherung — Listenerste Element, einmal bewiesen (noUncheckedIndexedAccess).
  */
 export const MIN_STANDARD_FUSE: number = (() => {
