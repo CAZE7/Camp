@@ -107,9 +107,12 @@ export default function DatenschutzPage() {
         <section className="mt-6 space-y-2 text-sm text-ink-soft">
           <h2 className="text-base font-semibold text-ink">Camper-Assistent</h2>
           <p>
-            Der Camper-Assistent ist in der aktuellen Auslieferung nicht aktiv. Es gibt kein Eingabefeld und
-            es werden keine Chat-Nachrichten an einen Server gesendet. Sollte künftig ein externer Assistent
-            konfiguriert werden, wird diese Erklärung vorher um die dann geltenden Datenflüsse ergänzt.
+            Der Camper-Assistent ist in der aktuellen GitHub-Pages-Auslieferung nicht aktiv: Der statische
+            Export enthält keine Chat-API-Route, und der Pages-Workflow richtet keinen Reverse Proxy ein. Es
+            werden daher derzeit keine Chat-Nachrichten an einen Assistenten-Dienst gesendet. Eine Aktivierung
+            ist erst zulässig, nachdem ein Same-Origin-Proxy und das Backend eingerichtet sind und diese
+            Erklärung die dann tatsächlich übertragenen Inhalte, Empfänger, Verarbeitung und Speicherdauer
+            beschreibt.
           </p>
         </section>
 

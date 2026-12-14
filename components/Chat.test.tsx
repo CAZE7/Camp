@@ -19,13 +19,16 @@ const mockSendMessage = vi.fn();
 const mockUseChat = vi.mocked(useChat);
 
 /** Konfigurierter Fall: nur mit gesetztem Endpunkt gibt es ein Eingabefeld. */
-const CONFIGURED_ENDPOINT = 'https://chat.example.test/api';
+const CONFIGURED_ENDPOINT = '/api/chat';
 
 describe('resolveChatEndpoint — ADR 0021 / ARCH-001', () => {
-  it('nimmt einen konfigurierten Endpunkt (getrimmt)', () => {
-    expect(resolveChatEndpoint('  https://assistent.example.test/api  ', 'production')).toBe(
-      'https://assistent.example.test/api'
-    );
+  it('nimmt einen konfigurierten Same-Origin-Pfad (getrimmt)', () => {
+    expect(resolveChatEndpoint('  /api/chat  ', 'production')).toBe('/api/chat');
+  });
+
+  it('weist absolute und protocol-relative Cross-Origin-Endpunkte zurück', () => {
+    expect(resolveChatEndpoint('https://assistent.example.test/api', 'production')).toBeNull();
+    expect(resolveChatEndpoint('//assistent.example.test/api', 'production')).toBeNull();
   });
 
   it('nutzt den lokalen Route-Pfad nur im Development-Server', () => {

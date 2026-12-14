@@ -8,7 +8,7 @@
  * hier re-exportiert. Diese Datei ergänzt die Werte, die früher an mehreren
  * Stellen dupliziert waren:
  *   - Systemspannung und Kantenströme (getSystemVoltage, calculateEdgeCurrent)
- *   - Leerrohr/Kabelkanal (DIN EN 61386, 60%-Füllgrad)
+ *   - Leerrohr/Kabelkanal (DIN EN 61386, 40%-Füllgrad)
  *   - Wechselrichter-/Solar-/Batterie-Kennwerte
  *
  * Aufgeräumt (Mission 4):
@@ -124,20 +124,13 @@ export const VDE_CABLE_OUTER_DIAMETERS: Record<number, number> = {
   120.0: 20.0,
 };
 
-// Fallback-Invariante einmal beweisen statt überall kaschieren: Die
-// Leerrohr-Rechnung fällt für unbekannte Querschnitte auf 2,5 mm² zurück —
-// ein Tabellenstand ohne diesen Eintrag wäre ein Laufzeit-Alarmsignal.
-const VDE_FALLBACK_CABLE_OUTER_DIAMETER: number = (() => {
-  const d = VDE_CABLE_OUTER_DIAMETERS[2.5];
-  if (d === undefined) {
-    throw new Error('VDE_CABLE_OUTER_DIAMETERS ohne 2.5-Eintrag — Leerrohr-Fallback ungültig');
-  }
-  return d;
-})();
-
-/** Kabelaußendurchmesser in mm; unbekannte Querschnitte fallen auf 2,5 mm² zurück. */
-export function cableOuterDiameter(cs: Mm2): number {
-  return VDE_CABLE_OUTER_DIAMETERS[cs] ?? VDE_FALLBACK_CABLE_OUTER_DIAMETER;
+/**
+ * Kabelaußendurchmesser in mm. Für nicht tabellierte Querschnitte wird kein
+ * Ersatzwert angenommen: ohne Herstellermaß lässt sich der Füllgrad nicht
+ * sicher berechnen.
+ */
+export function cableOuterDiameter(cs: Mm2): number | null {
+  return VDE_CABLE_OUTER_DIAMETERS[cs] ?? null;
 }
 
 /**
@@ -145,20 +138,23 @@ export function cableOuterDiameter(cs: Mm2): number {
  *
  * @param conduitType Schlüssel aus VDE_CONDUIT_INNER_DIAMETERS (z.B. 'EN 20')
  * @param cableCrossSections Liste der Querschnitte der verlegten Kabel
- * @returns Füllgrad in Prozent (0–100+)
+ * @returns Füllgrad in Prozent, oder null, wenn Rohrtyp/Querschnitt nicht bekannt ist
  */
 export function calculateConduitFillPercent(
   conduitType: keyof typeof VDE_CONDUIT_INNER_DIAMETERS,
   cableCrossSections: readonly Mm2[]
-): number {
+): number | null {
   const innerDiameter = VDE_CONDUIT_INNER_DIAMETERS[conduitType];
-  if (!innerDiameter) return 0;
+  if (!innerDiameter) return null;
+
+  const diameters = cableCrossSections.map(cableOuterDiameter);
+  if (diameters.some((diameter) => diameter === null)) return null;
 
   const innerArea = Math.PI * Math.pow(innerDiameter / 2, 2);
-
-  const totalCableArea = cableCrossSections.reduce((acc, cs) => {
-    return acc + Math.PI * Math.pow(cableOuterDiameter(cs) / 2, 2);
-  }, 0);
+  const totalCableArea = (diameters as number[]).reduce(
+    (acc, diameter) => acc + Math.PI * Math.pow(diameter / 2, 2),
+    0
+  );
 
   return (totalCableArea / innerArea) * 100;
 }
@@ -167,14 +163,18 @@ export function calculateConduitFillPercent(
  * Findet das kleinste Leerrohr, das die Kabel mit
  * <= VDE_MAX_CONDUIT_FILL_PERCENT aufnehmen kann.
  *
- * @returns Empfohlener Leerrohr-Typ oder null, wenn keiner passt
+ * @returns Empfohlener Leerrohr-Typ oder null, wenn keiner passt oder Durchmesser fehlen
  */
 export function recommendConduitType(cableCrossSections: readonly Mm2[]): string | null {
+  const diameters = cableCrossSections.map(cableOuterDiameter);
+  if (diameters.some((diameter) => diameter === null)) return null;
+
   for (const [type, diameter] of Object.entries(VDE_CONDUIT_INNER_DIAMETERS)) {
     const innerArea = Math.PI * Math.pow(diameter / 2, 2);
-    const totalCableArea = cableCrossSections.reduce((acc, cs) => {
-      return acc + Math.PI * Math.pow(cableOuterDiameter(cs) / 2, 2);
-    }, 0);
+    const totalCableArea = (diameters as number[]).reduce(
+      (acc, cableDiameter) => acc + Math.PI * Math.pow(cableDiameter / 2, 2),
+      0
+    );
     if ((totalCableArea / innerArea) * 100 <= VDE_MAX_CONDUIT_FILL_PERCENT) {
       return type;
     }

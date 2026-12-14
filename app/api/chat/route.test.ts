@@ -10,9 +10,10 @@
  * FOLLOW-UP; dieser Block ist die Grenze des aufgeschobenen Bereichs.
  *
  * Hinweis zum Kontext: Dieser Endpunkt läuft im Static Export
- * (`output: 'export'`) nicht — die App verweist ihn über
- * NEXT_PUBLIC_CHAT_API_URL auf einen externen Serverless-Endpoint.
+ * (`output: 'export'`) nicht — er ist nur über einen Same-Origin-Reverse-Proxy
+ * erreichbar.
  */
+import { createHmac } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -50,6 +51,7 @@ describe('POST /api/chat', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     delete process.env.CHAT_SHARED_SECRET; // S1: pro Test neu entscheiden
+    delete process.env.CHAT_PROXY_IP_SECRET;
     process.env.OPENAI_API_KEY = 'test_key';
     // DB-Pfad in der Route ist per DATABASE_URL-Gate abgesichert; Tests
     // erwarten, dass die RAG-Pipeline durchlaufen wird.
@@ -498,6 +500,38 @@ describe('POST /api/chat', () => {
     expect(json.error).toContain('Message part text too long');
   });
 
+  it('rejects request bodies over the byte limit before message validation', async () => {
+    const req = new Request('http://localhost/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [{ id: 'large', role: 'user', content: 'x'.repeat(300_000) }] }),
+    });
+
+    const response = await POST(req);
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({ error: 'Request body too large' });
+  });
+
+  it('enforces an aggregate text budget across individually valid messages', async () => {
+    const req = new Request('http://localhost/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: Array.from({ length: 5 }, (_, index) => ({
+          id: `message-${index}`,
+          role: 'user',
+          content: 'x'.repeat(9000),
+        })),
+      }),
+    });
+
+    const response = await POST(req);
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: 'Total text too long. Maximum is 40000 characters',
+    });
+  });
+
   it('allows tool and data roles', async () => {
     const req = new Request('http://localhost/api/chat', {
       method: 'POST',
@@ -611,6 +645,7 @@ describe('S1/S2 — Chat-Endpunkt ist nicht mehr offen (AUDIT-Befund)', () => {
     vi.clearAllMocks();
     process.env.OPENAI_API_KEY = 'test_key';
     delete process.env.CHAT_SHARED_SECRET;
+    delete process.env.CHAT_PROXY_IP_SECRET;
   });
 
   it('weist Anfragen ohne gültiges Shared Secret ab, sobald eines konfiguriert ist', async () => {
@@ -621,6 +656,21 @@ describe('S1/S2 — Chat-Endpunkt ist nicht mehr offen (AUDIT-Befund)', () => {
 
     const ok = await post({ 'x-chat-token': 's3cret-token' });
     expect(ok.status).not.toBe(401);
+  });
+
+  it('vertraut Client-IP-Headern nur mit gültiger HMAC-Signatur des Proxys', async () => {
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-test-secret';
+    const ip = '203.0.113.8';
+
+    const unsigned = await post({ 'x-chat-client-ip': ip });
+    expect(unsigned.status).toBe(401);
+
+    const signature = createHmac('sha256', process.env.CHAT_PROXY_IP_SECRET).update(ip).digest('hex');
+    const signed = await post({
+      'x-chat-client-ip': ip,
+      'x-chat-client-ip-signature': signature,
+    });
+    expect(signed.status).not.toBe(401);
   });
 
   it('verbietet die System-Rolle aus dem Client (Prompt-Injektion auf Systemebene)', async () => {

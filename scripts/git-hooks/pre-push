@@ -21,7 +21,7 @@ if node scripts/check-node-version.mjs; then
     echo "▶ [pre-push] Vollständiges Gate (lint + format:check + typecheck + typecheck:tests + test)..."
     "$npm_command" run check
 else
-    echo "⚠ [pre-push] Lokale Prüfung eingeschränkt: Node.js 20.19+ erforderlich."
+    echo "⚠ [pre-push] Lokale Prüfung eingeschränkt: Node.js 22+ erforderlich."
     echo "  Führe nur den Typecheck aus; das verpflichtende Quality Gate läuft"
     echo "  auf GitHub Actions mit der Node-Version aus .nvmrc."
     "$npm_command" run typecheck

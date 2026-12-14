@@ -44,8 +44,6 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "audit:dead-code": "knip --no-progress",
-    "diagnostic:generate-golden-master": "tsx scripts/ci/generate-golden-master.ts",
-    "diagnostic:run": "tsx scripts/ci/run-diagnostic.ts",
     "test:gates": "vitest run test/invariants/silent-pass-gate.test.ts test/invariants/mutation-critical.test.ts",
     "test:oracle": "vitest run test/invariants/oracle-crosscheck.test.ts",
     "test:replay": "tsx scripts/routing/verification/replay.ts",

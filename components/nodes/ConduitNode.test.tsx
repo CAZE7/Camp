@@ -58,10 +58,10 @@ describe('ConduitNode Component', () => {
     expect(screen.getByText(/\(EN 32\)/i)).toBeInTheDocument();
   });
 
-  it('calculates 0% fill correctly with no assigned cables', () => {
+  it('does not claim a 0% fill when no cables are assigned', () => {
     render(<ConduitNode id="1" data={{ conduitType: 'EN 20' }} />);
     expect(screen.getByText('Zugewiesene Kabel: 0')).toBeInTheDocument();
-    expect(screen.getByText(/Füllgrad: 0.0%/i)).toBeInTheDocument();
+    expect(screen.getByText(/Füllgrad: nicht bewertet/i)).toBeInTheDocument();
   });
 
   it('calculates fill correctly with assigned cables', () => {
@@ -113,6 +113,25 @@ describe('ConduitNode Component', () => {
 
     expect(screen.getByText(/Füllgrad: nicht bewertet/i)).toBeInTheDocument();
     expect(screen.getByText(/fehlt der Querschnitt/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Füllgrad: 3.1%/i)).not.toBeInTheDocument();
+  });
+
+  it('does not count a stale assignment as an empty, passing conduit', () => {
+    mockUseEdges.mockReturnValue([]);
+
+    render(<ConduitNode id="1" data={{ conduitType: 'EN 20', assignedEdges: ['deleted-edge'] }} />);
+
+    expect(screen.getByText(/Füllgrad: nicht bewertet/i)).toBeInTheDocument();
+    expect(screen.getByText(/fehlende Kante/i)).toBeInTheDocument();
+  });
+
+  it('does not estimate an unsupported cable section from the 2.5 mm² fallback', () => {
+    mockUseEdges.mockReturnValue([{ id: 'edge-1', data: { crossSection: 121 } }]);
+
+    render(<ConduitNode id="1" data={{ conduitType: 'EN 20', assignedEdges: ['edge-1'] }} />);
+
+    expect(screen.getByText(/Füllgrad: nicht bewertet/i)).toBeInTheDocument();
+    expect(screen.getByText(/kein Außendurchmesser hinterlegt/i)).toBeInTheDocument();
     expect(screen.queryByText(/Füllgrad: 3.1%/i)).not.toBeInTheDocument();
   });
 

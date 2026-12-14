@@ -3,9 +3,11 @@
 12V-Planer ist ein statischer Web-Planer für die Elektrik im Camper: Bauteile
 per Klick oder Ziehen auf die Zeichenfläche, Leitungen automatisch
 verlegen lassen — und Querschnitte, Sicherungen und Spannungsfall rechnen
-sich nach konservativen VDE-Modellen selbst nach. Ohne Konto, ohne Server,
-ohne Backend: Der Plan bleibt im Browser (`localStorage`), die Anwendung
-wird als statischer Export ausgeliefert. **Für wen:** Menschen, die ihren
+sich nach konservativen VDE-Modellen selbst nach. Der Planer braucht kein
+Konto und speichert Pläne lokal im Browser (`localStorage`); die Anwendung
+wird als statischer Export ausgeliefert. Der optionale KI-Assistent ist in der
+aktuellen Auslieferung nicht konfiguriert und würde bei Aktivierung einen
+separaten Server-Endpunkt benötigen. **Für wen:** Menschen, die ihren
 Camper selbst ausbauen und wissen wollen, ob ihr Plan trägt — nicht für
 Elektrofachkräfte, die eine normgerechte Fachplanung erstellen. Die
 Vorschläge sind bewusst konservativ und ersetzen keine Abnahme durch eine
@@ -149,11 +151,11 @@ zurück in den Store** (Querschnitte, Sicherungen, Warnungen).
 | Bereich   | Wahl                                                     | Version |
 | --------- | -------------------------------------------------------- | ------- |
 | Framework | Next.js (App Router, `output: 'export'`)                 | 16      |
-| UI        | React 19, Tailwind CSS 3, Radix Primitives, lucide-react | —       |
+| UI        | React 19, Tailwind CSS 4, Radix Primitives, lucide-react | —       |
 | Canvas    | React Flow (`@xyflow/react`)                             | 12.11   |
 | State     | Zustand mit `persist`                                    | 5       |
 | Tests     | Vitest + Testing Library, fast-check (Property-Tests)    | 4 / 4.9 |
-| E2E       | Playwright (Chromium, 4 Viewport-Projekte)               | 1.62    |
+| E2E       | Playwright (Chromium, 4 Viewport-Projekte)               | 1.63.0  |
 | Sprache   | TypeScript `strict`                                      | 5.9     |
 | Node      | siehe `.nvmrc` (22)                                      | —       |
 
@@ -246,9 +248,9 @@ npx playwright test tests/e2e/visual.spec.ts --update-snapshots
                             # visuelle Baselines nach einer UI-Änderung neu schreiben
 ```
 
-Für Tests und E2E wird Node.js 20.19+ benötigt; empfohlen ist die Version
-aus `.nvmrc` (Node.js 22). Bei einer älteren lokalen Version bricht npm jetzt
-mit einer verständlichen Meldung ab.
+Für Tests und E2E wird Node.js 22 oder höher benötigt (`engines` und `.nvmrc`);
+`pretest` und `pree2e` weisen ältere Major-Versionen mit einer verständlichen
+Meldung zurück.
 
 **CI:** Jeder Pull Request durchläuft `.github/workflows/ci.yml` →
 `quality.yml` (npm ci · Typecheck · Tests · Build · E2E). Der Deploy nach
@@ -318,8 +320,22 @@ Branch Protection: `docs/CI.md`.
 
 Planstand und Einstellungen liegen im `localStorage` (`elektroplaner-planner-v1`; frühere Stände unter `werft-planner-v1` werden beim ersten Aufruf automatisch übernommen).
 Beide Stores sind versioniert und haben defensive Migrationsfunktionen, damit
-ältere Stände nach Schema-Änderungen keine Laufzeitfehler erzeugen. Es werden
-keine Daten an einen Server gesendet.
+ältere Stände nach Schema-Änderungen keine Laufzeitfehler erzeugen. **Diese
+Planerdaten** werden nicht an einen Server gesendet. Der optionale Chat ist in
+der aktuellen Pages-Auslieferung nicht aktiviert; bei späterer Aktivierung
+werden Chat-Nachrichten an den konfigurierten externen Dienst übertragen und
+müssen in der Datenschutzerklärung beschrieben werden.
+
+## Optionaler KI-Assistent
+
+Der statische Export enthält keine `/api/chat`-Route. Die Chat-Seite bleibt ohne
+`NEXT_PUBLIC_CHAT_API_URL` deaktiviert. Für eine spätere Aktivierung muss der
+Endpunkt same-origin unter `/api/chat` über einen Reverse Proxy bereitgestellt
+werden; ein direkter Cross-Origin-Aufruf wird von der Serverroute nicht
+unterstützt. Proxy-Header, serverseitige Secrets, OpenAI-/Datenbank-Konfiguration
+und Datenfluss sind in [`.env.example`](.env.example) und
+[ADR 0021](docs/adr/0021-ki-assistent-und-api-route-im-statischen-export.md)
+beschrieben. Der Pages-Workflow richtet diesen Proxy nicht ein.
 
 ## Zwei Agenten-Dateien — und warum es zwei sind
 

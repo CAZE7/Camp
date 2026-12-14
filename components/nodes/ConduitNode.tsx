@@ -42,6 +42,8 @@ const ConduitNode = function ({
 
   const fill: ConduitFillOutcome = useMemo(() => {
     const assignedEdgeIdsSet = new Set(assignedEdgeIds);
+    const presentEdgeIds = new Set(edges.map((edge) => edge.id));
+    const unresolvedAssignmentCount = assignedEdgeIds.filter((edgeId) => !presentEdgeIds.has(edgeId)).length;
     // Persistenzgrenze: `crossSection` kommt aus dem Store. Fehlt oder taugt
     // der Wert nicht, wird er als FEHLEND übergeben — nicht ersetzt.
     const crossSections: Array<number | null> = edges
@@ -51,7 +53,7 @@ const ConduitNode = function ({
         return typeof raw === 'number' ? raw : null;
       });
 
-    return conduitFillOutcome(declaredType, crossSections);
+    return conduitFillOutcome(declaredType, crossSections, unresolvedAssignmentCount);
   }, [declaredType, assignedEdgeIds, edges]);
 
   const overfilled = fill.kind === 'known' && fill.overfilled;
@@ -106,6 +108,25 @@ const ConduitNode = function ({
           {declaredType === null
             ? 'Für dieses Leerrohr ist kein Typ hinterlegt — der Füllgrad lässt sich nicht bestimmen.'
             : `Für den Typ „${declaredType}“ gibt es keinen Innendurchmesser in der Tabelle (EN 20, EN 25, EN 32, EN 40, EN 50) — der Füllgrad lässt sich nicht bestimmen.`}
+        </div>
+      )}
+
+      {fill.kind === 'missing-assignment' && (
+        <div className="mt-2 rounded border border-border bg-accent p-2 text-xs leading-tight text-muted-foreground">
+          Keine vorhandenen Kabel zugeordnet — der Füllgrad wird deshalb nicht bewertet.
+        </div>
+      )}
+
+      {fill.kind === 'unresolved-assignment' && (
+        <div className="mt-2 rounded border border-border bg-accent p-2 text-xs leading-tight text-muted-foreground">
+          Mindestens eine Kabelzuordnung verweist auf eine fehlende Kante — Zuordnung prüfen, Füllgrad nicht
+          bewertet.
+        </div>
+      )}
+
+      {fill.kind === 'unknown-cross-section' && (
+        <div className="mt-2 rounded border border-border bg-accent p-2 text-xs leading-tight text-muted-foreground">
+          Für diesen Querschnitt ist kein Außendurchmesser hinterlegt — der Füllgrad wird nicht geschätzt.
         </div>
       )}
 
