@@ -61,6 +61,10 @@ jobs:
       - name: Process-level determinism
         run: npm run test:determinism:process
 
+      - name: Build static export for PR browser verification
+        if: github.event_name == 'pull_request'
+        run: npm run build
+
       - name: Install Chromium for PR browser verification
         if: github.event_name == 'pull_request'
         run: npx playwright install --with-deps chromium

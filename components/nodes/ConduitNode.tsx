@@ -38,12 +38,23 @@ const ConduitNode = function ({
     typeof data.conduitType === 'string' && data.conduitType.trim() !== '' ? data.conduitType : null;
   // Referenzstabil über Renders mit gleichem data.assignedEdges — ohne dieses
   // Memo wäre das Füllgrad-Memo bei jedem Render invalidiert (neues []-Array).
-  const assignedEdgeIds = useMemo(() => data.assignedEdges || [], [data.assignedEdges]);
+  const assignedEdgeIds: readonly unknown[] = useMemo(
+    () => (Array.isArray(data.assignedEdges) ? data.assignedEdges : []),
+    [data.assignedEdges]
+  );
 
   const fill: ConduitFillOutcome = useMemo(() => {
-    const assignedEdgeIdsSet = new Set(assignedEdgeIds);
+    const validEdgeIds = assignedEdgeIds.filter(
+      (edgeId): edgeId is string => typeof edgeId === 'string' && edgeId.trim().length > 0
+    );
+    const uniqueEdgeIds = new Set(validEdgeIds);
+    const duplicateReferenceCount = validEdgeIds.length - uniqueEdgeIds.size;
+    const invalidEntryCount = assignedEdgeIds.length - validEdgeIds.length;
     const presentEdgeIds = new Set(edges.map((edge) => edge.id));
-    const unresolvedAssignmentCount = assignedEdgeIds.filter((edgeId) => !presentEdgeIds.has(edgeId)).length;
+    const unresolvedAssignmentCount = [...uniqueEdgeIds].filter(
+      (edgeId) => !presentEdgeIds.has(edgeId)
+    ).length;
+    const assignedEdgeIdsSet = uniqueEdgeIds;
     // Persistenzgrenze: `crossSection` kommt aus dem Store. Fehlt oder taugt
     // der Wert nicht, wird er als FEHLEND übergeben — nicht ersetzt.
     const crossSections: Array<number | null> = edges
@@ -53,7 +64,12 @@ const ConduitNode = function ({
         return typeof raw === 'number' ? raw : null;
       });
 
-    return conduitFillOutcome(declaredType, crossSections, unresolvedAssignmentCount);
+    return conduitFillOutcome(
+      declaredType,
+      crossSections,
+      unresolvedAssignmentCount,
+      duplicateReferenceCount + invalidEntryCount
+    );
   }, [declaredType, assignedEdgeIds, edges]);
 
   const overfilled = fill.kind === 'known' && fill.overfilled;
@@ -114,6 +130,15 @@ const ConduitNode = function ({
       {fill.kind === 'missing-assignment' && (
         <div className="mt-2 rounded border border-border bg-accent p-2 text-xs leading-tight text-muted-foreground">
           Keine vorhandenen Kabel zugeordnet — der Füllgrad wird deshalb nicht bewertet.
+        </div>
+      )}
+
+      {fill.kind === 'invalid-assignment' && (
+        <div className="mt-2 rounded border border-border bg-accent p-2 text-xs leading-tight text-muted-foreground">
+          {fill.count} doppelte oder leere/ungültige Kabelzuordnung(en) — Zuordnung prüfen, Füllgrad nicht
+          bewertet.
+          {fill.unresolvedCount > 0 &&
+            ` ${fill.unresolvedCount} weitere eindeutige ID(s) verweisen auf keine vorhandene Kante.`}
         </div>
       )}
 

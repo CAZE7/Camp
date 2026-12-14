@@ -1123,6 +1123,7 @@ export type ConduitFillOutcome =
   | { kind: 'known'; percent: number; overfilled: boolean; recommendedType: string | null }
   | { kind: 'unknown-type' }
   | { kind: 'missing-assignment' }
+  | { kind: 'invalid-assignment'; count: number; unresolvedCount: number }
   | { kind: 'unresolved-assignment'; count: number }
   | { kind: 'missing-cross-section'; index: number }
   | { kind: 'unknown-cross-section'; index: number };
@@ -1130,10 +1131,18 @@ export type ConduitFillOutcome =
 export function conduitFillOutcome(
   rawType: string | null,
   crossSections: readonly (number | null)[],
-  unresolvedAssignmentCount = 0
+  unresolvedAssignmentCount = 0,
+  invalidAssignmentCount = 0
 ): ConduitFillOutcome {
   if (rawType === null || !Object.prototype.hasOwnProperty.call(VDE_CONDUIT_INNER_DIAMETERS, rawType)) {
     return { kind: 'unknown-type' };
+  }
+  if (invalidAssignmentCount > 0) {
+    return {
+      kind: 'invalid-assignment',
+      count: invalidAssignmentCount,
+      unresolvedCount: unresolvedAssignmentCount,
+    };
   }
   if (unresolvedAssignmentCount > 0) {
     return { kind: 'unresolved-assignment', count: unresolvedAssignmentCount };
@@ -1193,16 +1202,27 @@ export function checkConduitFill(context: PassContext): CheckResult {
       continue;
     }
 
-    const assigned = rawAssigned.filter((entry): entry is string => typeof entry === 'string');
+    const assigned = rawAssigned.filter(
+      (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0
+    );
     const invalidEntryCount = rawAssigned.length - assigned.length;
-    const assignedSorted = [...new Set(assigned)].sort();
+    const uniqueAssigned = [...new Set(assigned)];
+    const duplicateReferenceCount = assigned.length - uniqueAssigned.length;
+    const assignedSorted = uniqueAssigned.sort();
     const assignedCables = assignedSorted
       .map((edgeId) => ({ edgeId, cable: context.graph.cableById.get(edgeId) }))
       .filter((entry): entry is { edgeId: string; cable: CableModel } => entry.cable !== undefined);
-    const unresolvedAssignmentCount =
-      invalidEntryCount + assignedSorted.filter((edgeId) => !context.graph.cableById.has(edgeId)).length;
+    const unresolvedAssignmentCount = assignedSorted.filter(
+      (edgeId) => !context.graph.cableById.has(edgeId)
+    ).length;
+    const invalidAssignmentCount = invalidEntryCount + duplicateReferenceCount;
     const crossSections = assignedCables.map((entry) => entry.cable.crossSectionMm2);
-    const outcome = conduitFillOutcome(rawType, crossSections, unresolvedAssignmentCount);
+    const outcome = conduitFillOutcome(
+      rawType,
+      crossSections,
+      unresolvedAssignmentCount,
+      invalidAssignmentCount
+    );
 
     if (outcome.kind === 'unknown-type') {
       events.push(
@@ -1225,6 +1245,24 @@ export function checkConduitFill(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Leerrohr ${label}: keine auflösbare Kabelzuordnung — der Füllgrad ist nicht bestimmbar.`,
           autoFixRemedy: 'Dem Leerrohr mindestens ein vorhandenes elektrisches Kabel zuordnen.',
+        })
+      );
+      continue;
+    }
+
+    if (outcome.kind === 'invalid-assignment') {
+      const staleReferenceText =
+        outcome.unresolvedCount > 0
+          ? ` Zusätzlich verweisen ${outcome.unresolvedCount} eindeutige ID(s) auf keine vorhandene Kante.`
+          : '';
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Leerrohr ${label}: ${outcome.count} doppelte oder leere/ungültige Kabelzuordnung(en).${staleReferenceText} Der Füllgrad ist nicht bestimmbar.`,
+          autoFixRemedy:
+            'Doppelte, leere oder ungültige Zuordnungen bereinigen und veraltete IDs entfernen oder die fehlenden Kabel wiederherstellen.',
         })
       );
       continue;

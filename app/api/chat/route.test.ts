@@ -14,7 +14,7 @@
  * erreichbar.
  */
 import { createHmac } from 'node:crypto';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { POST } from './route';
@@ -686,8 +686,108 @@ describe('S1/S2 — Chat-Endpunkt ist nicht mehr offen (AUDIT-Befund)', () => {
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/^\s*\/\/.*$/gm, '');
     // Alles mit NEXT_PUBLIC_ landet im Browser-Bundle. Ein „Token“ dort ist
-    // kein Geheimnis, sondern eine Einladung — der Server prüft stattdessen
-    // CHAT_SHARED_SECRET bzw. Same-Origin.
+    // kein Geheimnis, sondern eine Einladung — der Same-Origin-Proxy ergänzt
+    // CHAT_SHARED_SECRET ausschließlich serverseitig.
     expect(chatSource).not.toContain('NEXT_PUBLIC_CHAT_TOKEN');
+    expect(chatSource).not.toContain('CHAT_SHARED_SECRET');
+  });
+});
+
+describe('AP-2 — Produktionsauthentifizierung der Chat-API', () => {
+  const payload = JSON.stringify({ messages: [{ id: 'production-auth', role: 'user', content: 'Hallo' }] });
+
+  beforeEach(() => {
+    vi.stubEnv('NODE_ENV', 'production');
+    process.env.OPENAI_API_KEY = 'test_key';
+    delete process.env.DATABASE_URL;
+    delete process.env.CHAT_SHARED_SECRET;
+    delete process.env.CHAT_PROXY_IP_SECRET;
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const postProduction = (headers: Record<string, string> = {}) =>
+    POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://localhost',
+          Host: 'localhost',
+          ...headers,
+        },
+        body: payload,
+      })
+    );
+
+  it('lehnt Production ohne Secret auch bei passender Origin/Host-Kombination ab', async () => {
+    const response = await postProduction();
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'missing-shared-secret' });
+  });
+
+  it('lehnt in Production ein falsches Token ab', async () => {
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+
+    const response = await postProduction({ 'x-chat-token': 'wrong-token' });
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'invalid-token' });
+  });
+
+  it('autorisiert in Production ein gültiges serverseitig ergänztes Token', async () => {
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+
+    const response = await postProduction({ 'x-chat-token': 'server-only-secret' });
+
+    expect(response.status).toBe(200);
+  });
+
+  it('lehnt einen gefälschten Origin-Header ohne Secret ab', async () => {
+    const response = await postProduction({ Origin: 'https://attacker.example' });
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'missing-shared-secret' });
+  });
+
+  it('lehnt eine ungültige Proxy-IP-Signatur trotz gültigem Chat-Token ab', async () => {
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
+
+    const response = await postProduction({
+      'x-chat-token': 'server-only-secret',
+      'x-chat-client-ip': '203.0.113.42',
+      'x-chat-client-ip-signature': '0'.repeat(64),
+    });
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'invalid-proxy-ip-signature' });
+  });
+
+  it('verwendet die gültig signierte Client-IP als getrennten Rate-Limit-Schlüssel', async () => {
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
+
+    const signedPost = (ip: string) => {
+      const signature = createHmac('sha256', process.env.CHAT_PROXY_IP_SECRET!).update(ip).digest('hex');
+      return postProduction({
+        'x-chat-token': 'server-only-secret',
+        'x-chat-client-ip': ip,
+        'x-chat-client-ip-signature': signature,
+      });
+    };
+
+    const sameClientResponses = [];
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      sameClientResponses.push(await signedPost('203.0.113.101'));
+    }
+    expect(sameClientResponses.slice(0, 10).every((response) => response.status === 200)).toBe(true);
+    expect(sameClientResponses[10]?.status).toBe(429);
+
+    // A different correctly signed client IP has an independent per-IP bucket.
+    expect((await signedPost('203.0.113.102')).status).toBe(200);
   });
 });

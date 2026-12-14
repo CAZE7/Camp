@@ -332,7 +332,9 @@ Der statische Export enthält keine `/api/chat`-Route. Die Chat-Seite bleibt ohn
 `NEXT_PUBLIC_CHAT_API_URL` deaktiviert. Für eine spätere Aktivierung muss der
 Endpunkt same-origin unter `/api/chat` über einen Reverse Proxy bereitgestellt
 werden; ein direkter Cross-Origin-Aufruf wird von der Serverroute nicht
-unterstützt. Proxy-Header, serverseitige Secrets, OpenAI-/Datenbank-Konfiguration
+unterstützt. In Production ist `CHAT_SHARED_SECRET` obligatorisch: Der Proxy
+muss es serverseitig als `x-chat-token` ergänzen; Origin/Host allein autorisieren
+keine Anfrage. Proxy-Header, serverseitige Secrets, OpenAI-/Datenbank-Konfiguration
 und Datenfluss sind in [`.env.example`](.env.example) und
 [ADR 0021](docs/adr/0021-ki-assistent-und-api-route-im-statischen-export.md)
 beschrieben. Der Pages-Workflow richtet diesen Proxy nicht ein.

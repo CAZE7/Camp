@@ -125,6 +125,43 @@ describe('ConduitNode Component', () => {
     expect(screen.getByText(/fehlende Kante/i)).toBeInTheDocument();
   });
 
+  it('does not calculate fill from a duplicate valid assignment', () => {
+    mockUseEdges.mockReturnValue([{ id: 'edge-1', data: { crossSection: 1.5 } }]);
+
+    render(<ConduitNode id="1" data={{ conduitType: 'EN 20', assignedEdges: ['edge-1', 'edge-1'] }} />);
+
+    expect(screen.getByText(/Füllgrad: nicht bewertet/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 doppelte oder leere\/ungültige Kabelzuordnung/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Füllgrad: 2,0%/i)).not.toBeInTheDocument();
+  });
+
+  it('shows both duplicate and stale references as invalid without partially evaluating', () => {
+    mockUseEdges.mockReturnValue([{ id: 'edge-1', data: { crossSection: 1.5 } }]);
+
+    render(
+      <ConduitNode
+        id="1"
+        data={{ conduitType: 'EN 20', assignedEdges: ['edge-1', 'edge-1', 'deleted-edge'] }}
+      />
+    );
+
+    expect(screen.getByText(/Füllgrad: nicht bewertet/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 weitere eindeutige ID.*keine vorhandene Kante/i)).toBeInTheDocument();
+  });
+
+  it('marks malformed persisted assignment entries invalid', () => {
+    mockUseEdges.mockReturnValue([]);
+    const corruptData = {
+      conduitType: 'EN 20',
+      assignedEdges: [null, ''],
+    } as unknown as React.ComponentProps<typeof ConduitNode>['data'];
+
+    render(<ConduitNode id="1" data={corruptData} />);
+
+    expect(screen.getByText(/Füllgrad: nicht bewertet/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 doppelte oder leere\/ungültige Kabelzuordnung/i)).toBeInTheDocument();
+  });
+
   it('does not estimate an unsupported cable section from the 2.5 mm² fallback', () => {
     mockUseEdges.mockReturnValue([{ id: 'edge-1', data: { crossSection: 121 } }]);
 

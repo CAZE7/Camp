@@ -132,10 +132,9 @@ function checkRateLimit(
  * Besucher im Quelltext lesen kann (und das in einer statisch gehosteten
  * Variante zwangsläufig öffentlich ist).
  *
- * Jetzt gilt: Entweder ist ein serverseitiges `CHAT_SHARED_SECRET` gesetzt und
- * muss als `x-chat-token` mitkommen — oder die Anfrage kommt nachweislich von
- * der eigenen Seite (produktionsseitig same-origin). Ist beides nicht erfüllt,
- * wird abgelehnt; es gibt keinen offenen Zweig mehr.
+ * Production verlangt ausnahmslos ein serverseitiges `CHAT_SHARED_SECRET`,
+ * das der vertrauenswürdige Same-Origin-Proxy als `x-chat-token` ergänzt.
+ * Origin/Host-Header sind keine Authentifizierung und ersetzen das Secret nie.
  */
 function unauthorized(reason: string): Response {
   return new Response(JSON.stringify({ error: 'Unauthorized', reason }), {
@@ -154,25 +153,14 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 function assertAuthorized(req: Request): Response | null {
   const expected = process.env.CHAT_SHARED_SECRET;
-  if (expected && expected.length > 0) {
-    const provided = req.headers.get('x-chat-token') ?? '';
-    return timingSafeEqual(provided, expected) ? null : unauthorized('invalid-token');
+  if (!expected) {
+    // Production is never authorized by Origin/Host alone. Same-origin routing
+    // is not authentication; the trusted proxy must inject the server secret.
+    return process.env.NODE_ENV === 'production' ? unauthorized('missing-shared-secret') : null;
   }
-  // Kein Secret konfiguriert: nur eigene Seiten dürfen den Chat nutzen.
-  // In Entwicklung und Test bleibt der direkte Aufruf möglich (dort gibt es
-  // keine fremden Webseiten, die den Endpunkt missbrauchen könnten).
-  if (process.env.NODE_ENV !== 'production') return null;
-  const site = req.headers.get('sec-fetch-site');
-  if (site === 'cross-site') return unauthorized('cross-site');
-  const origin = req.headers.get('origin');
-  const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
-  if (!origin || !host) return unauthorized('missing-origin');
-  try {
-    if (new URL(origin).host !== host) return unauthorized('origin-mismatch');
-  } catch {
-    return unauthorized('invalid-origin');
-  }
-  return null;
+
+  const provided = req.headers.get('x-chat-token') ?? '';
+  return timingSafeEqual(provided, expected) ? null : unauthorized('invalid-token');
 }
 
 function applySecurityHeaders(headers: Headers): Headers {

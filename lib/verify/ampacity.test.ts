@@ -421,6 +421,19 @@ describe('lib/verify/ampacity — Robustheit', () => {
 });
 
 describe('lib/verify/ampacity — Datenlücken und Randfälle', () => {
+  const conduitPlan = (assignedEdges: unknown[]): FixturePlan => {
+    const plan = basePlan();
+    plan.nodes = [
+      ...plan.nodes,
+      fixtureNode('k-ap1', 'conduit', {
+        label: 'Leerrohr',
+        conduitType: 'EN 40',
+        assignedEdges,
+      }),
+    ];
+    return plan;
+  };
+
   it('meldet einen Querschnitt ohne Tabellenwert als nicht bewertbar', () => {
     const checks = runPass3(contextOf(withEdge(basePlan(), 'e-fuse-load', { crossSection: 2.7 })));
     const amp1 = byRule(checks, 'AMP-001-ib-in-iz');
@@ -458,6 +471,41 @@ describe('lib/verify/ampacity — Datenlücken und Randfälle', () => {
     expect(overload).toBeDefined();
     expect(overload?.allowedLimit).toBeCloseTo(172 * 0.7, 6);
     expect(overload?.autoFixRemedy).not.toContain('mm² erhöhen');
+  });
+
+  it('wertet eine doppelte gültige Kabel-ID als UNPROVABLE statt mit der Teilmenge zu rechnen', () => {
+    const result = checkConduitFill(contextOf(conduitPlan(['e-fuse-load', 'e-fuse-load'])));
+
+    expect(result.status).toBe('UNPROVABLE');
+    expect(result.events[0]?.message).toContain('1 doppelte');
+    expect(result.events[0]?.calculatedValue).toBeNull();
+  });
+
+  it('wertet eine doppelte veraltete Kabel-ID als ungültig und unverifizierbar', () => {
+    const result = checkConduitFill(contextOf(conduitPlan(['deleted-edge', 'deleted-edge'])));
+
+    expect(result.status).toBe('UNPROVABLE');
+    expect(result.events[0]?.message).toContain('1 doppelte');
+    expect(result.events[0]?.message).toContain('keine vorhandene Kante');
+  });
+
+  it('wertet eine Mischung aus gültiger, doppelter und veralteter ID vollständig als UNPROVABLE', () => {
+    const result = checkConduitFill(contextOf(conduitPlan(['e-fuse-load', 'e-fuse-load', 'deleted-edge'])));
+
+    expect(result.status).toBe('UNPROVABLE');
+    expect(result.events[0]?.message).toContain('1 doppelte');
+    expect(result.events[0]?.message).toContain('1 eindeutige ID');
+    expect(result.events[0]?.calculatedValue).toBeNull();
+  });
+
+  it('wertet leere und ungültige Zuordnungseinträge als UNPROVABLE', () => {
+    const empty = checkConduitFill(contextOf(conduitPlan([])));
+    const invalid = checkConduitFill(contextOf(conduitPlan([null, ''])));
+
+    expect(empty.status).toBe('UNPROVABLE');
+    expect(empty.events[0]?.message).toContain('keine Kabelzuordnung');
+    expect(invalid.status).toBe('UNPROVABLE');
+    expect(invalid.events[0]?.message).toContain('2 doppelte oder leere/ungültige');
   });
 
   it('meldet fehlende, leere und teilweise nicht auflösbare Kabelzuordnungen als UNPROVABLE', () => {
