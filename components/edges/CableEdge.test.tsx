@@ -9,7 +9,9 @@ import type { PathResult } from './utils/pathfinding';
 import {
   FUSE_MAX_UNPROTECTED_LENGTH_M,
   FUSE_MAX_UNPROTECTED_SOURCE,
+  assessCableSelection,
   fuseLimitForInstalledCrossSection,
+  maxFuseForDisplay,
 } from '../../lib/electrical';
 import { type MockBaseEdgeProps } from '../../test-helpers/reactflowMocks'; // AUDIT T1
 
@@ -746,6 +748,88 @@ describe('collectEdgeErrors — ELE-011 (Sicherung vs. Nicht-Normquerschnitt)', 
     expect(rule).toBeDefined();
     expect(rule!.severity).toBe('critical');
     expect(rule!.expectedValue).toBe(20);
+  });
+});
+
+describe('collectEdgeErrors — ELE-012 (Sub-1,5-mm²: keine Sicherungsaussage)', () => {
+  // Exakt wie der Kaller in CableEdge.tsx: Grenzen aus
+  // fuseLimitForInstalledCrossSection (status-geklemmt) plus
+  // assessCableSelection (verbaut vs. empfohlen).
+  const buildErrors = (crossSection: number, fuseSize: number, I: number) => {
+    const limit = fuseLimitForInstalledCrossSection(crossSection);
+    const selection = assessCableSelection(I, 2, crossSection, 'DC_12V');
+    return collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 2, crossSection, edgeDomain: 'DC_12V', fuseSize, fuseOffset: 0.1 },
+      I,
+      maxFuse: limit.status === 'modelCapped' ? limit.maxFuse : 0,
+      conservativeMaxFuse: limit.conservativeMaxFuse,
+      crossSection: selection.installedCrossSection,
+      recommendedCrossSection: selection.recommendedCrossSection,
+      isPlus: true,
+      sourceNodeType: 'battery',
+      targetNodeType: 'consumer',
+      length: 2,
+      totalDropPercentage: 1,
+    });
+  };
+
+  it('1 mm² + 16 A (Last 15 A): kein „Sicherung zu groß“ (keine Tabellenzeile), Querschnitt bleibt critical', () => {
+    const errors = buildErrors(1, 16, 15);
+    expect(errors.some((err) => err.ruleId === 'fuse-too-large')).toBe(false);
+    expect(errors.some((err) => err.ruleId === 'fuse-undetermined')).toBe(false);
+    const undersized = errors.find((err) => err.ruleId === 'cross-section-undersized');
+    expect(undersized).toBeDefined();
+    expect(undersized!.severity).toBe('critical');
+  });
+
+  it('1 mm² + 10 A (Last 15 A): lastbasierter „Sicherung zu klein“ bleibt aktiv (unabhängig von der Tabelle)', () => {
+    const errors = buildErrors(1, 10, 15);
+    expect(errors.some((err) => err.ruleId === 'fuse-too-large')).toBe(false);
+    const below = errors.find((err) => err.ruleId === 'fuse-below-minimum');
+    expect(below).toBeDefined();
+    expect(below!.severity).toBe('critical');
+  });
+
+  it('0,5 mm² + 16 A: wie 1 mm² — kleinst realistischer gespeicherter Querschnitt', () => {
+    const errors = buildErrors(0.5, 16, 15);
+    expect(errors.some((err) => err.ruleId === 'fuse-too-large')).toBe(false);
+    expect(errors.find((err) => err.ruleId === 'cross-section-undersized')!.severity).toBe('critical');
+  });
+
+  it('Label „Max: … A“ bleibt unter 1,5 mm² verborgen (maxFuseForDisplay = 0)', () => {
+    // CableEdge.tsx rendert den Chip nur bei `maxFuse > 0` — für 0,5/1 mm²
+    // wäre „Max: 10 A“ eine Behauptung der 1,5-mm²-Zeile über ein kleineres
+    // Kabel (die eigentliche ELE-012-Anzeige).
+    expect(maxFuseForDisplay(0.5)).toBe(0);
+    expect(maxFuseForDisplay(1)).toBe(0);
+    // Ab 1,5 mm² unverändert
+    expect(maxFuseForDisplay(1.5)).toBe(10);
+  });
+
+  it('Regression: 2 mm² + 16 A bleibt ELE-011-Zweistufung (kein critical, Lücke = info gegen 10 A)', () => {
+    // belowModel darf nicht auf den ersten Nicht-Normwert oberhalb von 1,5
+    // mm² ausufern — 2 mm² hat die aufrundende Zeile 2,5 mm² (16 A).
+    const errors = buildErrors(2, 16, 15);
+    expect(errors.some((err) => err.ruleId === 'fuse-too-large')).toBe(false);
+    const gap = errors.find((err) => err.ruleId === 'fuse-undetermined');
+    expect(gap).toBeDefined();
+    expect(gap!.severity).toBe('info');
+    expect(gap!.expectedValue).toBe(10);
+  });
+
+  it('Property: sub-1,5 mm² ist für jede Sicherung nie sauber — Querschnitt critical, nie „Sicherung zu groß“', () => {
+    for (const crossSection of [0.5, 0.75, 1, 1.25, 1.49]) {
+      for (const fuseSize of [4, 10, 16, 20, 25, 32]) {
+        const errors = buildErrors(crossSection, fuseSize, 15);
+        const undersized = errors.find((err) => err.ruleId === 'cross-section-undersized');
+        expect(undersized?.severity, `${crossSection} mm² + ${fuseSize} A`).toBe('critical');
+        expect(
+          errors.some((err) => err.ruleId === 'fuse-too-large'),
+          `${crossSection} mm² + ${fuseSize} A`
+        ).toBe(false);
+      }
+    }
   });
 });
 

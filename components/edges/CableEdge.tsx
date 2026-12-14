@@ -316,30 +316,41 @@ export const collectEdgeErrors = (input: {
     // gemeldet (AC-Schutz ist FI/LS-Schutz), aber eine vorhandene Sicherung
     // wird gegen die Kabelträgkeit geprüft — sonst konnte sie ungeprüft
     // bleiben (AUDIT ELE-008).
-    if (maxFuse === 0 && provableMaxFuse === 0) {
+    // ELE-012: Reihenfolge ist sicherheitsrelevant. Fehlender Quellschutz
+    // (kritisch) wird UNBEDINGT zuerst geprüft — auch wenn aus der Tabelle
+    // keine Sicherungsgrenze entscheidbar ist (`belowModel`/`noModelAbove`:
+    // `maxFuse` 0). Die frühere Reihenfolge ließ den beidseitig-Null-Zweig
+    // den fehlenden Quellschutz schlucken. Eine GEsETZTE Sicherung bekommt
+    // weiter unten immer die lastbasierte Prüfung „Sicherung zu klein“,
+    // auch ohne Tabellenzeile.
+    const needsSourceFuse =
+      !data?.fuseSize &&
+      edgeDomain !== 'AC_230V' &&
+      HIGH_POWER_SOURCE_TYPES.has(sourceNodeType || '') &&
+      targetNodeType !== 'fuse';
+    if (needsSourceFuse) {
+      errors.push({
+        ruleId: 'fuse-missing',
+        severity: 'critical',
+        message: 'Sicherung fehlt!',
+        expectedValue: minimumFuseCurrent,
+        unit: 'A',
+        source: 'Modell: Quellschutz auf DC-Plus-Kanten',
+      });
+    } else if (maxFuse === 0 && provableMaxFuse === 0 && data?.fuseSize === undefined) {
       errors.push({
         ruleId: 'fuse-no-recommendation',
         severity: 'warning',
         message: 'Keine Empfehlung möglich / Querschnitt prüfen',
         source: 'Modell: kein Normquerschnitt für die Last absicherbar',
       });
-    } else if (!data?.fuseSize && edgeDomain !== 'AC_230V') {
-      const needsSourceFuse = HIGH_POWER_SOURCE_TYPES.has(sourceNodeType || '') && targetNodeType !== 'fuse';
-      if (needsSourceFuse) {
-        errors.push({
-          ruleId: 'fuse-missing',
-          severity: 'critical',
-          message: 'Sicherung fehlt!',
-          expectedValue: minimumFuseCurrent,
-          unit: 'A',
-          source: 'Modell: Quellschutz auf DC-Plus-Kanten',
-        });
-      }
-    } else if (data?.fuseSize !== undefined) {
-      // ELE-011: kritisches „Sicherung zu groß“ nur gegen die aus der
-      // Tabelle entscheidbare Grenze (`maxFuse > 0`). Für Nicht-Norm
-      // oberhalb des Modellrands ist `maxFuse` 0 — dort gilt höchstens der
-      // Lückenbefund (info) gegen `provableMaxFuse`.
+    } else if (data !== undefined && typeof data.fuseSize === 'number' && data.fuseSize > 0) {
+      // Gesetzte Sicherung (0/undefined = nicht gesetzt — das gehört oben
+      // zu fehlendem Quellschutz, nicht hierher; Bug-7-Pin). ELE-011:
+      // kritisches „Sicherung zu groß“ nur gegen die aus der Tabelle
+      // entscheidbare Grenze (`maxFuse > 0`). Für Nicht-Norm oberhalb des
+      // Modellrands ist `maxFuse` 0 — dort gilt höchstens der Lückenbefund
+      // (info) gegen `provableMaxFuse`.
       if (maxFuse > 0 && data.fuseSize > maxFuse) {
         errors.push({
           ruleId: 'fuse-too-large',
@@ -790,6 +801,13 @@ const CableEdge = function ({
   // ehrlichen Untergrenze). Für Nicht-Norm oberhalb des Modellrands ist das
   // kritische Limit 0 — dort meldet die Kante nur den Lückenbefund, die
   // Engine parallel UNVERIFIABLE (dieselbe Datenlage, ein Urteil).
+  // ELE-012: Unterhalb der kleinsten Tabellenzeile (1,5 mm²) ist der Status
+  // `belowModel` — ebenfalls kein kritisches Limit (der Klemm-Wert 1,5 mm²
+  // wäre eine Behauptung über ein größeres Kabel). Die Tabelle-Aussagen
+  // bleiben hier aus; die Kante meldet zwingend `cross-section-undersized`
+  // (kritisch, da die Empfehlung nie unter 1,5 mm² liegt) und die Engine
+  // UNVERIFIABLE — dieselbe Datenlage, ein Urteil. Label „Max: … A“ bleibt
+  // über `maxFuseForDisplay` = 0 verborgen.
   const fuseLimit = fuseLimitForInstalledCrossSection(crossSection);
   const errors = collectEdgeErrors({
     edgeDomain,
