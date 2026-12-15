@@ -19,6 +19,15 @@ describe('KiAssistent Page', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Camper-Assistent' })).toBeInTheDocument();
   });
 
+  it('does not activate chat for an unsupported cross-origin endpoint', () => {
+    vi.stubEnv(CHAT_API_URL_ENV, 'https://chat.example.test/api');
+
+    render(<KiAssistent />);
+
+    expect(screen.getByText('Kein Assistent konfiguriert')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Schreib deine Nachricht...')).not.toBeInTheDocument();
+  });
+
   it('renders the lightweight static-export fallback without a chat input', () => {
     render(<KiAssistent />);
 

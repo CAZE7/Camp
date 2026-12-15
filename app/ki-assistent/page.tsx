@@ -13,8 +13,10 @@ import ChatUnavailablePanel from '@/components/chat/ChatUnavailablePanel';
  */
 export const metadata: Metadata = metadataForPage('/ki-assistent/');
 
+const configuredChatEndpoint = process.env.NEXT_PUBLIC_CHAT_API_URL?.trim();
 const chatAvailable =
-  process.env.NODE_ENV === 'development' || Boolean(process.env.NEXT_PUBLIC_CHAT_API_URL?.trim());
+  process.env.NODE_ENV === 'development' ||
+  Boolean(configuredChatEndpoint?.startsWith('/') && !configuredChatEndpoint.startsWith('//'));
 
 export default function KiAssistent() {
   return (

@@ -7,6 +7,7 @@ import {
   VDE_CONDUIT_INNER_DIAMETERS,
   VDE_MAX_CONDUIT_FILL_PERCENT,
   VDE_CABLE_OUTER_DIAMETERS,
+  cableOuterDiameter,
   VDE_INVERTER_EFFICIENCY,
   VDE_SOLAR_WINTER_REDUCTION,
   VDE_SOLAR_VMP_VOLTAGE,
@@ -139,11 +140,17 @@ describe('VDE Berechnungsfunktionen', () => {
       expect(calculateConduitFillPercent('EN 20', [])).toBe(0);
     });
 
-    it('gibt 0% zurück für unbekannten Leerrohr-Typ', () => {
+    it('liefert bei unbekanntem Leerrohr-Typ keine erfundene Prozentzahl', () => {
       // Unbekannter Leerrohr-Typ: bewusst ein ungültiger Schlüssel, deshalb
       // die Typzusicherung — der Querschnitt selbst bleibt typsicher.
       const unknownType = 'XXX' as keyof typeof VDE_CONDUIT_INNER_DIAMETERS;
-      expect(calculateConduitFillPercent(unknownType, [mm2(2.5)])).toBe(0);
+      expect(calculateConduitFillPercent(unknownType, [mm2(2.5)])).toBeNull();
+    });
+
+    it('liefert bei nicht tabelliertem Kabelquerschnitt keine erfundene Prozentzahl', () => {
+      expect(cableOuterDiameter(mm2(121))).toBeNull();
+      expect(calculateConduitFillPercent('EN 20', [mm2(121)])).toBeNull();
+      expect(recommendConduitType([mm2(121)])).toBeNull();
     });
 
     it('berechnet einen niedrigen Füllgrad für ein einzelnes dünnes Kabel', () => {

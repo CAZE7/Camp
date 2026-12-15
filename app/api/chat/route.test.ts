@@ -10,10 +10,11 @@
  * FOLLOW-UP; dieser Block ist die Grenze des aufgeschobenen Bereichs.
  *
  * Hinweis zum Kontext: Dieser Endpunkt läuft im Static Export
- * (`output: 'export'`) nicht — die App verweist ihn über
- * NEXT_PUBLIC_CHAT_API_URL auf einen externen Serverless-Endpoint.
+ * (`output: 'export'`) nicht — er ist nur über einen Same-Origin-Reverse-Proxy
+ * erreichbar.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createHmac } from 'node:crypto';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { POST } from './route';
@@ -50,6 +51,7 @@ describe('POST /api/chat', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     delete process.env.CHAT_SHARED_SECRET; // S1: pro Test neu entscheiden
+    delete process.env.CHAT_PROXY_IP_SECRET;
     process.env.OPENAI_API_KEY = 'test_key';
     // DB-Pfad in der Route ist per DATABASE_URL-Gate abgesichert; Tests
     // erwarten, dass die RAG-Pipeline durchlaufen wird.
@@ -498,6 +500,38 @@ describe('POST /api/chat', () => {
     expect(json.error).toContain('Message part text too long');
   });
 
+  it('rejects request bodies over the byte limit before message validation', async () => {
+    const req = new Request('http://localhost/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [{ id: 'large', role: 'user', content: 'x'.repeat(300_000) }] }),
+    });
+
+    const response = await POST(req);
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({ error: 'Request body too large' });
+  });
+
+  it('enforces an aggregate text budget across individually valid messages', async () => {
+    const req = new Request('http://localhost/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: Array.from({ length: 5 }, (_, index) => ({
+          id: `message-${index}`,
+          role: 'user',
+          content: 'x'.repeat(9000),
+        })),
+      }),
+    });
+
+    const response = await POST(req);
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: 'Total text too long. Maximum is 40000 characters',
+    });
+  });
+
   it('allows tool and data roles', async () => {
     const req = new Request('http://localhost/api/chat', {
       method: 'POST',
@@ -611,6 +645,7 @@ describe('S1/S2 — Chat-Endpunkt ist nicht mehr offen (AUDIT-Befund)', () => {
     vi.clearAllMocks();
     process.env.OPENAI_API_KEY = 'test_key';
     delete process.env.CHAT_SHARED_SECRET;
+    delete process.env.CHAT_PROXY_IP_SECRET;
   });
 
   it('weist Anfragen ohne gültiges Shared Secret ab, sobald eines konfiguriert ist', async () => {
@@ -621,6 +656,21 @@ describe('S1/S2 — Chat-Endpunkt ist nicht mehr offen (AUDIT-Befund)', () => {
 
     const ok = await post({ 'x-chat-token': 's3cret-token' });
     expect(ok.status).not.toBe(401);
+  });
+
+  it('vertraut Client-IP-Headern nur mit gültiger HMAC-Signatur des Proxys', async () => {
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-test-secret';
+    const ip = '203.0.113.8';
+
+    const unsigned = await post({ 'x-chat-client-ip': ip });
+    expect(unsigned.status).toBe(401);
+
+    const signature = createHmac('sha256', process.env.CHAT_PROXY_IP_SECRET).update(ip).digest('hex');
+    const signed = await post({
+      'x-chat-client-ip': ip,
+      'x-chat-client-ip-signature': signature,
+    });
+    expect(signed.status).not.toBe(401);
   });
 
   it('verbietet die System-Rolle aus dem Client (Prompt-Injektion auf Systemebene)', async () => {
@@ -636,8 +686,146 @@ describe('S1/S2 — Chat-Endpunkt ist nicht mehr offen (AUDIT-Befund)', () => {
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/^\s*\/\/.*$/gm, '');
     // Alles mit NEXT_PUBLIC_ landet im Browser-Bundle. Ein „Token“ dort ist
-    // kein Geheimnis, sondern eine Einladung — der Server prüft stattdessen
-    // CHAT_SHARED_SECRET bzw. Same-Origin.
+    // kein Geheimnis, sondern eine Einladung — der Same-Origin-Proxy ergänzt
+    // CHAT_SHARED_SECRET ausschließlich serverseitig.
     expect(chatSource).not.toContain('NEXT_PUBLIC_CHAT_TOKEN');
+    expect(chatSource).not.toContain('CHAT_SHARED_SECRET');
+  });
+});
+
+describe('AP-2 — Produktionsauthentifizierung der Chat-API', () => {
+  const payload = JSON.stringify({ messages: [{ id: 'production-auth', role: 'user', content: 'Hallo' }] });
+
+  beforeEach(() => {
+    vi.stubEnv('NODE_ENV', 'production');
+    process.env.OPENAI_API_KEY = 'test_key';
+    delete process.env.DATABASE_URL;
+    delete process.env.CHAT_SHARED_SECRET;
+    delete process.env.CHAT_PROXY_IP_SECRET;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  let rateLimitTestClock = Date.UTC(2030, 0, 1);
+
+  const postProduction = (headers: Record<string, string> = {}) =>
+    POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://localhost',
+          Host: 'localhost',
+          ...headers,
+        },
+        body: payload,
+      })
+    );
+
+  const signedPost = (ip: string, requestBody = payload) => {
+    const signature = createHmac('sha256', process.env.CHAT_PROXY_IP_SECRET!).update(ip).digest('hex');
+    return POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://localhost',
+          Host: 'localhost',
+          'x-chat-token': process.env.CHAT_SHARED_SECRET!,
+          'x-chat-client-ip': ip,
+          'x-chat-client-ip-signature': signature,
+        },
+        body: requestBody,
+      })
+    );
+  };
+
+  it('lehnt Production ohne Secret auch bei passender Origin/Host-Kombination ab', async () => {
+    const response = await postProduction();
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'missing-shared-secret' });
+  });
+
+  it('lehnt in Production ein falsches Token ab', async () => {
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+
+    const response = await postProduction({ 'x-chat-token': 'wrong-token' });
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'invalid-token' });
+  });
+
+  it('autorisiert in Production ein gültiges serverseitig ergänztes Token', async () => {
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+
+    const response = await postProduction({ 'x-chat-token': 'server-only-secret' });
+
+    expect(response.status).toBe(200);
+  });
+
+  it('lehnt einen gefälschten Origin-Header ohne Secret ab', async () => {
+    const response = await postProduction({ Origin: 'https://attacker.example' });
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'missing-shared-secret' });
+  });
+
+  it('lehnt eine ungültige Proxy-IP-Signatur trotz gültigem Chat-Token ab', async () => {
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
+
+    const response = await postProduction({
+      'x-chat-token': 'server-only-secret',
+      'x-chat-client-ip': '203.0.113.42',
+      'x-chat-client-ip-signature': '0'.repeat(64),
+    });
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'invalid-proxy-ip-signature' });
+  });
+
+  it('IP-Limits werden zuerst geprüft und verbrauchen bei 429 kein globales Client-Budget', async () => {
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
+    rateLimitTestClock += 61_000;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(rateLimitTestClock));
+
+    const sameClientResponses = [];
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      sameClientResponses.push(await signedPost('203.0.113.101'));
+    }
+    expect(sameClientResponses.every((response) => response.status === 200)).toBe(true);
+
+    // Excess requests from this already-throttled client do not drain the
+    // shared budget; another HMAC-authenticated IP still gets its allowance.
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      expect((await signedPost('203.0.113.101')).status).toBe(429);
+    }
+    expect((await signedPost('203.0.113.102')).status).toBe(200);
+
+    // Ten requests for the first IP plus one for the second leave 109 of 120.
+    // Distinct correctly signed clients still hit the shared cap at 120.
+    for (let client = 1; client <= 109; client += 1) {
+      expect((await signedPost(`198.51.100.${client}`)).status).toBe(200);
+    }
+    expect((await signedPost('198.51.100.110')).status).toBe(429);
+  });
+
+  it('begrenzt massenhaft ungültige Payloads auch über viele signierte IPs', async () => {
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
+    rateLimitTestClock += 61_000;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(rateLimitTestClock));
+
+    for (let client = 1; client <= 120; client += 1) {
+      expect((await signedPost(`203.0.113.${client}`, 'not-json')).status).toBe(400);
+    }
+    expect((await signedPost('203.0.113.121', 'not-json')).status).toBe(429);
   });
 });

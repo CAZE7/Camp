@@ -1,91 +1,44 @@
 # ADR 0021 — KI-Assistent und `/api/chat` im statischen Export
 
-**Status:** teilweise umgesetzt (Punkt 2 umgesetzt, Punkt 1 offen) · **Datum:** 2026-09-09 ·
-**Nachtrag:** 2026-09-28 · **Bezug:** ADR 0001, ARCH-001 (KNOWN-PROBLEMS)
+**Status:** Static-Export-Verhalten umgesetzt; KI-Assistent in der aktuellen Pages-Auslieferung deaktiviert · **Ursprung:** 2026-09-09 · **Aktualisiert:** 2026-12-14 · **Bezug:** ADR 0001, ARCH-001
 
-> **Umsetzungsstand 2026-09-28:** Punkt 2 ist umgesetzt — `components/Chat.tsx` zeigt ohne
-> gesetzten Endpunkt einen Hinweis statt eines Eingabefelds (`resolveChatEndpoint`, Tests in
-> `components/Chat.test.tsx`); Punkt 3 war mit dem ADR geliefert. Punkt 1 (Route/`lib/db.ts`
-> behalten oder entfernen) ist weiterhin eine **Produktentscheidung**: der Produktbuild bleibt
-> statisch, die Route liegt nur im Development-Server.
+## Kontext und aktueller Stand
 
-## Kontext
+Die Anwendung wird mit `output: 'export'` als statische Seite ausgeliefert. Der Export enthält keinen Route Handler. `app/api/chat/route.ts` läuft deshalb nicht auf GitHub Pages; sie ist in `next dev` lokal erreichbar und kann außerdem in einem separaten Node-Backend betrieben werden.
 
-ADR 0001 entschied: kein Backend, `output: 'export'`, keine `/api/*`-Routen.
-Tatsächlich liegen im Baum:
+| Bereich              | Ist-Zustand                                                                                                                                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Statische Chat-Seite | `app/ki-assistent/page.tsx` zeigt nur dann den Launcher, wenn `NEXT_PUBLIC_CHAT_API_URL` gesetzt ist oder im Development-Modus gearbeitet wird.                               |
+| Client-Endpunkt      | `components/Chat.tsx` verwendet den konfigurierten Endpunkt; ohne ihn ist der Chat in Produktion nicht verfügbar. Im Development-Modus ist `/api/chat` der lokale Fallback.   |
+| Pages-Deployment     | `.github/workflows/deploy.yml` setzt `NEXT_PUBLIC_CHAT_API_URL` nicht. Es gibt im Pages-Workflow keinen `/api/chat`-Proxy. Der Chat ist damit in dieser Auslieferung inaktiv. |
+| Datenschutz          | `app/datenschutz/page.tsx` erklärt den aktuellen Inaktiv-Status und verlangt eine Ergänzung vor Aktivierung eines externen Assistenten.                                       |
+| Konfiguration        | `.env.example` dokumentiert optionale Client-URL und serverseitige Backend-/Proxy-Variablen.                                                                                  |
 
-| Datei                                     | Befund                                                                                                                           |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `app/api/chat/route.ts` (422 Zeilen)      | Route Handler; der Build weist sie als **`ƒ` (Dynamic, server-rendered on demand)** aus — sie wird beim Export **nicht** erzeugt |
-| `out/api`                                 | **existiert nicht** (nach `npm run build` geprüft)                                                                               |
-| `app/ki-assistent/page.tsx`               | wird statisch gebaut (`○`) und rendert `<Chat defaultOpen />`                                                                    |
-| `components/Chat.tsx`                     | postet gegen `process.env.NEXT_PUBLIC_CHAT_API_URL \|\| '/api/chat'`                                                             |
-| `lib/db.ts`                               | `new Pool()` aus `pg`; `DATABASE_URL` optional — ohne Wert greifen die `pg`-Defaults (lokaler Socket)                            |
-| `.env.example`                            | „No environment variables are required for the static export“ — `NEXT_PUBLIC_CHAT_API_URL` ist **nicht** dokumentiert            |
-| `app/api/chat/route.test.ts` (578 Zeilen) | vollständig gemockt (`pg`, AI-SDK) — grün, aber ohne Bezug zum ausgelieferten Artefakt                                           |
+## Entscheidung
 
-Der Kommentar in `components/Chat.tsx` sagt es selbst: ein externer Endpunkt ist
-„erforderlich, wenn die App per `output: 'export'` statisch gehostet wird“.
-Ohne gesetzte Variable läuft die Seite `/ki-assistent` im Produkt ins Leere
-(404 auf `/api/chat`) — sie sieht funktionsfähig aus und ist es nicht.
+1. **Der Planner bleibt statisch.** Pläne und Einstellungen liegen im Browser-`localStorage`. Der Static Export stellt selbst keine API bereit.
+2. **Der Chat ist optional und standardmäßig deaktiviert.** `NEXT_PUBLIC_CHAT_API_URL` darf erst beim Build gesetzt werden, wenn der konfigurierte Same-Origin-Pfad tatsächlich funktioniert. Ohne URL zeigt die Seite einen Hinweis statt eines funktionslosen Eingabefelds.
+3. **Aktivierung erfolgt über einen Same-Origin-Reverse-Proxy.** Der Browser ruft `/api/chat` auf derselben Origin auf. Der Proxy leitet an ein separates Node-Backend weiter. Production verlangt immer ein gesetztes `CHAT_SHARED_SECRET` als `x-chat-token`; fehlendes oder falsches Token wird abgelehnt. Eine passende Origin-/Host-Kombination ersetzt Authentifizierung nicht. Direkte Cross-Origin-Aufrufe an `app/api/chat/route.ts` sind kein unterstützter Betriebsweg; die Route stellt selbst keine CORS-Freigabe bereit.
+4. **Secrets bleiben serverseitig.** Der Proxy fügt `x-chat-token` aus `CHAT_SHARED_SECRET` hinzu; das Secret wird nie in den Client-Build eingebettet. Er überschreibt außerdem `x-chat-client-ip` und `x-chat-client-ip-signature`; die Signatur ist HMAC-SHA256 über die kanonische Client-IP mit `CHAT_PROXY_IP_SECRET`. Eingehende, vom Browser gesetzte Versionen dieser Header müssen vor dem Hinzufügen entfernt werden.
+5. **Der Proxy muss ein gemeinsames ingress-weites Rate-Limit bereitstellen.** Die Map in der Route ist pro Prozess: 10 Anfragen pro identifizierter IP und Minute sowie ein globaler Zusatz-Cap von 120 Anfragen pro Prozess und Minute. Sie synchronisiert weder mehrere Instanzen noch Neustarts und ist daher keine alleinige Produktionsbremse.
+6. **Datenschutzinformation ist Deployment-Bedingung.** Vor einer Aktivierung müssen die Datenschutzseite und die Betriebsdokumentation Betreiber, übertragene Chat-Inhalte, OpenAI-/Datenbank-Verarbeitung und Aufbewahrung entsprechend dem tatsächlichen Backend beschreiben.
 
-## Problem
+## Request-Grenzen
 
-1. **Widerspruch zu ADR 0001:** Server-Code (Route + Postgres-Pool) in einem Baum,
-   der als statisches Artefakt ausgeliefert wird.
-2. **Scheinbare Sicherheit:** 578 Testzeilen gegen Mocks beweisen nicht, dass der
-   Assistent im Produkt funktioniert — sie können einen toten Pfad dauerhaft grün halten.
-3. **Abhängigkeit ohne Dokumentation:** `pg` und AI-SDK im Dependency-Baum, aber
-   `.env.example` behauptet, es werde keine Konfiguration benötigt.
-
-## Entscheidung (Vorschlag)
-
-1. **ADR 0001 bleibt gültig.** Im exportierten Baum liegt kein Server-Code. Die
-   Route `app/api/chat/route.ts` und `lib/db.ts` (Postgres) gehören nicht in dieses
-   Repository, es sei denn, es gibt ein separates, nicht-statisch gebautes Deployment,
-   das sie hält — dann in ein eigenes Verzeichnis mit eigener README.
-2. **Der Chat-Client ist ein optionaler externer Dienst.** `NEXT_PUBLIC_CHAT_API_URL`
-   ist die einzige unterstützte Konfiguration. Fehlt der Wert, zeigt `/ki-assistent`
-   einen klaren Hinweis („kein Assistent konfiguriert“) statt eines Eingabefelds,
-   das ins Leere sendet.
-3. **`.env.example` dokumentiert die Variable** (optional, nur für den Assistenten) —
-   damit die Aussage „keine Env nötig“ nicht länger im Widerspruch zum Code steht.
-
-Die Umsetzung von 1. und 2. ist eine Produktentscheidung und braucht Freigabe;
-Punkt 3 ist Dokumentation und wird mit diesem ADR mitgeliefert.
+Die Route begrenzt den eingehenden JSON-Body auf 256 KiB, die Anzahl der Nachrichten auf 100, Text auf 10.000 Zeichen je Feld/Part und 40.000 Zeichen insgesamt sowie Parts auf 10 je Nachricht. Diese Anwendungsgrenzen ersetzen weder ein ingress-weites Limit noch die Ratenbegrenzung am Proxy.
 
 ## Konsequenzen
 
-**Gut**
+- Der statische Planner bleibt ohne Chat-Backend lauffähig; eine nicht konfigurierte Chat-Seite behauptet keine Verfügbarkeit.
+- Der Chat kann nicht allein durch das Setzen einer beliebigen Cross-Origin-URL aktiviert werden. Die Hosting-Schicht muss einen Same-Origin-Proxy samt Header-Signierung und gemeinsamem Rate-Limit bereitstellen.
+- Die aktuelle GitHub-Pages-Konfiguration richtet diesen Proxy nicht ein und aktiviert den Chat nicht.
+- Der lokale In-Memory-Limiter ist nur eine zusätzliche Schutzschicht; bei direktem Backend-Zugriff ohne Proxy-Signatur wird keine clientseitige IP als vertrauenswürdig behandelt.
 
-- Der Widerspruch zwischen ADR 0001 und dem Baum ist benannt und entscheidbar.
-- `pg` und die AI-SDK-Abhängigkeit können entfallen, wenn die Route entfernt wird
-  (kleineres Bundle, weniger Angriffsfläche).
-- Der Nutzer sieht im Produkt ehrlich, ob ein Assistent verfügbar ist.
+## Aktivierungs-Checkliste
 
-**Schlecht / Preis**
-
-- Ohne externen Endpunkt verliert `/ki-assistent` seine Funktion — die Seite muss
-  dann entweder entfallen oder zum Hinweis werden.
-- `app/api/chat/route.test.ts` (578 Zeilen) würde mit der Route entfallen; das ist
-  kein Testverlust im Sinne der Projektregeln (die Tests prüfen Mock-Verhalten,
-  kein ausgeliefertes Verhalten), muss aber bewusst entschieden werden.
-
-## Alternativen
-
-- **Route behalten, Deployment zweigleisig** (Pages-Export + separate Node-Instanz
-  für `/api/chat`, angebunden über `NEXT_PUBLIC_CHAT_API_URL`): funktional, aber
-  zwei Betriebsarten und eine Dokumentationspflicht, die heute fehlt.
-- **Alles beim Alten lassen:** der Widerspruch bleibt; Agenten und Mitarbeitende
-  behandeln den Assistenten weiter als vorhandenes Feature. Abgelehnt als
-  Dauerzustand — aber als Übergang zulässig, solange Punkt 3 dokumentiert ist.
-- **Assistent clientseitig ohne Server** (z. B. rein lokale Heuristik): widerspricht
-  dem Zweck (Modellaufruf) und würde Nutzern eine Antwortkompetenz vortäuschen,
-  die das Werkzeug nicht hat.
-
-## Offene Punkte (Entscheidung durch den Nutzer)
-
-- [ ] Soll der KI-Assistent Produktbestandteil bleiben? Wenn ja: externer Endpunkt
-      benennen und `NEXT_PUBLIC_CHAT_API_URL` setzen.
-- [ ] Wenn nein: `app/ki-assistent/`, `components/Chat.tsx`, `app/api/chat/`,
-      `lib/db.ts` und die zugehörigen Tests entfernen (eigener PR).
+- [ ] Same-Origin `/api/chat`-Proxy bereitgestellt und gegen direkten Bypass des Backends abgesichert.
+- [ ] Proxy entfernt clientseitige Proxy-Header, fügt `x-chat-token` ein und signiert die kanonische Client-IP.
+- [ ] Ingress-weites Limit über alle Backend-Instanzen eingerichtet und getestet.
+- [ ] `OPENAI_API_KEY`, `DATABASE_URL`, `CHAT_SHARED_SECRET` und `CHAT_PROXY_IP_SECRET` ausschließlich serverseitig gesetzt.
+- [ ] `NEXT_PUBLIC_CHAT_API_URL=/api/chat` im Pages-Build gesetzt und ein Browser-E2E gegen den echten Proxy erfolgreich.
+- [ ] Datenschutzseite vor Aktivierung aktualisiert und geprüft.

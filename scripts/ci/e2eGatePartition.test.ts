@@ -8,15 +8,15 @@ import { load } from 'js-yaml';
  *
  * `quality.yml` zerlegt die Playwright-Suite in zwei Jobs: der blockierende
  * `e2e` fährt die funktionalen Szenarien, der meldende `visual` die
- * Pixelvergleiche (`continue-on-error`). Getrennt wird über `--grep` mit einem
- * Titeltext. Diese Prüfung hält genau diesen Text an drei Stellen zusammen —
+ * Pixelvergleiche. Getrennt wird über `--grep` mit einem Titeltext. Beide
+ * Gate-Jobs bleiben echte CI-Ergebnisse; diese Prüfung hält genau diesen Text
+ * an drei Stellen zusammen —
  * Konstante, Specs, Workflow.
  *
  * Anlass: `visual-de.spec.ts` wurde am 02.10.2026 mit Pixelvergleichen ergänzt,
- * ohne die Kennzeichnung zu übernehmen. Ohne `--grep-invert`-Treffer landeten
- * die Bildvergleiche im blockierenden Lauf und stoppten den Deploy —
- * dieselbe Wirkung, die der meldende Job seit dem 16-Tage-Deploy-Stopp vom
- * 25.09.2026 ausschließen soll.
+ * ohne die Kennzeichnung zu übernehmen. Ohne `--grep-invert`-Treffer landen
+ * Bildvergleiche im funktionalen Lauf. Der separate Visual-Job meldet Pixel-
+ * und Lighthouse-Befunde getrennt und darf Fehler nicht abfangen.
  */
 
 const E2E_DIR = join(process.cwd(), 'tests', 'e2e');
@@ -42,7 +42,7 @@ function tests(source: string): Array<{ title: string; body: string }> {
   }));
 }
 
-type Step = { name?: string; run?: string };
+type Step = { id?: string; name?: string; if?: string; run?: string };
 type Job = { name?: string; 'continue-on-error'?: boolean; steps?: Step[] };
 
 function grepArgs(job: Job): string[] {
@@ -98,9 +98,25 @@ describe('E2E-Gate: blockierender und meldender Lauf', () => {
     expect(grepArgs(reporting), 'Job visual filtert nicht mit --grep').toEqual([`--grep "${MARKER}"`]);
   });
 
-  it('nur der meldende Lauf darf den Deploy nicht aufhalten', () => {
+  it('beide E2E-Läufe bleiben echte, nicht abgefangene CI-Ergebnisse', () => {
     const { blocking, reporting } = gateJobs();
-    expect(reporting['continue-on-error'], 'Job visual muss continue-on-error tragen').toBe(true);
-    expect(blocking['continue-on-error'], 'Job e2e darf nicht fortfahren').toBeFalsy();
+    expect(blocking['continue-on-error'], 'Job e2e darf Fehler nicht abfangen').toBeFalsy();
+    expect(reporting['continue-on-error'], 'Job visual darf Fehler nicht abfangen').toBeFalsy();
+  });
+
+  it('Pixel- und Lighthouse-Befunde werden nur ihrem fehlgeschlagenen Schritt zugeordnet', () => {
+    const { reporting } = gateJobs();
+    const steps = reporting.steps ?? [];
+    const pixel = steps.find((step) => step.id === 'pixel');
+    const lighthouse = steps.find((step) => step.id === 'lighthouse');
+    const pixelReport = steps.find((step) => step.name === 'Pixel-Befund melden');
+    const lighthouseReport = steps.find((step) => step.name === 'Lighthouse-Befund melden');
+
+    expect(pixel).toBeDefined();
+    expect(lighthouse).toBeDefined();
+    expect(pixelReport?.if).toContain("steps.pixel.outcome == 'failure'");
+    expect(lighthouseReport?.if).toContain("steps.lighthouse.outcome == 'failure'");
+    expect(pixelReport?.if).not.toContain('steps.lighthouse');
+    expect(lighthouseReport?.if).not.toContain('steps.pixel');
   });
 });
