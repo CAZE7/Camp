@@ -27,7 +27,7 @@ Orientierung: [`docs/ai/CODE-MAP.md`](docs/ai/CODE-MAP.md),
 - Validierung (`isConnectionAllowed`, `collectEdgeErrors`, Rule-IDs) → [`VALIDATION-CONTEXT.md`](docs/ai/VALIDATION-CONTEXT.md)
 - Tests (Vitest, fast-check, Playwright, Coverage-/Perf-Gates) → [`TESTING-CONTEXT.md`](docs/ai/TESTING-CONTEXT.md)
 - Golden Plans / Golden Master → [`GOLDEN-PLANS.md`](docs/ai/GOLDEN-PLANS.md) · Beispiele → [`docs/ai/examples/`](docs/ai/examples/)
-- Design → [`DESIGN-KONZEPT-2026-10.md`](docs/DESIGN-KONZEPT-2026-10.md) (Wächter: `lib/designTokens.test.ts`)
+- Design → [`DESIGN-SYSTEM-1.0.md`](docs/DESIGN-SYSTEM-1.0.md) (Entscheidungsgrundlage; Herkunft: [`DESIGN-KONZEPT-2026-10.md`](docs/DESIGN-KONZEPT-2026-10.md); Wächter: `lib/designTokens.test.ts`)
 
 Nichts davon → UI/Store/Tooling: nachfragen statt raten.
 
