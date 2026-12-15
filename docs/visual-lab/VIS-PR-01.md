@@ -47,7 +47,7 @@ Das ist **keine** Ausgabe des produktiven Planer-Routing-Engines: Die Positionen
 
 ## Screenshot-Evidenz
 
-Es liegen **74 JPEGs** vor (insgesamt rund 8,3 MB): 48 Route-/Viewport-Aufnahmen, 2 Übersichtsaufnahmen, 21 zusätzliche Rechner-/Planerzustände und 3 vollständige Ratgeber-Aufnahmen. Die 48 Vergleichspaare wurden bei identischen Viewports und Ausgangszuständen aufgenommen. Der vollständige Dateisatz samt Pixelmaßen und Prüfdaten steht in [`evidence/capture-matrix.json`](evidence/capture-matrix.json).
+Es liegen **74 JPEGs** vor (insgesamt **10.843.059 Bytes / ca. 10,8 MB**): 48 Route-/Viewport-Aufnahmen, 2 Übersichtsaufnahmen, 21 zusätzliche Rechner-/Planerzustände und 3 vollständige Ratgeber-Aufnahmen. Die Aufnahmen wurden am 15.12.2026 mit Chromium 153 aus dem gebauten Export aktualisiert. Die 48 Vergleichspaare wurden bei identischen Viewports und Ausgangszuständen aufgenommen. Der vollständige Dateisatz samt Pixelmaßen und Prüfdaten steht in [`evidence/capture-matrix.json`](evidence/capture-matrix.json); der aktualisierte Manifest-SHA-256 ist `7c1699cd5f4c802c5c8eb8fcc6ecbe4e017c126d0dec384106507310f3c4dc39`.
 
 ### Erste Ansicht · 1440 × 900
 
@@ -75,13 +75,44 @@ Es liegen **74 JPEGs** vor (insgesamt rund 8,3 MB): 48 Route-/Viewport-Aufnahmen
 - **Planerzustände je Variante:** `*-planer-solar-selected-1440x900.jpg`, `*-planer-warning-open-1440x900.jpg`, `*-planer-empty-1440x900.jpg` und `*-planer-mobile-checks-390x844.jpg`.
 - Übersichtsansichten: [`overview-1440x900.jpg`](evidence/overview-1440x900.jpg) und [`overview-390x844.jpg`](evidence/overview-390x844.jpg).
 
+## Korrektur- und Verifikationsrunde · 15.12.2026
+
+### Ratgeber und Responsive-Layout
+
+- In Variante B war das Desktop-Inhaltsverzeichnis in einer 55-px-Spalte auf eine schmale Leiste zusammengedrückt. Die TOC-Spalte nutzt jetzt 180–190 px; bei Tabletbreiten stehen TOC und Artikel in einem zweispaltigen Raster, die Randnotiz wird ausgeblendet. Auf Mobilgeräten ordnet sich das TOC vor dem Artikel in einem zweispaltigen Linkraster an.
+- Der Bounding-Box-Test prüft in A/B/C bei **1440 × 900, 1024 × 768, 768 × 1024 und 390 × 844** die Ratgeber-Spalten, Textfragmente, TOC-Links, Überlappungen und die mobilen Lab-Beschriftungen. Er findet keine abgeschnittenen oder überlagerten Ratgeber-Texte.
+- Ein zusätzlicher Test sichert den Planer-Kopf und den äußeren Rahmen bei Tablet/Mobil ab. Die schmale Werkzeugleiste ist dort absichtlich intern horizontal scrollbar; Dokument und Planer-Rahmen laufen nicht seitlich aus dem Viewport.
+
+### Visuelle Prüfung und Kontrast
+
+- Die Browsermatrix umfasst **12 Routen × 4 Viewports = 48 Kombinationen**. In keiner Kombination gibt es Dokument-Horizontaloverflow.
+- Der Kontrasttest bewertet sichtbare Textknoten und Eingabe-Platzhalter nach WCAG-AA-Ratios (4,5:1 für normalen Text, 3:1 für großen Text). Nach den lokalen Anpassungen in `prototype.css` bestehen alle 48 Kombinationen ohne verbleibenden Kontrastbefund. Die Metadatenfarben, der CTA-Text in B, Warnfarben, C-Muted-Ton, deaktivierte Prototyp-Schaltfläche und Platzhalter wurden angepasst; globale/productive Tokens blieben unangetastet.
+- Der ergänzende Clipping-Heuristiklauf markiert den absichtlich nur für Tastaturfokus sichtbaren `sr-only`-Skip-Link und Ellipsen in den schmalen Planer-Bauteilkarten. Letztere sind eine begrenzte Canvas-Darstellung; der jeweilige vollständige Bauteilname und die Werte bleiben im `aria-label` verfügbar. Das sind klassifizierte Darstellungsentscheidungen, keine abgeschnittenen Ratgeber-Inhalte. Der Zeichenflächen-Canvas bleibt intern scrollbar.
+
+### Lighthouse-Regressionsprüfung
+
+Die Referenzmessung vergleicht die statischen Exporte des Basis-Commits `d86125740ad8cf8b0542cbee56d14a3f64a2776b` und des aktuellen Arbeitsstands. `npm run perf:lighthouse` wurde lokal auf beiden Exporten mit Chromium 153 ausgeführt; sämtliche gesetzten Budgets bestanden. Die einzelnen Gate-Läufe ergaben:
+
+| Route                           | Basis: Perf / LCP / CLS | Arbeitsstand: Perf / LCP / CLS | A11y / SEO        |
+| ------------------------------- | ----------------------- | ------------------------------ | ----------------- |
+| `/camper-elektrik/ladebooster/` | 99 / 1.516 ms / 0       | 99 / 1.517 ms / 0              | 100 / 100 (beide) |
+| `/`                             | 100 / 1.210 ms / 0      | 99 / 1.213 ms / 0              | 100 / 100 (beide) |
+| `/impressum/`                   | 100 / 1.060 ms / 0      | 99 / 1.066 ms / 0              | 100 / 100 (beide) |
+
+Der finale Gate-Lauf auf dem frisch gebauten Arbeitsstand endete mit „Alle Budgets eingehalten“; Best Practices (Budget ≥95) bestanden ebenfalls. Ein früherer Lauf auf demselben Arbeitsstand ergab Perf **100 / 100 / 99** und LCP **1.511 / 1.211 / 1.062 ms** für die drei Routen; beide Läufe blieben grün. Eine frühere Dreifachmessung der Ladebooster-Seite ergab Performance 99 in allen sechs Basis-/PR-Läufen. TBT lag beim Basis-Export bei **93 / 94 / 106 ms**, beim PR-Export bei **80 / 91 / 86 ms**; LCP und Speed Index lagen je Lauf ungefähr bei **1.364–1.365 s** (Basis) beziehungsweise **1.513–1.517 s** (PR). Lighthouse meldete in beiden Ständen 25 Anfragen, darunter 10 JS- und 3 CSS-Anfragen, bei nahezu gleichem Transferumfang.
+
+Der gesonderte Vergleich der exportierten Referenzen für `/camper-elektrik/ladebooster/` fand in beiden Ständen 12 eindeutige Asset-Verweise: 9 JS-Dateien mit insgesamt 623.017 Bytes (gzip **193.352 Bytes Basis / 193.351 Bytes PR**) und 3 CSS-Dateien mit 229.642 Bytes (gzip **40.164 Bytes in beiden Ständen**). Das HTML umfasst jeweils 329.042 Bytes (gzip **66.118 / 66.120 Bytes**). Ein JS-Chunk hat einen anderen Hash, die aggregierten Größen sind praktisch unverändert.
+
+Der GitHub-Lauf `49640003076` auf dem damaligen PR-Commit `a5bc4054e17fd8511e5e1570a002f106b9b4b343` bestand den Pixel-Schritt (**76 Tests**); ausschließlich **„Lighthouse-Budget (M11-5)“** schlug fehl. Die GitHub-API meldet den Schrittstatus, aber der Actions-Logabruf endete mit `EOF`; damit sind die konkrete URL und Budgetabweichung nicht verifizierbar. Die lokalen Basis- und Arbeitsstandsläufe reproduzierten keinen Verstoß. Der nächste CI-Lauf muss daher zeigen, ob es sich um Laufzeit-/Runner-Streuung handelt; **Budgets werden nicht gesenkt**.
+
 ## Isolation, Checks und Grenzen
 
 - Prototypenselektoren liegen in `app/visual-lab/prototype.css` unter `.cp-*`; die Route hat ein eigenes Stylesheet-Layout. `app/globals.css`, Produktkomponenten/-routen und Domainlogik wurden nicht umgebaut. Das gemeinsame Next-Root-Layout stellt weiterhin globale Basisstile, Schriften und CSP bereit; die vollständige Entkopplung der Laufzeitumgebung war nicht Ziel dieser Studie.
 - Die SEO-Inventur behandelt `/visual-lab/` und die zwölf Variantenrouten als interne technische Ansichten: `noindex`, nicht in der Sitemap, keine Canonical- oder Social-Preview-Tags. Der Export-Auditor zählt den Dokumenttitel jetzt nur noch im `<head>`; zugängliche SVG-`<title>`-Beschriftungen im Seiteninhalt sind keine zusätzlichen HTML-Seitentitel.
 - Der Build-/Export-Audit ist grün: **60 geprüfte Seiten**, Robots-Export **298 Textdateien / 0 Regelverstöße**. `npm run build` schließt mit „Export-Prüfung grün“ ab.
 - `npm run check` ist grün: ESLint, Prettier, beide Typechecks sowie **342 Testdateien / 4.543 Tests bestanden, 1 übersprungen**.
-- Die gezielte Playwright-Suite `tests/e2e/visual-lab.spec.ts` ist grün (**5 Tests**) und deckt alle zwölf Routen an den vier vereinbarten Viewports, gleiche Inhalte pro Seitenfamilie, Ratgeber-Bausteine, Rechnerzustände, Read-only-Planerinteraktionen und mobile Planerbereiche ab.
+- Die gezielte Playwright-Suite `tests/e2e/visual-lab.spec.ts` ist grün (**8 Tests**) und deckt alle zwölf Routen an den vier vereinbarten Viewports, gleiche Inhalte pro Seitenfamilie, Ratgeber-Bausteine und Bounding-Boxen, WCAG-AA-Textkontrast, Rechnerzustände, Read-only-Planerinteraktionen, mobile Planerbereiche sowie Kopf-/Rahmen-Überläufe auf Tablet und Mobil ab.
+- Die vollständige lokale E2E-Suite ist abgeschlossen: **964 Fälle, 634 bestanden, 330 übersprungen, 0 fehlgeschlagen** (37,4 Minuten).
 - Die Playwright-CDN-Browserinstallation war im Sandbox-Netz nicht erreichbar. Für diese einmalige Browserprüfung wurde Chromium 153 temporär aus der npm-Registry bezogen; es wurde **keine** Projektabhängigkeit hinzugefügt.
 - `npm ci` meldete bereits vorhandene npm-Audit-Befunde (9 moderat, 2 hoch, 1 kritisch); für VIS-PR-01 wurden keine Dependencies geändert und diese Befunde nicht untersucht.
 

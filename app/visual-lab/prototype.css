@@ -16,7 +16,7 @@
   --cp-meta-bg: #e9edef;
   --cp-meta-paper: #fbfcfc;
   --cp-meta-ink: #243238;
-  --cp-meta-muted: #627178;
+  --cp-meta-muted: #536168;
   --cp-meta-line: #cbd3d6;
   width: 100%;
   min-height: 100dvh;
@@ -84,7 +84,7 @@
 
 .cp-study-brand__slash {
   padding: 0 2px;
-  color: #8a969b;
+  color: #68767c;
   font-weight: 400;
 }
 
@@ -177,7 +177,7 @@
   gap: 5px;
   padding: 4px 9px;
   border-bottom: 2px solid transparent;
-  color: #617078 !important;
+  color: #536168 !important;
   font-size: 12px;
   white-space: nowrap;
 }
@@ -200,7 +200,7 @@
 .cp-viewport-label {
   flex: 0 0 auto;
   margin: 0;
-  color: #66767c;
+  color: #536168;
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -301,14 +301,14 @@
   --cp-raised: #f8fbf9;
   --cp-alt: #e8f0ee;
   --cp-ink: #173037;
-  --cp-muted: #5b7176;
+  --cp-muted: #566b70;
   --cp-line: #d1dfdc;
   --cp-line-strong: #a9beb9;
   --cp-accent: #1b7276;
   --cp-accent-soft: #d8ebe8;
   --cp-blue: #4f7a91;
   --cp-positive: #3b7658;
-  --cp-warning: #8f632f;
+  --cp-warning: #845a2e;
   --cp-warning-soft: #f4ecde;
   --cp-danger: #a6473d;
   --cp-danger-soft: #f4e4e0;
@@ -755,6 +755,11 @@
   color: #ffffff !important;
 }
 
+.cp-preview--b .cp-button--primary,
+.cp-preview--b .cp-button--primary:hover:not(:disabled) {
+  color: var(--cp-bg) !important;
+}
+
 .cp-button--secondary {
   background: var(--cp-paper);
 }
@@ -779,7 +784,7 @@
   border-color: var(--cp-line) !important;
   background: var(--cp-alt);
   color: var(--cp-muted) !important;
-  opacity: 0.56;
+  opacity: 1;
 }
 
 .cp-home-sequence {
@@ -1817,12 +1822,13 @@
 }
 
 .cp-article-page--b .cp-article-layout {
-  grid-template-columns: 55px minmax(0, 1fr) minmax(175px, 220px);
+  grid-template-columns: minmax(180px, 190px) minmax(0, 1fr) minmax(175px, 220px);
   gap: 24px;
 }
 
 .cp-article-page--b .cp-article-toc {
   top: 15px;
+  min-width: 0;
 }
 
 .cp-article-page--b .cp-article-toc a {
@@ -2021,7 +2027,7 @@
 
 .cp-unit-input input::placeholder {
   color: var(--cp-muted);
-  opacity: 0.72;
+  opacity: 1;
 }
 
 .cp-unit-input > span {
@@ -4317,6 +4323,82 @@
   font-size: 12px;
 }
 
+@media (max-width: 820px) {
+  .cp-planner-page--a .cp-planner-app-header,
+  .cp-planner-page--b .cp-planner-app-header,
+  .cp-planner-page--c .cp-planner-app-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .cp-planner-project > div {
+    min-width: 0;
+  }
+
+  .cp-planner-toolbar {
+    justify-content: flex-start;
+  }
+
+  .cp-tool-group,
+  .cp-zoom-tools {
+    gap: 1px;
+  }
+
+  .cp-tool-group button {
+    gap: 4px;
+    padding: 4px 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .cp-tool-group button svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .cp-tool-group--secondary {
+    margin-left: auto;
+  }
+
+  .cp-zoom-tools {
+    padding-left: 4px;
+  }
+
+  .cp-zoom-tools .cp-fit-button,
+  .cp-zoom-tools > span {
+    display: none;
+  }
+
+  .cp-zoom-tools button {
+    width: 27px;
+    min-height: 29px;
+  }
+
+  .cp-canvas-lowerbar {
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .cp-canvas-lowerbar > span:nth-child(3) {
+    display: none;
+  }
+
+  .cp-planner-statusbar {
+    gap: 7px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  .cp-planner-statusbar > span:nth-child(2) {
+    display: none;
+  }
+
+  .cp-planner-readonly {
+    max-width: 48%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 @media (max-width: 1200px) {
   .cp-home--b .cp-home-layout {
     grid-template-columns: 34px minmax(0, 1fr) minmax(290px, 0.82fr);
@@ -4338,8 +4420,12 @@
   }
 
   .cp-article-page--b .cp-article-layout {
-    grid-template-columns: 48px minmax(0, 1fr) minmax(155px, 190px);
-    gap: 18px;
+    grid-template-columns: minmax(160px, 180px) minmax(0, 1fr);
+    gap: 22px;
+  }
+
+  .cp-article-page--b .cp-article-margin-note {
+    display: none;
   }
 
   .cp-planner-workspace,
@@ -4954,18 +5040,21 @@
 
   .cp-variant-switcher__item {
     min-width: 0;
+    min-height: 42px;
     flex: 1 1 0;
     justify-content: center;
-    gap: 5px;
-    padding-right: 5px;
-    padding-left: 5px;
+    gap: 4px;
+    padding: 4px 5px;
     font-size: 12px;
+    text-align: center;
+    white-space: normal;
   }
 
   .cp-variant-switcher__item > span:last-child {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
   }
 
   .cp-exploration-flag {
@@ -5018,15 +5107,31 @@
   }
 
   .cp-preview-context {
-    min-height: 25px;
-    padding: 3px 10px;
+    min-height: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1px;
+    padding: 5px 10px;
     font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .cp-context-label {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
   }
 
   .cp-preview-disclaimer {
-    min-height: 29px;
-    padding: 4px 10px;
+    min-height: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    padding: 5px 10px;
     font-size: 12px;
+    line-height: 1.35;
   }
 
   .cp-review-prompt {
@@ -5205,6 +5310,7 @@
   .cp-article-page--c .cp-article-layout {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     gap: 13px;
   }
 
@@ -5229,27 +5335,29 @@
   }
 
   .cp-article-toc ol {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px;
-    overflow-x: auto;
     padding: 5px;
-    scrollbar-width: thin;
   }
 
   .cp-article-toc li {
-    flex: 0 0 auto;
+    min-width: 0;
   }
 
   .cp-article-toc a,
   .cp-article-page--b .cp-article-toc a {
-    display: flex;
-    min-height: 32px;
-    align-items: center;
+    display: grid;
+    min-height: 42px;
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-items: start;
     gap: 5px;
-    padding: 5px 7px;
+    padding: 6px 7px;
     border: 1px solid var(--cp-line);
     font-size: 12px;
-    white-space: nowrap;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   .cp-toc-note {

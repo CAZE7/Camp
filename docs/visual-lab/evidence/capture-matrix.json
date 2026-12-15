@@ -413,445 +413,445 @@
       "file": "a-planer-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 97380
+      "bytes": 127205
     },
     {
       "file": "a-planer-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 131255
+      "bytes": 168388
     },
     {
       "file": "a-planer-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 53642
+      "bytes": 71584
     },
     {
       "file": "a-planer-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 96859
+      "bytes": 126352
     },
     {
       "file": "a-planer-empty-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 111628
+      "bytes": 142946
     },
     {
       "file": "a-planer-mobile-checks-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 44061
+      "bytes": 59447
     },
     {
       "file": "a-planer-solar-selected-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 130311
+      "bytes": 166827
     },
     {
       "file": "a-planer-warning-open-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 137865
+      "bytes": 179865
     },
     {
       "file": "a-ratgeber-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 89084
+      "bytes": 116943
     },
     {
       "file": "a-ratgeber-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 125385
+      "bytes": 162247
     },
     {
       "file": "a-ratgeber-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 61104
+      "bytes": 82491
     },
     {
       "file": "a-ratgeber-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 116407
+      "bytes": 154325
     },
     {
       "file": "a-ratgeber-fullpage.jpg",
       "width": 1440,
       "height": 4531,
-      "bytes": 487240
+      "bytes": 648562
     },
     {
       "file": "a-rechner-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 92935
+      "bytes": 120137
     },
     {
       "file": "a-rechner-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 113604
+      "bytes": 145447
     },
     {
       "file": "a-rechner-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 55447
+      "bytes": 72169
     },
     {
       "file": "a-rechner-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 101989
+      "bytes": 132925
     },
     {
       "file": "a-rechner-empty-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 96508
+      "bytes": 124482
     },
     {
       "file": "a-rechner-invalid-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 104592
+      "bytes": 133497
     },
     {
       "file": "a-rechner-model-dialog-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 93262
+      "bytes": 126570
     },
     {
       "file": "a-start-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 86461
+      "bytes": 112461
     },
     {
       "file": "a-start-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 117841
+      "bytes": 152769
     },
     {
       "file": "a-start-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 55447
+      "bytes": 72938
     },
     {
       "file": "a-start-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 93523
+      "bytes": 121701
     },
     {
       "file": "b-planer-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 101113
+      "bytes": 130182
     },
     {
       "file": "b-planer-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 135935
+      "bytes": 174336
     },
     {
       "file": "b-planer-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 53883
+      "bytes": 71574
     },
     {
       "file": "b-planer-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 97790
+      "bytes": 126935
     },
     {
       "file": "b-planer-empty-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 116040
+      "bytes": 149018
     },
     {
       "file": "b-planer-mobile-checks-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 44504
+      "bytes": 59789
     },
     {
       "file": "b-planer-solar-selected-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 135050
+      "bytes": 173144
     },
     {
       "file": "b-planer-warning-open-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 141603
+      "bytes": 183556
     },
     {
       "file": "b-ratgeber-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 99535
+      "bytes": 125362
     },
     {
       "file": "b-ratgeber-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 136947
+      "bytes": 180016
     },
     {
       "file": "b-ratgeber-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 62877
+      "bytes": 83834
     },
     {
       "file": "b-ratgeber-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 119664
+      "bytes": 156638
     },
     {
       "file": "b-ratgeber-fullpage.jpg",
       "width": 1440,
-      "height": 4418,
-      "bytes": 521360
+      "height": 4501,
+      "bytes": 669045
     },
     {
       "file": "b-rechner-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 87748
+      "bytes": 113591
     },
     {
       "file": "b-rechner-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 121618
+      "bytes": 158294
     },
     {
       "file": "b-rechner-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 56915
+      "bytes": 72929
     },
     {
       "file": "b-rechner-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 97667
+      "bytes": 127258
     },
     {
       "file": "b-rechner-empty-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 105113
+      "bytes": 137869
     },
     {
       "file": "b-rechner-invalid-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 106325
+      "bytes": 136354
     },
     {
       "file": "b-rechner-model-dialog-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 88172
+      "bytes": 119711
     },
     {
       "file": "b-start-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 90390
+      "bytes": 118122
     },
     {
       "file": "b-start-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 113832
+      "bytes": 146837
     },
     {
       "file": "b-start-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 55134
+      "bytes": 73203
     },
     {
       "file": "b-start-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 91278
+      "bytes": 118365
     },
     {
       "file": "c-planer-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 95603
+      "bytes": 125443
     },
     {
       "file": "c-planer-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 128563
+      "bytes": 165923
     },
     {
       "file": "c-planer-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 52249
+      "bytes": 67162
     },
     {
       "file": "c-planer-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 94685
+      "bytes": 125643
     },
     {
       "file": "c-planer-empty-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 108706
+      "bytes": 140122
     },
     {
       "file": "c-planer-mobile-checks-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 41647
+      "bytes": 57162
     },
     {
       "file": "c-planer-solar-selected-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 127224
+      "bytes": 164009
     },
     {
       "file": "c-planer-warning-open-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 134117
+      "bytes": 175452
     },
     {
       "file": "c-ratgeber-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 88960
+      "bytes": 116974
     },
     {
       "file": "c-ratgeber-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 123871
+      "bytes": 162672
     },
     {
       "file": "c-ratgeber-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 60143
+      "bytes": 81909
     },
     {
       "file": "c-ratgeber-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 117497
+      "bytes": 156065
     },
     {
       "file": "c-ratgeber-fullpage.jpg",
       "width": 1440,
-      "height": 4555,
-      "bytes": 508165
+      "height": 4577,
+      "bytes": 679623
     },
     {
       "file": "c-rechner-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 89866
+      "bytes": 118322
     },
     {
       "file": "c-rechner-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 108715
+      "bytes": 140880
     },
     {
       "file": "c-rechner-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 54507
+      "bytes": 72982
     },
     {
       "file": "c-rechner-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 98089
+      "bytes": 129849
     },
     {
       "file": "c-rechner-empty-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 87414
+      "bytes": 114139
     },
     {
       "file": "c-rechner-invalid-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 100191
+      "bytes": 129263
     },
     {
       "file": "c-rechner-model-dialog-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 89675
+      "bytes": 123516
     },
     {
       "file": "c-start-1024x768.jpg",
       "width": 1024,
       "height": 768,
-      "bytes": 85187
+      "bytes": 111630
     },
     {
       "file": "c-start-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 106019
+      "bytes": 137777
     },
     {
       "file": "c-start-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 53669
+      "bytes": 70944
     },
     {
       "file": "c-start-768x1024.jpg",
       "width": 768,
       "height": 1024,
-      "bytes": 90506
+      "bytes": 119625
     },
     {
       "file": "overview-1440x900.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 122492
+      "bytes": 158137
     },
     {
       "file": "overview-390x844.jpg",
       "width": 390,
       "height": 844,
-      "bytes": 54011
+      "bytes": 69596
     }
   ]
 }
