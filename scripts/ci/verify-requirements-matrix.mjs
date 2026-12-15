@@ -15,14 +15,16 @@
  *   7. Safety-Case-Claim (für Klasse S zwingend, muss im Safety Case existieren)
  *   8. Risk-Register-Eintrag (für Klasse S zwingend, muss im Risk Register existieren)
  *   9. Release-Status (Warnung, nicht blockierend)
+ *  10. PR-Baseline (optional): neue oder verschlechterte offene Klasse-S-Status blockieren
  *
  * Bei Verstößen gibt das Skript die betroffenen Zeilen aus und beendet sich
- * mit Exit-Code 1 (CI-Job schlägt fehl).
+ * mit Exit-Code 1 (CI-Job schlägt fehl). Der optionale Baseline-Vergleich
+ * verhindert neue bzw. verschlechterte offene Klasse-S-Anforderungen, ohne
+ * bestehende, dokumentierte Altbefunde fälschlich als neue Regression zu werten.
  *
- * Aufruf: node scripts/ci/verify-requirements-matrix.mjs [matrixPath]
+ * Aufruf: node scripts/ci/verify-requirements-matrix.mjs [matrixPath] [safetyCasePath] [riskRegisterPath] [baselineMatrixPath]
  *
- * Wenn matrixPath angegeben wird, wird diese Datei statt der Haupt-Matrix
- * geprüft (für Unit-Tests des Prüfsystems).
+ * Wenn Pfade angegeben werden, ersetzen sie die jeweiligen Standarddateien.
  */
 
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
@@ -182,9 +184,13 @@ function extractFilePaths(value) {
 /**
  * Prüft eine Requirements Matrix und gibt ein Ergebnis-Objekt zurück.
  *
+ * @param {string} matrixPath
+ * @param {string} safetyCasePath
+ * @param {string} riskRegisterPath
+ * @param {string|null} [baselineMatrixPath] optionale PR-Baseline
  * @returns {Object} { errors: string[], warnings: string[], classSCount: number, totalCount: number }
  */
-function verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath) {
+function verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath, baselineMatrixPath = null) {
   const errors = [];
   const warnings = [];
 
@@ -232,6 +238,25 @@ function verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath) {
     return { errors: [matrixResult.error], warnings: [], classSCount: 0, totalCount: 0 };
   }
   const matrixRows = matrixResult.rows;
+  const baselineStatuses = new Map();
+  if (baselineMatrixPath) {
+    const baselineResult = readTableRows(baselineMatrixPath);
+    if (baselineResult.error) {
+      errors.push(`PR-Baseline nicht prüfbar: ${baselineResult.error}`);
+    } else {
+      for (const row of baselineResult.rows) {
+        if (
+          row[0]?.startsWith('CAMP-REQ-') &&
+          row[2]
+            ?.split('/')
+            .map((k) => k.trim())
+            .includes('S')
+        ) {
+          baselineStatuses.set(row[0], extractErgebnisstatus(row[6] || ''));
+        }
+      }
+    }
+  }
 
   let safetyCaseText = '';
   let riskRegisterText = '';
@@ -346,6 +371,19 @@ function verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath) {
       );
     }
 
+    // Im PR darf eine Klasse-S-Anforderung nicht neu offen oder schlechter
+    // bewertet werden. Bereits offene Baseline-Einträge bleiben sichtbar und
+    // müssen separat im Safety-/Release-Prozess entschieden werden.
+    if (baselineMatrixPath && primareKlasse === 'S' && ['Teilweise', 'Offen'].includes(ergebnisStatus)) {
+      const previousStatus = baselineStatuses.get(reqId);
+      const rank = (status) => ({ Offen: 0, Teilweise: 1, Erfüllt: 2, 'Nicht zutreffend': 2 })[status] ?? -1;
+      if (previousStatus === undefined || rank(ergebnisStatus) < rank(previousStatus)) {
+        errors.push(
+          `${zeilenInfo}: Klasse-S-Status wurde neu eingeführt oder verschlechtert (${previousStatus ?? 'keine Baseline'} → ${ergebnisStatus}). Vor dem Merge braucht es einen Verifikationsnachweis oder eine nicht verschlechternde Statuskorrektur.`
+        );
+      }
+    }
+
     // --- Prüfung 7: Release-Status (Warnung, nicht blockierend) ---------
     if (isEmptyOrDash(release)) {
       warnings.push(`${zeilenInfo}: Kein Release-Status angegeben. Empfohlen: Verweis auf Release/Gate.`);
@@ -412,8 +450,9 @@ if (isMainModule) {
   const matrixPath = process.argv[2] || DEFAULT_MATRIX_PATH;
   const safetyCasePath = process.argv[3] || DEFAULT_SAFETY_CASE_PATH;
   const riskRegisterPath = process.argv[4] || DEFAULT_RISK_REGISTER_PATH;
+  const baselineMatrixPath = process.argv[5] || null;
 
-  const result = verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath);
+  const result = verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath, baselineMatrixPath);
 
   if (result.errors.length > 0) {
     console.error(`\n❌ REQUIREMENTS-MATRIX KONSISTENZCHECK FEHLGESCHLAGEN\n`);

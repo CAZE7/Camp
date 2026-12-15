@@ -12,6 +12,7 @@ import type { ImportedProjectPlan } from './slices/types';
 
 function importedPlan(): ImportedProjectPlan {
   return {
+    viewMode: 'water',
     season: 'winter',
     nodes: [
       { id: 'battery-x', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Importierte Batterie' } },
@@ -38,7 +39,7 @@ describe('importProject (Store)', () => {
     });
   });
 
-  it('ersetzt den Planinhalt und die Jahreszeit', () => {
+  it('ersetzt Planinhalt, Jahreszeit und Ansichtsmodus', () => {
     expect(usePlannerStore.getState().nodes.length).toBeGreaterThan(0);
     let ok = false;
     act(() => {
@@ -49,6 +50,7 @@ describe('importProject (Store)', () => {
     expect(state.nodes.map((n) => n.id)).toEqual(['battery-x', 'cons-x']);
     expect(state.edges).toEqual([]);
     expect(state.season).toBe('winter');
+    expect(state.viewMode).toBe('water');
   });
 
   it('ist über Undo vollständig zurücknehmbar', () => {
@@ -79,6 +81,7 @@ describe('importProject (Store)', () => {
     if (!parsed.ok) return;
     act(() => {
       usePlannerStore.getState().importProject({
+        viewMode: parsed.plan.viewMode,
         season: parsed.plan.season,
         nodes: parsed.plan.nodes as ImportedProjectPlan['nodes'],
         edges: parsed.plan.edges as ImportedProjectPlan['edges'],
@@ -90,6 +93,7 @@ describe('importProject (Store)', () => {
     expect(state.nodes.map((n) => n.id)).toEqual(TEMPLATE_MINIMALIST.nodes.map((n) => n.id));
     expect(state.edges.map((e) => e.id)).toEqual(TEMPLATE_MINIMALIST.edges.map((e) => e.id));
     expect(state.season).toBe('summer');
+    expect(state.viewMode).toBe('electric');
   });
 });
 

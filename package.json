@@ -133,6 +133,13 @@
   },
   "packageManager": "npm@10.9.8",
   "overrides": {
-    "playwright-core": "1.63.0"
+    "playwright-core": "1.63.0",
+    "cross-spawn": "7.1.2",
+    "minimatch": "11.0.13",
+    "undici": "8.14.1",
+    "@ai-sdk/provider-utils": {
+      "undici": "6.29.2"
+    },
+    "zod": "4.6.7"
   }
 }

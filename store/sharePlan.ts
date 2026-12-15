@@ -17,6 +17,7 @@
  */
 import {
   parsePlannerProject,
+  PROJECT_FILE_MAX_BYTES,
   serializePlannerProject,
   type PlannerProjectContent,
   type ProjectParseResult,
@@ -49,7 +50,8 @@ function base64UrlToBytes(value: string): Uint8Array {
 
 async function pipeThrough(
   stream: { writable: WritableStream<BufferSource>; readable: ReadableStream<Uint8Array> },
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  maxOutputBytes = Number.POSITIVE_INFINITY
 ): Promise<Uint8Array> {
   // Von Hand pumpen statt `Blob.stream()`/`Response(stream)`: Beides gibt es
   // in Browsern, aber nicht in jeder Test- und Laufzeitumgebung (jsdom) —
@@ -64,13 +66,24 @@ async function pipeThrough(
   // unbeobachtete Ablehnung zurücklassen — er wird unten mitgelesen.
   const writingObserved = writing.catch((error: unknown) => error);
   const chunks: Uint8Array[] = [];
+  let total = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      total += value.byteLength;
+      if (total > maxOutputBytes) {
+        const error = new RangeError(`Stream-Ausgabe überschreitet ${maxOutputBytes} Bytes`);
+        await reader.cancel(error).catch(() => undefined);
+        await writer.abort(error).catch(() => undefined);
+        await writingObserved;
+        throw error;
+      }
       chunks.push(value);
     }
   } catch (error) {
+    await reader.cancel(error).catch(() => undefined);
+    await writer.abort(error).catch(() => undefined);
     await writingObserved;
     throw error;
   }
@@ -80,8 +93,8 @@ async function pipeThrough(
       ? writeError
       : new Error('Der Plan-Link konnte nicht verarbeitet werden.');
   }
-  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-  const out = new Uint8Array(total);
+  const outputLength = total;
+  const out = new Uint8Array(outputLength);
   let offset = 0;
   for (const chunk of chunks) {
     out.set(chunk, offset);
@@ -95,7 +108,9 @@ async function compress(bytes: Uint8Array): Promise<Uint8Array> {
 }
 
 async function decompress(bytes: Uint8Array): Promise<Uint8Array> {
-  return pipeThrough(new DecompressionStream('deflate-raw'), bytes);
+  // Der Hash ist bereits komprimiert begrenzt; diese zweite Grenze verhindert
+  // einen Deflate-Bomben-Link, der beim Öffnen unbegrenzt RAM belegt.
+  return pipeThrough(new DecompressionStream('deflate-raw'), bytes, PROJECT_FILE_MAX_BYTES);
 }
 
 /** Erzeugt den Hash-Wert (`plan=…`) für einen Plan. */
