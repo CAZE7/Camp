@@ -194,6 +194,15 @@ export const calculateMaxFuse = (crossSection: number): number => {
 };
 
 /**
+ * Kleinstes `FUSE_MAP`-Schlüssel — der untere Modellrand der
+ * Sicherungslogik (Tabelle und Normreihe starten bei 1,5 mm²). Unterhalb
+ * gibt es keine Zeile UND keine Klemm-Untergrenze: ein kleinerer
+ * Querschnitt trägt weniger, nicht mehr — die 1,5-mm²-Zeile wäre eine
+ * Aussage über ein anderes (größeres) Kabel (ELE-012).
+ */
+export const MIN_TABLED_CROSS_SECTION_MM2: number = Math.min(...Object.keys(FUSE_MAP).map(Number));
+
+/**
  * Kabel-Maximalsicherung für ANZEWECKE (Edge-Label, Metrics): klemmt
  * Nicht-Normquerschnitte auf die größte Normstufe ≤ Querschnitt ein, statt
  * zu werfen. calculateCrossSection gibt bewusst >70 mm² (z. B. importierte
@@ -201,8 +210,19 @@ export const calculateMaxFuse = (crossSection: number): number => {
  * crashte die gesamte Canvas-Render-Pipeline mit RangeError.
  * Für Validierer/Dimensionierung bleibt calculateMaxFuse die strikte
  * Variante (Werfen = expliziter Fehler statt stillschweigender Duldung).
+ *
+ * ELE-012: Unterhalb der kleinsten Tabellenzeile (1,5 mm²) liefert die
+ * Funktion 0 statt der 1,5-mm²-Zeile — das Klemmen wäre eine Behauptung
+ * („Max: 10 A“) über einen Leiter, für den das Modell keine Belastbarkeit
+ * kennt. Der Label-Chip bleibt verborgen (CableEdge.tsx `maxFuse > 0`), die
+ * Konservative-Ebene von `fuseLimitForInstalledCrossSection` bleibt 0
+ * (`belowModel`); die Kante meldet zwingend `cross-section-undersized`
+ * (kritisch), weil die Empfehlung nie unter 1,5 mm² liegt.
  */
 export const maxFuseForDisplay = (crossSection: number): number => {
+  if (!Number.isFinite(crossSection) || crossSection < MIN_TABLED_CROSS_SECTION_MM2) {
+    return 0;
+  }
   const sizes = Object.keys(FUSE_MAP)
     .map(Number)
     .sort((a, b) => a - b);
@@ -213,6 +233,89 @@ export const maxFuseForDisplay = (crossSection: number): number => {
   }
   return FUSE_MAP[largestAtOrBelow] ?? 0;
 };
+
+/**
+ * Größter in der Belastbarkeitstabelle (`VDE_AMPACITY` oben) definierter
+ * Querschnitt (mm²) — Modellrand des I_z-Modells dieses Code-Stands
+ * (eine Tabelle, PVC/B2-Kupfer, keine weiteren Profile).
+ */
+const VDE_AMPACITY_MAX_MM2: number = Math.max(...Object.keys(VDE_AMPACITY).map(Number));
+
+/**
+ * Sicherungsgrenze des tatsächlich verlegten Querschnitts — die EINE
+ * Urteilsentscheidung „ist die Sicherung zu groß?“ für die Kanten-Prüfung.
+ *
+ * Für **Normquerschnitte** gilt die Tabellenzeile wie bisher (`FUSE_MAP`,
+ * byte-identisch). Für **Nicht-Normquerschnitte** hat die Tabelle keine
+ * Zeile für dieses Kabel. `maxFuseForDisplay` klemmt zwar auf die
+ * nächstkleinere Normstufe, aber ein *kritisches* „Sicherung zu groß“ gegen
+ * diese geklemmte Zeile wäre unbelegt — das Kabel trägt mindestens so viel
+ * wie die geklemmte Zeile. Das Altbild (ELE-011) widersprach damit
+ * (a) dem eigenen Sizing, das Nicht-Normquerschnitte **nach oben** rundet
+ * (`nextStandardCrossSection`, AutoWire „nie verkleinern“), und
+ * (b) der Verifikations-Engine, die dieselbe Datenlage als UNVERIFIABLE
+ * führt (kein Tabellenwert, keine Aussage).
+ *
+ * Zweistufiges Urteil für Nicht-Norm (Regel M: kein Urteil anstelle
+ * fehlender Tabellendaten):
+ * - `modelCapped` (Nicht-Norm unterhalb des Modellrands): die Grenze ist
+ *   die Zeile der nächstgrößeren Normstufe — dieselbe Aufrundung, die das
+ *   Sizing dem Kabel beimisst. Nur eine Sicherung über **auch** dieser
+ *   Grenze ist sicher zu groß (critical).
+ * - `noModelAbove` (Nicht-Norm ≥ Modellrand, z. B. 95 mm²): es existiert
+ *   keine Normstufe darüber mit Tabellenzeile → kein kritisches Urteil
+ *   möglich, nur der Lückenbefund.
+ *
+ * `conservativeMaxFuse` = die untere, geklemmte Zeile: Sicherungen bis
+ * hierher sind sicher zulässig; dazwischen entscheidet die Tabelle nicht
+ * (Lückenbefund, kein Verstoß).
+ *
+ * `maxFuseForDisplay` bleibt für ANZEIGE-Zwecke (Label „Max: … A“,
+ * Metriken, Abhilfe-Texte): dort ist das Klemmen auf die untere Zeile die
+ * ehrliche Untergrenze.
+ *
+ * ELE-012: **Unterhalb der kleinsten Tabellenzeile (1,5 mm²)** gibt es
+ * weder Zeile noch Klemm-Untergrenze → Status `belowModel` (kein
+ * maxFuse, konservative Ebene 0). Die frühere Aufrundung auf die 1,5-mm²-
+ * Zeile (`VDE_SIZES.find(size > 0,5)` = 1,5) hätte „modelCapped: max. 10 A,
+ * beweisbar 10 A“ für einen 0,5-mm²-Leiter ausgegeben — eine Tabelle-
+ * Behauptung für einen Querschnitt, den die Engine auf derselben Datenlage
+ * UNVERIFIABLE führt („steht nicht in der Belastbarkeitstabelle“).
+ * Ungültige Eingaben (nicht endlich, ≤ 0) werfen `RangeError` — fail-closed
+ * wie `calculateCableIz`, kein stiller Ersatzwert (Regel M).
+ */
+export type InstalledFuseLimit =
+  | { status: 'modelCapped'; maxFuse: number; conservativeMaxFuse: number }
+  | { status: 'noModelAbove'; conservativeMaxFuse: number }
+  | { status: 'belowModel'; maxFuse: number; conservativeMaxFuse: number };
+
+export function fuseLimitForInstalledCrossSection(installedMm2: number): InstalledFuseLimit {
+  // ELE-012: ungültige Eingaben werden EXPLIZIT behandelt — im Produktions-
+  // pfad kann dieser Zustand nicht persistieren (das Schema entfernt nicht
+  // endliche / ≤ 0 Werte, lib/edgeSchema.ts, DOM-004); der Wurf ist der
+  // Vertrag für direkte Aufrufer.
+  if (!Number.isFinite(installedMm2) || installedMm2 <= 0) {
+    throw new RangeError(
+      `fuseLimitForInstalledCrossSection: Querschnitt ${installedMm2} mm² ist ungültig (muss endlich und > 0 sein) — kein stiller Ersatzwert`
+    );
+  }
+  const row = FUSE_MAP[installedMm2];
+  if (row !== undefined) {
+    return { status: 'modelCapped', maxFuse: row, conservativeMaxFuse: row };
+  }
+  // ELE-012: unterhalb der kleinsten Tabellenzeile — siehe Typ-Doku. Die
+  // Kante meldet zwingend `cross-section-undersized` (kritisch), die Engine
+  // UNVERIFIABLE; eine Sicherungsaussage ergeht nicht.
+  if (installedMm2 < MIN_TABLED_CROSS_SECTION_MM2) {
+    return { status: 'belowModel', maxFuse: 0, conservativeMaxFuse: 0 };
+  }
+  const conservativeMaxFuse = maxFuseForDisplay(installedMm2);
+  const ceiling = VDE_SIZES.find((size) => size > installedMm2 && size <= VDE_AMPACITY_MAX_MM2);
+  if (ceiling === undefined) {
+    return { status: 'noModelAbove', conservativeMaxFuse };
+  }
+  return { status: 'modelCapped', maxFuse: FUSE_MAP[ceiling] ?? conservativeMaxFuse, conservativeMaxFuse };
+}
 
 /**
  * Kleinste Norm-Sicherung — Listenerste Element, einmal bewiesen (noUncheckedIndexedAccess).
@@ -499,6 +602,19 @@ export const assessCableSelection = (
   storedCrossSection: number | undefined,
   electricalDomain: 'DC_12V' | 'AC_230V' = 'DC_12V'
 ): CableSelection => {
+  // ELE-012: ungültiger gespeicherter Querschnitt (nicht endlich, ≤ 0) wird
+  // EXPLIZIT behandelt — früher fiel die Funktion still auf die Empfehlung
+  // zurück (`crossSectionIsStored: false`), d. h. eine fehlerhafte 1 war
+  // nicht mehr unterscheidbar von „kein Speicherwert“ (Regel M: nicht still
+  // auf Default fallen). Produktions-Aufrufe (CableEdge.tsx, voltageDrop.ts)
+  // übergeben `edge.data.crossSection`, aus dem das Schema ungültige Werte
+  // entfernt hat (lib/edgeSchema.ts) — der Wurf ist der Vertrag für direkte
+  // Aufrufer, kein neuer Laufzeitpfad.
+  if (storedCrossSection !== undefined && (!Number.isFinite(storedCrossSection) || storedCrossSection <= 0)) {
+    throw new RangeError(
+      `assessCableSelection: gespeicherter Querschnitt ${storedCrossSection} mm² ist ungültig (muss endlich und > 0 sein) — kein stiller Rückfall auf die Empfehlung`
+    );
+  }
   const recommendedCrossSection = calculateCrossSection(I, length, undefined, electricalDomain);
   const thermalBoundary = thermalCrossSectionFor(I);
   const hasStored =

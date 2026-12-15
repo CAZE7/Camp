@@ -307,15 +307,13 @@ jobs:
             test-results
           retention-days: 7
 
-  # ── Visuelles Gate: melden, nicht blockieren ────────────────────────────────
+  # ── Visuelles Gate: Pixel und Lighthouse getrennt ausweisen ────────────────
   visual:
-    name: Visuelles Gate (nicht blockierend)
+    name: Visuelles Gate (Pixel & Lighthouse)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Bewusst kein `needs`: dieser Job startet parallel zum funktionalen E2E und
-    # darf den Workflow nie rot machen. `continue-on-error` macht einen Fehlschlag
-    # sichtbar (roter Job, Annotation), ohne `quality` als Ganzes zu kippen.
-    continue-on-error: true
+    # Bewusst kein `needs`: dieser Job startet parallel zum funktionalen E2E.
+    # Befunde bleiben als echte Job-Fehler sichtbar und werden nicht abgefangen.
     permissions:
       contents: read
     steps:
@@ -331,41 +329,62 @@ jobs:
           cache: npm
 
       - name: Install (reproduzierbar)
+        id: install
         run: npm ci
 
       - name: Playwright-Browser installieren
+        id: browser
         run: npx playwright install --with-deps chromium
 
       - name: Build (Static Export)
+        id: build
         run: npm run build
 
       - name: Pixel-Baselines prüfen
+        id: pixel
         run: npx playwright test --grep "hält die Baseline"
 
       # M11-5: Lighthouse vermisst denselben gebauten Export über einen
-      # gzip-Server (wie GitHub Pages). Die Budgets stehen in
-      # scripts/ci/lighthouseGate.ts und sind ohne Browser unit-getestet.
-      # CHROME_PATH wird explizit auf das gepinnte Playwright-Chromium gesetzt,
-      # damit kein ungepinntes Runner-System-Chrome ungetestete Kaltstart-Brüche
-      # erzeugt. Der Job ist bewusst nicht blockierend (siehe Kommentar oben):
-      # Ein Lab-Wert soll den Deploy nicht stoppen. Lokal ist
-      # `npm run perf:lighthouse` dagegen ein hartes Gate.
-      - name: Lighthouse-Budget (M11-5, Berichtsgate)
-        if: always()
+      # gzip-Server (wie GitHub Pages). Budgets stehen in scripts/ci/lighthouseGate.ts.
+      # CHROME_PATH nutzt das gepinnte Playwright-Chromium. Lighthouse läuft
+      # unabhängig vom Pixel-Ergebnis, sofern Install, Browser und Build bereit sind.
+      - name: Lighthouse-Budget (M11-5)
+        id: lighthouse
+        if: ${{ always() && steps.install.outcome == 'success' && steps.browser.outcome == 'success' && steps.build.outcome == 'success' }}
         run: |
-          CHROME_PATH="$(node -e 'console.log(require("@playwright/test").chromium.executablePath())')" \
+          CHROME_PATH="$(node -e 'console.log(require(\"@playwright/test\").chromium.executablePath())')" \
             npm run perf:lighthouse
 
-      - name: Diff-Artefakt für die Bewertung
-        if: ${{ failure() }}
+      - name: Pixel-Diff-Artefakt hochladen
+        if: ${{ always() && steps.pixel.outcome == 'failure' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: visual-diff
+          name: pixel-diff
           path: |
             test-results
           retention-days: 7
 
-      - name: Befund zusammenfassen
-        if: ${{ failure() }}
+      - name: Pixel-Befund melden
+        if: ${{ always() && steps.pixel.outcome == 'failure' }}
         run: |
-          echo "::warning title=Visuelles Gate::Pixel-Baselines weichen ab. Das blockiert den Deploy NICHT, ist aber eine UI-Drift-Meldung: Baselines bewusst neu aufnehmen (npm run … --update-snapshots) oder die Änderung zurücknehmen."
+          echo "::warning title=Pixel-Baselines::Der Pixelvergleich ist fehlgeschlagen. Siehe Playwright-Report und Diff-Artefakt; Baselines nur nach visueller Prüfung aktualisieren."
+
+      - name: Lighthouse-Befund melden
+        if: ${{ always() && steps.lighthouse.outcome == 'failure' }}
+        run: |
+          echo "::warning title=Lighthouse::Der Lighthouse-Lauf ist fehlgeschlagen oder hat ein gesetztes Budget unterschritten. Siehe Messwerte im Job-Log."
+
+      - name: Ergebnisse zusammenfassen
+        if: always()
+        env:
+          PIXEL_OUTCOME: ${{ steps.pixel.outcome }}
+          LIGHTHOUSE_OUTCOME: ${{ steps.lighthouse.outcome }}
+        run: |
+          {
+            echo "## Visuelles Gate"
+            echo ""
+            echo "| Prüfung | Ergebnis |"
+            echo "|---|---|"
+            echo "| Pixel-Baselines | ${PIXEL_OUTCOME:-nicht ausgeführt} |"
+            echo "| Lighthouse | ${LIGHTHOUSE_OUTCOME:-nicht ausgeführt} |"
+          } >> "$GITHUB_STEP_SUMMARY"
