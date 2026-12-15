@@ -107,20 +107,27 @@ function checkRateLimit(
   }
   const now = Date.now();
   if (globalWindow.resetAt < now) globalWindow = { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS };
-  globalWindow.count += 1;
-  if (globalWindow.count > RATE_LIMIT_GLOBAL_MAX) {
-    return { allowed: false, retryAfter: Math.ceil((globalWindow.resetAt - now) / 1000) };
-  }
   pruneRateLimitMap(now);
+
+  // Check the authenticated per-IP bucket first. A client already over its
+  // individual allowance must not drain the shared budget for other clients.
   const existing = rateLimitMap.get(ip);
-  if (!existing || existing.resetAt < now) {
-    rateLimitMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return { allowed: true, retryAfter: 0 };
-  }
-  if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
+  if (existing && existing.resetAt >= now && existing.count >= RATE_LIMIT_MAX_REQUESTS) {
     return { allowed: false, retryAfter: Math.ceil((existing.resetAt - now) / 1000) };
   }
-  existing.count += 1;
+
+  // Count every request that passes the per-IP check before parsing its body:
+  // this also bounds floods of malformed payloads from many distinct clients.
+  if (globalWindow.count >= RATE_LIMIT_GLOBAL_MAX) {
+    return { allowed: false, retryAfter: Math.ceil((globalWindow.resetAt - now) / 1000) };
+  }
+
+  if (!existing || existing.resetAt < now) {
+    rateLimitMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+  } else {
+    existing.count += 1;
+  }
+  globalWindow.count += 1;
   return { allowed: true, retryAfter: 0 };
 }
 

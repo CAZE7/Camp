@@ -142,8 +142,9 @@ jobs:
       - name: Unit- und Komponententests (mit Coverage-Gate für lib/**)
         # Testlauf inkl. Coverage: unterschreitet der Engine-Kern (lib/**)
         # die Schwellen aus vitest.config.ts, scheitert das Gate hier.
-        # Die M-13-only Oracle-/Property-/Fuzz-/Failure-Record-Dateien sind
-        # hier ausgeschlossen und laufen gebündelt im PR-only Schritt unten.
+        # Ausgeschlossen sind ausschließlich oracle-crosscheck, failure-record,
+        # routing-fuzz und routing-properties; M-13 führt diese vier Suites
+        # im PR-only Schritt über `npm run ci:verify-routing` aus.
         run: npm run test:coverage
 
       # G1/G2/G3/G5 laufen im Schritt oben mit. Die zwei Sicherheitsgates mit
@@ -189,9 +190,9 @@ jobs:
       - name: M-13 Produktivrouter-Verifikation (PR-only)
         # M-13 ist ein Pull-Request-Gate. Deploy-/Push-Läufe auf main verwenden
         # weiterhin Quality, überspringen aber diese zusätzliche Routing-Suite.
-        # Getestet werden nur routeAllCables, Property-/Fuzz-Fälle, Regressionen
-        # und der Planner-Zustand nach „Automatisch verbinden“ mit echten
-        # React-Flow-Messungen im Autark-E2E.
+        # Sie führt Oracle, Property-/Fuzz-, Failure-Record-, Replay- und
+        # Prozessdeterminismus-Suites plus Autark-Playwright mit echten
+        # React-Flow-Messungen aus.
         if: github.event_name == 'pull_request'
         run: npm run ci:verify-routing
 

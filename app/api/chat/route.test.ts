@@ -705,8 +705,11 @@ describe('AP-2 — Produktionsauthentifizierung der Chat-API', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
   });
+
+  let rateLimitTestClock = Date.UTC(2030, 0, 1);
 
   const postProduction = (headers: Record<string, string> = {}) =>
     POST(
@@ -721,6 +724,24 @@ describe('AP-2 — Produktionsauthentifizierung der Chat-API', () => {
         body: payload,
       })
     );
+
+  const signedPost = (ip: string, requestBody = payload) => {
+    const signature = createHmac('sha256', process.env.CHAT_PROXY_IP_SECRET!).update(ip).digest('hex');
+    return POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://localhost',
+          Host: 'localhost',
+          'x-chat-token': process.env.CHAT_SHARED_SECRET!,
+          'x-chat-client-ip': ip,
+          'x-chat-client-ip-signature': signature,
+        },
+        body: requestBody,
+      })
+    );
+  };
 
   it('lehnt Production ohne Secret auch bei passender Origin/Host-Kombination ab', async () => {
     const response = await postProduction();
@@ -767,27 +788,44 @@ describe('AP-2 — Produktionsauthentifizierung der Chat-API', () => {
     await expect(response.json()).resolves.toMatchObject({ reason: 'invalid-proxy-ip-signature' });
   });
 
-  it('verwendet die gültig signierte Client-IP als getrennten Rate-Limit-Schlüssel', async () => {
+  it('IP-Limits werden zuerst geprüft und verbrauchen bei 429 kein globales Client-Budget', async () => {
     process.env.CHAT_SHARED_SECRET = 'server-only-secret';
     process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
-
-    const signedPost = (ip: string) => {
-      const signature = createHmac('sha256', process.env.CHAT_PROXY_IP_SECRET!).update(ip).digest('hex');
-      return postProduction({
-        'x-chat-token': 'server-only-secret',
-        'x-chat-client-ip': ip,
-        'x-chat-client-ip-signature': signature,
-      });
-    };
+    rateLimitTestClock += 61_000;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(rateLimitTestClock));
 
     const sameClientResponses = [];
-    for (let attempt = 0; attempt < 11; attempt += 1) {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
       sameClientResponses.push(await signedPost('203.0.113.101'));
     }
-    expect(sameClientResponses.slice(0, 10).every((response) => response.status === 200)).toBe(true);
-    expect(sameClientResponses[10]?.status).toBe(429);
+    expect(sameClientResponses.every((response) => response.status === 200)).toBe(true);
 
-    // A different correctly signed client IP has an independent per-IP bucket.
+    // Excess requests from this already-throttled client do not drain the
+    // shared budget; another HMAC-authenticated IP still gets its allowance.
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      expect((await signedPost('203.0.113.101')).status).toBe(429);
+    }
     expect((await signedPost('203.0.113.102')).status).toBe(200);
+
+    // Ten requests for the first IP plus one for the second leave 109 of 120.
+    // Distinct correctly signed clients still hit the shared cap at 120.
+    for (let client = 1; client <= 109; client += 1) {
+      expect((await signedPost(`198.51.100.${client}`)).status).toBe(200);
+    }
+    expect((await signedPost('198.51.100.110')).status).toBe(429);
+  });
+
+  it('begrenzt massenhaft ungültige Payloads auch über viele signierte IPs', async () => {
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
+    rateLimitTestClock += 61_000;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(rateLimitTestClock));
+
+    for (let client = 1; client <= 120; client += 1) {
+      expect((await signedPost(`203.0.113.${client}`, 'not-json')).status).toBe(400);
+    }
+    expect((await signedPost('203.0.113.121', 'not-json')).status).toBe(429);
   });
 });
