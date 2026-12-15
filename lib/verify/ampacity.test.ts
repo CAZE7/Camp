@@ -377,7 +377,7 @@ describe('lib/verify/ampacity — AMP-006 (Leerrohr-Füllgrad)', () => {
     expect(check.events).toEqual([]);
   });
 
-  it('meldet UNPROVABLE bei unbekanntem Rohrtyp und bei fehlendem Querschnitt', () => {
+  it('meldet UNPROVABLE bei unbekanntem Rohrtyp, fehlendem und nicht tabelliertem Querschnitt', () => {
     const unknown = checkConduitFill(contextOf(withConduit('M20', ['e-fuse-load'])));
     expect(unknown.status).toBe('UNPROVABLE');
     expect(unknown.events[0]?.message).toContain('M20');
@@ -385,6 +385,14 @@ describe('lib/verify/ampacity — AMP-006 (Leerrohr-Füllgrad)', () => {
     const missing = checkConduitFill(contextOf(withConduit('EN 40', ['e-fuse-load'], true)));
     expect(missing.status).toBe('UNPROVABLE');
     expect(missing.events[0]?.message).toContain('Querschnitt');
+
+    const unsupportedSection = withConduit('EN 20', ['e-fuse-load']);
+    unsupportedSection.edges = unsupportedSection.edges.map((edge) =>
+      edge.id === 'e-fuse-load' ? { ...edge, data: { ...edge.data, crossSection: 121 } } : edge
+    );
+    const unsupported = checkConduitFill(contextOf(unsupportedSection));
+    expect(unsupported.status).toBe('UNPROVABLE');
+    expect(unsupported.events[0]?.message).toContain('Außendurchmesser');
   });
 
   it('ist ohne Leerrohr »nicht anwendbar« (nicht bestanden)', () => {
@@ -413,6 +421,19 @@ describe('lib/verify/ampacity — Robustheit', () => {
 });
 
 describe('lib/verify/ampacity — Datenlücken und Randfälle', () => {
+  const conduitPlan = (assignedEdges: unknown[]): FixturePlan => {
+    const plan = basePlan();
+    plan.nodes = [
+      ...plan.nodes,
+      fixtureNode('k-ap1', 'conduit', {
+        label: 'Leerrohr',
+        conduitType: 'EN 40',
+        assignedEdges,
+      }),
+    ];
+    return plan;
+  };
+
   it('meldet einen Querschnitt ohne Tabellenwert als nicht bewertbar', () => {
     const checks = runPass3(contextOf(withEdge(basePlan(), 'e-fuse-load', { crossSection: 2.7 })));
     const amp1 = byRule(checks, 'AMP-001-ib-in-iz');
@@ -452,7 +473,42 @@ describe('lib/verify/ampacity — Datenlücken und Randfälle', () => {
     expect(overload?.autoFixRemedy).not.toContain('mm² erhöhen');
   });
 
-  it('unterscheidet fehlende Kabelzuordnung von einer Zuordnung ins Leere', () => {
+  it('wertet eine doppelte gültige Kabel-ID als UNPROVABLE statt mit der Teilmenge zu rechnen', () => {
+    const result = checkConduitFill(contextOf(conduitPlan(['e-fuse-load', 'e-fuse-load'])));
+
+    expect(result.status).toBe('UNPROVABLE');
+    expect(result.events[0]?.message).toContain('1 doppelte');
+    expect(result.events[0]?.calculatedValue).toBeNull();
+  });
+
+  it('wertet eine doppelte veraltete Kabel-ID als ungültig und unverifizierbar', () => {
+    const result = checkConduitFill(contextOf(conduitPlan(['deleted-edge', 'deleted-edge'])));
+
+    expect(result.status).toBe('UNPROVABLE');
+    expect(result.events[0]?.message).toContain('1 doppelte');
+    expect(result.events[0]?.message).toContain('keine vorhandene Kante');
+  });
+
+  it('wertet eine Mischung aus gültiger, doppelter und veralteter ID vollständig als UNPROVABLE', () => {
+    const result = checkConduitFill(contextOf(conduitPlan(['e-fuse-load', 'e-fuse-load', 'deleted-edge'])));
+
+    expect(result.status).toBe('UNPROVABLE');
+    expect(result.events[0]?.message).toContain('1 doppelte');
+    expect(result.events[0]?.message).toContain('1 eindeutige ID');
+    expect(result.events[0]?.calculatedValue).toBeNull();
+  });
+
+  it('wertet leere und ungültige Zuordnungseinträge als UNPROVABLE', () => {
+    const empty = checkConduitFill(contextOf(conduitPlan([])));
+    const invalid = checkConduitFill(contextOf(conduitPlan([null, ''])));
+
+    expect(empty.status).toBe('UNPROVABLE');
+    expect(empty.events[0]?.message).toContain('keine Kabelzuordnung');
+    expect(invalid.status).toBe('UNPROVABLE');
+    expect(invalid.events[0]?.message).toContain('2 doppelte oder leere/ungültige');
+  });
+
+  it('meldet fehlende, leere und teilweise nicht auflösbare Kabelzuordnungen als UNPROVABLE', () => {
     const withoutAssignment = basePlan();
     withoutAssignment.nodes = [
       ...withoutAssignment.nodes,
@@ -461,6 +517,19 @@ describe('lib/verify/ampacity — Datenlücken und Randfälle', () => {
     const missing = checkConduitFill(contextOf(withoutAssignment));
     expect(missing.status).toBe('UNPROVABLE');
     expect(missing.events[0]?.message).toContain('keine Kabelzuordnung');
+
+    const empty = basePlan();
+    empty.nodes = [
+      ...empty.nodes,
+      fixtureNode('k-empty', 'conduit', {
+        label: 'Leerrohr',
+        conduitType: 'EN 40',
+        assignedEdges: [],
+      }),
+    ];
+    const emptyResult = checkConduitFill(contextOf(empty));
+    expect(emptyResult.status).toBe('UNPROVABLE');
+    expect(emptyResult.events[0]?.message).toContain('keine Kabelzuordnung');
 
     const ghost = basePlan();
     ghost.nodes = [
@@ -471,9 +540,20 @@ describe('lib/verify/ampacity — Datenlücken und Randfälle', () => {
         assignedEdges: ['gibt-es-nicht', 'e-fuse-load'],
       }),
     ];
-    const ignored = checkConduitFill(contextOf(ghost));
-    expect(ignored.status).toBe('PASS');
-    expect(ignored.evaluatedEntities).toBe(1);
+    const unresolved = checkConduitFill(contextOf(ghost));
+    expect(unresolved.status).toBe('UNPROVABLE');
+    expect(unresolved.events[0]?.message).toContain('1 Kabelzuordnung');
+
+    const allGhost = basePlan();
+    allGhost.nodes = [
+      ...allGhost.nodes,
+      fixtureNode('k3', 'conduit', {
+        label: 'Leerrohr',
+        conduitType: 'EN 40',
+        assignedEdges: ['gibt-es-nicht'],
+      }),
+    ];
+    expect(checkConduitFill(contextOf(allGhost)).status).toBe('UNPROVABLE');
   });
 
   it('entscheidet Selektivität über die Schmelzintegrale, wenn beide Seiten Daten liefern', () => {
@@ -737,10 +817,13 @@ describe('lib/verify/ampacity — conduitFillOutcome (gemeinsame Quelle für Reg
     expect(outcome.recommendedType).toBe('EN 25');
   });
 
-  it('verweigert die Zahl bei unbekanntem Typ und fehlendem Querschnitt', () => {
+  it('verweigert die Zahl bei unbekanntem Typ, fehlendem Assignment und unbekanntem Querschnitt', () => {
     expect(conduitFillOutcome('M20', [4])).toEqual({ kind: 'unknown-type' });
     expect(conduitFillOutcome(null, [4])).toEqual({ kind: 'unknown-type' });
+    expect(conduitFillOutcome('EN 20', [])).toEqual({ kind: 'missing-assignment' });
     expect(conduitFillOutcome('EN 20', [4, null, 2.5])).toEqual({ kind: 'missing-cross-section', index: 1 });
     expect(conduitFillOutcome('EN 20', [Number.NaN])).toEqual({ kind: 'missing-cross-section', index: 0 });
+    expect(conduitFillOutcome('EN 20', [121])).toEqual({ kind: 'unknown-cross-section', index: 0 });
+    expect(conduitFillOutcome('EN 20', [4], 1)).toEqual({ kind: 'unresolved-assignment', count: 1 });
   });
 });

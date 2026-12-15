@@ -1,6 +1,8 @@
-# Routing-Diagnostik: Abschlussbericht Phase 1-9
+# Routing-Diagnostik: historischer Abschlussbericht Phase 1–9
 
-## 📋 Executive Summary
+> **Historischer Statushinweis (2026-12-14):** Dieser Bericht dokumentiert die frühere Diagnostik-Implementierung, nicht den heutigen CI-Nachweis. Die damaligen `scripts/ci/*diagnostic*`-Generatoren erzeugten synthetische/platzhalterhafte Exporte und wurden entfernt. Der aktive, echte Routing-Nachweis ist `.github/workflows/routing-diagnostic.yml` (Routing-Audit, Regression-Fixtures, Prozessdeterminismus und PR-only Oracle-/Property-/Browser-Prüfungen). Aussagen in den folgenden Phasenabschnitten über Golden-Master-CI und automatische Updates sind historische Aussagen.
+
+## 📋 Historischer Überblick
 
 Das 5-State-Diagnostik-System wurde in 9 Phasen von "sehr gut" zu "perfekt" gebracht. Die Implementierung umfasst:
 

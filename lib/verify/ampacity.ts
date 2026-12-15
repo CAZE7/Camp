@@ -38,6 +38,7 @@ import { bankShortCircuitCurrentA, shortCircuitAtFuseA } from '../shortCircuit';
 import type { Node } from '../domain/graph';
 import { mm2 } from '../units';
 import {
+  VDE_CABLE_OUTER_DIAMETERS,
   VDE_CONDUIT_INNER_DIAMETERS,
   VDE_MAX_CONDUIT_FILL_PERCENT,
   calculateConduitFillPercent,
@@ -1112,27 +1113,55 @@ function energySelectivity(
 /**
  * Ergebnis der Füllgrad-Rechnung EINES Leerrohrs.
  *
- * Drei Ausgänge statt einer Zahl: Ein unbekannter Rohrtyp oder ein fehlender
- * Kabelquerschnitt ergibt **keine** Zahl (und vor allem keine 0 %). Dieselbe
+ * Explizite Ausgänge statt einer stillen Ersatz-Zahl: unbekannter Rohrtyp,
+ * leere/verwaiste Zuordnung, fehlender Querschnitt und unbekannter Außendurchmesser
+ * ergeben **keine** Prozentzahl (und vor allem keine 0 %). Dieselbe
  * Funktion speist die Regel AMP-006 und die Anzeige auf der Leerrohr-Karte —
  * damit zeigen Plan und Prüfbericht nie zwei verschiedene Füllgrade.
  */
 export type ConduitFillOutcome =
   | { kind: 'known'; percent: number; overfilled: boolean; recommendedType: string | null }
   | { kind: 'unknown-type' }
-  | { kind: 'missing-cross-section'; index: number };
+  | { kind: 'missing-assignment' }
+  | { kind: 'invalid-assignment'; count: number; unresolvedCount: number }
+  | { kind: 'unresolved-assignment'; count: number }
+  | { kind: 'missing-cross-section'; index: number }
+  | { kind: 'unknown-cross-section'; index: number };
 
 export function conduitFillOutcome(
   rawType: string | null,
-  crossSections: readonly (number | null)[]
+  crossSections: readonly (number | null)[],
+  unresolvedAssignmentCount = 0,
+  invalidAssignmentCount = 0
 ): ConduitFillOutcome {
   if (rawType === null || !Object.prototype.hasOwnProperty.call(VDE_CONDUIT_INNER_DIAMETERS, rawType)) {
     return { kind: 'unknown-type' };
   }
-  const index = crossSections.findIndex((value) => value === null || !Number.isFinite(value));
-  if (index >= 0) return { kind: 'missing-cross-section', index };
+  if (invalidAssignmentCount > 0) {
+    return {
+      kind: 'invalid-assignment',
+      count: invalidAssignmentCount,
+      unresolvedCount: unresolvedAssignmentCount,
+    };
+  }
+  if (unresolvedAssignmentCount > 0) {
+    return { kind: 'unresolved-assignment', count: unresolvedAssignmentCount };
+  }
+  if (crossSections.length === 0) return { kind: 'missing-assignment' };
+
+  const missingIndex = crossSections.findIndex((value) => value === null || !Number.isFinite(value));
+  if (missingIndex >= 0) return { kind: 'missing-cross-section', index: missingIndex };
+
+  const unknownIndex = crossSections.findIndex(
+    (value) => value !== null && !Object.prototype.hasOwnProperty.call(VDE_CABLE_OUTER_DIAMETERS, value)
+  );
+  if (unknownIndex >= 0) return { kind: 'unknown-cross-section', index: unknownIndex };
+
   const sections = crossSections.map((value) => mm2(value as number));
   const percent = calculateConduitFillPercent(rawType, sections);
+  // The runtime check above and this guard make the public calculation's
+  // unknown-data state explicit rather than turning it into a fabricated 0%.
+  if (percent === null) return { kind: 'unknown-cross-section', index: 0 };
   const overfilled = percent > VDE_MAX_CONDUIT_FILL_PERCENT;
   return {
     kind: 'known',
@@ -1157,11 +1186,9 @@ export function checkConduitFill(context: PassContext): CheckResult {
     const label = labelOfNode(context.graph, node.id);
     const data = node.data as Record<string, unknown> | undefined;
     const rawType = typeof data?.conduitType === 'string' ? data.conduitType : null;
-    const assigned = Array.isArray(data?.assignedEdges)
-      ? (data.assignedEdges as unknown[]).filter((entry): entry is string => typeof entry === 'string')
-      : null;
+    const rawAssigned = Array.isArray(data?.assignedEdges) ? (data.assignedEdges as unknown[]) : null;
 
-    if (assigned === null) {
+    if (rawAssigned === null || rawAssigned.length === 0) {
       events.push(
         auditEvent({
           ruleId,
@@ -1175,12 +1202,27 @@ export function checkConduitFill(context: PassContext): CheckResult {
       continue;
     }
 
-    const assignedSorted = [...assigned].sort();
+    const assigned = rawAssigned.filter(
+      (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0
+    );
+    const invalidEntryCount = rawAssigned.length - assigned.length;
+    const uniqueAssigned = [...new Set(assigned)];
+    const duplicateReferenceCount = assigned.length - uniqueAssigned.length;
+    const assignedSorted = uniqueAssigned.sort();
     const assignedCables = assignedSorted
       .map((edgeId) => ({ edgeId, cable: context.graph.cableById.get(edgeId) }))
       .filter((entry): entry is { edgeId: string; cable: CableModel } => entry.cable !== undefined);
+    const unresolvedAssignmentCount = assignedSorted.filter(
+      (edgeId) => !context.graph.cableById.has(edgeId)
+    ).length;
+    const invalidAssignmentCount = invalidEntryCount + duplicateReferenceCount;
     const crossSections = assignedCables.map((entry) => entry.cable.crossSectionMm2);
-    const outcome = conduitFillOutcome(rawType, crossSections);
+    const outcome = conduitFillOutcome(
+      rawType,
+      crossSections,
+      unresolvedAssignmentCount,
+      invalidAssignmentCount
+    );
 
     if (outcome.kind === 'unknown-type') {
       events.push(
@@ -1190,6 +1232,65 @@ export function checkConduitFill(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Leerrohr ${label}: Typ „${rawType ?? '(nicht angegeben)'}“ hat keinen Innendurchmesser in der Tabelle — der Füllgrad ist nicht bestimmbar.`,
           autoFixRemedy: `Leerrohrtyp aus der Tabelle wählen (${Object.keys(VDE_CONDUIT_INNER_DIAMETERS).join(', ')}).`,
+        })
+      );
+      continue;
+    }
+
+    if (outcome.kind === 'missing-assignment') {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Leerrohr ${label}: keine auflösbare Kabelzuordnung — der Füllgrad ist nicht bestimmbar.`,
+          autoFixRemedy: 'Dem Leerrohr mindestens ein vorhandenes elektrisches Kabel zuordnen.',
+        })
+      );
+      continue;
+    }
+
+    if (outcome.kind === 'invalid-assignment') {
+      const staleReferenceText =
+        outcome.unresolvedCount > 0
+          ? ` Zusätzlich verweisen ${outcome.unresolvedCount} eindeutige ID(s) auf keine vorhandene Kante.`
+          : '';
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Leerrohr ${label}: ${outcome.count} doppelte oder leere/ungültige Kabelzuordnung(en).${staleReferenceText} Der Füllgrad ist nicht bestimmbar.`,
+          autoFixRemedy:
+            'Doppelte, leere oder ungültige Zuordnungen bereinigen und veraltete IDs entfernen oder die fehlenden Kabel wiederherstellen.',
+        })
+      );
+      continue;
+    }
+
+    if (outcome.kind === 'unresolved-assignment') {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Leerrohr ${label}: ${outcome.count} Kabelzuordnung(en) verweisen nicht auf ein vorhandenes elektrisches Kabel.`,
+          autoFixRemedy: 'Veraltete Zuordnungen entfernen oder die fehlenden Kabel im Plan wiederherstellen.',
+        })
+      );
+      continue;
+    }
+
+    if (outcome.kind === 'unknown-cross-section') {
+      const unknown = assignedCables[outcome.index]?.edgeId ?? '(unbekannt)';
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Leerrohr ${label}: für Kabel ${unknown} ist kein Außendurchmesser hinterlegt — der Füllgrad ist nicht bestimmbar.`,
+          autoFixRemedy:
+            'Kabelquerschnitt mit einem tabellierten Wert oder einem geprüften Hersteller-Außendurchmesser angeben.',
         })
       );
       continue;

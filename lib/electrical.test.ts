@@ -1,12 +1,16 @@
 import { describe, it, expect } from 'vitest';
+import fc from 'fast-check';
 import {
   DERATE_FACTOR,
   VDE_AMPACITY,
+  VDE_SIZES,
   FUSE_MAP,
   calculateMaxFuse,
+  fuseLimitForInstalledCrossSection,
   maxFuseForDisplay,
   lookupThermalCrossSection,
   calculateCrossSection,
+  assessCableSelection,
   getEdgeDomain,
   getHandleDomain,
   selectFuseSize,
@@ -200,8 +204,175 @@ describe('M11-1: maxFuseForDisplay — Anzeige-Klemmung statt Render-Crash', () 
   it('klemmt Nicht-Normquerschnitte auf die größte Normstufe darunter ein', () => {
     expect(maxFuseForDisplay(2.75)).toBe(calculateMaxFuse(2.5));
     expect(maxFuseForDisplay(95)).toBe(calculateMaxFuse(70)); // Import-Fall
-    expect(maxFuseForDisplay(0.5)).toBe(calculateMaxFuse(1.5)); // unter Minimum
     expect(() => calculateMaxFuse(95)).toThrow(RangeError); // strikt bleibt strikt
+  });
+
+  it('ELE-012: unter 1,5 mm² keine Behauptung mehr (0 statt 1,5-mm²-Zeile)', () => {
+    // Das frühere Klemmen auf die 1,5-mm²-Zeile hätte „Max: 10 A“ für einen
+    // 0,5-mm²-Leiter angezeigt — eine Aussage über ein größeres Kabel, die
+    // die tatsächlich zulässige Grenze überschreiten kann. Unterhalb der
+    // kleinsten Tabellenzeile gibt es keine ehrliche Untergrenze: 0 = Label
+    // bleibt verborgen, die Kante meldet zwingend cross-section-undersized.
+    expect(maxFuseForDisplay(0.5)).toBe(0);
+    expect(maxFuseForDisplay(1)).toBe(0);
+    expect(maxFuseForDisplay(1.49)).toBe(0);
+    expect(maxFuseForDisplay(1.5)).toBe(calculateMaxFuse(1.5)); // Grenze unverändert
+  });
+});
+
+describe('ELE-011: fuseLimitForInstalledCrossSection — zweistufige Sicherungsgrenze', () => {
+  it('liefert für Normquerschnitte die Tabellenzeile (kritisch = konservativ)', () => {
+    for (const cs of [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70]) {
+      expect(fuseLimitForInstalledCrossSection(cs)).toEqual({
+        status: 'modelCapped',
+        maxFuse: FUSE_MAP[cs],
+        conservativeMaxFuse: FUSE_MAP[cs],
+      });
+    }
+  });
+
+  it('rundet Nicht-Norm unterhalb des Modellrands auf die nächstgrößere Normstufe', () => {
+    // 3 mm²: kritische Grenze = Zeile von 4 mm² (20 A), beweisbar = Zeile von 2,5 mm² (16 A)
+    expect(fuseLimitForInstalledCrossSection(3)).toEqual({
+      status: 'modelCapped',
+      maxFuse: 20,
+      conservativeMaxFuse: 16,
+    });
+    // 5.5 mm² → 6 mm² (25 A) / 4 mm² (20 A)
+    expect(fuseLimitForInstalledCrossSection(5.5)).toEqual({
+      status: 'modelCapped',
+      maxFuse: 25,
+      conservativeMaxFuse: 20,
+    });
+  });
+
+  it('führt Nicht-Norm oberhalb des Modellrands zu noModelAbove (kein kritisches Urteil)', () => {
+    // 95 mm²: Modell endet bei 70 mm² — keine Normstufe darüber mit Tabellenzeile.
+    expect(fuseLimitForInstalledCrossSection(95)).toEqual({
+      status: 'noModelAbove',
+      conservativeMaxFuse: 100,
+    });
+    expect(fuseLimitForInstalledCrossSection(240)).toEqual({
+      status: 'noModelAbove',
+      conservativeMaxFuse: 100,
+    });
+  });
+});
+
+describe('ELE-012: Sub-1,5-mm²-Querschnitte und ungültige Eingaben (Safety Review)', () => {
+  it('Grenzwert: 1,5 mm² bleibt Tabellenzeile (modelCapped, byte-identisch wie vor ELE-012)', () => {
+    expect(fuseLimitForInstalledCrossSection(1.5)).toEqual({
+      status: 'modelCapped',
+      maxFuse: 10,
+      conservativeMaxFuse: 10,
+    });
+  });
+
+  it('Grenzwerte: alle Querschnitte unter 1,5 mm² → belowModel (keine Sicherungsaussage)', () => {
+    for (const cs of [0.5, 1, 1.25, 1.49]) {
+      expect(fuseLimitForInstalledCrossSection(cs)).toEqual({
+        status: 'belowModel',
+        maxFuse: 0,
+        conservativeMaxFuse: 0,
+      });
+    }
+  });
+
+  it('Regression: kein stiller Fallback auf die 1,5-mm²-Zeile (nextStandardCrossSection(0,5) = 1,5)', () => {
+    // Die frühere Aufrundung hätte „modelCapped: max. 10 A, beweisbar 10 A“
+    // für einen 0,5-mm²-Leiter ausgegeben — eine Zeilen-Behauptung über ein
+    // größeres Kabel. Die angezeigte Grenze darf die tatsächlich für den
+    // eingegebenen Querschnitt zulässige Grenze nie überschreiten: unter
+    // 1,5 mm² ergeht deshalb KEINE Grenze.
+    for (const cs of [0.5, 1]) {
+      expect(fuseLimitForInstalledCrossSection(cs)).toEqual({
+        status: 'belowModel',
+        maxFuse: 0,
+        conservativeMaxFuse: 0,
+      });
+      expect(maxFuseForDisplay(cs)).toBe(0);
+    }
+  });
+
+  it('ungültige, nicht endliche und negative Eingaben werden explizit behandelt (fail-closed RangeError)', () => {
+    for (const bad of [0, -1, -100, NaN, Infinity, -Infinity]) {
+      expect(() => fuseLimitForInstalledCrossSection(bad)).toThrow(RangeError);
+    }
+  });
+
+  it('maxFuseForDisplay: 0 unterhalb der kleinsten Zeile, ab 1,5 mm² unverändert (byte-stabil)', () => {
+    expect(maxFuseForDisplay(0.5)).toBe(0);
+    expect(maxFuseForDisplay(1)).toBe(0);
+    expect(maxFuseForDisplay(NaN)).toBe(0);
+    expect(maxFuseForDisplay(1.5)).toBe(FUSE_MAP[1.5]);
+    expect(maxFuseForDisplay(2)).toBe(FUSE_MAP[1.5]); // geklemmt auf 1,5 mm² (unchanged)
+    expect(maxFuseForDisplay(2.5)).toBe(FUSE_MAP[2.5]);
+    expect(maxFuseForDisplay(95)).toBe(FUSE_MAP[70]);
+  });
+
+  it('assessCableSelection: gespeicherte Sub-1,5-Werte werden als VERBAUT bewertet (nicht aufgerundet)', () => {
+    for (const cs of [0.5, 1]) {
+      const sel = assessCableSelection(15, 2, cs);
+      expect(sel.installedCrossSection).toBe(cs);
+      expect(sel.crossSectionIsStored).toBe(true);
+      // Empfehlung liegt nie unter 1,5 mm² → sub-1,5 ist immer unterdimensioniert
+      expect(sel.undersized).toBe(true);
+    }
+  });
+
+  it('assessCableSelection: gespeicherte 0/negativer/NaN-Wert ist Vertragsbruch (RangeError), kein stiller Rückfall', () => {
+    for (const bad of [0, -3, NaN]) {
+      expect(() => assessCableSelection(15, 2, bad)).toThrow(RangeError);
+    }
+    // `undefined` bleibt legitim: kein Speicherwert → Empfehlung
+    const sel = assessCableSelection(15, 2, undefined);
+    expect(sel.crossSectionIsStored).toBe(false);
+    expect(sel.installedCrossSection).toBe(sel.recommendedCrossSection);
+  });
+
+  it('Property: die angezeigte Grenze ist für jeden endlichen Querschnitt > 0 vollständig charakterisiert', () => {
+    fc.assert(
+      fc.property(fc.double({ min: 0.01, max: 500, noNaN: true }), (cs) => {
+        const limit = fuseLimitForInstalledCrossSection(cs);
+        if (cs < 1.5) {
+          // Unterhalb der kleinsten Tabellenzeile: keine Aussage — die
+          // angezeigte Grenze übersteigt die zulässige Grenze nicht, weil
+          // gar keine ergeht (Anforderung der Safety Review).
+          expect(limit).toEqual({ status: 'belowModel', maxFuse: 0, conservativeMaxFuse: 0 });
+          expect(maxFuseForDisplay(cs)).toBe(0);
+          return;
+        }
+        if (cs <= 70) {
+          // 1,5 ≤ cs ≤ 70: immer entscheidbar (eigene Zeile oder aufrundende
+          // Normstufe) — Status ist die Urteilsgrundlage, echte Narrowing:
+          if (limit.status !== 'modelCapped') {
+            throw new Error(`cs=${cs}: unerwarteter Status ${limit.status}`);
+          }
+          const ownRow = FUSE_MAP[cs];
+          if (ownRow !== undefined) {
+            // Normquerschnitt: eigene Zeile (byte-identisch)
+            expect(limit.maxFuse).toBe(ownRow);
+            expect(limit.conservativeMaxFuse).toBe(ownRow);
+          } else {
+            // Nicht-Norm: kritische Grenze = Zeile der aufrundenden Normstufe
+            const ceiling = VDE_SIZES.find((size) => size > cs);
+            expect(ceiling).toBeDefined();
+            expect(limit.maxFuse).toBe(ceiling !== undefined ? FUSE_MAP[ceiling] : undefined);
+          }
+          // Konservativer Wert (Klemm-Untergrenze) ist nie über der kritischen Grenze
+          expect(limit.conservativeMaxFuse).toBeLessThanOrEqual(limit.maxFuse);
+          // Anzeigewert nie über der Zeile der nächstgrößeren Normstufe
+          const nextRow = VDE_SIZES.find((size) => size >= cs);
+          if (nextRow === undefined || FUSE_MAP[nextRow] === undefined) {
+            throw new Error(`cs=${cs}: Normreihe unvollständig — Test-Voraussetzung verletzt`);
+          }
+          expect(maxFuseForDisplay(cs)).toBeLessThanOrEqual(FUSE_MAP[nextRow]);
+          return;
+        }
+        expect(limit).toEqual({ status: 'noModelAbove', conservativeMaxFuse: FUSE_MAP[70] });
+      }),
+      { numRuns: 500 }
+    );
   });
 });
 

@@ -30,7 +30,11 @@ export function resolveChatEndpoint(
   nodeEnv: string | undefined
 ): string | null {
   const trimmed = configured?.trim();
-  if (trimmed) return trimmed;
+  if (trimmed) {
+    // The static app supports only a same-origin reverse proxy. Do not send
+    // chat history directly to an arbitrary cross-origin URL.
+    return trimmed.startsWith('/') && !trimmed.startsWith('//') ? trimmed : null;
+  }
   return nodeEnv === 'development' ? '/api/chat' : null;
 }
 

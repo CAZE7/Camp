@@ -1,7 +1,8 @@
 /*
- * Chat-Endpunkt (Development-Server, ADR 0021): Läuft im Static Export
- * (`output: 'export'`) nicht — die App verweist ihn über
- * NEXT_PUBLIC_CHAT_API_URL auf einen externen Serverless-Endpoint.
+ * Chat-Endpunkt (Development-Server oder separates Node-Backend, ADR 0021):
+ * Läuft im Static Export (`output: 'export'`) nicht. Für die statische App ist
+ * ein Same-Origin-Reverse-Proxy erforderlich; direkte Cross-Origin-Endpunkte
+ * werden vom Client nicht unterstützt.
  *
  * Typisierung (FOLLOW-UP aus dem Altbestand, 2026-10-02 erledigt):
  * Client-Nachrichten kommen als `unknown` herein und werden in
@@ -9,6 +10,7 @@
  * `Message`-Typ. Datenbankzeilen werden an der Kante in benannte Row-Typen
  * überführt — keine `any`-Flucht mehr (AGENTS.md M6-1).
  */
+import { createHmac, timingSafeEqual as cryptoTimingSafeEqual } from 'node:crypto';
 import { createOpenAI } from '@ai-sdk/openai';
 import { streamText, embed, convertToModelMessages } from 'ai';
 import type { UIMessage } from 'ai';
@@ -51,20 +53,12 @@ const openai = createOpenAI({
 export const maxDuration = 30;
 
 // ---------------------------------------------------------------------------
-// EINFACHE, SPEICHERLOSE RATENBEGRENZUNG (pro Prozess / Edge-Instance)
-// Reicht, um einen öffentlichen Endpunkt vor Missbrauch zu schützen. Bei
-// mehreren Replikas sollte der Map-State in Redis/Upstash ausgelagert werden.
+// Prozesslokale Zusatzbremse, KEIN Ersatz für ein ingress-weites Limit:
+// mehrere Instanzen teilen diesen Zustand nicht. Produktionsbetrieb braucht
+// zusätzlich ein gemeinsames Limit am vertrauenswürdigen Reverse-Proxy.
 // ---------------------------------------------------------------------------
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 10;
-/**
- * S3/S4 (AUDIT): Die Map hing vorher unbegrenzt am Prozess — jeder erfundene
- * `X-Forwarded-For`-Wert legte einen neuen Eintrag an (Speicher-Erschöpfung
- * ohne jede Anfrage-Grenze; die Grenze greift pro Schlüssel, nicht global).
- * Zwei Änderungen: harte Obergrenze mit Prune abgelaufener Einträge und ein
- * globales Zählerfenster, damit ein Angreifer mit rotierenden Schlüsseln die
- * Gesamtlast nicht beliebig hochtreiben kann.
- */
 const RATE_LIMIT_MAX_KEYS = 2_000;
 const RATE_LIMIT_GLOBAL_MAX = 120;
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
@@ -83,35 +77,57 @@ function pruneRateLimitMap(now: number): void {
   }
 }
 
-function getClientIp(req: Request): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0]?.trim() ?? 'anonymous';
-  return req.headers.get('x-real-ip') || 'anonymous';
+/**
+ * Uses a client IP only when a trusted same-origin proxy signs it. Raw
+ * X-Forwarded-For/X-Real-IP headers are client-controlled on direct access.
+ * The proxy must overwrite these application headers and keep the HMAC key
+ * server-side; without that contract every request shares the anonymous bucket.
+ */
+function getClientIp(req: Request): string | null {
+  const secret = process.env.CHAT_PROXY_IP_SECRET;
+  if (!secret) return 'anonymous';
+
+  const ip = req.headers.get('x-chat-client-ip') ?? '';
+  const signature = req.headers.get('x-chat-client-ip-signature') ?? '';
+  if (!ip || !/^[a-f0-9]{64}$/i.test(signature)) return null;
+
+  const expected = createHmac('sha256', secret).update(ip).digest();
+  const provided = Buffer.from(signature, 'hex');
+  return provided.length === expected.length && cryptoTimingSafeEqual(provided, expected) ? ip : null;
 }
 
-function checkRateLimit(req: Request): { allowed: boolean; retryAfter: number } {
+function checkRateLimit(
+  req: Request,
+  ip = getClientIp(req) ?? 'anonymous'
+): { allowed: boolean; retryAfter: number } {
   // Rate-Limiting wird in der Test-Umgebung deaktiviert, damit deterministische
   // Integrationstests nicht durch den gemeinsamen In-Memory-Zähler blockieren.
   if (process.env.NODE_ENV === 'test') {
     return { allowed: true, retryAfter: 0 };
   }
-  const ip = getClientIp(req);
   const now = Date.now();
   if (globalWindow.resetAt < now) globalWindow = { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS };
-  globalWindow.count += 1;
-  if (globalWindow.count > RATE_LIMIT_GLOBAL_MAX) {
-    return { allowed: false, retryAfter: Math.ceil((globalWindow.resetAt - now) / 1000) };
-  }
   pruneRateLimitMap(now);
+
+  // Check the authenticated per-IP bucket first. A client already over its
+  // individual allowance must not drain the shared budget for other clients.
   const existing = rateLimitMap.get(ip);
-  if (!existing || existing.resetAt < now) {
-    rateLimitMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return { allowed: true, retryAfter: 0 };
-  }
-  if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
+  if (existing && existing.resetAt >= now && existing.count >= RATE_LIMIT_MAX_REQUESTS) {
     return { allowed: false, retryAfter: Math.ceil((existing.resetAt - now) / 1000) };
   }
-  existing.count += 1;
+
+  // Count every request that passes the per-IP check before parsing its body:
+  // this also bounds floods of malformed payloads from many distinct clients.
+  if (globalWindow.count >= RATE_LIMIT_GLOBAL_MAX) {
+    return { allowed: false, retryAfter: Math.ceil((globalWindow.resetAt - now) / 1000) };
+  }
+
+  if (!existing || existing.resetAt < now) {
+    rateLimitMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+  } else {
+    existing.count += 1;
+  }
+  globalWindow.count += 1;
   return { allowed: true, retryAfter: 0 };
 }
 
@@ -123,15 +139,14 @@ function checkRateLimit(req: Request): { allowed: boolean; retryAfter: number } 
  * Besucher im Quelltext lesen kann (und das in einer statisch gehosteten
  * Variante zwangsläufig öffentlich ist).
  *
- * Jetzt gilt: Entweder ist ein serverseitiges `CHAT_SHARED_SECRET` gesetzt und
- * muss als `x-chat-token` mitkommen — oder die Anfrage kommt nachweislich von
- * der eigenen Seite (produktionsseitig same-origin). Ist beides nicht erfüllt,
- * wird abgelehnt; es gibt keinen offenen Zweig mehr.
+ * Production verlangt ausnahmslos ein serverseitiges `CHAT_SHARED_SECRET`,
+ * das der vertrauenswürdige Same-Origin-Proxy als `x-chat-token` ergänzt.
+ * Origin/Host-Header sind keine Authentifizierung und ersetzen das Secret nie.
  */
 function unauthorized(reason: string): Response {
   return new Response(JSON.stringify({ error: 'Unauthorized', reason }), {
     status: 401,
-    headers: { 'Content-Type': 'application/json' },
+    headers: applySecurityHeaders(new Headers({ 'Content-Type': 'application/json' })),
   });
 }
 
@@ -145,25 +160,14 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 function assertAuthorized(req: Request): Response | null {
   const expected = process.env.CHAT_SHARED_SECRET;
-  if (expected && expected.length > 0) {
-    const provided = req.headers.get('x-chat-token') ?? '';
-    return timingSafeEqual(provided, expected) ? null : unauthorized('invalid-token');
+  if (!expected) {
+    // Production is never authorized by Origin/Host alone. Same-origin routing
+    // is not authentication; the trusted proxy must inject the server secret.
+    return process.env.NODE_ENV === 'production' ? unauthorized('missing-shared-secret') : null;
   }
-  // Kein Secret konfiguriert: nur eigene Seiten dürfen den Chat nutzen.
-  // In Entwicklung und Test bleibt der direkte Aufruf möglich (dort gibt es
-  // keine fremden Webseiten, die den Endpunkt missbrauchen könnten).
-  if (process.env.NODE_ENV !== 'production') return null;
-  const site = req.headers.get('sec-fetch-site');
-  if (site === 'cross-site') return unauthorized('cross-site');
-  const origin = req.headers.get('origin');
-  const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
-  if (!origin || !host) return unauthorized('missing-origin');
-  try {
-    if (new URL(origin).host !== host) return unauthorized('origin-mismatch');
-  } catch {
-    return unauthorized('invalid-origin');
-  }
-  return null;
+
+  const provided = req.headers.get('x-chat-token') ?? '';
+  return timingSafeEqual(provided, expected) ? null : unauthorized('invalid-token');
 }
 
 function applySecurityHeaders(headers: Headers): Headers {
@@ -172,11 +176,51 @@ function applySecurityHeaders(headers: Headers): Headers {
   return headers;
 }
 
-const badRequest = (error: string): Response =>
+const badRequest = (error: string, status = 400): Response =>
   new Response(JSON.stringify({ error }), {
-    status: 400,
-    headers: { 'Content-Type': 'application/json' },
+    status,
+    headers: applySecurityHeaders(new Headers({ 'Content-Type': 'application/json' })),
   });
+
+const MAX_REQUEST_BODY_BYTES = 256 * 1024;
+
+/** Enforces a byte budget while streaming, before JSON.parse allocates the full payload. */
+async function readJsonBody(req: Request): Promise<{ body: unknown } | { response: Response }> {
+  const declaredLength = Number(req.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_REQUEST_BODY_BYTES) {
+    return { response: badRequest('Request body too large', 413) };
+  }
+
+  if (!req.body) return { response: badRequest('Invalid JSON body') };
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let byteLength = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      byteLength += value.byteLength;
+      if (byteLength > MAX_REQUEST_BODY_BYTES) {
+        await reader.cancel();
+        return { response: badRequest('Request body too large', 413) };
+      }
+      chunks.push(value);
+    }
+
+    const bytes = new Uint8Array(byteLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { body: JSON.parse(new TextDecoder().decode(bytes)) as unknown };
+  } catch {
+    return { response: badRequest('Invalid JSON body') };
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -184,7 +228,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 function validateMessages(messages: unknown[]): Response | null {
   const MAX_MESSAGES = 100;
   const MAX_CONTENT_LENGTH = 10000;
+  const MAX_TOTAL_TEXT_LENGTH = 40000;
   const MAX_PARTS = 10;
+  let totalTextLength = 0;
 
   if (!Array.isArray(messages) || messages.length === 0) {
     return badRequest('messages must be a non-empty array');
@@ -218,8 +264,14 @@ function validateMessages(messages: unknown[]): Response | null {
       return badRequest('Message content must be a string');
     }
 
-    if (typeof msg.content === 'string' && msg.content.length > MAX_CONTENT_LENGTH) {
-      return badRequest(`Message content too long. Maximum is ${MAX_CONTENT_LENGTH} characters`);
+    if (typeof msg.content === 'string') {
+      if (msg.content.length > MAX_CONTENT_LENGTH) {
+        return badRequest(`Message content too long. Maximum is ${MAX_CONTENT_LENGTH} characters`);
+      }
+      totalTextLength += msg.content.length;
+      if (totalTextLength > MAX_TOTAL_TEXT_LENGTH) {
+        return badRequest(`Total text too long. Maximum is ${MAX_TOTAL_TEXT_LENGTH} characters`);
+      }
     }
 
     if (msg.parts !== undefined) {
@@ -235,8 +287,15 @@ function validateMessages(messages: unknown[]): Response | null {
         if (!isRecord(part) || typeof part.type !== 'string' || part.type.length === 0) {
           return badRequest('Invalid message part format');
         }
-        if (part.type === 'text' && typeof part.text === 'string' && part.text.length > MAX_CONTENT_LENGTH) {
-          return badRequest(`Message part text too long. Maximum is ${MAX_CONTENT_LENGTH} characters`);
+        if (part.type === 'text') {
+          if (typeof part.text !== 'string') return badRequest('Text message part must contain a string');
+          if (part.text.length > MAX_CONTENT_LENGTH) {
+            return badRequest(`Message part text too long. Maximum is ${MAX_CONTENT_LENGTH} characters`);
+          }
+          totalTextLength += part.text.length;
+          if (totalTextLength > MAX_TOTAL_TEXT_LENGTH) {
+            return badRequest(`Total text too long. Maximum is ${MAX_TOTAL_TEXT_LENGTH} characters`);
+          }
         }
       }
     }
@@ -386,7 +445,11 @@ export async function POST(req: Request) {
   const authError = assertAuthorized(req);
   if (authError) return authError;
 
-  const rate = checkRateLimit(req);
+  const clientIp = getClientIp(req);
+  if (process.env.CHAT_PROXY_IP_SECRET && clientIp === null) {
+    return unauthorized('invalid-proxy-ip-signature');
+  }
+  const rate = checkRateLimit(req, clientIp ?? 'anonymous');
   if (!rate.allowed) {
     const headers = applySecurityHeaders(new Headers({ 'Retry-After': String(rate.retryAfter) }));
     return new Response(JSON.stringify({ error: 'Too many requests' }), {
@@ -395,16 +458,9 @@ export async function POST(req: Request) {
     });
   }
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    const headers = applySecurityHeaders(new Headers());
-    return new Response(JSON.stringify({ error: 'Invalid JSON body' }), {
-      status: 400,
-      headers,
-    });
-  }
+  const parsedBody = await readJsonBody(req);
+  if ('response' in parsedBody) return parsedBody.response;
+  const body = parsedBody.body;
 
   if (!isRecord(body) || !Array.isArray(body.messages) || body.messages.length === 0) {
     const headers = applySecurityHeaders(new Headers());
