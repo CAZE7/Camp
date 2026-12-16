@@ -231,7 +231,11 @@ begründet neu geschrieben (`--update-snapshots`), niemals stillschweigend.
 
 ```bash
 npm ci                      # niemals npm install im CI-Kontext
-npm run dev                 # Dev-Server auf 0.0.0.0:3000
+npm run dev                 # Dev-Server nur auf 127.0.0.1:3000 (Loopback)
+npm run dev:preview         # exponiert auf 0.0.0.0 für Sandbox/Preview; setzt
+                            # DEV_SERVER_EXPOSED=1 — die Chat-Route verlangt
+                            # dann ohne CHAT_SHARED_SECRET dasselbe Fail-Closed
+                            # wie in Production
 npm run typecheck           # tsc --noEmit (Produktionscode)
 npm run typecheck:tests     # tsc --noEmit inklusive aller Testdateien
 npm test                    # Vitest einmalig

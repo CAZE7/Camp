@@ -39,15 +39,29 @@ export function restoreFirstVisit(): void {
   }
 }
 
-export function hasPlannerStorage(): boolean {
-  if (typeof window === 'undefined') return false;
+/**
+ * Zustand des Planer-Speichers — DREI Werte, weil ein Lesefehler nicht wie
+ * „Speicher leer" behandelt werden darf (Review-Fund2).
+ *
+ * Bei blockiertem/gesperrtem Storage scheitert `getItem` (SecurityError,
+ * Privatmodus, Sandbox). Die Inhalte sind dann **unbekannt**, nicht
+ * nachweisbar gelöscht. Die alte `hasPlannerStorage(): boolean` lieferte im
+ * Fehlerfall `false` — und der Aufrufer behandelte das als Leerstand und
+ * löschte IndexedDB, Caches und Service Worker der Origin (sowie bei
+ * `seen = true` sogar den offenen Plan). Nur `'empty'` ist ein bewiesener
+ * Leerstand und darf Aufräum-/Wiederherstellungs-Aktionen auslösen.
+ */
+export type PlannerStorageState = 'present' | 'empty' | 'error';
+
+export function plannerStorageState(): PlannerStorageState {
+  if (typeof window === 'undefined') return 'error';
   try {
-    return (
-      window.localStorage.getItem(PLANNER_STORAGE_KEY) !== null ||
+    return window.localStorage.getItem(PLANNER_STORAGE_KEY) !== null ||
       window.localStorage.getItem(LEGACY_PLANNER_STORAGE_KEY) !== null
-    );
+      ? 'present'
+      : 'empty';
   } catch {
-    return false;
+    return 'error';
   }
 }
 

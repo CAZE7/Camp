@@ -163,7 +163,19 @@ function assertAuthorized(req: Request): Response | null {
   if (!expected) {
     // Production is never authorized by Origin/Host alone. Same-origin routing
     // is not authentication; the trusted proxy must inject the server secret.
-    return process.env.NODE_ENV === 'production' ? unauthorized('missing-shared-secret') : null;
+    if (process.env.NODE_ENV === 'production') return unauthorized('missing-shared-secret');
+    // Review-Fund5: Der normale Dev-Server lauscht nur auf 127.0.0.1
+    // (`npm run dev`) — Loopback-Betrieb bleibt ohne Secret komfortabel
+    // offen. Wird der Dev-Server bewusst exponiert (`npm run dev:preview`
+    // bindet 0.0.0.0 und setzt DEV_SERVER_EXPOSED=1), greift hier dieselbe
+    // Fail-Closed-Regel wie in Production: ohne Secret darf niemand, der den
+    // Server über das Netz erreicht, den OPENAI_API_KEY über /api/chat
+    // verbrennen. Das Flag lebt in der Server-Environment und ist vom Client
+    // nicht umschaltbar; ein Host-Header wäre es (nicht verlässlich).
+    if (process.env.DEV_SERVER_EXPOSED === '1') {
+      return unauthorized('dev-server-exposed-missing-shared-secret');
+    }
+    return null;
   }
 
   const provided = req.headers.get('x-chat-token') ?? '';

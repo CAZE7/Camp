@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PlannerInner from './PlannerInner';
 
 vi.mock('next/navigation', () => ({
@@ -449,5 +449,92 @@ describe('PlannerInner — responsives Layout', () => {
 
     focusSpy.mockRestore();
     search.remove();
+  });
+});
+
+/**
+ * Review-Fund2: Die Wache beim Mount löscht IndexedDB, Caches und Service
+ * Worker der Origin nur bei **nachweisbar leerem** Speicher. Scheitert das
+ * Lesen (blockiert/gesperrt), ist der Inhalt unbekannt — dann wird nichts
+ * gelöscht und nichts zurückgesetzt.
+ */
+describe('PlannerInner — Speicherwache und Hilfsspeicher (Review-Fund2)', () => {
+  type AuxFakes = {
+    cachesKeys: ReturnType<typeof vi.fn>;
+    databases: ReturnType<typeof vi.fn>;
+    getRegistrations: ReturnType<typeof vi.fn>;
+  };
+
+  const installAuxFakes = (): AuxFakes => {
+    const cachesKeys = vi.fn().mockResolvedValue(['plans-cache']);
+    const cachesDelete = vi.fn().mockResolvedValue(true);
+    const databases = vi.fn().mockResolvedValue([{ name: 'plans-db' }]);
+    const deleteDatabase = vi.fn().mockImplementation(() => {
+      const request: {
+        onsuccess: (() => void) | null;
+        onerror: (() => void) | null;
+        onblocked: (() => void) | null;
+      } = { onsuccess: null, onerror: null, onblocked: null };
+      queueMicrotask(() => request.onsuccess?.());
+      return request;
+    });
+    const getRegistrations = vi.fn().mockResolvedValue([]);
+
+    Object.defineProperty(window, 'caches', {
+      value: { keys: cachesKeys, delete: cachesDelete },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(window, 'indexedDB', {
+      value: { databases, deleteDatabase },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: { getRegistrations },
+      configurable: true,
+      writable: true,
+    });
+    return { cachesKeys, databases, getRegistrations };
+  };
+
+  const removeAuxFakes = (): void => {
+    Reflect.deleteProperty(window, 'caches');
+    Reflect.deleteProperty(window, 'indexedDB');
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    removeAuxFakes();
+  });
+
+  it('löst das Aufräumen NICHT aus, wenn das Lesen des Speichers fehlschlägt', async () => {
+    const fakes = installAuxFakes();
+    // Lesefehler statt Leerstand: der Inhalt ist unbekannt.
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage blocked');
+    });
+
+    render(<PlannerInner />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(fakes.cachesKeys).not.toHaveBeenCalled();
+    expect(fakes.databases).not.toHaveBeenCalled();
+    expect(fakes.getRegistrations).not.toHaveBeenCalled();
+  });
+
+  it('löst das Aufräumen bei nachweisbar leerem Speicher weiterhin aus', async () => {
+    const fakes = installAuxFakes();
+    // Deterministischer Leerstand — unabhängig von Schreibresten anderer Tests.
+    vi.spyOn(Storage.prototype, 'getItem').mockReturnValue(null);
+
+    render(<PlannerInner />);
+
+    await waitFor(() => expect(fakes.cachesKeys).toHaveBeenCalled());
+    expect(fakes.databases).toHaveBeenCalled();
+    expect(fakes.getRegistrations).toHaveBeenCalled();
   });
 });
