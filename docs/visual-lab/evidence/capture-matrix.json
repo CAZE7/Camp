@@ -1,0 +1,857 @@
+{
+  "browser": "Chromium 153",
+  "viewports": [
+    {
+      "width": 1440,
+      "height": 900,
+      "id": "1440x900"
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "id": "1024x768"
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "id": "768x1024"
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "id": "390x844"
+    }
+  ],
+  "matrix": [
+    {
+      "route": "/visual-lab/a/start/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/ratgeber/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/rechner/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/planer/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/start/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/ratgeber/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/rechner/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/planer/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/start/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/ratgeber/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/rechner/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/planer/",
+      "viewport": "1440x900",
+      "status": 200,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/start/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/ratgeber/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/rechner/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/planer/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/start/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/ratgeber/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/rechner/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/planer/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/start/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/ratgeber/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/rechner/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/planer/",
+      "viewport": "1024x768",
+      "status": 200,
+      "documentWidth": 1024,
+      "bodyWidth": 1024,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/start/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/ratgeber/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/rechner/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/planer/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/start/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/ratgeber/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/rechner/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/planer/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/start/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/ratgeber/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/rechner/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/planer/",
+      "viewport": "768x1024",
+      "status": 200,
+      "documentWidth": 768,
+      "bodyWidth": 768,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/start/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/ratgeber/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/rechner/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/a/planer/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/start/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/ratgeber/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/rechner/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/b/planer/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/start/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/ratgeber/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/rechner/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    },
+    {
+      "route": "/visual-lab/c/planer/",
+      "viewport": "390x844",
+      "status": 200,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "h1Count": 1
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "a-planer-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 127205
+    },
+    {
+      "file": "a-planer-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 168388
+    },
+    {
+      "file": "a-planer-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 71584
+    },
+    {
+      "file": "a-planer-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 126352
+    },
+    {
+      "file": "a-planer-empty-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 142946
+    },
+    {
+      "file": "a-planer-mobile-checks-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 59447
+    },
+    {
+      "file": "a-planer-solar-selected-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 166827
+    },
+    {
+      "file": "a-planer-warning-open-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 179865
+    },
+    {
+      "file": "a-ratgeber-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 116943
+    },
+    {
+      "file": "a-ratgeber-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 162247
+    },
+    {
+      "file": "a-ratgeber-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 82491
+    },
+    {
+      "file": "a-ratgeber-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 154325
+    },
+    {
+      "file": "a-ratgeber-fullpage.jpg",
+      "width": 1440,
+      "height": 4531,
+      "bytes": 648562
+    },
+    {
+      "file": "a-rechner-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 120137
+    },
+    {
+      "file": "a-rechner-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 145447
+    },
+    {
+      "file": "a-rechner-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 72169
+    },
+    {
+      "file": "a-rechner-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 132925
+    },
+    {
+      "file": "a-rechner-empty-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 124482
+    },
+    {
+      "file": "a-rechner-invalid-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 133497
+    },
+    {
+      "file": "a-rechner-model-dialog-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 126570
+    },
+    {
+      "file": "a-start-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 112461
+    },
+    {
+      "file": "a-start-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 152769
+    },
+    {
+      "file": "a-start-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 72938
+    },
+    {
+      "file": "a-start-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 121701
+    },
+    {
+      "file": "b-planer-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 130182
+    },
+    {
+      "file": "b-planer-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 174336
+    },
+    {
+      "file": "b-planer-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 71574
+    },
+    {
+      "file": "b-planer-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 126935
+    },
+    {
+      "file": "b-planer-empty-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 149018
+    },
+    {
+      "file": "b-planer-mobile-checks-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 59789
+    },
+    {
+      "file": "b-planer-solar-selected-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 173144
+    },
+    {
+      "file": "b-planer-warning-open-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 183556
+    },
+    {
+      "file": "b-ratgeber-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 125362
+    },
+    {
+      "file": "b-ratgeber-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 180016
+    },
+    {
+      "file": "b-ratgeber-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 83834
+    },
+    {
+      "file": "b-ratgeber-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 156638
+    },
+    {
+      "file": "b-ratgeber-fullpage.jpg",
+      "width": 1440,
+      "height": 4501,
+      "bytes": 669045
+    },
+    {
+      "file": "b-rechner-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 113591
+    },
+    {
+      "file": "b-rechner-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 158294
+    },
+    {
+      "file": "b-rechner-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 72929
+    },
+    {
+      "file": "b-rechner-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 127258
+    },
+    {
+      "file": "b-rechner-empty-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 137869
+    },
+    {
+      "file": "b-rechner-invalid-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 136354
+    },
+    {
+      "file": "b-rechner-model-dialog-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 119711
+    },
+    {
+      "file": "b-start-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 118122
+    },
+    {
+      "file": "b-start-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 146837
+    },
+    {
+      "file": "b-start-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 73203
+    },
+    {
+      "file": "b-start-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 118365
+    },
+    {
+      "file": "c-planer-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 125443
+    },
+    {
+      "file": "c-planer-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 165923
+    },
+    {
+      "file": "c-planer-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 67162
+    },
+    {
+      "file": "c-planer-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 125643
+    },
+    {
+      "file": "c-planer-empty-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 140122
+    },
+    {
+      "file": "c-planer-mobile-checks-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 57162
+    },
+    {
+      "file": "c-planer-solar-selected-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 164009
+    },
+    {
+      "file": "c-planer-warning-open-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 175452
+    },
+    {
+      "file": "c-ratgeber-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 116974
+    },
+    {
+      "file": "c-ratgeber-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 162672
+    },
+    {
+      "file": "c-ratgeber-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 81909
+    },
+    {
+      "file": "c-ratgeber-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 156065
+    },
+    {
+      "file": "c-ratgeber-fullpage.jpg",
+      "width": 1440,
+      "height": 4577,
+      "bytes": 679623
+    },
+    {
+      "file": "c-rechner-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 118322
+    },
+    {
+      "file": "c-rechner-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 140880
+    },
+    {
+      "file": "c-rechner-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 72982
+    },
+    {
+      "file": "c-rechner-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 129849
+    },
+    {
+      "file": "c-rechner-empty-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 114139
+    },
+    {
+      "file": "c-rechner-invalid-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 129263
+    },
+    {
+      "file": "c-rechner-model-dialog-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 123516
+    },
+    {
+      "file": "c-start-1024x768.jpg",
+      "width": 1024,
+      "height": 768,
+      "bytes": 111630
+    },
+    {
+      "file": "c-start-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 137777
+    },
+    {
+      "file": "c-start-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 70944
+    },
+    {
+      "file": "c-start-768x1024.jpg",
+      "width": 768,
+      "height": 1024,
+      "bytes": 119625
+    },
+    {
+      "file": "overview-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "bytes": 158137
+    },
+    {
+      "file": "overview-390x844.jpg",
+      "width": 390,
+      "height": 844,
+      "bytes": 69596
+    }
+  ]
+}
