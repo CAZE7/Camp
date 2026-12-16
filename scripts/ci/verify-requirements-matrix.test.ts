@@ -96,6 +96,34 @@ describe('verify-requirements-matrix.mjs', () => {
     ).toBe(true);
   });
 
+  it('blockiert das Entfernen einer Klasse-S-Anforderung aus der PR-Baseline', () => {
+    const result = checkMatrix(
+      `${FIXTURES_DIR}/matrix-baseline-deleted.md`,
+      undefined,
+      undefined,
+      `${FIXTURES_DIR}/matrix-valid.md`
+    );
+    expect(
+      result.errors.some((error) => error.includes('Klasse-S-Anforderung aus der PR-Baseline fehlt'))
+    ).toBe(true);
+    expect(result.errors.some((error) => error.includes('CAMP-REQ-100'))).toBe(true);
+  });
+
+  it('blockiert die Umklassifizierung einer bestehenden Klasse-S-Anforderung', () => {
+    const result = checkMatrix(
+      `${FIXTURES_DIR}/matrix-baseline-demoted.md`,
+      undefined,
+      undefined,
+      `${FIXTURES_DIR}/matrix-valid.md`
+    );
+    expect(
+      result.errors.some((error) =>
+        error.includes('Klasse-S-Anforderung wurde in der aktuellen Matrix herabgestuft')
+      )
+    ).toBe(true);
+    expect(result.errors.some((error) => error.includes('CAMP-REQ-100'))).toBe(true);
+  });
+
   it('akzeptiert einen unveränderten Baseline-Status und eine Verbesserung', () => {
     const unchanged = checkMatrix(
       `${FIXTURES_DIR}/matrix-valid.md`,

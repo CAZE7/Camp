@@ -15,7 +15,7 @@
  *   7. Safety-Case-Claim (für Klasse S zwingend, muss im Safety Case existieren)
  *   8. Risk-Register-Eintrag (für Klasse S zwingend, muss im Risk Register existieren)
  *   9. Release-Status (Warnung, nicht blockierend)
- *  10. PR-Baseline (optional): neue oder verschlechterte offene Klasse-S-Status blockieren
+ *  10. PR-Baseline (optional): entfernte/herabgestufte Klasse-S-Anforderungen sowie neue oder verschlechterte offene Status blockieren
  *
  * Bei Verstößen gibt das Skript die betroffenen Zeilen aus und beendet sich
  * mit Exit-Code 1 (CI-Job schlägt fehl). Der optionale Baseline-Vergleich
@@ -238,21 +238,37 @@ function verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath, baselineMatr
     return { errors: [matrixResult.error], warnings: [], classSCount: 0, totalCount: 0 };
   }
   const matrixRows = matrixResult.rows;
-  const baselineStatuses = new Map();
+  const baselineSafetyRequirements = new Map();
   if (baselineMatrixPath) {
     const baselineResult = readTableRows(baselineMatrixPath);
     if (baselineResult.error) {
       errors.push(`PR-Baseline nicht prüfbar: ${baselineResult.error}`);
     } else {
       for (const row of baselineResult.rows) {
-        if (
-          row[0]?.startsWith('CAMP-REQ-') &&
-          row[2]
-            ?.split('/')
-            .map((k) => k.trim())
-            .includes('S')
-        ) {
-          baselineStatuses.set(row[0], extractErgebnisstatus(row[6] || ''));
+        const requirementId = row[0];
+        const classes = (row[2] || '').split('/').map((value) => value.trim());
+        if (requirementId?.startsWith('CAMP-REQ-') && classes.includes('S')) {
+          baselineSafetyRequirements.set(requirementId, extractErgebnisstatus(row[6] || ''));
+        }
+      }
+
+      const currentRequirements = new Map(
+        matrixRows.filter((row) => row[0]?.startsWith('CAMP-REQ-')).map((row) => [row[0], row])
+      );
+      for (const requirementId of baselineSafetyRequirements.keys()) {
+        const currentRow = currentRequirements.get(requirementId);
+        if (!currentRow) {
+          errors.push(
+            `Klasse-S-Anforderung aus der PR-Baseline fehlt in der aktuellen Matrix (${requirementId}). Sicherheitsanforderungen dürfen nicht entfernt werden.`
+          );
+          continue;
+        }
+
+        const currentClasses = (currentRow[2] || '').split('/').map((value) => value.trim());
+        if (!currentClasses.includes('S')) {
+          errors.push(
+            `Klasse-S-Anforderung wurde in der aktuellen Matrix herabgestuft (${requirementId}: S → ${currentRow[2] || 'keine Klasse'}).`
+          );
         }
       }
     }
@@ -327,7 +343,7 @@ function verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath, baselineMatr
       );
     }
 
-    const primareKlasse = klassenTeile[0];
+    const istKlasseS = klassenTeile.includes('S');
 
     // --- Prüfung 3: Fachliche Grundlage -------------------------------
     if (isEmptyOrDash(grundlage)) {
@@ -374,8 +390,8 @@ function verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath, baselineMatr
     // Im PR darf eine Klasse-S-Anforderung nicht neu offen oder schlechter
     // bewertet werden. Bereits offene Baseline-Einträge bleiben sichtbar und
     // müssen separat im Safety-/Release-Prozess entschieden werden.
-    if (baselineMatrixPath && primareKlasse === 'S' && ['Teilweise', 'Offen'].includes(ergebnisStatus)) {
-      const previousStatus = baselineStatuses.get(reqId);
+    if (baselineMatrixPath && istKlasseS && ['Teilweise', 'Offen'].includes(ergebnisStatus)) {
+      const previousStatus = baselineSafetyRequirements.get(reqId);
       const rank = (status) => ({ Offen: 0, Teilweise: 1, Erfüllt: 2, 'Nicht zutreffend': 2 })[status] ?? -1;
       if (previousStatus === undefined || rank(ergebnisStatus) < rank(previousStatus)) {
         errors.push(
@@ -390,7 +406,7 @@ function verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath, baselineMatr
     }
 
     // --- Prüfung 8+9: Klasse-S-Anforderungen benötigen Claim + Risk (M-4) --
-    if (primareKlasse === 'S') {
+    if (istKlasseS) {
       classSCount++;
 
       // Claim prüfen
