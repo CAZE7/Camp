@@ -378,8 +378,9 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
         'Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit.',
     },
     {
-      label: 'ISO 13297:2020 § 8.1',
-      detail: 'Schutzorgan unmittelbar am Quellpunkt — im Modell 0,2 m ab dem Batteriepol.',
+      label: 'ISO 13297:2020 Clause 12.1',
+      detail:
+        'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.',
     },
     {
       label: 'DIN VDE 0100-721',

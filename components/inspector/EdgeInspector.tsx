@@ -307,7 +307,8 @@ export function EdgeInspector({
               />
               <p className="mt-1 text-xs text-muted-foreground">
                 Die Hauptsicherung soll möglichst direkt am Batteriepol sitzen — ungeschützte Strecke ≤ 0,2 m
-                (ISO 13297:2020 §8.1 = 200 mm, früher ISO 10133:2000; ABYC E-11: 7 in = 178 mm).
+                (planerinterne Planungsvorgabe; historisch ISO 10133:2000 §8.1 = 200 mm, aktuell ISO
+                13297:2020 Clause 12.1 = 175 mm; ABYC E-11: 7 in = 178 mm).
               </p>
             </div>
           )}

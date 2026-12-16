@@ -4172,3 +4172,47 @@ verbessert. Das Budget wurde **nicht** abgesenkt.
 Routing-Garantien oder Golden Fixtures. Keine neuen Skips, keine abgeschwächten
 Assertions. Nur Chromium geprüft; die 2048-px-Schwelle ist an den gemessenen
 Breiten 1440/1920/2048 nachgewiesen, nicht auf Realgeräten.
+
+---
+
+## 2026-12-15 — Release-kritische Nachbesserungen (PR aus `arena/6bfde06b-camp`)
+
+1. **Spannungsfall-Rechner:** `voltageDropFor()` liefert bei Erschöpfung der
+   Normreihe `recommendedCrossSectionMm2: null` sowie `exceedsStandardRange`
+   und `voltageDropRequiresBeyondStandard`; die Anzeige nennt „außerhalb der
+   Normreihe“ statt 70 mm² als scheinbar gültige Empfehlung. Strom und Länge
+   werden zusätzlich über `VOLTAGE_DROP_BOUNDS` zur Laufzeit geprüft, weil
+   `DecimalInput` als Textfeld die HTML-`min`/`max`-Attribute nicht erzwingt.
+   Keine Formel, kein Grenzwert und kein Golden Master geändert.
+2. **GA4-Freigabe:** `lib/sitePrivacy.ts` ist die eine maschinenlesbare Stelle
+   für Aufbewahrungsfrist und rechtliche Prüfung. Bis zur Freigabe bleibt GA4
+   in `components/analytics/Analytics.tsx` zur Laufzeit deaktiviert, die
+   Datenschutzseite zeigt einen ehrlichen Nicht-aktiv-Text, und der neue
+   Deploy-Wächter `scripts/ci/verifyPrivacyNotice.ts` stoppt mit
+   `PRIVACY_NOTICE_GATE=block` eine Veröffentlichung. Der offene Wert wird
+   nicht erfunden; er bleibt eine bewusste Operatoraufgabe.
+3. **0,2-m-Sicherungsregel:** `FUSE_MAX_UNPROTECTED_SOURCE`, Kommentare,
+   Verifikationsmatrix und sichtbare SEO-Texte trennen jetzt historische
+   ISO 10133:2000 §8.1 (200 mm, zurückgezogen), aktuelle ISO 13297:2020
+   Clause 12.1 (175 mm, Amd 1:2022), ABYC E-11 (178 mm) und die
+   planerinterne 0,2-m-Vorgabe. `CableEdge.test.tsx` prüft 0,19/0,21 m an
+   beiden Regelpfaden; G4 pinnt zusätzlich Konstante und Quellenzeile.
+   `AMP-003` ist folgerichtig `MODEL_ASSUMPTION` statt `VERIFIED_NORM`.
+4. **Deploy-Gate:** M-13/`ci:verify-routing` hat keinen `pull_request`-Filter
+   mehr und läuft damit auch im `main`-Deploy. Der Workflow-Test verlangt
+   jetzt ausdrücklich ein unbedingtes M-13; `quality.yml` blockiert außerdem
+   `npm audit` ab `high`. Die Spiegel unter `docs/ci/workflows/` bleiben
+   byte-identisch.
+5. **Abhängigkeiten:** `package-lock.json` hebt `undici`, `zod`,
+   `cross-spawn` und `semver` auf bereinigte Versionen; `package.json` pinnt
+   `eslint`/`typescript-eslint` bewusst auf die bisherigen Versionen, damit
+   der Audit-Fix nicht 84 unbetroffene React-Importe anderer Baustellen
+   verändert. `npm audit --audit-level=high` ist grün (0 high/critical);
+   8 moderate Dev-Advisories aus der `minimatch`/ESLint-Kette bleiben als
+   bewusst abgrenzte Triage offen.
+
+**Gegenproben/Gates:** Neue Unit-, UI-, Workflow- und G4-Tests statt
+Abschwächungen; keine Skips, keine angehobenen Budgets, keine neu erfassten
+Golden Fixtures. Lokal geprüft werden Lint, Format, beide Typechecks,
+Coverage-Suite, Build, Audit, Routing-Audit, Golden Master und die
+Workflow-Gates; Ergebnisse stehen im PR.
