@@ -1,0 +1,537 @@
+{
+  "generated": "2026-12-16T21:09:14.615Z",
+  "sheet": "app/design-2/ds2.css",
+  "rows": [
+    {
+      "label": "Wert und Überschrift auf Bedienfläche",
+      "kind": "text",
+      "fg": "--d2-ink",
+      "bg": "--d2-raised",
+      "value": 17.801370426335765,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Wert und Überschrift auf Seitengrund",
+      "kind": "text",
+      "fg": "--d2-ink",
+      "bg": "--d2-canvas",
+      "value": 15.30463649159147,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Wert und Überschrift auf Leiste",
+      "kind": "text",
+      "fg": "--d2-ink",
+      "bg": "--d2-panel",
+      "value": 17.03438327665329,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "UI-Text auf Bedienfläche",
+      "kind": "text",
+      "fg": "--d2-ink-2",
+      "bg": "--d2-raised",
+      "value": 8.04888463179106,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "UI-Text auf Seitengrund",
+      "kind": "text",
+      "fg": "--d2-ink-2",
+      "bg": "--d2-canvas",
+      "value": 6.919987085380576,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "UI-Text auf Leiste",
+      "kind": "text",
+      "fg": "--d2-ink-2",
+      "bg": "--d2-panel",
+      "value": 7.7020916077704245,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Meta und Label auf Bedienfläche",
+      "kind": "text",
+      "fg": "--d2-ink-3",
+      "bg": "--d2-raised",
+      "value": 6.01678134013367,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Meta und Label auf Seitengrund",
+      "kind": "text",
+      "fg": "--d2-ink-3",
+      "bg": "--d2-canvas",
+      "value": 5.172896752033439,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Meta und Label auf Leiste",
+      "kind": "text",
+      "fg": "--d2-ink-3",
+      "bg": "--d2-panel",
+      "value": 5.75754321071951,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Akzenttext (Link) auf Bedienfläche",
+      "kind": "text",
+      "fg": "--d2-oxide",
+      "bg": "--d2-raised",
+      "value": 5.895079774042074,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Akzenttext (Link) auf Seitengrund",
+      "kind": "text",
+      "fg": "--d2-oxide",
+      "bg": "--d2-canvas",
+      "value": 5.068264457727957,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Akzenttext (Link) auf Leiste",
+      "kind": "text",
+      "fg": "--d2-oxide",
+      "bg": "--d2-panel",
+      "value": 5.6410852598694925,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Text auf dem Primärknopf",
+      "kind": "text",
+      "fg": "--d2-oxide-ink",
+      "bg": "--d2-oxide",
+      "value": 5.895079774042074,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Status „in Ordnung“",
+      "kind": "text",
+      "fg": "--d2-ok",
+      "bg": "--d2-raised",
+      "value": 6.419692906967914,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Status auf eigener Tonung",
+      "kind": "text",
+      "fg": "--d2-ok",
+      "bg": "--d2-ok-tint",
+      "value": 5.585050698704568,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Status „Achtung“",
+      "kind": "text",
+      "fg": "--d2-caution",
+      "bg": "--d2-raised",
+      "value": 5.919656085405077,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Status auf eigener Tonung",
+      "kind": "text",
+      "fg": "--d2-caution",
+      "bg": "--d2-caution-tint",
+      "value": 5.257154719236466,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Status „Fehler“",
+      "kind": "text",
+      "fg": "--d2-fault",
+      "bg": "--d2-raised",
+      "value": 6.536488984854359,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Status auf eigener Tonung",
+      "kind": "text",
+      "fg": "--d2-fault",
+      "bg": "--d2-fault-tint",
+      "value": 5.771684279124753,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Ausgewählte Zeile",
+      "kind": "text",
+      "fg": "--d2-ink",
+      "bg": "--d2-selected",
+      "value": 15.045081068956225,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Überflossene Zeile",
+      "kind": "text",
+      "fg": "--d2-ink",
+      "bg": "--d2-hover",
+      "value": 14.741058187534923,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Tabellenkopf",
+      "kind": "text",
+      "fg": "--d2-ink",
+      "bg": "--d2-recess",
+      "value": 14.312850166018677,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Wert auf Blatt",
+      "kind": "text",
+      "fg": "--d2-dc-ink",
+      "bg": "--d2-dc-bg",
+      "value": 15.02217102576234,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Wert auf Bauteilkarte",
+      "kind": "text",
+      "fg": "--d2-dc-ink",
+      "bg": "--d2-dc-panel",
+      "value": 13.57559940933597,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: UI-Text auf Bauteilkarte",
+      "kind": "text",
+      "fg": "--d2-dc-ink-2",
+      "bg": "--d2-dc-panel",
+      "value": 7.689057335515931,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Meta auf Bauteilkarte",
+      "kind": "text",
+      "fg": "--d2-dc-ink-3",
+      "bg": "--d2-dc-panel",
+      "value": 5.444575298877337,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: UI-Text",
+      "kind": "text",
+      "fg": "--d2-dc-ink-2",
+      "bg": "--d2-dc-bg",
+      "value": 8.508378218760553,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Meta",
+      "kind": "text",
+      "fg": "--d2-dc-ink-3",
+      "bg": "--d2-dc-bg",
+      "value": 6.024731493338684,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Akzent",
+      "kind": "text",
+      "fg": "--d2-dc-oxide",
+      "bg": "--d2-dc-bg",
+      "value": 6.8828887778476835,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Wert auf Eingabefeld",
+      "kind": "text",
+      "fg": "--d2-dc-ink",
+      "bg": "--d2-dc-raised",
+      "value": 12.985529382613171,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: UI-Text auf Eingabefeld",
+      "kind": "text",
+      "fg": "--d2-dc-ink-2",
+      "bg": "--d2-dc-raised",
+      "value": 7.354848721175053,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Meta auf Eingabefeld",
+      "kind": "text",
+      "fg": "--d2-dc-ink-3",
+      "bg": "--d2-dc-raised",
+      "value": 5.207924187185467,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Kennung auf Bauteilkarte",
+      "kind": "text",
+      "fg": "--d2-dc-oxide",
+      "bg": "--d2-dc-panel",
+      "value": 6.220095661727587,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Studienrahmen: Beschriftung",
+      "kind": "text",
+      "fg": "--d2-study-ink",
+      "bg": "--d2-study-bg",
+      "value": 13.687403094533328,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Studienrahmen: Navigation",
+      "kind": "text",
+      "fg": "--d2-study-mute",
+      "bg": "--d2-study-bg",
+      "value": 7.752381607239304,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Studienrahmen: Meta",
+      "kind": "text",
+      "fg": "--d2-study-faint",
+      "bg": "--d2-study-bg",
+      "value": 5.489414835195001,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Studienrahmen: Akzent",
+      "kind": "text",
+      "fg": "--d2-study-signal",
+      "bg": "--d2-study-bg",
+      "value": 6.2713221008918865,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Studienrahmen: Freigabeflagge",
+      "kind": "text",
+      "fg": "--d2-study-caution",
+      "bg": "--d2-study-bg",
+      "value": 7.36303461991468,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Bedienkante Feld/Knopf",
+      "kind": "grafik",
+      "fg": "--d2-edge",
+      "bg": "--d2-raised",
+      "value": 6.01678134013367,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Bedienkante auf Seitengrund",
+      "kind": "grafik",
+      "fg": "--d2-edge",
+      "bg": "--d2-canvas",
+      "value": 5.172896752033439,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Bedienkante auf Leiste",
+      "kind": "grafik",
+      "fg": "--d2-edge",
+      "bg": "--d2-panel",
+      "value": 5.75754321071951,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Kante mit Nachdruck",
+      "kind": "grafik",
+      "fg": "--d2-edge-2",
+      "bg": "--d2-raised",
+      "value": 8.04888463179106,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Fokuskante, aktive Werkzeugkante",
+      "kind": "grafik",
+      "fg": "--d2-oxide",
+      "bg": "--d2-raised",
+      "value": 5.895079774042074,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Plusleitung auf Blatt",
+      "kind": "grafik",
+      "fg": "--d2-wire-plus",
+      "bg": "--d2-raised",
+      "value": 5.483428901904601,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Rückleiter auf Blatt",
+      "kind": "grafik",
+      "fg": "--d2-wire-minus",
+      "bg": "--d2-raised",
+      "value": 9.423442249837711,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Wechselstromleitung auf Blatt",
+      "kind": "grafik",
+      "fg": "--d2-wire-ac",
+      "bg": "--d2-raised",
+      "value": 5.168555560022562,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Solarleitung auf Blatt",
+      "kind": "grafik",
+      "fg": "--d2-wire-solar",
+      "bg": "--d2-raised",
+      "value": 4.083564475230118,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Bussignal auf Blatt",
+      "kind": "grafik",
+      "fg": "--d2-wire-can",
+      "bg": "--d2-raised",
+      "value": 6.459221305672677,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Plusleitung",
+      "kind": "grafik",
+      "fg": "--d2-dc-wire-plus",
+      "bg": "--d2-dc-bg",
+      "value": 3.8570072773969892,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Rückleiter",
+      "kind": "grafik",
+      "fg": "--d2-dc-wire-minus",
+      "bg": "--d2-dc-bg",
+      "value": 5.197720088637317,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Wechselstromleitung",
+      "kind": "grafik",
+      "fg": "--d2-dc-wire-ac",
+      "bg": "--d2-dc-bg",
+      "value": 4.277223908267842,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Solarleitung",
+      "kind": "grafik",
+      "fg": "--d2-dc-wire-solar",
+      "bg": "--d2-dc-bg",
+      "value": 6.225877256526236,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Bedienkante",
+      "kind": "grafik",
+      "fg": "--d2-dc-edge",
+      "bg": "--d2-dc-bg",
+      "value": 3.698420045231379,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Rand der Bauteilkarte",
+      "kind": "grafik",
+      "fg": "--d2-dc-edge",
+      "bg": "--d2-dc-panel",
+      "value": 3.342277816929026,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Dunkelblatt: Rand des Eingabefelds",
+      "kind": "grafik",
+      "fg": "--d2-dc-edge",
+      "bg": "--d2-dc-raised",
+      "value": 3.197004087108002,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Statusform „in Ordnung“",
+      "kind": "grafik",
+      "fg": "--d2-ok",
+      "bg": "--d2-raised",
+      "value": 6.419692906967914,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Statusform „Achtung“",
+      "kind": "grafik",
+      "fg": "--d2-caution",
+      "bg": "--d2-raised",
+      "value": 5.919656085405077,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Statusform „Fehler“",
+      "kind": "grafik",
+      "fg": "--d2-fault",
+      "bg": "--d2-raised",
+      "value": 6.536488984854359,
+      "minimum": 3,
+      "ok": true
+    },
+    {
+      "label": "Haarlinie (dekorativ, kein Status)",
+      "kind": "dekorativ",
+      "fg": "--d2-hair",
+      "bg": "--d2-raised",
+      "value": 1.4469938372942344,
+      "minimum": 0,
+      "ok": true
+    }
+  ]
+}
