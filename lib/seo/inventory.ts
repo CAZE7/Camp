@@ -359,8 +359,20 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
   },
 ];
 
-/** Technische Seiten: dreimal dieselbe Fehlerseite, nicht beworben, noindex. */
-export const TECHNICAL_PAGES: readonly string[] = ['/404/', '/_not-found/'];
+/**
+ * Technische und interne Ansichten: Fehlerseiten plus nicht-indexierbare
+ * Prototyp-Routen, die absichtlich nicht Teil des SEO-Inventars sind.
+ */
+const VISUAL_LAB_VARIANTS = ['a', 'b', 'c'] as const;
+const VISUAL_LAB_SCREENS = ['start', 'ratgeber', 'rechner', 'planer'] as const;
+const VISUAL_LAB_PAGES = [
+  '/visual-lab/',
+  ...VISUAL_LAB_VARIANTS.flatMap((variant) =>
+    VISUAL_LAB_SCREENS.map((screen) => `/visual-lab/${variant}/${screen}/`)
+  ),
+];
+
+export const TECHNICAL_PAGES: readonly string[] = ['/404/', '/_not-found/', ...VISUAL_LAB_PAGES];
 
 /** Strukturierte Daten, die jede inhaltsgetriebene Seite trägt. */
 function structuredDataOf(hasFaq: boolean, hasCalculator: boolean): StructuredDataType[] {

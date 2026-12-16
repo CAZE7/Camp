@@ -336,8 +336,10 @@ export function checkPage(
   const headEnd = html.toLowerCase().indexOf('</head>');
   const head = html.slice(0, headEnd === -1 ? html.length : headEnd);
 
-  const titles = [...html.matchAll(/<title\b[^>]*>([\s\S]*?)<\/title>/gi)];
-  const title = titleOf(html);
+  // SVG <title> elements name diagrams inside the body; only the document's
+  // <head> title is a page title for SEO metadata and result lists.
+  const titles = [...head.matchAll(/<title\b[^>]*>([\s\S]*?)<\/title>/gi)];
+  const title = titleOf(head);
   if (titles.length !== 1) add('fehler', 'titel-anzahl', `${titles.length}× <title> (erwartet: genau 1).`);
   if (!title) add('fehler', 'titel', 'Kein <title> im Dokument.');
   else {

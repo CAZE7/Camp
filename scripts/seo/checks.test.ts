@@ -76,6 +76,11 @@ describe('checkPage', () => {
     ).toContain('h1');
   });
 
+  it('zählt SVG-Titel im Seiteninhalt nicht als Dokumenttitel', () => {
+    const html = SAUBERE_SEITE.replace('</main>', '<svg role="img"><title>Schaltbild</title></svg></main>');
+    expect(checkPage('f', html, OPTIONS)).toEqual([]);
+  });
+
   it('erkennt fehlende Vorschaukarten und ein fehlendes Icon', () => {
     const html = SAUBERE_SEITE.replace(/<meta property="og:image"[^>]*\/>/, '').replace(
       /<link rel="icon"[^>]*\/>/,
