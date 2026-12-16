@@ -108,3 +108,97 @@ describe('Stromquelle in der Doku (AUD-010)', () => {
     }
   });
 });
+
+/**
+ * Datenfluss-Doku (Befund 2026-12-16): `SECURITY.md` fasste „Planerdaten bleiben
+ * lokal" und „es werden keine Nutzerdaten übertragen" zu einer Aussage zusammen.
+ * Das ist für den optionalen KI-Chat falsch — dort verlässt der Verlauf das Gerät.
+ * Die Prüfung hält die Trennung fest und prüft sie gegen die zwei Stellen, die
+ * dieselbe Aussage treffen: README §Daten im Browser und ADR 0021.
+ */
+const security = readFileSync(join(REPO_ROOT, 'SECURITY.md'), 'utf8');
+const adr0021 = readFileSync(
+  join(REPO_ROOT, 'docs/adr', '0021-ki-assistent-und-api-route-im-statischen-export.md'),
+  'utf8'
+);
+const envExample = readFileSync(join(REPO_ROOT, '.env.example'), 'utf8');
+
+describe('SECURITY.md — Datenflüsse getrennt, nicht pauschal', () => {
+  it('die Abschnitte zählen lückenlos durch', () => {
+    const headings = [...security.matchAll(/^## (\d+)\./gm)].map((match) => Number(match[1]));
+    expect(headings.length).toBeGreaterThan(3);
+    expect(headings).toEqual(headings.map((_unused, index) => index + 1));
+  });
+
+  it('kein pauschaler Satz „keine Nutzerdaten an einen Server" mehr', () => {
+    // Der Satz war zu weit: er gültig für Pläne, ungültig für Chat-Inhalte.
+    expect(security).not.toContain('Es werden keine Nutzerdaten an einen Server übertragen');
+  });
+
+  it('Planerdaten und Chat werden ausdrücklich unterschieden', () => {
+    expect(security).toMatch(/Zwei Datenflüsse/);
+    expect(security).toContain('localStorage');
+    expect(security).toContain('elektroplaner-planner-v1');
+    expect(security).toContain('NEXT_PUBLIC_CHAT_API_URL');
+    // Der Chat-Datenfluss muss beim Namen genannt werden, nicht als Fußnote.
+    expect(security).toMatch(/Optionaler KI-Chat/);
+    expect(security).toMatch(/OpenAI/);
+    // Und die Datenbank-Aussage ist eine Behauptung über Lesezugriff, kein Schweigen.
+    expect(security).toMatch(/nur gelesen/);
+  });
+
+  it('der geteilte Plan-Link ist als eigener Fluss benannt', () => {
+    // Der URL-Hash verlässt das Gerät bei der Weitergabe — für Bewertungen der
+    // Angriffsfläche ist das ein Unterschied zu „lokal".
+    expect(security).toContain('store/sharePlan.ts');
+    expect(security).toMatch(/URL-Hash/);
+  });
+
+  it('README, ADR 0021 und SECURITY.md beschreiben denselben Aktivierungsstatus', () => {
+    // Drei Dateien, eine Aussage: Pages liefert keinen Chat, Aktivierung ist ein
+    // Proxy-Thema, und ohne sie geht nichts nach draußen.
+    for (const [label, source] of [
+      ['README.md', readme],
+      ['ADR 0021', adr0021],
+      ['SECURITY.md', security],
+    ] as const) {
+      expect(source, `${label} nennt NEXT_PUBLIC_CHAT_API_URL nicht`).toContain('NEXT_PUBLIC_CHAT_API_URL');
+      expect(source, `${label} nennt den Shared-Secret-Zwang nicht`).toContain('CHAT_SHARED_SECRET');
+    }
+    // Querverweis: README und SECURITY zeigen auf die ADR, die ADR nicht auf sich selbst.
+    for (const [label, source] of [
+      ['README.md', readme],
+      ['SECURITY.md', security],
+    ] as const) {
+      expect(source, `${label} verlinkt ADR 0021 nicht`).toContain('0021-ki-assistent-und-api-route');
+    }
+    expect(readme).toMatch(/Planerdaten\*\*?\s*werden nicht an einen Server gesendet/);
+  });
+
+  it('SECURITY.md verweist für Details auf README und ADR statt sie zu duplizieren', () => {
+    expect(security).toContain('README.md#daten-im-browser');
+    expect(security).toMatch(/Datenschutzinformation ist Deployment-Bedingung/);
+  });
+});
+
+describe('.env.example — Vertrauensvertrag der Ingress-Header', () => {
+  it('die Hop-Zahl ist dokumentiert und nicht das „rechte Glied"', () => {
+    expect(envExample).toContain('CHAT_TRUSTED_PROXY_HOPS=');
+    expect(envExample).toMatch(/number of ingress hops/i);
+    // Die alte Regel war der Fehler: bei CDN + Lastverteiler steht rechts die
+    // CDN-Adresse, nicht die der Klientin.
+    expect(envExample).not.toMatch(/the rightmost valid address/i);
+    expect(envExample).toMatch(/from the RIGHT end/);
+  });
+
+  it('die signierte Proxy-IP bleibt als empfohlener Weg genannt', () => {
+    expect(envExample).toMatch(/CHAT_PROXY_IP_SECRET \(recommended/);
+    expect(envExample).toMatch(/only path ADR 0021 assumes/i);
+  });
+
+  it('ADR 0021 kennzeichnet die Header-Freigabe als Rückfall, nicht als Gleichwertigkeit', () => {
+    expect(adr0021).toContain('CHAT_TRUST_PROXY_IP_HEADERS');
+    expect(adr0021).toContain('CHAT_TRUSTED_PROXY_HOPS');
+    expect(adr0021).toMatch(/zurückfallender/i);
+  });
+});

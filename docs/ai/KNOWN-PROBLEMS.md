@@ -1054,6 +1054,28 @@ routeAllCables → checkInvariants`, sechs Referenzpläne, Kartenmaß 192 × 120
   Route. `POST` fängt jetzt und liefert 500 als JSON. Tests:
   `app/api/chat/route.test.ts` (`S3 — Client-Identität …`, `pickForwardedIp …`,
   `S3 — unbehandelte Ausnahmen …`).
+- **Nachgebessert 2026-12-16 (Nachreview zu denselben Befunden):**
+  - Stufe 2 zählte „das rechte Glied von `X-Forwarded-For`". Das ist nur bei genau
+    einem Hop die Klienten-Adresse: bei `Klient → CDN → Lastverteiler → Route` steht
+    rechts die CDN-Adresse, und alle Besucher teilten wieder einen Zähler. Jetzt
+    deklariert der Betreiber seine Kettentiefe (`CHAT_TRUSTED_PROXY_HOPS=n`), und die
+    Klienten-Adresse sitzt n Glieder von rechts; interne Adressen (Loopback, RFC 1918,
+    Link-local, die IPv6-Gegenstücke) werden abgelehnt statt geteilt. Die signierte
+    Proxy-IP bleibt Stufe 1.
+  - Unvollständige Parts (`tool-*` ohne `toolCallId`, `file` ohne `url`, `data-*` ohne
+    Inhalt, unbekannte Typen) liefen durch `validateMessages` und warfen erst im SDK → 500. Sie sind jetzt 400; der Top-Level-Fänger bleibt als Rückversicherung stehen.
+  - `convertToModelMessages` wirft für eine Nutzer-Nachricht ohne `parts` (gemessen am
+    installierten `ai@6`: `TypeError: … reading 'map'`). Das Legacy-Feld `content` wird
+    deshalb vor der Umrechnung in einen Text-Part überführt.
+  - **Bekannt und bewusst nicht geändert:** die Rollen `tool`/`data` bleiben durch die
+    Prüfung (ein bestehender Vertragstest hält sie offen), obwohl das SDK sie nicht
+    abbildet — ein Wurf daraus wird weiterhin zu einem kontrollierten 500. Sie zu
+    sperren wäre eine Vertragsänderung und gehört zur Produktentscheidung in Punkt 1.
+  - `SECURITY.md` trennte die Datenflüsse zu grob („es werden keine Nutzerdaten
+    übertragen"). Jetzt einzeln aufgeführt: Planerdaten (lokal, nie übertragen),
+    geteilter Plan-Link (URL-Hash, nur bei Weitergabe), optionaler Chat (Inhalt geht an
+    das eigene Backend und OpenAI, die Datenbank wird nur gelesen) — abgestimmt auf
+    README §Daten im Browser und ADR 0021.
 - **Offen bleibt die Produktentscheidung (ADR 0021 Punkt 1):** ob `app/api/chat/route.ts`,
   `lib/db.ts` (`pg`-Pool) und `app/api/chat/route.test.ts` (578 gemockte Zeilen) im Baum
   bleiben oder mit einem externen Endpunkt in ein eigenes Deployment wandern.

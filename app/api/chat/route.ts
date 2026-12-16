@@ -6,8 +6,8 @@
  *
  * Typisierung (FOLLOW-UP aus dem Altbestand, 2026-10-02 erledigt):
  * Client-Nachrichten kommen als `unknown` herein und werden in
- * `validateMessages` zur Laufzeit geprüft; erst danach tragen sie den
- * `Message`-Typ. Datenbankzeilen werden an der Kante in benannte Row-Typen
+ * `validateMessages` zur Laufzeit geprüft (Rollen, Längen, Parts inkl. ihrer
+ * Payload-Pflichten); erst danach tragen sie den `Message`-Typ. Datenbankzeilen werden an der Kante in benannte Row-Typen
  * überführt — keine `any`-Flucht mehr (AGENTS.md M6-1).
  */
 import { createHmac, timingSafeEqual as cryptoTimingSafeEqual } from 'node:crypto';
@@ -81,6 +81,16 @@ function pruneRateLimitMap(now: number): void {
 /** Länge der Rate-Limit-Schlüssel nach oben begrenzen (Header sind Nutzereingabe). */
 const MAX_IP_HEADER_LENGTH = 120;
 
+/** Ein Ingress-Hop zwischen Klient und Route — der übliche Fall. */
+const DEFAULT_TRUSTED_PROXY_HOPS = 1;
+/**
+ * Nach oben begrenzt. Tiefer als acht Ebenen baut niemand einen Ingress, und ein
+ * Tippfehler (z. B. `88`) darf nicht still zu „Kette abschneiden" werden.
+ */
+const MAX_TRUSTED_PROXY_HOPS = 8;
+/** Kettenlänge gedeckelt: `X-Forwarded-For` ist Nutzereingabe, solange kein Hop gefiltert wurde. */
+const MAX_FORWARDED_CHAIN_ENTRIES = 32;
+
 /**
  * Identität für das Rate-Limit — **nie** ein still geteilter Bucket.
  *
@@ -94,11 +104,14 @@ const MAX_IP_HEADER_LENGTH = 120;
  * Stufen in dieser Reihenfolge:
  *   1. `CHAT_PROXY_IP_SECRET` — der Proxy signiert `x-chat-client-ip` per HMAC.
  *      Ungültige Signatur ⇒ 401. Die einzige Stufe, die gegen direktes Access
- *      absichert, deshalb die empfohlene.
- *   2. `CHAT_TRUST_PROXY_IP_HEADERS=true` — ausdrückliche Erklärung des
- *      Betreibers, dass der Ingress `X-Forwarded-For`/`X-Real-IP` überschreibt
- *      (Kontrakt in `.env.example`). Ohne diese Erklärung wird kein
- *      Client-Header vertraut. Kein verwertbarer Wert ⇒ 503, nicht geteilter Bucket.
+ *      absichert, deshalb die empfohlene und die einzige, die ADR 0021
+ *      vorbehaltlos beschreibt.
+ *   2. `CHAT_TRUST_PROXY_IP_HEADERS=true` **plus** `CHAT_TRUSTED_PROXY_HOPS=n` —
+ *      ausdrückliche Erklärung des Betreibers über die Ingress-Topologie (n =
+ *      Anzahl der Hops, die je ein `X-Forwarded-For`-Element anhängen). Ohne
+ *      diese Erklärung wird kein Client-Header vertraut; kein verwertbarer Wert
+ *      ⇒ 503, nie ein geteilter Bucket. Warum die Zahl nötig ist:
+ *      `pickForwardedIp`.
  *   3. Weder noch — in Produktion **503, konfigurationsfehler** (fail-closed).
  *      Ein einzelner geteilter Bucket ist kein Sicherheitseratz, sondern eine
  *      Selbst-Sperre. Im Development (kein produktiver Traffic) bleibt ein
@@ -127,8 +140,15 @@ function resolveClientIdentity(req: Request): ClientIdentity {
   }
 
   if (isTruthyFlag(process.env.CHAT_TRUST_PROXY_IP_HEADERS)) {
-    const candidate = pickForwardedIp(req.headers.get('x-real-ip'), req.headers.get('x-forwarded-for'));
-    return candidate ? { ok: true, key: candidate } : { ok: false, reason: 'unverifiable-client-ip' };
+    const hops = parseTrustedProxyHops(process.env.CHAT_TRUSTED_PROXY_HOPS);
+    // Kein verwertbarer Hop-Wert ist ein Konfigurationsfehler, keine
+    // Client-Bedingung: Antwort wie in Stufe 3, damit der Betreiber es merkt.
+    if (hops === null) return { ok: false, reason: 'rate-limit-unconfigured' };
+
+    const candidate = pickForwardedIp(req.headers.get('x-real-ip'), req.headers.get('x-forwarded-for'), hops);
+    if (candidate) return { ok: true, key: candidate };
+    warnOnceUnverifiableClientIp(hops);
+    return { ok: false, reason: 'unverifiable-client-ip' };
   }
 
   if (process.env.NODE_ENV === 'production') {
@@ -140,25 +160,205 @@ function resolveClientIdentity(req: Request): ClientIdentity {
 }
 
 /**
- * Verwertbare Client-Adresse aus den Ingress-Headern.
+ * Client-Adresse aus den Ingress-Headern — anhand der **konfigurierten** Hop-Anzahl,
+ * nicht nach der Faustregel „rechts ist schon der Client".
  *
- * `x-real-ip` gewinnt (setzen die gängigen Ingress-Komponenten). Sonst das
- * **rechte** Element von `X-Forwarded-For`: das hängt der vertrauenswürdige
- * Proxy selbst an, die weiter links stehenden sind vom Client vorgebbar.
- * Geprüft wird per `node:net` auf ein IP-Literal, damit ein
- * beliebiger Header-Text keinen unbegrenzten Schlüsselraum erzeugt.
+ * Befund 2026-12-16 (Nachbesserung zu Befund ARCH-001/Rate-Limit): die
+ * vorherige Regel „nimm das rechte, valide Element" stimmt nur bei genau
+ * **einem** Hop. In einer realistischen Kette `Klient → CDN → Lastverteiler →
+ * Route` hängt der Lastverteiler die Ausgangsadresse des CDN an, das rechte
+ * Element ist also die Adresse des CDN — und alle Besucher des Landes teilten
+ * sich einen Bucket, also genau die Selbst-Sperre, die Stufe 2 vermeiden soll.
+ *
+ * Zerlegt man die Kette von rechts, ist das Bild eindeutig: Jeder vertrauenswürdige
+ * Hop hängt **genau ein** Element an (die Adresse, von der er die Verbindung
+ * angenommen hat). Bei `hops` vertrauenswürdigen Hops steht die Client-Adresse
+ * deshalb an Position `länge - hops`:
+ *
+ *   hops = 1  `XFF: 203.0.113.9`                     → 203.0.113.9  (Client)
+ *   hops = 2  `XFF: 203.0.113.9, 198.51.100.7`       → 203.0.113.9  (Client),
+ *             rechts steht die CDN-Ausgangsadresse — sie war der alte Fehler.
+ *   vorgebbar bleibende Elemente links davon sind egal: das Einschieben weiterer
+ *   Werte verschiebt die Position **von rechts** nicht, deshalb kann ein Klient
+ *   den Schlüssel nicht frei würfeln (was das Limit aushebeln würde).
+ *
+ * Drei Grenzen zusätzlich, alle fail-closed (`null` ⇒ 503):
+ *   - Die `hops` rechten Elemente müssen IP-Literale sein. Ein Ingress, der
+ *     `unknown` oder Text anhängt, entspricht nicht dem erklärten Vertrag.
+ *     Zwischen den eigenen Hops darf dort gern eine interne Adresse stehen —
+ *     nur die *gewählte* Klienten-Adresse muss nach außen zeigen.
+ *   - Adressen, die kein Publikum sein können (Loopback, RFC-1918, Link-local,
+ *     `::`/ULA/multicast/reserviert), sind als Schlüssel abgelehnt. Ein
+ *     seitengleicher Sidecar-nginx mit `X-Real-IP: 127.0.0.1` oder ein zu
+ *     niedrig gezählter Hop würden sonst alle Besucher in einen Bucket legen.
+ *   - `X-Real-IP` und `X-Forwarded-For` dürfen bei einem Hop nicht
+ *     widersprüchlich sein: dann ist unklar, welcher Wert überschrieben wurde.
+ *
+ * RFC-5737-Dokumentationsbereiche (192.0.2.0/24, 198.51.100.0/24,
+ * 203.0.113.0/24) bleiben zulässig — kein reales Publikum, aber die Konvention
+ * der Tests in diesem Repo.
+ *
+ * @param realIp `X-Real-IP` des Ingress (nur bei `hops === 1` als Quelle brauchbar)
+ * @param forwardedFor `X-Forwarded-For`-Kette, roher Headerwert
+ * @param hops vertrauenswürdige Hops zwischen Klient und Route
  */
-export function pickForwardedIp(realIp: string | null, forwardedFor: string | null): string | null {
-  const real = realIp?.trim() ?? '';
-  if (real && real.length <= MAX_IP_HEADER_LENGTH && isIP(real)) return real;
+export function pickForwardedIp(
+  realIp: string | null,
+  forwardedFor: string | null,
+  hops: number = DEFAULT_TRUSTED_PROXY_HOPS
+): string | null {
+  if (!Number.isInteger(hops) || hops < 1 || hops > MAX_TRUSTED_PROXY_HOPS) return null;
 
-  const chain = forwardedFor ?? '';
-  if (chain.length > MAX_IP_HEADER_LENGTH * 8) return null;
-  for (let index = chain.split(',').length - 1; index >= 0; index -= 1) {
-    const entry = chain.split(',')[index]?.trim() ?? '';
-    if (entry && entry.length <= MAX_IP_HEADER_LENGTH && isIP(entry)) return entry;
+  const chain = splitForwardedChain(forwardedFor);
+
+  if (chain.length < hops) {
+    // Kette zu kurz (oder fehlt). Nur bei einem Hop kann `X-Real-IP` allein die
+    // Client-Adresse tragen — der übliche nginx-Fall ohne XFF-Ergänzung.
+    return hops === 1 ? usableClientAddress(realIp) : null;
   }
-  return null;
+
+  // Die rechten `hops` Elemente haben die eigenen Proxies gesetzt: sie müssen
+  // IP-Literale sein (ein `unknown` dazwischen heißt: der Ingress ist nicht so,
+  // wie die Konfiguration ihn beschreibt). Öffentlich müssen sie **nicht** sein —
+  // die Ausgangsadressen *zwischen* zwei eigenen Hops liegen häufig im internen
+  // Netz (VNet-/Rack-Adressen zwischen Lastverteiler und CDN).
+  for (let index = chain.length - hops; index < chain.length; index += 1) {
+    if (normalizeIpLiteral(chain[index]) === null) return null;
+  }
+
+  // Die gewählte Klienten-Adresse dagegen muss nach außen zeigen, sonst teilt sich
+  // das ganze Publikum einen Bucket (Loopback-Sidecar, interner Ingress).
+  const candidate = usableClientAddress(chain[chain.length - hops]);
+  if (candidate === null) return null;
+
+  const real = usableClientAddress(realIp);
+  if (hops === 1 && real !== null && real !== candidate) return null;
+
+  return candidate;
+}
+
+/** Kette in Elemente zerlegen; Leerstücke fallen, Müll bleibt stehen (und wird abgelehnt). */
+function splitForwardedChain(forwardedFor: string | null): string[] {
+  const raw = forwardedFor ?? '';
+  if (raw.length > MAX_IP_HEADER_LENGTH * MAX_FORWARDED_CHAIN_ENTRIES) return [];
+  const entries = raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  // Abschneiden statt Ablehnen wäre ein Angriffsvektor: die Elemente rechts
+  // außen sind die der eigenen Proxies, und ein Klient, der die Kette links
+  // aufbläst, würde die echte Client-Adresse aus dem Fenster schieben.
+  if (entries.length > MAX_FORWARDED_CHAIN_ENTRIES) return [];
+  return entries;
+}
+
+/**
+ * Verwertbare Adresse: IP-Literal, normalisiert, und keine interne Adresse.
+ * Sonst `null` — nie die Eingabe selbst (Schlüsselraum aus Nutzereingabe).
+ */
+function usableClientAddress(raw: string | null | undefined): string | null {
+  const ip = normalizeIpLiteral(raw);
+  if (ip === null) return null;
+  return isInternalAddress(ip) ? null : ip;
+}
+
+/**
+ * Kleinformen auf eine kanonische Schreibweise bringen, damit ein Klient nicht
+ * durch Umschreibung (Groß-/Kleinschreibung, IPv4-Mapped-Präfix, eckige Klammern)
+ * mehrere Bucket-Schlüssel aus einer Adresse macht.
+ */
+export function normalizeIpLiteral(raw: string | null | undefined): string | null {
+  const value = raw?.trim() ?? '';
+  if (!value || value.length > MAX_IP_HEADER_LENGTH) return null;
+
+  const unbracketed = value.startsWith('[') && value.endsWith(']') ? value.slice(1, -1) : value;
+  if (!isIP(unbracketed)) return null;
+
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(unbracketed);
+  const mappedIp = mapped?.[1];
+  if (mappedIp && isIP(mappedIp) === 4) return mappedIp.toLowerCase();
+
+  return unbracketed.toLowerCase();
+}
+
+/** Vier Oktetten einer IPv4-Adresse, sonst `null`. */
+function ipv4Octets(ip: string): number[] | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  const octets = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : Number.NaN));
+  return octets.every((octet) => Number.isInteger(octet) && octet >= 0 && octet <= 255) ? octets : null;
+}
+
+/** Erste Gruppe einer IPv6-Adresse, sonst `null`. */
+function ipv6FirstGroup(ip: string): number | null {
+  const halves = ip.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 ? (halves[1] ? halves[1].split(':') : []) : [];
+  const fill = 8 - left.length - right.length;
+  if (halves.length === 1 && left.length !== 8) return null;
+  if (fill < 0) return null;
+  const groups = [...left, ...Array.from({ length: fill }, () => '0'), ...right];
+  const firstGroup = groups[0];
+  if (firstGroup === undefined || !/^[0-9a-f]{1,4}$/.test(firstGroup)) return null;
+  if (!groups.every((group) => /^[0-9a-f]{1,4}$/.test(group))) return null;
+  return Number.parseInt(firstGroup, 16);
+}
+
+/**
+ * Adressen, die in einer ausgelieferten Seite nie die Adresse eines Publikums
+ * sind: sie gehören zum Ingress, zum Rechner oder sind reserviert. Erscheinen
+ * sie als „Client-Adresse", zählt der Betreiber seine Hops falsch oder der
+ * Proxy setzt die falsche Variable — beides Kollaps-Gründe für das Rate-Limit.
+ *
+ * Absichtlich **nicht** abgelehnt: 100.64.0.0/10 (Carrier-Grade-NAT). Mobile
+ * Nutzer erscheinen dort zu Recht gemeinsam; ihnen den Chat zu sperren wäre ein
+ * Auschluss mit Publikum, statt ein Konfigurationsfehler.
+ */
+export function isInternalAddress(ip: string): boolean {
+  if (isIP(ip) === 4) {
+    const octets = ipv4Octets(ip);
+    if (!octets) return true;
+    const first = octets[0] ?? -1;
+    const second = octets[1] ?? -1;
+    if (first === 0 || first === 127) return true; // „this network", Loopback
+    if (first === 10) return true;
+    if (first === 172 && second >= 16 && second <= 31) return true;
+    if (first === 192 && second === 168) return true;
+    if (first === 169 && second === 254) return true; // Link-local
+    if (first >= 224) return true; // multicast, reserviert, Broadcast
+    return false;
+  }
+
+  const group = ipv6FirstGroup(ip);
+  if (group === null) return true;
+  if (group === 0) return true; // :: und ::1 (Loopback, unterdrückt)
+  if (group >= 0xfc00 && group <= 0xfdff) return true; // ULA fc00::/7
+  if (group >= 0xfe80 && group <= 0xfebf) return true; // Link-local fe80::/10
+  if (group >= 0xff00) return true; // multicast ff00::/8
+  return false;
+}
+
+/** `CHAT_TRUSTED_PROXY_HOPS` lesen: ganze Zahl 1–8, leer ⇒ 1, sonst `null`. */
+export function parseTrustedProxyHops(raw: string | undefined): number | null {
+  const value = raw?.trim() ?? '';
+  if (!value) return DEFAULT_TRUSTED_PROXY_HOPS;
+  if (!/^\d+$/.test(value)) return null;
+  const hops = Number(value);
+  return hops >= 1 && hops <= MAX_TRUSTED_PROXY_HOPS ? hops : null;
+}
+
+/** Einmaliger Hinweis im Log — der Zustand ist Betreiber-Sache, nicht Client-Sache. */
+let unverifiableIpWarningEmitted = false;
+function warnOnceUnverifiableClientIp(hops: number): void {
+  if (unverifiableIpWarningEmitted) return;
+  unverifiableIpWarningEmitted = true;
+  console.warn(
+    `[chat] CHAT_TRUST_PROXY_IP_HEADERS=true, aber keine verwertbare Client-Adresse im Ingress. ` +
+      `Erwartet: ${hops} vertrauenswürdige ${hops === 1 ? 'Hop' : 'Hops'}, die X-Forwarded-For um je ein ` +
+      `IP-Element ergänzen; Loopback-/interne Adressen zählen nicht als Publikum. ` +
+      `Empfohlen bleibt die signierte Proxy-IP (CHAT_PROXY_IP_SECRET, ADR 0021).`
+  );
 }
 
 function isTruthyFlag(value: string | undefined): boolean {
@@ -312,6 +512,175 @@ async function readJsonBody(req: Request): Promise<{ body: unknown } | { respons
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
+/**
+ * Werkzeug-Zustände, die das SDK kennt (`uiMessagesSchema` in `ai@6`).
+ * Jeder Zustand verlangt einen anderen Payload — und genau daran ist die
+ * bisherige Prüfung vorbeigelaufen.
+ */
+const TOOL_PART_STATES = [
+  'input-streaming',
+  'input-available',
+  'approval-requested',
+  'approval-responded',
+  'output-available',
+  'output-error',
+  'output-denied',
+] as const;
+
+/**
+ * Strukturprüfung eines Einzel-Parts gegen das, was `convertToModelMessages`
+ * und danach der Anbieter verlangen.
+ *
+ * Befund 2026-12-16 (Nachbesserung zu S3): die Prüfung prüfte bisher nur
+ * `type` und bei Text die Länge. Alles andere — ein `tool-*`-Part ohne
+ * `toolCallId`, ein `dynamic-tool` ohne `toolName`, ein `file` ohne `url`, ein
+ * unbekannter Part-Typ — passierte und warf erst im SDK. Die Route antwortete
+ * dann mit 500 (gefangen), obwohl der Fehler in der *Eingabe* lag: ein 500
+ * sagt dem Betreiber „mein Dienst ist kaputt“, richtig wäre
+ * „deine Nachricht ist unvollständig“ (400). Der Top-Level-Fänger bleibt trotzdem stehen — er ist
+ * die Rückversicherung gegen alles, was diese Liste noch nicht kennt.
+ *
+ * Gemessen am SDK-Schema, nicht am Gefühl: `node_modules/ai` → `uiMessagesSchema`.
+ */
+function validateMessagePart(part: Record<string, unknown>): string | null {
+  const type = part.type as string;
+
+  if (type === 'text' || type === 'reasoning') {
+    const label = type === 'text' ? 'Text' : 'Reasoning';
+    if (typeof part.text !== 'string') return `${label} message part must contain a string`;
+    if (part.state !== undefined && part.state !== 'streaming' && part.state !== 'done') {
+      return `${label} message part has an unknown state`;
+    }
+    if (part.id !== undefined && typeof part.id !== 'string') {
+      return `${label} message part id must be a string`;
+    }
+    return null;
+  }
+
+  // Der einzige Teil ohne Payload.
+  if (type === 'step-start') return null;
+
+  if (type === 'file') {
+    if (typeof part.mediaType !== 'string' || part.mediaType.length === 0) {
+      return 'File message part requires a mediaType';
+    }
+    // `convertToModelMessages` liest `url` (Data-URL oder https); ohne ihn entsteht
+    // ein Modell-Part ohne Inhalt.
+    if (typeof part.url !== 'string' || part.url.length === 0) {
+      return 'File message part requires a url';
+    }
+    if (part.filename !== undefined && typeof part.filename !== 'string') {
+      return 'File message part filename must be a string';
+    }
+    return null;
+  }
+
+  if (type === 'source-url' || type === 'source-document') {
+    if (typeof part.sourceId !== 'string' || part.sourceId.length === 0) {
+      return 'Source message part requires a sourceId';
+    }
+    if (type === 'source-url' && typeof part.url !== 'string') {
+      return 'Source-url message part requires a url';
+    }
+    if (type === 'source-document' && typeof part.mediaType !== 'string') {
+      return 'Source-document message part requires a mediaType';
+    }
+    if (type === 'source-document' && typeof part.title !== 'string') {
+      return 'Source-document message part requires a title';
+    }
+    return null;
+  }
+
+  if (type === 'dynamic-tool') return validateToolPart(part, true);
+
+  if (type.startsWith('tool-')) {
+    // `tool-` ist das Präfix; der Name steht danach. Ein leerer Name würde zu
+    // `toolName: ''` im Modell-Part — den lehnt der Anbieter später ab.
+    if (type.length <= 'tool-'.length) return 'Tool message part requires a tool name';
+    return validateToolPart(part, false);
+  }
+
+  if (type.startsWith('data-')) {
+    if (type.length <= 'data-'.length) return 'Data message part requires a data name';
+    if (part.id !== undefined && typeof part.id !== 'string') return 'Data message part id must be a string';
+    // Diese Route übergibt keine `convertDataPart`-Funktion — ein Data-Part würde
+    // still verschwinden. Er darf deshalb zumindest wohlgeformt sein.
+    if (!('data' in part) || part.data === undefined) return 'Data message part requires its data payload';
+    return null;
+  }
+
+  return `Unknown message part type: ${type}`;
+}
+
+/**
+ * Payload-Pflichten eines `tool-*`-/`dynamic-tool`-Parts, je Zustand.
+ *
+ * `toolCallId` fehlt in der Ausgabe von `convertToModelMessages` schlicht — das
+ * Modell bekommt einen Tool-Aufruf ohne Referenz, und der Anbieter wirft.
+ */
+function validateToolPart(part: Record<string, unknown>, requiresToolName: boolean): string | null {
+  if (requiresToolName && (typeof part.toolName !== 'string' || part.toolName.length === 0)) {
+    return 'Dynamic tool message part requires a toolName';
+  }
+  if (typeof part.toolCallId !== 'string' || part.toolCallId.length === 0) {
+    return 'Tool message part requires a toolCallId';
+  }
+  if (typeof part.state !== 'string' || !TOOL_PART_STATES.includes(part.state as never)) {
+    return 'Tool message part requires a known state';
+  }
+  if (part.providerExecuted !== undefined && typeof part.providerExecuted !== 'boolean') {
+    return 'Tool message part providerExecuted must be a boolean';
+  }
+
+  // `input-streaming` darf ein teilweise gefülltes oder fehlendes Input haben.
+  if (part.state !== 'input-streaming' && !('input' in part)) {
+    return 'Tool message part requires its input';
+  }
+  if (part.state === 'output-available' && !('output' in part)) {
+    return 'Tool message part in state output-available requires its output';
+  }
+  if (part.state === 'output-error' && typeof part.errorText !== 'string') {
+    return 'Tool message part in state output-error requires errorText';
+  }
+
+  const needsApproval =
+    part.state === 'approval-requested' ||
+    part.state === 'approval-responded' ||
+    part.state === 'output-denied';
+  if (needsApproval) {
+    if (!isRecord(part.approval) || typeof part.approval.id !== 'string' || part.approval.id.length === 0) {
+      return 'Tool message part requires its approval descriptor';
+    }
+    if (part.state !== 'approval-requested' && typeof part.approval.approved !== 'boolean') {
+      return 'Tool approval requires the approved decision';
+    }
+    if (part.state === 'output-denied' && part.approval.approved !== false) {
+      return 'Tool message part in state output-denied requires a denied approval';
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Legacy-Nachrichtenformat (`content`) in die Struktur bringen, die das SDK erwartet.
+ *
+ * `content` statt `parts` war vor ai@4 das Format des Clients, und diese Route
+ * akzeptiert es weiterhin (bestehende Vertrags-Tests senden genau so). Der
+ * Rechner im SDK kennt den Fall nicht: `convertToModelMessages` liest
+ * `message.parts` und wirft für eine Nutzer-Nachricht ohne `parts` mit
+ * `TypeError: Cannot read properties of undefined (reading 'map')` — gemessen am
+ * installierten Paket, nicht vermutet. Ohne diese Überführung wäre jede Anfrage
+ * eines von Hand geschriebenen Klienten ein 500.
+ */
+function withConversionParts(messages: Message[]): UIMessage[] {
+  return messages.map((message) =>
+    Array.isArray(message.parts)
+      ? (message as unknown as UIMessage)
+      : ({ ...message, parts: [{ type: 'text', text: message.content ?? '' }] } as unknown as UIMessage)
+  );
+}
+
 function validateMessages(messages: unknown[]): Response | null {
   const MAX_MESSAGES = 100;
   const MAX_CONTENT_LENGTH = 10000;
@@ -361,6 +730,13 @@ function validateMessages(messages: unknown[]): Response | null {
       }
     }
 
+    // Eine Nachricht ohne beides würde im SDK zu einem leeren Modell-Part; die
+    // Legacy-Form (`content` statt `parts`) ist dagegen ausdrücklich erlaubt und
+    // wird vor der Umrechnung normalisiert (`withConversionParts`).
+    if (msg.parts === undefined && typeof msg.content !== 'string') {
+      return badRequest('Message requires content or parts');
+    }
+
     if (msg.parts !== undefined) {
       if (!Array.isArray(msg.parts)) {
         return badRequest('Message parts must be an array');
@@ -374,12 +750,21 @@ function validateMessages(messages: unknown[]): Response | null {
         if (!isRecord(part) || typeof part.type !== 'string' || part.type.length === 0) {
           return badRequest('Invalid message part format');
         }
-        if (part.type === 'text') {
-          if (typeof part.text !== 'string') return badRequest('Text message part must contain a string');
-          if (part.text.length > MAX_CONTENT_LENGTH) {
+
+        // Neu (Befund 2026-12-16): die Payload-Pflichten des Parts, nicht nur sein
+        // Name. Wirft das SDK später über einen fehlenden Eintrag, war es eine
+        // unvollständige Eingabe — die Antwort heißt 400, nicht 500.
+        const partError = validateMessagePart(part);
+        if (partError) return badRequest(partError);
+
+        // Längenbudget für alles Texttragende. `reasoning` zählt mit: der Text
+        // wandert genauso ins Modell wie der Antworttext.
+        if (part.type === 'text' || part.type === 'reasoning') {
+          const text = part.text as string;
+          if (text.length > MAX_CONTENT_LENGTH) {
             return badRequest(`Message part text too long. Maximum is ${MAX_CONTENT_LENGTH} characters`);
           }
-          totalTextLength += part.text.length;
+          totalTextLength += text.length;
           if (totalTextLength > MAX_TOTAL_TEXT_LENGTH) {
             return badRequest(`Total text too long. Maximum is ${MAX_TOTAL_TEXT_LENGTH} characters`);
           }
@@ -627,18 +1012,18 @@ Antworte auf Deutsch, sei hilfreich und verständlich.
   `;
 
   // 5. Call LLM with the injected system prompt
-  // Die Nachrichten sind laufzeitgeprüft (validateMessages); die SDK-Typen
-  // verlangen die vollständige UIMessage-Struktur, die der Client zusätzlich
-  // mitschickt — der Cast über unknown macht die geprüfte Annahme sichtbar,
-  // statt `any` durchzureichen.
-  const modelMessages = await convertToModelMessages(messages as unknown as UIMessage[]);
+  // Die Nachrichten sind laufzeitgeprüft (validateMessages) und auf die Struktur
+  // des SDK gebracht (`withConversionParts`, inkl. Legacy-`content`). Der Cast
+  // über unknown macht die geprüfte Annahme sichtbar, statt `any` durchzureichen.
+  const conversionMessages = withConversionParts(messages);
+  const modelMessages = await convertToModelMessages(conversionMessages);
   const result = streamText({
     model: openai('gpt-4o-mini'),
     messages: [{ role: 'system', content: systemPrompt }, ...modelMessages],
   });
 
   const response = result.toUIMessageStreamResponse({
-    originalMessages: messages as unknown as UIMessage[],
+    originalMessages: conversionMessages,
     generateMessageId: () => `msg_${Date.now()}`,
   });
 
@@ -650,12 +1035,16 @@ Antworte auf Deutsch, sei hilfreich und verständlich.
  * S3 (Befund 2026-12-15): die Route hatte keinen Top-Level-Fehlerfall.
  *
  * `convertToModelMessages` und `streamText` werden nach der Eingabeprüfung
- * aufgerufen, und diese Prüfung ist bewusst schlank (Rolle, Länge, `parts`-Form).
- * Ein `tool-*`-/`data-*`-Part mit fehlendem Payload passiert sie und wirft erst
- * im SDK. Ohne Fänger antwortet Next mit einem framework-eigenen 500 — ohne die
- * Sicherheitsheader der Route und mit einem Body, den der `useChat`-Client nicht
- * als UI-Message-Stream lesen kann. Der Fehler wird protokolliert, nach außen
- * geht nur ein generisches 500 mit JSON und Header.
+ * aufgerufen. Die Prüfung deckt Rollen, Längen und die Payload-Pflichten der
+ * Parts ab (`validateMessagePart`) — ein `tool-*`-Teil ohne `toolCallId` wird
+ * deshalb seit der Nachbesserung 2026-12-16 als 400 zurückgewiesen, nicht erst
+ * im SDK zu einem Wurf. Ein Fänger bleibt trotzdem nötig: Das SDK kann über
+ * Formen stolpern, die diese Liste noch nicht kennt (etwa eine Message-Rolle,
+ * die `convertToModelMessages` nicht abbildet). Ohne Fänger antwortet Next mit
+ * einem framework-eigenen 500 — ohne die Sicherheitsheader der Route und mit
+ * einem Body, den der `useChat`-Client nicht als UI-Message-Stream lesen kann.
+ * Der Fehler wird protokolliert, nach außen geht nur ein generisches 500 mit
+ * JSON und Header.
  */
 export async function POST(req: Request): Promise<Response> {
   try {

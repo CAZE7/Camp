@@ -17,7 +17,7 @@ import { createHmac } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { POST, pickForwardedIp } from './route';
+import { POST, pickForwardedIp, parseTrustedProxyHops } from './route';
 import pool from '../../../lib/db';
 import { streamText, embed, convertToModelMessages } from 'ai';
 
@@ -875,6 +875,7 @@ describe('S3 — Client-Identität für das Rate-Limit ist nie still geteilt', (
     process.env.CHAT_SHARED_SECRET = 'server-only-secret';
     delete process.env.CHAT_PROXY_IP_SECRET;
     delete process.env.CHAT_TRUST_PROXY_IP_HEADERS;
+    delete process.env.CHAT_TRUSTED_PROXY_HOPS;
     delete process.env.DATABASE_URL;
   });
 
@@ -924,6 +925,85 @@ describe('S3 — Client-Identität für das Rate-Limit ist nie still geteilt', (
     await expect(response.json()).resolves.toMatchObject({ reason: 'unverifiable-client-ip' });
   });
 
+  it('zwei Hops: Besucher hinter einem CDN behalten je ihr eigenes Kontingent', async () => {
+    // Der Fall aus dem Befund: `Klient → CDN → Lastverteiler → Route`. Mit der
+    // alten Regel („rechtes Glied") wären beide Anfragen auf dem Bucket
+    // 198.51.100.7 gelandet — der erste Besucher hätte den zweiten ausgesperrt.
+    process.env.CHAT_TRUST_PROXY_IP_HEADERS = 'true';
+    process.env.CHAT_TRUSTED_PROXY_HOPS = '2';
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      expect((await post({ 'x-forwarded-for': '203.0.113.9, 198.51.100.7' })).status).toBe(200);
+    }
+    // Erster Besucher am Anschlag …
+    expect((await post({ 'x-forwarded-for': '203.0.113.9, 198.51.100.7' })).status).toBe(429);
+    // … zweiter Besucher über dasselbe CDN unbehelligt.
+    expect((await post({ 'x-forwarded-for': '203.0.113.24, 198.51.100.7' })).status).toBe(200);
+  });
+
+  it('zu niedrig gezählte Hops werden nicht still zum geteilten Bucket', async () => {
+    // Derselbe Verkehr, aber der Betreiber hat `hops=1` erklärt. Das rechte Glied
+    // ist die CDN-Adresse — genau der Kollaps. Er ist hier *konfiguriert*, nicht
+    // erratenbar; der Test hält fest, dass die Zahl die Entscheidung trägt.
+    process.env.CHAT_TRUST_PROXY_IP_HEADERS = 'true';
+    process.env.CHAT_TRUSTED_PROXY_HOPS = '1';
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await post({ 'x-forwarded-for': '203.0.113.9, 198.51.100.7' });
+    }
+    expect((await post({ 'x-forwarded-for': '203.0.113.9, 198.51.100.7' })).status).toBe(429);
+    // Zweiter Besucher über dieselbe CDN-Ausgangsadresse → dieselbe Blockade. Das
+    // ist der Beweis, dass die Hop-Zahl die Entscheidung trägt, nicht der Code.
+    expect((await post({ 'x-forwarded-for': '203.0.113.24, 198.51.100.7' })).status).toBe(429);
+  });
+
+  it('Kette kürzer als die erklärten Hops: 503 statt Rücken auf das linke Glied', async () => {
+    process.env.CHAT_TRUST_PROXY_IP_HEADERS = 'true';
+    process.env.CHAT_TRUSTED_PROXY_HOPS = '2';
+
+    const response = await post({ 'x-forwarded-for': '203.0.113.9' });
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'unverifiable-client-ip' });
+  });
+
+  it('Sidecar-nginx mit interner Adresse: 503 statt Bucket für alle', async () => {
+    // Der häufigste Kollaps im Eigenhosting: nginx und App auf einem Rechner,
+    // X-Real-IP ist 127.0.0.1. Ohne diese Sperre teilten sich alle Besucher einen
+    // Zähler — derselbe Fehler, den `'anonymous'` vorher machte, nur verkleidet.
+    process.env.CHAT_TRUST_PROXY_IP_HEADERS = 'true';
+
+    expect((await post({ 'x-real-ip': '127.0.0.1' })).status).toBe(503);
+    expect((await post({ 'x-forwarded-for': '10.0.0.5' })).status).toBe(503);
+    await expect((await post({ 'x-forwarded-for': '::1' })).json()).resolves.toMatchObject({
+      reason: 'unverifiable-client-ip',
+    });
+  });
+
+  it('unbrauchbare Hop-Konfiguration ist ein Konfigurationsfehler, kein Client-Problem', async () => {
+    process.env.CHAT_TRUST_PROXY_IP_HEADERS = 'true';
+    process.env.CHAT_TRUSTED_PROXY_HOPS = 'zwei';
+
+    const response = await post({ 'x-forwarded-for': '203.0.113.9' });
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'rate-limit-unconfigured' });
+    expect(streamText).not.toHaveBeenCalled();
+  });
+
+  it('die signierte Proxy-IP ignoriert die Header-Stufe vollständig', async () => {
+    // Stufe 1 hat Vorrang: Ist die Chiffre gesetzt, darf ein zusätzlicher,
+    // vorgeblicher XFF-Header die Identität nicht ersetzen oder ergänzen.
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
+    process.env.CHAT_TRUST_PROXY_IP_HEADERS = 'true';
+    process.env.CHAT_TRUSTED_PROXY_HOPS = '1';
+
+    const response = await post({ 'x-forwarded-for': '203.0.113.9' });
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'invalid-proxy-ip-signature' });
+  });
+
   it('die signierte Proxy-IP bleibt die empfohlene Stufe', async () => {
     process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
     process.env.CHAT_TRUST_PROXY_IP_HEADERS = 'true';
@@ -946,12 +1026,21 @@ describe('S3 — Client-Identität für das Rate-Limit ist nie still geteilt', (
   });
 });
 
-describe('pickForwardedIp — nur IP-Literale, und nicht das vom Client vorgebbare Glied', () => {
-  it('x-real-ip gewinnt vor die Kette', () => {
-    expect(pickForwardedIp('203.0.113.9', '198.51.100.1')).toBe('203.0.113.9');
+describe('pickForwardedIp — Vertrauensvertrag nach Hop-Anzahl, nicht nach Faustregel', () => {
+  it('ein Hop: x-real-ip und die Kette nennen dieselbe Adresse', () => {
+    // nginx-Klassiker: X-Real-IP aus $remote_addr, XFF um denselben Wert ergänzt.
+    expect(pickForwardedIp('203.0.113.9', '203.0.113.9')).toBe('203.0.113.9');
+    expect(pickForwardedIp('203.0.113.9', null)).toBe('203.0.113.9');
   });
 
-  it('nimmt das rechte Glied der Kette — das linke schreibt der Client', () => {
+  it('ein Hop: widersprechen sich beide Header, wird nicht geraten', () => {
+    // Bei einem Hop müssen beide Werte dieselbe Adresse nennen. Tun sie es nicht,
+    // wurde mindestens einer von ihnen nicht vom Ingress gesetzt — welche Adresse
+    // „echt" ist, lässt sich dann nicht sagen. Also Ablehnung (503), kein Raten.
+    expect(pickForwardedIp('203.0.113.9', '198.51.100.1')).toBeNull();
+  });
+
+  it('ein Hop: das rechte Glied der Kette ist die Client-Adresse', () => {
     expect(pickForwardedIp(null, '198.51.100.7, 203.0.113.5')).toBe('203.0.113.5');
   });
 
@@ -965,6 +1054,120 @@ describe('pickForwardedIp — nur IP-Literale, und nicht das vom Client vorgebba
     expect(pickForwardedIp(null, '1.2.3.999')).toBeNull();
     expect(pickForwardedIp('a'.repeat(200), null)).toBeNull();
     expect(pickForwardedIp(null, '1.1.1.1, '.repeat(400) + '2.2.2.2')).toBeNull();
+  });
+});
+
+describe('pickForwardedIp — reale Multi-Proxy-Ketten (Befund 2026-12-16)', () => {
+  // Kette `Klient → CDN → Lastverteiler → Route`: der Lastverteiler hängt die
+  // CDN-Ausgangsadresse an. Das rechte Glied ist also NICHT der Klient — die
+  // alte Regel „rechts ist der Client" hätte allen Besuchern des CDN einen
+  // gemeinsamen Bucket gegeben.
+  const cdnChain = '203.0.113.9, 198.51.100.7';
+
+  it('zwei Hops: die Klienten-Adresse steht zwei Glieder von rechts', () => {
+    expect(pickForwardedIp(null, cdnChain, 2)).toBe('203.0.113.9');
+  });
+
+  it('zwei Hops: verschiedene Besucher hinter demselben CDN bekommen verschiedene Schlüssel', () => {
+    const firstVisitor = pickForwardedIp(null, '203.0.113.9, 198.51.100.7', 2);
+    const secondVisitor = pickForwardedIp(null, '203.0.113.24, 198.51.100.7', 2);
+
+    expect(firstVisitor).toBe('203.0.113.9');
+    expect(secondVisitor).toBe('203.0.113.24');
+    expect(firstVisitor).not.toBe(secondVisitor);
+  });
+
+  it('dokumentiert die Gefahr: ein zu niedrig gezählter Hop landet bei der CDN-Adresse', () => {
+    // Wäre hops=1, teilten sich alle Besucher des CDN einen Bucket. Der Test hält
+    // fest, dass die Hop-Zahl keine Dekoration ist — sie entscheidet über Kollaps.
+    expect(pickForwardedIp(null, cdnChain, 1)).toBe('198.51.100.7');
+  });
+
+  it('drei Hops (CDN → LB → Sidecar) zählen von rechts weiter durch', () => {
+    const chain = '203.0.113.9, 198.51.100.7, 198.51.100.9';
+    expect(pickForwardedIp(null, chain, 3)).toBe('203.0.113.9');
+  });
+
+  it('vorgebbare Glieder links verschieben den Schlüssel nicht', () => {
+    // Ein Klient, der selbst XFF-Einträge mitschickt, bläst nur die Kette auf.
+    // Gezählt wird von rechts, deshalb bleibt die Antwort dieselbe.
+    const padded = '8.8.8.8, 9.9.9.9, 203.0.113.9, 198.51.100.7';
+    expect(pickForwardedIp(null, padded, 2)).toBe('203.0.113.9');
+  });
+
+  it('Kette kürzer als die deklarierten Hops: Ablehnung statt Rückfall aufs linke Glied', () => {
+    expect(pickForwardedIp(null, '203.0.113.9', 2)).toBeNull();
+    expect(pickForwardedIp('203.0.113.9', null, 2)).toBeNull();
+  });
+
+  it('ein nicht-IP-Glied in den eigenen Hops heißt: Ingress anders als erklärt', () => {
+    expect(pickForwardedIp(null, '203.0.113.9, unknown', 2)).toBeNull();
+    expect(pickForwardedIp(null, '203.0.113.9, unknown', 1)).toBeNull();
+  });
+
+  it('Klammer- und Mapped-Schreibweise ergeben denselben Schlüssel', () => {
+    // Sonst macht sich ein Klient aus einer Adresse mehrere Bucket (Limit umgangen).
+    expect(pickForwardedIp(null, '[2001:DB8::42]')).toBe('2001:db8::42');
+    expect(pickForwardedIp(null, '::FFFF:203.0.113.5')).toBe('203.0.113.5');
+    // Führende Nullen in v6-Gruppen werden nicht weiter kanonisiert: die schreibt
+    // der Ingress selbst, nicht der Klient — eine volle v6-Normalisierung wäre
+    // Extra-Zustand ohne Gewinn gegen die eigentliche Frage (wer ist der Klient?).
+    expect(pickForwardedIp(null, '2001:0DB8::42')).toBe('2001:0db8::42');
+  });
+
+  it.each([
+    ['Loopback v4', '127.0.0.1'],
+    ['this-network', '0.0.0.0'],
+    ['RFC-1918 /8', '10.1.2.3'],
+    ['RFC-1918 /12', '172.20.5.6'],
+    ['RFC-1918 /16', '192.168.1.9'],
+    ['Link-local', '169.254.5.5'],
+    ['Multicast', '224.0.0.5'],
+    ['Broadcast', '255.255.255.255'],
+    ['Loopback v6', '::1'],
+    ['Unspecified v6', '::'],
+    ['ULA', 'fd12::1'],
+    ['Link-local v6', 'fe80::1'],
+    ['Multicast v6', 'ff02::1'],
+    ['Mapped-Loopback', '::ffff:127.0.0.1'],
+  ])('interne Adresse %s ist kein Bucket-Schlüssel', (_label, ip) => {
+    // Der häufigste Kollaps-Grund: ein Sidecar-nginx auf demselben Rechner setzt
+    // X-Real-IP: 127.0.0.1, und alle Besucher teilen sich einen Zähler.
+    expect(pickForwardedIp(ip, null)).toBeNull();
+    expect(pickForwardedIp(null, ip)).toBeNull();
+    // Und an der Stelle, die bei zwei Hops als Klient gelesen würde.
+    expect(pickForwardedIp(null, `${ip}, 198.51.100.7`, 2)).toBeNull();
+  });
+
+  it('interne Adresse zwischen zwei eigenen Hops stört nicht', () => {
+    // Üblich in Cloud-Netzen: der Lastverteiler sieht die VNet-Ausgangsadresse des
+    // CDN. Die Klienten-Adresse bleibt außen — nur sie darf nicht intern sein.
+    expect(pickForwardedIp(null, '203.0.113.9, 10.1.2.3', 2)).toBe('203.0.113.9');
+    expect(pickForwardedIp(null, '203.0.113.9, 198.51.100.7, 127.0.0.1', 3)).toBe('203.0.113.9');
+  });
+
+  it('Carrier-Grade-NAT bleibt zulässig (gemeinsamer Schlüssel ist dort die Realität)', () => {
+    // 100.64.0.0/10 ist kein Ingress-Interne, sondern echte Mobilnutzer. Ihnen
+    // den Chat zu sperren wäre Ausschluss mit Publikum, kein Konfigurationsfehler.
+    expect(pickForwardedIp(null, '100.64.0.1')).toBe('100.64.0.1');
+  });
+});
+
+describe('parseTrustedProxyHops — CHAT_TRUSTED_PROXY_HOPS', () => {
+  it('leer heißt ein Hop', () => {
+    expect(parseTrustedProxyHops(undefined)).toBe(1);
+    expect(parseTrustedProxyHops('')).toBe(1);
+    expect(parseTrustedProxyHops('   ')).toBe(1);
+  });
+
+  it('nimmt ganze Zahlen 1 bis 8', () => {
+    expect(parseTrustedProxyHops('2')).toBe(2);
+    expect(parseTrustedProxyHops(' 3 ')).toBe(3);
+    expect(parseTrustedProxyHops('8')).toBe(8);
+  });
+
+  it.each(['0', '9', '-1', '1.5', 'zwei', '12', '2.0', '+2'])('lehnt „%s" ab', (raw) => {
+    expect(parseTrustedProxyHops(raw)).toBeNull();
   });
 });
 
@@ -1015,5 +1218,212 @@ describe('S3 — unbehandelte Ausnahmen werden zu einem sauberen 500', () => {
 
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({ error: 'Internal Server Error' });
+  });
+});
+
+describe('S4 — unvollständige Tool-/Data-Parts enden bei der Eingabeprüfung (400)', () => {
+  /** Eine Nachricht mit genau einem Part, wie der Client sie schicken würde. */
+  const postPart = async (part: unknown, role = 'assistant') =>
+    POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [
+            { id: 'p-1', role: 'user', content: 'Hallo' },
+            { id: 'p-2', role, parts: [part] },
+          ],
+        }),
+      })
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.OPENAI_API_KEY = 'test_key';
+    delete process.env.CHAT_SHARED_SECRET;
+    delete process.env.CHAT_PROXY_IP_SECRET;
+    delete process.env.DATABASE_URL;
+  });
+
+  /**
+   * Der Kern des Befunds: vorher warf das SDK über diesen Payload, die Route
+   * antwortete 500. Jetzt lehnt die Eingabeprüfung — also darf das SDK nie
+   * erreichbar sein, und der Top-Level-Fänger bleibt ungenutzt.
+   */
+  it.each([
+    ['tool-Part ohne toolCallId', { type: 'tool-search', state: 'output-available', input: {}, output: 1 }],
+    ['tool-Part ohne Namen', { type: 'tool-', toolCallId: 'c1', state: 'input-available', input: {} }],
+    [
+      'dynamic-tool ohne toolName',
+      { type: 'dynamic-tool', toolCallId: 'c1', state: 'input-available', input: {} },
+    ],
+    [
+      'tool-Part mit unbekanntem Zustand',
+      { type: 'tool-search', toolCallId: 'c1', state: 'fertig', input: {} },
+    ],
+    ['tool-Part ohne input', { type: 'tool-search', toolCallId: 'c1', state: 'input-available' }],
+    [
+      'output-available ohne output',
+      { type: 'tool-search', toolCallId: 'c1', state: 'output-available', input: {} },
+    ],
+    [
+      'output-error ohne errorText',
+      { type: 'tool-search', toolCallId: 'c1', state: 'output-error', input: {} },
+    ],
+    [
+      'approval-responded ohne approval',
+      { type: 'tool-search', toolCallId: 'c1', state: 'approval-responded', input: {} },
+    ],
+    [
+      'output-denied ohne Entscheidung',
+      {
+        type: 'tool-search',
+        toolCallId: 'c1',
+        state: 'output-denied',
+        input: {},
+        approval: { id: 'a1' },
+      },
+    ],
+    ['data-Part ohne Namen', { type: 'data-', data: { plan: 1 } }],
+    ['data-Part ohne Payload', { type: 'data-plan' }],
+    ['data-Part mit undefined-Payload', { type: 'data-plan', data: undefined }],
+    ['file-Part ohne url', { type: 'file', mediaType: 'image/png' }],
+    ['file-Part ohne mediaType', { type: 'file', url: 'https://example.test/a.png' }],
+    ['source-url ohne sourceId', { type: 'source-url', url: 'https://example.test' }],
+    ['source-document ohne title', { type: 'source-document', sourceId: 's1', mediaType: 'text/markdown' }],
+    ['reasoning ohne text', { type: 'reasoning' }],
+    ['text-Part mit unbekanntem state', { type: 'text', text: 'a', state: 'fertig' }],
+    ['unbekannter Part-Typ', { type: 'chart', spec: {} }],
+  ])('weist %s als 400 zurück', async (_label, part) => {
+    const response = await postPart(part);
+
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(typeof body.error).toBe('string');
+    expect(body.error.length).toBeGreaterThan(0);
+    // Nachweis, dass die Absage aus der Eingabeprüfung kommt: Das SDK wurde
+    // nie aufgerufen, der Top-Level-Fänger hatte nichts zu tun.
+    expect(convertToModelMessages).not.toHaveBeenCalled();
+    expect(streamText).not.toHaveBeenCalled();
+  });
+
+  it('nennt den fehlenden Eintrag beim Namen', async () => {
+    const response = await postPart({ type: 'tool-search', state: 'input-available', input: {} });
+
+    await expect(response.json()).resolves.toEqual({
+      error: 'Tool message part requires a toolCallId',
+    });
+  });
+
+  it('lehnt eine Nachricht ohne content und ohne parts ab', async () => {
+    const response = await POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [{ id: 'leer', role: 'user' }] }),
+      })
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: 'Message requires content or parts' });
+    expect(convertToModelMessages).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['step-start', { type: 'step-start' }],
+    ['text', { type: 'text', text: 'Antwort', state: 'done' }],
+    ['reasoning', { type: 'reasoning', text: 'Überlegung', state: 'streaming' }],
+    [
+      'tool-Part vollständig',
+      { type: 'tool-search', toolCallId: 'c1', state: 'output-available', input: { q: 'a' }, output: 3 },
+    ],
+    [
+      'tool-Part input-streaming ohne input',
+      { type: 'tool-search', toolCallId: 'c1', state: 'input-streaming' },
+    ],
+    [
+      'dynamic-tool vollständig',
+      {
+        type: 'dynamic-tool',
+        toolName: 'querschnitt',
+        toolCallId: 'c2',
+        state: 'output-error',
+        input: {},
+        errorText: 'Zeitüberschreitung',
+      },
+    ],
+    [
+      'tool-Part mit Approval',
+      {
+        type: 'tool-search',
+        toolCallId: 'c3',
+        state: 'approval-responded',
+        input: {},
+        approval: { id: 'a1', approved: true },
+      },
+    ],
+    ['data-Part mit Payload', { type: 'data-plan', id: 'd1', data: { nodes: 4 } }],
+    ['file-Part mit url', { type: 'file', mediaType: 'image/png', url: 'https://example.test/a.png' }],
+    ['source-url vollständig', { type: 'source-url', sourceId: 's1', url: 'https://example.test' }],
+  ])('lässt den wohlgeformten %s-Part durch', async (_label, part) => {
+    const response = await postPart(part);
+
+    expect(response.status).not.toBe(400);
+    expect(convertToModelMessages).toHaveBeenCalled();
+  });
+
+  it('zählt reasoning-Text in dasselbe Budget wie text', async () => {
+    const response = await POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: Array.from({ length: 5 }, (_unused, index) => ({
+            id: `r-${index}`,
+            role: 'assistant',
+            parts: [{ type: 'reasoning', text: 'x'.repeat(9000) }],
+          })),
+        }),
+      })
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: 'Total text too long. Maximum is 40000 characters',
+    });
+  });
+
+  it('übersetzt das Legacy-Format content → parts, bevor das SDK liest', async () => {
+    // Gemessen am installierten `ai@6`: eine Nutzer-Nachricht ohne `parts` wirft
+    // dort `TypeError: Cannot read properties of undefined (reading 'map')`.
+    // Die Route akzeptiert die Form weiter, stellt sie aber vorher um.
+    const response = await POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [{ id: 'legacy', role: 'user', content: 'Hallo' }] }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(convertToModelMessages).toHaveBeenCalledWith([
+      { id: 'legacy', role: 'user', content: 'Hallo', parts: [{ type: 'text', text: 'Hallo' }] },
+    ]);
+  });
+
+  it('lässt Rollen tool und data unverändert durch die Prüfung', async () => {
+    // Bewusst keine Änderung in dieser Runde: `convertToModelMessages` kennt diese
+    // Rollen nicht (gemessen: MessageConversionError), der Top-Level-Fänger macht
+    // daraus ein kontrolliertes 500. Die Statuscodes der Validierung sind hier
+    // überlagert von einem bestehenden Vertragstest — siehe PR-Bericht.
+    const response = await POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [{ id: 't1', role: 'tool', content: 'tool output' }] }),
+      })
+    );
+
+    expect(response.status).not.toBe(400);
   });
 });

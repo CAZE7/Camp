@@ -83,10 +83,155 @@ describe('calculateThermodynamics — Absagen statt erfundener Werte', () => {
   });
 
   it('lehnt nicht endliche Temperaturen ab, statt mit NaN zu rechnen', () => {
+    // Grund präzisiert (Nachbesserung 2026-12-16): `NaN` in einer Temperatur ist
+    // kein Fehler der Fahrzeugmaße. Abgelehnt wurde hier schon vorher — die
+    // Absage nennt jetzt nur den richtigen Grund.
     expect(calculateThermodynamics({ ...BASE, tempInsideC: Number.NaN })).toEqual({
+      ok: false,
+      reason: 'invalid-inputs',
+    });
+  });
+});
+
+describe('calculateThermodynamics — jede Zahl ist vor der Rechnung geprüft', () => {
+  /** Felder, die bisher ungeprüft durchliefen: `NaN` landete direkt in Q_total. */
+  const numericFields = [
+    'insulationThicknessMm',
+    'tempInsideC',
+    'tempOutsideC',
+    'windowAreaM2',
+    'insulationCoveragePercent',
+  ] as const;
+
+  it.each(numericFields)('lehnt NaN in %s ab', (field) => {
+    const result = calculateThermodynamics({ ...BASE, [field]: Number.NaN });
+    expect(result).toEqual({ ok: false, reason: 'invalid-inputs' });
+  });
+
+  it.each(numericFields)('lehnt ±Infinity in %s ab', (field) => {
+    expect(calculateThermodynamics({ ...BASE, [field]: Number.POSITIVE_INFINITY })).toEqual({
+      ok: false,
+      reason: 'invalid-inputs',
+    });
+    expect(calculateThermodynamics({ ...BASE, [field]: Number.NEGATIVE_INFINITY })).toEqual({
+      ok: false,
+      reason: 'invalid-inputs',
+    });
+  });
+
+  it('lehnt den Kernfall des Befunds ab: NaN in der Fensterfläche ergab ok:true mit NaN', () => {
+    // Vorher: Math.max(0, Math.min(NaN, calcArea)) === NaN, und dieses NaN
+    // wanderte ungebremst in U_mix, Q_trans und Q_total — bei ok:true.
+    const result = calculateThermodynamics({ ...BASE, windowAreaM2: Number.NaN });
+
+    expect(result.ok).toBe(false);
+    expect(result).toEqual({ ok: false, reason: 'invalid-inputs' });
+  });
+
+  it('lehnt denselben Kernfall beim Abdeckungsgrad ab', () => {
+    expect(calculateThermodynamics({ ...BASE, insulationCoveragePercent: Number.NaN })).toEqual({
+      ok: false,
+      reason: 'invalid-inputs',
+    });
+  });
+
+  it('lehnt unendliche Dämmstärke ab, statt „perfekt gedämmt" zu rechnen', () => {
+    // Infinity > 0 ist wahr; die Dämmung wurde vorher zu U = 0, also zu einer
+    // Hülle ohne jeden Verlust.
+    expect(calculateThermodynamics({ ...BASE, insulationThicknessMm: Number.POSITIVE_INFINITY })).toEqual({
+      ok: false,
+      reason: 'invalid-inputs',
+    });
+  });
+
+  it.each([
+    ['String', '19'],
+    ['undefined', undefined],
+    ['null', null],
+    ['true', true],
+  ])('lehnt %s als Dämmstärke ab, statt still auf 0 zu fallen', (_label, value) => {
+    const inputs = { ...BASE, insulationThicknessMm: value } as unknown as HeizlastInputs;
+    expect(calculateThermodynamics(inputs)).toEqual({ ok: false, reason: 'invalid-inputs' });
+  });
+
+  it('lehnt ein fehlendes quickHeat ab, statt es als „aus" zu lesen', () => {
+    const inputs = { ...BASE } as Partial<HeizlastInputs>;
+    delete inputs.quickHeat;
+    expect(calculateThermodynamics(inputs as HeizlastInputs)).toEqual({
+      ok: false,
+      reason: 'invalid-inputs',
+    });
+  });
+
+  it.each([
+    ['kein Objekt', undefined],
+    ['null', null],
+    ['ohne vehicle', { tempInsideC: 20 }],
+    ['vehicle kein Objekt', { ...BASE, vehicle: '3,2' }],
+  ])('lehnt eine unvollständige Eingabe ab (%s)', (_label, value) => {
+    expect(calculateThermodynamics(value as unknown as HeizlastInputs)).toEqual({
+      ok: false,
+      reason: 'invalid-inputs',
+    });
+  });
+
+  it('nennt die Maße als Grund, wenn das Fahrzeugobjekt ohne sie auskommt', () => {
+    expect(calculateThermodynamics({ ...BASE, vehicle: {} } as unknown as HeizlastInputs)).toEqual({
       ok: false,
       reason: 'invalid-vehicle-dimensions',
     });
+  });
+
+  it('hält die Fahrzeugmaße bei Zahlenmüll als eigenen Grund bereit', () => {
+    const inputs = { ...BASE, vehicle: { length: '3.2', width: 1.8, height: 1.9 } } as unknown;
+    expect(calculateThermodynamics(inputs as HeizlastInputs)).toEqual({
+      ok: false,
+      reason: 'invalid-vehicle-dimensions',
+    });
+  });
+
+  it('bleibt bei endlichen, aber unsinnigen Werten bei der dokumentierten Klemme', () => {
+    // Die Klemmen sind Verhalten, nicht Nachlässigkeit: 150 % Abdeckung zählen
+    // wie 100 %, negative Abdeckung wie 0 %, Fensterfläche über der Hülle wie die
+    // Hülle. Nur nicht verwertbare Zahlen werden abgelehnt.
+    const ueber100 = ok({ insulationCoveragePercent: 150 });
+    expect(ueber100.U_mix).toBeCloseTo(ok({ insulationCoveragePercent: 100 }).U_mix, 9);
+    expect(ok({ windowAreaM2: 1e9 }).area).toBeGreaterThan(0);
+  });
+
+  it('rechnet nicht in den Überlauf: extreme Maße bleiben eine Absage', () => {
+    // Alle Zahlen sind endlich und positiv, nur das Ergebnis nicht mehr:
+    // 0.34 · 4.9e307 m³ · 1/h · 30 K ist nicht darstellbar.
+    const result = calculateThermodynamics({
+      ...BASE,
+      vehicle: { length: 7e153, width: 7e153, height: 1 },
+      tempInsideC: 20,
+      tempOutsideC: -10,
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'invalid-inputs' });
+  });
+
+  it('gibt niemals ok:true mit einer nicht endlichen Kennzahl', () => {
+    // Die Querschnitts-Aussage des Befunds, über eine Mischung aus giftigen und
+    // extremen Eingaben — inklusive der Kombination, die nur im Ergebnis überläuft.
+    const poisons = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1e308, -1e308];
+
+    for (const field of numericFields) {
+      for (const poison of poisons) {
+        const result = calculateThermodynamics({ ...BASE, [field]: poison });
+        if (result.ok) {
+          for (const metric of ['area', 'volume', 'airChangeRate', 'U_mix', 'deltaT', 'Q_total'] as const) {
+            expect(Number.isFinite(result[metric]), `${field}=${poison} → ${metric}`).toBe(true);
+          }
+          expect(result.Q_total, `${field}=${poison}`).toBeGreaterThan(0);
+        } else {
+          expect(['invalid-inputs', 'invalid-vehicle-dimensions', 'no-heating-demand']).toContain(
+            result.reason
+          );
+        }
+      }
+    }
   });
 });
 
@@ -208,6 +353,19 @@ describe('assessHeizlast — Auslegungsurteil inklusive Referenzlast', () => {
     const assessment = assessHeizlast({ ...BASE, tempInsideC: 5, tempOutsideC: 15 });
 
     expect(assessment).toEqual({ ok: false, reason: 'no-heating-demand' });
+  });
+
+  it('gibt eine Eingabe-Absage weiter, ohne die Referenz zu versuchen', () => {
+    // Die Referenzrechnung nutzt dieselbe Hülle: ist eine Zahl unverwertbar,
+    // darf das Urteil kein Teilergebnis mit Referenz-0 liefern.
+    expect(assessHeizlast({ ...BASE, windowAreaM2: Number.NaN })).toEqual({
+      ok: false,
+      reason: 'invalid-inputs',
+    });
+    expect(assessHeizlast({ ...BASE, insulationCoveragePercent: Number.POSITIVE_INFINITY })).toEqual({
+      ok: false,
+      reason: 'invalid-inputs',
+    });
   });
 
   it('sagt die Referenzlast ab, wenn die Zieltemperatur unter −10 °C liegen soll', () => {

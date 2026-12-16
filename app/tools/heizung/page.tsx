@@ -692,8 +692,26 @@ type ResultNotice = {
  * Text zu einem Ablehnungsgrund. `no-heating-demand` ist kein Fehler: Bei
  * ΔT ≤ 0 muss die Heizung nichts leisten — die Seite sagt das, statt wie vorher
  * „1 W" als Heizleistung auszuweisen.
+ *
+ * `invalid-inputs` erreicht die Seite im Normalbetrieb nicht, weil die Felder
+ * vor der Rechnung prüfen (`fieldIssue`). Sie ist die Rückversicherung, falls die
+ * Bibliothek doch eine Zahl verwirft, die durchgerutscht ist — und ihr Text
+ * zeigt auf die Zahlenfelder, nicht auf die Fahrzeugmaße.
  */
 function noticeFor(reason: HeizlastReason): ResultNotice {
+  if (reason === 'invalid-inputs') {
+    return {
+      tone: 'critical',
+      title: 'Eingabe keine verwertbare Zahl',
+      body: (
+        <>
+          Mindestens eines der Felder enthält einen Wert, mit dem sich nicht rechnen lässt (leer, Text oder
+          eine Zahl außerhalb des darstellbaren Bereichs). Bitte setze die betreffenden Werte neu — die
+          Rechnung bleibt solange zurückgehalten.
+        </>
+      ),
+    };
+  }
   if (reason === 'no-heating-demand') {
     return {
       tone: 'info',

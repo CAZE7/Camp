@@ -88,12 +88,16 @@ export type HeatLoadMetrics = {
 /**
  * Warum keine Heizlast berechnet werden konnte.
  *
- * - `invalid-vehicle-dimensions`: Fahrzeugmaße ergeben kein Volumen/keine Fläche.
+ * - `invalid-vehicle-dimensions`: Fahrzeugmaße ergeben kein Volumen/keine Fläche
+ *   oder sind keine endlichen Zahlen.
+ * - `invalid-inputs`: ein anderer Eingabewert ist keine verwertbare Zahl
+ *   (`NaN`, ±Infinity, falscher Typ) oder die Rechnung lief aus dem
+ *   darstellbaren Bereich. Nachlesen: `isFiniteNumber` und `areMetricsUsable`.
  * - `no-heating-demand`: ΔT ≤ 0 — außen ist es nicht kälter als innen, eine
  *   Heizung muss dann nichts leisten. Das ist ein gültiger physikalischer Fall,
  *   kein Fehler, und wird von der UI entsprechend formuliert.
  */
-export type HeizlastReason = 'invalid-vehicle-dimensions' | 'no-heating-demand';
+export type HeizlastReason = 'invalid-vehicle-dimensions' | 'invalid-inputs' | 'no-heating-demand';
 
 export type HeatLoadOutcome = ({ ok: true } & HeatLoadMetrics) | { ok: false; reason: HeizlastReason };
 
@@ -105,13 +109,76 @@ export type HeizlastAssessment =
 const isPositiveFinite = (value: number): boolean => Number.isFinite(value) && value > 0;
 
 /**
+ * Zahl, die sich rechnen lässt: echter `number`, nicht `NaN`, nicht ±Infinity.
+ *
+ * Die Typen der Schnittstelle versprechen das bereits — `assessHeizlast` und die
+ * Seite sind die einzigen Aufrufer, und beide prüfen vorher. Verlassen darf sich
+ * die Bibliothek darauf nicht: `Math.min(NaN, 100)` ist `NaN`, und dieser Wert
+ * wanderte bisher bis in `Q_total` durch, während die Funktion `ok: true`
+ * meldete. Befund 2026-12-16 (Nachbesserung zu Befund HEIZ-002).
+ */
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+/** Eingaben, die endliche Zahlen sein müssen (Fahrzeugmaße prüfen weiter oben). */
+const NUMERIC_INPUTS = [
+  'insulationThicknessMm',
+  'tempInsideC',
+  'tempOutsideC',
+  'windowAreaM2',
+  'insulationCoveragePercent',
+] as const;
+
+/** Ergebnisfelder, die endlich sein müssen, damit `ok: true` gelten darf. */
+const METRIC_FIELDS = [
+  'area',
+  'volume',
+  'airChangeRate',
+  'U_mix',
+  'deltaT',
+  'Q_trans',
+  'Q_luft',
+  'Q_total',
+] as const;
+
+/**
+ * Zweitprüfung am Ergebnis. Die Eingaben sind endlich, aber das schützt nicht
+ * vor Überlauf: `0.34 · Volumen · Luftwechsel · ΔT` wird bei Fahrzeugmaßen in
+ * planetaren Dimensionen `Infinity`. Ein `ok: true` mit nicht endlicher Zahl
+ * wäre dieselbe erfundene Aussage wie der ehemalige 1-W-Sentinel — nur in die
+ * andere Richtung.
+ */
+function areMetricsUsable(metrics: HeatLoadMetrics): boolean {
+  return (
+    METRIC_FIELDS.every((field) => Number.isFinite(metrics[field])) &&
+    metrics.deltaT > 0 &&
+    metrics.Q_total > 0
+  );
+}
+
+/**
  * Einzelne Heizlast für einen Satz Eingaben.
  *
- * Alle Werte sind endliche Zahlen aus der Eingabeprüfung der Seite
- * (`components/rechner/inputBounds.ts`); die Funktion verlässt sich nicht auf
- * nachgelagerte `Math.max`-Korrektur, sondern lehnt unsinnige Fälle ab.
+ * Die Seite prüft ihre Felder zuerst (`components/rechner/inputBounds.ts`), die
+ * Funktion verlässt sich darauf aber nicht: sie lehnt jede nicht verwertbare
+ * Zahl selbst ab und liefert `ok: true` nur mit durchgehend endlichen
+ * Ergebniswerten. Endliche, aber unsinnige Werte (Fensterfläche über der
+ * Hüllfläche, Abdeckungsgrad über 100 %) werden geklemmt — das ist dokumentiert
+ * und getestet.
  */
 export function calculateThermodynamics(params: HeizlastInputs): HeatLoadOutcome {
+  // Laufzeitprüfung am Objekt selbst: die Signatur verspricht `HeizlastInputs`,
+  // ein Aufrufer aus JS (oder ein halb gefülltes Formular) liefert aber auch
+  // `undefined` oder ein Objekt ohne `vehicle`.
+  if (
+    typeof params !== 'object' ||
+    params === null ||
+    typeof params.vehicle !== 'object' ||
+    params.vehicle === null
+  ) {
+    return { ok: false, reason: 'invalid-inputs' };
+  }
+
   const {
     vehicle,
     insulationThicknessMm,
@@ -122,7 +189,7 @@ export function calculateThermodynamics(params: HeizlastInputs): HeatLoadOutcome
   } = params;
 
   const { length: l, width: w, height: h } = vehicle;
-  if (![l, w, h].every(Number.isFinite)) return { ok: false, reason: 'invalid-vehicle-dimensions' };
+  if (![l, w, h].every(isFiniteNumber)) return { ok: false, reason: 'invalid-vehicle-dimensions' };
 
   const volume = l * w * h;
   const calcArea = 2 * (l * h + w * h + l * w);
@@ -130,12 +197,22 @@ export function calculateThermodynamics(params: HeizlastInputs): HeatLoadOutcome
     return { ok: false, reason: 'invalid-vehicle-dimensions' };
   }
 
+  // Alle übrigen Zahlen vor der ersten Verwendung prüfen — vorher erreichte ein
+  // `NaN` in `windowAreaM2` oder `insulationCoveragePercent` die Ausgabe, weil
+  // `Math.max(0, Math.min(NaN, …))` eben `NaN` ist, nicht 0.
+  if (!NUMERIC_INPUTS.every((key) => isFiniteNumber(params[key])) || typeof params.quickHeat !== 'boolean') {
+    return { ok: false, reason: 'invalid-inputs' };
+  }
+
   const deltaT = tempInsideC - tempOutsideC;
-  if (!Number.isFinite(deltaT)) return { ok: false, reason: 'invalid-vehicle-dimensions' };
+  if (!Number.isFinite(deltaT)) return { ok: false, reason: 'invalid-inputs' };
   // Der Kern des Befunds: statt 0 (und damit dem erfundenen 1 W der Vorgängerin)
   // gibt es hier ein begründetes Nein.
   if (deltaT <= 0) return { ok: false, reason: 'no-heating-demand' };
 
+  // Endliche, aber unsinnige Werte bleiben wie bisher geklemmt — die Klemme ist
+  // dokumentiertes Verhalten und durch Tests gedeckt (Fensterfläche ≤ Hüllfläche,
+  // Abdeckungsgrad 0–100). Abgelehnt werden nur nicht verwertbare Zahlen.
   const windowArea = Math.max(0, Math.min(windowAreaM2, calcArea));
   const coverage = Math.max(0, Math.min(insulationCoveragePercent, 100));
 
@@ -157,8 +234,7 @@ export function calculateThermodynamics(params: HeizlastInputs): HeatLoadOutcome
   const buffer = params.quickHeat ? AUFHEIZZUSCHLAG : 1;
   const qTotal = (qTrans + qLuft) * buffer;
 
-  return {
-    ok: true,
+  const metrics: HeatLoadMetrics = {
     area: calcArea,
     volume,
     airChangeRate,
@@ -168,6 +244,12 @@ export function calculateThermodynamics(params: HeizlastInputs): HeatLoadOutcome
     Q_luft: qLuft,
     Q_total: qTotal,
   };
+
+  // Letzte Stufe des Contracts: `ok: true` gibt es ausschließlich mit lauter
+  // endlichen, sinnvollen Zahlen.
+  if (!areMetricsUsable(metrics)) return { ok: false, reason: 'invalid-inputs' };
+
+  return { ok: true, ...metrics };
 }
 
 /**
