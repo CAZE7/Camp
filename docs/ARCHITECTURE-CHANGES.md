@@ -4183,7 +4183,9 @@ Breiten 1440/1920/2048 nachgewiesen, nicht auf Realgeräten.
    Normreihe“ statt 70 mm² als scheinbar gültige Empfehlung. Strom und Länge
    werden zusätzlich über `VOLTAGE_DROP_BOUNDS` zur Laufzeit geprüft, weil
    `DecimalInput` als Textfeld die HTML-`min`/`max`-Attribute nicht erzwingt.
-   Keine Formel, kein Grenzwert und kein Golden Master geändert.
+   Keine Formel, kein Grenzwert und kein Golden Master geändert. Der nach dem
+   Merge aus `main` hinzugekommene Visual-Lab-Prototyp zeigt bei `null`
+   ebenfalls „außerhalb der Normreihe“ statt einer 70-mm²-Zahl.
 2. **GA4-Freigabe:** `lib/sitePrivacy.ts` ist die eine maschinenlesbare Stelle
    für Aufbewahrungsfrist und rechtliche Prüfung. Bis zur Freigabe bleibt GA4
    in `components/analytics/Analytics.tsx` zur Laufzeit deaktiviert, die
