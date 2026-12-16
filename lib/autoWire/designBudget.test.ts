@@ -78,12 +78,47 @@ describe('evaluateDesignBudget — vier getrennte Aussagen', () => {
     expect(verdict.feasibility.feasible).toBe(false);
   });
 
+  it('E-1: ungültiger BMS-Grenzwert bleibt verworfen und wird als Konflikt sichtbar', () => {
+    const { nodes, edges } = plan({ bms: null });
+    const batteryNode = nodes.find((node) => node.id === 'bat')!;
+    batteryNode.data = { ...batteryNode.data, bmsContinuousDischarge: '50 A' };
+
+    const verdict = evaluateDesignBudget(nodes, edges, SYS_VOLTAGE, 'bat');
+    expect(verdict.bmsLimit).toBeUndefined();
+    expect(verdict.notAssessable.join(' ')).toContain('bmsContinuousDischarge');
+
+    const collector = createConflictCollector();
+    addDesignBudgetConflicts(nodes, edges, SYS_VOLTAGE, 'bat', collector);
+    const conflict = collector
+      .report()
+      .conflicts.find((item) => item.ruleId === DESIGN_BUDGET_RULES.invalidConstraint);
+    expect(conflict?.severity).toBe('warning');
+    expect(conflict?.message).toContain('wurde nicht für die Auslegung verwendet');
+  });
+
   it('ohne BMS-Angabe ist die Lieferfähigkeit nicht bewertbar — kein stilles „ok"', () => {
     const { nodes, edges } = plan({ bms: null });
     const verdict = evaluateDesignBudget(nodes, edges, SYS_VOLTAGE, 'bat');
     expect(verdict.bmsLimit).toBeUndefined();
     expect(verdict.batteryCanSupply).toBeUndefined();
     expect(verdict.notAssessable.join(' ')).toContain('BMS-Dauerentladestrom');
+  });
+
+  it('K-4: Kabelgrenze berücksichtigt die Verlegebedingungen statt den pauschalen Designwert', () => {
+    const { nodes, edges } = plan({ watts: 720, bms: 100, crossSection: 16, fuseSize: 63 });
+    const hotEdges = edges.map((edge) =>
+      edge.id === 'e-plus'
+        ? {
+            ...edge,
+            data: { ...edge.data, installationCondition: 'engine-bay' },
+          }
+        : edge
+    ) as CableEdge[];
+
+    const verdict = evaluateDesignBudget(nodes, hotEdges, SYS_VOLTAGE, 'bat');
+    expect(verdict.cableLimit).toBeCloseTo(34.5, 1);
+    expect(verdict.cableCanCarry).toBe(false);
+    expect(verdict.notAssessable).toEqual([]);
   });
 
   it('Grenzen fehlen ⇒ kein erfundener Ersatzwert', () => {
