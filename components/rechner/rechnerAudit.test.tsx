@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
 import { SolaranlageRechner } from './SolaranlageRechner';
-import { BATTERY_BOUNDS, SOLAR_BOUNDS, isWithinBounds, rangeMessage } from './inputBounds';
+import {
+  BATTERY_BOUNDS,
+  HEIZUNG_BOUNDS,
+  SOLAR_BOUNDS,
+  fieldIssue,
+  isWithinBounds,
+  parseDecimal,
+  rangeMessage,
+} from './inputBounds';
 
 /**
  * Regressionstest Audit 2026-11-02.
@@ -125,5 +133,33 @@ describe('inputBounds-Helfer', () => {
     expect(rangeMessage('Die Zahl autarker Tage', BATTERY_BOUNDS.autonomyDays)).toBe(
       'Die Zahl autarker Tage liegt zwischen 0,5 und 14.'
     );
+  });
+
+  // Nachzieh-Audit 2026-12-15: /tools/heizung/ hatte dieselbe Feld-Dekoration
+  // wie die anderen Rechner vor 2026-11-02, aber keine Prüfung.
+  it('kennt die Grenzen des Heizlast-Rechners und prüft sie in einer Funktion', () => {
+    expect(HEIZUNG_BOUNDS.tempInsideC).toEqual({ min: 5, max: 30 });
+    expect(HEIZUNG_BOUNDS.tempOutsideC).toEqual({ min: -30, max: 15 });
+
+    expect(fieldIssue('20', 'Die Wunsch-Temperatur', HEIZUNG_BOUNDS.tempInsideC)).toBeNull();
+    expect(fieldIssue('5', 'Die Wunsch-Temperatur', HEIZUNG_BOUNDS.tempInsideC)).toBeNull();
+    expect(fieldIssue('30.5', 'Die Wunsch-Temperatur', HEIZUNG_BOUNDS.tempInsideC)).toBe(
+      'Die Wunsch-Temperatur liegt zwischen 5 und 30.'
+    );
+    expect(fieldIssue('-31', 'Die Außen-Temperatur', HEIZUNG_BOUNDS.tempOutsideC)).toBe(
+      'Die Außen-Temperatur liegt zwischen -30 und 15.'
+    );
+  });
+
+  it('unterscheidet leeren Text von der Zahl 0 — kein stiller Default', () => {
+    expect(parseDecimal('')).toBeNull();
+    expect(parseDecimal('   ')).toBeNull();
+    expect(parseDecimal('abc')).toBeNull();
+    expect(parseDecimal('0')).toBe(0);
+
+    const leer = fieldIssue('', 'Die Fensterfläche', HEIZUNG_BOUNDS.windowAreaM2, 'm²');
+    expect(leer).toBe('Die Fensterfläche braucht eine Zahl zwischen 0 und 5 m².');
+    // 0 ist innerhalb der Grenze und damit ausdrücklich kein Problem.
+    expect(fieldIssue('0', 'Die Fensterfläche', HEIZUNG_BOUNDS.windowAreaM2, 'm²')).toBeNull();
   });
 });

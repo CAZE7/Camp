@@ -1042,7 +1042,19 @@ routeAllCables → checkInvariants`, sechs Referenzpläne, Kartenmaß 192 × 120
   aufgerufen, es kann also nichts ins Leere senden. `.env.example` beschreibt das Verhalten
   und der tote `NEXT_PUBLIC_CHAT_TOKEN`-Eintrag ist entfernt (S1: kein clientseitiges
   „Secret“). Tests: `components/Chat.test.tsx` (13, u. a. Export-Fall ohne Endpunkt).
-  **Offen bleibt die Produktentscheidung (ADR 0021 Punkt 1):** ob `app/api/chat/route.ts`,
+  **Nachgezogen 2026-12-15 (zwei Befunde an der Route, nicht an der
+  Produktentscheidung):** (a) ohne `CHAT_PROXY_IP_SECRET` fiel jede Anfrage in
+  den einen Bucket `'anonymous'` — ein Klient sperrte damit alle anderen aus
+  (10/min gesamt), während `CHAT_SHARED_SECRET` an derselben Stelle fail-closed
+  arbeitet. Heute: signierte Proxy-IP (Stufe 1), ausdrückliche
+  `CHAT_TRUST_PROXY_IP_HEADERS`-Freigabe für die Ingress-Kette (Stufe 2), sonst
+  503; nur `next dev` behält den gemeinsamen Schlüssel. (b) Die Route hatte
+  keinen Top-Level-Fehlerfall — ein Wurf nach `validateMessages` (z. B. in
+  `convertToModelMessages`) antwortete als Framework-500 ohne die Header der
+  Route. `POST` fängt jetzt und liefert 500 als JSON. Tests:
+  `app/api/chat/route.test.ts` (`S3 — Client-Identität …`, `pickForwardedIp …`,
+  `S3 — unbehandelte Ausnahmen …`).
+- **Offen bleibt die Produktentscheidung (ADR 0021 Punkt 1):** ob `app/api/chat/route.ts`,
   `lib/db.ts` (`pg`-Pool) und `app/api/chat/route.test.ts` (578 gemockte Zeilen) im Baum
   bleiben oder mit einem externen Endpunkt in ein eigenes Deployment wandern.
 - **EXPECTED BEHAVIOR:** Entweder externer Endpunkt + dokumentierte Konfiguration, oder

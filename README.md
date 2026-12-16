@@ -352,6 +352,13 @@ Git-Log. `agent.md` wird von Code-Kommentaren und ADRs namentlich zitiert
 („agent.md Erlass R-1“) und bleibt deshalb als eigenständige Datei bestehen.
 Der Einstieg für Agents ist immer `AGENTS.md`.
 
+## Sicherheit
+
+Schwachstellen werden privat gemeldet — Ablauf, Umfang und die bestehenden
+Härtungen stehen in [SECURITY.md](SECURITY.md). Die ausgelieferte Anwendung ist
+statisch (ADR 0001): Schaltpläne bleiben im `localStorage` des Browsers, es gibt
+kein Konto und keinen Server-datenbestand.
+
 ## Lizenz
 
 ISC — der Volltext steht in [LICENSE](LICENSE). `package.json` (`"license":

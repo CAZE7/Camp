@@ -17,9 +17,9 @@ import { createHmac } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { POST } from './route';
+import { POST, pickForwardedIp } from './route';
 import pool from '../../../lib/db';
-import { streamText, embed } from 'ai';
+import { streamText, embed, convertToModelMessages } from 'ai';
 
 vi.mock('ai', () => ({
   streamText: vi.fn().mockReturnValue({
@@ -761,8 +761,14 @@ describe('AP-2 — Produktionsauthentifizierung der Chat-API', () => {
 
   it('autorisiert in Production ein gültiges serverseitig ergänztes Token', async () => {
     process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+    // Härtung 2026-12-15 (Befund „gemeinsamer Bucket"): eine Produktions-Instanz
+    // ohne bestimmbare Client-Identität antwortet nicht mehr. Das Token allein
+    // autorisiert also nicht mehr — der Test fährt deshalb die vollständige,
+    // korrekt konfigurierte Produktion (Token + signierte Proxy-IP) und prüft
+    // damit weiterhin genau die Token-Autorisierung, nur in einem realen Setup.
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
 
-    const response = await postProduction({ 'x-chat-token': 'server-only-secret' });
+    const response = await signedPost('203.0.113.7');
 
     expect(response.status).toBe(200);
   });
@@ -827,5 +833,187 @@ describe('AP-2 — Produktionsauthentifizierung der Chat-API', () => {
       expect((await signedPost(`203.0.113.${client}`, 'not-json')).status).toBe(400);
     }
     expect((await signedPost('203.0.113.121', 'not-json')).status).toBe(429);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Befund 2026-12-15 — zwei Absicherungen des Endpunkts.
+//
+// 1. Rate-Limit: ohne `CHAT_PROXY_IP_SECRET` fiel jede Anfrage in den einen
+//    Bucket `'anonymous'`. Ein Klient reichten 10 Anfragen pro Minute, um den
+//    Assistenten für alle anderen zu sperren — fail-open an derselben Stelle,
+//    an der `CHAT_SHARED_SECRET` fail-closed arbeitet.
+// 2. Kein Top-Level-Fehlerfall: ein Wurf nach der Eingabeprüfung (z. B. in
+//    `convertToModelMessages`) antwortete als Framework-500 ohne die Header der
+//    Route und mit einem Body, den der Stream-Client nicht lesen kann.
+// ---------------------------------------------------------------------------
+describe('S3 — Client-Identität für das Rate-Limit ist nie still geteilt', () => {
+  const payload = JSON.stringify({ messages: [{ id: 'rate-identity', role: 'user', content: 'Hallo' }] });
+
+  const post = (headers: Record<string, string> = {}) =>
+    POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-chat-token': 'server-only-secret', ...headers },
+        body: payload,
+      })
+    );
+
+  // Die Tests laufen in Produktion (sonst greift der Test-Freifahrtschein von
+  // `checkRateLimit`), also zählt der Begrenzer wirklich. Pro Test ein Takt
+  // 61 s weiter: das 60-s-Fenster ist damit garantiert leer, egal was die
+  // AP-2-Suite vorher verbraucht hat.
+  let identityClock = Date.UTC(2031, 0, 1);
+
+  beforeEach(() => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    identityClock += 61_000;
+    vi.setSystemTime(new Date(identityClock));
+    process.env.OPENAI_API_KEY = 'test_key';
+    process.env.CHAT_SHARED_SECRET = 'server-only-secret';
+    delete process.env.CHAT_PROXY_IP_SECRET;
+    delete process.env.CHAT_TRUST_PROXY_IP_HEADERS;
+    delete process.env.DATABASE_URL;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it('Production ohne jede Client-Identität: 503 statt gemeinsamer Bucket', async () => {
+    const response = await post();
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'rate-limit-unconfigured' });
+    // Kein Durchreichen bis zum LLM — die Absage sitzt vor dem Modellaufruf.
+    expect(streamText).not.toHaveBeenCalled();
+  });
+
+  it('ausdrückliches Proxy-Vertrauen gibt jede Adresse ihren eigenen Zähler', async () => {
+    process.env.CHAT_TRUST_PROXY_IP_HEADERS = 'true';
+
+    // Der Beleg, dass die Identität wirklich greift: ein Klient erschöpft sein
+    // eigenes Kontingent, ohne das eines anderen anzufassen. Vor der Härtung
+    // landeten beide im Bucket `'anonymous'` — der zweite Klient wäre von hier
+    // aus mitgesperrt worden.
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      expect((await post({ 'x-forwarded-for': '203.0.113.11' })).status).toBe(200);
+    }
+    expect((await post({ 'x-forwarded-for': '203.0.113.11' })).status).toBe(429);
+    expect((await post({ 'x-real-ip': '2001:db8::42' })).status).toBe(200);
+  });
+
+  it('vertraut einem Client-Header erst nach ausdrücklicher Freigabe', async () => {
+    // Ohne CHAT_TRUST_PROXY_IP_HEADERS darf ein vorgebliches XFF keine Identität
+    // stiften — sonst wäre die 503-Absage mit einem Header-Trick umgangen.
+    const spoofed = await post({ 'x-forwarded-for': '203.0.113.11' });
+
+    expect(spoofed.status).toBe(503);
+    await expect(spoofed.json()).resolves.toMatchObject({ reason: 'rate-limit-unconfigured' });
+  });
+
+  it('lehnt bei gesetzter Freigabe einen unbrauchbaren Header ab, statt zu teilen', async () => {
+    process.env.CHAT_TRUST_PROXY_IP_HEADERS = 'true';
+
+    const response = await post({ 'x-forwarded-for': 'not-an-ip' });
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'unverifiable-client-ip' });
+  });
+
+  it('die signierte Proxy-IP bleibt die empfohlene Stufe', async () => {
+    process.env.CHAT_PROXY_IP_SECRET = 'proxy-only-secret';
+    process.env.CHAT_TRUST_PROXY_IP_HEADERS = 'true';
+
+    const ip = '203.0.113.8';
+    const signature = createHmac('sha256', 'proxy-only-secret').update(ip).digest('hex');
+    const unsigned = await post({ 'x-forwarded-for': ip });
+
+    expect(unsigned.status).toBe(401);
+    await expect(unsigned.json()).resolves.toMatchObject({ reason: 'invalid-proxy-ip-signature' });
+    expect((await post({ 'x-chat-client-ip': ip, 'x-chat-client-ip-signature': signature })).status).toBe(
+      200
+    );
+  });
+
+  it('Development bleibt ohne Proxy-Konfiguration benutzbar (bewusst keine Sperre)', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+
+    expect((await post()).status).toBe(200);
+  });
+});
+
+describe('pickForwardedIp — nur IP-Literale, und nicht das vom Client vorgebbare Glied', () => {
+  it('x-real-ip gewinnt vor die Kette', () => {
+    expect(pickForwardedIp('203.0.113.9', '198.51.100.1')).toBe('203.0.113.9');
+  });
+
+  it('nimmt das rechte Glied der Kette — das linke schreibt der Client', () => {
+    expect(pickForwardedIp(null, '198.51.100.7, 203.0.113.5')).toBe('203.0.113.5');
+  });
+
+  it('liest IPv6 ebenfalls', () => {
+    expect(pickForwardedIp(null, '2001:db8::42')).toBe('2001:db8::42');
+  });
+
+  it('verwirft Nicht-IP-Werte, leere Ketten und übergroße Header', () => {
+    expect(pickForwardedIp(null, 'not-an-ip')).toBeNull();
+    expect(pickForwardedIp('', '')).toBeNull();
+    expect(pickForwardedIp(null, '1.2.3.999')).toBeNull();
+    expect(pickForwardedIp('a'.repeat(200), null)).toBeNull();
+    expect(pickForwardedIp(null, '1.1.1.1, '.repeat(400) + '2.2.2.2')).toBeNull();
+  });
+});
+
+describe('S3 — unbehandelte Ausnahmen werden zu einem sauberen 500', () => {
+  const payload = JSON.stringify({ messages: [{ id: 'crash', role: 'user', content: 'Hallo' }] });
+
+  const post = () =>
+    POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      })
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.OPENAI_API_KEY = 'test_key';
+    delete process.env.CHAT_SHARED_SECRET;
+    delete process.env.CHAT_PROXY_IP_SECRET;
+    delete process.env.DATABASE_URL;
+  });
+
+  it('fängt einen Wurf aus convertToModelMessages zu JSON mit Sicherheitsheadern ab', async () => {
+    // validateMessages prüft Rolle und Länge, nicht die Payload-Form eines
+    // tool-/data-Parts — das SDK wirft erst danach.
+    vi.mocked(convertToModelMessages).mockRejectedValueOnce(new Error('invalid part payload'));
+
+    const response = await post();
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+
+    const body = await response.json();
+    expect(body).toEqual({ error: 'Internal Server Error' });
+    // interne Meldung nach außen: nein
+    expect(JSON.stringify(body)).not.toContain('invalid part payload');
+  });
+
+  it('fängt auch einen Wurf aus streamText ab', async () => {
+    vi.mocked(streamText).mockImplementationOnce(() => {
+      throw new Error('provider exploded');
+    });
+
+    const response = await post();
+
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({ error: 'Internal Server Error' });
   });
 });

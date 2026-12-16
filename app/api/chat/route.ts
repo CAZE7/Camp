@@ -11,6 +11,7 @@
  * überführt — keine `any`-Flucht mehr (AGENTS.md M6-1).
  */
 import { createHmac, timingSafeEqual as cryptoTimingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import { createOpenAI } from '@ai-sdk/openai';
 import { streamText, embed, convertToModelMessages } from 'ai';
 import type { UIMessage } from 'ai';
@@ -77,29 +78,94 @@ function pruneRateLimitMap(now: number): void {
   }
 }
 
+/** Länge der Rate-Limit-Schlüssel nach oben begrenzen (Header sind Nutzereingabe). */
+const MAX_IP_HEADER_LENGTH = 120;
+
 /**
- * Uses a client IP only when a trusted same-origin proxy signs it. Raw
- * X-Forwarded-For/X-Real-IP headers are client-controlled on direct access.
- * The proxy must overwrite these application headers and keep the HMAC key
- * server-side; without that contract every request shares the anonymous bucket.
+ * Identität für das Rate-Limit — **nie** ein still geteilter Bucket.
+ *
+ * Befund 2026-12-15: ohne `CHAT_PROXY_IP_SECRET` lieferte `getClientIp` das
+ * Konstant-Ergebnis `'anonymous'`. Alle Anfragen teilten sich damit einen
+ * einzigen Zähler (`RATE_LIMIT_MAX_REQUESTS = 10`/min) — ein Klient konnte den
+ * Assistenten für alle anderen lahmlegen, und das globale Limit (120) griff
+ * nie. Der `CHAT_SHARED_SECRET`-Pfad ist an derselben Stelle fail-closed
+ * (`assertAuthorized`), dieser war fail-open. Still.
+ *
+ * Stufen in dieser Reihenfolge:
+ *   1. `CHAT_PROXY_IP_SECRET` — der Proxy signiert `x-chat-client-ip` per HMAC.
+ *      Ungültige Signatur ⇒ 401. Die einzige Stufe, die gegen direktes Access
+ *      absichert, deshalb die empfohlene.
+ *   2. `CHAT_TRUST_PROXY_IP_HEADERS=true` — ausdrückliche Erklärung des
+ *      Betreibers, dass der Ingress `X-Forwarded-For`/`X-Real-IP` überschreibt
+ *      (Kontrakt in `.env.example`). Ohne diese Erklärung wird kein
+ *      Client-Header vertraut. Kein verwertbarer Wert ⇒ 503, nicht geteilter Bucket.
+ *   3. Weder noch — in Produktion **503, konfigurationsfehler** (fail-closed).
+ *      Ein einzelner geteilter Bucket ist kein Sicherheitseratz, sondern eine
+ *      Selbst-Sperre. Im Development (kein produktiver Traffic) bleibt ein
+ *      gemeinsamer Schlüssel, damit `next dev` benutzbar ist.
  */
-function getClientIp(req: Request): string | null {
-  const secret = process.env.CHAT_PROXY_IP_SECRET;
-  if (!secret) return 'anonymous';
+type ClientIdentity =
+  | { ok: true; key: string }
+  | {
+      ok: false;
+      reason: 'invalid-proxy-ip-signature' | 'unverifiable-client-ip' | 'rate-limit-unconfigured';
+    };
 
-  const ip = req.headers.get('x-chat-client-ip') ?? '';
-  const signature = req.headers.get('x-chat-client-ip-signature') ?? '';
-  if (!ip || !/^[a-f0-9]{64}$/i.test(signature)) return null;
+function resolveClientIdentity(req: Request): ClientIdentity {
+  const ipSecret = process.env.CHAT_PROXY_IP_SECRET;
 
-  const expected = createHmac('sha256', secret).update(ip).digest();
-  const provided = Buffer.from(signature, 'hex');
-  return provided.length === expected.length && cryptoTimingSafeEqual(provided, expected) ? ip : null;
+  if (ipSecret) {
+    const ip = req.headers.get('x-chat-client-ip') ?? '';
+    const signature = req.headers.get('x-chat-client-ip-signature') ?? '';
+    if (!ip || ip.length > MAX_IP_HEADER_LENGTH || !/^[a-f0-9]{64}$/i.test(signature)) {
+      return { ok: false, reason: 'invalid-proxy-ip-signature' };
+    }
+    const expected = createHmac('sha256', ipSecret).update(ip).digest();
+    const provided = Buffer.from(signature, 'hex');
+    const verified = provided.length === expected.length && cryptoTimingSafeEqual(provided, expected);
+    return verified ? { ok: true, key: ip } : { ok: false, reason: 'invalid-proxy-ip-signature' };
+  }
+
+  if (isTruthyFlag(process.env.CHAT_TRUST_PROXY_IP_HEADERS)) {
+    const candidate = pickForwardedIp(req.headers.get('x-real-ip'), req.headers.get('x-forwarded-for'));
+    return candidate ? { ok: true, key: candidate } : { ok: false, reason: 'unverifiable-client-ip' };
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return { ok: false, reason: 'rate-limit-unconfigured' };
+  }
+
+  // Development only: ein Nutzer auf dem eigenen Rechner, kein produktiver Traffic.
+  return { ok: true, key: 'dev-shared' };
 }
 
-function checkRateLimit(
-  req: Request,
-  ip = getClientIp(req) ?? 'anonymous'
-): { allowed: boolean; retryAfter: number } {
+/**
+ * Verwertbare Client-Adresse aus den Ingress-Headern.
+ *
+ * `x-real-ip` gewinnt (setzen die gängigen Ingress-Komponenten). Sonst das
+ * **rechte** Element von `X-Forwarded-For`: das hängt der vertrauenswürdige
+ * Proxy selbst an, die weiter links stehenden sind vom Client vorgebbar.
+ * Geprüft wird per `node:net` auf ein IP-Literal, damit ein
+ * beliebiger Header-Text keinen unbegrenzten Schlüsselraum erzeugt.
+ */
+export function pickForwardedIp(realIp: string | null, forwardedFor: string | null): string | null {
+  const real = realIp?.trim() ?? '';
+  if (real && real.length <= MAX_IP_HEADER_LENGTH && isIP(real)) return real;
+
+  const chain = forwardedFor ?? '';
+  if (chain.length > MAX_IP_HEADER_LENGTH * 8) return null;
+  for (let index = chain.split(',').length - 1; index >= 0; index -= 1) {
+    const entry = chain.split(',')[index]?.trim() ?? '';
+    if (entry && entry.length <= MAX_IP_HEADER_LENGTH && isIP(entry)) return entry;
+  }
+  return null;
+}
+
+function isTruthyFlag(value: string | undefined): boolean {
+  return value?.trim().toLowerCase() === 'true';
+}
+
+function checkRateLimit(ip: string): { allowed: boolean; retryAfter: number } {
   // Rate-Limiting wird in der Test-Umgebung deaktiviert, damit deterministische
   // Integrationstests nicht durch den gemeinsamen In-Memory-Zähler blockieren.
   if (process.env.NODE_ENV === 'test') {
@@ -146,6 +212,27 @@ function checkRateLimit(
 function unauthorized(reason: string): Response {
   return new Response(JSON.stringify({ error: 'Unauthorized', reason }), {
     status: 401,
+    headers: applySecurityHeaders(new Headers({ 'Content-Type': 'application/json' })),
+  });
+}
+
+/**
+ * Der Endpunkt kann seine eigene Schutzfunktion nicht erfüllen — statt zu raten, Schluss.
+ *
+ * `Retry-After` ist gesetzt, weil der Zustand durch eine Konfigurationsänderung
+ * am Ingress verschwindet, nicht durch erneutes Probieren des Klienten.
+ */
+function serviceUnavailable(reason: string): Response {
+  return new Response(JSON.stringify({ error: 'Service Unavailable', reason }), {
+    status: 503,
+    headers: applySecurityHeaders(new Headers({ 'Content-Type': 'application/json', 'Retry-After': '300' })),
+  });
+}
+
+/** Sammel-Antwort für unbehandelte Ausnahmen (kein Leak interner Meldungen). */
+function internalError(): Response {
+  return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
+    status: 500,
     headers: applySecurityHeaders(new Headers({ 'Content-Type': 'application/json' })),
   });
 }
@@ -432,7 +519,10 @@ function userQueryOf(message: Message | undefined): string {
   return (textParts && textParts.length > 0 ? textParts[0] : message.content) || '';
 }
 
-export async function POST(req: Request) {
+/**
+ * Handler ohne Gerüst. Der Export unten fängt alles, was hier herausfällt.
+ */
+async function handleChatRequest(req: Request): Promise<Response> {
   if (!process.env.OPENAI_API_KEY) {
     const headers = applySecurityHeaders(new Headers());
     return new Response(JSON.stringify({ error: 'Missing OpenAI API Key configuration' }), {
@@ -445,11 +535,13 @@ export async function POST(req: Request) {
   const authError = assertAuthorized(req);
   if (authError) return authError;
 
-  const clientIp = getClientIp(req);
-  if (process.env.CHAT_PROXY_IP_SECRET && clientIp === null) {
-    return unauthorized('invalid-proxy-ip-signature');
+  const identity = resolveClientIdentity(req);
+  if (!identity.ok) {
+    return identity.reason === 'invalid-proxy-ip-signature'
+      ? unauthorized(identity.reason)
+      : serviceUnavailable(identity.reason);
   }
-  const rate = checkRateLimit(req, clientIp ?? 'anonymous');
+  const rate = checkRateLimit(identity.key);
   if (!rate.allowed) {
     const headers = applySecurityHeaders(new Headers({ 'Retry-After': String(rate.retryAfter) }));
     return new Response(JSON.stringify({ error: 'Too many requests' }), {
@@ -552,4 +644,27 @@ Antworte auf Deutsch, sei hilfreich und verständlich.
 
   applySecurityHeaders(response.headers);
   return response;
+}
+
+/**
+ * S3 (Befund 2026-12-15): die Route hatte keinen Top-Level-Fehlerfall.
+ *
+ * `convertToModelMessages` und `streamText` werden nach der Eingabeprüfung
+ * aufgerufen, und diese Prüfung ist bewusst schlank (Rolle, Länge, `parts`-Form).
+ * Ein `tool-*`-/`data-*`-Part mit fehlendem Payload passiert sie und wirft erst
+ * im SDK. Ohne Fänger antwortet Next mit einem framework-eigenen 500 — ohne die
+ * Sicherheitsheader der Route und mit einem Body, den der `useChat`-Client nicht
+ * als UI-Message-Stream lesen kann. Der Fehler wird protokolliert, nach außen
+ * geht nur ein generisches 500 mit JSON und Header.
+ */
+export async function POST(req: Request): Promise<Response> {
+  try {
+    return await handleChatRequest(req);
+  } catch (error) {
+    console.error(
+      'Unhandled error in POST /api/chat:',
+      error instanceof Error ? error.message : String(error)
+    );
+    return internalError();
+  }
 }
