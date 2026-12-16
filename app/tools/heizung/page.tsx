@@ -706,8 +706,8 @@ function noticeFor(reason: HeizlastReason): ResultNotice {
       body: (
         <>
           Mindestens eines der Felder enthält einen Wert, mit dem sich nicht rechnen lässt (leer, Text oder
-          eine Zahl außerhalb des darstellbaren Bereichs). Bitte setze die betreffenden Werte neu — die
-          Rechnung bleibt solange zurückgehalten.
+          eine Zahl außerhalb des darstellbaren Bereichs). Bitte setze die betreffenden Werte neu — bis dahin
+          wird die Rechnung zurückgehalten.
         </>
       ),
     };

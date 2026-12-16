@@ -146,8 +146,9 @@ Wir versuchen, auf jede Meldung zu antworten, auch bei abgelehntem Befund.
   (`CHAT_PROXY_IP_SECRET`, ADR 0021). Unverifizierte Ingress-Header kommen nur
   nach ausdrücklicher Freigabe **und** erklärter Hop-Anzahl
   (`CHAT_TRUSTED_PROXY_HOPS`) als Schlüssel infrage; interne Adressen werden
-  abgelehnt, nicht geteilt. Nichts davon konfiguriert ⇒ 503 statt gemeinsamer
-  Bucket für alle.
+  abgelehnt, nicht geteilt. Ist weder das eine noch das andere konfiguriert,
+  antwortet die Route in Produktion mit 503, statt alle Klienten in einen Bucket
+  zu legen.
 - `Store`-Wiederherstellung: Schema-Prüfung, Entfernen von
   `__proto__`/`constructor`/`prototype`, Verwerfen unbrauchbarer Elemente.
 - CI: Actions per Commit-SHA gepinnt, `persist-credentials: false`, minimale
