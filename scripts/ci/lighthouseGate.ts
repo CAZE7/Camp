@@ -65,6 +65,15 @@ export type Budget = {
 
 export const BUDGETS: Readonly<Record<string, Budget>> = {
   '/camper-elektrik/ladebooster/': {
+    // Der Performance-*Punktwert* dieser Route streut auf den Github-Runnern
+    // deutlich: am 2026-12-16 wurden fuer denselben Auslieferungsstand 68, 82,
+    // 85, 91 und 98 gemessen, waehrend LCP (1370-1712 ms), Accessibility (100),
+    // SEO (100) und CLS (0) stabil bleiben. Grund ist die CPU-Belegung des
+    // geteilten Laufers (Total Blocking Time, Speed Index), nicht der Code.
+    // Das Budget bleibt bewusst auf 90 - es ist die Zusage aus M11-5 und wird
+    // hier nicht an eine einzelne Messreihe angepasst. Dokumentation des
+    // Befunds einschliesslich der nicht greifenden CHROME_PATH-Ableitung:
+    // docs/ai/KNOWN-PROBLEMS.md, TEST-005.
     performance: 90,
     accessibility: 100,
     bestPractices: 95,

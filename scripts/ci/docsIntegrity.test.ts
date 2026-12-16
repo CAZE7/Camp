@@ -202,3 +202,20 @@ describe('.env.example — Vertrauensvertrag der Ingress-Header', () => {
     expect(adr0021).toMatch(/zurückfallender/i);
   });
 });
+
+describe('Lighthouse-Gate — Befund dokumentiert, Budget unverändert', () => {
+  it('hält die Messstreuung als eigenen bekannten Befund fest', () => {
+    const knownProblems = readFileSync(join(REPO_ROOT, 'docs', 'ai', 'KNOWN-PROBLEMS.md'), 'utf8');
+    // Eigener Abschnitt mit den Messwerten, ausdrücklich offen — der Befund wurde
+    // nicht durch eine Budgetsenkung unsichtbar gemacht.
+    expect(knownProblems).toMatch(/^## TEST-005 —.*Lighthouse-Gate.*OFFEN/m);
+    expect(knownProblems).toContain('CHROME_PATH');
+  });
+
+  it('lässt das Performance-Budget auf der Zusage und notiert die Streuung daneben', () => {
+    const gate = readFileSync(join(REPO_ROOT, 'scripts', 'ci', 'lighthouseGate.ts'), 'utf8');
+    // 90 ist die Zusage aus M11-5; sie wurde trotz roter Läufe nicht gesenkt.
+    expect(gate).toMatch(/'\/camper-elektrik\/ladebooster\/':\s*\{[\s\S]{0,900}?performance: 90,/);
+    expect(gate).toContain('TEST-005');
+  });
+});

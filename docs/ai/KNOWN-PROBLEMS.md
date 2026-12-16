@@ -1443,6 +1443,60 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
 
 ---
 
+## TEST-005 — Das Lighthouse-Gate misst die Laufumgebung, nicht den Code — **OFFEN (2026-12-16)**
+
+- **AREA:** CI / Performance-Budget
+- **FILE:** `scripts/ci/lighthouseGate.ts` (Budgets), `.github/workflows/quality.yml`
+  (Job „Visuelles Gate (Pixel & Lighthouse)“, Schritt „Lighthouse-Budget (M11-5)“)
+- **DESCRIPTION:** Die Route `/camper-elektrik/ladebooster/` steht mit
+  `performance: 90` im Budget, die beiden anderen Routen sind gegen diese Streuung
+  deutlich unempfindlicher. Der Performance-_Wert_ von Lighthouse hängt auf
+  geteilten Runs-Hosts an der CPU-Belegung (Total Blocking Time, Speed Index);
+  die _Messgröße_ LCP bleibt stabil. Das Gate ist damit nicht deterministisch —
+  derselbe Stand kann grün oder rot sein.
+- **EVIDENCE (2026-12-16, fünf Läufe desselben Tages, jeweils Job-Log):**
+
+  | Run           | Stand                | Perf ladebooster | LCP     | Ergebnis                   |
+  | ------------- | -------------------- | ---------------- | ------- | -------------------------- |
+  | `49783530944` | `main` @ `776611c`   | 91               | 1507 ms | grün (1 Punkt über Budget) |
+  | `49797903869` | PR-Zweig @ `181c8dc` | 98               | 1505 ms | grün                       |
+  | `49793448356` | PR-Zweig @ `f20963d` | **82**           | 1370 ms | **rot**                    |
+  | `49806151758` | PR #646 @ `df53266`  | **68**           | 1712 ms | **rot**                    |
+  | `49809489862` | PR #646 @ `843d1f7`  | **85**           | 1508 ms | **rot**                    |
+
+  `A11y`, `SEO` und `CLS` sind in allen Läufen identisch (100/100/0). Zwischen
+  `df53266` und `843d1f7` liegen ausschließlich zwei Textzeilen (`SECURITY.md`,
+  Hinweis-Text auf `/tools/heizung`) — die Strecke `/camper-elektrik/**` wird vom
+  Zweig gar nicht angefasst (`git diff --name-only origin/main...HEAD` enthält
+  keine Datei dieser Route). Der Unterschied 68 → 85 kann deshalb nicht von der
+  Änderung kommen.
+
+- **ZWEITER BEFUND (unabhängig davon, CI-Vorbedingung):** Die Ableitung von
+  `CHROME_PATH` im Workflow-Schritt schlägt in **jedem** Lauf fehl —
+  `node -e 'console.log(require(\"@playwright/test\").chromium.executablePath())'`
+  liefert `SyntaxError: Invalid or unexpected token` (Node 22.23.5 / 22.24.0,
+  Log-Auszug 11:17:32, 12:13:26, 13:23:16, 13:40:27). Die Variable bleibt leer,
+  chrome-launcher weicht auf das vorinstallierte Chrome des Runner-Images aus. Der
+  Kommentar im Workflow („CHROME_PATH nutzt das gepinnte Playwright-Chromium“)
+  ist damit nicht erfüllt — gemessen wird ein Browser, der nicht gepinnt ist.
+  Ursache ist die doppelte Maskierung der Anführungszeichen im YAML-Block.
+- **CURRENT BEHAVIOR:** Der Schritt ist rot, obwohl Pixel-Baselines (76/76),
+  Typecheck, Tests, Build und Requirements-Matrix grün sind.
+- **EXPECTED BEHAVIOR:** Entweder Messung wieder deterministisch machen
+  (funktionierende `CHROME_PATH`-Ableitung, mehrfache Messung mit Median, oder
+  Bewertung über LCP statt über den Punkte-Wert) — oder das Budget so setzen,
+  dass es die Laufstreuung trägt. Beides ist eine **eigene Entscheidung mit
+  eigener Messreihe**; hier wird nichts still herabgesetzt.
+- **SEVERITY:** mittel — kein Produktfehler, aber das Gate verliert an Aussage,
+  wenn es ohne Code-Änderung kippt.
+- **STATUS:** OFFEN. Bewusst **nicht** Teil von PR #646, weil dieser PR nur die
+  vier Review-Befunde zu Ingress, Parts, Heizlast und Datenschutz ändert und
+  `.github/workflows/quality.yml` hier nicht angefasst werden soll.
+- **RELATED TEST:** `scripts/ci/docsIntegrity.test.ts` hält diesen Eintrag und
+  die Zahl im Kommentar von `scripts/ci/lighthouseGate.ts` als dokumentiert fest.
+
+---
+
 ## TEST-001 — E2E-Gate blockierte 16 Tage lang jeden Deploy — **behoben 2026-09-26**
 
 - **AREA:** Tests / Deployment
