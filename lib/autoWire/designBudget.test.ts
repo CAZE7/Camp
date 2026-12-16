@@ -86,6 +86,7 @@ describe('evaluateDesignBudget — vier getrennte Aussagen', () => {
     const verdict = evaluateDesignBudget(nodes, edges, SYS_VOLTAGE, 'bat');
     expect(verdict.bmsLimit).toBeUndefined();
     expect(verdict.notAssessable.join(' ')).toContain('bmsContinuousDischarge');
+    expect(verdict.assessment).toBe('not-assessable');
 
     const collector = createConflictCollector();
     addDesignBudgetConflicts(nodes, edges, SYS_VOLTAGE, 'bat', collector);
@@ -94,6 +95,33 @@ describe('evaluateDesignBudget — vier getrennte Aussagen', () => {
       .conflicts.find((item) => item.ruleId === DESIGN_BUDGET_RULES.invalidConstraint);
     expect(conflict?.severity).toBe('warning');
     expect(conflict?.message).toContain('wurde nicht für die Auslegung verwendet');
+  });
+
+  it('E-1: aggregiert Fehler mehrerer Komponenten über mehrere Plus-Leitungen ohne Duplikate', () => {
+    const { nodes, edges } = plan({ bms: null });
+    const batteryNode = nodes.find((node) => node.id === 'bat')!;
+    batteryNode.data = { ...batteryNode.data, bmsContinuousDischarge: '50 A' };
+    const bus = nodes.find((node) => node.id === 'bus')!;
+    bus.data = { ...bus.data, rating: 0 };
+    const secondPlus = {
+      ...edges.find((edge) => edge.id === 'e-plus')!,
+      id: 'e-plus-duplicate-path',
+    };
+
+    const collector = createConflictCollector();
+    const verdict = evaluateDesignBudget(nodes, [...edges, secondPlus], SYS_VOLTAGE, 'bat');
+    addDesignBudgetConflicts(nodes, [...edges, secondPlus], SYS_VOLTAGE, 'bat', collector);
+    const rejected = verdict.notAssessable.filter((item) => item.startsWith('Bauteil „'));
+    const warnings = collector
+      .report()
+      .conflicts.filter((item) => item.ruleId === DESIGN_BUDGET_RULES.invalidConstraint);
+
+    expect(rejected).toHaveLength(2);
+    expect(rejected.join(' ')).toContain('bmsContinuousDischarge');
+    expect(rejected.join(' ')).toContain('rating');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain('bmsContinuousDischarge');
+    expect(warnings[0]?.message).toContain('rating');
   });
 
   it('ohne BMS-Angabe ist die Lieferfähigkeit nicht bewertbar — kein stilles „ok"', () => {
