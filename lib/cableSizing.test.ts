@@ -109,6 +109,8 @@ describe('sizeCable', () => {
     expect(() => sizeCable(Number.NaN, 5)).toThrow(RangeError);
     expect(() => sizeCable(10, Number.NaN)).toThrow(RangeError);
     expect(() => sizeCable(10, -1)).toThrow(RangeError);
+    expect(() => sizeCable(10, 0)).toThrow(RangeError);
+    expect(() => sizeCable(0, 5)).toThrow(RangeError);
     expect(() => sizeCable(Number.POSITIVE_INFINITY, 5)).toThrow(RangeError);
   });
 });

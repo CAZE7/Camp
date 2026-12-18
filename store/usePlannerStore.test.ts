@@ -119,6 +119,21 @@ describe('usePlannerStore', () => {
       expect(result.current.selectedNodes.map((node) => node.id)).toEqual(['battery']);
     });
 
+    it('restores the saved view mode when importing a project', () => {
+      const applied = usePlannerStore.getState().importProject({
+        viewMode: 'water',
+        season: 'winter',
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+
+      expect(applied).toBe(true);
+      expect(usePlannerStore.getState().viewMode).toBe('water');
+      expect(usePlannerStore.getState().season).toBe('winter');
+    });
+
     it('should set season', () => {
       const { result } = renderHook(() => usePlannerStore());
       act(() => {

@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { TEMPLATE_KASTENWAGEN } from '../components/planner/templates';
 import { verifyPlan } from '../lib/verify/pipeline';
-import type { PlannerProjectContent } from './projectFile';
+import { PROJECT_FILE_MAX_BYTES, type PlannerProjectContent } from './projectFile';
 import {
   buildShareUrl,
   decodeSharePlan,
@@ -71,6 +71,40 @@ describe('Plan-Link teilen (#plan=)', () => {
     expect(decoded.warnings.join(' ')).toMatch(/solar-1/);
     expect(() => verifyPlan({ nodes: decoded.plan.nodes, edges: decoded.plan.edges })).not.toThrow();
     expect(() => verifyPlan({ nodes: poisoned.nodes, edges: poisoned.edges })).not.toThrow();
+  });
+
+  it('bricht beim Dekodieren ab, sobald die entpackte Ausgabe die Dateigrenze überschreitet', async () => {
+    let pulls = 0;
+    let cancelled = false;
+    let readPastLimit = false;
+    class OversizedOutputStream {
+      writable = new WritableStream<BufferSource>();
+      readable = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (pulls++ === 0) {
+              controller.enqueue(new Uint8Array(PROJECT_FILE_MAX_BYTES + 1));
+            } else {
+              readPastLimit = true;
+              controller.enqueue(new Uint8Array([0]));
+            }
+          },
+          cancel() {
+            cancelled = true;
+          },
+        },
+        { highWaterMark: 0 }
+      );
+    }
+
+    vi.stubGlobal('DecompressionStream', OversizedOutputStream);
+    try {
+      await expect(decodeSharePlan('#plan=z.AA')).resolves.toMatchObject({ ok: false });
+      expect(cancelled).toBe(true);
+      expect(readPastLimit).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('N9: prüft SHARE_HASH_MAX_LENGTH bereits beim Erzeugen des Links', async () => {

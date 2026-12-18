@@ -120,6 +120,9 @@ function requirePositive(value: number, name: string): void {
  *   (NaN, unendlich oder negativ — `lib/units.ts` prüft die Einheiten).
  */
 export function sizeCable(currentA: number, lengthM: number): CableSizing {
+  requirePositive(currentA, 'Strom');
+  requirePositive(lengthM, 'Länge');
+
   const current = amps(currentA);
   const length = meters(lengthM);
   const allowedDrop = volts(DC_ALLOWED_VOLTAGE_DROP_V);
