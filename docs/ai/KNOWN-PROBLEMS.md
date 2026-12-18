@@ -1454,7 +1454,7 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   geteilten Runs-Hosts an der CPU-Belegung (Total Blocking Time, Speed Index);
   die _Messgröße_ LCP bleibt stabil. Das Gate ist damit nicht deterministisch —
   derselbe Stand kann grün oder rot sein.
-- **EVIDENCE (2026-12-16, sechs Läufe desselben Tages, jeweils Job-Log):**
+- **EVIDENCE (sechs Läufe am 2026-12-16, siebter Lauf am 2026-12-18, jeweils Job-Log):**
 
   | Run           | Stand                | Perf ladebooster | LCP     | Ergebnis                   |
   | ------------- | -------------------- | ---------------- | ------- | -------------------------- |
@@ -1464,6 +1464,13 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   | `49806151758` | PR #646 @ `df53266`  | **68**           | 1712 ms | **rot**                    |
   | `49809489862` | PR #646 @ `843d1f7`  | **85**           | 1508 ms | **rot**                    |
   | `49900851556` | PR #646 @ `8590050`  | **87**           | 1508 ms | **rot**                    |
+  | `50249502242` | PR #646 @ `0f2cc2b2` | **100**          | 1505 ms | grün                       |
+
+  Im siebten Lauf zusätzlich: `/` bei Perf 100 (LCP 1206 ms) und `/impressum/`
+  bei Perf 100 (LCP 1055 ms), „Alle Budgets eingehalten.“ Dieser Stand enthält
+  überdies die LCP-Arbeit aus PR #647 (`6d5d29d`) — der Abstand zum Budget ist dort
+  groß, weil diese Arbeit die Messgröße selbst verbessert hat. Die Streuung der ersten sechs Läufe ist damit **nicht** widerlegt —
+  sie ist auf diesem Stand nur gerade nicht wirksam.
 
   `A11y`, `SEO` und `CLS` sind in allen Läufen identisch (100/100/0). Zwischen
   `df53266` und `843d1f7` liegen ausschließlich zwei Textzeilen (`SECURITY.md`,
@@ -1486,7 +1493,7 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   (`bash`, Node v22.22.3) ausgeführt —
 
   ```bash
-  # FORM A — wörtlich aus `.github/workflows/quality.yml` Zeile 356:
+  # FORM A — wörtlich aus `.github/workflows/quality.yml` (Schritt "Lighthouse-Budget (M11-5)"):
   CHROME_PATH="$(node -e 'console.log(require(\"@playwright/test\").chromium.executablePath())')"
   # → exit=1, CHROME_PATH=[]  (SyntaxError: Expected unicode escape)
 
@@ -1507,8 +1514,14 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
 - **KEIN WIEDERHOLUNGS-LAUF MÖGLICH:** der Workflow wird per `uses:` aufgerufen;
   `gh run rerun 49900851556 --failed` antwortet `run cannot be rerun; its workflow
 file may be broken`. Weitere Messwerte erzeugt nur ein neuer Push.
-- **CURRENT BEHAVIOR:** Der Schritt ist rot, obwohl Pixel-Baselines (76/76),
-  Typecheck, Tests, Build und Requirements-Matrix grün sind.
+- **CURRENT BEHAVIOR:** Der Schritt kippt ohne Code-Änderung: am 2026-12-16 war er
+  bei identischen Pixel-Baselines (76/76), grünem Typecheck, Tests, Build und
+  Requirements-Matrix dreimal rot und zweimal grün; am 2026-12-18 grün. Auslöser ist
+  allein der Punktwert gegen `performance: 90` — die `CHROME_PATH`-Ableitung unten
+  bringt den Schritt **nicht** zum Abbruch, weil sie in `quality.yml` als
+  Umgebungs-Präfix einer fortgesetzten Zeile steht (`CHROME_PATH="$(...)" \` /
+  `npm run perf:lighthouse`): der Fehler erscheint als stderr-Ausgabe, das Kommando
+  läuft mit leerer Variable weiter.
 - **EXPECTED BEHAVIOR:** Entweder Messung wieder deterministisch machen
   (funktionierende `CHROME_PATH`-Ableitung, mehrfache Messung mit Median, oder
   Bewertung über LCP statt über den Punkte-Wert) — oder das Budget so setzen,
