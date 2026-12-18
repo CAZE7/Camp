@@ -1454,7 +1454,7 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   geteilten Runs-Hosts an der CPU-Belegung (Total Blocking Time, Speed Index);
   die _Messgröße_ LCP bleibt stabil. Das Gate ist damit nicht deterministisch —
   derselbe Stand kann grün oder rot sein.
-- **EVIDENCE (acht Läufe: sechs am 2026-12-16, zwei am 2026-12-18, jeweils Job-Log):**
+- **EVIDENCE (neun Läufe: sechs am 2026-12-16, drei am 2026-12-18, jeweils Job-Log):**
 
   | Run           | Stand                | Perf ladebooster | LCP     | Ergebnis                   |
   | ------------- | -------------------- | ---------------- | ------- | -------------------------- |
@@ -1466,6 +1466,7 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   | `49900851556` | PR #646 @ `8590050`  | **87**           | 1508 ms | **rot**                    |
   | `50249502242` | PR #646 @ `0f2cc2b2` | **100**          | 1505 ms | grün                       |
   | `50247488549` | `main` @ `fc9ed6f`   | **81**           | 1356 ms | **rot**                    |
+  | `50253336184` | PR #646 @ `fa3209c`  | **76**           | 1516 ms | **rot**                    |
 
   Im siebten Lauf zusätzlich: `/` bei Perf 100 (LCP 1206 ms) und `/impressum/`
   bei Perf 100 (LCP 1055 ms), „Alle Budgets eingehalten.“
@@ -1478,6 +1479,14 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   CPU-Belegung des Laufers (`Total Blocking Time`, `Speed Index`). In genau diesem
   main-Lauf scheitert die `CHROME_PATH`-Ableitung wörtlich gleich (07:23:53 Uhr,
   Node.js v22.23.5) — ohne den Schritt abzubrechen.
+
+  Neunter Lauf (`50253336184`, PR-Zweig @ `fa3209c`, 08:07 Uhr): **Perf 76** bei
+  LCP 1516 ms, während `/` und `/impressum/` 99 erreichen und die Pixel-Baselines
+  erneut 76/76 grün sind. Der Abstand zwischen „grün mit 100“ (07:38 Uhr) und
+  „rot mit 76“ (08:07 Uhr) beträgt 24 Punkte in 29 Minuten — bei praktisch
+  identischer Auslieferung (LCP 1505 ms gegen 1516 ms). Eine einzelne Messung ist
+  für diese Strecke keine Aussage, und ein Punktwert-Budget ist darauf nicht
+  gründungsfähig; die messbare Größe ist LCP.
 
   `A11y`, `SEO` und `CLS` sind in allen Läufen identisch (100/100/0). Zwischen
   `df53266` und `843d1f7` liegen ausschließlich zwei Textzeilen (`SECURITY.md`,
