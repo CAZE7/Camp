@@ -112,6 +112,14 @@ jobs:
           LEGAL_NOTICE_GATE: block
         run: npm run ci:verify-legal-notice
 
+      - name: GA4-Datenschutz freigegeben?
+        # Die Aufbewahrungsfrist und die rechtliche Prüfung sind Operatorangaben.
+        # Solange sie fehlen, bleibt GA4 zur Laufzeit deaktiviert; `block` verhindert
+        # zusätzlich einen Deploy mit unvollständiger Datenschutzerklärung.
+        env:
+          PRIVACY_NOTICE_GATE: block
+        run: npm run ci:verify-privacy-notice
+
       - name: Pages konfigurieren
         id: pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5

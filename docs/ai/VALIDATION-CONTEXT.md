@@ -68,7 +68,7 @@ Ausgabe: `EdgeError[]` mit `ruleId`, `severity`, `message`, `measuredValue`, `ex
 | `fuse-offset`            | Sicherung sitzt zu weit vom Pol               | DC, Batterie an einem Ende, `fuseSize` vorhanden, `fuseOffset > 0,2 m`                                     | critical | dto.                                         |
 
 Quellenzeile der 20-cm-Regel: `FUSE_MAX_UNPROTECTED_SOURCE`
-(`ISO 10133:2000 §8.1 (200 mm); ABYC E-11 §11.10.1.1.1 (7 in = 178 mm)`).
+(`Planerinterne Planungsvorgabe 0,2 m; ISO 10133:2000 §8.1 (200 mm, zurückgezogen 2012-12-11); ISO 13297:2020 Clause 12.1 (175 mm, Small Craft, Amd 1:2022); ABYC E-11 §11.10.1.1.1 (7 in = 178 mm)`).
 
 ---
 

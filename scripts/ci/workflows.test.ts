@@ -103,11 +103,18 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
-  it('M-13 Routing-Verifikation läuft nur auf Pull Requests', () => {
+  it('M-13 Routing-Verifikation läuft auf PRs und im Main-Deploy', () => {
     const quality = readWorkflow('quality.yml');
-    const m13 = allSteps(quality).find((step) => step.name === 'M-13 Produktivrouter-Verifikation (PR-only)');
-    expect(m13?.if).toBe("github.event_name == 'pull_request'");
+    const m13 = allSteps(quality).find((step) => step.name === 'M-13 Produktivrouter-Verifikation');
+    expect(m13).toBeDefined();
+    expect(m13?.if).toBeUndefined();
     expect(m13?.run).toBe('npm run ci:verify-routing');
+  });
+
+  it('quality.yml blockiert npm-Advisories ab high', () => {
+    const quality = readWorkflow('quality.yml');
+    const runs = allSteps(quality).map((step) => step.run ?? '');
+    expect(runs.some((run) => run.includes('npm audit --audit-level=high'))).toBe(true);
   });
 
   it('kein Workflow enthält verbotene Lockfile-Manipulationen', () => {

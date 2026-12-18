@@ -34,7 +34,14 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { calculateCableIz, evaluateCableProtection, FUSE_MAP, VDE_AMPACITY } from '../../lib/electrical';
+import {
+  calculateCableIz,
+  evaluateCableProtection,
+  FUSE_MAP,
+  FUSE_MAX_UNPROTECTED_LENGTH_M,
+  FUSE_MAX_UNPROTECTED_SOURCE,
+  VDE_AMPACITY,
+} from '../../lib/electrical';
 import { peukertCapacityFactor } from '../../lib/peukert';
 import { computeCurrentBudget } from '../../lib/electricalGraph/currentBudget';
 import { amps } from '../../lib/units';
@@ -195,6 +202,15 @@ describe('G4 — Fehlerfall in Erfolgsfall verwandelt', () => {
   });
 });
 
+describe('G4 — 20-cm-Grenze und Quellenzeile sind eingefroren', () => {
+  it('0,2 m bleibt eine Planungsvorgabe mit korrekter Normtrennung', () => {
+    expect(FUSE_MAX_UNPROTECTED_LENGTH_M).toBe(0.2);
+    expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('ISO 13297:2020 Clause 12.1');
+    expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('ISO 10133:2000 §8.1');
+    expect(FUSE_MAX_UNPROTECTED_SOURCE).not.toContain('ISO 13297:2020 §8.1');
+  });
+});
+
 describe('G4 — Bilanz des Gates', () => {
   it('jeder hier geprüfte kritische Mutant hat einen benannten Detektor', () => {
     // Selbstauskunft des Gates: die Zahl der geprüften Klassen. Sinkt sie,
@@ -206,8 +222,9 @@ describe('G4 — Bilanz des Gates', () => {
       'sicherungsstufe-exakt',
       'grenzwert-vorpruefung',
       'keine-grenze-vs-null',
+      'sicherungsabstand-quellenanker',
     ];
-    expect(klassen).toHaveLength(6);
-    expect(new Set(klassen).size).toBe(6);
+    expect(klassen).toHaveLength(7);
+    expect(new Set(klassen).size).toBe(7);
   });
 });

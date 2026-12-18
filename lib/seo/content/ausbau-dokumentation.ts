@@ -41,7 +41,7 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
       heading: 'Inhaltlich geprüft',
       body: [
         'Alle in dieser Dokumentation genannten Kabelquerschnitte, Sicherungsgrößen und Spannungswerte sind gegen den eigenen 12V-Planer validiert.',
-        'Die Normenverweise: DIN VDE 0100-721 für die 230-V-Anlage, DIN EN 1648-1/-2 für die 12-V-Anlage. Die 200-mm-Regel stammt aus dem Small-Craft-Bereich (ISO 13297:2020 § 8.1) und ist für Caravans eine Praxisempfehlung.',
+        'Die Normenverweise: DIN VDE 0100-721 für die 230-V-Anlage, DIN EN 1648-1/-2 für die 12-V-Anlage. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; die Anwendbarkeit auf Caravans ist nicht nachgewiesen.',
       ],
     },
     {
@@ -53,7 +53,7 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
           'Bordnetz: 12 V DC, LiFePO4 200 Ah, 90 % DoD',
           'Ladung: Ladebooster 30 A DC-DC + Solar 500 Wp MPPT',
           'Verbraucher: Kühlbox, Standheizungsgebläse, Beleuchtung, Wasserpumpe',
-          'Hauptsicherung: 100 A, ≤ 0,2 m ab Batteriepol (ISO 13297:2020 § 8.1, Small Craft)',
+          'Hauptsicherung: 100 A, ≤ 0,2 m ab Batteriepol (planerinterne Planungsvorgabe)',
           '230 V: Wechselrichter 1000 W, FI-Schutz nach DIN VDE 0100-721',
         ],
         ordered: false,
@@ -81,7 +81,7 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
           [
             'Hauptsicherung',
             '100 A, MEGA-, ANL- oder MRBF-Sicherung',
-            'ISO 13297:2020 § 8.1, ≤ 0,2 m ab Pol',
+            'Planerinterne Vorgabe 0,2 m; ISO 13297:2020 Clause 12.1 = 175 mm',
           ],
           ['Leitung Hauptstrom', '70 mm², flexible Kupferlitze (Klasse 5)', 'DIN ISO 6722, VDE 0295'],
         ],
@@ -158,7 +158,7 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
       heading: 'Quellen',
       body: [
         'DIN EN 1648-1/-2 — Elektrische Anlagen für DC 12 V in Caravans und Motorcaravans. Grundlage für die 12-V-Anlage.',
-        'ISO 13297:2020 § 8.1 — 200-mm-Regel für Small Craft; für Caravans eine Praxisempfehlung, keine Pflichtangabe.',
+        'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans keine nachgewiesene Pflichtangabe.',
         'DIN VDE 0100-721 — Elektrische Anlagen in Caravans/Motorcaravans. Für den 230-V-Teil der Dokumentation.',
         'DIN ISO 6722 & VDE 0295 — Fahrzeugleitungen und Kupferlitzen. Für die Kabelauswahl und Beschriftung.',
       ],
@@ -225,8 +225,9 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
         'Elektrische Anlagen für DC 12 V in Caravans und Motorcaravans — Grundlage für die 12-V-Anlage.',
     },
     {
-      label: 'ISO 13297:2020 § 8.1',
-      detail: '200-mm-Regel für Small Craft — für Caravans eine Praxisempfehlung, keine Pflichtangabe.',
+      label: 'ISO 13297:2020 Clause 12.1',
+      detail:
+        'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans keine nachgewiesene Pflichtangabe.',
     },
     {
       label: 'DIN VDE 0100-721',

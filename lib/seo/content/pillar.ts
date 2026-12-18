@@ -277,9 +277,9 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
         'Elektrische Anlagen in Caravans und Motorcaravans: verlangt den Überstromschutz nahe der Batterie, nennt für diesen Abstand aber keine Länge.',
     },
     {
-      label: 'ISO 13297:2020 § 8.1',
+      label: 'ISO 13297:2020 Clause 12.1',
       detail:
-        'Schutzorgan am Quellpunkt bei Small Craft (200 mm). Für Caravans ist das eine Praxisempfehlung; der Planer prüft daraus 0,2 m ab der Quelle.',
+        'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.',
     },
     {
       label: 'Modellwerte in der Auslieferung',
