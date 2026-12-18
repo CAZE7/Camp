@@ -1648,9 +1648,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         templateStructurePending: false,
       })
     );
-    // Die Jahreszeit ist ein Planungsparameter, aber kein Teil der Undo-
-    // Historie (wie `setSeason`): sie wird separat gesetzt.
-    set({ season: plan.season });
+    // Jahreszeit und Ansichtsmodus gehören zur Projektdatei, aber nicht zur
+    // Graph-Historie: Sie werden nach dem undo-fähigen Graph-Austausch gesetzt.
+    set({ season: plan.season, viewMode: plan.viewMode });
     return true;
   },
   calculatePathVoltageDrop: (targetNodeId, customNodes, customEdges) => {

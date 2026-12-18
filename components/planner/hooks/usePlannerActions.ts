@@ -505,6 +505,7 @@ export function usePlannerActions({
       return;
     }
     const applied = usePlannerStore.getState().importProject({
+      viewMode: result.plan.viewMode,
       season: result.plan.season,
       nodes: result.plan.nodes as PlannerFlowNode[],
       edges: result.plan.edges as Edge<CableEdgeData>[],
