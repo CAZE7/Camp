@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-18T07:14:40.669Z",
+  "generated": "2026-12-18T07:35:38.357Z",
   "captures": [
     {
       "file": "proposal/start-1440x900.jpg",
@@ -40,8 +40,8 @@
       "screen": "ratgeber",
       "viewport": "1440x900",
       "state": "ganzseite",
-      "bytes": 580698,
-      "sha256": "e241a0f2906554b3521f1929c3811638c434b3364117caa6cb5c76346dbbe4e5"
+      "bytes": 585065,
+      "sha256": "7a17eefcd46ab5d360d2cee73b006835a411e5ee8a6e35f23d6305e41002c86f"
     },
     {
       "file": "proposal/ratgeber-1440x900-anker-aktiv.jpg",
@@ -50,8 +50,8 @@
       "screen": "ratgeber",
       "viewport": "1440x900",
       "state": "anker-aktiv",
-      "bytes": 122882,
-      "sha256": "711ba2fe595814fbb22adde85467581627c64ff7614a1186c06be3aac452605e"
+      "bytes": 123548,
+      "sha256": "b330f0641f20c425484366d7a653043461fdb6447276e783365555ca0e53ab43"
     },
     {
       "file": "proposal/rechner-1440x900.jpg",
@@ -72,7 +72,7 @@
       "viewport": "1440x900",
       "state": "ergebnis-ok",
       "bytes": 143074,
-      "sha256": "a99c05b87e70fdef428163c0383f5705d9f74efa64f7e8525c495c11faa2afd9"
+      "sha256": "c8e1f70ae1ae461301bdb3f296be0bd9117d60a42679d35fd319a379607155fd"
     },
     {
       "file": "proposal/rechner-1440x900-ergebnis-fehler.jpg",
@@ -122,8 +122,8 @@
       "screenTitle": "12V-Elektroplaner",
       "viewport": "1440x900",
       "firstView": true,
-      "bytes": 170875,
-      "sha256": "63516e328eefcbc60b61f28f1e41501ef51a2b69a98de58dc30ed2da459db962"
+      "bytes": 171279,
+      "sha256": "aa64c7d0a6c85321d2fa413874b8fc412cb91714388690a68cc24381fbd30569"
     },
     {
       "file": "proposal/planer-1440x900-baustein-selektiert.jpg",
@@ -132,8 +132,8 @@
       "screen": "planer",
       "viewport": "1440x900",
       "state": "baustein-selektiert",
-      "bytes": 174671,
-      "sha256": "580f269ad2f7d22b921727becc6aeba2509007cc391c7fc99f1a6ff821690e35"
+      "bytes": 175033,
+      "sha256": "eaee6831e397bef14b7caaeb72357ce58126ffee6e177467d3c04887b4c0bcdd"
     },
     {
       "file": "proposal/planer-1440x900-bibliothek-hover.jpg",
@@ -142,8 +142,8 @@
       "screen": "planer",
       "viewport": "1440x900",
       "state": "bibliothek-hover",
-      "bytes": 171952,
-      "sha256": "9752915cbab13ac6be71e0994b22541772394993998be4785a90d42a4e437690"
+      "bytes": 172318,
+      "sha256": "7413a60a763f4bb8cb236b8b515dc4f625d8f46c8755468e2621bc715160fa09"
     },
     {
       "file": "proposal/planer-1440x900-dunkelblatt.jpg",
@@ -152,8 +152,8 @@
       "screen": "planer",
       "viewport": "1440x900",
       "state": "dunkelblatt",
-      "bytes": 170569,
-      "sha256": "a29653d2b7088bbcadc1d01fd7472360c00af49db284e4047f19094aa00a03e7"
+      "bytes": 170927,
+      "sha256": "1f9240b59c30eb00461f5e3b3e682d6aadcc18d055468f1f2ec333cde298a45d"
     },
     {
       "file": "proposal/planer-1440x900-dialog-offen.jpg",
@@ -162,8 +162,8 @@
       "screen": "planer",
       "viewport": "1440x900",
       "state": "dialog-offen",
-      "bytes": 171598,
-      "sha256": "54719fd54f562d0b889e41983431e30631707214cbf2395baf862aa85550ccda"
+      "bytes": 171985,
+      "sha256": "d4c50bdd801969574494f889cc20aca578e729abd34f2d4c3ade53bf2ae0e3ca"
     },
     {
       "file": "proposal/planer-1440x900-inspector-leer.jpg",
@@ -172,8 +172,8 @@
       "screen": "planer",
       "viewport": "1440x900",
       "state": "inspector-leer",
-      "bytes": 163228,
-      "sha256": "18f3f74580a103babdaedcc92cf0ddb083fdca4b22c3a90aceee133be3cbefbe"
+      "bytes": 163635,
+      "sha256": "284078d1c51724d322ae9b56f68bf198636ea85e8e72ff7684213916d0711f05"
     },
     {
       "file": "proposal/planer-1440x900-blatt-leer.jpg",
@@ -182,8 +182,8 @@
       "screen": "planer",
       "viewport": "1440x900",
       "state": "blatt-leer",
-      "bytes": 163750,
-      "sha256": "41afc17c653815ae215c768f49ae5c66cd66f797015a3a54c0141f969f0f2beb"
+      "bytes": 163770,
+      "sha256": "5630b27bc4fa2a919fe3474e18c649182ecc93e7b54028c0d1235837041fe9c0"
     },
     {
       "file": "proposal/system-1440x900.jpg",
@@ -193,8 +193,8 @@
       "screenTitle": "Systemtafel DS 2.0",
       "viewport": "1440x900",
       "firstView": true,
-      "bytes": 138181,
-      "sha256": "354919cd185b81f73050d6a37abfa34f5176d419cdd29d93bb4ea51751c75399"
+      "bytes": 138203,
+      "sha256": "52e9968fdc1c7313375b8ac15bfbf0c10e0ef2143819468c14aff5158ebe9c37"
     },
     {
       "file": "proposal/system-1440x900-ganz.jpg",
@@ -203,8 +203,8 @@
       "screen": "system",
       "viewport": "1440x900",
       "state": "ganzseite",
-      "bytes": 780042,
-      "sha256": "7c4c356ceb34446156b124a2937eb98c8bf9cc6828662ecb3ef3cb4eb8ae385e"
+      "bytes": 782097,
+      "sha256": "94f8c8c12224aa1db225ef9dfe6089740391b3a9b6429e9a2d324927b291be61"
     },
     {
       "file": "proposal/system-1440x900-details-offen.jpg",
@@ -213,8 +213,8 @@
       "screen": "system",
       "viewport": "1440x900",
       "state": "details-offen",
-      "bytes": 130376,
-      "sha256": "fbcc6bec90cff95a55673274c3ce81ac77a97633d0a34b286e910669c4c297ca"
+      "bytes": 132190,
+      "sha256": "9cab2d0817fdc7f7dc3411657caacf3501fa32b73da3322decdb493c7a95a793"
     },
     {
       "file": "proposal/start-1024x768.jpg",
@@ -257,8 +257,8 @@
       "screenTitle": "12V-Elektroplaner",
       "viewport": "1024x768",
       "firstView": true,
-      "bytes": 118268,
-      "sha256": "d2a84a640beb1fccbf3ef5f594901b4c49f33a618209479a7f7426bec0ab6fd5"
+      "bytes": 118397,
+      "sha256": "2a96ee71210e92d25364ee6e0bbcd5a306d33c73561afa3b4f7a418d06ddebb0"
     },
     {
       "file": "proposal/system-1024x768.jpg",
@@ -268,8 +268,8 @@
       "screenTitle": "Systemtafel DS 2.0",
       "viewport": "1024x768",
       "firstView": true,
-      "bytes": 103430,
-      "sha256": "85a89a7f7e32c8d02b77f07c8da53d792f217046bef231f52e7b38468fa18d9a"
+      "bytes": 103510,
+      "sha256": "c0706a73a17b64b3d1337a29816dc83196ac8aeedf029ad8f19c8d5088141cbb"
     },
     {
       "file": "proposal/start-768x1024.jpg",
@@ -312,8 +312,8 @@
       "screenTitle": "12V-Elektroplaner",
       "viewport": "768x1024",
       "firstView": true,
-      "bytes": 102792,
-      "sha256": "765f8359429beb22674d65d7b23efe6505c48857f6ab981566a91a71e3c64d29"
+      "bytes": 102960,
+      "sha256": "c0d625c89cb1b7d40c10cfd312e72d0d6c068e88deb4a7c3e4a204c9814071e9"
     },
     {
       "file": "proposal/system-768x1024.jpg",
@@ -323,8 +323,8 @@
       "screenTitle": "Systemtafel DS 2.0",
       "viewport": "768x1024",
       "firstView": true,
-      "bytes": 108372,
-      "sha256": "771fb6e7c6480067ccffe1b0644d25a250bab4cdf374d00db2aac478a6af6415"
+      "bytes": 108402,
+      "sha256": "b2652d80c9e4e5060deec6d01ee201eff121d6fe42b7b770446e2962682b4069"
     },
     {
       "file": "proposal/start-390x844.jpg",
@@ -334,8 +334,8 @@
       "screenTitle": "Startseite",
       "viewport": "390x844",
       "firstView": true,
-      "bytes": 47218,
-      "sha256": "3556028abaa12602e53c2c40d136fc062766000e95e8ba23a050899432422db8"
+      "bytes": 47583,
+      "sha256": "b2aaa4f5aaf96ab48d49bd9e980073d266ee6762316eb20fa13f213890b7fbf4"
     },
     {
       "file": "proposal/ratgeber-390x844.jpg",
@@ -345,8 +345,8 @@
       "screenTitle": "Ratgeber Spannungsfall",
       "viewport": "390x844",
       "firstView": true,
-      "bytes": 59710,
-      "sha256": "80cf14098e133db2ad28902fa9c888f10c46ed0fd21cdcc32b1ece19f8140473"
+      "bytes": 60075,
+      "sha256": "9d213570f9384181598b03e7db6cace458b69bb521bed13cdda5d6451041b060"
     },
     {
       "file": "proposal/rechner-390x844.jpg",
@@ -356,8 +356,8 @@
       "screenTitle": "Rechner Spannungsfall 12 V",
       "viewport": "390x844",
       "firstView": true,
-      "bytes": 52771,
-      "sha256": "dafcd0605cc99f5f0e15db43780a0d2b72fe2ce43184e85ef6e4d4e1598fe163"
+      "bytes": 53126,
+      "sha256": "347c488960c345ed23a506bf5365320c8b2e8c5be265291d6779b89ee3e85f46"
     },
     {
       "file": "proposal/planer-390x844.jpg",
@@ -367,8 +367,8 @@
       "screenTitle": "12V-Elektroplaner",
       "viewport": "390x844",
       "firstView": true,
-      "bytes": 52680,
-      "sha256": "26039e9830bae12969859c93d5799c31ce5af3a250735fbf0d0f8ad4a7cb4339"
+      "bytes": 53027,
+      "sha256": "9ab301f66df4205f748dfd925c0e37f97032130a474409fa5a8aa9d836f7512e"
     },
     {
       "file": "proposal/system-390x844.jpg",

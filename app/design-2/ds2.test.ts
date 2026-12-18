@@ -181,6 +181,30 @@ describe('DS 2.0 · Kontrastnachweis bleibt frisch', () => {
     expect(veraltet, 'Evidence ist nicht mehr aktuell — Kontrastskript erneut ausführen').toEqual([]);
     expect(verletzend, 'WCAG-Verstoß in der Vorschlagspalette').toEqual([]);
   });
+  it('hält die Typo-Rampe auch im eigenen Stylesheet ein', () => {
+    const css = readFileSync(SHEET, 'utf8');
+    // Rampe der Oberfläche — E11: 12 · 13 · 14 · 16 · 18 · 20 · 24 · 28 · 32
+    const rampe = new Set([12, 13, 14, 16, 18, 20, 24, 28, 32]);
+    // Eine einzige Ausnahme: die Typografie auf dem Blatt folgt dem Blattmaßstab.
+    const blatt = ['.d2-ruler', '.d2-node', '.d2-edgelabel', '.d2-annot', '.d2-hud'];
+    const fehler: string[] = [];
+    for (const block of css.split('}')) {
+      const offen = block.indexOf('{');
+      if (offen < 0) continue;
+      const selektor = block.slice(0, offen).trim();
+      for (const match of block.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)) {
+        const px = Number(match[1]);
+        if (rampe.has(px)) continue;
+        const zeile = css.slice(0, block.indexOf(match[0]) + (match.index ?? 0)).split('\n').length;
+        if (px === 11 && blatt.some((praefix) => selektor.startsWith(praefix))) continue;
+        fehler.push(`${selektor}: ${px} px (Zeile ${zeile})`);
+      }
+    }
+    expect(fehler, 'Größen außerhalb der Rampe — E11 gilt auch für die Studie').toEqual([]);
+    // Und die Ausnahme bleibt klein gehalten: 11 px nur auf dem Blatt.
+    expect((css.match(/font-size:\s*11px/g) ?? []).length).toBeLessThanOrEqual(8);
+  });
+
   it('lässt die Systemtafel keine Werte abschreiben', () => {
     const css = readFileSync(SHEET, 'utf8');
     // 6a: kein gedrucktes Label mehr im Stylesheet — es würde ablaufen wie einst
