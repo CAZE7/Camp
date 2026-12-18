@@ -1454,7 +1454,7 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   geteilten Runs-Hosts an der CPU-Belegung (Total Blocking Time, Speed Index);
   die _Messgröße_ LCP bleibt stabil. Das Gate ist damit nicht deterministisch —
   derselbe Stand kann grün oder rot sein.
-- **EVIDENCE (2026-12-16, fünf Läufe desselben Tages, jeweils Job-Log):**
+- **EVIDENCE (2026-12-16, sechs Läufe desselben Tages, jeweils Job-Log):**
 
   | Run           | Stand                | Perf ladebooster | LCP     | Ergebnis                   |
   | ------------- | -------------------- | ---------------- | ------- | -------------------------- |
@@ -1463,13 +1463,15 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   | `49793448356` | PR-Zweig @ `f20963d` | **82**           | 1370 ms | **rot**                    |
   | `49806151758` | PR #646 @ `df53266`  | **68**           | 1712 ms | **rot**                    |
   | `49809489862` | PR #646 @ `843d1f7`  | **85**           | 1508 ms | **rot**                    |
+  | `49900851556` | PR #646 @ `8590050`  | **87**           | 1508 ms | **rot**                    |
 
   `A11y`, `SEO` und `CLS` sind in allen Läufen identisch (100/100/0). Zwischen
   `df53266` und `843d1f7` liegen ausschließlich zwei Textzeilen (`SECURITY.md`,
   Hinweis-Text auf `/tools/heizung`) — die Strecke `/camper-elektrik/**` wird vom
   Zweig gar nicht angefasst (`git diff --name-only origin/main...HEAD` enthält
-  keine Datei dieser Route). Der Unterschied 68 → 85 kann deshalb nicht von der
-  Änderung kommen.
+  keine Datei dieser Route). Die Werte 68 → 85 → 87 bei LCP 1712 / 1508 / 1508 ms
+  können nicht von der Änderung kommen — zwischen allen drei Ständen liegen nur
+  Textzeilen und Kommentare. Das ist Messstreuung, kein Regress.
 
 - **ZWEITER BEFUND (unabhängig davon, CI-Vorbedingung):** Die Ableitung von
   `CHROME_PATH` im Workflow-Schritt schlägt in **jedem** Lauf fehl —
@@ -1480,6 +1482,31 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   Kommentar im Workflow („CHROME_PATH nutzt das gepinnte Playwright-Chromium“)
   ist damit nicht erfüllt — gemessen wird ein Browser, der nicht gepinnt ist.
   Ursache ist die doppelte Maskierung der Anführungszeichen im YAML-Block.
+- **LOKALER NACHWEIS DAFÜR:** beide Formen sind in derselben Shell-Hülle
+  (`bash`, Node v22.22.3) ausgeführt —
+
+  ```bash
+  # FORM A — wörtlich aus `.github/workflows/quality.yml` Zeile 356:
+  CHROME_PATH="$(node -e 'console.log(require(\"@playwright/test\").chromium.executablePath())')"
+  # → exit=1, CHROME_PATH=[]  (SyntaxError: Expected unicode escape)
+
+  # FORM B — identisch, nur ohne die Rückstriche:
+  CHROME_PATH="$(node -e 'console.log(require("@playwright/test").chromium.executablePath())')"
+  # → exit=0, CHROME_PATH=<cache>/ms-playwright/chromium-1243/chrome-linux64/chrome
+  ```
+
+  Die Rückstriche überleben das YAML-Block-Skalar (`run: |`) und erreichen Node
+  wörtlich; innerhalb der einfachen Anführungszeichen wären sie nie nötig gewesen.
+  In der Sandbox ist der Browser selbst nicht heruntergeladen (`executablePath()`
+  zeigt auf eine nicht existierende Datei), deshalb lässt sich hier **nicht**
+  messen, was Lighthouse mit dem gepinnten Chromium statt des Runner-Chromes
+  liefert. Die Ableitung ist bewiesen, die Wirkung auf den Messwert nicht — darum
+  bleibt die Änderung an `.github/workflows/quality.yml` ein eigener PR mit eigener
+  Messreihe und kommt nicht als unbelegter Fix in diesen Sicherheits-PR.
+
+- **KEIN WIEDERHOLUNGS-LAUF MÖGLICH:** der Workflow wird per `uses:` aufgerufen;
+  `gh run rerun 49900851556 --failed` antwortet `run cannot be rerun; its workflow
+file may be broken`. Weitere Messwerte erzeugt nur ein neuer Push.
 - **CURRENT BEHAVIOR:** Der Schritt ist rot, obwohl Pixel-Baselines (76/76),
   Typecheck, Tests, Build und Requirements-Matrix grün sind.
 - **EXPECTED BEHAVIOR:** Entweder Messung wieder deterministisch machen
