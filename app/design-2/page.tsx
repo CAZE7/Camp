@@ -3,15 +3,18 @@ import Link from 'next/link';
 import { ArrowRight, Check, CircleAlert, Info, TriangleAlert } from 'lucide-react';
 
 import { DESIGN_2_FACTS, DESIGN_2_SCREENS, DESIGN_2_VIEWPORTS } from './model';
+import { chainHeader, contrastChain, contrastVersus, hexFor, unresolvedTokens } from './token-source';
 
 /**
  * DS 2.0 · Systemtafel — die Entscheidungen, an denen die vier Seiten gemessen
  * werden: Farb- und Kontrastsystem, Typografie, Raster, Kanten, Zustände,
  * Responsive-Verhalten, Verhältnis zu A/B/C und offene Punkte.
  *
- * Die Tafel zeigt Farbwerte ausschließlich über `data-tok`: Farbe und ihr Label
- * stehen beide in `ds2.css`, damit hier kein Farbliteral liegt und die Tafel
- * nicht von den Tokens ablaufen kann (Wächter: test/design/werkbankTokens.test.ts).
+ * Die Tafel zeigt keine abgeschriebenen Werte: Die Fläche kommt über `data-tok`
+ * aus `ds2.css`, der gedruckte Hexwert und jede Kontrastkette werden beim Build
+ * aus demselben Stylesheet berechnet (`token-source.ts`). Ein Farbliteral liegt
+ * hier nicht, und die Tafel kann nicht von ihren Tokens ablaufen
+ * (Wächter: `app/design-2/ds2.test.ts`).
  */
 
 export const metadata: Metadata = {
@@ -31,10 +34,13 @@ const SURFACES = [
   { tok: 'dc-bg', token: '--d2-dc-bg', use: 'Dunkelblatt — nur die Zeichenfläche' },
 ] as const;
 
+/** Messgrund ist immer raised · canvas · panel — die Kette rechnet `token-source`. */
+const INK_BGS = ['raised', 'canvas', 'panel'] as const;
+
 const INK = [
-  { tok: 'ink', token: '--d2-ink', ratio: '17,8 · 15,3 · 16,6', use: 'Werte, Überschriften, Auswahloutline' },
-  { tok: 'ink-2', token: '--d2-ink-2', ratio: '8,2 · 7,1 · 7,6', use: 'UI-Text, Erläuterung, Hinweis' },
-  { tok: 'ink-3', token: '--d2-ink-3', ratio: '5,6 · 4,8 · 5,2', use: 'Meta, Labels, Maßband, Einheiten' },
+  { tok: 'ink', token: '--d2-ink', use: 'Werte, Überschriften, Auswahloutline' },
+  { tok: 'ink-2', token: '--d2-ink-2', use: 'UI-Text, Erläuterung, Hinweis' },
+  { tok: 'ink-3', token: '--d2-ink-3', use: 'Meta, Labels, Maßband, Einheiten' },
 ] as const;
 
 const SIGNALS = [
@@ -50,17 +56,53 @@ const SIGNALS = [
   { tok: 'info', token: '--d2-info', form: 'i in Linie', use: 'Neutral — Blau bleibt die AC-Leitung' },
 ] as const;
 
+/* `bg` ist die Fläche, `need` der Anspruch; der gemessene Wert rechnet sich. */
 const LINES = [
-  { name: 'haare', spec: '1 px · hair', contrast: '1,2:1', use: 'Trenner zwischen Zeilen und Zonen' },
-  { name: 'kante', spec: '1 px · edge', contrast: '≥ 3:1', use: 'Bedienkante von Feld, Knopf und Selektion' },
-  { name: 'kante-2', spec: '1 px · edge-2', contrast: '≥ 4,5:1', use: 'Feldrand im Ruhezustand, Kopfzeile' },
+  {
+    name: 'haare',
+    spec: '1 px · hair',
+    fg: 'hair',
+    bg: 'raised',
+    need: 'dekorativ',
+    use: 'Trenner zwischen Zeilen und Zonen',
+  },
+  {
+    name: 'kante',
+    spec: '1 px · edge',
+    fg: 'edge',
+    bg: 'raised',
+    need: '≥ 3:1',
+    use: 'Bedienkante von Feld, Knopf und Selektion',
+  },
+  {
+    name: 'kante-2',
+    spec: '1 px · edge-2',
+    fg: 'edge-2',
+    bg: 'raised',
+    need: '≥ 4,5:1',
+    use: 'Feldrand im Ruhezustand, Kopfzeile',
+  },
   {
     name: 'wahl',
     spec: '2 px outline · ink',
-    contrast: '≥ 15:1',
+    fg: 'ink',
+    bg: 'raised',
+    need: '≥ 15:1',
     use: 'Auswahl auf dem Blatt — Form statt Farbe',
   },
 ] as const;
+
+/** Kein Token der Tafel darf ungelöst bleiben: lieber Buildfehler als Blindwert. */
+const UNGELÖSTE_TOKENS = unresolvedTokens([
+  ...SURFACES.map((row) => row.tok),
+  ...INK.map((row) => row.tok),
+  ...SIGNALS.map((row) => row.tok),
+  ...LINES.map((row) => row.fg),
+  ...LINES.map((row) => row.bg),
+]);
+if (UNGELÖSTE_TOKENS.length > 0) {
+  throw new Error(`Systemtafel: Tokens ohne Wert in ds2.css: ${UNGELÖSTE_TOKENS.join(', ')}`);
+}
 
 const TYPE = [
   { role: 'Micro', size: '12 / 16', px: 12, use: 'Labels, Chips, Maßband, Tabellenkopf in Versalien' },
@@ -313,7 +355,7 @@ export default function Design2SystemBoard() {
               <div className="d2-swatch" key={swatch.tok}>
                 <span className="d2-tokchip" data-tok={swatch.tok} />
                 <b>{swatch.token}</b>
-                <span className="d2-tokhex" data-tok={swatch.tok} aria-hidden="true" />
+                <span className="d2-tokhex">{hexFor(swatch.tok)}</span>
                 <span className="d2-caption" style={{ fontSize: 12 }}>
                   {swatch.use}
                 </span>
@@ -323,7 +365,7 @@ export default function Design2SystemBoard() {
           <div style={{ display: 'grid', gap: 'var(--d2-s-4)', marginTop: 'var(--d2-s-6)' }}>
             <div className="d2-scrollx">
               <table className="d2-table">
-                <caption>Tab. 01 — Tintenstufen, gemessen auf raised · canvas · panel</caption>
+                <caption>Tab. 01 — Tintenstufen, gemessen auf {chainHeader(INK_BGS)}</caption>
                 <thead>
                   <tr>
                     <th scope="col">Rolle</th>
@@ -342,13 +384,13 @@ export default function Design2SystemBoard() {
                         {ink.token}
                       </th>
                       <td className="td--num">
-                        <span className="d2-tokhex" data-tok={ink.tok} />
+                        <span className="d2-tokhex">{hexFor(ink.tok)}</span>
                       </td>
                       <td>
                         <span className="d2-tokchip d2-tokchip--inline" data-tok={ink.tok} />
                         Textprobe
                       </td>
-                      <td className="td--num">{ink.ratio}</td>
+                      <td className="td--num">{contrastChain(ink.tok, INK_BGS)}</td>
                       <td>{ink.use}</td>
                     </tr>
                   ))}
@@ -374,7 +416,7 @@ export default function Design2SystemBoard() {
                         {signal.token}
                       </th>
                       <td className="td--num">
-                        <span className="d2-tokhex" data-tok={signal.tok} />
+                        <span className="d2-tokhex">{hexFor(signal.tok)}</span>
                       </td>
                       <td>
                         <span className="d2-tokchip d2-tokchip--inline" data-tok={signal.tok} />
@@ -519,7 +561,7 @@ export default function Design2SystemBoard() {
                       <td>
                         <span className={`d2-linesample d2-linesample--${line.name}`} />
                       </td>
-                      <td className="td--num">{line.contrast}</td>
+                      <td className="td--num">{contrastVersus(line.fg, line.bg, line.need)}</td>
                       <td>{line.use}</td>
                     </tr>
                   ))}

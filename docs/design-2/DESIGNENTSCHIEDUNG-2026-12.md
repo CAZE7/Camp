@@ -15,6 +15,7 @@ Stand: 16.12.2026 · Zweig: `arena/a0fc32f1-camp` · Ausgangspunkt: Merge von PR
 3. **Struktur kommt aus Linie, Nummer, Fluchtlinie und Zustand:** ein Akzent, eine Schattentufe (nur Overlays), Radien 0/2/4, drei Tintenstufen ≥ 5,1:1, Bedienkanten ≥ 5,2:1, Zahlen rechtsbündig mit Einheiten.
 4. **Beurteilbar an echter Bedienung:** fünf Routen unter `/design-2/` zeigen Systemtafel, Startseite, Ratgeber, Rechner und Planer in denselben Inhalten und Rechnungen wie das Produkt — mit Zustandsgitter, Dunkelblatt, Selektion, Fehler und Leerheit.
 5. **Nichts am Produkt ist geändert** außer einem Eintrag im SEO-Inventar. **Freigabe fehlt:** §6 listet neun Punkte, §4 die 36 Aufnahmen, Anhang A die grünen Prüfungen.
+6. **Jede Zahl ist gemessen, nicht gesetzt:** Kontraste, Flächenwerte und Kantenhärten kommen aus `ds2.css` (`contrast-ds2.mjs`, `token-source.ts`); beim Gegenlesen der Aufnahmen fiel dabei eine gealterte Tafelbeschriftung auf — §2.2 nennt Fund, Korrektur und Wächter.
 
 **Was zum Okay nötig ist:** die fünf Routen im Browser ansehen (Port 3001) und die neun offenen Punkte §6 beantworten — mindestens O1 (Token-SSOT), O2 (Dunkelblatt), O5 (Inspector andocken ab 1200 px).
 
@@ -239,6 +240,10 @@ Solar ist die einzige bewusste Farbänderung: `#b45309` steht zu dicht an Plusle
 
 Nachweis: **60 Paarungen, 0 Verstöße** (seit dem letzten Nachlauf auch die deaktivierte Knopfbeschriftung auf der Rinne, 4,84:1) — `node scripts/design/contrast-ds2.mjs`, JSON in `docs/design-2/evidence/kontraste.json`. Die Werte werden von dem Skript _aus dem Stylesheet gelesen_, der Wächter `app/design-2/ds2.test.ts` prüft zusätzlich, dass die Evidence-Datei nicht veraltet.
 
+**Korrektur aus dem Bildnachlesen.** Beim Durchsehen von `system-1440x900.jpg` fiel auf, dass die Tafel ihre Flächenlabel und Kontrastketten als Text trug (`--d2-hex` im Stylesheet, `ratio:` in `page.tsx`) — und dass diese Texte nach der Umstellung auf die Bestandsfarben gealtert waren: `#eceef1` statt `#eceef0`, `#f6f7f9` statt `#f9fafb`, `5,6 · 4,8 · 5,2` statt `6,0 · 5,2 · 5,8`. Seit diesem Nachlauf rechnet `app/design-2/token-source.ts` beide aus `ds2.css` (inklusive `var()`-Ketten wie `--d2-info`), die Label-Literale sind aus dem Stylesheet entfernt, und ein Wächter verbietet sie wieder. Die 36 Vorschlagsaufnahmen sind neu gemacht; kein Farbton hat sich dabei geändert, nur die Beschriftung der Tafel.
+
+**Zweite Korrektur derselben Art.** Der Hochkontrast-Zweig (`prefers-contrast: more`) zeichnete vier Töne, die weder der Bestand noch die Vorschlagspalette nennt (`#b9c1c8`, `#5f6a74`, `#2c3338`, `#3f4952`) — gesetzt, nicht abgeleitet. Er benutzt jetzt ausschließlich bestehende Stufen: Haarlinie `--rule-strong` `#b4bac1`, Bedienkante `--d2-ink-2` `#4a5158`, Kante mit Nachdruck `--d2-ink` `#16181a`, Meta auf `#4a5158`. Die Rampe fällt in diesem Modus von drei Tinten auf zwei zusammen, statt neue zu erfinden (§2.9).
+
 ### 2.3 Typografie und Größen
 
 Rollen statt Klassen. Familien bleiben, was der Bestand hat: **Inter** (UI und Zahlen, `tabular-nums`), **Outfit** (Display nur in der Redaktion), **IBM Plex Mono** (Kennungen, Koordinaten, Kürzel, Protokoll).
@@ -312,20 +317,20 @@ Belegbilder: `rechner-1440x900-{ergebnis-ok,ergebnis-fehler,ungueltig,leer,fokus
 
 ### 2.9 Responsive Verhalten
 
-| Breite                             | Verhalten                                                                                                                                                                                                  |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ≥ 1600                             | Planer: Katalog 320, Inspector 352                                                                                                                                                                         |
-| 1440–1599                          | Planer: Katalog 288 · Blatt · Inspector 320; Rechner drei Kolumnen; Redaktion Schiene 260                                                                                                                  |
-| 1200–1439                          | Rechner: Zustandsgitter unter Eingabe/Ergebnis; Redaktion Schiene 240                                                                                                                                      |
-| 1024–1199                          | Planer: Inspector wird Slide-over (Öffnen durch Bauteilauswahl, Schließen durch ×), Katalog bleibt 288                                                                                                     |
-| 900–1023                           | Planer: Werkzeugleiste und Blatt-Kopf als je eine scrollende Zeile                                                                                                                                         |
-| 768–899                            | Planer gestapelt: Katalog-Band 232 px, Blatt eigener Scrollbereich; Redaktion: Gliederung als zweispaltiges Linkraster über dem Text                                                                       |
-| ≤ 767                              | Website-Kopf 56 mit Wortmarke + Primäraktion (Flächenhinweis-Chip entfällt), Navigation durch Schnellnavigation 56 am unteren Rand, Notiz auf eine Zeile verkürzt, Blatt seitlich scrollbar mit Zoomangabe |
-| `landscape and (max-height ≤ 500)` | Planer: Menüleiste 44, Statusleiste entfällt, Werkzeugleiste bleibt                                                                                                                                        |
-| `prefers-reduced-motion`           | Übergangs- und Animationsdauer 1 ms                                                                                                                                                                        |
-| `prefers-contrast: more`           | Haarlinie `#b9c1c8`, Kanten `#4a5158`, Tinten 2/3 dunkler                                                                                                                                                  |
+| Breite                             | Verhalten                                                                                                                                                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ≥ 1600                             | Planer: Katalog 320, Inspector 352                                                                                                                                                                            |
+| 1440–1599                          | Planer: Katalog 288 · Blatt · Inspector 320; Rechner drei Kolumnen; Redaktion Schiene 260                                                                                                                     |
+| 1200–1439                          | Rechner: Zustandsgitter unter Eingabe/Ergebnis; Redaktion Schiene 240                                                                                                                                         |
+| 1024–1199                          | Planer: Inspector wird Slide-over (Öffnen durch Bauteilauswahl, Schließen durch ×), Katalog bleibt 288                                                                                                        |
+| 900–1023                           | Planer: Werkzeugleiste und Blatt-Kopf als je eine scrollende Zeile                                                                                                                                            |
+| 768–899                            | Planer gestapelt: Katalog-Band 232 px, Blatt eigener Scrollbereich; Redaktion: Gliederung als zweispaltiges Linkraster über dem Text                                                                          |
+| ≤ 767                              | Website-Kopf 56 mit Wortmarke + Primäraktion (Flächenhinweis-Chip entfällt), Navigation durch Schnellnavigation 56 am unteren Rand, Notiz auf eine Zeile verkürzt, Blatt seitlich scrollbar mit Zoomangabe    |
+| `landscape and (max-height ≤ 500)` | Planer: Menüleiste 44, Statusleiste entfällt, Werkzeugleiste bleibt                                                                                                                                           |
+| `prefers-reduced-motion`           | Übergangs- und Animationsdauer 1 ms                                                                                                                                                                           |
+| `prefers-contrast: more`           | Haarlinie `#b4bac1` (= `--rule-strong`, 1,9:1), Kante `#4a5158` (= `--d2-ink-2`, 8,0:1), Kante mit Nachdruck `#16181a` (17,8:1), Meta rückt auf `#4a5158` — aus drei Tintenstufen werden zwei, kein neuer Ton |
 
-### 2.10 Light Workspace + optionalles Dunkelblatt
+### 2.10 Light Workspace + optionales Dunkelblatt
 
 Heller Grund für Kopf, Leisten, Katalog, Inspector und Status; **umschaltbare dunkle Zeichenfläche** über den Werkzeugknopf „Dunkelblatt". Grund: Der Planer lebt von Blatt-Kontrast, die Lektüre und die Zahlenkolonnen leben von Papierhelligkeit. Ein durchgehend dunkles Produkt (Lab B) bezahlt die Arbeitsflächen-Ästhetik mit Lesequalität; ein durchgehend helles Blatt (Bestand) bezahlt sie mit Rahmenlosigkeit. Das Dunkelblatt behält dieselben Strukturlinien bei, kippt nur Fläche, Tinte und die Leiterfarben auf ihre eigene Rampe (§2.2).
 
@@ -498,7 +503,7 @@ Voraussetzung: **visuelle Freigabe dieses Berichts und der Bilder aus §4.** Ohn
 | --------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Kontrastnachweis                  | `node scripts/design/contrast-ds2.mjs`                                                 | 60 Paarungen, 0 Verstöße                                                                                                                                                                                  |
 | Token-Inventar (Grundlage von O1) | `node scripts/design/audit-tokens.mjs`                                                 | 320 Tokens Bestand, 114 ungenutzt, 23 wertgleiche Gruppen (22 zwischen Bestandsserien), 128 `text-[…]`-Nennungen, 51 Radien über 4 px                                                                     |
-| Kapselungs-Wächter der Studie     | `npx vitest run app/design-2/ds2.test.ts`                                              | 7 Tests grün (Farbe im Markup, Blur/Radien/Ebenen, Token-Vollständigkeit, Routen im Inventar, Datenisolation, Evidence-Frische)                                                                           |
+| Kapselungs-Wächter der Studie     | `npx vitest run app/design-2/ds2.test.ts`                                              | 8 Tests grün (Farbe im Markup, Blur/Radien/Ebenen, Token-Vollständigkeit, Routen im Inventar, Datenisolation, Evidence-Frische, Tafel ohne abgeschriebene Werte)                                          |
 | Produkt-Token-Wächter             | `npx vitest run lib/designTokens.test.ts`                                              | 244 Tests grün                                                                                                                                                                                            |
 | Volle Suite                       | `npx vitest run`                                                                       | 346 Dateien, 4 609 Tests grün, Coverage-Schwellen erreicht                                                                                                                                                |
 | Statische Prüfung                 | `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run typecheck:tests` | grün                                                                                                                                                                                                      |
@@ -513,7 +518,7 @@ Voraussetzung: **visuelle Freigabe dieses Berichts und der Bilder aus §4.** Ohn
 
 Neu:
 
-- `app/design-2/` — isolierter Prototyp: `ds2.css`, `layout.tsx`, `page.tsx` (Systemtafel), `prototype.tsx`, `[screen]/page.tsx`, `model.ts`, `chrome.tsx`, `screen-{start,ratgeber,rechner,planer}.tsx`, `home-content.ts`, `planner-data.ts`, `sheet-preview.tsx`, `ds2.test.ts`
+- `app/design-2/` — isolierter Prototyp: `ds2.css`, `layout.tsx`, `page.tsx` (Systemtafel), `token-source.ts` (rechnet Werte und Kontraste aus dem Stylesheet), `prototype.tsx`, `[screen]/page.tsx`, `model.ts`, `chrome.tsx`, `screen-{start,ratgeber,rechner,planer}.tsx`, `home-content.ts`, `planner-data.ts`, `sheet-preview.tsx`, `ds2.test.ts`
 - `scripts/design/capture-design-2.mjs` — dreiseriesige Screenshot-Matrix (baseline/lab/proposal) mit Zustands-Aufnahmen und Manifest
 - `scripts/design/contrast-ds2.mjs` — WCAG-Nachweis aus dem Stylesheet
 - `scripts/design/audit-tokens.mjs` — Token-Inventar und Umgehungszählung über den Quellbaum

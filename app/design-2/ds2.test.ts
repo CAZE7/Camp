@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TECHNICAL_PAGES } from '@/lib/seo/inventory';
 import { DESIGN_2_SCREENS } from './model';
+import { contrast as tokenContrast, hexFor } from './token-source';
 
 /**
  * app/design-2/ds2.test.ts — Wächter der Design-2-Studie (Phase 1).
@@ -22,6 +23,9 @@ import { DESIGN_2_SCREENS } from './model';
  *      Validator — er ist eine Projektion, keine zweite Anwendung.
  *   5. Der Kontrastnachweis im Evidence-Ordner ist aktuell: jede Paarung stimmt
  *      mit dem überein, was das Stylesheet heute definiert.
+ *   6. Die Systemtafel schreibt keine Werte ab: Sie hat keine Label-Literale im
+ *      Stylesheet, ihr Token-Leser löst jede Fläche auf, und seine Messung stimmt
+ *      mit der Evidence überein (zweite Implementierung, eine Quelle).
  */
 
 const ROOT = path.join(process.cwd(), 'app', 'design-2');
@@ -176,5 +180,36 @@ describe('DS 2.0 · Kontrastnachweis bleibt frisch', () => {
     }
     expect(veraltet, 'Evidence ist nicht mehr aktuell — Kontrastskript erneut ausführen').toEqual([]);
     expect(verletzend, 'WCAG-Verstoß in der Vorschlagspalette').toEqual([]);
+  });
+  it('lässt die Systemtafel keine Werte abschreiben', () => {
+    const css = readFileSync(SHEET, 'utf8');
+    // 6a: kein gedrucktes Label mehr im Stylesheet — es würde ablaufen wie einst
+    expect(css.includes('--d2-hex:'), 'ds2.css enthält wieder Wert-Label').toBe(false);
+    // 6b: jedes Flächenlabel der Tafel löst zu einem echten Hexwert auf
+    for (const tok of [
+      'canvas',
+      'panel',
+      'raised',
+      'recess',
+      'hover',
+      'selected',
+      'dc-bg',
+      'ink',
+      'ink-2',
+      'ink-3',
+      'oxide',
+      'ok',
+      'caution',
+      'fault',
+      'info',
+    ]) {
+      expect(hexFor(tok), `Token ${tok} löst nicht auf`).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    // 6c: der Token-Leser der Tafel misst wie das Evidence-Skript
+    for (const row of evidence.rows) {
+      const gemessen = tokenContrast(row.fg, row.bg);
+      expect(gemessen, `${row.label}: Wert fehlt`).not.toBeNull();
+      expect(Math.abs((gemessen ?? 0) - row.value), `${row.label}: Δ`).toBeLessThanOrEqual(0.02);
+    }
   });
 });

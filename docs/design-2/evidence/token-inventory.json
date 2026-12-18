@@ -1,11 +1,11 @@
 {
-  "erzeugt": "2026-12-16T21:56:07.434Z",
-  "quelldateien": 448,
+  "erzeugt": "2026-12-18T07:16:13.662Z",
+  "quelldateien": 449,
   "bestand": {
     "tokens_gesamt": 320,
     "tokens_mit_farbliteral": 67,
     "tokens_ungenutzt": 114,
-    "vorschlag_tokens": 89
+    "vorschlag_tokens": 88
   },
   "umgehungen": {
     "text-[…] freie Größe": {
@@ -4017,15 +4017,6 @@
     {
       "name": "--d2-fill",
       "wert": "var(--d2-canvas)",
-      "datei": "app/design-2/ds2.css",
-      "serie": "vorschlag-ds2",
-      "nutzung_markup": 0,
-      "nutzung_css": 1,
-      "farbliteral": 0
-    },
-    {
-      "name": "--d2-hex",
-      "wert": "'#eceef1'",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,

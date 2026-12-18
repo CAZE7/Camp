@@ -2645,17 +2645,20 @@
 }
 @media (prefers-contrast: more) {
   .d2 {
-    --d2-hair: #b9c1c8;
-    --d2-edge: #5f6a74;
-    --d2-ink-2: #2c3338;
-    --d2-ink-3: #3f4952;
+    /* Kein neuer Ton: die Rampen fallen auf Stufen zusammen, die der Bestand
+       schon nennt. Haarlinie wird --rule-strong, die Bedienkante rückt auf
+       UI-Tinte, Meta auf UI-Tinte, Kante mit Nachdruck auf die erste Tinte. */
+    --d2-hair: #b4bac1; /* = --rule-strong, 1,9:1 auf weiß */
+    --d2-edge: #4a5158; /* = --d2-ink-2, 8,0:1 */
+    --d2-edge-2: #16181a; /* = --d2-ink, 17,8:1 */
+    --d2-ink-3: #4a5158; /* Meta = UI-Text: aus drei Stufen werden zwei */
   }
 }
 
 /* ----------------------------------- 13 · TAFEL: TOKENPROBEN OHNE LITERALE
-   Die Systemtafel zeigt Farbe und ihren Wert aus derselben Quelle: both live in
-   this sheet, so the board cannot drift and no TSX file carries a color literal
-   (project guard: lib/designTokens.test.ts). */
+   Die Fläche kommt aus diesem Stylesheet (`data-tok`), der gedruckte Wert und
+   jede Kontrastkette werden daraus berechnet (token-source.ts). Kein TSX trägt
+   ein Farbliteral, kein Label altert (Wächter: app/design-2/ds2.test.ts). */
 .d2-tokchip {
   display: block;
   height: 44px;
@@ -2670,8 +2673,7 @@
   vertical-align: middle;
   margin-right: 6px;
 }
-.d2-tokhex::after {
-  content: '—';
+.d2-tokhex {
   font-family: var(--d2-mono);
   font-size: 12px;
   color: var(--d2-ink-3);
@@ -2725,73 +2727,56 @@
   color: var(--d2-wire-can);
 }
 
-/* je Token: Fläche, Textfarbe und Wert-Label — eine Quelle für Tafel und Prototyp */
-/* Eine Fläche pro Token, abgeleitet aus dem Token selbst — die Tafel kann
-   nicht von der Definition ablaufen. */
+/* je Token: Fläche und Textfarbe — abgeleitet aus dem Token selbst.
+   Der gedruckte Hexwert steht nicht mehr hier: ihn berechnet die Tafel beim
+   Build aus diesem Stylesheet (app/design-2/token-source.ts), damit kein
+   Label von der Definition ablaufen kann. */
 [data-tok='canvas'] {
   --d2-fill: var(--d2-canvas);
-  --d2-hex: '#eceef1';
 }
 [data-tok='panel'] {
   --d2-fill: var(--d2-panel);
-  --d2-hex: '#f6f7f9';
 }
 [data-tok='raised'] {
   --d2-fill: var(--d2-raised);
-  --d2-hex: '#ffffff';
 }
 [data-tok='recess'] {
   --d2-fill: var(--d2-recess);
-  --d2-hex: '#e3e7ea';
 }
 [data-tok='hover'] {
   --d2-fill: var(--d2-hover);
-  --d2-hex: '#e9edf0';
 }
 [data-tok='selected'] {
   --d2-fill: var(--d2-selected);
-  --d2-hex: '#e6edf1';
 }
 [data-tok='dc-bg'] {
   --d2-fill: var(--d2-dc-bg);
-  --d2-hex: '#12161a';
 }
 [data-tok='ink'] {
   --d2-fill: var(--d2-ink);
-  --d2-hex: '#15181b';
 }
 [data-tok='ink-2'] {
   --d2-fill: var(--d2-ink-2);
-  --d2-hex: '#47505a';
 }
 [data-tok='ink-3'] {
   --d2-fill: var(--d2-ink-3);
-  --d2-hex: '#5f6973';
 }
 [data-tok='oxide'] {
   --d2-fill: var(--d2-oxide);
-  --d2-hex: '#a34a24';
 }
 [data-tok='ok'] {
   --d2-fill: var(--d2-ok);
-  --d2-hex: '#14684b';
 }
 [data-tok='caution'] {
   --d2-fill: var(--d2-caution);
-  --d2-hex: '#8a5606';
 }
 [data-tok='fault'] {
   --d2-fill: var(--d2-fault);
-  --d2-hex: '#b3261e';
 }
 [data-tok='info'] {
   --d2-fill: var(--d2-info);
-  --d2-hex: '#47505a (Rolle)';
 }
 
 .d2-tokchip[data-tok] {
   background: var(--d2-fill);
-}
-.d2-tokhex[data-tok]::after {
-  content: var(--d2-hex);
 }

@@ -1,6 +1,6 @@
 # Token-Zuordnung Bestand → DS 2.0 („Werkbank")
 
-**Zweck:** Vorbereitende Arbeitsgrundlage für Phase 2 (siehe `DESIGNENTSCHIEDUNG-2026-12.md` §6 O1 und §7 Phase 2). Diese Datei **ändert nichts** am Produkt; sie schreibt vor, wie die 320 Tokens des Bestands auf die 89 Tokens der Studie treffen.
+**Zweck:** Vorbereitende Arbeitsgrundlage für Phase 2 (siehe `DESIGNENTSCHIEDUNG-2026-12.md` §6 O1 und §7 Phase 2). Diese Datei **ändert nichts** am Produkt; sie schreibt vor, wie die 320 Tokens des Bestands auf die 88 Tokens der Studie treffen (ein 89. war ein reines Label-Artefakt der Tafel und ist entfernt — §2.2 des Berichts).
 
 **Zahlenquelle:** `scripts/design/audit-tokens.mjs` → `docs/design-2/evidence/token-inventory.json` (448 Quelldateien, 320 Tokens im Bestand, 114 ohne jede Verwendung, 23 wertgleiche Gruppen — 22 davon zwischen den beiden Bestandsserien). Spalten mit „Nennungen" zählen `var(…)`-Aufrufe in `app/`, `components/`, `lib/`, `store/` (ohne Tests).
 

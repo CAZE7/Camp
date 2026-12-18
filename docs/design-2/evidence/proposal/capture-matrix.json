@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-16T21:24:51.823Z",
+  "generated": "2026-12-18T07:14:40.669Z",
   "captures": [
     {
       "file": "proposal/start-1440x900.jpg",
@@ -72,7 +72,7 @@
       "viewport": "1440x900",
       "state": "ergebnis-ok",
       "bytes": 143074,
-      "sha256": "c8e1f70ae1ae461301bdb3f296be0bd9117d60a42679d35fd319a379607155fd"
+      "sha256": "a99c05b87e70fdef428163c0383f5705d9f74efa64f7e8525c495c11faa2afd9"
     },
     {
       "file": "proposal/rechner-1440x900-ergebnis-fehler.jpg",
@@ -81,8 +81,8 @@
       "screen": "rechner",
       "viewport": "1440x900",
       "state": "ergebnis-fehler",
-      "bytes": 143150,
-      "sha256": "87a0119d9f39d8d830804c32d9c7f5e67207df38c22471fb66ae99484bf3980f"
+      "bytes": 143137,
+      "sha256": "38ed74c3d26513ea89c65f8082775a7d68bd8f4d6faa5e2884d34aa7b7f4d80b"
     },
     {
       "file": "proposal/rechner-1440x900-ungueltig.jpg",
@@ -122,8 +122,8 @@
       "screenTitle": "12V-Elektroplaner",
       "viewport": "1440x900",
       "firstView": true,
-      "bytes": 170928,
-      "sha256": "f0dc1f0f56045e0fcc5aac8f6a98c710ccd58688fdf12c46a52c0a49b8e0e0e0"
+      "bytes": 170875,
+      "sha256": "63516e328eefcbc60b61f28f1e41501ef51a2b69a98de58dc30ed2da459db962"
     },
     {
       "file": "proposal/planer-1440x900-baustein-selektiert.jpg",
@@ -193,8 +193,8 @@
       "screenTitle": "Systemtafel DS 2.0",
       "viewport": "1440x900",
       "firstView": true,
-      "bytes": 138259,
-      "sha256": "904036c7c1752b44226c29b9d41281ede7548f1d2a30925917c6a850b574ead9"
+      "bytes": 138181,
+      "sha256": "354919cd185b81f73050d6a37abfa34f5176d419cdd29d93bb4ea51751c75399"
     },
     {
       "file": "proposal/system-1440x900-ganz.jpg",
@@ -203,8 +203,8 @@
       "screen": "system",
       "viewport": "1440x900",
       "state": "ganzseite",
-      "bytes": 778325,
-      "sha256": "55af96277b09b0dfa5004246bb86492edf8f86059c8f664fb4bb47e88c674351"
+      "bytes": 780042,
+      "sha256": "7c4c356ceb34446156b124a2937eb98c8bf9cc6828662ecb3ef3cb4eb8ae385e"
     },
     {
       "file": "proposal/system-1440x900-details-offen.jpg",
@@ -268,8 +268,8 @@
       "screenTitle": "Systemtafel DS 2.0",
       "viewport": "1024x768",
       "firstView": true,
-      "bytes": 103483,
-      "sha256": "baff960769ebbe98e715c90a8a5bc4d598c7a3598df1a0faf5095a033569abb8"
+      "bytes": 103430,
+      "sha256": "85a89a7f7e32c8d02b77f07c8da53d792f217046bef231f52e7b38468fa18d9a"
     },
     {
       "file": "proposal/start-768x1024.jpg",
@@ -323,8 +323,8 @@
       "screenTitle": "Systemtafel DS 2.0",
       "viewport": "768x1024",
       "firstView": true,
-      "bytes": 108395,
-      "sha256": "ee1f70b6e1bfaec072dae2bb4f6bb674f6f7b5ccf2a76cb916d6ea1ae5e20ce0"
+      "bytes": 108372,
+      "sha256": "771fb6e7c6480067ccffe1b0644d25a250bab4cdf374d00db2aac478a6af6415"
     },
     {
       "file": "proposal/start-390x844.jpg",
