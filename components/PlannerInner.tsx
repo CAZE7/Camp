@@ -32,7 +32,7 @@ import { CanvasSkeleton } from './ui/Skeleton';
 import { Minimize2, X } from 'lucide-react';
 import { useAppStore } from '../lib/store';
 import { usePlannerStore } from '../store/usePlannerStore';
-import { forgetAuxiliaryBrowserStorage, hasPlannerStorage, restoreFirstVisit } from '../store/freshVisit';
+import { forgetAuxiliaryBrowserStorage, plannerStorageState, restoreFirstVisit } from '../store/freshVisit';
 import { subscribePlannerStorageCleared } from '../store/storage';
 import { PlannerValidationProvider, useComputePlannerValidation } from './planner/hooks/usePlannerValidation';
 import { warningToPlannerError } from './planner/utils/domainWarnings';
@@ -300,10 +300,13 @@ function PlannerShell() {
   // „Clear site data“ leert localStorage, während der Plan noch im Speicher
   // der offenen Seite liegt. Ohne diese Wache schreibt der Flush ihn zurück
   // und der Assistent bleibt aus. IndexedDB, Cache und Service Worker halten
-  // hier keinen Plan — sie werden beim Leeren mit vergessen.
+  // hier keinen Plan — sie werden beim **nachweisbaren** Leeren mit vergessen.
+  // Ein Lesefehler (`'error'`, z. B. blockiertes Storage) ist KEIN Leerstand:
+  // er löscht nichts und setzt den Plan nicht zurück (Review-Fund2).
   useEffect(() => {
-    let seen = hasPlannerStorage();
-    if (!seen) void forgetAuxiliaryBrowserStorage();
+    const initial = plannerStorageState();
+    let seen = initial === 'present';
+    if (initial === 'empty') void forgetAuxiliaryBrowserStorage();
     const restore = () => {
       seen = false;
       restoreFirstVisit();
@@ -311,9 +314,10 @@ function PlannerShell() {
     };
     const unsubscribe = subscribePlannerStorageCleared(() => restore());
     const timer = window.setInterval(() => {
-      const present = hasPlannerStorage();
-      if (seen && !present) restore();
-      else seen = present;
+      const state = plannerStorageState();
+      if (state === 'error') return; // Inhalt unbekannt — weder „gelöscht“ noch „vorhanden“.
+      if (seen && state === 'empty') restore();
+      else seen = state === 'present';
     }, 400);
     return () => {
       unsubscribe();
