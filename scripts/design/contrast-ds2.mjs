@@ -43,6 +43,7 @@ const TEXT_PAIRS = [
   ['--d2-ink', '--d2-selected', 'Ausgewählte Zeile'],
   ['--d2-ink', '--d2-hover', 'Überflossene Zeile'],
   ['--d2-ink', '--d2-recess', 'Tabellenkopf'],
+  ['--d2-ink-3', '--d2-recess', 'Deaktivierter Knopf: Beschriftung auf Rinne'],
   ['--d2-dc-ink', '--d2-dc-bg', 'Dunkelblatt: Wert auf Blatt'],
   ['--d2-dc-ink', '--d2-dc-panel', 'Dunkelblatt: Wert auf Bauteilkarte'],
   ['--d2-dc-ink-2', '--d2-dc-panel', 'Dunkelblatt: UI-Text auf Bauteilkarte'],

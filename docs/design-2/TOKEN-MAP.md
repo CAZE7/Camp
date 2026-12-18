@@ -1,8 +1,8 @@
 # Token-Zuordnung Bestand → DS 2.0 („Werkbank")
 
-**Zweck:** Vorbereitende Arbeitsgrundlage für Phase 2 (siehe `DESIGNENTSCHIEDUNG-2026-12.md` §6 O1 und §7 Phase 2). Diese Datei **ändert nichts** am Produkt; sie schreibt vor, wie die 320 Tokens des Bestands auf die 83 Tokens der Studie treffen.
+**Zweck:** Vorbereitende Arbeitsgrundlage für Phase 2 (siehe `DESIGNENTSCHIEDUNG-2026-12.md` §6 O1 und §7 Phase 2). Diese Datei **ändert nichts** am Produkt; sie schreibt vor, wie die 320 Tokens des Bestands auf die 89 Tokens der Studie treffen.
 
-**Zahlenquelle:** `scripts/design/audit-tokens.mjs` → `docs/design-2/evidence/token-inventory.json` (448 Quelldateien, 320 Tokens im Bestand, 114 ohne jede Verwendung, 22 Verdopplungen desselben Werts über Systeme hinweg). Spalten mit „Nennungen" zählen `var(…)`-Aufrufe in `app/`, `components/`, `lib/`, `store/` (ohne Tests).
+**Zahlenquelle:** `scripts/design/audit-tokens.mjs` → `docs/design-2/evidence/token-inventory.json` (448 Quelldateien, 320 Tokens im Bestand, 114 ohne jede Verwendung, 23 wertgleiche Gruppen — 22 davon zwischen den beiden Bestandsserien). Spalten mit „Nennungen" zählen `var(…)`-Aufrufe in `app/`, `components/`, `lib/`, `store/` (ohne Tests).
 
 **Regel 1 — Wert bleibt, Name wird semantisch.** Wo ein Bestandswert die gemessenen Grenzen erfüllt (Text ≥ 4,5:1, Graphik/Bediengrenze ≥ 3:1), übernimmt DS 2.0 ihn **zahlengleich**. Die Migration ist dann eine Umbenennung, keine Umfärbung.
 

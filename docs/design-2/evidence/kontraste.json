@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-16T21:09:14.615Z",
+  "generated": "2026-12-16T21:55:52.813Z",
   "sheet": "app/design-2/ds2.css",
   "rows": [
     {
@@ -197,6 +197,15 @@
       "fg": "--d2-ink",
       "bg": "--d2-recess",
       "value": 14.312850166018677,
+      "minimum": 4.5,
+      "ok": true
+    },
+    {
+      "label": "Deaktivierter Knopf: Beschriftung auf Rinne",
+      "kind": "text",
+      "fg": "--d2-ink-3",
+      "bg": "--d2-recess",
+      "value": 4.837677534962496,
       "minimum": 4.5,
       "ok": true
     },

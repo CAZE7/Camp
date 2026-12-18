@@ -81,7 +81,7 @@ function classCensus(texts) {
         hits.set(m[0], (hits.get(m[0]) ?? 0) + 1);
       }
     }
-    out[label] = { nennungen: n, häufiste: [...hits].sort((a, b) => b[1] - a[1]).slice(0, 5) };
+    out[label] = { nennungen: n, häufigste: [...hits].sort((a, b) => b[1] - a[1]).slice(0, 5) };
   }
   return out;
 }

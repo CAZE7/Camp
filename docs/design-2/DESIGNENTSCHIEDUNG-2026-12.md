@@ -10,7 +10,7 @@ Stand: 16.12.2026 · Zweig: `arena/a0fc32f1-camp` · Ausgangspunkt: Merge von PR
 
 ## Kurzfassung
 
-1. **Der Bestand ist diszipliniert, wo er Helfer benutzt** — und beliebig, wo er Klassen direkt setzt: 129 freie `text-[…]`-Nennungen, 51 Radien über 4 px, elf Schattennennungen, 320 Tokens mit 114 ungenutzten und 22 wertgleichen Doubles in zwei Stylesheets.
+1. **Der Bestand ist diszipliniert, wo er Helfer benutzt** — und beliebig, wo er Klassen direkt setzt: 128 `text-[…]`-Nennungen (72 freie Größen, 56 Token-Referenzen im Markup), 51 Radien über 4 px, 11 Schattennennungen, 320 Tokens mit 114 ungenutzten und 22 wertgleichen Doubles in zwei Stylesheets.
 2. **DS 2.0 „Werkbank" erfindet keine neue Palette:** fast alle Werte sind unveränderte Bestandswerte. Neu sind Rollen (Auswahl, Kante, Rinne) und eine Dunkelblatt-Rampe — nicht die Farben.
 3. **Struktur kommt aus Linie, Nummer, Fluchtlinie und Zustand:** ein Akzent, eine Schattentufe (nur Overlays), Radien 0/2/4, drei Tintenstufen ≥ 5,1:1, Bedienkanten ≥ 5,2:1, Zahlen rechtsbündig mit Einheiten.
 4. **Beurteilbar an echter Bedienung:** fünf Routen unter `/design-2/` zeigen Systemtafel, Startseite, Ratgeber, Rechner und Planer in denselben Inhalten und Rechnungen wie das Produkt — mit Zustandsgitter, Dunkelblatt, Selektion, Fehler und Leerheit.
@@ -38,20 +38,20 @@ Stand: 16.12.2026 · Zweig: `arena/a0fc32f1-camp` · Ausgangspunkt: Merge von PR
 
 ### 1.1 Umfang der Inventur
 
-| Gegenstand                             | Menge                                                                                            | Quelle                                |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------- |
-| React-Komponenten und Seiten           | 260 `.tsx`: 250 Bestand + 10 Studie                                                              | `app/`, `components/`                 |
-| Indexseiten im statischen Export       | 65: 60 Produkt + 5 Studie                                                                        | `out/**/index.html`                   |
-| Ratgeber-/Guide-Seiten                 | 6                                                                                                | `app/camper-elektrik/`, `app/guides/` |
-| Einzelrechner                          | 4                                                                                                | `app/rechner/`                        |
-| Stylesheets mit Farbdefinition         | 2 (`globals.css` 5 408 Zeilen, `dark-engineering.css` 615 Zeilen)                                | `app/`                                |
-| Eigene Custom Properties               | 320: 186 (`globals.css`) + 134 (`dark-engineering.css`)                                          | `scripts/design/audit-tokens.mjs`     |
-| Farbliterale in den Stylesheets        | 120 Vorkommen (58 + 62), davon 67 als Token-Wert                                                 | `grep '#…'`, Audit                    |
-| Tokens ohne jede Verwendung            | 114 von 320 (85 + 29)                                                                            | Audit                                 |
-| Gleicher Farbwert in mehreren Systemen | 22 Fälle, u. a. `#a34a24` als Akzent **und** 24-V-Leitung                                        | Audit, `token-inventory.json`         |
-| Design- und Konzeptdokumente           | 8 (`DESIGN-KONZEPT-2026-10/-11`, `DESIGN-SYSTEM-1.0`, `UI-BASELINE`, `COMPONENT-REGISTRY` u. a.) | `docs/`                               |
-| E2E-Specs                              | 31: 30 Bestand + 1 Studie                                                                        | `tests/e2e/`                          |
-| Testdateien / Tests (Vitest)           | 347 Dateien / 4 616 Tests — davon Studie 1 Datei / 7 Tests                                       | `npx vitest run`                      |
+| Gegenstand                             | Menge                                                                                                          | Quelle                                |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| React-Komponenten und Seiten           | 260 `.tsx`: 250 Bestand + 10 Studie                                                                            | `app/`, `components/`                 |
+| Indexseiten im statischen Export       | 65: 60 Produkt + 5 Studie                                                                                      | `out/**/index.html`                   |
+| Ratgeber-/Guide-Seiten                 | 6                                                                                                              | `app/camper-elektrik/`, `app/guides/` |
+| Einzelrechner                          | 4                                                                                                              | `app/rechner/`                        |
+| Stylesheets mit Farbdefinition         | 2 (`globals.css` 5 408 Zeilen, `dark-engineering.css` 615 Zeilen)                                              | `app/`                                |
+| Eigene Custom Properties               | 320: 186 (`globals.css`) + 134 (`dark-engineering.css`)                                                        | `scripts/design/audit-tokens.mjs`     |
+| Farbliterale in den Stylesheets        | 120 Vorkommen (58 + 62), davon 67 als Token-Wert                                                               | `grep '#…'`, Audit                    |
+| Tokens ohne jede Verwendung            | 114 von 320 (85 + 29)                                                                                          | Audit                                 |
+| Gleicher Farbwert in mehreren Systemen | 23 wertgleiche Gruppen, davon 22 zwischen den Bestandsserien (u. a. `#a34a24` als Akzent **und** 24-V-Leitung) | Audit, `token-inventory.json`         |
+| Design- und Konzeptdokumente           | 8 (`DESIGN-KONZEPT-2026-10/-11`, `DESIGN-SYSTEM-1.0`, `UI-BASELINE`, `COMPONENT-REGISTRY` u. a.)               | `docs/`                               |
+| E2E-Specs                              | 31: 30 Bestand + 1 Studie                                                                                      | `tests/e2e/`                          |
+| Testdateien / Tests (Vitest)           | 347 Dateien / 4 616 Tests — davon Studie 1 Datei / 7 Tests                                                     | `npx vitest run`                      |
 
 Untersucht wurden alle drei Visual-Lab-Richtungen (`/visual-lab/a|b|c/`), die vier Produktaufgaben (Startseite, Ratgeber, Rechner, 12V-Planer), das produktive Designsystem und seine Historie — jeweils in 1440×900, 1024×768, 768×1024 und 390×844. Die Bildnachweise liegen in `docs/design-2/evidence/` (100 JPEGs, siehe §4).
 
@@ -88,15 +88,15 @@ Gemessen über alle 260 `.tsx` (Häufigkeit = Anzahl der Klassennennungen):
 
 **Schriftgrößen** — die Skala existiert, wird aber umgangen:
 
-| Klasse                          | Nutzung | Bewertung                                                                                                                                                          |
-| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `text-sm` (14)                  | 325     | Grundtext der Werkzeuge, ok                                                                                                                                        |
-| `text-xs` (12)                  | 268     | Meta, ok                                                                                                                                                           |
-| `text-base` (16)                | 67      | Fließtext, ok                                                                                                                                                      |
-| `text-md` (15)                  | 54      | **Stufe außerhalb des Rasters** (Tailwind-Default 0.9375 rem)                                                                                                      |
-| `text-2xl` (24)                 | 45      | Redaktions-Überschriften                                                                                                                                           |
-| `text-lg` (18) / `text-xl` (20) | 42 / 25 | vermischt mit `.h1`/`.h2`                                                                                                                                          |
-| `text-[…]` frei                 | **129** | 71 echte Pixelgrößen (46× `text-[11px]`, 11× `text-[12px]`, 5× `text-[13px]`, **5× `text-[10px]`**), 56 Token-Referenzen im Markup, 2 Farbliterale (`text-[#fff]`) |
+| Klasse                          | Nutzung | Bewertung                                                                                                                                                                                                                                                                |
+| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `text-sm` (14)                  | 325     | Grundtext der Werkzeuge, ok                                                                                                                                                                                                                                              |
+| `text-xs` (12)                  | 268     | Meta, ok                                                                                                                                                                                                                                                                 |
+| `text-base` (16)                | 67      | Fließtext, ok                                                                                                                                                                                                                                                            |
+| `text-md` (15)                  | 54      | **Stufe außerhalb des Rasters** (Tailwind-Default 0.9375 rem)                                                                                                                                                                                                            |
+| `text-2xl` (24)                 | 45      | Redaktions-Überschriften                                                                                                                                                                                                                                                 |
+| `text-lg` (18) / `text-xl` (20) | 42 / 25 | vermischt mit `.h1`/`.h2`                                                                                                                                                                                                                                                |
+| `text-[…]` frei                 | **128** | 72 echte Größen (46× `text-[11px]`, 11× `text-[12px]`, **6× `text-[10px]`**, 5× `text-[13px]`, je 1× `24px`, `8px`, `0.65rem`, `1.05rem`), 56 Token-Referenzen im Markup; die 2 Farbliterale `text-[#fff]` stehen nur in `lib/utils.test.ts`, nicht in Produktmarkierung |
 
 `text-[10px]` unterschreitet jede Lesbarkeitsuntergrenze; die 26-px-H1 von `.h1` (`globals.css:497`) steht neben `text-2xl` (24) und `text-3xl`-freien Titeln — die Hierarchie ist da, aber nicht skaliert.
 
@@ -141,19 +141,19 @@ Keine der drei Richtungen ist übernahmefähig, weil jede eine der drei Grundfra
 
 ### 1.7 Schwachstellenliste (Belege)
 
-| #   | Befund                                                                                                                                                                                                  | Beleg                                           | Wirkung                                                                   |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------- |
-| B1  | Fünf Schattenstufen statt einer Overlay-Kante                                                                                                                                                           | `shadow-2xl` 3×, `shadow-lg` 3×, `shadow-xl` 2× | Flächen konkurrieren, Tiefe wird Dekoration                               |
-| B2  | Radien über 4 px                                                                                                                                                                                        | `rounded-lg` 50×, `rounded-xl` 1×               | bricht Regel 2026-10 §3 und die CAD-Anmutung                              |
-| B3  | 129 `text-[…]`-Nennungen: 71 freie Größen (46× 11 px, 5× 10 px), 56 Token-Referenzen im Markup, 2 Farbliterale                                                                                          | `text-[…]`-Zählung im Audit                     | keine verlässliche Hierarchie, Lesbarkeit am Rand, Farbe im Markup        |
-| B4  | `.h1` = 26 px außerhalb der Stufen                                                                                                                                                                      | `app/globals.css:497`                           | Titelfeld passt nicht zum 4-px-Raster                                     |
-| B5  | Zwei Farbsysteme (Hell + `de-*`) ohne gemeinsame Abstammung: 320 Tokens, 114 ungenutzt (darunter ein ganzer shadcn-Satz `--primary`, `--muted`, `--popover`, `--card-foreground`), 22 Wertverdopplungen | `token-inventory.json`                          | jede Korrektur ist ein Doppelgriff; die Namen sagen nichts über die Rolle |
-| B6  | `//`-Kicker im Bestand trotz Verbot                                                                                                                                                                     | `app/page.tsx` `SiteSection`                    | Signal für Fülltext, vom Konzept 2026-11 verboten                         |
-| B7  | Zahlen ohne Fluchtlinie in Redaktions-Tabellen                                                                                                                                                          | Baseline-Ratgeber                               | Vergleichen erfordert Augenspringen                                       |
-| B8  | Auswahl über Akzentton                                                                                                                                                                                  | Baseline-Planer, Lab B                          | nicht von Plusleitung/Aktivknopf zu unterscheiden                         |
-| B9  | Rote Meldungen für Modellgrenzen                                                                                                                                                                        | Baseline-Rechner (Verstoß = Alarm)              | Annahme und Fehler wirken gleich wichtig                                  |
-| B10 | Kopf/Leiste 48 px, aber Seitenwechsel ohne Distanzmarke                                                                                                                                                 | Baseline Start ↔ Planer                         | User verliert den Rahmen der Anwendung                                    |
-| B11 | `--rule-strong` (1,96:1) dient als Bedienkante, `--control-border` (6,02:1) nur an 4 Stellen                                                                                                            | Audit, `app/globals.css`                        | Bediengrenzen unter der geforderten 3:1-Kante (WCAG 1,4,11)               |
+| #   | Befund                                                                                                                                                                                                                        | Beleg                                           | Wirkung                                                                   |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------- |
+| B1  | Fünf Schattenstufen statt einer Overlay-Kante                                                                                                                                                                                 | `shadow-2xl` 3×, `shadow-lg` 3×, `shadow-xl` 2× | Flächen konkurrieren, Tiefe wird Dekoration                               |
+| B2  | Radien über 4 px                                                                                                                                                                                                              | `rounded-lg` 50×, `rounded-xl` 1×               | bricht Regel 2026-10 §3 und die CAD-Anmutung                              |
+| B3  | 128 `text-[…]`-Nennungen: 72 freie Größen (46× 11 px, 11× 12 px, 6× 10 px), 56 Token-Referenzen im Markup; Farbliterale nur im Test                                                                                           | `text-[…]`-Zählung im Audit                     | keine verlässliche Hierarchie, Lesbarkeit am Rand, Farbe im Markup        |
+| B4  | `.h1` = 26 px außerhalb der Stufen                                                                                                                                                                                            | `app/globals.css:497`                           | Titelfeld passt nicht zum 4-px-Raster                                     |
+| B5  | Zwei Farbsysteme (Hell + `de-*`) ohne gemeinsame Abstammung: 320 Tokens, 114 ungenutzt (darunter ein ganzer shadcn-Satz `--primary`, `--muted`, `--popover`, `--card-foreground`), 22 wertgleiche Doubles zwischen den Serien | `token-inventory.json`                          | jede Korrektur ist ein Doppelgriff; die Namen sagen nichts über die Rolle |
+| B6  | `//`-Kicker im Bestand trotz Verbot                                                                                                                                                                                           | `app/page.tsx` `SiteSection`                    | Signal für Fülltext, vom Konzept 2026-11 verboten                         |
+| B7  | Zahlen ohne Fluchtlinie in Redaktions-Tabellen                                                                                                                                                                                | Baseline-Ratgeber                               | Vergleichen erfordert Augenspringen                                       |
+| B8  | Auswahl über Akzentton                                                                                                                                                                                                        | Baseline-Planer, Lab B                          | nicht von Plusleitung/Aktivknopf zu unterscheiden                         |
+| B9  | Rote Meldungen für Modellgrenzen                                                                                                                                                                                              | Baseline-Rechner (Verstoß = Alarm)              | Annahme und Fehler wirken gleich wichtig                                  |
+| B10 | Kopf/Leiste 48 px, aber Seitenwechsel ohne Distanzmarke                                                                                                                                                                       | Baseline Start ↔ Planer                         | User verliert den Rahmen der Anwendung                                    |
+| B11 | `--rule-strong` (1,96:1) dient als Bedienkante, `--control-border` (6,02:1) nur an 4 Stellen                                                                                                                                  | Audit, `app/globals.css`                        | Bediengrenzen unter der geforderten 3:1-Kante (WCAG 1,4,11)               |
 
 ---
 
@@ -237,7 +237,7 @@ Solar ist die einzige bewusste Farbänderung: `#b45309` steht zu dicht an Plusle
 
 **Studienrahmen** (Abgrenzung des Prototyps, nicht Produkt): `--d2-study-bg #1b1f24` mit `--d2-study-ink #e6eaed` (13,69), `--d2-study-mute #a8b3bb` (7,75), `--d2-study-faint #8b969f` (5,49), `--d2-study-signal #e08a5a` (6,27), `--d2-study-caution #d9a441` (7,36). Auf diesem Chrom ist Oxid als Text nicht zulässig (2,81:1) — der Rahmen zeichnet Oxid deshalb nur als 2 px Marke.
 
-Nachweis: **59 Paarungen, 0 Verstöße** — `node scripts/design/contrast-ds2.mjs`, JSON in `docs/design-2/evidence/kontraste.json`. Die Werte werden von dem Skript _aus dem Stylesheet gelesen_, der Wächter `app/design-2/ds2.test.ts` prüft zusätzlich, dass die Evidence-Datei nicht veraltet.
+Nachweis: **60 Paarungen, 0 Verstöße** (seit dem letzten Nachlauf auch die deaktivierte Knopfbeschriftung auf der Rinne, 4,84:1) — `node scripts/design/contrast-ds2.mjs`, JSON in `docs/design-2/evidence/kontraste.json`. Die Werte werden von dem Skript _aus dem Stylesheet gelesen_, der Wächter `app/design-2/ds2.test.ts` prüft zusätzlich, dass die Evidence-Datei nicht veraltet.
 
 ### 2.3 Typografie und Größen
 
@@ -295,18 +295,18 @@ Planer:     Menüleiste 48 · Werkzeugleiste 44 (Gruppen) · [Katalog 288 | Blat
 
 ### 2.8 Zustände
 
-| Zustand     | Mittel                                       | Regel                                            |
-| ----------- | -------------------------------------------- | ------------------------------------------------ |
-| Hover       | Fläche `--d2-hover`, Kante `--d2-edge-2`     | Position bleibt                                  |
-| Fokus       | `outline: 2 px --d2-oxide`, Offset 2 px      | Outline statt Ring, auf hell und dunkel sichtbar |
-| Aktiv       | 1 px `translateY`, dunklere Stufe            | nur Knöpfe sinken                                |
-| Ausgewählt  | 2 px Outline `--d2-ink` + Tonung             | Form entscheidet, nicht Akzent                   |
-| Deaktiviert | Fläche `--d2-recess`, Text `--d2-ink-3`      | kein `opacity`                                   |
-| Fehler      | Kante `--d2-fault` + Tonung + Icon + Text    | nennt das Feld, ersetzt den Hinweis              |
-| Warnung     | Kante `--d2-caution` + Tonung + Dreieck      | Annahmen sind Hinweise, keine Alarme             |
-| Erfolg      | Kante `--d2-ok` + Tonung + Haken             | kurz, ohne Layoutsprung                          |
-| Laden       | Skeleton in `--d2-recess`                    | keine Zählanimation                              |
-| Leer        | 1 px dashed `--d2-edge`, Fläche `--d2-panel` | gleiche Höhe wie der gefüllte Zustand            |
+| Zustand     | Mittel                                       | Regel                                                  |
+| ----------- | -------------------------------------------- | ------------------------------------------------------ |
+| Hover       | Fläche `--d2-hover`, Kante `--d2-edge-2`     | Position bleibt                                        |
+| Fokus       | `outline: 2 px --d2-oxide`, Offset 2 px      | Outline statt Ring, auf hell und dunkel sichtbar       |
+| Aktiv       | 1 px `translateY`, dunklere Stufe            | nur Knöpfe sinken                                      |
+| Ausgewählt  | 2 px Outline `--d2-ink` + Tonung             | Form entscheidet, nicht Akzent                         |
+| Deaktiviert | Fläche `--d2-recess`, Text `--d2-ink-3`      | kein `opacity` — gemessen 4,84:1 statt blass gerechnet |
+| Fehler      | Kante `--d2-fault` + Tonung + Icon + Text    | nennt das Feld, ersetzt den Hinweis                    |
+| Warnung     | Kante `--d2-caution` + Tonung + Dreieck      | Annahmen sind Hinweise, keine Alarme                   |
+| Erfolg      | Kante `--d2-ok` + Tonung + Haken             | kurz, ohne Layoutsprung                                |
+| Laden       | Skeleton in `--d2-recess`                    | keine Zählanimation                                    |
+| Leer        | 1 px dashed `--d2-edge`, Fläche `--d2-panel` | gleiche Höhe wie der gefüllte Zustand                  |
 
 Belegbilder: `rechner-1440x900-{ergebnis-ok,ergebnis-fehler,ungueltig,leer,fokus-tastatur}.jpg`, `planer-1440x900-{baustein-selektiert,bibliothek-hover,dunkelblatt,dialog-offen,inspector-leer,blatt-leer}.jpg`.
 
@@ -404,7 +404,7 @@ Alle Aufnahmen: JPEG q82, 1:1 Pixel, identische Warte- und Encoding-Logik in `sc
 
 ### 4.4 Kontrastnachweis
 
-`docs/design-2/evidence/kontraste.json` — 59 Paarungen (Text ≥ 4,5:1, Grafik ≥ 3:1, dekorative Linien ausdrücklich als solche markiert), erzeugt von `scripts/design/contrast-ds2.mjs` direkt aus `ds2.css`.
+`docs/design-2/evidence/kontraste.json` — 60 Paarungen (Text ≥ 4,5:1, Grafik ≥ 3:1, dekorative Linien ausdrücklich als solche markiert), erzeugt von `scripts/design/contrast-ds2.mjs` direkt aus `ds2.css`.
 
 ---
 
@@ -496,8 +496,8 @@ Voraussetzung: **visuelle Freigabe dieses Berichts und der Bilder aus §4.** Ohn
 
 | Prüfen                            | Befehl                                                                                 | Stand bei Übergabe                                                                                                                                                                                        |
 | --------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kontrastnachweis                  | `node scripts/design/contrast-ds2.mjs`                                                 | 59 Paarungen, 0 Verstöße                                                                                                                                                                                  |
-| Token-Inventar (Grundlage von O1) | `node scripts/design/audit-tokens.mjs`                                                 | 320 Tokens Bestand, 114 ungenutzt, 22 Wertverdopplungen, 129 `text-[…]`-Nennungen, 51 Radien über 4 px                                                                                                    |
+| Kontrastnachweis                  | `node scripts/design/contrast-ds2.mjs`                                                 | 60 Paarungen, 0 Verstöße                                                                                                                                                                                  |
+| Token-Inventar (Grundlage von O1) | `node scripts/design/audit-tokens.mjs`                                                 | 320 Tokens Bestand, 114 ungenutzt, 23 wertgleiche Gruppen (22 zwischen Bestandsserien), 128 `text-[…]`-Nennungen, 51 Radien über 4 px                                                                     |
 | Kapselungs-Wächter der Studie     | `npx vitest run app/design-2/ds2.test.ts`                                              | 7 Tests grün (Farbe im Markup, Blur/Radien/Ebenen, Token-Vollständigkeit, Routen im Inventar, Datenisolation, Evidence-Frische)                                                                           |
 | Produkt-Token-Wächter             | `npx vitest run lib/designTokens.test.ts`                                              | 244 Tests grün                                                                                                                                                                                            |
 | Volle Suite                       | `npx vitest run`                                                                       | 346 Dateien, 4 609 Tests grün, Coverage-Schwellen erreicht                                                                                                                                                |

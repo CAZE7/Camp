@@ -1,16 +1,16 @@
 {
-  "erzeugt": "2026-12-16T20:47:49.579Z",
+  "erzeugt": "2026-12-16T21:56:07.434Z",
   "quelldateien": 448,
   "bestand": {
     "tokens_gesamt": 320,
     "tokens_mit_farbliteral": 67,
     "tokens_ungenutzt": 114,
-    "vorschlag_tokens": 83
+    "vorschlag_tokens": 89
   },
   "umgehungen": {
     "text-[…] freie Größe": {
       "nennungen": 128,
-      "häufiste": [
+      "häufigste": [
         ["text-[11px]", 46],
         ["text-[var(--de-text-low)]", 13],
         ["text-[var(--de-ok)]", 11],
@@ -20,14 +20,14 @@
     },
     "rounded-lg|xl|2xl|3xl": {
       "nennungen": 51,
-      "häufiste": [
+      "häufigste": [
         ["rounded-lg", 50],
         ["rounded-xl", 1]
       ]
     },
     "shadow-lg|xl|2xl|md|sm": {
       "nennungen": 11,
-      "häufiste": [
+      "häufigste": [
         ["shadow-lg", 3],
         ["shadow-2xl", 3],
         ["shadow-xl", 2],
@@ -37,22 +37,22 @@
     },
     "z-… über 40": {
       "nennungen": 3,
-      "häufiste": [
+      "häufigste": [
         ["z-50", 2],
         ["z-200", 1]
       ]
     },
     "backdrop-blur": {
       "nennungen": 0,
-      "häufiste": []
+      "häufigste": []
     },
     "bg-gradient-to-…": {
       "nennungen": 0,
-      "häufiste": []
+      "häufigste": []
     },
     "animate-… (ohne spin)": {
       "nennungen": 7,
-      "häufiste": [
+      "häufigste": [
         ["animate-in", 4],
         ["animate-none", 2],
         ["animate-out", 1]
@@ -73,12 +73,57 @@
       ]
     },
     {
+      "wert": "#eceef0",
+      "tokens": [
+        "--surface-canvas@bestand-hell",
+        "--de-canvas-base@bestand-dunkel",
+        "--de-surface-0@bestand-dunkel",
+        "--d2-canvas@vorschlag-ds2"
+      ]
+    },
+    {
       "wert": "#a34a24",
       "tokens": [
         "--oxide@bestand-hell",
         "--de-accent@bestand-dunkel",
         "--de-wire-dc-24v@bestand-dunkel",
         "--d2-oxide@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#4a5158",
+      "tokens": [
+        "--text-med@bestand-hell",
+        "--de-text-med@bestand-dunkel",
+        "--d2-ink-2@vorschlag-ds2",
+        "--d2-edge-2@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#5c646b",
+      "tokens": [
+        "--text-low@bestand-hell",
+        "--de-text-low@bestand-dunkel",
+        "--d2-ink-3@vorschlag-ds2",
+        "--d2-edge@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#1e6b4f",
+      "tokens": [
+        "--ok@bestand-hell",
+        "--de-wire-ac-pe@bestand-dunkel",
+        "--de-ok@bestand-dunkel",
+        "--d2-ok@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#8a5a0a",
+      "tokens": [
+        "--warn@bestand-hell",
+        "--de-wire-dc-48v@bestand-dunkel",
+        "--de-warn@bestand-dunkel",
+        "--d2-caution@vorschlag-ds2"
       ]
     },
     {
@@ -91,20 +136,16 @@
       ]
     },
     {
-      "wert": "#eceef0",
-      "tokens": [
-        "--surface-canvas@bestand-hell",
-        "--de-canvas-base@bestand-dunkel",
-        "--de-surface-0@bestand-dunkel"
-      ]
+      "wert": "#f9fafb",
+      "tokens": ["--surface-panel@bestand-hell", "--de-surface-1@bestand-dunkel", "--d2-panel@vorschlag-ds2"]
     },
     {
-      "wert": "#1e6b4f",
-      "tokens": ["--ok@bestand-hell", "--de-wire-ac-pe@bestand-dunkel", "--de-ok@bestand-dunkel"]
+      "wert": "#d3d7db",
+      "tokens": ["--rule@bestand-hell", "--de-rule@bestand-dunkel", "--d2-hair@vorschlag-ds2"]
     },
     {
-      "wert": "#8a5a0a",
-      "tokens": ["--warn@bestand-hell", "--de-wire-dc-48v@bestand-dunkel", "--de-warn@bestand-dunkel"]
+      "wert": "#16181a",
+      "tokens": ["--text-high@bestand-hell", "--de-text-high@bestand-dunkel", "--d2-ink@vorschlag-ds2"]
     },
     {
       "wert": "#c62f21",
@@ -115,36 +156,40 @@
       ]
     },
     {
-      "wert": "#f9fafb",
-      "tokens": ["--surface-panel@bestand-hell", "--de-surface-1@bestand-dunkel"]
+      "wert": "#3f4750",
+      "tokens": [
+        "--wire-dc-minus@bestand-hell",
+        "--de-wire-dc-12v-minus@bestand-dunkel",
+        "--d2-wire-minus@vorschlag-ds2"
+      ]
     },
     {
-      "wert": "#d3d7db",
-      "tokens": ["--rule@bestand-hell", "--de-rule@bestand-dunkel"]
+      "wert": "#2563eb",
+      "tokens": ["--wire-ac@bestand-hell", "--de-wire-ac-l@bestand-dunkel", "--d2-wire-ac@vorschlag-ds2"]
+    },
+    {
+      "wert": "#fbeeec",
+      "tokens": [
+        "--warn-critical-bg@bestand-hell",
+        "--de-error-bg@bestand-dunkel",
+        "--d2-fault-tint@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#f8f1e0",
+      "tokens": [
+        "--warn-warning-bg@bestand-hell",
+        "--de-warn-bg@bestand-dunkel",
+        "--d2-caution-tint@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#e7eaed",
+      "tokens": ["--surface-hover@bestand-hell", "--d2-hover@vorschlag-ds2"]
     },
     {
       "wert": "#b4bac1",
       "tokens": ["--rule-strong@bestand-hell", "--de-rule-strong@bestand-dunkel"]
-    },
-    {
-      "wert": "#16181a",
-      "tokens": ["--text-high@bestand-hell", "--de-text-high@bestand-dunkel"]
-    },
-    {
-      "wert": "#4a5158",
-      "tokens": ["--text-med@bestand-hell", "--de-text-med@bestand-dunkel"]
-    },
-    {
-      "wert": "#5c646b",
-      "tokens": ["--text-low@bestand-hell", "--de-text-low@bestand-dunkel"]
-    },
-    {
-      "wert": "#3f4750",
-      "tokens": ["--wire-dc-minus@bestand-hell", "--de-wire-dc-12v-minus@bestand-dunkel"]
-    },
-    {
-      "wert": "#2563eb",
-      "tokens": ["--wire-ac@bestand-hell", "--de-wire-ac-l@bestand-dunkel"]
     },
     {
       "wert": "#b45309",
@@ -159,16 +204,8 @@
       "tokens": ["--pipe-gray@bestand-hell", "--de-pipe-gray@bestand-dunkel"]
     },
     {
-      "wert": "#fbeeec",
-      "tokens": ["--warn-critical-bg@bestand-hell", "--de-error-bg@bestand-dunkel"]
-    },
-    {
       "wert": "#f0c7c2",
       "tokens": ["--warn-critical-border@bestand-hell", "--de-error-border@bestand-dunkel"]
-    },
-    {
-      "wert": "#f8f1e0",
-      "tokens": ["--warn-warning-bg@bestand-hell", "--de-warn-bg@bestand-dunkel"]
     },
     {
       "wert": "#e7d5ab",
@@ -293,13 +330,13 @@
   ],
   "meistnutzung": [
     "--d2-ink-3 78× (app/design-2/ds2.css)",
-    "--d2-s-2 75× (app/design-2/ds2.css)",
+    "--d2-s-2 77× (app/design-2/ds2.css)",
     "--d2-s-3 69× (app/design-2/ds2.css)",
     "--text-high 65× (app/globals.css)",
     "--d2-hair 64× (app/design-2/ds2.css)",
     "--d2-s-4 53× (app/design-2/ds2.css)",
     "--surface-panel 49× (app/globals.css)",
-    "--d2-ink 43× (app/design-2/ds2.css)",
+    "--d2-ink 44× (app/design-2/ds2.css)",
     "--font-mono 42× (app/globals.css)",
     "--d2-raised 40× (app/design-2/ds2.css)",
     "--rule 38× (app/globals.css)",
@@ -3196,7 +3233,7 @@
     },
     {
       "name": "--d2-canvas",
-      "wert": "#eceef1",
+      "wert": "#eceef0",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 1,
@@ -3205,7 +3242,7 @@
     },
     {
       "name": "--d2-panel",
-      "wert": "#f6f7f9",
+      "wert": "#f9fafb",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
@@ -3232,7 +3269,7 @@
     },
     {
       "name": "--d2-hover",
-      "wert": "#e9edf0",
+      "wert": "#e7eaed",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
@@ -3250,16 +3287,16 @@
     },
     {
       "name": "--d2-ink",
-      "wert": "#15181b",
+      "wert": "#16181a",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 6,
-      "nutzung_css": 37,
+      "nutzung_css": 38,
       "farbliteral": 1
     },
     {
       "name": "--d2-ink-2",
-      "wert": "#47505a",
+      "wert": "#4a5158",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 2,
@@ -3268,7 +3305,7 @@
     },
     {
       "name": "--d2-ink-3",
-      "wert": "#5f6973",
+      "wert": "#5c646b",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 24,
@@ -3277,7 +3314,7 @@
     },
     {
       "name": "--d2-hair",
-      "wert": "#d8dde2",
+      "wert": "#d3d7db",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 2,
@@ -3286,7 +3323,7 @@
     },
     {
       "name": "--d2-edge",
-      "wert": "#7e8890",
+      "wert": "#5c646b",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 3,
@@ -3295,7 +3332,7 @@
     },
     {
       "name": "--d2-edge-2",
-      "wert": "#5f6a74",
+      "wert": "#4a5158",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
@@ -3331,7 +3368,7 @@
     },
     {
       "name": "--d2-ok",
-      "wert": "#14684b",
+      "wert": "#1e6b4f",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
@@ -3340,7 +3377,7 @@
     },
     {
       "name": "--d2-ok-tint",
-      "wert": "#e8f1ec",
+      "wert": "#e9f1ed",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
@@ -3349,7 +3386,7 @@
     },
     {
       "name": "--d2-caution",
-      "wert": "#8a5606",
+      "wert": "#8a5a0a",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 5,
@@ -3358,7 +3395,7 @@
     },
     {
       "name": "--d2-caution-tint",
-      "wert": "#f7f0e2",
+      "wert": "#f8f1e0",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
@@ -3376,7 +3413,7 @@
     },
     {
       "name": "--d2-fault-tint",
-      "wert": "#fbeceb",
+      "wert": "#fbeeec",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
@@ -3403,7 +3440,7 @@
     },
     {
       "name": "--d2-wire-minus",
-      "wert": "#4a5560",
+      "wert": "#3f4750",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 1,
@@ -3412,7 +3449,7 @@
     },
     {
       "name": "--d2-wire-ac",
-      "wert": "#2f6cad",
+      "wert": "#2563eb",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
@@ -3434,7 +3471,7 @@
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
-      "nutzung_css": 0,
+      "nutzung_css": 1,
       "farbliteral": 1
     },
     {
@@ -3461,7 +3498,7 @@
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
-      "nutzung_css": 0,
+      "nutzung_css": 2,
       "farbliteral": 1
     },
     {
@@ -3488,7 +3525,7 @@
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
-      "nutzung_css": 2,
+      "nutzung_css": 3,
       "farbliteral": 1
     },
     {
@@ -3524,7 +3561,7 @@
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
-      "nutzung_css": 0,
+      "nutzung_css": 2,
       "farbliteral": 1
     },
     {
@@ -3677,7 +3714,7 @@
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 14,
-      "nutzung_css": 61,
+      "nutzung_css": 63,
       "farbliteral": 0
     },
     {
@@ -3758,7 +3795,7 @@
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,
-      "nutzung_css": 17,
+      "nutzung_css": 18,
       "farbliteral": 0
     },
     {
@@ -3870,8 +3907,62 @@
       "farbliteral": 0
     },
     {
+      "name": "--d2-z-canvas",
+      "wert": "0",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-overlay",
+      "wert": "10",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-chrome",
+      "wert": "20",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-popover",
+      "wert": "30",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-sheet",
+      "wert": "40",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-toast",
+      "wert": "50",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
       "name": "--d2-shadow-overlay",
-      "wert": "0 10px 24px -12px rgba(21, 24, 27, 0.32), 0 1px 2px rgba(21, 24, 27, 0.1)",
+      "wert": "0 10px 24px -12px rgba(22, 24, 26, 0.32), 0 1px 2px rgba(22, 24, 26, 0.1)",
       "datei": "app/design-2/ds2.css",
       "serie": "vorschlag-ds2",
       "nutzung_markup": 0,

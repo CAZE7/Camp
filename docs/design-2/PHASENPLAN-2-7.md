@@ -109,7 +109,7 @@ Grundlage: `docs/design-2/TOKEN-MAP.md`, Schritte 1–6.
 | 6.1 | Merge in `main` über PR, Squash je Phase, Referenz auf diesen Bericht                                  | PR-Beschreibung mit Bildvergleich                               |
 | 6.2 | `docs/UI-BASELINE.md` auf neue Zahlen schreiben (Leistenhöhen, Radien, Typo-Rampe, Kontrastwerte)      | Diff der Baseline-Tabelle                                       |
 | 6.3 | `docs/COMPONENT-REGISTRY.md` um `Chip`, `DataTable`, `Toolbar`, `Sheet` ergänzen                       | Zähler im Dokument                                              |
-| 6.4 | Restliche Umgehungen abarbeiten (freie `text-[…]` 129 → 0, `rounded-*` 51 → 0) in maximal drei Commits | `node scripts/design/audit-tokens.mjs` als Trendwert im PR-Text |
+| 6.4 | Restliche Umgehungen abarbeiten (freie `text-[…]` 128 → 0, `rounded-*` 51 → 0) in maximal drei Commits | `node scripts/design/audit-tokens.mjs` als Trendwert im PR-Text |
 | 6.5 | Beobachtung nach Release: Router-/Klickmetriken der vier Aufgaben, keine neue Zählung erfinden         | bestehende Kennzahlen                                           |
 | 6.6 | Studienchrom `/design-2/` stilllegen **oder** als Systemtafel behalten (Entscheidung nötig)            | `lib/seo/inventory.ts` muss dazugehören bleiben                 |
 
