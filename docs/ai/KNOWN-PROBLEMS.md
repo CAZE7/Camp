@@ -1454,7 +1454,7 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   geteilten Runs-Hosts an der CPU-Belegung (Total Blocking Time, Speed Index);
   die _Messgröße_ LCP bleibt stabil. Das Gate ist damit nicht deterministisch —
   derselbe Stand kann grün oder rot sein.
-- **EVIDENCE (sechs Läufe am 2026-12-16, siebter Lauf am 2026-12-18, jeweils Job-Log):**
+- **EVIDENCE (acht Läufe: sechs am 2026-12-16, zwei am 2026-12-18, jeweils Job-Log):**
 
   | Run           | Stand                | Perf ladebooster | LCP     | Ergebnis                   |
   | ------------- | -------------------- | ---------------- | ------- | -------------------------- |
@@ -1465,12 +1465,19 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   | `49809489862` | PR #646 @ `843d1f7`  | **85**           | 1508 ms | **rot**                    |
   | `49900851556` | PR #646 @ `8590050`  | **87**           | 1508 ms | **rot**                    |
   | `50249502242` | PR #646 @ `0f2cc2b2` | **100**          | 1505 ms | grün                       |
+  | `50247488549` | `main` @ `fc9ed6f`   | **81**           | 1356 ms | **rot**                    |
 
   Im siebten Lauf zusätzlich: `/` bei Perf 100 (LCP 1206 ms) und `/impressum/`
-  bei Perf 100 (LCP 1055 ms), „Alle Budgets eingehalten.“ Dieser Stand enthält
-  überdies die LCP-Arbeit aus PR #647 (`6d5d29d`) — der Abstand zum Budget ist dort
-  groß, weil diese Arbeit die Messgröße selbst verbessert hat. Die Streuung der ersten sechs Läufe ist damit **nicht** widerlegt —
-  sie ist auf diesem Stand nur gerade nicht wirksam.
+  bei Perf 100 (LCP 1055 ms), „Alle Budgets eingehalten.“
+
+  Der achte Lauf ist der entscheidende Beleg: Er läuft auf **`main` selbst**
+  (`fc9ed6fc`, 2026-12-18, 07:24 Uhr) und ist rot — derselbe Schritt, derselbe
+  Baustein, kein Bezug zu diesem Zweig. Vierzehn Minuten später misst der PR-Lauf
+  `50249502242` für dieselbe Route **Perf 100 bei schlechterem LCP** (1505 ms gegen
+  1356 ms). Der Punktwert ist damit nicht einmal gegen LCP monoton; er folgt der
+  CPU-Belegung des Laufers (`Total Blocking Time`, `Speed Index`). In genau diesem
+  main-Lauf scheitert die `CHROME_PATH`-Ableitung wörtlich gleich (07:23:53 Uhr,
+  Node.js v22.23.5) — ohne den Schritt abzubrechen.
 
   `A11y`, `SEO` und `CLS` sind in allen Läufen identisch (100/100/0). Zwischen
   `df53266` und `843d1f7` liegen ausschließlich zwei Textzeilen (`SECURITY.md`,
