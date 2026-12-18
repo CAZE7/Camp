@@ -626,21 +626,21 @@ Daraus folgen drei Regeln:
 
 ### 5.3 Referenzfälle (fachlich belegt vs. Modellannahme)
 
-| Fall                                      | Werte                                 | Belegstatus                                                                  |
-| ----------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------- |
-| Sandwich-Grenze 2,5 mm²                   | `I_n ≤ 16 A`, `I_z,design = 16,10 A`  | **Modellwert** (abgeleitet aus 0298-4-Transkription × 0,7) — kein Normzitat  |
-| Koordination `I_n ≤ I_z`                  | IEC 60364-4-43 §433.1 (Bedingung 1)   | **Normbeleg** (Klausel vorhanden)                                            |
-| `I₂ ≤ 1,45 · I_z`                         | IEC 60364-4-43 §433.1 (Bedingung 2)   | **Normbeleg**                                                                |
-| Ungeschützte Länge 200 mm                 | ISO 13297:2020 §8.1; ABYC E-11 178 mm | **Normbeleg**, im Repo korrekt zitiert                                       |
-| AC-Abschaltung B/C                        | IEC 60898-1 (B: 3–5×, C: 5–10×)       | **Normbeleg**; CAMP rechnet mit 5×/10× (obere Kante) — Annahme dokumentieren |
-| 2/3-Regel                                 | DIN VDE 0100-600                      | **Normbeleg**                                                                |
-| PE-Querschnitt                            | IEC 60364-5-54 Tab. 54.2              | **Normbeleg**                                                                |
-| Leerrohrfüllung 40 %                      | DIN VDE 0100-520                      | **Normbeleg**                                                                |
-| ΔU-Budget 1/3/4 % und 0,36 V / 4,6 V      | Keine Normstelle                      | **MODELL_ANNAHME** — muss so heißen, überall                                 |
-| Solar 1,25 / 1,5625                       | NEC-Näherung, kein IEC-Beleg im Repo  | **MODELL_ANNAHME** (`UNVERIFIED` als Normzitat)                              |
-| Peukert-Exponenten                        | Chemie-Faustwerte                     | **UNVERIFIED** (Datenblatt schlägt)                                          |
-| `UPSTREAM_IMPEDANCE_ASSUMPTION_OHM = 0,8` | Keine Quelle                          | **UNVERIFIED**, in `ENGINE_LIMITATIONS` benannt                              |
-| Selektivität 1,6:1                        | Verhältnis-Heuristik                  | **MODELL_ANNAHME**                                                           |
+| Fall                                      | Werte                                                                                                                                | Belegstatus                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Sandwich-Grenze 2,5 mm²                   | `I_n ≤ 16 A`, `I_z,design = 16,10 A`                                                                                                 | **Modellwert** (abgeleitet aus 0298-4-Transkription × 0,7) — kein Normzitat  |
+| Koordination `I_n ≤ I_z`                  | IEC 60364-4-43 §433.1 (Bedingung 1)                                                                                                  | **Normbeleg** (Klausel vorhanden)                                            |
+| `I₂ ≤ 1,45 · I_z`                         | IEC 60364-4-43 §433.1 (Bedingung 2)                                                                                                  | **Normbeleg**                                                                |
+| Ungeschützte Länge 0,2 m                  | Planerinterne Vorgabe; historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); ISO 13297:2020 Clause 12.1 (175 mm); ABYC E-11 178 mm | **MODELLANNAHME**, Camper-Anwendbarkeit nicht nachgewiesen                   |
+| AC-Abschaltung B/C                        | IEC 60898-1 (B: 3–5×, C: 5–10×)                                                                                                      | **Normbeleg**; CAMP rechnet mit 5×/10× (obere Kante) — Annahme dokumentieren |
+| 2/3-Regel                                 | DIN VDE 0100-600                                                                                                                     | **Normbeleg**                                                                |
+| PE-Querschnitt                            | IEC 60364-5-54 Tab. 54.2                                                                                                             | **Normbeleg**                                                                |
+| Leerrohrfüllung 40 %                      | DIN VDE 0100-520                                                                                                                     | **Normbeleg**                                                                |
+| ΔU-Budget 1/3/4 % und 0,36 V / 4,6 V      | Keine Normstelle                                                                                                                     | **MODELL_ANNAHME** — muss so heißen, überall                                 |
+| Solar 1,25 / 1,5625                       | NEC-Näherung, kein IEC-Beleg im Repo                                                                                                 | **MODELL_ANNAHME** (`UNVERIFIED` als Normzitat)                              |
+| Peukert-Exponenten                        | Chemie-Faustwerte                                                                                                                    | **UNVERIFIED** (Datenblatt schlägt)                                          |
+| `UPSTREAM_IMPEDANCE_ASSUMPTION_OHM = 0,8` | Keine Quelle                                                                                                                         | **UNVERIFIED**, in `ENGINE_LIMITATIONS` benannt                              |
+| Selektivität 1,6:1                        | Verhältnis-Heuristik                                                                                                                 | **MODELL_ANNAHME**                                                           |
 
 **Konsequenz für die Testarbeit:** Ein Referenztest darf nur dort „grün als
 Beweis“ heißen, wo ein **Normbeleg** existiert. Für Modellannahmen lautet die

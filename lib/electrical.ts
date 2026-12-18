@@ -119,40 +119,33 @@ export const DERATE_FACTOR = 0.7;
 
 /**
  * Maximale ungeschützte Leitungslänge ab Batteriepol bis zum Schutzorgan
- * (AUDIT ELE-004 — Normverankerung NACHGEZOGEN 2026-09-08, vorher UNVERIFIED).
+ * (AUDIT ELE-004; Quellenlage korrigiert nach K-11 / TEST-ARCH-011).
  *
- * Die „20-cm-Regel" ist KEINE Faustregel ohne Quelle. Der Wert stammt aus
- * **ISO 10133:2000, §8.1** (Small Craft, extra-low-voltage DC) und wird in
- * **ISO 13297:2020 §8.1** (Small Craft, AC/DC) fortgeführt:
- * „A manually reset trip-free circuit-breaker, or a fuse, shall be installed
- * within 200 mm of the source of power for each circuit or conductor of the
- * system or, if impractical, each conductor shall be contained within a
- * protective covering […] for its entire length from the source of power to
- * the circuit-breaker or fuse." — historischer Wortlaut; die aktuelle
- * Small-Craft-Norm ist ISO 13297:2020.
+ * Die „20-cm-Regel" ist eine **planerinterne Planungsvorgabe**, kein
+ * nachgewiesener Normwert für Camper. Die vier Quellenlagen sind getrennt:
  *
- * Verwandte Referenz (nicht widersprechend, leicht strenger):
- * **ABYC E-11 §11.10.1.1.1**: Schutzorgan innerhalb von 7 in = **178 mm**
- * (entlang des Leiters gemessen); Ausnahmen: 40 in (102 cm), wenn der Leiter
- * durchgehend in Schutzschlauch/Verkleidung liegt und NICHT direkt am
- * Batteriepol anschließt; ≤ 72 in (183 cm) bei direktem Batterieanschluss
- * im Schutzschlauch; Anlasser-Stromkreis ausgenommen. VERIFIED (Wortlaut-
- * Exzerpt 2010).
- * ISO 10133:2012 (Nachfolgeedition) und ISO 13297:2020 führen den Schutz am
- * Quellpunkt fort; die konkrete 200-mm-Zahl steht in ISO 13297:2020 §8.1.
+ * 1. **ISO 10133:2000 §8.1** (Small Craft, extra-low-voltage DC) nannte
+ *    200 mm. Die Ausgabe wurde am 2012-12-11 zurückgezogen; sie ist die
+ *    historische Herkunft des internen 0,2-m-Werts.
+ * 2. **ISO 13297:2020 Clause 12.1** ist die aktuelle Small-Craft-Referenz
+ *    für DC-Überstromschutz und nennt 175 mm. Clause 8 behandelt
+ *    Batteriesysteme, nicht diese Schutzdistanz. **Amd 1:2022** ändert Clause
+ *    12.1 nicht.
+ * 3. **ABYC E-11 §11.10.1.1.1** nennt 7 in ≈ **178 mm** (je Ausgabe leicht
+ *    abweichend) mit eigenen Ausnahmen für geschützte Leitungsführung.
+ * 4. **DIN VDE 0100-721** verlangt Überstromschutz nahe der Quelle, nennt
+ *    aber **keine konkrete Länge**. Die Anwendbarkeit der Small-Craft-Werte
+ *    auf Fahrzeuge/Camper ist nicht nachgewiesen.
  *
- * Für den Fahrzeug-/Camper-Kontext nennt DIN VDE 0100-721 KEINE konkrete
- * Länge (Verweis auf allgemeinen Schutz bei Überlast/Kurzschluss) — die
- * 0,2 m sind damit eine bewusste, dokumentierte Planungsvorgabe: exakt der
- * ISO-10133:2000-Wert und nahe am ABYC-178-mm-Wert. Starter-/Anlasser-
- * Stromkreise (Starterbatterie → Anlasser) sind fachlich ein anderer Fall
- * (ABYC-Ausnahme); CAMP modelliert keinen Anlasser-Kreis.
+ * 0,2 m bleibt bewusst als dokumentierte Planungsvorgabe unverändert. Sie ist
+ * gegenüber 175 mm **weniger streng**, nicht konservativ. Starter-/
+ * Anlasserstromkreise sind fachlich ein anderer Fall und nicht modelliert.
  */
 export const FUSE_MAX_UNPROTECTED_LENGTH_M = 0.2;
 
 /** Maschinenlesbare Quellenzeile für strukturierte Fehler (UX-001). */
 export const FUSE_MAX_UNPROTECTED_SOURCE =
-  'ISO 13297:2020 §8.1 (200 mm, Small Craft); ABYC E-11 §11.10.1.1.1 (7 in = 178 mm)';
+  'Planerinterne Planungsvorgabe 0,2 m; ISO 10133:2000 §8.1 (200 mm, zurückgezogen 2012-12-11); ISO 13297:2020 Clause 12.1 (175 mm, Small Craft, Amd 1:2022); ABYC E-11 §11.10.1.1.1 (7 in = 178 mm)';
 
 /**
  * Übliche Norm-Sicherungsgrößen in Ampere (Blade ATO/ATC, MIDI, ANL).

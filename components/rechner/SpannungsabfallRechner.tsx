@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
+import { VOLTAGE_DROP_BOUNDS, isWithinBounds, rangeMessage } from './inputBounds';
 import { Label } from '@/components/ui/label';
 import { type VoltageDropResult, voltageDropFor } from '@/lib/cableSizing';
 import { VDE_SIZES, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
@@ -58,6 +59,16 @@ export function SpannungsabfallRechner() {
     state = { kind: 'invalid', message: 'Bitte für Strom und Länge Zahlen eingeben.' };
   } else if (current <= 0 || length <= 0) {
     state = { kind: 'invalid', message: 'Strom und Länge müssen größer als null sein.' };
+  } else if (!isWithinBounds(current, VOLTAGE_DROP_BOUNDS.currentA)) {
+    state = {
+      kind: 'invalid',
+      message: rangeMessage('Der Betriebsstrom', VOLTAGE_DROP_BOUNDS.currentA, 'A'),
+    };
+  } else if (!isWithinBounds(length, VOLTAGE_DROP_BOUNDS.lengthM)) {
+    state = {
+      kind: 'invalid',
+      message: rangeMessage('Die einfache Leitungslänge', VOLTAGE_DROP_BOUNDS.lengthM, 'm'),
+    };
   } else {
     state = { kind: 'result', result: voltageDropFor(current, length, section) };
   }
@@ -70,8 +81,8 @@ export function SpannungsabfallRechner() {
           <DecimalInput
             id="spannung-strom"
             inputMode="decimal"
-            min="0.1"
-            max="500"
+            min={VOLTAGE_DROP_BOUNDS.currentA.min}
+            max={VOLTAGE_DROP_BOUNDS.currentA.max}
             step="0.1"
             autoComplete="off"
             value={currentRaw}
@@ -89,8 +100,8 @@ export function SpannungsabfallRechner() {
           <DecimalInput
             id="spannung-laenge"
             inputMode="decimal"
-            min="0.1"
-            max="100"
+            min={VOLTAGE_DROP_BOUNDS.lengthM.min}
+            max={VOLTAGE_DROP_BOUNDS.lengthM.max}
             step="0.1"
             autoComplete="off"
             value={lengthRaw}
@@ -149,8 +160,10 @@ export function SpannungsabfallRechner() {
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Empfehlung für diese Strecke</dt>
                 <dd className="font-mono text-ink">
-                  {state.result.beyondModeledRange
-                    ? 'außerhalb der Belastbarkeitstabelle'
+                  {state.result.recommendedCrossSectionMm2 === null
+                    ? state.result.voltageDropRequiresBeyondStandard
+                      ? 'außerhalb der Normreihe'
+                      : 'außerhalb der Belastbarkeitstabelle'
                     : `${format(state.result.recommendedCrossSectionMm2, 1)} mm²`}
                 </dd>
               </div>
@@ -162,8 +175,9 @@ export function SpannungsabfallRechner() {
 
             {state.result.exceedsPlanLimit && (
               <p className="text-base text-signal">
-                Der gewählte Querschnitt liegt über der Planungsgrenze. Nächste Normgröße wählen, Strecke
-                verkürzen oder die Empfehlung oben übernehmen.
+                {state.result.recommendedCrossSectionMm2 === null
+                  ? 'Der gewählte Querschnitt liegt über der Planungsgrenze. Auch die größte modellierte Normgröße reicht für diese Strecke nicht aus: Leitung teilen, Strecke verkürzen oder eine höhere Systemspannung prüfen.'
+                  : 'Der gewählte Querschnitt liegt über der Planungsgrenze. Nächste Normgröße wählen, Strecke verkürzen oder die Empfehlung oben übernehmen.'}
               </p>
             )}
           </div>

@@ -967,8 +967,10 @@ function CalculatorPage({ variant }: { variant: VisualVariantId }) {
                 <div>
                   <dt>Empfohlener Querschnitt</dt>
                   <dd>
-                    {result.beyondModeledRange
-                      ? 'außerhalb der Belastbarkeitstabelle'
+                    {result.recommendedCrossSectionMm2 === null
+                      ? result.voltageDropRequiresBeyondStandard
+                        ? 'außerhalb der Normreihe'
+                        : 'außerhalb der Belastbarkeitstabelle'
                       : `${formatGerman(result.recommendedCrossSectionMm2, 1)} mm²`}
                   </dd>
                 </div>
@@ -983,8 +985,10 @@ function CalculatorPage({ variant }: { variant: VisualVariantId }) {
               </dl>
               {result.exceedsPlanLimit && (
                 <p className="cp-result-warning">
-                  <TriangleAlert aria-hidden="true" /> Der gewählte Querschnitt liegt über der Planungsgrenze.
-                  Nächste Normgröße wählen oder Strecke verkürzen.
+                  <TriangleAlert aria-hidden="true" />
+                  {result.recommendedCrossSectionMm2 === null
+                    ? ' Der gewählte Querschnitt liegt über der Planungsgrenze. Auch die größte modellierte Normgröße reicht für diese Strecke nicht aus: Leitung teilen, Strecke verkürzen oder eine höhere Systemspannung prüfen.'
+                    : ' Der gewählte Querschnitt liegt über der Planungsgrenze. Nächste Normgröße wählen oder Strecke verkürzen.'}
                 </p>
               )}
             </div>

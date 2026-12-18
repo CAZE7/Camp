@@ -861,7 +861,7 @@ describe('collectEdgeErrors — Sicherung/Load-Widerspruch (Prüfbericht)', () =
   });
 });
 
-describe('ELE-004 — 20-cm-Hauptsicherungsregel, normativ verankert', () => {
+describe('ELE-004 — 20-cm-Hauptsicherungsregel als Planungsvorgabe', () => {
   const base = {
     edgeDomain: 'DC_12V' as const,
     I: 10,
@@ -881,7 +881,10 @@ describe('ELE-004 — 20-cm-Hauptsicherungsregel, normativ verankert', () => {
     expect(rule!.severity).toBe('critical');
     expect(rule!.expectedValue).toBe(FUSE_MAX_UNPROTECTED_LENGTH_M);
     // Normquelle wandert bis ins Chip-Detail: ISO-Grenze UND ABYC-Referenz.
-    expect(rule!.source).toContain('ISO 13297:2020');
+    expect(rule!.source).toContain('Planerinterne Planungsvorgabe 0,2 m');
+    expect(rule!.source).toContain('ISO 10133:2000 §8.1');
+    expect(rule!.source).toContain('ISO 13297:2020 Clause 12.1');
+    expect(rule!.source).not.toContain('ISO 13297:2020 §8.1');
     expect(rule!.source).toContain('178 mm');
   });
 
@@ -937,6 +940,36 @@ describe('ELE-004 — 20-cm-Hauptsicherungsregel, normativ verankert', () => {
       const rule = errors.find((e) => e.ruleId === 'fuse-offset');
       expect(rule).toBeDefined();
       expect(rule!.severity).toBe('critical');
+    });
+
+    it('0,19 m Sicherungsabstand ist zulässig, 0,21 m ist kritisch', () => {
+      const below = collectEdgeErrors({
+        ...base,
+        data: { length: 0.5, crossSection: 4, fuseSize: 30, fuseOffset: 0.19 },
+      });
+      const above = collectEdgeErrors({
+        ...base,
+        data: { length: 0.5, crossSection: 4, fuseSize: 30, fuseOffset: 0.21 },
+      });
+
+      expect(below.find((e) => e.ruleId === 'fuse-offset')).toBeUndefined();
+      const violation = above.find((e) => e.ruleId === 'fuse-offset');
+      expect(violation).toBeDefined();
+      expect(violation!.severity).toBe('critical');
+      expect(violation!.measuredValue).toBe(0.21);
+      expect(violation!.expectedValue).toBe(0.2);
+    });
+
+    it('0,19 m ohne Sicherung ist zulässig, 0,21 m löst main-fuse-distance aus', () => {
+      const below = collectEdgeErrors({ ...base, length: 0.19, data: { length: 0.19, crossSection: 4 } });
+      const above = collectEdgeErrors({ ...base, length: 0.21, data: { length: 0.21, crossSection: 4 } });
+
+      expect(below.find((e) => e.ruleId === 'main-fuse-distance')).toBeUndefined();
+      const violation = above.find((e) => e.ruleId === 'main-fuse-distance');
+      expect(violation).toBeDefined();
+      expect(violation!.severity).toBe('critical');
+      expect(violation!.measuredValue).toBe(0.21);
+      expect(violation!.expectedValue).toBe(0.2);
     });
   });
 });

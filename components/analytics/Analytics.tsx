@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type MouseEvent } from 'react';
 
+import { isGa4ReleaseConfigured } from '@/lib/sitePrivacy';
 import {
   clearAnalyticsConsent,
   isAnalyticsLiveHost,
@@ -33,7 +34,7 @@ function ensureGtagQueue(): NonNullable<Window['gtag']> {
 
 /** Lädt das Google-Tag nur nach gespeicherter Zustimmung auf der Live-Domain. */
 function loadGtag(): void {
-  if (!isLive() || readAnalyticsConsent() !== 'granted') return;
+  if (!isGa4ReleaseConfigured() || !isLive() || readAnalyticsConsent() !== 'granted') return;
 
   const gtag = ensureGtagQueue();
   gtag('consent', 'update', { analytics_storage: 'granted' });
@@ -55,7 +56,14 @@ export type AnalyticsEvent = 'planner_start' | 'pdf_export' | 'calc_used';
 /** Event-IDs werden pro Seitenaufruf dedupliziert; Exporte dürfen mehrfach zählen. */
 const sent = new Set<string>();
 export function track(event: AnalyticsEvent, params: Record<string, string> = {}): void {
-  if (!isLive() || readAnalyticsConsent() !== 'granted' || typeof window.gtag !== 'function') return;
+  if (
+    !isGa4ReleaseConfigured() ||
+    !isLive() ||
+    readAnalyticsConsent() !== 'granted' ||
+    typeof window.gtag !== 'function'
+  ) {
+    return;
+  }
 
   const pagePath = params.page_path ?? window.location.pathname;
   const key =
