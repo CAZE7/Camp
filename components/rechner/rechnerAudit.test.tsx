@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
 import { SolaranlageRechner } from './SolaranlageRechner';
+import { SpannungsabfallRechner } from './SpannungsabfallRechner';
 import {
   BATTERY_BOUNDS,
   HEIZUNG_BOUNDS,
   SOLAR_BOUNDS,
+  VOLTAGE_DROP_BOUNDS,
   fieldIssue,
   isWithinBounds,
   parseDecimal,
@@ -87,6 +89,42 @@ describe('Eingabebereiche der Rechner', () => {
     render(<SolaranlageRechner />);
     const panel = screen.getByLabelText('Panel in Wp') as HTMLInputElement;
     expect(panel.getAttribute('max')).toBe(String(SOLAR_BOUNDS.panelWatts.max));
+  });
+});
+
+describe('Spannungsfall-Rechner', () => {
+  it('verweigert Eingaben außerhalb der Feldgrenzen statt sie durchzurechnen', () => {
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '501' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '5' },
+    });
+
+    expect(status().textContent).toContain('Der Betriebsstrom liegt zwischen 0,1 und 500 A.');
+    expect(status().textContent).not.toContain('Spannungsfall der Leitung');
+  });
+
+  it('zeigt bei einer Strecke jenseits der Normreihe keine 70,0-mm²-Empfehlung', () => {
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '100' },
+    });
+    fireEvent.change(screen.getByLabelText('Vorhandener Querschnitt in mm²'), {
+      target: { value: '2.5' },
+    });
+
+    expect(status().textContent).toContain('außerhalb der Normreihe');
+    expect(status().textContent).toContain('größte modellierte Normgröße');
+    expect(status().textContent).not.toContain('70,0 mm²');
+  });
+
+  it('spiegelt die Bereichsgrenzen in den Feld-Attributen', () => {
+    render(<SpannungsabfallRechner />);
+    const current = screen.getByLabelText('Betriebsstrom I in Ampere') as HTMLInputElement;
+    const length = screen.getByLabelText('Einfache Leitungslänge L in Metern') as HTMLInputElement;
+    expect(current.getAttribute('max')).toBe(String(VOLTAGE_DROP_BOUNDS.currentA.max));
+    expect(length.getAttribute('max')).toBe(String(VOLTAGE_DROP_BOUNDS.lengthM.max));
   });
 });
 

@@ -330,9 +330,9 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     requirement:
       'Jede von einer Energiequelle (Batterie, Sammelschiene, Lichtmaschine) abgehende Leitung muss innerhalb der zulässigen ungeschützten Länge abgesichert sein.',
     standard:
-      'ISO 13297:2020 §8.1 (200 mm, Small Craft); CAMP-Planungsvorgabe (DIN VDE 0100-721 nennt keine Länge)',
-    clause: '§8.1',
-    provenance: 'VERIFIED_NORM',
+      'Planerinterne Planungsvorgabe 0,2 m; historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); ISO 13297:2020 Clause 12.1 (175 mm, Small Craft); ABYC E-11 (178 mm). Camper-Anwendbarkeit nicht nachgewiesen.',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
     formalTest: '∀ Kante ab Quelle ohne Schutzorgan: length ≤ 0,2 m ∨ Position(Schutzorgan) ≤ 0,2 m',
     abortCriterion: '∃ ungeschützter Abschnitt > 0,2 m → FAIL (CRITICAL_SAFETY)',
@@ -341,7 +341,7 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Fehlt die Länge (`edge.data.length`) oder ist sie als Annahme markiert, ist die Aussage nur so gut wie die Annahme — der Report weist das je Befund aus.',
+      '0,2 m ist keine nachgewiesene Normforderung für Camper: ISO 10133:2000 §8.1 wurde 2012 zurückgezogen, ISO 13297:2020 Clause 12.1 nennt 175 mm für Small Craft und DIN VDE 0100-721 nennt keine Länge. Fehlt die Länge (`edge.data.length`) oder ist sie als Annahme markiert, ist die Aussage nur so gut wie die Annahme — der Report weist das je Befund aus.',
   },
   {
     id: 'AMP-004-breaking-capacity',

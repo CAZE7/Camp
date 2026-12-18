@@ -148,7 +148,7 @@ export const SCHALTPLAN_CONTENT: SeoPageContent = {
     {
       label: 'Prüfungen in der Auslieferung',
       detail:
-        'Spannungsfall-Grenzen und Absicherung sind Modellwerte im 12V-Planer. Das Schutzorgan am Quellpunkt prüft der Planer mit 0,2 m (ISO 13297:2020 § 8.1, Small Craft). Die Energiebilanz prüft er je Verbraucher.',
+        'Spannungsfall-Grenzen und Absicherung sind Modellwerte im 12V-Planer. Das Schutzorgan am Quellpunkt prüft der Planer mit 0,2 m. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Die Energiebilanz prüft er je Verbraucher.',
     },
     {
       label: 'DIN VDE 0100-430',

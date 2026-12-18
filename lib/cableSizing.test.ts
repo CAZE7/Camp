@@ -151,6 +151,17 @@ describe('voltageDropFor', () => {
     expect(at24.dropPercent).toBeCloseTo(at12.dropPercent / 2, 10);
   });
 
+  it('gibt jenseits der Normreihe keine 70-mm²-Empfehlung mehr aus', () => {
+    const result = voltageDropFor(10, 1000, 2.5);
+
+    expect(result.verdict).toBe('kritisch');
+    expect(result.exceedsPlanLimit).toBe(true);
+    expect(result.beyondModeledRange).toBe(false);
+    expect(result.exceedsStandardRange).toBe(true);
+    expect(result.voltageDropRequiresBeyondStandard).toBe(true);
+    expect(result.recommendedCrossSectionMm2).toBeNull();
+  });
+
   it('wirft bei ungültigen Eingaben', () => {
     expect(() => voltageDropFor(Number.NaN, 5, 2.5)).toThrow(RangeError);
     expect(() => voltageDropFor(10, 0, 2.5)).toThrow(RangeError);
