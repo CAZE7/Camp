@@ -32,6 +32,39 @@ export const VOLTAGE_DROP_BOUNDS = {
   lengthM: { min: 0.1, max: 100 },
 } as const satisfies Record<string, InputBounds>;
 
+/**
+ * `/tools/heizung/` — dieselben Grenzen, die dort an Feld und Regler stehen.
+ *
+ * Nachzieh-Audit 2026-12-15: die Seite trug `min`/`max` an ihren
+ * `DecimalInput`s, die dort wirkungslos sind (siehe Kopf dieser Datei). Damit
+ * war der Bereich nur Dekoration — `Außen 15 °C` bei `Innen 5 °C` ergab eine
+ * Heizlast von „1 W". Die Grenzen sind jetzt geprüft, nicht nur beschriftet.
+ *
+ * `insulationCoveragePercent` umfasst 0–100, weil das Freitextfeld 0 zulässt
+ * (ungedämmter Ausgangszustand ist eine legitime Frage); der Regler darunter
+ * beginnt bewusst bei 50, weil er eine Empfehlung justiert, nicht modelliert.
+ */
+export const HEIZUNG_BOUNDS = {
+  tempInsideC: { min: 5, max: 30 },
+  tempOutsideC: { min: -30, max: 15 },
+  windowAreaM2: { min: 0, max: 5 },
+  insulationCoveragePercent: { min: 0, max: 100 },
+} as const satisfies Record<string, InputBounds>;
+
+/**
+ * Text → endliche Zahl, sonst `null`. Leer ist `null`, nicht 0.
+ *
+ * Der Vorgänger war `Number(e.target.value) || 0`: „5,5" wurde nach
+ * `DecimalInput`-Normalisierung zu 5.5, „abc" und „" wurden zu 0 — und 0 ist
+ * bei Temperaturen ein Eingabewert, nicht „nicht angegeben".
+ */
+export function parseDecimal(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : null;
+}
+
 export function isWithinBounds(value: number, { min, max }: InputBounds): boolean {
   return value >= min && value <= max;
 }
@@ -42,7 +75,26 @@ export function isWithinBounds(value: number, { min, max }: InputBounds): boolea
  * „zwischen 0 und 50 %" statt „0 Wh und 50 %".
  */
 export function rangeMessage(label: string, { min, max }: InputBounds, unit = ''): string {
+  return `${label} liegt ${boundsPhrase({ min, max }, unit)}.`;
+}
+
+/** „zwischen 0 und 5 %" — der gemeinsame Kern beider Meldungen. */
+function boundsPhrase({ min, max }: InputBounds, unit = ''): string {
   const fmt = (n: number) => n.toLocaleString('de-DE');
   const suffix = unit ? ` ${unit}` : '';
-  return `${label} liegt zwischen ${fmt(min)} und ${fmt(max)}${suffix}.`;
+  return `zwischen ${fmt(min)} und ${fmt(max)}${suffix}`;
+}
+
+/**
+ * Problem eines Freitext-Zahlenfeldes, oder `null`.
+ *
+ * Eine Funktion, weil Feld-Beschriftung und Rechenprüfung sonst auseinander-
+ * laufen können — genau der Befund vom 2026-11-02. Leer oder „abc" ist hier ein
+ * eigener Fall und **nicht** die 0: bei Temperaturen wäre 0 ein gültiger Wert.
+ */
+export function fieldIssue(raw: string, label: string, bounds: InputBounds, unit = ''): string | null {
+  const parsed = parseDecimal(raw);
+  if (parsed === null) return `${label} braucht eine Zahl ${boundsPhrase(bounds, unit)}.`;
+  if (!isWithinBounds(parsed, bounds)) return rangeMessage(label, bounds, unit);
+  return null;
 }

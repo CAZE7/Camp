@@ -1042,7 +1042,41 @@ routeAllCables → checkInvariants`, sechs Referenzpläne, Kartenmaß 192 × 120
   aufgerufen, es kann also nichts ins Leere senden. `.env.example` beschreibt das Verhalten
   und der tote `NEXT_PUBLIC_CHAT_TOKEN`-Eintrag ist entfernt (S1: kein clientseitiges
   „Secret“). Tests: `components/Chat.test.tsx` (13, u. a. Export-Fall ohne Endpunkt).
-  **Offen bleibt die Produktentscheidung (ADR 0021 Punkt 1):** ob `app/api/chat/route.ts`,
+  **Nachgezogen 2026-12-15 (zwei Befunde an der Route, nicht an der
+  Produktentscheidung):** (a) ohne `CHAT_PROXY_IP_SECRET` fiel jede Anfrage in
+  den einen Bucket `'anonymous'` — ein Klient sperrte damit alle anderen aus
+  (10/min gesamt), während `CHAT_SHARED_SECRET` an derselben Stelle fail-closed
+  arbeitet. Heute: signierte Proxy-IP (Stufe 1), ausdrückliche
+  `CHAT_TRUST_PROXY_IP_HEADERS`-Freigabe für die Ingress-Kette (Stufe 2), sonst
+  503; nur `next dev` behält den gemeinsamen Schlüssel. (b) Die Route hatte
+  keinen Top-Level-Fehlerfall — ein Wurf nach `validateMessages` (z. B. in
+  `convertToModelMessages`) antwortete als Framework-500 ohne die Header der
+  Route. `POST` fängt jetzt und liefert 500 als JSON. Tests:
+  `app/api/chat/route.test.ts` (`S3 — Client-Identität …`, `pickForwardedIp …`,
+  `S3 — unbehandelte Ausnahmen …`).
+- **Nachgebessert 2026-12-16 (Nachreview zu denselben Befunden):**
+  - Stufe 2 zählte „das rechte Glied von `X-Forwarded-For`". Das ist nur bei genau
+    einem Hop die Klienten-Adresse: bei `Klient → CDN → Lastverteiler → Route` steht
+    rechts die CDN-Adresse, und alle Besucher teilten wieder einen Zähler. Jetzt
+    deklariert der Betreiber seine Kettentiefe (`CHAT_TRUSTED_PROXY_HOPS=n`), und die
+    Klienten-Adresse sitzt n Glieder von rechts; interne Adressen (Loopback, RFC 1918,
+    Link-local, die IPv6-Gegenstücke) werden abgelehnt statt geteilt. Die signierte
+    Proxy-IP bleibt Stufe 1.
+  - Unvollständige Parts (`tool-*` ohne `toolCallId`, `file` ohne `url`, `data-*` ohne
+    Inhalt, unbekannte Typen) liefen durch `validateMessages` und warfen erst im SDK → 500. Sie sind jetzt 400; der Top-Level-Fänger bleibt als Rückversicherung stehen.
+  - `convertToModelMessages` wirft für eine Nutzer-Nachricht ohne `parts` (gemessen am
+    installierten `ai@6`: `TypeError: … reading 'map'`). Das Legacy-Feld `content` wird
+    deshalb vor der Umrechnung in einen Text-Part überführt.
+  - **Bekannt und bewusst nicht geändert:** die Rollen `tool`/`data` bleiben durch die
+    Prüfung (ein bestehender Vertragstest hält sie offen), obwohl das SDK sie nicht
+    abbildet — ein Wurf daraus wird weiterhin zu einem kontrollierten 500. Sie zu
+    sperren wäre eine Vertragsänderung und gehört zur Produktentscheidung in Punkt 1.
+  - `SECURITY.md` trennte die Datenflüsse zu grob („es werden keine Nutzerdaten
+    übertragen"). Jetzt einzeln aufgeführt: Planerdaten (lokal, nie übertragen),
+    geteilter Plan-Link (URL-Hash, nur bei Weitergabe), optionaler Chat (Inhalt geht an
+    das eigene Backend und OpenAI, die Datenbank wird nur gelesen) — abgestimmt auf
+    README §Daten im Browser und ADR 0021.
+- **Offen bleibt die Produktentscheidung (ADR 0021 Punkt 1):** ob `app/api/chat/route.ts`,
   `lib/db.ts` (`pg`-Pool) und `app/api/chat/route.test.ts` (578 gemockte Zeilen) im Baum
   bleiben oder mit einem externen Endpunkt in ein eigenes Deployment wandern.
 - **EXPECTED BEHAVIOR:** Entweder externer Endpunkt + dokumentierte Konfiguration, oder
@@ -1406,6 +1440,116 @@ rel="preload" as="font">`, Adresse aus dem Asset-Import statt gepflegtem
   Vorher messen, ob der Shift von Metrik- oder von Inhaltsänderung kommt.
 - **RELATED TEST:** `tests/e2e/visual-de.spec.ts` (CLS-Szenarien),
   `tests/e2e/a11y.spec.ts`
+
+---
+
+## TEST-005 — Das Lighthouse-Gate misst die Laufumgebung, nicht den Code — **OFFEN (2026-12-16)**
+
+- **AREA:** CI / Performance-Budget
+- **FILE:** `scripts/ci/lighthouseGate.ts` (Budgets), `.github/workflows/quality.yml`
+  (Job „Visuelles Gate (Pixel & Lighthouse)“, Schritt „Lighthouse-Budget (M11-5)“)
+- **DESCRIPTION:** Die Route `/camper-elektrik/ladebooster/` steht mit
+  `performance: 90` im Budget, die beiden anderen Routen sind gegen diese Streuung
+  deutlich unempfindlicher. Der Performance-_Wert_ von Lighthouse hängt auf
+  geteilten Runs-Hosts an der CPU-Belegung (Total Blocking Time, Speed Index);
+  die _Messgröße_ LCP bleibt stabil. Das Gate ist damit nicht deterministisch —
+  derselbe Stand kann grün oder rot sein.
+- **EVIDENCE (neun Läufe: sechs am 2026-12-16, drei am 2026-12-18, jeweils Job-Log):**
+
+  | Run           | Stand                | Perf ladebooster | LCP     | Ergebnis                   |
+  | ------------- | -------------------- | ---------------- | ------- | -------------------------- |
+  | `49783530944` | `main` @ `776611c`   | 91               | 1507 ms | grün (1 Punkt über Budget) |
+  | `49797903869` | PR-Zweig @ `181c8dc` | 98               | 1505 ms | grün                       |
+  | `49793448356` | PR-Zweig @ `f20963d` | **82**           | 1370 ms | **rot**                    |
+  | `49806151758` | PR #646 @ `df53266`  | **68**           | 1712 ms | **rot**                    |
+  | `49809489862` | PR #646 @ `843d1f7`  | **85**           | 1508 ms | **rot**                    |
+  | `49900851556` | PR #646 @ `8590050`  | **87**           | 1508 ms | **rot**                    |
+  | `50249502242` | PR #646 @ `0f2cc2b2` | **100**          | 1505 ms | grün                       |
+  | `50247488549` | `main` @ `fc9ed6f`   | **81**           | 1356 ms | **rot**                    |
+  | `50253336184` | PR #646 @ `fa3209c`  | **76**           | 1516 ms | **rot**                    |
+
+  Im siebten Lauf zusätzlich: `/` bei Perf 100 (LCP 1206 ms) und `/impressum/`
+  bei Perf 100 (LCP 1055 ms), „Alle Budgets eingehalten.“
+
+  Der achte Lauf ist der entscheidende Beleg: Er läuft auf **`main` selbst**
+  (`fc9ed6fc`, 2026-12-18, 07:24 Uhr) und ist rot — derselbe Schritt, derselbe
+  Baustein, kein Bezug zu diesem Zweig. Vierzehn Minuten später misst der PR-Lauf
+  `50249502242` für dieselbe Route **Perf 100 bei schlechterem LCP** (1505 ms gegen
+  1356 ms). Der Punktwert ist damit nicht einmal gegen LCP monoton; er folgt der
+  CPU-Belegung des Laufers (`Total Blocking Time`, `Speed Index`). In genau diesem
+  main-Lauf scheitert die `CHROME_PATH`-Ableitung wörtlich gleich (07:23:53 Uhr,
+  Node.js v22.23.5) — ohne den Schritt abzubrechen.
+
+  Neunter Lauf (`50253336184`, PR-Zweig @ `fa3209c`, 08:07 Uhr): **Perf 76** bei
+  LCP 1516 ms, während `/` und `/impressum/` 99 erreichen und die Pixel-Baselines
+  erneut 76/76 grün sind. Der Abstand zwischen „grün mit 100“ (07:38 Uhr) und
+  „rot mit 76“ (08:07 Uhr) beträgt 24 Punkte in 29 Minuten — bei praktisch
+  identischer Auslieferung (LCP 1505 ms gegen 1516 ms). Eine einzelne Messung ist
+  für diese Strecke keine Aussage, und ein Punktwert-Budget ist darauf nicht
+  gründungsfähig; die messbare Größe ist LCP.
+
+  `A11y`, `SEO` und `CLS` sind in allen Läufen identisch (100/100/0). Zwischen
+  `df53266` und `843d1f7` liegen ausschließlich zwei Textzeilen (`SECURITY.md`,
+  Hinweis-Text auf `/tools/heizung`) — die Strecke `/camper-elektrik/**` wird vom
+  Zweig gar nicht angefasst (`git diff --name-only origin/main...HEAD` enthält
+  keine Datei dieser Route). Die Werte 68 → 85 → 87 bei LCP 1712 / 1508 / 1508 ms
+  können nicht von der Änderung kommen — zwischen allen drei Ständen liegen nur
+  Textzeilen und Kommentare. Das ist Messstreuung, kein Regress.
+
+- **ZWEITER BEFUND (unabhängig davon, CI-Vorbedingung):** Die Ableitung von
+  `CHROME_PATH` im Workflow-Schritt schlägt in **jedem** Lauf fehl —
+  `node -e 'console.log(require(\"@playwright/test\").chromium.executablePath())'`
+  liefert `SyntaxError: Invalid or unexpected token` (Node 22.23.5 / 22.24.0,
+  Log-Auszug 11:17:32, 12:13:26, 13:23:16, 13:40:27). Die Variable bleibt leer,
+  chrome-launcher weicht auf das vorinstallierte Chrome des Runner-Images aus. Der
+  Kommentar im Workflow („CHROME_PATH nutzt das gepinnte Playwright-Chromium“)
+  ist damit nicht erfüllt — gemessen wird ein Browser, der nicht gepinnt ist.
+  Ursache ist die doppelte Maskierung der Anführungszeichen im YAML-Block.
+- **LOKALER NACHWEIS DAFÜR:** beide Formen sind in derselben Shell-Hülle
+  (`bash`, Node v22.22.3) ausgeführt —
+
+  ```bash
+  # FORM A — wörtlich aus `.github/workflows/quality.yml` (Schritt "Lighthouse-Budget (M11-5)"):
+  CHROME_PATH="$(node -e 'console.log(require(\"@playwright/test\").chromium.executablePath())')"
+  # → exit=1, CHROME_PATH=[]  (SyntaxError: Expected unicode escape)
+
+  # FORM B — identisch, nur ohne die Rückstriche:
+  CHROME_PATH="$(node -e 'console.log(require("@playwright/test").chromium.executablePath())')"
+  # → exit=0, CHROME_PATH=<cache>/ms-playwright/chromium-1243/chrome-linux64/chrome
+  ```
+
+  Die Rückstriche überleben das YAML-Block-Skalar (`run: |`) und erreichen Node
+  wörtlich; innerhalb der einfachen Anführungszeichen wären sie nie nötig gewesen.
+  In der Sandbox ist der Browser selbst nicht heruntergeladen (`executablePath()`
+  zeigt auf eine nicht existierende Datei), deshalb lässt sich hier **nicht**
+  messen, was Lighthouse mit dem gepinnten Chromium statt des Runner-Chromes
+  liefert. Die Ableitung ist bewiesen, die Wirkung auf den Messwert nicht — darum
+  bleibt die Änderung an `.github/workflows/quality.yml` ein eigener PR mit eigener
+  Messreihe und kommt nicht als unbelegter Fix in diesen Sicherheits-PR.
+
+- **KEIN WIEDERHOLUNGS-LAUF MÖGLICH:** der Workflow wird per `uses:` aufgerufen;
+  `gh run rerun 49900851556 --failed` antwortet `run cannot be rerun; its workflow
+file may be broken`. Weitere Messwerte erzeugt nur ein neuer Push.
+- **CURRENT BEHAVIOR:** Der Schritt kippt ohne Code-Änderung: am 2026-12-16 war er
+  bei identischen Pixel-Baselines (76/76), grünem Typecheck, Tests, Build und
+  Requirements-Matrix dreimal rot und zweimal grün; am 2026-12-18 grün. Auslöser ist
+  allein der Punktwert gegen `performance: 90` — die `CHROME_PATH`-Ableitung unten
+  bringt den Schritt **nicht** zum Abbruch, weil sie in `quality.yml` als
+  Umgebungs-Präfix einer fortgesetzten Zeile steht (`CHROME_PATH="$(...)" \` /
+  `npm run perf:lighthouse`): der Fehler erscheint als stderr-Ausgabe, das Kommando
+  läuft mit leerer Variable weiter.
+- **EXPECTED BEHAVIOR:** Entweder Messung wieder deterministisch machen
+  (funktionierende `CHROME_PATH`-Ableitung, mehrfache Messung mit Median, oder
+  Bewertung über LCP statt über den Punkte-Wert) — oder das Budget so setzen,
+  dass es die Laufstreuung trägt. Beides ist eine **eigene Entscheidung mit
+  eigener Messreihe**; hier wird nichts still herabgesetzt.
+- **SEVERITY:** mittel — kein Produktfehler, aber das Gate verliert an Aussage,
+  wenn es ohne Code-Änderung kippt.
+- **STATUS:** OFFEN. Bewusst **nicht** Teil von PR #646, weil dieser PR nur die
+  vier Review-Befunde zu Ingress, Parts, Heizlast und Datenschutz ändert und
+  `.github/workflows/quality.yml` hier nicht angefasst werden soll.
+- **RELATED TEST:** `scripts/ci/docsIntegrity.test.ts` hält diesen Eintrag und
+  die Zahl im Kommentar von `scripts/ci/lighthouseGate.ts` als dokumentiert fest.
 
 ---
 
