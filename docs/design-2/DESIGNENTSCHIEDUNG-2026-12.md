@@ -54,7 +54,7 @@ Stand: 16.12.2026 · Zweig: `arena/a0fc32f1-camp` · Ausgangspunkt: Merge von PR
 | E2E-Specs                              | 31: 30 Bestand + 1 Studie                                                                                      | `tests/e2e/`                          |
 | Testdateien / Tests (Vitest)           | 347 Dateien / 4 616 Tests — davon Studie 1 Datei / 7 Tests                                                     | `npx vitest run`                      |
 
-Untersucht wurden alle drei Visual-Lab-Richtungen (`/visual-lab/a|b|c/`), die vier Produktaufgaben (Startseite, Ratgeber, Rechner, 12V-Planer), das produktive Designsystem und seine Historie — jeweils in 1440×900, 1024×768, 768×1024 und 390×844. Die Bildnachweise liegen in `docs/design-2/evidence/` (100 JPEGs, siehe §4).
+Untersucht wurden alle drei Visual-Lab-Richtungen (`/visual-lab/{a,b,c}/{start,ratgeber,rechner,planer}/` — die Richtungen selbst haben keine Seite, nur ihre vier Motive), die vier Produktaufgaben (Startseite, Ratgeber, Rechner, 12V-Planer), das produktive Designsystem und seine Historie — jeweils in 1440×900, 1024×768, 768×1024 und 390×844. Die Bildnachweise liegen in `docs/design-2/evidence/` (100 JPEGs, siehe §4).
 
 ### 1.2 Das vorhandene Designsystem — eine Quelle, drei Eigentümer
 
