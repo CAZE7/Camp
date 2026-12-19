@@ -1548,6 +1548,21 @@ file may be broken`. Weitere Messwerte erzeugt nur ein neuer Push.
 - **STATUS:** OFFEN. Bewusst **nicht** Teil von PR #646, weil dieser PR nur die
   vier Review-Befunde zu Ingress, Parts, Heizlast und Datenschutz ändert und
   `.github/workflows/quality.yml` hier nicht angefasst werden soll.
+- **MINDERUNG (2026-12-19, PR #645, `c3fc84d`):** Der erste Weg aus
+  **EXPECTED BEHAVIOR** ist umgesetzt, ohne die Schwelle anzufassen:
+  `CHROME_PATH`-Ableitung repariert (oben Form B — gepinntes
+  Playwright-Chromium statt Runner-Chrome), ein Kaltstart-Lauf wird verworfen,
+  je Route laufen drei vollständige Messungen, bewertet wird der
+  Metrik-Median (`medianeWerte` in `scripts/ci/lighthouseGate.ts`).
+  Schwellen unverändert (Performance ≥ 90), `pruefeBudgets` unverändert,
+  Fail-Closed erhalten: ohne vollständigen Lauf greift der letzte
+  unvollständige Bericht, ganz ohne Bericht zählt der Route als Verstoß.
+  Nachweis mit dem CI-Gate in ruhiger Umgebung: Kaltstart verworfen,
+  Median n=3/3 je Route, alle Budgets grün (EXIT=0); die Wächter
+  (`docsIntegrity`, `workflows`, Mirror bytegenau) laufen weiter grün.
+  Der Eintrag bleibt **OFFEN**, weil der Median die systematische Last zur
+  Stoßzeit nicht beseitigt — ein künftiger Befund ist mit frischem Lauf zu
+  prüfen, nicht mit gesenkter Schwelle.
 - **RELATED TEST:** `scripts/ci/docsIntegrity.test.ts` hält diesen Eintrag und
   die Zahl im Kommentar von `scripts/ci/lighthouseGate.ts` als dokumentiert fest.
 

@@ -836,7 +836,6 @@ describe('AP-2 — Produktionsauthentifizierung der Chat-API', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // Befund 2026-12-15 — zwei Absicherungen des Endpunkts.
 //
 // 1. Rate-Limit: ohne `CHAT_PROXY_IP_SECRET` fiel jede Anfrage in den einen
@@ -1425,5 +1424,49 @@ describe('S4 — unvollständige Tool-/Data-Parts enden bei der Eingabeprüfung 
     );
 
     expect(response.status).not.toBe(400);
+  });
+});
+
+describe('Dev-Server-Exposition (Review-Fund5)', () => {
+  const payload = JSON.stringify({ messages: [{ id: 'dev-exposed', role: 'user', content: 'Hallo' }] });
+
+  const postDev = () =>
+    POST(
+      new Request('http://localhost/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'http://localhost', Host: 'localhost' },
+        body: payload,
+      })
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.OPENAI_API_KEY = 'test_key';
+    delete process.env.DATABASE_URL;
+    delete process.env.CHAT_SHARED_SECRET;
+    delete process.env.CHAT_PROXY_IP_SECRET;
+    // Bewusst exponierter Dev-Server (npm run dev:preview).
+    vi.stubEnv('DEV_SERVER_EXPOSED', '1');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('lehnt ohne Shared Secret ab, sobald der Dev-Server bewusst exponiert ist', async () => {
+    const response = await postDev();
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({
+      reason: 'dev-server-exposed-missing-shared-secret',
+    });
+  });
+
+  it('bleibt ohne Expositions-Flag offen — Loopback-Dev braucht weiterhin kein Secret', async () => {
+    delete process.env.DEV_SERVER_EXPOSED;
+
+    const response = await postDev();
+
+    expect(response.status).not.toBe(401);
   });
 });

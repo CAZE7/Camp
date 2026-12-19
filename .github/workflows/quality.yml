@@ -369,7 +369,7 @@ jobs:
         id: lighthouse
         if: ${{ always() && steps.install.outcome == 'success' && steps.browser.outcome == 'success' && steps.build.outcome == 'success' }}
         run: |
-          CHROME_PATH="$(node -e 'console.log(require(\"@playwright/test\").chromium.executablePath())')" \
+          CHROME_PATH="$(node -e 'console.log(require("@playwright/test").chromium.executablePath())')" \
             npm run perf:lighthouse
 
       - name: Pixel-Diff-Artefakt hochladen
