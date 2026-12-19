@@ -67,7 +67,7 @@ const NORMEN: readonly { norm: string; bereich: string }[] = [
     bereich: 'Elektrische Anlagen in Caravans und Motorcaravans — 12 V und 230 V im Fahrzeug',
   },
   {
-    norm: 'ISO 13297:2020 / ABYC E-11',
+    norm: 'ISO 13297:2020 Clause 12.1 / ABYC E-11',
     bereich: 'Schutzorgan am Quellpunkt bei Kleinspannungs-Gleichstromanlagen',
   },
 ];
@@ -308,10 +308,11 @@ export default function ElektrikPlanung() {
               Ein Kurzschluss in einer ungeschützten Leitung wird zur Heizung: Der Strom einer 100-Ah-LiFePO4
               ist hoch genug, um eine 2,5-mm²-Leitung in Sekunden in Brand zu setzen. Deshalb sitzt das
               Schutzorgan unmittelbar am Pluspol der Batterie, bevor die erste Leitung ungeschützt geführt
-              wird. Der Planer prüft dafür {FUSE_MAX_UNPROTECTED_LENGTH_M * 100} cm ab der Quelle — der Wert
-              aus ISO 13297:2020 § 8.1, der für Small Craft und damit für einen großen Teil der Camper-Praxis
-              gilt. DIN VDE 0100-721 verlangt den Überstromschutz ebenfalls nahe der Batterie, nennt aber
-              keine Länge.
+              wird. Der Planer prüft dafür {FUSE_MAX_UNPROTECTED_LENGTH_M * 100} cm ab der Quelle — eine
+              planerinterne Planungsvorgabe. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022);
+              historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne
+              Planungsvorgabe. Die Anwendbarkeit auf Camper ist nicht nachgewiesen. DIN VDE 0100-721 verlangt
+              den Überstromschutz ebenfalls nahe der Batterie, nennt aber keine Länge.
             </p>
             <p className="mt-3 text-md leading-relaxed text-ink-soft">
               Bemessen wird die Sicherung nicht nach dem Gerät, sondern nach dem Kabel. Maßgeblich ist die

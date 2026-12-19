@@ -15,6 +15,7 @@
     "ci:verify-lockfile-gate": "node scripts/ci/verify-lockfile-gate.mjs",
     "ci:verify-deploy-trigger": "tsx scripts/ci/verifyDeployTrigger.ts",
     "ci:verify-legal-notice": "tsx scripts/ci/verifyLegalNotice.ts",
+    "ci:verify-privacy-notice": "tsx scripts/ci/verifyPrivacyNotice.ts",
     "postinstall": "node -e \"try { require('child_process').execSync('git config core.hooksPath scripts/git-hooks') } catch {}\"",
     "routing:gallery": "tsx scripts/routing/generate-gallery.ts",
     "routing:audit": "tsx scripts/routing/audit.ts",
@@ -114,7 +115,7 @@
     "@types/react-dom": "^19.2.5",
     "@vitejs/plugin-react": "^6.0.1",
     "@vitest/coverage-v8": "^4.1.12",
-    "eslint": "^10.9.1",
+    "eslint": "10.9.1",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react-hooks": "^7.1.1",
     "fast-check": "^4.9.0",
@@ -128,12 +129,19 @@
     "tailwindcss-animate": "^1.0.7",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.68.0",
+    "typescript-eslint": "8.68.0",
     "vitest": "^4.1.12",
     "webgpu": "0.4.0"
   },
   "packageManager": "npm@10.9.8",
   "overrides": {
-    "playwright-core": "1.63.0"
+    "playwright-core": "1.63.0",
+    "cross-spawn": "7.1.2",
+    "minimatch": "11.0.13",
+    "undici": "8.14.1",
+    "@ai-sdk/provider-utils": {
+      "undici": "6.29.2"
+    },
+    "zod": "4.6.7"
   }
 }

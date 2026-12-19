@@ -38,7 +38,7 @@ export const ELEKTRIK_FEHLER_CONTENT: SeoPageContent = {
       heading: 'Fehler 1: Sicherung im Verteiler statt am Batteriepol',
       body: [
         'Die Sicherung schützt die Leitung, nicht das Gerät. Sitzt sie erst im Verteiler, ist die Strecke vom Pol zum Verteiler ungeschützt — genau dort fließt bei einem Kurzschluss der größte Strom.',
-        'Gegenmaßnahme: Die Hauptsicherung gehört unmittelbar am Pluspol der Batterie, höchstens 0,2 m entfernt (ISO 13297:2020 § 8.1, Small Craft; für Caravans eine Praxisempfehlung). Jeder weitere Abzweig bekommt seine eigene Sicherung passend zum Querschnitt.',
+        'Gegenmaßnahme: Die Hauptsicherung gehört unmittelbar am Pluspol der Batterie, höchstens 0,2 m entfernt. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen. Jeder weitere Abzweig bekommt seine eigene Sicherung passend zum Querschnitt.',
       ],
     },
     {
@@ -215,7 +215,7 @@ export const ELEKTRIK_FEHLER_CONTENT: SeoPageContent = {
     {
       label: 'Normen und Modellwerte',
       detail:
-        'ISO 13297:2020 § 8.1 (Hauptsicherung ≤ 0,2 m ab Pol, Small Craft; Praxisempfehlung) · DIN VDE 0298-4 (Strombelastbarkeit, Derating 0,7 als Modellannahme) · 12v-planer.de-Modell (κ = 58, 3 % Spannungsfall).',
+        'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe · DIN VDE 0298-4 (Strombelastbarkeit, Derating 0,7 als Modellannahme) · 12v-planer.de-Modell (κ = 58, 3 % Spannungsfall).',
     },
   ],
   assumptions: [

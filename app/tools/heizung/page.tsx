@@ -29,6 +29,8 @@ import {
 } from 'lucide-react';
 import { DecimalInput } from '../../../components/ui/DecimalInput';
 import { formatNumberDe } from '@/components/nodes/formatNumber';
+import { fieldIssue, HEIZUNG_BOUNDS, parseDecimal } from '@/components/rechner/inputBounds';
+import { assessHeizlast, type HeizlastReason } from '@/lib/heizlast';
 
 // Outfit wird lokal über @fontsource-variable/outfit gebündelt (offline-fähiger Build).
 const outfit = { className: 'font-outfit' };
@@ -101,103 +103,12 @@ export const DEFAULT_HEATER: HeaterModel = (() => {
   return first;
 })();
 
-// --- Extracted Calculation Logic (unverändert – keine Logik-Änderung erlaubt) ---
-// M6-4: Fehler sind Teil des Returns (discriminated Result), nichtexceptions.
-// Ein stiller `catch → 0`-Pfad kann nicht mehr entstehen.
-export type Thermodynamics = {
-  area: number;
-  volume: number;
-  airChangeRate: number;
-  U_mix: number;
-  deltaT: number;
-  Q_trans: number;
-  Q_luft: number;
-  Q_total: number;
-};
-export type ThermodynamicsResult =
-  ({ ok: true } & Thermodynamics) | { ok: false; reason: 'invalid-vehicle-dimensions' };
-
-function calculateThermodynamics(params: {
-  selectedVehicle: { length: number | string; width: number | string; height: number | string };
-  insulationThickness: number;
-  tempInside: number;
-  tempOutside: number;
-  windowArea: number;
-  insulationCoverage: number;
-  quickHeat: boolean;
-}): ThermodynamicsResult {
-  const {
-    selectedVehicle,
-    insulationThickness,
-    tempInside,
-    tempOutside,
-    windowArea,
-    insulationCoverage,
-    quickHeat,
-  } = params;
-
-  const { length, width, height } = selectedVehicle;
-  const l = Number(length) || 0;
-  const w = Number(width) || 0;
-  const h = Number(height) || 0;
-
-  const volume = l * w * h;
-  const calcArea = l > 0 && w > 0 && h > 0 ? 2 * (l * h + w * h + l * w) : 0;
-
-  if (volume <= 0 || calcArea <= 0) {
-    return { ok: false, reason: 'invalid-vehicle-dimensions' };
-  }
-
-  const A_fenster = Math.max(0, Math.min(Number(windowArea) || 0, calcArea));
-  const coverage = Math.max(0, Math.min(100, Number(insulationCoverage) || 0));
-
-  const A_remaining = Math.max(0, calcArea - A_fenster);
-  const A_isoliert = A_remaining * (coverage / 100);
-  const A_blank = A_remaining * (1 - coverage / 100);
-
-  const U_fenster = 3.0;
-  const U_blank = 5.88;
-
-  const thickness = Number(insulationThickness);
-  const R_base = 0.17;
-  let R_insulation = 0;
-
-  if (thickness > 0) {
-    const k = 0.036;
-    const d = thickness / 1000;
-    R_insulation = d / k;
-  }
-
-  const R_total = R_base + R_insulation;
-  const U_isoliert = 1 / R_total;
-
-  const calcU_mix = (U_fenster * A_fenster + U_isoliert * A_isoliert + U_blank * A_blank) / calcArea;
-  const calcDeltaT = tempInside - tempOutside;
-
-  const Q_trans = (U_fenster * A_fenster + U_isoliert * A_isoliert + U_blank * A_blank) * calcDeltaT;
-  const calcQ_trans = Math.max(0, Q_trans);
-
-  const airChangeRate = 0.5 + Math.min(0.5, A_fenster * 0.1);
-  const Q_luft = 0.34 * volume * airChangeRate * calcDeltaT;
-  const calcQ_luft = Math.max(0, Q_luft);
-
-  const buffer = quickHeat ? 1.3 : 1.0;
-  const calcQ_total = isNaN(calcQ_trans + calcQ_luft) ? 0 : (calcQ_trans + calcQ_luft) * buffer;
-
-  const finalQ_total = calcQ_total <= 0 ? 1 : calcQ_total;
-
-  return {
-    ok: true,
-    area: calcArea,
-    volume,
-    airChangeRate,
-    U_mix: isNaN(calcU_mix) ? 0 : calcU_mix,
-    deltaT: calcDeltaT,
-    Q_trans: calcQ_trans,
-    Q_luft: calcQ_luft,
-    Q_total: finalQ_total,
-  };
-}
+// --- Berechnung ---
+//
+// Die Heizlast-Rechnung liegt in `lib/heizlast.ts` (Rule D: UI implementiert keine
+// Berechnungen; `lib/**` liegt außerdem im Coverage-Gate). Sie liefert bei ΔT ≤ 0 ein
+// begründetes `no-heating-demand` statt des früheren Sentinel-Werts 1 W —
+// siehe `lib/heizlast.ts`, Kopfkommentar, Befund 2026-12-15.
 
 // --- Helper: Info-Tooltip via native <details> (keine JS-Abhängigkeit, keyboard-accessible) ---
 function InfoHint({ title, children }: { title: string; children: React.ReactNode }) {
@@ -367,17 +278,73 @@ function HeaterSelection({
   );
 }
 
+/**
+ * Zahlenfeld mit geprüfter Obergrenze.
+ *
+ * `min`/`max` an einem `DecimalInput` sind Dekoration — das Feld erzwingt
+ * `type="text"` (Komma-Fix, siehe `components/ui/DecimalInput.tsx`), und ein
+ * HTML-`max` in einem Textfeld wirkt nicht. Die Grenze wird deshalb hier
+ * geprüft und als Text ausgewiesen; der Wertverzicht bleibt sichtbar, statt
+ * dass eine Zahl stillschweigend durchrechnet wird.
+ */
+function BoundedField({
+  id,
+  unit,
+  bounds,
+  labelForRange,
+  value,
+  onValueChange,
+}: {
+  id: string;
+  unit: string;
+  bounds: { min: number; max: number };
+  labelForRange: string;
+  value: string;
+  onValueChange: (raw: string) => void;
+}) {
+  const message = fieldIssue(value, labelForRange, bounds, unit);
+
+  return (
+    <div className="relative">
+      <DecimalInput
+        id={id}
+        min={bounds.min}
+        max={bounds.max}
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
+        className="h-11 w-24 border-rule bg-paper pr-9 text-center text-lg font-semibold text-ink"
+        aria-describedby={message ? `${id}-fehler` : `${id}-einheit`}
+        aria-invalid={message ? true : undefined}
+      />
+      <span
+        id={`${id}-einheit`}
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm font-semibold text-ink-soft"
+      >
+        {unit}
+      </span>
+      {message && (
+        <p id={`${id}-fehler`} role="alert" className="absolute top-full right-0 mt-1 text-xs text-signal">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function TemperatureInputs({
   tempInside,
   setTempInside,
   tempOutside,
   setTempOutside,
 }: {
-  tempInside: number;
-  setTempInside: (val: number) => void;
-  tempOutside: number;
-  setTempOutside: (val: number) => void;
+  tempInside: string;
+  setTempInside: (val: string) => void;
+  tempOutside: string;
+  setTempOutside: (val: string) => void;
 }) {
+  const tempInsideValue = parseDecimal(tempInside) ?? HEIZUNG_BOUNDS.tempInsideC.min;
+  const tempOutsideValue = parseDecimal(tempOutside) ?? HEIZUNG_BOUNDS.tempOutsideC.min;
   return (
     <div className="grid scroll-mt-24 grid-cols-1 gap-6 md:grid-cols-2" id="section-temperatur">
       <Card className="rounded-none border border-rule bg-bone shadow-none ring-0">
@@ -395,30 +362,21 @@ function TemperatureInputs({
             <Label htmlFor="temp-inside" className="text-sm font-medium text-ink">
               Temperatur
             </Label>
-            <div className="relative">
-              <DecimalInput
-                id="temp-inside"
-                min={5}
-                max={30}
-                value={tempInside}
-                onChange={(e) => setTempInside(Number(e.target.value) || 0)}
-                className="h-11 w-24 border-rule bg-paper pr-9 text-center text-lg font-semibold text-ink"
-                aria-describedby="temp-inside-unit"
-              />
-              <span
-                id="temp-inside-unit"
-                className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm font-semibold text-ink-soft"
-              >
-                °C
-              </span>
-            </div>
+            <BoundedField
+              id="temp-inside"
+              unit="°C"
+              bounds={HEIZUNG_BOUNDS.tempInsideC}
+              labelForRange="Die Wunsch-Temperatur"
+              value={tempInside}
+              onValueChange={setTempInside}
+            />
           </div>
           <StepperSlider
-            min={5}
-            max={30}
+            min={HEIZUNG_BOUNDS.tempInsideC.min}
+            max={HEIZUNG_BOUNDS.tempInsideC.max}
             step={0.5}
-            value={tempInside}
-            onChange={setTempInside}
+            value={tempInsideValue}
+            onChange={(val) => setTempInside(String(val))}
             unit="°C"
             className="mt-2"
           />
@@ -440,30 +398,21 @@ function TemperatureInputs({
             <Label htmlFor="temp-outside" className="text-sm font-medium text-ink">
               Temperatur
             </Label>
-            <div className="relative">
-              <DecimalInput
-                id="temp-outside"
-                min={-30}
-                max={15}
-                value={tempOutside}
-                onChange={(e) => setTempOutside(Number(e.target.value) || 0)}
-                className="h-11 w-24 border-rule bg-paper pr-9 text-center text-lg font-semibold text-ink"
-                aria-describedby="temp-outside-unit"
-              />
-              <span
-                id="temp-outside-unit"
-                className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm font-semibold text-ink-soft"
-              >
-                °C
-              </span>
-            </div>
+            <BoundedField
+              id="temp-outside"
+              unit="°C"
+              bounds={HEIZUNG_BOUNDS.tempOutsideC}
+              labelForRange="Die Außen-Temperatur"
+              value={tempOutside}
+              onValueChange={setTempOutside}
+            />
           </div>
           <StepperSlider
-            min={-30}
-            max={15}
+            min={HEIZUNG_BOUNDS.tempOutsideC.min}
+            max={HEIZUNG_BOUNDS.tempOutsideC.max}
             step={0.5}
-            value={tempOutside}
-            onChange={setTempOutside}
+            value={tempOutsideValue}
+            onChange={(val) => setTempOutside(String(val))}
             unit="°C"
             className="mt-2"
           />
@@ -530,15 +479,19 @@ function AdvancedParameters({
   tempOutside,
   tempInside,
 }: {
-  windowArea: number;
-  setWindowArea: (val: number) => void;
-  insulationCoverage: number;
-  setInsulationCoverage: (val: number) => void;
+  windowArea: string;
+  setWindowArea: (val: string) => void;
+  insulationCoverage: string;
+  setInsulationCoverage: (val: string) => void;
   quickHeat: boolean;
   setQuickHeat: (val: boolean) => void;
-  tempOutside: number;
-  tempInside: number;
+  tempOutside: string;
+  tempInside: string;
 }) {
+  const windowAreaValue = parseDecimal(windowArea) ?? HEIZUNG_BOUNDS.windowAreaM2.min;
+  const coverageValue = parseDecimal(insulationCoverage) ?? HEIZUNG_BOUNDS.insulationCoveragePercent.min;
+  const insideText = parseDecimal(tempInside);
+  const outsideText = parseDecimal(tempOutside);
   return (
     <Card
       className="scroll-mt-24 rounded-none border border-rule bg-bone shadow-none ring-0"
@@ -566,31 +519,21 @@ function AdvancedParameters({
                 ≈ 0,8 m².
               </InfoHint>
             </div>
-            <div className="relative">
-              <DecimalInput
-                id="window-area"
-                min={0}
-                max={5}
-                step={0.1}
-                value={windowArea}
-                onChange={(e) => setWindowArea(Number(e.target.value) || 0)}
-                className="h-11 w-24 border-rule bg-paper pr-9 text-center text-lg font-semibold text-ink"
-                aria-describedby="window-area-unit"
-              />
-              <span
-                id="window-area-unit"
-                className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm font-semibold text-ink-soft"
-              >
-                m²
-              </span>
-            </div>
+            <BoundedField
+              id="window-area"
+              unit="m²"
+              bounds={HEIZUNG_BOUNDS.windowAreaM2}
+              labelForRange="Die Fensterfläche"
+              value={windowArea}
+              onValueChange={setWindowArea}
+            />
           </div>
           <StepperSlider
-            min={0}
-            max={5}
+            min={HEIZUNG_BOUNDS.windowAreaM2.min}
+            max={HEIZUNG_BOUNDS.windowAreaM2.max}
             step={0.1}
-            value={windowArea}
-            onChange={setWindowArea}
+            value={windowAreaValue}
+            onChange={(val) => setWindowArea(String(val))}
             unit=" m²"
             className="mt-2"
           />
@@ -611,30 +554,21 @@ function AdvancedParameters({
               </div>
               <p className="caption-xs mt-1 text-ink-soft">Realistisch: 80–90 %.</p>
             </div>
-            <div className="relative">
-              <DecimalInput
-                id="insulation-coverage"
-                min={0}
-                max={100}
-                value={insulationCoverage}
-                onChange={(e) => setInsulationCoverage(Number(e.target.value) || 0)}
-                className="h-11 w-24 border-rule bg-paper pr-9 text-center text-lg font-semibold text-ink"
-                aria-describedby="insulation-coverage-unit"
-              />
-              <span
-                id="insulation-coverage-unit"
-                className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm font-semibold text-ink-soft"
-              >
-                %
-              </span>
-            </div>
+            <BoundedField
+              id="insulation-coverage"
+              unit="%"
+              bounds={HEIZUNG_BOUNDS.insulationCoveragePercent}
+              labelForRange="Der Abdeckungsgrad"
+              value={insulationCoverage}
+              onValueChange={setInsulationCoverage}
+            />
           </div>
           <StepperSlider
-            min={50}
-            max={100}
+            min={HEIZUNG_BOUNDS.insulationCoveragePercent.min}
+            max={HEIZUNG_BOUNDS.insulationCoveragePercent.max}
             step={1}
-            value={insulationCoverage}
-            onChange={setInsulationCoverage}
+            value={coverageValue}
+            onChange={(val) => setInsulationCoverage(String(val))}
             unit="%"
             className="mt-2"
           />
@@ -647,8 +581,14 @@ function AdvancedParameters({
               Aufheizzuschlag (schnelles Warmwerden)
             </Label>
             <p className="caption-xs mt-1 text-ink-soft">
-              Gibt extra Power, damit der Van nicht Stunden braucht, um von {tempOutside}°C auf {tempInside}°C
-              zu kommen (+30 % Reserve).
+              {outsideText !== null && insideText !== null ? (
+                <>
+                  Gibt extra Power, damit der Van nicht Stunden braucht, um von {outsideText}°C auf{' '}
+                  {insideText}°C zu kommen (+30 % Reserve).
+                </>
+              ) : (
+                <>Gibt extra Power, damit der Van nicht Stunden zum Aufheizen braucht (+30 % Reserve).</>
+              )}
             </p>
           </div>
           <Switch
@@ -741,6 +681,66 @@ function ValidationCard({
   );
 }
 
+/** Hinweis der Ergebnis-Karte, wenn nicht gerechnet werden kann. */
+type ResultNotice = {
+  tone: 'info' | 'critical';
+  title: string;
+  body: React.ReactNode;
+};
+
+/**
+ * Text zu einem Ablehnungsgrund. `no-heating-demand` ist kein Fehler: Bei
+ * ΔT ≤ 0 muss die Heizung nichts leisten — die Seite sagt das, statt wie vorher
+ * „1 W" als Heizleistung auszuweisen.
+ *
+ * `invalid-inputs` erreicht die Seite im Normalbetrieb nicht, weil die Felder
+ * vor der Rechnung prüfen (`fieldIssue`). Sie ist die Rückversicherung, falls die
+ * Bibliothek doch eine Zahl verwirft, die durchgerutscht ist — und ihr Text
+ * zeigt auf die Zahlenfelder, nicht auf die Fahrzeugmaße.
+ */
+function noticeFor(reason: HeizlastReason): ResultNotice {
+  if (reason === 'invalid-inputs') {
+    return {
+      tone: 'critical',
+      title: 'Eingabe keine verwertbare Zahl',
+      body: (
+        <>
+          Mindestens eines der Felder enthält einen Wert, mit dem sich nicht rechnen lässt (leer, Text oder
+          eine Zahl außerhalb des darstellbaren Bereichs). Bitte setze die betreffenden Werte neu — bis dahin
+          wird die Rechnung zurückgehalten.
+        </>
+      ),
+    };
+  }
+  if (reason === 'no-heating-demand') {
+    return {
+      tone: 'info',
+      title: 'Kein Heizbedarf bei diesen Temperaturen',
+      body: (
+        <>
+          Die gewünschte Innen-Temperatur liegt auf oder unter der Außentemperatur. Es geht keine Wärme
+          verloren, die eine Heizung ersetzen müsste — eine Heizlast gibt es hier nicht zu berechnen. Für die
+          Auslegung brauchst du die kälteste zu erwartende Außentemperatur, also einen Wert unter deiner
+          Zieltemperatur.
+        </>
+      ),
+    };
+  }
+  return {
+    tone: 'critical',
+    title: 'Ungültige Fahrzeugmaße',
+    body: (
+      <>
+        Das Fahrzeugvolumen und die Oberfläche müssen größer als 0 sein. Bitte korrigiere die Maße unter{' '}
+        <a href="#section-fahrzeug" className="underline">
+          Fahrzeug-Konfiguration
+        </a>
+        .
+      </>
+    ),
+  };
+}
+
 function ResultsView({
   area,
   volume,
@@ -750,7 +750,7 @@ function ResultsView({
   Q_luft,
   Q_total,
   validation,
-  error,
+  notice,
   recommendedName,
 }: {
   area: number;
@@ -762,7 +762,13 @@ function ResultsView({
   Q_total: number;
   selectedHeater: HeaterModel;
   validation: { status: string; message: string };
-  error: string | null;
+  /**
+   * Warum es kein Ergebnis gibt — `null` heißt: gerechnet werden durfte.
+   *
+   * Bewusst kein freier Text: der Ton (Hinweis vs. Fehler) ist Teil des
+   * Contracts, damit „außen ist es wärmer als innen" nicht als Defekt aussieht.
+   */
+  notice: ResultNotice | null;
   recommendedName: string | null;
 }) {
   return (
@@ -774,25 +780,19 @@ function ResultsView({
         <CardTitle className="kicker text-ink-soft">Ergebnisse & Sicherheitsanalyse</CardTitle>
       </CardHeader>
       <CardContent className="space-y-6 pt-6">
-        {error ? (
-          <div className="warn-card warn-card-critical" role="alert">
-            <AlertOctagon className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
+        {notice ? (
+          <div
+            className={cn('warn-card', notice.tone === 'critical' ? 'warn-card-critical' : 'warn-card-info')}
+            role={notice.tone === 'critical' ? 'alert' : 'status'}
+          >
+            {notice.tone === 'critical' ? (
+              <AlertOctagon className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
+            ) : (
+              <Thermometer className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
+            )}
             <div>
-              <p className="text-base font-semibold">Ungültige Fahrzeugmaße</p>
-              <p className="mt-1 text-sm leading-relaxed">
-                {error === 'Ungültige Fahrzeugmaße' ? (
-                  <>
-                    Das Fahrzeugvolumen und die Oberfläche müssen größer als 0 sein. Bitte korrigiere die Maße
-                    unter{' '}
-                    <a href="#section-fahrzeug" className="underline">
-                      Fahrzeug-Konfiguration
-                    </a>
-                    .
-                  </>
-                ) : (
-                  error
-                )}
-              </p>
+              <p className="text-base font-semibold">{notice.title}</p>
+              <p className="mt-1 text-sm leading-relaxed">{notice.body}</p>
             </div>
           </div>
         ) : (
@@ -918,11 +918,15 @@ function ResultsView({
 export default function HeatingCalculatorPage() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(DEFAULT_VEHICLE_TEMPLATE.id);
   const [insulationThickness, setInsulationThickness] = useState<number>(19);
-  const [tempInside, setTempInside] = useState<number>(20);
-  const [tempOutside, setTempOutside] = useState<number>(-10);
+  // Die vier Freitextfelder halten ihren Rohtext, nicht eine geparste Zahl.
+  // Grund: `Number('') || 0` machte aus einem leeren oder unsinnigen Feld die 0 —
+  // und 0 ist bei Temperaturen ein Eingabewert. Rohtext erlaubt „unvollständig"
+  // als eigenen Zustand und damit eine echte Rückmeldung statt stiller Default.
+  const [tempInside, setTempInside] = useState<string>('20');
+  const [tempOutside, setTempOutside] = useState<string>('-10');
 
-  const [windowArea, setWindowArea] = useState<number>(1);
-  const [insulationCoverage, setInsulationCoverage] = useState<number>(85);
+  const [windowArea, setWindowArea] = useState<string>('1');
+  const [insulationCoverage, setInsulationCoverage] = useState<string>('85');
   const [quickHeat, setQuickHeat] = useState<boolean>(false);
   const [selectedHeaterId, setSelectedHeaterId] = useState<string>(DEFAULT_HEATER.id);
 
@@ -936,32 +940,42 @@ export default function HeatingCalculatorPage() {
     [selectedHeaterId]
   );
 
+  // Eingabegrenzen werden geprüft, nicht nur beschriftet: `DecimalInput` ist ein
+  // Textfeld, dort wirkt ein HTML-`max` nicht (components/rechner/inputBounds.ts).
+  const inputIssues = useMemo<string[]>(() => {
+    const entries: Array<[string, string, { min: number; max: number }]> = [
+      [tempInside, 'Die Wunsch-Temperatur', HEIZUNG_BOUNDS.tempInsideC],
+      [tempOutside, 'Die Außen-Temperatur', HEIZUNG_BOUNDS.tempOutsideC],
+      [windowArea, 'Die Fensterfläche', HEIZUNG_BOUNDS.windowAreaM2],
+      [insulationCoverage, 'Der Abdeckungsgrad', HEIZUNG_BOUNDS.insulationCoveragePercent],
+    ];
+    return entries
+      .map(([raw, label, bounds]) => fieldIssue(raw, label, bounds))
+      .filter((issue): issue is string => issue !== null);
+  }, [tempInside, tempOutside, windowArea, insulationCoverage]);
+
   const calc = useMemo(() => {
-    const main = calculateThermodynamics({
-      selectedVehicle,
-      insulationThickness,
-      tempInside,
-      tempOutside,
-      windowArea,
-      insulationCoverage,
+    if (inputIssues.length > 0) return null;
+    const inside = parseDecimal(tempInside);
+    const outside = parseDecimal(tempOutside);
+    const windows = parseDecimal(windowArea);
+    const coverage = parseDecimal(insulationCoverage);
+    if (inside === null || outside === null || windows === null || coverage === null) return null;
+    return assessHeizlast({
+      vehicle: {
+        length: selectedVehicle.length,
+        width: selectedVehicle.width,
+        height: selectedVehicle.height,
+      },
+      insulationThicknessMm: insulationThickness,
+      tempInsideC: inside,
+      tempOutsideC: outside,
+      windowAreaM2: windows,
+      insulationCoveragePercent: coverage,
       quickHeat,
     });
-    if (!main.ok) return { ok: false as const, reason: main.reason };
-    // Referenzlast bei −10 °C Außentemperatur. Gleiche Fahrzeugmaße, daher
-    // kann dieser Aufruf nicht mehr am Volumen scheitern; der `else`-Zweig
-    // ist defensive Gleichhaltung für die Typen (kein stiller 0-Fallback —
-    // die -10-Last fällt nie unter die Hauptlast hinaus).
-    const minus10 = calculateThermodynamics({
-      selectedVehicle,
-      insulationThickness,
-      tempInside,
-      tempOutside: -10,
-      windowArea,
-      insulationCoverage,
-      quickHeat,
-    });
-    return { ok: true as const, main, minus10Q: minus10.ok ? minus10.Q_total : main.Q_total };
   }, [
+    inputIssues,
     selectedVehicle,
     insulationThickness,
     tempInside,
@@ -971,22 +985,34 @@ export default function HeatingCalculatorPage() {
     quickHeat,
   ]);
 
-  const { area, volume, airChangeRate, U_mix, Q_trans, Q_luft, Q_total, Q_at_minus_10, error } = calc.ok
-    ? { ...calc.main, Q_at_minus_10: calc.minus10Q, error: null as string | null }
-    : {
-        area: 0,
-        volume: 0,
-        airChangeRate: 0.5,
-        U_mix: 0,
-        Q_trans: 0,
-        Q_luft: 0,
-        Q_total: 0,
-        Q_at_minus_10: 0,
-        error: 'Ungültige Fahrzeugmaße' as string | null,
+  // Kein Ergebnis ist kein Ergebnis: die Metriken bleiben 0 und die Karte zeigt
+  // einen Grund, statt mit einem erfundenen Wert zu rechnen oder zu glänzen.
+  const area = calc?.ok ? calc.metrics.area : 0;
+  const volume = calc?.ok ? calc.metrics.volume : 0;
+  const airChangeRate = calc?.ok ? calc.metrics.airChangeRate : 0.5;
+  const U_mix = calc?.ok ? calc.metrics.U_mix : 0;
+  const Q_trans = calc?.ok ? calc.metrics.Q_trans : 0;
+  const Q_luft = calc?.ok ? calc.metrics.Q_luft : 0;
+  const Q_total = calc?.ok ? calc.metrics.Q_total : 0;
+  const Q_at_minus_10 = calc?.ok ? calc.referenceLoadAtMinus10C : 0;
+
+  // Die Einzeltexte stehen an den Feldern (`BoundedField`), hier nur der Zeigefinger —
+  // dieselbe Meldung zweimal im Baum wäre für Screenreader eine Doppelansage.
+  // Als `useMemo`, weil `validation` und `recommendedHeater` davon abhängen: ein
+  // neues Objekt pro Render würde beide Rechnungen bei jedem Render ungültig machen.
+  const notice = useMemo<ResultNotice | null>(() => {
+    if (!calc) {
+      return {
+        tone: 'critical',
+        title: 'Eingabe außerhalb des zulässigen Bereichs',
+        body: `Bitte korrigiere die markierten Felder (${inputIssues.length}).`,
       };
+    }
+    return calc.ok ? null : noticeFor(calc.reason);
+  }, [calc, inputIssues]);
 
   const validation = useMemo(() => {
-    if (error || Q_total === 0) return { status: 'ok', message: '' };
+    if (!calc?.ok || notice) return { status: 'ok', message: '' };
 
     if (Q_total > selectedHeater.maxPower) {
       return {
@@ -1006,17 +1032,17 @@ export default function HeatingCalculatorPage() {
       status: 'ok',
       message: `Heizgerät ${selectedHeater.name} deckt die berechnete Last ab und liegt im Modulationsbereich.`,
     };
-  }, [Q_total, Q_at_minus_10, selectedHeater, error]);
+  }, [Q_total, Q_at_minus_10, selectedHeater, calc, notice]);
 
   // Empfehlung: kleinstes Modell, dessen [minPower, maxPower] Q_total abdeckt
   // UND dessen minPower auch bei Q_at_minus_10 unterschritten werden kann.
   const recommendedHeater = useMemo(() => {
-    if (error || Q_total <= 1) return null;
+    if (!calc?.ok || notice || Q_total <= 0) return null;
     const candidates = HEATER_CATALOG.filter((h) => Q_total <= h.maxPower && Q_at_minus_10 >= h.minPower);
     if (candidates.length === 0) return null;
     candidates.sort((a, b) => a.maxPower - b.maxPower);
     return candidates[0];
-  }, [Q_total, Q_at_minus_10, error]);
+  }, [Q_total, Q_at_minus_10, calc, notice]);
 
   return (
     <PageShell variant="tool" breadcrumbs={HEIZUNG_CRUMBS} mainClassName="pb-16">
@@ -1106,7 +1132,7 @@ export default function HeatingCalculatorPage() {
             Q_total={Q_total}
             selectedHeater={selectedHeater}
             validation={validation}
-            error={error}
+            notice={notice}
             recommendedName={recommendedHeater?.name ?? null}
           />
 

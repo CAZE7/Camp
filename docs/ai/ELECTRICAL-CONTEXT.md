@@ -229,9 +229,11 @@ erfüllt, weil Sizing (`lookupThermalCrossSection`) und Sicherungsgrenze (`FUSE_
 Kabelgrenze zurück; ist keine Normsicherung passend, ist der **Querschnitt zu klein**
 (Rückgabe = Kabel-Höchstwert, kleiner als der Nennstrom → Signal, nicht Stille).
 
-**20-cm-Regel:** `0,2 m` ist **keine** Faustregel ohne Quelle, sondern der wörtliche Wert aus
-**ISO 10133:2000 §8.1**; ABYC E-11 §11.10.1.1.1 nennt 178 mm. DIN VDE 0100-721 nennt **keine**
-Länge — die 0,2 m sind eine bewusste Planungsvorgabe. Position modelliert über
+**20-cm-Regel:** `0,2 m` ist eine **planerinterne Planungsvorgabe**, kein nachgewiesener
+Normwert für Camper. **ISO 10133:2000 §8.1** nannte historisch 200 mm und wurde 2012
+zurückgezogen; **ISO 13297:2020 Clause 12.1** nennt aktuell 175 mm für Small Craft
+(**Amd 1:2022** ändert diese Clause nicht). ABYC E-11 §11.10.1.1.1 nennt 178 mm.
+DIN VDE 0100-721 nennt **keine** Länge. Position modelliert über
 `edge.data.fuseOffset` (Meter ab Batteriepol); fehlt der Wert, gilt der alte Vertrag
 „Sicherung sitzt am Pol“. Starter-/Anlasserkreise sind ein anderer Fall und **nicht** modelliert.
 

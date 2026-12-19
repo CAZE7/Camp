@@ -402,8 +402,10 @@ export const collectEdgeErrors = (input: {
         });
       }
     }
-    // 20-cm-Regel (FUSE_MAX_UNPROTECTED_LENGTH_M, Normverankerung in
-    // lib/electrical.ts: ISO 10133:2000 §8.1 = 200 mm; ABYC E-11 = 178 mm)
+    // 20-cm-Regel (FUSE_MAX_UNPROTECTED_LENGTH_M, Quellenlage in
+    // lib/electrical.ts: planerinterne Vorgabe 0,2 m; historisch
+    // ISO 10133:2000 §8.1 = 200 mm; ISO 13297:2020 Clause 12.1 = 175 mm;
+    // ABYC E-11 = 178 mm)
     // gilt für die Lage der Sicherung am Batteriepol — unabhängig von der
     // Flussrichtung der Kante. Ist die Leitung bereits abgesichert, gilt die
     // Sicherung als am Pol sitzend; die Strecke danach (z. B.

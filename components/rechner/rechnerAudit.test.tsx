@@ -3,7 +3,17 @@ import { describe, expect, it } from 'vitest';
 
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
 import { SolaranlageRechner } from './SolaranlageRechner';
-import { BATTERY_BOUNDS, SOLAR_BOUNDS, isWithinBounds, rangeMessage } from './inputBounds';
+import { SpannungsabfallRechner } from './SpannungsabfallRechner';
+import {
+  BATTERY_BOUNDS,
+  HEIZUNG_BOUNDS,
+  SOLAR_BOUNDS,
+  VOLTAGE_DROP_BOUNDS,
+  fieldIssue,
+  isWithinBounds,
+  parseDecimal,
+  rangeMessage,
+} from './inputBounds';
 
 /**
  * Regressionstest Audit 2026-11-02.
@@ -82,6 +92,42 @@ describe('Eingabebereiche der Rechner', () => {
   });
 });
 
+describe('Spannungsfall-Rechner', () => {
+  it('verweigert Eingaben außerhalb der Feldgrenzen statt sie durchzurechnen', () => {
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '501' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '5' },
+    });
+
+    expect(status().textContent).toContain('Der Betriebsstrom liegt zwischen 0,1 und 500 A.');
+    expect(status().textContent).not.toContain('Spannungsfall der Leitung');
+  });
+
+  it('zeigt bei einer Strecke jenseits der Normreihe keine 70,0-mm²-Empfehlung', () => {
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '100' },
+    });
+    fireEvent.change(screen.getByLabelText('Vorhandener Querschnitt in mm²'), {
+      target: { value: '2.5' },
+    });
+
+    expect(status().textContent).toContain('außerhalb der Normreihe');
+    expect(status().textContent).toContain('größte modellierte Normgröße');
+    expect(status().textContent).not.toContain('70,0 mm²');
+  });
+
+  it('spiegelt die Bereichsgrenzen in den Feld-Attributen', () => {
+    render(<SpannungsabfallRechner />);
+    const current = screen.getByLabelText('Betriebsstrom I in Ampere') as HTMLInputElement;
+    const length = screen.getByLabelText('Einfache Leitungslänge L in Metern') as HTMLInputElement;
+    expect(current.getAttribute('max')).toBe(String(VOLTAGE_DROP_BOUNDS.currentA.max));
+    expect(length.getAttribute('max')).toBe(String(VOLTAGE_DROP_BOUNDS.lengthM.max));
+  });
+});
+
 describe('Zahlen- und Wortformat der Rechner', () => {
   it('gruppiert Tausender in der deutschen Schreibweise', () => {
     render(<BatteriekapazitaetRechner />);
@@ -125,5 +171,33 @@ describe('inputBounds-Helfer', () => {
     expect(rangeMessage('Die Zahl autarker Tage', BATTERY_BOUNDS.autonomyDays)).toBe(
       'Die Zahl autarker Tage liegt zwischen 0,5 und 14.'
     );
+  });
+
+  // Nachzieh-Audit 2026-12-15: /tools/heizung/ hatte dieselbe Feld-Dekoration
+  // wie die anderen Rechner vor 2026-11-02, aber keine Prüfung.
+  it('kennt die Grenzen des Heizlast-Rechners und prüft sie in einer Funktion', () => {
+    expect(HEIZUNG_BOUNDS.tempInsideC).toEqual({ min: 5, max: 30 });
+    expect(HEIZUNG_BOUNDS.tempOutsideC).toEqual({ min: -30, max: 15 });
+
+    expect(fieldIssue('20', 'Die Wunsch-Temperatur', HEIZUNG_BOUNDS.tempInsideC)).toBeNull();
+    expect(fieldIssue('5', 'Die Wunsch-Temperatur', HEIZUNG_BOUNDS.tempInsideC)).toBeNull();
+    expect(fieldIssue('30.5', 'Die Wunsch-Temperatur', HEIZUNG_BOUNDS.tempInsideC)).toBe(
+      'Die Wunsch-Temperatur liegt zwischen 5 und 30.'
+    );
+    expect(fieldIssue('-31', 'Die Außen-Temperatur', HEIZUNG_BOUNDS.tempOutsideC)).toBe(
+      'Die Außen-Temperatur liegt zwischen -30 und 15.'
+    );
+  });
+
+  it('unterscheidet leeren Text von der Zahl 0 — kein stiller Default', () => {
+    expect(parseDecimal('')).toBeNull();
+    expect(parseDecimal('   ')).toBeNull();
+    expect(parseDecimal('abc')).toBeNull();
+    expect(parseDecimal('0')).toBe(0);
+
+    const leer = fieldIssue('', 'Die Fensterfläche', HEIZUNG_BOUNDS.windowAreaM2, 'm²');
+    expect(leer).toBe('Die Fensterfläche braucht eine Zahl zwischen 0 und 5 m².');
+    // 0 ist innerhalb der Grenze und damit ausdrücklich kein Problem.
+    expect(fieldIssue('0', 'Die Fensterfläche', HEIZUNG_BOUNDS.windowAreaM2, 'm²')).toBeNull();
   });
 });

@@ -92,6 +92,11 @@ jobs:
         # ein wirkungsloses Gate unsichtbar.
         run: npm run ci:verify-lockfile-gate
 
+      - name: Dependency-Advisories ab high blockieren
+        # High/Critical-Advisories im Lockfile dürfen nicht unbemerkt in PRs
+        # oder Deploys zurückkehren. Moderate Befunde bleiben im Audit-Log.
+        run: npm audit --audit-level=high
+
       - name: Deploy-Trigger passt noch? (AUDIT T7)
         # `deploy.yml` kann in `on.push.branches` keinen Ausdruck auswerten und
         # trägt deshalb den Default-Branch als Handarbeit. Wird der Branch
@@ -144,7 +149,7 @@ jobs:
         # die Schwellen aus vitest.config.ts, scheitert das Gate hier.
         # Ausgeschlossen sind ausschließlich oracle-crosscheck, failure-record,
         # routing-fuzz und routing-properties; M-13 führt diese vier Suites
-        # im PR-only Schritt über `npm run ci:verify-routing` aus.
+        # über `npm run ci:verify-routing` aus — auf PRs und auf Deploys.
         run: npm run test:coverage
 
       # G1/G2/G3/G5 laufen im Schritt oben mit. Die zwei Sicherheitsgates mit
@@ -187,13 +192,11 @@ jobs:
         # Browser-Unterschiede. Das hält die Laufzeit des Gates niedrig.
         run: npx playwright install --with-deps chromium
 
-      - name: M-13 Produktivrouter-Verifikation (PR-only)
-        # M-13 ist ein Pull-Request-Gate. Deploy-/Push-Läufe auf main verwenden
-        # weiterhin Quality, überspringen aber diese zusätzliche Routing-Suite.
-        # Sie führt Oracle, Property-/Fuzz-, Failure-Record-, Replay- und
+      - name: M-13 Produktivrouter-Verifikation
+        # Dieselbe zusätzliche Routing-Suite läuft auf PRs UND im Main-Deploy:
+        # Oracle, Property-/Fuzz-, Failure-Record-, Replay- und
         # Prozessdeterminismus-Suites plus Autark-Playwright mit echten
-        # React-Flow-Messungen aus.
-        if: github.event_name == 'pull_request'
+        # React-Flow-Messungen. Ein Deploy darf hier kein schwächeres Gate haben.
         run: npm run ci:verify-routing
 
       - name: M-14 Accessibility (axe a11y)
@@ -241,6 +244,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Setup Node (Version aus .nvmrc)
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -251,8 +255,20 @@ jobs:
       - name: Install (reproduzierbar)
         run: npm ci
 
+      - name: PR-Baseline für Klasse-S-Status laden
+        id: matrix-baseline
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          BASELINE="$RUNNER_TEMP/requirements-matrix-base.md"
+          git show "$BASE_SHA:docs/verification/REQUIREMENTS-MATRIX.md" > "$BASELINE"
+          echo "path=$BASELINE" >> "$GITHUB_OUTPUT"
+
       - name: Requirements-Matrix Konsistenzcheck
-        run: node scripts/ci/verify-requirements-matrix.mjs
+        env:
+          MATRIX_BASELINE: ${{ steps.matrix-baseline.outputs.path }}
+        run: node scripts/ci/verify-requirements-matrix.mjs docs/verification/REQUIREMENTS-MATRIX.md docs/safety/SAFETY-CASE.md docs/safety/RISK-REGISTER.md "$MATRIX_BASELINE"
 
   # ── End-to-End gegen den gebauten Static Export ─────────────────────────────
   e2e:

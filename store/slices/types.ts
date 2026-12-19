@@ -340,6 +340,7 @@ export interface PlannerState {
 
 /** Der Teil einer geprüften Projektdatei, den der Store übernimmt. */
 export interface ImportedProjectPlan {
+  viewMode: 'electric' | 'water';
   season: 'summer' | 'winter';
   nodes: PlannerFlowNode[];
   edges: Edge<CableEdgeData>[];

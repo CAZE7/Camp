@@ -376,14 +376,17 @@ describe('ELE-012: Sub-1,5-mm²-Querschnitte und ungültige Eingaben (Safety Rev
   });
 });
 
-describe('AUDIT ELE-004 — 20-cm-Regel normativ verankert', () => {
-  it('Grenze ist exakt die ISO-10133:2000-§8.1-Distanz von 200 mm', () => {
+describe('AUDIT ELE-004 — 20-cm-Regel als Planungsvorgabe', () => {
+  it('Grenze ist exakt die planerinterne 0,2-m-Vorgabe', () => {
     expect(FUSE_MAX_UNPROTECTED_LENGTH_M).toBe(0.2);
   });
 
-  it('Quellenanker nennt Norm, Paragraf und ABYC-Referenzwert', () => {
-    expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('ISO 13297:2020');
-    expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('§8.1');
+  it('Quellenanker trennt historische Quelle, aktuelle Referenz und ABYC-Wert', () => {
+    expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('Planerinterne Planungsvorgabe 0,2 m');
+    expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('ISO 10133:2000 §8.1');
+    expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('ISO 13297:2020 Clause 12.1');
+    expect(FUSE_MAX_UNPROTECTED_SOURCE).not.toContain('ISO 13297:2020 §8.1');
+    expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('Amd 1:2022');
     expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('178 mm');
   });
 });

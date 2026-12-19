@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { metadataForPage } from '@/app/seoMetadata';
+import { ga4RetentionText, isGa4ReleaseConfigured } from '@/lib/sitePrivacy';
 import { SITE_HOST } from '@/lib/site';
 
 import { PageShell } from '@/components/brand/PageShell';
@@ -10,6 +11,8 @@ import { PageStructuredData } from '@/components/seo/PageStructuredData';
 export const metadata: Metadata = metadataForPage('/datenschutz/');
 
 export default function DatenschutzPage() {
+  const ga4Released = isGa4ReleaseConfigured();
+
   return (
     <>
       <PageStructuredData path="/datenschutz/" />
@@ -72,28 +75,36 @@ export default function DatenschutzPage() {
 
         <section id="analytics" className="mt-6 space-y-2 text-sm text-ink-soft">
           <h2 className="text-base font-semibold text-ink">
-            Statistik mit Google Analytics (nur mit Einwilligung)
+            {ga4Released
+              ? 'Statistik mit Google Analytics (nur mit Einwilligung)'
+              : 'Statistik mit Google Analytics (derzeit nicht aktiv)'}
           </h2>
-          <p>
-            Wenn du im Hinweisbanner „Akzeptieren“ wählst, nutzt diese Seite Google Analytics 4 der Google
-            Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland. Dabei können Cookies gesetzt und
-            Nutzungsdaten — etwa aufgerufene Seiten, die Nutzung von Planer und Rechnern, Gerätetyp und
-            ungefährer Standort — an Google übertragen werden. Google verarbeitet die IP-Adresse zur
-            Standortableitung; sie wird laut Google nicht als Nutzungsmerkmal gespeichert. Eine Übermittlung
-            in die USA ist möglich; Google ist nach dem EU-US Data Privacy Framework zertifiziert.
-          </p>
-          <p>
-            Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO und § 25 Abs. 1 TDDDG). Ohne
-            Einwilligung wird Google Analytics nicht geladen und es werden keine Nutzungsdaten an Google
-            gesendet. Du kannst deine Einwilligung jederzeit über „Cookie-Einstellungen“ im Fußbereich
-            widerrufen.
-          </p>
-          {/* TODO / Livegang-Blocker: GA4-Aufbewahrungsfrist nach Einstellung in der Property eintragen und
-              diesen Abschnitt rechtlich prüfen lassen, bevor das Tag auf der Live-Domain aktiviert wird. */}
-          <p>
-            Speicherdauer: Die konkrete Frist richtet sich nach der in GA4 eingestellten Datenaufbewahrung;
-            sie wird vor dem Livegang hier ergänzt.
-          </p>
+          {ga4Released ? (
+            <>
+              <p>
+                Wenn du im Hinweisbanner „Akzeptieren“ wählst, nutzt diese Seite Google Analytics 4 der Google
+                Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland. Dabei können Cookies gesetzt
+                und Nutzungsdaten — etwa aufgerufene Seiten, die Nutzung von Planer und Rechnern, Gerätetyp
+                und ungefährer Standort — an Google übertragen werden. Google verarbeitet die IP-Adresse zur
+                Standortableitung; sie wird laut Google nicht als Nutzungsmerkmal gespeichert. Eine
+                Übermittlung in die USA ist möglich; Google ist nach dem EU-US Data Privacy Framework
+                zertifiziert.
+              </p>
+              <p>
+                Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO und § 25 Abs. 1 TDDDG).
+                Ohne Einwilligung wird Google Analytics nicht geladen und es werden keine Nutzungsdaten an
+                Google gesendet. Du kannst deine Einwilligung jederzeit über „Cookie-Einstellungen“ im
+                Fußbereich widerrufen.
+              </p>
+            </>
+          ) : (
+            <p>
+              Google Analytics ist derzeit auf der Live-Domain nicht freigeschaltet. Es werden keine
+              Nutzungsdaten an Google gesendet; der Consent-Modus bleibt ohne aktives Tag. Eine Aktivierung
+              erfolgt erst nach Eintrag der Property-Einstellung und rechtlicher Prüfung dieses Abschnitts.
+            </p>
+          )}
+          <p>Speicherdauer: {ga4RetentionText()}</p>
         </section>
 
         <section className="mt-6 space-y-2 text-sm text-ink-soft">
