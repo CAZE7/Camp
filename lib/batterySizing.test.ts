@@ -58,7 +58,7 @@ describe('sizeBattery', () => {
       result.recommendedNominalAh - 5,
       0.9,
       40,
-      PEUKERT_EXPONENT.LiFePO4
+      result.peukertExponent
     );
     expect(below * 12).toBeLessThan(500);
   });
