@@ -11,8 +11,21 @@
  *
  * Ausführung: `npm run perf:lighthouse`
  *   - `LIGHTHOUSE_BIN` kann auf eine lokal installierte CLI zeigen.
- *   - `CHROME_PATH` wird durchgereicht (in CI findet chrome-launcher das
- *     vorinstallierte Google Chrome selbst).
+ *   - `CHROME_PATH` wird durchgereicht; der Quality-Workflow setzt es auf das
+ *     gepinnte Playwright-Chromium (deterministische Browserversion, auch bei
+ *     Runner-Image-Updates).
+ *
+ * Messmethodik (Streuung der Shared Runner, Review-Befund 2026-12):
+ *   - Ein verworfener Kaltstart-Lauf beruhigt npx-/Chrome-Systemzustand, bevor
+ *     gemessen wird — der erste Route war bisher unmittelbar nach den
+ *     Pixel-Tests und damit der am stärksten streuende.
+ *   - Je Route werden `MESSLAEUFE` vollständige Läufe gemacht und pro Metrik
+ *     die MEDIANE gebildet. Einzelne Ausreißer (z. B. LCP-Spike durch
+ *     Runner-Last) bestimmen das Ergebnis nicht mehr; eine echte Regression
+ *     zeigt sich in allen Läufen und bleibt damit weiterhin ein Verstoß.
+ *   - Die Budget-Schwellen selbst sind unverändert. Der Median reduziert die
+ *     Streuung, beseitigt aber keine systematische Last zur Stoßzeit — bei
+ *     einem Befund weiterhin mit frischem Lauf prüfen statt Schwelle senken.
  *
  * Die Budgets sind konservativ und an der gemessenen, komprimierten
  * Auslieferung kalibriert (docs/design-2026-11/VERIFIKATION-2026-11-03.md).
@@ -65,6 +78,17 @@ export type Budget = {
 
 export const BUDGETS: Readonly<Record<string, Budget>> = {
   '/camper-elektrik/ladebooster/': {
+    // Der Performance-*Punktwert* dieser Route streut auf den Github-Runnern
+    // deutlich: am 2026-12-16 und 2026-12-18 wurden fuer desselbe Strecke 68, 76,
+    // 81, 82, 85, 87, 91, 98 und 100 gemessen, waehrend LCP (1356-1712 ms),
+    // Accessibility (100), SEO (100) und CLS (0) stabil bleiben. Der Wert ist
+    // damit nicht einmal gegen LCP monoton (Perf 100 bei 1505 ms, Perf 81 bei
+    // 1356 ms). Grund ist die CPU-Belegung des
+    // geteilten Laufers (Total Blocking Time, Speed Index), nicht der Code.
+    // Das Budget bleibt bewusst auf 90 - es ist die Zusage aus M11-5 und wird
+    // hier nicht an eine einzelne Messreihe angepasst. Dokumentation des
+    // Befunds einschliesslich der nicht greifenden CHROME_PATH-Ableitung:
+    // docs/ai/KNOWN-PROBLEMS.md, TEST-005.
     performance: 90,
     accessibility: 100,
     bestPractices: 95,
@@ -102,6 +126,54 @@ export const BUDGETS: Readonly<Record<string, Budget>> = {
     cls: 0.1,
   },
 };
+
+/** Vollständige Messläufe je Route, deren Median bewertet wird. */
+export const MESSLAEUFE = 3;
+
+const medianDerZahlen = (werte: number[]): number => {
+  const sortiert = [...werte].sort((a, b) => a - b);
+  const mitte = Math.floor(sortiert.length / 2);
+  // Aufrufer reichen nur nicht-leere Wertemengen ein (siehe medianeWerte).
+  const oben = sortiert[mitte]!;
+  if (sortiert.length % 2 === 1) return oben;
+  return ((sortiert[mitte - 1] ?? oben) + oben) / 2;
+};
+
+/**
+ * Bildet je Metrik den Median über mehrere vollständige Messläufe.
+ *
+ * Fehlt ein Wert in einzelnen Läufen (Audit gar nicht gemessen), fließen nur
+ * die vorliegenden Werte in den Median ein; fehlt er in allen, bleibt die
+ * Metrik absent — `pruefeBudgets` wertet das als Verstoß (fail-closed).
+ * Eine leere Liste liefert einen berichtslosen Bericht, der ebenfalls nur
+ * Verstöße erzeugt.
+ */
+export function medianeWerte(berichte: LighthouseBericht[]): LighthouseBericht {
+  const kategorieen = new Set<string>();
+  const auditKeys = new Set<string>();
+  for (const bericht of berichte) {
+    for (const k of Object.keys(bericht.categories)) kategorieen.add(k);
+    for (const k of Object.keys(bericht.audits)) auditKeys.add(k);
+  }
+
+  const categories: LighthouseBericht['categories'] = {};
+  for (const k of kategorieen) {
+    const werte = berichte
+      .map((b) => b.categories[k]?.score)
+      .filter((s): s is number => typeof s === 'number');
+    if (werte.length > 0) categories[k] = { score: medianDerZahlen(werte) };
+  }
+
+  const audits: LighthouseBericht['audits'] = {};
+  for (const k of auditKeys) {
+    const werte = berichte
+      .map((b) => b.audits[k]?.numericValue)
+      .filter((v): v is number => typeof v === 'number');
+    if (werte.length > 0) audits[k] = { numericValue: medianDerZahlen(werte) };
+  }
+
+  return { categories, audits };
+}
 
 const punkte = (bericht: LighthouseBericht, kategorie: string): number =>
   Math.round((bericht.categories[kategorie]?.score ?? 0) * 100);
@@ -202,42 +274,69 @@ export async function haupt(): Promise<void> {
   let verstoesze = 0;
 
   try {
+    // Kaltstart-Lauf: einmal misst und verwirft, bis npx-/Chrome-Systemzustand
+    // und die unmittelbar vorangegangenen Pixel-Tests abgesetzt haben.
+    const warmup = join(temporaer, '_warmup.json');
+    const warmupStatus = await lighthouseAufruf(`${origin}/`, warmup);
+    console.log(
+      `[lighthouse] Kaltstart-Lauf verworfen (exit ${warmupStatus}) — jetzt ${MESSLAEUFE} Messläufe je Route.`
+    );
+
     for (const [route, budget] of Object.entries(BUDGETS)) {
-      const ausgabe = join(temporaer, `${route.replaceAll('/', '_')}.json`);
-      let bericht: LighthouseBericht | null = null;
+      const vollstaendig: LighthouseBericht[] = [];
+      let unvollstaendig: LighthouseBericht | null = null;
       const maxVersuche = 2;
 
-      for (let versuch = 1; versuch <= maxVersuche; versuch += 1) {
-        const status = await lighthouseAufruf(`${origin}${route}`, ausgabe);
-        if (status !== 0) {
-          console.error(
-            `[lighthouse] Lauf für ${route} (Versuch ${versuch}/${maxVersuche}) fehlgeschlagen (exit ${status}).`
+      for (let lauf = 1; lauf <= MESSLAEUFE; lauf += 1) {
+        const ausgabe = join(temporaer, `${route.replaceAll('/', '_')}-${lauf}.json`);
+
+        for (let versuch = 1; versuch <= maxVersuche; versuch += 1) {
+          const status = await lighthouseAufruf(`${origin}${route}`, ausgabe);
+          if (status !== 0) {
+            console.error(
+              `[lighthouse] Lauf für ${route} (${lauf}/${MESSLAEUFE}, Versuch ${versuch}/${maxVersuche}) fehlgeschlagen (exit ${status}).`
+            );
+            continue;
+          }
+          const geladen = JSON.parse(readFileSync(ausgabe, 'utf8')) as LighthouseBericht;
+          const hatNullScore = ['performance', 'accessibility', 'best-practices', 'seo'].some(
+            (kat) => geladen.categories[kat]?.score == null
           );
-          continue;
+          if (geladen.runtimeError || hatNullScore) {
+            const grund = geladen.runtimeError
+              ? `${geladen.runtimeError.code ?? 'RUNTIME_ERROR'}: ${geladen.runtimeError.message ?? ''}`
+              : 'Kategorie-Score null (z. B. NO_SCREENSHOTS beim Kaltstart)';
+            console.warn(
+              `[lighthouse] ${route} (${lauf}/${MESSLAEUFE}, Versuch ${versuch}/${maxVersuche}) unvollständig (${grund}).`
+            );
+            unvollstaendig = geladen;
+            continue;
+          }
+          vollstaendig.push(geladen);
+          break;
         }
-        const geladen = JSON.parse(readFileSync(ausgabe, 'utf8')) as LighthouseBericht;
-        const hatNullScore = ['performance', 'accessibility', 'best-practices', 'seo'].some(
-          (kat) => geladen.categories[kat]?.score == null
-        );
-        if (geladen.runtimeError || hatNullScore) {
-          const grund = geladen.runtimeError
-            ? `${geladen.runtimeError.code ?? 'RUNTIME_ERROR'}: ${geladen.runtimeError.message ?? ''}`
-            : 'Kategorie-Score null (z. B. NO_SCREENSHOTS beim Kaltstart)';
-          console.warn(`[lighthouse] ${route} (Versuch ${versuch}/${maxVersuche}) unvollständig (${grund}).`);
-          bericht = geladen;
-          continue;
-        }
-        bericht = geladen;
-        break;
       }
 
+      // Median über die vollständigen Läufe; ohne einen vollständigen Lauf
+      // greift der letzte unvollständige Bericht (fail-closed wie bisher),
+      // und ganz ohne Bericht zählt der Route als Verstoß.
+      const bericht = vollstaendig.length > 0 ? medianeWerte(vollstaendig) : unvollstaendig;
       if (!bericht) {
         verstoesze += 1;
         continue;
       }
+      if (vollstaendig.length === 0) {
+        console.warn(
+          `[lighthouse] ${route}: kein vollständiger Lauf — ausgewertet wird der unvollständige Bericht.`
+        );
+      } else if (vollstaendig.length < MESSLAEUFE) {
+        console.warn(
+          `[lighthouse] ${route}: nur ${vollstaendig.length}/${MESSLAEUFE} vollständige Läufe — Median aus ${vollstaendig.length}.`
+        );
+      }
       const meldungen = pruefeBudgets(bericht, budget);
       console.log(
-        `[lighthouse] ${route.padEnd(36)} Perf ${punkte(bericht, 'performance')} · A11y ${punkte(bericht, 'accessibility')} · SEO ${punkte(bericht, 'seo')} · LCP ${Math.round(bericht.audits['largest-contentful-paint']?.numericValue ?? 0)} ms · CLS ${bericht.audits['cumulative-layout-shift']?.numericValue ?? 0}`
+        `[lighthouse] ${route.padEnd(36)} Perf ${punkte(bericht, 'performance')} · A11y ${punkte(bericht, 'accessibility')} · SEO ${punkte(bericht, 'seo')} · LCP ${Math.round(bericht.audits['largest-contentful-paint']?.numericValue ?? 0)} ms · CLS ${bericht.audits['cumulative-layout-shift']?.numericValue ?? 0} · Median n=${vollstaendig.length}/${MESSLAEUFE}`
       );
       for (const meldung of meldungen) console.error(`  VERSTOSS ${route}: ${meldung}`);
       verstoesze += meldungen.length;

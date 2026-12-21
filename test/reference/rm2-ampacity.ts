@@ -42,7 +42,7 @@
  * - `0,7`: Planerpauschale von CAMP. **MODELLANNAHME**, keine Norm.
  * - `1,45`: IEC 60364-4-43 §433.1 Bedingung (2). **Normbeleg.**
  * - `1,6 : 1` Selektivität: Verhältnis-Heuristik. **MODELLANNAHME.**
- * - `0,2 m` ungeschützte Länge: ISO 13297:2020 §8.1 / ABYC E-11. **Normbeleg.**
+ * - `0,2 m` ungeschützte Länge: planerinterne Planungsvorgabe; historisch ISO 10133:2000 §8.1 (200 mm), aktuell ISO 13297:2020 Clause 12.1 (175 mm) / ABYC E-11 (178 mm). **MODELLANNAHME**, keine Camper-Norm.
  *
  * Gültigkeitsbereich
  * ------------------
@@ -110,7 +110,7 @@ export const REF_STANDARD_FUSES: readonly number[] = [
   5, 7.5, 10, 15, 16, 20, 25, 30, 32, 40, 50, 60, 63, 80, 100, 125, 160, 200, 250, 300, 350, 400,
 ];
 
-/** Ungeschützte Leitungslänge ab Quelle [m] — ISO 13297:2020 §8.1. */
+/** Ungeschützte Leitungslänge ab Quelle [m] — planerinterne Planungsvorgabe, keine Camper-Norm. */
 export const REF_MAX_UNPROTECTED_LENGTH_M = 0.2;
 
 /** Bündelungsfaktor f₂ für n belastete Stromkreise. @throws bei n ∉ 1…9. */

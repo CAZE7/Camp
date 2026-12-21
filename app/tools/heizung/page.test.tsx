@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import HeatingCalculatorPage from './page';
+import { HEIZUNG_BOUNDS } from '@/components/rechner/inputBounds';
 
 // Mock Next.js Link component to avoid errors
 vi.mock('next/link', () => {
@@ -135,5 +136,112 @@ describe('HeatingCalculatorPage', () => {
     fireEvent.change(tempOutsideInput, { target: { value: '-25' } });
 
     expect(screen.getAllByText(/Heizung zu schwach/i).length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * Regression Audit 2026-12-15 — zwei Befunde, ein Formular.
+ *
+ * 1. `calculateThermodynamics` gab bei ΔT ≤ 0 den Sentinel-Wert 1 zurück
+ *    (`calcQ_total <= 0 ? 1 : calcQ_total`), und die Seite stellte daraus
+ *    „Benötigte Heizleistung: 1 Watt — das ist die Leistung, die deine Heizung
+ *    am kältesten Tag mindestens bringen muss" her. Erfundene Zahl, falsches
+ *    Urteil, keine Rückmeldung.
+ * 2. Die Felder trugen `min`/`max` an einem `DecimalInput`, das `type="text"`
+ *    erzwingt — die Grenzen waren Dekoration, genau der Befund, den
+ *    `components/rechner/inputBounds.ts` für die anderen Rechner schon 2026-11-02
+ *    beschrieben und behoben hatte.
+ */
+describe('Heizlast — keine erfundene Leistung bei ΔT ≤ 0', () => {
+  const inside = () => screen.getByLabelText(/Temperatur/i, { selector: '#temp-inside' });
+  const outside = () => screen.getByLabelText(/Temperatur/i, { selector: '#temp-outside' });
+
+  it('zeigt einen Hinweis statt „1 Watt", wenn außen wärmer ist als innen', () => {
+    render(<HeatingCalculatorPage />);
+
+    // Beide Werte liegen exakt an den eigenen Feldgrenzen (innen min 5, außen max 15).
+    fireEvent.change(inside(), { target: { value: '5' } });
+    fireEvent.change(outside(), { target: { value: '15' } });
+
+    expect(screen.getByText(/Kein Heizbedarf bei diesen Temperaturen/i)).toBeInTheDocument();
+    // Die Ergebnis-Karte mit der erfundenen Zahl darf gar nicht erst erscheinen.
+    expect(screen.queryByText(/Heizleistung \(Q_total\)/)).toBeNull();
+    expect(screen.queryByText(/Das ist die Leistung, die deine Heizung/i)).toBeNull();
+    expect(screen.queryByText(/Auslegung passt/i)).toBeNull();
+  });
+
+  it('stuft den Fall als Hinweis ein, nicht als Fehler (ΔT = 0)', () => {
+    render(<HeatingCalculatorPage />);
+
+    fireEvent.change(inside(), { target: { value: '12' } });
+    fireEvent.change(outside(), { target: { value: '12' } });
+
+    const notice = screen.getByText(/Kein Heizbedarf bei diesen Temperaturen/i).closest('[role]');
+    expect(notice?.getAttribute('role')).toBe('status');
+  });
+
+  it('rechnet ganz normal, sobald ΔT > 0 ist', () => {
+    render(<HeatingCalculatorPage />);
+
+    fireEvent.change(inside(), { target: { value: '20' } });
+    fireEvent.change(outside(), { target: { value: '19' } });
+
+    expect(screen.getByText(/Benötigte Heizleistung/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Kein Heizbedarf/i)).toBeNull();
+  });
+});
+
+describe('Heizlast — Eingabegrenzen sind geprüft, nicht beschriftet', () => {
+  it('meldet eine Außen-Temperatur über der Obergrenze, statt sie durchzurechnen', () => {
+    render(<HeatingCalculatorPage />);
+
+    fireEvent.change(screen.getByLabelText(/Temperatur/i, { selector: '#temp-outside' }), {
+      target: { value: '40' },
+    });
+
+    expect(screen.getAllByText(/Außen-Temperatur liegt zwischen/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Heizleistung \(Q_total\)/)).toBeNull();
+  });
+
+  it('meldt eine leere Wunsch-Temperatur, statt still 0 °C zu nehmen', () => {
+    render(<HeatingCalculatorPage />);
+
+    fireEvent.change(screen.getByLabelText(/Temperatur/i, { selector: '#temp-inside' }), {
+      target: { value: '' },
+    });
+
+    // 0 °C wäre ein gültiger Eingabewert und dürfte nicht aus leerem Text entstehen.
+    expect(screen.getAllByText(/Wunsch-Temperatur braucht eine Zahl/i).length).toBe(1);
+    expect(screen.queryByText(/Heizleistung \(Q_total\)/)).toBeNull();
+  });
+
+  it('meldt Unsinn im Textfeld ebenso wie eine Zahl außerhalb des Bereichs', () => {
+    render(<HeatingCalculatorPage />);
+
+    fireEvent.change(screen.getByLabelText(/Fensterfläche/i), { target: { value: 'abc' } });
+    expect(screen.getAllByText(/Die Fensterfläche braucht eine Zahl/i).length).toBe(1);
+
+    fireEvent.change(screen.getByLabelText(/Fensterfläche/i), { target: { value: '9' } });
+    expect(screen.getAllByText(/Fensterfläche liegt zwischen 0 und 5/i).length).toBe(1);
+    expect(screen.queryByText(/Heizleistung \(Q_total\)/)).toBeNull();
+  });
+
+  it('weist an jedem Feld genau dieselbe Grenze aus, die es prüft', () => {
+    render(<HeatingCalculatorPage />);
+
+    // Einmal Quelle für Feld und Prüfung — der Kern von `inputBounds.ts`.
+    // Die Attribute wirken nicht (Textfeld), dürfen aber auch nicht widersprechen.
+    const fields: Array<[string, { min: number; max: number }]> = [
+      ['temp-inside', HEIZUNG_BOUNDS.tempInsideC],
+      ['temp-outside', HEIZUNG_BOUNDS.tempOutsideC],
+      ['window-area', HEIZUNG_BOUNDS.windowAreaM2],
+      ['insulation-coverage', HEIZUNG_BOUNDS.insulationCoveragePercent],
+    ];
+    for (const [id, bounds] of fields) {
+      const input = document.getElementById(id) as HTMLInputElement | null;
+      expect(input, `Feld #${id} fehlt`).not.toBeNull();
+      expect(Number(input?.getAttribute('min')), `#${id} min`).toBe(bounds.min);
+      expect(Number(input?.getAttribute('max')), `#${id} max`).toBe(bounds.max);
+    }
   });
 });

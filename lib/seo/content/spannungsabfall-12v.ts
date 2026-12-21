@@ -40,13 +40,14 @@ const VERDICT_TEXT = {
 /** Beispieltabelle: gewählter Querschnitt, Ergebnis, Empfehlung des Rechners. */
 const BEISPIEL_ROWS = BEISPIELE.map((entry) => {
   const result = voltageDropFor(entry.currentA, entry.lengthM, entry.chosenMm2);
+  const recommendation = result.recommendedCrossSectionMm2;
   return [
     entry.label,
     `${fmt(entry.currentA, 1)} A / ${fmt(entry.lengthM, 1)} m`,
     `${fmt(entry.chosenMm2, 1)} mm²`,
     `${fmt(result.dropV, 2)} V · ${fmt(result.dropPercent, 2)} %`,
     VERDICT_TEXT[result.verdict],
-    `${fmt(result.recommendedCrossSectionMm2, 1)} mm²`,
+    recommendation === null ? 'außerhalb des Modellbereichs' : `${fmt(recommendation, 1)} mm²`,
   ];
 });
 

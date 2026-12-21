@@ -109,7 +109,7 @@ export const SICHERUNGEN_CONTENT: SeoPageContent = {
       id: 'ort',
       heading: 'Der Ort: unmittelbar am Batteriepol',
       body: [
-        `Die Sicherung sitzt unmittelbar am Pluspol der Batterie, bevor die erste Leitung ungeschützt geführt wird. Der Planer prüft dafür ${FUSE_MAX_UNPROTECTED_LENGTH_M * 100} cm ab der Quelle — den Wert aus ISO 13297:2020 § 8.1, der für Small Craft gilt und in der Camper-Praxis weit verbreitet ist. DIN VDE 0100-721 verlangt den Überstromschutz ebenfalls nahe der Batterie, nennt aber keine Länge.`,
+        `Die Sicherung sitzt unmittelbar am Pluspol der Batterie, bevor die erste Leitung ungeschützt geführt wird. Der Planer prüft dafür ${FUSE_MAX_UNPROTECTED_LENGTH_M * 100} cm ab der Quelle. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; die Anwendbarkeit auf Camper ist nicht nachgewiesen. DIN VDE 0100-721 verlangt den Überstromschutz ebenfalls nahe der Batterie, nennt aber keine Länge.`,
         'Praktisch bedeutet das: Die Leitung vom Pol zum Verteiler oder zum Trennschalter ist selbst ein Kabel, das geschützt werden muss. Sie wird am Pol abgesichert — nicht erst im Verteiler, denn genau die Strecke dazwischen ist die ungeschützte.',
       ],
       callout: {
@@ -204,7 +204,7 @@ export const SICHERUNGEN_CONTENT: SeoPageContent = {
     {
       question: 'Wo muss die Sicherung in der 12-V-Anlage sitzen?',
       answer:
-        'Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrecke. Der Planer prüft 0,2 m ab der Quelle (ISO 13297:2020 § 8.1, Small Craft); DIN VDE 0100-721 verlangt den Überstromschutz nahe der Batterie, ohne eine Länge zu nennen. Die Sicherung schützt die Leitung — ihre Größe folgt deshalb dem Querschnitt und nicht dem Verbraucher.',
+        'Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrecke. Der Planer prüft 0,2 m ab der Quelle als planerinterne Planungsvorgabe (ISO 13297:2020 Clause 12.1 nennt 175 mm für Small Craft); DIN VDE 0100-721 verlangt den Überstromschutz nahe der Batterie, ohne eine Länge zu nennen. Die Sicherung schützt die Leitung — ihre Größe folgt deshalb dem Querschnitt und nicht dem Verbraucher.',
     },
     {
       question: 'Welche Sicherung gehört zu welchem Kabelquerschnitt?',
@@ -235,8 +235,8 @@ export const SICHERUNGEN_CONTENT: SeoPageContent = {
       detail: 'Strombelastbarkeit der Leitungen (Verlegeart B2, Derating 0,7 im Modell).',
     },
     {
-      label: 'ISO 13297:2020 § 8.1',
-      detail: `Schutzorgan am Quellpunkt bei Small Craft; der Planer prüft daraus ${FUSE_MAX_UNPROTECTED_LENGTH_M * 100} cm. Für Caravans ist das eine Praxisempfehlung, keine Pflicht.`,
+      label: 'ISO 13297:2020 Clause 12.1',
+      detail: `ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Der Planer prüft ${FUSE_MAX_UNPROTECTED_LENGTH_M * 100} cm; für Caravans ist die Anwendbarkeit nicht nachgewiesen.`,
     },
     {
       label: 'Abschaltvermögen in der Auslieferung',

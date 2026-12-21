@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 
-import { voltageDropFor } from '@/lib/cableSizing';
+import { voltageDropFor, type VoltageDropResult } from '@/lib/cableSizing';
 import { VDE_SIZES, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
 import { SPANNUNGSABFALL_12V_CONTENT } from '@/lib/seo/content/spannungsabfall-12v';
 
@@ -41,6 +41,23 @@ function verdictOf(key: string): { label: string; tone: 'ok' | 'caution' | 'faul
 
 const de = (value: number, digits: number) =>
   value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+/**
+ * Empfehlungstext — wörtlich wie im Produkt
+ * (`components/rechner/SpannungsabfallRechner.tsx`): seit `lib/cableSizing.ts`
+ * auf main ist `recommendedCrossSectionMm2` nullbar, weil die Normreihe oder die
+ * Belastbarkeitstabelle enden kann. Dann darf keine Zahl stehen, die das Modell
+ * nicht trägt — die Studie sagt es in Worten.
+ */
+const empfehlungText = (r: VoltageDropResult | null): string => {
+  if (!r) return '—';
+  if (r.recommendedCrossSectionMm2 === null) {
+    return r.voltageDropRequiresBeyondStandard
+      ? 'außerhalb der Normreihe'
+      : 'außerhalb der Belastbarkeitstabelle';
+  }
+  return `${de(r.recommendedCrossSectionMm2, 1)} mm²`;
+};
 
 type TabId = 'bewertung' | 'normreihe' | 'protokoll';
 
@@ -297,13 +314,7 @@ export function RechnerScreen() {
               <div>
                 <div className="d2-attr">
                   <b>Empfohlener Querschnitt</b>
-                  <span>
-                    {ergebnis
-                      ? ergebnis.beyondModeledRange
-                        ? 'außerhalb Tabelle'
-                        : `${de(ergebnis.recommendedCrossSectionMm2, 1)} mm²`
-                      : '—'}
-                  </span>
+                  <span>{empfehlungText(ergebnis)}</span>
                 </div>
                 <div className="d2-attr">
                   <b>Leitungsparameter</b>
@@ -405,7 +416,7 @@ laenge_einfach;${laenge.replace('.', ',')};m
 querschnitt;${querschnitt.replace('.', ',')};mm2
 spannungsfall;${ergebnis ? de(ergebnis.dropV, 2) : ''};V
 spannungsfall_prozent;${ergebnis ? de(ergebnis.dropPercent, 2) : ''};%
-empfehlung;${ergebnis && !ergebnis.beyondModeledRange ? de(ergebnis.recommendedCrossSectionMm2, 1) : ''};mm2
+empfehlung;${ergebnis && ergebnis.recommendedCrossSectionMm2 !== null ? de(ergebnis.recommendedCrossSectionMm2, 1) : ''};mm2
 quelle;lib/cableSizing.ts;;`}
               </pre>
             ) : null}
@@ -567,7 +578,7 @@ quelle;lib/cableSizing.ts;;`}
               <span className="d2-caption">
                 {(() => {
                   const r = voltageDropFor(8, 4, 2.5);
-                  return `${de(r.dropV, 2)} V · ${de(r.dropPercent, 2)} % — Empfehlung ${de(r.recommendedCrossSectionMm2, 1)} mm²`;
+                  return `${de(r.dropV, 2)} V · ${de(r.dropPercent, 2)} % — Empfehlung ${empfehlungText(r)}`;
                 })()}
               </span>
             </div>

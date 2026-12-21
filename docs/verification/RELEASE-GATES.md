@@ -25,57 +25,58 @@
 
 Ein Pull Request darf nur gemergt werden, wenn **alle** folgenden Gates grün sind:
 
-| #    | Gate                                   | Befehl / Ort                                                                                                                                         | Blockiert Merge |
-| ---- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| M-1  | Build                                  | `npm run build` (Next.js Static Export)                                                                                                              | Ja              |
-| M-2  | Type Safety                            | `npm run typecheck` + `npm run typecheck:tests`                                                                                                      | Ja              |
-| M-3  | Lint                                   | `npm run lint` (ESLint)                                                                                                                              | Ja              |
-| M-4  | Format                                 | `npm run format:check` (Prettier)                                                                                                                    | Ja              |
-| M-5  | Unit- & Integrationstests mit Coverage | `npm run test:coverage` (vitest; Coverage-Gate `lib/**`: Zeilen 90 %, Branches 85 %, Funktionen 90 %, Statements 95 %)                               | Ja              |
-| M-6  | Architekturtests                       | `npx vitest run scripts/architecture/libBoundary.test.ts` (Rule A); `npx vitest run scripts/routing/architecture.test.ts` (Regeln E, G, H, I, J)     | Ja              |
-| M-7  | Routing-Invarianten & Audit            | `npm run routing:audit` (I1–I3 = 0, Ratchet, Determinismus); `npx vitest run lib/routing/invariants.test.ts scripts/routing/finalValidation.test.ts` | Ja              |
-| M-8  | Elektrik (Golden Master, Property)     | `npm run test:goldenmaster`; `npx vitest run lib/vde-properties.test.ts` (G1–G7)                                                                     | Ja              |
-| M-9  | Routing-Regression                     | `npm run test:regression` (15 Szenarien; I1=I2=I3=0 je Szenario, byte-identisch)                                                                     | Ja              |
-| M-10 | Komponenten- & Datenvalidierung        | `npx vitest run lib/nodeSchema.test.ts lib/edgeSchema.test.ts components/registry/componentRegistry.test.tsx components/nodes/types.test.ts`         | Ja              |
-| M-11 | Warnsystem                             | `npx vitest run components/edges/CableEdge.test.tsx components/edges/utils/voltageDrop.test.ts` (collectEdgeErrors); `useLiveValidation.test.ts`     | Ja              |
-| M-12 | Persistenz & Migration                 | `npx vitest run store/slices/persistence.test.ts store/storage.test.ts`                                                                              | Ja              |
-| M-13 | Security                               | Keine Secrets im Repo (`.env.example`, Review); Lockfile-Gate `npm run ci:verify-lockfile-gate`                                                      | Ja              |
-| M-14 | Accessibility                          | `npx playwright test tests/e2e/a11y.spec.ts` (axe: critical/serious = Fail)                                                                          | Ja              |
-| M-15 | E2E (blockierende Specs)               | `npm run e2e` gegen `./out` (alle außer dem meldenden Pixel-Job)                                                                                     | Ja              |
+| #    | Gate                                      | Befehl / Ort                                                                                                                                                        | Blockiert Merge |
+| ---- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| M-1  | Build                                     | `npm run build` (Next.js Static Export)                                                                                                                             | Ja              |
+| M-2  | Type Safety                               | `npm run typecheck` + `npm run typecheck:tests`                                                                                                                     | Ja              |
+| M-3  | Lint                                      | `npm run lint` (ESLint)                                                                                                                                             | Ja              |
+| M-4  | Format                                    | `npm run format:check` (Prettier)                                                                                                                                   | Ja              |
+| M-5  | Unit- & Integrationstests mit Coverage    | `npm run test:coverage` (vitest; Coverage-Gate `lib/**`: Zeilen 90 %, Branches 85 %, Funktionen 90 %, Statements 95 %)                                              | Ja              |
+| M-6  | Architekturtests                          | `npx vitest run scripts/architecture/libBoundary.test.ts` (Rule A); `npx vitest run scripts/routing/architecture.test.ts` (Regeln E, G, H, I, J)                    | Ja              |
+| M-7  | Routing-Invarianten & Audit               | `npm run routing:audit` (I1–I3 = 0, Ratchet, Determinismus); `npx vitest run lib/routing/invariants.test.ts scripts/routing/finalValidation.test.ts`                | Ja              |
+| M-8  | Elektrik (Golden Master, Property)        | `npm run test:goldenmaster`; `npx vitest run lib/vde-properties.test.ts` (G1–G7)                                                                                    | Ja              |
+| M-9  | Routing-Regression                        | `npm run test:regression` (15 Szenarien; I1=I2=I3=0 je Szenario, byte-identisch)                                                                                    | Ja              |
+| M-10 | Komponenten- & Datenvalidierung           | `npx vitest run lib/nodeSchema.test.ts lib/edgeSchema.test.ts components/registry/componentRegistry.test.tsx components/nodes/types.test.ts`                        | Ja              |
+| M-11 | Warnsystem                                | `npx vitest run components/edges/CableEdge.test.tsx components/edges/utils/voltageDrop.test.ts` (collectEdgeErrors); `useLiveValidation.test.ts`                    | Ja              |
+| M-12 | Persistenz & Migration                    | `npx vitest run store/slices/persistence.test.ts store/storage.test.ts`                                                                                             | Ja              |
+| M-13 | Security                                  | Keine Secrets im Repo (`.env.example`, Review); Lockfile-Gate `npm run ci:verify-lockfile-gate`                                                                     | Ja              |
+| M-14 | Accessibility                             | `npx playwright test tests/e2e/a11y.spec.ts` (axe: critical/serious = Fail)                                                                                         | Ja              |
+| M-15 | E2E (blockierende Specs)                  | `npm run e2e` gegen `./out` (alle außer dem meldenden Pixel-Job)                                                                                                    | Ja              |
+| M-16 | Requirements-Matrix & Klasse-S-Regression | `scripts/ci/verify-requirements-matrix.mjs`; PR-Baseline verhindert Entfernen/Herabstufen bestehender Klasse-S-Anforderungen und neue/verschlechterte offene Status | Ja              |
 
-**Merge erst nach M-1 bis M-15.** Required Status Checks in der Branch Protection (`.github/workflows/quality.yml` → `ci.yml`).
+**Merge erst nach M-1 bis M-16.** M-16 ist ein Regression-Gate; es ersetzt weder die fachliche Bewertung offener Bestandsrisiken noch die separate Release-Freigabe. Required Status Checks in der Branch Protection (`.github/workflows/quality.yml` → `ci.yml`).
 
 ---
 
 ## 2.1 Mapping Merge-Gates (M-x, PR #604) ↔ Verifikations-Gates (G-x, PR #605)
 
-Die beiden Gate-Systeme sind abgestimmt. PR #605 bringt konzeptionell G1, G3, G5, G7 mit;
-G2, G4, G6 sind explizit offen und werden mit der #605-Remediation nachgeliefert.
+Die folgende Tabelle ist gegen den aktuell ausgeführten Workflow `.github/workflows/quality.yml` abgeglichen. Historische PR-Nummern und frühere Statusangaben sind kein Maßstab für den heutigen Gate-Stand.
 
-| M-Gate (#604)                             | G-Gate (#605)         | Status    | Anmerkung                                                            |
-| ----------------------------------------- | --------------------- | --------- | -------------------------------------------------------------------- |
-| M-1 Build                                 | —                     | umgesetzt | `npm run build` in quality.yml                                       |
-| M-2 Type Safety                           | —                     | umgesetzt | `typecheck` + `typecheck:tests` in quality.yml                       |
-| M-3 Lint                                  | —                     | umgesetzt | `npm run lint` in quality.yml                                        |
-| M-4 Format                                | —                     | umgesetzt | `npm run format:check` in quality.yml                                |
-| M-5 Unit + Integration Tests mit Coverage | —                     | umgesetzt | `npm run test:coverage` in quality.yml                               |
-| M-6 Architekturtests                      | —                     | umgesetzt | `libBoundary.test.ts`, `routing/architecture.test.ts` in quality.yml |
-| M-7 Routing-Invarianten & Audit           | —                     | umgesetzt | `routing:audit`, `invariants.test.ts` in quality.yml                 |
-| M-8 Elektrik (Golden Master, Property)    | —                     | umgesetzt | `test:goldenmaster`, `vde-properties.test.ts` in quality.yml         |
-| M-9 Routing-Regression                    | —                     | umgesetzt | `test:regression` in quality.yml                                     |
-| M-10 Komponenten & Datenvalidierung       | —                     | umgesetzt | vitest Run für Schema/Registry/Nodes in quality.yml                  |
-| M-11 Warnsystem                           | —                     | umgesetzt | `CableEdge.test.tsx`, `useLiveValidation.test.ts` in quality.yml     |
-| M-12 Persistenz & Migration               | —                     | umgesetzt | `persistence.test.ts`, `storage.test.ts` in quality.yml              |
-| M-13 Security                             | —                     | umgesetzt | `ci:verify-lockfile-gate` in quality.yml                             |
-| M-14 Accessibility                        | G1                    | umgesetzt | `a11y.spec.ts` in quality.yml; G1 (PR #605) konzeptionell abgestimmt |
-| M-15 E2E (blockierende Specs)             | G3                    | umgesetzt | `e2e` Job; G3 (PR #605) konzeptionell abgestimmt                     |
-| —                                         | G2                    | offen     | Mit PR #605-Remediation geplant                                      |
-| —                                         | G4 (Mutation Testing) | offen     | ADR 0039 erstellt; eigener PR nach #605                              |
-| —                                         | G5                    | —         | Mit PR #605 konzeptionell abgestimmt                                 |
-| —                                         | G6                    | offen     | Mit PR #605-Remediation geplant                                      |
-| —                                         | G7                    | —         | Mit PR #605 konzeptionell abgestimmt                                 |
+| M-Gate (#604)                             | G-Gate (#605)         | Status    | Anmerkung                                                                                         |
+| ----------------------------------------- | --------------------- | --------- | ------------------------------------------------------------------------------------------------- |
+| M-1 Build                                 | —                     | umgesetzt | `npm run build` in quality.yml                                                                    |
+| M-2 Type Safety                           | —                     | umgesetzt | `typecheck` + `typecheck:tests` in quality.yml                                                    |
+| M-3 Lint                                  | —                     | umgesetzt | `npm run lint` in quality.yml                                                                     |
+| M-4 Format                                | —                     | umgesetzt | `npm run format:check` in quality.yml                                                             |
+| M-5 Unit + Integration Tests mit Coverage | —                     | umgesetzt | `npm run test:coverage` in quality.yml                                                            |
+| M-6 Architekturtests                      | —                     | umgesetzt | `libBoundary.test.ts`, `routing/architecture.test.ts` in quality.yml                              |
+| M-7 Routing-Invarianten & Audit           | —                     | umgesetzt | `routing:audit`, `invariants.test.ts` in quality.yml                                              |
+| M-8 Elektrik (Golden Master, Property)    | —                     | umgesetzt | `test:goldenmaster`, `vde-properties.test.ts` in quality.yml                                      |
+| M-9 Routing-Regression                    | —                     | umgesetzt | `test:regression` in quality.yml                                                                  |
+| M-10 Komponenten & Datenvalidierung       | —                     | umgesetzt | vitest Run für Schema/Registry/Nodes in quality.yml                                               |
+| M-11 Warnsystem                           | —                     | umgesetzt | `CableEdge.test.tsx`, `useLiveValidation.test.ts` in quality.yml                                  |
+| M-12 Persistenz & Migration               | —                     | umgesetzt | `persistence.test.ts`, `storage.test.ts` in quality.yml                                           |
+| M-13 Security                             | —                     | umgesetzt | `ci:verify-lockfile-gate` in quality.yml                                                          |
+| M-14 Accessibility                        | G1                    | umgesetzt | `a11y.spec.ts` in quality.yml; G1 (PR #605) konzeptionell abgestimmt                              |
+| M-15 E2E (blockierende Specs)             | G3                    | umgesetzt | `e2e` Job in quality.yml                                                                          |
+| M-16 Requirements-Matrix                  | —                     | umgesetzt | Matrix-Traceability plus PR-Baseline-Regression für Klasse-S-Status                               |
+| —                                         | G2                    | umgesetzt | `lib/vde-properties.test.ts` läuft im Quality Gate (Monotonie der Sicherungsauswahl)              |
+| —                                         | G4 (Mutation Testing) | teilweise | `test:gates` prüft sechs handverlesene kritische Mutanten; kein vollständiger Mutation-Score-Lauf |
+| —                                         | G5                    | umgesetzt | `lib/vde-properties.test.ts` (Idempotenz) und Golden-Master-Doppellauf                            |
+| —                                         | G6                    | umgesetzt | `test:gates` (`silent-pass-gate.test.ts`): kein stilles `UNVERIFIABLE → PASS`                     |
+| —                                         | G7                    | umgesetzt | `lib/vde-properties.test.ts` im Quality Gate                                                      |
 
-**Hinweis:** G2, G4, G6 werden nicht in `quality.yml` implementiert, solange PR #605 sie nicht konzeptionell abgeschlossen hat. Nach Merge von #605 folgen sie als eigener PR.
+G4 ist bewusst nur teilweise umgesetzt: Der Workflow beweist ausgewählte sicherheitskritische Mutanten, aber keinen allgemeinen Mutation-Score. Ein vollständiger Mutationstest-Lauf bleibt ein separates, noch nicht blockierendes Vorhaben.
 
 ---
 

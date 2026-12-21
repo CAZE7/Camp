@@ -22,6 +22,7 @@ vi.doMock('pg', () => {
     this.connect = vi.fn();
     this.end = vi.fn();
     this.query = vi.fn();
+    this.on = vi.fn();
   });
   return {
     Pool,
@@ -62,5 +63,23 @@ describe('db utility', () => {
 
     expect(Pool).toHaveBeenCalledWith({});
     expect(db).toBeDefined();
+  });
+
+  it('registriert einen error-Handler am Pool (idle-Client-Fehler crashen den Prozess nicht)', async () => {
+    delete process.env.DATABASE_URL;
+
+    const db = (await import('./db')).default as unknown as { on: ReturnType<typeof vi.fn> };
+
+    expect(db.on).toHaveBeenCalledWith('error', expect.any(Function));
+
+    const errorHandler = db.on.mock.calls.find((call) => call[0] === 'error')?.[1] as (error: Error) => void;
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(() =>
+      errorHandler(new Error('terminating connection due to administrator command'))
+    ).not.toThrow();
+    expect(consoleSpy).toHaveBeenCalledTimes(1);
+
+    consoleSpy.mockRestore();
   });
 });

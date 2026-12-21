@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { BUDGETS, pruefeBudgets, type LighthouseBericht } from './lighthouseGate';
+import { BUDGETS, MESSLAEUFE, medianeWerte, pruefeBudgets, type LighthouseBericht } from './lighthouseGate';
 
 /**
  * M11-5 ohne Browser prüfen: Die Budgetlogik muss einen Verstoß melden, statt
@@ -132,5 +132,66 @@ describe('M11-5 — Startseite hält die Performance-Zusage', () => {
       },
     };
     expect(pruefeBudgets(gemessen, start)).toEqual([]);
+  });
+});
+
+/**
+ * Median über die Messläufe (Review-Befund: Shared-Runner-Streuung erzeugte
+ * Ausreißer wie LCP 2858 ms bei stabilem HTML — die Schwelle bleibt dabei
+ * unangetastet, bewertet wird der Median der Läufe).
+ */
+const messung = (perf: number, lcp: number): LighthouseBericht => ({
+  categories: { ...gruen.categories, performance: { score: perf } },
+  audits: { ...gruen.audits, 'largest-contentful-paint': { numericValue: lcp } },
+});
+
+describe('medianeWerte', () => {
+  it('bildet je Metrik den Median über die drei Läufe', () => {
+    // Echte CI-Werte vom18.12.: Perf 95 mit LCP-Spike, Perf 82/75 normal.
+    const median = medianeWerte([messung(0.75, 1514), messung(0.95, 2858), messung(0.82, 1515)]);
+    expect(Math.round(median.categories.performance!.score! * 100)).toBe(82);
+    expect(median.audits['largest-contentful-paint']!.numericValue).toBe(1515);
+    expect(MESSLAEUFE).toBe(3);
+  });
+
+  it('lässt einen Ausreißer das Budgetergebnis nicht bestimmen', () => {
+    const ausreisser = messung(0.75, 3600);
+    expect(pruefeBudgets(medianeWerte([gruen, ausreisser, gruen]), VERGLEICH)).toEqual([]);
+  });
+
+  it('ergibt bei einem Lauf exakt dessen Werte', () => {
+    const median = medianeWerte([messung(0.97, 1400)]);
+    expect(Math.round(median.categories.performance!.score! * 100)).toBe(97);
+    expect(median.audits['largest-contentful-paint']!.numericValue).toBe(1400);
+    expect(median.audits['cumulative-layout-shift']!.numericValue).toBe(
+      gruen.audits['cumulative-layout-shift']!.numericValue
+    );
+  });
+
+  it('rechnet bei gerader Anzahl den Mittelwert beider Mittelwerte', () => {
+    const median = medianeWerte([messung(0.8, 1000), messung(0.9, 2000)]);
+    expect(median.categories.performance!.score!).toBeCloseTo(0.85);
+    expect(median.audits['largest-contentful-paint']!.numericValue).toBe(1500);
+  });
+
+  it('zieht ein nur teilweise gemessenes Audit nur über die vorliegenden Werte', () => {
+    const ohneCls = (perf: number): LighthouseBericht => ({
+      categories: { ...gruen.categories, performance: { score: perf } },
+      audits: { 'largest-contentful-paint': { numericValue: 1500 } },
+    });
+    const median = medianeWerte([gruen, ohneCls(0.99), ohneCls(0.99)]);
+    // CLS liegt nur in einem Lauf vor → dieser Wert wird übernommen, nicht verworfen.
+    expect(median.audits['cumulative-layout-shift']!.numericValue).toBe(
+      gruen.audits['cumulative-layout-shift']!.numericValue
+    );
+    // Fehlt CLS in ALLEN Läufen, bleibt die Metrik absent und wird zum Verstoß.
+    const meldungen = pruefeBudgets(medianeWerte([ohneCls(0.99), ohneCls(0.99)]), VERGLEICH);
+    expect(meldungen.filter((m) => m.startsWith('CLS'))).toHaveLength(1);
+    expect(meldungen.filter((m) => m.startsWith('LCP'))).toHaveLength(0);
+  });
+
+  it('eine leere Läufliste wertet fail-closed zu Verstößen aus', () => {
+    const meldungen = pruefeBudgets(medianeWerte([]), VERGLEICH);
+    expect(meldungen).toHaveLength(6); //4 Kategorien + LCP + CLS
   });
 });

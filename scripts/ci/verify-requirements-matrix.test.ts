@@ -4,11 +4,17 @@ import { verifyMatrix } from './verify-requirements-matrix.mjs';
 const FIXTURES_DIR = 'scripts/ci/__fixtures__';
 type VerifyResult = { errors: string[]; warnings: string[]; classSCount: number; totalCount: number };
 
-function checkMatrix(matrix: string, safetyCase?: string, riskRegister?: string): VerifyResult {
+function checkMatrix(
+  matrix: string,
+  safetyCase?: string,
+  riskRegister?: string,
+  baselineMatrix?: string
+): VerifyResult {
   return verifyMatrix(
     matrix,
     safetyCase ?? `${FIXTURES_DIR}/safety-case-valid.md`,
-    riskRegister ?? `${FIXTURES_DIR}/risk-register-valid.md`
+    riskRegister ?? `${FIXTURES_DIR}/risk-register-valid.md`,
+    baselineMatrix ?? null
   ) as VerifyResult;
 }
 
@@ -76,6 +82,63 @@ describe('verify-requirements-matrix.mjs', () => {
     const result = checkMatrix(`${FIXTURES_DIR}/matrix-duplicate-id.md`);
     expect(result.errors.length).toBeGreaterThan(0);
     expect(result.errors.some((e) => e.includes('Doppelte Requirement-ID'))).toBe(true);
+  });
+
+  it('blockiert einen neuen oder verschlechterten offenen Klasse-S-Status gegenüber der PR-Baseline', () => {
+    const result = checkMatrix(
+      `${FIXTURES_DIR}/matrix-status-regression.md`,
+      undefined,
+      undefined,
+      `${FIXTURES_DIR}/matrix-valid.md`
+    );
+    expect(
+      result.errors.some((e) => e.includes('Klasse-S-Status wurde neu eingeführt oder verschlechtert'))
+    ).toBe(true);
+  });
+
+  it('blockiert das Entfernen einer Klasse-S-Anforderung aus der PR-Baseline', () => {
+    const result = checkMatrix(
+      `${FIXTURES_DIR}/matrix-baseline-deleted.md`,
+      undefined,
+      undefined,
+      `${FIXTURES_DIR}/matrix-valid.md`
+    );
+    expect(
+      result.errors.some((error) => error.includes('Klasse-S-Anforderung aus der PR-Baseline fehlt'))
+    ).toBe(true);
+    expect(result.errors.some((error) => error.includes('CAMP-REQ-100'))).toBe(true);
+  });
+
+  it('blockiert die Umklassifizierung einer bestehenden Klasse-S-Anforderung', () => {
+    const result = checkMatrix(
+      `${FIXTURES_DIR}/matrix-baseline-demoted.md`,
+      undefined,
+      undefined,
+      `${FIXTURES_DIR}/matrix-valid.md`
+    );
+    expect(
+      result.errors.some((error) =>
+        error.includes('Klasse-S-Anforderung wurde in der aktuellen Matrix herabgestuft')
+      )
+    ).toBe(true);
+    expect(result.errors.some((error) => error.includes('CAMP-REQ-100'))).toBe(true);
+  });
+
+  it('akzeptiert einen unveränderten Baseline-Status und eine Verbesserung', () => {
+    const unchanged = checkMatrix(
+      `${FIXTURES_DIR}/matrix-valid.md`,
+      undefined,
+      undefined,
+      `${FIXTURES_DIR}/matrix-valid.md`
+    );
+    const improved = checkMatrix(
+      `${FIXTURES_DIR}/matrix-valid.md`,
+      undefined,
+      undefined,
+      `${FIXTURES_DIR}/matrix-status-regression.md`
+    );
+    expect(unchanged.errors).toEqual([]);
+    expect(improved.errors).toEqual([]);
   });
 
   it('Teilweise-Offene Klasse-S-Anforderung ohne Claim wird als Fehler erkannt (nicht kaschiert)', () => {

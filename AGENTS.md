@@ -104,7 +104,9 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
 ## 9. Offene Arbeit
 
 - [ ] **R-1** Dependabot-Triage (laufend): Majors einzeln prüfen, nie blind mergen.
-- [ ] **R-3 (Rest)** Gemergte Branches löschen (`docs/merged-branch-candidates.txt`);
+- [ ] **R-3 (Rest)** Gemergte Branches löschen — das Skript verifiziert den
+      Merge-Zustand bei jedem Lauf neu gegen `origin/<Default-Branch>`
+      (`./scripts/maintenance/cleanup-merged-branches.sh --execute`);
       `main` ist bereits Default-Branch.
 - [ ] **M11-5 (Rest)** Bundle-Budget (ADR); React Compiler evaluieren (ADR).
       Lighthouse ≥ 90 ist erfüllt: Budgets auf allen drei Routen ≥ 90,

@@ -75,7 +75,7 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
           'DIN VDE 0100-430 — Schutz bei Überstrom, Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit.',
           'DIN VDE 0100-520 — Auswahl und Errichtung elektrischer Betriebsmittel, Spannungsfall.',
           'DIN VDE 0100-721 — Elektrische Anlagen in Caravans und Motorcaravans.',
-          'ISO 13297:2020 § 8.1 — Schutzorgan am Quellpunkt (200 mm) bei Small Craft; für Caravans eine Praxisempfehlung.',
+          'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.',
           'IEC 60364-5-54 (Schutzleiter), IEC 60898-1 (Leitungsschutzschalter), IEC 60364-4-41 (Abschaltbedingung) — die 230-V-Prüfungen.',
           'NEC 690.8 / 690.9 — Ableitung des Sicherungsfaktors im Solarkreis (1,5625 × Isc).',
         ],

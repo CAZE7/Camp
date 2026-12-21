@@ -231,7 +231,11 @@ begründet neu geschrieben (`--update-snapshots`), niemals stillschweigend.
 
 ```bash
 npm ci                      # niemals npm install im CI-Kontext
-npm run dev                 # Dev-Server auf 0.0.0.0:3000
+npm run dev                 # Dev-Server nur auf 127.0.0.1:3000 (Loopback)
+npm run dev:preview         # exponiert auf 0.0.0.0 für Sandbox/Preview; setzt
+                            # DEV_SERVER_EXPOSED=1 — die Chat-Route verlangt
+                            # dann ohne CHAT_SHARED_SECRET dasselbe Fail-Closed
+                            # wie in Production
 npm run typecheck           # tsc --noEmit (Produktionscode)
 npm run typecheck:tests     # tsc --noEmit inklusive aller Testdateien
 npm test                    # Vitest einmalig
@@ -351,6 +355,13 @@ Routing-Qualität) stehen dort nur noch als ID-Liste — die Details sind im
 Git-Log. `agent.md` wird von Code-Kommentaren und ADRs namentlich zitiert
 („agent.md Erlass R-1“) und bleibt deshalb als eigenständige Datei bestehen.
 Der Einstieg für Agents ist immer `AGENTS.md`.
+
+## Sicherheit
+
+Schwachstellen werden privat gemeldet — Ablauf, Umfang und die bestehenden
+Härtungen stehen in [SECURITY.md](SECURITY.md). Die ausgelieferte Anwendung ist
+statisch (ADR 0001): Schaltpläne bleiben im `localStorage` des Browsers, es gibt
+kein Konto und keinen Server-datenbestand.
 
 ## Lizenz
 

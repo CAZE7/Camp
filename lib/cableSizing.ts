@@ -120,6 +120,9 @@ function requirePositive(value: number, name: string): void {
  *   (NaN, unendlich oder negativ — `lib/units.ts` prüft die Einheiten).
  */
 export function sizeCable(currentA: number, lengthM: number): CableSizing {
+  requirePositive(currentA, 'Strom');
+  requirePositive(lengthM, 'Länge');
+
   const current = amps(currentA);
   const length = meters(lengthM);
   const allowedDrop = volts(DC_ALLOWED_VOLTAGE_DROP_V);
@@ -178,8 +181,12 @@ export type VoltageDropResult = {
   dropPercent: number;
   /** Einordnung gegen 1 / 3 / 4 % des Modells (`lib/electrical.ts`). */
   verdict: VoltageDropVerdict;
-  /** Querschnitt, den die 3-%-Grenze für Strom und Länge fordert (Normgröße). */
-  recommendedCrossSectionMm2: number;
+  /**
+   * Querschnitt, den die 3-%-Grenze für Strom und Länge fordert (Normgröße).
+   * `null`, wenn keine geprüfte Normgröße mehr ausreicht — insbesondere darf
+   * dann nicht die größte Tabellenstufe als scheinbar gültige Empfehlung dienen.
+   */
+  recommendedCrossSectionMm2: number | null;
   /**
    * true = mit dem gewählten Querschnitt wird die 3-%-Planungsgrenze
    * überschritten. Mehr als 3 % ist ein Verstoß; Werte über
@@ -189,6 +196,10 @@ export type VoltageDropResult = {
   exceedsPlanLimit: boolean;
   /** true = der Strom liegt oberhalb der Belastbarkeitstabelle; keine Querschnittsempfehlung. */
   beyondModeledRange: boolean;
+  /** true = die Normreihe oder die Belastbarkeitstabelle endet vor einer gültigen Empfehlung. */
+  exceedsStandardRange: boolean;
+  /** true = bereits der Spannungsfall fordert mehr als die größte Normgröße. */
+  voltageDropRequiresBeyondStandard: boolean;
   /** Größter Strom, den die Tabelle im Design noch trägt (A). */
   maximumModeledCurrentA: number;
 };
@@ -237,9 +248,11 @@ export function voltageDropFor(
     dropV: drop,
     dropPercent: percent,
     verdict,
-    recommendedCrossSectionMm2: sizing.crossSectionMm2,
+    recommendedCrossSectionMm2: sizing.exceedsStandardRange ? null : sizing.crossSectionMm2,
     exceedsPlanLimit: percent > VOLTAGE_DROP_PCT_PLAN_LIMIT,
     beyondModeledRange: sizing.beyondModeledRange,
+    exceedsStandardRange: sizing.exceedsStandardRange,
+    voltageDropRequiresBeyondStandard: sizing.voltageDropRequiresBeyondStandard,
     maximumModeledCurrentA: sizing.maximumModeledCurrentA,
   };
 }

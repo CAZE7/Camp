@@ -163,7 +163,11 @@ Hotfix-Branch erstellen, PR öffnen, Quality Gate durchlaufen lassen, mergen.
 1. **Automatische Branch-Löschung aktivieren**:
    _Settings → General → Pull Requests → Automatically delete head branches_ aktivieren.
 2. **Stapellöschung verifiziert gemergter Branches**:
-   Bereinigungsskript für die in `docs/merged-branch-candidates.txt` erfassten Branches ausführen:
+   Das Skript verifiziert bei **jedem Lauf neu**, welche Remote-Branches in den
+   Default-Branch gemergt sind (Default-Branch via `git ls-remote --symref`,
+   Kandidaten via `--merged` nach `git fetch --prune`). Es gibt bewusst keine
+   statische Kandidatenliste mehr — eine Liste veraltet zwischen zwei Läufen.
+   Fehlgeschlagene Stapel werden gemeldet und ergeben Exit-Code 1:
    ```bash
    ./scripts/maintenance/cleanup-merged-branches.sh --dry-run
    ./scripts/maintenance/cleanup-merged-branches.sh --execute
