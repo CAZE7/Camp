@@ -198,7 +198,7 @@ export const isLeadChemistry = (node: ChemistryCarrier): boolean =>
 /** Normalisierter Chemie-Schlüssel ('' wenn fehlend/unbekannt). */
 export const chemistryKeyOf = (node: ChemistryCarrier): string => {
   const raw = safeText(node.data?.chemistry).trim().toLowerCase();
-  if (raw === 'lifepo4' || raw === 'li-feapo4' || raw === 'lfp') return 'lifepo4';
+  if (raw === 'lifepo4' || raw === 'li-fepo4' || raw === 'lfp') return 'lifepo4';
   if (raw === 'li-ion' || raw === 'liion' || raw === 'lion') return 'liion';
   if (raw === 'agm') return 'agm';
   if (raw === 'gel') return 'gel';

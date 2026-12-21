@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { BATTERY_CHEMISTRIES, DEFAULT_CHARGE_WINDOW_HOURS, sizeBattery } from './batterySizing';
-import { PEUKERT_EXPONENT } from './peukert';
+import { PEUKERT_EXPONENT, usableCapacityWithPeukertAh } from './peukert';
 import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
 
 /**
@@ -42,12 +42,25 @@ describe('sizeBattery', () => {
   });
 
   it('mindert die nutzbare Kapazität über den Peukert-Faktor', () => {
-    // 40 A aus 50 Ah: k = (2,5/40)^0,05 = 0,87055 → 50 Ah · 0,9 · 0,87055 = 39,17 Ah
+    // 40 A: Bei 50 Ah wären nur 39,17 Ah nutzbar (< 41,67 Ah Bedarf) — die
+    // Empfehlung wächst daher, bis die nutzbare Kapazität den Bedarf deckt.
     const result = sizeBattery({ ...base, referenceCurrentA: 40 });
 
     expect(result.peukertExponent).toBe(PEUKERT_EXPONENT.LiFePO4);
-    expect(result.peukertFactor).toBeCloseTo(0.87055, 4);
-    expect(result.usableAhOfRecommendation).toBeCloseTo(50 * 0.9 * result.peukertFactor, 6);
+    expect(result.recommendedNominalAh).toBeGreaterThan(50);
+    expect(result.usableAhOfRecommendation).toBeCloseTo(
+      result.recommendedNominalAh * 0.9 * result.peukertFactor,
+      6
+    );
+    expect(result.sufficient).toBe(true);
+    // Die Stufe darunter reicht nicht → die Empfehlung ist die kleinste ausreichende Baugröße.
+    const below = usableCapacityWithPeukertAh(
+      result.recommendedNominalAh - 5,
+      0.9,
+      40,
+      PEUKERT_EXPONENT.LiFePO4
+    );
+    expect(below * 12).toBeLessThan(500);
   });
 
   it('leitet den Ladestrom aus Tagesbedarf, Ladefenster und Ladezeit-Aufschlag ab', () => {
@@ -65,11 +78,22 @@ describe('sizeBattery', () => {
     }
   });
 
-  it('meldet Unterdeckung, wenn der Tagesbedarf die Empfehlung übersteigt', () => {
-    // Sehr hoher Dauerstrom: Peukert drückt die nutzbare Kapazität unter den Bedarf.
+  it('erhöht die Empfehlung, bis der Peukert-Effekt bei hohem Strom ausgeglichen ist', () => {
+    // Bedarf 2000 Wh = 166,7 Ah nutzbar. Bei 200 A drückt Peukert die Kapazität
+    // stark — die Empfehlung muss daher deutlich über dem Nennbedarf (≈ 185 Ah) liegen.
     const result = sizeBattery({ ...base, dailyEnergyWh: 2000, referenceCurrentA: 200 });
 
-    expect(result.sufficient).toBe(false);
+    expect(result.sufficient).toBe(true);
+    expect(result.recommendedNominalAh).toBeGreaterThan(result.requiredNominalAh);
+    expect(result.usableAhOfRecommendation * 12).toBeGreaterThanOrEqual(2000 - 1e-6);
+  });
+
+  it('findet auch für sehr lange Autonomie eine ausreichende Baugröße', () => {
+    // 1000 Tage · 500 Wh = 500 kWh → rund 46 kAh: die Suche terminiert und deckt den Bedarf.
+    const result = sizeBattery({ ...base, dailyEnergyWh: 500, autonomyDays: 1000, referenceCurrentA: 200 });
+
+    expect(result.sufficient).toBe(true);
+    expect(result.recommendedNominalAh).toBeGreaterThan(40_000);
   });
 
   it('prüft die Autonomiezeit, nicht nur einen Tag (Regression)', () => {
@@ -83,8 +107,11 @@ describe('sizeBattery', () => {
       referenceCurrentA: 100,
     });
 
-    expect(result.recommendedNominalAh).toBe(1000);
-    expect(result.sufficient).toBe(false);
+    // Die Empfehlung ist jetzt die kleinste Baugröße, deren NUTZBARE Kapazität
+    // die 6000 Wh über 3 Tage deckt — nicht mehr die Nennkapazität ohne Peukert.
+    expect(result.sufficient).toBe(true);
+    expect(result.usableAhOfRecommendation * 12).toBeGreaterThanOrEqual(6000 - 1e-6);
+    expect(result.recommendedNominalAh).toBeGreaterThan(1000);
   });
 
   it('wirft bei ungültigen Eingaben, statt zu schätzen (Rule M)', () => {

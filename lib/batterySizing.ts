@@ -16,7 +16,7 @@
  * hat, gehört nicht in ein Ergebnis.
  */
 
-import { peukertCapacityFactor, peukertExponentOf } from './peukert';
+import { peukertCapacityFactor, peukertExponentOf, usableCapacityWithPeukertAh } from './peukert';
 import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
 
 /** Chemien, die das Modell kennt (Deckungsgleichheit prüft `batterySizing.test.ts`). */
@@ -56,7 +56,11 @@ export type BatterySizingResult = {
   requiredNominalAh: number;
   /** Nennkapazität inklusive Reservezuschlag (Ah). */
   requiredNominalWithReserveAh: number;
-  /** Empfohlene Nennkapazität als übliche Baugröße in 5-Ah-Stufen (Ah). */
+  /**
+   * Empfohlene Nennkapazität als übliche Baugröße in 5-Ah-Stufen (Ah). Schon
+   * inklusive Peukert: die kleinste Stufe, deren NUTZBARE Kapazität den Bedarf
+   * über die Autonomiezeit deckt.
+   */
   recommendedNominalAh: number;
   /** Peukert-Faktor der chemiespezifischen Kennlinie (≤ 1). */
   peukertFactor: number;
@@ -124,7 +128,6 @@ export function sizeBattery(input: BatterySizingInput): BatterySizingResult {
   const requiredUsableWh = dailyEnergyWh * autonomyDays;
   const requiredNominalAh = requiredUsableWh / (systemVoltageV * dodFraction);
   const requiredNominalWithReserveAh = requiredNominalAh * (1 + reservePercent / 100);
-  const recommendedNominalAh = Math.ceil(requiredNominalWithReserveAh / CAPACITY_STEP_AH) * CAPACITY_STEP_AH;
 
   // Laststrom: ausdrücklich übergebener Dauerstrom schlägt die Tagesmittlung
   // (Bedarf/24 h). Beides ist Modell, nicht Messung — sichtbar in `limits`.
@@ -134,8 +137,21 @@ export function sizeBattery(input: BatterySizingInput): BatterySizingResult {
       : dailyEnergyWh / systemVoltageV / 24;
 
   const peukertExponent = peukertExponentOf({ chemistry });
+  const usableAhFor = (nominalAh: number): number =>
+    usableCapacityWithPeukertAh(nominalAh, dodFraction, averageCurrentA, peukertExponent);
+
+  // Die Empfehlung muss den Peukert-Effekt berücksichtigen: Die Baugröße wird
+  // in 5-Ah-Stufen erhöht, bis die NUTZBARE Kapazität den Bedarf über die
+  // Autonomiezeit deckt. Die nutzbare Kapazität wächst mit der Nennkapazität
+  // (kleinerer Entladestrom je Ah) und mindestens linear mit dem DoD, die
+  // Schleife endet also in jedem Fall.
+  let recommendedNominalAh = Math.ceil(requiredNominalWithReserveAh / CAPACITY_STEP_AH) * CAPACITY_STEP_AH;
+  while (usableAhFor(recommendedNominalAh) * systemVoltageV + 1e-9 < requiredUsableWh) {
+    recommendedNominalAh += CAPACITY_STEP_AH;
+  }
+
   const peukertFactor = peukertCapacityFactor(recommendedNominalAh, averageCurrentA, peukertExponent);
-  const usableAhOfRecommendation = recommendedNominalAh * dodFraction * peukertFactor;
+  const usableAhOfRecommendation = usableAhFor(recommendedNominalAh);
 
   // Nachladen: Tagesbedarf / (U · Fenster) mit dem Ladezeit-Aufschlag des
   // Modells — dieselbe Größe, die `useDashboardMetrics` für die Ladezeit nutzt.
@@ -153,9 +169,8 @@ export function sizeBattery(input: BatterySizingInput): BatterySizingResult {
     referenceCurrentA: averageCurrentA,
     chargeCurrentA,
     chargeWindowHours,
-    // Der Peukert-Faktor reduziert die nutzbare Kapazität; geprüft wird der
-    // Bedarf über die GESAMTE Autonomiezeit, nicht nur ein Tag.
-    sufficient: usableAhOfRecommendation * systemVoltageV + 1e-9 >= dailyEnergyWh * autonomyDays,
+    // Geprüft wird der Bedarf über die GESAMTE Autonomiezeit, nicht nur ein Tag.
+    sufficient: usableAhOfRecommendation * systemVoltageV + 1e-9 >= requiredUsableWh,
   };
 }
 

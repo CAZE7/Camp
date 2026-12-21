@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { PX_PER_METER, meters } from '../units';
-import { DEFAULT_EDGE_LENGTH, MIN_PLANNING_LENGTH, planningLength, type PointOf } from './primitives';
+import {
+  DEFAULT_EDGE_LENGTH,
+  MIN_PLANNING_LENGTH,
+  chemistryKeyOf,
+  planningLength,
+  type PointOf,
+} from './primitives';
 
 /**
  * `planningLength` ist die eine Regel für „wie lang wird diese Leitung?"
@@ -60,5 +66,13 @@ describe('planningLength — die eine Längenregel', () => {
     // Dimensionierung (1 m), AC (2 m) und Anzeige (Route) ihren eigenen
     // begründeten Wert wählen können.
     expect(DEFAULT_EDGE_LENGTH).toBe(meters(1));
+  });
+});
+
+describe('chemistryKeyOf — Schreibweisen der Batteriechemie', () => {
+  it('erkennt LiFePO4 in gängigen Schreibweisen (inkl. „Li-FePO4“)', () => {
+    expect(chemistryKeyOf({ data: { chemistry: 'LiFePO4' } })).toBe('lifepo4');
+    expect(chemistryKeyOf({ data: { chemistry: 'Li-FePO4' } })).toBe('lifepo4');
+    expect(chemistryKeyOf({ data: { chemistry: 'LFP' } })).toBe('lifepo4');
   });
 });

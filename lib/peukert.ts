@@ -45,7 +45,7 @@ export function normalizeBatteryChemistry(raw: unknown): BatteryChemistryKey | n
   if (typeof raw !== 'string') return null;
   const value = raw.trim().toLowerCase();
   if (value === '') return null;
-  if (value === 'lifepo4' || value === 'li-feapo4' || value === 'lfp') return 'LiFePO4';
+  if (value === 'lifepo4' || value === 'li-fepo4' || value === 'lfp') return 'LiFePO4';
   // Li-Ion hat keine eigene DoD-Zeile; der dokumentierte Fallback ist LiFePO4.
   if (value === 'liion' || value === 'li-ion' || value === 'lion') return 'LiFePO4';
   if (value === 'agm') return 'AGM';

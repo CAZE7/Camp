@@ -57,6 +57,8 @@ describe('DOM-002-Nachpflege — Peukert-Faustmodell (lib/peukert.ts)', () => {
     expect(normalizeBatteryChemistry('lead-acid')).toBe('Blei');
     expect(normalizeBatteryChemistry('lifepo4')).toBe('LiFePO4');
     expect(normalizeBatteryChemistry('LFP')).toBe('LiFePO4');
+    // Schreibweise „Li-FePO4“ (lowercased 'li-fepo4') muss erkannt werden.
+    expect(normalizeBatteryChemistry('Li-FePO4')).toBe('LiFePO4');
     expect(normalizeBatteryChemistry('')).toBeNull();
     expect(normalizeBatteryChemistry(undefined)).toBeNull();
     expect(normalizeBatteryChemistry(42)).toBeNull();
