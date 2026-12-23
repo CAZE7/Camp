@@ -9,14 +9,14 @@
 
 ## 0. Prüfprotokoll und Grenzen
 
-| Punkt | Ergebnis |
-|---|---|
-| Branch | `arena/b5b9af88-camp` |
-| HEAD | `7c5408890c0bdcf11a5321835204d12a08cdd7e8` |
-| `origin/main` | identischer SHA (`git ls-remote origin refs/heads/main`) — geprüft ist exakt „main nach #619" |
-| Git-Status vor der Untersuchung | sauber (keine Änderungen, keine untracked Dateien) |
-| Git-Status nach der Untersuchung | sauber; kein Branchwechsel, kein Commit, keine PR-Aktion im Audit |
-| Änderungen am Produktcode | keine |
+| Punkt                            | Ergebnis                                                                                      |
+| -------------------------------- | --------------------------------------------------------------------------------------------- |
+| Branch                           | `arena/b5b9af88-camp`                                                                         |
+| HEAD                             | `7c5408890c0bdcf11a5321835204d12a08cdd7e8`                                                    |
+| `origin/main`                    | identischer SHA (`git ls-remote origin refs/heads/main`) — geprüft ist exakt „main nach #619" |
+| Git-Status vor der Untersuchung  | sauber (keine Änderungen, keine untracked Dateien)                                            |
+| Git-Status nach der Untersuchung | sauber; kein Branchwechsel, kein Commit, keine PR-Aktion im Audit                             |
+| Änderungen am Produktcode        | keine                                                                                         |
 
 **Ausführungsgrenze (ausdrücklich):** In der Audit-Umgebung war **keine Browser- oder Testausführung** möglich:
 
@@ -41,18 +41,18 @@ Die Interaktionsschicht ist jedoch nicht fehlerfrei. Schwerster Befund ist eine 
 
 ## 2. Frontend-Architektur
 
-| Aspekt | Befund |
-|---|---|
-| Stack | Next.js 16.4 (App Router, statischer Export), React 19.2, TypeScript 5.9, Tailwind 4.3, `@xyflow/react` 12.11, Zustand 5, `@base-ui/react`, Radix Dropdown |
-| Einstieg | `app/planer/page.tsx` → `components/Planner.tsx` → `PlannerInner.tsx` (744 Z.) mit `ReactFlowProvider` + ErrorBoundary; `PlannerShell` ist die Hülle |
-| Geräteklassen | **ein** DOM-Baum, drei Layouts: <768 Handy-Hülle (Kopf 48 px, 4 Ansichten, Fuß 56 px); 768–1279 Palette + Canvas + Inspector als Slide-over; ≥1280 dreispaltig (248 / 288–320 px) |
-| State | `store/usePlannerStore` (Zustand, persistiert) mit `graphSlice` (1677 Z.), `uiSlice`, `persistence`; Undo/Redo als Graph-Snapshots, Limit 50 (`graphInternals.ts:146`) |
-| Canvas | `FlowCanvas.tsx` (1387 Z.): React Flow, Domänenfilter, Fokus-/Strompfad-Hervorhebung, Backbone-Gruppierung, MiniMap, Controls, Kontextmenü, Leerzustände, lazy BOM/Review |
+| Aspekt                    | Befund                                                                                                                                                                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stack                     | Next.js 16.4 (App Router, statischer Export), React 19.2, TypeScript 5.9, Tailwind 4.3, `@xyflow/react` 12.11, Zustand 5, `@base-ui/react`, Radix Dropdown                                                                                  |
+| Einstieg                  | `app/planer/page.tsx` → `components/Planner.tsx` → `PlannerInner.tsx` (744 Z.) mit `ReactFlowProvider` + ErrorBoundary; `PlannerShell` ist die Hülle                                                                                        |
+| Geräteklassen             | **ein** DOM-Baum, drei Layouts: <768 Handy-Hülle (Kopf 48 px, 4 Ansichten, Fuß 56 px); 768–1279 Palette + Canvas + Inspector als Slide-over; ≥1280 dreispaltig (248 / 288–320 px)                                                           |
+| State                     | `store/usePlannerStore` (Zustand, persistiert) mit `graphSlice` (1677 Z.), `uiSlice`, `persistence`; Undo/Redo als Graph-Snapshots, Limit 50 (`graphInternals.ts:146`)                                                                      |
+| Canvas                    | `FlowCanvas.tsx` (1387 Z.): React Flow, Domänenfilter, Fokus-/Strompfad-Hervorhebung, Backbone-Gruppierung, MiniMap, Controls, Kontextmenü, Leerzustände, lazy BOM/Review                                                                   |
 | Interaktionskonfiguration | zentral und **zeiger**abhängig, nicht breitenabhängig (`utils/flowInteraction.ts`): Touch = Pan auf Fläche, kein Scroll-Zoom, kein Doppeltipp-Zoom, `deleteKeyCode: null`; Maus = Wheel-Zoom, Shift-Auswahlrahmen, Strg/Cmd-Mehrfachauswahl |
-| Chrome | Menüleiste (6 Menüs) + Werkzeugleiste + Statuszeile; **eine** Aktionsbeschreibung (`usePlannerActions`, 995 Z.) speist Menü, Leiste und `⋯`-Überlauf |
-| Persistenz | Autosave (debounced) nach localStorage, `SaveIndicator`, Wiederherstellungs-Snapshots bei Schreib-/Konfliktfehlern; Projektdatei `.json`, PNG-Export, Share-Link im URL-Hash |
-| Design-Doku | `docs/DESIGN-KONZEPT-2026-10/11`, `DARK-ENGINEERING-DESIGN-SYSTEM.md`, `UI-BASELINE.md`, `DESIGN-SYSTEM-OUTPUT.md`, `COMPONENT-REGISTRY.md`; Wächter `lib/designTokens.test.ts` |
-| Tests | 30 Spec-Dateien in `tests/e2e/` (`planner-keyboard`, `planner-canvas-a11y`, `layout-geometry` 320–1920 px, `scroll-architecture`, `visual`, `persistence`, `project-file`, …), 4 Projekte (1440/768/375/Pixel 5), axe-Gate `critical|serious` |
+| Chrome                    | Menüleiste (6 Menüs) + Werkzeugleiste + Statuszeile; **eine** Aktionsbeschreibung (`usePlannerActions`, 995 Z.) speist Menü, Leiste und `⋯`-Überlauf                                                                                        |
+| Persistenz                | Autosave (debounced) nach localStorage, `SaveIndicator`, Wiederherstellungs-Snapshots bei Schreib-/Konfliktfehlern; Projektdatei `.json`, PNG-Export, Share-Link im URL-Hash                                                                |
+| Design-Doku               | `docs/DESIGN-KONZEPT-2026-10/11`, `DARK-ENGINEERING-DESIGN-SYSTEM.md`, `UI-BASELINE.md`, `DESIGN-SYSTEM-OUTPUT.md`, `COMPONENT-REGISTRY.md`; Wächter `lib/designTokens.test.ts`                                                             |
+| Tests                     | 30 Spec-Dateien in `tests/e2e/` (`planner-keyboard`, `planner-canvas-a11y`, `layout-geometry` 320–1920 px, `scroll-architecture`, `visual`, `persistence`, `project-file`, …), 4 Projekte (1440/768/375/Pixel 5), axe-Gate `critical        | serious` |
 
 ---
 
@@ -428,12 +428,12 @@ Format: Titel · Schweregrad · Confidence · Komponente · Datei/Zeilen · View
 
 ## 12. Findings nach Schweregrad
 
-| Schweregrad | IDs |
-|---|---|
-| **Hoch** | UX-001 |
-| **Mittel** | UX-002, UX-003, UX-004, UX-005, UX-006, UX-007, UX-008, UX-009 |
-| **Niedrig** | UX-010, UX-011, UX-012, UX-013, UX-014, UX-015, UX-016, UX-017 |
-| **Designverbesserung** | UX-017, UX-018, UX-019, UX-020 |
+| Schweregrad            | IDs                                                            |
+| ---------------------- | -------------------------------------------------------------- |
+| **Hoch**               | UX-001                                                         |
+| **Mittel**             | UX-002, UX-003, UX-004, UX-005, UX-006, UX-007, UX-008, UX-009 |
+| **Niedrig**            | UX-010, UX-011, UX-012, UX-013, UX-014, UX-015, UX-016, UX-017 |
+| **Designverbesserung** | UX-017, UX-018, UX-019, UX-020                                 |
 
 Funktionale Defekte: UX-001 … UX-008. Ab UX-009: Design-, Konsistenz- und Codequalitätsbefunde.
 
