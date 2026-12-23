@@ -88,6 +88,20 @@ describe('DOM-002 — Kurzschlussstrom Ik', () => {
     expect(bankShortCircuitCurrentA(bank)).toBeCloseTo(4266.67, 2);
   });
 
+  it('gemischtspannige Hausbank ist unabhängig von der Knotenreihenfolge nicht bewertbar', () => {
+    const twelveEight = battery('b12', {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+    });
+    const twelve = battery('b12v', { capacity: 100, chemistry: 'AGM', nominalVoltage: 12 });
+
+    expect(bankShortCircuitCurrentA([twelveEight, twelve])).toBeNull();
+    expect(bankShortCircuitCurrentA([twelve, twelveEight])).toBeNull();
+    expect(shortCircuitAtFuseA([twelveEight, twelve], 0, 16)).toBeNull();
+    expect(shortCircuitAtFuseA([twelve, twelveEight], 0, 16)).toBeNull();
+  });
+
   it('Bank ohne schätzbaren Block → null (ehrliche Leere statt Zahl)', () => {
     expect(bankShortCircuitCurrentA([battery('b1', { etiquettes: true })])).toBeNull();
   });
