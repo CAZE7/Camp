@@ -485,7 +485,9 @@ test.describe('§10 B6 — der Löschknopf malt keine Fehlerfläche', () => {
 
       const gemessen = await loesch.evaluate((el) => {
         const hex = (wert: string): string | null => {
-          const m = wert.match(/rgba?\(([^)]+)\)/);
+          const trimmed = wert.trim();
+          if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase();
+          const m = trimmed.match(/rgba?\(([^)]+)\)/);
           if (!m) return null;
           const teile = (m[1] ?? '')
             .split(/[,\s/]+/)
@@ -511,20 +513,14 @@ test.describe('§10 B6 — der Löschknopf malt keine Fehlerfläche', () => {
           rand: hex(stil.borderColor),
           flaeche,
           gefüllt: eigeneFlaeche,
-          fehlerfarbe: hex(
-            `rgb(${getComputedStyle(document.documentElement)
-              .getPropertyValue('--destructive-rgb')
-              .trim()
-              .split(/\s+/)
-              .join(',')})`
-          ),
+          fehlerfarbe: hex(getComputedStyle(document.documentElement).getPropertyValue('--destructive')),
         };
       });
 
       // Ohne diesen Nachweis wären die drei Vergleiche darunter vacuous: ein
       // nicht auflösbares Token lieferte `null` und „nicht gleich null" fiele
       // nie auf.
-      expect(gemessen.fehlerfarbe, '--destructive-rgb ist nicht auflösbar').not.toBeNull();
+      expect(gemessen.fehlerfarbe, '--destructive ist nicht auflösbar').not.toBeNull();
       // 1. Keine Fehlerfläche: der Knopf darf nicht in der Statusfarbe grundiert
       //    sein — genau das war der Befund.
       expect(gemessen.gefüllt, `Grundierung ${gemessen.gefüllt} = Fehlerfarbe`).not.toBe(

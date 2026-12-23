@@ -338,75 +338,68 @@ describe('D-1 Marken-Token-Fundament — Kontraste WCAG AA', () => {
 });
 
 /* ────────────────────────────────────────────────────────────────────────────
- * Tailwind-Alpha-Zwillinge: tailwind.config.ts referenziert für jedes
- * planerische Farbtoken `rgb(var(--X-rgb) / <alpha-value>)`. Ohne diese
- * Zwillinge verwirft Tailwind v3 stillschweigend jeden `bg-x/10`-Modifier
- * (tote Hover-Zustände, verlorene Tints). Der Guard prüft:
- *   1. jeder in globals.css deklarierte, zahlenbasierte *-rgb-Zwilling
- *      stimmt in hell UND dunkel exakt mit dem aufgelösten Hex seines
- *      Basis-Tokens überein (keine Drift),
- *   2. jedes von tailwind.config.ts referenzierte *-rgb existiert in :root.
+ * CSS-first Tailwind v4 (`@theme inline`): Jedes Farbtoken in `@theme inline`
+ * verweist direkt auf eine primäre CSS-Variable in `:root` (globals.css oder
+ * dark-engineering.css). Tailwind v4 löst Alpha-Modifier (`/15`, `/45`, …)
+ * nativ über `color-mix()` auf — ohne `--*-rgb`-Zwillinge und ohne
+ * `tailwind.config.ts`. Der Guard prüft:
+ *   1. Jedes `--color-*` in `@theme inline` löst auf ein definiertes `:root`-
+ *      Token in `app/globals.css` oder `app/dark-engineering.css` auf,
+ *   2. Es verbleiben keine `--*-rgb`-Zwillinge in beiden Stylesheets.
  * ──────────────────────────────────────────────────────────────────────────── */
-describe('D-1 — RGB-Triplets als Alpha-Zwillinge der Farbtokens', () => {
-  const tripletOf = (block: Map<string, string>, name: string): string | undefined => {
-    let value = block.get(name);
-    for (let i = 0; i < 10 && value; i++) {
-      const ref = value.match(/^var\(--([\w-]+)\)$/)?.[1];
-      if (ref === undefined) break;
-      value = block.get(ref) ?? rootTokens.get(ref);
-    }
-    return value
-      ?.match(/^(\d{1,3}) +(\d{1,3}) +(\d{1,3})$/)
-      ?.slice(1)
-      .map((c) => parseInt(c, 10))
-      ? value
-      : undefined;
-  };
+describe('D-1 — Tailwind v4 @theme inline Farbtokens (ohne RGB-Zwillinge)', () => {
+  const deCssForTheme = readFileSync(resolve(process.cwd(), 'app/dark-engineering.css'), 'utf8');
+  const deAstForTheme = postcss.parse(deCssForTheme, { from: 'app/dark-engineering.css' });
+  const deRootForTheme = new Map<string, string>();
+  deAstForTheme.walkRules((rule) => {
+    if (rule.selector !== ':root' && !rule.selector.includes(':root')) return;
+    rule.walkDecls((decl) => {
+      if (!decl.prop.startsWith('--')) return;
+      const name = decl.prop.slice(2);
+      if (!deRootForTheme.has(name)) deRootForTheme.set(name, decl.value.trim());
+    });
+  });
 
-  const numericTriplets = (block: Map<string, string>) =>
-    [...block.keys()].filter((k) => k.endsWith('-rgb') && tripletOf(block, k) !== undefined);
+  it('jedes @theme inline Farbtoken verweist auf ein definiertes :root-Token', () => {
+    const colorRefs: Array<{ themeProp: string; target: string }> = [];
+    const unresolvedValues: string[] = [];
 
-  for (const theme of ['hell', 'dunkel'] as const) {
-    const block = theme === 'hell' ? rootTokens : darkTokens;
-    it.each(numericTriplets(block).map((k) => [k]))(
-      `[${theme}] --%s ist deckungsgleich mit seinem Farbtoken`,
-      (rgbKey) => {
-        const base = rgbKey.replace(/-rgb$/, '');
-        const hex = colorOf(block, base).toLowerCase();
-        const expected = [hex.slice(0, 2), hex.slice(2, 4), hex.slice(4, 6)]
-          .map((pair) => parseInt(pair, 16))
-          .join(' ');
-        expect(tripletOf(block, rgbKey)).toBe(expected);
-      }
-    );
-  }
-
-  it('jedes von tailwind.config.ts referenzierte Zwillingsexemplar existiert in :root', () => {
-    const config = readFileSync(resolve(process.cwd(), 'tailwind.config.ts'), 'utf8');
-    const referenced = [...config.matchAll(/rgb\(var\(--([\w-]+)-rgb\)/g)].map((m) => m[1]!).filter(Boolean);
-    expect(referenced.length).toBeGreaterThan(10);
-    // DE-Tokens leben in dark-engineering.css, Marken-Tokens in globals.css — beide gelten als :root Quelle
-    const deCssForTwins = (() => {
-      try {
-        return readFileSync(resolve(process.cwd(), 'app/dark-engineering.css'), 'utf8');
-      } catch {
-        return '';
-      }
-    })();
-    const deAstForTwins = postcss.parse(deCssForTwins, { from: 'app/dark-engineering.css' });
-    const deRootForTwins = new Map<string, string>();
-    deAstForTwins.walkRules((rule) => {
-      if (rule.selector !== ':root' && !rule.selector.includes(':root')) return;
-      rule.walkDecls((decl) => {
-        if (!decl.prop.startsWith('--')) return;
-        const name = decl.prop.slice(2);
-        if (!deRootForTwins.has(name)) deRootForTwins.set(name, decl.value.trim());
+    ast.walkAtRules('theme', (atRule) => {
+      if (!atRule.params.split(/\s+/).includes('inline')) return;
+      atRule.walkDecls((decl) => {
+        if (!decl.prop.startsWith('--color-')) return;
+        const match = decl.value.trim().match(/^var\(--([\w-]+)\)$/);
+        if (!match?.[1]) {
+          unresolvedValues.push(`${decl.prop}: ${decl.value}`);
+          return;
+        }
+        colorRefs.push({ themeProp: decl.prop, target: match[1] });
       });
     });
-    const missing = [...new Set(referenced)].filter(
-      (name) => !rootTokens.has(`${name}-rgb`) && !deRootForTwins.has(`${name}-rgb`)
-    );
-    expect(missing, `fehlende *-rgb in :root: ${missing.join(', ')}`).toEqual([]);
+
+    expect(unresolvedValues, `unerwartete @theme-Farbwerte: ${unresolvedValues.join(', ')}`).toEqual([]);
+    expect(colorRefs.length).toBeGreaterThanOrEqual(90);
+
+    const missing = colorRefs
+      .filter(({ target }) => !rootTokens.has(target) && !deRootForTheme.has(target))
+      .map(({ themeProp, target }) => `${themeProp} -> --${target}`);
+
+    expect(missing, `fehlende :root-Tokens für @theme inline: ${missing.join(', ')}`).toEqual([]);
+  });
+
+  it('enthält keine --*-rgb-Zwillinge mehr in globals.css oder dark-engineering.css', () => {
+    const rgbDecls: string[] = [];
+    for (const [file, parsedAst] of [
+      ['app/globals.css', ast],
+      ['app/dark-engineering.css', deAstForTheme],
+    ] as const) {
+      parsedAst.walkDecls((decl) => {
+        if (/^--[\w-]+-rgb$/.test(decl.prop)) {
+          rgbDecls.push(`${file}: ${decl.prop}`);
+        }
+      });
+    }
+    expect(rgbDecls, rgbDecls.join('\n')).toEqual([]);
   });
 });
 
