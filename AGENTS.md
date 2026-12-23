@@ -85,7 +85,7 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
 ## 7. Befehle
 
 - `npm run dev` · `npm run build` · `npm test` · `npm run typecheck` · `npm run lint`
-- E2E: einmalig `npm run e2e:install`, dann `npm run e2e`
+- E2E: einmalig `npm run e2e:install`, dann `npm run e2e` (einzelner CI-Shard lokal: `npx playwright test --grep-invert "hält die Baseline" --shard=1/4`)
 - **Gate vor jedem Commit: `npm run check` grün** (lint + format + 2×
   typecheck + Coverage). CI-Reihenfolge: [`docs/CI.md`](docs/CI.md).
 
