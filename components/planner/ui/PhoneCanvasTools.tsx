@@ -1,12 +1,25 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useStore as useFlowStore } from '@xyflow/react';
 import { Droplets, Frame, Minimize2, Redo2, Undo2, Zap } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { CanvasDisplayOptions } from './CanvasDisplayOptions';
 import { PlannerModeSwitch } from './PlannerModeSwitch';
 import type { Domain } from '../utils/domainFilter';
+
+function LivePhoneZoomReadout() {
+  const zoom = useFlowStore((state) => state.transform[2] ?? 1);
+  return (
+    <span
+      className="min-w-10 shrink-0 text-center text-xs text-ink-soft tabular-nums"
+      data-testid="phone-zoom"
+    >
+      {Math.round(zoom * 100)} %
+    </span>
+  );
+}
 
 /**
  * Werkzeugzone des Handy-Schaltplans — IM Fluss, nicht darüber (Spec §6.2).
@@ -28,7 +41,8 @@ export function PhoneCanvasTools({
   activeDomains,
   onToggleDomain,
 }: {
-  zoomPercent: number;
+  /** Optionaler Zoom-Prozentwert für isolierte Tests; ohne Angabe live aus React Flow. */
+  zoomPercent?: number;
   onFitView: () => void;
   /** Öffnet die Eigenschaften der aktuellen Auswahl als volle Ebene. */
   onOpenDetail: () => void;
@@ -114,12 +128,16 @@ export function PhoneCanvasTools({
         >
           −
         </button>
-        <span
-          className="min-w-10 shrink-0 text-center text-xs text-ink-soft tabular-nums"
-          data-testid="phone-zoom"
-        >
-          {Math.round(zoomPercent)} %
-        </span>
+        {zoomPercent !== undefined ? (
+          <span
+            className="min-w-10 shrink-0 text-center text-xs text-ink-soft tabular-nums"
+            data-testid="phone-zoom"
+          >
+            {Math.round(zoomPercent)} %
+          </span>
+        ) : (
+          <LivePhoneZoomReadout />
+        )}
         <button
           type="button"
           data-testid="phone-zoom-in"
