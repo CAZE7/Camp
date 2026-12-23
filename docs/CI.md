@@ -19,14 +19,19 @@ Drei Workflows, eine einzige Quelle für die Qualitätsprüfung:
 | `.github/workflows/deploy.yml`  | Push auf den GitHub-Default-Branch, manuell       | Pages-Build + Deploy + Smoke-Check, **nach** dem Quality Gate          |
 
 ```
-pull_request ─► ci.yml ─────► quality.yml (npm ci → lint → format → typecheck → test:coverage → perf:edge-routing → build → e2e)
+pull_request ─► ci.yml ─────► quality.yml (npm ci → lint → format → typecheck → test:coverage → perf:edge-routing → build → e2e + visual)
 
-push (default) ─► deploy.yml ─► quality.yml
+push (default) ─► deploy.yml ─► quality.yml (run-visual: false)
                                └─► build (Pages, basePath) ─► deploy ─► smoke-check (HTTP 200)
 ```
 
 Weil `deploy.yml` denselben wiederverwendbaren Workflow aufruft wie `ci.yml`,
-kann ein Deploy nicht mit einer schwächeren Prüfung laufen als ein PR.
+kann ein Deploy nicht mit einer schwächeren funktionalen Prüfung laufen als ein PR.
+Das visuelle Gate (`visual`: Pixel-Baselines & Lighthouse) wird über den
+`workflow_call`-Parameter `run-visual` (Standard: `true`) gesteuert: Es läuft auf
+Pull Requests sowie manuellen `ci.yml`-Läufen (`workflow_dispatch`), während
+`deploy.yml` es mit `run-visual: false` überspringt, damit Lighthouse-Schwankungen
+auf geteilten Runnern keine Produktiv-Deploys blockieren.
 
 ## 2. Härtungen gegenüber dem Vorgängerstand
 
@@ -76,6 +81,7 @@ bewussten Wechsel auf `main` müssen Default-Branch, Pages-Quelle,
 - `npm ci` ohne Fallback
 - `node-version-file: .nvmrc`
 - Quality Gate führt Lint, Format, Typechecks, Coverage-Tests, Perf-Gate und Build aus
+- `run-visual`-Input steht in `quality.yml` auf `default: true`, wird in `ci.yml` nicht deaktiviert und in `deploy.yml` auf `false` gesetzt
 - Trigger-Entkoppelung (kein redundanter Push-Trigger in `ci.yml`)
 - Smoke-Check im Deploy-Job vorhanden
 - Minimale Berechtigungen und SHA-Pins auf allen Actions

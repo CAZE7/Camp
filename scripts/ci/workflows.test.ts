@@ -28,6 +28,7 @@ type Job = {
   if?: string;
   name?: string;
   uses?: string;
+  with?: Record<string, unknown>;
   needs?: string | string[];
   permissions?: Record<string, string> | string;
   steps?: Step[];
@@ -176,6 +177,40 @@ describe('GitHub-Actions-Workflows', () => {
       );
       expect(usesQuality, `${file} ruft quality.yml nicht auf`).toBe(true);
     }
+  });
+
+  it('run-visual ist in quality.yml standardmäßig aktiv, in ci.yml nicht deaktiviert und in deploy.yml deaktiviert', () => {
+    const quality = readWorkflow('quality.yml');
+    const workflowCall = quality.on?.workflow_call as
+      { inputs?: Record<string, { type?: string; required?: boolean; default?: unknown }> } | undefined;
+    const runVisualInput = workflowCall?.inputs?.['run-visual'];
+
+    expect(runVisualInput).toBeDefined();
+    expect(runVisualInput?.type).toBe('boolean');
+    expect(runVisualInput?.required).toBe(false);
+    expect(runVisualInput?.default).toBe(true);
+
+    expect(quality.jobs.visual?.if).toBe('${{ inputs.run-visual }}');
+    for (const jobId of ['quality', 'requirements-matrix-check', 'e2e']) {
+      expect(
+        quality.jobs[jobId]?.if,
+        `Job ${jobId} darf nicht durch run-visual gegatet werden`
+      ).toBeUndefined();
+    }
+
+    const ci = readWorkflow('ci.yml');
+    const ciQualityJob = Object.values(ci.jobs).find((job) =>
+      job.uses?.includes('.github/workflows/quality.yml')
+    );
+    expect(ciQualityJob).toBeDefined();
+    expect(ciQualityJob?.with?.['run-visual']).not.toBe(false);
+
+    const deploy = readWorkflow('deploy.yml');
+    const deployQualityJob = Object.values(deploy.jobs).find((job) =>
+      job.uses?.includes('.github/workflows/quality.yml')
+    );
+    expect(deployQualityJob).toBeDefined();
+    expect(deployQualityJob?.with?.['run-visual']).toBe(false);
   });
 
   it('ci.yml triggert nur auf PRs und workflow_dispatch zur Vermeidung von Doppelläufen (D07)', () => {
