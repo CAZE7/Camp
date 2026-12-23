@@ -235,6 +235,8 @@ export function resetStorageAdaptersForTests(): void {
  */
 /** Je Adapter die Funktion, mit der fremde Stände zurückgehalten werden (siehe `retainExternalValue`). */
 const retainers = new WeakMap<object, (key: string, value: string) => void>();
+/** Je Adapter die Flush-Funktion, um ausstehende Schreibvorgänge sofort auszuführen. */
+const flushers = new WeakMap<object, () => void>();
 
 export function createDebouncedStorage(
   getStorage: () => StorageLike,
@@ -669,7 +671,18 @@ export function createDebouncedStorage(
     },
   };
   retainers.set(adapter, retainExternal);
+  flushers.set(adapter, flush);
   return adapter;
+}
+
+/**
+ * Führt ausstehende, entprellte Schreibvorgänge eines Planer-Storage-Adapters sofort aus.
+ * Wird vor Projektwechseln, Neuanlagen oder Duplikaten genutzt, damit keine frischen
+ * Änderungen im 200-ms-Debounce-Fenster verloren gehen.
+ */
+export function flushPlannerStorage(adapter: StateStorage = plannerDebouncedStorage): void {
+  const flush = flushers.get(adapter);
+  if (flush) flush();
 }
 
 /**

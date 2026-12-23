@@ -41,9 +41,12 @@ import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
 import { requestBomModalOpen } from '../utils/bomModalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
+import { requestProjectImportChoice } from '../../ui/ProjectImportDialog';
 import { useOptimizeRoutingCommand } from '../ui/optimizeRoutingCommand';
 import { downloadTextFile, pickTextFile } from '../utils/fileIO';
 import { parsePlannerProject, projectFileName, serializePlannerProject } from '../../../store/projectFile';
+import { deriveImportProjectTitle } from '../../../store/projectLibraryDb';
+import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { buildShareUrl } from '../../../store/sharePlan';
 import { isStarterPlan, PLANNER_TEMPLATES } from '../templates';
 import type { ValidationWarning } from './useLiveValidation';
@@ -496,7 +499,39 @@ export function usePlannerActions({
     }
     const state = usePlannerStore.getState();
     const hasContent = state.nodes.length + state.waterNodes.length > 0;
-    if (
+    const warningNote =
+      result.warnings.length > 0
+        ? ` ${result.warnings.length} Hinweis(e) zur Bereinigung: ${result.warnings.slice(0, 3).join(' ')}`
+        : '';
+
+    const library = useProjectLibraryStore.getState();
+    if (library.initialized && library.storageMode === 'indexeddb') {
+      const suggestedTitle = deriveImportProjectTitle(picked.name);
+      const choice = await requestProjectImportChoice({
+        fileName: picked.name,
+        suggestedTitle,
+        hasContent,
+      });
+      if (choice === 'cancel') return;
+      if (choice === 'new') {
+        const created = await useProjectLibraryStore
+          .getState()
+          .importProjectAsNew(result.plan, suggestedTitle);
+        if (!created) {
+          onFeedback({
+            type: 'error',
+            message: `Projekt „${picked.name}“ konnte nicht in der Bibliothek gespeichert werden.`,
+          });
+          return;
+        }
+        fitViewAfterEntry();
+        onFeedback({
+          type: result.warnings.length > 0 ? 'info' : 'success',
+          message: `Projekt „${created.title}“ als neues Projekt importiert.${warningNote}`,
+        });
+        return;
+      }
+    } else if (
       hasContent &&
       !(await requestConfirm(
         `Der aktuelle Plan wird durch „${picked.name}“ ersetzt. Mit Rückgängig (Strg+Z) lässt sich der Wechsel zurücknehmen. Fortfahren?`
@@ -504,6 +539,7 @@ export function usePlannerActions({
     ) {
       return;
     }
+
     const applied = usePlannerStore.getState().importProject({
       viewMode: result.plan.viewMode,
       season: result.plan.season,
@@ -520,10 +556,6 @@ export function usePlannerActions({
       });
       return;
     }
-    const warningNote =
-      result.warnings.length > 0
-        ? ` ${result.warnings.length} Hinweis(e) zur Bereinigung: ${result.warnings.slice(0, 3).join(' ')}`
-        : '';
     onFeedback({
       type: result.warnings.length > 0 ? 'info' : 'success',
       message: `Projekt „${picked.name}“ geöffnet.${warningNote}`,
@@ -572,6 +604,12 @@ export function usePlannerActions({
               icon: FolderOpen,
               testId: 'action-project-open',
               run: () => void openProject(),
+            },
+            {
+              label: 'Projekte verwalten…',
+              icon: ListTree,
+              testId: 'action-project-library',
+              run: () => useProjectLibraryStore.getState().openModal(),
             },
           ],
         },

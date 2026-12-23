@@ -28,10 +28,13 @@ import { ExpertPanel } from './planner/ExpertPanel';
 import { OnboardingWizard } from './planner/OnboardingWizard';
 import { ShortcutOverlay } from './planner/ui/ShortcutOverlay';
 import { ConfirmDialogHost, requestConfirm } from './ui/ConfirmDialog';
+import { ProjectImportDialogHost } from './ui/ProjectImportDialog';
+import { ProjectLibraryModal } from './planner/ui/ProjectLibraryModal';
 import { CanvasSkeleton } from './ui/Skeleton';
 import { Minimize2, X } from 'lucide-react';
 import { useAppStore } from '../lib/store';
 import { usePlannerStore } from '../store/usePlannerStore';
+import { selectActiveProjectTitle, useProjectLibraryStore } from '../store/useProjectLibraryStore';
 import { forgetAuxiliaryBrowserStorage, plannerStorageState, restoreFirstVisit } from '../store/freshVisit';
 import { subscribePlannerStorageCleared } from '../store/storage';
 import { PlannerValidationProvider, useComputePlannerValidation } from './planner/hooks/usePlannerValidation';
@@ -253,8 +256,10 @@ function PlannerShell() {
       if (!detail?.message) return;
       setPlannerMessage({ type: detail.type ?? 'info', message: detail.message });
     };
-    const onSave = () =>
+    const onSave = () => {
+      void useProjectLibraryStore.getState().flushActiveProject();
       setPlannerMessage({ type: 'success', message: 'Plan gespeichert (lokal in diesem Browser).' });
+    };
     const onDismissEntry = () => dismissEntryNotice();
     const onOpenWarningCenter = () => {
       if (phoneChrome) {
@@ -304,13 +309,28 @@ function PlannerShell() {
   // Ein Lesefehler (`'error'`, z. B. blockiertes Storage) ist KEIN Leerstand:
   // er löscht nichts und setzt den Plan nicht zurück (Review-Fund2).
   useEffect(() => {
+    let cancelled = false;
     const initial = plannerStorageState();
     let seen = initial === 'present';
-    if (initial === 'empty') void forgetAuxiliaryBrowserStorage();
+    const startLibrary = async () => {
+      if (initial === 'empty') await forgetAuxiliaryBrowserStorage();
+      if (cancelled) return;
+      await useProjectLibraryStore.getState().initialize();
+      if (cancelled) return;
+      const { storageMode, fallbackNotice } = useProjectLibraryStore.getState();
+      if (storageMode === 'fallback' && fallbackNotice) {
+        setPlannerMessage({ type: 'info', message: fallbackNotice, persistent: true });
+      }
+    };
+    void startLibrary();
+
     const restore = () => {
       seen = false;
+      useProjectLibraryStore.getState().resetOnSiteDataCleared();
       restoreFirstVisit();
-      void forgetAuxiliaryBrowserStorage();
+      void forgetAuxiliaryBrowserStorage().then(() => {
+        if (!cancelled) void useProjectLibraryStore.getState().initialize();
+      });
     };
     const unsubscribe = subscribePlannerStorageCleared(() => restore());
     const timer = window.setInterval(() => {
@@ -320,10 +340,11 @@ function PlannerShell() {
       else seen = state === 'present';
     }, 400);
     return () => {
+      cancelled = true;
       unsubscribe();
       window.clearInterval(timer);
     };
-  }, []);
+  }, [setPlannerMessage]);
 
   // Auswahl öffnet den Inspector, leere Auswahl schließt ihn — dokumentierte
   // Slide-over-Semantik unterhalb des Andock-Breakpoints. Das Effect hängt an
@@ -482,7 +503,8 @@ function PlannerShell() {
 
   const isDarkPlanner = usePlannerDarkMode();
 
-  const projectName = viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan';
+  const activeProjectTitle = useProjectLibraryStore(selectActiveProjectTitle);
+  const projectName = activeProjectTitle ?? (viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan');
   const entryMessage = entryNotice ? { type: entryNotice.type, message: entryNotice.message } : null;
   /** Katalog/Detail sind auf dem Handy volle Ebenen (Spec §7) — dann schweigt die Ansicht. */
   const sheetOpen = activeTab !== 'canvas';
@@ -538,6 +560,8 @@ function PlannerShell() {
       >
         {!hasOnboarded && <OnboardingWizard />}
         <ConfirmDialogHost />
+        <ProjectImportDialogHost />
+        <ProjectLibraryModal />
         <ShortcutOverlay />
         {focusMode && (
           <button

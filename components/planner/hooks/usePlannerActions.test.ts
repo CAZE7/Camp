@@ -2,12 +2,37 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { usePlannerActions } from './usePlannerActions';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import {
+  configureProjectLibraryForTests,
+  useProjectLibraryStore,
+} from '../../../store/useProjectLibraryStore';
+import {
+  sanitizePlannerProjectContent,
+  serializePlannerProject,
+  type PlannerProjectContent,
+} from '../../../store/projectFile';
+import type { ProjectSnapshotStore } from '../../../store/projectLibraryDb';
+import type { MinimalStorage } from '../../../lib/storageKeys';
 
 const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.resolve(false));
+const requestProjectImportChoice = vi.fn((): Promise<'new' | 'replace' | 'cancel'> => Promise.resolve('new'));
+const pickTextFile = vi.fn((): Promise<{ name: string; text: string } | null> => Promise.resolve(null));
 
 vi.mock('../../ui/ConfirmDialog', () => ({
   requestConfirm: (message: string) => requestConfirm(message),
 }));
+
+vi.mock('../../ui/ProjectImportDialog', () => ({
+  requestProjectImportChoice: () => requestProjectImportChoice(),
+}));
+
+vi.mock('../utils/fileIO', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/fileIO')>();
+  return {
+    ...actual,
+    pickTextFile: () => pickTextFile(),
+  };
+});
 
 describe('usePlannerActions — Automatisch verbinden (B-11)', () => {
   beforeEach(() => {
@@ -128,5 +153,109 @@ describe('usePlannerActions — Vorlage laden ohne nativen Dialog', () => {
     await waitFor(() =>
       expect(onFeedback).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }))
     );
+  });
+});
+
+describe('usePlannerActions — Projekt öffnen (.json) mit Projektbibliothek', () => {
+  function setupLibrary() {
+    const manifestMap = new Map<string, string>();
+    const manifestStorage: MinimalStorage = {
+      getItem: (k) => manifestMap.get(k) ?? null,
+      setItem: (k, v) => {
+        manifestMap.set(k, v);
+      },
+      removeItem: (k) => {
+        manifestMap.delete(k);
+      },
+    };
+    const records = new Map<string, PlannerProjectContent>();
+    const snapshotStore: ProjectSnapshotStore = {
+      isAvailable: () => true,
+      openCheck: () => Promise.resolve(),
+      get: (id) => {
+        const found = records.get(id);
+        return Promise.resolve(found ? sanitizePlannerProjectContent(found) : null);
+      },
+      put: (id, content) => {
+        records.set(id, sanitizePlannerProjectContent(content));
+        return Promise.resolve();
+      },
+      delete: (id) => {
+        records.delete(id);
+        return Promise.resolve();
+      },
+    };
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+  }
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    usePlannerStore.getState().clearPlan();
+    setupLibrary();
+    await useProjectLibraryStore.getState().initialize();
+  });
+
+  const sampleJson = () =>
+    serializePlannerProject({
+      viewMode: 'electric',
+      season: 'winter',
+      nodes: [
+        {
+          id: 'imported-bat',
+          type: 'battery',
+          position: { x: 80, y: 80 },
+          data: { label: 'Forum-Batterie', capacity: 300, voltage: 24 },
+        },
+      ],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+    });
+
+  it('speichert einen .json-Import als neues Bibliotheksprojekt ohne den bisherigen Plan zu überschreiben', async () => {
+    const firstId = useProjectLibraryStore.getState().activeProjectId!;
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const originalCount = usePlannerStore.getState().nodes.length;
+
+    pickTextFile.mockResolvedValueOnce({ name: 'forum-24v.json', text: sampleJson() });
+    requestProjectImportChoice.mockResolvedValueOnce('new');
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    expect(useProjectLibraryStore.getState().projects).toHaveLength(2);
+    expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['imported-bat']);
+    expect(onFeedback).toHaveBeenCalledTimes(1);
+    const feedback = onFeedback.mock.calls[0]?.[0] as { type: string; message: string } | undefined;
+    expect(feedback?.type).toBe('success');
+    expect(feedback?.message).toContain('als neues Projekt importiert');
+
+    // Ursprünglicher Plan ist unverändert in der Bibliothek erhalten
+    expect(await useProjectLibraryStore.getState().switchProject(firstId)).toBe(true);
+    expect(usePlannerStore.getState().nodes).toHaveLength(originalCount);
+  });
+
+  it('ersetzt den aktuellen Plan, wenn der Nutzer im Importdialog „replace“ wählt', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    pickTextFile.mockResolvedValueOnce({ name: 'ersatz.json', text: sampleJson() });
+    requestProjectImportChoice.mockResolvedValueOnce('replace');
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    expect(useProjectLibraryStore.getState().projects).toHaveLength(1);
+    expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['imported-bat']);
   });
 });

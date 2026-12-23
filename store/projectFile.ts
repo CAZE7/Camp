@@ -36,7 +36,12 @@
 import type { Edge, Node } from '@xyflow/react';
 import { sanitizeEdgeDataBySchema } from '../lib/edgeSchema';
 import { isKnownNodeType, sanitizeNodeDataBySchema } from '../lib/nodeSchema';
-import { isEdgeShape, isNodeShape, stripNodeMeasurement } from './slices/persistence';
+import {
+  isEdgeShape,
+  isNodeShape,
+  migratePlannerPersisted,
+  stripNodeMeasurement,
+} from './slices/persistence';
 
 export const PROJECT_FILE_FORMAT = 'camp-elektroplaner-projekt';
 export const PROJECT_FILE_VERSION = 1;
@@ -66,6 +71,62 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = Object.freeze({});
 
 const VIEW_MODES: readonly string[] = ['electric', 'water'];
 const SEASONS: readonly string[] = ['summer', 'winter'];
+
+/** Liefert einen sauberen, leeren Planinhalt (Elektrik, Sommer, keine Elemente). */
+export function createEmptyProjectContent(): PlannerProjectContent {
+  return {
+    viewMode: 'electric',
+    season: 'summer',
+    nodes: [],
+    edges: [],
+    waterNodes: [],
+    waterEdges: [],
+  };
+}
+
+/**
+ * Bereinigt einen Plan-Snapshot für Speicherung und Laden in der Projektbibliothek.
+ *
+ * Läuft durch `migratePlannerPersisted` (Formprüfung, Schema-Sanitisierung für
+ * Knoten und Leitungen, `stripNodeMeasurement`, eindeutige Designatoren, Entfernen
+ * gefährlicher Schlüssel) und filtert zusätzlich unbekannte Bauteiltypen sowie
+ * Leitungen mit fehlenden Endknoten heraus.
+ */
+export function sanitizePlannerProjectContent(raw: unknown): PlannerProjectContent {
+  const migrated = migratePlannerPersisted(raw, 1);
+
+  const filterKnown = (rawNodes: Node[], rawEdges: Edge[]) => {
+    const keptIds = new Set<string>();
+    const keptNodes: Node[] = [];
+    for (const node of rawNodes) {
+      if (!isKnownNodeType(node.type)) continue;
+      if (keptIds.has(node.id)) continue;
+      keptIds.add(node.id);
+      keptNodes.push(stripNodeMeasurement(node));
+    }
+    const keptEdgeIds = new Set<string>();
+    const keptEdges: Edge[] = [];
+    for (const edge of rawEdges) {
+      if (keptEdgeIds.has(edge.id)) continue;
+      if (!keptIds.has(edge.source) || !keptIds.has(edge.target)) continue;
+      keptEdgeIds.add(edge.id);
+      keptEdges.push(edge);
+    }
+    return { keptNodes, keptEdges };
+  };
+
+  const electric = filterKnown(migrated.nodes ?? [], migrated.edges ?? []);
+  const water = filterKnown(migrated.waterNodes ?? [], migrated.waterEdges ?? []);
+
+  return {
+    viewMode: migrated.viewMode === 'water' ? 'water' : 'electric',
+    season: migrated.season === 'winter' ? 'winter' : 'summer',
+    nodes: electric.keptNodes,
+    edges: electric.keptEdges,
+    waterNodes: water.keptNodes,
+    waterEdges: water.keptEdges,
+  };
+}
 
 /** Serialisiert den Planinhalt in das Dateiformat (stabil, lesbar formatiert). */
 export function serializePlannerProject(

@@ -22,6 +22,8 @@ export interface PlannerMenubarProps {
   projectName: string;
   openMenu: PlannerMenuId | null;
   onOpenMenu: (menu: PlannerMenuId | null) => void;
+  /** Öffnet das „Projekte“-Modal (Projektbibliothek / Wechsler). */
+  onOpenProjects?: () => void;
   /** Rechts: Speicherzustand als Text (kein Farb-Badge). */
   status: React.ReactNode;
   /**
@@ -148,7 +150,13 @@ function MenuDropdown({
  * Unter 768 px ersetzt dieser Knopf die Menüleiste. Die sechs Menüs liegen
  * in einem Blatt, nicht in einer zweiten Kopfzeile.
  */
-export function PlannerPhoneMenu({ menus }: { menus: PlannerMenus }) {
+export function PlannerPhoneMenu({
+  menus,
+  onOpenProjects,
+}: {
+  menus: PlannerMenus;
+  onOpenProjects?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<PlannerMenuId | null>(null);
   const buttonRef = useRef<HTMLDivElement>(null);
@@ -236,6 +244,22 @@ export function PlannerPhoneMenu({ menus }: { menus: PlannerMenus }) {
                 </button>
               </div>
               <div className="planner-phone-menu-sheet__body">
+                {onOpenProjects && (
+                  <div className="planner-phone-menu-sheet__block">
+                    <button
+                      type="button"
+                      data-testid="phone-menu-projects"
+                      aria-haspopup="dialog"
+                      className="planner-phone-menu-sheet__section"
+                      onClick={() => {
+                        close();
+                        onOpenProjects();
+                      }}
+                    >
+                      Projekte
+                    </button>
+                  </div>
+                )}
                 {MENU_ORDER.map((menu) => {
                   const expanded = section === menu;
                   return (
@@ -275,6 +299,7 @@ export function PlannerMenubar({
   projectName,
   openMenu,
   onOpenMenu,
+  onOpenProjects,
   status,
   showMenus = true,
 }: PlannerMenubarProps) {
@@ -320,7 +345,7 @@ export function PlannerMenubar({
           <Link href="/" className="cad-menubar__home" title="12V-Planer — zur Startseite">
             12V-Planer
           </Link>
-          <span className="cad-menubar__project-name" title="Automatisch lokal gespeicherter Plan">
+          <span className="cad-menubar__project-name" data-testid="menubar-project-name" title={projectName}>
             {projectName}
           </span>
         </span>
@@ -337,6 +362,21 @@ export function PlannerMenubar({
       */}
       {showMenus && (
         <div className="cad-menubar__menus" role="menubar" aria-label="Hauptmenü des Planers">
+          {onOpenProjects && (
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="dialog"
+              data-testid="menubar-projekte"
+              onClick={() => {
+                onOpenMenu(null);
+                onOpenProjects();
+              }}
+              className="cad-menubar__item"
+            >
+              Projekte
+            </button>
+          )}
           {MENU_ORDER.map((menu) => {
             const open = openMenu === menu;
             return (

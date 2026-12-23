@@ -64,6 +64,7 @@ export function AccessibleDialog({
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isTopmost()) return;
       if (event.key === 'Escape') {
+        if (event.defaultPrevented) return;
         event.preventDefault();
         onClose();
         return;
