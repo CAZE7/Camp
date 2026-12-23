@@ -200,9 +200,7 @@ export function EdgeInspector({
           zu erklären — jeder Auto-Wire-Lauf konnte sie einsammeln. */}
           {onChangeIntent && (
             <fieldset className="flex flex-col">
-              <legend className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                Verbindlichkeit
-              </legend>
+              <legend className="insp-field__label">Verbindlichkeit</legend>
               <div role="radiogroup" aria-label="Verbindlichkeit" className="flex gap-1">
                 {INTENT_CHOICES.map((choice) => (
                   <button
@@ -219,16 +217,13 @@ export function EdgeInspector({
                   </button>
                 ))}
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="insp-field__help">
                 {INTENT_CHOICES.find((choice) => choice.value === selectedIntent)?.hint}
               </p>
             </fieldset>
           )}
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor="length-input"
-            >
+            <label className="insp-field__label" htmlFor="length-input">
               Länge (m)
             </label>
             <ValidatingInput
@@ -239,16 +234,16 @@ export function EdgeInspector({
               value={edge.data?.length ?? lengthEstimateM ?? 3}
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onChangeLength(edge.id, val)}
-              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input"
             />
             {typeof edge.data?.length !== 'number' && (
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="insp-field__help">
                 Geschätzt aus dem gerouteten Verlegeweg (inkl. Umwege, nicht Luftlinie) — ein eigener Wert
                 überschreibt die Schätzung dauerhaft.
               </p>
             )}
             {typeof edge.data?.length === 'number' && edge.data.lengthIsAssumption === true && (
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="insp-field__help">
                 Planungsannahme aus der Vorlage (kein Messwert) — nach dem Verlegen den echten Wert eintragen;
                 er überschreibt die Annahme dauerhaft.
               </p>
@@ -260,10 +255,7 @@ export function EdgeInspector({
         <div className="flex flex-col gap-3">
           {!isAc && onChangeFuseSize && (
             <div className="flex flex-col">
-              <label
-                className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                htmlFor="fuse-input"
-              >
+              <label className="insp-field__label" htmlFor="fuse-input">
                 Sicherung (A)
               </label>
               <ValidatingInput
@@ -273,10 +265,10 @@ export function EdgeInspector({
                 value={edge.data?.fuseSize ?? 0}
                 rules={[COMMON_RULES.positive]}
                 onValidChange={(val) => onChangeFuseSize(edge.id, val)}
-                className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                className="insp-field__input"
               />
               {maxFuse > 0 && (
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="insp-field__help">
                   Max. {maxFuse} A nach implementierter Regel (abgeleitet aus der Strombelastbarkeit von{' '}
                   {storedCs} mm² mit {hasOwnConditions ? 'den gewählten Verlegebedingungen' : '0,7-Derating'}
                   ).
@@ -288,10 +280,7 @@ export function EdgeInspector({
           vorhandene Sicherung als „am Pol sitzend" (≤ 20 cm ungeschützt). */}
           {!isAc && onChangeFuseOffset && edge.data?.fuseSize !== undefined && (
             <div className="flex flex-col">
-              <label
-                className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                htmlFor="fuse-offset-input"
-              >
+              <label className="insp-field__label" htmlFor="fuse-offset-input">
                 Abstand Sicherung → Batteriepol (m)
               </label>
               <ValidatingInput
@@ -303,9 +292,9 @@ export function EdgeInspector({
                 value={edge.data?.fuseOffset ?? 0}
                 rules={[COMMON_RULES.positive]}
                 onValidChange={(val) => onChangeFuseOffset(edge.id, val)}
-                className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                className="insp-field__input"
               />
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="insp-field__help">
                 Die Hauptsicherung soll möglichst direkt am Batteriepol sitzen — ungeschützte Strecke ≤ 0,2 m
                 (planerinterne Planungsvorgabe; historisch ISO 10133:2000 §8.1 = 200 mm, aktuell ISO
                 13297:2020 Clause 12.1 = 175 mm; ABYC E-11: 7 in = 178 mm).
@@ -317,10 +306,7 @@ export function EdgeInspector({
           Check offen und meldet sich als Hinweis. */}
           {!isAc && onChangeFuseType && edge.data?.fuseSize !== undefined && (
             <div className="flex flex-col">
-              <label
-                className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                htmlFor="fuse-type-select"
-              >
+              <label className="insp-field__label" htmlFor="fuse-type-select">
                 Sicherungs-Bauform
               </label>
               <select
@@ -329,7 +315,7 @@ export function EdgeInspector({
                 onChange={(e) =>
                   onChangeFuseType(edge.id, e.target.value === '' ? undefined : e.target.value)
                 }
-                className="rounded border border-border bg-background px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                className="insp-field__input"
               >
                 <option value="">— nicht angegeben —</option>
                 {FUSE_TYPES.map((ft) => (
@@ -342,7 +328,7 @@ export function EdgeInspector({
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="insp-field__help">
                 Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF
                 spannungsabhängig). Danach prüft der Planer, ob die Sicherung den geschätzten Kurzschlussstrom
                 der Batteriebank trennen kann.
@@ -354,10 +340,7 @@ export function EdgeInspector({
           einzige ehrliche Grundlage — ohne ihn bleibt der Punkt offen. */}
           {!isAc && onChangeFuseI2 && edge.data?.fuseSize !== undefined && (
             <div className="flex flex-col">
-              <label
-                className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                htmlFor="fuse-i2-input"
-              >
+              <label className="insp-field__label" htmlFor="fuse-i2-input">
                 Prüfstrom I₂ (A, Datenblatt)
               </label>
               <ValidatingInput
@@ -369,9 +352,9 @@ export function EdgeInspector({
                 rules={[COMMON_RULES.positive]}
                 onValidChange={(val) => onChangeFuseI2(edge.id, val)}
                 onEmptyChange={() => onChangeFuseI2(edge.id, 0)}
-                className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                className="insp-field__input"
               />
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="insp-field__help">
                 Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO
                 und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen —
                 der Planer erfindet keinen Wert.
@@ -384,16 +367,11 @@ export function EdgeInspector({
           Abschaltbedingungs-Schätzung (IEC 60364-4-41, 2/3-Regel). */}
           {isAc && onChangeAcProtection && (
             <div className="flex flex-col gap-3 rounded border border-border p-3">
-              <h4 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                Schutzorgan (230 V)
-              </h4>
+              <h4 className="insp-field__label">Schutzorgan (230 V)</h4>
 
               {onChangeFuseSize && (
                 <div className="flex flex-col">
-                  <label
-                    className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                    htmlFor="ac-fuse-input"
-                  >
+                  <label className="insp-field__label" htmlFor="ac-fuse-input">
                     Bemessungsstrom In (A)
                   </label>
                   <ValidatingInput
@@ -403,10 +381,10 @@ export function EdgeInspector({
                     value={edge.data?.fuseSize ?? 0}
                     rules={[COMMON_RULES.positive]}
                     onValidChange={(val) => onChangeFuseSize(edge.id, val)}
-                    className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                    className="insp-field__input"
                   />
                   {maxFuse > 0 && (
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="insp-field__help">
                       Max. {maxFuse} A nach implementierter Regel (aus der Strombelastbarkeit von {storedCs}{' '}
                       mm² mit 0,7-Derating).
                     </p>
@@ -415,10 +393,7 @@ export function EdgeInspector({
               )}
 
               <div className="flex flex-col">
-                <label
-                  className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                  htmlFor="ac-kind-select"
-                >
+                <label className="insp-field__label" htmlFor="ac-kind-select">
                   Bauform
                 </label>
                 <select
@@ -437,7 +412,7 @@ export function EdgeInspector({
                       breakingCapacityKA: acBic === '' ? 6 : acBic,
                     });
                   }}
-                  className="rounded border border-border bg-background px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                  className="insp-field__input"
                 >
                   <option value="">— nicht angegeben —</option>
                   <option value="mcb">LS-Schalter (MCB)</option>
@@ -448,10 +423,7 @@ export function EdgeInspector({
               {acKind !== '' && (
                 <>
                   <div className="flex flex-col">
-                    <label
-                      className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                      htmlFor="ac-char-select"
-                    >
+                    <label className="insp-field__label" htmlFor="ac-char-select">
                       Charakteristik (IEC 60898-1)
                     </label>
                     <select
@@ -462,7 +434,7 @@ export function EdgeInspector({
                           characteristic: event.target.value as 'B' | 'C',
                         })
                       }
-                      className="rounded border border-border bg-background px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                      className="insp-field__input"
                     >
                       <option value="B">B (3–5×In, Standard)</option>
                       <option value="C">C (5–10×In, induktive Lasten)</option>
@@ -470,10 +442,7 @@ export function EdgeInspector({
                   </div>
 
                   <div className="flex flex-col">
-                    <label
-                      className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                      htmlFor="ac-bic-select"
-                    >
+                    <label className="insp-field__label" htmlFor="ac-bic-select">
                       Abschaltvermögen Icn
                     </label>
                     <select
@@ -482,7 +451,7 @@ export function EdgeInspector({
                       onChange={(event) =>
                         updateAcProtection({ breakingCapacityKA: Number(event.target.value) })
                       }
-                      className="rounded border border-border bg-background px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                      className="insp-field__input"
                     >
                       {MCB_BREAKING_CAPACITY_KA_OPTIONS.map((ka) => (
                         <option key={ka} value={ka}>
@@ -493,10 +462,7 @@ export function EdgeInspector({
                   </div>
 
                   <div className="flex flex-col">
-                    <label
-                      className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                      htmlFor="ac-poles-select"
-                    >
+                    <label className="insp-field__label" htmlFor="ac-poles-select">
                       Polzahl
                     </label>
                     <select
@@ -508,13 +474,13 @@ export function EdgeInspector({
                           poles: value === '' ? undefined : value === '1' ? 1 : 2,
                         });
                       }}
-                      className="rounded border border-border bg-background px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                      className="insp-field__input"
                     >
                       <option value="">— nicht angegeben —</option>
                       <option value="1">1-polig (nur L)</option>
                       <option value="2">2-polig (L+N)</option>
                     </select>
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="insp-field__help">
                       Für die Einspeisung fordert RCD-004 zwei Pole (L und N gemeinsam). Ohne Angabe bleibt
                       die Polzahl unbekannt.
                     </p>
@@ -522,10 +488,7 @@ export function EdgeInspector({
 
                   {acKind === 'rcbo' && (
                     <div className="flex flex-col">
-                      <label
-                        className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                        htmlFor="ac-residual-select"
-                      >
+                      <label className="insp-field__label" htmlFor="ac-residual-select">
                         Fehlerstromtyp
                       </label>
                       <select
@@ -537,7 +500,7 @@ export function EdgeInspector({
                             residualType: value === '' ? undefined : (value as 'AC' | 'A' | 'F' | 'B'),
                           });
                         }}
-                        className="rounded border border-border bg-background px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                        className="insp-field__input"
                       >
                         <option value="">— nicht angegeben —</option>
                         <option value="A">A (Standard)</option>
@@ -545,7 +508,7 @@ export function EdgeInspector({
                         <option value="F">F</option>
                         <option value="B">B (glatte Gleichfehlerströme)</option>
                       </select>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="insp-field__help">
                         Typ B ist für Wechselrichter-Inseln die belegte Wahl; Typ A/F braucht einen
                         Herstellernachweis, Typ AC ist unzureichend.
                       </p>
@@ -576,7 +539,7 @@ export function EdgeInspector({
                   )}
                 </div>
               )}
-              <p className="text-xs leading-relaxed text-muted-foreground" data-testid="edge-230v-scope-note">
+              <p className="insp-field__help" data-testid="edge-230v-scope-note">
                 Modellgrenze (NET-003): Diese Felder beschreiben EIN Schutzorgan im Single-Line-Modell.
                 Zweipolige Trennung als reales Gerät, Umschaltung, Rückspeiseschutz und der PE-Anschluss zur
                 Karosserie sind nicht modelliert und nicht überprüfbar. {QUALIFIED_PERSONNEL_NOTICE}
@@ -593,10 +556,7 @@ export function EdgeInspector({
           {onChangeCableConditions ? (
             <>
               <div className="flex flex-col">
-                <label
-                  className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                  htmlFor="cable-condition-select"
-                >
+                <label className="insp-field__label" htmlFor="cable-condition-select">
                   Einbausituation
                 </label>
                 <select
@@ -609,7 +569,7 @@ export function EdgeInspector({
                         : { installationCondition: event.target.value }
                     )
                   }
-                  className="rounded border border-border bg-background px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                  className="insp-field__input"
                 >
                   {Object.values(CABLE_INSTALLATION_CONDITIONS).map((preset) => (
                     <option key={preset.id} value={preset.id}>
@@ -619,7 +579,7 @@ export function EdgeInspector({
                   <option value="custom">Eigene Werte (Temperatur / Bündelung / Leitungstyp)</option>
                   <option value="datasheet">Herstellerangabe I_z aus Datenblatt</option>
                 </select>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="insp-field__help">
                   {cableConditions?.label ?? '—'} ·{' '}
                   {cableConditions?.assessment === 'manufacturer-data'
                     ? 'Herstellerangabe hinterlegt'
@@ -634,7 +594,7 @@ export function EdgeInspector({
                     Fahrzeugleitungs-Tabelle. Ohne diesen Satz wirkt die
                     Zahl fahrzeugspezifisch, obwohl sie es nicht ist. */}
                 {cableConditions?.assessment !== 'manufacturer-data' && (
-                  <p className="mt-1 text-xs text-muted-foreground" data-testid="cable-ampacity-basis">
+                  <p className="insp-field__help" data-testid="cable-ampacity-basis">
                     Die Tabelle gilt für Hausinstallation (DIN VDE 0298-4, Verlegeart B2) — nicht für
                     Fahrzeugleitungen nach ISO 6722 / FLRY. Für eine belegte Auslegung die Herstellerangabe
                     I_z aus dem Kabel-Datenblatt eintragen.
@@ -646,7 +606,7 @@ export function EdgeInspector({
                 conditionFields.installationCondition === 'datasheet') && (
                 <div className="grid grid-cols-2 gap-2">
                   <div className="flex flex-col">
-                    <label className="mb-1 text-xs text-muted-foreground" htmlFor="cable-ambient-input">
+                    <label className="insp-field__label" htmlFor="cable-ambient-input">
                       Umgebung (°C)
                     </label>
                     <ValidatingInput
@@ -658,11 +618,11 @@ export function EdgeInspector({
                         { validate: (v) => v > -40 && v < 90, message: 'Temperatur zwischen −40 und 90 °C.' },
                       ]}
                       onValidChange={(val) => patchConditions({ ambientC: val })}
-                      className="rounded border border-border px-3 py-2 text-sm"
+                      className="insp-field__input"
                     />
                   </div>
                   <div className="flex flex-col">
-                    <label className="mb-1 text-xs text-muted-foreground" htmlFor="cable-bundle-input">
+                    <label className="insp-field__label" htmlFor="cable-bundle-input">
                       Stromkreise im Bündel (1–9)
                     </label>
                     <ValidatingInput
@@ -676,18 +636,18 @@ export function EdgeInspector({
                         },
                       ]}
                       onValidChange={(val) => patchConditions({ bundledCircuits: val })}
-                      className="rounded border border-border px-3 py-2 text-sm"
+                      className="insp-field__input"
                     />
                   </div>
                   <div className="col-span-2 flex flex-col">
-                    <label className="mb-1 text-xs text-muted-foreground" htmlFor="cable-insulation-select">
+                    <label className="insp-field__label" htmlFor="cable-insulation-select">
                       Fahrzeugleitung
                     </label>
                     <select
                       id="cable-insulation-select"
                       value={conditionFields.cableInsulation ?? 'FLRY-B'}
                       onChange={(event) => patchConditions({ cableInsulation: event.target.value })}
-                      className="rounded border border-border bg-background px-3 py-2 text-sm"
+                      className="insp-field__input"
                     >
                       {Object.entries(CABLE_INSULATION_LABELS).map(([id, label]) => (
                         <option key={id} value={id}>
@@ -698,7 +658,7 @@ export function EdgeInspector({
                   </div>
                   {conditionFields.installationCondition === 'datasheet' && (
                     <div className="col-span-2 flex flex-col">
-                      <label className="mb-1 text-xs text-muted-foreground" htmlFor="cable-datasheet-iz">
+                      <label className="insp-field__label" htmlFor="cable-datasheet-iz">
                         I_z laut Datenblatt (A)
                       </label>
                       <ValidatingInput
@@ -708,7 +668,7 @@ export function EdgeInspector({
                         value={conditionFields.manufacturerIzA ?? 0}
                         rules={[COMMON_RULES.strictlyPositive]}
                         onValidChange={(val) => patchConditions({ manufacturerIzA: val })}
-                        className="rounded border border-border px-3 py-2 text-sm"
+                        className="insp-field__input"
                       />
                     </div>
                   )}
