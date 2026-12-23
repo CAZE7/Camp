@@ -410,7 +410,7 @@ export function PlannerToolbar({
               {onLoadTemplate && <TemplateMenuButton onLoadTemplate={onLoadTemplate} />}
               {onShare && (
                 <ToolButton
-                  label="Link zum Plan kopieren"
+                  label="Teilen: Link zum Plan kopieren"
                   visibleLabel="Teilen"
                   showLabel
                   hint="Plan als Link weitergeben (ohne Konto)"

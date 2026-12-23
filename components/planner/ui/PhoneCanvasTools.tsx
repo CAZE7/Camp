@@ -155,8 +155,8 @@ export function PhoneCanvasTools({
           disabled={selectionCount === 0}
           aria-label={
             selectionCount > 0
-              ? `Eigenschaften der Auswahl öffnen, ${selectionCount} Element${selectionCount === 1 ? '' : 'e'}`
-              : 'Eigenschaften der Auswahl öffnen'
+              ? `Details (${selectionCount}): Eigenschaften der Auswahl öffnen`
+              : 'Details: Eigenschaften der Auswahl öffnen'
           }
           className="cad-btn cad-btn--line min-h-11 shrink-0"
         >
