@@ -174,7 +174,7 @@ function VehicleConfiguration({
           Fahrzeug
         </Label>
         <Select value={selectedVehicleId} onValueChange={(val) => val && setSelectedVehicleId(val)}>
-          <SelectTrigger id="vehicle" className="h-12 border-rule bg-bone text-base font-medium">
+          <SelectTrigger id="vehicle" className="h-12 border-control-border bg-bone text-base font-medium">
             <SelectValue placeholder="Wähle dein Fahrzeug" />
           </SelectTrigger>
           <SelectContent className="border-rule">
@@ -234,7 +234,7 @@ function HeaterSelection({
           Heizgerät
         </Label>
         <Select value={selectedHeaterId} onValueChange={(val) => val && setSelectedHeaterId(val)}>
-          <SelectTrigger id="heater" className="h-12 border-rule bg-bone text-base font-medium">
+          <SelectTrigger id="heater" className="h-12 border-control-border bg-bone text-base font-medium">
             <SelectValue placeholder="Wähle dein Heizgerät" />
           </SelectTrigger>
           <SelectContent className="border-rule">
@@ -312,7 +312,7 @@ function BoundedField({
         max={bounds.max}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
-        className="h-11 w-24 border-rule bg-paper pr-9 text-center text-lg font-semibold text-ink"
+        className="h-11 w-24 border-control-border bg-paper pr-9 text-center text-lg font-semibold text-ink"
         aria-describedby={message ? `${id}-fehler` : `${id}-einheit`}
         aria-invalid={message ? true : undefined}
       />

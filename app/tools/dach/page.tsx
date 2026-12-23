@@ -267,7 +267,7 @@ function DachPlanerInner() {
               <SelectTrigger
                 id="dach-vehicle-select"
                 aria-label="Fahrzeug Modell"
-                className="h-12 border-rule bg-bone text-sm font-medium"
+                className="h-12 border-control-border bg-bone text-sm font-medium"
               >
                 <SelectValue placeholder="Fahrzeug auswählen" />
               </SelectTrigger>

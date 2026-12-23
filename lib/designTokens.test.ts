@@ -12,6 +12,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import postcss from 'postcss';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
@@ -823,5 +824,84 @@ describe('§10 B6 — destruktive Farbe nie als gefüllter Knopf', () => {
     expect(inspector.match(/border-destructive/g)).toHaveLength(2);
     // Verboten ist die Fläche; ein Taston (`hover:bg-destructive/10`) ist keine.
     expect(inspector).not.toMatch(/(?:^|[\s"'`])bg-destructive/);
+  });
+});
+
+describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', () => {
+  const SURFACES = ['surface-canvas', 'surface-panel', 'surface-raised'] as const;
+
+  it('--control-border ist in :root und .dark definiert', () => {
+    expect(rootTokens.has('control-border')).toBe(true);
+    expect(darkTokens.has('control-border')).toBe(true);
+  });
+
+  for (const theme of ['hell', 'dunkel'] as const) {
+    const block = theme === 'hell' ? rootTokens : darkTokens;
+    it.each(SURFACES)(`[${theme}] --control-border auf --%s ≥ 3:1 (WCAG 1.4.11)`, (surface) => {
+      const ratio = contrastRatio(colorOf(block, 'control-border'), colorOf(block, surface));
+      expect(ratio, `--control-border auf --${surface} (${theme})`).toBeGreaterThanOrEqual(3);
+    });
+  }
+
+  it('verbietet border-rule auf Formularfeldern (<input>, <select>, DecimalInput, SelectTrigger)', () => {
+    const ROOTS = ['app', 'components'] as const;
+    const IGNORED = /\.(test|spec|stories)\.[jt]sx?$/;
+    const CONTROL_TAGS = new Set([
+      'input',
+      'select',
+      'DecimalInput',
+      'SelectTrigger',
+      'SelectPrimitive.Trigger',
+    ]);
+    const BORDER_RULE_CLASS = /(?:^|[\s"'`:])border-rule(?=$|[\s"'`/])/;
+    const offenders: string[] = [];
+
+    const walkFiles = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          if (entry !== 'node_modules') out.push(...walkFiles(full));
+        } else if (/\.(ts|tsx)$/.test(entry) && !IGNORED.test(entry)) {
+          out.push(full.replace(/\\/g, '/'));
+        }
+      }
+      return out;
+    };
+
+    for (const root of ROOTS) {
+      for (const file of walkFiles(root)) {
+        const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+        const sf = ts.createSourceFile(
+          file,
+          src,
+          ts.ScriptTarget.Latest,
+          true,
+          file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+        );
+        const visit = (node: ts.Node) => {
+          if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+            const tagName = node.tagName.getText(sf);
+            if (CONTROL_TAGS.has(tagName)) {
+              for (const prop of node.attributes.properties) {
+                if (ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'className' && prop.initializer) {
+                  const text = prop.initializer.getText(sf);
+                  if (BORDER_RULE_CLASS.test(text)) {
+                    const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
+                    offenders.push(
+                      `${file}:${line + 1} <${tagName}> nutzt border-rule statt border-control-border`
+                    );
+                  }
+                }
+              }
+            }
+          }
+          ts.forEachChild(node, visit);
+        };
+        visit(sf);
+      }
+    }
+
+    expect(offenders, `Formularfelder mit border-rule (WCAG 1.4.11):\n${offenders.join('\n')}`).toEqual([]);
   });
 });
