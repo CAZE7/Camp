@@ -11,11 +11,11 @@ function withNodePresentation(
   type: string,
   Component: React.ComponentType<NodeProps>
 ): React.ComponentType<NodeProps> {
-  const Presented = (props: NodeProps) => (
+  const Presented = React.memo((props: NodeProps) => (
     <div className="node-presentation-shell" data-node-kind={type}>
       <Component {...props} />
     </div>
-  );
+  ));
   Presented.displayName = `withNodePresentation(${type})`;
   return Presented;
 }
