@@ -53,6 +53,21 @@ describe('InspectorSection', () => {
     expect(controls).toBeTruthy();
     expect(document.getElementById(controls as string)).toBeTruthy();
   });
+
+  it('zeigt eine kurze Zusammenfassung im eingeklappten Zustand und blendet sie beim Öffnen aus', () => {
+    render(
+      <InspectorSection title="Schutz & Normdaten" summary="MIDI">
+        <span>Sicherungs-Bauform</span>
+      </InspectorSection>
+    );
+
+    const toggle = screen.getByRole('button', { name: /Schutz & Normdaten/i });
+    expect(toggle).toHaveTextContent('MIDI');
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).not.toHaveTextContent('MIDI');
+  });
 });
 
 describe('Inspector — Sektionen je Knotentyp', () => {
