@@ -66,6 +66,61 @@ describe('Home Page', () => {
 });
 
 /**
+ * Die Startseite ist nicht mehr rein statisch: Sie traegt die Befehlspalette
+ * (⌘K) und die lebende Schnellauslegung. Beides gehoert zu den Kernmerkmalen
+ * der Seite — deshalb haelt dieser Test beides fest.
+ */
+describe('Home Page — Interaktivitaet', () => {
+  it('zeigt die Schnellauslegung mit einem gerechneten Ergebnis', () => {
+    render(<Home />);
+
+    expect(screen.getByRole('heading', { name: /Auslegen statt vermuten/i, level: 2 })).toBeInTheDocument();
+    // 500 Wh Tagesbedarf → 50 Ah Batterie und 2 · 100 Wp Solar.
+    expect(screen.getByTestId('schnellauslegung-ergebnis')).toHaveTextContent('50 Ah Batterie, 200 Wp Solar');
+  });
+
+  it('bietet die Befehlspalette an', () => {
+    render(<Home />);
+
+    // Ein Ausloeser in der Kopfzeile, einer im Hero — beide oeffnen dieselbe Palette.
+    const ausloeser = screen.getAllByRole('button', { name: /Befehlspalette öffnen/ });
+    expect(ausloeser.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('bietet die Planer-Vorlagen als Karten an', () => {
+    render(<Home />);
+
+    const main = screen.getByRole('main');
+    expect(within(main).getByRole('link', { name: /Wochenend-Camper/ })).toHaveAttribute(
+      'href',
+      '/planer/?template=wochenende'
+    );
+    expect(within(main).getByRole('link', { name: /Autarker Kastenwagen/ })).toHaveAttribute(
+      'href',
+      '/planer/?template=kastenwagen'
+    );
+    expect(within(main).getByRole('link', { name: /Großes Autark-Setup/ })).toHaveAttribute(
+      'href',
+      '/planer/?template=autark'
+    );
+  });
+
+  it('verlinkt die Schnellauslegung mit den vollstaendigen Rechnern', () => {
+    render(<Home />);
+
+    const main = screen.getByRole('main');
+    expect(within(main).getByRole('link', { name: /Batterie-Rechner/ })).toHaveAttribute(
+      'href',
+      '/rechner/batteriekapazitaet/'
+    );
+    expect(within(main).getByRole('link', { name: /Solar-Rechner/ })).toHaveAttribute(
+      'href',
+      '/rechner/solaranlage/'
+    );
+  });
+});
+
+/**
  * AUD-002 — die Leistungszusage „12 V- und 230 V-Anlage" durfte nicht ohne
  * die Modellgrenze stehen. Die Engine weist sie aus (NET-003); die Startseite
  * muss dieselbe Grenze nennen, sonst hält ein Laie den 230-V-Plan für geprüft.

@@ -72,6 +72,12 @@ export type SolarSizingResult = {
   /** Rechnerisch erwarteter Ladestrom bei MPP-Spannung (A). */
   expectedChargeCurrentA: number;
   /**
+   * Erwarteter Tagesertrag der empfohlenen Anlage in Wh. Die Anzeige stellt
+   * den Ertrag gegen den Tagesbedarf; die Umrechnung (Wp → kWp → Wh) steht
+   * hier und nicht in der Oberfläche (Rule D).
+   */
+  expectedYieldWh: number;
+  /**
    * Faktor, um den der Tagesbedarf im gewählten Fall gedeckt ist (> 1 =
    * Überdeckung, < 1 = Unterdeckung). Bezug ist der DESIGN-Bedarf inklusive
    * Ladezeit-Aufschlag (1,15) — sonst zeigte die Anzeige 120 % Deckung,
@@ -137,6 +143,7 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
     panelCount,
     panelWatts,
     expectedChargeCurrentA,
+    expectedYieldWh,
     // Deckung gegen den Design-Bedarf (inkl. 1,15 Ladezeit-Aufschlag), damit
     // die Anzeige nicht mehr Deckung suggeriert, als die Empfehlung liefert.
     coverageFactor: expectedYieldWh / (dailyEnergyWh * VDE_CHARGE_DERATING_FACTOR),

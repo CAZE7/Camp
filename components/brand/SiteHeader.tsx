@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
+import { CommandPalette, CommandPaletteTrigger } from './CommandPalette';
 import { Mark } from './Mark';
 import { cn } from '@/lib/utils';
 
@@ -80,6 +81,12 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
         </div>
 
         <div className="flex items-center gap-1">
+          {/* Die Befehlspalette liegt in der Kopfzeile, weil sie auf JEDER
+              Seite gilt: ⌘K führt direkt zum Werkzeug, zum Rechner oder zur
+              Vorlage. Der Dialog wird genau einmal gerendert (hier), die
+              Auslöser dürfen an mehreren Stellen stehen. */}
+          <CommandPalette />
+          <CommandPaletteTrigger />
           <Link
             href="/planer"
             className="hidden min-h-11 items-center bg-oxide px-3 py-2 text-sm font-medium text-on-signal transition-colors hover:bg-oxide/90 sm:inline-flex"

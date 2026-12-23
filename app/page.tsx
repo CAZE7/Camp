@@ -4,11 +4,14 @@ import Link from 'next/link';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { ArrowRight, BookOpen, CalendarCheck, Calculator, Flame, Sun, Zap } from 'lucide-react';
 import { metadataForPage } from '@/app/seoMetadata';
+import { CommandPaletteTrigger } from '@/components/brand/CommandPalette';
 import { GuideCard } from '@/components/brand/GuideCard';
 import { PageShell } from '@/components/brand/PageShell';
 import { PlanPreview } from '@/components/brand/PlanPreview';
 import { SiteSection } from '@/components/brand/SiteSection';
 import { ToolCard } from '@/components/brand/ToolCard';
+import { Schnellauslegung } from '@/components/home/Schnellauslegung';
+import { PLANNER_TEMPLATES } from '@/components/planner/templateCatalog';
 import { buttonVariants } from '@/components/ui/button';
 import { RechnerLeiste } from '@/components/seo/RechnerLeiste';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
@@ -101,6 +104,11 @@ const GUIDES = [
 
 const PAGE_SECTIONS = [
   {
+    title: 'Schnellauslegung',
+    detail: 'Batterie und Solar aus zwei Werten',
+    href: '#schnellauslegung-heading',
+  },
+  {
     title: 'Werkzeuge',
     detail: 'Schaltplan, Dachlayout und Heizlast',
     href: '#werkzeuge-heading',
@@ -190,6 +198,13 @@ export default function Home() {
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             </div>
+            {/* Ein Suchfeld, das wirklich sucht: die Befehlspalette führt zu
+                Werkzeug, Rechner, Vorlage und Wissen. Der Auslöser ist das
+                sichtbare Feld — die Palette hängt in der Kopfzeile und
+                antwortet zusätzlich auf ⌘K. */}
+            <div className="mt-5">
+              <CommandPaletteTrigger variant="hero" />
+            </div>
             <p className="caption-xs mt-5 text-ink-soft">
               Empfohlene Reihenfolge: Fahrplan lesen → Dach planen → Schaltplan zeichnen → Heizlast prüfen.
             </p>
@@ -219,7 +234,7 @@ export default function Home() {
             >
               <div className="mb-2 flex items-center justify-between gap-3">
                 <p className="panel-title">AUF DIESER SEITE</p>
-                <span className="panel-title">01—03</span>
+                <span className="panel-title">01—04</span>
               </div>
               <ol>
                 {PAGE_SECTIONS.map((section, index) => (
@@ -254,6 +269,40 @@ export default function Home() {
             </p>
           </aside>
         </section>
+
+        <SiteSection
+          id="schnellauslegung"
+          kicker="LIVE-RECHNER // SOFORT ERGEBNIS"
+          title="Auslegen statt vermuten"
+          lead="Zwei Regler, sofort Zahlen: Batteriegröße, Modulleistung und die Energiebilanz eines Tages — gerechnet mit denselben Modellen wie die Einzelrechner."
+          aside={<span className="panel-title">12 V · 24 V</span>}
+        >
+          <Schnellauslegung />
+          {/* Oder mit einer fertigen Vorlage in den Planer: dieselben drei
+              Ausbaustufen, die der Planer in Toolbar und Onboarding zeigt. */}
+          <div className="mt-5">
+            <p className="panel-title">Oder mit einer Vorlage starten</p>
+            <ul className="mt-3 grid gap-3 sm:grid-cols-3">
+              {PLANNER_TEMPLATES.map((template) => (
+                <li key={template.id}>
+                  <Link
+                    href={template.href}
+                    className="group flex h-full flex-col gap-1 rounded border border-rule bg-bone p-4 transition-colors hover:border-control-border hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                  >
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="text-sm font-semibold text-ink">{template.label}</span>
+                      <ArrowRight
+                        className="h-4 w-4 shrink-0 text-copper transition-transform group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </span>
+                    <span className="text-xs leading-relaxed text-ink-soft">{template.description}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </SiteSection>
 
         <SiteSection
           id="werkzeuge"

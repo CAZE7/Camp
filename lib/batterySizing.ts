@@ -64,6 +64,13 @@ export type BatterySizingResult = {
   peukertExponent: number;
   /** Nutzbare Kapazität der EMPFOHLENEN Größe bei Nennlast (Ah). */
   usableAhOfRecommendation: number;
+  /**
+   * Nutzbare ENERGIE der empfohlenen Größe (Wh) — nutzbare Ah mal
+   * Nennspannung. Die Anzeige braucht Wattstunden, um den Tagesbedarf
+   * gegen Solar-Ertrag und nutzbare Batterieenergie zu stellen; die
+   * Umrechnung gehört hierher und nicht in die Oberfläche (Rule D).
+   */
+  usableWhOfRecommendation: number;
   /** Strom, der dem Peukert-Faktor zugrunde liegt (A). */
   referenceCurrentA: number;
   /**
@@ -150,6 +157,7 @@ export function sizeBattery(input: BatterySizingInput): BatterySizingResult {
     peukertFactor,
     peukertExponent,
     usableAhOfRecommendation,
+    usableWhOfRecommendation: usableAhOfRecommendation * systemVoltageV,
     referenceCurrentA: averageCurrentA,
     chargeCurrentA,
     chargeWindowHours,

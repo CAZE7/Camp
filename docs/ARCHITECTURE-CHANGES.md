@@ -1,5 +1,70 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2026-12-22 — Website-Interaktivität: Befehlspalette (⌘K) und lebende Schnellauslegung
+
+**Anlass:** Die Startseite war rein statisch: Typografie, Karten, ein totes
+Planer-Gerüst. Ziel war ein höherer Grad an Interaktivität im Stil einer
+Arbeitsumgebung (Befehlspalette, Sofortresultate, Speichern auf dem Gerät) —
+ohne Marke, Texte oder Fachlogik zu übernehmen.
+
+**Verhalten:**
+
+- `components/brand/CommandPalette.tsx` — die Palette als WAI-APG-Combobox:
+  Rolle `combobox` am Feld, `listbox` mit `group`-Abschnitten und `option`
+  als Treffer, Auswahl über `aria-activedescendant`, Fokus bleibt im Feld.
+  Auslöser: ⌘K/Strg+K (global, auf jeder Seite), Knopf in der Kopfzeile
+  (`SiteHeader`), Suchfeld im Hero der Startseite. Der Dialog wird GENAU
+  EINMAL gerendert, die Auslöser dürfen mehrfach stehen — zwei Instanzen
+  hätten bei einem Tastendruck zwei Paletten geöffnet (der Escape-Stack
+  schließt nur die obere). Die Auslöser melden über `paletteBus.ts`
+  (DOM-Ereignis), damit der Trigger nicht den Dialog-Baum teilen muss.
+- `components/brand/paletteCatalog.ts` — die Einträge, aus den bestehenden
+  Quellen gesetzt, nicht neu erfunden: die fünf Rechner aus
+  `RechnerLeiste`, die drei Vorlagen aus `templateCatalog`, Werkzeuge und
+  Wissen aus den Seiten selbst. `paletteCatalog.test.ts` prüft jeden Zielpfad
+  gegen das Seiteninventar (`lib/seo/inventory.ts`) — ein Tippfehler darf
+  keine stille Sackgasse erzeugen.
+- `components/planner/templateCatalog.ts` — die Vorlagen-METADATEN getrennt
+  vom Graphen. Vorher lag `PLANNER_TEMPLATES` in `templates.ts` neben den
+  Knoten- und Kantendaten und zog damit `lib/autoWire` mit; die Website
+  hätte den halben Planer in ihr Bundle bekommen. `templates.ts` liefert die
+  Liste unverändert weiter (Toolbar, Onboarding, Deep-Links, SEO-Text lesen
+  weiter dieselbe Quelle).
+- `components/home/Schnellauslegung.tsx` — die lebende Rechnung auf der
+  Startseite: zwei Regler (Tagesbedarf, autarke Tage) plus Spannung und
+  Chemie, Ergebnis in Batterie-Ah, Solar-Wp und Energiebilanz eines Tages.
+  Die Rechnung liegt in `lib/batterySizing.ts` und `lib/solarSizing.ts`
+  (Rule D — die Anzeige rechnet nichts selbst); `StepperSlider` liefert die
+  44-px-Trefferfläche, `PlannerMessageSlot` das Muster der einen Meldung im
+  Dokumentfluss. „Setup merken" legt das Ergebnis im localStorage ab
+  (lokal, ohne Konto) und meldet es zurück.
+- `lib/batterySizing.ts` / `lib/solarSizing.ts` — zwei reine Umrechnungen
+  ergänzt, die die Anzeige für den Wattstunden-Vergleich braucht:
+  `usableWhOfRecommendation` (Ah × U) und `expectedYieldWh` (Wp → kWp → Wh).
+  Keine neue Modellgröße, keine neue Annahme.
+
+**Bewusst NICHT Teil:**
+
+- Kein erfundener Beispielplan: `PlanPreview` bleibt ohne elektrische Werte
+  (der Planer berechnet sie aus dem eigenen Plan).
+- Keine Beschränkung von 230 V, keine Normaussage, kein neues Rechenmodell —
+  die Palette und die Schnellauslegung zeigen ausschließlich, was
+  `lib/batterySizing.ts`, `lib/solarSizing.ts` und `lib/vde-standards.ts`
+  hergeben.
+- Kein Chat-Assistent, kein „Frage mich alles"-Modell: die vorhandene
+  Assistenten-Seite (`/ki-assistent/`) bleibt unangetastet und ohne
+  Verweis von der Startseite (ihre Tote-Verweisung ist per Negativ-Assertion
+  im Test festgeschrieben).
+
+**Tests:** `components/brand/CommandPalette.test.tsx` (⌘K, genau ein Dialog
+bei mehreren Auslösern, Suche, Pfeiltasten, Enter, Bus),
+`components/brand/paletteCatalog.test.ts` (Zielpfade gegen das Inventar),
+`components/brand/CommandPalette.a11y.test.tsx` (axe-Regeln für Rolle,
+Elternrolle, erlaubte Attribute und zugängliche Namen),
+`components/home/Schnellauslegung.test.tsx` (gerechnete Werte, Merken,
+Wiederherstellen, Zurücksetzen), `app/page.test.tsx` (Schnellauslegung,
+Paletten-Auslöser, Vorlagen-Karten).
+
 ## LEDGER 2026-12-13 (2) — P1: ELE-012 — Sub-1,5-mm²: keine Sicherungsaussage (Safety-Review ELE-011)
 
 **Anlass:** Fokussierte Pre-Merge-Safety-Review der ELE-011-Funktion

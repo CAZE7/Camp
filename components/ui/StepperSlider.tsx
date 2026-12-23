@@ -13,6 +13,10 @@ interface StepperSliderProps {
   className?: string;
   unit?: string;
   ariaLabel?: string;
+  /** Id des Reglers — erlaubt ein `<label htmlFor>` an der Beschriftung. */
+  id?: string;
+  /** Id des Hinweistexts, der den Regler erklärt. */
+  ariaDescribedBy?: string;
 }
 
 export function StepperSlider({
@@ -24,6 +28,8 @@ export function StepperSlider({
   className,
   unit = '',
   ariaLabel = 'Wert anpassen',
+  id,
+  ariaDescribedBy,
 }: StepperSliderProps) {
   const handleDecrement = () => {
     const newValue = Math.max(min, value - step);
@@ -69,6 +75,8 @@ export function StepperSlider({
           value={value}
           onChange={handleSliderChange}
           aria-label={ariaLabel}
+          id={id}
+          aria-describedby={ariaDescribedBy}
           className="range-slider w-full"
         />
         <span className="mt-1 rounded border border-control-border bg-surface-raised px-2.5 py-0.5 text-xs font-semibold text-ink tabular-nums select-none">

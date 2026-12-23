@@ -3,6 +3,7 @@ import { type CableEdgeData } from '../edges/CableEdge';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
 import { getNodeLayoutSize } from './utils/layout';
 import { performAutoWiring } from '../../lib/autoWire';
+import { PLANNER_TEMPLATES } from './templateCatalog';
 
 /**
  * Konventioneller Auslösestrom der in den Vorlagen verwendeten 40-A-MIDI-
@@ -653,59 +654,15 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   'grosses-autark-setup': TEMPLATE_AUTARK,
 };
 
-/** Eine anwählbare Vorlage: kanonische Kennung plus alle Deep-Link-Namen. */
-export type PlannerTemplate = {
-  /** Kanonische Kennung in `TEMPLATES_DICT` (wird auch persistiert/verlinkt). */
-  id: string;
-  /** Sichtbarer Name, z. B. in der Toolbar-Auswahl „Vorlage laden“. */
-  label: string;
-  /** Ein Satz, was die Vorlage enthält — ehrlich zu den Werten im Graphen. */
-  description: string;
-  /** Alle Namen, die `?template=` zusätzlich zur Kennung akzeptiert. */
-  aliases: readonly string[];
-  /** Fertiger Deep-Link auf den Planer mit genau dieser Vorlage. */
-  href: string;
-};
-
 /**
- * Die drei Ausbaustufen der Vorlagen-Auswahl — EINE Liste für Toolbar,
- * Onboarding, Deep-Links aus dem Ratgeber und den SEO-Text unter dem Planer.
- * Zwei Listen wären zwei Gelegenheiten, einen Namen zu verlinken, den der
- * Planer nicht kennt.
+ * Die Vorlagen-Metadaten (Name, Beschreibung, Deep-Link) stehen in
+ * `templateCatalog.ts` — ohne Graph und ohne AutoWire. Die Website liest
+ * dieselbe Liste, ohne den Planer in ihr Bundle zu ziehen; hier wird sie
+ * nur weiter ausgeliefert, damit Toolbar, Onboarding, Deep-Links und der
+ * SEO-Text unter dem Planer eine Quelle behalten.
  */
-export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
-  {
-    id: 'minimalist',
-    label: 'Wochenend-Camper',
-    description:
-      'Minicamper und Bulli ohne 230 V: Batterie, Sicherungskasten, LED-Licht, USB-Anschlüsse und Kühlbox.',
-    aliases: ['wochenende', 'wochenend-camper', 'minimal'],
-    href: '/planer/?template=wochenende',
-  },
-  {
-    id: 'kastenwagen',
-    label: 'Autarker Kastenwagen',
-    description:
-      'Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30 A Ladebooster, Sicherungskasten und 500 W Wechselrichter.',
-    aliases: ['ladebooster-solar', 'autarker-kastenwagen', 'allrounder'],
-    href: '/planer/?template=kastenwagen',
-  },
-  {
-    id: 'autark',
-    label: 'Großes Autark-Setup',
-    description:
-      'Für lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, Ladebooster, Landstrom, Standheizung und 600 W Wechselrichter für 230-V-Verbraucher.',
-    aliases: ['winter-autark', 'grosses-autark-setup'],
-    href: '/planer/?template=autark',
-  },
-];
-
-/**
- * Vorlage des ersten Starts. Wer noch keinen eigenen Plan gespeichert hat,
- * sieht dieses komplett verkabelte Setup statt einer leeren Fläche — Kabel,
- * Querschnitte und Bauteile sind sofort anklick- und änderbar.
- */
-export const STARTER_TEMPLATE_ID = 'kastenwagen';
+export { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID } from './templateCatalog';
+export type { PlannerTemplate } from './templateCatalog';
 
 /** Löst einen `?template=`-Wert (Kennung oder Alias, beliebige Schreibung) auf. */
 export function resolvePlannerTemplateId(value: string | null | undefined): string | null {
