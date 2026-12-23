@@ -12,6 +12,7 @@ import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
 import {
   isStarterPlan,
+  isUnanchoredStarterTopology,
   planFingerprint,
   primeStarterPlanFingerprint,
   shouldLoadStarterPlan,
@@ -157,6 +158,12 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
      */
     const confirmReplace = async (was: string): Promise<boolean> => {
       if (!hasOwnPlan()) return true;
+      const current = usePlannerStore.getState();
+      if (current.waterNodes.length === 0 && isUnanchoredStarterTopology(current.nodes, current.edges)) {
+        await primeStarterPlanFingerprint();
+        if (!alive) return false;
+        if (!hasOwnPlan()) return true;
+      }
       return requestConfirm(
         `${was} ersetzt den aktuellen Plan auf der Zeichenfläche. Du kannst das anschließend rückgängig machen. Fortfahren?`
       );
@@ -261,32 +268,10 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
      * hier einmal festgehalten und unten nur noch gelesen.
      */
     const persistedAtEntry = hasPersistedPlan();
-    let userMutatedDuringPrime = false;
-    const unsubscribePlanMutation =
-      typeof usePlannerStore.subscribe === 'function'
-        ? usePlannerStore.subscribe((state, previousState) => {
-            if (
-              state.nodes !== previousState.nodes ||
-              state.edges !== previousState.edges ||
-              state.waterNodes !== previousState.waterNodes ||
-              state.waterEdges !== previousState.waterEdges ||
-              state.historyPast !== previousState.historyPast
-            ) {
-              userMutatedDuringPrime = true;
-            }
-          })
-        : () => undefined;
 
     void (async () => {
-      // Der Starter-Fingerprint braucht den strukturierten Graphen (AutoWire +
-      // ELK). Er wird hier EINMAL im Hintergrund gebaut, damit die Prüfung
-      // „ist das noch der unveränderte Starter?“ nicht auf den Rohstand
-      // zurückfällt und einen frisch geladenen Starter als eigenen Plan
-      // behandelt (Rückfrage ohne Anlass).
-      await primeStarterPlanFingerprint();
-      unsubscribePlanMutation();
+      if (window.location.hash.includes('plan=') && (await loadSharedPlan())) return;
       if (!alive) return;
-      if (await loadSharedPlan()) return;
 
       const rawTemplateParam = new URLSearchParams(window.location.search).get('template');
       const templateId = templateIdFromSearch(window.location.search);
@@ -309,7 +294,6 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
         clearEntryFromUrl();
         const current = usePlannerStore.getState();
         if (
-          !userMutatedDuringPrime &&
           shouldLoadStarterPlan({
             hasPersistedPlan: persistedAtEntry,
             nodeCount: current.nodes.length,
@@ -334,7 +318,6 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
 
       const current = usePlannerStore.getState();
       if (
-        !userMutatedDuringPrime &&
         shouldLoadStarterPlan({
           hasPersistedPlan: persistedAtEntry,
           nodeCount: current.nodes.length,
@@ -353,7 +336,6 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
     })();
     return () => {
       alive = false;
-      unsubscribePlanMutation();
       cancelFitViewSoon();
     };
   }, [setHasOnboarded]);
