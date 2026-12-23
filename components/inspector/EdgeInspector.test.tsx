@@ -181,7 +181,7 @@ describe('EdgeInspector — AC-Schutzorgan: Polzahl und FI-Typ', () => {
     );
   });
 
-  it('weist im 230-V-Block auf die Modellgrenzen hin (NET-003)', () => {
+  it('weist im 230-V-Block in Klartext auf die Modellgrenzen hin', () => {
     render(
       <EdgeInspector
         edge={acEdge({
@@ -194,9 +194,11 @@ describe('EdgeInspector — AC-Schutzorgan: Polzahl und FI-Typ', () => {
       />
     );
     const note = screen.getByTestId('edge-230v-scope-note');
-    expect(note).toHaveTextContent('NET-003');
+    expect(note).toHaveTextContent('Modellgrenze (230 V)');
+    expect(note).not.toHaveTextContent('NET-003');
     expect(note).toHaveTextContent('Rückspeiseschutz');
     expect(note).toHaveTextContent('qualifiziertes Personal');
+    expect(document.body.textContent).not.toContain('RCD-004');
   });
 
   it('meldet den Fehlerstromtyp des RCBO und behält die übrigen Felder', () => {
@@ -304,5 +306,89 @@ describe('AUD-003 — Herkunft der Belastbarkeitstabelle', () => {
     fireEvent.click(screen.getByRole('button', { name: /Verlegebedingungen/i }));
     expect(screen.getByText(/Herstellerangabe hinterlegt/i)).toBeInTheDocument();
     expect(screen.queryByTestId('cable-ampacity-basis')).not.toBeInTheDocument();
+  });
+});
+
+describe('EdgeInspector — Geschichtete Sektionen, Kurzhinweise und Klartext', () => {
+  const dcEdge: Edge<CableEdgeData> = {
+    id: 'edge-layered',
+    source: 'n1',
+    target: 'n2',
+    data: {
+      length: 1.5,
+      crossSection: 16,
+      fuseSize: 30,
+      edgeDomain: 'DC_12V',
+      locked: true,
+      fuseType: 'midi',
+      installationCondition: 'engine-bay',
+    },
+  };
+
+  it('öffnet standardmäßig nur Basisdaten und zeigt Kurzhinweise an eingeklappten Fachsektionen', () => {
+    render(
+      <EdgeInspector
+        edge={dcEdge}
+        onChangeLength={vi.fn()}
+        onChangeFuseSize={vi.fn()}
+        onChangeIntent={vi.fn()}
+        onChangeFuseOffset={vi.fn()}
+        onChangeFuseType={vi.fn()}
+        onChangeFuseI2={vi.fn()}
+        onChangeCableConditions={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: /Basisdaten/i })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText(/Länge \(m\)/i)).toBeVisible();
+    expect(screen.getByLabelText(/Sicherung \(A\)/i)).toBeVisible();
+
+    const routingToggle = screen.getByRole('button', { name: /Automatik & Routing/i });
+    const protectionToggle = screen.getByRole('button', { name: /Schutz & Normdaten/i });
+    const conditionsToggle = screen.getByRole('button', { name: /Verlegebedingungen/i });
+
+    expect(routingToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(protectionToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(conditionsToggle).toHaveAttribute('aria-expanded', 'false');
+
+    expect(routingToggle).toHaveTextContent('Fixiert');
+    expect(protectionToggle).toHaveTextContent('MIDI');
+    expect(conditionsToggle).toHaveTextContent(/Motorraum/i);
+
+    expect(screen.getByLabelText(/Sicherungs-Bauform/i)).not.toBeVisible();
+    fireEvent.click(protectionToggle);
+    expect(screen.getByLabelText(/Sicherungs-Bauform/i)).toBeVisible();
+
+    expect(document.body.textContent).not.toContain('docs/KABEL-VERLEGEBEDINGUNGEN.md');
+    expect(document.body.textContent).not.toContain('RCD-004');
+    expect(document.body.textContent).not.toContain('NET-003');
+  });
+
+  it('zeigt auf 230-V-Kabeln Bemessungsstrom In (A) in Basisdaten und Schutzorgan eingeklappt', () => {
+    render(
+      <EdgeInspector
+        edge={{
+          id: 'edge-ac',
+          source: 'n1',
+          target: 'n2',
+          data: {
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            edgeDomain: 'AC_230V',
+            acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        }}
+        onChangeLength={vi.fn()}
+        onChangeFuseSize={vi.fn()}
+        onChangeAcProtection={vi.fn()}
+      />
+    );
+
+    expect(screen.getByLabelText(/Bemessungsstrom In \(A\)/i)).toBeVisible();
+    const protectionToggle = screen.getByRole('button', { name: /Schutz & Normdaten/i });
+    expect(protectionToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(protectionToggle).toHaveTextContent('FI/LS B');
+    expect(screen.getByLabelText(/Polzahl/i)).not.toBeVisible();
   });
 });

@@ -263,7 +263,16 @@ function DachPlanerInner() {
             <Label htmlFor="dach-vehicle-select" className="kicker text-ink-soft">
               Fahrzeug Modell
             </Label>
-            <Select value={selectedVehicleId} onValueChange={(val) => val && setSelectedVehicleId(val)}>
+            <Select
+              value={selectedVehicleId}
+              items={Object.fromEntries(
+                vehicleTemplates.map((vehicle) => [
+                  vehicle.id,
+                  `${vehicle.brand} ${vehicle.model} ${vehicle.version}`,
+                ])
+              )}
+              onValueChange={(val) => val && setSelectedVehicleId(val)}
+            >
               <SelectTrigger
                 id="dach-vehicle-select"
                 aria-label="Fahrzeug Modell"
