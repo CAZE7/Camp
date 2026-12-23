@@ -1,38 +1,37 @@
 import { render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { CHAT_API_URL_ENV } from '@/components/chat/constants';
-import KiAssistent from './page';
+import KiAssistent, { metadata } from './page';
 
-describe('KiAssistent Page', () => {
-  beforeEach(() => {
-    vi.stubEnv(CHAT_API_URL_ENV, '');
+describe('Planungshilfe (/ki-assistent/)', () => {
+  it('rendert eine sichtbare Hauptüberschrift und alle direkten Werkzeug- und Guide-Verweise', () => {
+    const { container } = render(<KiAssistent />);
+
+    const heading = screen.getByRole('heading', { level: 1, name: 'Planungshilfe & Werkzeuge' });
+    expect(heading).toBeVisible();
+    expect(heading.className).not.toContain('sr-only');
+
+    const main = container.querySelector('main');
+    expect(main).not.toBeNull();
+    const hrefs = [...main!.querySelectorAll('a[href]')].map((link) => {
+      const raw = link.getAttribute('href') ?? '';
+      return raw.endsWith('/') ? raw : `${raw}/`;
+    });
+    expect(hrefs).toEqual(
+      expect.arrayContaining(['/planer/', '/rechner/', '/tools/dach/', '/tools/heizung/', '/guides/'])
+    );
   });
 
-  afterEach(() => {
-    vi.unstubAllEnvs();
+  it('enthält keinen Entwickler- oder Konfigurationsjargon', () => {
+    const { container } = render(<KiAssistent />);
+    const text = container.textContent ?? '';
+
+    expect(text).not.toContain('/api/chat');
+    expect(text).not.toContain('NEXT_PUBLIC_CHAT_API_URL');
+    expect(text).not.toContain('.env.example');
   });
 
-  it('keeps its heading in the document', () => {
-    render(<KiAssistent />);
-
-    expect(screen.getByRole('heading', { level: 1, name: 'Camper-Assistent' })).toBeInTheDocument();
-  });
-
-  it('does not activate chat for an unsupported cross-origin endpoint', () => {
-    vi.stubEnv(CHAT_API_URL_ENV, 'https://chat.example.test/api');
-
-    render(<KiAssistent />);
-
-    expect(screen.getByText('Kein Assistent konfiguriert')).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText('Schreib deine Nachricht...')).not.toBeInTheDocument();
-  });
-
-  it('renders the lightweight static-export fallback without a chat input', () => {
-    render(<KiAssistent />);
-
-    expect(screen.getByText('Kein Assistent konfiguriert')).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText('Schreib deine Nachricht...')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Chat schließen')).toBeInTheDocument();
+  it('bleibt für Suchmaschinen auf noindex', () => {
+    expect(metadata.robots).toEqual({ index: false, follow: true });
   });
 });

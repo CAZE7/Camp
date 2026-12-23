@@ -1,4 +1,8 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+
+const HAS_DESIGN_SYSTEM_EXPORT = existsSync(join(process.cwd(), 'out', 'design-system', 'index.html'));
 
 /**
  * Visuelle Regeln des Dark-Engineering-Design-Systems — ohne Pixelvergleich.
@@ -17,6 +21,13 @@ type LayoutShiftEntry = PerformanceEntry & {
 };
 
 test.describe('Dark Engineering Visual', () => {
+  test.beforeEach(() => {
+    test.skip(
+      !HAS_DESIGN_SYSTEM_EXPORT && !process.env.E2E_BASE_URL,
+      '/design-system/ ist im Produktions-Export ausgeschlossen.'
+    );
+  });
+
   const viewports = [
     { name: 'mobile-375', width: 375, height: 812 },
     { name: 'tablet-768', width: 768, height: 1024 },
