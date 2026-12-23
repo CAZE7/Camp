@@ -4,6 +4,7 @@ import {
   getSaveFailure,
   isEmptyPlannerSnapshot,
   resetSaveFailure,
+  scheduleDeferredWrite,
   subscribeSaveFailure,
 } from './storage';
 
@@ -361,6 +362,70 @@ describe('createDebouncedStorage — Compare-and-set gegen die Basis (AP-3)', ()
     storage.setItem('plan', '{"zwei":2}');
     vi.advanceTimersByTime(200);
     expect(writes).toEqual(['{"eins":1}', '{"zwei":2}']);
+  });
+
+  it('überspringt localStorage.setItem, wenn der Wert der bekannten Basis entspricht, prüft aber weiter auf externe Konflikte', () => {
+    const values = new Map<string, string>([['plan', '{"v":1}']]);
+    const setItem = vi.fn((key: string, value: string) => {
+      values.set(key, value);
+    });
+    const storage = createDebouncedStorage(
+      () => ({
+        getItem: (key) => values.get(key) ?? null,
+        setItem,
+        removeItem: (key) => {
+          values.delete(key);
+        },
+      }),
+      200,
+      undefined,
+      undefined,
+      () => true
+    );
+
+    expect(storage.getItem('plan')).toBe('{"v":1}');
+
+    // Identischer Inhalt bei unverändertem Speicher: kein redundantes setItem.
+    storage.setItem('plan', '{"v":1}');
+    vi.advanceTimersByTime(200);
+    expect(setItem).not.toHaveBeenCalled();
+
+    // Externer Tab ändert den Speicher: Konfliktprüfung greift weiterhin, obwohl eigener Wert der alten Basis entspricht.
+    values.set('plan', '{"extern":2}');
+    storage.setItem('plan', '{"v":1}');
+    vi.advanceTimersByTime(200);
+    expect(setItem).not.toHaveBeenCalled();
+    expect(values.get('plan')).toBe('{"extern":2}');
+  });
+
+  it('scheduleDeferredWrite serialisiert erst beim Debounce-Flush und nur für den neuesten Stand', () => {
+    const values = new Map<string, string>();
+    const setItem = vi.fn((key: string, value: string) => {
+      values.set(key, value);
+    });
+    const storage = createDebouncedStorage(() => ({
+      getItem: (key) => values.get(key) ?? null,
+      setItem,
+      removeItem: (key) => {
+        values.delete(key);
+      },
+    }));
+
+    const first = vi.fn(() => '{"v":1}');
+    const second = vi.fn(() => '{"v":2}');
+    scheduleDeferredWrite(storage, 'plan', first);
+    scheduleDeferredWrite(storage, 'plan', second);
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+    expect(setItem).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(200);
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(values.get('plan')).toBe('{"v":2}');
   });
 });
 
