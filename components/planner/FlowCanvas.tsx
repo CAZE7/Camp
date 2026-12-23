@@ -670,7 +670,12 @@ export function FlowCanvas() {
    * switch time to reveal the React Flow pane before its bounds are read.
    */
   React.useEffect(() => {
-    type AddAtCanvasCenterDetail = { type?: unknown; label?: unknown; watts?: unknown };
+    type AddAtCanvasCenterDetail = {
+      type?: unknown;
+      label?: unknown;
+      watts?: unknown;
+      data?: unknown;
+    };
     let cancelled = false;
     let rafId = 0;
 
@@ -682,6 +687,10 @@ export function FlowCanvas() {
       const type = typeof detail.type === 'string' ? detail.type : '';
       const label = typeof detail.label === 'string' ? detail.label : '';
       const watts = typeof detail.watts === 'number' ? detail.watts : undefined;
+      const initialData =
+        typeof detail.data === 'object' && detail.data !== null && !Array.isArray(detail.data)
+          ? (detail.data as Record<string, string | number | boolean | string[] | undefined | null>)
+          : undefined;
       if (!type || !label) return;
 
       if (!bounds || bounds.width < 1 || bounds.height < 1) {
@@ -698,7 +707,11 @@ export function FlowCanvas() {
         // Defensive fallback for an interrupted tab switch. It preserves the
         // former deterministic grid rather than dropping the user's action.
         const count = state.viewMode === 'water' ? state.waterNodes.length : state.nodes.length;
-        state.addNode(type, label, { x: (count % 2) * 192, y: count * 144 }, watts);
+        if (initialData) {
+          state.addNode(type, label, { x: (count % 2) * 192, y: count * 144 }, watts, initialData);
+        } else {
+          state.addNode(type, label, { x: (count % 2) * 192, y: count * 144 }, watts);
+        }
         return;
       }
 
@@ -720,7 +733,11 @@ export function FlowCanvas() {
       };
       const domainNodes = state.viewMode === 'water' ? state.waterNodes : state.nodes;
       const position = findNearestFreePosition({ ...candidate, position: initialPosition }, domainNodes);
-      state.addNode(type, label, position, watts);
+      if (initialData) {
+        state.addNode(type, label, position, watts, initialData);
+      } else {
+        state.addNode(type, label, position, watts);
+      }
       showConnectionFeedback(`${label} wurde in der aktuellen Ansicht hinzugefügt.`, 2200);
 
       // `findNearestFreePosition` weicht belegten Flächen aus und darf den

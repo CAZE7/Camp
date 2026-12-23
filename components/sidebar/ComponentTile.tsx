@@ -6,7 +6,7 @@ import type { Comp } from './catalog';
 interface ComponentTileProps {
   comp: Comp;
   onMobileAdd?: () => void;
-  accent: 'default' | 'device';
+  accent: 'default' | 'device' | 'preset';
   /** Echte Einzelauswahl der umgebenden `listbox`, nicht nur CSS-Zustand. */
   selected?: boolean;
   onSelect?: () => void;
@@ -54,6 +54,7 @@ export function ComponentTile({
       data-testid="sidebar-item"
       data-component-type={comp.type}
       data-component-label={comp.label}
+      data-preset-id={comp.presetId}
       data-accent={accent}
       role="option"
       aria-selected={selected}
@@ -113,7 +114,11 @@ export function ComponentTile({
       <span className="cad-item__text">
         <span className="cad-item__label">{comp.label}</span>
         <span className="cad-item__meta">
-          {comp.watts !== undefined ? `${comp.watts} W · ${comp.description}` : comp.description}
+          {comp.specsSummary
+            ? comp.specsSummary
+            : comp.watts !== undefined
+              ? `${comp.watts} W · ${comp.description}`
+              : comp.description}
         </span>
       </span>
     </button>

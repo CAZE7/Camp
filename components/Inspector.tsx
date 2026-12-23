@@ -281,6 +281,11 @@ const NodeInspector = ({
           className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none"
           placeholder="Bezeichnung"
         />
+        {(node.data?.manufacturer || node.data?.model) && (
+          <p className="mt-1.5 font-mono text-xs text-muted-foreground" data-testid="inspector-preset-meta">
+            {[node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ')}
+          </p>
+        )}
       </div>
 
       <TypeSpecificInspector

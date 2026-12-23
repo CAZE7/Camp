@@ -724,6 +724,26 @@ export function InverterInspector({
           <div className="flex flex-col">
             <label
               className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
+              htmlFor={`${node.id}-surgePower`}
+            >
+              Spitzenleistung (W)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-surgePower`}
+              min="0"
+              allowEmpty
+              value={node.data?.surgePower ?? ''}
+              placeholder="optional (Anlaufleistung)"
+              rules={[COMMON_RULES.positive, COMMON_RULES.maxPower]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { surgePower: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { surgePower: undefined })}
+              className="rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+            />
+          </div>
+          <div className="flex flex-col">
+            <label
+              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
               htmlFor={`${node.id}-idleWatts`}
             >
               Eigenverbrauch im Betrieb (W)

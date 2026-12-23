@@ -1,12 +1,16 @@
 'use client';
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { SearchX, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { listPresetManufacturers } from './registry';
 import {
   DEFAULT_OPEN_CATEGORY,
   deviceAssistant,
   groupByCategory,
+  matchesCatalogSearch,
   useComponentCatalog,
+  useHardwarePresetCatalog,
 } from './sidebar/catalog';
 import { CategorySection } from './sidebar/CategorySection';
 import { SidebarSearch } from './sidebar/SidebarSearch';
@@ -37,6 +41,7 @@ interface SidebarProps {
  */
 export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: SidebarProps) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
   const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
   // Die Kategorien sind einzelne listbox-Gruppen, teilen sich aber genau eine
   // aktive Katalogoption. So bleibt die zuletzt fokussierte/aktivierte Zeile
@@ -44,14 +49,26 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const activeComponents = useComponentCatalog(mode);
+  const hardwarePresets = useHardwarePresetCatalog(mode);
+  const manufacturers = useMemo(() => listPresetManufacturers(mode), [mode]);
+  const effectiveBrand = selectedBrand && manufacturers.includes(selectedBrand) ? selectedBrand : null;
   const isSearching = searchTerm.trim().length > 0;
-  const matches = (label: string, description: string) =>
-    `${label} ${description}`.toLowerCase().includes(searchTerm.toLowerCase());
-  const filteredComponents = activeComponents.filter((item) => matches(item.label, item.description));
+  const isBrandFiltered = effectiveBrand !== null;
+
+  const filteredComponents = isBrandFiltered
+    ? []
+    : activeComponents.filter((item) => matchesCatalogSearch(item, searchTerm));
   const filteredDevices =
-    mode === 'electric' ? deviceAssistant.filter((item) => matches(item.label, item.description)) : [];
+    mode === 'electric' && !isBrandFiltered
+      ? deviceAssistant.filter((item) => matchesCatalogSearch(item, searchTerm))
+      : [];
+  const filteredPresets = hardwarePresets.filter((item) => {
+    if (effectiveBrand && item.manufacturer !== effectiveBrand) return false;
+    return matchesCatalogSearch(item, searchTerm);
+  });
 
   const { categories, byCategory } = groupByCategory(filteredComponents);
+  const { categories: presetCategories, byCategory: presetsByCategory } = groupByCategory(filteredPresets);
 
   const defaultOpen = DEFAULT_OPEN_CATEGORY[mode];
   const isCatOpen = (category: string) =>
@@ -61,9 +78,18 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
       ...previous,
       [category]: !(category in previous ? previous[category] : category === defaultOpen),
     }));
+  const isPresetCatOpen = (category: string) =>
+    isSearching || isBrandFiltered || manualOpen[`__preset:${category}`] === true;
+  const togglePresetCat = (category: string) =>
+    setManualOpen((previous) => ({
+      ...previous,
+      [`__preset:${category}`]: !(previous[`__preset:${category}`] ?? false),
+    }));
   const devicesOpen = isSearching || (manualOpen.__devices ?? false);
-  const hasAnyResult = filteredComponents.length > 0 || filteredDevices.length > 0;
-  const resultCount = filteredComponents.length + filteredDevices.length;
+  const hasAnyResult =
+    filteredComponents.length > 0 || filteredDevices.length > 0 || filteredPresets.length > 0;
+  const resultCount = filteredComponents.length + filteredDevices.length + filteredPresets.length;
+  const totalCatalogCount = activeComponents.length + hardwarePresets.length;
 
   /**
    * Pfeiltasten laufen durch die Zeilen quer über die Gruppen hinweg (wie in
@@ -94,9 +120,9 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
         <span className="flex items-center gap-2">
           <span
             className="text-xs text-muted-foreground tabular-nums"
-            title="So viele Bauteile stehen im Katalog zur Auswahl — nicht die Anzahl im Plan"
+            title="So viele Bauteile und Hardware-Modelle stehen im Katalog zur Auswahl — nicht die Anzahl im Plan"
           >
-            {isSearching ? `${resultCount} Treffer` : `${activeComponents.length} im Katalog`}
+            {isSearching || isBrandFiltered ? `${resultCount} Treffer` : `${totalCatalogCount} im Katalog`}
           </span>
           {onCloseMobile && (
             <button
@@ -114,6 +140,47 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
 
       <div className="border-b border-border p-2">
         <SidebarSearch value={searchTerm} onChange={setSearchTerm} onEnter={focusFirstRow} />
+        {manufacturers.length > 0 && (
+          <div
+            role="group"
+            aria-label="Hersteller filtern"
+            className="mt-2 flex flex-wrap gap-1"
+            data-testid="sidebar-brand-filters"
+          >
+            <button
+              type="button"
+              aria-pressed={!isBrandFiltered}
+              onClick={() => setSelectedBrand(null)}
+              className={cn(
+                'rounded border px-2 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                !isBrandFiltered
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border bg-surface-raised text-muted-foreground hover:bg-accent hover:text-foreground'
+              )}
+            >
+              Alle
+            </button>
+            {manufacturers.map((brand) => {
+              const active = effectiveBrand === brand;
+              return (
+                <button
+                  key={brand}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedBrand(active ? null : brand)}
+                  className={cn(
+                    'rounded border px-2 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                    active
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-surface-raised text-muted-foreground hover:bg-accent hover:text-foreground'
+                  )}
+                >
+                  {brand === 'Victron Energy' ? 'Victron' : brand}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div
@@ -154,6 +221,20 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 onNavigate={navigateRows}
               />
             )}
+            {presetCategories.map((category) => (
+              <CategorySection
+                key={`preset:${category}`}
+                title={category}
+                items={presetsByCategory[category] ?? []}
+                open={isPresetCatOpen(category)}
+                onToggle={() => togglePresetCat(category)}
+                onMobileAdd={onMobileAdd}
+                accent="preset"
+                selectedKey={selectedComponent}
+                onSelect={setSelectedComponent}
+                onNavigate={navigateRows}
+              />
+            ))}
           </>
         ) : (
           <div className="cad-empty">
@@ -162,7 +243,10 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
             <p>Prüfe die Schreibweise oder setze den Filter zurück.</p>
             <button
               type="button"
-              onClick={() => setSearchTerm('')}
+              onClick={() => {
+                setSearchTerm('');
+                setSelectedBrand(null);
+              }}
               className="cad-btn cad-btn--line mt-1 min-h-11 self-start"
             >
               Filter zurücksetzen
