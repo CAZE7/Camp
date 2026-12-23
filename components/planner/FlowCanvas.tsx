@@ -881,7 +881,8 @@ export function FlowCanvas() {
         outEdges,
         rawNodes,
         (sourceId) => usePlannerStore.getState().calculatePathVoltageDrop(sourceId, nodes, edges),
-        (edgeId) => cableRoutes.get(edgeId)?.length
+        (edgeId) => cableRoutes.get(edgeId)?.length,
+        rawEdges
       );
     }
 
