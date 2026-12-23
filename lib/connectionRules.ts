@@ -47,7 +47,7 @@ import {
   isConnectableNodeType,
   type ConnectionMode,
 } from './domain/connectionPolicy';
-import { chemistriesParallelSafe } from './autoWire/primitives';
+import { canConnectBatteriesInSeries, chemistriesParallelSafe } from './autoWire/primitives';
 
 /**
  * Schmale Node-Sicht — der Store reicht seine nodesMap-Werte durch.
@@ -123,13 +123,18 @@ export function isConnectionAllowed(input: ConnectionRulesInput): boolean {
     const sourcePolarity = handlePolarity(connection.sourceHandle);
     const targetPolarity = handlePolarity(connection.targetHandle);
 
-    // Serien-Exception NUR für Solarmodule (Solar-Strings sind modelliert).
-    // Batterie×Batterie plus↔minus wird bewusst NICHT erlaubt: Der Planer
-    // hat kein 24-V-Serienmodell. Dieselbe Kante ist bei gemeinsamer Minus-
-    // Schiene (AutoWire) ein direkter Kurzschluss des Batteriepakets —
-    // AUDIT ELE-001.
+    // Serien-Exception für Solarmodule (Strings) sowie Batterien derselben
+    // erklärten `series`- oder `series-parallel`-Bank mit passender Chemie und
+    // Nennspannung (`canConnectBatteriesInSeries`). Undeklarierte, gemischte
+    // oder ungleichspannige Batterie-Paare bleiben als Kurzschlusspfad gesperrt
+    // (AUDIT ELE-001).
     const isSolarType = (type?: string): boolean => type === 'solar' || type === 'roofSolar';
-    const isSeriesException = isSolarType(sourceNode.type) && isSolarType(targetNode.type);
+    const isBatterySeriesException =
+      sourceNode.type === 'battery' &&
+      targetNode.type === 'battery' &&
+      canConnectBatteriesInSeries(sourceNode, targetNode);
+    const isSeriesException =
+      (isSolarType(sourceNode.type) && isSolarType(targetNode.type)) || isBatterySeriesException;
 
     // AC nutzt L/N/PE, nicht plus/minus — DC-Polarität nur im DC/Solar-Kreis.
     const isAcCircuit = sourceDomain === 'AC_230V' || targetDomain === 'AC_230V';

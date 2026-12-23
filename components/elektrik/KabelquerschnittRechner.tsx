@@ -4,7 +4,8 @@ import React, { useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
-import { type CableSizing, sizeCable } from '@/lib/cableSizing';
+import { type CableSizing, SYSTEM_VOLTAGES, sizeCable } from '@/lib/cableSizing';
+import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
 
 /**
  * Kabelquerschnitt-Rechner für 12-V-Leitungen.
@@ -52,9 +53,11 @@ const CRITERION_LABEL: Record<CableSizing['criterion'], string> = {
 export function KabelquerschnittRechner() {
   const [currentRaw, setCurrentRaw] = useState('');
   const [lengthRaw, setLengthRaw] = useState('');
+  const [voltage, setVoltage] = useState('12');
 
   const current = parseInput(currentRaw);
   const length = parseInput(lengthRaw);
+  const systemVoltageV = Number(voltage);
 
   let state: SizingState;
   if (currentRaw.trim() === '' || lengthRaw.trim() === '') {
@@ -64,7 +67,7 @@ export function KabelquerschnittRechner() {
   } else if (current <= 0 || length <= 0) {
     state = { kind: 'invalid', message: 'Strom und Länge müssen größer als null sein.' };
   } else {
-    state = { kind: 'result', sizing: sizeCable(current, length) };
+    state = { kind: 'result', sizing: sizeCable(current, length, systemVoltageV) };
   }
 
   return (
@@ -109,6 +112,22 @@ export function KabelquerschnittRechner() {
             Weg von der Batterie bis zum Verbraucher. Hin- und Rückleitung stecken bereits im Faktor 2 der
             Formel.
           </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="rechner-spannung">Systemspannung</Label>
+          <select
+            id="rechner-spannung"
+            value={voltage}
+            onChange={(event) => setVoltage(event.target.value)}
+            className="h-11 w-full border border-rule bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+          >
+            {SYSTEM_VOLTAGES.map((v) => (
+              <option key={v} value={String(v)}>
+                {v} V
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -163,9 +182,10 @@ function SizingResult({ sizing }: { sizing: CableSizing }) {
           Reihe endet bei 70 mm².
         </p>
         <p className="text-base text-ink-soft">
-          Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen oder das System auf 24 V umstellen.
-          Mit dem größten verfügbaren Querschnitt bleibt der Spannungsfall bei{' '}
-          {formatNumber(sizing.voltageDropPercent, 1)} %.
+          Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen oder das System auf eine höhere
+          Spannungsebene umstellen. Mit dem größten verfügbaren Querschnitt bleibt der Spannungsfall bei{' '}
+          {formatNumber(sizing.voltageDropPercent, 1)} % ({formatNumber(sizing.systemVoltageV, 0)} V ·
+          Planungsgrenze {formatNumber(sizing.allowedVoltageDropV, 2)} V).
         </p>
       </div>
     );
@@ -194,6 +214,12 @@ function SizingResult({ sizing }: { sizing: CableSizing }) {
             {sizing.maxFuseA !== null && (
               <span className="text-ink-soft"> (max. {formatNumber(sizing.maxFuseA, 0)} A)</span>
             )}
+          </dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
+          <dt className="text-ink-soft">Planungsgrenze ({formatNumber(sizing.systemVoltageV, 0)} V)</dt>
+          <dd className="font-mono text-ink">
+            {formatNumber(sizing.allowedVoltageDropV, 2)} V · {VOLTAGE_DROP_PCT_PLAN_LIMIT} %
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">

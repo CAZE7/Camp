@@ -105,6 +105,25 @@ describe('sizeCable', () => {
     expect(result.crossSectionMm2).toBe(70);
     expect(result.fuseA).toBe(100);
   });
+  it('dimensioniert für 24 V (0,72 V Grenze) und 48 V (1,44 V Grenze) mit passenden Normquerschnitten', () => {
+    // 10 A über 5 m:
+    // 12 V: ΔU_max = 0,36 V → A = 4,79 mm² → 6 mm²
+    // 24 V: ΔU_max = 0,72 V → A = 2,39 mm² → 2,5 mm²
+    // 48 V: ΔU_max = 1,44 V → A = 1,20 mm² → 1,5 mm² (Norm-Minimum)
+    const at24 = sizeCable(10, 5, 24);
+    expect(at24.systemVoltageV).toBe(24);
+    expect(at24.allowedVoltageDropV).toBeCloseTo(0.72, 6);
+    expect(at24.requiredCrossSectionMm2).toBeCloseTo(2.3946, 4);
+    expect(at24.crossSectionMm2).toBe(2.5);
+    expect(at24.voltageDropPercent).toBeCloseTo((at24.voltageDropV / 24) * 100, 6);
+
+    const at48 = sizeCable(10, 5, 48);
+    expect(at48.systemVoltageV).toBe(48);
+    expect(at48.allowedVoltageDropV).toBeCloseTo(1.44, 6);
+    expect(at48.crossSectionMm2).toBe(1.5);
+    expect(at48.voltageDropPercent).toBeCloseTo((at48.voltageDropV / 48) * 100, 6);
+  });
+
   it('wirft bei ungültigen Eingaben, statt zu schätzen (Rule M)', () => {
     expect(() => sizeCable(Number.NaN, 5)).toThrow(RangeError);
     expect(() => sizeCable(10, Number.NaN)).toThrow(RangeError);
@@ -112,6 +131,7 @@ describe('sizeCable', () => {
     expect(() => sizeCable(10, 0)).toThrow(RangeError);
     expect(() => sizeCable(0, 5)).toThrow(RangeError);
     expect(() => sizeCable(Number.POSITIVE_INFINITY, 5)).toThrow(RangeError);
+    expect(() => sizeCable(10, 5, 0)).toThrow(RangeError);
   });
 });
 
@@ -145,12 +165,20 @@ describe('voltageDropFor', () => {
     expect(voltageDropFor(10, 5, 4).verdict).toBe('verstoss');
   });
 
-  it('rechnet mit 24 V genauso und halbiert dabei den Prozentwert', () => {
+  it('rechnet mit 24 V und 48 V und leitet die Systemspannung an die Querschnittsempfehlung weiter', () => {
     const at12 = voltageDropFor(10, 5, 4);
     const at24 = voltageDropFor(10, 5, 4, 24);
+    const at48 = voltageDropFor(10, 5, 4, 48);
 
     expect(at24.dropV).toBeCloseTo(at12.dropV, 10);
     expect(at24.dropPercent).toBeCloseTo(at12.dropPercent / 2, 10);
+    expect(at24.allowedDropV).toBeCloseTo(0.72, 6);
+    expect(at24.recommendedCrossSectionMm2).toBe(2.5);
+
+    expect(at48.dropV).toBeCloseTo(at12.dropV, 10);
+    expect(at48.dropPercent).toBeCloseTo(at12.dropPercent / 4, 10);
+    expect(at48.allowedDropV).toBeCloseTo(1.44, 6);
+    expect(at48.recommendedCrossSectionMm2).toBe(1.5);
   });
 
   it('gibt jenseits der Normreihe keine 70-mm²-Empfehlung mehr aus', () => {

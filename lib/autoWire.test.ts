@@ -1845,6 +1845,131 @@ describe('M6-8 — AUDIT-Testgruppen', () => {
     expect(res.edges.some((x) => x.id === 'series')).toBe(false);
   });
 
+  it('verdrahtet eine erklärte 2S-Reihenschaltung ohne AUTO-BANK-001 mit Serienbrücke und Strangenden', () => {
+    const res = performAutoWiring(
+      [
+        n('b1', 'battery', {
+          label: 'B1',
+          nominalVoltage: 12,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          bankId: '24V',
+          bankTopology: 'series',
+        }),
+        n('b2', 'battery', {
+          label: 'B2',
+          nominalVoltage: 12,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          bankId: '24V',
+          bankTopology: 'series',
+        }),
+        n('c1', 'consumer', { watts: 120 }),
+      ],
+      []
+    )!;
+
+    expect(res.report.conflicts.some((c) => c.ruleId === 'AUTO-BANK-001')).toBe(false);
+    // b1(-) -> Shunt, b1(+) -> b2(-), b2(+) -> Plus-Schiene
+    const shunt = res.nodes.find((node) => node.type === 'shunt')!;
+    const plusRail = res.nodes.find((node) => node.type === 'busbar' && node.data?.role === 'positive')!;
+    expect(
+      res.edges.some(
+        (edge) =>
+          edge.source === 'b1' &&
+          edge.target === 'b2' &&
+          edge.sourceHandle === 'plus' &&
+          edge.targetHandle === 'minus'
+      )
+    ).toBe(true);
+    expect(
+      res.edges.some(
+        (edge) =>
+          edge.source === 'b1' &&
+          edge.target === shunt.id &&
+          edge.sourceHandle === 'minus' &&
+          edge.targetHandle === 'minus'
+      )
+    ).toBe(true);
+    expect(
+      res.edges.some(
+        (edge) =>
+          edge.source === 'b2' &&
+          edge.target === plusRail.id &&
+          edge.sourceHandle === 'plus' &&
+          edge.targetHandle === 'plus'
+      )
+    ).toBe(true);
+    // Kein Kurzschluss: b1(+) darf nicht zusätzlich auf der Plus-Schiene liegen
+    expect(res.edges.some((edge) => edge.source === 'b1' && edge.target === plusRail.id)).toBe(false);
+  });
+
+  it('verdrahtet eine erklärte 2S2P-Reihe-Parallel-Bank als zwei 2S-Stränge ohne AUTO-BANK-001', () => {
+    const res = performAutoWiring(
+      [
+        n('b1', 'battery', {
+          label: 'B1',
+          nominalVoltage: 12,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          bankId: '2S2P',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        }),
+        n('b2', 'battery', {
+          label: 'B2',
+          nominalVoltage: 12,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          bankId: '2S2P',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        }),
+        n('b3', 'battery', {
+          label: 'B3',
+          nominalVoltage: 12,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          bankId: '2S2P',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        }),
+        n('b4', 'battery', {
+          label: 'B4',
+          nominalVoltage: 12,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          bankId: '2S2P',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        }),
+        n('c1', 'consumer', { watts: 240 }),
+      ],
+      []
+    )!;
+
+    expect(res.report.conflicts.some((c) => c.ruleId === 'AUTO-BANK-001')).toBe(false);
+    const shunt = res.nodes.find((node) => node.type === 'shunt')!;
+    const plusRail = res.nodes.find((node) => node.type === 'busbar' && node.data?.role === 'positive')!;
+    const seriesEdges = res.edges.filter(
+      (edge) => edge.sourceHandle === 'plus' && edge.targetHandle === 'minus'
+    );
+    expect(seriesEdges).toHaveLength(2);
+    expect(seriesEdges.some((edge) => edge.source === 'b1' && edge.target === 'b2')).toBe(true);
+    expect(seriesEdges.some((edge) => edge.source === 'b3' && edge.target === 'b4')).toBe(true);
+    // Beide Strang-Minus-Enden (b1, b3) gehen zum Shunt, beide Plus-Enden (b2, b4) zur Plus-Schiene
+    expect(
+      res.edges.filter((edge) => edge.target === shunt.id && edge.sourceHandle === 'minus')
+    ).toHaveLength(2);
+    expect(
+      res.edges.filter((edge) => edge.target === plusRail.id && edge.sourceHandle === 'plus')
+    ).toHaveLength(2);
+  });
+
   // AUDIT ELE-002: Direkte Solar→Batterie-Kanten werden verworfen; das Panel
   // wird stattdessen über den automatisch angelegten MPPT angebunden.
   it('verwirft direkte Solar→Batterie-Kanten und erzeugt MPPT-Pfad (AUDIT ELE-002)', () => {

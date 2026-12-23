@@ -8,6 +8,7 @@ import { reachableNodeIds } from '../../../lib/domain/graph';
 import type { VerificationReport } from '../../../lib/verify';
 
 import { getSystemVoltage } from '../utils/voltage';
+import { getBaseBatteryVoltage } from '../../../lib/vde-standards';
 // V2: Bauteilgrenzen und Strombudget kommen aus der elektrischen Ebene —
 // eine Tabelle statt verstreuter `node.type ===`-Zweige.
 import {
@@ -428,38 +429,7 @@ export function useLiveValidation(
     // Die Bank-Topologie ist eine Eingabe, keine aus der Mitgliederzahl
     // erratene Verschaltung. Deklarierte Zählfehler müssen deshalb schon vor
     // Auto-Wire im Prüfzentrum sichtbar sein.
-    const bankModel = deriveBatteryBanks(nodes, sysVoltage);
-    // AUD-001: `ambiguous-topology` ist die Frage, die den Normalfall „zwei
-    // Aufbaubatterien" überhaupt erst lösbar macht. Sie wurde hier bisher
-    // herausgefiltert und erschien dadurch erst NACH Auto-Wire als Konflikt
-    // (`AUTO-BANK-001`) — der Nutzer sah eine Aufforderung, Felder zu setzen,
-    // die es in der Oberfläche nicht gab. Jetzt führt die Warn-Zentrale schon
-    // vorher zur Batterie-Inspektor-Sektion „Batteriebank".
-    // AUD-011: Eine ERKLÄRTE Serienbank rechnet das Modell nicht durch.
-    // `deriveBatteryBanks` liefert dafür zwar eine Bankspannung
-    // (Zellspannung × Reihen), aber `getSystemVoltage` nimmt die Vorrang-
-    // batterie und `shortCircuit` schätzt rein parallel. Ein importierter
-    // Serien-Plan bekäme also 24 V in der Bank-Anzeige und 12,8 V in der
-    // Auslegung — still und widersprüchlich. Der Zustand wird deshalb
-    // gemeldet statt getragen. Die UI bietet Serien nicht zur Wahl an
-    // (BatteryBankSection); dieser Fall kommt nur über eine Projektdatei.
-    for (const bank of bankModel.banks) {
-      if (bank.topology !== 'series' && bank.topology !== 'series-parallel') continue;
-      warnings.push({
-        id: `battery-bank-series-unsupported-${bank.id}`,
-        category: 'safety',
-        type: 'critical',
-        title: 'Batterie-Bank: Reihenschaltung wird nicht bewertet',
-        focusId: bank.batteryIds[0],
-        focusType: 'node',
-        ruleId: 'BANK-SERIES-UNSUPPORTED',
-        unit: '',
-        source: 'Batterie-Inspektor → Batteriebank',
-        message: `Kritisch: Die Bank „${bank.id}" ist als ${
-          bank.topology === 'series' ? 'Reihenschaltung' : 'Reihe-Parallel-Schaltung'
-        } deklariert. Der Planer verdrahtet und bewertet das nicht: Systemspannung und Kurzschluss-Schätzung würden von der Deklaration abweichen. Erfasse das System als eine Batterie mit der Nennspannung des Gesamtsystems (z. B. 24 V) und der Kapazität eines Strangs.`,
-      });
-    }
+    const bankModel = deriveBatteryBanks(nodes, getBaseBatteryVoltage(nodes));
 
     const actionableBankQuestions = bankModel.questions.filter(
       (question) =>
@@ -481,7 +451,7 @@ export function useLiveValidation(
           unit: '',
           source: 'Batterie-Inspektor → Batteriebank',
           message:
-            'Hinweis: Mehrere Aufbaubatterien sind noch nicht als Bank erklärt. Öffne die Batterie und wähle unter „Batteriebank" die Verschaltung (parallel für mehr Kapazität bei gleicher Spannung). Bis dahin bleibt eine weitere Batterie unverbunden und die Bank zählt wie ihre schwächste Einzelbatterie.',
+            'Hinweis: Mehrere Aufbaubatterien sind noch nicht als Bank erklärt. Öffne die Batterie und wähle unter „Batteriebank" die Verschaltung (Parallel, Reihe oder Reihe-Parallel). Bis dahin bleibt eine weitere Batterie unverbunden und die Bank zählt wie ihre schwächste Einzelbatterie.',
         });
         continue;
       }

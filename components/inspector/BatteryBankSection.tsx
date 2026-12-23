@@ -6,7 +6,7 @@ import { InspectorSection } from './InspectorSection';
 // von BatteryInspector gerendert — ein Import zurück wäre ein Zyklus.
 import { type NodeDataPatch, type PlannerFlowNode, type TypedNode } from '../nodes/types';
 import { deriveBatteryBanks } from '../../lib/electricalGraph/batteryBank';
-import { getSystemVoltage, isStarterBatteryLabel } from '../../lib/vde-standards';
+import { getBaseBatteryVoltage, isStarterBatteryLabel } from '../../lib/vde-standards';
 
 /**
  * AUD-001 — DIE ERKLÄRUNG DER BATTERIEBANK IN DER OBERFLÄCHE.
@@ -34,11 +34,20 @@ import { getSystemVoltage, isStarterBatteryLabel } from '../../lib/vde-standards
  * „nicht unterstützt" ausgewiesen statt stillschweigend falsch gerechnet.
  */
 
-/** Vom UI angebotene Verschaltungen — nur die, die der Planer durchträgt. */
+/** Vom UI angebotene Verschaltungen — alle Topologien des Domänenmodells. */
 const SELECTABLE_TOPOLOGIES = [
   { value: 'single', label: 'Einzeln — eigener Kreis, keine Bank' },
   { value: 'parallel', label: 'Parallel — gleiche Spannung, mehr Kapazität' },
+  { value: 'series', label: 'Reihe (Serie) — höhere Spannung, gleiche Kapazität' },
+  { value: 'series-parallel', label: 'Reihe-Parallel (NsMp) — höhere Spannung & Kapazität' },
 ] as const;
+
+const parsePositiveIntInput = (raw: string): number | undefined => {
+  const trimmed = raw.trim();
+  if (trimmed === '') return undefined;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 64 ? parsed : undefined;
+};
 
 const isStarterNode = (node: PlannerFlowNode): boolean =>
   node.data?.role === 'starter' || (node.data?.role !== 'house' && isStarterBatteryLabel(node.data?.label));
@@ -64,8 +73,10 @@ export function BatteryBankSection({
   const houseBatteries = useMemo(() => allNodes.filter(isHouseBattery), [allNodes]);
 
   // Dieselbe Ableitung wie AutoWire, Warn-Zentrale und Bericht — keine
-  // zweite Rechnung in der Anzeige.
-  const bankModel = useMemo(() => deriveBatteryBanks(allNodes, getSystemVoltage(allNodes)), [allNodes]);
+  // zweite Rechnung in der Anzeige. Basisspannung der Einzelbatterie dient
+  // als Zell-Fallback, damit Serienbänke ohne explizites nominalVoltage nicht
+  // doppelt multipliziert werden.
+  const bankModel = useMemo(() => deriveBatteryBanks(allNodes, getBaseBatteryVoltage(allNodes)), [allNodes]);
   const ownBankId = bankModel.bankOfBattery.get(node.id);
   const ownBank = bankModel.banks.find((bank) => bank.id === ownBankId);
 
@@ -84,7 +95,9 @@ export function BatteryBankSection({
   const topology = node.data?.bankTopology;
   const declaredBankId = typeof node.data?.bankId === 'string' ? node.data.bankId : '';
   const openQuestion = bankModel.questions.find((question) => question.batteryIds.includes(node.id));
-  const importedSeries = topology === 'series' || topology === 'series-parallel';
+  const isBankTopology = topology === 'parallel' || topology === 'series' || topology === 'series-parallel';
+  const bankSeriesValue = typeof node.data?.bankSeries === 'number' ? String(node.data.bankSeries) : '';
+  const bankParallelValue = typeof node.data?.bankParallel === 'number' ? String(node.data.bankParallel) : '';
 
   // Starterbatterien gehören nie zur Aufbaubank — die Sektion erklärt das,
   // statt Felder anzubieten, die das Modell später verwirft.
@@ -100,21 +113,48 @@ export function BatteryBankSection({
   }
 
   const setTopology = (next: string) => {
-    if (next === 'parallel') {
-      // Parallel braucht eine gemeinsame Bank. Gibt es bereits eine erklärte
-      // Aufbaubank, wird sie vorgeschlagen — sonst ein sprechender Standardname.
-      const suggested = declaredBankId.trim() !== '' ? declaredBankId : (existingBankIds[0] ?? 'Aufbau');
+    const suggested = declaredBankId.trim() !== '' ? declaredBankId : (existingBankIds[0] ?? 'Aufbau');
+    if (next === 'parallel' || next === 'series') {
+      // Bank-Topologie braucht eine gemeinsame Bank-ID.
       onUpdateNodeData?.(node.id, {
-        bankTopology: 'parallel',
+        bankTopology: next,
         bankId: suggested,
         bankSeries: undefined,
         bankParallel: undefined,
       });
       return;
     }
+    if (next === 'series-parallel') {
+      const sibling = houseBatteries.find(
+        (candidate) =>
+          candidate.id !== node.id &&
+          typeof candidate.data?.bankId === 'string' &&
+          candidate.data.bankId.trim() === suggested &&
+          candidate.data?.bankTopology === 'series-parallel'
+      );
+      const suggestedSeries =
+        typeof node.data?.bankSeries === 'number'
+          ? node.data.bankSeries
+          : typeof sibling?.data?.bankSeries === 'number'
+            ? sibling.data.bankSeries
+            : 2;
+      const suggestedParallel =
+        typeof node.data?.bankParallel === 'number'
+          ? node.data.bankParallel
+          : typeof sibling?.data?.bankParallel === 'number'
+            ? sibling.data.bankParallel
+            : 2;
+      onUpdateNodeData?.(node.id, {
+        bankTopology: 'series-parallel',
+        bankId: suggested,
+        bankSeries: suggestedSeries,
+        bankParallel: suggestedParallel,
+      });
+      return;
+    }
     if (next === 'single') {
       // Eine einzelne Batterie ist ihre eigene Bank. Eine geteilte bankId
-      // würde sonst weiter eine Parallelbank behaupten.
+      // würde sonst weiter eine gemeinsame Bank behaupten.
       onUpdateNodeData?.(node.id, {
         bankTopology: 'single',
         bankId: undefined,
@@ -133,9 +173,12 @@ export function BatteryBankSection({
   };
 
   return (
-    <InspectorSection title="Batteriebank" defaultOpen={houseBatteries.length > 1 || importedSeries}>
+    <InspectorSection
+      title="Batteriebank"
+      defaultOpen={houseBatteries.length > 1 || topology === 'series' || topology === 'series-parallel'}
+    >
       <div className="flex flex-col gap-3">
-        {houseBatteries.length > 1 && !importedSeries && (
+        {houseBatteries.length > 1 && (
           <p className="rounded-lg bg-accent p-3 text-xs leading-relaxed text-foreground">
             In diesem Plan liegen {houseBatteries.length} Aufbaubatterien. Der Planer rät ihre Verschaltung
             nicht — er verdrahtet nur, was hier erklärt ist. Ohne Erklärung bleibt eine weitere Batterie
@@ -143,59 +186,80 @@ export function BatteryBankSection({
           </p>
         )}
 
-        {importedSeries ? (
-          <div
-            className="warn-card warn-card-warning flex-col gap-2 p-3"
-            data-testid="battery-bank-series-unsupported"
+        <div className="flex flex-col">
+          <label
+            className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
+            htmlFor={`${node.id}-bankTopology`}
           >
-            <p className="text-xs leading-relaxed text-foreground">
-              Diese Batterie ist aus einer Projektdatei als{' '}
-              {topology === 'series' ? 'Reihenschaltung' : 'Reihe-Parallel-Schaltung'} deklariert. Der Planer
-              verdrahtet und bewertet eine Serienbank nicht — die Anzeige der Systemspannung und die
-              Kurzschluss-Schätzung würden sonst von der Deklaration abweichen.
-            </p>
-            <p className="text-xs leading-relaxed text-foreground">
-              Erfasse das System stattdessen als eine Batterie mit der Nennspannung des Gesamtsystems (z. B.
-              24 V) und der Kapazität eines Strangs.
-            </p>
-            <button
-              type="button"
-              onClick={() => setTopology('')}
-              className="min-h-11 self-start rounded border border-border px-3 text-sm font-medium text-foreground hover:bg-paper"
-            >
-              Deklaration zurücksetzen
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-bankTopology`}
-            >
-              Verschaltung
-            </label>
-            <select
-              id={`${node.id}-bankTopology`}
-              value={topology ?? ''}
-              onChange={(event) => setTopology(event.target.value)}
-              className="min-h-11 rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
-            >
-              <option value="">— noch nicht erklärt —</option>
-              {SELECTABLE_TOPOLOGIES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Parallel erhöht die Kapazität bei gleicher Spannung. Eine Reihenschaltung (z. B. zwei 12-V-Akkus
-              auf 24 V) verdrahtet dieser Planer nicht: Erfasse dafür eine Batterie mit der Nennspannung des
-              Gesamtsystems (24 V bzw. 48 V).
-            </p>
+            Verschaltung
+          </label>
+          <select
+            id={`${node.id}-bankTopology`}
+            value={topology ?? ''}
+            onChange={(event) => setTopology(event.target.value)}
+            className="min-h-11 rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+          >
+            <option value="">— noch nicht erklärt —</option>
+            {SELECTABLE_TOPOLOGIES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Parallel erhöht die Kapazität bei gleicher Spannung, Reihe addiert die Spannung (z. B. 2 × 12 V =
+            24 V) und Reihe-Parallel kombiniert beide (NsMp).
+          </p>
+        </div>
+
+        {topology === 'series-parallel' && (
+          <div className="grid grid-cols-2 gap-3" data-testid="battery-bank-matrix-inputs">
+            <div className="flex flex-col">
+              <label
+                className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
+                htmlFor={`${node.id}-bankSeries`}
+              >
+                In Reihe (S)
+              </label>
+              <input
+                id={`${node.id}-bankSeries`}
+                type="number"
+                min={1}
+                max={64}
+                step={1}
+                value={bankSeriesValue}
+                placeholder="z. B. 2"
+                onChange={(event) =>
+                  onUpdateNodeData?.(node.id, { bankSeries: parsePositiveIntInput(event.target.value) })
+                }
+                className="min-h-11 rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              />
+            </div>
+            <div className="flex flex-col">
+              <label
+                className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
+                htmlFor={`${node.id}-bankParallel`}
+              >
+                Parallel (P)
+              </label>
+              <input
+                id={`${node.id}-bankParallel`}
+                type="number"
+                min={1}
+                max={64}
+                step={1}
+                value={bankParallelValue}
+                placeholder="z. B. 2"
+                onChange={(event) =>
+                  onUpdateNodeData?.(node.id, { bankParallel: parsePositiveIntInput(event.target.value) })
+                }
+                className="min-h-11 rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              />
+            </div>
           </div>
         )}
 
-        {topology === 'parallel' && (
+        {isBankTopology && (
           <div className="flex flex-col">
             <label
               className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"

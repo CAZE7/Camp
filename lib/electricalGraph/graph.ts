@@ -42,7 +42,7 @@ import { safeText } from '../safeText';
 import { volts, type Volts } from '../units';
 import { handlePolarity, type HandlePolarity } from '../domain/connectionPolicy';
 import { edgeDomainOf, type HandleDomainValue } from '../domain/handleDomains';
-import { getSystemVoltage } from '../vde-standards';
+import { getBaseBatteryVoltage, getSystemVoltage } from '../vde-standards';
 import { edgeIntentOf, isIntentPinned, type EdgeIntent } from './intent';
 import { resolveComponentConstraints, type ComponentConstraints } from './constraints';
 import {
@@ -274,7 +274,7 @@ export function buildElectricalGraph(nodes: readonly Node[], edges: readonly Edg
   const sortedNodes = [...nodes].sort((left, right) => compareIds(left.id, right.id));
   const sortedEdges = [...edges].sort((left, right) => compareIds(left.id, right.id));
   const systemVoltage = getSystemVoltage([...sortedNodes]);
-  const bankModel = deriveBatteryBanks(sortedNodes, systemVoltage);
+  const bankModel = deriveBatteryBanks(sortedNodes, getBaseBatteryVoltage(sortedNodes));
 
   const constraints = new Map<string, ComponentConstraints>();
   const electricalNodes: ElectricalNode[] = [];

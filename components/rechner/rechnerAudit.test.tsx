@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittRechner';
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
 import { SolaranlageRechner } from './SolaranlageRechner';
 import { SpannungsabfallRechner } from './SpannungsabfallRechner';
@@ -199,5 +200,79 @@ describe('inputBounds-Helfer', () => {
     expect(leer).toBe('Die Fensterfläche braucht eine Zahl zwischen 0 und 5 m².');
     // 0 ist innerhalb der Grenze und damit ausdrücklich kein Problem.
     expect(fieldIssue('0', 'Die Fensterfläche', HEIZUNG_BOUNDS.windowAreaM2, 'm²')).toBeNull();
+  });
+});
+
+describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
+  it('KabelquerschnittRechner bietet 12 V / 24 V / 48 V und passt Querschnitt und Planungsgrenze an', () => {
+    render(<KabelquerschnittRechner />);
+    const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
+
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '5' },
+    });
+    expect(status().textContent).toContain('6,0 mm²');
+    expect(status().textContent).toContain('0,36 V');
+
+    fireEvent.change(select, { target: { value: '24' } });
+    expect(status().textContent).toContain('2,5 mm²');
+    expect(status().textContent).toContain('0,72 V');
+
+    fireEvent.change(select, { target: { value: '48' } });
+    expect(status().textContent).toContain('1,5 mm²');
+    expect(status().textContent).toContain('1,44 V');
+    expect(status().textContent).toContain('48 V');
+  });
+
+  it('SpannungsabfallRechner bietet 12 V / 24 V / 48 V und aktualisiert Grenze und Empfehlung', () => {
+    render(<SpannungsabfallRechner />);
+    const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
+
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '5' },
+    });
+    expect(status().textContent).toContain('0,36 V');
+    expect(status().textContent).toContain('6,0 mm²');
+
+    fireEvent.change(select, { target: { value: '48' } });
+    expect(status().textContent).toContain('1,44 V');
+    expect(status().textContent).toContain('48 V');
+    expect(status().textContent).toContain('1,5 mm²');
+  });
+
+  it('BatteriekapazitaetRechner bietet 12 V / 24 V / 48 V und viertelt die Ah-Kapazität bei 48 V', () => {
+    render(<BatteriekapazitaetRechner />);
+    const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
+
+    fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
+    // 1000 Wh / (12 V * 0.90 DoD) = 92,6 Ah → 95 Ah
+    expect(status().textContent).toContain('95 Ah');
+
+    fireEvent.change(select, { target: { value: '48' } });
+    // 1000 Wh / (48 V * 0.90 DoD) = 23,1 Ah → 25 Ah
+    expect(status().textContent).toContain('25 Ah');
+    expect(status().textContent).toContain('48 V');
+    expect(status().textContent).toContain('1,44 V');
+  });
+
+  it('SolaranlageRechner bietet 12 V / 24 V / 48 V und aktualisiert Ladestrom und Planungsgrenze', () => {
+    render(<SolaranlageRechner />);
+    const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
+
+    fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
+    expect(status().textContent).toContain('22,2 A');
+    expect(status().textContent).toContain('MPP 18 V');
+
+    fireEvent.change(select, { target: { value: '48' } });
+    expect(status().textContent).toContain('5,6 A');
+    expect(status().textContent).toContain('MPP 72 V');
+    expect(status().textContent).toContain('48 V');
+    expect(status().textContent).toContain('1,44 V');
   });
 });

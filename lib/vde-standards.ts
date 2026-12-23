@@ -56,6 +56,7 @@ import { safeText } from './safeText'; // AUDIT T1
 import { normalizeBatteryChemistry } from './peukert';
 
 import type { Node, Edge } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
+import { deriveBatteryBanks } from './electricalGraph/batteryBank';
 import {
   addAmps,
   addWatts,
@@ -284,34 +285,26 @@ export const dischargeFloorVoltage = (nominal: Volts): Volts => volts(nominal * 
  */
 export const DEFAULT_SYSTEM_VOLTAGE: Volts = volts(12.8);
 export const LEAD_SYSTEM_VOLTAGE: Volts = volts(12.0);
-export function getSystemVoltage(nodes: Node[], preferredBatteryId?: string): Volts {
+/**
+ * Ermittelt die Nennspannung der einzelnen Vorrangbatterie (ohne Serien-
+ * Multiplikation). Wird als Fallback-Zellspannung für `deriveBatteryBanks`
+ * verwendet, damit Batterien ohne explizites `nominalVoltage` nicht doppelt
+ * multipliziert werden.
+ */
+export function getBaseBatteryVoltage(nodes: readonly Node[], preferredBatteryId?: string): Volts {
   const batteries = nodes.filter((n) => n.type === 'battery');
   if (batteries.length === 0) return DEFAULT_SYSTEM_VOLTAGE;
 
-  // Die Aufbaubatterie (Auto-Wire) hat Vorrang; mit mehreren Batterien wäre
-  // sonst die nominale Spannung einer irrelevanten/parallelgeschalteten
-  // Batterie (z. B. einer 24-V-Zweitbatterie) Auslegungsgrundlage.
   const ordered = preferredBatteryId
     ? [
         ...batteries.filter((b) => b.id === preferredBatteryId),
         ...batteries.filter((b) => b.id !== preferredBatteryId),
       ]
     : [
-        // Ohne explizite Vorwahl gilt die Aufbaubatterie als Auslegungs-
-        // grundlage — exakt dieselbe Priorität wie pickHouseBattery in
-        // lib/autoWire.ts. Vorher entschied die Node-Reihenfolge: stand eine
-        // 24-V-Starterbatterie vor der 12-V-Aufbaubatterie, wurden ALLE
-        // DC-Berechnungen (Anzeige, Live-Validierung, Spannungsfall) mit der
-        // falschen Spannung geführt.
         ...batteries.filter((b) => !isStarterBatteryNode(b)),
         ...batteries.filter((b) => isStarterBatteryNode(b)),
       ];
 
-  // Explizite nominalVoltage an der VORRANGBATTERIE gewinnt. Vorher lief die
-  // Schleife über ALLE Batterien: fehlte der Wert an der Aufbaubatterie,
-  // konnte eine nachrangige 24-V-Starterbatterie die Auslegungsspannung
-  // liefern — alle DC-Ströme wurden dann halbiert. Die Auslegung folgt der
-  // Priorität, nicht dem ersten parsebaren Fremdwert.
   const primary = ordered[0];
   if (!primary) return DEFAULT_SYSTEM_VOLTAGE;
   const nominalVoltage = parseQuantity((primary.data as { nominalVoltage?: unknown })?.nominalVoltage, volts);
@@ -319,14 +312,42 @@ export function getSystemVoltage(nodes: Node[], preferredBatteryId?: string): Vo
     return nominalVoltage;
   }
 
-  // Fallback: chemiebasierte Schätzung der Vorrangbatterie.
   const chemistry = normalizeBatteryChemistry((primary.data as { chemistry?: unknown })?.chemistry);
   if (chemistry === 'AGM' || chemistry === 'Gel' || chemistry === 'Blei') {
     return LEAD_SYSTEM_VOLTAGE;
   }
 
-  // Default für LiFePO4 und unbekannte Chemien
   return DEFAULT_SYSTEM_VOLTAGE;
+}
+
+export function getSystemVoltage(nodes: Node[], preferredBatteryId?: string): Volts {
+  const batteries = nodes.filter((n) => n.type === 'battery');
+  if (batteries.length === 0) return DEFAULT_SYSTEM_VOLTAGE;
+
+  const baseVoltage = getBaseBatteryVoltage(nodes, preferredBatteryId);
+  const ordered = preferredBatteryId
+    ? [
+        ...batteries.filter((b) => b.id === preferredBatteryId),
+        ...batteries.filter((b) => b.id !== preferredBatteryId),
+      ]
+    : [
+        ...batteries.filter((b) => !isStarterBatteryNode(b)),
+        ...batteries.filter((b) => isStarterBatteryNode(b)),
+      ];
+  const primary = ordered[0];
+  if (!primary) return baseVoltage;
+
+  // Eine Quelle für Serien- und Reihe-Parallel-Bankspannungen:
+  // `deriveBatteryBanks` liefert `cellVoltage × seriesCount` für gültige
+  // erklärte Bänke. Ungültige/unentschiedene Bänke bleiben bei `baseVoltage`.
+  const bankModel = deriveBatteryBanks(nodes, baseVoltage);
+  const bankId = bankModel.bankOfBattery.get(primary.id);
+  const bank = bankId ? bankModel.banks.find((candidate) => candidate.id === bankId) : undefined;
+  if (bank && bank.declared && (bank.topology === 'series' || bank.topology === 'series-parallel')) {
+    return bank.nominalVoltage;
+  }
+
+  return baseVoltage;
 }
 
 /**
