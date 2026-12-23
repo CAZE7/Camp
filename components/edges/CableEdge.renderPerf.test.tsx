@@ -352,4 +352,61 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
     expect(baseEdgeRenderCounts.get('e4') ?? 0).toBeGreaterThanOrEqual(1);
     expect(getByText(/16 mm² · 3,0 m/)).toBeInTheDocument();
   });
+
+  // Zusammenführung #653 + #661: Der Auslöser muss JEDEN Wert erfassen, den das
+  // Strommodell liest. `efficiency` fehlt in `plannerGraphSignature` — mit der
+  // Signatur als Auslöser behielt eine entfernte Leitung ihren alten Strom.
+  it('recomputes a remote edge when a node value outside plannerGraphSignature changes', () => {
+    const { routes } = buildMultiNodePlan();
+    const nodes: PlannerFlowNode[] = [
+      { id: 'b', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Bat', nominalVoltage: 12.8 } },
+      { id: 's', type: 'shunt', position: { x: 240, y: 0 }, data: { label: 'Shunt' } },
+      {
+        id: 'i',
+        type: 'inverter',
+        position: { x: 480, y: 0 },
+        data: { label: 'WR', continuousPower: 600, efficiency: 1 },
+      },
+    ];
+    const remote: Edge<CableEdgeData> = {
+      id: 'e1',
+      source: 'b',
+      target: 's',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 1, edgeDomain: 'DC_12V' },
+    };
+    const edges = [remote, { ...remote, id: 'e2', source: 's', target: 'i' }];
+    act(() => {
+      usePlannerStore.setState({ nodes, edges });
+      publishCableRoutes(routes);
+    });
+
+    const { container } = render(
+      <svg>
+        <CableEdge
+          id={remote.id}
+          source={remote.source}
+          target={remote.target}
+          sourceX={0}
+          sourceY={0}
+          targetX={240}
+          targetY={0}
+          sourcePosition={Position.Right}
+          targetPosition={Position.Left}
+          data={remote.data}
+          selected={true}
+          sourceHandle={remote.sourceHandle}
+          targetHandle={remote.targetHandle}
+        />
+      </svg>
+    );
+    const before = container.textContent;
+
+    act(() => {
+      usePlannerStore.getState().updateNodeData('i', { efficiency: 0.5 });
+    });
+
+    expect(container.textContent).not.toBe(before);
+  });
 });

@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { BaseEdge, type Edge, type EdgeProps, EdgeLabelRenderer, useReactFlow } from '@xyflow/react';
-import { usePlannerStore, getDerivedSystemState, plannerGraphSignature } from '../../store/usePlannerStore';
+import { usePlannerStore, electricalGraphVersion, getDerivedSystemState } from '../../store/usePlannerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { edgeLabelNudge } from './utils/pathUtils';
 import { findCablePath, nodesToObstacles } from './utils/pathfinding';
@@ -482,7 +482,7 @@ const CableEdge = function ({
 }: CableEdgeProps) {
   const resolvedSourceHandle = sourceHandle ?? sourceHandleId;
   const resolvedTargetHandle = targetHandle ?? targetHandleId;
-  const { getNode, getNodes } = useReactFlow();
+  const { getNode } = useReactFlow();
   const [isHovered, setIsHovered] = useState(false);
   // Auf schmalen Displays sind Kabel-Labels der größte Störfaktor: sie
   // überdecken bei 375 px mehr Fläche als der Plan selbst. Deshalb dort
@@ -505,7 +505,7 @@ const CableEdge = function ({
   );
 
   // Subscribe only to endpoint node types/data, system load, cumulative drop,
-  // and the position-agnostic electrical topology signature so pure node-drag
+  // and the position-agnostic version of the electrical graph so pure node-drag
   // position updates do not re-render unrelated CableEdge instances.
   const {
     sourceNodeType,
@@ -521,7 +521,7 @@ const CableEdge = function ({
 
       const s = nodesMap.get(source) || waterNodesMap.get(source);
       const t = nodesMap.get(target) || waterNodesMap.get(target);
-      const electricalVersion = plannerGraphSignature(state.nodes, state.edges);
+      const electricalVersion = electricalGraphVersion(state.nodes, state.edges);
       const cumulativeDrop = state.calculatePathVoltageDrop(source, state.nodes, state.edges);
 
       return {
@@ -596,7 +596,7 @@ const CableEdge = function ({
     // Bis der globale Pass publiziert ist (≤ ROUTE_THROTTLE_MS), fährt die
     // Einzelfall-Route damit dasselbe Bündelbild wie das Endergebnis: kein
     // kurzes Aufblitzen überlagerter Trassen beim Anlegen neuer Kanten.
-    const lanes = fanOutLanesForEdge(getNodes(), currentEdges, id);
+    const lanes = fanOutLanesForEdge(currentNodes, currentEdges, id);
     const routed = findCablePath({
       sourceX,
       sourceY,
@@ -627,7 +627,6 @@ const CableEdge = function ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     globalRoute,
-    getNodes,
     id,
     sourceX,
     sourceY,
@@ -715,15 +714,17 @@ const CableEdge = function ({
     }
 
     const isAC = edgeDomain === 'AC_230V';
-    const sysVoltage = isAC ? AC_SYSTEM_VOLTAGE : getSystemVoltage(getNodes());
+    // Dieselben Store-Arrays für alle Leitungen: `getCableCurrents` cacht über
+    // die Array-Identität. `useReactFlow().getNodes()` liefert bei jedem Aufruf
+    // eine Kopie — damit rechnete jede Leitung das Strommodell neu.
+    const { nodes: modelNodes, edges: modelEdges } = usePlannerStore.getState();
+    const sysVoltage = isAC ? AC_SYSTEM_VOLTAGE : getSystemVoltage(modelNodes);
     // Topologieabhängiger Betriebsstrom aus dem gemeinsamen Strommodell
     // (eine Rechnung pro Render, gecacht — dieselbe Quelle wie Engine und
     // Live-Validierung). `null` = nicht bestimmbar (Datenlücke): Die Anzeige
     // rechnet dann mit 0 A, meldet es aber als eigenen Befund statt eine
     // Zahl zu erfinden.
-    const modelCurrent =
-      getCableCurrents(getNodes(), usePlannerStore.getState().edges).byEdgeId.get(id)?.operatingCurrent ??
-      null;
+    const modelCurrent = getCableCurrents(modelNodes, modelEdges).byEdgeId.get(id)?.operatingCurrent ?? null;
     const I = modelCurrent ?? 0;
     const currentUndetermined = modelCurrent === null;
 
@@ -768,11 +769,10 @@ const CableEdge = function ({
     };
     // Dependencies include node data, system load, electricalVersion, and coordinates to force re-calc when anything relevant changes including moves.
     // sNodeData/tNodeData/systemLoad/electricalVersion werden hier nicht direkt referenziert, sondern lesen
-    // Live-Daten über getNode()/getNodes()/usePlannerStore.getState(); sie sind bewusste Re-Compute-Trigger.
+    // Live-Daten über getNode()/usePlannerStore.getState(); sie sind bewusste Re-Compute-Trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     getNode,
-    getNodes,
     data?.length,
     data?.lengthIsAssumption,
     data?.crossSection,
@@ -807,7 +807,7 @@ const CableEdge = function ({
     // der Floor wird aus dem Panel-Endpunkt der Kante abgeleitet (0 bei Nicht-Solar).
     const fuseFloor =
       edgeDomain === 'Solar' && sourceNode && targetNode
-        ? solarEdgeFuseFloorOf(getNodes(), { source, target })
+        ? solarEdgeFuseFloorOf(usePlannerStore.getState().nodes, { source, target })
         : undefined;
 
     // ELE-011: Die PRÜFUNG nutzt die zweistufige Grenze des verlegten
@@ -856,7 +856,7 @@ const CableEdge = function ({
     }
 
     return { hasDropError: dropError, errors: collectedErrors };
-    // sNodeData/tNodeData/electricalVersion triggern die Solar-Fuse-Floor-Neuberechnung über getNodes().
+    // sNodeData/tNodeData/electricalVersion triggern die Solar-Fuse-Floor-Neuberechnung über den Store.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     edgeDomain,
@@ -867,7 +867,6 @@ const CableEdge = function ({
     cumulativeDrop,
     sourceNode,
     targetNode,
-    getNodes,
     source,
     target,
     data,

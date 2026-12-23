@@ -14,6 +14,8 @@ import {
   maxFuseForDisplay,
 } from '../../lib/electrical';
 import { type MockBaseEdgeProps } from '../../test-helpers/reactflowMocks'; // AUDIT T1
+import * as batteryBank from '../../lib/electricalGraph/batteryBank';
+import * as currentFlow from '../../lib/electricalGraph/currentFlow';
 
 /**
  * Typisierter Helfer für den `useReactFlow`-Mock (M6-7): Die Tests brauchen
@@ -107,7 +109,7 @@ describe('CableEdge', () => {
     // setzen den Zustand in afterEach zurück.
     act(() => {
       clearCableRoutes();
-      usePlannerStore.setState({ edges: [] });
+      usePlannerStore.setState({ nodes: [], edges: [] });
     });
   });
 
@@ -210,9 +212,9 @@ describe('CableEdge', () => {
     // Strommodell (AUDIT: topologieabhängig, nie Endpunkt-Heuristik) — das
     // Fixture ist daher ein echtes Mini-Plan: Batterie speist den 120-W-
     // Verbraucher über genau diese Plus-Leitung.
-    const planNodes = [
-      { id: '1', type: 'consumer', data: { watts: 120 } },
-      { id: '2', type: 'battery', data: {} },
+    const planNodes: Node[] = [
+      { id: '1', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 120 } },
+      { id: '2', type: 'battery', position: { x: 100, y: 0 }, data: {} },
     ];
     const planEdges: Edge<CableEdgeData>[] = [
       {
@@ -229,7 +231,7 @@ describe('CableEdge', () => {
       getNodes: vi.fn().mockReturnValue(planNodes),
     });
     act(() => {
-      usePlannerStore.setState({ edges: planEdges });
+      usePlannerStore.setState({ nodes: planNodes, edges: planEdges });
     });
 
     // Modell: I = 120 W / 12,0 V (Entladeschluss 0,9375 × 12,8 V) = 10 A
@@ -251,10 +253,10 @@ describe('CableEdge', () => {
     // Echte Solar-Topologie (AUDIT: Strom kommt aus dem EINEN Modell):
     // 540-W-Panel → MPPT → Batterie. Die Batterie-Zuleitung e1-2 trägt den
     // vollen Ladestrom des MPPT.
-    const planNodes = [
-      { id: '1', type: 'battery', data: {} },
-      { id: '2', type: 'mpptController', data: { amps: 30 } },
-      { id: '3', type: 'solar', data: { watts: 540 } },
+    const planNodes: Node[] = [
+      { id: '1', type: 'battery', position: { x: 0, y: 0 }, data: {} },
+      { id: '2', type: 'mpptController', position: { x: 100, y: 0 }, data: { amps: 30 } },
+      { id: '3', type: 'solar', position: { x: 200, y: 0 }, data: { watts: 540 } },
     ];
     const planEdges: Edge<CableEdgeData>[] = [
       {
@@ -272,7 +274,7 @@ describe('CableEdge', () => {
       getNodes: vi.fn().mockReturnValue(planNodes),
     });
     act(() => {
-      usePlannerStore.setState({ edges: planEdges });
+      usePlannerStore.setState({ nodes: planNodes, edges: planEdges });
     });
 
     // Modell: I = 540 W / 18 V (Vmp) = 30 A Ladestrom auf e1-2
@@ -289,12 +291,16 @@ describe('CableEdge', () => {
   });
 
   it('uses fallback logic to calculate total watts from all consumers when no source/target match', () => {
+    const fallbackNodes: Node[] = [
+      { id: 'c1', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 120 } }, // 10A
+      { id: 'c2', type: 'consumer', position: { x: 100, y: 0 }, data: { watts: 60 } }, // 5A
+    ];
+    act(() => {
+      usePlannerStore.setState({ nodes: fallbackNodes });
+    });
     mockReactFlow({
       getNode: vi.fn(),
-      getNodes: vi.fn().mockReturnValue([
-        { type: 'consumer', data: { watts: 120 } }, // 10A
-        { type: 'consumer', data: { watts: 60 } }, // 5A
-      ]), // Total I = 15A
+      getNodes: vi.fn().mockReturnValue(fallbackNodes),
     });
 
     // calculatedA = (15 * (5 * 2)) / 13.92 = 150 / 13.92 = 10.77
@@ -371,29 +377,29 @@ describe('CableEdge', () => {
     // Landstrom speist eine 2300-W-Steckdose über 50 m Kabel.
     // I = 2300 W / 230 V = 10 A → dropArea = 10 * 100 / (58 * 4,6) = 3,75 mm²
     // → Normquerschnitt 4,0 mm² (vorher immer 1,5 mm²).
-    usePlannerStore.setState({
-      edges: [
-        {
-          id: 'e1-2',
-          source: '1',
-          target: '2',
-          sourceHandle: 'plus',
-          targetHandle: 'plus',
-          type: 'cableEdge',
-          data: { length: 50, edgeDomain: 'AC_230V' },
-        },
-      ],
+    const planNodes: Node[] = [
+      { id: '1', type: 'shorePower', position: { x: 0, y: 0 }, data: {} },
+      { id: '2', type: 'consumer230v', position: { x: 100, y: 0 }, data: { watts: 2300 } },
+    ];
+    act(() => {
+      usePlannerStore.setState({
+        nodes: planNodes,
+        edges: [
+          {
+            id: 'e1-2',
+            source: '1',
+            target: '2',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: { length: 50, edgeDomain: 'AC_230V' },
+          },
+        ],
+      });
     });
     mockReactFlow({
-      getNode: vi.fn((id: string) =>
-        id === '1'
-          ? { id: '1', type: 'shorePower', data: {} }
-          : { id: '2', type: 'consumer230v', data: { watts: 2300 } }
-      ),
-      getNodes: vi.fn().mockReturnValue([
-        { id: '1', type: 'shorePower', data: {} },
-        { id: '2', type: 'consumer230v', data: { watts: 2300 } },
-      ]),
+      getNode: vi.fn((id: string) => planNodes.find((n) => n.id === id) ?? null),
+      getNodes: vi.fn().mockReturnValue(planNodes),
     });
 
     const { getByText } = renderEdge(
@@ -583,9 +589,13 @@ describe('CableEdge', () => {
 
   it('rendert keinen Strom-Partikel auf stromlosen Leitungen (I = 0, Bug 14)', () => {
     // Solar-Panel ohne eingetragene Watt → I = 0 → keine Animation.
+    const solarNodes: Node[] = [{ id: '1', type: 'solar', position: { x: 0, y: 0 }, data: {} }];
+    act(() => {
+      usePlannerStore.setState({ nodes: solarNodes });
+    });
     mockReactFlow({
-      getNode: vi.fn((id: string) => (id === '1' ? { id: '1', type: 'solar', data: {} } : null)),
-      getNodes: vi.fn().mockReturnValue([{ id: '1', type: 'solar', data: {} }]),
+      getNode: vi.fn((id: string) => solarNodes.find((n) => n.id === id) ?? null),
+      getNodes: vi.fn().mockReturnValue(solarNodes),
     });
 
     const { container } = renderEdge(<CableEdge {...defaultProps} sourceHandle="plus" />);
@@ -595,9 +605,9 @@ describe('CableEdge', () => {
   it('rendert den Strom-Partikel auf belasteten Leitungen', () => {
     // Belastet = das Strommodell weist der Kante einen echten Strom zu:
     // Batterie speist den 120-W-Verbraucher über diese Plus-Leitung (10 A).
-    const planNodes = [
-      { id: '1', type: 'consumer', data: { watts: 120 } },
-      { id: '2', type: 'battery', data: {} },
+    const planNodes: Node[] = [
+      { id: '1', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 120 } },
+      { id: '2', type: 'battery', position: { x: 100, y: 0 }, data: {} },
     ];
     const planEdges: Edge<CableEdgeData>[] = [
       {
@@ -614,11 +624,107 @@ describe('CableEdge', () => {
       getNodes: vi.fn().mockReturnValue(planNodes),
     });
     act(() => {
-      usePlannerStore.setState({ edges: planEdges });
+      usePlannerStore.setState({ nodes: planNodes, edges: planEdges });
     });
 
     const { container } = renderEdge(<CableEdge {...defaultProps} sourceHandle="plus" />);
     expect(container.querySelector('.planner-flow-particle')).not.toBeNull();
+  });
+
+  it('teilt genau eine Strommodell-Berechnung über mehrere gemountete CableEdge-Instanzen (Cache-Hit)', () => {
+    const planNodes: Node[] = [
+      { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { nominalVoltage: 12, capacity: 100 } },
+      { id: 'bus', type: 'busbar', position: { x: 150, y: 0 }, data: {} },
+      { id: 'c1', type: 'consumer', position: { x: 300, y: 0 }, data: { watts: 60 } },
+      { id: 'c2', type: 'consumer', position: { x: 300, y: 80 }, data: { watts: 120 } },
+      { id: 'c3', type: 'consumer', position: { x: 300, y: 160 }, data: { watts: 90 } },
+      { id: 'c4', type: 'consumer', position: { x: 300, y: 240 }, data: { watts: 45 } },
+    ];
+    const planEdges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e0',
+        source: 'bat',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e1',
+        source: 'bus',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e2',
+        source: 'bus',
+        target: 'c2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e3',
+        source: 'bus',
+        target: 'c3',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e4',
+        source: 'bus',
+        target: 'c4',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, edgeDomain: 'DC_12V' },
+      },
+    ];
+    // Simuliert @xyflow/react ^12.11.6: getNodes() klont das Node-Array bei jedem Aufruf.
+    const getNodesSpy = vi.fn(() => planNodes.map((n) => ({ ...n })));
+    mockReactFlow({
+      getNode: vi.fn((id: string) => planNodes.find((n) => n.id === id) ?? null),
+      getNodes: getNodesSpy,
+    });
+    act(() => {
+      publishCableRoutes(new Map(planEdges.map((e) => [e.id, makePublishedRoute({ length: 100 })])));
+      usePlannerStore.setState({ nodes: planNodes, edges: planEdges });
+    });
+
+    const solveSpy = vi.spyOn(batteryBank, 'deriveBatteryBanks');
+    const cacheSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+
+    render(
+      <svg>
+        {planEdges.map((edge, idx) => (
+          <CableEdge
+            key={edge.id}
+            id={edge.id}
+            source={edge.source}
+            target={edge.target}
+            sourceX={0}
+            sourceY={idx * 40}
+            targetX={100}
+            targetY={idx * 40}
+            sourcePosition={Position.Right}
+            targetPosition={Position.Left}
+            sourceHandle="plus"
+            data={edge.data}
+          />
+        ))}
+      </svg>
+    );
+
+    expect(getNodesSpy).not.toHaveBeenCalled();
+    expect(cacheSpy).toHaveBeenCalled();
+    expect(solveSpy).toHaveBeenCalledTimes(1);
+    const distinctModels = new Set(cacheSpy.mock.results.map((r): unknown => r.value));
+    expect(distinctModels.size).toBe(1);
+
+    solveSpy.mockRestore();
+    cacheSpy.mockRestore();
   });
 });
 
