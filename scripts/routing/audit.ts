@@ -48,8 +48,7 @@ import {
   type NodeRect,
   type RoutedEdge,
 } from '../../lib/routing/invariants';
-import { isOrthogonalPath, segmentsCross, waypointsToSegments, type Point } from '../../lib/routing/geometry';
-import { ROUTING_TOKENS } from '../../lib/routing/tokens';
+import { isOrthogonalPath, segmentsCross, waypointsToSegments } from '../../lib/routing/geometry';
 import { classifySegmentAgainstSegment } from '../../lib/routing/rules/collision';
 import { isPortBundleOverlap, routedPathGeometry } from '../../lib/routing/rules/portBundle';
 import { GOLDEN_PLANS, type GoldenPlanInput } from '../goldenmaster/plans';

@@ -15,12 +15,12 @@ const ITERATIONS = 10_000_000;
 const totalCableArea = 500;
 
 function benchObjectEntries() {
-  let recommendedConduit = null;
+  let _recommendedConduit = null;
   const start = performance.now();
   for (let i = 0; i < ITERATIONS; i++) {
     for (const [type, testArea] of Object.entries(CONDUIT_AREAS)) {
       if ((totalCableArea / testArea) * 100 <= 60) {
-        recommendedConduit = type;
+        _recommendedConduit = type;
         break;
       }
     }
@@ -30,13 +30,13 @@ function benchObjectEntries() {
 }
 
 function benchPrecomputed() {
-  let recommendedConduit = null;
+  let _recommendedConduit = null;
   const start = performance.now();
   for (let i = 0; i < ITERATIONS; i++) {
     for (let j = 0; j < CONDUIT_AREAS_ENTRIES.length; j++) {
       const [type, testArea] = CONDUIT_AREAS_ENTRIES[j]!;
       if ((totalCableArea / testArea) * 100 <= 60) {
-        recommendedConduit = type;
+        _recommendedConduit = type;
         break;
       }
     }
