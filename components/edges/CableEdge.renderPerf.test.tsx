@@ -8,6 +8,8 @@ import type { PlannerFlowNode } from '../../store/slices/types';
 import { clearCableRoutes, publishCableRoutes } from './utils/cableRouteStore';
 import type { PathResult } from './utils/pathfinding';
 import { crossingSegmentsNear } from './utils/routingCache';
+import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
+import { assessCableSelection } from '../../lib/electrical';
 import { type MockBaseEdgeProps } from '../../test-helpers/reactflowMocks';
 
 const baseEdgeRenderCounts = new Map<string, number>();
@@ -351,5 +353,79 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
 
     expect(baseEdgeRenderCounts.get('e4') ?? 0).toBeGreaterThanOrEqual(1);
     expect(getByText(/16 mm² · 3,0 m/)).toBeInTheDocument();
+  });
+
+  it('zeigt nach einer Wirkungsgrad-Änderung am ENTFERNTEN Wechselrichter keinen veralteten Strom', () => {
+    // `efficiency` steht nicht in plannerGraphSignature, und e1 (Batterie → Shunt)
+    // hat den Wechselrichter nicht als Endpunkt: Kein Endpunkt-Trigger, kein
+    // Signatur-Trigger. Der Strom muss trotzdem dem Modell folgen.
+    const nodes: PlannerFlowNode[] = [
+      { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { nominalVoltage: 12.8 } },
+      { id: 'sh', type: 'shunt', position: { x: 240, y: 0 }, data: { label: 'Shunt' } },
+      { id: 'inv', type: 'inverter', position: { x: 480, y: 0 }, data: { watts: 1000, efficiency: 0.95 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'sh',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e2',
+        source: 'sh',
+        target: 'inv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      },
+    ];
+    const currentOf = () => {
+      const state = usePlannerStore.getState();
+      return getCableCurrents(state.nodes, state.edges).byEdgeId.get('e1')?.operatingCurrent ?? null;
+    };
+
+    act(() => {
+      usePlannerStore.setState({ nodes, edges });
+      publishCableRoutes(new Map([['e1', makePublishedRoute(0)]]));
+    });
+    const { container } = render(
+      <svg>
+        <CableEdge
+          id="e1"
+          source="bat"
+          target="sh"
+          sourceX={0}
+          sourceY={0}
+          targetX={240}
+          targetY={0}
+          sourcePosition={Position.Right}
+          targetPosition={Position.Left}
+          data={edges[0]!.data}
+          selected={true}
+          sourceHandle="plus"
+          targetHandle="plus"
+        />
+      </svg>
+    );
+
+    // Das Label nennt keinen Strom, sondern den daraus empfohlenen Querschnitt.
+    const shown = (amps: number) =>
+      `${String(assessCableSelection(amps, 1, undefined, 'DC_12V').installedCrossSection).replace('.', ',')} mm²`;
+    const before = currentOf();
+    expect(before).not.toBeNull();
+    expect(container.textContent).toContain(shown(before!));
+
+    act(() => {
+      usePlannerStore.getState().updateNodeData('inv', { efficiency: 0.4 });
+    });
+
+    const after = currentOf();
+    expect(after!).toBeGreaterThan(before!);
+    expect(shown(after!)).not.toBe(shown(before!));
+    expect(container.textContent).toContain(shown(after!));
+    expect(container.textContent).not.toContain(shown(before!));
   });
 });
