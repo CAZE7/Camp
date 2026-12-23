@@ -165,14 +165,14 @@ export const motion = {
 } as const;
 
 export const zIndex = {
-  canvas: 'var(--de-z-canvas)',
-  nodes: 'var(--de-z-nodes)',
-  edges: 'var(--de-z-edges)',
-  labels: 'var(--de-z-labels)',
-  panel: 'var(--de-z-panel)',
-  overlay: 'var(--de-z-overlay)',
-  modal: 'var(--de-z-modal)',
-  tooltip: 'var(--de-z-tooltip)',
+  canvas: 'var(--z-canvas)',
+  nodes: 'var(--z-canvas)',
+  edges: 'var(--z-canvas)',
+  labels: 'var(--z-overlay)',
+  panel: 'var(--z-chrome)',
+  overlay: 'var(--z-overlay)',
+  modal: 'var(--z-sheet)',
+  tooltip: 'var(--z-toast)',
 } as const;
 
 export const border = {
