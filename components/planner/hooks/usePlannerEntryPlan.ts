@@ -278,6 +278,30 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
         : () => undefined;
 
     void (async () => {
+      const hasEntryHash = window.location.hash.includes('plan=');
+      const hasEntryTemplate = new URLSearchParams(window.location.search).has('template');
+      if (
+        !hasEntryHash &&
+        !hasEntryTemplate &&
+        shouldLoadStarterPlan({
+          hasPersistedPlan: persistedAtEntry,
+          nodeCount: initialState.nodes.length,
+          waterNodeCount: initialState.waterNodes.length,
+          hasEntryPlan: false,
+        })
+      ) {
+        unsubscribePlanMutation();
+        applyTemplateOrNotify(STARTER_TEMPLATE_ID);
+        scheduleFit();
+        setNotice({
+          type: 'info',
+          message:
+            'Beispiel geladen: klassisches Kastenwagen-Setup (100 Ah LiFePO4, 200 W Solar, 30 A Ladebooster) — bereits automatisch verbunden und angeordnet. Werte anklicken und anpassen oder über „Vorlage laden“ neu starten.',
+        });
+        await primeStarterPlanFingerprint();
+        return;
+      }
+
       // Der Starter-Fingerprint braucht den strukturierten Graphen (AutoWire +
       // ELK). Er wird hier EINMAL im Hintergrund gebaut, damit die Prüfung
       // „ist das noch der unveränderte Starter?“ nicht auf den Rohstand

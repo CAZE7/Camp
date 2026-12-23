@@ -1,42 +1,34 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { ArrowLeft, Check } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
-import { isStarterPlan, PLANNER_TEMPLATES } from './templates';
+import { isStarterPlan, PLANNER_TEMPLATES, STARTER_TEMPLATE_ID } from './templates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
 import { requestAutoFit } from '../../lib/planner/viewportIntent';
-
-const STROMQUELLEN = [
-  { id: 'solar', label: 'Solar' },
-  { id: 'booster', label: 'Lichtmaschine mit Ladebooster' },
-  { id: 'landstrom', label: 'Landstrom vom Campingplatz' },
-];
-
-const VERBRAUCHER = [
-  { id: 'kuehlschrank', label: 'Kompressorkühlschrank' },
-  { id: 'licht', label: 'LED-Beleuchtung' },
-  { id: 'heizung', label: 'Standheizung' },
-  { id: 'wasser', label: 'Wasserpumpe' },
-  { id: 'laptop', label: 'Laptop-Ladegerät' },
-];
+import { buildOnboardingPlan, STROMQUELLEN, VERBRAUCHER } from './onboardingPlanBuilder';
 
 // Die drei Ausbaustufen kommen aus derselben Liste wie Toolbar-Auswahl und
 // Deep-Links (`PLANNER_TEMPLATES`) — ein Name hier, der dort fehlt, wäre ein
-// toter Knopf im ersten Dialog, den ein Besucher sieht.
+// toter Knopf im Dialog.
 const TEMPLATES = PLANNER_TEMPLATES.map((template) => ({
   id: template.id,
   label: template.label,
   desc: template.description,
 }));
 
+export type OnboardingOutcome = 'custom' | 'template' | 'dismiss' | 'empty';
+
+export interface OnboardingWizardProps {
+  onComplete?: (outcome: OnboardingOutcome) => void;
+}
+
 /**
- * Welche Vorlage passt zur Auswahl? (Nachtest 2026-10-16: Der Assistent
- * empfahl „Minimal“ auch dann, wenn der Nutzer Solar angekreuzt hatte —
- * diese Vorlage hat aber gar kein Solarmodul.)
+ * Welche feste Vorlage passt zur Auswahl?
  *
  * Regel: Die Empfehlung muss jedes angekreuzte Merkmal enthalten.
  * Landstrom gibt es nur in „Autark“, Solar und Ladebooster ab
@@ -55,24 +47,38 @@ export function recommendedTemplateId(
   return 'minimalist';
 }
 
-export function OnboardingWizard() {
-  const [step, setStep] = useState(1);
+function notifyActionFeedback(type: 'success' | 'error' | 'info', message: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('planner-action-feedback', { detail: { type, message } }));
+}
+
+function dismissEntryNotice(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('planner-dismiss-entry-notice'));
+}
+
+export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
+  const [view, setView] = useState<'configurator' | 'templates'>('configurator');
   const [sources, setSources] = useState<Record<string, boolean>>({});
   const [consumers, setConsumers] = useState<Record<string, boolean>>({});
 
+  const builtPlan = useMemo(() => buildOnboardingPlan({ sources, consumers }), [sources, consumers]);
+  const { summary } = builtPlan;
   const recommendedId = recommendedTemplateId(sources, consumers);
-  const sourceCount = Object.values(sources).filter(Boolean).length;
-  const consumerCount = Object.values(consumers).filter(Boolean).length;
 
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const applyTemplate = usePlannerStore((state) => state.applyTemplate);
+  const applyCustomPlan = usePlannerStore((state) => state.applyCustomPlan);
   const clearPlan = usePlannerStore((state) => state.clearPlan);
 
   /**
    * Schließen (✕, Esc, Klick daneben) ändert nichts am Plan
    * (Nachtest 2026-10-16: Vorher löste genau das „Plan wird geleert“ aus).
    */
-  const dismiss = useCallback(() => setHasOnboarded(true), [setHasOnboarded]);
+  const dismiss = useCallback(() => {
+    setHasOnboarded(true);
+    onComplete?.('dismiss');
+  }, [onComplete, setHasOnboarded]);
 
   // Das beim ersten Besuch vorgeladene Beispiel-Setup ist kein eigener Plan:
   // Es zu ersetzen braucht keine Rückfrage.
@@ -93,8 +99,10 @@ export function OnboardingWizard() {
       ))
     )
       return;
+    dismissEntryNotice();
     clearPlan();
     setHasOnboarded(true);
+    onComplete?.('empty');
     requestAutoFit();
   };
 
@@ -106,8 +114,66 @@ export function OnboardingWizard() {
       ))
     )
       return;
-    applyTemplate(templateId);
+    const applied = applyTemplate(templateId);
+    if (!applied) {
+      notifyActionFeedback(
+        'error',
+        'Die Vorlage wurde nicht geladen: Der aktuelle Plan enthält fest verdrahtete Leitungen. Siehe Warnungen — oder löse die Fixierung und lade erneut.'
+      );
+      return;
+    }
+    dismissEntryNotice();
+    const label = PLANNER_TEMPLATES.find((entry) => entry.id === templateId)?.label ?? templateId;
+    notifyActionFeedback(
+      'success',
+      `Vorlage „${label}“ geladen und automatisch verbunden — alle Werte lassen sich direkt anpassen.`
+    );
     setHasOnboarded(true);
+    onComplete?.('template');
+    requestAutoFit({ delayMs: 50 });
+  };
+
+  const handleStartWithStarter = async () => {
+    const state = usePlannerStore.getState();
+    const alreadyStarter =
+      state.nodes.length > 0 &&
+      isStarterPlan(state.nodes, state.edges, { layoutPending: state.templateStructurePending });
+    if (alreadyStarter) {
+      setHasOnboarded(true);
+      onComplete?.('dismiss');
+      requestAutoFit({ delayMs: 50 });
+      return;
+    }
+    await handleApplyTemplate(STARTER_TEMPLATE_ID);
+  };
+
+  const handleBuildCustomPlan = async () => {
+    if (summary.totalSelected === 0) {
+      await handleStartWithStarter();
+      return;
+    }
+    if (
+      hasOwnPlan() &&
+      !(await requestConfirm(
+        'Der neue Schaltplan ersetzt den aktuellen Plan. Du kannst das anschließend rückgängig machen. Fortfahren?'
+      ))
+    )
+      return;
+    const applied = applyCustomPlan(builtPlan.nodes);
+    if (!applied) {
+      notifyActionFeedback(
+        'error',
+        'Der Schaltplan wurde nicht erstellt: Der aktuelle Plan enthält fest verdrahtete Leitungen. Siehe Warnungen — oder löse die Fixierung und starte erneut.'
+      );
+      return;
+    }
+    dismissEntryNotice();
+    notifyActionFeedback(
+      'success',
+      'Individueller Schaltplan erstellt und automatisch nach DIN VDE 0100-721 verbunden.'
+    );
+    setHasOnboarded(true);
+    onComplete?.('custom');
     requestAutoFit({ delayMs: 50 });
   };
 
@@ -116,100 +182,156 @@ export function OnboardingWizard() {
       open
       onClose={dismiss}
       title="Dein Camper-Energieplan"
-      description="In drei kurzen Schritten findest du eine passende Basis. Oder schließe diesen Assistenten und starte direkt mit deinem Plan."
+      description="Wähle deine Stromquellen und Geräte — wir verdrahten deinen passenden 12V-Schaltplan automatisch."
+      className="max-w-3xl"
       showClose
       closeOnBackdrop
     >
-      {/* Fortschrittsanzeige mit role=img, damit das aria-label auf einem
-          <div> erlaubt ist (Lighthouse aria-prohibited-attr). */}
-      <div className="flex items-center gap-2 px-5 pt-4" role="img" aria-label={`Schritt ${step} von 3`}>
-        {[1, 2, 3].map((value) => (
-          <span
-            key={value}
-            className={`h-2 flex-1 rounded-full ${value <= step ? 'bg-primary' : 'bg-muted'}`}
-            aria-hidden="true"
-          />
-        ))}
-      </div>
-
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
-        {step === 1 && (
-          <section aria-labelledby="onboarding-source-title" className="space-y-4">
-            <h3 id="onboarding-source-title" className="text-lg font-semibold">
-              1. Woher kommt dein Strom?
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              Kein Pflichtprogramm: Mit dem ✕ oben rechts oder der Esc-Taste schließt du den Assistenten
-              jederzeit — dein Plan bleibt dabei unverändert.
-            </p>
-            <div className="space-y-2">
-              {STROMQUELLEN.map((source) => (
-                <label
-                  key={source.id}
-                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border p-3 hover:bg-accent"
+        {view === 'configurator' ? (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            {/* Linke Spalte: Stromquellen & Geräte */}
+            <div className="space-y-4">
+              <h3 className="text-xs font-bold tracking-wider text-foreground uppercase">
+                1. Stromquellen &amp; Geräte
+              </h3>
+
+              <section aria-labelledby="onboarding-source-title" className="space-y-1.5">
+                <h4
+                  id="onboarding-source-title"
+                  className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
                 >
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-primary"
-                    checked={sources[source.id] || false}
-                    onChange={(event) => setSources({ ...sources, [source.id]: event.target.checked })}
-                  />
-                  <span>{source.label}</span>
-                </label>
-              ))}
+                  Stromquellen
+                </h4>
+                <div className="space-y-1.5">
+                  {STROMQUELLEN.map((source) => {
+                    const checked = Boolean(sources[source.id]);
+                    return (
+                      <label
+                        key={source.id}
+                        className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-sm transition-colors ${
+                          checked
+                            ? 'border-primary/45 bg-primary/8 font-medium text-foreground'
+                            : 'border-border bg-card text-foreground hover:bg-accent'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 shrink-0 rounded accent-primary"
+                          checked={checked}
+                          onChange={(event) => setSources({ ...sources, [source.id]: event.target.checked })}
+                        />
+                        <span>{source.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {/* AUD-002: Wer Landstrom plant, plant 230 V. Die Modellgrenze
+                    gehört an diese Entscheidung, nicht erst in den Prüfbericht.
+                    Wortlaut: lib/verify/acScope.ts (eine Quelle mit der Engine). */}
+                {sources.landstrom && (
+                  <p
+                    className="rounded-md border border-border bg-accent p-3 text-xs leading-relaxed text-foreground"
+                    data-testid="onboarding-ac-scope-note"
+                  >
+                    <strong className="font-semibold">Landstrom bedeutet 230 V:</strong>{' '}
+                    {AC_230V_PRODUCT_SCOPE_NOTE}
+                  </p>
+                )}
+              </section>
+
+              <section aria-labelledby="onboarding-consumer-title" className="space-y-1.5">
+                <h4
+                  id="onboarding-consumer-title"
+                  className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                >
+                  Geräte
+                </h4>
+                <div className="space-y-1.5">
+                  {VERBRAUCHER.map((consumer) => {
+                    const checked = Boolean(consumers[consumer.id]);
+                    return (
+                      <label
+                        key={consumer.id}
+                        className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-sm transition-colors ${
+                          checked
+                            ? 'border-primary/45 bg-primary/8 font-medium text-foreground'
+                            : 'border-border bg-card text-foreground hover:bg-accent'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 shrink-0 rounded accent-primary"
+                          checked={checked}
+                          onChange={(event) =>
+                            setConsumers({ ...consumers, [consumer.id]: event.target.checked })
+                          }
+                        />
+                        <span>{consumer.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </section>
             </div>
-            {/* AUD-002: Wer Landstrom plant, plant 230 V. Die Modellgrenze
-                gehört an diese Entscheidung, nicht erst in den Prüfbericht.
-                Wortlaut: lib/verify/acScope.ts (eine Quelle mit der Engine). */}
-            {sources.landstrom && (
-              <p
-                className="rounded-lg border border-border bg-accent p-3 text-xs leading-relaxed text-foreground"
-                data-testid="onboarding-ac-scope-note"
-              >
-                <strong className="font-semibold">Landstrom bedeutet 230 V:</strong>{' '}
-                {AC_230V_PRODUCT_SCOPE_NOTE}
+
+            {/* Rechte Spalte: Live-Vorschau des maßgeschneiderten Schaltplans */}
+            <section
+              aria-labelledby="onboarding-summary-title"
+              data-testid="onboarding-summary"
+              className="flex flex-col justify-between rounded-lg border border-border bg-surface-panel p-4"
+            >
+              <div>
+                <h3
+                  id="onboarding-summary-title"
+                  className="mb-3 text-xs font-bold tracking-wider text-foreground uppercase"
+                >
+                  Dein maßgeschneiderter Schaltplan
+                </h3>
+                <ul className="space-y-2 text-sm text-foreground">
+                  {summary.coreAndSourceItems.map((item) => (
+                    <li key={item} className="flex items-center gap-2">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-3 border-t border-border pt-3">
+                  {summary.consumerItems.length > 0 ? (
+                    <ul className="space-y-1.5 text-sm text-muted-foreground">
+                      {summary.consumerItems.map((item) => (
+                        <li key={item} className="flex items-center gap-2">
+                          <Check className="h-4 w-4 shrink-0 text-moss" aria-hidden="true" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {summary.totalSelected === 0
+                        ? 'Wähle links deine Stromquellen und Geräte — oder starte direkt mit dem Beispielplan.'
+                        : 'Noch keine Geräte gewählt. Du kannst sie jetzt ankreuzen oder später auf der Fläche ergänzen.'}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <p className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
+                Automatisch nach DIN VDE 0100-721 dimensioniert und direkt bearbeitbar.
               </p>
-            )}
-          </section>
-        )}
-
-        {step === 2 && (
-          <section aria-labelledby="onboarding-consumer-title" className="space-y-4">
-            <h3 id="onboarding-consumer-title" className="text-lg font-semibold">
-              2. Welche Geräte planst du?
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              Nichts ist vorausgewählt. Deine Auswahl bestimmt die Empfehlung in Schritt 3.
-            </p>
-            <div className="space-y-2">
-              {VERBRAUCHER.map((consumer) => (
-                <label
-                  key={consumer.id}
-                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border p-3 hover:bg-accent"
-                >
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-primary"
-                    checked={consumers[consumer.id] || false}
-                    onChange={(event) => setConsumers({ ...consumers, [consumer.id]: event.target.checked })}
-                  />
-                  <span>{consumer.label}</span>
-                </label>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {step === 3 && (
+            </section>
+          </div>
+        ) : (
           <section aria-labelledby="onboarding-template-title" className="space-y-4">
             <div>
-              <h3 id="onboarding-template-title" className="text-lg font-semibold">
-                3. Wähle deine Basis
+              <h3 id="onboarding-template-title" className="text-base font-semibold text-foreground">
+                Feste Vorlagen
               </h3>
               <p className="mt-1 text-sm text-muted-foreground">
-                Die Empfehlung richtet sich nach dem Umfang deiner Auswahl ({sourceCount} Stromquelle
-                {sourceCount === 1 ? '' : 'n'}, {consumerCount} Gerät{consumerCount === 1 ? '' : 'e'}). Alle
-                Werte lassen sich später anpassen.
+                Die Empfehlung richtet sich nach deiner aktuellen Auswahl ({summary.sourceCount} Stromquelle
+                {summary.sourceCount === 1 ? '' : 'n'}, {summary.consumerCount} Gerät
+                {summary.consumerCount === 1 ? '' : 'e'}). Alle Werte lassen sich später anpassen.
               </p>
             </div>
             <div className="space-y-3">
@@ -257,39 +379,36 @@ export function OnboardingWizard() {
           </section>
         )}
       </div>
+
       <div
         data-testid="onboarding-actions"
-        className="sticky bottom-0 flex shrink-0 flex-wrap justify-between gap-3 border-t border-border bg-card px-5 py-3"
+        className="sticky bottom-0 flex shrink-0 flex-col-reverse gap-2 border-t border-border bg-surface-panel px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
       >
-        {step === 1 && (
-          <>
-            <Button variant="ghost" onClick={() => void startEmpty()} className="min-h-11">
-              Mit leerem Plan beginnen
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start">
+          <Button variant="ghost" size="sm" onClick={() => void startEmpty()} className="min-h-11 px-2">
+            Mit leerem Plan beginnen
+          </Button>
+          {view === 'configurator' ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setView('templates')}
+              className="min-h-11 px-2 text-primary hover:text-primary"
+            >
+              Feste Vorlagen ansehen
             </Button>
-            <Button onClick={() => setStep(2)} className="min-h-11 px-6">
-              Weiter
+          ) : (
+            <Button variant="outline" onClick={() => setView('configurator')} className="min-h-11 gap-1.5">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Zurück zur Konfiguration
             </Button>
-          </>
-        )}
-        {step === 2 && (
-          <>
-            <Button variant="outline" onClick={() => setStep(1)} className="min-h-11 px-6">
-              Zurück
-            </Button>
-            <Button onClick={() => setStep(3)} className="min-h-11 px-6">
-              Weiter
-            </Button>
-          </>
-        )}
-        {step === 3 && (
-          <>
-            <Button variant="outline" onClick={() => setStep(2)} className="min-h-11 px-6">
-              Zurück
-            </Button>
-            <Button variant="ghost" onClick={() => void startEmpty()} className="min-h-11">
-              Mit leerem Plan beginnen
-            </Button>
-          </>
+          )}
+        </div>
+
+        {view === 'configurator' && (
+          <Button onClick={() => void handleBuildCustomPlan()} className="min-h-11 w-full px-5 sm:w-auto">
+            {summary.totalSelected > 0 ? 'Schaltplan erstellen' : 'Mit Beispielplan starten'}
+          </Button>
         )}
       </div>
     </AccessibleDialog>

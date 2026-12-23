@@ -311,6 +311,13 @@ export interface PlannerState {
   /** Lädt eine offizielle Vorlage über den Auto-Wire-Pfad; `false`, wenn sie nicht ersetzt werden durfte. */
   applyTemplate: (templateId: string) => boolean;
   /**
+   * Erzeugt einen individuellen Plan aus einer synthetisierten Knotenliste über
+   * denselben Auto-Wire- und ELK-Strukturpfad wie Vorlagen (ein Undo-Eintrag).
+   * Gibt `false` zurück, wenn die Liste leer ist oder fixierte Leitungen das
+   * Ersetzen blockieren.
+   */
+  applyCustomPlan: (nodes: PlannerFlowNode[]) => boolean;
+  /**
    * Kumulierter Spannungsfall bis zu einem Knoten — in Volt (typsicher).
    * Aufrufer, die weiterhin mit `number` rechnen, funktionieren unverändert,
    * weil `Volts` zur Laufzeit eine Zahl ist.

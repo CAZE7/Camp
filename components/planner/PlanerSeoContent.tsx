@@ -152,8 +152,10 @@ export function PlanerSeoContent() {
             Nicht mit leerer Fläche starten: Vorlagen laden
           </h2>
           <p className="mt-3 max-w-3xl leading-relaxed text-muted-foreground">
-            Beim ersten Besuch liegt das klassische Kastenwagen-Setup bereits verkabelt auf der Zeichenfläche.
-            Die drei Ausbaustufen laden per Klick — auch direkt aus dem Ratgeber heraus:
+            Beim ersten Besuch konfigurierst du deine Stromquellen und Geräte direkt im Einstiegs-Assistenten
+            — der Planer verdrahtet daraus sofort deinen passenden 12V-Schaltplan. Alternativ liegt das
+            klassische Kastenwagen-Setup als Beispiel bereit, und die drei Ausbaustufen laden per Klick — auch
+            direkt aus dem Ratgeber heraus:
           </p>
           <div className="mt-6 grid gap-4 md:grid-cols-3">
             {PLANNER_TEMPLATES.map((template) => (

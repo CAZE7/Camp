@@ -4319,13 +4319,13 @@ html.planner-root-active body {
 
 @media (max-width: 767px), (max-height: 700px) {
   .planner-dialog-backdrop {
-    align-items: stretch;
-    padding: 0.35rem;
+    align-items: center;
+    padding: 0.5rem;
   }
 
   .planner-dialog {
-    height: calc(100dvh - 0.7rem);
-    max-height: calc(100dvh - 0.7rem) !important;
+    height: auto;
+    max-height: calc(100dvh - 1rem) !important;
   }
 
   .planner-dialog__description {
