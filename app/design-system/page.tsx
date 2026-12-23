@@ -1,5 +1,7 @@
 'use client';
 
+import '../dark-engineering.css';
+
 import React from 'react';
 import {
   NodeBlueprint,

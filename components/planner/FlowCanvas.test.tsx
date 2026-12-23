@@ -783,8 +783,8 @@ describe('FlowCanvas · Detailgrad (UX-Reset 2026-09 / RECHERCHE C1)', () => {
    * lässt den Status-Chip „Routing: n Zwänge“ mit der Ansichtsstufe kippen
    * (gemessen: 3× I2 + 2× I3 statt 1× I2 auf denselben Positionen).
    */
-  it('hinterlegt die Übersichtsstufe in globals.css', () => {
-    const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
+  it('hinterlegt die Übersichtsstufe in planner.css', () => {
+    const css = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
     expect(css).toContain('.planner-detail-overview .node-card .measure');
     // Sicherheit vor Kompaktheit: Der Status-Rand bleibt unangetastet.
     expect(css).not.toContain('.planner-detail-overview .node-card--error');
@@ -794,17 +794,17 @@ describe('FlowCanvas · Detailgrad (UX-Reset 2026-09 / RECHERCHE C1)', () => {
   });
 
   it('lässt die Kartenbox in der Übersichtsstufe unverändert (Routing-Input)', () => {
-    const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
+    const css = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
     // Es gibt bewusst KEINE Kartenbox-Regel für die Übersichtsstufe: jede
     // Größen-/Innenabstands-Änderung an `.node-card` verschiebt die Anschlüsse
-    // und damit das Routing (siehe Kommentar in globals.css).
+    // und damit das Routing (siehe Kommentar in planner.css).
     expect(css).not.toContain('.planner-detail-overview .node-card {');
     // Einzige Regel der Stufe ist das Ausblenden der Messwerte (mit Platz).
     expect(css).toContain('.planner-detail-overview .node-card .measure');
   });
 
   it('behält bei iPhone-Querformat trotz Breite über md mobile Tabs und Panels', () => {
-    const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
+    const css = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
     expect(css).toContain('@media (orientation: landscape) and (max-height: 500px)');
     expect(css).toContain(
       '.planner-shell:not(.planner-shell--focus) .planner-bottom-nav {\n    display: flex !important;'

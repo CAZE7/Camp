@@ -20,8 +20,8 @@ import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 import { HANDLE_HIT_TARGET_SCREEN_PX } from '../components/planner/utils/handleHitTargets';
 
-const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
-const ast = postcss.parse(css, { from: 'app/globals.css' });
+const css = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
+const ast = postcss.parse(css, { from: 'app/planer/planner.css' });
 
 /** Die vier Positionsklassen, die React Flow je nach Handle-Seite vergibt. */
 const HANDLE_SIDES = ['left', 'right', 'top', 'bottom'] as const;
