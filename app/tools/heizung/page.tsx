@@ -116,7 +116,7 @@ function InfoHint({ title, children }: { title: string; children: React.ReactNod
     <details className="group inline-block align-middle">
       <summary
         className="group/info-trigger inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden"
-        aria-label="Erklärung einblenden"
+        aria-label={`Erklärung zu ${title} einblenden`}
         title={title}
       >
         <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-rule bg-bone text-ink-soft group-hover/info-trigger:bg-paper">
@@ -348,75 +348,73 @@ function TemperatureInputs({
   return (
     <div className="grid scroll-mt-24 grid-cols-1 gap-6 md:grid-cols-2" id="section-temperatur">
       <Card className="rounded-none border border-rule bg-bone shadow-none ring-0">
-        <CardHeader>
-          <CardTitle className="kicker flex items-center gap-2 text-ink-soft">
+        <fieldset className="m-0 min-w-0 border-0 p-0">
+          <legend className="kicker font-heading flex w-full items-center gap-2 px-4 text-base leading-snug font-medium text-ink-soft">
             <Thermometer className="h-4 w-4 text-copper" aria-hidden="true" />
             Wunsch-Temperatur
-          </CardTitle>
-          <CardDescription className="text-sm text-ink-soft">
-            Gemütliche Innenraum-Temperatur.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <Label htmlFor="temp-inside" className="text-sm font-medium text-ink">
-              Temperatur
-            </Label>
-            <BoundedField
-              id="temp-inside"
+          </legend>
+          <p className="mt-1 px-4 text-sm text-ink-soft">Gemütliche Innenraum-Temperatur.</p>
+          <CardContent className="mt-4 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="temp-inside" className="text-sm font-medium text-ink">
+                Innentemperatur
+              </Label>
+              <BoundedField
+                id="temp-inside"
+                unit="°C"
+                bounds={HEIZUNG_BOUNDS.tempInsideC}
+                labelForRange="Die Wunsch-Temperatur"
+                value={tempInside}
+                onValueChange={setTempInside}
+              />
+            </div>
+            <StepperSlider
+              min={HEIZUNG_BOUNDS.tempInsideC.min}
+              max={HEIZUNG_BOUNDS.tempInsideC.max}
+              step={0.5}
+              value={tempInsideValue}
+              onChange={(val) => setTempInside(String(val))}
               unit="°C"
-              bounds={HEIZUNG_BOUNDS.tempInsideC}
-              labelForRange="Die Wunsch-Temperatur"
-              value={tempInside}
-              onValueChange={setTempInside}
+              ariaLabel="Innentemperatur"
+              className="mt-2"
             />
-          </div>
-          <StepperSlider
-            min={HEIZUNG_BOUNDS.tempInsideC.min}
-            max={HEIZUNG_BOUNDS.tempInsideC.max}
-            step={0.5}
-            value={tempInsideValue}
-            onChange={(val) => setTempInside(String(val))}
-            unit="°C"
-            className="mt-2"
-          />
-        </CardContent>
+          </CardContent>
+        </fieldset>
       </Card>
 
       <Card className="rounded-none border border-rule bg-bone shadow-none ring-0">
-        <CardHeader>
-          <CardTitle className="kicker flex items-center gap-2 text-ink-soft">
+        <fieldset className="m-0 min-w-0 border-0 p-0">
+          <legend className="kicker font-heading flex w-full items-center gap-2 px-4 text-base leading-snug font-medium text-ink-soft">
             <Snowflake className="h-4 w-4 text-warn-info" aria-hidden="true" />
             Außen-Temperatur
-          </CardTitle>
-          <CardDescription className="text-sm text-ink-soft">
-            Extremwert für den Auslegungsfall.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <Label htmlFor="temp-outside" className="text-sm font-medium text-ink">
-              Temperatur
-            </Label>
-            <BoundedField
-              id="temp-outside"
+          </legend>
+          <p className="mt-1 px-4 text-sm text-ink-soft">Extremwert für den Auslegungsfall.</p>
+          <CardContent className="mt-4 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="temp-outside" className="text-sm font-medium text-ink">
+                Außentemperatur
+              </Label>
+              <BoundedField
+                id="temp-outside"
+                unit="°C"
+                bounds={HEIZUNG_BOUNDS.tempOutsideC}
+                labelForRange="Die Außen-Temperatur"
+                value={tempOutside}
+                onValueChange={setTempOutside}
+              />
+            </div>
+            <StepperSlider
+              min={HEIZUNG_BOUNDS.tempOutsideC.min}
+              max={HEIZUNG_BOUNDS.tempOutsideC.max}
+              step={0.5}
+              value={tempOutsideValue}
+              onChange={(val) => setTempOutside(String(val))}
               unit="°C"
-              bounds={HEIZUNG_BOUNDS.tempOutsideC}
-              labelForRange="Die Außen-Temperatur"
-              value={tempOutside}
-              onValueChange={setTempOutside}
+              ariaLabel="Außentemperatur"
+              className="mt-2"
             />
-          </div>
-          <StepperSlider
-            min={HEIZUNG_BOUNDS.tempOutsideC.min}
-            max={HEIZUNG_BOUNDS.tempOutsideC.max}
-            step={0.5}
-            value={tempOutsideValue}
-            onChange={(val) => setTempOutside(String(val))}
-            unit="°C"
-            className="mt-2"
-          />
-        </CardContent>
+          </CardContent>
+        </fieldset>
       </Card>
     </div>
   );
@@ -435,7 +433,7 @@ function InsulationInputs({
       id="section-daemmung"
     >
       <CardHeader>
-        <CardTitle className="kicker flex items-center gap-2 text-ink-soft">
+        <CardTitle id="insulation-thickness-title" className="kicker flex items-center gap-2 text-ink-soft">
           <Ruler className="h-4 w-4" aria-hidden="true" />
           Isolierung (Armaflex-Stärke)
         </CardTitle>
@@ -444,7 +442,11 @@ function InsulationInputs({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div
+          role="group"
+          aria-labelledby="insulation-thickness-title"
+          className="grid grid-cols-2 gap-3 md:grid-cols-5"
+        >
           {[0, 6, 19, 25, 32].map((val) => {
             const active = insulationThickness === val;
             return (
@@ -535,6 +537,7 @@ function AdvancedParameters({
             value={windowAreaValue}
             onChange={(val) => setWindowArea(String(val))}
             unit=" m²"
+            ariaLabel="Fensterfläche"
             className="mt-2"
           />
         </div>
@@ -570,6 +573,7 @@ function AdvancedParameters({
             value={coverageValue}
             onChange={(val) => setInsulationCoverage(String(val))}
             unit="%"
+            ariaLabel="Abdeckungsgrad der Dämmung"
             className="mt-2"
           />
         </div>
