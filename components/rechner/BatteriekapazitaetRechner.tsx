@@ -5,12 +5,14 @@ import { useState } from 'react';
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
 import { BATTERY_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import {
   BATTERY_CHEMISTRIES,
   type BatteryChemistry,
   type BatterySizingResult,
   sizeBattery,
 } from '@/lib/batterySizing';
+import { useAppStore } from '@/lib/store';
 
 /**
  * components/rechner/BatteriekapazitaetRechner.tsx — Kapazität aus Tagesbedarf,
@@ -236,6 +238,22 @@ export function BatteriekapazitaetRechner() {
             <p className="caption-xs text-ink-soft">
               Ergebnis ohne Alterungs- und Temperaturmodell; die Reserve ist oben einstellbar.
             </p>
+
+            <SizingHandoffFooter
+              summary={`Übergibt ${format(state.result.recommendedNominalAh, 0)} Ah (${CHEMISTRY_LABEL[chemistry]}, ${voltage} V) an den Schaltplan.`}
+              onTransfer={() => {
+                if (energy === null || days === null) return;
+                useAppStore.getState().setSizingHandoff('battery', {
+                  recommendedNominalAh: state.result.recommendedNominalAh,
+                  chemistry,
+                  systemVoltageV: Number(voltage),
+                  chargeCurrentA: state.result.chargeCurrentA,
+                  dailyEnergyWh: energy,
+                  autonomyDays: days,
+                  updatedAt: Date.now(),
+                });
+              }}
+            />
           </div>
         )}
       </div>

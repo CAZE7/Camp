@@ -1,12 +1,15 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { Panel, type Node } from '@xyflow/react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { type RoofNodeData } from '@/components/nodes/types';
-import { Sun, Home } from 'lucide-react';
+import { useAppStore } from '@/lib/store';
+import { readPersistedSchematicSolarWatts } from '@/lib/sizingHandoff';
+import { Sun, Home, Check, ArrowRight } from 'lucide-react';
 
 export function DachPanel({
   selectedNode,
@@ -14,15 +17,97 @@ export function DachPanel({
   updateSelectedNodeWidth,
   updateSelectedNodeHeight,
   totalRoofSolarWatts,
+  solarPanelCount = 0,
+  vehicleId,
 }: {
   selectedNode: Node<RoofNodeData> | undefined;
   updateSelectedNodeWatts: (watts: number) => void;
   updateSelectedNodeWidth: (widthCm: number) => void;
   updateSelectedNodeHeight: (heightCm: number) => void;
   totalRoofSolarWatts: number;
+  solarPanelCount?: number;
+  vehicleId?: string;
 }) {
   const isSolar = selectedNode?.type === 'roofSolar';
   const isWindow = selectedNode?.type === 'roofWindow';
+
+  const sizingHandoff = useAppStore((state) => state.sizingHandoff);
+
+  const [schematicSolarWatts, setSchematicSolarWatts] = useState<number | null>(null);
+  useEffect(() => {
+    const refresh = () => setSchematicSolarWatts(readPersistedSchematicSolarWatts());
+    refresh();
+    window.addEventListener('storage', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+  const isSynced =
+    schematicSolarWatts !== null && totalRoofSolarWatts > 0 && schematicSolarWatts === totalRoofSolarWatts;
+
+  const queuedItems = useMemo(() => {
+    const items: Array<{ key: string; label: string }> = [];
+    if (sizingHandoff.battery) {
+      items.push({
+        key: 'battery',
+        label: `Batterie: ${Math.round(sizingHandoff.battery.recommendedNominalAh)} Ah ${sizingHandoff.battery.chemistry}`,
+      });
+    }
+    if (sizingHandoff.heater) {
+      items.push({
+        key: 'heater',
+        label: `Heizung: ${sizingHandoff.heater.heaterClassKw} kW Standheizung`,
+      });
+    }
+    if (sizingHandoff.cable) {
+      items.push({
+        key: 'cable',
+        label: `Kabel: ${sizingHandoff.cable.crossSectionMm2.toFixed(1).replace('.', ',')} mm²`,
+      });
+    }
+    if (sizingHandoff.voltageDrop) {
+      items.push({
+        key: 'voltageDrop',
+        label: `Spannungsfall: ${sizingHandoff.voltageDrop.crossSectionMm2.toFixed(1).replace('.', ',')} mm²`,
+      });
+    }
+    return items;
+  }, [sizingHandoff]);
+
+  const totalValuesToTransfer = queuedItems.length + (totalRoofSolarWatts > 0 ? 1 : 0);
+
+  const saveRoofHandoff = () => {
+    const store = useAppStore.getState();
+    store.setCalculatedSolarWatts(totalRoofSolarWatts);
+    if (totalRoofSolarWatts > 0) {
+      store.setSizingHandoff('roofSolar', {
+        totalWatts: totalRoofSolarWatts,
+        panelCount: solarPanelCount,
+        ...(vehicleId ? { vehicleId } : {}),
+        updatedAt: Date.now(),
+      });
+    }
+  };
+
+  const handleTransferAll = () => {
+    saveRoofHandoff();
+  };
+
+  const handleTransferRoofOnly = () => {
+    const store = useAppStore.getState();
+    store.clearSizingHandoff();
+    saveRoofHandoff();
+  };
+
+  const barRatio =
+    totalRoofSolarWatts <= 0
+      ? 0
+      : Math.min(
+          100,
+          (totalRoofSolarWatts / Math.max(400, schematicSolarWatts ?? 0, totalRoofSolarWatts)) * 100
+        );
 
   return (
     <Panel
@@ -41,7 +126,7 @@ export function DachPanel({
               {isSolar ? 'Solarpanel anpassen' : 'Dachfenster anpassen'}
             </CardTitle>
             <CardDescription className="text-xs text-ink-soft">
-              Werte werden sofort übernommen.
+              Änderungen gelten sofort für die Dachfläche.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -130,29 +215,90 @@ export function DachPanel({
         </Card>
       )}
 
-      <Card className="w-72 max-w-full rounded-none border border-rule bg-soot text-paper shadow-xl ring-0">
+      <Card
+        data-testid="dach-handoff-card"
+        className="w-72 max-w-full rounded-none border border-rule bg-soot text-paper shadow-xl ring-0"
+      >
         <CardHeader className="pb-2">
-          <CardDescription className="kicker text-paper/70">Live-Sync</CardDescription>
-          <CardTitle className="flex items-center justify-between text-lg font-semibold text-paper">
+          <CardDescription className="kicker text-paper/70">Schaltplan-Übergabe</CardDescription>
+          <CardTitle className="flex items-baseline justify-between text-base font-semibold text-paper">
             <span>Solarleistung</span>
-            <span className="measure text-warn">{totalRoofSolarWatts} W</span>
+            <span className="measure font-mono text-paper">{totalRoofSolarWatts} W</span>
           </CardTitle>
         </CardHeader>
-        <CardContent>
-          <div
-            className="h-1.5 w-full overflow-hidden bg-card/10"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={1000}
-            aria-valuenow={Math.min(1000, totalRoofSolarWatts)}
-            aria-label="Solarleistung von 1000 W"
-          >
+        <CardContent className="space-y-3">
+          <div className="space-y-1.5 border-t border-paper/15 pt-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-paper/70">Im Schaltplan:</span>
+              <span className="measure font-mono text-paper/85">
+                {schematicSolarWatts !== null ? `${schematicSolarWatts} W` : 'Kein Modul'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-paper/70">Neuer Wert vom Dach:</span>
+              <span className={`measure font-mono font-semibold ${isSynced ? 'text-ok' : 'text-warn'}`}>
+                {totalRoofSolarWatts} <span>W</span>
+              </span>
+            </div>
+            {isSynced && (
+              <p className="text-ok flex items-center gap-1.5 pt-0.5 text-xs">
+                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Synchron mit Schaltplan</span>
+              </p>
+            )}
             <div
-              className="h-full bg-copper transition-[width] duration-300"
-              style={{ width: `${Math.min(100, (totalRoofSolarWatts / 1000) * 100)}%` }}
-            />
+              className="mt-2 h-1.5 w-full overflow-hidden bg-paper/15"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(barRatio)}
+              aria-label="Solarleistung Dachbelegung"
+            >
+              <div
+                className="h-full bg-copper transition-[width] duration-300"
+                style={{ width: `${barRatio}%` }}
+              />
+            </div>
           </div>
-          <p className="caption-xs mt-3 text-paper/70">Wird in Echtzeit an den Schaltplan übergeben.</p>
+
+          {queuedItems.length > 0 && (
+            <div className="border-t border-paper/15 pt-3">
+              <p className="kicker mb-2 text-paper/70">Vorgemerkte Rechner-Werte</p>
+              <ul className="space-y-1.5 text-xs text-paper/90">
+                {queuedItems.map((item) => (
+                  <li key={item.key} className="flex items-center gap-2">
+                    <Check className="text-ok h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="pt-1">
+            <Link
+              href="/planer/"
+              onClick={handleTransferAll}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 bg-copper px-3 py-2 text-xs font-medium text-paper transition-colors hover:bg-copper/90 focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
+            >
+              {queuedItems.length > 0 && totalRoofSolarWatts > 0
+                ? `Alle ${totalValuesToTransfer} Werte in Schaltplan übernehmen`
+                : totalRoofSolarWatts > 0
+                  ? 'Dach in Schaltplan übernehmen'
+                  : 'Schaltplan öffnen'}
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </Link>
+
+            {queuedItems.length > 0 && totalRoofSolarWatts > 0 && (
+              <Link
+                href="/planer/"
+                onClick={handleTransferRoofOnly}
+                className="mt-1.5 inline-flex min-h-9 w-full items-center justify-center text-xs text-paper/70 transition-colors hover:text-paper focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
+              >
+                Nur Dach übernehmen
+              </Link>
+            )}
+          </div>
         </CardContent>
       </Card>
     </Panel>

@@ -5,7 +5,9 @@ import { useState } from 'react';
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
 import { SOLAR_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, type SolarSizingResult, sizeSolarArray } from '@/lib/solarSizing';
+import { useAppStore } from '@/lib/store';
 
 /**
  * components/rechner/SolaranlageRechner.tsx — Modulleistung aus Tagesbedarf,
@@ -222,6 +224,24 @@ export function SolaranlageRechner() {
             <p className="caption-xs text-ink-soft">
               Keine Standortprognose: Neigung, Ausrichtung und Schattenwurf sind über den Abschlag einzugeben.
             </p>
+
+            <SizingHandoffFooter
+              summary={`Übergibt ${format(state.result.recommendedPeakWatts, 0)} Wp (${panelCountLabel(state.result.panelCount)} ${format(state.result.panelWatts, 0)} Wp) an den Schaltplan oder Dach-Planer.`}
+              onTransfer={() => {
+                useAppStore.getState().setSizingHandoff('solar', {
+                  recommendedPeakWatts: state.result.recommendedPeakWatts,
+                  panelWatts: state.result.panelWatts,
+                  panelCount: state.result.panelCount,
+                  expectedChargeCurrentA: state.result.expectedChargeCurrentA,
+                  winterDesign: winter,
+                  updatedAt: Date.now(),
+                });
+              }}
+              secondaryAction={{
+                label: 'Auf dem Dach planen',
+                href: '/tools/dach/',
+              }}
+            />
           </div>
         )}
       </div>
