@@ -15,13 +15,14 @@ batteryBank.ts   Explizite Batteriebänke (single/series/parallel/series-paralle
 currentBudget.ts Kleinste zulässige Belastung aus BMS/Bauteil/Sicherung/Kabel/System
 acSystem.ts      230-V-Quellen, -Kreise, -Verteilung, -Verbraucher
 graph.ts         Zusammenbau + stabiler Inhalts-Hash (FNV-1a)
-index.ts         öffentliche API (nur hierüber importieren)
 ```
 
 > Warum `electricalGraph/` und nicht `electrical/`? `lib/electrical.ts` existiert bereits
 > (VDE-Tabellen). Zwei Module mit fast gleichem Namen wären eine Falle.
 
 ## What is the public API?
+
+Importe erfolgen direkt aus dem jeweiligen Untermodul (`lib/electricalGraph/<modul>`).
 
 | Symbol                                                        | Datei              | Zweck                                                    |
 | ------------------------------------------------------------- | ------------------ | -------------------------------------------------------- |
