@@ -1,7 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { applyFuseTypes, sizeDcEdges } from './sizing';
-import { type CableEdge } from './primitives';
-import { volts } from '../units';
+import {
+  applyFuseSizes,
+  applyFuseTypes,
+  cumulativeDropAt,
+  modelCurrentOf,
+  relevantCumulativeDrop,
+  sizeDcEdges,
+} from './sizing';
+import { edgeCrossSection, edgeVoltageDrop, type CableEdge } from './primitives';
+import { VDE_SIZES } from '../electrical';
+import { meters, volts } from '../units';
 import type { Node } from '../domain/graph';
 
 const n = (id: string, type: string, data: Record<string, unknown>): Node => ({
@@ -146,5 +154,212 @@ describe('AUDIT DOM-002 — applyFuseTypes: Bauform nach Abschaltvermögen', () 
     const edges = [fusedEdge(100)];
     applyFuseTypes(edges, weak, 12.8);
     expect(edges[0]!.data?.fuseType).toBeUndefined();
+  });
+});
+
+const dcEdge = (
+  id: string,
+  source: string,
+  target: string,
+  length: number,
+  extra: Record<string, unknown> = {}
+): CableEdge => ({
+  id,
+  source,
+  target,
+  sourceHandle: 'plus',
+  targetHandle: 'plus',
+  data: { length, edgeDomain: 'DC_12V', ...extra },
+});
+
+const minusEdge = (
+  id: string,
+  source: string,
+  target: string,
+  length: number,
+  extra: Record<string, unknown> = {}
+): CableEdge => ({
+  id,
+  source,
+  target,
+  sourceHandle: 'minus',
+  targetHandle: 'minus',
+  data: { length, edgeDomain: 'DC_12V', ...extra },
+});
+
+describe('Indexierte DC-Dimensionierung — Diamanten, Zyklen, Selektivität & Skalierung', () => {
+  it('Diamant-Graph: berechnet exakten Maximal-Spannungsfall ohne Visited-Verlust und räumt visited auf', () => {
+    // bat -> rootBus -> {branchA (kurz), branchB (lang)} -> load
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('rootBus', 'busbar', {}),
+      n('branchA', 'busbar', {}),
+      n('branchB', 'busbar', {}),
+      n('load', 'consumer', { watts: 128 }), // 10 A @ 12.8 V
+    ];
+    const edges: CableEdge[] = [
+      dcEdge('e-root', 'bat', 'rootBus', 1, { crossSection: 6 }),
+      dcEdge('e-a1', 'rootBus', 'branchA', 1, { crossSection: 6 }),
+      dcEdge('e-a2', 'branchA', 'load', 1, { crossSection: 6 }),
+      dcEdge('e-b1', 'rootBus', 'branchB', 4, { crossSection: 2.5 }),
+      dcEdge('e-b2', 'branchB', 'load', 4, { crossSection: 2.5 }),
+      minusEdge('m-ret', 'bat', 'load', 1, { crossSection: 6 }),
+    ];
+    const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+    const visited = new Set<string>();
+
+    const drop = cumulativeDropAt('load', nodeMap, edges, nodes, volts(12.8), visited);
+    expect(visited.size).toBe(0);
+    expect(drop.hasSupplyPath).toBe(true);
+
+    const dropOf = (id: string, len: number, cs: number) =>
+      edgeVoltageDrop(
+        modelCurrentOf(nodes, edges, id),
+        meters(len),
+        edgeCrossSection({ ...dcEdge(id, 'a', 'b', len, { crossSection: cs }) })
+      );
+    const pathA = dropOf('e-root', 1, 6) + dropOf('e-a1', 1, 6) + dropOf('e-a2', 1, 6);
+    const pathB = dropOf('e-root', 1, 6) + dropOf('e-b1', 4, 2.5) + dropOf('e-b2', 4, 2.5);
+    const pathMinus = dropOf('m-ret', 1, 6);
+    const expectedMax = Math.max(pathA, pathB, pathMinus);
+
+    expect(drop.supply).toBeCloseTo(expectedMax, 6);
+    expect(relevantCumulativeDrop('load', nodeMap, edges, nodes, volts(12.8))).toBeCloseTo(expectedMax, 6);
+
+    // sizeDcEdges bringt beide Diamant-Pfade unter das 3-%-Budget (0,384 V)
+    sizeDcEdges(edges, nodes, edges, volts(12.8), nodeMap);
+    expect(relevantCumulativeDrop('load', nodeMap, edges, nodes, volts(12.8))).toBeLessThanOrEqual(
+      12.8 * 0.03 + 1e-9
+    );
+  });
+
+  it('Zyklischer Graph: bricht sauber mit NO_DROP ab und vergiftet den Memo-Cache nicht für andere Einstiegspunkte', () => {
+    // bat -> busA -> busB -> busA (Zyklus) und busB -> load
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('busA', 'busbar', {}),
+      n('busB', 'busbar', {}),
+      n('load', 'consumer', { watts: 128 }),
+    ];
+    const edges: CableEdge[] = [
+      dcEdge('e-bat-a', 'bat', 'busA', 2, { crossSection: 2.5 }),
+      dcEdge('e-a-b', 'busA', 'busB', 3, { crossSection: 2.5 }),
+      dcEdge('e-b-a', 'busB', 'busA', 3, { crossSection: 2.5 }),
+      dcEdge('e-b-load', 'busB', 'load', 2, { crossSection: 2.5 }),
+    ];
+    const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+
+    // Einstieg über busA und busB direkt muss konsistent und ohne Endlosschleife laufen
+    const fromA = cumulativeDropAt('busA', nodeMap, edges, nodes, volts(12.8), new Set());
+    const fromB = cumulativeDropAt('busB', nodeMap, edges, nodes, volts(12.8), new Set());
+    expect(fromA.hasSupplyPath).toBe(true);
+    expect(fromB.hasSupplyPath).toBe(true);
+    expect(fromB.supply).toBeGreaterThanOrEqual(fromA.supply);
+
+    // sizeDcEdges nutzt internen Memo-Cache über mehrere Knoten hinweg —
+    // Zyklus-Pfade dürfen dabei weder crashen noch falsche Cache-Einträge hinterlassen.
+    expect(() => sizeDcEdges(edges, nodes, edges, volts(12.8), nodeMap)).not.toThrow();
+    const afterSizeLoad = relevantCumulativeDrop('load', nodeMap, edges, nodes, volts(12.8));
+    expect(afterSizeLoad).toBeLessThanOrEqual(12.8 * 0.03 + 1e-9);
+    for (const edge of edges) {
+      expect(VDE_SIZES).toContain(edge.data?.crossSection);
+    }
+  });
+
+  it('Mehrstufige Selektivität in applyFuseSizes: propagiert 1,6× über mehrere Verteilerstufen und schont Ladezweige', () => {
+    // bat -> bus1 -> bus2 -> fuse1 -> load (35 A) + mppt -> bus1 (Ladezweig bleibt unberührt)
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('bus1', 'busbar', {}),
+      n('bus2', 'busbar', {}),
+      n('fuse1', 'fuse', {}),
+      n('mppt', 'mpptController', { amps: 15 }),
+      n('load', 'consumer', { watts: 384 }), // 30 A @ 12.8 V
+    ];
+    const edges: CableEdge[] = [
+      dcEdge('e-bat-bus1', 'bat', 'bus1', 0.5, { crossSection: 10 }),
+      dcEdge('e-bus1-bus2', 'bus1', 'bus2', 0.5, { crossSection: 10 }),
+      dcEdge('e-bus2-fuse1', 'bus2', 'fuse1', 0.5, { crossSection: 10 }),
+      dcEdge('e-fuse1-load', 'fuse1', 'load', 1, { crossSection: 10 }),
+      dcEdge('e-mppt-bus1', 'mppt', 'bus1', 1, { crossSection: 4 }),
+      minusEdge('m-ret', 'bat', 'load', 1, { crossSection: 10 }),
+    ];
+    const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+
+    sizeDcEdges(edges, nodes, edges, volts(12.8), nodeMap);
+    applyFuseSizes(edges, nodes, volts(12.8), nodeMap, edges);
+
+    const fuseOf = (id: string) => Number(edges.find((e) => e.id === id)?.data?.fuseSize ?? 0);
+    const loadFuse = fuseOf('e-fuse1-load');
+    const bus2Fuse = fuseOf('e-bus2-fuse1');
+    const bus1Fuse = fuseOf('e-bus1-bus2');
+    const mainFuse = fuseOf('e-bat-bus1');
+    const mpptFuse = fuseOf('e-mppt-bus1');
+
+    expect(loadFuse).toBeGreaterThanOrEqual(30);
+    expect(bus2Fuse).toBeGreaterThanOrEqual(loadFuse * 1.6);
+    expect(bus1Fuse).toBeGreaterThanOrEqual(bus2Fuse);
+    expect(mainFuse).toBeGreaterThanOrEqual(bus1Fuse);
+    // Ladezweig (MPPT → bus1) wird nicht als vorgelagerte Hauptsicherung angehoben
+    expect(mpptFuse).toBeLessThan(mainFuse);
+    // Minus-Rückleitung erhält keine Sicherung
+    expect(edges.find((e) => e.id === 'm-ret')?.data?.fuseSize).toBeUndefined();
+  });
+
+  it('Großer DC-Plan (40 Verbraucher über 2 Verteiler): VDE-konform, selektiv und idempotent', () => {
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 300, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('busPlus', 'busbar', {}),
+      n('busMinus', 'busbar', {}),
+      n('fuseA', 'fuse', {}),
+      n('fuseB', 'fuse', {}),
+    ];
+    const edges: CableEdge[] = [
+      dcEdge('e-bat-bus', 'bat', 'busPlus', 0.3),
+      dcEdge('e-bus-fuseA', 'busPlus', 'fuseA', 1),
+      dcEdge('e-bus-fuseB', 'busPlus', 'fuseB', 1),
+      minusEdge('m-bat-bus', 'bat', 'busMinus', 0.3),
+    ];
+    for (let i = 0; i < 40; i++) {
+      const cid = `c-${i}`;
+      const fuseId = i < 20 ? 'fuseA' : 'fuseB';
+      nodes.push(n(cid, 'consumer', { watts: 12 + (i % 4) * 6 }));
+      edges.push(dcEdge(`ep-${i}`, fuseId, cid, 2 + (i % 3)));
+      edges.push(minusEdge(`em-${i}`, 'busMinus', cid, 2 + (i % 3)));
+    }
+    const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+
+    sizeDcEdges(edges, nodes, edges, volts(12.8), nodeMap);
+    applyFuseSizes(edges, nodes, volts(12.8), nodeMap, edges);
+
+    const snapshot = edges.map((e) => ({
+      id: e.id,
+      cs: e.data?.crossSection,
+      fuse: e.data?.fuseSize,
+      dropWarning: e.data?.dropWarning,
+    }));
+
+    for (const edge of edges) {
+      expect(VDE_SIZES).toContain(edge.data?.crossSection);
+      expect(edge.data?.dropWarning).toBe(false);
+    }
+    for (const node of nodes) {
+      if (node.type === 'consumer') {
+        expect(relevantCumulativeDrop(node.id, nodeMap, edges, nodes, volts(12.8))).toBeLessThanOrEqual(
+          12.8 * 0.03 + 1e-9
+        );
+      }
+    }
+
+    // Zweiter Durchlauf ist strikt idempotent
+    sizeDcEdges(edges, nodes, edges, volts(12.8), nodeMap);
+    applyFuseSizes(edges, nodes, volts(12.8), nodeMap, edges);
+    const snapshot2 = edges.map((e) => ({
+      id: e.id,
+      cs: e.data?.crossSection,
+      fuse: e.data?.fuseSize,
+      dropWarning: e.data?.dropWarning,
+    }));
+    expect(snapshot2).toEqual(snapshot);
   });
 });
