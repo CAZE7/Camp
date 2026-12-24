@@ -140,7 +140,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       isStarterPlan(state.nodes, state.edges, { layoutPending: state.templateStructurePending });
     if (alreadyStarter) {
       setHasOnboarded(true);
-      onComplete?.('dismiss');
+      onComplete?.('template');
       requestAutoFit({ delayMs: 50 });
       return;
     }

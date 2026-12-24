@@ -555,7 +555,7 @@ function PlannerShell() {
 
   const handleOnboardingComplete = useCallback(
     (outcome: OnboardingOutcome) => {
-      if (phoneChrome && outcome !== 'empty') {
+      if (phoneChrome && (outcome === 'custom' || outcome === 'template')) {
         setActiveTab('canvas');
         setPhoneView('schaltplan');
       }

@@ -637,7 +637,7 @@ describe('PlannerInner — Handy-Ansicht nach Onboarding', () => {
     onboardingMock.hasOnboarded = true;
   });
 
-  it('wechselt auf dem Handy nach Abschluss oder Schließen des Onboardings direkt auf den Schaltplan', () => {
+  it('wechselt auf dem Handy nach Erstellen eines Schaltplans direkt auf den Schaltplan', () => {
     render(<PlannerInner />);
     expect(screen.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'bauteile');
 
@@ -645,5 +645,14 @@ describe('PlannerInner — Handy-Ansicht nach Onboarding', () => {
     expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-active', 'schaltplan');
     expect(screen.queryByTestId('planner-phone-view')).not.toBeInTheDocument();
     expect(screen.getByTestId('phone-canvas-tools')).toBeInTheDocument();
+  });
+
+  it('belässt die Handy-Startansicht auf Bauteile, wenn das Onboarding nur geschlossen wird', () => {
+    render(<PlannerInner />);
+    expect(screen.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'bauteile');
+
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding-complete-dismiss' }));
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-active', 'bauteile');
+    expect(screen.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'bauteile');
   });
 });
