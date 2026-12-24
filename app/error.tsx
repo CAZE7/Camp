@@ -1,6 +1,5 @@
 'use client';
 
-import React from 'react';
 import Link from 'next/link';
 import { PageShell } from '@/components/brand/PageShell';
 import { Button } from '@/components/ui/button';

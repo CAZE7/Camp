@@ -425,7 +425,7 @@ for (const viewport of MOBILE_VIEWPORTS) {
       }
 
       // Bug 18/22: Fachwissen öffnen (Knopf, Hilfe-Menü oder „Mehr“), Panel im Bild.
-      const fab = page.getByRole('button', { name: 'Hilfe und Fachwissen öffnen' });
+      const fab = page.getByRole('button', { name: /^Hilfe & Fachwissen.*öffnen$/ });
       if ((await fab.count()) > 0 && (await fab.isVisible())) {
         await expectTapTarget(fab, 'Fachwissen-Knopf');
         await expectNotCovered(fab, 'Fachwissen-Knopf');

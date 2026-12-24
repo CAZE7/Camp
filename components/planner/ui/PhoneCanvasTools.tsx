@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useStore as useFlowStore } from '@xyflow/react';
 import { Droplets, Frame, Minimize2, Redo2, Undo2, Zap } from 'lucide-react';
 

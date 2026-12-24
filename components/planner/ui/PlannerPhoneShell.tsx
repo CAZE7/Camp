@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -153,6 +154,7 @@ export function PlannerPhoneNav({
       {order.map((view) => {
         const active = activeView === view;
         const badge = view === 'pruefung' ? criticalCount : 0;
+        const badgeText = badge > 9 ? '9+' : String(badge);
         const label = PHONE_VIEW_LABELS[view];
         return (
           <button
@@ -162,20 +164,24 @@ export function PlannerPhoneNav({
             // Vertragstest (`components/e2eSelectors.test.tsx`).
             data-testid={`nav-tab-${view}`}
             aria-current={active ? 'page' : undefined}
-            aria-label={badge > 0 ? `${label}, ${badge} kritisch` : undefined}
+            // WCAG 2.5.3: Der Name enthält den sichtbaren Text „Prüfung 9+“; die
+            // genaue Zahl steht ab zehn Befunden dahinter.
+            aria-label={
+              badge > 0 ? `${label}, ${badgeText} kritisch${badge > 9 ? `, genau ${badge}` : ''}` : undefined
+            }
             onClick={() => onSelectView(view)}
             className={`relative flex min-h-14 min-w-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
               active ? 'bg-accent text-foreground' : 'text-muted-foreground'
             }`}
           >
             {icons[view]}
-            <span>{label}</span>
+            <span>{label}</span>{' '}
             {badge > 0 ? (
               <span
                 className="absolute top-1 right-1 flex min-h-4 min-w-4 items-center justify-center border border-border bg-surface-panel px-0.5 text-xs leading-none text-foreground"
                 aria-hidden="true"
               >
-                {badge > 9 ? '9+' : badge}
+                {badgeText}
               </span>
             ) : null}
           </button>
