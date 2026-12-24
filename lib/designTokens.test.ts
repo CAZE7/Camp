@@ -1062,3 +1062,115 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     expect(offenders, `Formularfelder mit border-rule (WCAG 1.4.11):\n${offenders.join('\n')}`).toEqual([]);
   });
 });
+
+describe('WCAG 1.4.3 — Gedimmte Bauteilkarten behalten ≥ 4,5:1 Kontrast (kein Node-Opacity-Dimming)', () => {
+  const DIM_NODE_CLASSES = [
+    '.react-flow__node.planner-focus-dim',
+    '.react-flow__node.planner-trace-dim',
+    '.react-flow__node.planner-domain-dim',
+  ] as const;
+
+  const DIM_EDGE_CLASSES = [
+    '.react-flow__edge.planner-focus-dim',
+    '.react-flow__edge.planner-trace-dim',
+    '.react-flow__edge.planner-domain-dim',
+  ] as const;
+
+  it('setzt auf gedimmten Bauteil-Knoten keine opacity unter 1', () => {
+    const offenders: string[] = [];
+    plannerAst.walkRules((rule) => {
+      const selectors = rule.selector.split(',').map((s) => s.trim());
+      const matched = selectors.filter((sel) => DIM_NODE_CLASSES.some((dimClass) => sel.includes(dimClass)));
+      if (matched.length === 0) return;
+
+      rule.walkDecls('opacity', (decl) => {
+        const raw = decl.value.trim();
+        const numeric = Number.parseFloat(raw);
+        if (!Number.isFinite(numeric) || numeric < 1) {
+          offenders.push(`${matched.join(', ')} → opacity: ${raw}`);
+        }
+      });
+    });
+    expect(offenders, `Gedimmte Knoten setzen opacity < 1:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('belässt Deckkraft-Dimmen ausschließlich auf Leitungen (.react-flow__edge)', () => {
+    for (const edgeSelector of DIM_EDGE_CLASSES) {
+      let hasOpacity = false;
+      plannerAst.walkRules((rule) => {
+        const selectors = rule.selector.split(',').map((s) => s.trim());
+        if (!selectors.includes(edgeSelector)) return;
+        rule.walkDecls('opacity', () => {
+          hasOpacity = true;
+        });
+      });
+      expect(hasOpacity, `${edgeSelector} braucht eine opacity-Deklaration`).toBe(true);
+    }
+  });
+
+  it('dämpft gedimmte Karten über --surface-panel und stellt sie bei :hover / :focus-within auf --surface-raised wieder her', () => {
+    for (const dimClass of DIM_NODE_CLASSES) {
+      let mutedSurface = false;
+      let restoredOnHover = false;
+      let restoredOnFocusWithin = false;
+
+      plannerAst.walkRules((rule) => {
+        const selectors = rule.selector.split(',').map((s) => s.trim());
+        rule.walkDecls('--node-card-bg', (decl) => {
+          const val = decl.value.trim();
+          if (selectors.includes(`${dimClass} .node-card`) && val === 'var(--surface-panel)') {
+            mutedSurface = true;
+          }
+          if (selectors.includes(`${dimClass}:hover .node-card`) && val === 'var(--surface-raised)') {
+            restoredOnHover = true;
+          }
+          if (selectors.includes(`${dimClass}:focus-within .node-card`) && val === 'var(--surface-raised)') {
+            restoredOnFocusWithin = true;
+          }
+        });
+      });
+
+      expect(mutedSurface, `${dimClass} .node-card muss --node-card-bg: var(--surface-panel) setzen`).toBe(
+        true
+      );
+      expect(
+        restoredOnHover,
+        `${dimClass}:hover .node-card muss --node-card-bg: var(--surface-raised) setzen`
+      ).toBe(true);
+      expect(
+        restoredOnFocusWithin,
+        `${dimClass}:focus-within .node-card muss --node-card-bg: var(--surface-raised) setzen`
+      ).toBe(true);
+    }
+  });
+
+  it('unterdrückt aktive Nachbarschafts-Ringe im PNG-Export (.planner-exporting)', () => {
+    let suppressesFocus = false;
+    let suppressesTrace = false;
+    plannerAst.walkRules((rule) => {
+      const selectors = rule.selector.split(',').map((s) => s.trim());
+      rule.walkDecls('box-shadow', (decl) => {
+        if (decl.value.trim() !== 'none') return;
+        if (selectors.includes('.planner-exporting .react-flow__node.planner-focus-active .node-card')) {
+          suppressesFocus = true;
+        }
+        if (selectors.includes('.planner-exporting .react-flow__node.planner-trace-active .node-card')) {
+          suppressesTrace = true;
+        }
+      });
+    });
+    expect(suppressesFocus).toBe(true);
+    expect(suppressesTrace).toBe(true);
+  });
+
+  for (const theme of ['hell', 'dunkel'] as const) {
+    const block = theme === 'hell' ? rootTokens : darkTokens;
+    it.each(['text-high', 'text-med', 'text-low'] as const)(
+      `[${theme}] gedimmte Karte: --%s auf --surface-panel ≥ 4,5:1`,
+      (fg) => {
+        const ratio = contrastRatio(colorOf(block, fg), colorOf(block, 'surface-panel'));
+        expect(ratio, `--${fg} auf --surface-panel (${theme})`).toBeGreaterThanOrEqual(4.5);
+      }
+    );
+  }
+});
