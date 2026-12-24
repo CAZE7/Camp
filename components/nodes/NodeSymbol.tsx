@@ -1,6 +1,18 @@
 'use client';
 
-import { Battery, Cable, Earth, Gauge, Lightbulb, Network, PlugZap, Shield, Sun, Zap } from 'lucide-react';
+import {
+  Battery,
+  Cable,
+  Earth,
+  Gauge,
+  Lightbulb,
+  Network,
+  PlugZap,
+  Power,
+  Shield,
+  Sun,
+  Zap,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -10,6 +22,7 @@ type NodeSymbolKind =
   | 'consumer'
   | 'consumer-ac'
   | 'fuse'
+  | 'mainSwitch'
   | 'ground'
   | 'inverter'
   | 'shore'
@@ -66,6 +79,29 @@ function DinFuseIcon() {
       <line x1="2" y1="12" x2="7" y2="12" />
       <line x1="17" y1="12" x2="22" y2="12" />
       <path d="M9 12 L10.5 9.5 L12 14.5 L13.5 9.5 L15 12" />
+    </svg>
+  );
+}
+
+function DinSwitchIcon() {
+  return (
+    <svg
+      width="21"
+      height="21"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ vectorEffect: 'non-scaling-stroke' } as React.CSSProperties}
+    >
+      {/* DIN Trennschalter: geöffnete Schaltstrecke zwischen zwei Anschlussklemmen */}
+      <line x1="2" y1="14" x2="8" y2="14" />
+      <circle cx="8" cy="14" r="1.5" fill="currentColor" />
+      <line x1="9" y1="13" x2="16" y2="7" />
+      <circle cx="16" cy="14" r="1.5" fill="currentColor" />
+      <line x1="16" y1="14" x2="22" y2="14" />
     </svg>
   );
 }
@@ -149,6 +185,13 @@ const SYMBOLS: Record<
   consumer: { icon: Lightbulb, code: 'LOAD', dinCode: 'E1', tone: 'node-symbol--load' },
   'consumer-ac': { icon: Zap, code: 'AC LOAD', dinCode: 'E2', tone: 'node-symbol--ac' },
   fuse: { icon: Shield, dinIcon: DinFuseIcon, code: 'FUSE', dinCode: 'F1', tone: 'node-symbol--protect' },
+  mainSwitch: {
+    icon: Power,
+    dinIcon: DinSwitchIcon,
+    code: 'SWITCH',
+    dinCode: 'Q1',
+    tone: 'node-symbol--protect',
+  },
   ground: { icon: Earth, dinIcon: DinGroundIcon, code: 'PE', dinCode: 'PE', tone: 'node-symbol--ground' },
   inverter: { icon: Zap, dinIcon: DinInverterIcon, code: 'INV', dinCode: 'U1', tone: 'node-symbol--ac' },
   shore: { icon: PlugZap, code: 'AC IN', dinCode: 'X1', tone: 'node-symbol--ac' },

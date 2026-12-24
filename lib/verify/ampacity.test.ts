@@ -8,6 +8,7 @@ import {
   checkBreakingCapacity,
   checkIbInIz,
   checkI2VsIz,
+  checkMainSwitchAmpacity,
   checkSelectivity,
   checkSourceProtectionPosition,
   conduitFillOutcome,
@@ -57,14 +58,17 @@ describe('lib/verify/ampacity — der gesunde Plan besteht alle sechs Prüfungen
       'AMP-004-breaking-capacity',
       'AMP-005-selectivity',
       'AMP-006-conduit-fill',
+      'AMP-007-main-switch-ampacity',
     ]);
     for (const check of checks) {
-      if (check.ruleId === 'AMP-006-conduit-fill') continue; // kein Leerrohr im Plan
+      if (check.ruleId === 'AMP-006-conduit-fill' || check.ruleId === 'AMP-007-main-switch-ampacity')
+        continue;
       expect(check.status, check.ruleId).toBe('PASS');
       expect(check.events, check.ruleId).toEqual([]);
       expect(check.evaluatedEntities, check.ruleId).toBeGreaterThan(0);
     }
     expect(byRule(checks, 'AMP-006-conduit-fill').evaluatedEntities).toBe(0);
+    expect(byRule(checks, 'AMP-007-main-switch-ampacity').evaluatedEntities).toBe(0);
   });
 });
 
@@ -405,7 +409,7 @@ describe('lib/verify/ampacity — AMP-006 (Leerrohr-Füllgrad)', () => {
 describe('lib/verify/ampacity — Robustheit', () => {
   it('läuft auch auf einem leeren Plan ohne Befund', () => {
     const checks = runPass3(contextOf({ nodes: [], edges: [] }));
-    expect(checks).toHaveLength(6);
+    expect(checks).toHaveLength(7);
     for (const check of checks) {
       expect(check.events, check.ruleId).toEqual([]);
       expect(check.evaluatedEntities, check.ruleId).toBe(0);
@@ -825,5 +829,100 @@ describe('lib/verify/ampacity — conduitFillOutcome (gemeinsame Quelle für Reg
     expect(conduitFillOutcome('EN 20', [Number.NaN])).toEqual({ kind: 'missing-cross-section', index: 0 });
     expect(conduitFillOutcome('EN 20', [121])).toEqual({ kind: 'unknown-cross-section', index: 0 });
     expect(conduitFillOutcome('EN 20', [4], 1)).toEqual({ kind: 'unresolved-assignment', count: 1 });
+  });
+});
+
+describe('lib/verify/ampacity — AMP-007 (Dauerstrom Batterie-Hauptschalter)', () => {
+  const planWithSwitch = (
+    switchRating: number | undefined,
+    switchedWatts: number,
+    unswitchedWatts = 0
+  ): FixturePlan => {
+    const nodes = [
+      fixtureNode('bat', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 200,
+        nominalVoltage: 12,
+        chemistry: 'LiFePO4',
+      }),
+      fixtureNode('sw', 'mainSwitch', {
+        label: 'Batterie-Hauptschalter',
+        ...(switchRating !== undefined ? { rating: switchRating } : {}),
+      }),
+      fixtureNode('plus', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+      fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+      fixtureNode('load-sw', 'consumer', { label: 'Geschaltete Last', watts: switchedWatts }),
+    ];
+    const edges = [
+      fixtureEdge('e-bat-sw', 'bat', 'plus', 'sw', 'plus', {
+        crossSection: 50,
+        length: 0.2,
+        fuseSize: 100,
+        fuseType: 'mega',
+      }),
+      fixtureEdge('e-sw-plus', 'sw', 'plus', 'plus', 'plus', { crossSection: 50, length: 0.2 }),
+      fixtureEdge('e-plus-load', 'plus', 'plus', 'load-sw', 'plus', {
+        crossSection: 35,
+        length: 1,
+        fuseSize: 80,
+        fuseType: 'mega',
+      }),
+      fixtureEdge('e-minus-load', 'minus', 'minus', 'load-sw', 'minus', { crossSection: 35, length: 1 }),
+      fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 50, length: 0.2 }),
+    ];
+    if (unswitchedWatts > 0) {
+      nodes.push(
+        fixtureNode('load-always', 'consumer', {
+          label: 'Standheizung',
+          watts: unswitchedWatts,
+          unswitched: true,
+        })
+      );
+      edges.push(
+        fixtureEdge('e-bat-always', 'bat', 'plus', 'load-always', 'plus', {
+          crossSection: 10,
+          length: 2,
+          fuseSize: 40,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-minus-always', 'minus', 'minus', 'load-always', 'minus', {
+          crossSection: 10,
+          length: 2,
+        })
+      );
+    }
+    return { nodes, edges };
+  };
+
+  it('besteht, wenn der geschaltete Dauerstrom unter dem Schalter-Nennstrom liegt', () => {
+    const check = checkMainSwitchAmpacity(contextOf(planWithSwitch(250, 600)));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+    expect(check.evaluatedEntities).toBe(1);
+  });
+
+  it('meldet FAIL, wenn der geschaltete Betriebsstrom den Nennstrom des Hauptschalters überschreitet', () => {
+    // 1200 W / 12 V = 100 A > 50 A Schalter
+    const check = checkMainSwitchAmpacity(contextOf(planWithSwitch(50, 1200)));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]!.ruleId).toBe('AMP-007-main-switch-ampacity');
+    expect(check.events[0]!.entity).toEqual({ kind: 'node', id: 'sw' });
+    expect(check.events[0]!.allowedLimit).toBe(50);
+    expect(check.events[0]!.calculatedValue).toBeGreaterThan(50);
+  });
+
+  it('zählt Dauerplus-Lasten vor dem Hauptschalter NICHT auf den Hauptschalter-Strom', () => {
+    // Geschaltet: 360 W / 12 V = 30 A (≤ 50 A Schalter); Dauerplus: 480 W / 12 V = 40 A (vor dem Schalter)
+    const check = checkMainSwitchAmpacity(contextOf(planWithSwitch(50, 360, 480)));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
+
+  it('meldet UNPROVABLE, wenn der Hauptschalter keinen gültigen Nennstrom hat', () => {
+    const check = checkMainSwitchAmpacity(contextOf(planWithSwitch(undefined, 120)));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]!.kind).toBe('UNVERIFIABLE');
   });
 });

@@ -235,6 +235,7 @@ const ELECTRICAL_NODE_TYPES = new Set([
   'consumer',
   'consumer230v',
   'fuse',
+  'mainSwitch',
   'shunt',
   'ground',
   'busbar',

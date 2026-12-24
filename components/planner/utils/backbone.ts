@@ -14,7 +14,7 @@
  *    Wechselrichter-Steckdose kreuzen.
  */
 
-const DC_CORE_TYPES = new Set(['battery', 'busbar', 'shunt', 'fuse']);
+const DC_CORE_TYPES = new Set(['battery', 'busbar', 'shunt', 'fuse', 'mainSwitch']);
 
 const AC_CORE_TYPES = new Set([
   'inverter',

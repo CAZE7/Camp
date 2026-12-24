@@ -291,6 +291,19 @@ export function performAutoWiring(
     280,
     80
   );
+  const mainSwitchNode = findOrCreate(
+    currentNodes,
+    nodesByType,
+    nodesByLabel,
+    batteryNode,
+    autoCreatedNodeIds,
+    'mainSwitch',
+    'Batterie-Hauptschalter',
+    280,
+    -120,
+    { rating: 250 },
+    /hauptschalter|trennschalter|main.?switch/i
+  );
 
   const solars = stableNodeOrder([...(nodesByType['solar'] || []), ...(nodesByType['roofSolar'] || [])]);
 
@@ -342,6 +355,7 @@ export function performAutoWiring(
     nodeMap,
     houseBatteryId: batteryNode.id,
     shuntId: shuntNode.id,
+    mainSwitchId: mainSwitchNode.id,
     plusRailId: rails.plus.id,
     minusRailId: rails.minus.id,
     fuseBoxId: fuseBoxNode.id,
@@ -381,6 +395,7 @@ export function performAutoWiring(
     seriesMembers.every((member) => safeToParallel(seriesMembers[0]!, member));
 
   const wiredSeriesMemberIds = new Set<string>();
+  let unswitchedPlusSourceId = batteryNode.id;
   if (canWireSeriesBank && homeBank) {
     const seriesCount = homeBank.seriesCount;
     const parallelCount = homeBank.parallelCount;
@@ -388,6 +403,7 @@ export function performAutoWiring(
       const stringMembers = seriesMembers.slice(p * seriesCount, (p + 1) * seriesCount);
       const negativeTerminal = stringMembers[0]!;
       const positiveTerminal = stringMembers[stringMembers.length - 1]!;
+      if (p === 0) unswitchedPlusSourceId = positiveTerminal.id;
       addDcEdge(
         newEdges,
         dcEdges,
@@ -415,7 +431,7 @@ export function performAutoWiring(
         edgeIdRef,
         existingConnections,
         positiveTerminal.id,
-        rails.plus.id,
+        mainSwitchNode.id,
         'plus',
         meters(0.2)
       );
@@ -428,7 +444,7 @@ export function performAutoWiring(
       edgeIdRef,
       existingConnections,
       batteryNode.id,
-      rails.plus.id,
+      mainSwitchNode.id,
       'plus',
       meters(0.2)
     );
@@ -443,6 +459,16 @@ export function performAutoWiring(
       meters(0.2)
     );
   }
+  addDcEdge(
+    newEdges,
+    dcEdges,
+    edgeIdRef,
+    existingConnections,
+    mainSwitchNode.id,
+    rails.plus.id,
+    'plus',
+    meters(0.2)
+  );
   addDcEdge(
     newEdges,
     dcEdges,
@@ -510,7 +536,7 @@ export function performAutoWiring(
       edgeIdRef,
       existingConnections,
       extra.id,
-      rails.plus.id,
+      mainSwitchNode.id,
       'plus',
       meters(0.2)
     );
@@ -527,6 +553,33 @@ export function performAutoWiring(
   }
 
   for (const consumer of stableNodeOrder(nodesByType['consumer'] || [])) {
+    if (consumer.data?.unswitched === true) {
+      // Dauerplus vor Hauptschalter: Plus-Abgang batterieseitig (vor dem
+      // Hauptschalter) mit eigener Zweigsicherung; Minus-Rückleitung über die
+      // Minus-Schiene auf der Lastseite des Shunts, damit der Batteriecomputer
+      // auch Dauerplus-Verbraucher erfasst.
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        unswitchedPlusSourceId,
+        consumer.id,
+        'plus',
+        meters(3)
+      );
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        rails.minus.id,
+        consumer.id,
+        'minus',
+        meters(3)
+      );
+      continue;
+    }
     addDcEdge(
       newEdges,
       dcEdges,

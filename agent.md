@@ -11,6 +11,14 @@ unten als Zitatziel (Code-Kommentare/ADRs verweisen z. B. auf „agent.md R-1“
 
 - [ ] **A-3** Branch-Protection für `main`: PR + Review + beide CI-Checks
       verpflichtend. Keine Regel lockern, nur damit ein roter Check grün wird.
+- [ ] **A-6** GitHub-Repository-Metadaten für `CAZE7/Camp` setzen (Description,
+      Homepage `https://12v-planer.de/` und Topics), danach mit
+      `gh repo view CAZE7/Camp --json name,description,homepageUrl,repositoryTopics`
+      verifizieren:
+
+      ```bash
+      gh repo edit CAZE7/Camp --description "12V-Planer: Kostenloser Schaltplan- und Elektrik-Planer für den Camper-Ausbau (12v-planer.de)" --homepage "https://12v-planer.de/" --add-topic 12v-planer --add-topic camper-elektrik --add-topic wohnmobil --add-topic vanlife --add-topic schaltplan --add-topic vde --add-topic nextjs
+      ```
 
 ### Stack (pro Aufgabe ein Commit; `npm run check` + visuelle Baselines ohne Diff)
 

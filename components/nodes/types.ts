@@ -101,6 +101,8 @@ export interface ConsumerNodeData extends CommonNodeData {
   hours?: number;
   /** Lastklasse für das Spannungsfall-Budget (`lib/verify/physics.ts`). */
   loadClass?: LoadClass;
+  /** Dauerplus vor Hauptschalter: bleibt bei geöffnetem Batterie-Hauptschalter versorgt. */
+  unswitched?: boolean;
 }
 
 export interface Consumer230VNodeData extends CommonNodeData {
@@ -181,6 +183,11 @@ export interface FuseNodeData extends CommonNodeData {
   i2A?: number;
   /** Abschaltvermögen (AIC) in A laut Produktdatenblatt — überschreibt den Bauform-Anker. */
   fuseBreakingCapacity?: number;
+}
+
+export interface MainSwitchNodeData extends CommonNodeData {
+  /** Zulässiger Dauerstrom des Batterie-Hauptschalters in A. */
+  rating?: number;
 }
 
 // Batteriemonitor/Massepunkt führen keine über die Basis hinaus deklarierten
@@ -307,6 +314,7 @@ export interface NodeDataRegistry {
   acBatteryCharger: AcBatteryChargerNodeData;
   mpptController: MpptControllerNodeData;
   fuse: FuseNodeData;
+  mainSwitch: MainSwitchNodeData;
   ground: GroundNodeData;
   inverter: InverterNodeData;
   shorePower: ShorePowerNodeData;

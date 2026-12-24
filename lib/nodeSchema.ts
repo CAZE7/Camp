@@ -131,6 +131,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     i2A: { type: 'number', allowZero: false, min: 0, max: 100_000 },
     fuseBreakingCapacity: { type: 'number', allowZero: false, min: 0, max: 1_000_000 },
   },
+  mainSwitch: { ...COMMON_FIELDS, rating: { type: 'number', allowZero: true, min: 0, max: 10_000 } },
   charger: {
     ...COMMON_FIELDS,
     amps: { type: 'number', allowZero: true, min: 0, max: 10_000 },
@@ -158,6 +159,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     ...COMMON_FIELDS,
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
     loadClass: { type: 'string', enumValues: LOAD_CLASS_VALUES },
+    unswitched: { type: 'boolean' },
   },
   consumer230v: {
     ...COMMON_FIELDS,

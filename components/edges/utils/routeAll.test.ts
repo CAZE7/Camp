@@ -75,7 +75,11 @@ describe('routeAll-Nachoptimierung (R-6)', () => {
     const nodes = complexPlan.autoWire.nodes as unknown as Node[];
     const edges = complexPlan.autoWire.edges as unknown as RouteEdgeRef[];
     const routes = routeAllCables(nodes, edges);
-    const tightRoute = routes.get('e-auto-3');
+    const fridgeReturnEdge = edges.find(
+      (edge) => edge.source === 'busbar-minus' && edge.target === 'cons-fridge'
+    );
+    expect(fridgeReturnEdge).toBeDefined();
+    const tightRoute = routes.get(fridgeReturnEdge!.id);
     expect(tightRoute).toBeDefined();
 
     // Die Einzelsuche brauchte zunächst den engen Margin. Der globale
@@ -133,6 +137,7 @@ describe('routeAll-Nachoptimierung (R-6)', () => {
     expect(report.status).toBe('INVALID');
     expect(report.contractViolations).toEqual([
       expect.objectContaining({ code: 'ROUTE-OWN-NODE', edgeId: 'e-batt-minus' }),
+      expect.objectContaining({ code: 'ROUTE-OWN-NODE', edgeId: 'e-charger-busbar' }),
     ]);
   });
 

@@ -299,3 +299,87 @@ describe('CSV-Export', () => {
     expect(csv.charCodeAt(0)).toBe(0xfeff);
   });
 });
+
+describe('buildBom — Batterie-Hauptschalter und Dauerplus-Zweige', () => {
+  const mainSwitchNode: Node = {
+    id: 'sw1',
+    type: 'mainSwitch',
+    position: { x: 200, y: 0 },
+    data: { label: 'Batterie-Hauptschalter', rating: 250 },
+  };
+  const unswitchedConsumer: Node = {
+    id: 'c-always',
+    type: 'consumer',
+    position: { x: 400, y: 200 },
+    data: { label: 'Standheizung', watts: 48, unswitched: true },
+  };
+
+  it('listet modellierten Batterie-Hauptschalter mit Nennstrom und unterdrückt die statische Empfehlung', () => {
+    const bom = buildBom(
+      {
+        nodes: [battery, mainSwitchNode, consumer],
+        edges: [
+          {
+            id: 'e-bat-sw',
+            source: 'b1',
+            target: 'sw1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: { edgeDomain: 'DC_12V', crossSection: 50, length: 0.2, fuseSize: 100 },
+          } as Edge<CableEdgeData>,
+        ],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    expect(bom.counts['mainSwitch:250 A']).toBe(1);
+    expect((bom.recommendedItems ?? []).some((item) => item.id === 'main-disconnect-switch')).toBe(false);
+  });
+
+  it('behält die statische Trennschalter-Empfehlung bei, wenn kein mainSwitch-Knoten im Plan existiert', () => {
+    const bom = buildBom(
+      {
+        nodes: [battery, consumer],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+    expect((bom.recommendedItems ?? []).some((item) => item.id === 'main-disconnect-switch')).toBe(true);
+  });
+
+  it('zählt eigene Sicherung und fliegenden Sicherungshalter für Dauerplus-Abgänge vor dem Hauptschalter', () => {
+    const bom = buildBom(
+      {
+        nodes: [battery, mainSwitchNode, unswitchedConsumer],
+        edges: [
+          {
+            id: 'e-unswitched-plus',
+            source: 'b1',
+            target: 'c-always',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: {
+              edgeDomain: 'DC_12V',
+              crossSection: 2.5,
+              length: 3,
+              fuseSize: 10,
+              fuseType: 'ato',
+            },
+          } as Edge<CableEdgeData>,
+        ],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    expect((bom.fuses ?? []).some((f) => f.ratingA === 10)).toBe(true);
+    expect(bom.counts.inlineFuseHolder).toBe(1);
+  });
+});
