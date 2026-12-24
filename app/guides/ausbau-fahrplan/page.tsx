@@ -6,6 +6,7 @@ import { PageShell } from '@/components/brand/PageShell';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
 import { pageByPath } from '@/lib/seo/inventory';
+import { siteUrl } from '@/lib/site';
 
 export const metadata: Metadata = metadataForPage('/guides/ausbau-fahrplan/');
 
@@ -327,13 +328,18 @@ const stepsData: StepData[] = [
 export default function AusbauFahrplanPage() {
   if (!PAGE) throw new Error('SEO-Inventar: /guides/ausbau-fahrplan/ fehlt.');
   const crumbs = breadcrumbsFor(PAGE);
+  const howToSteps = stepsData.map((step) => ({
+    name: step.title,
+    text: `${step.ziel} ${step.schrittFuerSchritt.join('; ')}.`,
+    url: `${siteUrl('/guides/ausbau-fahrplan/')}#${step.id}`,
+  }));
 
   return (
     // Dieselbe Basis wie alle Inhaltsseiten (PageShell): Kopf, Brotkrumen,
     // Fuß aus einem Stück. Vorher baute die Seite ihr Gerüst selbst und
     // trug damit einen eigenen Fuß und eine eigene Breite.
     <PageShell variant="article" breadcrumbs={crumbs} mainClassName="flex flex-col">
-      <PageStructuredData path="/guides/ausbau-fahrplan/" breadcrumbItems={crumbs} />
+      <PageStructuredData path="/guides/ausbau-fahrplan/" breadcrumbItems={crumbs} howToSteps={howToSteps} />
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-5 py-8 md:flex-row md:gap-10 md:px-5 md:py-10">
         <aside
           className="w-full flex-shrink-0 border-b border-rule md:w-56 md:border-r md:border-b-0"

@@ -658,4 +658,60 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
     expect(result.current.energyBalance.recharge.b2bDrivingAh).toBeGreaterThan(50);
     expect(result.current.energyBalance.status).toBe('self_sustaining');
   });
+
+  it('berücksichtigt integrierten AC-Lader eines Kombi-Wechselrichters (MultiPlus 70 A) in der Ladezeit', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'mp1',
+        type: 'inverter',
+        data: {
+          label: 'Victron MultiPlus 12/1600/70',
+          continuousPower: 1300,
+          watts: 1300,
+          chargerAmps: 70,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 16,
+        },
+        position: { x: 200, y: 0 },
+      },
+    ];
+
+    const { result } = renderHook(() => useDashboardMetrics(nodes, [], 'summer', 0));
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    // (100 Ah / 70 A) * 1.15 = 1.6428... → "1.6 Stunden"
+    expect(result.current.chargingTimeStr).toBe('1.6 Stunden');
+  });
+
+  it('behandelt reinen Wechselrichter ohne chargerAmps weiterhin nicht als Ladegerät', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'inv1',
+        type: 'inverter',
+        data: { label: 'Victron Phoenix 12/1200', continuousPower: 1000, watts: 1000 },
+        position: { x: 200, y: 0 },
+      },
+    ];
+
+    const { result } = renderHook(() => useDashboardMetrics(nodes, [], 'summer', 0));
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(result.current.chargingTimeStr).toBe('Kein Ladegerät');
+  });
 });

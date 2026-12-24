@@ -641,16 +641,16 @@ export function LadeboosterVergleich() {
                     x="18"
                     y="74"
                     fontSize="8"
-                    fontFamily="IBM Plex Mono, monospace"
+                    fontFamily="var(--font-mono)"
                     fill="currentColor"
                     letterSpacing="0.08em"
                   >
                     STARTER
                   </text>
-                  <text x="18" y="90" fontSize="7" fontFamily="IBM Plex Mono, monospace" fill="currentColor">
+                  <text x="18" y="90" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
                     12 V
                   </text>
-                  <text x="18" y="108" fontSize="7" fontFamily="IBM Plex Mono, monospace" fill="currentColor">
+                  <text x="18" y="108" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
                     Lichtmaschine
                   </text>
                   <rect
@@ -666,25 +666,19 @@ export function LadeboosterVergleich() {
                     x="160"
                     y="62"
                     fontSize="8"
-                    fontFamily="IBM Plex Mono, monospace"
+                    fontFamily="var(--font-mono)"
                     fill="currentColor"
                     letterSpacing="0.08em"
                   >
                     BOOSTER
                   </text>
-                  <text x="160" y="80" fontSize="7" fontFamily="IBM Plex Mono, monospace" fill="currentColor">
+                  <text x="160" y="80" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
                     VCC 1212-90
                   </text>
-                  <text x="160" y="96" fontSize="7" fontFamily="IBM Plex Mono, monospace" fill="currentColor">
+                  <text x="160" y="96" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
                     90 A Ausgang
                   </text>
-                  <text
-                    x="160"
-                    y="112"
-                    fontSize="7"
-                    fontFamily="IBM Plex Mono, monospace"
-                    fill="currentColor"
-                  >
+                  <text x="160" y="112" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
                     0–75 A drosselbar
                   </text>
                   <rect
@@ -700,56 +694,32 @@ export function LadeboosterVergleich() {
                     x="318"
                     y="74"
                     fontSize="8"
-                    fontFamily="IBM Plex Mono, monospace"
+                    fontFamily="var(--font-mono)"
                     fill="currentColor"
                     letterSpacing="0.08em"
                   >
                     AUFBAU
                   </text>
-                  <text x="318" y="90" fontSize="7" fontFamily="IBM Plex Mono, monospace" fill="currentColor">
+                  <text x="318" y="90" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
                     330 Ah
                   </text>
-                  <text
-                    x="318"
-                    y="108"
-                    fontSize="7"
-                    fontFamily="IBM Plex Mono, monospace"
-                    fill="currentColor"
-                  >
+                  <text x="318" y="108" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
                     LiFePO4
                   </text>
                   <line x1="112" y1="90" x2="149" y2="90" stroke="currentColor" strokeWidth="1.4"></line>
                   <polygon points="149,90 142,86 142,94" fill="currentColor"></polygon>
                   <line x1="271" y1="90" x2="308" y2="90" stroke="currentColor" strokeWidth="1.4"></line>
                   <polygon points="308,90 301,86 301,94" fill="currentColor"></polygon>
-                  <text
-                    x="116"
-                    y="82"
-                    fontSize="6.5"
-                    fontFamily="IBM Plex Mono, monospace"
-                    fill="currentColor"
-                  >
+                  <text x="116" y="82" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
                     ≈ 100 A
                   </text>
-                  <text
-                    x="275"
-                    y="82"
-                    fontSize="6.5"
-                    fontFamily="IBM Plex Mono, monospace"
-                    fill="currentColor"
-                  >
+                  <text x="275" y="82" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
                     90 A
                   </text>
                   <line x1="60" y1="128" x2="60" y2="170" stroke="currentColor" strokeWidth="1"></line>
                   <line x1="60" y1="170" x2="210" y2="170" stroke="currentColor" strokeWidth="1"></line>
                   <line x1="210" y1="170" x2="210" y2="138" stroke="currentColor" strokeWidth="1"></line>
-                  <text
-                    x="68"
-                    y="164"
-                    fontSize="6.5"
-                    fontFamily="IBM Plex Mono, monospace"
-                    fill="currentColor"
-                  >
+                  <text x="68" y="164" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
                     Masse in gleichem Querschnitt
                   </text>
                   <line
@@ -761,42 +731,18 @@ export function LadeboosterVergleich() {
                     strokeWidth="1"
                     strokeDasharray="3 3"
                   ></line>
-                  <text
-                    x="218"
-                    y="22"
-                    fontSize="6.5"
-                    fontFamily="IBM Plex Mono, monospace"
-                    fill="currentColor"
-                  >
+                  <text x="218" y="22" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
                     D+ / Zündung
                   </text>
                   <circle cx="149" cy="90" r="2.2" fill="currentColor"></circle>
                   <circle cx="308" cy="90" r="2.2" fill="currentColor"></circle>
-                  <text
-                    x="8"
-                    y="212"
-                    fontSize="6.5"
-                    fontFamily="IBM Plex Mono, monospace"
-                    fill="currentColor"
-                  >
+                  <text x="8" y="212" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
                     Sicherung am Batteriepol, nicht am Booster.
                   </text>
-                  <text
-                    x="8"
-                    y="226"
-                    fontSize="6.5"
-                    fontFamily="IBM Plex Mono, monospace"
-                    fill="currentColor"
-                  >
+                  <text x="8" y="226" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
                     Querschnitte folgen der Leitung, nicht dem Gerät.
                   </text>
-                  <text
-                    x="8"
-                    y="246"
-                    fontSize="6.5"
-                    fontFamily="IBM Plex Mono, monospace"
-                    fill="currentColor"
-                  >
+                  <text x="8" y="246" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
                     Skizze, keine Einbauanleitung.
                   </text>
                 </svg>

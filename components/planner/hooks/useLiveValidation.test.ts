@@ -1408,3 +1408,97 @@ describe('Wechselrichter-Anlaufspitze (ELE-011)', () => {
     expect(result.current.some((w) => w.ruleId === 'ELE-011-inverter-surge')).toBe(false);
   });
 });
+
+describe('ELE-012: Einpolige Anschlüsse und Altplan-Kompatibilität', () => {
+  it('meldet Minus-Kante am Sicherungskasten, Plus-Kante am Shunt und falschen Pol an typisierter Sammelschiene', () => {
+    const nodes: Node[] = [
+      { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie', capacity: 100 } },
+      { id: 'shunt', type: 'shunt', position: { x: 100, y: 0 }, data: { label: 'SmartShunt' } },
+      {
+        id: 'fuse',
+        type: 'fuse',
+        position: { x: 200, y: 0 },
+        data: { label: 'Sicherungskasten', rating: 40 },
+      },
+      {
+        id: 'plus-bus',
+        type: 'busbar',
+        position: { x: 300, y: 0 },
+        data: { label: 'Plus-Schiene', role: 'positive', rating: 250 },
+      },
+      { id: 'con', type: 'consumer', position: { x: 400, y: 0 }, data: { label: 'Kühlschrank', watts: 60 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-shunt-plus',
+        source: 'bat',
+        target: 'shunt',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {},
+      },
+      {
+        id: 'e-fuse-minus',
+        source: 'bat',
+        target: 'fuse',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: {},
+      },
+      {
+        id: 'e-bus-minus',
+        source: 'plus-bus',
+        target: 'con',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: {},
+      },
+      // Korrekte Vergleichskante: Plus an Sicherungskasten
+      {
+        id: 'e-fuse-plus',
+        source: 'plus-bus',
+        target: 'fuse',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {},
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const singlePoleWarnings = result.current.filter((w) => w.ruleId === 'ELE-012-single-pole-mismatch');
+
+    expect(singlePoleWarnings).toHaveLength(3);
+    expect(singlePoleWarnings.map((w) => w.focusId).sort()).toEqual([
+      'e-bus-minus',
+      'e-fuse-minus',
+      'e-shunt-plus',
+    ]);
+    for (const warning of singlePoleWarnings) {
+      expect(warning.type).toBe('critical');
+      expect(warning.category).toBe('safety');
+      expect(warning.unit).toBe('');
+      expect(warning.remedy).toBeTruthy();
+    }
+  });
+
+  it('meldet für untypisierte Alt-Sammelschienen ohne Rolle keine ELE-012-Falschwarnung', () => {
+    const nodes: Node[] = [
+      { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie', capacity: 100 } },
+      { id: 'legacy-bus', type: 'busbar', position: { x: 200, y: 0 }, data: { label: 'Sammelschiene' } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      { id: 'e1', source: 'bat', target: 'legacy-bus', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      {
+        id: 'e2',
+        source: 'bat',
+        target: 'legacy-bus',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: {},
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    expect(result.current.filter((w) => w.ruleId === 'ELE-012-single-pole-mismatch')).toHaveLength(0);
+  });
+});

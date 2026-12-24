@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check } from 'lucide-react';
+import { ArrowLeft, Check, Info } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { Button } from '@/components/ui/button';
@@ -9,10 +9,18 @@ import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
 import { isStarterPlan, PLANNER_TEMPLATES, STARTER_TEMPLATE_ID } from './templates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
+import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
+import { formatVehicleShortLabel, groupVehicleTemplatesByBrand } from '@/lib/vehicleCableLengths';
 import { requestAutoFit } from '../../lib/planner/viewportIntent';
-import { buildOnboardingPlan, STROMQUELLEN, VERBRAUCHER } from './onboardingPlanBuilder';
+import {
+  buildOnboardingPlan,
+  DEFAULT_INVERTER_WATTS,
+  STROMQUELLEN,
+  VERBRAUCHER,
+  type OnboardingSystemVoltage,
+} from './onboardingPlanBuilder';
 
-// Die drei Ausbaustufen kommen aus derselben Liste wie Toolbar-Auswahl und
+// Die Ausbaustufen kommen aus derselben Liste wie Toolbar-Auswahl und
 // Deep-Links (`PLANNER_TEMPLATES`) — ein Name hier, der dort fehlt, wäre ein
 // toter Knopf im Dialog.
 const TEMPLATES = PLANNER_TEMPLATES.map((template) => ({
@@ -20,6 +28,15 @@ const TEMPLATES = PLANNER_TEMPLATES.map((template) => ({
   label: template.label,
   desc: template.description,
 }));
+
+const VEHICLE_BRAND_GROUPS = groupVehicleTemplatesByBrand();
+
+function formatDeDecimal(value: number, fractionDigits = 1): string {
+  return value.toLocaleString('de-DE', {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+}
 
 export type OnboardingOutcome = 'custom' | 'template' | 'dismiss' | 'empty';
 
@@ -30,14 +47,18 @@ export interface OnboardingWizardProps {
 /**
  * Welche feste Vorlage passt zur Auswahl?
  *
- * Regel: Die Empfehlung muss jedes angekreuzte Merkmal enthalten.
- * Landstrom gibt es nur in „Autark“, Solar und Ladebooster ab
- * „Allround“. Erst danach entscheidet der Umfang der Auswahl.
+ * Regel: Bei 24 V oder 48 V wird direkt die passende Hochvolt-Vorlage empfohlen.
+ * Bei 12 V muss die Empfehlung jedes angekreuzte Merkmal enthalten: Landstrom
+ * gibt es nur in „Autark“, Solar und Ladebooster ab „Kastenwagen“. Erst danach
+ * entscheidet der Umfang der Auswahl.
  */
 export function recommendedTemplateId(
   sources: Record<string, boolean>,
-  consumers: Record<string, boolean>
+  consumers: Record<string, boolean>,
+  systemVoltage: OnboardingSystemVoltage = 12
 ): string {
+  if (systemVoltage === 24) return 'autark-24v';
+  if (systemVoltage === 48) return 'autark-48v';
   const totalSelected =
     Object.values(sources).filter(Boolean).length + Object.values(consumers).filter(Boolean).length;
   if (sources.landstrom) return 'autark';
@@ -59,6 +80,9 @@ function dismissEntryNotice(): void {
 
 export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   const [view, setView] = useState<'configurator' | 'templates'>('configurator');
+  const [systemVoltage, setSystemVoltage] = useState<OnboardingSystemVoltage>(12);
+  const [vehicleTemplateId, setVehicleTemplateId] = useState<string>('');
+  const [includeInverter, setIncludeInverter] = useState<boolean>(false);
   const [sources, setSources] = useState<Record<string, boolean>>({});
   const [consumers, setConsumers] = useState<Record<string, boolean>>({});
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -70,9 +94,22 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     stepHeadingRef.current?.focus({ preventScroll: true });
   }, [view]);
 
-  const builtPlan = useMemo(() => buildOnboardingPlan({ sources, consumers }), [sources, consumers]);
+  const builtPlan = useMemo(
+    () =>
+      buildOnboardingPlan({
+        sources,
+        consumers,
+        systemVoltage,
+        includeInverter,
+        vehicleTemplateId: vehicleTemplateId || undefined,
+      }),
+    [sources, consumers, systemVoltage, includeInverter, vehicleTemplateId]
+  );
   const { summary } = builtPlan;
-  const recommendedId = recommendedTemplateId(sources, consumers);
+  const recommendedId = recommendedTemplateId(sources, consumers, systemVoltage);
+  const inverterWattsForVoltage = DEFAULT_INVERTER_WATTS[systemVoltage];
+  const hasCustomConfiguration =
+    summary.totalSelected > 0 || systemVoltage !== 12 || Boolean(vehicleTemplateId);
 
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const applyTemplate = usePlannerStore((state) => state.applyTemplate);
@@ -156,7 +193,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const handleBuildCustomPlan = async () => {
-    if (summary.totalSelected === 0) {
+    if (!hasCustomConfiguration) {
       await handleStartWithStarter();
       return;
     }
@@ -167,7 +204,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       ))
     )
       return;
-    const applied = applyCustomPlan(builtPlan.nodes);
+    const applied = applyCustomPlan(builtPlan.nodes, builtPlan.seededEdges);
     if (!applied) {
       notifyActionFeedback(
         'error',
@@ -190,16 +227,16 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       open
       onClose={dismiss}
       title="Dein Camper-Energieplan"
-      description="Wähle deine Stromquellen und Geräte — wir verdrahten deinen passenden 12V-Schaltplan automatisch."
-      className="max-w-3xl"
+      description="Wähle Systemspannung, Fahrzeug, Stromquellen und Geräte für deinen passenden 12V-, 24V- oder 48V-Schaltplan."
+      className="max-w-4xl"
       showClose
       closeOnBackdrop
     >
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
         {view === 'configurator' ? (
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            {/* Linke Spalte: Stromquellen & Geräte */}
-            <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Linke Spalte: Systemspannung, Fahrzeug, Stromquellen & Geräte */}
+            <div className="space-y-4 lg:col-span-7">
               <h3
                 ref={stepHeadingRef}
                 tabIndex={-1}
@@ -207,6 +244,66 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
               >
                 1. Stromquellen &amp; Geräte
               </h3>
+
+              <section aria-labelledby="onboarding-voltage-title" className="space-y-1.5">
+                <h4
+                  id="onboarding-voltage-title"
+                  className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                >
+                  Systemspannung
+                </h4>
+                <div
+                  role="group"
+                  aria-labelledby="onboarding-voltage-title"
+                  className="grid grid-cols-3 gap-1.5 rounded-lg border border-border bg-surface-panel p-1"
+                >
+                  {SYSTEM_VOLTAGES.map((voltage) => {
+                    const active = systemVoltage === voltage;
+                    return (
+                      <button
+                        key={voltage}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSystemVoltage(voltage)}
+                        className={`min-h-11 rounded-md px-3 py-2 font-mono text-sm tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                          active
+                            ? 'bg-primary font-semibold text-primary-foreground'
+                            : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                        }`}
+                      >
+                        {voltage} V
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="onboarding-vehicle-select"
+                  className="block text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                >
+                  Fahrzeug (optional)
+                </label>
+                <select
+                  id="onboarding-vehicle-select"
+                  value={vehicleTemplateId}
+                  onChange={(event) => setVehicleTemplateId(event.target.value)}
+                  className="min-h-11 w-full rounded-md border border-border bg-card px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <option value="">Kein Fahrzeug (Standard-Leitungslängen)</option>
+                  {VEHICLE_BRAND_GROUPS.map((group) => (
+                    <optgroup key={group.brand} label={group.brand}>
+                      {group.vehicles.map((vehicle) => (
+                        <option key={vehicle.id} value={vehicle.id}>
+                          {vehicle.brand} {vehicle.model} {vehicle.version} ·{' '}
+                          {formatDeDecimal(vehicle.length, 2)} m Innenlänge
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
 
               <section aria-labelledby="onboarding-source-title" className="space-y-1.5">
                 <h4
@@ -283,6 +380,36 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                       </label>
                     );
                   })}
+
+                  <div
+                    className={`overflow-hidden rounded-md border transition-colors ${
+                      includeInverter ? 'border-primary/45 bg-primary/8' : 'border-border bg-card'
+                    }`}
+                  >
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2.5 px-3 py-2 text-sm text-foreground hover:bg-accent">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 shrink-0 rounded accent-primary"
+                        checked={includeInverter}
+                        onChange={(event) => setIncludeInverter(event.target.checked)}
+                      />
+                      <span className={includeInverter ? 'font-medium' : ''}>
+                        230 V Wechselrichter ({inverterWattsForVoltage} W)
+                      </span>
+                    </label>
+                    {includeInverter && (
+                      <div
+                        data-testid="onboarding-inverter-ac-scope-note"
+                        className="flex items-start gap-2 border-t border-border bg-accent p-3 text-xs leading-relaxed text-foreground"
+                      >
+                        <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                        <p>
+                          <strong className="font-semibold">230 V Hinweis:</strong>{' '}
+                          {AC_230V_PRODUCT_SCOPE_NOTE}
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </section>
             </div>
@@ -291,20 +418,42 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
             <section
               aria-labelledby="onboarding-summary-title"
               data-testid="onboarding-summary"
-              className="flex flex-col justify-between rounded-lg border border-border bg-surface-panel p-4"
+              className="flex flex-col justify-between rounded-lg border border-border bg-surface-panel p-4 lg:sticky lg:top-0 lg:col-span-5 lg:self-start"
             >
               <div>
                 <h3
                   id="onboarding-summary-title"
-                  className="mb-3 text-xs font-bold tracking-wider text-foreground uppercase"
+                  className="mb-2.5 text-xs font-bold tracking-wider text-foreground uppercase"
                 >
                   Dein maßgeschneiderter Schaltplan
                 </h3>
+                <div className="mb-3 flex flex-wrap gap-2">
+                  <span
+                    data-testid="onboarding-voltage-badge"
+                    className="inline-flex items-center rounded border border-border bg-card px-2.5 py-1 font-mono text-xs font-medium text-foreground tabular-nums"
+                  >
+                    {summary.systemVoltage} V System
+                  </span>
+                  {summary.vehicleTemplate && (
+                    <span
+                      data-testid="onboarding-vehicle-badge"
+                      className="inline-flex items-center rounded border border-border bg-card px-2.5 py-1 font-mono text-xs font-medium text-foreground tabular-nums"
+                    >
+                      {formatVehicleShortLabel(summary.vehicleTemplate)} (
+                      {formatDeDecimal(summary.vehicleTemplate.length, 2)} m)
+                    </span>
+                  )}
+                </div>
                 <ul className="space-y-2 text-sm text-foreground">
-                  {summary.coreAndSourceItems.map((item) => (
+                  {summary.coreAndSourceItems.map((item, index) => (
                     <li key={item} className="flex items-center gap-2">
                       <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
                       <span>{item}</span>
+                      {index === 0 && (
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          ({formatDeDecimal(summary.nominalVoltage, 1)} V)
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -321,16 +470,27 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                     </ul>
                   ) : (
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      {summary.totalSelected === 0
+                      {!hasCustomConfiguration
                         ? 'Wähle links deine Stromquellen und Geräte — oder starte direkt mit dem Beispielplan.'
-                        : 'Noch keine Geräte gewählt. Du kannst sie jetzt ankreuzen oder später auf der Fläche ergänzen.'}
+                        : 'Noch keine 12V/DC-Geräte gewählt. Du kannst sie jetzt ankreuzen oder später auf der Fläche ergänzen.'}
                     </p>
                   )}
                 </div>
               </div>
 
               <p className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
-                Automatisch nach DIN VDE 0100-721 dimensioniert und direkt bearbeitbar.
+                {summary.vehicleTemplate && summary.estimatedMainCableLengthM !== null ? (
+                  <>
+                    Geschätzte Hauptleitungslänge:{' '}
+                    <span className="font-mono font-medium text-foreground tabular-nums">
+                      {formatDeDecimal(summary.estimatedMainCableLengthM, 1)} m
+                    </span>{' '}
+                    (aus {formatVehicleShortLabel(summary.vehicleTemplate)}). Automatisch nach DIN VDE
+                    0100-721 dimensioniert und direkt bearbeitbar.
+                  </>
+                ) : (
+                  'Automatisch nach DIN VDE 0100-721 dimensioniert und direkt bearbeitbar.'
+                )}
               </p>
             </section>
           </div>
@@ -346,7 +506,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                 Feste Vorlagen
               </h3>
               <p className="mt-1 text-sm text-muted-foreground">
-                Die Empfehlung richtet sich nach deiner aktuellen Auswahl ({summary.sourceCount} Stromquelle
+                Die Empfehlung richtet sich nach deiner aktuellen Auswahl ({summary.systemVoltage} V,{' '}
+                {summary.sourceCount} Stromquelle
                 {summary.sourceCount === 1 ? '' : 'n'}, {summary.consumerCount} Gerät
                 {summary.consumerCount === 1 ? '' : 'e'}). Alle Werte lassen sich später anpassen.
               </p>
@@ -424,7 +585,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
 
         {view === 'configurator' && (
           <Button onClick={() => void handleBuildCustomPlan()} className="min-h-11 w-full px-5 sm:w-auto">
-            {summary.totalSelected > 0 ? 'Schaltplan erstellen' : 'Mit Beispielplan starten'}
+            {hasCustomConfiguration ? 'Schaltplan erstellen' : 'Mit Beispielplan starten'}
           </Button>
         )}
       </div>

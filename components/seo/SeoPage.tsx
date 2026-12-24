@@ -12,10 +12,12 @@ import {
   jsonLdGraph,
   pageNodeId,
   serializeJsonLd,
+  techArticleNode,
   webApplicationNode,
   webPageNode,
   type JsonLdNode,
 } from '@/lib/seo/jsonLd';
+import { pageByPath, webApplicationForCalculator } from '@/lib/seo/inventory';
 import { siteUrl } from '@/lib/site';
 import { freigegebeneBilder, bildZuSchemaKnoten } from '@/lib/seo/bildSitemap';
 import { topicOf } from '@/lib/seo/topics';
@@ -46,6 +48,11 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
   const faqEntries = page.faq ?? [];
   const collection = page.collection ?? [];
   const collectionId = collection.length > 0 ? pageNodeId(page.path, 'itemlist') : undefined;
+  const articleId = collectionId ? undefined : pageNodeId(page.path, 'article');
+  const topicLabel = topicOf(page.topicId).label;
+  const appCapabilities = calculatorId
+    ? (pageByPath(page.path)?.webApplication ?? webApplicationForCalculator(calculatorId))
+    : undefined;
   // Dieselbe Liste wie die Bild-Sitemap. Mit leerer Liste bleibt der Graph
   // bitidentisch zum vorherigen Stand — kein Bild wird erfunden.
   const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
@@ -59,9 +66,10 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
       type: collectionId ? 'CollectionPage' : 'WebPage',
-      mainEntityId: collectionId ?? (hasCalculator ? pageNodeId(page.path, 'webapplication') : undefined),
+      mainEntityId: collectionId ?? (hasCalculator ? pageNodeId(page.path, 'webapplication') : articleId),
       ...(bildKnoten.length > 0 ? { images: bildKnoten } : {}),
       hasPartIds: [
+        ...(articleId ? [articleId] : []),
         ...(faqEntries.length > 0 ? [pageNodeId(page.path, 'faq')] : []),
         pageNodeId(page.path, 'breadcrumb'),
         ...(collectionId || extraNodes.some((node) => node['@type'] === 'ItemList')
@@ -70,6 +78,17 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       ],
     }),
     breadcrumbNode({ path: page.path, items: breadcrumb }),
+    ...(articleId
+      ? [
+          techArticleNode({
+            path: page.path,
+            headline: page.h1,
+            description: page.description,
+            about: topicLabel,
+            pageId,
+          }),
+        ]
+      : []),
     ...(hasCalculator && calculatorId
       ? [
           webApplicationNode({
@@ -86,6 +105,12 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
                     : calculatorId === 'wechselrichter'
                       ? 'Wechselrichterauslegung'
                       : 'Leitungsbemessung',
+            ...(appCapabilities
+              ? {
+                  features: appCapabilities.features,
+                  browserRequirements: appCapabilities.browserRequirements,
+                }
+              : {}),
           }),
         ]
       : []),

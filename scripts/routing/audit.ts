@@ -343,15 +343,15 @@ export const SHIFT_RATCHET: Readonly<Record<string, { I2: number; I3: number }>>
   // verschobenen Bündel jetzt wirklich auseinanderzieht (I3 je Plan
   // 130→25, 469→26, 45→0, 75→10, 180→24, 1225→0) und acdc zusätzlich eine
   // kollineare Überdeckung verliert (10→2). Gemessen mit `--shifts`.
-  // Nachgezogen nach Einführung des automatischen Batterie-Hauptschalters
-  // (mainSwitch in Schicht 0 nahe Batterie+, +1 Knoten/+1 Kante je Plan).
-  // I1 und Fallbacks bleiben über alle 294 Versatzläufe strikt 0.
-  simple: { I2: 0, I3: 7 },
-  camper: { I2: 8, I3: 32 },
-  solar: { I2: 2, I3: 0 },
-  inverter: { I2: 2, I3: 17 },
-  acdc: { I2: 0, I3: 24 },
-  complex: { I2: 2, I3: 0 },
+  // Nachgezogen nach Entfernung der ungültigen Minus→Sicherungskasten-Kante in
+  // AutoWire (Sicherungskasten ist einpolig Plus; Σ I2+I3 94→81, complex 0/0,
+  // I1 und Fallbacks über alle 294 Versatzläufe strikt 0).
+  simple: { I2: 2, I3: 8 },
+  camper: { I2: 4, I3: 42 },
+  solar: { I2: 0, I3: 2 },
+  inverter: { I2: 0, I3: 9 },
+  acdc: { I2: 0, I3: 14 },
+  complex: { I2: 0, I3: 0 },
 };
 
 /** Reine Plan-Translation (nur Nutzerknoten; AutoWire platziert danach neu). */
@@ -408,15 +408,14 @@ export function auditShiftMatrix(): ShiftMatrixEntry[] {
  * Gate, das die Nutzer-Sicht prüft.
  */
 const CROSSING_RATCHET: Readonly<Record<string, number>> = {
-  // Nachgezogen nach Einführung des automatischen Batterie-Hauptschalters
-  // (mainSwitch in Schicht 0 nahe Batterie+, +1 Knoten/+1 Kante je Referenzplan;
-  // I1–I7 bleiben auf allen sechs Plänen 0).
+  // Nachgezogen nach Entfernung der ungültigen Minus→Sicherungskasten-Kante in
+  // AutoWire (Sicherungskasten ist einpolig Plus; Σ Kreuzungen 43→40, I1–I7 = 0).
   simple: 1,
-  camper: 4,
+  camper: 3,
   solar: 3,
-  inverter: 2,
-  acdc: 7,
-  complex: 26,
+  inverter: 3,
+  acdc: 8,
+  complex: 22,
 };
 
 export function auditAllPlans(): PlanAudit[] {

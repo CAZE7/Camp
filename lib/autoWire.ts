@@ -489,16 +489,6 @@ export function performAutoWiring(
     'plus',
     meters(1)
   );
-  addDcEdge(
-    newEdges,
-    dcEdges,
-    edgeIdRef,
-    existingConnections,
-    rails.minus.id,
-    fuseBoxNode.id,
-    'minus',
-    meters(1)
-  );
 
   // ── Weitere Aufbaubatterien: ERKLÄRTE Bank statt geratener Parallelschaltung ──
   const acceptedParallel: Node[] = [batteryNode];

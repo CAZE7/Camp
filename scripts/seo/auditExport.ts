@@ -27,6 +27,7 @@ import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
   EXCLUDED_INTERNAL_ROUTE_PREFIXES,
+  expectedOgTypeFor,
   indexablePages,
   nonIndexablePages,
   pageByPath,
@@ -39,6 +40,8 @@ import {
   type HeavyLibrary,
   checkCalculatorBundles,
   checkContentRevisionTime,
+  checkFontAssets,
+  checkFontPreloads,
   checkHeavyLibraries,
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
@@ -220,6 +223,7 @@ function main(): void {
     const technisch = TECHNISCHE_SEITEN.includes(path);
 
     findings.push(...checkLlmsAlternateLink(page, html, expectedLlmsHref));
+    findings.push(...checkFontPreloads(page, html, technisch ? null : 4));
 
     const entry = pageByPath(path);
     const expectedTitle = entry
@@ -246,6 +250,7 @@ function main(): void {
         expectedSocialImageWidth: previewImage.width,
         expectedSocialImageHeight: previewImage.height,
         expectedSocialSiteName: SITE_NAME,
+        expectedOgType: entry ? expectedOgTypeFor(entry) : 'website',
         expectedH1: entry?.h1,
       })
     );
@@ -518,6 +523,8 @@ function main(): void {
   process.stdout.write(
     `data: ${DATA_FILE_NAMES.length} JSON-Referenzdatensätze geprüft, ${dataFindings.length} Befunde.\n`
   );
+
+  findings.push(...checkFontAssets(OUT, listExportPaths(OUT)));
 
   if (!existsSync(join(OUT, '.nojekyll'))) {
     findings.push({

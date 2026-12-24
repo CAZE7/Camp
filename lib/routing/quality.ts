@@ -1,5 +1,5 @@
 import { countBends, pathLength } from './geometry';
-import { checkInvariants, countCrossings, type NodeRect, type RoutedEdge } from './invariants';
+import { countCrossings, countRouteDefects, type NodeRect, type RoutedEdge } from './invariants';
 import { totalViolations, type FinalValidationReport } from './finalValidation';
 
 /** Units are explicit. Hard constraints are never traded for aesthetics. */
@@ -14,17 +14,16 @@ export type RoutingQuality = {
 };
 export function measureRoutingQuality(
   routes: readonly RoutedEdge[],
-  nodes: readonly NodeRect[],
+  _nodes: readonly NodeRect[],
   report: FinalValidationReport
 ): RoutingQuality {
-  const invariants = checkInvariants(routes, nodes);
   return {
     valid: report.status === 'VALID',
     hardViolations: totalViolations(report.counts),
     lengthPx: routes.reduce((total, route) => total + pathLength(route.waypoints), 0),
     bends: routes.reduce((total, route) => total + countBends(route.waypoints), 0),
     crossings: countCrossings(routes),
-    defects: invariants.I4.length + invariants.I5.length + invariants.I6.length + invariants.I7.length,
+    defects: countRouteDefects(routes),
   };
 }
 

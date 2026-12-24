@@ -1,12 +1,19 @@
 import { ROUTING_TOKENS, type RoutingTokens } from './tokens';
 import {
+  createIndexedNodeRect,
+  createIndexedSegment,
+  createSpatialQueryScratch,
   facingStubLength,
   hasMinimumStubs,
   manhattan,
   mergeCloseBends,
   segmentsCross,
   simplifyWaypoints,
+  SPATIAL_CELL_SIZE,
+  SpatialGridIndex,
   waypointsToSegments,
+  type IndexedNodeRect,
+  type IndexedSegment,
   type Point,
   type Rect,
   type Segment,
@@ -17,6 +24,7 @@ import {
   isPortBundleProximity,
   portBundleSizes,
   routedPathGeometry,
+  type RoutedPathGeometry,
 } from './rules/portBundle';
 import { compareIds } from '../sortOrder';
 
@@ -80,21 +88,92 @@ export type InvariantViolation = {
 
 const EPS = 1e-6;
 
-const foreignRects = (edge: RoutedEdge, nodes: readonly NodeRect[]): NodeRect[] =>
-  nodes.filter((node) => node.id !== edge.source && node.id !== edge.target);
+const compareAscending = (a: number, b: number): number => a - b;
+
+/**
+ * Shared precomputed geometry and uniform spatial grids for I1/I2/I3 validation.
+ * Built once per `validateFinalRouting` / `checkInvariants` pass to avoid
+ * repeated `routedPathGeometry` calls and redundant spatial-index construction.
+ */
+export type ValidationContext = {
+  readonly rawSegmentsByEdge: readonly (readonly Segment[])[];
+  readonly geometryByEdge: readonly RoutedPathGeometry[];
+  readonly nodeIndex: SpatialGridIndex<IndexedNodeRect>;
+  readonly segmentIndex: SpatialGridIndex<IndexedSegment>;
+};
+
+const buildNodeIndex = (nodes: readonly NodeRect[]): SpatialGridIndex<IndexedNodeRect> => {
+  const indexed = new Array<IndexedNodeRect>(nodes.length);
+  for (let i = 0; i < nodes.length; i++) {
+    indexed[i] = createIndexedNodeRect(i, nodes[i]!);
+  }
+  return new SpatialGridIndex(indexed);
+};
+
+const SEGMENT_GRID_CELL_SIZE = SPATIAL_CELL_SIZE / 4;
+
+const buildSegmentIndex = (
+  geometryByEdge: readonly RoutedPathGeometry[]
+): SpatialGridIndex<IndexedSegment> => {
+  const indexed: IndexedSegment[] = [];
+  for (let edgeIndex = 0; edgeIndex < geometryByEdge.length; edgeIndex++) {
+    const segments = geometryByEdge[edgeIndex]!.segments;
+    for (let segmentIndex = 0; segmentIndex < segments.length; segmentIndex++) {
+      indexed.push(createIndexedSegment(edgeIndex, segmentIndex, segments[segmentIndex]!));
+    }
+  }
+  return new SpatialGridIndex(indexed, SEGMENT_GRID_CELL_SIZE);
+};
+
+export function createValidationContext(
+  edges: readonly RoutedEdge[],
+  nodes: readonly NodeRect[]
+): ValidationContext {
+  const rawSegmentsByEdge = new Array<Segment[]>(edges.length);
+  const geometryByEdge = new Array<RoutedPathGeometry>(edges.length);
+  for (let i = 0; i < edges.length; i++) {
+    const waypoints = edges[i]!.waypoints;
+    rawSegmentsByEdge[i] = waypointsToSegments(waypoints);
+    geometryByEdge[i] = routedPathGeometry(waypoints);
+  }
+  return {
+    rawSegmentsByEdge,
+    geometryByEdge,
+    nodeIndex: buildNodeIndex(nodes),
+    segmentIndex: buildSegmentIndex(geometryByEdge),
+  };
+}
 
 /** I1 — kein Segment schneidet die Box eines UNBETEILIGTEN Nodes. */
 export function checkEdgeNodeCollisions(
   edges: readonly RoutedEdge[],
-  nodes: readonly NodeRect[]
+  nodes: readonly NodeRect[],
+  context?: ValidationContext
 ): InvariantViolation[] {
   const violations: InvariantViolation[] = [];
-  for (const edge of edges) {
-    const rects = foreignRects(edge, nodes);
-    for (const [a, b] of waypointsToSegments(edge.waypoints)) {
-      for (const rect of rects) {
+  if (edges.length === 0 || nodes.length === 0) return violations;
+
+  const nodeIndex = context?.nodeIndex ?? buildNodeIndex(nodes);
+  const nodeScratch = createSpatialQueryScratch(nodes.length);
+  const candidateNodes: number[] = [];
+  // `classifySegmentAgainstNode` uses default `ROUTING_TOKENS.cableClearance` in
+  // its AABB precheck (which also guards diagonal segments); matching that pad
+  // preserves 100% parity with the unindexed scan.
+  const queryPadding = ROUTING_TOKENS.cableClearance;
+
+  for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex++) {
+    const edge = edges[edgeIndex]!;
+    const segments = context ? context.rawSegmentsByEdge[edgeIndex]! : waypointsToSegments(edge.waypoints);
+    for (let si = 0; si < segments.length; si++) {
+      const segment = segments[si]!;
+      const [a, b] = segment;
+      nodeIndex.querySegmentInto(segment, queryPadding, candidateNodes, nodeScratch);
+      if (candidateNodes.length > 1) candidateNodes.sort(compareAscending);
+      for (let ci = 0; ci < candidateNodes.length; ci++) {
+        const rect = nodes[candidateNodes[ci]!]!;
+        if (rect.id === edge.source || rect.id === edge.target) continue;
         // 'hard' des Modells IS die I1-Bedingung (ADR 0019).
-        if (classifySegmentAgainstNode([a, b], rect).class === 'hard') {
+        if (classifySegmentAgainstNode(segment, rect).class === 'hard') {
           violations.push({
             invariant: 'I1',
             edgeId: edge.id,
@@ -109,61 +188,70 @@ export function checkEdgeNodeCollisions(
 }
 
 /** I2 — keine kollineare Überdeckung zwischen VERSCHIEDENEN Kanten und innerhalb EINER Kante. */
-export function checkEdgeEdgeOverlaps(edges: readonly RoutedEdge[]): InvariantViolation[] {
+export function checkEdgeEdgeOverlaps(
+  edges: readonly RoutedEdge[],
+  context?: ValidationContext
+): InvariantViolation[] {
   const violations: InvariantViolation[] = [];
-  const segmentsById = edges.map((edge) => {
-    // Die Port-Bündel-Ausnahme (Stützpunkte, Segmente, Stubs) kommt aus
-    // `rules/portBundle.ts` — dieselbe Funktion, die das Kostenmodell und das
-    // Audit benutzen (ROUTE-002). `geometry` ist das vorberechnete
-    // `RoutedPathGeometry` der Kante.
-    const geometry = routedPathGeometry(edge.waypoints);
-    return { edge, geometry };
-  });
-  for (let i = 0; i < segmentsById.length; i++) {
+  if (edges.length === 0) return violations;
+
+  const geometryByEdge = context?.geometryByEdge ?? edges.map((edge) => routedPathGeometry(edge.waypoints));
+  const segmentIndex = context?.segmentIndex ?? buildSegmentIndex(geometryByEdge);
+  const indexedSegments = segmentIndex.items;
+  const segScratch = createSpatialQueryScratch(indexedSegments.length);
+  const candidateSegments: number[] = [];
+  const reportedEdgeStamp = new Uint32Array(edges.length);
+  const overlappingOtherEdges: number[] = [];
+  let edgeStamp = 0;
+
+  for (let i = 0; i < edges.length; i++) {
     // AUDIT ROUTE-011: Selbstüberlappung — zwei Segmente Derselben Kante
     // überdecken sich kollinear (z. B. U-förmiger Pfad). Die bisherige
     // Schleife (j = i + 1) verglich nur Kantenpaare und verfehlte diesen Fall.
-    const own = segmentsById[i]!;
-    for (let si = 0; si < own.geometry.segments.length; si++) {
-      for (let sj = si + 1; sj < own.geometry.segments.length; sj++) {
-        if (
-          classifySegmentAgainstSegment(own.geometry.segments[si]!, own.geometry.segments[sj]!).class ===
-          'hard'
-        ) {
+    const edgeA = edges[i]!;
+    const geomA = geometryByEdge[i]!;
+    for (let si = 0; si < geomA.segments.length; si++) {
+      for (let sj = si + 1; sj < geomA.segments.length; sj++) {
+        if (classifySegmentAgainstSegment(geomA.segments[si]!, geomA.segments[sj]!).class === 'hard') {
           violations.push({
             invariant: 'I2',
-            edgeId: own.edge.id,
-            otherId: own.edge.id,
-            detail: `Kante ${own.edge.id} überdeckt sich selbst kollinear (Segmente ${si}↔${sj})`,
+            edgeId: edgeA.id,
+            otherId: edgeA.id,
+            detail: `Kante ${edgeA.id} überdeckt sich selbst kollinear (Segmente ${si}↔${sj})`,
           });
           // Eine Selbstüberlappung pro Kante reicht.
-          si = own.geometry.segments.length;
+          si = geomA.segments.length;
           break;
         }
       }
     }
-    for (let j = i + 1; j < segmentsById.length; j++) {
-      const a = segmentsById[i]!;
-      const b = segmentsById[j]!;
-      let overlapping = false;
-      for (const s1 of a.geometry.segments) {
-        for (const s2 of b.geometry.segments) {
-          // 'hard' (edge-edge-overlap) des Modells IS die I2-Bedingung (ADR 0019).
-          if (classifySegmentAgainstSegment(s1, s2).class !== 'hard') continue;
-          if (isPortBundleOverlap(a.geometry, b.geometry, s1, s2)) continue;
-          overlapping = true;
-          break;
-        }
-        if (overlapping) break;
+
+    overlappingOtherEdges.length = 0;
+    const currentStamp = ++edgeStamp;
+    for (let si = 0; si < geomA.segments.length; si++) {
+      const s1 = geomA.segments[si]!;
+      segmentIndex.querySegmentInto(s1, 0, candidateSegments, segScratch);
+      for (let ci = 0; ci < candidateSegments.length; ci++) {
+        const cand = indexedSegments[candidateSegments[ci]!]!;
+        const j = cand.edgeIndex;
+        if (j <= i || reportedEdgeStamp[j] === currentStamp) continue;
+        // 'hard' (edge-edge-overlap) des Modells IS die I2-Bedingung (ADR 0019).
+        if (classifySegmentAgainstSegment(s1, cand.segment).class !== 'hard') continue;
+        if (isPortBundleOverlap(geomA, geometryByEdge[j]!, s1, cand.segment)) continue;
+        reportedEdgeStamp[j] = currentStamp;
+        overlappingOtherEdges.push(j);
       }
-      if (overlapping) {
-        violations.push({
-          invariant: 'I2',
-          edgeId: a.edge.id,
-          otherId: b.edge.id,
-          detail: `Kanten ${a.edge.id} und ${b.edge.id} überdecken sich kollinear außerhalb des Ports`,
-        });
-      }
+    }
+
+    if (overlappingOtherEdges.length > 1) overlappingOtherEdges.sort(compareAscending);
+    for (let oi = 0; oi < overlappingOtherEdges.length; oi++) {
+      const edgeB = edges[overlappingOtherEdges[oi]!]!;
+      violations.push({
+        invariant: 'I2',
+        edgeId: edgeA.id,
+        otherId: edgeB.id,
+        detail: `Kanten ${edgeA.id} und ${edgeB.id} überdecken sich kollinear außerhalb des Ports`,
+      });
     }
   }
   return violations;
@@ -203,61 +291,107 @@ export function checkEdgeEdgeOverlaps(edges: readonly RoutedEdge[]): InvariantVi
 export function checkClearance(
   edges: readonly RoutedEdge[],
   nodes: readonly NodeRect[],
-  tokens: RoutingTokens = ROUTING_TOKENS
+  tokens: RoutingTokens = ROUTING_TOKENS,
+  context?: ValidationContext
 ): InvariantViolation[] {
   const violations: InvariantViolation[] = [];
+  if (edges.length === 0) return violations;
+
   const clearance = tokens.cableClearance;
-  // Segment × Node (bisheriger Pfad)
-  for (const edge of edges) {
-    const rects = foreignRects(edge, nodes);
-    for (const segment of waypointsToSegments(edge.waypoints)) {
-      for (const rect of rects) {
-        const verdict = classifySegmentAgainstNode(segment, rect, clearance);
-        if (verdict.class === 'weighted' && verdict.distance !== undefined) {
-          violations.push({
-            invariant: 'I3',
-            edgeId: edge.id,
-            otherId: rect.id,
-            detail: `Abstand ${verdict.distance.toFixed(1)}px < cableClearance ${clearance}px zu Node ${rect.id}`,
-          });
+
+  // Segment × Node (bisheriger Pfad, räumlich indiziert)
+  if (nodes.length > 0) {
+    const nodeIndex = context?.nodeIndex ?? buildNodeIndex(nodes);
+    const nodeScratch = createSpatialQueryScratch(nodes.length);
+    const candidateNodes: number[] = [];
+    for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex++) {
+      const edge = edges[edgeIndex]!;
+      const segments = context ? context.rawSegmentsByEdge[edgeIndex]! : waypointsToSegments(edge.waypoints);
+      for (let si = 0; si < segments.length; si++) {
+        const segment = segments[si]!;
+        nodeIndex.querySegmentInto(segment, clearance, candidateNodes, nodeScratch);
+        if (candidateNodes.length > 1) candidateNodes.sort(compareAscending);
+        for (let ci = 0; ci < candidateNodes.length; ci++) {
+          const rect = nodes[candidateNodes[ci]!]!;
+          if (rect.id === edge.source || rect.id === edge.target) continue;
+          const verdict = classifySegmentAgainstNode(segment, rect, clearance);
+          if (verdict.class === 'weighted' && verdict.distance !== undefined) {
+            violations.push({
+              invariant: 'I3',
+              edgeId: edge.id,
+              otherId: rect.id,
+              detail: `Abstand ${verdict.distance.toFixed(1)}px < cableClearance ${clearance}px zu Node ${rect.id}`,
+            });
+          }
         }
       }
     }
   }
+
   // Segment × Segment: Abstand < cableClearance zwischen Segmenten
   // verschiedener Kanten — selbes Modell wie I2, aber der weighted-Fall.
   // Die Segmente kommen aus `routedPathGeometry` (vereinfacht) — dieselbe
   // Sicht wie `checkEdgeEdgeOverlaps`: eine Geometrie-Wahrheit für beide
   // Invarianten, keine Doppelzählung durch Kollinear-Splits in rohen
   // Stützpunkten.
-  const geometryByEdge = edges.map((edge) => ({
-    edge,
-    geometry: routedPathGeometry(edge.waypoints),
-  }));
+  if (edges.length < 2) return violations;
+
+  const geometryByEdge = context?.geometryByEdge ?? edges.map((edge) => routedPathGeometry(edge.waypoints));
+  const segmentIndex = context?.segmentIndex ?? buildSegmentIndex(geometryByEdge);
+  const indexedSegments = segmentIndex.items;
+  const segScratch = createSpatialQueryScratch(indexedSegments.length);
+  const candidateSegments: number[] = [];
   // ADR 0034: Der Port-Korridor wächst mit dem Bündel — die Größe kommt aus
   // derselben Geometrie, die auch geprüft wird (keine zweite Quelle).
-  const bundleSizes = portBundleSizes(edges.map((edge) => ({ id: edge.id, waypoints: edge.waypoints })));
-  for (let i = 0; i < geometryByEdge.length; i++) {
-    for (let j = i + 1; j < geometryByEdge.length; j++) {
-      const a = geometryByEdge[i]!;
-      const b = geometryByEdge[j]!;
-      for (const s1 of a.geometry.segments) {
-        for (const s2 of b.geometry.segments) {
-          // ADR 0009/0031: legitime Port-Bündelung zählt nicht. Korridor-Maß
-          // ist das Token (ADR 0027): Stub + zwei Lane-Schritte + Freigabe.
-          if (isPortBundleProximity(a.geometry, b.geometry, s1, s2, tokens.portFacingClearance, bundleSizes))
-            continue;
-          const verdict = classifySegmentAgainstSegment(s1, s2, clearance);
-          if (verdict.class === 'weighted' && verdict.distance !== undefined) {
-            violations.push({
-              invariant: 'I3',
-              edgeId: a.edge.id,
-              otherId: b.edge.id,
-              detail: `Abstand ${verdict.distance.toFixed(1)}px < cableClearance ${clearance}px zwischen Kanten ${a.edge.id} und ${b.edge.id}`,
-            });
-          }
+  const bundleSizes = portBundleSizes(edges);
+  const edgeHits: { j: number; si: number; sj: number; distance: number }[] = [];
+
+  for (let i = 0; i < edges.length; i++) {
+    const edgeA = edges[i]!;
+    const geomA = geometryByEdge[i]!;
+    edgeHits.length = 0;
+    for (let si = 0; si < geomA.segments.length; si++) {
+      const s1 = geomA.segments[si]!;
+      segmentIndex.querySegmentInto(s1, clearance, candidateSegments, segScratch);
+      for (let ci = 0; ci < candidateSegments.length; ci++) {
+        const cand = indexedSegments[candidateSegments[ci]!]!;
+        const j = cand.edgeIndex;
+        if (j <= i) continue;
+        // `querySegmentInto` already filtered to bounding boxes within `clearance + EPS`,
+        // and `classifySegmentAgainstSegment` performs exact `segmentsApartByMoreThan`
+        // before running collision math, so distant or non-weighted pairs skip
+        // `isPortBundleProximity` arc calculations.
+        const verdict = classifySegmentAgainstSegment(s1, cand.segment, clearance);
+        if (verdict.class !== 'weighted' || verdict.distance === undefined) continue;
+        // ADR 0009/0031: legitime Port-Bündelung zählt nicht. Korridor-Maß
+        // ist das Token (ADR 0027): Stub + zwei Lane-Schritte + Freigabe.
+        if (
+          isPortBundleProximity(
+            geomA,
+            geometryByEdge[j]!,
+            s1,
+            cand.segment,
+            tokens.portFacingClearance,
+            bundleSizes
+          )
+        ) {
+          continue;
         }
+        edgeHits.push({ j, si, sj: cand.segmentIndex, distance: verdict.distance });
       }
+    }
+    if (edgeHits.length > 1) {
+      edgeHits.sort((x, y) => x.j - y.j || x.si - y.si || x.sj - y.sj);
+    }
+    for (let hi = 0; hi < edgeHits.length; hi++) {
+      const hit = edgeHits[hi]!;
+      const edgeB = edges[hit.j]!;
+      violations.push({
+        invariant: 'I3',
+        edgeId: edgeA.id,
+        otherId: edgeB.id,
+        detail: `Abstand ${hit.distance.toFixed(1)}px < cableClearance ${clearance}px zwischen Kanten ${edgeA.id} und ${edgeB.id}`,
+      });
     }
   }
   return violations;
@@ -398,15 +532,28 @@ export function checkStairs(
 
 /** I10-Hilfe — echte Kreuzungen (X-Schnitte) zwischen verschiedenen Kanten. */
 export function countCrossings(edges: readonly RoutedEdge[]): number {
+  if (edges.length < 2) return 0;
+  const indexedSegments: IndexedSegment[] = [];
+  for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex++) {
+    const segments = waypointsToSegments(edges[edgeIndex]!.waypoints);
+    for (let segmentIndex = 0; segmentIndex < segments.length; segmentIndex++) {
+      indexedSegments.push(createIndexedSegment(edgeIndex, segmentIndex, segments[segmentIndex]!));
+    }
+  }
+  if (indexedSegments.length < 2) return 0;
+
+  const segmentIndex = new SpatialGridIndex(indexedSegments);
+  const scratch = createSpatialQueryScratch(indexedSegments.length);
+  const candidates: number[] = [];
   let crossings = 0;
-  const segmentsById = edges.map((edge) => waypointsToSegments(edge.waypoints));
-  for (let i = 0; i < segmentsById.length; i++) {
-    for (let j = i + 1; j < segmentsById.length; j++) {
-      for (const s1 of segmentsById[i]!) {
-        for (const s2 of segmentsById[j]!) {
-          if (segmentsCross(s1, s2)) crossings += 1;
-        }
-      }
+
+  for (let i = 0; i < indexedSegments.length; i++) {
+    const item = indexedSegments[i]!;
+    segmentIndex.queryBoundsInto(item.minX, item.maxX, item.minY, item.maxY, 0, candidates, scratch);
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const cand = indexedSegments[candidates[ci]!]!;
+      if (cand.edgeIndex <= item.edgeIndex) continue;
+      if (segmentsCross(item.segment, cand.segment)) crossings += 1;
     }
   }
   return crossings;
@@ -422,6 +569,30 @@ export function serializeRoutes(edges: readonly RoutedEdge[]): string {
 }
 
 export type InvariantReport = Record<InvariantId, InvariantViolation[]>;
+export type DefectInvariantId = 'I4' | 'I5' | 'I6' | 'I7';
+export type DefectReport = Record<DefectInvariantId, InvariantViolation[]>;
+
+/** Strukturelle Routen-Mängel (I4–I7) ohne erneuten I1–I3-Scan. */
+export function checkRouteDefects(
+  edges: readonly RoutedEdge[],
+  tokens: RoutingTokens = ROUTING_TOKENS
+): DefectReport {
+  return {
+    I4: checkUTurnAtHandle(edges),
+    I5: checkStubs(edges, tokens),
+    I6: checkSegmentLengths(edges, tokens),
+    I7: checkStairs(edges, tokens),
+  };
+}
+
+/** Gesamtzahl der strukturellen Routen-Mängel (I4–I7) ohne I1–I3-Scan. */
+export function countRouteDefects(
+  edges: readonly RoutedEdge[],
+  tokens: RoutingTokens = ROUTING_TOKENS
+): number {
+  const report = checkRouteDefects(edges, tokens);
+  return report.I4.length + report.I5.length + report.I6.length + report.I7.length;
+}
 
 /** Alle strukturell prüfbaren Invarianten (I1–I7) über ein geroutetes Set. */
 export function checkInvariants(
@@ -429,13 +600,12 @@ export function checkInvariants(
   nodes: readonly NodeRect[],
   tokens: RoutingTokens = ROUTING_TOKENS
 ): InvariantReport {
+  const context = createValidationContext(edges, nodes);
+  const defects = checkRouteDefects(edges, tokens);
   return {
-    I1: checkEdgeNodeCollisions(edges, nodes),
-    I2: checkEdgeEdgeOverlaps(edges),
-    I3: checkClearance(edges, nodes, tokens),
-    I4: checkUTurnAtHandle(edges),
-    I5: checkStubs(edges, tokens),
-    I6: checkSegmentLengths(edges, tokens),
-    I7: checkStairs(edges, tokens),
+    I1: checkEdgeNodeCollisions(edges, nodes, context),
+    I2: checkEdgeEdgeOverlaps(edges, context),
+    I3: checkClearance(edges, nodes, tokens, context),
+    ...defects,
   };
 }
