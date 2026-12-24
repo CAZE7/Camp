@@ -636,7 +636,7 @@ function PhoneMoreView({
             },
             'action-check'
           )}
-          {row('Am Raster ausrichten', 'grobe Ordnung ohne ELK', actions.runGridLayout, 'action-layout')}
+          {row('Am Raster ausrichten', 'einfache Raster-Ordnung', actions.runGridLayout, 'action-layout')}
         </section>
 
         <section aria-label="Vorlagen">

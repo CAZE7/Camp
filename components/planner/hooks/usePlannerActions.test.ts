@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { usePlannerActions } from './usePlannerActions';
+import { usePlannerActions, type PlannerMenuGroup } from './usePlannerActions';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
   configureProjectLibraryForTests,
@@ -279,5 +279,43 @@ describe('usePlannerActions — Projekt öffnen (.json) mit Projektbibliothek', 
     const feedback = onFeedback.mock.calls[0]?.[0] as { type: string; message: string } | undefined;
     expect(feedback?.type).toBe('success');
     expect(feedback?.message).toContain('Projekt „plan.json“ geöffnet');
+  });
+});
+
+describe('usePlannerActions — Klartext für Layout-Hinweise und Fehlermeldungen', () => {
+  beforeEach(() => {
+    usePlannerStore.getState().clearPlan();
+    vi.clearAllMocks();
+  });
+
+  it('nennt weder ELK noch Dagre-Fallback im Menü oder bei Layout-Fehlern', async () => {
+    const onFeedback = vi.fn();
+    const failingLayout = vi.spyOn(usePlannerStore.getState(), 'onLayoutV2').mockResolvedValue({
+      applied: false,
+      reason: 'error',
+    });
+
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    const menuGroups = Object.values(result.current.menus) as PlannerMenuGroup[][];
+    const allMenuHints = menuGroups
+      .flat()
+      .flatMap((group) => group.items)
+      .map((item) => item.hint ?? '')
+      .join(' ');
+    expect(allMenuHints).not.toContain('ELK');
+    expect(allMenuHints).not.toContain('Dagre-Fallback');
+
+    await act(async () => {
+      await result.current.runLayoutV2();
+    });
+
+    expect(onFeedback).toHaveBeenCalledTimes(1);
+    const feedback = onFeedback.mock.calls[0]?.[0] as { type: string; message: string } | null | undefined;
+    expect(feedback?.type).toBe('error');
+    expect(feedback?.message).not.toMatch(/ELK|Dagre-Fallback/);
+    failingLayout.mockRestore();
   });
 });

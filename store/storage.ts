@@ -237,6 +237,10 @@ export function resetStorageAdaptersForTests(): void {
 const retainers = new WeakMap<object, (key: string, value: string) => void>();
 /** Je Adapter die Flush-Funktion, um ausstehende Schreibvorgänge sofort auszuführen. */
 const flushers = new WeakMap<object, () => void>();
+/** Je Adapter die Funktion, mit der verzögerte Serialisierer eingereiht werden (siehe `scheduleDeferredWrite`). */
+const deferredWriters = new WeakMap<object, (key: string, serialize: () => string) => void>();
+
+type PendingEntry = string | (() => string);
 
 export function createDebouncedStorage(
   getStorage: () => StorageLike,
@@ -253,8 +257,8 @@ export function createDebouncedStorage(
   /** Wird nach einem gelungenen Wiederlesen nach Lesefehler aufgerufen (einmal je Erfolg). */
   onReadRecovered?: (key: string) => void
 ): StateStorage {
-  /** Ausstehende Werte, die in den Speicher geschrieben werden sollen. */
-  const pending = new Map<string, string>();
+  /** Ausstehende Werte (oder verzögerte Serialisierer), die in den Speicher geschrieben werden sollen. */
+  const pending = new Map<string, PendingEntry>();
   /**
    * Stände, die NICHT geschrieben werden, aber noch nicht nachweislich gesichert sind.
    * Eine Liste (nicht je Key), damit mehrere Planstände nicht gegenseitig überschrieben werden.
@@ -320,6 +324,19 @@ export function createDebouncedStorage(
   const nothingToSave = (key: string, value: string) => skipEmptyWithoutBaseline?.(key, value) === true;
 
   /**
+   * Löst einen ausstehenden Eintrag auf. Ein verzögerter Serialisierer wird genau einmal
+   * ausgeführt und als String gecacht, damit Wiederholungen nicht erneut serialisieren.
+   */
+  const resolvePending = (key: string): string | undefined => {
+    const entry = pending.get(key);
+    if (entry === undefined) return undefined;
+    if (typeof entry === 'string') return entry;
+    const serialized = entry();
+    pending.set(key, serialized);
+    return serialized;
+  };
+
+  /**
    * Nach einem gelungenen Lesen eines zuvor fehlgeschlagenen Keys. Ein Nutzerstand, der vor dem
    * Lesen entstanden ist, wird gesichert und NICHT geschrieben; der gespeicherte Plan gewinnt.
    * Ein leerer Startzustand ist keine Nutzerarbeit und wird verworfen.
@@ -328,7 +345,7 @@ export function createDebouncedStorage(
     readFailed.delete(key);
     baseline.set(key, current);
     clearFailure(key, ['read']);
-    const value = pending.get(key);
+    const value = resolvePending(key);
     if (value === undefined || current === null) return;
     pending.delete(key);
     if (nothingToSave(key, value)) return;
@@ -367,11 +384,12 @@ export function createDebouncedStorage(
       storage = getStorage();
     } catch (error) {
       lastCause.set('(storage)', describeError(error));
-      pending.forEach((value, key) => {
-        if (!nothingToSave(key, value) && !secure(key, value, 'read-failed')) {
+      for (const key of [...pending.keys()]) {
+        const value = resolvePending(key);
+        if (value !== undefined && !nothingToSave(key, value) && !secure(key, value, 'read-failed')) {
           enqueueUnsaved(key, value, 'read-failed');
         }
-      });
+      }
       setFailure({
         key: '(storage)',
         message: describeError(error),
@@ -407,7 +425,9 @@ export function createDebouncedStorage(
     }
 
     // 2) Ausstehende Stände schreiben.
-    for (const [key, value] of [...pending]) {
+    for (const key of [...pending.keys()]) {
+      const value = resolvePending(key);
+      if (value === undefined) continue;
       let current: string | null;
       try {
         current = storage.getItem(key);
@@ -438,6 +458,16 @@ export function createDebouncedStorage(
 
       if (known !== undefined && current === known) {
         // Speicher entspricht der Basis — sicher zu schreiben.
+        // Identischer Inhalt: kein redundantes `localStorage.setItem`, aber Konfliktprüfung lief bereits.
+        if (value === known) {
+          pending.delete(key);
+          clearFailure(key, ['read', 'write']);
+          for (let i = unsaved.length - 1; i >= 0; i -= 1) {
+            const entry = unsaved[i]!;
+            if (entry.key === key && entry.reason !== 'conflict') unsaved.splice(i, 1);
+          }
+          continue;
+        }
       } else if (known === undefined && current === null) {
         // Basis unbekannt, Speicher leer: nichts zu überschreiben.
         if (nothingToSave(key, value)) {
@@ -670,8 +700,15 @@ export function createDebouncedStorage(
       });
     },
   };
+  const setDeferredItem = (name: string, serialize: () => string) => {
+    pending.set(name, serialize);
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(flush, delayMs);
+  };
+
   retainers.set(adapter, retainExternal);
   flushers.set(adapter, flush);
+  deferredWriters.set(adapter, setDeferredItem);
   return adapter;
 }
 
@@ -683,6 +720,16 @@ export function createDebouncedStorage(
 export function flushPlannerStorage(adapter: StateStorage = plannerDebouncedStorage): void {
   const flush = flushers.get(adapter);
   if (flush) flush();
+}
+
+/**
+ * Plant einen Schreibvorgang ein, dessen Serialisierung erst beim Flush (Debounce-Timer,
+ * Seiten-Lifecycle oder Recovery-Lesen) ausgeführt wird.
+ */
+export function scheduleDeferredWrite(adapter: StateStorage, key: string, serialize: () => string): void {
+  const schedule = deferredWriters.get(adapter);
+  if (!schedule) throw new Error('scheduleDeferredWrite: unbekannter Speicher-Adapter');
+  schedule(key, serialize);
 }
 
 /**
