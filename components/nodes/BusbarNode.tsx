@@ -1,19 +1,31 @@
 'use client';
-import React, { useContext } from 'react';
-import { Handle, Position } from '@xyflow/react';
+import React, { useContext, useEffect } from 'react';
+import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
 import { type BusbarNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
+import { busbarRoleOf } from '../../lib/domain/connectionPolicy';
 
 const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BusbarNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
+  const updateNodeInternals = useUpdateNodeInternals();
+  const role = busbarRoleOf(data as Record<string, unknown>);
+  const showPlus = role !== 'negative';
+  const showMinus = role !== 'positive';
+  const plusTop = role === 'unknown' ? '30%' : '50%';
+  const minusTop = role === 'unknown' ? '70%' : '50%';
+
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, role, updateNodeInternals]);
 
   return (
     <div
       data-selected={selected || undefined}
+      data-busbar-role={role}
       className={`node-card de-node-card custom-drag-handle w-48 p-3 ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
     >
       <NodeSymbol kind="busbar" dinCode={resolvedDesignator(designators, id, data)} />
@@ -28,13 +40,43 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
+          className="mb-1.5 cursor-text text-center text-sm font-bold"
           onDoubleClick={() => handleDoubleClick('label', data.label || 'Sammelschiene')}
           title={data.label || 'Sammelschiene'}
         >
           {data.label || 'Sammelschiene'}
         </div>
       )}
+      <div className="mb-1.5 flex justify-center">
+        <span
+          data-testid="busbar-role-badge"
+          data-role={role}
+          className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] font-semibold tracking-tight text-muted-foreground"
+          style={
+            role === 'positive'
+              ? { borderColor: 'var(--wire-dc)', color: 'var(--wire-dc)' }
+              : role === 'negative'
+                ? { borderColor: 'var(--wire-dc-minus)', color: 'var(--wire-dc-minus)' }
+                : undefined
+          }
+        >
+          <span
+            aria-hidden="true"
+            style={{
+              width: '6px',
+              height: '6px',
+              borderRadius: '50%',
+              background:
+                role === 'positive'
+                  ? 'var(--wire-dc)'
+                  : role === 'negative'
+                    ? 'var(--wire-dc-minus)'
+                    : 'currentColor',
+            }}
+          />
+          {role === 'positive' ? 'Plus (+)' : role === 'negative' ? 'Minus (−)' : 'Polung offen'}
+        </span>
+      </div>
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         {editingField === 'rating' ? (
           <div className="flex items-center gap-1">
@@ -56,114 +98,122 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
           </div>
         )}
       </div>
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="plus"
-        isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
-      >
-        <div
+      {showPlus && (
+        <Handle
+          type="target"
+          position={Position.Left}
+          id="plus"
+          isConnectable={isConnectable}
           style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
+            background: 'transparent',
+            border: 'none',
+            width: '24px',
+            height: '24px',
+            zIndex: 10,
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            top: plusTop,
           }}
-        />
-      </Handle>
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="minus"
-        isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
-      >
-        <div
+        >
+          <div
+            style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              background: 'var(--wire-dc)',
+              pointerEvents: 'none',
+            }}
+          />
+        </Handle>
+      )}
+      {showMinus && (
+        <Handle
+          type="target"
+          position={Position.Left}
+          id="minus"
+          isConnectable={isConnectable}
           style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
+            background: 'transparent',
+            border: 'none',
+            width: '24px',
+            height: '24px',
+            zIndex: 10,
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            top: minusTop,
           }}
-        />
-      </Handle>
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="plus"
-        isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
-      >
-        <div
+        >
+          <div
+            style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              background: 'var(--wire-dc-minus)',
+              pointerEvents: 'none',
+            }}
+          />
+        </Handle>
+      )}
+      {showPlus && (
+        <Handle
+          type="source"
+          position={Position.Right}
+          id="plus"
+          isConnectable={isConnectable}
           style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
+            background: 'transparent',
+            border: 'none',
+            width: '24px',
+            height: '24px',
+            zIndex: 10,
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            top: plusTop,
           }}
-        />
-      </Handle>
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="minus"
-        isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
-      >
-        <div
+        >
+          <div
+            style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              background: 'var(--wire-dc)',
+              pointerEvents: 'none',
+            }}
+          />
+        </Handle>
+      )}
+      {showMinus && (
+        <Handle
+          type="source"
+          position={Position.Right}
+          id="minus"
+          isConnectable={isConnectable}
           style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
+            background: 'transparent',
+            border: 'none',
+            width: '24px',
+            height: '24px',
+            zIndex: 10,
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            top: minusTop,
           }}
-        />
-      </Handle>
+        >
+          <div
+            style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              background: 'var(--wire-dc-minus)',
+              pointerEvents: 'none',
+            }}
+          />
+        </Handle>
+      )}
     </div>
   );
 };

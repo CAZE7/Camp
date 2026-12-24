@@ -22,22 +22,6 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 2.5,
-          "dropWarning": false,
-          "edgeDomain": "DC_12V",
-          "fuseWarning": false,
-          "length": 3,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-10",
-        "source": "auto:1:minus-schiene",
-        "sourceHandle": "minus",
-        "target": "cons-pump",
-        "targetHandle": "minus"
-      },
-      {
-        "data": {
-          "autoWired": true,
           "crossSection": 1.5,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
@@ -107,29 +91,13 @@
           "crossSection": 1.5,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
-          "fuseWarning": false,
-          "length": 1,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-6",
-        "source": "auto:1:minus-schiene",
-        "sourceHandle": "minus",
-        "target": "fusebox-1",
-        "targetHandle": "minus"
-      },
-      {
-        "data": {
-          "autoWired": true,
-          "crossSection": 1.5,
-          "dropWarning": false,
-          "edgeDomain": "DC_12V",
           "fuseSize": 5,
           "fuseType": "anl",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-7",
+        "id": "e-auto-6",
         "source": "fusebox-1",
         "sourceHandle": "plus",
         "target": "cons-light",
@@ -145,7 +113,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-8",
+        "id": "e-auto-7",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "cons-light",
@@ -163,11 +131,27 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-9",
+        "id": "e-auto-8",
         "source": "fusebox-1",
         "sourceHandle": "plus",
         "target": "cons-pump",
         "targetHandle": "plus"
+      },
+      {
+        "data": {
+          "autoWired": true,
+          "crossSection": 2.5,
+          "dropWarning": false,
+          "edgeDomain": "DC_12V",
+          "fuseWarning": false,
+          "length": 3,
+          "lengthIsAssumption": true
+        },
+        "id": "e-auto-9",
+        "source": "auto:1:minus-schiene",
+        "sourceHandle": "minus",
+        "target": "cons-pump",
+        "targetHandle": "minus"
       }
     ],
     "nodes": [
@@ -282,14 +266,13 @@
     },
     "edgeCurrents": {
       "e-auto-1": 5.33,
-      "e-auto-10": 3.56,
       "e-auto-2": 5.33,
       "e-auto-3": 5.33,
       "e-auto-4": 5.33,
       "e-auto-5": 5.33,
-      "e-auto-6": 0,
+      "e-auto-6": 1.78,
       "e-auto-7": 1.78,
-      "e-auto-8": 1.78,
+      "e-auto-8": 3.56,
       "e-auto-9": 3.56
     },
     "systemVoltage": 12
@@ -370,30 +353,6 @@
         {
           "x": 57.6,
           "y": 88
-        }
-      ]
-    },
-    "e-auto-10": {
-      "bends": 2,
-      "crossings": 0,
-      "length": 280,
-      "usedSearch": "catalog",
-      "waypoints": [
-        {
-          "x": 710.4,
-          "y": 576
-        },
-        {
-          "x": 710.4,
-          "y": 536
-        },
-        {
-          "x": 814.4,
-          "y": 536
-        },
-        {
-          "x": 814.4,
-          "y": 400
         }
       ]
     },
@@ -494,38 +453,6 @@
       ]
     },
     "e-auto-6": {
-      "bends": 4,
-      "crossings": 0,
-      "length": 492,
-      "usedSearch": "catalog",
-      "waypoints": [
-        {
-          "x": 710.4,
-          "y": 576
-        },
-        {
-          "x": 710.4,
-          "y": 552
-        },
-        {
-          "x": 604.4,
-          "y": 552
-        },
-        {
-          "x": 604.4,
-          "y": 304
-        },
-        {
-          "x": 514.4,
-          "y": 304
-        },
-        {
-          "x": 514.4,
-          "y": 280
-        }
-      ]
-    },
-    "e-auto-7": {
       "bends": 2,
       "crossings": 0,
       "length": 188,
@@ -549,8 +476,8 @@
         }
       ]
     },
-    "e-auto-8": {
-      "bends": 6,
+    "e-auto-7": {
+      "bends": 4,
       "crossings": 1,
       "length": 568.8,
       "usedSearch": "astar",
@@ -561,14 +488,6 @@
         },
         {
           "x": 710.4,
-          "y": 536
-        },
-        {
-          "x": 694.4,
-          "y": 536
-        },
-        {
-          "x": 694.4,
           "y": 414
         },
         {
@@ -589,7 +508,7 @@
         }
       ]
     },
-    "e-auto-9": {
+    "e-auto-8": {
       "bends": 4,
       "crossings": 1,
       "length": 228,
@@ -618,6 +537,38 @@
         {
           "x": 680,
           "y": 316
+        }
+      ]
+    },
+    "e-auto-9": {
+      "bends": 4,
+      "crossings": 0,
+      "length": 280,
+      "usedSearch": "astar",
+      "waypoints": [
+        {
+          "x": 710.4,
+          "y": 576
+        },
+        {
+          "x": 710.4,
+          "y": 520
+        },
+        {
+          "x": 742.4,
+          "y": 520
+        },
+        {
+          "x": 742.4,
+          "y": 424
+        },
+        {
+          "x": 814.4,
+          "y": 424
+        },
+        {
+          "x": 814.4,
+          "y": 400
         }
       ]
     }

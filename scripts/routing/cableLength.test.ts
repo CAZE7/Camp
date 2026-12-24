@@ -33,15 +33,14 @@ import { captureGoldenMaster } from '../goldenmaster/pipeline';
 
 /** Gemessen am 2026-09-27 (nach dem Platzierungs-Fix, Plan am Ursprung). */
 const BASELINE_PX: Record<string, number> = {
-  // Nachgezogen nach Einführung des automatischen Batterie-Hauptschalters
-  // (mainSwitch in Schicht 0 nahe Batterie+, +1 Knoten/+1 Kante je
-  // Referenzplan; gemessen mit `npm run routing:audit`, I1–I7 = 0).
-  simple: 2769,
-  camper: 3781,
-  solar: 3512,
-  inverter: 4118,
-  acdc: 5990,
-  complex: 9098,
+  // Nachgezogen nach Entfernung der ungültigen Minus→Sicherungskasten-Kante in
+  // AutoWire (Sicherungskasten ist einpolig Plus; gemessen mit `npm run routing:audit`, I1–I7 = 0).
+  simple: 2277,
+  camper: 3285,
+  solar: 3440,
+  inverter: 3984,
+  acdc: 5918,
+  complex: 8430,
 };
 
 /**

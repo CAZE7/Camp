@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { type Edge } from '@xyflow/react';
+import { allowedPoleForNode, handlePolarity } from '../../lib/domain/connectionPolicy';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { ValidatingInput, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
 import { InspectorSection } from './InspectorSection';
@@ -53,6 +54,7 @@ export type InspectorUpdate = (id: string, patch: NodeDataPatch) => void;
 export interface BaseNodeInspectorProps {
   node: PlannerFlowNode;
   onUpdateNodeData?: InspectorUpdate;
+  edges?: Edge[];
 }
 
 const LOAD_CLASS_OPTIONS: ReadonlyArray<{ value: LoadClass; label: string }> = [
@@ -181,11 +183,35 @@ const COMPONENT_HELP: Record<string, string> = {
   shower: 'Die Dusche benötigt einen Frischwasser-Zulauf und einen getrennten Abwasser-Ablauf.',
 };
 
-export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspectorProps) {
+export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNodeInspectorProps) {
+  const [detachedNotice, setDetachedNotice] = useState<{ nodeId: string; message: string } | null>(null);
+
   if (node.type === 'busbar') {
     // Engstelle wie im Inspector-Switch: das `type`-Literal garantiert die
     // Datenform, erst danach ist `rating` eine Zahl statt `unknown`.
     const busbar = node as unknown as TypedNode<'busbar'>;
+    const currentAllowedPole = allowedPoleForNode(
+      'busbar',
+      busbar.data as Record<string, unknown> | undefined
+    );
+    const attachedEdges = (edges ?? []).filter((edge) => edge.source === node.id || edge.target === node.id);
+    const incompatibleCountForPole = (pole: 'plus' | 'minus' | null): number => {
+      if (pole === null) return 0;
+      return attachedEdges.filter((edge) => {
+        if (edge.source === node.id) {
+          const p = handlePolarity(edge.sourceHandle);
+          if (p !== null && p !== pole) return true;
+        }
+        if (edge.target === node.id) {
+          const p = handlePolarity(edge.targetHandle);
+          if (p !== null && p !== pole) return true;
+        }
+        return false;
+      }).length;
+    };
+    const currentIncompatibleCount = incompatibleCountForPole(currentAllowedPole);
+    const activeNotice = detachedNotice?.nodeId === node.id ? detachedNotice.message : null;
+
     return (
       <div className="space-y-3">
         <p className="insp-note">
@@ -219,9 +245,19 @@ export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspe
                 }
                 onChange={(event) => {
                   const value = event.target.value;
-                  onUpdateNodeData?.(node.id, {
-                    role: value === '' ? undefined : (value as 'positive' | 'negative'),
-                  });
+                  const nextRole = value === '' ? undefined : (value as 'positive' | 'negative');
+                  const nextPole =
+                    nextRole === 'positive' ? 'plus' : nextRole === 'negative' ? 'minus' : null;
+                  const willDetach = incompatibleCountForPole(nextPole);
+                  if (willDetach > 0) {
+                    setDetachedNotice({
+                      nodeId: node.id,
+                      message: `${willDetach} nicht passende ${willDetach === 1 ? 'Leitung wurde' : 'Leitungen wurden'} beim Polaritätswechsel getrennt.`,
+                    });
+                  } else {
+                    setDetachedNotice(null);
+                  }
+                  onUpdateNodeData?.(node.id, { role: nextRole });
                 }}
                 className="insp-field__input min-h-11"
               >
@@ -230,8 +266,22 @@ export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspe
                 <option value="negative">Minus (−)</option>
               </select>
               <p className="insp-field__help">
-                Legt fest, ob die Sammelschiene den Plus- oder Minus-Verteiler im DC-Kreis führt.
+                Legt fest, ob die Sammelschiene den Plus- oder Minus-Verteiler im DC-Kreis führt. Beim Wechsel
+                werden nicht passende Leitungen getrennt.
               </p>
+              {currentIncompatibleCount > 0 && (
+                <p role="alert" className="insp-note mt-2 text-xs font-medium text-destructive">
+                  Achtung: {currentIncompatibleCount}{' '}
+                  {currentIncompatibleCount === 1
+                    ? 'angeschlossene Leitung passt nicht zur gewählten Polarität und muss neu verdrahtet werden.'
+                    : 'angeschlossene Leitungen passen nicht zur gewählten Polarität und müssen neu verdrahtet werden.'}
+                </p>
+              )}
+              {activeNotice && (
+                <p role="status" className="insp-note mt-2 text-xs font-medium">
+                  {activeNotice}
+                </p>
+              )}
             </div>
           </div>
         </InspectorSection>

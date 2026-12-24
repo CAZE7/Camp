@@ -50,7 +50,7 @@ interface PlanSnapshot {
 const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   simple: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'e344d34275a27b83',
+    certificateHash: '5305e256fd9d8417',
     decisionRatio: 0.7894736842105263,
     coverage: { passed: 14, failed: 1, unprovable: 4, notApplicable: 12 },
     eventCounts: {
@@ -63,7 +63,7 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   camper: {
     verdict: 'INCOMPLETE',
-    certificateHash: '44a215b4fde0aa2f',
+    certificateHash: '4927b394d02400c7',
     decisionRatio: 0.9523809523809523,
     coverage: { passed: 20, failed: 0, unprovable: 1, notApplicable: 10 },
     eventCounts: {
@@ -72,7 +72,7 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   solar: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: '8eb93eaa7322c40b',
+    certificateHash: '16def5c221918bbb',
     decisionRatio: 0.7894736842105263,
     coverage: { passed: 14, failed: 1, unprovable: 4, notApplicable: 12 },
     eventCounts: {
@@ -85,7 +85,7 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   inverter: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: '45dcd31d034a78a8',
+    certificateHash: '431b8be95bd7662c',
     decisionRatio: 0.7727272727272727,
     coverage: { passed: 15, failed: 2, unprovable: 5, notApplicable: 9 },
     eventCounts: {
@@ -101,7 +101,7 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   acdc: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'a9eea418dd82e7ed',
+    certificateHash: 'e3542b3042a703d5',
     decisionRatio: 0.68,
     coverage: { passed: 13, failed: 4, unprovable: 8, notApplicable: 6 },
     eventCounts: {
@@ -122,7 +122,7 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   complex: {
     verdict: 'INCOMPLETE',
-    certificateHash: '9d19f2ca8438f685',
+    certificateHash: '189435fae5776ced',
     decisionRatio: 0.8846153846153846,
     coverage: { passed: 23, failed: 0, unprovable: 3, notApplicable: 5 },
     eventCounts: {

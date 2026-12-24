@@ -776,6 +776,36 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
     expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { role: 'negative' });
   });
 
+  it('warnt im ComponentInfoInspector bei falsch gepolten Kanten und meldet getrennte Kanten beim Rollenwechsel', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const busbarNode = {
+      id: 'bus-1',
+      type: 'busbar',
+      position: { x: 0, y: 0 },
+      data: { rating: 250, role: 'positive' as const },
+    };
+    const attachedEdges = [
+      { id: 'e-plus', source: 'bat-1', target: 'bus-1', sourceHandle: 'plus', targetHandle: 'plus' },
+      { id: 'e-minus', source: 'bus-1', target: 'con-1', sourceHandle: 'minus', targetHandle: 'minus' },
+    ];
+    render(
+      <ComponentInfoInspector node={busbarNode} onUpdateNodeData={onUpdateNodeData} edges={attachedEdges} />
+    );
+
+    // Bestehende Minus-Kante an Plus-Schiene löst Warnhinweis aus
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /1 angeschlossene Leitung passt nicht zur gewählten Polarität/i
+    );
+
+    // Wechsel auf Minus trennt die Plus-Kante (1 Leitung) und meldet es
+    const select = screen.getByLabelText(/Polarität \/ Rolle/i) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'negative' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { role: 'negative' });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /1 nicht passende Leitung wurde beim Polaritätswechsel getrennt/i
+    );
+  });
+
   it('setzt shorePower.acCurrentA optional und prüft die Obergrenze (1000 A)', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
     render(<ShorePowerInspector node={shorePowerNode({})} onUpdateNodeData={onUpdateNodeData} />);

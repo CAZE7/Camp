@@ -123,7 +123,10 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     domains: ['DC_12V'],
     icon: Gauge,
     node: ShuntNode,
-    handles: dcPassThrough,
+    handles: [
+      { id: 'minus', type: 'target', domain: 'DC_12V' },
+      { id: 'minus', type: 'source', domain: 'DC_12V' },
+    ],
   },
   {
     id: 'busbar',
@@ -136,6 +139,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: Network,
     node: BusbarNode,
     handles: dcPassThrough,
+    defaults: { role: 'positive', rating: 250 },
   },
 
   // ── Strom laden ───────────────────────────────────────────────────────────
@@ -286,7 +290,10 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     domains: ['DC_12V'],
     icon: Shield,
     node: FuseNode,
-    handles: dcPassThrough,
+    handles: [
+      { id: 'plus', type: 'target', domain: 'DC_12V' },
+      { id: 'plus', type: 'source', domain: 'DC_12V' },
+    ],
     defaults: { rating: 100 },
   },
   {

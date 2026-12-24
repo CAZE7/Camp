@@ -76,9 +76,7 @@ export function measurePortCapacity(planName: string): Portfolio[] {
  *   Ein Korridor-Umbau wäre hier eine Layout-Änderung ohne gemessenen
  *   Nutzen; die Liste hält den Fall sichtbar.
  */
-const DOCUMENTED_OVER_CAPACITY: ReadonlyArray<{ plan: string; group: string }> = [
-  { plan: 'camper', group: 'auto-node:busbar:Minus-Schiene|0,-1' },
-];
+const DOCUMENTED_OVER_CAPACITY: ReadonlyArray<{ plan: string; group: string }> = [];
 
 const isDocumented = (entry: Portfolio): boolean =>
   DOCUMENTED_OVER_CAPACITY.some((doc) => doc.plan === entry.plan && doc.group === entry.group);

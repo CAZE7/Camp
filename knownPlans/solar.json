@@ -22,22 +22,6 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 10,
-          "dropWarning": false,
-          "edgeDomain": "Solar",
-          "fuseWarning": false,
-          "length": 5,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-10",
-        "source": "solar-1",
-        "sourceHandle": "minus",
-        "target": "mppt-1",
-        "targetHandle": "minus"
-      },
-      {
-        "data": {
-          "autoWired": true,
           "crossSection": 6,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
@@ -47,7 +31,7 @@
           "length": 2,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-11",
+        "id": "e-auto-10",
         "source": "mppt-1",
         "sourceHandle": "plus",
         "target": "auto:0:plus-schiene",
@@ -63,7 +47,7 @@
           "length": 2,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-12",
+        "id": "e-auto-11",
         "source": "mppt-1",
         "sourceHandle": "minus",
         "target": "auto:1:minus-schiene",
@@ -138,22 +122,6 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 1.5,
-          "dropWarning": false,
-          "edgeDomain": "DC_12V",
-          "fuseWarning": false,
-          "length": 1,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-6",
-        "source": "auto:1:minus-schiene",
-        "sourceHandle": "minus",
-        "target": "auto:2:12v-sicherungskasten",
-        "targetHandle": "minus"
-      },
-      {
-        "data": {
-          "autoWired": true,
           "crossSection": 2.5,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
@@ -163,7 +131,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-7",
+        "id": "e-auto-6",
         "source": "auto:2:12v-sicherungskasten",
         "sourceHandle": "plus",
         "target": "cons-fridge",
@@ -179,7 +147,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-8",
+        "id": "e-auto-7",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "cons-fridge",
@@ -197,11 +165,27 @@
           "length": 5,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-9",
+        "id": "e-auto-8",
         "source": "solar-1",
         "sourceHandle": "plus",
         "target": "mppt-1",
         "targetHandle": "plus"
+      },
+      {
+        "data": {
+          "autoWired": true,
+          "crossSection": 10,
+          "dropWarning": false,
+          "edgeDomain": "Solar",
+          "fuseWarning": false,
+          "length": 5,
+          "lengthIsAssumption": true
+        },
+        "id": "e-auto-9",
+        "source": "solar-1",
+        "sourceHandle": "minus",
+        "target": "mppt-1",
+        "targetHandle": "minus"
       }
     ],
     "nodes": [
@@ -329,16 +313,15 @@
     },
     "edgeCurrents": {
       "e-auto-1": 16.45,
-      "e-auto-10": 0,
+      "e-auto-10": 16.45,
       "e-auto-11": 16.45,
-      "e-auto-12": 16.45,
       "e-auto-2": 16.45,
       "e-auto-3": 16.45,
       "e-auto-4": 16.45,
       "e-auto-5": 5,
-      "e-auto-6": 0,
+      "e-auto-6": 5,
       "e-auto-7": 5,
-      "e-auto-8": 5,
+      "e-auto-8": 0,
       "e-auto-9": 0
     },
     "systemVoltage": 12.8
@@ -424,22 +407,6 @@
       ]
     },
     "e-auto-10": {
-      "bends": 0,
-      "crossings": 0,
-      "length": 108,
-      "usedSearch": "catalog",
-      "waypoints": [
-        {
-          "x": 272,
-          "y": 144
-        },
-        {
-          "x": 380,
-          "y": 144
-        }
-      ]
-    },
-    "e-auto-11": {
       "bends": 2,
       "crossings": 1,
       "length": 488,
@@ -463,7 +430,7 @@
         }
       ]
     },
-    "e-auto-12": {
+    "e-auto-11": {
       "bends": 8,
       "crossings": 1,
       "length": 832,
@@ -592,22 +559,6 @@
       ]
     },
     "e-auto-6": {
-      "bends": 0,
-      "crossings": 0,
-      "length": 72,
-      "usedSearch": "astar",
-      "waypoints": [
-        {
-          "x": 710.4,
-          "y": 768
-        },
-        {
-          "x": 710.4,
-          "y": 696
-        }
-      ]
-    },
-    "e-auto-7": {
       "bends": 2,
       "crossings": 0,
       "length": 260,
@@ -631,7 +582,7 @@
         }
       ]
     },
-    "e-auto-8": {
+    "e-auto-7": {
       "bends": 2,
       "crossings": 0,
       "length": 452,
@@ -655,7 +606,7 @@
         }
       ]
     },
-    "e-auto-9": {
+    "e-auto-8": {
       "bends": 0,
       "crossings": 0,
       "length": 108,
@@ -668,6 +619,22 @@
         {
           "x": 380,
           "y": 96
+        }
+      ]
+    },
+    "e-auto-9": {
+      "bends": 0,
+      "crossings": 0,
+      "length": 108,
+      "usedSearch": "catalog",
+      "waypoints": [
+        {
+          "x": 272,
+          "y": 144
+        },
+        {
+          "x": 380,
+          "y": 144
         }
       ]
     }

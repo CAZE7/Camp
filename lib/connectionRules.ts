@@ -42,6 +42,7 @@
 import type { Edge, PlannerConnection } from './domain/graph';
 import { getHandleDomain } from './electrical';
 import {
+  allowedPoleForNode,
   busbarRoleOf,
   handlePolarity,
   isConnectableNodeType,
@@ -201,6 +202,19 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
       const targetRole = busbarRoleOf(targetNode.data);
       if (sourceRole !== 'unknown' && targetRole !== 'unknown' && sourceRole !== targetRole) {
         return { allowed: false, reason: 'busbar-short-circuit' };
+      }
+    }
+
+    // ── 5b. Einpolige DC-Bauteile (typisierte Sammelschiene, Shunt, Sicherung,
+    // Masse, Hauptschalter) akzeptieren ausschließlich ihren vorgesehenen Pol.
+    if (!isAcCircuit) {
+      const sourceAllowedPole = allowedPoleForNode(sourceNode.type, sourceNode.data);
+      if (sourceAllowedPole !== null && sourcePolarity !== sourceAllowedPole) {
+        return { allowed: false, reason: 'polarity-mismatch' };
+      }
+      const targetAllowedPole = allowedPoleForNode(targetNode.type, targetNode.data);
+      if (targetAllowedPole !== null && targetPolarity !== targetAllowedPole) {
+        return { allowed: false, reason: 'polarity-mismatch' };
       }
     }
   }

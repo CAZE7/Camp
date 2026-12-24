@@ -80,7 +80,7 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          top: '30%',
+          top: '50%',
         }}
       >
         <div
@@ -89,33 +89,6 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
             height: '8px',
             borderRadius: '50%',
             background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="minus"
-        isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
             pointerEvents: 'none',
           }}
         />
@@ -134,7 +107,7 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          top: '30%',
+          top: '50%',
         }}
       >
         <div
@@ -143,33 +116,6 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
             height: '8px',
             borderRadius: '50%',
             background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="minus"
-        isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
             pointerEvents: 'none',
           }}
         />
