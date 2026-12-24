@@ -2,10 +2,11 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  /* Marken-Typo (D-2): direkte Font-Stacks ohne zirkuläre :root-var()-Ketten */
-  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Outfit Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  /* Marken-Typo (D-2): direkte Font-Stacks über next/font/local-Variablen */
+  --font-sans: var(--font-inter-greek), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display:
+    var(--font-outfit), var(--font-inter-greek), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, monospace;
 
   /* Marken-Type-Scale (D-2): 12 / 13 / 14 / 16 / 20 / 24 / 32 px */
   --text-xs: 0.75rem;
@@ -180,9 +181,9 @@
   animation: ui-fade-out 100ms var(--ease-out) both;
 }
 
-/* Outfit (lokal über @fontsource-variable/outfit gebündelt) */
+/* Outfit (lokal über next/font/local gebündelt) */
 .font-outfit {
-  font-family: 'Outfit Variable', 'Outfit', ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-display);
 }
 
 @layer base {
@@ -206,9 +207,10 @@
     /* Marken-Typo (D-2): Inter für die gesamte UI, Outfit ausschließlich für
        Display-Headlines, IBM Plex Mono für Werte/Maße. Die Type-Scale
        12/13/14/16/20/24/32 liegt oben in @theme inline (--text-*). */
-    --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-    --font-display: 'Outfit Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-    --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --font-sans: var(--font-inter-greek), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    --font-display:
+      var(--font-outfit), var(--font-inter-greek), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    --font-mono: var(--font-ibm-plex-mono), ui-monospace, monospace;
     --font-heading: var(--font-display);
 
     /* 1 · Surface-Skala — kühle, neutrale CAD-Flächen (Designkonzept 2026-12) */
