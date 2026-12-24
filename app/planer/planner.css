@@ -4911,6 +4911,14 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   font-variant-numeric: tabular-nums;
 }
 
+/* Wenn der Energiebilanz-Drawer aufgeklappt ist, dürfen der geschlossene
+   Hilfe-FAB und der rechte Inspector-Griff den Drawer nicht überdecken. */
+.planner-shell:has([aria-label='Energiebilanz']) .planner-expert-panel--closed,
+.planner-shell:has([aria-label='Energiebilanz']) .planner-inspector-toggle {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* „Hilfe & Fachwissen“: Der FAB war der einzige Knopf mit farbiger Fläche und
    Schatten auf dem Blatt — er las sich wie ein Werbebanner über dem Plan.
    Jetzt eine Werkzeugmarke in derselben Sprache wie die übrigen Überlagerungen;

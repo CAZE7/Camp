@@ -132,3 +132,83 @@ describe('FloatingMetricsCard · Autonomie ohne Verbrauch (B-02)', () => {
     expect(screen.queryByText('Unendlich')).not.toBeInTheDocument();
   });
 });
+
+describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
+  const fullPlanNodes = [
+    { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { capacity: 100, chemistry: 'LiFePO4' } },
+    { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200, voltage: 20, amps: 10 } },
+    { id: 'mppt', type: 'mpptController', position: { x: 0, y: 0 }, data: { amps: 20, efficiency: 98 } },
+    { id: 'b2b', type: 'dcdcCharger', position: { x: 0, y: 0 }, data: { amps: 30 } },
+    { id: 'ac', type: 'acBatteryCharger', position: { x: 0, y: 0 }, data: { amps: 20 } },
+    {
+      id: 'c1',
+      type: 'consumer',
+      position: { x: 0, y: 0 },
+      data: { label: 'Kühlbox', watts: 45, hours: 10 },
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPlannerStore.mockReturnValue({
+      nodes: fullPlanNodes,
+      edges: [],
+      season: 'summer',
+      viewMode: 'electric',
+    });
+    mockAppStore.mockReturnValue({
+      calculatedSolarWatts: 0,
+    });
+    // Fallback in FloatingMetricsCard nutzt calculateEnergyBalance direkt mit den aktuellen Szenario-Controls
+    mockDashboardMetrics.mockReturnValue({
+      autarkyStr: '2 Tage / 13 Stunden',
+      dailyConsumptionAh: 35.15,
+      chargingTimeStr: '4,2 Stunden',
+      solarNodesCount: 1,
+      totalSolarVoltage: 20,
+      totalSolarAmps: 10,
+      hasDirectBatteryToConsumer: false,
+      systemVoltage: 12.8,
+    });
+  });
+
+  it('zeigt im Sommer-Preset Selbsttragend + 100% SoC und markiert im Winter-Flachdach-Preset den ersten DoD-Tag', () => {
+    render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Aktueller Status/ }));
+
+    expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+    expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
+    expect(screen.getByTestId('eb-assumptions')).toHaveTextContent('4,20 kWh/kWp/Tag');
+    expect(screen.getByTestId('eb-assumptions')).toHaveTextContent('Derating 1,15');
+
+    // Wechsel auf Winter Flachdach (15 %) → Defizit & DoD-Grenze markiert
+    fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
+    expect(screen.getByTestId('eb-dod-breach-note')).toHaveTextContent(
+      /DoD-Grenze \(10 % SoC\) erreicht an Tag/
+    );
+
+    // Fahrzeit-Slider + Landstrom-Toggle erhöhen die Tagesladung sofort
+    fireEvent.change(screen.getByLabelText('Fahrzeit (Ladebooster)'), { target: { value: '2' } });
+    expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
+  });
+
+  it('unterstützt manuellen kWh/kWp/Tag-Ertrag und Landstrom-Toggle', () => {
+    render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Aktueller Status/ }));
+
+    // Manuellen Ertrag aktivieren
+    fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));
+    const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
+    fireEvent.change(manualInput, { target: { value: '0.5' } });
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,50 kWh/kWp/Tag');
+
+    // Landstrom aktivieren und auf 4 h/Tag setzen → wieder selbsttragend
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom aktivieren' });
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(shoreSwitch);
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+    fireEvent.change(screen.getByLabelText('Landstrom'), { target: { value: '4' } });
+    expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
+  });
+});

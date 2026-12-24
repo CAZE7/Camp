@@ -147,6 +147,19 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       hours: 30,
     });
     expect(consumer.removedFields.sort()).toEqual(['hours', 'watts']);
+
+    const dcdc = sanitizeNodeDataBySchema('dcdcCharger', {
+      amps: 30,
+      hours: 1.5,
+    });
+    expect(dcdc.removedFields).toEqual([]);
+    expect(dcdc.data.hours).toBe(1.5);
+
+    const acBad = sanitizeNodeDataBySchema('acBatteryCharger', {
+      amps: 20,
+      hours: 30,
+    });
+    expect(acBad.removedFields).toEqual(['hours']);
   });
 
   it('N9: kennt sämtliche registrierten Bauteiltypen (Elektrik, Dach, Wasser)', () => {

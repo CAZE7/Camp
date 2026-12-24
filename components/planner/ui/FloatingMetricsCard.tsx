@@ -5,9 +5,27 @@ import { useDashboardMetrics } from '../hooks/useDashboardMetrics';
 import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown } from 'lucide-react';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
+import {
+  calculateEnergyBalance,
+  defaultPresetForSeason,
+  SOLAR_YIELD_PRESETS,
+  type EnergyBalanceResult,
+  type SolarYieldPresetId,
+} from '../../../lib/energyBalance';
+
+function formatDe(value: number, decimals = 1): string {
+  return value.toFixed(decimals).replace('.', ',');
+}
 
 export function FloatingMetricsCard() {
   const [expanded, setExpanded] = useState(false);
+  const [selectedPresetId, setSelectedPresetId] = useState<SolarYieldPresetId | null>(null);
+  const [manualYieldOpen, setManualYieldOpen] = useState(false);
+  const [manualYieldInput, setManualYieldInput] = useState('');
+  const [drivingHoursOverride, setDrivingHoursOverride] = useState<number | undefined>(undefined);
+  const [shoreEnabled, setShoreEnabled] = useState(false);
+  const [shoreHoursOverride, setShoreHoursOverride] = useState<number>(2);
+
   const { nodes, edges, season, viewMode } = usePlannerStore(
     useShallow((state) => ({
       nodes: state.nodes,
@@ -17,12 +35,68 @@ export function FloatingMetricsCard() {
     }))
   );
   const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts);
-  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts);
+
+  const activePresetId: SolarYieldPresetId = selectedPresetId ?? defaultPresetForSeason(season);
+  const parsedManualYield =
+    manualYieldOpen && manualYieldInput.trim() !== ''
+      ? Number(manualYieldInput.replace(',', '.'))
+      : undefined;
+  const manualYieldKwhPerKwpDay =
+    parsedManualYield !== undefined && Number.isFinite(parsedManualYield) && parsedManualYield >= 0
+      ? parsedManualYield
+      : undefined;
+
+  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts, {
+    solarPresetId: activePresetId,
+    manualYieldKwhPerKwpDay,
+    drivingHoursOverride,
+    shoreChargingEnabled: shoreEnabled,
+    shoreHoursOverride: shoreEnabled ? shoreHoursOverride : 0,
+  });
 
   if (viewMode !== 'electric' || nodes.length === 0) return null;
 
+  // Fallback für Unit-Tests, die useDashboardMetrics ohne energyBalance mocken.
+  const balance: EnergyBalanceResult =
+    metrics.energyBalance ??
+    calculateEnergyBalance({
+      nodes,
+      edges,
+      systemVoltage: metrics.systemVoltage ?? 12.8,
+      calculatedSolarWatts,
+      scenario: {
+        solarPresetId: activePresetId,
+        manualYieldKwhPerKwpDay,
+        drivingHoursOverride,
+        shoreChargingEnabled: shoreEnabled,
+        shoreHoursOverride: shoreEnabled ? shoreHoursOverride : 0,
+      },
+    });
+
+  const displayedConsumptionAh =
+    metrics.energyBalance !== undefined
+      ? balance.consumption.totalAh
+      : balance.consumption.totalAh > 0
+        ? balance.consumption.totalAh
+        : (metrics.dailyConsumptionAh ?? 0);
+  const displayedConsumptionWh =
+    metrics.energyBalance !== undefined
+      ? balance.consumption.totalWh
+      : displayedConsumptionAh * balance.assumptions.systemVoltage;
+
+  const isConsumptionZero =
+    metrics.autarkyStr === AUTARKY_NOT_CALCULATED ||
+    (metrics.dailyConsumptionAh ?? 0) <= 0 ||
+    (displayedConsumptionAh <= 0 && balance.status === 'no_consumption');
+
+  const displayDrivingHours = drivingHoursOverride ?? balance.assumptions.drivingHours;
+  const displayShoreHours = shoreEnabled ? shoreHoursOverride : 0;
+
   const seasonLabel = season === 'summer' ? 'Sommer' : 'Winter';
   const countLabel = nodes.length === 1 ? '1 Bauteil' : `${nodes.length} Bauteile`;
+
+  const barMaxHeightPx = 34;
+  const dodLineBottomPx = Math.round(16 + (balance.assumptions.dodFloorPercent / 100) * barMaxHeightPx);
 
   return (
     <aside
@@ -53,60 +127,380 @@ export function FloatingMetricsCard() {
         />
       </button>
 
-      {/* UX-Reset 2026-09: Kennzahlen sind tertiär. Eingeklappt bleibt nur
-          die schmale Status-Pille im oberen Streifen — der Plan hat die Fläche,
-          nicht die Karte. Aufgeklappt öffnet sich die Karte direkt darunter. */}
+      {/* UX-Reset 2026-09: Eingeklappt bleibt nur die schmale Status-Pille im
+          oberen Streifen — der Plan hat die Fläche. Aufgeklappt öffnet sich
+          der deckende Energiebilanz-Drawer direkt darunter. */}
       {expanded && (
-        <div className="absolute top-full right-0 z-popover mt-2 w-80 rounded border border-[var(--de-rule-strong)] bg-surface-panel p-4 shadow-[var(--cad-shadow-overlay)]">
-          <div className="mb-2 flex items-baseline justify-between gap-2 border-b border-rule/60 pb-2">
-            <span className="text-xs font-bold tracking-wider text-ink-soft uppercase">Aktueller Status</span>
-            <span className="text-muted-ink text-xs">
-              {season === 'summer' ? 'Sommerannahme' : 'Winterannahme'}
-            </span>
+        <section
+          aria-label="Energiebilanz"
+          className="absolute top-full right-0 z-popover mt-1.5 flex max-h-[calc(100vh-18rem)] w-[356px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-[var(--de-rule-strong)] bg-surface-panel p-3 shadow-[var(--cad-shadow-overlay)]"
+        >
+          {/* 1. Header & Saison-/Region-Preset-Auswahl */}
+          <div>
+            <div className="mb-1.5 flex items-baseline justify-between gap-2">
+              <h2 className="text-sm font-semibold text-ink">Energiebilanz</h2>
+              <span className="font-mono text-xs text-ink-soft tabular-nums">
+                {formatDe(balance.assumptions.systemVoltage, 1)} V System
+              </span>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Solarertrag-Preset"
+              className="grid grid-cols-2 gap-1 rounded border border-rule/60 bg-accent/60 p-0.5"
+            >
+              {SOLAR_YIELD_PRESETS.map((preset) => {
+                const isActive = !balance.assumptions.isManualYield && activePresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      setSelectedPresetId(preset.id);
+                      setManualYieldOpen(false);
+                    }}
+                    className={`!min-h-0 rounded px-2 py-1 text-xs leading-tight font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                      isActive
+                        ? 'bg-oxide font-semibold text-on-signal'
+                        : 'text-ink-soft hover:bg-surface-hover hover:text-ink'
+                    }`}
+                  >
+                    {preset.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <span
+                className="min-w-0 truncate font-mono text-[11px] text-ink-soft tabular-nums"
+                data-testid="eb-yield-caption"
+              >
+                {formatDe(balance.assumptions.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag ·{' '}
+                {balance.assumptions.presetCaption}
+              </span>
+              <button
+                type="button"
+                aria-pressed={manualYieldOpen}
+                onClick={() => setManualYieldOpen((open) => !open)}
+                className="!min-h-0 shrink-0 px-1 py-0.5 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                {manualYieldOpen ? 'Preset' : 'Manuell'}
+              </button>
+            </div>
+
+            {manualYieldOpen && (
+              <div className="mt-1.5 flex items-center justify-between gap-2 rounded border border-rule/60 bg-accent/50 px-2 py-1">
+                <label htmlFor="eb-manual-yield" className="text-xs text-ink-soft">
+                  Ertrag (kWh/kWp/Tag)
+                </label>
+                <input
+                  id="eb-manual-yield"
+                  type="number"
+                  min="0"
+                  max="10"
+                  step="0.1"
+                  value={manualYieldInput}
+                  placeholder={formatDe(balance.assumptions.yieldKwhPerKwpDay, 1)}
+                  onChange={(event) => setManualYieldInput(event.target.value)}
+                  className="w-20 rounded border border-control-border bg-surface-panel px-2 py-0.5 text-right font-mono text-xs text-ink tabular-nums focus:ring-2 focus:ring-ring focus:outline-none"
+                />
+              </div>
+            )}
           </div>
-          <dl className="space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-sm font-medium text-ink-soft">Autarkie</dt>
-              <dd className="rounded-full bg-moss/10 px-2 py-1 text-sm font-bold text-moss">
-                {(metrics.autarkyStr ?? '').replace('.', ',')}
-                {metrics.autarkyStr === AUTARKY_NOT_CALCULATED && (
-                  <span className="text-muted-ink block text-xs font-normal">
-                    Bei Verbrauchern die Nutzung in h/Tag eintragen.
+
+          {/* 2. Inline-Steuerung: Fahrzeit (Ladebooster) & Landstrom */}
+          <div className="flex flex-col gap-1.5 border-t border-rule/60 pt-2">
+            <div className="flex flex-col gap-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="eb-driving-hours" className="text-xs font-medium text-ink">
+                  Fahrzeit (Ladebooster)
+                </label>
+                <span className="font-mono text-xs font-semibold text-ink tabular-nums">
+                  {formatDe(displayDrivingHours, 1)} h/Tag
+                </span>
+              </div>
+              <input
+                id="eb-driving-hours"
+                type="range"
+                min="0"
+                max="6"
+                step="0.5"
+                value={displayDrivingHours}
+                onChange={(event) => setDrivingHoursOverride(Number(event.target.value))}
+                className="h-1.5 w-full cursor-pointer accent-[var(--oxide)]"
+              />
+              {!balance.assumptions.hasB2bCharger && displayDrivingHours > 0 && (
+                <span className="text-muted-ink text-[11px]">Kein Ladebooster (B2B) im Plan</span>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="eb-shore-hours" className="text-xs font-medium text-ink">
+                    Landstrom
+                  </label>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={shoreEnabled}
+                    aria-label="Landstrom aktivieren"
+                    onClick={() => setShoreEnabled((value) => !value)}
+                    className={`!min-h-0 rounded border px-1.5 py-0.5 text-[11px] leading-none font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                      shoreEnabled
+                        ? 'border-oxide bg-oxide text-on-signal'
+                        : 'border-rule bg-accent/60 text-ink-soft hover:text-ink'
+                    }`}
+                  >
+                    {shoreEnabled ? 'Aktiv' : 'Aus'}
+                  </button>
+                </div>
+                <span className="font-mono text-xs font-semibold text-ink tabular-nums">
+                  {formatDe(displayShoreHours, 0)} h/Tag
+                </span>
+              </div>
+              <input
+                id="eb-shore-hours"
+                type="range"
+                min="0"
+                max="12"
+                step="1"
+                disabled={!shoreEnabled}
+                value={displayShoreHours}
+                onChange={(event) => setShoreHoursOverride(Number(event.target.value))}
+                className="h-1.5 w-full cursor-pointer accent-[var(--oxide)] disabled:cursor-not-allowed disabled:opacity-40"
+              />
+              {shoreEnabled && !balance.assumptions.hasShoreCharger && displayShoreHours > 0 && (
+                <span className="text-muted-ink text-[11px]">Kein AC-Ladegerät im Plan</span>
+              )}
+            </div>
+          </div>
+
+          {/* 3. Zweispaltiger Vergleich: Tagesverbrauch vs. Tagesladung */}
+          <div className="grid grid-cols-2 gap-2 border-t border-rule/60 pt-2">
+            <div className="rounded border border-rule/50 bg-accent/50 p-2">
+              <div className="text-[10px] font-semibold tracking-wider text-ink-soft uppercase">
+                Tagesverbrauch
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
+                {formatDe(displayedConsumptionAh, 1)} Ah
+              </div>
+              <div className="mb-1.5 font-mono text-[11px] text-ink-soft tabular-nums">
+                ({Math.round(displayedConsumptionWh)} Wh)
+              </div>
+              <div className="flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-[11px] text-ink-soft">
+                <div className="flex justify-between gap-1">
+                  <span>12V Verbraucher</span>
+                  <span className="font-mono text-ink tabular-nums">
+                    {formatDe(balance.consumption.dcConsumersAh, 1)}
                   </span>
+                </div>
+                <div className="flex justify-between gap-1">
+                  <span>230V WR</span>
+                  <span className="font-mono text-ink tabular-nums">
+                    {formatDe(balance.consumption.acConsumersAh, 1)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-1">
+                  <span>Leerlauf</span>
+                  <span className="font-mono text-ink tabular-nums">
+                    {formatDe(balance.consumption.inverterIdleAh, 1)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded border border-rule/50 bg-accent/50 p-2">
+              <div className="text-[10px] font-semibold tracking-wider text-ink-soft uppercase">
+                Tagesladung
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
+                {formatDe(balance.recharge.totalAh, 1)} Ah
+              </div>
+              <div className="mb-1.5 font-mono text-[11px] text-ink-soft tabular-nums">
+                ({Math.round(balance.recharge.totalWh)} Wh)
+              </div>
+              <div className="flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-[11px] text-ink-soft">
+                <div className="flex justify-between gap-1">
+                  <span>Solar</span>
+                  <span className="font-mono text-ink tabular-nums">
+                    {formatDe(balance.recharge.solarAh, 1)} Ah
+                  </span>
+                </div>
+                <div className="flex justify-between gap-1">
+                  <span>Fahrt B2B</span>
+                  <span className="font-mono text-ink tabular-nums">
+                    {formatDe(balance.recharge.b2bDrivingAh, 1)} Ah
+                  </span>
+                </div>
+                {(balance.recharge.shoreAcAh > 0 || balance.assumptions.hasShoreCharger) && (
+                  <div className="flex justify-between gap-1">
+                    <span>Landstrom</span>
+                    <span className="font-mono text-ink tabular-nums">
+                      {formatDe(balance.recharge.shoreAcAh, 1)} Ah
+                    </span>
+                  </div>
                 )}
+              </div>
+            </div>
+          </div>
+
+          {/* 4. Netto-Bilanz & Autarkie-Status */}
+          {isConsumptionZero ? (
+            <div
+              data-testid="eb-net-row"
+              className="rounded border border-rule/60 bg-accent/60 px-2.5 py-1.5 text-xs text-ink"
+            >
+              <div className="font-semibold text-ink">{AUTARKY_NOT_CALCULATED}</div>
+              <p className="text-muted-ink mt-0.5">Bei Verbrauchern die Nutzung in h/Tag eintragen.</p>
+            </div>
+          ) : balance.status === 'self_sustaining' ? (
+            <div
+              data-testid="eb-net-row"
+              className="flex items-center justify-between gap-2 rounded border border-moss/40 bg-moss/10 px-2.5 py-1.5"
+            >
+              <div>
+                <div className="text-[10px] font-semibold tracking-wider text-ink-soft uppercase">
+                  Netto-Bilanz
+                </div>
+                <div className="font-mono text-sm font-semibold text-moss tabular-nums">
+                  +{formatDe(balance.netBalanceAh, 1)} Ah / Tag
+                </div>
+              </div>
+              <span className="rounded bg-moss/15 px-2 py-0.5 text-xs font-semibold text-moss">
+                Autarkie: Selbsttragend
+              </span>
+            </div>
+          ) : (
+            <div
+              data-testid="eb-net-row"
+              className="flex items-center justify-between gap-2 rounded border border-signal/40 bg-signal/10 px-2.5 py-1.5"
+            >
+              <div>
+                <div className="text-[10px] font-semibold tracking-wider text-ink-soft uppercase">
+                  Netto-Bilanz
+                </div>
+                <div className="font-mono text-sm font-semibold text-signal tabular-nums">
+                  −{formatDe(Math.abs(balance.netBalanceAh), 1)} Ah / Tag
+                </div>
+              </div>
+              <span className="rounded bg-signal/15 px-2 py-0.5 font-mono text-xs font-semibold text-signal tabular-nums">
+                Autarkie: {formatDe(balance.netAutonomyDays ?? 0, 1)} Tage
+              </span>
+            </div>
+          )}
+
+          {/* 5. 5-Tage-Verlauf (Batterie-SoC) */}
+          <div className="border-t border-rule/60 pt-2">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink">5-Tage-Verlauf (Batterie-SoC)</span>
+              <span className="font-mono text-[11px] text-ink-soft tabular-nums">
+                {balance.batterySummary} ·{' '}
+                <span className="text-signal">DoD {balance.assumptions.dodFloorPercent} %</span>
+              </span>
+            </div>
+
+            <div
+              data-testid="eb-five-day-soc"
+              className="relative flex h-20 items-end justify-between gap-2 rounded border border-rule/50 bg-accent/50 px-2.5 pt-3 pb-1.5"
+            >
+              <div
+                style={{ bottom: `${dodLineBottomPx}px` }}
+                aria-hidden="true"
+                className="pointer-events-none absolute right-0 left-0 border-t border-dashed border-signal/70"
+              />
+
+              {balance.fiveDaySoc.map((point) => {
+                const barHeightPx = Math.max(
+                  3,
+                  Math.round((point.endOfDaySocPercent / 100) * barMaxHeightPx)
+                );
+                const isBreach = point.belowDodFloor;
+                return (
+                  <div
+                    key={point.day}
+                    data-day={point.day}
+                    data-dod-breach={point.isFirstDodBreach ? 'first' : isBreach ? 'below' : 'ok'}
+                    className="z-10 flex h-full flex-1 flex-col items-center justify-end gap-0.5"
+                  >
+                    <span
+                      className={`font-mono text-[10px] font-medium tabular-nums ${
+                        isBreach ? 'text-signal' : 'text-moss'
+                      }`}
+                    >
+                      {Math.round(point.endOfDaySocPercent)}%
+                    </span>
+                    <div
+                      style={{ height: `${barHeightPx}px` }}
+                      className={`w-full rounded-t ${
+                        point.isFirstDodBreach
+                          ? 'bg-signal ring-1 ring-signal ring-offset-1 ring-offset-surface-panel'
+                          : isBreach
+                            ? 'bg-signal/75'
+                            : 'bg-moss'
+                      }`}
+                    />
+                    <span
+                      className={`text-[10px] ${
+                        point.isFirstDodBreach ? 'font-semibold text-signal' : 'text-ink-soft'
+                      }`}
+                    >
+                      Tag {point.day}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {balance.firstDodBreachDay !== null && (
+              <p className="mt-1 text-[11px] font-medium text-signal" data-testid="eb-dod-breach-note">
+                DoD-Grenze ({balance.assumptions.dodFloorPercent} % SoC) erreicht an Tag{' '}
+                {balance.firstDodBreachDay}.
+              </p>
+            )}
+          </div>
+
+          {/* 6. Referenz-Kennzahlen & Aktive Modellannahmen (Regel M) */}
+          <dl className="space-y-0.5 border-t border-rule/60 pt-1.5 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-ink-soft">Autarkie</dt>
+              <dd className="font-mono font-semibold text-ink tabular-nums">
+                {(metrics.autarkyStr ?? '').replace('.', ',')}
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-sm font-medium text-ink-soft">Tagesverbrauch</dt>
-              <dd className="text-right text-sm font-bold text-ink">
-                ≈ {(metrics.dailyConsumptionAh ?? 0).toFixed(1).replace('.', ',')} Ah
-                <span className="text-muted-ink block text-xs font-normal">geschätzt</span>
-              </dd>
-            </div>
-            <div className="border-t border-rule/50 pt-2" />
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-sm text-ink-soft">Ladezeit 0–100 %</dt>
-              <dd className="text-right text-sm font-bold text-oxide">
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-ink-soft">Ladezeit 0–100 %</dt>
+              <dd className="font-mono font-semibold text-oxide tabular-nums">
                 {(metrics.chargingTimeStr ?? '').replace('.', ',')}
               </dd>
             </div>
             {(calculatedSolarWatts > 0 || metrics.solarNodesCount > 0) && (
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-sm text-ink-soft">Solarleistung</dt>
-                <dd className="text-right text-sm font-bold text-warn-warning">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-ink-soft">Solarleistung</dt>
+                <dd className="font-mono font-semibold text-warn-warning tabular-nums">
                   {metrics.solarNodesCount > 0
                     ? `${String(metrics.totalSolarVoltage ?? 0).replace('.', ',')} V / ${(metrics.totalSolarAmps ?? 0).toFixed(1).replace('.', ',')} A`
                     : `${calculatedSolarWatts} W`}
                 </dd>
               </div>
             )}
-            <p className="rounded-lg bg-accent p-2 text-xs text-foreground">
-              {season === 'winter'
-                ? 'Winter: reduzierter Solarertrag und höherer Heizbedarf werden berücksichtigt.'
-                : 'Sommer: regulärer Solarertrag und Heizbedarf werden angenommen.'}
-            </p>
           </dl>
-        </div>
+
+          <p
+            data-testid="eb-assumptions"
+            className="text-muted-ink rounded bg-accent/60 p-1.5 font-mono text-[10px] leading-snug"
+          >
+            Annahmen: {formatDe(balance.assumptions.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag · Fahrt{' '}
+            {formatDe(balance.assumptions.drivingHours, 1)} h/Tag · Landstrom{' '}
+            {formatDe(balance.assumptions.shoreHours, 0)} h/Tag · DoD-Grenze{' '}
+            {balance.assumptions.dodFloorPercent} % SoC ({balance.assumptions.dodLimitPercent} % nutzbar) ·
+            Derating {formatDe(balance.assumptions.chargeDeratingFactor, 2)} · MPPT{' '}
+            {Math.round(balance.assumptions.mpptEfficiency * 100)} % · WR{' '}
+            {Math.round(balance.assumptions.inverterEfficiency * 100)} %
+          </p>
+        </section>
       )}
     </aside>
   );

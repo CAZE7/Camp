@@ -26,13 +26,23 @@ import {
 } from '../../../lib/peukert'; // DOM-002-Nachpflege
 import { solarArrayTopologyOf } from '../../../lib/solar';
 
+import {
+  calculateEnergyBalance,
+  defaultPresetForSeason,
+  type EnergyBalanceResult,
+  type EnergyBalanceScenario,
+} from '@/lib/energyBalance';
+
 /** Ohne eingetragenen Verbrauch gibt es keine Autonomiezeit — weder 0 noch „unendlich“. */
+
+export type DashboardMetricsBalanceScenario = Partial<EnergyBalanceScenario>;
 
 export function useDashboardMetrics(
   nodes: Node[],
   edges: Edge[],
   season: 'summer' | 'winter',
-  calculatedSolarWatts: number
+  calculatedSolarWatts: number,
+  balanceScenario?: DashboardMetricsBalanceScenario
 ) {
   const [debouncedNodes, setDebouncedNodes] = useState(nodes);
   const [debouncedEdges, setDebouncedEdges] = useState(edges);
@@ -87,6 +97,12 @@ export function useDashboardMetrics(
     }
   }, [nodes, edges, debouncedNodes, debouncedEdges]);
 
+  const solarPresetId = balanceScenario?.solarPresetId ?? defaultPresetForSeason(season);
+  const manualYieldKwhPerKwpDay = balanceScenario?.manualYieldKwhPerKwpDay;
+  const drivingHoursOverride = balanceScenario?.drivingHoursOverride;
+  const shoreChargingEnabled = balanceScenario?.shoreChargingEnabled;
+  const shoreHoursOverride = balanceScenario?.shoreHoursOverride;
+
   return useMemo(() => {
     const sysVoltage = getSystemVoltage(debouncedNodes);
 
@@ -131,6 +147,20 @@ export function useDashboardMetrics(
 
     const hasDirectBatteryToConsumer = checkDirectBatteryConnection(debouncedEdges, categories.nodeTypeMap);
 
+    const energyBalance: EnergyBalanceResult = calculateEnergyBalance({
+      nodes: debouncedNodes,
+      edges: debouncedEdges,
+      systemVoltage: sysVoltage,
+      calculatedSolarWatts,
+      scenario: {
+        solarPresetId,
+        manualYieldKwhPerKwpDay,
+        drivingHoursOverride,
+        shoreChargingEnabled,
+        shoreHoursOverride,
+      },
+    });
+
     return {
       dailyConsumptionAh,
       autarkyStr,
@@ -139,8 +169,20 @@ export function useDashboardMetrics(
       totalSolarAmps,
       hasDirectBatteryToConsumer,
       solarNodesCount: categories.solarNodes.length,
+      systemVoltage: sysVoltage,
+      energyBalance,
     };
-  }, [debouncedNodes, debouncedEdges, season, calculatedSolarWatts]);
+  }, [
+    debouncedNodes,
+    debouncedEdges,
+    season,
+    calculatedSolarWatts,
+    solarPresetId,
+    manualYieldKwhPerKwpDay,
+    drivingHoursOverride,
+    shoreChargingEnabled,
+    shoreHoursOverride,
+  ]);
 }
 
 // --- Helper Functions ---
