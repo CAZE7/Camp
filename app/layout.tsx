@@ -11,7 +11,7 @@ import type { Metadata, Viewport } from 'next';
 
 import { Analytics } from '@/components/analytics/Analytics';
 import { SystemThemeSync } from '@/components/theme/SystemThemeSync';
-import { SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/lib/site';
+import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/lib/site';
 
 /**
  * Kopfdaten der gesamten Auslieferung.
@@ -116,6 +116,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteDescriptionJsonLd() }} />
+        <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms.txt`} title="LLMs Index" />
         {/* Vorladen der lateinischen Schnitte der selbst gehosteten Schriften
             (Inter, Outfit, IBM Plex Mono): ohne Preload beginnt ihr Download
             erst nach dem CSS-Parsen, was beim Austausch der Ersatzschrift CLS

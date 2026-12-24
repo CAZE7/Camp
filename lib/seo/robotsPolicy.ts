@@ -8,8 +8,8 @@
  * solche Adressen indexiert.
  *
  * Blockiert wird nur diese Nutzlast. Nicht blockiert: HTML-Seiten, `/llms.txt`,
- * `/robots.txt`, die IndexNow-Schlüsseldatei, `sitemap.xml`, sowie JS, CSS,
- * Bilder und Schriften unter `/_next/` — die braucht Google zum Rendern.
+ * `/llms-full.txt`, `/robots.txt`, die IndexNow-Schlüsseldatei, `sitemap.xml`,
+ * sowie JS, CSS, Bilder und Schriften unter `/_next/` — die braucht Google zum Rendern.
  *
  * Kein pauschales `Allow: /` vor den Disallows: Next schreibt Allow-Zeilen
  * vor Disallow-Zeilen, und Bing nimmt die erste passende Regel. Ein `Allow: /`
@@ -23,7 +23,7 @@ import { INDEXNOW_KEY_PATH } from './indexnow';
  * Länger als `/*.txt$`, damit diese Dateien die Sperre schlagen.
  * `/robots.txt` steht dabei: Die Regeln selbst müssen abrufbar bleiben.
  */
-export const ROBOTS_ALLOW = [INDEXNOW_KEY_PATH, '/llms.txt', '/robots.txt'] as const;
+export const ROBOTS_ALLOW = [INDEXNOW_KEY_PATH, '/llms.txt', '/llms-full.txt', '/robots.txt'] as const;
 
 /**
  * `/*.txt$` und `/*.rsc$` treffen die Export-Nutzlast. `/*?_rsc` und `/*&_rsc`
@@ -118,7 +118,8 @@ export function robotsExportViolations(paths: readonly string[]): RobotsExportVi
       path === '/sitemap.xml' ||
       path === '/robots.txt' ||
       path === INDEXNOW_KEY_PATH ||
-      path === '/llms.txt'
+      path === '/llms.txt' ||
+      path === '/llms-full.txt'
     ) {
       consider(path, true, 'erlaubte Datei');
       continue;
