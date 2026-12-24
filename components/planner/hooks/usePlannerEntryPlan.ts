@@ -288,6 +288,8 @@ export function usePlannerEntryPlan(): {
         ) &&
         !(await awaitConfirm('Der geteilte Plan'))
       ) {
+        // Verlassen, während die Rückfrage offen war: Adresse stehen lassen.
+        if (!alive) return true;
         clearEntryFromUrl();
         return true;
       }
