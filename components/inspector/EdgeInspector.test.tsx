@@ -309,6 +309,23 @@ describe('AUD-003 — Herkunft der Belastbarkeitstabelle', () => {
   });
 });
 
+describe('EdgeInspector — Verbindlichkeit Umbruch & Touch-Ziel', () => {
+  const edge: Edge<CableEdgeData> = {
+    id: 'edge-intent',
+    source: 'n1',
+    target: 'n2',
+    data: { crossSection: 10, edgeDomain: 'DC_12V', intent: 'user' },
+  };
+
+  it('hält alle Verbindlichkeit-Buttons mit min-w-0, Zeilenumbruch und min-h-11 im Rahmen', () => {
+    render(<EdgeInspector edge={edge} onChangeLength={vi.fn()} onChangeIntent={vi.fn()} />);
+    for (const testId of ['edge-intent-auto', 'edge-intent-user', 'edge-intent-locked']) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toHaveClass('min-w-0', 'min-h-11', 'break-words');
+    }
+  });
+});
+
 describe('EdgeInspector — Geschichtete Sektionen, Kurzhinweise und Klartext', () => {
   const dcEdge: Edge<CableEdgeData> = {
     id: 'edge-layered',

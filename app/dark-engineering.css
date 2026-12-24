@@ -152,22 +152,14 @@
   --de-ok-bg: #ecfdf5;
   --de-ok-border: #a7f3d0;
 
-  /* ---- 5. MOTION & Z-INDEX --------------------------------------------- */
+  /* ---- 5. MOTION -------------------------------------------------------- */
+  /* Z-Index lebt ausschließlich in der kanonischen --z-*-Skala (globals.css). */
   --de-ease-out: cubic-bezier(0.16, 1, 0.3, 1); /* Emphasized ease-out */
   --de-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --de-duration-100: 100ms;
   --de-duration-150: 150ms;
   --de-duration-160: 160ms;
   --de-duration-300: 300ms;
-
-  --de-z-canvas: 0;
-  --de-z-nodes: 1;
-  --de-z-edges: 2;
-  --de-z-labels: 4;
-  --de-z-panel: 10;
-  --de-z-overlay: 40;
-  --de-z-modal: 100;
-  --de-z-tooltip: 200;
 }
 
 /* ========================================================================
@@ -310,7 +302,7 @@
 
 .de-node-card:hover {
   border-color: var(--de-rule-highlight);
-  z-index: var(--de-z-nodes);
+  z-index: calc(var(--z-canvas) + 1);
 }
 
 .de-node-card--selected {
@@ -513,6 +505,11 @@
   border-radius: var(--de-node-radius);
   padding: var(--de-space-3) var(--de-space-4);
   min-width: 200px;
+}
+
+.de-hud-card--compact {
+  padding: 0;
+  min-width: 0;
 }
 
 .de-warning-center {

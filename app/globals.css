@@ -1065,8 +1065,10 @@
      Bezugselement ist der Arbeitsbereich (PlannerInner), deshalb bleiben beide
      auch im eingeklappten Zustand an derselben Kante erreichbar. */
   .planner-sidebar-toggle--open {
-    /* 44px hit area, flush to the panel edge. */
-    left: calc(var(--planner-sidebar-w) - 2.75rem);
+    /* Mitte auf der Panelkante (wie .planner-inspector-toggle--open):
+       1.375rem = halbe Knopfbreite (44 px / 2), damit der Griff keine
+       Kategorie-Zähler im Katalog überdeckt. */
+    left: calc(var(--planner-sidebar-w) - 1.375rem);
   }
   .planner-inspector-toggle--open {
     /* Mitte auf der Panelkante, nicht das ganze Feld im Panel: Der Knopf ist
@@ -1599,7 +1601,8 @@
 }
 
 /* M10-2: Hover / Active / Focus / Disabled an jedem Control, hell + dunkel. */
-.planner-shell .react-flow__controls-button:hover:not(:disabled) {
+.planner-shell .react-flow__controls-button:hover:not(:disabled),
+.react-flow-wrapper .react-flow__controls-button:hover:not(:disabled) {
   background-color: var(--surface-2);
   color: var(--text-high);
 }
@@ -1608,12 +1611,14 @@
 }
 .planner-shell button:focus-visible,
 .planner-shell .react-flow__controls-button:focus-visible,
+.react-flow-wrapper .react-flow__controls-button:focus-visible,
 .planner-shell a:focus-visible {
   outline: 2px solid var(--accent-line);
   outline-offset: 2px;
 }
 .planner-shell button:disabled,
-.planner-shell .react-flow__controls-button:disabled {
+.planner-shell .react-flow__controls-button:disabled,
+.react-flow-wrapper .react-flow__controls-button:disabled {
   cursor: not-allowed;
   opacity: 0.4;
 }
@@ -1623,13 +1628,15 @@
    im dunklen Theme leuchteten die Buttons als weiße Kacheln aus der Fläche
    heraus. Token-Werte überschreiben beider Themes korrekt; das SVG folgt
    `currentColor`. */
-.planner-shell .react-flow__controls {
+.planner-shell .react-flow__controls,
+.react-flow-wrapper .react-flow__controls {
   background: var(--surface-1);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--text-high) 18%, transparent);
 }
 /* Canvas zoom actions are used on phones and tablets as well as desktop.
    Keep every button at Apple's 44 px recommendation (well above WCAG 2.5.8's
    24 px floor) instead of React Flow's compact 26/32 px defaults. */
+.react-flow-wrapper .react-flow__controls-button,
 .planner-shell .react-flow__controls-button {
   width: 2.75rem;
   height: 2.75rem;
@@ -1638,10 +1645,12 @@
   border-bottom: 1px solid var(--rule);
   fill: currentColor;
 }
-.planner-shell .react-flow__controls-button:last-child {
+.planner-shell .react-flow__controls-button:last-child,
+.react-flow-wrapper .react-flow__controls-button:last-child {
   border-bottom: 0;
 }
-.planner-shell .react-flow__controls-button svg {
+.planner-shell .react-flow__controls-button svg,
+.react-flow-wrapper .react-flow__controls-button svg {
   fill: currentColor;
 }
 
@@ -1723,7 +1732,7 @@
 body:has([role='dialog']) .planner-action-feedback,
 body:has(.planner-expert-panel--open) .planner-action-feedback,
 body:has(.planner-verification-panel) .planner-action-feedback,
-body:has(.de-warning-center [role='dialog']) .planner-action-feedback {
+body:has(.planner-warning-dialog) .planner-action-feedback {
   display: none;
 }
 
@@ -2520,7 +2529,10 @@ summary:active {
   min-height: 44px;
   align-items: center;
   gap: 0.5rem;
-  padding-inline: 0.75rem;
+  /* Rechts 1.75rem (28 px) Luft für den auf der Panelkante zentrierten
+     Umschalter (.planner-sidebar-toggle--open ragt 22 px hinein), damit
+     Kategorie-Zähler wie „SCHUTZ & EINBAU 3“ nie verdeckt werden. */
+  padding-inline: 0.75rem 1.75rem;
   border: 0;
   background: transparent;
   color: var(--text-med);
@@ -3866,7 +3878,7 @@ html.planner-root-active body {
   .planner-shell:not(.planner-shell--focus)[data-active-tab='sidebar'] [data-testid='planner-sidebar-slot'] {
     position: absolute !important;
     inset: 0 !important;
-    z-index: var(--z-chrome) !important;
+    z-index: var(--z-chrome);
     display: flex !important;
     width: 100% !important;
     height: 100% !important;
@@ -3889,7 +3901,7 @@ html.planner-root-active body {
   .planner-shell:not(.planner-shell--focus)[data-active-tab='inspector'] #inspector-panel {
     position: absolute !important;
     inset: 0 !important;
-    z-index: var(--z-chrome) !important;
+    z-index: var(--z-chrome);
     display: flex !important;
     width: 100% !important;
     height: 100% !important;
@@ -3908,7 +3920,7 @@ html.planner-root-active body {
      150 px Inhalt („Hilfe erst nach Scrollen“). Im flachen Fenster nutzen sie
      jetzt die volle Höhe zwischen Kopfzeile und Fußleiste — ein Scrollbereich,
      Kopf und Fuß bleiben stehen. */
-  .planner-shell:not(.planner-shell--focus) .de-warning-center [role='dialog'] {
+  .planner-shell:not(.planner-shell--focus) .planner-warning-dialog {
     position: fixed !important;
     top: calc(var(--cad-menubar-h, 44px) + 0.5rem) !important;
     right: max(0.5rem, env(safe-area-inset-right)) !important;
@@ -4201,7 +4213,7 @@ html.planner-root-active body {
     max-height: 2.25rem !important;
     margin: 0 !important;
     overflow: hidden !important;
-    z-index: 4 !important;
+    z-index: var(--z-overlay);
   }
 
   .planner-mobile-feedback {
@@ -4209,14 +4221,14 @@ html.planner-root-active body {
     bottom: auto !important;
   }
 
-  .planner-shell:not(.planner-shell--focus) .de-warning-center [role='dialog'] {
+  .planner-shell:not(.planner-shell--focus) .planner-warning-dialog {
     top: 7.25rem !important;
     right: 0.5rem !important;
     bottom: auto !important;
     left: 0.5rem !important;
     width: auto !important;
     max-height: 6.5rem !important;
-    z-index: var(--z-sheet) !important;
+    z-index: var(--z-sheet);
   }
 
   .planner-shell:not(.planner-shell--focus) .planner-verification-panel {
@@ -4288,17 +4300,17 @@ html.planner-root-active body {
     max-height: 2.5rem !important;
     margin: 0 !important;
     overflow: hidden !important;
-    z-index: 4 !important;
+    z-index: var(--z-overlay);
   }
 
-  .planner-shell .de-warning-center [role='dialog'] {
+  .planner-shell .planner-warning-dialog {
     top: calc(var(--cad-menubar-h) + var(--cad-toolbar-h) + 0.35rem) !important;
     right: 0.5rem !important;
     bottom: auto !important;
     left: 0.5rem !important;
     width: auto !important;
     max-height: min(28dvh, 11rem) !important;
-    z-index: var(--z-sheet) !important;
+    z-index: var(--z-sheet);
   }
 
   .planner-shell .planner-verification-panel {
@@ -4385,7 +4397,7 @@ html.planner-root-active body {
   }
 
   .planner-shell:not(.planner-shell--focus) .planner-verification-panel,
-  .planner-shell:not(.planner-shell--focus) .de-warning-center [role='dialog'] {
+  .planner-shell:not(.planner-shell--focus) .planner-warning-dialog {
     position: fixed !important;
     top: var(--planner-phone-sheet-top) !important;
     right: 0.35rem !important;
@@ -4395,7 +4407,7 @@ html.planner-root-active body {
     max-width: none !important;
     max-height: none !important;
     height: auto !important;
-    z-index: var(--z-sheet) !important;
+    z-index: var(--z-sheet);
     display: flex !important;
     flex-direction: column !important;
     overflow: hidden !important;
@@ -4410,7 +4422,7 @@ html.planner-root-active body {
     width: auto !important;
     max-width: none !important;
     height: auto !important;
-    z-index: var(--z-sheet) !important;
+    z-index: var(--z-sheet);
     display: flex !important;
     flex-direction: column !important;
     justify-content: stretch !important;
@@ -4432,26 +4444,25 @@ html.planner-root-active body {
   .planner-shell:has(.planner-verification-panel) .planner-mobile-history,
   .planner-shell:has(.planner-verification-panel) .planner-display-options-panel,
   .planner-shell:has(.planner-verification-panel) .planner-mode-switch-panel,
-  .planner-shell:has(.de-warning-center [role='dialog']) .planner-mobile-history,
-  .planner-shell:has(.de-warning-center [role='dialog']) .planner-display-options-panel,
-  .planner-shell:has(.de-warning-center [role='dialog']) .planner-mode-switch-panel,
+  .planner-shell:has(.planner-warning-dialog) .planner-mobile-history,
+  .planner-shell:has(.planner-warning-dialog) .planner-display-options-panel,
+  .planner-shell:has(.planner-warning-dialog) .planner-mode-switch-panel,
   .planner-shell:has(.planner-expert-panel--open) .planner-mobile-history,
   .planner-shell:has(.planner-expert-panel--open) .planner-display-options-panel,
   .planner-shell:has(.planner-expert-panel--open) .planner-mode-switch-panel,
   .planner-shell:has(.planner-verification-panel) .cad-statusbar,
-  .planner-shell:has(.de-warning-center [role='dialog']) .cad-statusbar,
+  .planner-shell:has(.planner-warning-dialog) .cad-statusbar,
   .planner-shell:has(.planner-expert-panel--open) .cad-statusbar {
     display: none !important;
   }
 
-  .planner-shell:has(.planner-verification-panel):has(.de-warning-center [role='dialog'])
-    .planner-verification-panel {
+  .planner-shell:has(.planner-verification-panel):has(.planner-warning-dialog) .planner-verification-panel {
     bottom: 54% !important;
     height: auto !important;
     max-height: none !important;
   }
 
-  .planner-shell:has(.planner-verification-panel) .de-warning-center [role='dialog'] {
+  .planner-shell:has(.planner-verification-panel) .planner-warning-dialog {
     top: 48% !important;
     height: auto !important;
     max-height: none !important;
@@ -4490,7 +4501,7 @@ html.planner-root-active body {
     width: auto !important;
     max-height: 2.25rem !important;
     margin: 0 !important;
-    z-index: 4 !important;
+    z-index: var(--z-overlay);
   }
 }
 
@@ -5136,18 +5147,49 @@ html.planner-root-active body {
   z-index: var(--z-popover);
 }
 
+/* Desktop-Planungsprüfung: ab 1280 px dockt der Inspector rechts an; der
+   Dialog weicht um --planner-inspector-w + 12 px Gutter nach links aus. */
+@media (min-width: 1280px) {
+  .planner-warning-dialog--inspector-open {
+    right: calc(var(--planner-inspector-w, 288px) + 0.75rem);
+  }
+}
+
+/* Kompakter Status-Chip: Unter 1440 px entfällt das Präfix „Status:“, damit
+   die Pille neben dem Modus-Umschalter bei 1280 px mit angedocktem Inspector
+   vollständig kollisionsfrei bleibt. */
+.de-hud-card__prefix {
+  display: none;
+}
+@media (min-width: 1440px) {
+  .de-hud-card__prefix {
+    display: inline;
+  }
+}
+
+/* Desktop-Strompfad: deterministischer Platz unterhalb der MiniMap/Controls
+   (ab md) mit 12 px Rand links, damit weder MiniMap noch Controls noch
+   „Hilfe & Fachwissen“ überdeckt werden. */
+@media (min-width: 768px) {
+  .planner-shell .react-flow__panel.planner-circuit-trace-panel {
+    left: 0.75rem;
+    bottom: 0.25rem;
+    margin: 0;
+    max-width: min(32rem, calc(100% - 14rem));
+  }
+}
+
 /* Kurzes Querformat: Prüfbericht und Prüfliste teilen sich die Höhe,
    sonst liegt die Überschrift des Berichts auf der Liste. */
 @media (orientation: landscape) and (max-height: 500px) {
-  .planner-shell:has(.planner-verification-panel):has(.de-warning-center [role='dialog'])
-    .planner-verification-panel {
+  .planner-shell:has(.planner-verification-panel):has(.planner-warning-dialog) .planner-verification-panel {
     top: var(--planner-phone-sheet-top, 7.25rem) !important;
     bottom: auto !important;
     height: 7.25rem !important;
     max-height: 7.25rem !important;
   }
 
-  .planner-shell:has(.planner-verification-panel) .de-warning-center [role='dialog'] {
+  .planner-shell:has(.planner-verification-panel) .planner-warning-dialog {
     top: calc(var(--planner-phone-sheet-top, 7.25rem) + 7.5rem) !important;
     bottom: calc(var(--cad-nav-h, 44px) + 0.25rem) !important;
     height: auto !important;
@@ -5225,7 +5267,7 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
     max-width: none !important;
     max-height: 2.25rem !important;
     margin: 0 !important;
-    z-index: 4 !important;
+    z-index: var(--z-overlay);
   }
 }
 

@@ -8,10 +8,11 @@ vi.mock('@xyflow/react', async () => {
   const actual = await vi.importActual('@xyflow/react');
   return {
     ...actual,
-    NodeResizer: ({ isVisible, onResize }: MockNodeResizerProps) => (
+    NodeResizer: ({ isVisible, handleClassName, onResize }: MockNodeResizerProps) => (
       <div
         data-testid="node-resizer"
         data-isvisible={isVisible?.toString()}
+        data-handle-class={handleClassName}
         onClick={(event) => onResize?.(event, { width: 120, height: 80 })}
       />
     ),
@@ -85,5 +86,13 @@ describe('RoofSolarNode Component', () => {
       width: 120,
       height: 80,
     });
+  });
+
+  it('uses 24x24px (!h-6 !w-6) resize handles for WCAG 2.5.8 target size', () => {
+    render(<RoofSolarNode id="1" data={{}} selected={true} />);
+    const resizer = screen.getByTestId('node-resizer');
+    const handleClass = resizer.getAttribute('data-handle-class') ?? '';
+    expect(handleClass).toContain('!h-6');
+    expect(handleClass).toContain('!w-6');
   });
 });

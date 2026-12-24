@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { load } from 'js-yaml';
 import { checkDeployTrigger, deployTriggerBranches, DEPLOY_WORKFLOW_PATH } from './verifyDeployTrigger';
 
 /**
