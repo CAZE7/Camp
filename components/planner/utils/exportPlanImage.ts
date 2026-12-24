@@ -69,7 +69,7 @@ function mountWatermark(
 }
 
 export async function exportPlanImage(format: PlanExportFormat = 'png'): Promise<ExportResult> {
-  const [{ toPng, toSvg }, { usePlannerStore }] = await Promise.all([
+  const [htmlToImage, { usePlannerStore }] = await Promise.all([
     import('html-to-image'),
     import('../../../store/usePlannerStore'),
   ]);
@@ -93,7 +93,7 @@ export async function exportPlanImage(format: PlanExportFormat = 'png'): Promise
     }));
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   }
-  const renderer = format === 'svg' ? toSvg : toPng;
+  const renderer = format === 'svg' ? htmlToImage.toSvg : htmlToImage.toPng;
   try {
     return await renderAndDownload(renderer, nodes, format);
   } finally {
@@ -258,7 +258,7 @@ async function renderAndDownload(
   nodes: Node[],
   format: PlanExportFormat = 'png'
 ): Promise<ExportResult> {
-  if (nodes.length === 0) {
+  if (format === 'svg' && nodes.length === 0) {
     return {
       type: 'error',
       message: 'Nichts zu exportieren — platziere zuerst Komponenten.',
