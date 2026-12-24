@@ -21,6 +21,11 @@ on:
         required: false
         default: false
         type: boolean
+      run-visual:
+        description: "Visuelles Gate (Pixel & Lighthouse) ausführen"
+        required: false
+        default: true
+        type: boolean
     outputs:
       artifact-size:
         description: "Größe des Static Exports"
@@ -419,6 +424,7 @@ jobs:
   # ── Visuelles Gate: Pixel und Lighthouse getrennt ausweisen ────────────────
   visual:
     name: Visuelles Gate (Pixel & Lighthouse)
+    if: ${{ inputs.run-visual }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Bewusst kein `needs`: dieser Job startet parallel zum funktionalen E2E.
