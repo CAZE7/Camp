@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import { useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { addAtVisibleCenter, handlePointerDown } from './drag';
 import type { Comp } from './catalog';
@@ -6,7 +6,7 @@ import type { Comp } from './catalog';
 interface ComponentTileProps {
   comp: Comp;
   onMobileAdd?: () => void;
-  accent: 'default' | 'device';
+  accent: 'default' | 'device' | 'preset';
   /** Echte Einzelauswahl der umgebenden `listbox`, nicht nur CSS-Zustand. */
   selected?: boolean;
   onSelect?: () => void;
@@ -35,6 +35,9 @@ export function ComponentTile({
   onNavigate,
 }: ComponentTileProps) {
   const Icon = comp.icon;
+  const meta =
+    comp.specsSummary ??
+    (comp.watts !== undefined ? `${comp.watts} W · ${comp.description}` : comp.description);
   const desktopDragStarted = useRef(false);
   // Nachtest/B-05: Druckpunkt merken, um einen Desktop-Klick (praktisch
   // keine Bewegung) von einem echten Ziehen zu unterscheiden. Vorher
@@ -54,6 +57,7 @@ export function ComponentTile({
       data-testid="sidebar-item"
       data-component-type={comp.type}
       data-component-label={comp.label}
+      data-preset-id={comp.presetId}
       data-accent={accent}
       role="option"
       aria-selected={selected}
@@ -104,17 +108,16 @@ export function ComponentTile({
         }
         addAtVisibleCenter(comp, onMobileAdd);
       }}
-      aria-label={`${comp.label} hinzufügen. ${comp.description}`}
+      // WCAG 2.5.3: Der Name enthält den sichtbaren Text zusammenhängend und in
+      // Lesereihenfolge — „Batterie hinzufügen. …“ riss ihn auseinander.
+      aria-label={`Hinzufügen: ${comp.label}. ${meta}`}
       title={`${comp.label}: ${comp.description}`}
     >
       <span className="cad-item__icon">
         <Icon className="h-4 w-4" aria-hidden="true" />
       </span>
       <span className="cad-item__text">
-        <span className="cad-item__label">{comp.label}</span>
-        <span className="cad-item__meta">
-          {comp.watts !== undefined ? `${comp.watts} W · ${comp.description}` : comp.description}
-        </span>
+        <span className="cad-item__label">{comp.label}</span> <span className="cad-item__meta">{meta}</span>
       </span>
     </button>
   );

@@ -30,7 +30,7 @@ describe('Sidebar Component', () => {
   describe('Katalogauswahl (B5)', () => {
     it('setzt genau die fokussierte Option auf aria-selected=true', () => {
       render(<Sidebar />);
-      const battery = screen.getByRole('option', { name: /Batterie hinzufügen/ });
+      const battery = screen.getByRole('option', { name: /Hinzufügen: Batterie\./ });
 
       expect(battery).toHaveAttribute('aria-selected', 'false');
       expect(battery.closest('[role="listbox"]')).toHaveAttribute('aria-label', 'Strom speichern');
@@ -38,7 +38,7 @@ describe('Sidebar Component', () => {
       expect(battery).toHaveAttribute('aria-selected', 'true');
 
       fireEvent.click(screen.getByRole('button', { name: /Strom verteilen/ }));
-      const shunt = screen.getByRole('option', { name: /Batteriemonitor.*hinzufügen/ });
+      const shunt = screen.getByRole('option', { name: /Hinzufügen: .*Batteriemonitor/ });
       fireEvent.focus(shunt);
 
       expect(shunt).toHaveAttribute('aria-selected', 'true');
@@ -138,6 +138,81 @@ describe('Sidebar Component', () => {
       expect(dispatchEventSpy).not.toHaveBeenCalledWith(
         expect.objectContaining({ type: 'custom-node-drop' })
       );
+    });
+  });
+
+  describe('Hardware-Presets & Markenfilter', () => {
+    it('klappt Preset-Gruppen bei leerer Suche standardmäßig ein', () => {
+      render(<Sidebar />);
+      const presetToggle = screen.getByRole('button', { name: /Modelle: Ladetechnik/ });
+      expect(presetToggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByText('Victron SmartSolar MPPT 100/30')).not.toBeInTheDocument();
+    });
+
+    it('findet Hardware-Modelle über Hersteller- und Modellsuche', () => {
+      render(<Sidebar />);
+      const searchInput = screen.getByPlaceholderText('Komponente suchen…');
+
+      fireEvent.change(searchInput, { target: { value: 'MPPT 100/30' } });
+      expect(screen.getByText('Victron SmartSolar MPPT 100/30')).toBeInTheDocument();
+      expect(screen.queryByText('Victron SmartSolar MPPT 75/15')).not.toBeInTheDocument();
+
+      fireEvent.change(searchInput, { target: { value: 'Victron' } });
+      expect(screen.getByText('Victron LiFePO4 12,8V 200Ah Smart')).toBeInTheDocument();
+      expect(screen.getByText('Victron MultiPlus 12/1600/70')).toBeInTheDocument();
+    });
+
+    it('filtert über die Hersteller-Buttons und klappt Treffer automatisch auf', () => {
+      render(<Sidebar mode="water" />);
+      const seafloBtn = screen.getByRole('button', { name: 'Seaflo' });
+      expect(seafloBtn).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(seafloBtn);
+      expect(seafloBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByText('Seaflo 33-Series 12V')).toBeInTheDocument();
+      expect(screen.queryByText('Shurflo Trail King 7 12V')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Alle' }));
+      expect(screen.getByText('Frischwassertank')).toBeInTheDocument();
+    });
+
+    it('überträgt beim Ziehen eines Hardware-Presets die komplette Datenblatt-Payload', () => {
+      render(<Sidebar />);
+      const searchInput = screen.getByPlaceholderText('Komponente suchen…');
+      fireEvent.change(searchInput, { target: { value: 'MPPT 100/30' } });
+
+      document.elementsFromPoint = vi
+        .fn()
+        .mockReturnValue([{ classList: { contains: (cls: string) => cls === 'react-flow__pane' } }]);
+      const dispatchEventSpy = vi.spyOn(window, 'dispatchEvent');
+
+      const presetTile = screen.getByText('Victron SmartSolar MPPT 100/30');
+      fireEvent.pointerDown(presetTile, { clientX: 10, clientY: 10 });
+      const pointerUpEvent = new Event('pointerup');
+      Object.assign(pointerUpEvent, { clientX: 200, clientY: 150 });
+      document.dispatchEvent(pointerUpEvent);
+
+      const dropCall = dispatchEventSpy.mock.calls.find(
+        (call) => (call[0] as CustomEvent).type === 'custom-node-drop'
+      );
+      expect(dropCall).toBeDefined();
+      const detail = (
+        dropCall![0] as CustomEvent<{
+          type: string;
+          label: string;
+          data: Record<string, unknown>;
+        }>
+      ).detail;
+      expect(detail.type).toBe('mpptController');
+      expect(detail.label).toBe('Victron SmartSolar MPPT 100/30');
+      expect(detail.data).toMatchObject({
+        presetId: 'victron-smartsolar-mppt-100-30',
+        manufacturer: 'Victron Energy',
+        model: 'SmartSolar MPPT 100/30',
+        amps: 30,
+        maxPvVoltage: 100,
+        efficiency: 98,
+      });
     });
   });
 });

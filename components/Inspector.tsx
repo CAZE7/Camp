@@ -1,7 +1,8 @@
 'use client';
 
 import { requestConfirm } from './ui/ConfirmDialog';
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
 import { MousePointerClick, Trash2 } from 'lucide-react';
@@ -281,6 +282,11 @@ const NodeInspector = ({
           className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none"
           placeholder="Bezeichnung"
         />
+        {(node.data?.manufacturer || node.data?.model) && (
+          <p className="mt-1.5 font-mono text-xs text-muted-foreground" data-testid="inspector-preset-meta">
+            {[node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ')}
+          </p>
+        )}
       </div>
 
       <TypeSpecificInspector

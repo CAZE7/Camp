@@ -80,6 +80,6 @@ describe('V2-UX-001: PlannerModeSwitch', () => {
       }
     }
 
-    expect(screen.getByTestId('planner-mode-physisch')).toHaveAttribute('aria-label', 'Physisch (Lage)');
+    expect(screen.getByTestId('planner-mode-physisch')).toHaveAttribute('aria-label', 'Physisch, Lage');
   });
 });

@@ -50,6 +50,9 @@ const COMMON_FIELDS: Record<string, NodeDataFieldSpec> = {
   watts: { type: 'number', allowZero: true, min: 0, max: 100_000 },
   concurrentDevices: { type: 'stringArray' },
   continuousPower: { type: 'number', allowZero: true, min: 0, max: 100_000 },
+  presetId: { type: 'string' },
+  manufacturer: { type: 'string' },
+  model: { type: 'string' },
 };
 
 const WATER_NODE_FIELDS: Record<string, NodeDataFieldSpec> = {
@@ -143,6 +146,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   },
   inverter: {
     ...COMMON_FIELDS,
+    surgePower: { type: 'number', allowZero: true, min: 0, max: 100_000 },
     hasRcd: { type: 'boolean' },
     rcdType: { type: 'string', enumValues: ['AC', 'A', 'F', 'B'] },
     rcdProofNoSmoothDc: { type: 'boolean' },
