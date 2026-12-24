@@ -11,6 +11,8 @@ import {
   type BatterySizingResult,
   sizeBattery,
 } from '@/lib/batterySizing';
+import { SYSTEM_VOLTAGES, allowedVoltageDropFor } from '@/lib/cableSizing';
+import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
 
 /**
  * components/rechner/BatteriekapazitaetRechner.tsx — Kapazität aus Tagesbedarf,
@@ -57,6 +59,8 @@ export function BatteriekapazitaetRechner() {
   const energy = parseInput(energyRaw);
   const days = parseInput(daysRaw);
   const reserve = parseInput(reserveRaw) ?? 0;
+  const systemVoltageV = Number(voltage);
+  const planningDropLimitV = allowedVoltageDropFor(systemVoltageV);
 
   let state: State;
   if (energyRaw.trim() === '') {
@@ -141,8 +145,11 @@ export function BatteriekapazitaetRechner() {
               onChange={(event) => setVoltage(event.target.value)}
               className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
             >
-              <option value="12">12 V</option>
-              <option value="24">24 V</option>
+              {SYSTEM_VOLTAGES.map((v) => (
+                <option key={v} value={String(v)}>
+                  {v} V
+                </option>
+              ))}
             </select>
           </div>
 
@@ -223,6 +230,13 @@ export function BatteriekapazitaetRechner() {
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Ladestrom (5 h Ladefenster)</dt>
                 <dd className="font-mono text-ink">{format(state.result.chargeCurrentA, 1)} A</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
+                <dt className="text-ink-soft">Systemspannung · Planungsgrenze</dt>
+                <dd className="font-mono text-ink">
+                  {format(systemVoltageV, 0)} V · {format(planningDropLimitV, 2)} V (
+                  {VOLTAGE_DROP_PCT_PLAN_LIMIT} %)
+                </dd>
               </div>
             </dl>
 

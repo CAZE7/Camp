@@ -55,10 +55,16 @@ describe('sizeSolarArray', () => {
     expect(withDerate.recommendedPeakWatts).toBe(300);
   });
 
-  it('nennt den erwarteten Ladestrom bei MPP-Spannung', () => {
-    const result = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, panelWatts: 100 });
+  it('nennt den erwarteten Ladestrom bei MPP-Spannung und skaliert für 24 V und 48 V', () => {
+    const at12 = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, panelWatts: 100 });
+    const at24 = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 24, panelWatts: 100 });
+    const at48 = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 48, panelWatts: 100 });
 
-    expect(result.expectedChargeCurrentA).toBeCloseTo(200 / VDE_SOLAR_VMP_VOLTAGE, 6);
+    expect(at12.expectedChargeCurrentA).toBeCloseTo(200 / VDE_SOLAR_VMP_VOLTAGE, 6);
+    expect(at24.effectiveMppVoltageV).toBe(36);
+    expect(at24.expectedChargeCurrentA).toBeCloseTo(at12.expectedChargeCurrentA / 2, 6);
+    expect(at48.effectiveMppVoltageV).toBe(72);
+    expect(at48.expectedChargeCurrentA).toBeCloseTo(at12.expectedChargeCurrentA / 4, 6);
   });
 
   it('liefert mindestens ein Panel', () => {
