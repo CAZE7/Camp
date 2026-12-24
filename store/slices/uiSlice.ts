@@ -106,6 +106,8 @@ export type UiSlice = Pick<
   | 'setFocusMode'
   | 'plannerMode'
   | 'setPlannerMode'
+  | 'planView'
+  | 'setPlanView'
   | 'activeDomains'
   | 'toggleDomain'
   | 'autoWireReport'
@@ -225,6 +227,10 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   // Einbauort, dann die Prüfung. Der Modus ist reine Anzeige (ADR 0008).
   plannerMode: 'planung',
   setPlannerMode: (mode) => set({ plannerMode: mode }),
+  // Darstellungsart des Elektrikplans (Detailplan / Einlinien / Stromkreise).
+  // Unabhängig von viewMode und plannerMode; reine Lese-Ableitung (Regel Q).
+  planView: 'detail',
+  setPlanView: (view) => set((state) => (state.planView === view ? state : { planView: view })),
   // Erst ein Auto-Wire-Lauf erzeugt einen Bericht; `null` heißt „noch nie
   // gelaufen“ und ist bewusst von „gelaufen, keine Konflikte“ unterscheidbar.
   autoWireReport: null,

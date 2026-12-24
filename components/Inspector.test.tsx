@@ -167,4 +167,65 @@ describe('Inspector Component', () => {
       expect(onDeleteNode).not.toHaveBeenCalled();
     });
   });
+
+  describe('AC-Quellenzuordnung über Inspector-Container', () => {
+    const shoreNode = {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 0, y: 0 },
+      data: { label: 'CEE Landstrom' },
+    };
+    const inverterNode = {
+      id: 'inv-1',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: 'MultiPlus 1600', continuousPower: 1300 },
+    };
+    const consumer230vNode = {
+      id: 'c230-1',
+      type: 'consumer230v',
+      position: { x: 0, y: 0 },
+      data: { label: 'Kaffeemaschine', watts: 1200 },
+    };
+    const acChargerNode = {
+      id: 'achg-1',
+      type: 'acBatteryCharger',
+      position: { x: 0, y: 0 },
+      data: { label: 'IP22 Ladegerät', amps: 30 },
+    };
+    const allNodes = [shoreNode, inverterNode, consumer230vNode, acChargerNode];
+
+    it('reicht nodes an Consumer230VInspector weiter und erlaubt acSourceId-Auswahl', () => {
+      const onUpdateNode = vi.fn();
+      render(<Inspector selectedNode={consumer230vNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+
+      const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
+      expect(screen.getByRole('option', { name: /CEE Landstrom \(Landstrom\)/i })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /MultiPlus 1600 \(Wechselrichter\)/i })).toBeInTheDocument();
+
+      fireEvent.change(select, { target: { value: 'inv-1' } });
+      expect(onUpdateNode).toHaveBeenCalledWith('c230-1', { acSourceId: 'inv-1' });
+    });
+
+    it('reicht nodes an ChargerInspector (acBatteryCharger) weiter und bewahrt den Union-Typ', () => {
+      const onUpdateNode = vi.fn();
+      render(<Inspector selectedNode={acChargerNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+
+      const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
+      fireEvent.change(select, { target: { value: 'shore-1' } });
+      expect(onUpdateNode).toHaveBeenCalledWith('achg-1', { acSourceId: 'shore-1' });
+    });
+
+    it('reicht nodes an InverterInspector weiter und schließt den eigenen Knoten als Quelle aus', () => {
+      const onUpdateNode = vi.fn();
+      render(<Inspector selectedNode={inverterNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+
+      const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
+      expect(screen.getByRole('option', { name: /CEE Landstrom \(Landstrom\)/i })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /MultiPlus 1600/i })).not.toBeInTheDocument();
+
+      fireEvent.change(select, { target: { value: 'shore-1' } });
+      expect(onUpdateNode).toHaveBeenCalledWith('inv-1', { acSourceId: 'shore-1' });
+    });
+  });
 });

@@ -68,6 +68,11 @@ import {
 } from './utils/domainFilter';
 import { CanvasDisplayOptions } from './ui/CanvasDisplayOptions';
 import { PlannerModeSwitch } from './ui/PlannerModeSwitch';
+import { PlanViewSwitch } from './ui/PlanViewSwitch';
+import { CircuitTableView } from './ui/CircuitTableView';
+import { ZoneBandNode } from './ui/ZoneBandNode';
+import { withFunctionalZoneBands, ZONE_BAND_NODE_TYPE } from './utils/zoneBands';
+import { getMemoizedSingleLineProjection } from './utils/singleLineProjection';
 import { markErrorEdgesZIndex } from './utils/errorEdges';
 import { useTouchContextMenu } from './hooks/useTouchContextMenu';
 import { applyCircuitTrace, circuitTraceLabel, traceCircuit } from './utils/circuitTrace';
@@ -590,6 +595,9 @@ export function FlowCanvas() {
     setDetailLevel,
     plannerMode,
     setPlannerMode,
+    planView,
+    setPlanView,
+    electricalRevision,
     plannerErrors,
     isLayoutPending,
     autoStructurePending,
@@ -629,6 +637,9 @@ export function FlowCanvas() {
       setDetailLevel: state.setDetailLevel,
       plannerMode: state.plannerMode,
       setPlannerMode: state.setPlannerMode,
+      planView: state.planView ?? 'detail',
+      setPlanView: state.setPlanView,
+      electricalRevision: state.electricalRevision ?? 0,
       plannerErrors: state.plannerErrors,
       isLayoutPending: state.isLayoutPending,
       autoStructurePending: state.autoStructurePending,
@@ -896,9 +907,37 @@ export function FlowCanvas() {
   const nodeTypes = useMemo(() => {
     const presented = withNodePresentations(NODE_TYPES);
     const interactive = coarsePointer ? withNodeDragHandles(presented) : presented;
-    return { ...interactive, [PRESENTATION_GROUP_TYPE]: BackboneGroupNode };
+    return {
+      ...interactive,
+      [PRESENTATION_GROUP_TYPE]: BackboneGroupNode,
+      [ZONE_BAND_NODE_TYPE]: ZoneBandNode,
+    };
   }, [coarsePointer]);
-  const rawNodes = viewMode === 'water' ? waterNodes : nodes;
+
+  const [lastCanvasView, setLastCanvasView] = useState<'detail' | 'single-line'>('detail');
+  const handleSelectPlanView = React.useCallback(
+    (next: 'detail' | 'single-line' | 'circuits') => {
+      if (next === 'detail' || next === 'single-line') {
+        setLastCanvasView(next);
+      }
+      setPlanView?.(next);
+    },
+    [setPlanView]
+  );
+
+  const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
+  const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+
+  const singleLineProjection = useMemo(
+    () => (isSingleLineView ? getMemoizedSingleLineProjection(nodes, edges, electricalRevision) : null),
+    [isSingleLineView, nodes, edges, electricalRevision]
+  );
+
+  const rawNodes = useMemo(() => {
+    if (viewMode === 'water') return waterNodes;
+    if (!singleLineProjection || singleLineProjection.hiddenNodeIds.size === 0) return nodes;
+    return nodes.filter((node) => !singleLineProjection.hiddenNodeIds.has(node.id));
+  }, [viewMode, waterNodes, nodes, singleLineProjection]);
   // Eindeutige Bauteil-Bezeichnungen (Nachtest: doppelte Kürzel) — der
   // Canvas nummeriert pro Art durch und reicht die Karte per Kontext an
   // die Knoten (G1, G1.2 …), siehe components/nodes/designators.ts.
@@ -910,7 +949,16 @@ export function FlowCanvas() {
     const pairs = JSON.parse(designatorStructureKey) as Array<[string, string | null]>;
     return designatorMapFor(pairs.map(([id, type]) => ({ id, type })));
   }, [designatorStructureKey]);
-  const rawEdges = viewMode === 'water' ? waterEdges : edges;
+  const rawEdges = useMemo(() => {
+    if (viewMode === 'water') return waterEdges;
+    if (!singleLineProjection) return edges;
+    const selectedById = new Map(edges.map((edge) => [edge.id, edge.selected === true]));
+    return singleLineProjection.edges.map((edge) => {
+      const bundledIds = singleLineProjection.primaryIdToBundledIds.get(edge.id) ?? [edge.id];
+      const isSelected = bundledIds.some((id) => selectedById.get(id) === true);
+      return edge.selected === isSelected ? edge : { ...edge, selected: isSelected };
+    });
+  }, [viewMode, waterEdges, edges, singleLineProjection]);
 
   // Pan-Begrenzung wächst mit dem Planinhalt. Die frühere feste Grenze
   // [[-3000,-3000],[6000,6000]] machte große Pläne unerreichbar: Auto-Layout
@@ -968,16 +1016,21 @@ export function FlowCanvas() {
   }, [highlightedEdgeId, highlightedNodeId, edges, waterEdges]);
 
   const selectedTrace = useMemo(() => {
-    if (selectedEdges?.length === 1) {
-      const edgeId = selectedEdges.at(0)?.id;
-      return edgeId ? traceCircuit(rawNodes, rawEdges, { edgeId }) : null;
+    const traceNodes = viewMode === 'water' ? waterNodes : nodes;
+    const traceEdges = viewMode === 'water' ? waterEdges : edges;
+    const rawTrace =
+      selectedEdges?.length === 1 && selectedEdges.at(0)?.id
+        ? traceCircuit(traceNodes, traceEdges, { edgeId: selectedEdges.at(0)!.id })
+        : selectedNodes?.length === 1 && selectedNodes.at(0)?.id
+          ? traceCircuit(traceNodes, traceEdges, { nodeId: selectedNodes.at(0)!.id })
+          : null;
+    if (!rawTrace || !singleLineProjection) return rawTrace;
+    const mappedEdgeIds = new Set<string>();
+    for (const edgeId of rawTrace.edgeIds) {
+      mappedEdgeIds.add(singleLineProjection.edgeIdToPrimaryId.get(edgeId) ?? edgeId);
     }
-    if (selectedNodes?.length === 1) {
-      const nodeId = selectedNodes.at(0)?.id;
-      return nodeId ? traceCircuit(rawNodes, rawEdges, { nodeId }) : null;
-    }
-    return null;
-  }, [rawNodes, rawEdges, selectedNodes, selectedEdges]);
+    return { ...rawTrace, edgeIds: mappedEdgeIds };
+  }, [viewMode, waterNodes, waterEdges, nodes, edges, selectedNodes, selectedEdges, singleLineProjection]);
   const focusSeedIds = selectedTrace ? null : hoverSeedIds;
 
   // Fehler-Kanten oberhalb der Nodes rendern — getrennt von Hover-/Fokus-
@@ -1022,10 +1075,11 @@ export function FlowCanvas() {
    * Der presentation-only-Rahmen ist aus der Routing-Signatur gefiltert; dieser
    * Identitätsvertrag ist eine Schutzmaßnahme, kein Beleg der Oszillationsursache.
    */
-  const groupedNodes = useMemo(
-    () => (viewMode === 'electric' ? withBackboneGroup(displayedNodes, backboneGrouping) : displayedNodes),
-    [displayedNodes, viewMode, backboneGrouping]
-  );
+  const groupedNodes = useMemo(() => {
+    if (viewMode !== 'electric') return displayedNodes;
+    if (isSingleLineView) return withFunctionalZoneBands(displayedNodes, true);
+    return withBackboneGroup(displayedNodes, backboneGrouping);
+  }, [displayedNodes, viewMode, isSingleLineView, backboneGrouping]);
 
   /**
    * Adds visual grouping, collision state and touch drag semantics.
@@ -1298,242 +1352,260 @@ export function FlowCanvas() {
       )}
 
       <DesignatorContext.Provider value={designators}>
-        <div
-          ref={canvasWrapperRef}
-          className="de-canvas relative h-full w-full flex-1"
-          data-planner-mode={plannerMode}
-        >
-          <ReactFlow
-            nodes={reviewNodes}
-            edges={reviewEdges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            onMoveStart={(event) => {
-              // Nur echte Nutzergesten zählen (Pinch, Wheel, Ziehen); programmatische
-              // Bewegungen kommen ohne Ereignis und dürfen den Einpass nicht verwerfen.
-              if (event) noteUserViewportChange();
-            }}
-            onNodesChange={viewMode === 'water' ? onWaterNodesChange : onNodesChange}
-            onEdgesChange={viewMode === 'water' ? onWaterEdgesChange : onEdgesChange}
-            onConnect={handleConnect}
-            onConnectStart={() => {
-              if (readOnlyShare) return;
-              connectionAttempt.current = true;
-              showConnectionFeedback(
-                'Verbindung gestartet: Ziehe zum passenden Anschluss oder tippe ihn an.',
-                0
-              );
-            }}
-            onConnectEnd={handleConnectEnd}
-            isValidConnection={isValidConnection}
-            onSelectionChange={onSelectionChange}
-            onNodeMouseEnter={(_, node) => setHighlightedNodeId(node.id)}
-            onNodeMouseLeave={() => setHighlightedNodeId(null)}
-            onEdgeMouseEnter={(_, edge) => setHighlightedEdgeId(edge.id)}
-            onEdgeMouseLeave={() => setHighlightedEdgeId(null)}
-            onDragOver={readOnlyShare ? undefined : onDragOver}
-            onDrop={readOnlyShare ? undefined : onDrop}
-            fitView
-            fitViewOptions={{ padding: fitPanelPadding, minZoom: fitMinZoom }}
-            minZoom={PLANNER_MIN_ZOOM}
-            maxZoom={PLANNER_MAX_ZOOM}
-            snapToGrid
-            snapGrid={PLANNER_SNAP_GRID}
-            deleteKeyCode={interaction.deleteKeyCode}
-            elementsSelectable={interaction.elementsSelectable}
-            nodesFocusable
-            edgesFocusable
-            translateExtent={translateExtent}
-            // Nur sichtbare Elemente rendern (PERF-N3): Bei großen Plänen (100+
-            // Knoten) hält React Flow sonst alle Nodes/Kanten im DOM, obwohl nur
-            // ein Ausschnitt sichtbar ist. Das beschleunigt Rendering UND Dragging
-            // (während eines Drags re-routen nur noch die sichtbaren Kanten).
-            onlyRenderVisibleElements={rawNodes.length > 50}
-            /* --- Zeiger-abhängige Interaktion, jede Prop begründet in
+        {isCircuitsView ? (
+          <CircuitTableView
+            returnCanvasView={lastCanvasView}
+            headerControls={
+              !phoneChrome ? (
+                <>
+                  <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} />
+                  <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+                </>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div
+            ref={canvasWrapperRef}
+            className="de-canvas relative h-full w-full flex-1"
+            data-planner-mode={plannerMode}
+            data-plan-view={viewMode === 'electric' ? planView : 'water'}
+          >
+            <ReactFlow
+              nodes={reviewNodes}
+              edges={reviewEdges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              onMoveStart={(event) => {
+                // Nur echte Nutzergesten zählen (Pinch, Wheel, Ziehen); programmatische
+                // Bewegungen kommen ohne Ereignis und dürfen den Einpass nicht verwerfen.
+                if (event) noteUserViewportChange();
+              }}
+              onNodesChange={viewMode === 'water' ? onWaterNodesChange : onNodesChange}
+              onEdgesChange={viewMode === 'water' ? onWaterEdgesChange : onEdgesChange}
+              onConnect={handleConnect}
+              onConnectStart={() => {
+                if (readOnlyShare) return;
+                connectionAttempt.current = true;
+                showConnectionFeedback(
+                  'Verbindung gestartet: Ziehe zum passenden Anschluss oder tippe ihn an.',
+                  0
+                );
+              }}
+              onConnectEnd={handleConnectEnd}
+              isValidConnection={isValidConnection}
+              onSelectionChange={onSelectionChange}
+              onNodeMouseEnter={(_, node) => setHighlightedNodeId(node.id)}
+              onNodeMouseLeave={() => setHighlightedNodeId(null)}
+              onEdgeMouseEnter={(_, edge) => setHighlightedEdgeId(edge.id)}
+              onEdgeMouseLeave={() => setHighlightedEdgeId(null)}
+              onDragOver={readOnlyShare ? undefined : onDragOver}
+              onDrop={readOnlyShare ? undefined : onDrop}
+              fitView
+              fitViewOptions={{ padding: fitPanelPadding, minZoom: fitMinZoom }}
+              minZoom={PLANNER_MIN_ZOOM}
+              maxZoom={PLANNER_MAX_ZOOM}
+              snapToGrid
+              snapGrid={PLANNER_SNAP_GRID}
+              deleteKeyCode={interaction.deleteKeyCode}
+              elementsSelectable={interaction.elementsSelectable}
+              nodesFocusable
+              edgesFocusable
+              translateExtent={translateExtent}
+              // Nur sichtbare Elemente rendern (PERF-N3): Bei großen Plänen (100+
+              // Knoten) hält React Flow sonst alle Nodes/Kanten im DOM, obwohl nur
+              // ein Ausschnitt sichtbar ist. Das beschleunigt Rendering UND Dragging
+              // (während eines Drags re-routen nur noch die sichtbaren Kanten).
+              onlyRenderVisibleElements={rawNodes.length > 50}
+              /* --- Zeiger-abhängige Interaktion, jede Prop begründet in
                  planner/utils/flowInteraction.ts --- */
-            panOnDrag={interaction.panOnDrag}
-            panOnScroll={interaction.panOnScroll}
-            zoomOnScroll={interaction.zoomOnScroll}
-            zoomOnPinch={interaction.zoomOnPinch}
-            zoomOnDoubleClick={interaction.zoomOnDoubleClick}
-            preventScrolling={interaction.preventScrolling}
-            connectionRadius={interaction.connectionRadius}
-            nodesDraggable={interaction.nodesDraggable}
-            nodesConnectable={interaction.nodesConnectable}
-            nodeDragThreshold={interaction.nodeDragThreshold}
-            selectionOnDrag={interaction.selectionOnDrag}
-            selectionKeyCode={interaction.selectionKeyCode}
-            multiSelectionKeyCode={interaction.multiSelectionKeyCode}
-            panActivationKeyCode={interaction.panActivationKeyCode}
-            // Tap-to-connect is implemented once in useSequentialTapConnect.
-            // React Flow's built-in click connector would otherwise also fire
-            // on the same two taps and report a duplicate/invalid connection.
-            connectOnClick={false}
-            onNodeContextMenu={handleNodeContextMenu}
-            onEdgeContextMenu={handleEdgeContextMenu}
-            onPaneContextMenu={handlePaneContextMenu}
-            onNodeDrag={handleNodeDrag}
-            onNodeDragStop={handleNodeDragStop}
-            onPaneClick={() => {
-              setContextMenu(null);
-              setSelectedNodes([]);
-              setSelectedEdges([]);
-            }}
-            aria-label={`${viewMode === 'water' ? 'Wasserplan' : 'Elektrik-Schaltplan'} Arbeitsfläche`}
-            ariaLabelConfig={FLOW_ARIA_LABEL_CONFIG}
-            style={REACT_FLOW_STYLE}
-            /* Detailgrad als Container-Klasse: Die Karten bleiben dieselben
+              panOnDrag={interaction.panOnDrag}
+              panOnScroll={interaction.panOnScroll}
+              zoomOnScroll={interaction.zoomOnScroll}
+              zoomOnPinch={interaction.zoomOnPinch}
+              zoomOnDoubleClick={interaction.zoomOnDoubleClick}
+              preventScrolling={interaction.preventScrolling}
+              connectionRadius={interaction.connectionRadius}
+              nodesDraggable={interaction.nodesDraggable}
+              nodesConnectable={interaction.nodesConnectable}
+              nodeDragThreshold={interaction.nodeDragThreshold}
+              selectionOnDrag={interaction.selectionOnDrag}
+              selectionKeyCode={interaction.selectionKeyCode}
+              multiSelectionKeyCode={interaction.multiSelectionKeyCode}
+              panActivationKeyCode={interaction.panActivationKeyCode}
+              // Tap-to-connect is implemented once in useSequentialTapConnect.
+              // React Flow's built-in click connector would otherwise also fire
+              // on the same two taps and report a duplicate/invalid connection.
+              connectOnClick={false}
+              onNodeContextMenu={handleNodeContextMenu}
+              onEdgeContextMenu={handleEdgeContextMenu}
+              onPaneContextMenu={handlePaneContextMenu}
+              onNodeDrag={handleNodeDrag}
+              onNodeDragStop={handleNodeDragStop}
+              onPaneClick={() => {
+                setContextMenu(null);
+                setSelectedNodes([]);
+                setSelectedEdges([]);
+              }}
+              aria-label={`${viewMode === 'water' ? 'Wasserplan' : 'Elektrik-Schaltplan'} Arbeitsfläche`}
+              ariaLabelConfig={FLOW_ARIA_LABEL_CONFIG}
+              style={REACT_FLOW_STYLE}
+              /* Detailgrad als Container-Klasse: Die Karten bleiben dieselben
              Komponenten (M8-1: eine Darstellung je Zoomstufe), nur die
              CSS-Ebene entscheidet, ob Messwerte sichtbar sind. */
-            className={`planner-canvas planner-detail-${detailLevel} ${isLayoutPending ? 'planner-layout-animating' : ''}`}
-          >
-            <CableRouteSync />
-            <ViewportZoomSync canvasWrapperRef={canvasWrapperRef} />
+              className={`planner-canvas planner-detail-${detailLevel} ${isLayoutPending ? 'planner-layout-animating' : ''}`}
+            >
+              <CableRouteSync />
+              <ViewportZoomSync canvasWrapperRef={canvasWrapperRef} />
 
-            {/* Zweistufiges Raster wie im technischen Zeichenbrett: ein feines
+              {/* Zweistufiges Raster wie im technischen Zeichenbrett: ein feines
               Punktraster auf dem Snap-Maß und kräftigere Linien alle fünf
               Einheiten als Orientierung. Das Raster bleibt zurückhaltend —
               der Plan ist das Produkt, nicht der Hintergrund. */}
-            <Background
-              id="grid-fine"
-              variant={BackgroundVariant.Dots}
-              color="var(--canvas-grid)"
-              gap={PLANNER_SNAP_GRID[0]}
-              size={1}
-              style={{ opacity: 0.12 }}
-            />
-            <Background
-              id="grid-coarse"
-              variant={BackgroundVariant.Lines}
-              color="var(--canvas-grid)"
-              gap={PLANNER_SNAP_GRID[0] * 5}
-              lineWidth={1}
-              style={{ opacity: 0.24 }}
-            />
-            {/* RF-Panel sitzt bei bottom:0 mit margin:15px — Tailwind-mb
+              <Background
+                id="grid-fine"
+                variant={BackgroundVariant.Dots}
+                color="var(--canvas-grid)"
+                gap={PLANNER_SNAP_GRID[0]}
+                size={1}
+                style={{ opacity: 0.12 }}
+              />
+              <Background
+                id="grid-coarse"
+                variant={BackgroundVariant.Lines}
+                color="var(--canvas-grid)"
+                gap={PLANNER_SNAP_GRID[0] * 5}
+                lineWidth={1}
+                style={{ opacity: 0.24 }}
+              />
+              {/* RF-Panel sitzt bei bottom:0 mit margin:15px — Tailwind-mb
               verliert gegen die Shorthand. !bottom/!left mit !important.
               Mobile: über Undo/Bottom-Nav. Ab md über der Statuszeile.
               MiniMap erst ab lg (sonst ~200 px auf dem 508-px-Tablet-
               Canvas) und mit !left-16 neben den 44-px-Zoom-Controls.
               Bei leerem Plan blendet sie sonst als leere Schwarze/Weiße
               Kachel — sie wird nur mit Inhalt gerendert. */}
-            {!phoneChrome && (
-              <Controls
-                showInteractive={false}
-                className="planner-controls !bottom-32 overflow-hidden rounded border border-border md:!bottom-14"
-              />
-            )}
-            <TouchZoomFix />
-            {!phoneChrome && rawNodes.length > 0 && (
-              <MiniMap
-                position="bottom-left"
-                className={`planner-minimap !bottom-32 !left-16 hidden overflow-hidden rounded border border-border lg:!bottom-14 lg:block ${minimapOpen ? 'planner-minimap--open' : ''}`}
-                ariaLabel="Miniaturübersicht des Plans"
-                nodeColor={(node) =>
-                  isPresentationOnlyNode(node)
-                    ? minimapColors.frameFill
-                    : nodeMinimapColorFrom(minimapColors.palette, node)
-                }
-                // React Flow schreibt Füllung als Inline-Style — nur über die
-                // Props, nicht über eine CSS-Klasse, wird der Rahmen hell.
-                nodeStrokeColor={(node) =>
-                  isPresentationOnlyNode(node) ? minimapColors.frameLine : 'transparent'
-                }
-                nodeStrokeWidth={1}
-                nodeBorderRadius={2}
-                maskColor={minimapColors.mask}
-                style={{ backgroundColor: 'var(--surface-panel)' }}
-              />
-            )}
+              {!phoneChrome && (
+                <Controls
+                  showInteractive={false}
+                  className="planner-controls !bottom-32 overflow-hidden rounded border border-border md:!bottom-14"
+                />
+              )}
+              <TouchZoomFix />
+              {!phoneChrome && rawNodes.length > 0 && (
+                <MiniMap
+                  position="bottom-left"
+                  className={`planner-minimap !bottom-32 !left-16 hidden overflow-hidden rounded border border-border lg:!bottom-14 lg:block ${minimapOpen ? 'planner-minimap--open' : ''}`}
+                  ariaLabel="Miniaturübersicht des Plans"
+                  nodeColor={(node) =>
+                    isPresentationOnlyNode(node)
+                      ? minimapColors.frameFill
+                      : nodeMinimapColorFrom(minimapColors.palette, node)
+                  }
+                  // React Flow schreibt Füllung als Inline-Style — nur über die
+                  // Props, nicht über eine CSS-Klasse, wird der Rahmen hell.
+                  nodeStrokeColor={(node) =>
+                    isPresentationOnlyNode(node) ? minimapColors.frameLine : 'transparent'
+                  }
+                  nodeStrokeWidth={1}
+                  nodeBorderRadius={2}
+                  maskColor={minimapColors.mask}
+                  style={{ backgroundColor: 'var(--surface-panel)' }}
+                />
+              )}
 
-            {/* V2-UX-001: Der Arbeitsmodus steht VOR den Anzeigefiltern — er
+              {/* V2-UX-001: Der Arbeitsmodus steht VOR den Anzeigefiltern — er
               beantwortet, welche Frage gerade bearbeitet wird.
               In der Handy-Hülle liegt er in der Werkzeugzone im Fluss
               (Spec §6.2). Hier wäre er ein zweiter Satz Knöpfe über derselben
               Fläche — und mit doppelten `data-testid`s. */}
-            {!phoneChrome && viewMode === 'electric' && (
-              <Panel position="top-center" className="planner-mode-switch-panel m-2 sm:m-3">
-                <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
-                {/* Nachtest Bug 16: Der aktive Modus erklärt sich sichtbar —
+              {!phoneChrome && viewMode === 'electric' && (
+                <Panel position="top-center" className="planner-mode-switch-panel m-2 sm:m-3">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} />
+                    <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+                  </div>
+                  {/* Nachtest Bug 16: Der aktive Modus erklärt sich sichtbar —
                     vorher wechselten die Knöpfe ohne erkennbaren Effekt. */}
-                <p
-                  data-testid="planner-mode-caption"
-                  title={
-                    plannerMode === 'physisch'
+                  <p
+                    data-testid="planner-mode-caption"
+                    title={
+                      plannerMode === 'physisch'
+                        ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
+                        : plannerMode === 'pruefung'
+                          ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
+                          : 'Planung: Was gehört elektrisch zusammen?'
+                    }
+                    className="planner-mode-caption mx-auto mt-1 max-w-[min(92vw,30rem)] border border-rule-strong bg-surface-panel px-2 py-1 text-center text-xs leading-snug text-ink-soft"
+                  >
+                    {plannerMode === 'physisch'
                       ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
                       : plannerMode === 'pruefung'
                         ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
-                        : 'Planung: Was gehört elektrisch zusammen?'
-                  }
-                  className="planner-mode-caption mx-auto mt-1 max-w-[min(92vw,30rem)] border border-rule-strong bg-surface-panel px-2 py-1 text-center text-xs leading-snug text-ink-soft"
-                >
-                  {plannerMode === 'physisch'
-                    ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
-                    : plannerMode === 'pruefung'
-                      ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
-                      : 'Planung: Was gehört elektrisch zusammen?'}
-                </p>
-              </Panel>
-            )}
+                        : 'Planung: Was gehört elektrisch zusammen?'}
+                  </p>
+                </Panel>
+              )}
 
-            {/* Wie der Modusschalter: In der Handy-Hülle liegt „Darstellung“
+              {/* Wie der Modusschalter: In der Handy-Hülle liegt „Darstellung“
                 in der Werkzeugzone (Spec §6.2), im Fluss über der Fläche.
                 Hier wäre sie ein zweites Klapp-Popover mit derselben Kennung. */}
-            {!phoneChrome && viewMode === 'electric' && (
-              <Panel
-                position="top-right"
-                className="planner-display-options-panel pointer-events-none m-2 flex flex-col items-end gap-1.5 sm:m-3 2xl:flex-row-reverse 2xl:items-start"
-              >
-                <div className="pointer-events-auto relative z-overlay">
-                  <CanvasDisplayOptions
-                    activeDomains={activeDomains}
-                    onToggleDomain={toggleDomain}
-                    trunkMode={trunkMode}
-                    onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
-                    backboneGrouping={backboneGrouping}
-                    onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
-                    detailLevel={detailLevel}
-                    onSelectDetailLevel={setDetailLevel}
-                  />
-                </div>
-                <FloatingMetricsCard />
-              </Panel>
-            )}
+              {!phoneChrome && viewMode === 'electric' && (
+                <Panel
+                  position="top-right"
+                  className="planner-display-options-panel pointer-events-none m-2 flex flex-col items-end gap-1.5 sm:m-3 2xl:flex-row-reverse 2xl:items-start"
+                >
+                  <div className="pointer-events-auto relative z-overlay">
+                    <CanvasDisplayOptions
+                      activeDomains={activeDomains}
+                      onToggleDomain={toggleDomain}
+                      trunkMode={trunkMode}
+                      onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
+                      backboneGrouping={backboneGrouping}
+                      onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
+                      detailLevel={detailLevel}
+                      onSelectDetailLevel={setDetailLevel}
+                    />
+                  </div>
+                  <FloatingMetricsCard />
+                </Panel>
+              )}
 
-            {traceLabel && (
-              <Panel
-                position="bottom-left"
-                /* Deterministischer Platz neben Controls (md) bzw. MiniMap (ab lg):
+              {traceLabel && (
+                <Panel
+                  position="bottom-left"
+                  /* Deterministischer Platz neben Controls (md) bzw. MiniMap (ab lg):
                  React Flow setzt `.react-flow__panel { margin: 15px }`, weshalb
                  reine Tailwind-`ml-*`-Klassen überschrieben wurden und die Kachel
                  unter der MiniMap lag. `.planner-circuit-trace-panel` positioniert
                  sie direkt über `left`/`bottom` in `app/globals.css`. */
-                className="planner-circuit-trace-panel z-overlay"
-              >
-                <div
-                  data-testid="circuit-trace-info"
-                  role="status"
-                  className="border border-rule-strong bg-surface-panel px-2 py-1 text-xs text-foreground"
+                  className="planner-circuit-trace-panel z-overlay"
                 >
-                  <span className="kicker mr-2 text-oxide">Strompfad</span>
-                  {traceLabel}
-                </div>
-              </Panel>
-            )}
+                  <div
+                    data-testid="circuit-trace-info"
+                    role="status"
+                    className="border border-rule-strong bg-surface-panel px-2 py-1 text-xs text-foreground"
+                  >
+                    <span className="kicker mr-2 text-oxide">Strompfad</span>
+                    {traceLabel}
+                  </div>
+                </Panel>
+              )}
 
-            {viewMode === 'electric' && hasPendingHandoff && (
-              <Panel position="bottom-center" className="mb-4 w-[min(36rem,calc(100vw-2rem))]">
-                <SizingHandoffBar
-                  handoff={sizingHandoff}
-                  calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
-                  nodes={nodes}
-                  onApply={handleApplySizingHandoff}
-                  onDismiss={handleDismissSizingHandoff}
-                />
-              </Panel>
-            )}
-          </ReactFlow>
-        </div>
+              {viewMode === 'electric' && hasPendingHandoff && (
+                <Panel position="bottom-center" className="mb-4 w-[min(36rem,calc(100vw-2rem))]">
+                  <SizingHandoffBar
+                    handoff={sizingHandoff}
+                    calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
+                    nodes={nodes}
+                    onApply={handleApplySizingHandoff}
+                    onDismiss={handleDismissSizingHandoff}
+                  />
+                </Panel>
+              )}
+            </ReactFlow>
+          </div>
+        )}
       </DesignatorContext.Provider>
 
       {contextMenu && <CanvasContextMenu state={contextMenu} onClose={() => setContextMenu(null)} />}

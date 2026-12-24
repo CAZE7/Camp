@@ -56,21 +56,55 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     expect(data).toEqual({ watts: 'fast' });
   });
 
-  it('Schema-Feldnamen sind synchron zur NodeDataRegistry (elektrisch relevante Felder)', () => {
+  it('Schema-Feldnamen sind synchron zur NodeDataRegistry (alle elektrisch relevanten Felder)', () => {
     // Der häufigste Drift: ein neues Datenfeld wird in der Registry deklariert,
-    // aber nicht ins Persistenz-Schema gepflegt. Wir prüfen die tragenden
-    // Felder je Typ gegen die Registry-Schlüssel (statische Reflexion über
-    // eine Pflichtliste, da Runtime die Interface-Optionalität nicht sieht).
-    const pflicht: Record<string, string[]> = {
-      battery: ['capacity', 'chemistry', 'nominalVoltage', 'role'],
-      inverter: ['continuousPower', 'hasRcd', 'rcdType', 'rcdProofNoSmoothDc'],
-      shorePower: ['hasRcd', 'rating', 'acCurrentA', 'systemForm'],
-      solar: ['voc', 'isc', 'tempCoefficient'],
-      mpptController: ['amps', 'maxPvVoltage'],
+    // aber nicht ins Persistenz-Schema gepflegt. Typisierte Schlüssel stellen
+    // per tsc sicher, dass jedes gelistete Feld in `NodeDataRegistry[K]` existiert,
+    // während der Runtime-Check das Gegenstück in `NODE_DATA_SCHEMA[K]` erzwingt.
+    type DeclaredFields<K extends keyof NodeDataRegistry> = Array<Exclude<keyof NodeDataRegistry[K], number>>;
+    const pflicht: { [K in keyof NodeDataRegistry]?: DeclaredFields<K> } = {
+      battery: [
+        'capacity',
+        'chemistry',
+        'nominalVoltage',
+        'role',
+        'hasInternalBms',
+        'hasExternalBms',
+        'bmsContinuousDischarge',
+        'bmsPeakDischarge',
+        'bmsContinuousCharge',
+        'internalResistance',
+        'peukertExponent',
+        'bankId',
+        'bankTopology',
+        'bankSeries',
+        'bankParallel',
+      ],
       busbar: ['role', 'rating'],
+      fuse: ['rating', 'fuseType', 'i2A', 'fuseBreakingCapacity'],
+      charger: ['amps', 'efficiency'],
+      mpptController: ['amps', 'efficiency', 'maxPvVoltage'],
+      dcdcCharger: ['amps', 'efficiency'],
+      acBatteryCharger: ['amps', 'efficiency', 'acSourceId'],
+      consumer: ['watts', 'hours', 'loadClass'],
+      consumer230v: ['watts', 'hours', 'loadClass', 'loadCategory', 'surgeMultiplier', 'acSourceId'],
+      inverter: [
+        'continuousPower',
+        'surgePower',
+        'idleWatts',
+        'hours',
+        'hasRcd',
+        'rcdType',
+        'rcdProofNoSmoothDc',
+        'neutralEarthBond',
+        'acSourceId',
+      ],
+      shorePower: ['hasRcd', 'rating', 'systemForm', 'acCurrentA', 'prospectiveIkA'],
+      solar: ['watts', 'voltage', 'amps', 'voc', 'isc', 'tempCoefficient'],
+      roofSolar: ['width', 'height', 'watts', 'voc', 'isc', 'tempCoefficient'],
     };
     for (const [type, fields] of Object.entries(pflicht)) {
-      for (const field of fields) {
+      for (const field of fields ?? []) {
         expect(NODE_DATA_SCHEMA[type], `${type}.${field} fehlt im Schema`).toHaveProperty(field);
       }
     }
@@ -176,6 +210,125 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       surgeMultiplier: 12,
     });
     expect(tooHigh.removedFields).toEqual(['surgeMultiplier']);
+  });
+
+  it('validiert neutralEarthBond, hours und acSourceId am Wechselrichter und verwirft ungültige Werte', () => {
+    const valid = sanitizeNodeDataBySchema('inverter', {
+      neutralEarthBond: 'dynamic',
+      hours: 8,
+      acSourceId: 'shore-1',
+    });
+    expect(valid.removedFields).toEqual([]);
+    expect(valid.data).toEqual({
+      neutralEarthBond: 'dynamic',
+      hours: 8,
+      acSourceId: 'shore-1',
+    });
+
+    const invalid = sanitizeNodeDataBySchema('inverter', {
+      neutralEarthBond: 'maybe',
+      hours: 25,
+      acSourceId: 42,
+    });
+    expect(invalid.removedFields.sort()).toEqual(['acSourceId', 'hours', 'neutralEarthBond']);
+    expect(invalid.data).toEqual({});
+
+    const negativeHours = sanitizeNodeDataBySchema('inverter', { hours: -1 });
+    expect(negativeHours.removedFields).toEqual(['hours']);
+  });
+
+  it('validiert fuseType, i2A und fuseBreakingCapacity an Sicherungsknoten inkl. Grenzwerte', () => {
+    const valid = sanitizeNodeDataBySchema('fuse', {
+      rating: 100,
+      fuseType: 'classT',
+      i2A: 160,
+      fuseBreakingCapacity: 20_000,
+    });
+    expect(valid.removedFields).toEqual([]);
+    expect(valid.data).toEqual({
+      rating: 100,
+      fuseType: 'classT',
+      i2A: 160,
+      fuseBreakingCapacity: 20_000,
+    });
+
+    const invalidZeroAndUnknown = sanitizeNodeDataBySchema('fuse', {
+      fuseType: 'glass',
+      i2A: 0,
+      fuseBreakingCapacity: 0,
+    });
+    expect(invalidZeroAndUnknown.removedFields.sort()).toEqual(['fuseBreakingCapacity', 'fuseType', 'i2A']);
+    expect(invalidZeroAndUnknown.data).toEqual({});
+
+    const outOfRange = sanitizeNodeDataBySchema('fuse', {
+      i2A: 100_001,
+      fuseBreakingCapacity: 1_000_001,
+    });
+    expect(outOfRange.removedFields.sort()).toEqual(['fuseBreakingCapacity', 'i2A']);
+  });
+
+  it('validiert loadClass an consumer und consumer230v sowie acSourceId an acBatteryCharger und consumer230v', () => {
+    const validDc = sanitizeNodeDataBySchema('consumer', { loadClass: 'safety', watts: 60, hours: 12 });
+    expect(validDc.removedFields).toEqual([]);
+    expect(validDc.data.loadClass).toBe('safety');
+
+    const invalidDc = sanitizeNodeDataBySchema('consumer', { loadClass: 'critical' });
+    expect(invalidDc.removedFields).toEqual(['loadClass']);
+
+    const validAc = sanitizeNodeDataBySchema('consumer230v', {
+      loadClass: 'sensitive',
+      acSourceId: 'inv-1',
+    });
+    expect(validAc.removedFields).toEqual([]);
+    expect(validAc.data).toEqual({ loadClass: 'sensitive', acSourceId: 'inv-1' });
+
+    const invalidAc = sanitizeNodeDataBySchema('consumer230v', {
+      loadClass: 123,
+      acSourceId: true,
+    });
+    expect(invalidAc.removedFields.sort()).toEqual(['acSourceId', 'loadClass']);
+
+    const validCharger = sanitizeNodeDataBySchema('acBatteryCharger', { acSourceId: 'shore-1' });
+    expect(validCharger.removedFields).toEqual([]);
+    expect(validCharger.data.acSourceId).toBe('shore-1');
+
+    const invalidCharger = sanitizeNodeDataBySchema('acBatteryCharger', { acSourceId: 99 });
+    expect(invalidCharger.removedFields).toEqual(['acSourceId']);
+  });
+
+  it('validiert busbar.role, shorePower.acCurrentA und roofSolar (voc, isc, tempCoefficient)', () => {
+    const validBusbar = sanitizeNodeDataBySchema('busbar', { role: 'positive', rating: 250 });
+    expect(validBusbar.removedFields).toEqual([]);
+    expect(validBusbar.data.role).toBe('positive');
+
+    const invalidBusbar = sanitizeNodeDataBySchema('busbar', { role: 'neutral' });
+    expect(invalidBusbar.removedFields).toEqual(['role']);
+
+    const validShore = sanitizeNodeDataBySchema('shorePower', { acCurrentA: 12.5 });
+    expect(validShore.removedFields).toEqual([]);
+    expect(validShore.data.acCurrentA).toBe(12.5);
+
+    const invalidShore = sanitizeNodeDataBySchema('shorePower', { acCurrentA: 1_500 });
+    expect(invalidShore.removedFields).toEqual(['acCurrentA']);
+
+    const validRoofSolar = sanitizeNodeDataBySchema('roofSolar', {
+      voc: 24.2,
+      isc: 11.2,
+      tempCoefficient: -0.0035,
+    });
+    expect(validRoofSolar.removedFields).toEqual([]);
+    expect(validRoofSolar.data).toEqual({
+      voc: 24.2,
+      isc: 11.2,
+      tempCoefficient: -0.0035,
+    });
+
+    const invalidRoofSolar = sanitizeNodeDataBySchema('roofSolar', {
+      voc: -5,
+      isc: 2_000,
+      tempCoefficient: 0.2,
+    });
+    expect(invalidRoofSolar.removedFields.sort()).toEqual(['isc', 'tempCoefficient', 'voc']);
   });
 
   it('erhält Blei als gültige Batterie-Zellchemie und verwirft unbekannte Chemie-Strings', () => {
