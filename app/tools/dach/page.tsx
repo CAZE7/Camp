@@ -2,8 +2,9 @@
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ReactFlow, Background, Controls, ReactFlowProvider, type Node } from '@xyflow/react';
+import { ReactFlow, Background, Controls, ReactFlowProvider, useReactFlow, type Node } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -74,11 +75,17 @@ function DachPlanerInner() {
     updateSelectedNodeWatts,
     updateSelectedNodeWidth,
     updateSelectedNodeHeight,
+    updateSelectedNodePosition,
+    nudgeSelectedNode,
     totalRoofSolarWatts,
+    validateNodes,
     onNodeResize,
-  } = useDachNodes(selectedVehicle);
+    resetToDefaults,
+  } = useDachNodes(selectedVehicle, setSelectedVehicleId);
 
+  const { screenToFlowPosition } = useReactFlow();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
+  const nextNodeSeqRef = useRef(0);
 
   const roofWidthCm = selectedVehicle.roofWidth * 100;
   const roofHeightCm = selectedVehicle.roofLength * 100;
@@ -124,7 +131,7 @@ function DachPlanerInner() {
       const startY = SAFE_MARGINS.front * 2 + 10 + offset;
 
       const newNode: Node<RoofNodeData> = {
-        id: `${type}-${Date.now()}`,
+        id: `${type}-${Date.now()}-${nextNodeSeqRef.current++}`,
         type,
         position: { x: startX, y: startY },
         width: widthPx,
@@ -138,9 +145,9 @@ function DachPlanerInner() {
           onNodeResize,
         },
       };
-      setNodes((nds) => [...nds, newNode]);
+      setNodes((nds) => validateNodes([...nds, newNode]));
     },
-    [nodes, onNodeResize, setNodes]
+    [nodes, onNodeResize, setNodes, validateNodes]
   );
 
   const onDragOver = useCallback((event: React.DragEvent) => {
@@ -152,19 +159,22 @@ function DachPlanerInner() {
     (event: React.DragEvent) => {
       event.preventDefault();
       const type = event.dataTransfer.getData('application/reactflow');
-      if (!type) return;
-
-      const bounds = reactFlowWrapper.current?.getBoundingClientRect();
-      const position = {
-        x: Math.max(40, event.clientX - (bounds?.left || 0) - 40),
-        y: Math.max(40, event.clientY - (bounds?.top || 0) - 40),
-      };
+      if (type !== 'roofSolar' && type !== 'roofWindow') return;
 
       const isSolar = type === 'roofSolar';
       const widthPx = isSolar ? 200 : 80;
       const heightPx = isSolar ? 120 : 80;
+      const flowPosition = screenToFlowPosition({
+        x: event.clientX,
+        y: event.clientY,
+      });
+      const position = {
+        x: flowPosition.x - widthPx / 2,
+        y: flowPosition.y - heightPx / 2,
+      };
+
       const newNode: Node<RoofNodeData> = {
-        id: `${type}-${Date.now()}`,
+        id: `${type}-${Date.now()}-${nextNodeSeqRef.current++}`,
         type,
         position,
         width: widthPx,
@@ -179,9 +189,18 @@ function DachPlanerInner() {
         },
       };
 
-      setNodes((nds) => [...nds, newNode]);
+      setNodes((nds) => validateNodes([...nds, newNode]));
     },
-    [onNodeResize, setNodes]
+    [onNodeResize, screenToFlowPosition, setNodes, validateNodes]
+  );
+
+  const handleResetCanvas = useCallback(
+    (resetBoundary: () => void) => {
+      setSelectedVehicleId(DEFAULT_VEHICLE_TEMPLATE.id);
+      resetToDefaults(DEFAULT_VEHICLE_TEMPLATE);
+      resetBoundary();
+    },
+    [resetToDefaults]
   );
 
   const onDragStart = (event: React.DragEvent, nodeType: string) => {
@@ -206,7 +225,7 @@ function DachPlanerInner() {
           <div className="flex items-center gap-4">
             <div className="text-right">
               <p className="kicker text-ink-soft">Solarleistung gesamt</p>
-              <p className="measure text-xl font-semibold text-ink">
+              <p className="measure text-xl font-semibold text-ink" aria-live="polite">
                 {totalRoofSolarWatts} <span className="caption-xs font-semibold text-ink-soft">W</span>
               </p>
             </div>
@@ -257,17 +276,27 @@ function DachPlanerInner() {
         {/* Sidebar */}
         <aside
           tabIndex={0}
+          aria-label="Dach-Planer Werkzeuge"
           className="w-full shrink-0 overflow-y-auto border-b border-rule bg-bone p-5 lg:w-72 lg:border-r lg:border-b-0"
         >
           <div className="space-y-3">
             <Label htmlFor="dach-vehicle-select" className="kicker text-ink-soft">
               Fahrzeug Modell
             </Label>
-            <Select value={selectedVehicleId} onValueChange={(val) => val && setSelectedVehicleId(val)}>
+            <Select
+              value={selectedVehicleId}
+              items={Object.fromEntries(
+                vehicleTemplates.map((vehicle) => [
+                  vehicle.id,
+                  `${vehicle.brand} ${vehicle.model} ${vehicle.version}`,
+                ])
+              )}
+              onValueChange={(val) => val && setSelectedVehicleId(val)}
+            >
               <SelectTrigger
                 id="dach-vehicle-select"
                 aria-label="Fahrzeug Modell"
-                className="h-12 border-rule bg-bone text-sm font-medium"
+                className="h-12 border-control-border bg-bone text-sm font-medium"
               >
                 <SelectValue placeholder="Fahrzeug auswählen" />
               </SelectTrigger>
@@ -288,7 +317,9 @@ function DachPlanerInner() {
           </div>
 
           <div className="mt-6 space-y-3">
-            <Label className="kicker text-ink-soft">Komponenten</Label>
+            <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-ink-soft">
+              Komponenten
+            </h2>
 
             {/* Solarpanel-Karte: Drag + Tap-to-place-Button */}
             <div
@@ -347,7 +378,9 @@ function DachPlanerInner() {
           {/* Validierungsliste */}
           {invalidNodes.length > 0 && (
             <div className="mt-6 space-y-2">
-              <Label className="kicker text-warn-critical">Hinweise</Label>
+              <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-critical">
+                Hinweise
+              </h2>
               <ul className="space-y-2" role="alert">
                 {invalidNodes.map((n) => {
                   const text = describeOverrun(n, roofWidthCm, roofHeightCm);
@@ -366,7 +399,9 @@ function DachPlanerInner() {
           {/* Überlappungswarnung */}
           {overlappingNodes.length > 0 && (
             <div className="mt-4 space-y-2">
-              <Label className="kicker text-warn-warning">Überlappung</Label>
+              <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-warning">
+                Überlappung
+              </h2>
               <ul className="space-y-2" role="alert">
                 {overlappingNodes.map((n) => (
                   <li key={n.id} className="warn-card warn-card-warning text-sm">
@@ -384,7 +419,7 @@ function DachPlanerInner() {
 
           {/* Empfehlungshinweis */}
           {placementCount > 0 && invalidNodes.length === 0 && overlappingNodes.length === 0 && (
-            <div className="warn-card warn-card-ok mt-6 text-sm">
+            <div className="warn-card warn-card-ok mt-6 text-sm" role="status" aria-live="polite">
               <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
               <span>Alle Elemente liegen sicher und ohne Überlappung in der Safe Zone.</span>
             </div>
@@ -404,24 +439,66 @@ function DachPlanerInner() {
           onDrop={onDrop}
           onDragOver={onDragOver}
         >
-          <ReactFlow
-            nodes={benannteNodes}
-            nodeTypes={nodeTypes}
-            onNodesChange={onNodesChange}
-            fitView
-            minZoom={0.2}
-            maxZoom={2}
+          <ErrorBoundary
+            fallback={(reset) => (
+              <div
+                role="alert"
+                data-testid="dach-canvas-error-fallback"
+                className="flex min-h-[320px] w-full flex-1 flex-col items-center justify-center gap-4 bg-bone p-6 text-center"
+              >
+                <p className="kicker text-ink-soft">Fehlerschutz</p>
+                <p className="text-base font-semibold text-ink">
+                  Die Dachansicht konnte nicht dargestellt werden.
+                </p>
+                <p className="max-w-lg text-sm text-ink-soft">
+                  Ein unerwarteter Fehler oder ungültige gespeicherte Dachdaten haben die Ansicht
+                  unterbrochen. Du kannst es erneut versuchen oder den Dach-Planer auf die Standardwerte
+                  zurücksetzen.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-testid="dach-error-retry"
+                    onClick={reset}
+                    className="min-h-11"
+                  >
+                    Erneut versuchen
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="default"
+                    data-testid="dach-error-reset"
+                    onClick={() => handleResetCanvas(reset)}
+                    className="min-h-11"
+                  >
+                    Auf Standard zurücksetzen
+                  </Button>
+                </div>
+              </div>
+            )}
           >
-            <Background />
-            <Controls />
-            <DachPanel
-              selectedNode={selectedNode}
-              updateSelectedNodeWatts={updateSelectedNodeWatts}
-              updateSelectedNodeWidth={updateSelectedNodeWidth}
-              updateSelectedNodeHeight={updateSelectedNodeHeight}
-              totalRoofSolarWatts={totalRoofSolarWatts}
-            />
-          </ReactFlow>
+            <ReactFlow
+              nodes={benannteNodes}
+              nodeTypes={nodeTypes}
+              onNodesChange={onNodesChange}
+              fitView
+              minZoom={0.2}
+              maxZoom={2}
+            >
+              <Background />
+              <Controls />
+              <DachPanel
+                selectedNode={selectedNode}
+                updateSelectedNodeWatts={updateSelectedNodeWatts}
+                updateSelectedNodeWidth={updateSelectedNodeWidth}
+                updateSelectedNodeHeight={updateSelectedNodeHeight}
+                updateSelectedNodePosition={updateSelectedNodePosition}
+                nudgeSelectedNode={nudgeSelectedNode}
+                totalRoofSolarWatts={totalRoofSolarWatts}
+              />
+            </ReactFlow>
+          </ErrorBoundary>
         </div>
       </div>
     </PageShell>

@@ -84,8 +84,17 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
 
 ## 7. Befehle
 
-- `npm run dev` · `npm run build` · `npm test` · `npm run typecheck` · `npm run lint`
-- E2E: einmalig `npm run e2e:install`, dann `npm run e2e`
+- **Node.js 22+ erforderlich** (Version aus `.nvmrc`, geprüft durch
+  `node scripts/check-node-version.mjs`).
+- `npm run dev` · `npm run build` · `npm test` · `npm run typecheck` ·
+  `npm run typecheck:tests` · `npm run lint` · `npm run format:check`
+- E2E: einmalig `npm run e2e:install`, dann `npm run e2e` (einzelner CI-Shard lokal: `npx playwright test --grep-invert "hält die Baseline" --shard=1/4`)
+- **Git-Hooks** (`core.hooksPath = scripts/git-hooks`, eingerichtet durch
+  `postinstall` bzw. manuell via `node scripts/git-hooks/install-hooks.mjs`):
+  - `pre-commit`: prüft Node.js 22+, Prettier + ESLint auf gestagten Dateien
+    und `npm run typecheck` bei gestagten TS-Dateien.
+  - `pre-push`: erzwingt Node.js 22+ (Fail-Fast) und startet `npm run check`,
+    `npm run routing:audit` sowie `npm run perf:edge-routing`.
 - **Gate vor jedem Commit: `npm run check` grün** (lint + format + 2×
   typecheck + Coverage). CI-Reihenfolge: [`docs/CI.md`](docs/CI.md).
 

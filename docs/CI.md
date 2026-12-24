@@ -19,7 +19,11 @@ Drei Workflows, eine einzige Quelle für die Qualitätsprüfung:
 | `.github/workflows/deploy.yml`  | Push auf den GitHub-Default-Branch, manuell       | Pages-Build + Deploy + Smoke-Check, **nach** dem Quality Gate          |
 
 ```
-pull_request ─► ci.yml ─────► quality.yml (npm ci → lint → format → typecheck → test:coverage → perf:edge-routing → build → e2e + visual)
+pull_request ─► ci.yml ─────► quality.yml
+                                ├─► quality (npm ci → lint → format → typecheck → test:coverage → perf:edge-routing → build)
+                                ├─► requirements-matrix-check
+                                ├─► e2e-build (./out einmalig bauen) ─► e2e-shard (4× parallel, --shard=1..4/4) ─► e2e (Aggregator)
+                                └─► visual (Pixel-Baselines & Lighthouse)
 
 push (default) ─► deploy.yml ─► quality.yml (run-visual: false)
                                └─► build (Pages, basePath) ─► deploy ─► smoke-check (HTTP 200)
@@ -32,6 +36,21 @@ Das visuelle Gate (`visual`: Pixel-Baselines & Lighthouse) wird über den
 Pull Requests sowie manuellen `ci.yml`-Läufen (`workflow_dispatch`), während
 `deploy.yml` es mit `run-visual: false` überspringt, damit Lighthouse-Schwankungen
 auf geteilten Runnern keine Produktiv-Deploys blockieren.
+
+### 1.1 Geshardete Playwright-E2E-Architektur & lokaler Shard-Lauf
+
+Die funktionalen Playwright-Tests (`--grep-invert "hält die Baseline"`) laufen in `quality.yml` über drei gekoppelte Jobs statt auf einem einzelnen Runner:
+
+1. **`e2e-build`** stellt den Next.js-Build-Cache wieder her, baut `./out` einmalig (`npm run build`) und lädt das Artefakt `e2e-static-export` kurzlebig hoch (`retention-days: 1`).
+2. **`e2e-shard`** läuft als 4-fach-Matrix (`shard: [1, 2, 3, 4]`, `fail-fast: false`), lädt `e2e-static-export` nach `./out` herunter, cached `~/.cache/ms-playwright` über `actions/cache` (Key: `runner.os` + `@playwright/test`-Version aus `package-lock.json`), installiert Systembibliotheken via `npx playwright install-deps chromium` und führt `npx playwright test --grep-invert "hält die Baseline" --shard=${{ matrix.shard }}/4` aus. Bei Fehlern lädt jeder Shard seinen Report unter dem eindeutigen Namen `playwright-report-shard-<N>` hoch.
+3. **`e2e`** (`End-to-End (Playwright)`) hängt mit `if: always()` an `e2e-shard` und bricht ab, solange `needs.e2e-shard.result != 'success'`. Dadurch bleibt der bestehende Pflicht-Status-Check `CI / Quality Gate / End-to-End (Playwright)` ohne Änderungen an der Branch-Protection bestehen.
+
+Einzelnen CI-Shard lokal ausführen (nach einmaligem `npm run e2e:install`):
+
+```bash
+npm run build
+npx playwright test --grep-invert "hält die Baseline" --shard=1/4
+```
 
 ## 2. Härtungen gegenüber dem Vorgängerstand
 

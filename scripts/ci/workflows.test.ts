@@ -191,11 +191,14 @@ describe('GitHub-Actions-Workflows', () => {
     expect(runVisualInput?.default).toBe(true);
 
     expect(quality.jobs.visual?.if).toBe('${{ inputs.run-visual }}');
-    for (const jobId of ['quality', 'requirements-matrix-check', 'e2e']) {
-      expect(
-        quality.jobs[jobId]?.if,
-        `Job ${jobId} darf nicht durch run-visual gegatet werden`
-      ).toBeUndefined();
+    for (const [jobId, job] of Object.entries(quality.jobs)) {
+      if (jobId === 'visual') continue;
+      expect(job.if ?? '', `Job ${jobId} darf nicht durch run-visual gegatet werden`).not.toContain(
+        'run-visual'
+      );
+    }
+    for (const jobId of ['quality', 'requirements-matrix-check', 'e2e-build', 'e2e-shard']) {
+      expect(quality.jobs[jobId]?.if, `Job ${jobId} darf kein if-Gate tragen`).toBeUndefined();
     }
 
     const ci = readWorkflow('ci.yml');

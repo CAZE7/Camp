@@ -1049,6 +1049,33 @@ function hasAnchoredStarterAutoLayout(
   return true;
 }
 
+/**
+ * Prüft synchron (ohne ELK-Import), ob der Plan exakt die Topologie und Daten
+ * des verdrahteten Starters trägt, aber keine Positionsanker
+ * (`starterAutoLayoutX`/`Y`) besitzt — also ein älterer, vor Einführung der
+ * Anker gespeicherter Starter-Plan sein könnte.
+ */
+export function isUnanchoredStarterTopology(
+  nodes: readonly { id: string; type?: string; position?: { x: number; y: number }; data?: unknown }[],
+  edges: readonly {
+    id: string;
+    source?: string;
+    target?: string;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+    data?: unknown;
+  }[]
+): boolean {
+  const wired = getStarterWiredPlan();
+  if (nodes.length !== wired.nodes.length || edges.length !== wired.edges.length) return false;
+  if (topologyAndDataFingerprint(nodes, edges) !== wiredTopologyFingerprint(wired)) return false;
+  return nodes.every((node) => {
+    if (!node.data || typeof node.data !== 'object') return true;
+    const record = node.data as Record<string, unknown>;
+    return !(STARTER_ANCHOR_X_KEY in record) && !(STARTER_ANCHOR_Y_KEY in record);
+  });
+}
+
 function isRawStarterPlan(
   nodes: readonly { id: string; type?: string; position?: { x: number; y: number }; data?: unknown }[],
   edges: readonly {

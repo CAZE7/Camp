@@ -1,7 +1,22 @@
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { Node } from '@xyflow/react';
+import type { RoofNodeData } from '@/components/nodes/types';
 import DachPlanerPage from './page';
+import { DachPanel } from './components/DachPanel';
 import { useAppStore } from '@/lib/store';
+import { DACH_PLANER_STORAGE_KEY } from '@/lib/storageKeys';
+
+const { screenToFlowPositionMock, rfMockState } = vi.hoisted(() => ({
+  screenToFlowPositionMock: vi.fn(({ x, y }: { x: number; y: number }) => ({
+    x: x - 60,
+    y: y + 100,
+  })),
+  rfMockState: {
+    latestNodes: [] as Node<RoofNodeData>[],
+    shouldThrow: false,
+  },
+}));
 
 // Mock Zustand store
 vi.mock('@/lib/store', () => {
@@ -28,44 +43,52 @@ vi.mock('@xyflow/react', async () => {
   const React = await import('react');
   return {
     ...actual,
+    useReactFlow: () => ({
+      screenToFlowPosition: screenToFlowPositionMock,
+    }),
     ReactFlow: ({
       children,
+      nodes,
       onDrop,
       onDragOver,
     }: {
       children: React.ReactNode;
+      nodes?: Node<RoofNodeData>[];
       onDrop?: React.DragEventHandler;
       onDragOver?: React.DragEventHandler;
-    }) => (
-      <div
-        data-testid="react-flow-wrapper"
-        className="react-flow-mock"
-        onDrop={(e) => {
-          if (onDrop) onDrop(e);
-        }}
-        onDragOver={(e) => {
-          if (onDragOver) onDragOver(e);
-        }}
-      >
-        {children}
-      </div>
-    ),
+    }) => {
+      if (rfMockState.shouldThrow) {
+        throw new Error('Simulated ReactFlow crash');
+      }
+      rfMockState.latestNodes = nodes ?? [];
+      return (
+        <div
+          data-testid="react-flow-wrapper"
+          className="react-flow-mock"
+          onDrop={(e) => {
+            if (onDrop) onDrop(e);
+          }}
+          onDragOver={(e) => {
+            if (onDragOver) onDragOver(e);
+          }}
+        >
+          {children}
+        </div>
+      );
+    },
     Background: () => <div data-testid="rf-background" />,
     Controls: () => <div data-testid="rf-controls" />,
     Panel: ({ children }: { children: React.ReactNode }) => <div data-testid="rf-panel">{children}</div>,
     useNodesState: (initialNodes: unknown[] | (() => unknown[])) => {
-      // Some React Flow functions like applyNodeChanges need an actual instance, but we can do a dummy hook
       const [nodes, setNodes] = React.useState(
         typeof initialNodes === 'function' ? initialNodes() : initialNodes
       );
 
-      const onNodesChange = () => {
-        // Mock apply node changes if needed, but not required if we just update full nodes manually
-      };
+      const onNodesChange = () => {};
 
       return [nodes, setNodes, onNodesChange];
     },
-    applyNodeChanges: (changes: unknown[], nodes: unknown[]) => nodes,
+    applyNodeChanges: (_changes: unknown[], nodes: unknown[]) => nodes,
     ReactFlowProvider: ({ children }: { children: React.ReactNode }) => (
       <div data-testid="rf-provider">{children}</div>
     ),
@@ -82,6 +105,13 @@ global.ResizeObserver = class ResizeObserver {
 describe('DachPlanerPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
+    rfMockState.latestNodes = [];
+    rfMockState.shouldThrow = false;
+    screenToFlowPositionMock.mockImplementation(({ x, y }: { x: number; y: number }) => ({
+      x: x - 60,
+      y: y + 100,
+    }));
   });
 
   it('renders without crashing', async () => {
@@ -129,49 +159,44 @@ describe('DachPlanerPage', () => {
     expect(setDataMock).toHaveBeenCalledWith('application/reactflow', 'roofSolar');
   });
 
-  it('handles drop into the canvas', async () => {
+  it('handles drop into the canvas using screenToFlowPosition and centers the node', async () => {
+    screenToFlowPositionMock.mockReturnValue({ x: 140, y: 340 });
     render(<DachPlanerPage />);
 
-    // Wait for UI
     expect(screen.getAllByText(/200 W/i).length).toBeGreaterThan(0);
 
-    // The container of ReactFlow is div.react-flow-wrapper
-    // It's the parent of our mock ReactFlow component
     const wrapper = document.querySelector('.react-flow-wrapper');
     expect(wrapper).toBeInTheDocument();
 
-    // Mock getBoundingClientRect on the wrapper because the actual component calls reactFlowWrapper.current?.getBoundingClientRect()
-    if (wrapper) {
-      wrapper.getBoundingClientRect = vi.fn().mockReturnValue({
-        left: 100,
-        top: 100,
-        width: 800,
-        height: 600,
-      });
-    }
-
     const getDataMock = vi.fn().mockReturnValue('roofSolar');
-
-    // DachPlanerFlow puts onDrop on the ReactFlow component itself, which in our mock is rendered as <div data-testid="react-flow-wrapper" className="react-flow-mock">
-    // Sometimes getByTestId fails if it's nested strangely, but we can query by class
     const mockReactFlow =
       document.querySelector('.react-flow-mock') ||
       document.querySelector('.react-flow-wrapper > div') ||
       document.querySelector('.react-flow-wrapper');
 
-    fireEvent.drop(mockReactFlow!, {
-      dataTransfer: {
+    const dropEvent = new MouseEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 420,
+      clientY: 510,
+    });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: {
         getData: getDataMock,
         dropEffect: 'move',
       },
-      clientX: 200,
-      clientY: 200,
     });
+    fireEvent(mockReactFlow!, dropEvent);
 
     expect(getDataMock).toHaveBeenCalledWith('application/reactflow');
+    expect(screenToFlowPositionMock).toHaveBeenCalledWith({ x: 420, y: 510 });
 
-    // Since our mock `useNodesState` utilizes standard React.useState, dropping a new node via `onDrop`
-    // updates the state array.
+    const droppedSolar = rfMockState.latestNodes.find((n) => n.type === 'roofSolar' && n.id !== 'solar-1');
+    expect(droppedSolar).toBeDefined();
+    // 200x120 centered on (140, 340) => (40, 280)
+    expect(droppedSolar?.position).toEqual({ x: 40, y: 280 });
+    expect(droppedSolar?.data.isInvalid).toBe(false);
+
     // Wait for the DOM to update the total watts (200W initial + 200W added = 400W).
     expect(await screen.findByText(/400 W/i)).toBeInTheDocument();
 
@@ -179,15 +204,204 @@ describe('DachPlanerPage', () => {
     expect(store.setCalculatedSolarWatts).toHaveBeenCalledWith(400);
   });
 
+  it('immediately validates out-of-bounds drops and excludes invalid watts', async () => {
+    // Dropped far outside the right edge of Ducato L1H1 (280px wide)
+    screenToFlowPositionMock.mockReturnValue({ x: 400, y: 300 });
+    render(<DachPlanerPage />);
+
+    const mockReactFlow = document.querySelector('.react-flow-mock')!;
+    const dropEvent = new MouseEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 600,
+      clientY: 300,
+    });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: {
+        getData: vi.fn().mockReturnValue('roofSolar'),
+        dropEffect: 'move',
+      },
+    });
+    fireEvent(mockReactFlow, dropEvent);
+
+    expect(await screen.findByText(/ragt .* über die rechte Kante/i)).toBeInTheDocument();
+    const store = useAppStore();
+    expect(store.setCalculatedSolarWatts).toHaveBeenLastCalledWith(200);
+  });
+
+  it('immediately validates overlapping nodes when adding via button', async () => {
+    render(<DachPlanerPage />);
+
+    const addSolarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+    fireEvent.click(addSolarBtn);
+
+    // The newly added solar panel starts at (40, 60) and overlaps solar-1 at (40, 100).
+    const overlapWarnings = await screen.findAllByText(/überlappt sich mit einem anderen Element/i);
+    expect(overlapWarnings.length).toBe(2);
+  });
+
+  it('restores persisted layout from localStorage on mount', async () => {
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        selectedVehicleId: 'sprinter-l2',
+        nodes: [
+          {
+            id: 'solar-saved',
+            type: 'roofSolar',
+            position: { x: 30, y: 60 },
+            width: 200,
+            height: 120,
+            data: { label: 'Solarpanel', watts: 450, width: 100, height: 60 },
+          },
+        ],
+      })
+    );
+
+    render(<DachPlanerPage />);
+
+    expect(await screen.findByText(/450 W/i)).toBeInTheDocument();
+    expect(screen.getByText(/135 × 337 cm/)).toBeInTheDocument();
+  });
+
+  it('catches ReactFlow render errors in ErrorBoundary and supports retry and reset to defaults', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        selectedVehicleId: 'sprinter-l2',
+        nodes: [
+          {
+            id: 'solar-saved',
+            type: 'roofSolar',
+            position: { x: 30, y: 60 },
+            width: 200,
+            height: 120,
+            data: { label: 'Solarpanel', watts: 450, width: 100, height: 60 },
+          },
+        ],
+      })
+    );
+
+    rfMockState.shouldThrow = true;
+    render(<DachPlanerPage />);
+
+    expect(await screen.findByTestId('dach-canvas-error-fallback')).toBeInTheDocument();
+    expect(screen.getByText(/Die Dachansicht konnte nicht dargestellt werden/i)).toBeInTheDocument();
+
+    // Retry while fixed recovers the canvas
+    rfMockState.shouldThrow = false;
+    fireEvent.click(screen.getByTestId('dach-error-retry'));
+    expect(screen.getByTestId('react-flow-wrapper')).toBeInTheDocument();
+
+    // Trigger another crash and reset to defaults
+    rfMockState.shouldThrow = true;
+    render(<DachPlanerPage />);
+    const resetButtons = screen.getAllByTestId('dach-error-reset');
+    rfMockState.shouldThrow = false;
+    fireEvent.click(resetButtons[resetButtons.length - 1]!);
+
+    // Defaults restored: Ducato L1H1 (140 x 267 cm) and 200 W
+    expect(await screen.findByText(/140 × 267 cm/)).toBeInTheDocument();
+    const persistedAfterReset = JSON.parse(window.localStorage.getItem(DACH_PLANER_STORAGE_KEY) ?? '{}') as {
+      selectedVehicleId?: string;
+      nodes?: Array<{ id: string }>;
+    };
+    expect(persistedAfterReset.selectedVehicleId).toBe('ducato-l1h1');
+    expect(persistedAfterReset.nodes?.map((n) => n.id)).toEqual(['solar-1']);
+
+    consoleErrorSpy.mockRestore();
+  });
+
   it('allows changing vehicle model via select', () => {
     render(<DachPlanerPage />);
 
-    // Trigger is there (Select component)
     const selectTrigger = screen.getByRole('combobox');
     expect(selectTrigger).toBeInTheDocument();
+  });
 
-    // Select the trigger
-    // Base UI and Radix elements are often hard to interact with using standard fireEvent
-    // so just ensuring it renders and the trigger is present is fine for simple unit coverage.
+  it('exposes named aside landmark, h2 section headings, and polite live regions', () => {
+    render(<DachPlanerPage />);
+
+    const aside = screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    expect(aside).toBeInTheDocument();
+    expect(aside).toHaveAttribute('tabindex', '0');
+
+    const komponentenHeading = within(aside).getByRole('heading', { level: 2, name: 'Komponenten' });
+    expect(komponentenHeading.tagName).toBe('H2');
+
+    const safeZoneStatus = within(aside).getByRole('status');
+    expect(safeZoneStatus).toHaveAttribute('aria-live', 'polite');
+    expect(safeZoneStatus).toHaveTextContent(/Safe Zone/i);
+
+    const liveWattRegions = document.querySelectorAll('[aria-live="polite"]');
+    // Header total watts + DachPanel total watts + safe-zone confirmation
+    expect(liveWattRegions.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('DachPanel non-drag position controls', () => {
+  const selectedSolarNode: Node<RoofNodeData> = {
+    id: 'solar-1',
+    type: 'roofSolar',
+    position: { x: 40, y: 100 }, // 20cm, 50cm
+    selected: true,
+    data: { watts: 200, width: 100, height: 60 },
+  };
+
+  it('renders X/Y coordinate inputs and 44x44px nudge buttons for a selected node', () => {
+    const updatePosition = vi.fn();
+    const nudgeNode = vi.fn();
+
+    render(
+      <DachPanel
+        selectedNode={selectedSolarNode}
+        updateSelectedNodeWatts={vi.fn()}
+        updateSelectedNodeWidth={vi.fn()}
+        updateSelectedNodeHeight={vi.fn()}
+        updateSelectedNodePosition={updatePosition}
+        nudgeSelectedNode={nudgeNode}
+        totalRoofSolarWatts={200}
+      />
+    );
+
+    const xInput = screen.getByLabelText('Position X (cm)') as HTMLInputElement;
+    const yInput = screen.getByLabelText('Position Y (cm)') as HTMLInputElement;
+    expect(xInput.value).toBe('20');
+    expect(yInput.value).toBe('50');
+
+    // Ignores empty and non-numeric values
+    fireEvent.change(xInput, { target: { value: '' } });
+    fireEvent.change(xInput, { target: { value: 'abc' } });
+    expect(updatePosition).not.toHaveBeenCalled();
+
+    // Accepts numeric cm values
+    fireEvent.change(xInput, { target: { value: '35' } });
+    fireEvent.change(yInput, { target: { value: '60' } });
+    expect(updatePosition).toHaveBeenCalledWith('x', 35);
+    expect(updatePosition).toHaveBeenCalledWith('y', 60);
+
+    // Nudge buttons trigger 5cm steps and use 44x44px (h-11 w-11) icon sizing
+    const leftBtn = screen.getByRole('button', { name: '5 cm nach links verschieben' });
+    const upBtn = screen.getByRole('button', { name: '5 cm nach oben verschieben' });
+    const downBtn = screen.getByRole('button', { name: '5 cm nach unten verschieben' });
+    const rightBtn = screen.getByRole('button', { name: '5 cm nach rechts verschieben' });
+
+    for (const btn of [leftBtn, upBtn, downBtn, rightBtn]) {
+      expect(btn.className).toContain('h-11');
+      expect(btn.className).toContain('w-11');
+    }
+
+    fireEvent.click(leftBtn);
+    fireEvent.click(upBtn);
+    fireEvent.click(downBtn);
+    fireEvent.click(rightBtn);
+
+    expect(nudgeNode).toHaveBeenNthCalledWith(1, -5, 0);
+    expect(nudgeNode).toHaveBeenNthCalledWith(2, 0, -5);
+    expect(nudgeNode).toHaveBeenNthCalledWith(3, 0, 5);
+    expect(nudgeNode).toHaveBeenNthCalledWith(4, 5, 0);
   });
 });
