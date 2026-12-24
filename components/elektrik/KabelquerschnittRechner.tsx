@@ -4,8 +4,10 @@ import { useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
+import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { type CableSizing, SYSTEM_VOLTAGES, sizeCable } from '@/lib/cableSizing';
 import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
+import { useAppStore } from '@/lib/store';
 
 /**
  * Kabelquerschnitt-Rechner für 12-V-Leitungen.
@@ -145,13 +147,23 @@ export function KabelquerschnittRechner() {
 
         {state.kind === 'invalid' && <p className="text-md text-signal">{state.message}</p>}
 
-        {state.kind === 'result' && <SizingResult sizing={state.sizing} />}
+        {state.kind === 'result' && (
+          <SizingResult sizing={state.sizing} currentA={current!} lengthM={length!} />
+        )}
       </div>
     </div>
   );
 }
 
-function SizingResult({ sizing }: { sizing: CableSizing }) {
+function SizingResult({
+  sizing,
+  currentA,
+  lengthM,
+}: {
+  sizing: CableSizing;
+  currentA: number;
+  lengthM: number;
+}) {
   // Wenn der Spannungsfall selbst über die Normreihe hinausgeht, ist die
   // konkrete Forderung (z. B. 191,6 mm²) die nützlichere Aussage. Die
   // Modellgrenze der Belastbarkeitstabelle gilt nur, wenn der Querschnitt
@@ -227,6 +239,22 @@ function SizingResult({ sizing }: { sizing: CableSizing }) {
           <dd className="font-mono text-ink">{CRITERION_LABEL[sizing.criterion]}</dd>
         </div>
       </dl>
+
+      <SizingHandoffFooter
+        summary={`Merkt ${formatNumber(sizing.crossSectionMm2, 1)} mm²${sizing.fuseA !== null ? ` · ${formatNumber(sizing.fuseA, 0)} A Sicherung` : ''} für den Schaltplan vor.`}
+        onTransfer={() => {
+          useAppStore.getState().setSizingHandoff('cable', {
+            currentA,
+            lengthM,
+            crossSectionMm2: sizing.crossSectionMm2,
+            fuseA: sizing.fuseA,
+            maxFuseA: sizing.maxFuseA,
+            voltageDropPercent: sizing.voltageDropPercent,
+            criterion: sizing.criterion,
+            updatedAt: Date.now(),
+          });
+        }}
+      />
     </div>
   );
 }

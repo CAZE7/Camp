@@ -4,9 +4,11 @@ import { useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { VOLTAGE_DROP_BOUNDS, isWithinBounds, rangeMessage } from './inputBounds';
+import { SizingHandoffFooter } from './SizingHandoffFooter';
 import { Label } from '@/components/ui/label';
 import { SYSTEM_VOLTAGES, type VoltageDropResult, voltageDropFor } from '@/lib/cableSizing';
 import { VDE_SIZES, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
+import { useAppStore } from '@/lib/store';
 
 /**
  * components/rechner/SpannungsabfallRechner.tsx — bewertet eine vorhandene
@@ -203,6 +205,23 @@ export function SpannungsabfallRechner() {
                   : 'Der gewählte Querschnitt liegt über der Planungsgrenze. Nächste Normgröße wählen, Strecke verkürzen oder die Empfehlung oben übernehmen.'}
               </p>
             )}
+
+            <SizingHandoffFooter
+              summary={`Merkt ${format(section, 1)} mm² (${format(state.result.dropPercent, 2)} % ΔU) als Leitungsreferenz für den Schaltplan vor.`}
+              onTransfer={() => {
+                if (current === null || length === null) return;
+                useAppStore.getState().setSizingHandoff('voltageDrop', {
+                  currentA: current,
+                  lengthM: length,
+                  crossSectionMm2: section,
+                  dropV: state.result.dropV,
+                  dropPercent: state.result.dropPercent,
+                  recommendedCrossSectionMm2: state.result.recommendedCrossSectionMm2,
+                  verdict: state.result.verdict,
+                  updatedAt: Date.now(),
+                });
+              }}
+            />
           </div>
         )}
       </div>

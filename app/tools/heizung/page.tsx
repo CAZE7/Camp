@@ -31,7 +31,9 @@ import {
 import { DecimalInput } from '../../../components/ui/DecimalInput';
 import { formatNumberDe } from '@/components/nodes/formatNumber';
 import { fieldIssue, HEIZUNG_BOUNDS, parseDecimal } from '@/components/rechner/inputBounds';
+import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { assessHeizlast, type HeizlastReason } from '@/lib/heizlast';
+import { useAppStore } from '@/lib/store';
 
 // Outfit wird lokal über @fontsource-variable/outfit gebündelt (offline-fähiger Build).
 const outfit = { className: 'font-outfit' };
@@ -1151,12 +1153,48 @@ export default function HeatingCalculatorPage() {
             recommendedName={recommendedHeater?.name ?? null}
           />
 
+          {calc?.ok && !notice && Q_total > 0 && (
+            <div className="border border-rule bg-bone p-5">
+              <SizingHandoffFooter
+                summary={`Übergibt ${(recommendedHeater ?? selectedHeater).name} (${Math.round((recommendedHeater ?? selectedHeater).maxPower / 1000)} kW, 40 W 12-V-Betrieb) bei ${formatNumberDe(Q_total, 0)} W Heizlast an den Schaltplan.`}
+                onTransfer={() => {
+                  const heater = recommendedHeater ?? selectedHeater;
+                  useAppStore.getState().setSizingHandoff('heater', {
+                    heaterId: heater.id,
+                    heaterName: heater.name,
+                    heaterClassKw: Math.round((heater.maxPower / 1000) * 10) / 10,
+                    fuelType: heater.type,
+                    heatLoadW: Math.round(Q_total),
+                    electricWatts: 40,
+                    updatedAt: Date.now(),
+                  });
+                }}
+              />
+            </div>
+          )}
+
           {/* Bridge zu weiteren Tools */}
           <div className="warn-card warn-card-info">
             <Info className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div className="text-sm">
               Bereit für den nächsten Schritt?{' '}
-              <Link href="/planer" className="underline">
+              <Link
+                href="/planer/"
+                onClick={() => {
+                  if (!calc?.ok || notice || Q_total <= 0) return;
+                  const heater = recommendedHeater ?? selectedHeater;
+                  useAppStore.getState().setSizingHandoff('heater', {
+                    heaterId: heater.id,
+                    heaterName: heater.name,
+                    heaterClassKw: Math.round((heater.maxPower / 1000) * 10) / 10,
+                    fuelType: heater.type,
+                    heatLoadW: Math.round(Q_total),
+                    electricWatts: 40,
+                    updatedAt: Date.now(),
+                  });
+                }}
+                className="underline"
+              >
                 Plane die Stromversorgung im Schaltplan
               </Link>{' '}
               — dort werden Heizung und Verbraucher automatisch abgesichert und verkabelt. Bis etwa 2.200 W
