@@ -198,6 +198,14 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(tab).toHaveTextContent('2');
   });
 
+  it('Fuß: ab zehn Befunden enthält der Name das sichtbare „9+“ und die genaue Zahl (WCAG 2.5.3)', () => {
+    planState.plannerErrors = Array.from({ length: 12 }, () => ({ severity: 'critical' }));
+    render(<PlannerPhoneNav activeView="bauteile" onSelectView={vi.fn()} />);
+    const tab = screen.getByTestId('nav-tab-pruefung');
+    expect(tab.textContent).toBe('Prüfung 9+');
+    expect(tab).toHaveAccessibleName('Prüfung, 9+ kritisch, genau 12');
+  });
+
   it('Bauteile: leerer Plan zeigt den Einstieg „Fang mit deiner Batterie an“', () => {
     render(
       <PlannerPhoneLayer

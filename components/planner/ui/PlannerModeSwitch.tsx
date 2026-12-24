@@ -21,8 +21,6 @@ export const PLANNER_MODES: readonly {
   label: string;
   /** Kurzwort für die segmentierte Leiste unter 768 px. */
   short: string;
-  /** Abweichender zugänglicher Name, wenn `short` kein Teilwort von `label` ist (WCAG 2.5.3). */
-  ariaLabel?: string;
   question: string;
   Icon: typeof CircuitBoard;
 }[] = [
@@ -37,7 +35,6 @@ export const PLANNER_MODES: readonly {
     mode: 'physisch',
     label: 'Physisch',
     short: 'Lage',
-    ariaLabel: 'Physisch (Lage)',
     question: 'Wo liegt es? (Einbauorte, Leitungslängen, Kabelführung)',
     Icon: Ruler,
   },
@@ -70,7 +67,10 @@ export function PlannerModeSwitch({ mode, onSelect }: PlannerModeSwitchProps) {
             type="button"
             data-testid={`planner-mode-${option.mode}`}
             aria-pressed={active}
-            aria-label={option.ariaLabel ?? option.label}
+            // WCAG 2.5.3: Je nach Breite steht `label` oder `short` da — der Name
+            // enthält beide als ganze Wörter. Klammern gingen nicht: Text darin
+            // zählt beim Abgleich nicht zum Namen.
+            aria-label={`${option.label}, ${option.short}`}
             title={option.question}
             onClick={() => onSelect(option.mode)}
             className={`cad-btn min-h-11 min-w-0 flex-1 px-1.5 text-xs sm:flex-none sm:px-2.5 sm:text-sm ${active ? 'cad-btn--active' : ''}`}
