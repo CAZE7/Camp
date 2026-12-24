@@ -460,7 +460,7 @@
       {
         "data": {
           "amps": 35,
-          "designator": "G2",
+          "designator": "G4",
           "label": "MPPT Solarregler",
           "maxPvIsc": 40,
           "maxPvVoltage": 75
@@ -475,7 +475,7 @@
       {
         "data": {
           "amps": 20,
-          "designator": "G2.2",
+          "designator": "G5",
           "label": "DC-DC Ladebooster"
         },
         "id": "charger-2",
@@ -913,7 +913,7 @@
       {
         "data": {
           "amps": 35,
-          "designator": "G2",
+          "designator": "G4",
           "label": "MPPT Solarregler",
           "maxPvIsc": 40,
           "maxPvVoltage": 75
@@ -928,7 +928,7 @@
       {
         "data": {
           "amps": 20,
-          "designator": "G2.2",
+          "designator": "G5",
           "label": "DC-DC Ladebooster"
         },
         "id": "charger-2",

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { normalizeContentRevision } from '@/lib/seo/contentRevision';
+import { pageByPath } from '@/lib/seo/inventory';
 import { siteUrl } from '@/lib/site';
 
 import { ELEKTRIK_FAQ, PAGE_DESCRIPTION, PAGE_H1 } from './electricContent';
@@ -60,6 +62,9 @@ describe('buildElektrikPlanungJsonLd', () => {
     expect(page['name']).toBe(PAGE_H1);
     expect(page['description']).toBe(PAGE_DESCRIPTION);
     expect(page['url']).toBe(siteUrl('/elektrik-planung/'));
+    expect(page['dateModified']).toBe(
+      normalizeContentRevision(pageByPath('/elektrik-planung/')!.contentRevision!)
+    );
   });
 
   it('serialisiert ohne Zeichen, die das Skriptelement beenden könnten', () => {

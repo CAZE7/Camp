@@ -36,7 +36,7 @@ import { solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
 import { safeText } from '../safeText';
 import { parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
 import { getHandleDomain, getSystemVoltage, isStarterBatteryNode } from '../vde-standards';
-import type { HandleDomainValue } from '../domain/handleDomains';
+import { AC_BATTERY_CHARGER_AC_TARGET_HANDLES, type HandleDomainValue } from '../domain/handleDomains';
 
 import { productClassOfFuseType } from './deviceClasses';
 import type {
@@ -91,7 +91,7 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   busbar: ['plus', 'minus'],
   mpptController: ['plus', 'minus'],
   dcdcCharger: ['plus', 'minus'],
-  acBatteryCharger: ['plus', 'minus'],
+  acBatteryCharger: ['ac_in', 'plus', 'minus'],
   solar: ['plus', 'minus'],
   roofSolar: ['plus', 'minus'],
   charger: ['plus', 'minus'],
@@ -328,7 +328,11 @@ export function polarityOfHandle(nodeType: string, handleId: string | null, role
   if (PLUS_LIKE.has(handleId)) {
     const isAcSide = nodeType === 'shorePower' || nodeType === 'consumer230v';
     const isInverterOutput = nodeType === 'inverter' && role === 'source' && handleId !== 'minus';
-    return isAcSide || isInverterOutput ? 'line' : 'positive';
+    const isAcChargerInput =
+      nodeType === 'acBatteryCharger' &&
+      role === 'target' &&
+      AC_BATTERY_CHARGER_AC_TARGET_HANDLES.includes(handleId);
+    return isAcSide || isInverterOutput || isAcChargerInput ? 'line' : 'positive';
   }
   if (MINUS_LIKE.has(handleId)) return 'negative';
   if (handleId === 'signal' || handleId === 'sense' || handleId === 'data') return 'signal';

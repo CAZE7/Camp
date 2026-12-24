@@ -844,6 +844,7 @@ export function performAutoWiring(
     if (shorePowers.length === 0) continue;
     const feed = acSourceFor(acCharger, false);
     if (!feed) continue;
+    if (existingConnections.has(`${feed.id}|${acCharger.id}|plus|plus`)) continue;
     addAcEdge(
       newEdges,
       edgeIdRef,
@@ -851,7 +852,7 @@ export function performAutoWiring(
       feed.id,
       acCharger.id,
       'plus',
-      'plus',
+      'ac_in',
       meters(2),
       mm2(2.5)
     );

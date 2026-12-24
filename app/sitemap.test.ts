@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Produktionsbild } from '@/lib/seo/bildSitemap';
+import { isNormalizedContentRevision, normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { nonIndexablePages, SITEMAP_ROUTES } from '@/lib/seo/inventory';
 import { siteUrl } from '@/lib/site';
 
@@ -31,10 +32,16 @@ describe('sitemap', () => {
     }
   });
 
-  it('führt keine Zeitstempel — die Seite behauptet keine Änderung, die nicht geprüft ist', () => {
+  it('leitet lastModified deterministisch aus dem redaktionellen contentRevision ab', () => {
+    const expectedByUrl = new Map(
+      SITEMAP_ROUTES.map((route) => [siteUrl(route.path), normalizeContentRevision(route.contentRevision!)])
+    );
     for (const entry of entries) {
-      expect(entry).not.toHaveProperty('lastModified');
+      expect(typeof entry.lastModified).toBe('string');
+      expect(isNormalizedContentRevision(entry.lastModified as string)).toBe(true);
+      expect(entry.lastModified).toBe(expectedByUrl.get(entry.url));
     }
+    expect(sitemap().map((entry) => entry.lastModified)).toEqual(entries.map((entry) => entry.lastModified));
   });
 
   it('gibt Priorität und Änderungsfrequenz im gültigen Bereich an', () => {

@@ -60,6 +60,10 @@ describe('lib/verify/graph — Polarität und Domänenklasse', () => {
     expect(polarityOfHandle('inverter', 'plus', 'source')).toBe('line');
     expect(polarityOfHandle('inverter', 'plus', 'target')).toBe('positive');
     expect(polarityOfHandle('inverter', 'ac_in', 'target')).toBe('line');
+    expect(polarityOfHandle('acBatteryCharger', 'ac_in', 'target')).toBe('line');
+    expect(polarityOfHandle('acBatteryCharger', 'plus', 'target')).toBe('line');
+    expect(polarityOfHandle('acBatteryCharger', 'plus', 'source')).toBe('positive');
+    expect(polarityOfHandle('acBatteryCharger', 'minus', 'source')).toBe('negative');
     expect(polarityOfHandle('ground', 'PE', 'target')).toBe('protective-earth');
     expect(polarityOfHandle('solar', 'minus', 'source')).toBe('negative');
     expect(polarityOfHandle('freshWaterTank', 'out', 'source')).toBe('none');

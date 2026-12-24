@@ -1,79 +1,29 @@
 'use client';
-import React, { useContext } from 'react';
+import React from 'react';
 import { Handle, Position } from '@xyflow/react';
 import { type ChargerNodeData, type PlannerNodeProps } from './types';
-import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
-import { NodeSymbol } from './NodeSymbol';
-import { DesignatorContext, resolvedDesignator } from './designators';
-import { formatNumberDe } from './formatNumber';
+import { ChargerNodeShell } from './ChargerNodeShell';
+
+const HANDLE_BASE_STYLE: React.CSSProperties = {
+  background: 'transparent',
+  border: 'none',
+  width: '24px',
+  height: '24px',
+  zIndex: 10,
+  display: 'flex',
+  justifyContent: 'center',
+  alignItems: 'center',
+};
 
 const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<ChargerNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
-    useInlineNodeEditing(id);
-  const designators = useContext(DesignatorContext);
-
   return (
-    <div
-      data-selected={selected || undefined}
-      className={`node-card de-node-card custom-drag-handle w-48 p-3 ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
-    >
-      <NodeSymbol kind="charger" dinCode={resolvedDesignator(designators, id, data)} />
-      {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
-          value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
-          onBlur={handleBlur}
-          onKeyDown={handleKeyDown}
-        />
-      ) : (
-        <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Ladequelle')}
-          title={data.label || 'Ladequelle'}
-        >
-          {data.label || 'Ladequelle'}
-        </div>
-      )}
-      <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
-        {editingField === 'amps' ? (
-          <div className="flex items-center gap-1">
-            <span>Ladeleistung:</span>
-            <input
-              autoFocus
-              type="text"
-              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
-              value={tempValue}
-              onChange={(e) => setTempValue(e.target.value)}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
-            <span>A</span>
-          </div>
-        ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('amps', data.amps || 0)}>
-            Ladeleistung: {formatNumberDe(data.amps ?? 0)} A
-          </div>
-        )}
-        <div>Effizienz: {data.efficiency ?? 100}%</div>
-      </div>
+    <ChargerNodeShell id={id} data={data} selected={selected} symbolKind="charger" defaultLabel="Ladequelle">
       <Handle
         type="source"
         position={Position.Right}
         id="plus"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
+        style={{ ...HANDLE_BASE_STYLE, top: '30%' }}
       >
         <div
           style={{
@@ -90,17 +40,7 @@ const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNode
         position={Position.Right}
         id="minus"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
+        style={{ ...HANDLE_BASE_STYLE, top: '70%' }}
       >
         <div
           style={{
@@ -117,17 +57,7 @@ const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNode
         position={Position.Left}
         id="plus"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
+        style={{ ...HANDLE_BASE_STYLE, top: '30%' }}
       >
         <div
           style={{
@@ -144,17 +74,7 @@ const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNode
         position={Position.Left}
         id="minus"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
+        style={{ ...HANDLE_BASE_STYLE, top: '70%' }}
       >
         <div
           style={{
@@ -166,7 +86,7 @@ const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNode
           }}
         />
       </Handle>
-    </div>
+    </ChargerNodeShell>
   );
 };
 export default React.memo(ChargerNode);

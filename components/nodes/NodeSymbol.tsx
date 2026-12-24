@@ -9,6 +9,7 @@ import {
   Network,
   PlugZap,
   Power,
+  RefreshCw,
   Shield,
   Sun,
   Zap,
@@ -19,6 +20,9 @@ import { cn } from '@/lib/utils';
 type NodeSymbolKind =
   | 'battery'
   | 'charger'
+  | 'mpptController'
+  | 'dcdcCharger'
+  | 'acBatteryCharger'
   | 'consumer'
   | 'consumer-ac'
   | 'fuse'
@@ -181,7 +185,10 @@ const SYMBOLS: Record<
   { icon: LucideIcon; dinIcon?: React.FC; code: string; tone: string; dinCode: string }
 > = {
   battery: { icon: Battery, dinIcon: DinBatteryIcon, code: 'BAT', dinCode: 'G1', tone: 'node-symbol--dc' },
-  charger: { icon: PlugZap, code: 'CHG', dinCode: 'G2', tone: 'node-symbol--solar' },
+  charger: { icon: PlugZap, code: 'CHG', dinCode: 'G2', tone: 'node-symbol--measure' },
+  mpptController: { icon: Sun, code: 'MPPT', dinCode: 'G4', tone: 'node-symbol--solar' },
+  dcdcCharger: { icon: RefreshCw, code: 'DC-DC', dinCode: 'G5', tone: 'node-symbol--dc' },
+  acBatteryCharger: { icon: PlugZap, code: 'AC CHG', dinCode: 'G6', tone: 'node-symbol--ac' },
   consumer: { icon: Lightbulb, code: 'LOAD', dinCode: 'E1', tone: 'node-symbol--load' },
   'consumer-ac': { icon: Zap, code: 'AC LOAD', dinCode: 'E2', tone: 'node-symbol--ac' },
   fuse: { icon: Shield, dinIcon: DinFuseIcon, code: 'FUSE', dinCode: 'F1', tone: 'node-symbol--protect' },
@@ -200,6 +207,8 @@ const SYMBOLS: Record<
   busbar: { icon: Network, code: 'BUS', dinCode: 'W1', tone: 'node-symbol--measure' },
   conduit: { icon: Cable, code: 'WIRE', dinCode: 'W0', tone: 'node-symbol--measure' },
 };
+
+export type { NodeSymbolKind };
 
 export function NodeSymbol({ kind, dinCode: dinCodeOverride }: { kind: NodeSymbolKind; dinCode?: string }) {
   const { icon: Icon, dinIcon: DinIcon, code, tone, dinCode: baseDinCode } = SYMBOLS[kind];

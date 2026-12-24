@@ -90,7 +90,11 @@ const PORTS_BY_KIND: Readonly<Record<string, readonly LayoutPortSpec[]>> = {
   charger: dcPassThrough,
   mpptController: dcPassThrough,
   dcdcCharger: dcPassThrough,
-  acBatteryCharger: dcPassThrough,
+  acBatteryCharger: [
+    spec('target', 'ac_in', 'WEST', 0),
+    spec('source', 'plus', 'EAST', 0),
+    spec('source', 'minus', 'EAST', 1),
+  ],
   // Solar (Panel und Dachpanel teilen das Markup)
   solar: dcPassThrough,
   roofSolar: dcPassThrough,

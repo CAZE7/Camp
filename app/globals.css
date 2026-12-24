@@ -1,5 +1,184 @@
 @import 'tailwindcss';
-@config '../tailwind.config.ts';
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  /* Marken-Typo (D-2): direkte Font-Stacks ohne zirkuläre :root-var()-Ketten */
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Outfit Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  /* Marken-Type-Scale (D-2): 12 / 13 / 14 / 16 / 20 / 24 / 32 px */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-md: 1rem;
+  --text-md--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 2rem;
+  --text-2xl: 2rem;
+  --text-2xl--line-height: 2.5rem;
+
+  /* Marken-Surface-Skala (D-1) & Rollen — direkte var()-Referenzen;
+     Tailwind v4 löst Alpha-Modifier (/15, /45, …) nativ über color-mix auf. */
+  --color-surface-canvas: var(--surface-canvas);
+  --color-surface-panel: var(--surface-panel);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-sheet: var(--surface-sheet);
+  --color-rule-strong: var(--rule-strong);
+  --color-sheet-rule: var(--sheet-rule);
+  --color-chrome: var(--chrome-surface);
+  --color-chrome-deep: var(--chrome-surface-deep);
+  --color-chrome-rule: var(--chrome-rule);
+  --color-chrome-text-high: var(--chrome-text-high);
+  --color-chrome-text-med: var(--chrome-text-med);
+  --color-chrome-text-low: var(--chrome-text-low);
+  --color-chrome-accent: var(--chrome-accent);
+  --color-chrome-ok: var(--chrome-ok);
+  --color-chrome-warn: var(--chrome-warn);
+  --color-chrome-error: var(--chrome-error);
+  --color-control-border: var(--control-border);
+  --color-on-signal: var(--on-signal);
+  --color-scrim: var(--scrim);
+  --color-paper: var(--surface-canvas);
+  --color-bone: var(--surface-panel);
+  --color-ink: var(--text-high);
+  --color-ink-soft: var(--text-med);
+  --color-clay: var(--text-low);
+  --color-oak: var(--oxide);
+  --color-copper: var(--oxide);
+  --color-copper-deep: var(--oxide);
+  --color-moss: var(--ok);
+  --color-soot: var(--soot);
+  --color-signal: var(--error);
+  --color-oxide: var(--oxide);
+  --color-rule: var(--rule);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-info: var(--info);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-wire-dc: var(--wire-dc);
+  --color-wire-dc-minus: var(--wire-dc-minus);
+  --color-wire-ac: var(--wire-ac);
+  --color-wire-solar: var(--wire-solar);
+  --color-wire-selected: var(--wire-selected);
+  --color-wire-error: var(--wire-error);
+  --color-pipe-fresh: var(--pipe-fresh);
+  --color-pipe-gray: var(--pipe-gray);
+  --color-pipe-selected: var(--pipe-selected);
+  --color-warn-critical: var(--warn-critical);
+  --color-warn-critical-bg: var(--warn-critical-bg);
+  --color-warn-critical-border: var(--warn-critical-border);
+  --color-warn-warning: var(--warn-warning);
+  --color-warn-warning-bg: var(--warn-warning-bg);
+  --color-warn-warning-border: var(--warn-warning-border);
+  --color-warn-info: var(--warn-info);
+  --color-warn-info-bg: var(--warn-info-bg);
+  --color-warn-info-border: var(--warn-info-border);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Dark Engineering Namespace — industrial-grade EDA/CAD (per Modul 1) */
+  --color-de-canvas: var(--de-canvas-base);
+  --color-de-surface-0: var(--de-surface-0);
+  --color-de-surface-1: var(--de-surface-1);
+  --color-de-surface-2: var(--de-surface-2);
+  --color-de-rule: var(--de-rule);
+  --color-de-rule-strong: var(--de-rule-strong);
+  --color-de-text-high: var(--de-text-high);
+  --color-de-text-med: var(--de-text-med);
+  --color-de-text-low: var(--de-text-low);
+  --color-de-accent: var(--de-accent);
+  --color-de-wire-dc-12v-plus: var(--de-wire-dc-12v-plus);
+  --color-de-wire-dc-12v-minus: var(--de-wire-dc-12v-minus);
+  --color-de-wire-dc-24v: var(--de-wire-dc-24v);
+  --color-de-wire-dc-48v: var(--de-wire-dc-48v);
+  --color-de-wire-ac-l: var(--de-wire-ac-l);
+  --color-de-wire-ac-n: var(--de-wire-ac-n);
+  --color-de-wire-ac-pe: var(--de-wire-ac-pe);
+  --color-de-wire-solar: var(--de-wire-solar);
+  --color-de-wire-can-h: var(--de-wire-can-h);
+  --color-de-wire-can-l: var(--de-wire-can-l);
+  --color-de-wire-sensor: var(--de-wire-sensor);
+  --color-de-pipe-fresh: var(--de-pipe-fresh);
+  --color-de-pipe-gray: var(--de-pipe-gray);
+  --color-de-pipe-hot: var(--de-pipe-hot);
+  --color-de-ok: var(--de-ok);
+  --color-de-warn: var(--de-warn);
+  --color-de-error: var(--de-error);
+
+  /* Ebenen-Skala (Designkonzept 2026-10) */
+  --z-index-canvas: var(--z-canvas);
+  --z-index-overlay: var(--z-overlay);
+  --z-index-chrome: var(--z-chrome);
+  --z-index-popover: var(--z-popover);
+  --z-index-sheet: var(--z-sheet);
+  --z-index-toast: var(--z-toast);
+
+  /* Radius-Skala */
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 1px);
+  --radius-sm: 0;
+}
+
+/* Native Ein-/Ausblend-Animationen (ersetzen tailwindcss-animate) */
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+    translate: var(--ui-enter-x, 0) var(--ui-enter-y, 0);
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes ui-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@utility ui-animate-fade-in {
+  animation: ui-fade-in 150ms var(--ease-out) both;
+}
+
+@utility ui-animate-popup-in {
+  animation: ui-fade-in 100ms var(--ease-out) both;
+}
+
+@utility ui-animate-popup-out {
+  animation: ui-fade-out 100ms var(--ease-out) both;
+}
 
 /* Outfit (lokal über @fontsource-variable/outfit gebündelt) */
 .font-outfit {
@@ -26,7 +205,7 @@
 
     /* Marken-Typo (D-2): Inter für die gesamte UI, Outfit ausschließlich für
        Display-Headlines, IBM Plex Mono für Werte/Maße. Die Type-Scale
-       12/13/14/16/20/24/32 liegt in tailwind.config.ts (fontSize). */
+       12/13/14/16/20/24/32 liegt oben in @theme inline (--text-*). */
     --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
     --font-display: 'Outfit Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -241,83 +420,6 @@
     --warning: var(--warn);
     --danger: var(--error); /* Alias — CableEdge referenziert --danger */
 
-    /* 5 · RGB-Triplets („Zwillinge“). Tailwind v3 kann einem nackten
-       var()-Farbwert keinen Alpha-Modifier anhängen — alle Utilities wie
-       `bg-moss/10` oder `hover:bg-primary/90` fielen sonst kommentarlos
-       aus dem Stylesheet (toter Hover-Zustand, keine Tints). Jedes von
-       tailwind.config.ts referenzierte Farbtoken hat daher einen
-       *-rgb-Zwilling; lib/designTokens.test.ts bewacht, dass beide in
-       hell UND dunkel identische Farbe ergeben. */
-    --surface-canvas-rgb: 228 232 234;
-    --surface-panel-rgb: 244 246 247;
-    --surface-raised-rgb: 255 255 255;
-    --surface-hover-rgb: 226 231 234;
-    --rule-rgb: 210 215 219;
-    --rule-strong-rgb: 176 183 189;
-    --surface-sheet-rgb: 248 250 251;
-    --sheet-rule-rgb: 215 220 223;
-    --chrome-surface-rgb: 35 39 43;
-    --chrome-surface-deep-rgb: 27 31 35;
-    --chrome-rule-rgb: 58 64 70;
-    --chrome-text-high-rgb: 242 244 245;
-    --chrome-text-med-rgb: 179 187 193;
-    --chrome-text-low-rgb: 143 151 158;
-    --chrome-accent-rgb: 224 145 101;
-    --chrome-ok-rgb: 121 207 159;
-    --chrome-warn-rgb: 227 180 100;
-    --chrome-error-rgb: 255 141 130;
-    --control-border-rgb: var(--text-low-rgb);
-    --oxide-rgb: 163 74 36;
-    --text-high-rgb: 22 24 26;
-    --text-med-rgb: 74 81 88;
-    --text-low-rgb: 92 100 107;
-    --ok-rgb: 30 107 79;
-    --warn-rgb: 138 90 10;
-    --error-rgb: 179 38 30;
-    --soot-rgb: 26 29 32;
-    --on-signal-rgb: 255 255 255;
-    --wire-dc-rgb: 198 47 33;
-    --wire-dc-minus-rgb: 63 71 80;
-    --wire-ac-rgb: 37 99 235;
-    --wire-solar-rgb: 180 83 9;
-    --pipe-fresh-rgb: 29 78 216;
-    --pipe-gray-rgb: 75 85 99;
-    --warn-info-rgb: var(--text-med-rgb);
-    /* Ketten-Zwillinge — sie folgen den Primitiven themenweit, deshalb
-       nur einmal in :root. */
-    --background-rgb: var(--surface-canvas-rgb);
-    --foreground-rgb: var(--text-high-rgb);
-    --card-rgb: var(--surface-panel-rgb);
-    --card-foreground-rgb: var(--text-high-rgb);
-    --popover-rgb: var(--surface-raised-rgb);
-    --popover-foreground-rgb: var(--text-high-rgb);
-    --primary-rgb: var(--oxide-rgb);
-    --primary-foreground-rgb: var(--on-signal-rgb);
-    --secondary-rgb: var(--surface-hover-rgb);
-    --secondary-foreground-rgb: var(--text-high-rgb);
-    --muted-rgb: var(--surface-hover-rgb);
-    --muted-foreground-rgb: var(--text-med-rgb);
-    --accent-rgb: var(--surface-hover-rgb);
-    --accent-foreground-rgb: var(--text-high-rgb);
-    --destructive-rgb: var(--error-rgb);
-    --destructive-foreground-rgb: 255 255 255;
-    --border-rgb: var(--rule-rgb);
-    --input-rgb: var(--rule-strong-rgb);
-    --ring-rgb: var(--oxide-rgb);
-    --info-rgb: var(--warn-info-rgb);
-    --success-rgb: var(--ok-rgb);
-    --warning-rgb: var(--warn-rgb);
-    --wire-selected-rgb: var(--oxide-rgb);
-    --wire-error-rgb: var(--error-rgb);
-    --pipe-selected-rgb: var(--oxide-rgb);
-    --warn-critical-rgb: var(--error-rgb);
-    --warn-warning-rgb: var(--warn-rgb);
-    --chart-1-rgb: var(--oxide-rgb);
-    --chart-2-rgb: var(--ok-rgb);
-    --chart-3-rgb: var(--warn-rgb);
-    --chart-4-rgb: var(--wire-ac-rgb);
-    --chart-5-rgb: var(--text-low-rgb);
-
     /* Designkonzept 2026-11 (P1) — Bildkante und Bewegung.
        Die Bildkante ist reines Schwarz mit 10 % Deckkraft: ein getöntes
        Paletten-Schwarz stünde an Fotokanten als Farbsaum. Die Bewegungswerte
@@ -479,49 +581,6 @@
     --warn-info: var(--text-med);
     --warn-info-bg: var(--surface-raised);
     --warn-info-border: var(--rule-strong);
-
-    /* Ebene-1-Zwillinge der dunklen Markenpalette (siehe :root, Punkt 5). */
-    --surface-canvas-rgb: 19 21 24;
-    --surface-panel-rgb: 25 28 31;
-    --surface-raised-rgb: 33 37 41;
-    --surface-hover-rgb: 35 40 45;
-    --rule-rgb: 44 49 54;
-    --rule-strong-rgb: 61 67 74;
-    --surface-sheet-rgb: 14 17 20;
-    --sheet-rule-rgb: 31 38 46;
-    --chrome-surface-rgb: 18 21 24;
-    --chrome-surface-deep-rgb: 12 14 16;
-    --chrome-rule-rgb: 42 48 53;
-    --chrome-text-high-rgb: 232 235 238;
-    --chrome-text-med-rgb: 166 173 179;
-    --chrome-text-low-rgb: 139 147 154;
-    --chrome-accent-rgb: 232 160 116;
-    --chrome-ok-rgb: 111 207 151;
-    --chrome-warn-rgb: 229 180 91;
-    --chrome-error-rgb: 255 122 122;
-    --control-border-rgb: var(--text-low-rgb);
-    --oxide-rgb: 226 136 95;
-    --text-high-rgb: 232 235 238;
-    --text-med-rgb: 166 173 179;
-    --text-low-rgb: 139 147 154;
-    --ok-rgb: 111 207 151;
-    --warn-rgb: 229 180 91;
-    --error-rgb: 255 122 122;
-    --soot-rgb: 16 18 20;
-    --on-signal-rgb: 19 21 24;
-    --wire-dc-rgb: 255 107 107;
-    --wire-dc-minus-rgb: 142 154 175;
-    --wire-ac-rgb: 106 166 255;
-    --wire-solar-rgb: 255 200 87;
-    --pipe-fresh-rgb: 90 200 250;
-    --pipe-gray-rgb: 154 160 166;
-    --warn-info-rgb: var(--text-med-rgb);
-    /* Aliase, die in dunkel einen anderen Ursprung haben als in hell —
-       sie spiegeln die Overrides oben (primar/destruktiv-fläche dunkler,
-       Drahtauswahl Textfarbe). */
-    --primary-foreground-rgb: var(--on-signal-rgb);
-    --destructive-foreground-rgb: var(--surface-canvas-rgb);
-    --wire-selected-rgb: var(--text-high-rgb);
 
     ::selection {
       background: color-mix(in srgb, var(--oxide) 30%, transparent);
@@ -1175,7 +1234,7 @@ summary:active {
   color: var(--ink);
   font-size: 0.875rem;
   line-height: 1.45;
-  box-shadow: 0 4px 16px rgb(var(--text-high-rgb) / 0.15);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--text-high) 15%, transparent);
 }
 
 .analytics-consent a {

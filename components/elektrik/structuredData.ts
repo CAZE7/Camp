@@ -12,6 +12,7 @@
  * steht auch in der strukturierten Beschreibung.
  */
 
+import { pageByPath } from '@/lib/seo/inventory';
 import {
   breadcrumbNode,
   faqNode,
@@ -38,12 +39,14 @@ export function buildElektrikPlanungJsonLd(): JsonLdGraph {
   const applicationId = pageNodeId(ELEKTRIK_PLANUNG_PATH, 'webapplication');
   const faqId = pageNodeId(ELEKTRIK_PLANUNG_PATH, 'faq');
   const breadcrumbId = pageNodeId(ELEKTRIK_PLANUNG_PATH, 'breadcrumb');
+  const contentRevision = pageByPath(ELEKTRIK_PLANUNG_PATH)?.contentRevision;
 
   return jsonLdGraph([
     webPageNode({
       path: ELEKTRIK_PLANUNG_PATH,
       name: PAGE_H1,
       description: PAGE_DESCRIPTION,
+      ...(contentRevision ? { dateModified: contentRevision } : {}),
       mainEntityId: applicationId,
       hasPartIds: [faqId, breadcrumbId],
       breadcrumbId,

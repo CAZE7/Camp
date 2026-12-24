@@ -127,16 +127,24 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
     }
   } else {
     // ── 2. Strikte Domänen-Trennung
+    const isSolarType = (type?: string): boolean => type === 'solar' || type === 'roofSolar';
+    const sourceSolar = isSolarType(sourceNode.type);
+    const targetSolar = isSolarType(targetNode.type);
+    const solarPair = sourceSolar && targetSolar;
+
     const sourceDomain = getHandleDomain(sourceNode.type, connection.sourceHandle, 'source');
     const targetDomain = getHandleDomain(targetNode.type, connection.targetHandle, 'target');
-    // 'Solar' ist seit AUDIT N2 eine eigene Domäne auf Handle-Ebene, aber kein
-    // eigener Stromkreis: Die einzige zulässige Brücke ist Panel → Laderegler
-    // (fachlich unten entschieden). Solar ↔ 230 V bleibt verboten.
-    const solarToDcBridge =
-      (sourceDomain === 'Solar' && targetDomain === 'DC_12V') ||
-      (sourceDomain === 'DC_12V' && targetDomain === 'Solar');
-    if (sourceDomain !== targetDomain && !solarToDcBridge) {
+    // AC ↔ DC und AC ↔ Solar bleiben strikt verboten.
+    const isAcMismatch = (sourceDomain === 'AC_230V') !== (targetDomain === 'AC_230V');
+    if (isAcMismatch) {
       return { allowed: false, reason: 'ac-dc-mismatch' }; // Blocker!
+    }
+    // Am `mpptController` sind PV-Eingänge (target) bereits 'Solar' und
+    // Batterie-Ausgänge (source) 'DC_12V'. Nur der Alt-Typ `charger` (ohne
+    // getrennte PV-Handles) darf noch als Solar→DC-Brücke dienen.
+    const isLegacySolarChargerBridge = sourceSolar && targetNode.type === 'charger';
+    if (sourceDomain !== targetDomain && !isLegacySolarChargerBridge) {
+      return { allowed: false, reason: 'solar-requires-mppt' };
     }
 
     // ── 3. Polarität über die Rollen-Tabelle, nicht über Handle-Namen
@@ -150,13 +158,11 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
     // Nennspannung (`canConnectBatteriesInSeries`). Undeklarierte, gemischte
     // oder ungleichspannige Batterie-Paare bleiben als Kurzschlusspfad gesperrt
     // (AUDIT ELE-001).
-    const isSolarType = (type?: string): boolean => type === 'solar' || type === 'roofSolar';
     const isBatterySeriesException =
       sourceNode.type === 'battery' &&
       targetNode.type === 'battery' &&
       canConnectBatteriesInSeries(sourceNode, targetNode);
-    const isSeriesException =
-      (isSolarType(sourceNode.type) && isSolarType(targetNode.type)) || isBatterySeriesException;
+    const isSeriesException = solarPair || isBatterySeriesException;
 
     // AC nutzt L/N/PE, nicht plus/minus — DC-Polarität nur im DC/Solar-Kreis.
     const isAcCircuit = sourceDomain === 'AC_230V' || targetDomain === 'AC_230V';
@@ -167,14 +173,10 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
     // Direkte Solar↔Batterie- und Solar↔Verbraucher-Verbindungen sind fachlich
     // falsch: Ein Solarmodul speist nie ohne Laderegler eine Batterie und nie
     // direkt ein 12-V-Gerät. Zulässig sind Solar↔Solar (Strings) und
-    // Solar↔MPPT/Laderegler. AUDIT ELE-002.
-    const sourceSolar = isSolarType(sourceNode.type);
-    const targetSolar = isSolarType(targetNode.type);
-    const solarPair = sourceSolar && targetSolar;
-    const isSolarController = (type?: string): boolean => type === 'mpptController' || type === 'charger';
+    // Solar→MPPT-PV-Eingang (bzw. Alt-Typ `charger`). AUDIT ELE-002.
     if (
-      (sourceSolar && !solarPair && !isSolarController(targetNode.type)) ||
-      (targetSolar && !solarPair && !isSolarController(sourceNode.type))
+      (sourceSolar && !solarPair && targetNode.type !== 'mpptController' && targetNode.type !== 'charger') ||
+      (targetSolar && !solarPair)
     ) {
       return { allowed: false, reason: 'solar-requires-mppt' };
     }
