@@ -505,7 +505,7 @@ export function usePlannerActions({
         : '';
 
     const library = useProjectLibraryStore.getState();
-    if (library.initialized && library.storageMode === 'indexeddb') {
+    if (hasContent && library.initialized && library.storageMode === 'indexeddb') {
       const suggestedTitle = deriveImportProjectTitle(picked.name);
       const choice = await requestProjectImportChoice({
         fileName: picked.name,

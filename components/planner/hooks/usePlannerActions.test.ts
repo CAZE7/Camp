@@ -258,4 +258,26 @@ describe('usePlannerActions — Projekt öffnen (.json) mit Projektbibliothek', 
     expect(useProjectLibraryStore.getState().projects).toHaveLength(1);
     expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['imported-bat']);
   });
+
+  it('öffnet eine .json-Datei direkt ohne Auswahldialog, wenn der aktuelle Plan leer ist', async () => {
+    expect(usePlannerStore.getState().nodes).toHaveLength(0);
+    pickTextFile.mockResolvedValueOnce({ name: 'plan.json', text: sampleJson() });
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    expect(requestProjectImportChoice).not.toHaveBeenCalled();
+    expect(useProjectLibraryStore.getState().projects).toHaveLength(1);
+    expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['imported-bat']);
+    expect(onFeedback).toHaveBeenCalledTimes(1);
+    const feedback = onFeedback.mock.calls[0]?.[0] as { type: string; message: string } | undefined;
+    expect(feedback?.type).toBe('success');
+    expect(feedback?.message).toContain('Projekt „plan.json“ geöffnet');
+  });
 });
