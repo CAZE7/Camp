@@ -25,6 +25,7 @@ const NODE_ORDER = [
   'charger-2',
   'busbar-plus',
   'busbar-minus',
+  'shunt-1',
   'fusebox-1',
   'inverter-1',
   'cons-light',
@@ -48,6 +49,7 @@ const NODE_LABEL: Record<string, string> = {
   'charger-2': 'DC-DC-Ladebooster',
   'busbar-plus': 'Plus-Sammelschiene',
   'busbar-minus': 'Minus-Sammelschiene',
+  'shunt-1': 'Batteriecomputer (Shunt)',
   'fusebox-1': 'Sicherungskasten',
   'inverter-1': 'Wechselrichter',
   'cons-light': 'LED-Beleuchtung',
@@ -68,7 +70,8 @@ const EDGE_LABEL: Record<string, string> = {
   'e-fuse-usb': 'Sicherungskasten → USB-Steckdosen',
   'e-fuse-cool': 'Sicherungskasten → Kühlbox',
   'e-batt-plus': 'Bordbatterie + → Plus-Sammelschiene',
-  'e-batt-minus': 'Bordbatterie − → Minus-Sammelschiene',
+  'e-batt-shunt': 'Bordbatterie − → Batteriecomputer (Shunt)',
+  'e-batt-minus': 'Batteriecomputer (Shunt) → Minus-Sammelschiene',
   'e-solar-charger': 'Solarmodul → MPPT',
   'e-charger-busbar': 'MPPT → Plus-Sammelschiene',
   'e-starter-dcdc': 'Starterbatterie → Ladebooster',
@@ -158,6 +161,8 @@ function bauteilWert(node: Node): string {
     }
     case 'busbar':
       return 'Sammelschiene';
+    case 'shunt':
+      return 'Messshunt (Batteriemonitor)';
     default:
       throw new Error(`Beispieltabelle: Bauteiltyp ${String(node.type)} ohne Text`);
   }

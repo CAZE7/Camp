@@ -1010,16 +1010,21 @@ export function useLiveValidation(
     // Ursache und Korrekturvorschlag. Die `nodeId` gehört in die ID: Eine
     // Leitung kann an Quelle UND Ziel denselben Fehler haben — zwei
     // Warnungen mit identischer ID würden sich sonst gegenseitig verdecken.
+    // Reine Layout-Vertragsverletzungen wie `ROUTE-OWN-NODE` werden bereits
+    // im Abschnitt „Kabeltrassen“ (`routingStatusView`) gezählt und dürfen
+    // nicht zusätzlich als kritischer Planbefund doppelt gezählt werden.
     const inputTitles: Record<string, string> = {
       'ROUTE-MISSING-NODE': 'Leitung hat keinen gültigen Anschlusspunkt',
       'ROUTE-UNKNOWN-HANDLE': 'Angeforderter Anschluss existiert nicht',
     };
     for (const violation of routingReport?.contractViolations ?? []) {
+      const inputTitle = inputTitles[violation.code];
+      if (!inputTitle) continue;
       warnings.push({
         id: `${violation.code}-${violation.edgeId}-${violation.nodeId ?? violation.handleId ?? 'plan'}`,
         category: 'routing',
         type: 'critical',
-        title: inputTitles[violation.code] ?? 'Leitungsroute nicht verifiziert',
+        title: inputTitle,
         focusId: violation.nodeId ?? violation.edgeId,
         focusType: violation.nodeId ? 'node' : 'edge',
         ruleId: violation.code,

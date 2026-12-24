@@ -209,4 +209,30 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     expect(status).toHaveTextContent(/Dokumentstatus/);
     expect(screen.getByTestId('bom-export-csv')).not.toBeDisabled();
   });
+
+  it('rendert eine kompakte horizontale Desktop-Aktionsleiste mit Druckbericht als einzigem Primär-CTA und Schließen als Ghost-Button links', async () => {
+    act(() => {
+      usePlannerStore.getState().setEdges([]);
+    });
+    render(<BOMModal />);
+    openBom();
+    const actions = await screen.findByTestId('bom-actions');
+    expect(actions.className).toContain('sm:flex-row');
+    expect(actions.className).toContain('sm:justify-between');
+
+    const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    const printBtn = screen.getByTestId('bom-print-report');
+    const csvBtn = screen.getByTestId('bom-export-csv');
+    const copyBtn = screen.getByRole('button', { name: 'Stückliste kopieren' });
+
+    // Schließen ist Ghost-Button (kein bg-primary), Druckbericht ist der einzige Primär-CTA (bg-primary)
+    expect(closeBtn.className).not.toContain('bg-primary');
+    expect(closeBtn.className).toContain('hover:bg-accent');
+    expect(printBtn.className).toContain('bg-primary');
+    expect(csvBtn.className).not.toContain('bg-primary');
+    expect(copyBtn.className).not.toContain('bg-primary');
+
+    // Einheitliche Zählerzeile ist im Dokumentstatus sichtbar
+    expect(screen.getByTestId('bom-finding-counts')).toHaveTextContent('0 kritisch');
+  });
 });

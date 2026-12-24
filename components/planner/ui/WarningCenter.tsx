@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { type ValidationWarning, SEVERITY_ORDER } from '../hooks/useLiveValidation';
+import { usePlannerFindingCounts } from '../hooks/usePlannerValidation';
 import { toPlainGerman } from '../utils/plainGerman';
 import { useRoutingStatusView } from './routingStatusView';
 import { AC_ASSESSMENT_LABEL } from '../../../lib/verify/acScope';
@@ -506,7 +507,14 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
   // Bericht bei den Planungsbefunden (vorher war auch die Plakette
   // elektrik-only).
   const routingView = includeRouting ? routingStatus : null;
-  const routingFindings = routingView?.findingCount ?? 0;
+  const findingCounts = usePlannerFindingCounts({ warnings, includeRouting });
+  const {
+    routingFindings,
+    criticalTotal,
+    warningishTotal,
+    combinedTotal: totalFindings,
+    hasRoutingFinding,
+  } = findingCounts;
   const [open, setOpen] = useState(false);
   const [expandedRuleGroups, setExpandedRuleGroups] = useState<Record<string, boolean>>({});
   const containerRef = useRef<HTMLDivElement>(null);
@@ -553,23 +561,8 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
     }
     return entries;
   }, [sorted]);
-  const counts = useMemo(() => {
-    const value = { critical: 0, warning: 0, info: 0 };
-    warnings.forEach((warning) => value[warning.type]++);
-    return value;
-  }, [warnings]);
+  const counts = findingCounts;
   const groups = useMemo(() => groupCounts(warnings), [warnings]);
-  /**
-   * Gemeinsamer Zähler: Planungsbefunde + Kabeltrassen-Befunde.
-   *
-   * `criticalTotal` zählt nur Zustände, die wirklich „kritisch“ heißen dürfen:
-   * Der Ton `bad` steht für eine gescheiterte oder abgebrochene
-   * Routing-Berechnung — nicht für eine Layout-Regelverletzung (`warn`).
-   */
-  const criticalTotal = counts.critical + (routingView?.tone === 'bad' ? 1 : 0);
-  const warningishTotal = counts.warning + (routingView?.tone === 'warn' ? 1 : 0);
-  const totalFindings = warnings.length + routingFindings;
-  const hasRoutingFinding = routingFindings > 0;
   /**
    * Ursachengruppen der Meldungen (Auftrag Phase 10/11): Die Anzeige ordnet
    * gleichartige Befunde zusammen, ohne sie zu verstecken — jeder Befund
