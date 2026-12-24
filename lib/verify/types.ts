@@ -201,6 +201,7 @@ export type RuleId =
   | 'AMP-004-breaking-capacity'
   | 'AMP-005-selectivity'
   | 'AMP-006-conduit-fill'
+  | 'AMP-007-main-switch-ampacity'
   // Pass 4 — Spannungsfall & Energiebilanz
   | 'VDR-001-voltage-drop-edge'
   | 'VDR-002-voltage-drop-path'

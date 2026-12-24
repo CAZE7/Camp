@@ -106,6 +106,7 @@ const PORTS_BY_KIND: Readonly<Record<string, readonly LayoutPortSpec[]>> = {
   shorePower: [spec('source', 'plus', 'EAST', 0)],
   consumer230v: [spec('target', 'plus', 'WEST', 0)],
   ground: [spec('target', 'minus', 'WEST', 0), spec('source', 'minus', 'EAST', 0)],
+  mainSwitch: [spec('target', 'plus', 'WEST', 0), spec('source', 'plus', 'EAST', 0)],
   conduit: [spec('target', 'in', 'WEST', 0), spec('source', 'out', 'EAST', 0)],
   // Wasser
   freshWaterTank: waterPassThrough,

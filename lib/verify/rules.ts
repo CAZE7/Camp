@@ -401,6 +401,26 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     limitation:
       'Der Wert 40 % ist im Repo als konservative Korrektur eines unbelegten 60-%-Werts dokumentiert (AUDIT NORM-001); die Leerrohr-Innendurchmesser stammen aus DIN EN 61386.',
   },
+  {
+    id: 'AMP-007-main-switch-ampacity',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit des Batterie-Hauptschalters',
+    requirement:
+      'Der maximale Dauerbetriebsstrom über den Batterie-Hauptschalter darf dessen Nennstrom (I_n,Schalter) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (IEC 60947-3 / DIN VDE 0100-530)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_b,Schalter ≤ I_n,Schalter',
+    abortCriterion:
+      '∃ Hauptschalter mit I_b > I_n → FAIL (CODE_VIOLATION); fehlender Nennstrom oder fehlender Strom → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell; kurzzeitige Einschaltspitzen (z. B. Wechselrichter-Anlaufstrom) werden nicht gesondert gegen das Kurzzeit-Schaltvermögen geprüft.',
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 4 — Spannungsfall & Energiebilanz

@@ -699,6 +699,9 @@ function assertFusesMatchVde(edges: Edge<CableEdgeData>[]) {
   for (const edge of edges) {
     if (edge.data?.edgeDomain === 'AC_230V') continue;
     if (!edge.sourceHandle?.includes('plus')) continue; // Minus ohne Sicherung (fachgerecht)
+    // Abgang Batterie-Hauptschalter → Plus-Schiene ist durch die vorgelagerte
+    // Hauptsicherung (Batterie → Hauptschalter) geschützt (keine Doppelsicherung).
+    if (edge.source.includes(':mainSwitch:') && edge.target.includes('busbar')) continue;
     const fuseSize = edge.data?.fuseSize;
     const cs = edge.data?.crossSection ?? 1.5;
     expect(fuseSize, `Sicherung fehlt auf ${edge.id}`).toBeDefined();
@@ -907,10 +910,11 @@ describe('Auto-Wire: keine Warnungen nach performAutoWiring', () => {
     // genug, dass die Hauptsicherung ehrlich als zu klein gemeldet wird,
     // klein genug, dass die WR-Einzelzuleitung selbst noch trägt.
     const { result } = renderHook(() => useLiveValidation(n, e));
-    // Hauptstrang-Kette: Batterie ↔ Shunt ↔ Busbars (Plus- und Minus-Seite).
+    // Hauptstrang-Kette: Batterie ↔ Hauptschalter/Shunt ↔ Busbars (Plus- und Minus-Seite).
     const shuntId = n.find((x) => x.type === 'shunt')?.id;
+    const mainSwitchId = n.find((x) => x.type === 'mainSwitch')?.id;
     const mainNodeIds = new Set(
-      ['b1', shuntId, ...n.filter((x) => x.type === 'busbar').map((x) => x.id)].filter(Boolean)
+      ['b1', shuntId, mainSwitchId, ...n.filter((x) => x.type === 'busbar').map((x) => x.id)].filter(Boolean)
     );
     const mainIds = new Set(
       e.filter((x) => mainNodeIds.has(x.source) && mainNodeIds.has(x.target)).map((x) => x.id)
@@ -1204,11 +1208,13 @@ describe('Auto-Wire: Topologie-Heilung & reale Templates', () => {
 
     expect(n.some((x) => x.data.label === 'Starterbatterie')).toBe(false);
     const shunt = n.find((x) => x.type === 'shunt');
+    const mainSwitch = n.find((x) => x.type === 'mainSwitch');
     const busbar = n.find((x) => x.type === 'busbar');
     expect(shunt).toBeDefined();
+    expect(mainSwitch).toBeDefined();
     expect(busbar).toBeDefined();
 
-    expect(e.some((x) => x.source === 'b2' && x.target === busbar!.id && x.sourceHandle === 'plus')).toBe(
+    expect(e.some((x) => x.source === 'b2' && x.target === mainSwitch!.id && x.sourceHandle === 'plus')).toBe(
       true
     );
     expect(e.some((x) => x.source === 'b2' && x.target === shunt!.id && x.sourceHandle === 'minus')).toBe(

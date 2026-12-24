@@ -192,6 +192,14 @@ export function componentTypeInfo(type: string): { label: string; purpose: strin
       purpose: 'Nimmt Hochstrom- oder Einzelsicherungen (z. B. Class T, MIDI, MEGA) nahe der Quelle auf.',
     };
   }
+  if (type.startsWith('mainSwitch:')) {
+    const ratingLabel = type.slice('mainSwitch:'.length);
+    const spec = getComponentSpec('mainSwitch');
+    return {
+      label: `${spec?.label ?? 'Batterie-Hauptschalter'} (${ratingLabel})`,
+      purpose: spec?.purpose ?? 'Trennt das Bordnetz zentral hinter der Hauptsicherung von der Batterie.',
+    };
+  }
   const spec = getComponentSpec(type);
   if (spec) return { label: spec.label, purpose: spec.purpose };
   return { label: type, purpose: 'Unbekannter Bauteiltyp aus einem älteren Plan.' };
@@ -252,6 +260,12 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         addFuse(fuseType, rating);
         return;
       }
+    }
+    if (node.type === 'mainSwitch') {
+      const rating = Number(node.data?.rating);
+      const key = Number.isFinite(rating) && rating > 0 ? `mainSwitch:${Math.round(rating)} A` : 'mainSwitch';
+      counts[key] = (counts[key] || 0) + 1;
+      return;
     }
     counts[node.type] = (counts[node.type] || 0) + 1;
   });
@@ -317,20 +331,27 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       // Zweig-Sicherungen auf Kanten (nicht doppelt zählen, wenn Quelle bereits
       // eine Einzelsicherung `inlineFuseNodeIds` ist).
       const edgeFuseA = Number(edge.data?.fuseSize);
+      const sourceNode = nodesMap.get(edge.source);
+      const targetNode = nodesMap.get(edge.target);
       if (edgeFuseA > 0 && !inlineFuseNodeIds.has(edge.source)) {
         const edgeFuseType =
           typeof edge.data?.fuseType === 'string' && edge.data.fuseType !== '' ? edge.data.fuseType : 'ato';
         addFuse(edgeFuseType, edgeFuseA);
+        // Dauerplus-Abgang direkt an der Batterie (vor Hauptschalter, außerhalb
+        // des Sicherungskastens) benötigt einen eigenen fliegenden Sicherungshalter.
+        if (sourceNode?.type === 'battery' && targetNode?.type === 'consumer') {
+          counts.inlineFuseHolder = (counts.inlineFuseHolder || 0) + 1;
+        }
       }
 
       // M10: Einpolig gezeichnete DC-Endgeräte (nur Pluskante im Schaltbild,
       // keine Minuskante am Zielknoten):
-      const targetNode = nodesMap.get(edge.target);
       const isPlusEdge = edge.sourceHandle !== 'minus' && edge.targetHandle !== 'minus';
       if (
         isPlusEdge &&
         targetNode &&
         targetNode.type !== 'fuse' &&
+        targetNode.type !== 'mainSwitch' &&
         targetNode.type !== 'busbar' &&
         targetNode.type !== 'ground' &&
         targetNode.type !== 'shunt' &&
@@ -395,17 +416,19 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     });
 
   const hasHouseBattery = nodes.some((node) => node.type === 'battery' && !isStarterBatteryNode(node));
-  const recommendedItems: BomRecommendedEntry[] = hasHouseBattery
-    ? [
-        {
-          id: 'main-disconnect-switch',
-          label: 'Batterie-Hauptschalter / Trennschalter',
-          count: 1,
-          reason:
-            'Empfohlen hinter der Hauptsicherung der Aufbaubatterie für sichere Freischaltung bei Wartung, Not-Aus und Winterpause.',
-        },
-      ]
-    : [];
+  const hasMainSwitch = nodes.some((node) => node.type === 'mainSwitch');
+  const recommendedItems: BomRecommendedEntry[] =
+    hasHouseBattery && !hasMainSwitch
+      ? [
+          {
+            id: 'main-disconnect-switch',
+            label: 'Batterie-Hauptschalter / Trennschalter',
+            count: 1,
+            reason:
+              'Empfohlen hinter der Hauptsicherung der Aufbaubatterie für sichere Freischaltung bei Wartung, Not-Aus und Winterpause.',
+          },
+        ]
+      : [];
 
   return {
     counts,

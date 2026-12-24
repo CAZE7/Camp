@@ -309,6 +309,7 @@ export interface HealContext {
   nodeMap: Map<string, Node>;
   houseBatteryId: string;
   shuntId: string;
+  mainSwitchId?: string;
   plusRailId: string;
   minusRailId: string;
   fuseBoxId: string;
@@ -326,7 +327,16 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
   // unverändert weiter (die acht Positional-Parameter waren 1:1
   // fehleranfällig in der Aufrufreihenfolge: shuntId/plusRailId ließen sich
   // ohne Compiler-Hinweis vertauschen).
-  const { nodeMap, houseBatteryId, shuntId, plusRailId, minusRailId, fuseBoxId, existingConnections } = ctx;
+  const {
+    nodeMap,
+    houseBatteryId,
+    shuntId,
+    mainSwitchId,
+    plusRailId,
+    minusRailId,
+    fuseBoxId,
+    existingConnections,
+  } = ctx;
   const report = ctx.report;
   const dropIds = new Set<string>();
   const chargerTypeSet = new Set<string>(CHARGER_TYPES);
@@ -500,7 +510,19 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
 
     const sourceIsHousePlus = edge.source === houseBatteryId && !!edge.sourceHandle?.includes('plus');
     if (sourceIsHousePlus) {
+      if (mainSwitchId && edge.target === plusRailId) {
+        heal(
+          'AUTO-MAIN-SWITCH-BYPASS',
+          'Plus-Abgang direkt an der Batterie umgeht den Batterie-Hauptschalter.',
+          'warning',
+          { source: mainSwitchId }
+        );
+        continue;
+      }
       if (targetNode?.type === 'consumer') {
+        if (targetNode.data?.unswitched === true) {
+          continue;
+        }
         heal(
           'AUTO-FUSE-BYPASS',
           'Verbraucher direkt an der Batterie-Plusklemme — die Leitung ist dann nicht abgesichert.',

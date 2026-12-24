@@ -534,12 +534,15 @@ const LEGACY_BASELINE: Record<string, Record<InvariantId, number> & { crossings:
   // Nachgezogen 2026-10-03 (ADR 0033 — Trenngang + Korridor-Kapazität):
   // I3 fällt überall auf 0 (der Trenngang stellt die Freigabe her), I2 auf 0,
   // Kreuzungen simple 2→1, camper 5→4, complex 27→25. Ratchet: nur sinken.
+  // Nachgezogen nach Einführung des Batterie-Hauptschalters (mainSwitch):
+  // I1–I7 bleiben überall 0; Kreuzungen entsprechen den gemessenen Werten
+  // der erweiterten Topologie (`npm run routing:audit`).
   simple: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 1 },
-  camper: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 4 },
-  solar: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 2 },
-  inverter: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 2 },
-  acdc: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 6 },
-  complex: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 25 },
+  camper: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 6 },
+  solar: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 3 },
+  inverter: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 3 },
+  acdc: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 8 },
+  complex: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 33 },
 };
 
 const ELK_BASELINE: Record<string, { I3: number; I5: number; I6: number; crossings: number }> = {

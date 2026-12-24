@@ -389,6 +389,15 @@ export function applyFuseSizes(
     if (!edge.data) edge.data = {};
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
+    // Der Abgang Batterie-Hauptschalter → Sammelschiene wird durch die
+    // vorgelagerte Hauptsicherung (Batterie → Hauptschalter) geschützt. Eine
+    // zweite identische Sicherung direkt hinter dem Schalter wäre doppelt und
+    // würde eine falsche AMP-005-Selektivitätsverletzung erzeugen.
+    if (sourceNode?.type === 'mainSwitch' && targetNode?.type === 'busbar') {
+      delete edge.data.fuseSize;
+      delete edge.data.fuseType;
+      continue;
+    }
     const I = currentFromMap(currentsByEdgeId, edge.id);
     // AUDIT ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,56 × Isc
     // (NEC 690.8 × 690.9 als Modellannahme, Quellendoku in lib/solar.ts).
@@ -475,8 +484,20 @@ export function applyFuseSizes(
       const selectivityFloor = amps(maxDownstreamFuse * 1.6);
       if (!isFuseFeasible(selectivityFloor, MAX_CROSS_SECTION)) continue;
 
-      const upstreamEdges = plusIncomingByTarget.get(node.id);
-      if (!upstreamEdges) continue;
+      const rawUpstreamEdges = plusIncomingByTarget.get(node.id);
+      if (!rawUpstreamEdges) continue;
+      // Pass-through-Hauptschalter ohne eigene Ausgangssicherung bis zur
+      // vorgelagerten Batterie-Hauptsicherung durchlaufen.
+      const upstreamEdges: CableEdge[] = [];
+      for (const edge of rawUpstreamEdges) {
+        const srcNode = nodeMap.get(edge.source);
+        if (srcNode?.type === 'mainSwitch' && !(Number(edge.data?.fuseSize ?? 0) > 0)) {
+          const beforeSwitch = plusIncomingByTarget.get(srcNode.id);
+          if (beforeSwitch) upstreamEdges.push(...beforeSwitch);
+        } else {
+          upstreamEdges.push(edge);
+        }
+      }
       for (const upstream of upstreamEdges) {
         const srcNode = nodeMap.get(upstream.source);
         if (srcNode?.type !== 'battery' && srcNode?.type !== 'busbar' && srcNode?.type !== 'fuse') {
@@ -509,6 +530,25 @@ export function applyFuseSizes(
       }
     }
     if (!raised) break;
+  }
+
+  // Querschnitts-Synchronisierung über Batterie-Hauptschalter: der Abgang
+  // (mainSwitch → busbar) trägt dieselbe vorgelagerte Hauptsicherung und muss
+  // mindestens denselben Querschnitt führen (AMP-001).
+  for (const edge of dcEdges) {
+    if (!edge.sourceHandle?.includes('plus')) continue;
+    const sourceNode = nodeMap.get(edge.source);
+    const targetNode = nodeMap.get(edge.target);
+    if (sourceNode?.type !== 'mainSwitch' || targetNode?.type !== 'busbar') continue;
+    const incoming = plusIncomingByTarget.get(sourceNode.id);
+    if (!incoming || incoming.length === 0) continue;
+    let maxUpstreamCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
+    for (const up of incoming) {
+      const upCs = edgeCrossSection(up, MIN_CROSS_SECTION);
+      if (upCs > maxUpstreamCs) maxUpstreamCs = upCs;
+    }
+    if (!edge.data) edge.data = {};
+    edge.data.crossSection = maxUpstreamCs;
   }
 }
 

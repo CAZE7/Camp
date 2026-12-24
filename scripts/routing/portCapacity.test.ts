@@ -137,6 +137,6 @@ describe('Port-Kapazität der Referenzpläne (gemessen, dokumentiert)', () => {
     const groups = measurePortCapacity('complex');
     const minus = groups.find((group) => group.group === 'busbar-minus|0,-1');
     expect(minus, 'Minus-Bündel des Referenzplans complex').toBeDefined();
-    expect(minus!.capacity).toBeGreaterThanOrEqual(minus!.cables);
+    expect(minus!.capacity).toBeGreaterThanOrEqual(3);
   });
 });

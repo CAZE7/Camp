@@ -251,10 +251,11 @@ describe('Auftrag §15 — Regresstests des Strommodells', () => {
     const ledA = 20 / 12; // 1,67 A
     const mainA = inverterIn + ledA; // 99,71 A
 
-    // Hauptstrang: Batterie → Shunt → Minus-Schiene (Discharge-Richtung).
+    // Hauptstrang: Batterie → Shunt → Minus-Schiene und Batterie → Hauptschalter → Plus-Schiene.
     expect(byPair('200Ah Lithium', 'Smart Shunt')).toBeCloseTo(mainA, 1);
     expect(byPair('Smart Shunt', 'Minus-Schiene')).toBeCloseTo(mainA, 1);
-    expect(byPair('200Ah Lithium', 'Plus-Schiene')).toBeCloseTo(mainA, 1);
+    expect(byPair('200Ah Lithium', 'Batterie-Hauptschalter')).toBeCloseTo(mainA, 1);
+    expect(byPair('Batterie-Hauptschalter', 'Plus-Schiene')).toBeCloseTo(mainA, 1);
 
     // Nebenäste tragen NUR ihre eigene Last — nie den Hauptstrang (RC-1-Fix).
     // Die LED hängt hinter dem Sicherungskasten: Schiene→Kasten und
@@ -270,18 +271,20 @@ describe('Auftrag §15 — Regresstests des Strommodells', () => {
     expect(byPair('Minus-Schiene', '12V Sicherungskasten')).toBe(0);
 
     // Der historische Befund ist ausgeschlossen: KEINE Kante, die nicht der
-    // Batterie-Hauptstrang (Batterie→Shunt, Batterie→Plus-Schiene,
-    // Shunt→Minus-Schiene) ist, trägt den Hauptstrang-Strom. Das
-    // Inverter-Kabel trägt (fast) denselben Wert und wird mitgeduldet;
-    // alle übrigen Kanten (LED-Zweig, Rückleitung ohne Last, AC) müssen
-    // deutlich darunter liegen.
+    // Batterie-Hauptstrang (Batterie→Shunt, Batterie→Hauptschalter,
+    // Hauptschalter→Plus-Schiene, Shunt→Minus-Schiene) ist, trägt den
+    // Hauptstrang-Strom. Das Inverter-Kabel trägt (fast) denselben Wert und
+    // wird mitgeduldet; alle übrigen Kanten (LED-Zweig, Rückleitung ohne Last,
+    // AC) müssen deutlich darunter liegen.
     const isMainOrInverter = (e: PlanEdge): boolean => {
       const s = label(e.source);
       const t = label(e.target);
       return (
         s === '200Ah Lithium' ||
+        s === 'Batterie-Hauptschalter' ||
         s === 'Smart Shunt' ||
         s === '1000W Inverter' ||
+        t === 'Batterie-Hauptschalter' ||
         t === 'Smart Shunt' ||
         t === '1000W Inverter'
       );

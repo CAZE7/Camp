@@ -134,6 +134,11 @@ const plannerState: Record<string, unknown> = {
   canUndo: false,
   canRedo: false,
   deleteSelected: vi.fn(),
+  clipboardNodes: [],
+  clipboardDomain: null,
+  duplicateSelected: vi.fn(),
+  copySelected: vi.fn(),
+  pasteClipboard: vi.fn(),
   // Meldungsplatz (Spezifikation §16.1): Der Einstiegstext schreibt in den
   // einen Meldungszustand des Stores, nicht mehr in ein absolutes Overlay.
   setPlannerMessage: vi.fn(),
@@ -653,5 +658,82 @@ describe('PlannerInner — Handy-Ansicht nach Onboarding', () => {
     fireEvent.click(screen.getByRole('button', { name: 'onboarding-complete-dismiss' }));
     expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-active', 'bauteile');
     expect(screen.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'bauteile');
+  });
+});
+
+describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewportMock.phone = false;
+    onboardingMock.hasOnboarded = true;
+    plannerState.selectedNodes = [];
+    plannerState.clipboardNodes = [];
+    plannerState.clipboardDomain = null;
+  });
+
+  it('ruft duplicateSelected, copySelected und pasteClipboard bei Ctrl/Cmd+D/C/V auf und blockiert Browser-Bookmarking bei Ctrl+D', () => {
+    render(<PlannerInner />);
+
+    const dupEvent = new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, cancelable: true });
+    document.dispatchEvent(dupEvent);
+    expect(dupEvent.defaultPrevented).toBe(true);
+    expect(plannerState.duplicateSelected).toHaveBeenCalledTimes(1);
+
+    const copyEvent = new KeyboardEvent('keydown', { key: 'c', metaKey: true, cancelable: true });
+    document.dispatchEvent(copyEvent);
+    expect(copyEvent.defaultPrevented).toBe(true);
+    expect(plannerState.copySelected).toHaveBeenCalledTimes(1);
+
+    const pasteEvent = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, cancelable: true });
+    document.dispatchEvent(pasteEvent);
+    expect(pasteEvent.defaultPrevented).toBe(true);
+    expect(plannerState.pasteClipboard).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignoriert Ctrl+D/C/V in Eingabefeldern und bei offenem Dialog', () => {
+    render(
+      <div>
+        <PlannerInner />
+        <input data-testid="shortcut-input" />
+      </div>
+    );
+
+    const input = screen.getByTestId('shortcut-input');
+    fireEvent.keyDown(input, { key: 'd', ctrlKey: true });
+    fireEvent.keyDown(input, { key: 'c', ctrlKey: true });
+    fireEvent.keyDown(input, { key: 'v', ctrlKey: true });
+    expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+    expect(plannerState.copySelected).not.toHaveBeenCalled();
+    expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+    try {
+      fireEvent.keyDown(document, { key: 'd', ctrlKey: true });
+      fireEvent.keyDown(document, { key: 'c', ctrlKey: true });
+      fireEvent.keyDown(document, { key: 'v', ctrlKey: true });
+      expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+      expect(plannerState.copySelected).not.toHaveBeenCalled();
+      expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+    }
+  });
+
+  it('überspringt Ctrl+C, wenn Text im Dokument markiert ist', () => {
+    render(<PlannerInner />);
+    const selectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      toString: () => 'markierter Text',
+    } as Selection);
+
+    try {
+      const copyEvent = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(copyEvent);
+      expect(copyEvent.defaultPrevented).toBe(false);
+      expect(plannerState.copySelected).not.toHaveBeenCalled();
+    } finally {
+      selectionSpy.mockRestore();
+    }
   });
 });
