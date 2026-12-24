@@ -15,7 +15,7 @@ import {
 import { designatorMapFor, nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
 import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
-import { isConnectionAllowed } from '../../lib/connectionRules'; // ARCH-002
+import { evaluateConnection as evaluateConnectionRule } from '../../lib/connectionRules'; // ARCH-002
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
@@ -104,6 +104,7 @@ export type GraphSlice = Pick<
   | 'setEdgeIntent'
   | 'captureLockedWaypoints'
   | 'handleChangeAcProtection'
+  | 'evaluateConnection'
   | 'isValidConnection'
   | 'onConnect'
   | 'autoWireSystem'
@@ -1117,8 +1118,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
             })
           )
     ),
-  isValidConnection: (connection) => {
-    if (get().readOnlyShare) return false;
+  evaluateConnection: (connection) => {
     // AUDIT ARCH-002: Fachregeln (Domänen-Trennung, Polarität, Serien-,
     // Duplikat-Prüfung) sind als reine Funktion in lib/connectionRules.ts
     // ausgelagert und dort direkt testbar — der Store delegiert nur.
@@ -1127,13 +1127,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const { nodesMap } = getDerivedSystemState(allNodes, []);
     const activeEdges = viewMode === 'water' ? waterEdges : edges;
 
-    return isConnectionAllowed({
+    return evaluateConnectionRule({
       connection,
       getNode: (id) => nodesMap.get(id),
       viewMode,
       activeEdges,
     });
   },
+  isValidConnection: (connection) => !get().readOnlyShare && get().evaluateConnection(connection).allowed,
   onConnect: (connection) => {
     if (get().readOnlyShare) return;
     if (!connection.source || !connection.target) return;

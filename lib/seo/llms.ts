@@ -122,12 +122,52 @@ function canonicalPages(): readonly PageEntry[] {
   return pages;
 }
 
-/** Gemeinsamer Vorspann mit aktuellem Systemüberblick und Rechengrundlagen. */
-function buildHeaderLines(basePath: string, mode: 'index' | 'full'): string[] {
+/** Maschinenlesbare Referenzdatensätze unter `/data/`, erzeugt durch `scripts/data/generate.ts`. */
+export const LLMS_DATA_DATASETS = [
+  {
+    file: 'capabilities.json',
+    label: 'Rechner-Spezifikationen & Übersicht (capabilities.json)',
+    description:
+      'Alle Rechner, Eingabeparameter, Einheiten, gültige Bereiche, Formeln, Modellgrenzen, Sicherheitshinweise und Links zu allen JSON-Datensätzen.',
+  },
+  {
+    file: 'cable-sizing-tables.json',
+    label: 'Kabelquerschnitt- & VDE-Tabellen (cable-sizing-tables.json)',
+    description:
+      'DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating (0,7), Sicherungszuordnung, Häufungsfaktoren, Kupferleitfähigkeit und vorberechnete 12-V-, 24-V- und 48-V-Referenztabellen.',
+  },
+  {
+    file: 'battery-solar-constants.json',
+    label: 'Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)',
+    description:
+      'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.',
+  },
+  {
+    file: 'heater-catalog.json',
+    label: 'Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)',
+    description:
+      'Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.',
+  },
+  {
+    file: 'templates.json',
+    label: 'Schaltplan-Vorlagen (templates.json)',
+    description:
+      'Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.',
+  },
+] as const;
+
+/** Einheitlicher Rechengrundlagen- und Sicherheitshinweis (genutzt in `llms.txt`, `llms-full.txt` und `/data/*.json`). */
+export const LLMS_CALCULATION_DISCLAIMER = (() => {
   const voltagesLabel = formatSystemVoltages(SYSTEM_VOLTAGES);
   const deratingPct = Math.round(DERATE_FACTOR * 100);
   const minSection = formatDeNumber(MIN_STANDARD_CROSS_SECTION_MM2);
   const maxSection = formatDeNumber(MAX_STANDARD_CROSS_SECTION_MM2);
+  return `Rechengrundlagen: Systemspannungen ${voltagesLabel}, Kupfer mit κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²), Normreihe ${minSection} bis ${maxSection} mm², Zielmarke ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % Spannungsfall (> ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % Verstoß, > ${VOLTAGE_DROP_PCT_CRITICAL} % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit ${deratingPct} % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).`;
+})();
+
+/** Gemeinsamer Vorspann mit aktuellem Systemüberblick und Rechengrundlagen. */
+function buildHeaderLines(basePath: string, mode: 'index' | 'full'): string[] {
+  const voltagesLabel = formatSystemVoltages(SYSTEM_VOLTAGES);
   const companionLine =
     mode === 'index'
       ? `Vollständige Textausgabe aller Wissensseiten, Tabellen, Formeln und FAQs: [llms-full.txt](${siteUrl('/llms-full.txt', basePath)})`
@@ -138,7 +178,7 @@ function buildHeaderLines(basePath: string, mode: 'index' | 'full'): string[] {
     '',
     `> Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH): Schaltplan und Rechner für ${voltagesLabel} mit automatisch berechnetem Kabelquerschnitt, Absicherung und Spannungsfall, dazu Rechner für Batterie, Solar, Wechselrichter, Dachbelegung und Heizlast. Ohne Konto, Pläne bleiben lokal im Browser. Früherer Name: Elektroplaner Camper (elektroplaner-camper.de).`,
     '',
-    `Rechengrundlagen: Systemspannungen ${voltagesLabel}, Kupfer mit κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²), Normreihe ${minSection} bis ${maxSection} mm², Zielmarke ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % Spannungsfall (> ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % Verstoß, > ${VOLTAGE_DROP_PCT_CRITICAL} % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit ${deratingPct} % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).`,
+    LLMS_CALCULATION_DISCLAIMER,
     '',
     companionLine,
   ];
@@ -162,6 +202,14 @@ export function generateLlmsTxt(basePath: string = SITE_BASE_PATH): string {
   const lines: string[] = [...buildHeaderLines(basePath, 'index')];
 
   for (const section of SECTION_ORDER) {
+    if (section === 'Über das Projekt') {
+      lines.push('', '## Maschinenlesbare Datensätze (JSON)');
+      for (const dataset of LLMS_DATA_DATASETS) {
+        lines.push(
+          `- [${dataset.label}](${siteUrl(`/data/${dataset.file}`, basePath)}): ${dataset.description}`
+        );
+      }
+    }
     const entries = grouped.get(section);
     if (!entries || entries.length === 0) continue;
     lines.push('', `## ${section}`);

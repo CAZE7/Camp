@@ -10,6 +10,7 @@ import {
   useReactFlow,
   useStore,
   type Connection,
+  type OnConnectEnd,
   type Viewport,
   type Node,
   type AriaLabelConfig,
@@ -39,6 +40,11 @@ import { countPendingHandoffs, EMPTY_SIZING_HANDOFF } from '../../lib/sizingHand
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
 import { SizingHandoffBar } from './ui/SizingHandoffBar';
 import { useSequentialTapConnect } from './hooks/useSequentialTapConnect';
+import {
+  connectionRejectionMessage,
+  GENERIC_CONNECTION_ERROR,
+  sameHandleDirectionMessage,
+} from './utils/connectionFeedback';
 import { usePlannerDragDrop } from './hooks/usePlannerDragDrop';
 import { useCoarsePointer, useMediaQuery } from './hooks/useMediaCapabilities';
 import { PHONE_CHROME_QUERY } from './ui/breakpoints';
@@ -563,6 +569,7 @@ export function FlowCanvas() {
     onWaterNodesChange,
     onWaterEdgesChange,
     onConnect,
+    evaluateConnection,
     isValidConnection,
     onSelectionChange,
     addNode,
@@ -601,6 +608,7 @@ export function FlowCanvas() {
       onWaterNodesChange: state.onWaterNodesChange,
       onWaterEdgesChange: state.onWaterEdgesChange,
       onConnect: state.onConnect,
+      evaluateConnection: state.evaluateConnection,
       isValidConnection: state.isValidConnection,
       onSelectionChange: state.onSelectionChange,
       addNode: state.addNode,
@@ -1172,6 +1180,51 @@ export function FlowCanvas() {
     [onConnect, readOnlyShare, showConnectionFeedback]
   );
 
+  const handleConnectEnd = React.useCallback<OnConnectEnd>(
+    (_event, connectionState) => {
+      if (readOnlyShare) {
+        connectionAttempt.current = false;
+        return;
+      }
+      if (!connectionAttempt.current) return;
+      connectionAttempt.current = false;
+
+      // Abbruch auf freier Zeichenfläche: kein Zielbauteil anvisiert → kein Fehler.
+      if (!connectionState?.toNode) return;
+
+      const { fromNode, toNode, fromHandle, toHandle } = connectionState;
+      if (fromNode) {
+        const isReversed = fromHandle?.type === 'target' && toHandle?.type === 'source';
+        const candidate: Connection = isReversed
+          ? {
+              source: toNode.id,
+              target: fromNode.id,
+              sourceHandle: toHandle?.id ?? null,
+              targetHandle: fromHandle?.id ?? null,
+            }
+          : {
+              source: fromNode.id,
+              target: toNode.id,
+              sourceHandle: fromHandle?.id ?? null,
+              targetHandle: toHandle?.id ?? null,
+            };
+
+        const evaluation = evaluateConnection(candidate);
+        if (!evaluation.allowed) {
+          showConnectionFeedback(connectionRejectionMessage(evaluation.reason), 4000);
+          return;
+        }
+        if (fromHandle?.type && toHandle?.type && fromHandle.type === toHandle.type) {
+          showConnectionFeedback(sameHandleDirectionMessage(toHandle.type), 3000);
+          return;
+        }
+      }
+
+      showConnectionFeedback(GENERIC_CONNECTION_ERROR, 4000);
+    },
+    [evaluateConnection, readOnlyShare, showConnectionFeedback]
+  );
+
   // AUDIT D3: Ein voller/blockierter localStorage brach den Debounce-Flush
   // bisher still ab — der Plan sah gespeichert aus und war es nicht. Der
   // Adapter meldet den Fehlschlag, hier wird er sichtbar.
@@ -1254,13 +1307,7 @@ export function FlowCanvas() {
                 0
               );
             }}
-            onConnectEnd={() => {
-              if (!readOnlyShare && connectionAttempt.current)
-                showConnectionFeedback(
-                  'Diese Verbindung ist nicht möglich. Prüfe Spannung, Polung und Richtung; möglicherweise besteht die Verbindung bereits.'
-                );
-              connectionAttempt.current = false;
-            }}
+            onConnectEnd={handleConnectEnd}
             isValidConnection={isValidConnection}
             onSelectionChange={onSelectionChange}
             onNodeMouseEnter={(_, node) => setHighlightedNodeId(node.id)}

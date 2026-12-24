@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { type Connection } from '@xyflow/react';
+import { connectionRejectionMessage, sameHandleDirectionMessage } from '../utils/connectionFeedback';
 
 export function useSequentialTapConnect(onFeedback?: (message: string, timeout?: number) => void) {
   const onConnect = usePlannerStore((state) => state.onConnect);
-  const isValidConnection = usePlannerStore((state) => state.isValidConnection);
+  const evaluateConnection = usePlannerStore((state) => state.evaluateConnection);
   const setFirstTappedHandle = usePlannerStore((state) => state.setFirstTappedHandle);
   const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
 
@@ -29,12 +30,7 @@ export function useSequentialTapConnect(onFeedback?: (message: string, timeout?:
             return null;
           }
           if (previous.handleType === handleType) {
-            onFeedback?.(
-              `Das ist ebenfalls ein ${handleType === 'source' ? 'Ausgang' : 'Eingang'}. Wähle den passenden ${
-                handleType === 'source' ? 'Eingang' : 'Ausgang'
-              }.`,
-              3000
-            );
+            onFeedback?.(sameHandleDirectionMessage(handleType), 3000);
             // Keep the first endpoint selected: a mistap must not force the
             // user to start the two-step connection from scratch.
             return previous;
@@ -47,16 +43,16 @@ export function useSequentialTapConnect(onFeedback?: (message: string, timeout?:
             targetHandle: previous.handleType === 'target' ? previous.handleId : handleId,
           };
 
-          if (isValidConnection(connection)) {
+          const evaluation = evaluateConnection(connection);
+          if (evaluation.allowed) {
             onConnect(connection);
             onFeedback?.('Verbindung erstellt.', 2200);
-          } else {
-            onFeedback?.(
-              'Diese Verbindung ist nicht möglich. Prüfe Spannung, Polung und Richtung; möglicherweise besteht die Verbindung bereits.',
-              4000
-            );
+            return null;
           }
-          return null;
+          onFeedback?.(connectionRejectionMessage(evaluation.reason), 4000);
+          // Keep the first endpoint selected so the user can immediately tap a
+          // compatible second terminal without restarting the two-tap flow.
+          return previous;
         });
       } else if (!target.closest('button, input, select, textarea, [role="dialog"]')) {
         setFirstTappedHandle(null);
@@ -65,5 +61,5 @@ export function useSequentialTapConnect(onFeedback?: (message: string, timeout?:
 
     document.addEventListener('click', handleGlobalClick);
     return () => document.removeEventListener('click', handleGlobalClick);
-  }, [isValidConnection, onConnect, onFeedback, readOnlyShare, setFirstTappedHandle]);
+  }, [evaluateConnection, onConnect, onFeedback, readOnlyShare, setFirstTappedHandle]);
 }
