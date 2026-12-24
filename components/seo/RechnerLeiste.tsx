@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 
 /**
  * components/seo/RechnerLeiste.tsx — die Schnellzugriffsleiste auf die
- * Einzelrechner (Batterie, Solar, Spannungsfall, Heizlast, Dach).
+ * Einzelrechner (Kabelquerschnitt, Batterie, Solar, Spannungsfall, Heizlast, Dach).
  *
  * Warum als eigene Komponente: Dieselbe Leiste steht an mehreren Einstiegen
  * (Startseite, Themen-Hub `/camper-elektrik/`, Rechner-Übersicht `/rechner/`
@@ -34,8 +34,13 @@ export type RechnerEintrag = {
   detail: string;
 };
 
-/** Die fünf Rechner, die den Weg von der Frage zur Zahl abkürzen. */
+/** Die sechs Rechner, die den Weg von der Frage zur Zahl abkürzen. */
 export const RECHNER_LEISTE: readonly RechnerEintrag[] = [
+  {
+    href: '/camper-elektrik/kabelquerschnitt/',
+    label: 'Kabelquerschnitt',
+    detail: 'Querschnitt und Sicherung aus Strom und Leitungslänge bestimmen.',
+  },
   {
     href: '/rechner/batteriekapazitaet/',
     label: 'Batteriekapazität',
@@ -98,7 +103,7 @@ export function RechnerLeiste({
             Direkt rechnen
           </h2>
           <p className="caption-xs mt-1 text-ink-soft">
-            Fünf Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.
+            Sechs Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.
           </p>
         </div>
         <ul className="flex flex-wrap items-center gap-x-5 gap-y-1">

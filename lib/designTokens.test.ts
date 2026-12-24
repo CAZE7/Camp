@@ -16,10 +16,12 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
+const plannerCss = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
 // Echte CSS-Grammatik (postcss) statt handgezählter Klammern/Regex: Werte
 // dürfen '{'/'}' in Strings, Kommentare und Semikolons in Deklarationen
 // enthalten, ohne den Token-Scan durcheinanderzubringen.
 const ast = postcss.parse(css, { from: 'app/globals.css' });
+const plannerAst = postcss.parse(plannerCss, { from: 'app/planer/planner.css' });
 
 /** Custom Properties (--name: wert) des Blocks mit exakt diesem Selector. */
 function tokensBySelector(selector: ':root' | '.dark'): Map<string, string> {
@@ -150,12 +152,14 @@ describe('Designkonzept 2026-10 — Ebenen (z-Index-Skala)', () => {
     // Lokale Werte innerhalb eines Stapelkontexts (Karte, Knoten, Kante) sind
     // erlaubt und bleiben klein; globale Schichten laufen über --z-*.
     const offenders: string[] = [];
-    ast.walkDecls('z-index', (decl) => {
-      const numeric = Number.parseInt(decl.value.replace('!important', '').trim(), 10);
-      if (Number.isFinite(numeric) && numeric > 50) {
-        offenders.push(`${decl.parent?.toString().slice(0, 60)} → ${decl.value}`);
-      }
-    });
+    for (const rootAst of [ast, plannerAst]) {
+      rootAst.walkDecls('z-index', (decl) => {
+        const numeric = Number.parseInt(decl.value.replace('!important', '').trim(), 10);
+        if (Number.isFinite(numeric) && numeric > 50) {
+          offenders.push(`${decl.parent?.toString().slice(0, 60)} → ${decl.value}`);
+        }
+      });
+    }
     expect(offenders, offenders.join('\n')).toEqual([]);
   });
 
@@ -207,16 +211,18 @@ describe('Designkonzept 2026-10 — Ebenen (z-Index-Skala)', () => {
     expect(deCss).not.toMatch(/--de-z-[\w-]+\s*:/);
   });
 
-  it('keine !important-z-index-Überschreibungen auf Planer-Overlays in globals.css', () => {
+  it('keine !important-z-index-Überschreibungen auf Planer-Overlays in globals.css / planner.css', () => {
     const offenders: string[] = [];
-    ast.walkDecls('z-index', (decl) => {
-      if (!decl.important) return;
-      const selector = decl.parent?.type === 'rule' ? decl.parent.selector : '';
-      // Nur React-Flow-Hintergrundrahmen (.planner-backbone-group-node) darf
-      // gegen React Flows Inline-zIndex:0 mit -10 !important arbeiten.
-      if (selector.includes('planner-backbone-group-node')) return;
-      offenders.push(`${selector} → z-index: ${decl.value} !important`);
-    });
+    for (const rootAst of [ast, plannerAst]) {
+      rootAst.walkDecls('z-index', (decl) => {
+        if (!decl.important) return;
+        const selector = decl.parent?.type === 'rule' ? decl.parent.selector : '';
+        // Nur React-Flow-Hintergrundrahmen (.planner-backbone-group-node) darf
+        // gegen React Flows Inline-zIndex:0 mit -10 !important arbeiten.
+        if (selector.includes('planner-backbone-group-node')) return;
+        offenders.push(`${selector} → z-index: ${decl.value} !important`);
+      });
+    }
     expect(offenders, offenders.join('\n')).toEqual([]);
   });
 });
@@ -266,8 +272,8 @@ describe('M7 — Struktur der Planer-Oberfläche', () => {
     // liegen bei 1,08:1 — ein rostfarbener Auswahlrahmen wäre von einer
     // Plus-Leitung nicht zu unterscheiden. Die Leitung bleibt rot.
     expect(read('components/nodes/BatteryNode.tsx')).toContain("selected ? 'node-card--selected'");
-    expect(css).toMatch(/\.node-card--selected\s*\{[^}]*outline:\s*2px solid var\(--text-high\)/);
-    expect(css).toMatch(/\.node-card--selected\s*\{[^}]*box-shadow:[^;]*var\(--oxide\) 25%/);
+    expect(plannerCss).toMatch(/\.node-card--selected\s*\{[^}]*outline:\s*2px solid var\(--text-high\)/);
+    expect(plannerCss).toMatch(/\.node-card--selected\s*\{[^}]*box-shadow:[^;]*var\(--oxide\) 25%/);
   });
 
   it('bindet Inter als UI-Schrift und Outfit als Display-Schrift ein (D-2/M7-2)', () => {
@@ -284,11 +290,11 @@ describe('M7 — Struktur der Planer-Oberfläche', () => {
 
   it('setzt tabular-nums für Mono-Werte und rechtsbündige Inspector-Zahlen (M7-2/M7-4)', () => {
     expect(css).toMatch(/\.font-mono\s*\{\s*font-variant-numeric:\s*tabular-nums/);
-    expect(css).toMatch(/\.planner-shell input\[type='number'\]\s*\{[^}]*text-align:\s*right/);
+    expect(plannerCss).toMatch(/\.planner-shell input\[type='number'\]\s*\{[^}]*text-align:\s*right/);
   });
 
   it('hält die React-Flow-Controls bei mindestens 44 px für Touch (M7-4)', () => {
-    const rule = css.match(/\.planner-shell \.react-flow__controls-button\s*\{([^}]*)\}/);
+    const rule = plannerCss.match(/\.planner-shell \.react-flow__controls-button\s*\{([^}]*)\}/);
     expect(rule).not.toBeNull();
     const sizes = [...(rule?.[1] ?? '').matchAll(/(?:width|height):\s*([\d.]+)rem/g)].map(
       (m) => parseFloat(m[1] ?? '0') * 16
@@ -298,7 +304,7 @@ describe('M7 — Struktur der Planer-Oberfläche', () => {
   });
 
   it('gibt der sichtbaren Planer-Wortmarke eine 44-px-Trefferhöhe', () => {
-    const rule = css.match(/\.cad-menubar__home\s*\{([^}]*)\}/)?.[1] ?? '';
+    const rule = plannerCss.match(/\.cad-menubar__home\s*\{([^}]*)\}/)?.[1] ?? '';
     expect(rule).toMatch(/display:\s*inline-flex/);
     expect(rule).toMatch(/min-height:\s*44px/);
     expect(rule).toMatch(/align-items:\s*center/);
@@ -312,7 +318,7 @@ describe('M7 — Struktur der Planer-Oberfläche', () => {
     expect(tile).toContain('aria-selected={selected}');
     expect(tile).not.toContain('aria-selected={false}');
 
-    const rule = css.match(/\.cad-item\[aria-selected='true'\]\s*\{([^}]*)\}/)?.[1] ?? '';
+    const rule = plannerCss.match(/\.cad-item\[aria-selected='true'\]\s*\{([^}]*)\}/)?.[1] ?? '';
     expect(rule).toMatch(/border-color:\s*var\(--text-high\)/);
     expect(rule).toMatch(/outline:\s*2px solid var\(--accent-line\)/);
     expect(rule).toMatch(/background:\s*color-mix\(/);
@@ -756,7 +762,7 @@ describe('DE — Dark Engineering Token-Vollständigkeit & Kontraste', () => {
   });
 
   it('DE: non-scaling-stroke für Kanten (Modul 5)', () => {
-    const combined = css + deCss;
+    const combined = css + deCss + plannerCss;
     expect(combined).toContain('vector-effect: non-scaling-stroke');
     expect(combined).toContain('.react-flow__edge-path');
   });
@@ -810,7 +816,7 @@ describe('DE — Dark Engineering Token-Vollständigkeit & Kontraste', () => {
 });
 
 describe('AUDIT A1/A2 — Tastaturfokus im Canvas ist sichtbar (WCAG 2.4.7)', () => {
-  const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
+  const css = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
 
   /**
    * `@xyflow/react/dist/style.css` setzt auf jedem selektierbaren Knoten und

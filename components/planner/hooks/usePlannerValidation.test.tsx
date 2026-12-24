@@ -158,7 +158,11 @@ vi.mock('../utils/domainWarnings', async (importOriginal) => {
 
 vi.mock('../ui/SaveIndicator', () => ({ SaveIndicator: () => <span data-testid="save-indicator" /> }));
 
-import { PlannerValidationProvider, useComputePlannerValidation } from './usePlannerValidation';
+import {
+  aggregateFindings,
+  PlannerValidationProvider,
+  useComputePlannerValidation,
+} from './usePlannerValidation';
 import { PlannerDashboard } from '../PlannerDashboard';
 import { PlannerPhoneLayer, PlannerPhoneNav, type PhoneView } from '../ui/PlannerPhoneShell';
 import { warningToPlannerError } from '../utils/domainWarnings';
@@ -281,5 +285,36 @@ describe('Zentrale Validierungs- und Verifikationsberechnung (usePlannerValidati
     expect(counters.verificationRuns).toBe(1);
     expect(counters.liveValidationRuns).toBe(1);
     expect(counters.domainWarningRuns).toBe(1);
+  });
+
+  it('aggregiert Planbefunde und Routing-Hinweise kanonisch über aggregateFindings', () => {
+    const counts = aggregateFindings(
+      [
+        { id: 'c1', category: 'safety', type: 'critical', message: 'Kritisch' },
+        { id: 'w1', category: 'safety', type: 'warning', message: 'Warnung' },
+        { id: 'i1', category: 'estimation', type: 'info', message: 'Hinweis 1' },
+        { id: 'i2', category: 'estimation', type: 'info', message: 'Hinweis 2' },
+      ],
+      {
+        testId: 'routing-status-invalid',
+        tone: 'warn',
+        label: 'Routing nicht verifiziert: 2 Regelverletzungen',
+        details: [],
+        findingCount: 2,
+      }
+    );
+
+    expect(counts).toEqual({
+      critical: 1,
+      warning: 1,
+      info: 2,
+      total: 4,
+      routingFindings: 2,
+      routingTone: 'warn',
+      criticalTotal: 1,
+      warningishTotal: 2,
+      combinedTotal: 6,
+      hasRoutingFinding: true,
+    });
   });
 });

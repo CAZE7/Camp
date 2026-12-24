@@ -14,13 +14,20 @@ const store = vi.hoisted(() => ({
   deleteSelected: vi.fn(),
 }));
 
+const requestConfirmMock = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
+
 vi.mock('../../../store/usePlannerStore', () => ({
   usePlannerStore: { getState: () => store },
+}));
+
+vi.mock('../../ui/ConfirmDialog', () => ({
+  requestConfirm: requestConfirmMock,
 }));
 
 describe('CanvasContextMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    requestConfirmMock.mockResolvedValue(false);
     store.nodes = [
       { id: 'battery-1', type: 'battery', position: { x: 32, y: 48 }, data: { label: 'Batterie' } },
     ];
@@ -35,7 +42,7 @@ describe('CanvasContextMenu', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Batterie nach rechts verschieben' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Batterie nach rechts verschieben' }));
 
     expect(store.onNodesChange).toHaveBeenCalledWith([
       {
@@ -57,7 +64,7 @@ describe('CanvasContextMenu', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pumpe nach unten verschieben' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Pumpe nach unten verschieben' }));
 
     expect(store.onWaterNodesChange).toHaveBeenCalledWith([
       {
@@ -67,5 +74,96 @@ describe('CanvasContextMenu', () => {
         dragging: false,
       },
     ]);
+  });
+
+  it('exposes valid menu roles, focuses the first item on open and target change, and supports arrow/Home/End navigation', () => {
+    const { rerender } = render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={vi.fn()}
+      />
+    );
+
+    const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
+    const items = screen.getAllByRole('menuitem');
+    expect(items).toHaveLength(9);
+    expect(items[0]).toHaveFocus();
+    expect(screen.getByRole('separator')).toBeInTheDocument();
+
+    // Headings inside role="menu" must be presentational so axe aria-required-children passes.
+    expect(screen.getByText('Batterie')).toHaveAttribute('role', 'presentation');
+    expect(screen.getByText('Fein verschieben')).toHaveAttribute('role', 'presentation');
+
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: 'Batterie nach oben verschieben' })).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'End' });
+    expect(screen.getByRole('menuitem', { name: 'Auswahl aufheben' })).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'Home' });
+    expect(screen.getByRole('menuitem', { name: 'Verschieben aktivieren' })).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(screen.getByRole('menuitem', { name: 'Auswahl aufheben' })).toHaveFocus();
+
+    // Changing the context target refocuses the first item of the updated menu.
+    rerender(<CanvasContextMenu state={{ x: 200, y: 200, targetType: 'pane' }} onClose={vi.fn()} />);
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toHaveFocus();
+  });
+
+  it('handles Escape in capture phase before bubbling listeners and restores focus', () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Knoten';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const bubbleSpy = vi.fn();
+    document.addEventListener('keydown', bubbleSpy);
+
+    const onClose = vi.fn();
+    try {
+      render(
+        <CanvasContextMenu
+          state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+          onClose={onClose}
+        />
+      );
+
+      expect(screen.getByRole('menuitem', { name: 'Verschieben aktivieren' })).toHaveFocus();
+
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(bubbleSpy).not.toHaveBeenCalled();
+      expect(trigger).toHaveFocus();
+    } finally {
+      document.removeEventListener('keydown', bubbleSpy);
+      trigger.remove();
+    }
+  });
+
+  it('does not restore focus behind the confirmation modal when deleting', () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Knoten';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const onClose = vi.fn();
+    try {
+      render(
+        <CanvasContextMenu
+          state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+          onClose={onClose}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Löschen' }));
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(requestConfirmMock).toHaveBeenCalledTimes(1);
+      expect(trigger).not.toHaveFocus();
+    } finally {
+      trigger.remove();
+    }
   });
 });

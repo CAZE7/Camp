@@ -14,6 +14,17 @@ import {
   VDE_INVERTER_EFFICIENCY,
 } from '../../lib/vde-standards'; // AUTO-003 + H2/M7
 import {
+  effectiveSurgeMultiplier,
+  INVERTER_LOAD_CATEGORIES,
+  INVERTER_SURGE_MULTIPLIER_MAX,
+  INVERTER_SURGE_MULTIPLIER_MIN,
+  isInverterLoadCategory,
+  LOAD_CATEGORY_LABELS,
+  LOAD_CATEGORY_SURGE_MULTIPLIERS,
+  sizeInverter,
+  type InverterLoadCategory,
+} from '../../lib/inverterSizing';
+import {
   type NodeDataPatch,
   type PlannerFlowNode,
   type PlannerNodeType,
@@ -655,18 +666,39 @@ export function InverterInspector({
     return nodes?.filter((n) => n.type === 'consumer230v') || [];
   }, [nodes]);
 
+  const sysVoltage = React.useMemo(() => getSystemVoltage(nodes ?? []), [nodes]);
+
   // AUD-005: dieselbe Auswahl, die Karten-Badge und Dashboard-Überlastwarnung
   // auswerten — hier nur angezeigt, nicht in die Kabelauslegung gerechnet.
-  const selectedWatts = React.useMemo(() => {
+  const concurrentSizing = React.useMemo(() => {
     const selected = new Set(node.data?.concurrentDevices ?? []);
-    return consumerNodes.reduce(
-      (sum, consumer) => (selected.has(consumer.id) ? sum + (Number(consumer.data?.watts) || 0) : sum),
-      0
-    );
-  }, [consumerNodes, node.data?.concurrentDevices]);
-  const continuousPower = Number(node.data?.continuousPower ?? 0) || 0;
+    const selectedLoads = consumerNodes
+      .filter((consumer) => selected.has(consumer.id))
+      .map((consumer) => ({
+        watts: Math.max(0, Number(consumer.data?.watts) || 0),
+        loadCategory: isInverterLoadCategory(consumer.data?.loadCategory)
+          ? consumer.data.loadCategory
+          : undefined,
+        surgeMultiplier:
+          typeof consumer.data?.surgeMultiplier === 'number' ? consumer.data.surgeMultiplier : undefined,
+      }));
+    return sizeInverter({
+      loads: selectedLoads,
+      systemVoltageV: sysVoltage > 0 ? sysVoltage : 12,
+    });
+  }, [consumerNodes, node.data?.concurrentDevices, sysVoltage]);
 
-  const sysVoltage = React.useMemo(() => getSystemVoltage(nodes ?? []), [nodes]);
+  const selectedWatts = concurrentSizing.continuousWatts;
+  const peakSurgeWatts = concurrentSizing.peakSurgeWatts;
+  const continuousPower = Number(node.data?.continuousPower ?? 0) || 0;
+  const surgePower =
+    typeof node.data?.surgePower === 'number' &&
+    Number.isFinite(node.data.surgePower) &&
+    node.data.surgePower > 0
+      ? node.data.surgePower
+      : undefined;
+  const surgeExceeded = surgePower !== undefined && peakSurgeWatts > surgePower + 1e-9;
+
   const currentPowerW = Number(node.data?.continuousPower ?? node.data?.watts ?? 0) || 0;
   const floorVoltage = Math.max(1, sysVoltage * VDE_DISCHARGE_VOLTAGE_FACTOR);
   const dcInputAmps = currentPowerW > 0 ? currentPowerW / (floorVoltage * VDE_INVERTER_EFFICIENCY) : 0;
@@ -835,14 +867,46 @@ export function InverterInspector({
               dieser Insel ausgelegt — das ist die sichere Seite und lässt sich nicht wegkonfigurieren.
             </p>
             {selectedWatts > 0 && (
-              <p className="insp-field__help" data-testid="inverter-concurrent-watts">
-                Ausgewählt: <strong className="font-medium text-foreground">{selectedWatts} W</strong>
-                {continuousPower > 0 && <> von dauerhaft {continuousPower} W</>}
-              </p>
+              <>
+                <p className="insp-field__help" data-testid="inverter-concurrent-watts">
+                  Ausgewählt: <strong className="font-medium text-foreground">{selectedWatts} W</strong>
+                  {continuousPower > 0 && <> von dauerhaft {continuousPower} W</>}
+                </p>
+                <p className="insp-field__help" data-testid="inverter-concurrent-surge">
+                  Anlaufspitze:{' '}
+                  <strong
+                    className={surgeExceeded ? 'font-medium text-signal' : 'font-medium text-foreground'}
+                  >
+                    {Math.round(peakSurgeWatts)} W
+                  </strong>
+                  {surgePower !== undefined ? (
+                    <> von {Math.round(surgePower)} W Spitzenleistung</>
+                  ) : (
+                    <> (Spitzenleistung nicht angegeben — ungeprüft)</>
+                  )}
+                </p>
+                {surgeExceeded && surgePower !== undefined && (
+                  <div className="warn-card warn-card-warning mt-1 p-2 text-xs leading-relaxed">
+                    <p>
+                      Die Anlaufspitze ({Math.round(peakSurgeWatts)} W) überschreitet die Spitzenleistung des
+                      Wechselrichters ({Math.round(surgePower)} W).
+                    </p>
+                  </div>
+                )}
+              </>
             )}
             <div className="flex max-h-32 flex-col gap-1 overflow-y-auto rounded border border-rule p-1">
               {consumerNodes.map((consumer) => {
                 const isChecked = (node.data?.concurrentDevices || []).includes(consumer.id);
+                const multiplier = effectiveSurgeMultiplier({
+                  loadCategory: isInverterLoadCategory(consumer.data?.loadCategory)
+                    ? consumer.data.loadCategory
+                    : undefined,
+                  surgeMultiplier:
+                    typeof consumer.data?.surgeMultiplier === 'number'
+                      ? consumer.data.surgeMultiplier
+                      : undefined,
+                });
                 return (
                   <label
                     key={consumer.id}
@@ -861,7 +925,8 @@ export function InverterInspector({
                       className="rounded border-control-border text-primary focus:ring-ring"
                     />
                     <span className="flex-1 truncate">
-                      {consumer.data?.label || '230V Verbraucher'} ({consumer.data?.watts || 0}W)
+                      {consumer.data?.label || '230V Verbraucher'} ({consumer.data?.watts || 0}W
+                      {multiplier > 1 ? ` · ${multiplier.toString().replace('.', ',')}×` : ''})
                     </span>
                   </label>
                 );
@@ -874,6 +939,11 @@ export function InverterInspector({
   );
 }
 
+const SURGE_MULTIPLIER_RULE: ValidationRule = {
+  validate: (v: number) => v >= INVERTER_SURGE_MULTIPLIER_MIN && v <= INVERTER_SURGE_MULTIPLIER_MAX,
+  message: `Anlauffaktor muss zwischen ${INVERTER_SURGE_MULTIPLIER_MIN} und ${INVERTER_SURGE_MULTIPLIER_MAX} liegen.`,
+};
+
 export function Consumer230VInspector({
   node,
   onUpdateNodeData,
@@ -881,6 +951,14 @@ export function Consumer230VInspector({
   node: InspectorNode<'consumer230v'>;
   onUpdateNodeData?: InspectorUpdate;
 }) {
+  const activeCategory: InverterLoadCategory | '' = isInverterLoadCategory(node.data?.loadCategory)
+    ? node.data.loadCategory
+    : '';
+  const categoryMultiplier =
+    activeCategory !== ''
+      ? LOAD_CATEGORY_SURGE_MULTIPLIERS[activeCategory]
+      : LOAD_CATEGORY_SURGE_MULTIPLIERS.resistive;
+
   return (
     <>
       <InspectorSection title="Elektrisch" defaultOpen>
@@ -911,6 +989,52 @@ export function Consumer230VInspector({
               value={node.data?.hours || 0}
               rules={[COMMON_RULES.hours]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
+              className="insp-field__input"
+            />
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-loadCategory`}>
+              Lastkategorie (Anlaufstrom)
+            </label>
+            <select
+              id={`${node.id}-loadCategory`}
+              value={activeCategory}
+              onChange={(event) => {
+                const value = event.target.value;
+                onUpdateNodeData?.(node.id, {
+                  loadCategory: value === '' ? undefined : (value as InverterLoadCategory),
+                });
+              }}
+              className="insp-field__input"
+            >
+              <option value="">— Standard (1×, ohmsch) —</option>
+              {INVERTER_LOAD_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {LOAD_CATEGORY_LABELS[category]}
+                </option>
+              ))}
+            </select>
+            <p className="insp-field__help">
+              Bestimmt den Anlaufstrom-Faktor für die Wechselrichter-Spitzenleistung (Kabel und Sicherung
+              bleiben beim Dauerstrom).
+            </p>
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-surgeMultiplier`}>
+              Anlauffaktor-Überschreibung (optional)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-surgeMultiplier`}
+              min={String(INVERTER_SURGE_MULTIPLIER_MIN)}
+              max={String(INVERTER_SURGE_MULTIPLIER_MAX)}
+              step="0.25"
+              allowEmpty
+              value={node.data?.surgeMultiplier ?? ''}
+              placeholder={`Standard: ${categoryMultiplier.toString().replace('.', ',')}×`}
+              rules={[SURGE_MULTIPLIER_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { surgeMultiplier: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { surgeMultiplier: undefined })}
               className="insp-field__input"
             />
           </div>

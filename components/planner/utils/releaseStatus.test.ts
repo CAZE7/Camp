@@ -87,6 +87,40 @@ describe('assessRelease — ein zentraler Freigabestatus', () => {
     expect(result.status).toBe('entwurf');
     expect(result.blockers).toEqual([]);
     expect(result.openPoints).toBe(1);
+    expect(result.counts).toEqual({ critical: 0, warning: 1, info: 0, total: 1 });
+  });
+
+  it('sperrt Export, sobald unifiedFindings einen kritischen Domänenbefund enthält', () => {
+    const result = assessRelease(
+      summary({ verdict: 'INCOMPLETE', tone: 'warn', unprovable: 2, findings: [finding({ type: 'info' })] }),
+      5,
+      [
+        finding({ id: 'inv-overload', type: 'critical', message: 'Wechselrichter überlastet' }),
+        finding({ id: 'hint-1', type: 'info', status: 'incomplete', message: 'Modellgrenze' }),
+      ]
+    );
+    expect(result.status).toBe('gesperrt');
+    expect(result.canExportDocument).toBe(false);
+    expect(result.blockers).toEqual(['Wechselrichter überlastet']);
+    expect(result.openPoints).toBe(2);
+    expect(result.counts).toEqual({ critical: 1, warning: 0, info: 1, total: 2 });
+  });
+
+  it('zählt offene Befunde aus unifiedFindings exakt wie Toolbar und Statuszeile', () => {
+    const result = assessRelease(
+      summary({ verdict: 'INCOMPLETE', tone: 'warn', unprovable: 2, findings: [finding({ type: 'info' })] }),
+      5,
+      [
+        finding({ id: 'w1', type: 'warning', message: 'Warnung A' }),
+        finding({ id: 'i1', type: 'info', message: 'Hinweis B' }),
+        finding({ id: 'i2', type: 'info', message: 'Hinweis C' }),
+      ]
+    );
+    expect(result.status).toBe('entwurf');
+    expect(result.canExportDocument).toBe(true);
+    expect(result.openPoints).toBe(3);
+    expect(result.counts).toEqual({ critical: 0, warning: 1, info: 2, total: 3 });
+    expect(result.explanation).toContain('Offene Befunde: 3');
   });
 });
 

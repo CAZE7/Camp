@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '@/components/analytics/Analytics';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
@@ -7,8 +7,11 @@ import { ClipboardCopy, FileSpreadsheet, Printer } from 'lucide-react';
 import {
   verificationReportFor,
   verificationSummary,
+  verificationWarnings,
   type VerificationSummary,
 } from './utils/verificationWarnings';
+import { buildDomainWarnings } from './utils/domainWarnings';
+import { useSharedPlannerValidation } from './hooks/usePlannerValidation';
 import { assessRelease, type ReleaseAssessment } from './utils/releaseStatus';
 import {
   buildBom,
@@ -76,22 +79,42 @@ export function BOMModal() {
   // Berichtserzeugung hat eigene Fehler: der Kopier-Fallback (JSON-Textarea)
   // wäre hier eine falsche Handlungsaufforderung.
   const [reportError, setReportError] = useState<string | null>(null);
+  const sharedValidation = useSharedPlannerValidation();
+  const sharedValidationRef = useRef(sharedValidation);
+  useEffect(() => {
+    sharedValidationRef.current = sharedValidation;
+  }, [sharedValidation]);
 
   useEffect(() => {
     const handleShowBom = () => {
-      const { nodes, edges, waterNodes, waterEdges } = usePlannerStore.getState();
+      const state = usePlannerStore.getState();
+      const { nodes, edges, waterNodes, waterEdges, lockedMutationErrors, waterWarning } = state;
       const bom = buildBom({ nodes, edges, waterNodes, waterEdges });
       const report = verificationReportFor(nodes, edges);
       const summary = verificationSummary(report);
       const componentCount = nodes.length + waterNodes.length;
-      const assessment = assessRelease(componentCount > 0 ? summary : null, componentCount);
-      const viewMode = usePlannerStore.getState().viewMode === 'water' ? 'water' : 'electric';
+      const viewMode = state.viewMode === 'water' ? 'water' : 'electric';
+      const shared = sharedValidationRef.current;
+      const unifiedFindings =
+        viewMode === 'electric' &&
+        shared !== null &&
+        shared.verificationSummary.planFingerprintHash === summary.planFingerprintHash
+          ? shared.domainWarnings
+          : buildDomainWarnings({
+              viewMode: 'electric',
+              nodes,
+              edges,
+              liveWarnings: verificationWarnings(report),
+              lockedMutationErrors,
+              waterWarning,
+            });
+      const assessment = assessRelease(componentCount > 0 ? summary : null, componentCount, unifiedFindings);
       setSnapshot({
         bom,
         assessment,
         componentCount,
         summary: componentCount > 0 ? summary : null,
-        captureIdentity: planCaptureIdentity(usePlannerStore.getState()),
+        captureIdentity: planCaptureIdentity(state),
         viewMode,
       });
       setCopied(false);
@@ -255,21 +278,26 @@ export function BOMModal() {
     >
       <div
         data-testid="bom-scroll-body"
-        className="min-h-0 min-w-0 flex-1 space-y-6 overflow-x-hidden overflow-y-auto p-4 sm:p-5"
+        className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-4 py-3 sm:px-5 sm:py-3"
       >
         {assessment && (
           <section
             aria-labelledby="bom-status"
             data-testid="bom-release-status"
             data-status={assessment.status}
-            className={`min-w-0 rounded-lg border p-3 break-words ${assessment.status === 'gesperrt' ? 'warn-card warn-card-critical flex-col' : 'border-border'}`}
+            className={`min-w-0 rounded-lg border px-3.5 py-2.5 break-words ${assessment.status === 'gesperrt' ? 'warn-card warn-card-critical flex-col' : 'border-border'}`}
           >
-            <h3 id="bom-status" className="font-semibold">
+            <h3 id="bom-status" className="text-sm font-semibold">
               Dokumentstatus: {assessment.label}
             </h3>
-            <p className="mt-1 text-sm">{assessment.explanation}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground" data-testid="bom-finding-counts">
+              {assessment.counts.critical} kritisch · {assessment.counts.warning}{' '}
+              {assessment.counts.warning === 1 ? 'Warnung' : 'Warnungen'} · {assessment.counts.info}{' '}
+              {assessment.counts.info === 1 ? 'Hinweis' : 'Hinweise'}
+            </p>
+            <p className="mt-1 text-xs text-foreground/90">{assessment.explanation}</p>
             {assessment.blockers.length > 0 && (
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm" data-testid="bom-blockers">
+              <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs" data-testid="bom-blockers">
                 {assessment.blockers.map((message) => (
                   <li key={message}>{message}</li>
                 ))}
@@ -288,18 +316,18 @@ export function BOMModal() {
           <>
             {componentEntries.length > 0 && (
               <section aria-labelledby="bom-components">
-                <h3 id="bom-components" className="mb-2 font-semibold">
+                <h3 id="bom-components" className="mb-1.5 text-sm font-semibold">
                   Bauteile
                 </h3>
                 <ul className="divide-y divide-border rounded-lg border border-border">
                   {componentEntries.map(([type, count]) => {
                     const info = componentTypeInfo(type);
                     return (
-                      <li key={type} className="flex min-w-0 gap-3 p-3">
-                        <span className="min-w-10 shrink-0 font-mono font-bold">{count} ×</span>
+                      <li key={type} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
+                        <span className="min-w-9 shrink-0 font-mono text-sm font-bold">{count} ×</span>
                         <span className="min-w-0 break-words">
-                          <strong>{info.label}</strong>
-                          <span className="block text-sm text-muted-foreground">{info.purpose}</span>
+                          <strong className="text-sm">{info.label}</strong>
+                          <span className="block text-xs text-muted-foreground">{info.purpose}</span>
                         </span>
                       </li>
                     );
@@ -491,7 +519,7 @@ export function BOMModal() {
           DIN VDE 0100-721 und Lithium-Hochstromkreisen) keine Prüfung durch eine Elektrofachkraft.
         </p>
       </div>
-      <div className="flex flex-col gap-2 border-t border-border p-4">
+      <div className="flex flex-col gap-2 border-t border-border px-4 py-3 sm:px-5">
         {reportError && (
           <div
             role="alert"
@@ -519,56 +547,69 @@ export function BOMModal() {
             />
           </div>
         )}
-        <div data-testid="bom-actions" className="flex flex-col gap-2">
+        <div
+          data-testid="bom-actions"
+          className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between"
+        >
           <Button
-            variant="outline"
-            onClick={exportCsv}
-            disabled={empty || !assessment?.canExportDocument}
-            data-testid="bom-export-csv"
-            title={
-              assessment?.canExportDocument
-                ? 'Stückliste als CSV-Datei (Planstand und Dokumentstatus in jeder Zeile)'
-                : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
-            }
-            className="min-h-11 gap-2"
+            variant="ghost"
+            size="sm"
+            onClick={() => setOpen(false)}
+            className="min-h-11 text-muted-foreground hover:text-foreground"
           >
-            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-            CSV exportieren
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              void printReport();
-            }}
-            disabled={empty || !assessment?.canExportDocument || reportBusy}
-            data-testid="bom-print-report"
-            title={
-              assessment?.canExportDocument
-                ? 'Druckbericht mit Schaltplan, Stückliste und Prüfbericht öffnen – im Druckdialog „Als PDF speichern“ wählen'
-                : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
-            }
-            className="min-h-11 gap-2"
-          >
-            <Printer className="h-4 w-4" aria-hidden="true" />
-            {reportBusy ? 'Schaltplan wird aufgenommen…' : 'Druckbericht (PDF)'}
-          </Button>
-          <Button
-            variant="outline"
-            // AUDIT T1: copyBomToClipboard meldet Fehlschläge selbst über
-            // `copyError` im Dialog; `void` markiert das bewusste
-            // Nicht-Abwarten (no-misused-promises).
-            onClick={() => {
-              void copyBomToClipboard();
-            }}
-            disabled={empty}
-            className="min-h-11 gap-2"
-          >
-            <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
-            {copied ? 'Kopiert!' : 'Stückliste kopieren'}
-          </Button>
-          <Button onClick={() => setOpen(false)} className="min-h-11 flex-1">
             Schließen
           </Button>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Button
+              variant="outline"
+              size="sm"
+              // AUDIT T1: copyBomToClipboard meldet Fehlschläge selbst über
+              // `copyError` im Dialog; `void` markiert das bewusste
+              // Nicht-Abwarten (no-misused-promises).
+              onClick={() => {
+                void copyBomToClipboard();
+              }}
+              disabled={empty}
+              className="min-h-11 gap-1.5"
+            >
+              <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
+              {copied ? 'Kopiert!' : 'Stückliste kopieren'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={exportCsv}
+              disabled={empty || !assessment?.canExportDocument}
+              data-testid="bom-export-csv"
+              title={
+                assessment?.canExportDocument
+                  ? 'Stückliste als CSV-Datei (Planstand und Dokumentstatus in jeder Zeile)'
+                  : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
+              }
+              className="min-h-11 gap-1.5"
+            >
+              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+              CSV exportieren
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => {
+                void printReport();
+              }}
+              disabled={empty || !assessment?.canExportDocument || reportBusy}
+              data-testid="bom-print-report"
+              title={
+                assessment?.canExportDocument
+                  ? 'Druckbericht mit Schaltplan, Stückliste und Prüfbericht öffnen – im Druckdialog „Als PDF speichern“ wählen'
+                  : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
+              }
+              className="min-h-11 gap-1.5"
+            >
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              {reportBusy ? 'Schaltplan wird aufgenommen…' : 'Druckbericht (PDF)'}
+            </Button>
+          </div>
         </div>
       </div>
     </AccessibleDialog>

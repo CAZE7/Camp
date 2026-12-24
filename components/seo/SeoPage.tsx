@@ -82,7 +82,9 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
                   ? 'Solarauslegung'
                   : calculatorId === 'spannungsabfall'
                     ? 'Spannungsfall'
-                    : 'Leitungsbemessung',
+                    : calculatorId === 'wechselrichter'
+                      ? 'Wechselrichterauslegung'
+                      : 'Leitungsbemessung',
           }),
         ]
       : []),

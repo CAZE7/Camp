@@ -11,6 +11,7 @@ vi.mock('@xyflow/react', () => ({
 }));
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { PlannerValidationProvider, aggregateFindings } from '../hooks/usePlannerValidation';
 import { PlannerStatusBar } from './PlannerStatusBar';
 
 describe('PlannerStatusBar', () => {
@@ -166,6 +167,63 @@ describe('PlannerStatusBar — AUD-019 Wassermodus ohne Prüfaussage', () => {
     try {
       render(<PlannerStatusBar zoom={1} />);
       expect(screen.queryByTestId('statusbar-water-no-check')).not.toBeInTheDocument();
+    } finally {
+      act(() => {
+        usePlannerStore.setState({ viewMode: previous });
+      });
+    }
+  });
+
+  it('liest Befundzahlen im Elektrikmodus direkt aus dem zentralen PlannerValidationProvider', () => {
+    const previous = usePlannerStore.getState().viewMode;
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', plannerErrors: [] });
+    });
+    const domainWarnings = [
+      { id: 'c1', category: 'safety' as const, type: 'critical' as const, message: 'Kritisch' },
+      { id: 'w1', category: 'safety' as const, type: 'warning' as const, message: 'Warnung' },
+      { id: 'i1', category: 'estimation' as const, type: 'info' as const, message: 'Hinweis 1' },
+      { id: 'i2', category: 'estimation' as const, type: 'info' as const, message: 'Hinweis 2' },
+    ];
+    try {
+      const { container } = render(
+        <PlannerValidationProvider
+          value={{
+            verificationReport: null,
+            verificationSummary: {
+              verdict: 'INCOMPLETE',
+              label: 'Ungeprüft',
+              tone: 'warn',
+              headline: '',
+              exercised: 0,
+              notApplicable: 0,
+              passed: 0,
+              failed: 0,
+              unprovable: 0,
+              decisionRatio: 0,
+              certificateHash: '',
+              planFingerprintHash: '',
+              engineVersion: '',
+              profile: 'PRACTICE',
+              context: 'VEHICLE',
+              passes: [],
+              notAppliedRules: [],
+              limitations: [],
+              findings: [],
+            },
+            nextStep: '',
+            liveWarnings: domainWarnings,
+            domainWarnings,
+            findingCounts: aggregateFindings(domainWarnings),
+          }}
+        >
+          <PlannerStatusBar zoom={1} />
+        </PlannerValidationProvider>
+      );
+      const statusbar = container.querySelector('.planner-statusbar');
+      expect(statusbar?.textContent).toContain('1 kritisch');
+      expect(statusbar?.textContent).toContain('1 Warnung');
+      expect(statusbar?.textContent).toContain('2 Hinweise');
     } finally {
       act(() => {
         usePlannerStore.setState({ viewMode: previous });

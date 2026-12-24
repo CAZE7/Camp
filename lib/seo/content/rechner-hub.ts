@@ -17,9 +17,9 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
   title: 'Rechner für Camper-Elektrik, Solar und Heizlast',
   absoluteTitle: true,
   description:
-    'Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solar, Heizlast und Dachbelegung.',
+    'Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solar, Wechselrichter, Heizlast und Dach.',
   h1: 'Rechner für den Camper-Ausbau',
-  lead: 'Sechs Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.',
+  lead: 'Sieben Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt über Wechselrichter-Anlaufspitzen bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
@@ -27,9 +27,9 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
   sections: [
     {
       id: 'elektrik',
-      heading: 'Elektrik: Kabel, Spannung, Batterie, Solar',
+      heading: 'Elektrik: Kabel, Spannung, Batterie, Solar, Wechselrichter',
       body: [
-        'Die vier elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt aus Strom und Länge, der Spannungsabfall bewertet eine gewählte Leitung, die Batterie folgt aus dem Tagesbedarf, die Solarinsel aus demselben Bedarf und dem Ertrag.',
+        'Die fünf elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt aus Strom und Länge, der Spannungsabfall bewertet eine gewählte Leitung, die Batterie folgt aus dem Tagesbedarf, die Solarinsel aus demselben Bedarf und dem Ertrag, und der Wechselrichter-Rechner prüft Dauerleistung, Anlaufspitzen und DC-Eingangsstrom.',
       ],
       definitions: [
         {
@@ -52,6 +52,11 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
           description:
             'Ermittelt Modulleistung und Panelanzahl aus Tagesbedarf, Ertrag und Jahreszeit — mit getrennter Winterrechnung.',
         },
+        {
+          term: 'Wechselrichter',
+          description:
+            'Berechnet Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V.',
+        },
       ],
       links: [
         { href: '/camper-elektrik/kabelquerschnitt/', label: '12V-Kabelquerschnitt berechnen' },
@@ -59,6 +64,7 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
         { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall bei 12 V verstehen' },
         { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },
         { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
+        { href: '/rechner/wechselrichter/', label: 'Wechselrichter-Größe berechnen' },
       ],
     },
     {
@@ -129,6 +135,7 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen' },
     { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },
     { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
+    { href: '/rechner/wechselrichter/', label: 'Wechselrichter-Größe berechnen' },
     { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt berechnen' },
     { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall berechnen' },
     { href: '/tools/heizung/', label: 'Heizlast-Rechner' },

@@ -10,6 +10,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { useAppStore } from '@/lib/store';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { useDachNodes } from './hooks/useDachNodes';
 import { DachPanel } from './components/DachPanel';
@@ -63,6 +64,7 @@ function describeOverrun(node: Node<RoofNodeData>, roofWidthCm: number, roofHeig
 function DachPlanerInner() {
   const [selectedVehicleId, setSelectedVehicleId] = useState(DEFAULT_VEHICLE_TEMPLATE.id);
   const [onboardingOpen, setOnboardingOpen] = useState(true);
+  const sizingHandoff = useAppStore((state) => state.sizingHandoff);
   const selectedVehicle = useMemo(
     () => vehicleTemplates.find((v) => v.id === selectedVehicleId) ?? DEFAULT_VEHICLE_TEMPLATE,
     [selectedVehicleId]
@@ -105,6 +107,35 @@ function DachPlanerInner() {
     () => nodes.filter((n) => n.type === 'roofSolar' || n.type === 'roofWindow').length,
     [nodes]
   );
+
+  const validSolarPanelCount = useMemo(
+    () => nodes.filter((n) => n.type === 'roofSolar' && !n.data?.isInvalid).length,
+    [nodes]
+  );
+
+  const queuedOtherCount = useMemo(() => {
+    let count = 0;
+    if (sizingHandoff.battery) count += 1;
+    if (sizingHandoff.heater) count += 1;
+    if (sizingHandoff.cable) count += 1;
+    if (sizingHandoff.voltageDrop) count += 1;
+    return count;
+  }, [sizingHandoff]);
+
+  const totalHandoffCount = queuedOtherCount + (totalRoofSolarWatts > 0 ? 1 : 0);
+
+  const handleOpenPlannerWithHandoff = useCallback(() => {
+    const store = useAppStore.getState();
+    store.setCalculatedSolarWatts(totalRoofSolarWatts);
+    if (totalRoofSolarWatts > 0) {
+      store.setSizingHandoff('roofSolar', {
+        totalWatts: totalRoofSolarWatts,
+        panelCount: validSolarPanelCount,
+        vehicleId: selectedVehicleId,
+        updatedAt: Date.now(),
+      });
+    }
+  }, [selectedVehicleId, totalRoofSolarWatts, validSolarPanelCount]);
 
   // §3.6: Auch der Dachplaner malt React-Flow-Knoten — Name und
   // Rollenbeschreibung gehören an den Knoten, nicht an die Karte.
@@ -231,10 +262,13 @@ function DachPlanerInner() {
               </p>
             </div>
             <Link
-              href="/planer"
+              href="/planer/"
+              onClick={handleOpenPlannerWithHandoff}
               className={cn(buttonVariants({ variant: 'default' }), 'hidden sm:inline-flex')}
             >
-              Im Schaltplan öffnen
+              {totalHandoffCount > 1
+                ? `${totalHandoffCount} Werte im Schaltplan öffnen`
+                : 'Im Schaltplan öffnen'}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>
@@ -255,8 +289,8 @@ function DachPlanerInner() {
                     Solarpanel oder Dachfenster hinzufügen (Button „+ Aufs Dach") oder auf die Fläche ziehen.
                   </li>
                   <li>
-                    Position, Größe und Watt rechts anpassen — Gesamt-Watt wandert automatisch in den
-                    Schaltplan.
+                    Position, Größe und Watt rechts anpassen — über „In Schaltplan übernehmen“ übergibst du
+                    die Gesamtleistung gezielt an den Schaltplan.
                   </li>
                 </ol>
               </div>
@@ -427,8 +461,14 @@ function DachPlanerInner() {
           )}
 
           {/* Mobile CTA */}
-          <Link href="/planer" className={cn(buttonVariants({ variant: 'default' }), 'mt-6 flex sm:hidden')}>
-            Im Schaltplan öffnen
+          <Link
+            href="/planer/"
+            onClick={handleOpenPlannerWithHandoff}
+            className={cn(buttonVariants({ variant: 'default' }), 'mt-6 flex w-full sm:hidden')}
+          >
+            {totalHandoffCount > 1
+              ? `${totalHandoffCount} Werte im Schaltplan öffnen`
+              : 'Im Schaltplan öffnen'}
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </aside>
@@ -497,6 +537,8 @@ function DachPlanerInner() {
                 updateSelectedNodePosition={updateSelectedNodePosition}
                 nudgeSelectedNode={nudgeSelectedNode}
                 totalRoofSolarWatts={totalRoofSolarWatts}
+                solarPanelCount={validSolarPanelCount}
+                vehicleId={selectedVehicleId}
               />
             </ReactFlow>
           </ErrorBoundary>

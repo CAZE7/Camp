@@ -1,4 +1,5 @@
 import { type ResizeDragEvent, type Node, type NodeProps } from '@xyflow/react';
+import type { InverterLoadCategory } from '../../lib/inverterSizing';
 
 /**
  * Typmodell der Planer-Nodes (AGENTS.md M6-3).
@@ -102,6 +103,10 @@ export interface ConsumerNodeData extends CommonNodeData {
 
 export interface Consumer230VNodeData extends CommonNodeData {
   hours?: number;
+  /** Optionale Lastkategorie für die Wechselrichter-Anlaufstrom-Prüfung (1× bis 5×). */
+  loadCategory?: InverterLoadCategory;
+  /** Optionale benutzerdefinierte Überschreibung des Anlauffaktors (1…10). */
+  surgeMultiplier?: number;
   /**
    * V2-AC-Modell (`lib/electricalGraph/acSystem.ts`): ID der speisenden
    * 230-V-Quelle. Pflicht, sobald der Plan mehrere Quellen hat — vorher

@@ -5,9 +5,11 @@ import { useState } from 'react';
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
 import { SOLAR_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { SYSTEM_VOLTAGES, allowedVoltageDropFor } from '@/lib/cableSizing';
 import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, type SolarSizingResult, sizeSolarArray } from '@/lib/solarSizing';
+import { useAppStore } from '@/lib/store';
 
 /**
  * components/rechner/SolaranlageRechner.tsx — Modulleistung aus Tagesbedarf,
@@ -42,6 +44,8 @@ function panelCountLabel(count: number): string {
   const n = format(count, 0);
   return count === 1 ? `${n} Panel à` : `${n} Panels à`;
 }
+
+const ERROR_ID = 'solar-fehler';
 
 export function SolaranlageRechner() {
   const [energyRaw, setEnergyRaw] = useState('');
@@ -88,6 +92,14 @@ export function SolaranlageRechner() {
     };
   }
 
+  const isInvalid = state.kind === 'invalid';
+  const energyInvalid = isInvalid && (energy === null || !isWithinBounds(energy, SOLAR_BOUNDS.energyWh));
+  const yieldInvalid =
+    isInvalid && (yieldPerKwp === null || !isWithinBounds(yieldPerKwp, SOLAR_BOUNDS.yieldKwhPerKwpDay));
+  const panelInvalid =
+    isInvalid && (panelWatts === null || !isWithinBounds(panelWatts, SOLAR_BOUNDS.panelWatts));
+  const derateInvalid = isInvalid && !isWithinBounds(derate, SOLAR_BOUNDS.deratePercent);
+
   return (
     <div className="grid gap-6 border border-rule bg-bone p-5 md:grid-cols-2 md:p-6">
       <div className="space-y-5">
@@ -102,7 +114,8 @@ export function SolaranlageRechner() {
             autoComplete="off"
             value={energyRaw}
             onChange={(event) => setEnergyRaw(event.target.value)}
-            aria-describedby="solar-energie-hinweis"
+            aria-invalid={energyInvalid || undefined}
+            aria-describedby={energyInvalid ? `solar-energie-hinweis ${ERROR_ID}` : 'solar-energie-hinweis'}
             placeholder="z. B. 1000"
           />
           <p id="solar-energie-hinweis" className="caption-xs text-ink-soft">
@@ -121,7 +134,8 @@ export function SolaranlageRechner() {
             autoComplete="off"
             value={yieldRaw}
             onChange={(event) => setYieldRaw(event.target.value)}
-            aria-describedby="solar-ertrag-hinweis"
+            aria-invalid={yieldInvalid || undefined}
+            aria-describedby={yieldInvalid ? `solar-ertrag-hinweis ${ERROR_ID}` : 'solar-ertrag-hinweis'}
           />
           <p id="solar-ertrag-hinweis" className="caption-xs text-ink-soft">
             Standard {format(DEFAULT_YIELD_KWH_PER_KWP_DAY, 1)} (rund 1 100 kWh/kWp im Jahr). Flache Montage,
@@ -157,6 +171,8 @@ export function SolaranlageRechner() {
               autoComplete="off"
               value={panelRaw}
               onChange={(event) => setPanelRaw(event.target.value)}
+              aria-invalid={panelInvalid || undefined}
+              aria-describedby={panelInvalid ? ERROR_ID : undefined}
             />
           </div>
 
@@ -171,6 +187,8 @@ export function SolaranlageRechner() {
               autoComplete="off"
               value={derateRaw}
               onChange={(event) => setDerateRaw(event.target.value)}
+              aria-invalid={derateInvalid || undefined}
+              aria-describedby={derateInvalid ? ERROR_ID : undefined}
             />
           </div>
         </div>
@@ -200,7 +218,11 @@ export function SolaranlageRechner() {
           </p>
         )}
 
-        {state.kind === 'invalid' && <p className="text-md text-signal">{state.message}</p>}
+        {state.kind === 'invalid' && (
+          <p id={ERROR_ID} className="text-md text-signal">
+            {state.message}
+          </p>
+        )}
 
         {state.kind === 'result' && (
           <div className="space-y-4">
@@ -252,6 +274,24 @@ export function SolaranlageRechner() {
             <p className="caption-xs text-ink-soft">
               Keine Standortprognose: Neigung, Ausrichtung und Schattenwurf sind über den Abschlag einzugeben.
             </p>
+
+            <SizingHandoffFooter
+              summary={`Übergibt ${format(state.result.recommendedPeakWatts, 0)} Wp (${panelCountLabel(state.result.panelCount)} ${format(state.result.panelWatts, 0)} Wp) an den Schaltplan oder Dach-Planer.`}
+              onTransfer={() => {
+                useAppStore.getState().setSizingHandoff('solar', {
+                  recommendedPeakWatts: state.result.recommendedPeakWatts,
+                  panelWatts: state.result.panelWatts,
+                  panelCount: state.result.panelCount,
+                  expectedChargeCurrentA: state.result.expectedChargeCurrentA,
+                  winterDesign: winter,
+                  updatedAt: Date.now(),
+                });
+              }}
+              secondaryAction={{
+                label: 'Auf dem Dach planen',
+                href: '/tools/dach/',
+              }}
+            />
           </div>
         )}
       </div>

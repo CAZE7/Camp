@@ -151,6 +151,7 @@ export const TEMPLATE_ALLROUNDER = {
         chemistry: 'LiFePO4',
         nominalVoltage: 12.8,
         hasInternalBms: true,
+        bmsContinuousDischarge: 100,
         internalResistance: 15,
       },
     },
@@ -616,22 +617,47 @@ const KASTENWAGEN_EDGE_DATA: Record<string, CableEdgeData> = {
 };
 
 export const TEMPLATE_KASTENWAGEN = {
-  nodes: cloneTemplateNodes(TEMPLATE_ALLROUNDER.nodes).map((node) => {
-    if (node.id === 'solar-1') {
-      return {
-        ...node,
-        data: { ...node.data, label: '200W Solar', watts: 200, amps: 11.1, isc: 11.7 },
-      };
-    }
-    if (node.id === 'fusebox-1') {
-      return { ...node, data: { ...node.data, rating: 40, fuseType: 'classT' } };
-    }
-    return node;
-  }) as Node[],
-  edges: TEMPLATE_ALLROUNDER.edges.map((edge) => {
-    const extra = KASTENWAGEN_EDGE_DATA[edge.id];
-    return extra ? { ...edge, data: { ...edge.data, ...extra } } : { ...edge, data: { ...edge.data } };
-  }) as Edge<CableEdgeData>[],
+  nodes: [
+    ...cloneTemplateNodes(TEMPLATE_ALLROUNDER.nodes).map((node) => {
+      if (node.id === 'solar-1') {
+        return {
+          ...node,
+          data: { ...node.data, label: '200W Solar', watts: 200, amps: 11.1, isc: 11.7 },
+        };
+      }
+      if (node.id === 'fusebox-1') {
+        return { ...node, data: { ...node.data, rating: 40, fuseType: 'classT' } };
+      }
+      return node;
+    }),
+    {
+      id: 'shunt-1',
+      type: 'shunt',
+      position: { x: 230, y: 620 },
+      data: { label: 'Smart Shunt' },
+    },
+  ] as Node[],
+  edges: [
+    ...TEMPLATE_ALLROUNDER.edges.map((edge) => {
+      const extra = KASTENWAGEN_EDGE_DATA[edge.id];
+      const base = extra
+        ? { ...edge, data: { ...edge.data, ...extra } }
+        : { ...edge, data: { ...edge.data } };
+      if (edge.id === 'e-batt-minus') {
+        return { ...base, source: 'shunt-1', sourceHandle: 'minus' };
+      }
+      return base;
+    }),
+    {
+      id: 'e-batt-shunt',
+      source: 'battery-1',
+      sourceHandle: 'minus',
+      target: 'shunt-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70 },
+    },
+  ] as Edge<CableEdgeData>[],
 };
 
 for (const template of [TEMPLATE_MINIMALIST, TEMPLATE_ALLROUNDER, TEMPLATE_AUTARK, TEMPLATE_KASTENWAGEN]) {

@@ -101,6 +101,31 @@ describe('PlannerMenubar & PlannerPhoneMenu — Projekte-Zugang und ARIA', () =>
     expect(onOpenProjects).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('phone-menu-sheet')).not.toBeInTheDocument();
   });
+
+  it('setzt Fokus in das mobile Menüblatt, fängt Tab ein und gibt Fokus bei Escape zurück', async () => {
+    render(<PlannerPhoneMenu menus={EMPTY_MENUS} onOpenProjects={vi.fn()} />);
+
+    const trigger = screen.getByTestId('phone-menu');
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const sheet = screen.getByRole('dialog', { name: 'Menü' });
+    expect(sheet).toHaveAttribute('aria-modal', 'true');
+    expect(sheet).toHaveAttribute('id', trigger.getAttribute('aria-controls'));
+
+    await waitFor(() => {
+      expect(sheet.contains(document.activeElement)).toBe(true);
+    });
+
+    sheet.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(sheet);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('phone-menu-sheet')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
 });
 
 describe('ProjectLibraryModal — CRUD, Tastatur und Fallback', () => {

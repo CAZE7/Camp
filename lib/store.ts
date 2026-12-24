@@ -7,14 +7,24 @@ import {
   withLegacyTakeover,
 } from './storageKeys';
 
+import {
+  EMPTY_SIZING_HANDOFF,
+  sanitizeSizingHandoff,
+  type SizingHandoffKey,
+  type SizingHandoffState,
+} from './sizingHandoff';
+
 export interface AppState {
   calculatedSolarWatts: number;
   setCalculatedSolarWatts: (watts: number) => void;
   hasOnboarded: boolean;
   setHasOnboarded: (val: boolean) => void;
+  sizingHandoff: SizingHandoffState;
+  setSizingHandoff: <K extends SizingHandoffKey>(key: K, payload: NonNullable<SizingHandoffState[K]>) => void;
+  clearSizingHandoff: (key?: SizingHandoffKey) => void;
 }
 
-const APP_STORAGE_VERSION = 2;
+const APP_STORAGE_VERSION = 3;
 
 /**
  * Verteidigt die App-Präferenzen gegen veraltete/teilkorrupte localStorage-
@@ -24,8 +34,9 @@ const APP_STORAGE_VERSION = 2;
  * Versionsverlauf:
  *   1: ursprüngliche Felder isProMode, calculatedSolarWatts, hasOnboarded
  *   2: isProMode entfernt (alle Fach-Infos sind jetzt sichtbar); bereinigt
+ *   3: sizingHandoff hinzugefügt (Übergabe aus Einzelrechnern & Dach-Planer)
  */
-function migrateAppPersisted(persisted: unknown, version: number): Partial<AppState> {
+export function migrateAppPersisted(persisted: unknown, version: number): Partial<AppState> {
   const p = (persisted ?? {}) as Partial<AppState>;
   const safe: Partial<AppState> = {};
 
@@ -38,6 +49,8 @@ function migrateAppPersisted(persisted: unknown, version: number): Partial<AppSt
   }
   if (typeof p.hasOnboarded === 'boolean') safe.hasOnboarded = p.hasOnboarded;
 
+  safe.sizingHandoff = sanitizeSizingHandoff(p.sizingHandoff);
+
   void version;
   return safe;
 }
@@ -49,6 +62,21 @@ export const useAppStore = create<AppState>()(
       setCalculatedSolarWatts: (watts) => set({ calculatedSolarWatts: watts }),
       hasOnboarded: false,
       setHasOnboarded: (val) => set({ hasOnboarded: val }),
+      sizingHandoff: EMPTY_SIZING_HANDOFF,
+      setSizingHandoff: (key, payload) =>
+        set((state) => ({
+          sizingHandoff: {
+            ...state.sizingHandoff,
+            [key]: payload,
+          },
+        })),
+      clearSizingHandoff: (key) =>
+        set((state) => {
+          if (!key) return { sizingHandoff: EMPTY_SIZING_HANDOFF };
+          const next = { ...state.sizingHandoff };
+          delete next[key];
+          return { sizingHandoff: next };
+        }),
     }),
     {
       name: APP_PREFERENCES_STORAGE_KEY,
@@ -60,6 +88,7 @@ export const useAppStore = create<AppState>()(
       partialize: (state) => ({
         calculatedSolarWatts: state.calculatedSolarWatts,
         hasOnboarded: state.hasOnboarded,
+        sizingHandoff: state.sizingHandoff,
       }),
     }
   )

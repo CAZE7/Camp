@@ -186,28 +186,39 @@ export function LadeboosterVergleichBehavior() {
       loadCard.classList.toggle('is-bad', state === 'bad');
     };
 
+    const setFieldValidity = (input: HTMLInputElement, invalid: boolean) => {
+      if (invalid) {
+        input.setAttribute('aria-invalid', 'true');
+        input.setAttribute('aria-describedby', 'lb-result-note');
+      } else {
+        input.removeAttribute('aria-invalid');
+        input.removeAttribute('aria-describedby');
+      }
+    };
+
     const calculate = () => {
       const ah = toNumber(ahInput.value);
       const hours = toNumber(hoursInput.value);
       const alternator = toNumber(alternatorInput.value);
       const chemistry = chemistryInput.value;
 
-      if (
-        !ah ||
-        ah < 50 ||
-        ah > 1200 ||
-        !hours ||
-        hours < 1 ||
-        hours > 24 ||
-        !alternator ||
-        alternator < 40 ||
-        alternator > 400
-      ) {
+      const ahInvalid = !ah || ah < 50 || ah > 1200;
+      const hoursInvalid = !hours || hours < 1 || hours > 24;
+      const alternatorInvalid = !alternator || alternator < 40 || alternator > 400;
+
+      setFieldValidity(ahInput, ahInvalid);
+      setFieldValidity(hoursInput, hoursInvalid);
+      setFieldValidity(alternatorInput, alternatorInvalid);
+
+      if (ahInvalid || hoursInvalid || alternatorInvalid) {
+        noteBox.setAttribute('role', 'alert');
         noteBox.textContent =
           'Bitte Werte innerhalb der angegebenen Grenzen eingeben (50–1200 Ah, 1–24 h, 40–400 A).';
         setLoadState('ok');
         return;
       }
+
+      noteBox.removeAttribute('role');
 
       const cMin = chemistry === 'lifepo4' ? 0.3 : 0.2;
       const cMax = chemistry === 'lifepo4' ? 0.5 : 0.3;
