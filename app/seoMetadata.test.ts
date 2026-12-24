@@ -35,7 +35,7 @@ describe('SEO-Metadaten und Inventar', () => {
     }
     // Weiterleitungsadressen bleiben ohne noindex, signalisieren aber das
     // aktuelle Ziel als Canonical und stehen weiterhin nicht in der Sitemap.
-    expect(nonIndexablePages().map((page) => page.path)).toEqual(['/design-system/', '/ki-assistent/']);
+    expect(nonIndexablePages().map((page) => page.path)).toEqual(['/ki-assistent/']);
     for (const path of ['/ueber-werft/', '/ueber-elektroplaner/']) {
       const page = PAGES.find((entry) => entry.path === path)!;
       expect(page.indexability).toBe('index');

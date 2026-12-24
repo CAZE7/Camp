@@ -1,7 +1,5 @@
 'use client';
 
-import '../dark-engineering.css';
-
 import {
   NodeBlueprint,
   BatteryNodeExample,

@@ -1,4 +1,8 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+
+const HAS_VISUAL_LAB_EXPORT = existsSync(join(process.cwd(), 'out', 'visual-lab', 'index.html'));
 
 const VARIANTS = ['a', 'b', 'c'] as const;
 const SCREENS = ['start', 'ratgeber', 'rechner', 'planer'] as const;
@@ -20,6 +24,13 @@ function runOnceOnDesktopProject(): void {
 }
 
 test.describe('VIS-PR-01 · isolierte Designexploration', () => {
+  test.beforeEach(() => {
+    test.skip(
+      !HAS_VISUAL_LAB_EXPORT && !process.env.E2E_BASE_URL,
+      '/visual-lab/ ist im Produktions-Export ausgeschlossen.'
+    );
+  });
+
   test('alle zwölf Routen bleiben an den vier Vergleichs-Viewports bedienbar', async ({ page }) => {
     runOnceOnDesktopProject();
     test.setTimeout(120_000);
