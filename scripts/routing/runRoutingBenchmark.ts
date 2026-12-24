@@ -22,7 +22,7 @@ export function runBenchmark() {
     // Benchmark duration
     const runs = 20;
     const start = performance.now();
-    let routes = new Map();
+    let routes: ReturnType<typeof routeAllCables> = new Map();
     for (let i = 0; i < runs; i++) {
       routes = routeAllCables(nodes, edges);
     }

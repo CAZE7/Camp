@@ -109,7 +109,7 @@ const TRANSLITERATION: Record<string, string> = {
 export function pdfEscape(text: string): string {
   let out = '';
   for (const char of text) {
-    const replacement = TRANSLITERATION[char] ?? (/[\u0000-\u00ff]/.test(char) ? char : '?');
+    const replacement = TRANSLITERATION[char] ?? ((char.codePointAt(0) ?? 0x100) <= 0xff ? char : '?');
     out += replacement;
   }
   return out.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');

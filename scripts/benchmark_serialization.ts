@@ -1,8 +1,8 @@
 import { performance } from 'perf_hooks';
 
 const logger = {
-  info: (...args: any[]) => process.stdout.write(args.join(' ') + '\n'),
-  error: (...args: any[]) => process.stderr.write(args.join(' ') + '\n'),
+  info: (...args: string[]) => process.stdout.write(args.join(' ') + '\n'),
+  error: (...args: string[]) => process.stderr.write(args.join(' ') + '\n'),
 };
 
 const nodeCount = 100;
@@ -37,17 +37,6 @@ function original() {
     }))
   );
   return { serializedNodes, serializedEdges };
-}
-
-// A simple deep equality check for the specific structure
-function isNodesEqual(a: any[], b: any[]) {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].id !== b[i].id || a[i].type !== b[i].type) return false;
-    // Data check - assuming data is a flat object or we do a simple check
-    if (JSON.stringify(a[i].data) !== JSON.stringify(b[i].data)) return false;
-  }
-  return true;
 }
 
 // But wait, the point is to avoid JSON.stringify altogether.

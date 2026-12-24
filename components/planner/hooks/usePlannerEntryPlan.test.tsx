@@ -3,9 +3,25 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PLANNER_STORAGE_KEY } from '../../../lib/storageKeys';
-import { TEMPLATE_KASTENWAGEN, TEMPLATE_MINIMALIST } from '../templates';
+import { performAutoWiring } from '../../../lib/autoWire';
+import { getNodeLayoutSize } from '../utils/layout';
+import { applyAdvancedLayout } from '../../../lib/planner/routingV2Adapter';
+import { stampStarterAutoLayoutAnchor, TEMPLATE_KASTENWAGEN, TEMPLATE_MINIMALIST } from '../templates';
 import { encodeSharePlan } from '../../../store/sharePlan';
 import { buildCleanEntryUrl, usePlannerEntryPlan } from './usePlannerEntryPlan';
+
+const { primeStarterPlanFingerprintSpy } = vi.hoisted(() => ({
+  primeStarterPlanFingerprintSpy: vi.fn<() => Promise<void>>(),
+}));
+
+vi.mock('../templates', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../templates')>();
+  primeStarterPlanFingerprintSpy.mockImplementation(() => actual.primeStarterPlanFingerprint());
+  return {
+    ...actual,
+    primeStarterPlanFingerprint: () => primeStarterPlanFingerprintSpy(),
+  };
+});
 
 const applyTemplate = vi.fn();
 const importProject = vi.fn(() => true);
@@ -17,47 +33,38 @@ vi.mock('../../ui/ConfirmDialog', () => ({
 }));
 
 /**
- * Steuerbares Tor für `primeStarterPlanFingerprint()`.
+ * Steuerbares Tor für `decodeSharePlan()`.
  *
- * Der Hook wartet beim Einstieg auf diesen Aufruf; er ist die einzige echte
- * Asynchronität vor der Entscheidung. Standardmäßig löst er sofort auf. Ein
- * Test kann ihn über `primeGate.hold()` anhalten und damit den abgebrochenen
- * beziehungsweise verzögerten Lauf erzwingen (Strict-Mode-Replay, Unmount
- * mitten im `await`). Die übrigen Exporte von `../templates` bleiben echt.
+ * Seit der Starter-Fingerprint nicht mehr beim Einstieg gebaut wird, ist das
+ * Dekodieren des Teilen-Links die Wartestelle vor der Entscheidung. Ein Test
+ * hält es über `decodeGate.hold()` an und erzwingt damit den abgebrochenen
+ * beziehungsweise verzögerten Lauf (Strict-Mode-Replay, Unmount mitten im
+ * `await`). Dekodiert wird danach echt.
  */
-const primeGate = vi.hoisted(() => {
-  let release: (() => void) | null = null;
-  let held = false;
+const decodeGate = vi.hoisted(() => {
+  let open: Promise<void> = Promise.resolve();
+  let release: () => void = () => undefined;
   return {
     hold() {
-      held = true;
-      return new Promise<void>((resolve) => {
+      open = new Promise<void>((resolve) => {
         release = resolve;
       });
     },
     release() {
-      held = false;
-      release?.();
-      release = null;
+      release();
+      open = Promise.resolve();
     },
-    get isHeld() {
-      return held;
-    },
-    reset() {
-      held = false;
-      release?.();
-      release = null;
-    },
+    wait: () => open,
   };
 });
 
-vi.mock('../templates', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../templates')>();
+vi.mock('../../../store/sharePlan', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../store/sharePlan')>();
   return {
     ...actual,
-    primeStarterPlanFingerprint: () => {
-      if (!primeGate.isHeld) return Promise.resolve();
-      return primeGate.hold();
+    decodeSharePlan: async (hash: string) => {
+      await decodeGate.wait();
+      return actual.decodeSharePlan(hash);
     },
   };
 });
@@ -117,7 +124,7 @@ beforeEach(() => {
   plannerState.waterEdges = [];
   window.localStorage.clear();
   window.history.pushState({}, '', '/planer/');
-  primeGate.reset();
+  decodeGate.release();
   requestConfirm.mockResolvedValue(false);
 });
 
@@ -295,6 +302,85 @@ describe('usePlannerEntryPlan — Einstieg in den Planer', () => {
     expect(applyTemplate).toHaveBeenCalledWith('kastenwagen');
     expect(window.location.search).toBe('?utm_source=newsletter');
   });
+
+  it('ruft primeStarterPlanFingerprint beim Laden eines gespeicherten oder geteilten Plans nicht auf', async () => {
+    // 1) Gespeicherter Plan in localStorage
+    window.localStorage.setItem(PLANNER_STORAGE_KEY, '{"state":{"nodes":[]},"version":1}');
+    const { unmount } = render(<Probe />);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(primeStarterPlanFingerprintSpy).not.toHaveBeenCalled();
+    unmount();
+
+    // 2) Geteilter Plan auf leerer Fläche
+    window.localStorage.clear();
+    const hash = await encodeSharePlan({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: TEMPLATE_MINIMALIST.nodes as never,
+      edges: TEMPLATE_MINIMALIST.edges as never,
+      waterNodes: [],
+      waterEdges: [],
+    });
+    window.history.pushState({}, '', `/planer/#${hash}`);
+    render(<Probe />);
+
+    await waitFor(() => expect(importProject).toHaveBeenCalledTimes(1));
+    expect(primeStarterPlanFingerprintSpy).not.toHaveBeenCalled();
+  });
+
+  it('erkennt einen verankerten unveränderten Starter synchron ohne primeStarterPlanFingerprint', async () => {
+    const wired = performAutoWiring(TEMPLATE_KASTENWAGEN.nodes, TEMPLATE_KASTENWAGEN.edges)!;
+    const anchoredNodes = stampStarterAutoLayoutAnchor(
+      wired.nodes.map((node, index) => ({
+        ...node,
+        position: { x: 100 + index * 40, y: 120 + (index % 3) * 80 },
+      }))
+    );
+    plannerState.nodes = anchoredNodes;
+    plannerState.edges = wired.edges;
+
+    const hash = await encodeSharePlan({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: TEMPLATE_MINIMALIST.nodes as never,
+      edges: TEMPLATE_MINIMALIST.edges as never,
+      waterNodes: [],
+      waterEdges: [],
+    });
+    window.history.pushState({}, '', `/planer/#${hash}`);
+    render(<Probe />);
+
+    await waitFor(() => expect(importProject).toHaveBeenCalledTimes(1));
+    expect(requestConfirm).not.toHaveBeenCalled();
+    expect(primeStarterPlanFingerprintSpy).not.toHaveBeenCalled();
+  });
+
+  it('lädt primeStarterPlanFingerprint nur verzögert für einen älteren, unverankerten Starter-Plan', async () => {
+    const wired = performAutoWiring(TEMPLATE_KASTENWAGEN.nodes, TEMPLATE_KASTENWAGEN.edges)!;
+    const sized = wired.nodes.map((node) => {
+      const size = getNodeLayoutSize(node);
+      return { ...node, measured: { width: size.width, height: size.height } };
+    });
+    const layout = await applyAdvancedLayout(sized, wired.edges, 'LR');
+    // Unverankerter Legacy-Starter: ELK-Positionen ohne starterAutoLayoutX/Y-Anker
+    plannerState.nodes = layout.nodes;
+    plannerState.edges = layout.edges;
+
+    const hash = await encodeSharePlan({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: TEMPLATE_MINIMALIST.nodes as never,
+      edges: TEMPLATE_MINIMALIST.edges as never,
+      waterNodes: [],
+      waterEdges: [],
+    });
+    window.history.pushState({}, '', `/planer/#${hash}`);
+    render(<Probe />);
+
+    await waitFor(() => expect(importProject).toHaveBeenCalledTimes(1));
+    expect(primeStarterPlanFingerprintSpy).toHaveBeenCalledTimes(1);
+    expect(requestConfirm).not.toHaveBeenCalled();
+  }, 20_000);
 });
 
 /**
@@ -383,38 +469,63 @@ describe('usePlannerEntryPlan — React Strict Mode', () => {
     expect(requestConfirm).toHaveBeenCalledTimes(1);
   });
 
+  /** Teilen-Link in der Adresse, dessen Dekodierung am Tor hängen bleibt. */
+  async function openHeldShareLink() {
+    const hash = await encodeSharePlan({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: TEMPLATE_MINIMALIST.nodes as never,
+      edges: TEMPLATE_MINIMALIST.edges as never,
+      waterNodes: [],
+      waterEdges: [],
+    });
+    window.history.pushState({}, '', `/planer/#${hash}`);
+    decodeGate.hold();
+  }
+
   it('abgebrochener Lauf: der nächste gültige Effect entscheidet den Einstieg', async () => {
     // Der erste Lauf bleibt im `await` hängen; erst nach dem Cleanup darf er
     // zurückkehren. Genau dieser Ablauf ließ den Anker vorher für immer offen.
-    void primeGate.hold();
+    await openHeldShareLink();
     const { unmount } = render(<Probe />);
 
     // Solange der Lauf hängt, ist der Einstieg offen und nichts geladen.
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(screen.getByTestId('entry-pending')).toHaveTextContent('true');
-    expect(applyTemplate).not.toHaveBeenCalled();
+    expect(importProject).not.toHaveBeenCalled();
 
     // Cleanup mitten im `await`, dann ein frischer Lauf wie bei Strict Mode.
     unmount();
-    primeGate.release();
+    decodeGate.release();
     render(<Probe />);
 
     await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
-    expect(applyTemplate).toHaveBeenCalledWith('kastenwagen');
-    expect(applyTemplate).toHaveBeenCalledTimes(1);
+    expect(importProject).toHaveBeenCalledTimes(1);
+    expect(applyTemplate).not.toHaveBeenCalled();
   });
 
   it('verzögerter Lauf: kein dauerhaftes Pending, am Ende genau ein Laden', async () => {
-    void primeGate.hold();
+    await openHeldShareLink();
     renderStrict();
 
     // Erst wenn der Einstieg wirklich warten muss, ist er offen …
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(screen.getByTestId('entry-pending')).toHaveTextContent('true');
 
-    primeGate.release();
+    decodeGate.release();
     await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
-    expect(applyTemplate).toHaveBeenCalledTimes(1);
-    expect(applyTemplate).toHaveBeenCalledWith('kastenwagen');
+    expect(importProject).toHaveBeenCalledTimes(1);
+    expect(applyTemplate).not.toHaveBeenCalled();
+  });
+
+  it('abgebrochener Lauf mit kaputtem Link meldet nichts und lässt die Adresse stehen', async () => {
+    window.history.pushState({}, '', '/planer/#plan=kaputt');
+    decodeGate.hold();
+    const { unmount } = render(<Probe />);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    unmount();
+    decodeGate.release();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(window.location.hash).toBe('#plan=kaputt');
   });
 });

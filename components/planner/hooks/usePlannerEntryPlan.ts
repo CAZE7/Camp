@@ -16,6 +16,7 @@ import {
 } from '@/lib/storageKeys';
 import {
   isStarterPlan,
+  isUnanchoredStarterTopology,
   planFingerprint,
   primeStarterPlanFingerprint,
   shouldLoadStarterPlan,
@@ -224,6 +225,12 @@ export function usePlannerEntryPlan(): {
      */
     const confirmReplace = async (was: string): Promise<boolean> => {
       if (!hasOwnPlan()) return true;
+      const current = usePlannerStore.getState();
+      if (current.waterNodes.length === 0 && isUnanchoredStarterTopology(current.nodes, current.edges)) {
+        await primeStarterPlanFingerprint();
+        if (!alive) return false;
+        if (!hasOwnPlan()) return true;
+      }
       return requestConfirm(
         `${was} ersetzt den aktuellen Plan auf der Zeichenfläche. Du kannst das anschließend rückgängig machen. Fortfahren?`
       );
@@ -266,6 +273,9 @@ export function usePlannerEntryPlan(): {
     const loadSharedPlan = async (): Promise<boolean> => {
       if (!window.location.hash.includes('plan=')) return false;
       const result = await decodeSharePlan(window.location.hash);
+      // Abgelöster Lauf (Strict-Mode-Replay): keine Meldung, keine Rückfrage
+      // und kein Aufräumen der Adresse — das entscheidet der aktuelle Lauf.
+      if (!alive) return true;
       if (!result.ok) {
         setNotice({
           type: 'error',
@@ -283,6 +293,8 @@ export function usePlannerEntryPlan(): {
         ) &&
         !(await awaitConfirm('Der geteilte Plan'))
       ) {
+        // Verlassen, während die Rückfrage offen war: Adresse stehen lassen.
+        if (!alive) return true;
         clearEntryFromUrl();
         return true;
       }
@@ -332,21 +344,6 @@ export function usePlannerEntryPlan(): {
      * hier einmal festgehalten und unten nur noch gelesen.
      */
     const persistedAtEntry = hasPersistedPlan();
-    let userMutatedDuringPrime = false;
-    const unsubscribePlanMutation =
-      typeof usePlannerStore.subscribe === 'function'
-        ? usePlannerStore.subscribe((state, previousState) => {
-            if (
-              state.nodes !== previousState.nodes ||
-              state.edges !== previousState.edges ||
-              state.waterNodes !== previousState.waterNodes ||
-              state.waterEdges !== previousState.waterEdges ||
-              state.historyPast !== previousState.historyPast
-            ) {
-              userMutatedDuringPrime = true;
-            }
-          })
-        : () => undefined;
 
     /**
      * Einstieg entschieden — ab hier zeigt die Fläche ihren endgültigen Plan.
@@ -371,18 +368,16 @@ export function usePlannerEntryPlan(): {
     };
 
     void (async () => {
-      // Der Starter-Fingerprint braucht den strukturierten Graphen (AutoWire +
-      // ELK). Er wird hier EINMAL im Hintergrund gebaut, damit die Prüfung
-      // „ist das noch der unveränderte Starter?“ nicht auf den Rohstand
-      // zurückfällt und einen frisch geladenen Starter als eigenen Plan
-      // behandelt (Rückfrage ohne Anlass).
-      await primeStarterPlanFingerprint();
-      unsubscribePlanMutation();
+      // Einmal abgeben, bevor etwas entschieden wird: Der Strict-Mode-Replay
+      // läuft synchron nach diesem Effekt. Ohne die Pause stellte schon der
+      // verworfene erste Lauf die Rückfrage — und der zweite sie noch einmal.
+      await Promise.resolve();
       if (!alive) return;
-      if (await loadSharedPlan()) {
+      if (window.location.hash.includes('plan=') && (await loadSharedPlan())) {
         concludeEntry();
         return;
       }
+      if (!alive) return;
 
       const rawTemplateParam = new URLSearchParams(window.location.search).get('template');
       const templateId = templateIdFromSearch(window.location.search);
@@ -408,7 +403,6 @@ export function usePlannerEntryPlan(): {
         clearEntryFromUrl();
         const current = usePlannerStore.getState();
         if (
-          !userMutatedDuringPrime &&
           shouldLoadStarterPlan({
             hasPersistedPlan: persistedAtEntry,
             nodeCount: current.nodes.length,
@@ -434,7 +428,6 @@ export function usePlannerEntryPlan(): {
 
       const current = usePlannerStore.getState();
       if (
-        !userMutatedDuringPrime &&
         shouldLoadStarterPlan({
           hasPersistedPlan: persistedAtEntry,
           nodeCount: current.nodes.length,
@@ -460,7 +453,6 @@ export function usePlannerEntryPlan(): {
       // freigeben, damit ein nachfolgendes Effect-Setup den Einstieg erneut
       // entscheiden kann. `releaseEntry` schützt `'committed'`.
       releaseEntry();
-      unsubscribePlanMutation();
       cancelFitViewSoon();
     };
   }, [setHasOnboarded, releaseEntry]);

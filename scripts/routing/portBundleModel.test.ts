@@ -112,13 +112,11 @@ function modelFor(planName: string): PlanModel {
       const index = new SegmentSpatialIndex([...right.segments]);
       let hard = false;
       let allExempt = true;
-      let shared = 0;
       for (const s1 of left.segments) {
         for (const s2 of right.segments) {
           if (classifySegmentAgainstSegment(s1, s2).class !== 'hard') continue;
           hard = true;
-          if (isPortBundleOverlap(left, right, s1, s2)) shared += 1;
-          else allExempt = false;
+          if (!isPortBundleOverlap(left, right, s1, s2)) allExempt = false;
         }
       }
       if (!hard) continue;

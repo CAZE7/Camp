@@ -1,6 +1,5 @@
 const fs = require('fs');
 const fsPromises = require('fs').promises;
-const { performance } = require('perf_hooks');
 
 const ITERATIONS = 1000;
 const FILE_PATH = 'components/Planner.tsx';

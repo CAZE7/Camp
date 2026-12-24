@@ -106,11 +106,12 @@ function applyContentToPlannerStore(content: PlannerProjectContent): void {
   const sanitized = sanitizePlannerProjectContent(content);
   isApplyingProject = true;
   try {
-    usePlannerStore.setState({
+    usePlannerStore.setState((state) => ({
       viewMode: sanitized.viewMode,
       season: sanitized.season,
       nodes: nodesWithUniqueDesignators(sanitized.nodes as PlannerFlowNode[]),
       edges: sanitized.edges as Edge<CableEdgeData>[],
+      electricalRevision: state.electricalRevision + 1,
       waterNodes: nodesWithUniqueDesignators(sanitized.waterNodes as PlannerFlowNode[]),
       waterEdges: sanitized.waterEdges as PlannerWaterEdge[],
       selectedNodes: [],
@@ -123,7 +124,7 @@ function applyContentToPlannerStore(content: PlannerProjectContent): void {
       autoStructurePending: false,
       templateStructurePending: false,
       autoWirePreview: null,
-    });
+    }));
     // Spiegelt den neuen aktiven Plan sofort in `PLANNER_STORAGE_KEY`.
     flushPlannerStorage();
   } finally {
