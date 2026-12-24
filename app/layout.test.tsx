@@ -127,11 +127,27 @@ describe('RootLayout', () => {
       .map((script) => script.props.dangerouslySetInnerHTML?.__html ?? '')
       .find((source) => source.includes('"@type":"Organization"'));
     expect(jsonLd).toBeDefined();
-    const graph = JSON.parse(jsonLd!) as { '@graph': Array<{ '@type': string; sameAs?: string[] }> };
+    const graph = JSON.parse(jsonLd!) as {
+      '@graph': Array<Record<string, unknown>>;
+    };
+    const website = graph['@graph'].find((node) => node['@type'] === 'WebSite');
     const organization = graph['@graph'].find((node) => node['@type'] === 'Organization');
-    expect(organization?.sameAs).toEqual([
+    expect(website?.['alternateName']).toEqual(['Elektroplaner Camper', 'elektroplaner-camper.de']);
+    expect(typeof website?.['description']).toBe('string');
+    expect((website?.['description'] as string).length).toBeGreaterThan(20);
+    expect(organization?.['sameAs']).toEqual([
       'https://github.com/CAZE7/Camp',
       'https://www.reddit.com/user/12V-Planer/',
+    ]);
+    expect(organization?.['inLanguage']).toBeUndefined();
+    expect(organization?.['knowsLanguage']).toBe('de');
+    expect(typeof organization?.['description']).toBe('string');
+    expect(Array.isArray(organization?.['knowsAbout'])).toBe(true);
+    expect((organization?.['knowsAbout'] as string[]).length).toBeGreaterThan(0);
+    expect(organization?.['areaServed']).toEqual([
+      { '@type': 'Country', name: 'Deutschland' },
+      { '@type': 'Country', name: 'Österreich' },
+      { '@type': 'Country', name: 'Schweiz' },
     ]);
   });
 });

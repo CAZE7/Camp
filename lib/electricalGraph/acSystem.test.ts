@@ -42,10 +42,12 @@ describe('V2-AC — mehrere Quellen, Kreise und Verbraucher', () => {
     });
 
     it('AC-Ladegerät verbraucht nur an seinem AC-Eingang', () => {
+      expect(AC_BATTERY_CHARGER_AC_TARGET_HANDLES).toContain('ac_in');
       for (const handle of AC_BATTERY_CHARGER_AC_TARGET_HANDLES) {
         expect(acEndpointRole('acBatteryCharger', handle, 'target')).toBe('consume');
       }
       expect(acEndpointRole('acBatteryCharger', 'plus', 'source')).toBe('pass');
+      expect(acEndpointRole('acBatteryCharger', 'minus', 'source')).toBe('pass');
     });
 
     it('alles andere leitet nur durch', () => {
@@ -188,5 +190,82 @@ describe('V2-AC — mehrere Quellen, Kreise und Verbraucher', () => {
     expect(JSON.stringify(backward.circuits)).toBe(JSON.stringify(forward.circuits));
     expect(JSON.stringify(backward.sources)).toBe(JSON.stringify(forward.sources));
     expect([...backward.sourceOfLoad.entries()].sort()).toEqual([...forward.sourceOfLoad.entries()].sort());
+  });
+
+  describe('Kombi-Wechselrichter & Netzvorrangschaltung (transferSwitch)', () => {
+    it('MultiPlus mit hasTransferSwitch: Landstrom → ac_in → 230-V-Last erzeugt keinen multiple-sources-Konflikt', () => {
+      const model = buildAcSystem(
+        [
+          node('shore', 'shorePower'),
+          node('mp', 'inverter', { hasTransferSwitch: true, transferSwitchAmps: 16, chargerAmps: 70 }),
+          node('tv', 'consumer230v'),
+        ],
+        [
+          acEdge('e1', 'shore', 'mp', { targetHandle: 'ac_in' }),
+          acEdge('e2', 'mp', 'tv', { sourceHandle: 'plus' }),
+        ]
+      );
+      expect(model.conflicts).toEqual([]);
+      expect(model.sourceOfLoad.get('tv')).toBe('mp');
+      expect(model.sourceOfLoad.get('mp')).toBe('shore');
+    });
+
+    it('Landstrom + reiner WR über verriegelte Netzvorrangschaltung (transferSwitch) → 230-V-Last: 0 Konflikte', () => {
+      const model = buildAcSystem(
+        [
+          node('shore', 'shorePower'),
+          node('inv', 'inverter'),
+          node('ats', 'transferSwitch', { transferSwitchAmps: 16, interlocked: true }),
+          node('tv', 'consumer230v'),
+        ],
+        [
+          acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_shore_in' }),
+          acEdge('e2', 'inv', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_inv_in' }),
+          acEdge('e3', 'ats', 'tv', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+        ]
+      );
+      expect(model.conflicts).toEqual([]);
+      expect(model.sources.find((s) => s.id === 'ats')?.kind).toBe('transfer-switch');
+      expect(model.sourceOfLoad.get('tv')).toBe('ats');
+      expect(resolveAcSourceForLoad('tv', model)).toBe('ats');
+    });
+
+    it('Umgehung der Netzvorrangschaltung (direkte Paralleleinspeisung) meldet weiterhin multiple-sources', () => {
+      const model = buildAcSystem(
+        [
+          node('shore', 'shorePower'),
+          node('inv', 'inverter'),
+          node('ats', 'transferSwitch', { transferSwitchAmps: 16, interlocked: true }),
+          node('tv', 'consumer230v'),
+        ],
+        [
+          acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_shore_in' }),
+          acEdge('e2', 'ats', 'tv', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+          acEdge('e3', 'inv', 'tv', { sourceHandle: 'plus', targetHandle: 'plus' }),
+        ]
+      );
+      const conflict = model.conflicts.find((c) => c.loadId === 'tv');
+      expect(conflict?.kind).toBe('multiple-sources');
+      expect(conflict?.sourceIds).toEqual(['ats', 'inv']);
+    });
+
+    it('nicht verriegelte Netzvorrangschaltung (interlocked: false) meldet multiple-sources', () => {
+      const model = buildAcSystem(
+        [
+          node('shore', 'shorePower'),
+          node('inv', 'inverter'),
+          node('ats', 'transferSwitch', { transferSwitchAmps: 16, interlocked: false }),
+          node('tv', 'consumer230v'),
+        ],
+        [
+          acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_shore_in' }),
+          acEdge('e2', 'inv', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_inv_in' }),
+          acEdge('e3', 'ats', 'tv', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+        ]
+      );
+      const conflict = model.conflicts.find((c) => c.loadId === 'tv');
+      expect(conflict?.kind).toBe('multiple-sources');
+      expect(conflict?.sourceIds).toEqual(['inv', 'shore']);
+    });
   });
 });

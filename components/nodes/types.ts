@@ -258,6 +258,24 @@ export interface InverterNodeData extends CommonNodeData {
   neutralEarthBond?: 'always' | 'dynamic' | 'never';
   /** Speisende 230-V-Quelle am Landstrom-EINGANG (s. `Consumer230VNodeData.acSourceId`). */
   acSourceId?: string;
+  /** Integrierter AC-Ladestrom in A bei Wechselrichter-Ladegerät-Kombi (z. B. MultiPlus 70 A). */
+  chargerAmps?: number;
+  /** Wirkungsgrad des integrierten AC-Ladegeräts in Prozent (z. B. 90). */
+  chargerEfficiency?: number;
+  /** Integrierte Netzvorrangschaltung / automatischer Transferschalter (ATS). */
+  hasTransferSwitch?: boolean;
+  /** Belastbarkeit des integrierten Transferschalters in A (z. B. 16 A, 32 A, 50 A). */
+  transferSwitchAmps?: number;
+  /** Maximaler Landstrom-Eingangsstrom / PowerControl-Limit in A. */
+  acInputLimitAmps?: number;
+}
+
+/** Eigenständige Netzvorrangschaltung / automatischer Transferschalter (ATS). */
+export interface TransferSwitchNodeData extends CommonNodeData {
+  /** Nennstrom / Belastbarkeit der Netzvorrangschaltung in A (z. B. 16 A oder 32 A). */
+  transferSwitchAmps?: number;
+  /** Mechanisch/elektrisch gegeneinander verriegelte Umschaltung (Standard: true). */
+  interlocked?: boolean;
 }
 
 export interface ShorePowerNodeData extends CommonNodeData {
@@ -350,6 +368,7 @@ export interface NodeDataRegistry {
   ground: GroundNodeData;
   inverter: InverterNodeData;
   shorePower: ShorePowerNodeData;
+  transferSwitch: TransferSwitchNodeData;
   shunt: ShuntNodeData;
   solar: SolarNodeData;
   roofSolar: RoofSolarNodeData;

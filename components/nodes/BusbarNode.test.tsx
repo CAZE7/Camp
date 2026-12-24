@@ -9,11 +9,14 @@ vi.mock('../../store/usePlannerStore', () => ({
   usePlannerStore: vi.fn(),
 }));
 
+const mockUpdateNodeInternals = vi.fn();
+
 // Mock reactflow Handle since it might need a context provider
 vi.mock('@xyflow/react', async () => {
   const actual = await vi.importActual('@xyflow/react');
   return {
     ...actual,
+    useUpdateNodeInternals: () => mockUpdateNodeInternals,
     Handle: ({ 'data-testid': testId, isConnectable, ...props }: MockHandleProps) => (
       <div data-testid={testId || 'react-flow-handle'} {...asDivProps(props)} />
     ),
@@ -79,8 +82,10 @@ describe('BusbarNode Component', () => {
     expect(mainDiv.className).not.toContain('ring-[color:var(--accent-line)]');
   });
 
-  it('renders all four Handle components with correct props', () => {
+  it('renders all four Handle components and open polarity badge for legacy busbars without role', () => {
     render(<BusbarNode id="1" data={{}} isConnectable={true} />);
+
+    expect(screen.getByTestId('busbar-role-badge')).toHaveTextContent('Polung offen');
 
     const handles = screen.getAllByTestId('react-flow-handle');
     expect(handles).toHaveLength(4);
@@ -100,6 +105,50 @@ describe('BusbarNode Component', () => {
     // Source minus
     const sourceMinus = handles.find((h) => h.getAttribute('type') === 'source' && h.id === 'minus');
     expect(sourceMinus).toBeInTheDocument();
+  });
+
+  it('renders only plus handles and Plus (+) badge when role is positive', () => {
+    render(<BusbarNode id="1" data={{ label: 'Plus-Schiene', role: 'positive' }} isConnectable={true} />);
+
+    expect(screen.getByTestId('busbar-role-badge')).toHaveTextContent('Plus (+)');
+    const handles = screen.getAllByTestId('react-flow-handle');
+    expect(handles).toHaveLength(2);
+    expect(handles.find((h) => h.getAttribute('type') === 'target' && h.id === 'plus')).toBeInTheDocument();
+    expect(handles.find((h) => h.getAttribute('type') === 'source' && h.id === 'plus')).toBeInTheDocument();
+    expect(handles.find((h) => h.id === 'minus')).toBeUndefined();
+  });
+
+  it('renders only minus handles and Minus (−) badge when role is negative', () => {
+    render(<BusbarNode id="1" data={{ label: 'Minus-Schiene', role: 'negative' }} isConnectable={true} />);
+
+    expect(screen.getByTestId('busbar-role-badge')).toHaveTextContent('Minus (−)');
+    const handles = screen.getAllByTestId('react-flow-handle');
+    expect(handles).toHaveLength(2);
+    expect(handles.find((h) => h.getAttribute('type') === 'target' && h.id === 'minus')).toBeInTheDocument();
+    expect(handles.find((h) => h.getAttribute('type') === 'source' && h.id === 'minus')).toBeInTheDocument();
+    expect(handles.find((h) => h.id === 'plus')).toBeUndefined();
+  });
+
+  it('infers busbar role from legacy label when explicit role is absent', () => {
+    render(<BusbarNode id="1" data={{ label: 'Minus-Verteiler' }} isConnectable={true} />);
+
+    expect(screen.getByTestId('busbar-role-badge')).toHaveTextContent('Minus (−)');
+    const handles = screen.getAllByTestId('react-flow-handle');
+    expect(handles).toHaveLength(2);
+    expect(handles.every((h) => h.id === 'minus')).toBe(true);
+  });
+
+  it('calls updateNodeInternals only when role changes after initial mount', () => {
+    const { rerender } = render(
+      <BusbarNode id="busbar-1" data={{ label: 'Plus-Schiene', role: 'positive' }} isConnectable={true} />
+    );
+    expect(mockUpdateNodeInternals).not.toHaveBeenCalled();
+
+    rerender(
+      <BusbarNode id="busbar-1" data={{ label: 'Minus-Schiene', role: 'negative' }} isConnectable={true} />
+    );
+    expect(mockUpdateNodeInternals).toHaveBeenCalledTimes(1);
+    expect(mockUpdateNodeInternals).toHaveBeenCalledWith('busbar-1');
   });
 
   describe('Interactions', () => {

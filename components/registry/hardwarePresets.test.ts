@@ -105,6 +105,28 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       expect(typeof inverter.data.surgePower).toBe('number');
     }
 
+    const mp1600 = HARDWARE_PRESETS.find((p) => p.id === 'victron-multiplus-12-1600-70');
+    expect(mp1600?.data).toMatchObject({
+      chargerAmps: 70,
+      hasTransferSwitch: true,
+      transferSwitchAmps: 16,
+      acInputLimitAmps: 16,
+    });
+    const mp2000 = HARDWARE_PRESETS.find((p) => p.id === 'victron-multiplus-12-2000-80');
+    expect(mp2000?.data).toMatchObject({
+      chargerAmps: 80,
+      hasTransferSwitch: true,
+      transferSwitchAmps: 32,
+      acInputLimitAmps: 32,
+    });
+    const mp3000 = HARDWARE_PRESETS.find((p) => p.id === 'victron-multiplus-12-3000-120-50');
+    expect(mp3000?.data).toMatchObject({
+      continuousPower: 2400,
+      chargerAmps: 120,
+      hasTransferSwitch: true,
+      transferSwitchAmps: 50,
+    });
+
     const pumps = listHardwarePresets('water').filter((p) => p.type === 'pump');
     expect(pumps.length).toBeGreaterThan(0);
   });

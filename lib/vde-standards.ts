@@ -484,11 +484,18 @@ export function calculateEdgeCurrent(
     const own = quantityOr(data?.continuousPower || data?.watts, watts, ZERO_WATTS);
     return maxWatts(own, acConsumerLoad(owner));
   };
+  const inverterChargerAmps = (data: Record<string, unknown> | undefined): Amps =>
+    quantityOr(data?.chargerAmps, amps, ZERO_AMPS);
+  const inverterDcAmps = (data: Record<string, unknown> | undefined, owner: Node | undefined): Amps =>
+    maxAmps(
+      divideAmps(currentAt(inverterLoad(data, owner)), VDE_INVERTER_EFFICIENCY),
+      inverterChargerAmps(data)
+    );
   if (sourceNode?.type === 'inverter') {
-    return divideAmps(currentAt(inverterLoad(sData, sourceNode)), VDE_INVERTER_EFFICIENCY);
+    return inverterDcAmps(sData, sourceNode);
   }
   if (targetNode?.type === 'inverter') {
-    return divideAmps(currentAt(inverterLoad(tData, targetNode)), VDE_INVERTER_EFFICIENCY);
+    return inverterDcAmps(tData, targetNode);
   }
 
   // 5. Generische Ampere-Angabe (Laderegler, Booster, AC-Ladegeräte)
@@ -526,6 +533,7 @@ export function calculateEdgeCurrent(
         totalConsumerAmps,
         divideAmps(currentAt(inverterLoad(nData, n)), VDE_INVERTER_EFFICIENCY)
       );
+      totalChargerAmps = addAmps(totalChargerAmps, inverterChargerAmps(nData));
     } else if (['charger', 'mpptController', 'dcdcCharger', 'acBatteryCharger'].includes(n.type as string)) {
       totalChargerAmps = addAmps(totalChargerAmps, currentOf(nData));
     } else if (isSolarType(n.type) && !hasMppt) {

@@ -54,14 +54,15 @@ import { classifySegmentAgainstSegment } from '../../lib/routing/rules/collision
  * „Baseline ist nicht zu locker" und das Audit I2.
  */
 const PORT_BUNDLE_PAIRS: Record<string, number> = {
-  // Nachgezogen nach Einführung des Batterie-Hauptschalters (mainSwitch in Schicht 0):
+  // Nachgezogen nach Durchsetzung einpoliger Anschlüsse (Sicherungskasten plus-only,
+  // Shunt minus-only — die überflüssige Minus-Kante zum Sicherungskasten entfällt):
   // I2 bleibt auf allen sechs Plänen 0; alle kollinearen Paare sind legitime
-  // Port-Bündel (44/44 freigestellt — identisch zu main).
-  simple: 4,
-  camper: 10,
-  solar: 4,
-  inverter: 5,
-  acdc: 9,
+  // Port-Bündel (32/32 freigestellt, zuvor 44/44).
+  simple: 2,
+  camper: 7,
+  solar: 2,
+  inverter: 3,
+  acdc: 6,
   complex: 12,
 };
 
@@ -363,10 +364,10 @@ describe('ADR 0031 — I3 zählt nur noch echte Restfälle über die Referenzpl�
     const model = models.get('solar')!;
     expect(checkClearance(model.routed, [] as NodeRect[])).toHaveLength(0);
 
-    const left = model.routed.find((e) => e.id === 'e-auto-6');
-    const right = model.routed.find((e) => e.id === 'e-auto-8');
-    expect(left, 'e-auto-6 (Minus-Schiene → Sicherungskasten) fehlt').toBeDefined();
-    expect(right, 'e-auto-8 (Minus-Schiene → Verbraucher) fehlt').toBeDefined();
+    const left = model.routed.find((e) => e.id === 'e-auto-11');
+    const right = model.routed.find((e) => e.id === 'e-auto-7');
+    expect(left, 'e-auto-11 (MPPT → Minus-Schiene) fehlt').toBeDefined();
+    expect(right, 'e-auto-7 (Minus-Schiene → Verbraucher) fehlt').toBeDefined();
 
     const geometryLeft = routedPathGeometry(left!.waypoints);
     const geometryRight = routedPathGeometry(right!.waypoints);
@@ -382,18 +383,19 @@ describe('ADR 0031 — I3 zählt nur noch echte Restfälle über die Referenzpl�
         }
       }
     }
-    // Der ehemalige Restfall existiert noch (die beiden Pfade laufen sich am
-    // gemeinsamen Anschluss in die Quere) …
-    expect(minimumGap, 'Der ehemalige Restfall ist verschwunden — Test prüft ins Leere').toBeLessThan(
+    // Der gemeinsame Port-Fall existiert (beide Pfade treffen sich am
+    // gemeinsamen Anschluss der Minus-Schiene) …
+    expect(minimumGap, 'Der Port-Bündel-Fall ist verschwunden — Test prüft ins Leere').toBeLessThan(
       ROUTING_TOKENS.cableClearance
     );
-    // … ist aber jetzt ein LEGITIMER Bündel-Fall: beide Pfade starten am selben
+    // … ist aber ein LEGITIMER Bündel-Fall: beide Pfade teilen denselben
     // Anschluss, und die engste Stelle liegt im Port-Korridor. Genau diese
     // Begründung nimmt der Checker (dieselbe Funktion!) — der Verstoß ist
     // nicht stummgeschaltet, sondern strukturell aufgelöst.
-    expect(left!.waypoints[0], 'e-auto-6 startet nicht mehr am gemeinsamen Anschluss').toEqual(
-      right!.waypoints[0]
-    );
+    expect(
+      left!.waypoints[left!.waypoints.length - 1],
+      'e-auto-11 trifft nicht mehr auf den gemeinsamen Anschluss von e-auto-7'
+    ).toEqual(right!.waypoints[0]);
     expect(
       isPortBundleProximity(
         geometryLeft,

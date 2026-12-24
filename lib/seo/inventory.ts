@@ -20,7 +20,74 @@
 import { CONTENT_PAGES } from './content';
 import { queriesForPage } from './opportunities';
 import { topicOf } from './topics';
-import type { PageEntry, StructuredDataType } from './types';
+import type { CalculatorId, PageEntry, StructuredDataType, WebApplicationCapabilities } from './types';
+
+const DEFAULT_BROWSER_REQUIREMENTS = 'HTML5, JavaScript';
+
+/**
+ * Fähigkeitsangaben je eingebettetem Rechner — maschinenlesbare Grundlage für
+ * `WebApplication.featureList` und `browserRequirements`. Jeder Eintrag spiegelt
+ * Funktionen wider, die der jeweilige Rechner tatsächlich im Browser anbietet.
+ */
+const CALCULATOR_WEB_APPLICATIONS: Record<CalculatorId, WebApplicationCapabilities> = {
+  kabelquerschnitt: {
+    browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+    features: [
+      'Kabelquerschnitt für 12-V- und 24-V-Kupferleitungen berechnen',
+      'Spannungsfall-Grenze und Strombelastbarkeit nach DIN VDE 0298-4 abgleichen',
+      'Auf die nächste genormte Leitungsgröße (1,5 bis 70 mm²) aufrunden',
+      'Passende maximale Sicherungsgröße zur gewählten Leitung bestimmen',
+    ],
+  },
+  spannungsabfall: {
+    browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+    features: [
+      'Spannungsabfall in Volt und Prozent für Hin- und Rückleitung berechnen',
+      'Leistungsverlust über die Leitung in Watt ausweisen',
+      'Bewertung gegen die 3-%-Planungsgrenze bei 12 V und 24 V',
+      'Nächstgrößeren Normquerschnitt bei Grenzwertüberschreitung vorschlagen',
+    ],
+  },
+  batteriekapazitaet: {
+    browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+    features: [
+      'Nötige Batteriekapazität in Ah aus Tagesverbrauch und Autarkietagen berechnen',
+      'Entladetiefe je Batteriechemie (LiFePO4, AGM, Gel, Nassblei) berücksichtigen',
+      'Temperatur- und Sicherheitsreserve in die Auslegung einbeziehen',
+      'Nutzbare Kapazität und benötigte Nennkapazität bei 12 V oder 24 V vergleichen',
+    ],
+  },
+  solaranlage: {
+    browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+    features: [
+      'Erforderliche Solarleistung in Wp aus Tagesverbrauch und Jahreszeit berechnen',
+      'Systemverluste für Regler, Leitungen und Erwärmung einrechnen',
+      'Erwarteten Tagesertrag in Wh und Ah je Standort- und Saisonannahme abschätzen',
+      'Passenden MPPT-Laderegler-Strom für die Modulleistung ableiten',
+    ],
+  },
+  wechselrichter: {
+    browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+    features: [
+      '230-V-Verbraucherliste mit Dauerleistung und Anlaufstrom zusammenstellen',
+      'Empfohlene Wechselrichter-Dauerleistung inklusive Wirkungsgrad berechnen',
+      'Benötigten DC-Eingangsstrom auf der 12-V- oder 24-V-Seite bestimmen',
+      'Kabelquerschnitt und Absicherung für die Zuleitung zum Wechselrichter prüfen',
+    ],
+  },
+};
+
+/** Liefert die typisierten WebApplication-Fähigkeiten eines eingebauten Rechners. */
+export function webApplicationForCalculator(calculatorId: CalculatorId): WebApplicationCapabilities {
+  return CALCULATOR_WEB_APPLICATIONS[calculatorId];
+}
+
+/** Open-Graph-Typ einer Seite — abgeleitet aus ihren deklarierten Schema-Typen. */
+export function expectedOgTypeFor(entry: Pick<PageEntry, 'structuredData'>): 'website' | 'article' {
+  return entry.structuredData.includes('TechArticle') || entry.structuredData.includes('HowTo')
+    ? 'article'
+    : 'website';
+}
 
 /** Bestehende Route, deren vollständige Kopfdaten hier definiert werden. */
 type LegacyPage = Omit<PageEntry, 'targetQueries'>;
@@ -46,6 +113,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P0',
     structuredData: ['WebPage'],
     sitemap: { changeFrequency: 'monthly', priority: 1 },
+    contentRevision: '2026-11',
     source: 'app/page.tsx',
   },
   {
@@ -63,6 +131,16 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P0',
     structuredData: ['WebPage', 'BreadcrumbList', 'WebApplication', 'FAQPage'],
     calculators: ['kabelquerschnitt'],
+    webApplication: {
+      browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+      features: [
+        'Leitungsquerschnitt nach Spannungsfall und Strombelastbarkeit berechnen',
+        'Schaltplan für 12-V- und 230-V-Kreise zeichnen und automatisch verdrahten',
+        'Leitungen automatisch absichern und gegen Überlast prüfen',
+        'Stückliste mit Kabelquerschnitten, Sicherungen und Längen erzeugen',
+        'Batterie- und Verbraucherbilanz für autarke Standzeiten abschätzen',
+      ],
+    },
     ogImage: {
       path: '/og/elektrik-planung.png',
       width: 1200,
@@ -70,6 +148,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: '12V-Planer — Camper-Elektrik berechnen und 12-V-Anlage sicher dimensionieren',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.9 },
+    contentRevision: '2026-12',
     source: 'app/elektrik-planung/page.tsx',
   },
   {
@@ -114,6 +193,17 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     // Anwendung (`PlanerSeoContent`), die Brotkrumen beschreiben den Weg
     // Startseite → Planer. Ohne sichtbare Entsprechung kein Schema.
     structuredData: ['WebPage', 'BreadcrumbList', 'WebApplication', 'FAQPage'],
+    webApplication: {
+      browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+      features: [
+        '12-V-, 24-V- und 230-V-Schaltplan interaktiv im Browser zeichnen',
+        'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
+        'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
+        'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
+        'Stückliste mit Bauteilen, Querschnitten und Leitungslängen erstellen',
+        'Schaltplan als PNG-Bild exportieren oder lokal im Browser speichern',
+      ],
+    },
     ogImage: {
       path: '/og/elektrik-planung.png',
       width: 1200,
@@ -121,6 +211,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: '12V-Planer — Schaltplan im Vollbild mit Bauteilkatalog und Zeichenfläche',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.9 },
+    contentRevision: '2026-12',
     source: 'app/planer/page.tsx',
   },
   {
@@ -136,6 +227,16 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     topicId: 'dachplanung',
     priority: 'P1',
     structuredData: ['WebPage', 'BreadcrumbList', 'WebApplication'],
+    webApplication: {
+      browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+      features: [
+        'Fahrzeugvorlagen für gängige Kastenwagen-Dachmaße auswählen',
+        'Solarpanels und Dachluken maßstabsgetreu auf der Dachfläche platzieren',
+        'Randabstände (Safe Zone) und Überschneidungen live prüfen',
+        'Installierte Solar-Gesamtleistung in Watt direkt ablesen',
+        'Ergebnis zur weiteren Elektroplanung an den 12V-Planer übergeben',
+      ],
+    },
     ogImage: {
       path: '/og/dach.png',
       width: 1200,
@@ -143,6 +244,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Solarpanels auf dem Dach eines Campers',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.8 },
+    contentRevision: '2026-12',
     source: 'app/tools/dach/layout.tsx',
   },
   {
@@ -158,6 +260,16 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     topicId: 'heizlast',
     priority: 'P1',
     structuredData: ['WebPage', 'BreadcrumbList', 'WebApplication'],
+    webApplication: {
+      browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+      features: [
+        'Heizlast aus Fahrzeugmaßen, Dämmstärke und Temperaturdifferenz berechnen',
+        'Transmissions- und Lüftungswärmeverluste getrennt ausweisen',
+        '2-kW- und 4-kW-Standheizungen anhand der berechneten Heizlast vergleichen',
+        'Heizgeräte-Katalog mit Leistungsbereichen und Auslastung prüfen',
+        'Gewählte Heizung an den 12V-Planer zur Strombedarfsplanung übergeben',
+      ],
+    },
     ogImage: {
       path: '/og/heizung.png',
       width: 1200,
@@ -165,6 +277,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Heizlastrechner Camper: 2 kW oder 4 kW?',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.8 },
+    contentRevision: '2026-12',
     source: 'app/tools/heizung/layout.tsx',
   },
   {
@@ -179,7 +292,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     searchIntent: 'die Reihenfolge der Gewerke beim Camper-Ausbau kennen.',
     topicId: 'ausbau',
     priority: 'P2',
-    structuredData: ['WebPage', 'BreadcrumbList'],
+    structuredData: ['WebPage', 'BreadcrumbList', 'HowTo'],
     ogImage: {
       path: '/og/ausbau-fahrplan.png',
       width: 1200,
@@ -187,6 +300,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Ausbau-Fahrplan: Reihenfolge der Gewerke',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.6 },
+    contentRevision: '2026-12',
     source: 'app/guides/ausbau-fahrplan/page.tsx',
   },
   {
@@ -201,7 +315,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     searchIntent: 'den Camper-Ausbau von der Planung bis zur Zulassung strukturiert durchgehen.',
     topicId: 'ausbau',
     priority: 'P1',
-    structuredData: ['WebPage', 'BreadcrumbList'],
+    structuredData: ['WebPage', 'BreadcrumbList', 'TechArticle'],
     ogImage: {
       path: '/og/camper-guide.png',
       width: 1200,
@@ -209,6 +323,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Camper-Ausbauguide: Technik, Normen und Praxis',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.6 },
+    contentRevision: '2026-12',
     source: 'app/guides/camper-ausbauguide/page.tsx',
   },
   {
@@ -223,7 +338,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     searchIntent: 'Möbelbau im Camper in sechs Schritten umsetzen.',
     topicId: 'ausbau',
     priority: 'P3',
-    structuredData: ['WebPage', 'BreadcrumbList'],
+    structuredData: ['WebPage', 'BreadcrumbList', 'HowTo'],
     ogImage: {
       path: '/og/holzausbau.png',
       width: 1200,
@@ -231,6 +346,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Holzausbau im Camper: sechs Schritte',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.5 },
+    contentRevision: '2026-10',
     source: 'app/guides/holzausbau/page.tsx',
   },
   {
@@ -247,6 +363,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P1',
     structuredData: ['WebPage', 'BreadcrumbList'],
     sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+    contentRevision: '2026-10',
     source: 'app/guides/page.tsx',
   },
   {
@@ -262,6 +379,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P3',
     structuredData: ['WebPage'],
     sitemap: { changeFrequency: 'yearly', priority: 0.3 },
+    contentRevision: '2026-11',
     source: 'app/impressum/page.tsx',
   },
   {
@@ -278,6 +396,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P3',
     structuredData: ['WebPage'],
     sitemap: { changeFrequency: 'yearly', priority: 0.3 },
+    contentRevision: '2026-12',
     source: 'app/datenschutz/page.tsx',
   },
   {
@@ -357,10 +476,16 @@ export const EXCLUDED_INTERNAL_ROUTE_PREFIXES: readonly string[] = ['/design-sys
 export const TECHNICAL_PAGES: readonly string[] = ['/404/', '/_not-found/'];
 
 /** Strukturierte Daten, die jede inhaltsgetriebene Seite trägt. */
-function structuredDataOf(hasFaq: boolean, hasCalculator: boolean): StructuredDataType[] {
-  const types: StructuredDataType[] = ['WebPage', 'BreadcrumbList'];
+function structuredDataOf(
+  hasFaq: boolean,
+  hasCalculator: boolean,
+  isCollection: boolean
+): StructuredDataType[] {
+  const types: StructuredDataType[] = [isCollection ? 'CollectionPage' : 'WebPage', 'BreadcrumbList'];
+  if (!isCollection) types.push('TechArticle');
   if (hasFaq) types.push('FAQPage');
   if (hasCalculator) types.push('WebApplication');
+  if (isCollection) types.push('ItemList');
   return types;
 }
 
@@ -370,13 +495,9 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
     ...new Set(page.sections.flatMap((section) => (section.calculator ? [section.calculator] : []))),
   ];
   const hasCalculator = calculators.length > 0;
-  const structuredData = structuredDataOf((page.faq?.length ?? 0) > 0, hasCalculator);
-  const collection = page.collection ?? [];
-  const types: StructuredDataType[] =
-    collection.length > 0
-      ? structuredData.map((type) => (type === 'WebPage' ? 'CollectionPage' : type))
-      : [...structuredData];
-  if (collection.length > 0) types.push('ItemList');
+  const primaryCalculator = calculators[0];
+  const isCollection = (page.collection?.length ?? 0) > 0;
+  const types = structuredDataOf((page.faq?.length ?? 0) > 0, hasCalculator, isCollection);
   return {
     path: page.path,
     label: page.h1,
@@ -392,6 +513,7 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
     // Inventar muss ihn ankündigen, sonst meldet das Gate json-ld-inventar.
     structuredData: page.path === '/camper-elektrik/ladebooster/' ? [...types, 'ItemList' as const] : types,
     sitemap: { changeFrequency: page.changeFrequency, priority: page.sitemapPriority },
+    contentRevision: page.contentRevision,
     source: page.path.startsWith('/beispiele/')
       ? `lib/seo/content/beispiele/${page.path === '/beispiele/' ? 'hub' : page.slug}.ts`
       : `lib/seo/content/${page.slug}.ts`,
@@ -400,6 +522,7 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
     ...(page.absoluteTitle ? { absoluteTitle: true } : {}),
     ...(page.ogImage ? { ogImage: page.ogImage } : {}),
     ...(hasCalculator ? { calculators } : {}),
+    ...(primaryCalculator ? { webApplication: webApplicationForCalculator(primaryCalculator) } : {}),
   };
 }
 
@@ -438,4 +561,5 @@ export const SITEMAP_ROUTES = indexablePages()
     path: page.path,
     changeFrequency: page.sitemap.changeFrequency,
     priority: page.sitemap.priority,
+    contentRevision: page.contentRevision,
   }));

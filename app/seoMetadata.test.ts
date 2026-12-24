@@ -60,4 +60,17 @@ describe('SEO-Metadaten und Inventar', () => {
       expect(metadata.alternates?.canonical).toBe(siteUrl(content.path));
     }
   });
+
+  it('setzt og:type auf article für Fachartikel und HowTo-Leitfäden und sonst auf website', () => {
+    let articleCount = 0;
+    for (const page of PAGES) {
+      const metadata = metadataForPage(page.path);
+      const actualType = (metadata.openGraph as { type?: string } | undefined)?.type;
+      const expectsArticle =
+        page.structuredData.includes('TechArticle') || page.structuredData.includes('HowTo');
+      expect(actualType, page.path).toBe(expectsArticle ? 'article' : 'website');
+      if (expectsArticle) articleCount += 1;
+    }
+    expect(articleCount).toBe(33);
+  });
 });

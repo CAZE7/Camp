@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calculatorBundlesLoaded,
   checkCalculatorBundles,
+  checkContentRevisionTime,
   checkHeavyLibraries,
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
@@ -150,6 +151,17 @@ describe('checkPage', () => {
     expect(findings.map((f) => f.rule)).toContain('titel-laenge');
     expect(findings.every((f) => f.rule !== 'titel-laenge' || f.severity === 'hinweis')).toBe(true);
   });
+
+  it('prüft expectedOgType gegen og:type und meldet Abweichungen', () => {
+    expect(
+      checkPage('f', SAUBERE_SEITE, { ...OPTIONS, expectedOgType: 'article' }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
+    const articleHtml = SAUBERE_SEITE.replace(
+      '<meta property="og:type" content="website"/>',
+      '<meta property="og:type" content="article"/>'
+    );
+    expect(checkPage('f', articleHtml, { ...OPTIONS, expectedOgType: 'article' })).toEqual([]);
+  });
 });
 
 describe('checkStructuredData', () => {
@@ -253,6 +265,8 @@ describe('checkStructuredData', () => {
         url: `${ORIGIN}${BASE}/seite/`,
         applicationCategory: 'UtilityApplication',
         operatingSystem: 'All',
+        browserRequirements: 'HTML5, JavaScript',
+        featureList: ['Querschnitt berechnen'],
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
       },
       {
@@ -290,6 +304,208 @@ describe('checkStructuredData', () => {
         (finding) => finding.rule
       )
     ).toContain('json-ld-faq-abgleich');
+  });
+
+  it('lehnt ungültiges inLanguage auf Organization und BreadcrumbList ab', () => {
+    const orgWithInLanguage = graph([
+      {
+        '@type': 'Organization',
+        name: '12V-Planer',
+        url: `${ORIGIN}${BASE}/`,
+        inLanguage: 'de-DE',
+        knowsLanguage: 'de',
+        description: 'Planungswerkzeuge für den Camper-Ausbau.',
+        knowsAbout: ['Camper-Elektrik'],
+        areaServed: [{ '@type': 'Country', name: 'Deutschland' }],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', orgWithInLanguage, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-inlanguage-ungueltig');
+
+    const breadcrumbWithInLanguage = graph([
+      {
+        '@type': 'BreadcrumbList',
+        inLanguage: 'de-DE',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Startseite', item: `${ORIGIN}${BASE}/` },
+        ],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', breadcrumbWithInLanguage, { origin: ORIGIN, basePath: BASE }).map(
+        (f) => f.rule
+      )
+    ).toContain('json-ld-inlanguage-ungueltig');
+  });
+
+  it('verlangt Fachkompetenz-Felder an Organization (knowsLanguage, description, knowsAbout, areaServed)', () => {
+    const incompleteOrg = graph([
+      {
+        '@type': 'Organization',
+        name: '12V-Planer',
+        url: `${ORIGIN}${BASE}/`,
+      },
+    ]);
+    const findings = checkStructuredData('f', incompleteOrg, { origin: ORIGIN, basePath: BASE });
+    expect(findings.filter((f) => f.rule === 'json-ld-organisation')).toHaveLength(4);
+
+    const completeOrg = graph([
+      {
+        '@type': 'Organization',
+        name: '12V-Planer',
+        url: `${ORIGIN}${BASE}/`,
+        knowsLanguage: 'de',
+        description: 'Werkstatt für den Camper-Ausbau.',
+        knowsAbout: ['Camper-Elektrik'],
+        areaServed: [
+          { '@type': 'Country', name: 'Deutschland' },
+          { '@type': 'Country', name: 'Österreich' },
+          { '@type': 'Country', name: 'Schweiz' },
+        ],
+      },
+    ]);
+    expect(checkStructuredData('f', completeOrg, { origin: ORIGIN, basePath: BASE })).toEqual([]);
+  });
+
+  it('verlangt featureList und browserRequirements an WebApplication', () => {
+    const missingCapabilities = graph([
+      {
+        '@type': 'WebApplication',
+        name: 'Rechner',
+        description: 'Beschreibung.',
+        url: `${ORIGIN}${BASE}/rechner/`,
+        applicationCategory: 'UtilityApplication',
+        operatingSystem: 'All',
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+      },
+    ]);
+    const findings = checkStructuredData('f', missingCapabilities, { origin: ORIGIN, basePath: BASE });
+    expect(findings.filter((f) => f.rule === 'json-ld-pflichtfeld').map((f) => f.message)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('featureList'),
+        expect.stringContaining('browserRequirements'),
+      ])
+    );
+  });
+
+  it('prüft TechArticle-Knoten auf Pflichtfelder und Übereinstimmung mit H1, Beschreibung und Canonical', () => {
+    const validArticle = graph([
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/artikel/#article`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        headline: 'Artikel-H1',
+        description: 'Artikel-Beschreibung.',
+        inLanguage: 'de-DE',
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', validArticle, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedTypes: ['TechArticle'],
+        expectedCanonical: `${ORIGIN}${BASE}/artikel/`,
+        expectedH1: 'Artikel-H1',
+        expectedDescription: 'Artikel-Beschreibung.',
+      })
+    ).toEqual([]);
+
+    const brokenArticle = graph([
+      {
+        '@type': 'TechArticle',
+        url: `${ORIGIN}${BASE}/falsch/`,
+        headline: 'Andere H1',
+        description: 'Andere Beschreibung.',
+      },
+    ]);
+    const rules = checkStructuredData('f', brokenArticle, {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedCanonical: `${ORIGIN}${BASE}/artikel/`,
+      expectedH1: 'Artikel-H1',
+      expectedDescription: 'Artikel-Beschreibung.',
+    }).map((f) => f.rule);
+    expect(rules).toEqual(
+      expect.arrayContaining(['json-ld-pflichtfeld', 'json-ld-url', 'json-ld-h1', 'json-ld-beschreibung'])
+    );
+  });
+
+  it('prüft HowTo-Knoten auf Pflichtfelder und gültige HowToStep-Einträge', () => {
+    const validHowTo = graph([
+      {
+        '@type': 'HowTo',
+        '@id': `${ORIGIN}${BASE}/guide/#howto`,
+        url: `${ORIGIN}${BASE}/guide/`,
+        name: 'Leitfaden-H1',
+        description: 'Leitfaden-Beschreibung.',
+        inLanguage: 'de-DE',
+        step: [{ '@type': 'HowToStep', position: 1, name: '1. Planung', text: 'Grundriss zeichnen.' }],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', validHowTo, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedTypes: ['HowTo'],
+        expectedH1: 'Leitfaden-H1',
+        expectedDescription: 'Leitfaden-Beschreibung.',
+      })
+    ).toEqual([]);
+
+    const brokenHowTo = graph([
+      {
+        '@type': 'HowTo',
+        name: 'Falsch',
+        description: 'Beschreibung.',
+        inLanguage: 'de-DE',
+        step: [{ '@type': 'HowToStep', name: 'Ohne Text' }],
+      },
+    ]);
+    const rules = checkStructuredData('f', brokenHowTo, {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedH1: 'Leitfaden-H1',
+    }).map((f) => f.rule);
+    expect(rules).toEqual(expect.arrayContaining(['json-ld-howto', 'json-ld-h1']));
+  });
+
+  it('prüft erwartetes und verbotenes dateModified auf WebPage- und CollectionPage-Knoten', () => {
+    const valid = graph([
+      {
+        '@type': 'CollectionPage',
+        url: `${ORIGIN}${BASE}/rechner/`,
+        name: 'Rechner',
+        description: 'Übersicht',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        dateModified: '2026-10-01',
+      },
+    ]);
+    expect(
+      checkStructuredData('f', valid, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedDateModified: '2026-10-01',
+      })
+    ).toEqual([]);
+
+    expect(
+      checkStructuredData('f', valid, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedDateModified: '2026-11-01',
+      }).map((finding) => finding.rule)
+    ).toContain('json-ld-date-modified');
+
+    expect(
+      checkStructuredData('f', valid, {
+        origin: ORIGIN,
+        basePath: BASE,
+        forbidDateModified: true,
+      }).map((finding) => finding.rule)
+    ).toContain('json-ld-date-modified-verboten');
   });
 });
 
@@ -353,6 +569,44 @@ describe('checkSitemap', () => {
   it('lässt eine vollständige Sitemap durch', () => {
     const locs = ['/', '/a/', '/b/'].map((path) => `${ORIGIN}${BASE}${path}`);
     expect(checkSitemap('f', sitemap(locs), options)).toEqual([]);
+  });
+
+  it('prüft erwartete <lastmod>-Einträge je kanonischer Route', () => {
+    const xmlWithLastMod =
+      '<urlset>' +
+      `<url><loc>${ORIGIN}${BASE}/</loc><lastmod>2026-11-01</lastmod></url>` +
+      `<url><loc>${ORIGIN}${BASE}/a/</loc><lastmod>2026-10-01</lastmod></url>` +
+      `<url><loc>${ORIGIN}${BASE}/b/</loc><lastmod>2026-12-01</lastmod></url>` +
+      '</urlset>';
+    const expectedLastModified = { '/': '2026-11-01', '/a/': '2026-10-01', '/b/': '2026-12-01' };
+
+    expect(checkSitemap('f', xmlWithLastMod, { ...options, expectedLastModified })).toEqual([]);
+
+    const missingLastMod = xmlWithLastMod.replace('<lastmod>2026-10-01</lastmod>', '');
+    expect(
+      checkSitemap('f', missingLastMod, { ...options, expectedLastModified }).map((f) => f.rule)
+    ).toContain('sitemap-lastmod');
+
+    const wrongLastMod = xmlWithLastMod.replace('2026-12-01', '2026-12');
+    expect(
+      checkSitemap('f', wrongLastMod, { ...options, expectedLastModified }).map((f) => f.rule)
+    ).toContain('sitemap-lastmod');
+  });
+});
+
+describe('checkContentRevisionTime', () => {
+  it('akzeptiert ein passendes <time dateTime>-Element und meldet fehlende oder abweichende Stände', () => {
+    const html = '<p>Inhaltlicher Stand: <time dateTime="2026-11">2026-11</time>.</p>';
+    expect(checkContentRevisionTime('out/seite/index.html', html, '2026-11')).toEqual([]);
+
+    expect(checkContentRevisionTime('out/seite/index.html', html, '2026-12').map((f) => f.rule)).toEqual([
+      'content-revision-time',
+    ]);
+    expect(
+      checkContentRevisionTime('out/seite/index.html', '<p>Inhaltlicher Stand: 2026-11.</p>', '2026-11').map(
+        (f) => f.rule
+      )
+    ).toEqual(['content-revision-time']);
   });
 });
 

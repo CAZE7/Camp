@@ -161,6 +161,79 @@ test.describe('Planer-Canvas: Barrierefreiheit', () => {
     expect(box!.width).toBeGreaterThanOrEqual(44);
     expect(box!.height).toBeGreaterThanOrEqual(44);
   });
+
+  for (const schema of ['light', 'dark'] as const) {
+    test(`WCAG 1.4.3: gedimmte Bauteile bei Auswahl und Hover halten ≥ 4,5:1 Kontrast (${schema})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: schema });
+      await openExampleCanvas(page);
+
+      const nodes = page.locator('.react-flow__node[role="group"]');
+      await expect(nodes.first()).toBeVisible({ timeout: 20_000 });
+      const nodeCount = await nodes.count();
+      expect(nodeCount).toBeGreaterThan(1);
+
+      // 1. Auswahl (planner-trace-dim / planner-trace-active)
+      const targetNode = nodes.last();
+      await targetNode.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('.react-flow__node.planner-trace-dim').first()).toBeAttached({
+        timeout: 10_000,
+      });
+
+      const traceDimOpacities = await page
+        .locator('.react-flow__node.planner-trace-dim')
+        .evaluateAll((els) => els.map((el) => getComputedStyle(el).opacity));
+      expect(traceDimOpacities.length).toBeGreaterThan(0);
+      for (const opacity of traceDimOpacities) {
+        expect(Number.parseFloat(opacity)).toBe(1);
+      }
+
+      const traceAxe = await new AxeBuilder({ page })
+        .include('.react-flow')
+        .withRules(['color-contrast'])
+        .analyze();
+      const traceBlocking = traceAxe.violations.filter(
+        (v) => v.impact === 'critical' || v.impact === 'serious'
+      );
+      expect(
+        traceBlocking,
+        `Auswahl-Dimming (${schema}): ${traceBlocking
+          .map((v) => `${v.id}: ${v.nodes.map((n) => n.failureSummary).join(' | ')}`)
+          .join('\n')}`
+      ).toEqual([]);
+
+      // 2. Hover ohne Auswahl (planner-focus-dim / planner-focus-active)
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.react-flow__node.planner-trace-dim')).toHaveCount(0, { timeout: 10_000 });
+
+      await targetNode.dispatchEvent('mouseenter');
+      const focusDimNodes = page.locator('.react-flow__node.planner-focus-dim');
+      if ((await focusDimNodes.count()) > 0) {
+        const focusDimOpacities = await focusDimNodes.evaluateAll((els) =>
+          els.map((el) => getComputedStyle(el).opacity)
+        );
+        for (const opacity of focusDimOpacities) {
+          expect(Number.parseFloat(opacity)).toBe(1);
+        }
+
+        const focusAxe = await new AxeBuilder({ page })
+          .include('.react-flow')
+          .withRules(['color-contrast'])
+          .analyze();
+        const focusBlocking = focusAxe.violations.filter(
+          (v) => v.impact === 'critical' || v.impact === 'serious'
+        );
+        expect(
+          focusBlocking,
+          `Hover-Dimming (${schema}): ${focusBlocking
+            .map((v) => `${v.id}: ${v.nodes.map((n) => n.failureSummary).join(' | ')}`)
+            .join('\n')}`
+        ).toEqual([]);
+      }
+    });
+  }
 });
 
 test.describe('globale reduzierte Bewegung', () => {

@@ -545,13 +545,18 @@ const LEGACY_BASELINE: Record<string, Record<InvariantId, number> & { crossings:
   complex: { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, crossings: 33 },
 };
 
+// Nachgezogen nach einpoliger Auto-Wire-Topologie (keine Minus-Rückleitung
+// mehr an einpolige Sicherungskästen): Der Produktiv-Router (LEGACY_BASELINE)
+// bleibt überall bei I1–I7 = 0; im portlosen ELK-Referenzpass verschiebt die
+// geänderte Kantenmenge die elkjs-Heuristik (inverter/acdc I3 2→0, camper I3 0→2,
+// complex I3 0→4).
 const ELK_BASELINE: Record<string, { I3: number; I5: number; I6: number; crossings: number }> = {
   simple: { I3: 0, I5: 5, I6: 8, crossings: 1 },
-  camper: { I3: 0, I5: 8, I6: 10, crossings: 2 },
+  camper: { I3: 2, I5: 8, I6: 10, crossings: 3 },
   solar: { I3: 0, I5: 5, I6: 7, crossings: 1 },
-  inverter: { I3: 2, I5: 5, I6: 7, crossings: 1 },
-  acdc: { I3: 2, I5: 7, I6: 10, crossings: 2 },
-  complex: { I3: 0, I5: 6, I6: 7, crossings: 6 },
+  inverter: { I3: 0, I5: 5, I6: 7, crossings: 1 },
+  acdc: { I3: 0, I5: 7, I6: 10, crossings: 2 },
+  complex: { I3: 4, I5: 6, I6: 7, crossings: 7 },
 };
 
 const INVARIANT_IDS: InvariantId[] = ['I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7'];

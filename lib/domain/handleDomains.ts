@@ -40,7 +40,13 @@ export type HandleDomainValue = 'DC_12V' | 'AC_230V' | 'Solar';
 export type HandleType = 'source' | 'target';
 
 /** 230-V-Knoten: jedes Handle ist AC. */
-export const AC_NODE_TYPES: readonly string[] = ['shorePower', 'consumer230v'];
+export const AC_NODE_TYPES: readonly string[] = ['shorePower', 'consumer230v', 'transferSwitch'];
+
+/** Netzvorrangschaltung (ATS): AC-Eingänge (Landstrom & Wechselrichter). */
+export const TRANSFER_SWITCH_AC_TARGET_HANDLES: readonly string[] = ['ac_shore_in', 'ac_inv_in'];
+
+/** Netzvorrangschaltung (ATS): gemeinsamer AC-Ausgang. */
+export const TRANSFER_SWITCH_AC_SOURCE_HANDLES: readonly string[] = ['ac_out'];
 
 /** Solar-Knoten: Domäne 'Solar' (eigene Kategorie, s. getEdgeDomain). */
 export const SOLAR_NODE_TYPES: readonly string[] = ['solar', 'roofSolar'];
@@ -54,8 +60,8 @@ export const INVERTER_AC_SOURCE_HANDLES: readonly string[] = ['plus', 'ac_out', 
 /** Wechselrichter-Zielhandle der 230-V-Netzseite (Landstrom-Eingang). */
 export const INVERTER_AC_TARGET_HANDLES: readonly string[] = ['ac_in'];
 
-/** AC-Zielhandles des Mischdomänen-Ladegeräts (Landstrom). */
-export const AC_BATTERY_CHARGER_AC_TARGET_HANDLES: readonly string[] = ['plus'];
+/** AC-Zielhandles des Mischdomänen-Ladegeräts (Landstrom; `plus` als Altplan-Alias). */
+export const AC_BATTERY_CHARGER_AC_TARGET_HANDLES: readonly string[] = ['ac_in', 'plus'];
 
 const isIn = (list: readonly string[], value: string | null | undefined): boolean =>
   typeof value === 'string' && list.includes(value);
@@ -84,6 +90,11 @@ export function handleDomain(
   // (`voltageDrop.ts` → `solarDropBasisVoltageOf`, MPP-Bemessungsspannung).
   if (SOLAR_NODE_TYPES.includes(nodeType)) return 'Solar';
   if (AC_NODE_TYPES.includes(nodeType)) return 'AC_230V';
+
+  if (nodeType === 'mpptController') {
+    // PV-Eingänge (links/target) sind Solar; Batterie-Ausgänge (rechts/source) sind DC_12V.
+    return handleType === 'target' ? 'Solar' : 'DC_12V';
+  }
 
   if (nodeType === 'acBatteryCharger') {
     // Nur die Landstrom-Zuführung ist AC; alles andere (Ladeausgang) ist DC.

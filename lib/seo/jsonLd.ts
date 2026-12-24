@@ -24,6 +24,7 @@
 
 import { siteNodeId, siteUrl } from '@/lib/site';
 
+import { normalizeContentRevision } from './contentRevision';
 import type { FaqEntry, StructuredDataType } from './types';
 
 export type JsonLdNode = Record<string, unknown>;
@@ -69,6 +70,8 @@ export function webPageNode(input: {
   images?: readonly JsonLdNode[];
   /** `CollectionPage` für Übersichten, sonst `WebPage`. */
   type?: Extract<StructuredDataType, 'WebPage' | 'CollectionPage'>;
+  /** Redaktioneller Stand (`YYYY-MM` oder `YYYY-MM-DD`), normiert auf `YYYY-MM-DD`. */
+  dateModified?: string;
 }): JsonLdNode {
   const url = siteUrl(input.path);
   const node: JsonLdNode = {
@@ -81,6 +84,7 @@ export function webPageNode(input: {
     isPartOf: websiteRef(),
     publisher: publisherRef(),
   };
+  if (input.dateModified) node['dateModified'] = normalizeContentRevision(input.dateModified);
   if (input.mainEntityId) node['mainEntity'] = { '@id': input.mainEntityId };
   if (input.hasPartIds && input.hasPartIds.length > 0) {
     node['hasPart'] = input.hasPartIds.map((id) => ({ '@id': id }));
@@ -173,7 +177,6 @@ export function breadcrumbNode(input: { path: string; items: readonly Breadcrumb
     '@type': 'BreadcrumbList',
     '@id': pageNodeId(input.path, 'breadcrumb'),
     name: `Navigationspfad: ${input.items.map((item) => item.name).join(' › ')}`,
-    inLanguage: 'de-DE',
     itemListElement: input.items.map((item, index) => ({
       '@type': 'ListItem',
       position: index + 1,
@@ -232,6 +235,72 @@ export function webApplicationNode(input: {
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
     ...(input.features && input.features.length > 0 ? { featureList: [...input.features] } : {}),
+  };
+}
+
+/**
+ * Technischer Fachbeitrag als `TechArticle`. Keine erfundenen Autoren und
+ * keine Zeitstempel (`datePublished`/`dateModified` gehören in einen eigenen
+ * Aktualitäts-Workflow).
+ */
+export function techArticleNode(input: {
+  path: string;
+  headline: string;
+  description: string;
+  about?: string;
+  pageId?: string;
+}): JsonLdNode {
+  const url = siteUrl(input.path);
+  return {
+    '@type': 'TechArticle',
+    '@id': pageNodeId(input.path, 'article'),
+    url,
+    headline: input.headline,
+    name: input.headline,
+    description: input.description,
+    inLanguage: 'de-DE',
+    mainEntityOfPage: { '@id': input.pageId ?? pageNodeId(input.path, 'webpage') },
+    isPartOf: websiteRef(),
+    publisher: publisherRef(),
+    ...(input.about ? { about: input.about } : {}),
+  };
+}
+
+/** Ein sichtbarer Schritt einer Schritt-für-Schritt-Anleitung (`HowToStep`). */
+export type HowToStep = {
+  name: string;
+  text: string;
+  url?: string;
+};
+
+/**
+ * Schritt-für-Schritt-Anleitung als `HowTo`. Die Schritte müssen aus demselben
+ * Datenarray stammen, das die sichtbaren Schritte der Seite rendert.
+ */
+export function howToNode(input: {
+  path: string;
+  name: string;
+  description: string;
+  steps: readonly HowToStep[];
+  pageId?: string;
+}): JsonLdNode {
+  const url = siteUrl(input.path);
+  return {
+    '@type': 'HowTo',
+    '@id': pageNodeId(input.path, 'howto'),
+    url,
+    name: input.name,
+    description: input.description,
+    inLanguage: 'de-DE',
+    mainEntityOfPage: { '@id': input.pageId ?? pageNodeId(input.path, 'webpage') },
+    publisher: publisherRef(),
+    step: input.steps.map((step, index) => ({
+      '@type': 'HowToStep',
+      position: index + 1,
+      name: step.name,
+      text: step.text,
+      ...(step.url ? { url: step.url } : {}),
+    })),
   };
 }
 

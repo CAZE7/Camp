@@ -34,6 +34,7 @@ import type { AutoWireConflict, AutoWireReport } from '../../../lib/autoWire/con
 // AUDIT T1: Diagnose-Texte (Typ statt `[object Object]`) kommen aus derselben
 // Stelle wie alle anderen Modellwert-Texte — keine zweite Implementierung.
 import { diagnosticText } from '../../../lib/safeText';
+import { allowedPoleForNode, handlePolarity } from '../../../lib/domain/connectionPolicy';
 import { isRouteLocked } from '../../../lib/electricalGraph/intent';
 import { useCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
 
@@ -500,6 +501,69 @@ export function useLiveValidation(
         message: `${mismatch ? 'Kritisch' : 'Hinweis'}: ${question.question}`,
       });
     }
+
+    // --- Rule A5b: Einpolige DC-Bauteile (Shunt, Sicherung, typisierte Sammelschiene,
+    // Masse, Hauptschalter) — Altpläne/Importe mit falscher Polung explizit melden. ---
+    const poleText = (pole: 'plus' | 'minus'): string => (pole === 'plus' ? 'Plus (+)' : 'Minus (−)');
+    edges.forEach((edge) => {
+      if (edge.data?.edgeDomain === 'AC_230V') return;
+      const sourceNode = nodeMap.get(edge.source);
+      const targetNode = nodeMap.get(edge.target);
+      const mismatches: Array<{
+        node: Node;
+        actual: 'plus' | 'minus';
+        expected: 'plus' | 'minus';
+      }> = [];
+
+      if (sourceNode) {
+        const expected = allowedPoleForNode(
+          sourceNode.type,
+          sourceNode.data as Record<string, unknown> | undefined
+        );
+        const actual = handlePolarity(edge.sourceHandle);
+        if (expected !== null && actual !== null && actual !== expected) {
+          mismatches.push({ node: sourceNode, actual, expected });
+        }
+      }
+      if (targetNode) {
+        const expected = allowedPoleForNode(
+          targetNode.type,
+          targetNode.data as Record<string, unknown> | undefined
+        );
+        const actual = handlePolarity(edge.targetHandle);
+        if (expected !== null && actual !== null && actual !== expected) {
+          mismatches.push({ node: targetNode, actual, expected });
+        }
+      }
+
+      if (mismatches.length === 0) return;
+      const first = mismatches[0]!;
+      const affectedLabel = nodeLabel(first.node, first.node.type ?? 'Bauteil');
+      const remedy =
+        first.node.type === 'fuse'
+          ? 'Leitung trennen: Sicherungen gehören ausschließlich in den Plus-Pfad, Minus-Leitungen direkt an die Minus-Sammelschiene führen.'
+          : first.node.type === 'shunt'
+            ? 'Leitung trennen: Der Batteriemonitor (Shunt) gehört ausschließlich in die Minus-Rückleitung der Batterie.'
+            : first.node.type === 'busbar'
+              ? `Leitung trennen und an eine ${poleText(first.actual)}-Sammelschiene anschließen oder die Polarität der Sammelschiene „${affectedLabel}“ im Inspektor anpassen.`
+              : `Leitung trennen und ausschließlich über den ${poleText(first.expected)}-Anschluss von „${affectedLabel}“ verdrahten.`;
+
+      warnings.push({
+        id: `single-pole-mismatch-${edge.id}`,
+        category: 'safety',
+        type: 'critical',
+        title: 'Falsche Polung an einpoligem Bauteil',
+        focusId: edge.id,
+        focusType: 'edge',
+        ruleId: 'ELE-012-single-pole-mismatch',
+        measuredValue: `${poleText(first.actual)} an „${affectedLabel}“`,
+        expectedValue: `${poleText(first.expected)}`,
+        unit: '',
+        source: 'Einpolige Bauteilregel (lib/domain/connectionPolicy.ts)',
+        remedy,
+        message: `Kritisch: Die Leitung führt ${poleText(first.actual)} über „${affectedLabel}“, dieses Bauteil ist aber ausschließlich für ${poleText(first.expected)} zulässig. ${remedy}`,
+      });
+    });
 
     // --- Rule A5: Parallelschaltung inkompatibler Batterie-Chemien (AUTO-003) ---
     // Auto-Wire legt AGM ‖ Gel nicht mehr auf die Schiene, aber Nutzer-Kanten

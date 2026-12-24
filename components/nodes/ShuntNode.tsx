@@ -41,33 +41,6 @@ const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
       <Handle
         type="target"
         position={Position.Left}
-        id="plus"
-        isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
-        type="target"
-        position={Position.Left}
         id="minus"
         isConnectable={isConnectable}
         style={{
@@ -79,7 +52,7 @@ const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          top: '70%',
+          top: '50%',
         }}
       >
         <div
@@ -95,33 +68,6 @@ const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
       <Handle
         type="source"
         position={Position.Right}
-        id="plus"
-        isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
-        type="source"
-        position={Position.Right}
         id="minus"
         isConnectable={isConnectable}
         style={{
@@ -133,7 +79,7 @@ const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          top: '70%',
+          top: '50%',
         }}
       >
         <div

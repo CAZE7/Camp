@@ -214,6 +214,9 @@ function categorizeNodes(nodes: Node[]) {
         break;
       case 'inverter':
         result.inverters.push(n);
+        if (Math.max(0, Number((n.data as InverterNodeData | undefined)?.chargerAmps) || 0) > 0) {
+          result.chargers.push(n);
+        }
         break;
       case 'solar':
         result.solarNodes.push(n);
@@ -379,11 +382,14 @@ function calculateChargingTime(
 
   let totalChargerAmps = 0;
   for (const ch of otherChargers) {
-    const chData = ch.data as ChargerNodeData;
-    // `amps` ist der AUSGANGS-Nennstrom des Ladegeräts. Der Wirkungsgrad
-    // gehört auf die Eingangsseite; ihn hier abzuziehen verkürzte die
-    // angezeigte Ladezeit künstlich (Regression).
-    const rawAmps = Math.max(0, Number(chData?.amps) || 0);
+    // `amps` (bzw. `chargerAmps` bei Wechselrichter-Ladegerät-Kombis) ist der
+    // AUSGANGS-Nennstrom des Ladegeräts. Der Wirkungsgrad gehört auf die
+    // Eingangsseite; ihn hier abzuziehen verkürzte die angezeigte Ladezeit
+    // künstlich (Regression).
+    const rawAmps =
+      ch.type === 'inverter'
+        ? Math.max(0, Number((ch.data as InverterNodeData | undefined)?.chargerAmps) || 0)
+        : Math.max(0, Number((ch.data as ChargerNodeData | undefined)?.amps) || 0);
     totalChargerAmps += rawAmps;
   }
 

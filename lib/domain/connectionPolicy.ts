@@ -50,6 +50,7 @@ export const ELECTRIC_NODE_TYPES: readonly string[] = [
   'charger',
   'inverter',
   'shorePower',
+  'transferSwitch',
   'consumer',
   'consumer230v',
   'fuse',
@@ -129,4 +130,25 @@ export function busbarRoleOf(data: Record<string, unknown> | undefined): BusbarR
   if (/minus|negativ/i.test(label)) return 'negative';
   if (/plus|positiv/i.test(label)) return 'positive';
   return 'unknown';
+}
+
+/**
+ * Erlaubter DC-Pol eines einpoligen Bauteils (`'plus'` oder `'minus'`).
+ *
+ * `null` bedeutet: das Bauteil ist nicht auf einen einzelnen Pol beschränkt
+ * (zweipoliges Bauteil wie Batterie/Verbraucher, nicht-polares Bauteil oder
+ * eine noch untypisierte Alt-Sammelschiene mit `busbarRoleOf === 'unknown'`).
+ */
+export function allowedPoleForNode(
+  nodeType: string | undefined,
+  nodeData?: Record<string, unknown>
+): 'plus' | 'minus' | null {
+  if (nodeType === 'shunt' || nodeType === 'ground') return 'minus';
+  if (nodeType === 'fuse' || nodeType === 'mainSwitch') return 'plus';
+  if (nodeType === 'busbar') {
+    const role = busbarRoleOf(nodeData);
+    if (role === 'positive') return 'plus';
+    if (role === 'negative') return 'minus';
+  }
+  return null;
 }

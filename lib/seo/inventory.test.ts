@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { isValidContentRevision } from './contentRevision';
 import { coverageMatrix, coverageSummary, openGaps, undeclaredTargets } from './coverage';
 import { indexablePages, nonIndexablePages, PAGES, pageByPath, SITEMAP_ROUTES } from './inventory';
 import { OPPORTUNITIES } from './opportunities';
@@ -42,8 +43,16 @@ describe('Seiteninventar', () => {
       expect(page.description.trim(), `Beschreibung fehlt: ${page.path}`).not.toBe('');
       expect(page.title.length).toBeLessThanOrEqual(TITLE_MAX);
       expect(page.description.length).toBeLessThanOrEqual(DESCRIPTION_MAX);
-      if (page.canonicalPath) expect(page.sitemap, `Alias in der Sitemap: ${page.path}`).toBeUndefined();
-      else expect(page.sitemap, `Sitemap-Angabe fehlt: ${page.path}`).toBeDefined();
+      if (page.canonicalPath) {
+        expect(page.sitemap, `Alias in der Sitemap: ${page.path}`).toBeUndefined();
+        expect(page.contentRevision, `Alias mit contentRevision: ${page.path}`).toBeUndefined();
+      } else {
+        expect(page.sitemap, `Sitemap-Angabe fehlt: ${page.path}`).toBeDefined();
+        expect(
+          typeof page.contentRevision === 'string' && isValidContentRevision(page.contentRevision),
+          `Ungültiges oder fehlendes contentRevision: ${page.path}`
+        ).toBe(true);
+      }
     }
   });
 
@@ -68,6 +77,7 @@ describe('Seiteninventar', () => {
       expect(page.title.trim(), `Titel fehlt: ${page.path}`).not.toBe('');
       expect(page.description.trim(), `Beschreibung fehlt: ${page.path}`).not.toBe('');
       expect(page.sitemap, `Noindex-Seite in der Sitemap: ${page.path}`).toBeUndefined();
+      expect(page.contentRevision, `Noindex-Seite mit contentRevision: ${page.path}`).toBeUndefined();
     }
   });
 
@@ -86,6 +96,19 @@ describe('Seiteninventar', () => {
   it('löst jeden Pfad wieder auf', () => {
     for (const page of PAGES) {
       expect(pageByPath(page.path)?.path).toBe(page.path);
+    }
+  });
+
+  it('stattet jede WebApplication-Seite mit nicht-leeren featureList- und browserRequirements-Angaben aus', () => {
+    const appPages = PAGES.filter((page) => page.structuredData.includes('WebApplication'));
+    expect(appPages.length).toBeGreaterThanOrEqual(9);
+    for (const page of appPages) {
+      expect(page.webApplication, `webApplication fehlt: ${page.path}`).toBeDefined();
+      expect(page.webApplication!.features.length, `featureList leer: ${page.path}`).toBeGreaterThan(0);
+      expect(
+        page.webApplication!.browserRequirements.trim(),
+        `browserRequirements leer: ${page.path}`
+      ).not.toBe('');
     }
   });
 });

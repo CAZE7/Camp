@@ -233,6 +233,7 @@ const ELECTRICAL_NODE_TYPES = new Set([
   'solar',
   'roofSolar',
   'shorePower',
+  'transferSwitch',
   'inverter',
   'acBatteryCharger',
   'charger',

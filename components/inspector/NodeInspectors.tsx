@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { type Edge } from '@xyflow/react';
+import { allowedPoleForNode, handlePolarity } from '../../lib/domain/connectionPolicy';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { ValidatingInput, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
 import { InspectorSection } from './InspectorSection';
@@ -61,6 +62,7 @@ export type InspectorUpdate = (id: string, patch: NodeDataPatch) => void;
 export interface BaseNodeInspectorProps {
   node: PlannerFlowNode;
   onUpdateNodeData?: InspectorUpdate;
+  edges?: Edge[];
 }
 
 const LOAD_CLASS_OPTIONS: ReadonlyArray<{ value: LoadClass; label: string }> = [
@@ -129,7 +131,11 @@ function AcSourceSelector({
   helpText?: string;
 }) {
   const acSources = React.useMemo(
-    () => (nodes ?? []).filter((n) => (n.type === 'shorePower' || n.type === 'inverter') && n.id !== nodeId),
+    () =>
+      (nodes ?? []).filter(
+        (n) =>
+          (n.type === 'shorePower' || n.type === 'inverter' || n.type === 'transferSwitch') && n.id !== nodeId
+      ),
     [nodes, nodeId]
   );
   const currentValue = typeof value === 'string' ? value.trim() : '';
@@ -151,7 +157,12 @@ function AcSourceSelector({
       >
         <option value="">— Automatisch (Topologie) —</option>
         {acSources.map((source) => {
-          const kindLabel = source.type === 'shorePower' ? 'Landstrom' : 'Wechselrichter';
+          const kindLabel =
+            source.type === 'shorePower'
+              ? 'Landstrom'
+              : source.type === 'transferSwitch'
+                ? 'Netzvorrangschaltung'
+                : 'Wechselrichter';
           const sourceLabel =
             typeof source.data?.label === 'string' && source.data.label.trim() !== ''
               ? source.data.label.trim()
@@ -189,11 +200,35 @@ const COMPONENT_HELP: Record<string, string> = {
   shower: 'Die Dusche benötigt einen Frischwasser-Zulauf und einen getrennten Abwasser-Ablauf.',
 };
 
-export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspectorProps) {
+export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNodeInspectorProps) {
+  const [detachedNotice, setDetachedNotice] = useState<{ nodeId: string; message: string } | null>(null);
+
   if (node.type === 'busbar') {
     // Engstelle wie im Inspector-Switch: das `type`-Literal garantiert die
     // Datenform, erst danach ist `rating` eine Zahl statt `unknown`.
     const busbar = node as unknown as TypedNode<'busbar'>;
+    const currentAllowedPole = allowedPoleForNode(
+      'busbar',
+      busbar.data as Record<string, unknown> | undefined
+    );
+    const attachedEdges = (edges ?? []).filter((edge) => edge.source === node.id || edge.target === node.id);
+    const incompatibleCountForPole = (pole: 'plus' | 'minus' | null): number => {
+      if (pole === null) return 0;
+      return attachedEdges.filter((edge) => {
+        if (edge.source === node.id) {
+          const p = handlePolarity(edge.sourceHandle);
+          if (p !== null && p !== pole) return true;
+        }
+        if (edge.target === node.id) {
+          const p = handlePolarity(edge.targetHandle);
+          if (p !== null && p !== pole) return true;
+        }
+        return false;
+      }).length;
+    };
+    const currentIncompatibleCount = incompatibleCountForPole(currentAllowedPole);
+    const activeNotice = detachedNotice?.nodeId === node.id ? detachedNotice.message : null;
+
     return (
       <div className="space-y-3">
         <p className="insp-note">
@@ -227,9 +262,19 @@ export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspe
                 }
                 onChange={(event) => {
                   const value = event.target.value;
-                  onUpdateNodeData?.(node.id, {
-                    role: value === '' ? undefined : (value as 'positive' | 'negative'),
-                  });
+                  const nextRole = value === '' ? undefined : (value as 'positive' | 'negative');
+                  const nextPole =
+                    nextRole === 'positive' ? 'plus' : nextRole === 'negative' ? 'minus' : null;
+                  const willDetach = incompatibleCountForPole(nextPole);
+                  if (willDetach > 0) {
+                    setDetachedNotice({
+                      nodeId: node.id,
+                      message: `${willDetach} nicht passende ${willDetach === 1 ? 'Leitung wurde' : 'Leitungen wurden'} beim Polaritätswechsel getrennt.`,
+                    });
+                  } else {
+                    setDetachedNotice(null);
+                  }
+                  onUpdateNodeData?.(node.id, { role: nextRole });
                 }}
                 className="insp-field__input min-h-11"
               >
@@ -238,8 +283,22 @@ export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspe
                 <option value="negative">Minus (−)</option>
               </select>
               <p className="insp-field__help">
-                Legt fest, ob die Sammelschiene den Plus- oder Minus-Verteiler im DC-Kreis führt.
+                Legt fest, ob die Sammelschiene den Plus- oder Minus-Verteiler im DC-Kreis führt. Beim Wechsel
+                werden nicht passende Leitungen getrennt.
               </p>
+              {currentIncompatibleCount > 0 && (
+                <p role="alert" className="insp-note mt-2 text-xs font-medium text-destructive">
+                  Achtung: {currentIncompatibleCount}{' '}
+                  {currentIncompatibleCount === 1
+                    ? 'angeschlossene Leitung passt nicht zur gewählten Polarität und muss neu verdrahtet werden.'
+                    : 'angeschlossene Leitungen passen nicht zur gewählten Polarität und müssen neu verdrahtet werden.'}
+                </p>
+              )}
+              {activeNotice && (
+                <p role="status" className="insp-note mt-2 text-xs font-medium">
+                  {activeNotice}
+                </p>
+              )}
             </div>
           </div>
         </InspectorSection>
@@ -1426,6 +1485,89 @@ export function InverterInspector({
           </div>
         </div>
       </InspectorSection>
+      <InspectorSection title="Kombi: Ladegerät & Netzvorrang">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label
+              className="flex items-center gap-2 text-sm text-foreground"
+              htmlFor={`${node.id}-hasTransferSwitch`}
+            >
+              <input
+                id={`${node.id}-hasTransferSwitch`}
+                type="checkbox"
+                checked={node.data?.hasTransferSwitch === true}
+                onChange={(e) => onUpdateNodeData?.(node.id, { hasTransferSwitch: e.target.checked })}
+                className="rounded border-control-border text-primary focus:ring-ring"
+              />
+              Integrierte Netzvorrangschaltung (ATS)
+            </label>
+            <p className="insp-field__help">
+              Schaltet 230-V-Verbraucher am Ausgang automatisch zwischen Landstrom-Eingang und Wechselrichter
+              um.
+            </p>
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-chargerAmps`}>
+              Integrierter Ladestrom (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-chargerAmps`}
+              min="0"
+              max="1000"
+              allowEmpty
+              value={node.data?.chargerAmps ?? ''}
+              placeholder="optional (z. B. 70)"
+              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerAmps: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerAmps: undefined })}
+              className="insp-field__input"
+            />
+            <p className="insp-field__help">
+              Zählt in der Ladezeit-Berechnung und bei der DC-Kabeldimensionierung mit.
+            </p>
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-transferSwitchAmps`}>
+              Transferschalter-Nennstrom (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-transferSwitchAmps`}
+              min="0"
+              max="1000"
+              allowEmpty
+              value={node.data?.transferSwitchAmps ?? ''}
+              placeholder="optional (z. B. 16 oder 32)"
+              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { transferSwitchAmps: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { transferSwitchAmps: undefined })}
+              className="insp-field__input"
+            />
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-acInputLimitAmps`}>
+              AC-Eingangslimit (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-acInputLimitAmps`}
+              min="0"
+              max="1000"
+              allowEmpty
+              value={node.data?.acInputLimitAmps ?? ''}
+              placeholder="optional (z. B. 16)"
+              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { acInputLimitAmps: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { acInputLimitAmps: undefined })}
+              className="insp-field__input"
+            />
+            <p className="insp-field__help">
+              Maximaler Landstrom-Eingangsstrom (z. B. PowerControl-Limit für Campingplatz-Absicherung).
+            </p>
+          </div>
+        </div>
+      </InspectorSection>
       <InspectorSection title="Berechnung">
         <div className="flex flex-col gap-3">
           <div className="mt-4 flex flex-col">
@@ -1512,6 +1654,61 @@ export function InverterInspector({
         </div>
       </InspectorSection>
     </>
+  );
+}
+
+export function TransferSwitchInspector({
+  node,
+  onUpdateNodeData,
+}: {
+  node: InspectorNode<'transferSwitch'>;
+  onUpdateNodeData?: InspectorUpdate;
+}) {
+  return (
+    <InspectorSection title="Elektrisch" defaultOpen>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col">
+          <label className="insp-field__label" htmlFor={`${node.id}-transferSwitchAmps`}>
+            Nennstrom / Belastbarkeit (A)
+          </label>
+          <ValidatingInput
+            isFloat
+            id={`${node.id}-transferSwitchAmps`}
+            min="0"
+            max="1000"
+            allowEmpty
+            value={node.data?.transferSwitchAmps ?? ''}
+            placeholder="z. B. 16 oder 32"
+            rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { transferSwitchAmps: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { transferSwitchAmps: undefined })}
+            className="insp-field__input"
+          />
+          <p className="insp-field__help">
+            Maximaler Schalt- und Dauerstrom der Netzvorrangschaltung (typisch 16 A oder 32 A).
+          </p>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            className="flex items-center gap-2 text-sm text-foreground"
+            htmlFor={`${node.id}-interlocked`}
+          >
+            <input
+              id={`${node.id}-interlocked`}
+              type="checkbox"
+              checked={node.data?.interlocked !== false}
+              onChange={(e) => onUpdateNodeData?.(node.id, { interlocked: e.target.checked })}
+              className="rounded border-control-border text-primary focus:ring-ring"
+            />
+            Gegeneinander verriegelte Umschaltung (Interlock)
+          </label>
+          <p className="insp-field__help">
+            Verhindert die gleichzeitige Paralleleinspeisung von Landstrom und Wechselrichter. Ohne
+            Verriegelung meldet der Planer einen Quellenkonflikt.
+          </p>
+        </div>
+      </div>
+    </InspectorSection>
   );
 }
 

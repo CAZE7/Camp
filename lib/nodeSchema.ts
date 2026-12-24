@@ -201,6 +201,11 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
     /** Landstrom-Quelle am AC-Eingang (s. consumer230v.acSourceId). */
     acSourceId: { type: 'string' },
+    chargerAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    chargerEfficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
+    hasTransferSwitch: { type: 'boolean' },
+    transferSwitchAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    acInputLimitAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
   },
   shorePower: {
     ...COMMON_FIELDS,
@@ -209,6 +214,11 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     systemForm: { type: 'string', enumValues: ['TN-S', 'TN-C', 'TT', 'IT'] },
     acCurrentA: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     prospectiveIkA: { type: 'number', allowZero: true, min: 0, max: 100_000 },
+  },
+  transferSwitch: {
+    ...COMMON_FIELDS,
+    transferSwitchAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    interlocked: { type: 'boolean' },
   },
   solar: {
     ...COMMON_FIELDS,

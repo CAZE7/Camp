@@ -12,10 +12,12 @@ import {
   jsonLdGraph,
   pageNodeId,
   serializeJsonLd,
+  techArticleNode,
   webApplicationNode,
   webPageNode,
   type JsonLdNode,
 } from '@/lib/seo/jsonLd';
+import { pageByPath, webApplicationForCalculator } from '@/lib/seo/inventory';
 import { siteUrl } from '@/lib/site';
 import { freigegebeneBilder, bildZuSchemaKnoten } from '@/lib/seo/bildSitemap';
 import { topicOf } from '@/lib/seo/topics';
@@ -46,6 +48,11 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
   const faqEntries = page.faq ?? [];
   const collection = page.collection ?? [];
   const collectionId = collection.length > 0 ? pageNodeId(page.path, 'itemlist') : undefined;
+  const articleId = collectionId ? undefined : pageNodeId(page.path, 'article');
+  const topicLabel = topicOf(page.topicId).label;
+  const appCapabilities = calculatorId
+    ? (pageByPath(page.path)?.webApplication ?? webApplicationForCalculator(calculatorId))
+    : undefined;
   // Dieselbe Liste wie die Bild-Sitemap. Mit leerer Liste bleibt der Graph
   // bitidentisch zum vorherigen Stand — kein Bild wird erfunden.
   const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
@@ -56,11 +63,13 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       path: page.path,
       name: page.h1,
       description: page.description,
+      dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
       type: collectionId ? 'CollectionPage' : 'WebPage',
-      mainEntityId: collectionId ?? (hasCalculator ? pageNodeId(page.path, 'webapplication') : undefined),
+      mainEntityId: collectionId ?? (hasCalculator ? pageNodeId(page.path, 'webapplication') : articleId),
       ...(bildKnoten.length > 0 ? { images: bildKnoten } : {}),
       hasPartIds: [
+        ...(articleId ? [articleId] : []),
         ...(faqEntries.length > 0 ? [pageNodeId(page.path, 'faq')] : []),
         pageNodeId(page.path, 'breadcrumb'),
         ...(collectionId || extraNodes.some((node) => node['@type'] === 'ItemList')
@@ -69,6 +78,17 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       ],
     }),
     breadcrumbNode({ path: page.path, items: breadcrumb }),
+    ...(articleId
+      ? [
+          techArticleNode({
+            path: page.path,
+            headline: page.h1,
+            description: page.description,
+            about: topicLabel,
+            pageId,
+          }),
+        ]
+      : []),
     ...(hasCalculator && calculatorId
       ? [
           webApplicationNode({
@@ -85,6 +105,12 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
                     : calculatorId === 'wechselrichter'
                       ? 'Wechselrichterauslegung'
                       : 'Leitungsbemessung',
+            ...(appCapabilities
+              ? {
+                  features: appCapabilities.features,
+                  browserRequirements: appCapabilities.browserRequirements,
+                }
+              : {}),
           }),
         ]
       : []),
@@ -430,7 +456,17 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
   const hasSources = (page.sources?.length ?? 0) > 0;
   const hasAssumptions = (page.assumptions?.length ?? 0) > 0;
   const hasLimits = (page.limits?.length ?? 0) > 0;
-  if (!hasSources && !hasAssumptions && !hasLimits) return null;
+  const hasDetails = hasSources || hasAssumptions || hasLimits;
+
+  const revisionLine = (
+    <p className={hasDetails ? 'caption-xs mt-4 text-ink-soft' : 'caption-xs text-ink-soft'}>
+      Inhaltlicher Stand: <time dateTime={page.contentRevision}>{page.contentRevision}</time>. Keine fachliche
+      Prüfung durch Dritte — Rechenwege, Quellen und Grenzen stehen offen, siehe{' '}
+      <Link href="/ueber-12v-planer/">Über 12V-Planer</Link>.
+    </p>
+  );
+
+  if (!hasDetails) return revisionLine;
 
   return (
     <section aria-labelledby="transparenz-titel" className="scroll-mt-20">
@@ -478,10 +514,7 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
           </div>
         )}
       </div>
-      <p className="caption-xs mt-4 text-ink-soft">
-        Inhaltlicher Stand: {page.contentRevision}. Keine fachliche Prüfung durch Dritte — Rechenwege, Quellen
-        und Grenzen stehen offen, siehe <Link href="/ueber-12v-planer/">Über 12V-Planer</Link>.
-      </p>
+      {revisionLine}
     </section>
   );
 }
