@@ -40,6 +40,16 @@ function openPanel(warnings: ValidationWarning[]) {
 }
 
 describe('WarningCenter — Barrierefreiheit (AUDIT A5/A6)', () => {
+  // Regression #633: Die Werkzeugleiste ist Graphit. Der Chip trug weiter die
+  // Seitenfarbe `text-moss` und kam dort auf 2,17:1 (axe, WCAG 1.4.3).
+  it('zeigt „Keine Hinweise“ in den Statusfarben der dunklen Leiste', () => {
+    render(<WarningCenter warnings={[]} />);
+
+    const chip = screen.getByText('Keine Hinweise');
+    expect(chip).toHaveClass('text-chrome-ok', 'border-chrome-ok');
+    expect(chip.className).not.toMatch(/moss/);
+  });
+
   it('A6: die Live-Region existiert AUCH im Zustand „keine Hinweise“', () => {
     render(<WarningCenter warnings={[]} />);
 
