@@ -5,6 +5,7 @@ import {
   checkClearance,
   checkEdgeEdgeOverlaps,
   checkEdgeNodeCollisions,
+  createValidationContext,
   type InvariantViolation,
   type NodeRect,
   type RoutedEdge,
@@ -141,9 +142,10 @@ export function validateFinalRouting(
   nodes: readonly NodeRect[],
   tokens: RoutingTokens = ROUTING_TOKENS
 ): FinalValidationReport {
-  const i1 = checkEdgeNodeCollisions(edges, nodes);
-  const i2 = checkEdgeEdgeOverlaps(edges);
-  const i3 = checkClearance(edges, nodes, tokens);
+  const context = createValidationContext(edges, nodes);
+  const i1 = checkEdgeNodeCollisions(edges, nodes, context);
+  const i2 = checkEdgeEdgeOverlaps(edges, context);
+  const i3 = checkClearance(edges, nodes, tokens, context);
 
   // AUDIT ROUTE-013: Sanity-Check der Wegpunkte — NaN, ±Infinity oder
   // Koordinaten weit außerhalb des Plans bedeuten, dass der Router
