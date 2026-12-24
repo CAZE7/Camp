@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import * as batteryBank from './electricalGraph/batteryBank';
 import {
   VDE_SIZES,
   VDE_CROSS_SECTIONS,
@@ -278,6 +279,19 @@ describe('VDE-Standards mit typsicheren Einheiten (K1b)', () => {
       const lfp1 = battery('l1', { chemistry: 'LiFePO4', bankId: 'LFP24', bankTopology: 'series' });
       const lfp2 = battery('l2', { chemistry: 'LiFePO4', bankId: 'LFP24', bankTopology: 'series' });
       expect(getSystemVoltage([lfp1, lfp2])).toBeCloseTo(25.6, 6);
+    });
+
+    it('ruft deriveBatteryBanks nicht auf, wenn keine series/series-parallel-Bank deklariert ist', () => {
+      const spy = vi.spyOn(batteryBank, 'deriveBatteryBanks');
+      expect(getSystemVoltage([battery('b1', { nominalVoltage: 12 })])).toBe(12);
+      expect(
+        getSystemVoltage([
+          battery('p1', { nominalVoltage: 12, bankId: 'P', bankTopology: 'parallel' }),
+          battery('p2', { nominalVoltage: 12, bankId: 'P', bankTopology: 'parallel' }),
+        ])
+      ).toBe(12);
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
     });
   });
 

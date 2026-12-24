@@ -337,6 +337,16 @@ export function getSystemVoltage(nodes: Node[], preferredBatteryId?: string): Vo
   const primary = ordered[0];
   if (!primary) return baseVoltage;
 
+  // Fast-Path: `deriveBatteryBanks` kann nur dann eine `series`- oder
+  // `series-parallel`-Bankspannung liefern, wenn mindestens eine Batterie
+  // eine entsprechende Topologie deklariert. Ohne solche Deklaration sparen
+  // wir die vollständige Bank-Ableitung auf jedem Render-/Kanten-Aufruf.
+  const hasSeriesDeclaration = batteries.some((battery) => {
+    const topology = (battery.data as { bankTopology?: unknown } | undefined)?.bankTopology;
+    return topology === 'series' || topology === 'series-parallel';
+  });
+  if (!hasSeriesDeclaration) return baseVoltage;
+
   // Eine Quelle für Serien- und Reihe-Parallel-Bankspannungen:
   // `deriveBatteryBanks` liefert `cellVoltage × seriesCount` für gültige
   // erklärte Bänke. Ungültige/unentschiedene Bänke bleiben bei `baseVoltage`.
