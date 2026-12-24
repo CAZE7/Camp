@@ -120,8 +120,9 @@ jobs:
 
       - name: GA4-Datenschutz freigegeben?
         # Die Aufbewahrungsfrist und die rechtliche Prüfung sind Operatorangaben.
-        # Solange sie fehlen, bleibt GA4 zur Laufzeit deaktiviert; `block` verhindert
-        # zusätzlich einen Deploy mit unvollständiger Datenschutzerklärung.
+        # Solange beide explizit deaktiviert (null/false) und keine Platzhalter
+        # vorhanden sind, bleibt GA4 zur Laufzeit inaktiv und der Deploy läuft
+        # mit Warnung durch; `block` stoppt bei Platzhaltern oder Teil-/Fehlkonfiguration.
         env:
           PRIVACY_NOTICE_GATE: block
         run: npm run ci:verify-privacy-notice

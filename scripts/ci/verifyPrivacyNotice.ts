@@ -2,9 +2,16 @@
  * Deploy-Wächter für die GA4-Datenschutzfreigabe.
  *
  * `app/datenschutz/page.tsx` ist öffentlich. Ein offener Aufbewahrungsplatzhalter
- * oder eine fehlende rechtliche Freigabe darf nicht zusammen mit einem aktiven
- * Google-Tag ausgeliefert werden. Die Prüfung läuft im Deploy-Workflow mit
- * `PRIVACY_NOTICE_GATE=block`; lokal und in PRs meldet der Default `warn`.
+ * oder eine Teil-/Fehlkonfiguration darf nicht ausgeliefert werden.
+ *
+ * Drei explizite Zustände:
+ * - `released`: Aufbewahrungsfrist (positive Ganzzahl) + rechtliche Freigabe
+ *   gesetzt, keine Platzhalter in `app/datenschutz/page.tsx`.
+ * - `disabled`: Explizit deaktiviert (`retentionMonths: null`,
+ *   `legallyReviewed: false`) und keine Platzhalter in `app/datenschutz/page.tsx`
+ *   — GA4 bleibt zur Laufzeit vollständig inaktiv, Deploy läuft mit Warnung durch.
+ * - `blocked`: Platzhalter in `app/datenschutz/page.tsx` oder Teil-/Fehlkonfiguration
+ *   in `lib/sitePrivacy.ts` — `PRIVACY_NOTICE_GATE=block` stoppt den Deploy.
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -16,7 +23,10 @@ export const PRIVACY_PAGE_PATH = 'app/datenschutz/page.tsx';
 
 export type PrivacyGateMode = 'warn' | 'block';
 
+export type PrivacyNoticeStatus = 'released' | 'disabled' | 'blocked';
+
 export type PrivacyNoticeCheck = {
+  status: PrivacyNoticeStatus;
   missing: string[];
   ok: boolean;
   message: string;
@@ -39,6 +49,14 @@ function hasUnreleasedPlaceholder(source: string): boolean {
   return PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(source));
 }
 
+function isValidRetentionMonths(value: number | null): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+function isExplicitlyDisabled(config: Ga4PrivacyConfig): boolean {
+  return config.retentionMonths === null && config.legallyReviewed === false;
+}
+
 function readPrivacyPageSource(): string {
   return readFileSync(resolve(process.cwd(), PRIVACY_PAGE_PATH), 'utf8');
 }
@@ -48,31 +66,45 @@ export function checkPrivacyNotice(
   privacyPageSource: string = readPrivacyPageSource()
 ): PrivacyNoticeCheck {
   const missing: string[] = [];
-  if (
-    typeof config.retentionMonths !== 'number' ||
-    !Number.isInteger(config.retentionMonths) ||
-    config.retentionMonths <= 0
-  ) {
-    missing.push('GA4-Aufbewahrungsfrist');
+  const hasPlaceholder = hasUnreleasedPlaceholder(privacyPageSource);
+  const validRetention = isValidRetentionMonths(config.retentionMonths);
+
+  if (!validRetention) {
+    missing.push(
+      config.retentionMonths === null ? 'GA4-Aufbewahrungsfrist' : 'ungültige GA4-Aufbewahrungsfrist'
+    );
   }
   if (!config.legallyReviewed) missing.push('rechtliche Freigabe');
-  if (hasUnreleasedPlaceholder(privacyPageSource)) missing.push('Platzhalter in der Datenschutzerklärung');
+  if (hasPlaceholder) missing.push('Platzhalter in der Datenschutzerklärung');
 
-  if (!isGa4ReleaseConfigured(config) || hasUnreleasedPlaceholder(privacyPageSource)) {
+  if (!hasPlaceholder && isGa4ReleaseConfigured(config)) {
     return {
+      status: 'released',
       missing,
-      ok: false,
+      ok: true,
+      message: `GA4-Datenschutzfreigabe vollständig: ${config.retentionMonths} Monate, rechtlich geprüft.`,
+    };
+  }
+
+  if (!hasPlaceholder && isExplicitlyDisabled(config)) {
+    return {
+      status: 'disabled',
+      missing,
+      ok: true,
       message:
-        `GA4-Datenschutzfreigabe unvollständig: ${missing.join(', ')}.\n` +
-        `Angaben und Freigabe gehören in ${PRIVACY_CONFIG_PATH}; sichtbarer Text in ${PRIVACY_PAGE_PATH}.\n` +
-        'Bis dahin bleibt Google Analytics auf der Live-Domain deaktiviert.',
+        `GA4-Datenschutz: Google Analytics ist explizit deaktiviert (${missing.join(', ')} offen; keine Platzhalter in ${PRIVACY_PAGE_PATH}).\n` +
+        `Google Analytics bleibt auf der Live-Domain vollständig inaktiv, bis beide Angaben in ${PRIVACY_CONFIG_PATH} eingetragen sind.`,
     };
   }
 
   return {
+    status: 'blocked',
     missing,
-    ok: true,
-    message: `GA4-Datenschutzfreigabe vollständig: ${config.retentionMonths} Monate, rechtlich geprüft.`,
+    ok: false,
+    message:
+      `GA4-Datenschutzfreigabe unvollständig oder ungültig: ${missing.join(', ')}.\n` +
+      `Angaben und Freigabe gehören in ${PRIVACY_CONFIG_PATH}; sichtbarer Text in ${PRIVACY_PAGE_PATH}.\n` +
+      'Bis zur Korrektur darf dieser Zustand nicht mit aktiviertem oder teilkonfiguriertem GA4 ausgeliefert werden.',
   };
 }
 
@@ -94,7 +126,7 @@ export function decidePrivacyNoticeGate(params: {
   mode: PrivacyGateMode;
 }): PrivacyGateDecision {
   const { result, mode } = params;
-  if (result.ok) {
+  if (result.status === 'released') {
     return {
       exitCode: 0,
       annotation: null,
@@ -102,16 +134,32 @@ export function decidePrivacyNoticeGate(params: {
     };
   }
 
+  if (result.status === 'disabled') {
+    const list = result.missing.map((item) => `- ${item}`).join('\n');
+    return {
+      exitCode: 0,
+      annotation: `::warning title=GA4 deaktiviert::Google Analytics bleibt auf der Live-Domain inaktiv (${result.missing.join(', ')} offen) — siehe ${PRIVACY_CONFIG_PATH}`,
+      summary:
+        `### GA4-Datenschutz\n\n` +
+        `⚠️ **GA4 bleibt deaktiviert** — Google Analytics ist zur Laufzeit inaktiv und \`${PRIVACY_PAGE_PATH}\` enthält keine Platzhalter.\n\n` +
+        `Für eine spätere Aktivierung noch offen:\n\n${list}\n\n` +
+        `ℹ️ Deploy läuft weiter (\`PRIVACY_NOTICE_GATE=${mode}\`), solange GA4 explizit deaktiviert ist.\n`,
+    };
+  }
+
   const list = result.missing.map((item) => `- ${item}`).join('\n');
   const consequence =
     mode === 'block'
-      ? '🛑 **Deploy gestoppt** (`PRIVACY_NOTICE_GATE=block`): Angaben eintragen, rechtlich prüfen und erneut deployen.'
-      : '⚠️ Deploy läuft weiter (`PRIVACY_NOTICE_GATE=warn`) — GA4 bleibt bis zur Freigabe deaktiviert.';
+      ? '🛑 **Deploy gestoppt** (`PRIVACY_NOTICE_GATE=block`): Platzhalter entfernen bzw. Konfiguration in `lib/sitePrivacy.ts` korrigieren und erneut deployen.'
+      : '⚠️ Deploy läuft weiter (`PRIVACY_NOTICE_GATE=warn`) — Zustand vor Livegang korrigieren.';
 
   return {
     exitCode: mode === 'block' ? 1 : 0,
-    annotation: `::warning title=GA4-Datenschutz unvollständig::${result.missing.join(', ')} — siehe ${PRIVACY_CONFIG_PATH}`,
-    summary: `### GA4-Datenschutz\n\n❗ Unvollständig:\n\n${list}\n\n${consequence}\n`,
+    annotation:
+      mode === 'block'
+        ? `::error title=GA4-Datenschutz blockiert::${result.missing.join(', ')} — siehe ${PRIVACY_CONFIG_PATH} / ${PRIVACY_PAGE_PATH}`
+        : `::warning title=GA4-Datenschutz unvollständig::${result.missing.join(', ')} — siehe ${PRIVACY_CONFIG_PATH}`,
+    summary: `### GA4-Datenschutz\n\n❗ Blockierter Zustand:\n\n${list}\n\n${consequence}\n`,
   };
 }
 
