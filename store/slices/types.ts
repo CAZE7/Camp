@@ -66,6 +66,20 @@ export type PlannerDetailLevel = 'overview' | 'detail';
  */
 export type PlannerMode = 'planung' | 'physisch' | 'pruefung';
 
+/**
+ * Darstellungsart des Elektrikplans (DIN EN 61082):
+ *
+ *   `detail`      Vollständiger mehrpoliger Schaltplan (alle Einzeladern).
+ *   `single-line` Einlinien-Übersicht (gebündelte Leitungen mit Adernzahl-Kerbe
+ *                 und Funktionszonen-Bändern).
+ *   `circuits`    Tabellarische Stromkreisliste (Sicherung, Verbraucher, Kabel,
+ *                 Tagesverbrauch Ah/Tag, Status, CSV-Export).
+ *
+ * Alle drei Ansichten sind reine Lese-Ableitungen des kanonischen Graphen
+ * (`nodes`, `edges`) und verändern weder Koordinaten noch Topologie.
+ */
+export type PlanView = 'detail' | 'single-line' | 'circuits';
+
 export interface PlannerState {
   viewMode: 'electric' | 'water';
   setViewMode: (mode: 'electric' | 'water') => void;
@@ -196,6 +210,10 @@ export interface PlannerState {
   /** Arbeitsmodus Planung / Physisch / Prüfung — siehe `PlannerMode`. */
   plannerMode: PlannerMode;
   setPlannerMode: (mode: PlannerMode) => void;
+
+  /** Darstellungsart Detailplan / Einlinien / Stromkreise — siehe `PlanView`. */
+  planView: PlanView;
+  setPlanView: (view: PlanView) => void;
 
   /**
    * Bericht des letzten Auto-Wire-Laufs (V2).
