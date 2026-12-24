@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import prettierConfig from 'eslint-config-prettier';
@@ -21,7 +22,7 @@ import prettierConfig from 'eslint-config-prettier';
  * noch Tests zuverlässig sehen (verworfene Promises sind im Static Export
  * unsichtbar abgebrochene Speicher-/Clipboard-Vorgänge).
  */
-export default tseslint.config(
+export default defineConfig(
   {
     ignores: [
       '.next/**',

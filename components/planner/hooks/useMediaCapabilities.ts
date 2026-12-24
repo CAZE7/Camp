@@ -24,18 +24,12 @@ function getEntry(query: string): Entry | null {
   const mql = window.matchMedia(query);
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
-  // Safari < 14 kennt addEventListener auf MediaQueryList noch nicht.
-  if (typeof mql.addEventListener === 'function') {
-    mql.addEventListener('change', notify);
-  } else if (typeof mql.addListener === 'function') {
-    mql.addListener(notify);
-  }
+  mql.addEventListener('change', notify);
   entry = {
     mql,
     listeners,
     cleanup: () => {
-      if (typeof mql.removeEventListener === 'function') mql.removeEventListener('change', notify);
-      else if (typeof mql.removeListener === 'function') mql.removeListener(notify);
+      mql.removeEventListener('change', notify);
     },
   };
   registry.set(query, entry);

@@ -596,7 +596,11 @@
 
 /* ---- 14. CANVAS GRID — Fluid Spacing Support --------------------------- */
 .de-canvas {
-  background-color: var(--de-surface-0);
+  /* Über die Rolle, nicht über den de-Rohwert: `--de-surface-0` ist in hell
+     noch die Vor-Redesign-Farbe (#eceef0) und wich damit vom Blatt ab, das der
+     Canvas darüber malt (#f8fafb) — der 1-px-Rand war sichtbar. `--surface-drawing`
+     folgt in beiden Schemata dem Blatt. */
+  background-color: var(--surface-drawing);
   background-image: radial-gradient(var(--de-canvas-grid) 1px, transparent 1px);
   background-size: var(--de-space-6) var(--de-space-6);
 }

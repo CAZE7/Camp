@@ -72,31 +72,11 @@ export type PortRole = 'source' | 'target';
  * (`critical | error | warning | info` + `violated | incomplete | satisfied |
  * not_applicable`) in `lib/validationSeverity.ts`. Die Projektion
  * `validationSeverityOf` / `validationStatusOf` (in `./events`) ist die
- * EINZIGE Übersetzung — keine zweite Bewertung. Beide Vokabulare werden hier
- * re-exportiert (Auftrag Phase 9).
+ * EINZIGE Übersetzung — keine zweite Bewertung.
  */
 export type VerificationSeverity = 'CRITICAL_SAFETY' | 'CODE_VIOLATION' | 'EFFICIENCY_WARNING';
 
-import type {
-  ValidationSeverity as ValidationSeverityType,
-  ValidationStatus as ValidationStatusType,
-  ValidationStateCounts as ValidationStateCountsType,
-} from '../validationSeverity';
-
-export type {
-  ValidationSeverityType as ValidationSeverity,
-  ValidationStatusType as ValidationStatus,
-  ValidationStateCountsType as ValidationStateCounts,
-};
-export {
-  VALIDATION_SEVERITIES,
-  VALIDATION_STATUSES,
-  SEVERITY_LABEL,
-  STATUS_LABEL,
-  countValidationStates,
-  severityRank,
-  validationStatusRank,
-} from '../validationSeverity';
+import type { ValidationStateCounts } from '../validationSeverity';
 
 /** Alle gültigen Schweregrade (Reihenfolge = Sortierreihenfolge im Report). */
 export const SEVERITY_ORDER: readonly VerificationSeverity[] = [
@@ -148,9 +128,6 @@ export const PROVENANCES: readonly Provenance[] = [
 
 /** Ergebnis EINES Regeltests. */
 export type CheckStatus = 'PASS' | 'FAIL' | 'UNPROVABLE';
-
-/** Alle gültigen Testzustände. */
-export const CHECK_STATUSES: readonly CheckStatus[] = ['PASS', 'FAIL', 'UNPROVABLE'];
 
 /** Gesamtverdikt des Plans. */
 export type VerificationVerdict = 'COMPLIANT' | 'NON_COMPLIANT' | 'INCOMPLETE';
@@ -732,5 +709,5 @@ export interface VerificationReport {
    */
   rootCauses: readonly RootCause[];
   /** Zählwerk der Meldungen nach Nutzer-Schwere und -Zustand (Phase 9). */
-  stateCounts: ValidationStateCountsType;
+  stateCounts: ValidationStateCounts;
 }

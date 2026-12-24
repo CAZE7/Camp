@@ -43,6 +43,12 @@ describe('ExpertPanel', () => {
     // Panel should now be open, showing default tip
     expect(screen.getByText('Fachwissen')).toBeInTheDocument();
     expect(screen.getByText("So funktioniert's")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Was der Planer NICHT leistet (Modellgrenzen)'));
+    const panelText = screen.getByTestId('expert-panel-open').textContent ?? '';
+    expect(panelText).toContain('Dimensionierungs-Hilfsmittel');
+    expect(panelText).not.toContain('DOM-001');
+    expect(panelText).not.toContain('DOM-002');
   });
 
   it('lässt sich über die mobile Menüaktion öffnen, wenn das FAB ausgeblendet ist', () => {

@@ -10,14 +10,10 @@ import type { VerificationReport } from '../../../lib/verify';
 import { getSystemVoltage } from '../utils/voltage';
 // V2: Bauteilgrenzen und Strombudget kommen aus der elektrischen Ebene —
 // eine Tabelle statt verstreuter `node.type ===`-Zweige.
-import {
-  classifySystemVoltage,
-  componentCurrentLimit,
-  computeCurrentBudget,
-  deriveBatteryBanks,
-  evaluateLoadFeasibility,
-  resolveComponentConstraints,
-} from '../../../lib/electricalGraph';
+import { deriveBatteryBanks } from '../../../lib/electricalGraph/batteryBank';
+import { componentCurrentLimit, resolveComponentConstraints } from '../../../lib/electricalGraph/constraints';
+import { computeCurrentBudget, evaluateLoadFeasibility } from '../../../lib/electricalGraph/currentBudget';
+import { classifySystemVoltage } from '../../../lib/electricalGraph/powerSystem';
 // Topologieabhängige Stromberechnung (eine Rechnung pro Render, gecacht —
 // dieselbe Quelle wie Verifikations-Engine und Kanten-Labels).
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
