@@ -3,43 +3,6 @@
  */
 
 @layer components {
-  /* --- D-5: Panel-System ------------------------------------------------
-     Einheitlicher Aufbau für Sidebar/Inspector/ExpertPanel/Dashboard:
-     Panel-Kopf mindestens 44 px hoch mit 11-px-Uppercase-Label (Mono), Sektionen mit
-     Divider, Innenabstände 12/16. Buttons bleiben im Toolbar-Stil
-     (Button variant="outline": 1-px-Linie, flache Fläche). */
-  .panel {
-    background: var(--surface-panel);
-  }
-  .panel-header {
-    display: flex;
-    min-height: 2.75rem; /* 44 px; wächst bei mehrzeiligem Inhalt */
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding-inline: 1rem; /* 16 px */
-    border-bottom: 1px solid var(--rule);
-  }
-  /* Gruppen-Label (Designkonzept 2026-10, Planer-Regel 2): 12 px, Inter,
-     Versalien, 0.04em Sperrung — kein Mono. Mono ist für Tastenkürzel und
-     CSV-Vorschau reserviert. Untergrenze der Schriftgröße ist 12 px. */
-  .panel-title {
-    font-family: var(--font-sans);
-    font-size: 0.75rem; /* 12 px */
-    line-height: 1rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    font-weight: 600;
-    color: var(--text-med);
-  }
-  .panel-section {
-    padding: 0.75rem 1rem; /* 12 / 16 */
-  }
-  .panel-section + .panel-section {
-    border-top: 1px solid var(--rule);
-  }
-
   /* --- D-6: Toolbar-Details — Tooltips & Shortcut-Badges --------------- */
   /* Icon-Toolbar-Buttons: zentriertes Icon, Tooltip via ::after (CSS-only,
      ressourcenlos, im Markenstil: Panel-Fläche, 1-px-Linie, Mono). */
@@ -133,69 +96,6 @@
   }
   .tint-filter {
     --node-card-bg: color-mix(in srgb, var(--ok) 14%, var(--surface-panel));
-  }
-
-  /* --- D-4: Node-Card im CAD-Stil --------------------------------------
-     1-px-Linie, Radius 4, flache Fläche; der Status liegt als 2-px-
-     Akzentleiste an der Kartenoberkante (Selektion = Akzent, Fehler =
-     Error). Der Hintergrund ist über --node-card-bg überstimmbar
-     (Wasser-Tints). */
-  .node-card {
-    position: relative;
-    border: 1px solid var(--rule-strong);
-    border-radius: 4px;
-    background: var(--node-card-bg, var(--surface-panel));
-    color: var(--text-high);
-    transition:
-      border-color 150ms ease,
-      box-shadow 150ms ease;
-  }
-  /* Statusleiste: 2 px Akzent über der Kartenoberkante. Der Wert 1 ist
-     LOKAL (innerhalb des Stapelkontexts der Karte, kein Ebenenwert): ohne ihn
-     überdeckte der Symbolstreifen (höherer Paint-Order) die Leiste und
-     Selektion/Fehler wären nie zu sehen. Deshalb bewusst keine --z-* Variable. */
-  .node-card::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 auto 0;
-    z-index: 1;
-    height: 2px;
-    border-radius: 3px 3px 0 0;
-    background: transparent;
-    pointer-events: none;
-  }
-  /* Hover bleibt dezent (nur Rahmen an), Selektion ist eindeutig: Akzent-
-     rand + Leiste + Vor-ring. Vorher waren Hover und Auswahl identisch —
-     nicht unterscheidbar, sobald zwei Karten nebeneinander stehen. */
-  .node-card:hover {
-    border-color: var(--rule-strong);
-    box-shadow: 0 1px 4px color-mix(in srgb, var(--text-high) 14%, transparent);
-  }
-  /* Auswahl wird NICHT über Farbe gezeigt (Designkonzept 2026-10, §Oxid
-     und DC-Plus): --oxide (#a34a24) und die Plus-Leitung --wire-dc (#c62f21)
-     liegen bei 1,08:1 — ein rostfarbener Auswahlrahmen wäre von einer
-     Plus-Leitung nicht zu unterscheiden. Stattdessen: 2 px Umriss in
-     --text-high (in beiden Themen ≥ 12:1 zur Karte) plus 4 px Oxid-Halo
-     mit 25 % Deckkraft als ruhiger Zusatz. Die Leitung bleibt rot. */
-  .node-card--selected {
-    border-color: var(--text-high);
-    outline: 2px solid var(--text-high);
-    outline-offset: 0;
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--oxide) 25%, transparent);
-  }
-  .node-card--selected::before {
-    background: var(--accent-line);
-  }
-  .node-card--error {
-    border-color: var(--error);
-  }
-  .node-card--error.node-card--selected {
-    border-color: var(--error);
-    outline-color: var(--error);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--error) 25%, transparent);
-  }
-  .node-card--error::before {
-    background: var(--error);
   }
 
   /* --- Detailgrad der Bauteilkarten (UX-Reset 2026-09, RECHERCHE C1) -----
