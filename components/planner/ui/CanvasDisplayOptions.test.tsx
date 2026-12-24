@@ -40,8 +40,6 @@ describe('CanvasDisplayOptions', () => {
       media: query,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
     });
     const matchMediaSpy = vi
       .spyOn(window, 'matchMedia')
@@ -103,8 +101,6 @@ describe('CanvasDisplayOptions · Popover schließt nach Auswahl (B-22)', () => 
           media: query,
           addEventListener: vi.fn(),
           removeEventListener: vi.fn(),
-          addListener: vi.fn(),
-          removeListener: vi.fn(),
           onchange: null,
           dispatchEvent: vi.fn(),
         }) as unknown as MediaQueryList

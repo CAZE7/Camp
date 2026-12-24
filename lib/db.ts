@@ -2,6 +2,9 @@ import { Pool } from 'pg';
 
 const pool = new Pool({
   ...(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {}),
+  connectionTimeoutMillis: 5_000,
+  idleTimeoutMillis: 30_000,
+  query_timeout: 10_000,
 });
 
 // Fehler an einem IDLE-Client (Verbindungsabbruch, DB-Restart, Idle-Timeout)

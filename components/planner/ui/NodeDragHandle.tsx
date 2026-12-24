@@ -32,14 +32,14 @@ export function NodeDragHandle() {
 export function withNodeDragHandle<P extends NodeProps>(
   Component: React.ComponentType<P>
 ): React.ComponentType<P> {
-  const Wrapped = (props: P) => (
+  const Wrapped = React.memo((props: P) => (
     <div className="node-drag-shell">
       <NodeDragHandle />
       <Component {...props} />
     </div>
-  );
+  ));
   Wrapped.displayName = `withNodeDragHandle(${Component.displayName || Component.name || 'Node'})`;
-  return Wrapped;
+  return Wrapped as unknown as React.ComponentType<P>;
 }
 
 /**

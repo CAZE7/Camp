@@ -1,5 +1,6 @@
 import { Position } from '@xyflow/react';
 import {
+  nodeHandleBounds,
   nodeHeight,
   nodeOriginX,
   nodeOriginY,
@@ -150,8 +151,6 @@ export const ALTERNATIVE_ROUTE_GAP = alternativeRouteGap();
 const EPS = 1e-6;
 const QUANT = 2; // 0.5 px
 const CACHE_LIMIT = 256;
-
-import { readHandleBounds } from './orthogonalRouting';
 
 export const quantize = (n: number): number => Math.round(n * QUANT) / QUANT;
 
@@ -2731,7 +2730,7 @@ export function nodesToObstacles(nodes: RoutableNode[], excludeIds: Set<string>)
     // belegten Fläche — die Box wächst auf die Handle-Ausdehnung. Ihre
     // Koordinaten sind relativ zum unveränderten Node-Ursprung, nicht zum
     // bereits erweiterten Ursprung der bisherigen Box.
-    const bounds = readHandleBounds(node);
+    const bounds = nodeHandleBounds(node);
     const groups = bounds ? [...(bounds.source ?? []), ...(bounds.target ?? [])] : [];
     for (const hb of groups) {
       const hx = originX + hb.x;

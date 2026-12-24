@@ -81,6 +81,11 @@ describe('Planer-Seite', () => {
     // Anleitung, Funktionen und Vorlagen: der Text, den ein Crawler ohne
     // JavaScript im Roh-HTML findet (und ein Besucher beim Scrollen).
     expect(screen.getByRole('heading', { name: /Camper-Schaltplan online zeichnen/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: '12 V und 230 V im Plan: Unterlagen für den Prüfer' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/PNG mit dem Hinweis/)).toBeInTheDocument();
+    expect(screen.getByText(/Er ersetzt diese Abnahme nicht/)).toBeInTheDocument();
     expect(screen.getByText(/Kabelquerschnitt berechnen aus Spannungsabfall/)).toBeInTheDocument();
     expect(screen.getByText(/Ladebooster statt Trennrelais/)).toBeInTheDocument();
     for (const entry of PLANER_FAQ) {
