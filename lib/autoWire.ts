@@ -37,7 +37,7 @@
  */
 
 import type { Node } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
-import { getSystemVoltage, isStarterBatteryLabel } from './vde-standards';
+import { getBaseBatteryVoltage, getSystemVoltage, isStarterBatteryLabel } from './vde-standards';
 import {
   addWatts,
   currentFromPower,
@@ -74,6 +74,7 @@ import {
   buildDictionaries,
   ensureNode,
   addDcEdge,
+  addDcSeriesEdge,
   addAcEdge,
   resolveRails,
   findOrCreate,
@@ -254,7 +255,8 @@ export function performAutoWiring(
     starterBatteryNode.data = { ...starterBatteryNode.data, role: 'starter' };
   }
 
-  const bankModel = deriveBatteryBanks(currentNodes, getSystemVoltage(currentNodes, batteryNode.id));
+  const baseBatteryVoltage = getBaseBatteryVoltage(currentNodes, batteryNode.id);
+  const bankModel = deriveBatteryBanks(currentNodes, baseBatteryVoltage);
   const houseBank = primaryHouseBank(bankModel);
   const sysVoltage =
     houseBank && houseBank.declared && houseBank.batteryIds.includes(batteryNode.id)
@@ -347,27 +349,100 @@ export function performAutoWiring(
     report: conflicts,
   });
 
-  // ── Backbone: Batterie+ → Plus-Schiene, Batterie- → Shunt → Minus-Schiene ──
-  addDcEdge(
-    newEdges,
-    dcEdges,
-    edgeIdRef,
-    existingConnections,
-    batteryNode.id,
-    rails.plus.id,
-    'plus',
-    meters(0.2)
-  );
-  addDcEdge(
-    newEdges,
-    dcEdges,
-    edgeIdRef,
-    existingConnections,
-    batteryNode.id,
-    shuntNode.id,
-    'minus',
-    meters(0.2)
-  );
+  // ── Backbone: Batteriebank → Plus-Schiene & Shunt → Minus-Schiene ──
+  const voltageOf = (b: Node): Volts => quantityOr(b.data?.nominalVoltage, volts, baseBatteryVoltage);
+  // AUDIT AUTO-003: chemiegenau statt nur „Blei vs. Li" — AGM ‖ Gel wird
+  // genauso blockiert wie LiFePO4 ‖ Li-Ion (Ladeschlussspannungen/-
+  // spannungsfenster vertragen sich nicht).
+  const safeToParallel = (a: Node, b: Node): boolean =>
+    voltageOf(a) === voltageOf(b) && chemistriesParallelSafe(a, b);
+
+  const houseBankOfBattery = new Map<string, BatteryBank>();
+  for (const bank of bankModel.banks) {
+    for (const memberId of bank.batteryIds) houseBankOfBattery.set(memberId, bank);
+  }
+  const homeBank = houseBankOfBattery.get(batteryNode.id);
+
+  const seriesMembers =
+    homeBank &&
+    homeBank.declared &&
+    (homeBank.topology === 'series' || homeBank.topology === 'series-parallel') &&
+    homeBank.seriesCount >= 1 &&
+    homeBank.parallelCount >= 1 &&
+    homeBank.seriesCount * homeBank.parallelCount === homeBank.batteryIds.length
+      ? homeBank.batteryIds
+          .map((id) => nodeMap.get(id))
+          .filter((member): member is Node => !!member && member.id !== starterBatteryNode?.id)
+      : [];
+  const canWireSeriesBank =
+    homeBank !== undefined &&
+    seriesMembers.length === homeBank.batteryIds.length &&
+    seriesMembers.length > 0 &&
+    seriesMembers.every((member) => safeToParallel(seriesMembers[0]!, member));
+
+  const wiredSeriesMemberIds = new Set<string>();
+  if (canWireSeriesBank && homeBank) {
+    const seriesCount = homeBank.seriesCount;
+    const parallelCount = homeBank.parallelCount;
+    for (let p = 0; p < parallelCount; p += 1) {
+      const stringMembers = seriesMembers.slice(p * seriesCount, (p + 1) * seriesCount);
+      const negativeTerminal = stringMembers[0]!;
+      const positiveTerminal = stringMembers[stringMembers.length - 1]!;
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        negativeTerminal.id,
+        shuntNode.id,
+        'minus',
+        meters(0.2)
+      );
+      for (let s = 0; s < stringMembers.length - 1; s += 1) {
+        addDcSeriesEdge(
+          newEdges,
+          dcEdges,
+          edgeIdRef,
+          existingConnections,
+          stringMembers[s]!.id,
+          stringMembers[s + 1]!.id,
+          meters(0.2)
+        );
+      }
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        positiveTerminal.id,
+        rails.plus.id,
+        'plus',
+        meters(0.2)
+      );
+      for (const member of stringMembers) wiredSeriesMemberIds.add(member.id);
+    }
+  } else {
+    addDcEdge(
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      batteryNode.id,
+      rails.plus.id,
+      'plus',
+      meters(0.2)
+    );
+    addDcEdge(
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      batteryNode.id,
+      shuntNode.id,
+      'minus',
+      meters(0.2)
+    );
+  }
   addDcEdge(
     newEdges,
     dcEdges,
@@ -400,41 +475,9 @@ export function performAutoWiring(
   );
 
   // ── Weitere Aufbaubatterien: ERKLÄRTE Bank statt geratener Parallelschaltung ──
-  //
-  // Befund V2-AUTO-003 (das teuerste Raten im alten Stand): Zwei Batterien
-  // gleicher Spannung und Chemie wurden automatisch parallel auf dieselben
-  // Schienen gelegt. Diese Annahme entscheidet über Systemspannung,
-  // Bankkapazität, Kurzschlussstrom und JEDE Sicherung im Plan — und sie kann
-  // schlicht falsch sein: Zwei 12-V-Akkus können genauso gut eine
-  // 24-V-Reihenschaltung oder zwei getrennte Bänke (Aufbau/Reserve) sein.
-  // AutoWire rät das nicht mehr. Es verdrahtet, was ERKLÄRT ist
-  // (`bankId` + `bankTopology`, s. lib/electricalGraph/batteryBank.ts), und
-  // stellt sonst eine Frage.
-  //
-  // Weiterhin gilt die fachliche Sperre aus AUDIT AUTO-003: Unterschiedliche
-  // Chemien oder Nennspannungen werden AUCH DANN NICHT parallel gelegt, wenn
-  // jemand sie in dieselbe Bank schreibt — eine Erklärung macht eine
-  // unzulässige Verschaltung nicht zulässig.
-  //
-  // Issue 2 (fehlender nominalVoltage) bleibt beantwortet: Fehlende Werte
-  // werden auf die aufgelöste Systemspannung normiert und jeder Kandidat
-  // gegen JEDE bereits akzeptierte Batterie geprüft.
-  const voltageOf = (b: Node): Volts => quantityOr(b.data?.nominalVoltage, volts, sysVoltage);
-  // AUDIT AUTO-003: chemiegenau statt nur „Blei vs. Li" — AGM ‖ Gel wird
-  // genauso blockiert wie LiFePO4 ‖ Li-Ion (Ladeschlussspannungen/-
-  // spannungsfenster vertragen sich nicht).
-  const safeToParallel = (a: Node, b: Node): boolean =>
-    voltageOf(a) === voltageOf(b) && chemistriesParallelSafe(a, b);
-
-  const houseBankOfBattery = new Map<string, BatteryBank>();
-  for (const bank of bankModel.banks) {
-    for (const memberId of bank.batteryIds) houseBankOfBattery.set(memberId, bank);
-  }
-  const homeBank = houseBankOfBattery.get(batteryNode.id);
-
   const acceptedParallel: Node[] = [batteryNode];
   for (const extra of orderedBatteries) {
-    if (extra.id === batteryNode.id) continue;
+    if (extra.id === batteryNode.id || wiredSeriesMemberIds.has(extra.id)) continue;
     if (starterBatteryNode && extra.id === starterBatteryNode.id) continue;
     if (!acceptedParallel.every((a) => safeToParallel(a, extra))) continue;
 
@@ -450,13 +493,10 @@ export function performAutoWiring(
         kind: 'ambiguous-battery-topology',
         severity: 'warning',
         ruleId: 'AUTO-BANK-001',
-        // AUD-001: Der Text nannte Rohfelder („bankId", „bankTopology"), die
-        // es in der Oberfläche nicht gab — eine Aufforderung ins Leere.
-        // Er nennt jetzt den tatsächlichen Weg in der UI.
         message:
           sameDeclaredBank && bank
-            ? `Batterie „${safeText(extra.data?.label) || extra.id}" gehört zur Bank „${bank.id}", deren Verschaltung „${bank.topology}" dieser Planer nicht verdrahtet. Erfasse ein 24-V-/48-V-System als eine Batterie mit der Nennspannung des Gesamtsystems.`
-            : `Verschaltung von „${safeText(extra.data?.label) || extra.id}" ist nicht erklärt — AutoWire nimmt NICHT an, dass sie parallel zur Aufbaubatterie liegt. Wähle an der Batterie im Inspektor unter „Batteriebank" die Verschaltung „Parallel" und gib beiden Akkus denselben Bank-Namen.`,
+            ? `Batterie „${safeText(extra.data?.label) || extra.id}" gehört zur Bank „${bank.id}", deren Deklaration unvollständig oder widersprüchlich ist. Prüfe im Inspektor unter „Batteriebank" Verschaltung sowie Reihen-/Parallelzahl.`
+            : `Verschaltung von „${safeText(extra.data?.label) || extra.id}" ist nicht erklärt — AutoWire nimmt NICHT an, dass sie parallel zur Aufbaubatterie liegt. Wähle an der Batterie im Inspektor unter „Batteriebank" die Verschaltung (Parallel, Reihe oder Reihe-Parallel) und gib den Akkus denselben Bank-Namen.`,
         edgeIds: [],
         nodeIds: [extra.id, batteryNode.id],
       });

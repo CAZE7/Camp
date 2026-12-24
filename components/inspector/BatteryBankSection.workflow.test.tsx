@@ -157,25 +157,46 @@ describe('Batteriebank — Bedienkette über alle Fälle', () => {
     expect(model.bankOfBattery.get('bat1')).not.toBe(model.bankOfBattery.get('bat2'));
   });
 
-  it('Fall 6: importierte Serienbank wird NICHT als gültige Wahl angeboten', () => {
-    const nodes = [
-      battery('s1', { bankId: '24V', bankTopology: 'series', bankSeries: 2 }),
-      battery('s2', { bankId: '24V', bankTopology: 'series', bankSeries: 2 }),
+  it('Fall 6: Reihen- und Reihe-Parallel-Bank (2S & 2S2P) — UI, Modell und AutoWire stimmen überein', () => {
+    let nodes = [
+      battery('s1', { nominalVoltage: 12 }),
+      battery('s2', { nominalVoltage: 12 }),
+      battery('s3', { nominalVoltage: 12 }),
+      battery('s4', { nominalVoltage: 12 }),
     ];
-    renderSection(nodes, 's1', onUpdate);
 
-    // Die Sektion zeigt den nicht unterstützten Zustand …
-    expect(screen.getByTestId('battery-bank-series-unsupported')).toBeTruthy();
+    for (const id of ['s1', 's2', 's3', 's4']) {
+      onUpdate.mockClear();
+      const view = renderSection(nodes, id, onUpdate);
+      fireEvent.change(screen.getByLabelText('Verschaltung'), { target: { value: 'series-parallel' } });
+      const [patchId, patch] = onUpdate.mock.calls[0]!;
+      nodes = applyPatch(nodes, patchId, patch);
+      view.unmount();
+    }
 
-    // … und bietet gar kein Auswahlfeld an, sondern einen Rückbau. So kann
-    // die UI eine Serienbank nicht als gültige Wahl bestätigen.
-    expect(screen.queryByLabelText('Verschaltung')).toBeNull();
-    const reset = screen.getByRole('button', { name: /Deklaration zurücksetzen/i });
-    fireEvent.click(reset);
-    const [id, patch] = onUpdate.mock.calls[0]!;
-    expect(id).toBe('s1');
-    expect(patch.bankTopology).toBeUndefined();
-    expect(patch.bankId).toBeUndefined();
-    expect(patch.bankSeries).toBeUndefined();
+    const model = deriveBatteryBanks(nodes);
+    expect(model.questions).toHaveLength(0);
+    const bank = model.banks.find((entry) => entry.batteryIds.length === 4);
+    expect(bank).toBeDefined();
+    expect(bank!.topology).toBe('series-parallel');
+    expect(bank!.nominalVoltage).toBe(24);
+    expect(bank!.capacityAh).toBe(200);
+    expect(getSystemVoltage(nodes)).toBe(24);
+
+    const view = renderSection(nodes, 's1', onUpdate);
+    expect(screen.queryByTestId('battery-bank-series-unsupported')).toBeNull();
+    expect(screen.getByTestId('battery-bank-summary').textContent).toContain('24 V');
+    expect(screen.getByTestId('battery-bank-summary').textContent).toContain('200 Ah');
+    view.unmount();
+
+    const result = performAutoWiring(nodes, []);
+    const bankConflict = result?.report.conflicts.find((conflict) =>
+      String(conflict.ruleId ?? '').includes('AUTO-BANK-001')
+    );
+    expect(bankConflict).toBeUndefined();
+    const seriesLinks = result!.edges.filter(
+      (edge) => edge.sourceHandle === 'plus' && edge.targetHandle === 'minus'
+    );
+    expect(seriesLinks).toHaveLength(2);
   });
 });

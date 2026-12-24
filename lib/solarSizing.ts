@@ -41,7 +41,7 @@ export type SolarSizingInput = {
   dailyEnergyWh: number;
   /** Spezifischer Ertrag in kWh je kWp und Tag. */
   yieldKwhPerKwpDay?: number;
-  /** Systemspannung in Volt (12 oder 24). */
+  /** Systemspannung in Volt (12, 24 oder 48). */
   systemVoltageV: number;
   /** Modulleistung eines Panels in Watt peak. */
   panelWatts?: number;
@@ -69,6 +69,10 @@ export type SolarSizingResult = {
   panelCount: number;
   /** Modulleistung je Panel, mit der gerechnet wurde (Wp). */
   panelWatts: number;
+  /** Systemspannung, mit der gerechnet wurde (V). */
+  systemVoltageV: number;
+  /** Skalierte MPP-Bezugsspannung für die gewählte Systemspannung (V). */
+  effectiveMppVoltageV: number;
   /** Rechnerisch erwarteter Ladestrom bei MPP-Spannung (A). */
   expectedChargeCurrentA: number;
   /**
@@ -121,10 +125,12 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
   const panelCount = Math.max(1, Math.ceil(requiredPeakWatts / panelWatts));
   const recommendedPeakWatts = panelCount * panelWatts;
 
-  // Ladestrom: Leistung / MPP-Spannung. Die MPP-Spannung ist modellweit die
-  // eines 12-V-Moduls (`VDE_SOLAR_VMP_VOLTAGE`); für 24-V-Bänke ergibt erst der
-  // Laderegler den doppelten Batteriestrom — deshalb die Systemspannungs-Relation.
-  const expectedChargeCurrentA = recommendedPeakWatts / VDE_SOLAR_VMP_VOLTAGE;
+  // Ladestrom: Leistung / skalierte MPP-Spannung. Bei 12 V gilt die
+  // Modell-MPP-Spannung (18 V); bei 24 V bzw. 48 V verdoppelt bzw.
+  // vervierfacht sich die String-MPP-Spannung (36 V / 72 V) und der Strom
+  // sinkt entsprechend.
+  const effectiveMppVoltageV = VDE_SOLAR_VMP_VOLTAGE * (systemVoltageV / 12);
+  const expectedChargeCurrentA = recommendedPeakWatts / effectiveMppVoltageV;
 
   const expectedYieldWh = (recommendedPeakWatts / KWP_REFERENCE_WATTS) * yieldWhPerKwpDay;
 
@@ -136,6 +142,8 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
     recommendedPeakWatts,
     panelCount,
     panelWatts,
+    systemVoltageV,
+    effectiveMppVoltageV,
     expectedChargeCurrentA,
     // Deckung gegen den Design-Bedarf (inkl. 1,15 Ladezeit-Aufschlag), damit
     // die Anzeige nicht mehr Deckung suggeriert, als die Empfehlung liefert.

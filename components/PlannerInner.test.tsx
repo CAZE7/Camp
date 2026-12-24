@@ -22,8 +22,24 @@ vi.mock('./planner/FlowCanvas', () => ({
 vi.mock('./planner/ExpertPanel', () => ({
   ExpertPanel: () => <div data-testid="expert-panel">ExpertPanel</div>,
 }));
+const onboardingMock = vi.hoisted(() => ({
+  hasOnboarded: true,
+}));
 vi.mock('./planner/OnboardingWizard', () => ({
-  OnboardingWizard: () => <div data-testid="onboarding" />,
+  OnboardingWizard: ({
+    onComplete,
+  }: {
+    onComplete?: (outcome: 'custom' | 'template' | 'dismiss' | 'empty') => void;
+  }) => (
+    <div data-testid="onboarding">
+      <button type="button" onClick={() => onComplete?.('custom')}>
+        onboarding-complete-custom
+      </button>
+      <button type="button" onClick={() => onComplete?.('dismiss')}>
+        onboarding-complete-dismiss
+      </button>
+    </div>
+  ),
 }));
 
 /**
@@ -147,7 +163,7 @@ vi.mock('../store/usePlannerStore', () => ({
 
 vi.mock('../lib/store', () => ({
   useAppStore: vi.fn((selector: (state: { hasOnboarded: boolean }) => unknown) =>
-    selector({ hasOnboarded: true })
+    selector({ hasOnboarded: onboardingMock.hasOnboarded })
   ),
 }));
 
@@ -171,6 +187,7 @@ describe('PlannerInner — responsives Layout', () => {
     plannerState.templateStructurePending = false;
     plannerState.isLayoutPending = false;
     viewportMock.phone = false;
+    onboardingMock.hasOnboarded = true;
     // Die Shell fragt `matchMedia(PHONE_CHROME_QUERY)`; der globale Stub in
     // `vitest.setup.ts` antwortet immer `false`. Hier wird die eine Abfrage
     // steuerbar, alle anderen bleiben beim Stub.
@@ -595,5 +612,46 @@ describe('PlannerInner — Speicherwache und Hilfsspeicher (Review-Fund2)', () =
     await waitFor(() => expect(fakes.cachesKeys).toHaveBeenCalled());
     expect(fakes.databases).toHaveBeenCalled();
     expect(fakes.getRegistrations).toHaveBeenCalled();
+  });
+});
+
+describe('PlannerInner — Handy-Ansicht nach Onboarding', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewportMock.phone = true;
+    onboardingMock.hasOnboarded = false;
+    window.matchMedia = ((query: string) => ({
+      matches: viewportMock.phone && query.includes('max-width: 767px'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+  });
+
+  afterEach(() => {
+    onboardingMock.hasOnboarded = true;
+  });
+
+  it('wechselt auf dem Handy nach Erstellen eines Schaltplans direkt auf den Schaltplan', () => {
+    render(<PlannerInner />);
+    expect(screen.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'bauteile');
+
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding-complete-custom' }));
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-active', 'schaltplan');
+    expect(screen.queryByTestId('planner-phone-view')).not.toBeInTheDocument();
+    expect(screen.getByTestId('phone-canvas-tools')).toBeInTheDocument();
+  });
+
+  it('belässt die Handy-Startansicht auf Bauteile, wenn das Onboarding nur geschlossen wird', () => {
+    render(<PlannerInner />);
+    expect(screen.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'bauteile');
+
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding-complete-dismiss' }));
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-active', 'bauteile');
+    expect(screen.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'bauteile');
   });
 });

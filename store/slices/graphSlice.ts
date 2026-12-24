@@ -108,6 +108,7 @@ export type GraphSlice = Pick<
   | 'templateStructurePending'
   | 'onLayout'
   | 'applyTemplate'
+  | 'applyCustomPlan'
   | 'onDrop'
   | 'onCustomDrop'
   | 'addNode'
@@ -1385,6 +1386,35 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // ist. Der Canvas startet den Lauf; ohne ihn bleibt die Rohposition aus
     // `templates.ts` stehen und der nächste Klick auf „Automatisch verbinden“
     // würde den Plan trotzdem verschieben.
+    return true;
+  },
+  applyCustomPlan: (nodes): boolean => {
+    if (nodes.length === 0) return false;
+    const current = get();
+    const planNodes = nodesWithUniqueDesignators(nodes);
+    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, []);
+    if (lockedMutations.length > 0) {
+      for (const mutation of lockedMutations) {
+        reportLockedMutation(current, mutation.edge, 'replace-plan', mutation.nodeId);
+      }
+      return false;
+    }
+
+    const wired = performAutoWiring(planNodes, []);
+    ++layoutV2Seq;
+    set((state) =>
+      withHistory(state, {
+        isLayoutPending: false,
+        nodes: wired ? wired.nodes : planNodes,
+        edges: wired ? wired.edges : [],
+        electricalRevision: state.electricalRevision + 1,
+        ...(wired ? { autoWireReport: wired.report } : {}),
+        selectedNodes: [],
+        selectedEdges: [],
+        autoStructurePending: false,
+        templateStructurePending: wired !== null,
+      })
+    );
     return true;
   },
   onDrop: (event, screenToFlowPosition) => {

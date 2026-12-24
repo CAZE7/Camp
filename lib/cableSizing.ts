@@ -26,7 +26,6 @@ import {
   MAX_MODELED_AMPACITY_A,
   VDE_AMPACITY,
   VDE_SIZES,
-  calculateCrossSection,
   calculateMaxFuse,
   designAmpacity,
   selectFuseSize,
@@ -35,13 +34,24 @@ import {
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
 import { amps, crossSectionForVoltageDrop, dropPercent, meters, mm2, volts, voltageDrop } from './units';
 
-/** Nennspannung des 12-V-Bordnetzes, auf das der Rechner dimensioniert. */
+/** Nennspannung des 12-V-Bordnetzes (Standard für bestehende Aufrufer und Tabellen). */
 export const DC_NOMINAL_VOLTAGE_V = 12;
 
+/** Unterstützte DC-Systemspannungen für die öffentlichen Rechner. */
+export const SYSTEM_VOLTAGES = [12, 24, 48] as const;
+
 /**
- * Zulässiger Spannungsfall der Dimensionierung in Volt. Abgeleitet aus der
- * Planungsgrenze `VOLTAGE_DROP_PCT_PLAN_LIMIT` (3 %) und der Nennspannung —
- * dieselbe Grenze, mit der `calculateCrossSection` rechnet (0,36 V bei 12 V).
+ * Zulässiger Spannungsfall der Dimensionierung in Volt bei gegebener
+ * Systemspannung — abgeleitet aus `VOLTAGE_DROP_PCT_PLAN_LIMIT` (3 %):
+ * 0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V.
+ */
+export function allowedVoltageDropFor(systemVoltageV: number = DC_NOMINAL_VOLTAGE_V): number {
+  requirePositive(systemVoltageV, 'Systemspannung');
+  return (systemVoltageV * VOLTAGE_DROP_PCT_PLAN_LIMIT) / 100;
+}
+
+/**
+ * Zulässiger Spannungsfall der Dimensionierung in Volt bei 12 V (0,36 V).
  */
 export const DC_ALLOWED_VOLTAGE_DROP_V = (DC_NOMINAL_VOLTAGE_V * VOLTAGE_DROP_PCT_PLAN_LIMIT) / 100;
 
@@ -71,6 +81,10 @@ export type CableSizing = {
   voltageDropV: number;
   /** Spannungsfall der empfohlenen Leitung in Prozent der Nennspannung. */
   voltageDropPercent: number;
+  /** Systemspannung, auf die dimensioniert wurde (V). */
+  systemVoltageV: number;
+  /** Zulässiger Spannungsfall der 3-%-Planungsgrenze in Volt. */
+  allowedVoltageDropV: number;
   /** Nächstgrößere Sicherung, die Strom und Kabelgrenze erfüllt (A); null außerhalb der Normreihe. */
   fuseA: number | null;
   /** Größte Sicherung, die der empfohlene Querschnitt zulässt (A); null außerhalb der Normreihe. */
@@ -119,13 +133,20 @@ function requirePositive(value: number, name: string): void {
  * @throws RangeError wenn Strom oder Länge keine gültigen Größen sind
  *   (NaN, unendlich oder negativ — `lib/units.ts` prüft die Einheiten).
  */
-export function sizeCable(currentA: number, lengthM: number): CableSizing {
+export function sizeCable(
+  currentA: number,
+  lengthM: number,
+  systemVoltageV: number = DC_NOMINAL_VOLTAGE_V
+): CableSizing {
   requirePositive(currentA, 'Strom');
   requirePositive(lengthM, 'Länge');
+  requirePositive(systemVoltageV, 'Systemspannung');
 
   const current = amps(currentA);
   const length = meters(lengthM);
-  const allowedDrop = volts(DC_ALLOWED_VOLTAGE_DROP_V);
+  const systemVoltage = volts(systemVoltageV);
+  const allowedDropV = allowedVoltageDropFor(systemVoltageV);
+  const allowedDrop = volts(allowedDropV);
 
   // Querschnitt, den der Spannungsfall fordert: A = I · 2L / (κ · ΔU).
   const dropArea = crossSectionForVoltageDrop(current, length, allowedDrop, COPPER_CONDUCTIVITY_MS_PER_MM2);
@@ -151,14 +172,17 @@ export function sizeCable(currentA: number, lengthM: number): CableSizing {
         ? 'ampacity'
         : 'standardMinimum';
 
-  const crossSectionMm2 = calculateCrossSection(current, length);
+  const crossSectionMm2 =
+    VDE_SIZES.find((size) => size >= requiredCrossSectionMm2) ?? MAX_STANDARD_CROSS_SECTION_MM2;
   const drop = voltageDrop(current, length, mm2(crossSectionMm2), COPPER_CONDUCTIVITY_MS_PER_MM2);
 
   return {
     crossSectionMm2,
     requiredCrossSectionMm2,
     voltageDropV: drop,
-    voltageDropPercent: dropPercent(drop, volts(DC_NOMINAL_VOLTAGE_V)),
+    voltageDropPercent: dropPercent(drop, systemVoltage),
+    systemVoltageV,
+    allowedVoltageDropV: allowedDropV,
     fuseA: exceedsStandardRange ? null : selectFuseSize(current, crossSectionMm2),
     maxFuseA: exceedsStandardRange ? null : calculateMaxFuse(crossSectionMm2),
     criterion,
@@ -179,6 +203,10 @@ export type VoltageDropResult = {
   dropV: number;
   /** Spannungsfall in Prozent der Systemspannung. */
   dropPercent: number;
+  /** Systemspannung, gegen die bewertet wurde (V). */
+  systemVoltageV: number;
+  /** Zulässiger Spannungsfall der 3-%-Planungsgrenze in Volt. */
+  allowedDropV: number;
   /** Einordnung gegen 1 / 3 / 4 % des Modells (`lib/electrical.ts`). */
   verdict: VoltageDropVerdict;
   /**
@@ -242,11 +270,13 @@ export function voltageDropFor(
           ? 'verstoss'
           : 'kritisch';
 
-  const sizing = sizeCable(currentA, lengthM);
+  const sizing = sizeCable(currentA, lengthM, systemVoltageV);
   return {
     crossSectionMm2,
     dropV: drop,
     dropPercent: percent,
+    systemVoltageV,
+    allowedDropV: sizing.allowedVoltageDropV,
     verdict,
     recommendedCrossSectionMm2: sizing.exceedsStandardRange ? null : sizing.crossSectionMm2,
     exceedsPlanLimit: percent > VOLTAGE_DROP_PCT_PLAN_LIMIT,

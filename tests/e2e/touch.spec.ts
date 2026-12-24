@@ -10,24 +10,80 @@ import {
 } from './helpers';
 
 /**
+ * Wartet, bis React Flows `fitView`-Zoom/Pan-Animation abgeschlossen ist und
+ * sich die Bildschirmbox des Anschlusses über zwei Animationsframes nicht mehr
+ * verändert. Ohne diese Stabilisierung kann `boundingBox()` noch die alte
+ * Zoomstufe messen, sodass `handle.tap({ position })` nach Ende der Animation
+ * neben dem Anschluss auf `.react-flow__pane` landet.
+ */
+async function waitForStableHandle(handle: Locator): Promise<void> {
+  await handle.evaluate(
+    (el) =>
+      new Promise<void>((resolve) => {
+        let prev = el.getBoundingClientRect();
+        let stableFrames = 0;
+        const check = () => {
+          const next = el.getBoundingClientRect();
+          const moved =
+            Math.abs(next.x - prev.x) > 0.5 ||
+            Math.abs(next.y - prev.y) > 0.5 ||
+            Math.abs(next.width - prev.width) > 0.5 ||
+            Math.abs(next.height - prev.height) > 0.5;
+          prev = next;
+          stableFrames = moved ? 0 : stableFrames + 1;
+          if (stableFrames >= 2) {
+            resolve();
+            return;
+          }
+          requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      })
+  );
+}
+
+/**
  * React Flow platziert das 60-px-Touchziel außerhalb der Karte, damit es nicht
- * von ihr verdeckt wird. Am Viewportrand liegt der Mittelpunkt dieses Ziels
- * manchmal außerhalb des Bildschirms; reale Finger treffen den sichtbaren
- * Teil. Der Helper tippt deshalb in die sichtbare Schnittmenge statt Playwrights
- * Standard-Mittelpunkt zu verwenden, der die Zeichenfläche erst wegschwenkt.
+ * von ihr verdeckt wird; die eigentliche Trefferfläche (`::before`) ist 44×44
+ * Bildschirm-px groß und sitzt an der Kartenkante. Am Viewportrand liegt der
+ * Mittelpunkt dieses Ziels manchmal außerhalb des Bildschirms; reale Finger
+ * treffen den sichtbaren Teil. Der Helper wartet auf eine stabile Box und tippt
+ * dann in die sichtbare Schnittmenge der Trefferfläche innerhalb der
+ * Zeichenfläche.
  *
  * Nach `addComponent` läuft `requestAutoFit()` asynchron und verkleinert den
- * Zoom (z. B. Handle 110×110 px → 53×53 px). Eine einmal vorab berechnete
- * `position` läge dann außerhalb des verkleinerten Handles, wodurch
- * `locator.tap` bis zum 60-s-Test-Timeout wartet. `toPass()` berechnet die
- * sichtbare Schnittmenge innerhalb der Zeichenfläche neu, falls der erste
- * Versuch während des Einpassens ins Leere läuft.
+ * Zoom (z. B. Handle 110×110 px → 53×53 px). `toPass()` berechnet die
+ * sichtbare Schnittmenge neu, falls der erste Versuch während des Einpassens
+ * ins Leere läuft.
  */
 async function tapVisibleHandle(page: Page, handle: Locator) {
   await expect(async () => {
+    await waitForStableHandle(handle);
     const box = await handle.boundingBox();
     expect(box).not.toBeNull();
     const bounds = box!;
+    const handlePos = await handle.getAttribute('data-handlepos');
+    const hitSize = 44;
+
+    let hitLeft = bounds.x + Math.max(0, (bounds.width - hitSize) / 2);
+    let hitRight = bounds.x + Math.min(bounds.width, (bounds.width + hitSize) / 2);
+    let hitTop = bounds.y + Math.max(0, (bounds.height - hitSize) / 2);
+    let hitBottom = bounds.y + Math.min(bounds.height, (bounds.height + hitSize) / 2);
+
+    if (handlePos === 'right') {
+      hitLeft = bounds.x;
+      hitRight = bounds.x + Math.min(bounds.width, hitSize);
+    } else if (handlePos === 'left') {
+      hitLeft = bounds.x + Math.max(0, bounds.width - hitSize);
+      hitRight = bounds.x + bounds.width;
+    } else if (handlePos === 'bottom') {
+      hitTop = bounds.y;
+      hitBottom = bounds.y + Math.min(bounds.height, hitSize);
+    } else if (handlePos === 'top') {
+      hitTop = bounds.y + Math.max(0, bounds.height - hitSize);
+      hitBottom = bounds.y + bounds.height;
+    }
+
     const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
     const canvas = await page.getByTestId('planner-canvas-column').boundingBox();
     const clipLeft = Math.max(0, canvas?.x ?? 0);
@@ -35,10 +91,10 @@ async function tapVisibleHandle(page: Page, handle: Locator) {
     const clipTop = Math.max(0, canvas?.y ?? 0);
     const clipBottom = Math.min(viewport.height, canvas ? canvas.y + canvas.height : viewport.height);
 
-    const left = Math.max(clipLeft, bounds.x);
-    const right = Math.min(clipRight, bounds.x + bounds.width);
-    const top = Math.max(clipTop, bounds.y);
-    const bottom = Math.min(clipBottom, bounds.y + bounds.height);
+    const left = Math.max(clipLeft, hitLeft);
+    const right = Math.min(clipRight, hitRight);
+    const top = Math.max(clipTop, hitTop);
+    const bottom = Math.min(clipBottom, hitBottom);
 
     expect(right).toBeGreaterThan(left);
     expect(bottom).toBeGreaterThan(top);
@@ -47,9 +103,9 @@ async function tapVisibleHandle(page: Page, handle: Locator) {
         x: (left + right) / 2 - bounds.x,
         y: (top + bottom) / 2 - bounds.y,
       },
-      timeout: 2_000,
+      timeout: 5_000,
     });
-  }).toPass({ timeout: 15_000 });
+  }).toPass({ timeout: 20_000 });
 }
 
 /**

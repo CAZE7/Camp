@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { useAppStore } from '../../../lib/store';
 import { SaveIndicator } from './SaveIndicator';
 import {
@@ -728,6 +729,12 @@ function PhoneMoreView({
 
         <section aria-label="Plan">
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Plan</p>
+          {row(
+            'Projekte',
+            'Gespeicherte Pläne wechseln, duplizieren oder neu anlegen',
+            () => useProjectLibraryStore.getState().openModal(),
+            'action-projects'
+          )}
           {row(
             'Neuen leeren Plan starten',
             'Fragt vor dem Ersetzen',

@@ -199,4 +199,86 @@ describe('V1 — Verbindungsregeln sind deny-by-default', () => {
     expect(check(conn('sol1', 'bat', 'plus', 'plus'))).toBe(false);
     expect(check(conn('sol1', 'shore', 'plus', 'plus'))).toBe(false); // Solar ↔ AC
   });
+
+  it('erlaubt Batterie plus↔minus nur innerhalb derselben erklärten series-/series-parallel-Bank', () => {
+    const seriesNodes = new Map<string, ConnectionNode>(
+      [
+        node('s1', 'battery', {
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          bankId: '24V',
+          bankTopology: 'series',
+        }),
+        node('s2', 'battery', {
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          bankId: '24V',
+          bankTopology: 'series',
+        }),
+        node('sp1', 'battery', {
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          bankId: '2S2P',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        }),
+        node('sp2', 'battery', {
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          bankId: '2S2P',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        }),
+        node('mixChem', 'battery', {
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          bankId: '24V',
+          bankTopology: 'series',
+        }),
+        node('mixVolt', 'battery', {
+          chemistry: 'LiFePO4',
+          nominalVoltage: 24,
+          bankId: '24V',
+          bankTopology: 'series',
+        }),
+        node('otherBank', 'battery', {
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          bankId: 'other',
+          bankTopology: 'series',
+        }),
+        node('par1', 'battery', {
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          bankId: 'par',
+          bankTopology: 'parallel',
+        }),
+        node('par2', 'battery', {
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          bankId: 'par',
+          bankTopology: 'parallel',
+        }),
+      ].map((n) => [n.id, n])
+    );
+    const checkSeries = (source: string, target: string, sH = 'plus', tH = 'minus') =>
+      isConnectionAllowed({
+        connection: conn(source, target, sH, tH),
+        getNode: (id) => seriesNodes.get(id),
+        viewMode: 'electric',
+        activeEdges: [],
+      });
+
+    expect(checkSeries('s1', 's2', 'plus', 'minus')).toBe(true);
+    expect(checkSeries('s1', 's2', 'minus', 'plus')).toBe(true);
+    expect(checkSeries('sp1', 'sp2', 'plus', 'minus')).toBe(true);
+
+    // Schutzregeln bleiben intakt:
+    expect(checkSeries('s1', 'mixChem', 'plus', 'minus')).toBe(false);
+    expect(checkSeries('s1', 'mixVolt', 'plus', 'minus')).toBe(false);
+    expect(checkSeries('s1', 'otherBank', 'plus', 'minus')).toBe(false);
+    expect(checkSeries('par1', 'par2', 'plus', 'minus')).toBe(false);
+  });
 });
