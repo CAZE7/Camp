@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ExpertPanel } from './ExpertPanel';
@@ -27,7 +26,7 @@ describe('ExpertPanel', () => {
     render(<ExpertPanel />);
 
     // The panel should be closed initially and show the FAB
-    const toggleBtn = screen.getByRole('button', { name: /hilfe und fachwissen öffnen/i });
+    const toggleBtn = screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i });
     expect(toggleBtn).toBeInTheDocument();
   });
 
@@ -37,7 +36,7 @@ describe('ExpertPanel', () => {
     );
     render(<ExpertPanel />);
 
-    const toggleBtn = screen.getByRole('button', { name: /hilfe und fachwissen öffnen/i });
+    const toggleBtn = screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i });
     fireEvent.click(toggleBtn);
 
     // Panel should now be open, showing default tip
@@ -81,7 +80,7 @@ describe('ExpertPanel', () => {
     expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
     expect(screen.queryByText('Automatische Verbindung abgeschlossen')).not.toBeInTheDocument();
     // Der Schalter bleibt der einzige Weg hinein.
-    expect(screen.getByRole('button', { name: /hilfe und fachwissen öffnen/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i })).toBeInTheDocument();
   });
 
   it('hält die Auto-Wire-Zusammenfassung an den Plan gebunden, auf dem sie entstand', () => {
@@ -124,7 +123,7 @@ describe('ExpertPanel', () => {
     render(<ExpertPanel />);
 
     // Open the panel
-    const toggleBtn = screen.getByRole('button', { name: /hilfe und fachwissen öffnen/i });
+    const toggleBtn = screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i });
     fireEvent.click(toggleBtn);
 
     // Should show battery knowledge
@@ -143,7 +142,7 @@ describe('ExpertPanel', () => {
     render(<ExpertPanel />);
 
     // Open the panel
-    const toggleBtn = screen.getByRole('button', { name: /hilfe und fachwissen öffnen/i });
+    const toggleBtn = screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i });
     fireEvent.click(toggleBtn);
 
     expect(screen.getByText(/Aktuelle Empfehlung/)).toBeInTheDocument();
@@ -164,7 +163,7 @@ describe('ExpertPanel', () => {
 
     render(<ExpertPanel />);
 
-    const toggleBtn = screen.getByRole('button', { name: /hilfe und fachwissen öffnen/i });
+    const toggleBtn = screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i });
     fireEvent.click(toggleBtn);
 
     // I = 200 / 18 = 11.11A
@@ -181,7 +180,7 @@ describe('ExpertPanel', () => {
 
     render(<ExpertPanel />);
 
-    const toggleBtn = screen.getByRole('button', { name: /hilfe und fachwissen öffnen/i });
+    const toggleBtn = screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i });
     fireEvent.click(toggleBtn);
 
     // The first tip should be expanded by default (index 0)
@@ -207,7 +206,7 @@ describe('ExpertPanel', () => {
       withSelector(defaultPlannerStoreState) as typeof usePlannerStore
     );
     render(<ExpertPanel />);
-    fireEvent.click(screen.getByRole('button', { name: /hilfe und fachwissen öffnen/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i }));
 
     const close = screen.getByTestId('expert-panel-close');
     expect(close).toBeVisible();
@@ -241,7 +240,7 @@ describe('ExpertPanel', () => {
     expect(closed.className).toContain('bottom-20');
     expect(closed.className).toContain('md:bottom-16');
 
-    fireEvent.click(screen.getByRole('button', { name: /hilfe und fachwissen öffnen/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i }));
     rerender(<ExpertPanel />);
     expect(screen.getByTestId('expert-panel-open')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('expert-panel-close'));
