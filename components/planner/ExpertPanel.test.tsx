@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ExpertPanel } from './ExpertPanel';
 import { usePlannerStore } from '../../store/usePlannerStore';
@@ -245,5 +245,38 @@ describe('ExpertPanel', () => {
     expect(screen.getByTestId('expert-panel-open')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('expert-panel-close'));
     expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
+  });
+
+  it('exposes modal dialog semantics, traps Tab focus, and restores focus to the FAB on Escape', async () => {
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector(defaultPlannerStoreState) as typeof usePlannerStore
+    );
+    render(<ExpertPanel />);
+
+    const fab = screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i });
+    expect(fab).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(fab).toHaveAttribute('aria-expanded', 'false');
+    const controlsId = fab.getAttribute('aria-controls');
+    expect(controlsId).toBeTruthy();
+
+    fab.focus();
+    fireEvent.click(fab);
+
+    const dialog = screen.getByRole('dialog', { name: 'Fachwissen' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAttribute('id', controlsId);
+
+    await waitFor(() => {
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    });
+
+    dialog.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(dialog);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Fachwissen' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i })).toHaveFocus();
   });
 });

@@ -161,6 +161,26 @@ describe('OnboardingWizard — Konfigurator & Schaltplan-Synthese', () => {
     ).toHaveLength(1);
   });
 
+  it('bewegt den Fokus beim Ansichts-Wechsel auf die neue Überschrift statt auf BODY', () => {
+    render(<OnboardingWizard />);
+
+    const toTemplates = screen.getByRole('button', { name: 'Feste Vorlagen ansehen' });
+    toTemplates.focus();
+    fireEvent.click(toTemplates);
+
+    const templatesHeading = screen.getByRole('heading', { level: 3, name: 'Feste Vorlagen' });
+    expect(templatesHeading).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+
+    const backToConfig = screen.getByRole('button', { name: 'Zurück zur Konfiguration' });
+    backToConfig.focus();
+    fireEvent.click(backToConfig);
+
+    const configHeading = screen.getByRole('heading', { level: 3, name: '1. Stromquellen & Geräte' });
+    expect(configHeading).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it('respektiert fixierte Leitungen beim Erstellen eines individuellen Plans', () => {
     usePlannerStore.setState({
       nodes: [

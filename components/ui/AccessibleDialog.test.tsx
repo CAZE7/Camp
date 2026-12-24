@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { useRef, useState } from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessibleDialog } from './AccessibleDialog';
 
@@ -33,5 +34,157 @@ describe('AccessibleDialog', () => {
     last.focus();
     fireEvent.keyDown(document, { key: 'Tab' });
     expect(first).toHaveFocus();
+  });
+
+  it('wraps Shift+Tab from the dialog container to the last focusable element', () => {
+    renderDialog();
+    const dialog = screen.getByRole('dialog', { name: 'Testdialog' });
+    const last = screen.getByRole('button', { name: 'Letzte Aktion' });
+    dialog.focus();
+    expect(dialog).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+  });
+
+  it('wraps Tab and Shift+Tab from outside focus back into the dialog', () => {
+    render(
+      <div>
+        <button type="button">Hintergrund</button>
+        <AccessibleDialog open onClose={vi.fn()} title="Testdialog">
+          <button type="button">Erste Aktion</button>
+          <button type="button">Letzte Aktion</button>
+        </AccessibleDialog>
+      </div>
+    );
+
+    const first = screen.getByRole('button', { name: 'Dialog schließen' });
+    const last = screen.getByRole('button', { name: 'Letzte Aktion' });
+
+    document.body.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(first).toHaveFocus();
+
+    document.body.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+  });
+
+  it('skips hidden, aria-hidden, inert, disabled, and type=hidden elements', () => {
+    render(
+      <AccessibleDialog open onClose={vi.fn()} title="Filtertest" showClose={false}>
+        <input type="hidden" value="secret" />
+        <button type="button" hidden>
+          Versteckt per hidden
+        </button>
+        <button type="button" style={{ display: 'none' }}>
+          Versteckt per CSS
+        </button>
+        <button type="button" aria-hidden="true">
+          Versteckt per aria-hidden
+        </button>
+        <button type="button" disabled>
+          Deaktiviert
+        </button>
+        <button type="button">Sichtbar Eins</button>
+        <button type="button">Sichtbar Zwei</button>
+        <div inert>
+          <button type="button">Inert Knopf</button>
+        </div>
+      </AccessibleDialog>
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Filtertest' });
+    const firstVisible = screen.getByRole('button', { name: 'Sichtbar Eins' });
+    const lastVisible = screen.getByRole('button', { name: 'Sichtbar Zwei' });
+
+    dialog.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(lastVisible).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(firstVisible).toHaveFocus();
+  });
+
+  it('marks background siblings inert while open and handles nested dialogs', () => {
+    function NestedHarness() {
+      const [outerOpen, setOuterOpen] = useState(true);
+      const [innerOpen, setInnerOpen] = useState(false);
+      return (
+        <>
+          <main data-testid="app-background">
+            <button type="button">Hintergrund-Aktion</button>
+          </main>
+          <AccessibleDialog open={outerOpen} onClose={() => setOuterOpen(false)} title="Äußerer Dialog">
+            <button type="button" onClick={() => setInnerOpen(true)}>
+              Rückfrage öffnen
+            </button>
+          </AccessibleDialog>
+          <AccessibleDialog open={innerOpen} onClose={() => setInnerOpen(false)} title="Innerer Dialog">
+            <button type="button">Bestätigen</button>
+          </AccessibleDialog>
+        </>
+      );
+    }
+
+    render(<NestedHarness />);
+    const bgRoot = screen.getByTestId('app-background').parentElement!;
+    const outerBackdrop = screen.getByRole('dialog', { name: 'Äußerer Dialog' }).parentElement!;
+
+    expect(bgRoot).toHaveAttribute('inert');
+    expect(outerBackdrop).not.toHaveAttribute('inert');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rückfrage öffnen' }));
+    expect(screen.getByRole('dialog', { name: 'Innerer Dialog' })).toBeInTheDocument();
+    expect(outerBackdrop).toHaveAttribute('inert');
+    expect(bgRoot).toHaveAttribute('inert');
+
+    // Escape closes only the topmost dialog and un-inerts the lower dialog
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Innerer Dialog' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Äußerer Dialog' })).toBeInTheDocument();
+    expect(outerBackdrop).not.toHaveAttribute('inert');
+    expect(bgRoot).toHaveAttribute('inert');
+
+    // Closing the last dialog removes inert from the background
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Äußerer Dialog' })).not.toBeInTheDocument();
+    expect(bgRoot).not.toHaveAttribute('inert');
+  });
+
+  it('restores focus via returnFocusRef fallback when the trigger remounts on close', async () => {
+    function RemountingTriggerHarness() {
+      const [open, setOpen] = useState(false);
+      const triggerRef = useRef<HTMLButtonElement>(null);
+      return (
+        <div>
+          {!open && (
+            <button ref={triggerRef} type="button" onClick={() => setOpen(true)}>
+              Auslöser
+            </button>
+          )}
+          <AccessibleDialog
+            open={open}
+            onClose={() => setOpen(false)}
+            title="Blatt"
+            returnFocusRef={triggerRef}
+          >
+            <button type="button">Inhalt</button>
+          </AccessibleDialog>
+        </div>
+      );
+    }
+
+    render(<RemountingTriggerHarness />);
+    const trigger = screen.getByRole('button', { name: 'Auslöser' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Dialog schließen' })).toHaveFocus();
+    });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Auslöser' })).toHaveFocus();
   });
 });

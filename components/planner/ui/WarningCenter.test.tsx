@@ -530,4 +530,27 @@ describe('WarningCenter — Portal & Desktop-Inspector-Offset', () => {
     const dialog = screen.getByRole('dialog', { name: 'Planungsprüfung' });
     expect(dialog).not.toHaveClass('planner-warning-dialog--inspector-open');
   });
+
+  it('verknüpft Auslöser per aria-controls mit dem modalen Dialog und hält Tab-Fokus im Dialog', () => {
+    render(<WarningCenter warnings={[warning()]} />);
+    const trigger = screen.getByRole('button', { name: /Planungsprüfung öffnen/ });
+    const controlsId = trigger.getAttribute('aria-controls');
+    expect(controlsId).toBeTruthy();
+
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: 'Planungsprüfung' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAttribute('id', controlsId);
+
+    dialog.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(dialog);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Planungsprüfung' })).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
 });
