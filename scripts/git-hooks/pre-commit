@@ -1,0 +1,81 @@
+#!/bin/sh
+# Pre-Commit-Hook: schnelles lokales Feedback auf gestagten Dateien.
+#
+# Läuft bei jedem `git commit` (sofern hooksPath gesetzt ist — siehe package.json "postinstall").
+# Überspringbar mit:  git commit --no-verify
+#
+# Prüfschritte:
+#   1. Node.js 22+ über `node scripts/check-node-version.mjs` (Fail-Fast)
+#   2. Prettier (`--check --ignore-unknown`) auf allen gestagten Dateien
+#   3. ESLint (`--no-warn-ignored`) auf gestagten JS/TS-Dateien
+#   4. `npm run typecheck`, sobald TypeScript-Dateien gestagt sind
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+
+if npm.cmd --version >/dev/null 2>&1; then
+    npm_command="npm.cmd"
+    npx_command="npx.cmd"
+else
+    npm_command="npm"
+    npx_command="npx"
+fi
+
+if ! node scripts/check-node-version.mjs; then
+    echo "✖ [pre-commit] Commit abgebrochen: Node.js 22+ erforderlich (siehe .nvmrc)." >&2
+    echo "  Bitte auf Node.js 22 wechseln (z. B. \`nvm use\`) und erneut committen." >&2
+    exit 1
+fi
+
+staged_files=$(git diff --cached --name-only --diff-filter=ACMR)
+if [ -z "$staged_files" ]; then
+    echo "✔ [pre-commit] Keine gestagten Dateien zu prüfen."
+    exit 0
+fi
+
+newline='
+'
+old_ifs=$IFS
+IFS=$newline
+set -f
+# shellcheck disable=SC2086
+set -- $staged_files
+set +f
+IFS=$old_ifs
+
+echo "▶ [pre-commit] Prettier-Check auf gestagten Dateien..."
+"$npx_command" --no -- prettier --check --ignore-unknown -- "$@"
+
+lint_files=""
+has_ts=0
+for file in "$@"; do
+    case "$file" in
+        *.ts|*.tsx|*.mts|*.cts)
+            has_ts=1
+            lint_files="${lint_files}${file}${newline}"
+            ;;
+        *.js|*.jsx|*.mjs|*.cjs)
+            lint_files="${lint_files}${file}${newline}"
+            ;;
+    esac
+done
+
+if [ -n "$lint_files" ]; then
+    old_ifs=$IFS
+    IFS=$newline
+    set -f
+    # shellcheck disable=SC2086
+    set -- $lint_files
+    set +f
+    IFS=$old_ifs
+
+    echo "▶ [pre-commit] ESLint auf gestagten JS/TS-Dateien..."
+    "$npx_command" --no -- eslint --no-warn-ignored -- "$@"
+fi
+
+if [ "$has_ts" -eq 1 ]; then
+    echo "▶ [pre-commit] Typecheck (npm run typecheck)..."
+    "$npm_command" run typecheck
+fi
+
+echo "✔ [pre-commit] Alles grün — Commit wird fortgesetzt."

@@ -16,7 +16,6 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { streamText, embed, convertToModelMessages } from 'ai';
 import type { UIMessage } from 'ai';
 import pool from '../../../lib/db';
-import type { PoolClient } from 'pg';
 
 interface Message {
   id: string;
@@ -788,7 +787,7 @@ function validateMessages(messages: unknown[]): Response | null {
   return null;
 }
 
-async function performKnowledgeRAG(client: PoolClient, userQuery: string): Promise<string> {
+async function performKnowledgeRAG(userQuery: string): Promise<string> {
   const { embedding } = await embed({
     model: openai.embedding('text-embedding-3-small'),
     value: userQuery,
@@ -800,7 +799,7 @@ async function performKnowledgeRAG(client: PoolClient, userQuery: string): Promi
     ORDER BY embedding <-> $1::vector
     LIMIT 3
   `;
-  const knowledgeRes = await client.query(knowledgeQuery, [JSON.stringify(embedding)]);
+  const knowledgeRes = await pool.query(knowledgeQuery, [JSON.stringify(embedding)]);
   const rows = knowledgeRes.rows as KnowledgeRow[];
   return rows.map((row) => String(row.content)).join('\n\n');
 }
@@ -831,7 +830,7 @@ function isBomCable(value: unknown): value is BomCable {
   return isRecord(value) && isValidCrossSection(value.crossSection) && isValidLength(value.length);
 }
 
-async function extractAndProcessBOM(client: PoolClient, userQuery: string): Promise<string> {
+async function extractAndProcessBOM(userQuery: string): Promise<string> {
   const bomContent = extractBomJson(userQuery);
   if (!bomContent) {
     return '';
@@ -875,7 +874,7 @@ async function extractAndProcessBOM(client: PoolClient, userQuery: string): Prom
       WHERE rank <= 2
       ORDER BY cross_section, price ASC
     `;
-    const productRes = await client.query(productQuery, [uniqueCrossSections]);
+    const productRes = await pool.query(productQuery, [uniqueCrossSections]);
     const productRows = productRes.rows as ProductRow[];
 
     // Group the database results by cross_section for efficient lookup
@@ -979,17 +978,13 @@ async function handleChatRequest(req: Request): Promise<Response> {
   // Static-Export ohne Backend schlägt die RAG-Pipeline sonst stillschweigend
   // pro Request fehl.
   if (process.env.DATABASE_URL) {
-    let dbClient;
     try {
-      dbClient = await pool.connect();
-      contextText = await performKnowledgeRAG(dbClient, userQuery);
-      productRecommendations = await extractAndProcessBOM(dbClient, userQuery);
+      [contextText, productRecommendations] = await Promise.all([
+        performKnowledgeRAG(userQuery),
+        extractAndProcessBOM(userQuery),
+      ]);
     } catch (error) {
       console.error('Error during RAG pipeline:', error);
-    } finally {
-      if (dbClient) {
-        dbClient.release();
-      }
     }
   }
 
