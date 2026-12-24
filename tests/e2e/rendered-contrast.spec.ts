@@ -65,6 +65,38 @@ async function clickVisibleNode(
   return null;
 }
 
+/**
+ * Wartet, bis der Plan entschieden ist UND die Fläche stillsteht.
+ *
+ * `data-plan-settled` fällt, sobald Vorlage und Anordnung feststehen; danach
+ * schiebt das animierte Einpassen die Bauteile noch rund 450 ms über den
+ * Schirm. Ein Klick auf eine vorher gemessene Position traf in dieser Zeit die
+ * leere Fläche. Geprüft wird der Zustand (Lage der Fläche über 20 Bilder
+ * unverändert), nicht die Uhr.
+ */
+async function planStehtStill(page: import('@playwright/test').Page): Promise<void> {
+  await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+    timeout: 30_000,
+  });
+  await page.waitForFunction(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const lage = () => document.querySelector<HTMLElement>('.react-flow__viewport')?.style.transform;
+        const start = lage();
+        let bilder = 0;
+        const pruefe = () => {
+          if (lage() !== start) return resolve(false);
+          bilder += 1;
+          if (bilder >= 20) return resolve(true);
+          requestAnimationFrame(pruefe);
+        };
+        requestAnimationFrame(pruefe);
+      }),
+    undefined,
+    { timeout: 15_000 }
+  );
+}
+
 async function zeigeLegende(page: import('@playwright/test').Page): Promise<boolean> {
   const legende = page.locator('.cad-routing-legend').first();
   if (await legende.isVisible().catch(() => false)) return true;
@@ -304,6 +336,7 @@ test.describe('Kontrast gemalter Elemente', () => {
           )
           .toBe(true);
       }
+      await planStehtStill(page);
       const viewport = page.viewportSize()!;
       const auswahl = await clickVisibleNode(page, knoten, viewport);
       expect(auswahl, 'kein Bauteil im Bild anklickbar').not.toBeNull();
