@@ -24,18 +24,17 @@ else
     npm_command="npm"
 fi
 
-if node scripts/check-node-version.mjs; then
-    echo "▶ [pre-push] Gate 1/3: lint + format:check + typecheck ×2 + tests..."
-    "$npm_command" run check
-    echo "▶ [pre-push] Gate 2/3: routing:audit (I1–I7, Fallbacks, Doppellauf)..."
-    "$npm_command" run routing:audit
-    echo "▶ [pre-push] Gate 3/3: perf:edge-routing (16-ms-Budget)..."
-    "$npm_command" run perf:edge-routing
-else
-    echo "⚠ [pre-push] Lokale Prüfung eingeschränkt: Node.js 22+ erforderlich."
-    echo "  Führe nur den Typecheck aus; das verpflichtende Quality Gate läuft"
-    echo "  auf GitHub Actions mit der Node-Version aus .nvmrc."
-    "$npm_command" run typecheck
+if ! node scripts/check-node-version.mjs; then
+    echo "✖ [pre-push] Push abgebrochen: Node.js 22+ erforderlich (siehe .nvmrc)." >&2
+    echo "  Bitte auf Node.js 22 wechseln (z. B. \`nvm use\`) und erneut pushen." >&2
+    exit 1
 fi
+
+echo "▶ [pre-push] Gate 1/3: lint + format:check + typecheck ×2 + tests..."
+"$npm_command" run check
+echo "▶ [pre-push] Gate 2/3: routing:audit (I1–I7, Fallbacks, Doppellauf)..."
+"$npm_command" run routing:audit
+echo "▶ [pre-push] Gate 3/3: perf:edge-routing (16-ms-Budget)..."
+"$npm_command" run perf:edge-routing
 
 echo "✔ [pre-push] Alles grün — Push wird fortgesetzt."

@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { BaseEdge, type Edge, type EdgeProps, EdgeLabelRenderer, useReactFlow } from '@xyflow/react';
-import { usePlannerStore, getDerivedSystemState } from '../../store/usePlannerStore';
+import { usePlannerStore, getDerivedSystemState, plannerGraphSignature } from '../../store/usePlannerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { edgeLabelNudge } from './utils/pathUtils';
 import { findCablePath, nodesToObstacles } from './utils/pathfinding';
@@ -482,7 +482,7 @@ const CableEdge = function ({
 }: CableEdgeProps) {
   const resolvedSourceHandle = sourceHandle ?? sourceHandleId;
   const resolvedTargetHandle = targetHandle ?? targetHandleId;
-  const { getNode, getNodes } = useReactFlow();
+  const { getNode } = useReactFlow();
   const [isHovered, setIsHovered] = useState(false);
   // Auf schmalen Displays sind Kabel-Labels der größte Störfaktor: sie
   // überdecken bei 375 px mehr Fläche als der Plan selbst. Deshalb dort
@@ -504,53 +504,51 @@ const CableEdge = function ({
     []
   );
 
-  // Subscribe to connected nodes and total consumption for reactivity
-  const { sNodeData, tNodeData, systemLoad, cumulativeDrop } = usePlannerStore(
+  // Subscribe only to endpoint node types/data, system load, cumulative drop,
+  // and the position-agnostic electrical topology signature so pure node-drag
+  // position updates do not re-render unrelated CableEdge instances.
+  const {
+    sourceNodeType,
+    targetNodeType,
+    sNodeData,
+    tNodeData,
+    systemLoad,
+    cumulativeDrop,
+    electricalVersion,
+    modelCurrent,
+    dcSystemVoltage,
+  } = usePlannerStore(
     useShallow((state) => {
       const { nodesMap, waterNodesMap, totalWatts } = getDerivedSystemState(state.nodes, state.waterNodes);
 
       const s = nodesMap.get(source) || waterNodesMap.get(source);
       const t = nodesMap.get(target) || waterNodesMap.get(target);
-
-      // Ensure we capture reactive copies of the graph for the calculation
-      const currentNodes = state.nodes;
-      const currentEdges = state.edges;
-      const cumulativeDrop = state.calculatePathVoltageDrop(source, currentNodes, currentEdges);
+      const electricalVersion = plannerGraphSignature(state.nodes, state.edges);
+      const cumulativeDrop = state.calculatePathVoltageDrop(source, state.nodes, state.edges);
 
       return {
+        sourceNodeType: s?.type,
+        targetNodeType: t?.type,
         sNodeData: s?.data,
         tNodeData: t?.data,
         systemLoad: totalWatts,
         cumulativeDrop,
+        electricalVersion,
+        // Als WERT gewählt, nicht über `electricalVersion` getriggert: Die
+        // Signatur ist eine handgepflegte Feldliste und kennt z. B. weder den
+        // Wechselrichter-Wirkungsgrad noch die Batterierolle — die Kante zeigte
+        // nach einer solchen Änderung einen veralteten Strom. Über die
+        // kanonischen Store-Arrays teilen sich alle Kanten EINE gecachte
+        // Rechnung je Planstand; ein Drag ändert den Wert nicht und rendert
+        // unbeteiligte Kanten daher auch nicht neu.
+        modelCurrent: getCableCurrents(state.nodes, state.edges).byEdgeId.get(id)?.operatingCurrent ?? null,
+        dcSystemVoltage: getSystemVoltage(state.nodes),
       };
     })
   );
 
-  const siblingEdges = usePlannerStore((state) => state.edges);
-  const allNodes = usePlannerStore((state) => state.nodes);
   const trunkMode = usePlannerStore((state) => state.trunkMode);
   const globalRoute = useCableRoute(id);
-
-  // Fremde Leitungen als grobe Strecken — Grundlage der Kreuzungszählung.
-  // Kanten desselben Node-Paars sind ausgenommen: die liegen bereits sauber
-  // als parallele Lanes nebeneinander und dürfen die Route nicht aufblähen.
-  // R-4: Der Scan bleibt ab NOW auch in großen Plänen aktiv — der spatiale
-  // Index liefert nur die Segmente in der Umgebung der eigenen Route
-  // (BBox + 120 px = 2 × ALTERNATIVE_ROUTE_GAP), statt alles zu vergleichen
-  // oder ab einer Kantezahl ganz zu verzichten (PERF-04, R-4).
-  const crossingSegments = useMemo(() => {
-    return crossingSegmentsNear(
-      allNodes,
-      siblingEdges,
-      { id, source, target },
-      {
-        x: Math.min(sourceX, targetX) - 120,
-        y: Math.min(sourceY, targetY) - 120,
-        width: Math.abs(sourceX - targetX) + 240,
-        height: Math.abs(sourceY - targetY) + 240,
-      }
-    );
-  }, [siblingEdges, allNodes, id, source, target, sourceX, sourceY, targetX, targetY]);
 
   const {
     path: edgePath,
@@ -583,13 +581,33 @@ const CableEdge = function ({
         routeCrossings: globalRoute.crossings,
       };
     }
-    const obstacles = nodesToObstacles(allNodes, new Set([source, target]));
+    const { nodes: currentNodes, edges: currentEdges } = usePlannerStore.getState();
+    // Fremde Leitungen als grobe Strecken — Grundlage der Kreuzungszählung
+    // ausschließlich im Einzelfall-Fallback (solange kein globalRoute vorliegt).
+    // Kanten desselben Node-Paars sind ausgenommen: die liegen bereits sauber
+    // als parallele Lanes nebeneinander und dürfen die Route nicht aufblähen.
+    // R-4: Der Scan bleibt ab NOW auch in großen Plänen aktiv — der spatiale
+    // Index liefert nur die Segmente in der Umgebung der eigenen Route
+    // (BBox + 120 px = 2 × ALTERNATIVE_ROUTE_GAP), statt alles zu vergleichen
+    // oder ab einer Kantezahl ganz zu verzichten (PERF-04, R-4).
+    const crossingSegments = crossingSegmentsNear(
+      currentNodes,
+      currentEdges,
+      { id, source, target },
+      {
+        x: Math.min(sourceX, targetX) - 120,
+        y: Math.min(sourceY, targetY) - 120,
+        width: Math.abs(sourceX - targetX) + 240,
+        height: Math.abs(sourceY - targetY) + 240,
+      }
+    );
+    const obstacles = nodesToObstacles(currentNodes, new Set([source, target]));
     // R8: Die Lane-Staffelung des Port-Fan-Outs kennt DIESELBE Mechanik wie
     // `routeAllCables` — kein zweites „Lane 0“-Modell mehr im Einzelfall.
     // Bis der globale Pass publiziert ist (≤ ROUTE_THROTTLE_MS), fährt die
     // Einzelfall-Route damit dasselbe Bündelbild wie das Endergebnis: kein
     // kurzes Aufblitzen überlagerter Trassen beim Anlegen neuer Kanten.
-    const lanes = fanOutLanesForEdge(getNodes(), siblingEdges, id);
+    const lanes = fanOutLanesForEdge(currentNodes, currentEdges, id);
     const routed = findCablePath({
       sourceX,
       sourceY,
@@ -615,9 +633,11 @@ const CableEdge = function ({
       routeInvalid: routed.fallbackHitsObstacles ?? false,
       routeCrossings: routed.crossings,
     };
+    // electricalVersion triggert die Fallback-Neuberechnung bei Topologieänderungen,
+    // während Nodes/Edges im Fallback-Zweig lazy über usePlannerStore.getState() gelesen werden.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     globalRoute,
-    getNodes,
     id,
     sourceX,
     sourceY,
@@ -625,11 +645,9 @@ const CableEdge = function ({
     targetX,
     targetY,
     targetPosition,
-    allNodes,
     source,
     target,
-    siblingEdges,
-    crossingSegments,
+    electricalVersion,
   ]);
 
   /**
@@ -651,9 +669,11 @@ const CableEdge = function ({
       source,
       target,
       sourceHandle: resolvedSourceHandle,
-      siblingEdges,
+      siblingEdges: usePlannerStore.getState().edges,
     });
-  }, [globalRoute, id, source, target, resolvedSourceHandle, siblingEdges]);
+    // electricalVersion triggert den Fallback-Versatz bei Kantenänderungen ohne Voll-Subscription.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [globalRoute, id, source, target, resolvedSourceHandle, electricalVersion]);
 
   const isPlus = !!resolvedSourceHandle?.includes('plus');
 
@@ -705,14 +725,12 @@ const CableEdge = function ({
     }
 
     const isAC = edgeDomain === 'AC_230V';
-    const sysVoltage = isAC ? AC_SYSTEM_VOLTAGE : getSystemVoltage(getNodes());
+    const sysVoltage = isAC ? AC_SYSTEM_VOLTAGE : dcSystemVoltage;
     // Topologieabhängiger Betriebsstrom aus dem gemeinsamen Strommodell
-    // (eine Rechnung pro Render, gecacht — dieselbe Quelle wie Engine und
+    // (`modelCurrent` aus dem Store-Selektor — dieselbe Quelle wie Engine und
     // Live-Validierung). `null` = nicht bestimmbar (Datenlücke): Die Anzeige
     // rechnet dann mit 0 A, meldet es aber als eigenen Befund statt eine
     // Zahl zu erfinden.
-    const modelCurrent =
-      getCableCurrents(getNodes(), siblingEdges).byEdgeId.get(id)?.operatingCurrent ?? null;
     const I = modelCurrent ?? 0;
     const currentUndetermined = modelCurrent === null;
 
@@ -755,14 +773,17 @@ const CableEdge = function ({
       edgeDomain,
       sysVoltage,
     };
-    // Dependencies include node data, system load, and coordinates to force re-calc when anything relevant changes including moves.
-    // sNodeData/tNodeData/systemLoad werden hier nicht direkt referenziert, sondern lesen
-    // Live-Daten über getNode()/getNodes(); sie sind bewusste Re-Compute-Trigger.
+    // Dependencies include node data, system load, electricalVersion, and coordinates to force re-calc when anything relevant changes including moves.
+    // sNodeData/tNodeData/systemLoad/electricalVersion werden hier nicht direkt referenziert, sondern lesen
+    // Live-Daten über getNode(); sie sind bewusste Re-Compute-Trigger. Strom und Systemspannung kommen
+    // dagegen als Werte aus dem Selektor und hängen an KEINER handgepflegten Feldliste.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     getNode,
-    getNodes,
+    modelCurrent,
+    dcSystemVoltage,
     data?.length,
+    data?.lengthIsAssumption,
     data?.crossSection,
     data?.edgeDomain,
     routeLengthPx,
@@ -777,70 +798,94 @@ const CableEdge = function ({
     targetY,
     resolvedSourceHandle,
     resolvedTargetHandle,
-    siblingEdges,
+    electricalVersion,
   ]);
 
-  // Kumulierter Spannungsfall — einheitlich über die Shared-Helper berechnet.
-  const { totalDropPercentage, hasDropError } = hasVoltageDropError({
-    isAC: edgeDomain === 'AC_230V',
+  const { hasDropError, errors } = useMemo(() => {
+    // Kumulierter Spannungsfall — einheitlich über die Shared-Helper berechnet.
+    const { totalDropPercentage, hasDropError: dropError } = hasVoltageDropError({
+      isAC: edgeDomain === 'AC_230V',
+      I,
+      length,
+      crossSection,
+      sysVoltage,
+      cumulativeDropVolts: cumulativeDrop,
+    });
+
+    // ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,56 × Isc —
+    // der Floor wird aus dem Panel-Endpunkt der Kante abgeleitet (0 bei Nicht-Solar).
+    const fuseFloor =
+      edgeDomain === 'Solar' && sourceNode && targetNode
+        ? solarEdgeFuseFloorOf(usePlannerStore.getState().nodes, { source, target })
+        : undefined;
+
+    // ELE-011: Die PRÜFUNG nutzt die zweistufige Grenze des verlegten
+    // Querschnitts (Normzeile / aufrundende Normstufe / Modellrand), NICHT den
+    // geklemmten Anzeigewert `maxFuse` (Label „Max: … A“ bleibt bei der
+    // ehrlichen Untergrenze). Für Nicht-Norm oberhalb des Modellrands ist das
+    // kritische Limit 0 — dort meldet die Kante nur den Lückenbefund, die
+    // Engine parallel UNVERIFIABLE (dieselbe Datenlage, ein Urteil).
+    // ELE-012: Unterhalb der kleinsten Tabellenzeile (1,5 mm²) ist der Status
+    // `belowModel` — ebenfalls kein kritisches Limit (der Klemm-Wert 1,5 mm²
+    // wäre eine Behauptung über ein größeres Kabel). Die Tabelle-Aussagen
+    // bleiben hier aus; die Kante meldet zwingend `cross-section-undersized`
+    // (kritisch, da die Empfehlung nie unter 1,5 mm² liegt) und die Engine
+    // UNVERIFIABLE — dieselbe Datenlage, ein Urteil. Label „Max: … A“ bleibt
+    // über `maxFuseForDisplay` = 0 verborgen.
+    const fuseLimit = fuseLimitForInstalledCrossSection(crossSection);
+    const collectedErrors = collectEdgeErrors({
+      edgeDomain,
+      data,
+      I,
+      maxFuse: fuseLimit.status === 'modelCapped' ? fuseLimit.maxFuse : 0,
+      conservativeMaxFuse: fuseLimit.conservativeMaxFuse,
+      crossSection,
+      recommendedCrossSection,
+      isPlus,
+      sourceNodeType: sourceNode?.type,
+      targetNodeType: targetNode?.type,
+      fuseFloor,
+      length,
+      totalDropPercentage,
+    });
+
+    // EHRLICHE MELDUNG statt erfundener Zahl (Prinzip: Datenlücke ≠ Fehler):
+    // Wenn das Strommodell den Betriebsstrom der Leitung nicht bestimmen kann
+    // (Last ohne Watt-/Ampere-Angabe), wird dies als Warnung angezeigt — die
+    // Engine meldet dieselbe Kante parallel als „nicht prüfbar" (Gap-Prinzip).
+    // Es wird NICHT stillschweigend mit 0 A gerechnet, als wäre alles sicher.
+    if (currentUndetermined) {
+      collectedErrors.push({
+        ruleId: 'current-undetermined',
+        severity: 'warning',
+        message:
+          'Ib nicht bestimmbar — Betriebsstrom unklar (Last ohne W/A-Angabe). Thermik & Spannungsfall nicht bewertet!',
+        source: 'Strommodell: Datenlücke (die Engine meldet die Kante parallel als „nicht prüfbar“)',
+      });
+    }
+
+    return { hasDropError: dropError, errors: collectedErrors };
+    // sNodeData/tNodeData triggern die Solar-Fuse-Floor-Neuberechnung (liest nur die Endpunkte der Kante).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    edgeDomain,
     I,
     length,
     crossSection,
     sysVoltage,
-    cumulativeDropVolts: cumulativeDrop,
-  });
-
-  // ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,56 × Isc —
-  // der Floor wird aus dem Panel-Endpunkt der Kante abgeleitet (0 bei Nicht-Solar).
-  const fuseFloor =
-    edgeDomain === 'Solar' && sourceNode && targetNode
-      ? solarEdgeFuseFloorOf(getNodes(), { source, target })
-      : undefined;
-
-  // ELE-011: Die PRÜFUNG nutzt die zweistufige Grenze des verlegten
-  // Querschnitts (Normzeile / aufrundende Normstufe / Modellrand), NICHT den
-  // geklemmten Anzeigewert `maxFuse` (Label „Max: … A“ bleibt bei der
-  // ehrlichen Untergrenze). Für Nicht-Norm oberhalb des Modellrands ist das
-  // kritische Limit 0 — dort meldet die Kante nur den Lückenbefund, die
-  // Engine parallel UNVERIFIABLE (dieselbe Datenlage, ein Urteil).
-  // ELE-012: Unterhalb der kleinsten Tabellenzeile (1,5 mm²) ist der Status
-  // `belowModel` — ebenfalls kein kritisches Limit (der Klemm-Wert 1,5 mm²
-  // wäre eine Behauptung über ein größeres Kabel). Die Tabelle-Aussagen
-  // bleiben hier aus; die Kante meldet zwingend `cross-section-undersized`
-  // (kritisch, da die Empfehlung nie unter 1,5 mm² liegt) und die Engine
-  // UNVERIFIABLE — dieselbe Datenlage, ein Urteil. Label „Max: … A“ bleibt
-  // über `maxFuseForDisplay` = 0 verborgen.
-  const fuseLimit = fuseLimitForInstalledCrossSection(crossSection);
-  const errors = collectEdgeErrors({
-    edgeDomain,
+    cumulativeDrop,
+    sourceNode,
+    targetNode,
+    source,
+    target,
     data,
-    I,
-    maxFuse: fuseLimit.status === 'modelCapped' ? fuseLimit.maxFuse : 0,
-    conservativeMaxFuse: fuseLimit.conservativeMaxFuse,
-    crossSection,
     recommendedCrossSection,
     isPlus,
-    sourceNodeType: sourceNode?.type,
-    targetNodeType: targetNode?.type,
-    fuseFloor,
-    length,
-    totalDropPercentage,
-  });
-
-  // EHRLICHE MELDUNG statt erfundener Zahl (Prinzip: Datenlücke ≠ Fehler):
-  // Wenn das Strommodell den Betriebsstrom der Leitung nicht bestimmen kann
-  // (Last ohne Watt-/Ampere-Angabe), wird dies als Warnung angezeigt — die
-  // Engine meldet dieselbe Kante parallel als „nicht prüfbar" (Gap-Prinzip).
-  // Es wird NICHT stillschweigend mit 0 A gerechnet, als wäre alles sicher.
-  if (currentUndetermined) {
-    errors.push({
-      ruleId: 'current-undetermined',
-      severity: 'warning',
-      message:
-        'Ib nicht bestimmbar — Betriebsstrom unklar (Last ohne W/A-Angabe). Thermik & Spannungsfall nicht bewertet!',
-      source: 'Strommodell: Datenlücke (die Engine meldet die Kante parallel als „nicht prüfbar“)',
-    });
-  }
+    currentUndetermined,
+    sNodeData,
+    tNodeData,
+    electricalVersion,
+  ]);
   // §3.4 (Freigabe 2026-11-04): Die Domänenfarbe bleibt auch bei verletztem
   // Spannungsfall — der Zustand sitzt im Strichmuster `8 6`, der Laufanimation
   // und dem Label-Chip. Ersetzte `--error` die Farbe, war die Fehlerleitung in
@@ -848,12 +893,8 @@ const CableEdge = function ({
   const stroke = getWireColor({ edgeDomain, isPlus });
   const emphasized = selected || isHovered;
   const isBackbone = useMemo(
-    () =>
-      isBackboneConnection(
-        allNodes.find((n) => n.id === source)?.type,
-        allNodes.find((n) => n.id === target)?.type
-      ),
-    [allNodes, source, target]
+    () => isBackboneConnection(sourceNodeType, targetNodeType),
+    [sourceNodeType, targetNodeType]
   );
   // Linienstärke kodiert die Rolle der Leitung (Backbone 3 px / normal 2 px),
   // nicht mehr den Querschnitt — der steht im Label. Siehe utils/cableStyle.ts.

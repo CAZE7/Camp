@@ -15,7 +15,8 @@ export function markErrorEdgesZIndex(
   edges: Edge<CableEdgeData>[],
   nodes: Node[],
   cumulativeDropVolts: (sourceId: string) => number,
-  routeLengthPx: (edgeId: string) => number | undefined = () => undefined
+  routeLengthPx: (edgeId: string) => number | undefined = () => undefined,
+  modelEdges: Edge<CableEdgeData>[] = edges
 ): Edge<CableEdgeData>[] {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
@@ -26,7 +27,7 @@ export function markErrorEdgesZIndex(
       nodeMap.get(edge.source),
       nodeMap.get(edge.target),
       nodes,
-      edges,
+      modelEdges,
       routeLengthPx(edge.id)
     );
     const { hasDropError } = hasVoltageDropError({

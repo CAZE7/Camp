@@ -32,24 +32,56 @@
     --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
     --font-heading: var(--font-display);
 
-    /* 1 · Surface-Skala — kühle, neutrale CAD-Flächen */
-    --surface-canvas: #eceef0; /* Seiten- und Zeichenflächengrund */
-    --surface-panel: #f9fafb; /* Panels, Karten, Bauteile */
+    /* 1 · Surface-Skala — kühle, neutrale CAD-Flächen (Designkonzept 2026-12) */
+    --surface-canvas: #e4e8ea; /* Seiten- und Zeichenflächengrund */
+    --surface-panel: #f4f6f7; /* Panels: Palette, Inspector, Statuszeile */
     --surface-raised: #ffffff; /* raised: Popover, Inputs, Hover-Karten */
     /* Editorial-Startseite: warmes Papier + der Signalton der gelieferten
        Magazinreferenz. Die Ingenieurs-App behält --oxide als Hauptakzent. */
-    --surface-hover: #e7eaed; /* Hover/Active auf Panel */
+    --surface-hover: #e2e7ea; /* Hover/Active auf Panel */
 
     /* Flächenrollen — zwei getrennte Rollen, auch wenn sie in hell denselben
        Grund haben: außen die Seite mit Chrome und Panels, innen die technische
        Zeichenfläche. In dunkel trennt #131518 (Seite) und #0e1114 (Zeichnung);
        die Trennung ist Absicht und trägt die Hierarchie des Zeichenblatts. */
     --surface-page: var(--surface-canvas);
-    --surface-drawing: var(--surface-canvas);
+
+    /* Zeichenblatt (2026-12): Der Canvas ist die hellste Fläche der Anwendung
+       — heller als Palette und Inspector. Das Blatt ist das Produkt, die
+       Leisten treten zurück. --sheet-rule ist das Raster auf diesem Blatt und
+       damit bewusst kräftiger als --rule (1,5:1 statt 1,3:1), aber weiterhin
+       dekorativ: gelesen wird der Plan, nicht das Papier.
+
+       Drei Stufen, nicht zwei: Seite/Panels/Blatt. Vorher teilten sich Seite
+       und Zeichenfläche denselben Wert (`--surface-drawing`), nur in dunkel
+       trennten sie sich. Mit dem Zeichenblatt bekommt die Fläche auch in hell
+       ihre eigene Stufe — sie ist die hellste der drei. */
+    --surface-sheet: #f8fafb;
+    --sheet-rule: #d7dcdf;
+    /* Die Zeichenfläche IST das Blatt. Vorher zeigte diese Rolle auf
+       `--surface-canvas`, während der Canvas selbst schon `--surface-sheet`
+       malte — zwei Werte für eine Fläche, sichtbar als 1-px-Rand um das Blatt.
+       Darum steht die Zeile hier und nicht bei `--surface-page`. */
+    --surface-drawing: var(--surface-sheet);
+
+    /* Chrome (2026-12): dunkles Graphit für Menü- und Werkzeugleiste. Die
+       Leisten sind die einzige dunkle Fläche der hellen Anwendung; ihre Werte
+       stehen als eigene Skala hier, damit Text, Symbole und Statusfarben
+       darauf gemessen sind (≥ 4,5:1 Text, ≥ 3:1 Grafik). */
+    --chrome-surface: #23272b;
+    --chrome-surface-deep: #1b1f23; /* Menü-Dropdown, Fokus-Moment */
+    --chrome-rule: #3a4046; /* 1-px-Teiler in der Leiste */
+    --chrome-text-high: #f2f4f5;
+    --chrome-text-med: #b3bbc1;
+    --chrome-text-low: #8f979e;
+    --chrome-accent: #e09165; /* Oxid auf Graphit */
+    --chrome-ok: #79cf9f;
+    --chrome-warn: #e3b464;
+    --chrome-error: #ff8d82;
 
     /* Linien — das 1-px-Raster */
-    --rule: #d3d7db;
-    --rule-strong: #b4bac1;
+    --rule: #d2d7db;
+    --rule-strong: #b0b7bd;
 
     /* Der eine Akzent */
     --oxide: #a34a24;
@@ -144,8 +176,8 @@
     /* --- Planer: Semantische Leitungs- & Warn-Kodierung ---
        Zentral definiert, damit Canvas-Kanten, Rohre und Warnungen
        überall dieselbe Farbsprache nutzen (keine Inline-Hexwerte). */
-    --canvas-bg: var(--surface-drawing);
-    --canvas-grid: #a8aeb5;
+    --canvas-bg: var(--surface-sheet);
+    --canvas-grid: var(--sheet-rule);
     --canvas-dim: 0.32;
     --canvas-domain-dim: 0.18;
     --canvas-minimap-mask: rgba(22, 24, 26, 0.14);
@@ -191,12 +223,24 @@
        tailwind.config.ts referenzierte Farbtoken hat daher einen
        *-rgb-Zwilling; lib/designTokens.test.ts bewacht, dass beide in
        hell UND dunkel identische Farbe ergeben. */
-    --surface-canvas-rgb: 236 238 240;
-    --surface-panel-rgb: 249 250 251;
+    --surface-canvas-rgb: 228 232 234;
+    --surface-panel-rgb: 244 246 247;
     --surface-raised-rgb: 255 255 255;
-    --surface-hover-rgb: 231 234 237;
-    --rule-rgb: 211 215 219;
-    --rule-strong-rgb: 180 186 193;
+    --surface-hover-rgb: 226 231 234;
+    --rule-rgb: 210 215 219;
+    --rule-strong-rgb: 176 183 189;
+    --surface-sheet-rgb: 248 250 251;
+    --sheet-rule-rgb: 215 220 223;
+    --chrome-surface-rgb: 35 39 43;
+    --chrome-surface-deep-rgb: 27 31 35;
+    --chrome-rule-rgb: 58 64 70;
+    --chrome-text-high-rgb: 242 244 245;
+    --chrome-text-med-rgb: 179 187 193;
+    --chrome-text-low-rgb: 143 151 158;
+    --chrome-accent-rgb: 224 145 101;
+    --chrome-ok-rgb: 121 207 159;
+    --chrome-warn-rgb: 227 180 100;
+    --chrome-error-rgb: 255 141 130;
     --control-border-rgb: var(--text-low-rgb);
     --oxide-rgb: 163 74 36;
     --text-high-rgb: 22 24 26;
@@ -280,6 +324,26 @@
     --surface-page: var(--surface-canvas);
     --surface-drawing: var(--de-surface-0);
 
+    /* Zeichenblatt (2026-12): in dunkel bleibt das Blatt die tiefste Fläche —
+       die Hierarchie dreht sich nicht um, nur die Helligkeit. Der Wert ist
+       derselbe wie `--surface-drawing` (`--de-surface-0` = #0e1114) — in
+       dunkel fällt die Rolle des Blattes mit der Zeichenfläche zusammen. */
+    --surface-sheet: #0e1114;
+    --sheet-rule: #1f262e;
+
+    /* Chrome (2026-12): in dunkel liegt die Leiste *auf* der Seite, nicht
+       darunter — deshalb die tiefere Fläche und die hellere Tinte. */
+    --chrome-surface: #121518;
+    --chrome-surface-deep: #0c0e10;
+    --chrome-rule: #2a3035;
+    --chrome-text-high: #e8ebee;
+    --chrome-text-med: #a6adb3;
+    --chrome-text-low: #8b939a;
+    --chrome-accent: #e8a074;
+    --chrome-ok: #6fcf97;
+    --chrome-warn: #e5b45b;
+    --chrome-error: #ff7a7a;
+
     /* Linien */
     --rule: #2c3136;
     --rule-strong: #3d434a;
@@ -339,8 +403,8 @@
        Grund heller, damit sie ≥ 3:1 (grafisches Objekt) zur Fläche halten.
        Werte = gemessen gerendert (03.11.2026); die überholten Duplikate
        (#f87171, #cbd5e1, #7aa2f7, #fbbf24, #3d434a) sind entfernt. */
-    --canvas-bg: var(--surface-drawing);
-    --canvas-grid: #1f262e;
+    --canvas-bg: var(--surface-sheet);
+    --canvas-grid: var(--sheet-rule);
     --canvas-dim: 0.5;
     --canvas-domain-dim: 0.3;
     --canvas-minimap-mask: rgba(0, 0, 0, 0.55);
@@ -373,6 +437,18 @@
     --surface-hover-rgb: 35 40 45;
     --rule-rgb: 44 49 54;
     --rule-strong-rgb: 61 67 74;
+    --surface-sheet-rgb: 14 17 20;
+    --sheet-rule-rgb: 31 38 46;
+    --chrome-surface-rgb: 18 21 24;
+    --chrome-surface-deep-rgb: 12 14 16;
+    --chrome-rule-rgb: 42 48 53;
+    --chrome-text-high-rgb: 232 235 238;
+    --chrome-text-med-rgb: 166 173 179;
+    --chrome-text-low-rgb: 139 147 154;
+    --chrome-accent-rgb: 232 160 116;
+    --chrome-ok-rgb: 111 207 151;
+    --chrome-warn-rgb: 229 180 91;
+    --chrome-error-rgb: 255 122 122;
     --control-border-rgb: var(--text-low-rgb);
     --oxide-rgb: 226 136 95;
     --text-high-rgb: 232 235 238;
@@ -735,7 +811,7 @@
     position: relative;
     border: 1px solid var(--rule-strong);
     border-radius: 4px;
-    background: var(--node-card-bg, var(--surface-panel));
+    background: var(--node-card-bg, var(--surface-raised));
     color: var(--text-high);
     transition:
       border-color 150ms ease,

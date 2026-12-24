@@ -40,14 +40,6 @@ export const PIPE_COLORS = {
   selected: 'var(--pipe-selected)',
 } as const;
 
-// Legacy aliases für Abwärtskompatibilität — zeigen im .dark auf DE
-export const LEGACY_WIRE_COLORS = {
-  dcPlus: 'var(--wire-dc)',
-  dcMinus: 'var(--wire-dc-minus)',
-  ac: 'var(--wire-ac)',
-  solar: 'var(--wire-solar)',
-} as const;
-
 export type WireDomain =
   | 'DC_12V'
   | 'DC_24V'
@@ -115,34 +107,4 @@ export function getWireColor(input: {
 
   // DC 12V Default — Plus/Minus
   return input.isPlus ? WIRE_COLORS.dcPlus : WIRE_COLORS.dcMinus;
-}
-
-/**
- * Edge-Hierarchie — Dicke kodiert Rolle, nicht Querschnitt (Modul 2)
- * Hauptstromschienen dicker + Glow bei Selektion, Sensor filigran
- */
-export const EDGE_HIERARCHY = {
-  dcMain: { strokeWidth: 3, glow: true },
-  dcBranch: { strokeWidth: 2, glow: false },
-  dc24v: { strokeWidth: 2.5, glow: false },
-  dc48v: { strokeWidth: 2.5, glow: false },
-  acMain: { strokeWidth: 3, glow: true },
-  acBranch: { strokeWidth: 2, glow: false },
-  acPE: { strokeWidth: 3, glow: false, striped: true },
-  solarMain: { strokeWidth: 2.5, glow: false },
-  canBus: { strokeWidth: 1.5, dashArray: '6 3', glow: false },
-  sensor: { strokeWidth: 1.25, dashArray: '4 4', glow: false },
-  pipe: { strokeWidth: 2, glow: false },
-} as const;
-
-export function getEdgeHierarchy(domain: WireDomain, isMain: boolean) {
-  if (domain === 'DC_12V') return isMain ? EDGE_HIERARCHY.dcMain : EDGE_HIERARCHY.dcBranch;
-  if (domain === 'DC_24V') return EDGE_HIERARCHY.dc24v;
-  if (domain === 'DC_48V') return EDGE_HIERARCHY.dc48v;
-  if (domain === 'AC_230V') return isMain ? EDGE_HIERARCHY.acMain : EDGE_HIERARCHY.acBranch;
-  if (domain === 'AC_PE') return EDGE_HIERARCHY.acPE;
-  if (domain === 'Solar') return EDGE_HIERARCHY.solarMain;
-  if (domain === 'CAN') return EDGE_HIERARCHY.canBus;
-  if (domain === 'SENSOR') return EDGE_HIERARCHY.sensor;
-  return EDGE_HIERARCHY.pipe;
 }
