@@ -135,7 +135,7 @@ export function SolaranlageRechner() {
             id="solar-spannung"
             value={voltage}
             onChange={(event) => setVoltage(event.target.value)}
-            className="h-11 w-full border border-rule bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+            className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
           >
             {SYSTEM_VOLTAGES.map((v) => (
               <option key={v} value={String(v)}>
@@ -181,7 +181,7 @@ export function SolaranlageRechner() {
             type="checkbox"
             checked={winter}
             onChange={(event) => setWinter(event.target.checked)}
-            className="h-5 w-5 border border-rule"
+            className="h-5 w-5 border border-control-border"
           />
           <Label htmlFor="solar-winter" className="min-h-11 cursor-pointer">
             Winterfall auslegen (35 % des Sommerertrags)

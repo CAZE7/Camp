@@ -120,7 +120,7 @@ export function KabelquerschnittRechner() {
             id="rechner-spannung"
             value={voltage}
             onChange={(event) => setVoltage(event.target.value)}
-            className="h-11 w-full border border-rule bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+            className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
           >
             {SYSTEM_VOLTAGES.map((v) => (
               <option key={v} value={String(v)}>

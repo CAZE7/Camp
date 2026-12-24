@@ -563,7 +563,11 @@ export function checkStructuredData(
 
   const nodeTypes = nodes.map((node) => {
     const value = node['@type'];
-    return Array.isArray(value) ? value.map(String) : value ? [String(value)] : [];
+    return Array.isArray(value)
+      ? value.map((entry) => (typeof entry === 'string' ? entry : ''))
+      : typeof value === 'string'
+        ? [value]
+        : [];
   });
   const sharedSiteTypes = new Set(['WebSite', 'Organization']);
   const actualPageTypes = new Set(nodeTypes.flat().filter((type) => !sharedSiteTypes.has(type)));
@@ -617,7 +621,11 @@ export function checkStructuredData(
     if (!node['isPartOf'])
       add('hinweis', 'json-ld-verweis', 'WebPage ohne isPartOf-Verweis auf die Website.');
     if (options.expectedCanonical && node['url'] !== options.expectedCanonical)
-      add('fehler', 'json-ld-url', `WebPage-URL ${String(node['url'] ?? '')} weicht vom Canonical ab.`);
+      add(
+        'fehler',
+        'json-ld-url',
+        `WebPage-URL ${typeof node['url'] === 'string' ? node['url'] : ''} weicht vom Canonical ab.`
+      );
     if (options.expectedH1 && node['name'] !== options.expectedH1)
       add(
         'fehler',
@@ -638,7 +646,7 @@ export function checkStructuredData(
       add(
         'fehler',
         'json-ld-url',
-        `WebApplication-URL ${String(node['url'] ?? '')} weicht vom Canonical ab.`
+        `WebApplication-URL ${typeof node['url'] === 'string' ? node['url'] : ''} weicht vom Canonical ab.`
       );
     if (options.expectedH1 && node['name'] !== options.expectedH1)
       add('fehler', 'json-ld-h1', 'WebApplication.name stimmt nicht mit der sichtbaren H1 überein.');
@@ -710,16 +718,12 @@ export function checkStructuredData(
       items.forEach((item, index) => {
         const expected = visibleBreadcrumbs[index]!;
         const itemValue = item['item'];
+        const rawItemUrl =
+          itemValue && typeof itemValue === 'object'
+            ? ((itemValue as Record<string, unknown>)['@id'] ?? (itemValue as Record<string, unknown>)['url'])
+            : undefined;
         const itemUrl =
-          typeof itemValue === 'string'
-            ? itemValue
-            : itemValue && typeof itemValue === 'object'
-              ? String(
-                  (itemValue as Record<string, unknown>)['@id'] ??
-                    (itemValue as Record<string, unknown>)['url'] ??
-                    ''
-                )
-              : '';
+          typeof itemValue === 'string' ? itemValue : typeof rawItemUrl === 'string' ? rawItemUrl : '';
         if (item['name'] !== expected.name || itemUrl !== expected.item)
           add(
             'fehler',

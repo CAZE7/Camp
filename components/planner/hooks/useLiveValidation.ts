@@ -189,8 +189,18 @@ function nodeField(node: { data?: unknown } | undefined, field: string, fallback
  * späterer Zwischenspeicher hätte zwei Wahrheiten (Regel A: ein Plan, ein
  * Ergebnis).
  */
-export function useVerificationReport(nodes: Node[], edges: Edge<CableEdgeData>[]): VerificationReport {
-  return useMemo(() => verificationReportFor(nodes, edges), [nodes, edges]);
+export function useVerificationReport(
+  nodes: Node[],
+  edges: Edge<CableEdgeData>[],
+  electricalRevision?: number
+): VerificationReport {
+  const nodesKey = electricalRevision === undefined ? nodes : electricalRevision;
+  const edgesKey = electricalRevision === undefined ? edges : electricalRevision;
+  return useMemo(
+    () => verificationReportFor(nodes, edges),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- When electricalRevision is provided, it tracks all electrical graph mutations so position-only array replacements do not re-run verifyPlan.
+    [nodesKey, edgesKey]
+  );
 }
 
 /**
@@ -222,11 +232,14 @@ export function useLiveValidation(
   nodes: Node[],
   edges: Edge<CableEdgeData>[],
   report?: VerificationReport,
-  autoWireReport?: AutoWireReport | null
+  autoWireReport?: AutoWireReport | null,
+  electricalRevision?: number
 ): ValidationWarning[] {
   // Quelle ist der vom globalen Router publizierte Final-Report (nicht der
   // Kanten-Tooltip und nicht der separate PlannerError-Store).
   const routingReport = useCableRouteFinalValidation();
+  const nodesKey = electricalRevision === undefined ? nodes : electricalRevision;
+  const edgesKey = electricalRevision === undefined ? edges : electricalRevision;
   return useMemo(() => {
     if (!nodes || !edges) return [];
 
@@ -1046,7 +1059,8 @@ export function useLiveValidation(
     }
 
     return warnings;
-  }, [nodes, edges, report, autoWireReport, routingReport]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- When electricalRevision is provided, it tracks all electrical graph mutations so position-only array replacements do not re-run validation.
+  }, [nodesKey, edgesKey, report, autoWireReport, routingReport]);
 }
 
 /**

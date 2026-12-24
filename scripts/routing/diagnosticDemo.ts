@@ -13,8 +13,8 @@ import { join } from 'node:path';
 import {
   createDiagnosticSession,
   enableRoutingDiagnostics,
-  getActiveDiagnosticSession,
   DIAGNOSTIC_SCHEMA_VERSION,
+  type RoutingMetrics,
 } from '../../lib/routing/diagnostic';
 import { routeAllCables } from '../../components/edges/utils/routeAll';
 import { performAutoWiring } from '../../lib/autoWire';
@@ -26,10 +26,10 @@ import type { CableEdge } from '../../lib/autoWire/primitives';
 function loadPlan(planName: string): { nodes: Node[]; edges: CableEdge[] } {
   const planPath = join(__dirname, '../../knownPlans', `${planName}.json`);
   const raw = readFileSync(planPath, 'utf-8');
-  const plan = JSON.parse(raw);
+  const plan = JSON.parse(raw) as { nodes: Node[]; edges: CableEdge[] };
   return {
-    nodes: plan.nodes as Node[],
-    edges: plan.edges as CableEdge[],
+    nodes: plan.nodes,
+    edges: plan.edges,
   };
 }
 
@@ -39,7 +39,7 @@ function printSection(title: string): void {
   console.log('='.repeat(80));
 }
 
-function printMetrics(label: string, metrics: any): void {
+function printMetrics(label: string, metrics: RoutingMetrics): void {
   console.log(`\n${label}:`);
   console.log(`  Kabellänge gesamt: ${metrics.totalCableLength.toFixed(0)} px`);
   console.log(`  Mittlere Länge:    ${metrics.meanCableLength.toFixed(1)} px`);
@@ -55,7 +55,7 @@ function printMetrics(label: string, metrics: any): void {
 
 // ── Hauptprogramm ───────────────────────────────────────────────────────────
 
-async function main(): Promise<void> {
+function main(): void {
   console.log('Routing-Diagnostic-System Demo');
   console.log(`Schema-Version: ${DIAGNOSTIC_SCHEMA_VERSION}`);
   console.log(`Datum: ${new Date().toISOString()}`);
@@ -273,7 +273,9 @@ async function main(): Promise<void> {
   console.log('  3. Vergleiche Metriken vor/nach Routing-Änderungen, um Verbesserungen zu messen');
 }
 
-main().catch((error) => {
+try {
+  main();
+} catch (error) {
   console.error('Demo fehlgeschlagen:', error);
   process.exit(1);
-});
+}
