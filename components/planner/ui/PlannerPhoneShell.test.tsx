@@ -111,6 +111,7 @@ const actionSpies = vi.hoisted(() => ({
   runGridLayout: vi.fn(),
   openBom: vi.fn(),
   exportImage: vi.fn().mockResolvedValue(undefined),
+  exportSvg: vi.fn().mockResolvedValue(undefined),
   sharePlan: vi.fn().mockResolvedValue(undefined),
   saveProject: vi.fn(),
   openProject: vi.fn().mockResolvedValue(undefined),

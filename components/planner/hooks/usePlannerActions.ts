@@ -7,6 +7,7 @@ import {
   ClipboardPaste,
   Copy,
   CopyPlus,
+  FileCode2,
   Frame,
   Grid3x3,
   Info,
@@ -107,6 +108,7 @@ export interface PlannerActions {
   runLayoutV2: () => Promise<void>;
   runCheck: () => void;
   exportImage: () => Promise<void>;
+  exportSvg: () => Promise<void>;
   /** Kopiert den teilbaren Plan-Link (`#plan=…`) in die Zwischenablage. */
   sharePlan: () => Promise<void>;
   /** Lädt eine der drei Vorlagen (mit Rückfrage bei eigenem Plan). */
@@ -345,6 +347,14 @@ export function usePlannerActions({
     setBusy('export');
     const { exportPlanImage } = await import('../utils/exportPlanImage');
     const result = await exportPlanImage();
+    onFeedback(result);
+    setBusy(null);
+  }, [onFeedback]);
+
+  const exportSvg = useCallback(async () => {
+    setBusy('export');
+    const { exportPlanImage } = await import('../utils/exportPlanImage');
+    const result = await exportPlanImage('svg');
     onFeedback(result);
     setBusy(null);
   }, [onFeedback]);
@@ -614,6 +624,12 @@ export function usePlannerActions({
               icon: Camera,
               testId: 'action-export-image',
               run: () => void exportImage(),
+            },
+            {
+              label: 'Plan als Vektorgrafik exportieren (SVG)',
+              icon: FileCode2,
+              testId: 'action-export-svg',
+              run: () => void exportSvg(),
             },
             {
               label: 'Link zum Plan kopieren',
@@ -947,6 +963,7 @@ export function usePlannerActions({
       detailLevel,
       duplicateSelected,
       exportImage,
+      exportSvg,
       sharePlan,
       loadTemplate,
       saveProject,
@@ -1073,6 +1090,7 @@ export function usePlannerActions({
     },
     runCheck,
     exportImage,
+    exportSvg,
     sharePlan,
     loadTemplate,
     saveProject,
