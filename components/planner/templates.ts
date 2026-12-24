@@ -352,6 +352,7 @@ export const TEMPLATE_AUTARK = {
         capacity: 90,
         chemistry: 'AGM',
         nominalVoltage: 12,
+        alternatorAmps: 150,
       },
     },
     {
@@ -749,6 +750,7 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   '24v-autark': TEMPLATE_AUTARK_24V,
   '48v': TEMPLATE_AUTARK_48V,
   'expedition-48v': TEMPLATE_AUTARK_48V,
+  '48v-autark': TEMPLATE_AUTARK_48V,
 };
 
 /** Eine anwählbare Vorlage: kanonische Kennung plus alle Deep-Link-Namen. */
@@ -766,10 +768,10 @@ export type PlannerTemplate = {
 };
 
 /**
- * Die drei Ausbaustufen der Vorlagen-Auswahl — EINE Liste für Toolbar,
- * Onboarding, Deep-Links aus dem Ratgeber und den SEO-Text unter dem Planer.
- * Zwei Listen wären zwei Gelegenheiten, einen Namen zu verlinken, den der
- * Planer nicht kennt.
+ * Die Ausbaustufen der Vorlagen-Auswahl (12 V, 24 V und 48 V) — EINE Liste für
+ * Toolbar, Onboarding, Deep-Links aus dem Ratgeber und den SEO-Text unter dem
+ * Planer. Zwei Listen wären zwei Gelegenheiten, einen Namen zu verlinken, den
+ * der Planer nicht kennt.
  */
 export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
   {
@@ -809,7 +811,7 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
     label: 'Expedition 48 V',
     description:
       '48-V-Hochleistungsnetz für Induktion & Autarkie: 100 Ah 48 V LiFePO4 (5,12 kWh), 600 W Solar mit MPPT, Landstrom-Ladegerät und 2400 W Wechselrichter.',
-    aliases: ['48v', 'expedition-48v'],
+    aliases: ['48v', 'expedition-48v', '48v-autark'],
     href: '/planer/?template=autark-48v',
   },
 ];

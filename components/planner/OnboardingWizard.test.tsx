@@ -261,6 +261,13 @@ describe('recommendedTemplateId', () => {
     expect(recommendedTemplateId({}, {}, 24)).toBe('autark-24v');
     expect(recommendedTemplateId({}, {}, 48)).toBe('autark-48v');
   });
+
+  it('empfiehlt bei 24 V und 48 V die jeweilige Hochvolt-Vorlage', () => {
+    expect(recommendedTemplateId({}, {}, 24)).toBe('autark-24v');
+    expect(recommendedTemplateId({ solar: true }, {}, 24)).toBe('autark-24v');
+    expect(recommendedTemplateId({}, {}, 48)).toBe('autark-48v');
+    expect(recommendedTemplateId({ landstrom: true }, { kuehlschrank: true }, 48)).toBe('autark-48v');
+  });
 });
 
 describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {

@@ -354,6 +354,7 @@ export function buildVehicleOnboardingPlan(selection: OnboardingSelection): Buil
         chemistry: 'LiFePO4',
         nominalVoltage: voltageOption.nominalBatteryVoltage,
         hasInternalBms: true,
+        bmsContinuousDischarge: 100,
         internalResistance: 15,
       },
     },

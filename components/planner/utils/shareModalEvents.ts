@@ -5,6 +5,14 @@ let pendingOpen = false;
  * Dynamic import can leave a short gap between the toolbar action and the
  * modal's event listener. Remember one request until the lazy component mounts.
  */
+export function hasPendingShareModalOpen() {
+  return pendingOpen;
+}
+
+export function ensureShareModalOpenPending() {
+  if (listenerCount === 0) pendingOpen = true;
+}
+
 export function requestShareModalOpen() {
   if (typeof window === 'undefined') return;
   if (listenerCount === 0) pendingOpen = true;

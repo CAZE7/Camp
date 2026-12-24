@@ -26,7 +26,7 @@ import {
 } from './templates';
 
 describe('PLANNER_TEMPLATES', () => {
-  it('führt alle Ausbaustufen (inkl. 24 V und 48 V) mit auflösbaren Deep-Links', () => {
+  it('führt alle Ausbaustufen (12 V, 24 V und 48 V) mit auflösbaren Deep-Links', () => {
     expect(PLANNER_TEMPLATES.map((template) => template.id)).toEqual([
       'minimalist',
       'kastenwagen',
@@ -521,5 +521,45 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
     });
     expect(report.coverage.failed).toBe(0);
     expect(report.verdict).not.toBe('NON_COMPLIANT');
+  });
+
+  it('24V- und 48V-Vorlagen bestehen den eigenen Prüfbericht und laden über applyTemplate ohne kritische Befunde', () => {
+    for (const [templateId, expectedVoltage] of [
+      ['autark-24v', 25.6],
+      ['autark-48v', 51.2],
+    ] as const) {
+      const template = TEMPLATES_DICT[templateId]!;
+      const battery = template.nodes.find((node) => node.id === 'battery-1');
+      expect((battery?.data as { nominalVoltage?: number }).nominalVoltage).toBe(expectedVoltage);
+
+      const rawReport = verifyPlan({
+        nodes: template.nodes,
+        edges: template.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      expect(
+        rawReport.events.filter(
+          (event) => event.kind === 'VIOLATION' && event.severity === 'CRITICAL_SAFETY'
+        ),
+        `${templateId} raw critical VDE violations`
+      ).toHaveLength(0);
+
+      usePlannerStore.getState().clearPlan();
+      expect(usePlannerStore.getState().applyTemplate(templateId)).toBe(true);
+      const state = usePlannerStore.getState();
+      expect(state.autoWireReport?.questions ?? [], `${templateId} questions`).toHaveLength(0);
+
+      const wiredReport = verifyPlan({
+        nodes: state.nodes,
+        edges: state.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      expect(
+        wiredReport.events.filter(
+          (event) => event.kind === 'VIOLATION' && event.severity === 'CRITICAL_SAFETY'
+        ),
+        `${templateId} wired critical VDE violations`
+      ).toHaveLength(0);
+    }
   });
 });

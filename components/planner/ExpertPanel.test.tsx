@@ -10,6 +10,13 @@ const defaultPlannerStoreState = {
   edges: [],
 };
 
+vi.mock('next/dynamic', async () => {
+  const { ExpertPanelDrawer } = await import('./ExpertPanelDrawer');
+  return {
+    default: () => ExpertPanelDrawer,
+  };
+});
+
 vi.mock('../../store/usePlannerStore', () => ({
   usePlannerStore: vi.fn(),
 }));

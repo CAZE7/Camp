@@ -4,6 +4,8 @@ import {
   calculatorBundlesLoaded,
   checkCalculatorBundles,
   checkContentRevisionTime,
+  checkFontAssets,
+  checkFontPreloads,
   checkHeavyLibraries,
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
@@ -814,5 +816,55 @@ describe('checkLlmsArtifact', () => {
       ['https://12v-planer.de/']
     );
     expect(findings.map((f) => f.rule)).toEqual(['llms-drift', 'llms-route-fehlt']);
+  });
+});
+
+describe('checkFontPreloads', () => {
+  it('akzeptiert genau 4 eindeutige WOFF2-Schrift-Preloads', () => {
+    const html =
+      '<!doctype html><html><head>' +
+      '<link rel="preload" as="font" type="font/woff2" href="/_next/static/media/a.woff2" crossorigin=""/>' +
+      '<link rel="preload" as="font" type="font/woff2" href="/_next/static/media/b.woff2" crossorigin=""/>' +
+      '<link rel="preload" as="font" type="font/woff2" href="/_next/static/media/c.woff2" crossorigin=""/>' +
+      '<link rel="preload" as="font" type="font/woff2" href="/_next/static/media/d.woff2" crossorigin=""/>' +
+      '</head><body></body></html>';
+    expect(checkFontPreloads('out/index.html', html)).toEqual([]);
+  });
+
+  it('meldet doppelte Schrift-Preloads und falsche Anzahl', () => {
+    const html =
+      '<!doctype html><html><head>' +
+      '<link rel="preload" as="font" href="/_next/static/media/a.woff2"/>' +
+      '<link rel="preload" as="font" href="/_next/static/media/a.woff2"/>' +
+      '<link rel="preload" as="font" href="/_next/static/media/b.woff2"/>' +
+      '<link rel="preload" as="font" href="/_next/static/media/c.woff2"/>' +
+      '<link rel="preload" as="font" href="/_next/static/media/d.woff2"/>' +
+      '</head><body></body></html>';
+    expect(checkFontPreloads('out/index.html', html).map((f) => f.rule)).toEqual([
+      'font-preload-doppelt',
+      'font-preload-anzahl',
+    ]);
+  });
+});
+
+describe('checkFontAssets', () => {
+  it('akzeptiert genau 5 WOFF2-Dateien ohne Legacy-.woff-Dateien', () => {
+    const paths = [
+      '/_next/static/media/1.woff2',
+      '/_next/static/media/2.woff2',
+      '/_next/static/media/3.woff2',
+      '/_next/static/media/4.woff2',
+      '/_next/static/media/5.woff2',
+      '/index.html',
+    ];
+    expect(checkFontAssets('out', paths)).toEqual([]);
+  });
+
+  it('meldet Legacy-.woff-Dateien und unerwartete WOFF2-Anzahl', () => {
+    const paths = ['/_next/static/media/1.woff2', '/_next/static/media/legacy.woff'];
+    expect(checkFontAssets('out', paths).map((f) => f.rule)).toEqual([
+      'font-legacy-woff',
+      'font-woff2-anzahl',
+    ]);
   });
 });

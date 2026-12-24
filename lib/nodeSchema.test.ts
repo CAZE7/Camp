@@ -97,12 +97,15 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
         'bankTopology',
         'bankSeries',
         'bankParallel',
+        'alternatorAmps',
+        'vehicleBaseLoadAmps',
+        'smartAlternator',
       ],
       busbar: ['role', 'rating'],
       fuse: ['rating', 'fuseType', 'i2A', 'fuseBreakingCapacity'],
       charger: ['amps', 'efficiency'],
       mpptController: ['amps', 'efficiency', 'maxPvVoltage'],
-      dcdcCharger: ['amps', 'efficiency'],
+      dcdcCharger: ['amps', 'efficiency', 'controlSignal', 'dplusRequirement'],
       acBatteryCharger: ['amps', 'efficiency', 'acSourceId'],
       consumer: ['watts', 'hours', 'loadClass'],
       consumer230v: ['watts', 'hours', 'loadClass', 'loadCategory', 'surgeMultiplier', 'acSourceId'],
@@ -151,9 +154,39 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     const dcdc = sanitizeNodeDataBySchema('dcdcCharger', {
       amps: 30,
       hours: 1.5,
+      controlSignal: 'dplus',
+      dplusRequirement: 'D+ bei Euro 6 erforderlich',
     });
     expect(dcdc.removedFields).toEqual([]);
     expect(dcdc.data.hours).toBe(1.5);
+    expect(dcdc.data.controlSignal).toBe('dplus');
+
+    const badDcdc = sanitizeNodeDataBySchema('dcdcCharger', {
+      controlSignal: 'bluetooth',
+      dplusRequirement: 123,
+    });
+    expect(badDcdc.removedFields.sort()).toEqual(['controlSignal', 'dplusRequirement']);
+
+    const starterBat = sanitizeNodeDataBySchema('battery', {
+      role: 'starter',
+      alternatorAmps: 150,
+      vehicleBaseLoadAmps: 20,
+      smartAlternator: true,
+    });
+    expect(starterBat.removedFields).toEqual([]);
+    expect(starterBat.data.alternatorAmps).toBe(150);
+    expect(starterBat.data.smartAlternator).toBe(true);
+
+    const badStarterBat = sanitizeNodeDataBySchema('battery', {
+      alternatorAmps: 0,
+      vehicleBaseLoadAmps: -5,
+      smartAlternator: 'yes',
+    });
+    expect(badStarterBat.removedFields.sort()).toEqual([
+      'alternatorAmps',
+      'smartAlternator',
+      'vehicleBaseLoadAmps',
+    ]);
 
     const acBad = sanitizeNodeDataBySchema('acBatteryCharger', {
       amps: 20,

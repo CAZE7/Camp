@@ -3,6 +3,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AccessibleDialog } from './AccessibleDialog';
 import { Button } from './button';
+import {
+  getPendingProjectImport,
+  resolveProjectImportChoice,
+  subscribeProjectImport,
+  type PendingImport,
+  type ProjectImportChoice,
+} from './projectImportEvents';
+
+export {
+  requestProjectImportChoice,
+  type ProjectImportChoice,
+  type ProjectImportRequest,
+} from './projectImportEvents';
 
 /**
  * In-App-Auswahldialog beim Öffnen einer `.json`-Projektdatei, wenn die
@@ -12,49 +25,15 @@ import { Button } from './button';
  *  - `'cancel'`  → abbrechen, aktiver Plan bleibt unverändert
  */
 
-export type ProjectImportChoice = 'new' | 'replace' | 'cancel';
-
-export interface ProjectImportRequest {
-  fileName: string;
-  suggestedTitle: string;
-  hasContent: boolean;
-}
-
-type PendingImport = {
-  request: ProjectImportRequest;
-  resolve: (choice: ProjectImportChoice) => void;
-};
-
-let current: PendingImport | null = null;
-const listeners = new Set<(next: PendingImport | null) => void>();
-
-function emit(next: PendingImport | null) {
-  current = next;
-  listeners.forEach((listener) => listener(next));
-}
-
-export function requestProjectImportChoice(request: ProjectImportRequest): Promise<ProjectImportChoice> {
-  return new Promise<ProjectImportChoice>((resolve) => {
-    current?.resolve('cancel');
-    emit({ request, resolve });
-  });
-}
-
 export function ProjectImportDialogHost() {
-  const [pending, setPending] = useState<PendingImport | null>(null);
+  const [pending, setPending] = useState<PendingImport | null>(() => getPendingProjectImport());
 
   useEffect(() => {
-    const listener = (next: PendingImport | null) => setPending(next);
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
+    return subscribeProjectImport((next) => setPending(next));
   }, []);
 
   const answer = useCallback((choice: ProjectImportChoice) => {
-    const active = current;
-    emit(null);
-    active?.resolve(choice);
+    resolveProjectImportChoice(choice);
   }, []);
 
   if (!pending) return null;

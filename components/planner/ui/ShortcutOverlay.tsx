@@ -1,11 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { PLANNER_SHORTCUTS } from '../hooks/usePlannerActions';
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export interface ShortcutOverlayProps {
+  open?: boolean;
+  onClose?: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+}
 
 /**
  * D-6: Shortcut-Overlay per `?` (Shift+/).
@@ -14,25 +20,38 @@ const FOCUSABLE_SELECTOR =
  * Dialog, Escape schließt ihn und der Fokus kehrt zur Auslöser-Taste zurück.
  * Das Hilfe-Menü öffnet dieselbe Ansicht über `open-shortcut-overlay`.
  */
-export function ShortcutOverlay() {
-  const [open, setOpen] = useState(false);
+export function ShortcutOverlay({
+  open: controlledOpen,
+  onClose,
+  returnFocusRef: externalReturnFocusRef,
+}: ShortcutOverlayProps = {}) {
+  const isControlled = controlledOpen !== undefined;
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = isControlled ? controlledOpen : uncontrolledOpen;
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const internalReturnFocusRef = useRef<HTMLElement | null>(null);
+  const returnFocusRef = externalReturnFocusRef ?? internalReturnFocusRef;
   const openRef = useRef(open);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
     openRef.current = open;
   }, [open]);
 
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (isControlled) return;
     const rememberFocus = () => {
       const active = document.activeElement;
-      returnFocusRef.current = active instanceof HTMLElement ? active : null;
+      internalReturnFocusRef.current = active instanceof HTMLElement ? active : null;
     };
     const openFromMenu = () => {
       rememberFocus();
-      setOpen(true);
+      setUncontrolledOpen(true);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -44,10 +63,10 @@ export function ShortcutOverlay() {
       if (event.key !== '?' || typing) return;
       event.preventDefault();
       if (openRef.current) {
-        setOpen(false);
+        setUncontrolledOpen(false);
       } else {
         rememberFocus();
-        setOpen(true);
+        setUncontrolledOpen(true);
       }
     };
 
@@ -57,16 +76,18 @@ export function ShortcutOverlay() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('open-shortcut-overlay', openFromMenu);
     };
-  }, []);
+  }, [isControlled]);
 
   useEffect(() => {
     if (!open) return;
+    const returnFocus = returnFocusRef.current;
     const frame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        setOpen(false);
+        if (isControlled) onCloseRef.current?.();
+        else setUncontrolledOpen(false);
         return;
       }
       if (event.key !== 'Tab') return;
@@ -95,14 +116,16 @@ export function ShortcutOverlay() {
     return () => {
       window.cancelAnimationFrame(frame);
       document.removeEventListener('keydown', onKeyDown);
-      const returnFocus = returnFocusRef.current;
       if (returnFocus?.isConnected) returnFocus.focus();
     };
-  }, [open]);
+  }, [isControlled, open, returnFocusRef]);
 
   if (!open) return null;
 
-  const close = () => setOpen(false);
+  const close = () => {
+    if (isControlled) onClose?.();
+    else setUncontrolledOpen(false);
+  };
 
   return (
     <div className="shortcut-overlay" role="presentation" onClick={close}>
