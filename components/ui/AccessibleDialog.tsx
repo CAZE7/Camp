@@ -99,7 +99,7 @@ export interface AccessibleDialogProps {
   /** Optionales `id`-Attribut auf dem `role="dialog"`-Element (für `aria-controls`). */
   dialogId?: string;
   /** Optionales `data-testid` auf dem `role="dialog"`-Element. */
-  dialogTestId?: string;
+  'data-testid'?: string;
   /** Blendet den Standard-Dialogkopf aus, wenn das Blatt einen eigenen Header rendert. */
   hideHeader?: boolean;
   /** Verhindert Scroll-Sprünge beim Fokussieren (z. B. verankerte Blätter). */
@@ -166,7 +166,7 @@ export function AccessibleDialog({
   backdropLabel,
   portalContainer,
   dialogId,
-  dialogTestId,
+  'data-testid': dialogTestId,
   hideHeader = false,
   preventScroll = false,
   lockBodyScroll = true,

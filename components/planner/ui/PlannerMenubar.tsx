@@ -196,7 +196,7 @@ export function PlannerPhoneMenu({
         onClose={close}
         ariaLabel="Menü"
         dialogId="phone-menu-sheet"
-        dialogTestId="phone-menu-sheet"
+        data-testid="phone-menu-sheet"
         unstyledPanel
         hideHeader
         preventScroll

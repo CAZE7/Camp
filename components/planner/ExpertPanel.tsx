@@ -552,7 +552,7 @@ export function ExpertPanel() {
         onClose={closePanel}
         ariaLabel={currentKnowledge.title}
         dialogId={dialogId}
-        dialogTestId="expert-panel-open"
+        data-testid="expert-panel-open"
         portalContainer={null}
         unstyledPanel
         hideHeader
