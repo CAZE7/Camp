@@ -1,5 +1,7 @@
 import { type ResizeDragEvent, type Node, type NodeProps } from '@xyflow/react';
 import type { InverterLoadCategory } from '../../lib/inverterSizing';
+import type { FuseType } from '../../lib/shortCircuit';
+import type { LoadClass } from '../../lib/verify/types';
 
 /**
  * Typmodell der Planer-Nodes (AGENTS.md M6-3).
@@ -97,12 +99,16 @@ export interface BatteryNodeData extends CommonNodeData {
 export interface ConsumerNodeData extends CommonNodeData {
   /** Nutzung in Stunden pro Tag. */
   hours?: number;
+  /** Lastklasse für das Spannungsfall-Budget (`lib/verify/physics.ts`). */
+  loadClass?: LoadClass;
   /** Dauerplus vor Hauptschalter: bleibt bei geöffnetem Batterie-Hauptschalter versorgt. */
   unswitched?: boolean;
 }
 
 export interface Consumer230VNodeData extends CommonNodeData {
   hours?: number;
+  /** Lastklasse für das Spannungsfall-Budget (`lib/verify/physics.ts`). */
+  loadClass?: LoadClass;
   /** Optionale Lastkategorie für die Wechselrichter-Anlaufstrom-Prüfung (1× bis 5×). */
   loadCategory?: InverterLoadCategory;
   /** Optionale benutzerdefinierte Überschreibung des Anlauffaktors (1…10). */
@@ -171,6 +177,12 @@ export interface BusbarNodeData extends CommonNodeData {
 export interface FuseNodeData extends CommonNodeData {
   /** Auslösestrom der Sicherung in A. */
   rating?: number;
+  /** Sicherungs-Bauform für die Abschaltvermögens-Prüfung (`lib/shortCircuit.ts`). */
+  fuseType?: FuseType;
+  /** Konventioneller Auslösestrom I₂ in A laut Produktdatenblatt (IEC 60364-4-43). */
+  i2A?: number;
+  /** Abschaltvermögen (AIC) in A laut Produktdatenblatt — überschreibt den Bauform-Anker. */
+  fuseBreakingCapacity?: number;
 }
 
 export interface MainSwitchNodeData extends CommonNodeData {
@@ -206,6 +218,12 @@ export interface InverterNodeData extends CommonNodeData {
    * ohne Nachweis bleibt Typ A/F eine offene Lücke.
    */
   rcdProofNoSmoothDc?: boolean;
+  /**
+   * Interner N-PE-Erdungsschlüssel des Wechselrichters im Inselbetrieb laut
+   * Datenblatt (`lib/verify/protection.ts`, NET-002). Ohne Angabe bleibt der
+   * Fehlerschutz bei ≥ 2 Verbrauchern UNVERIFIABLE.
+   */
+  neutralEarthBond?: 'always' | 'dynamic' | 'never';
   /** Speisende 230-V-Quelle am Landstrom-EINGANG (s. `Consumer230VNodeData.acSourceId`). */
   acSourceId?: string;
 }
@@ -271,6 +289,15 @@ export interface RoofNodeData extends CommonNodeData {
   };
 }
 
+export interface RoofSolarNodeData extends RoofNodeData {
+  /** Leerlaufspannung Voc bei STC (25 °C) laut Datenblatt (ELE-007). */
+  voc?: number;
+  /** Kurzschlussstrom Isc laut Datenblatt (ELE-007). */
+  isc?: number;
+  /** Temperaturkoeffizient der Voc als Bruch pro Kelvin (z. B. −0.0035 = −0,35 %/K). */
+  tempCoefficient?: number;
+}
+
 /**
  * Registry: Node-Typ → Datenform. Sie ist die einzige Stelle, an der
  * `node.type`-Strings und Daten-Schnittstellen verknüpft werden. Neue
@@ -293,7 +320,7 @@ export interface NodeDataRegistry {
   shorePower: ShorePowerNodeData;
   shunt: ShuntNodeData;
   solar: SolarNodeData;
-  roofSolar: RoofNodeData;
+  roofSolar: RoofSolarNodeData;
   roofWindow: RoofNodeData;
   roofBackground: RoofNodeData;
   freshWaterTank: WaterNodeData;

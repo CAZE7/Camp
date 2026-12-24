@@ -2,14 +2,19 @@ import { expectTypeOf, describe, it } from 'vitest';
 import type {
   CommonNodeData,
   RoofNodeData,
+  RoofSolarNodeData,
   BatteryNodeData,
   ConsumerNodeData,
+  Consumer230VNodeData,
+  FuseNodeData,
+  InverterNodeData,
   SolarNodeData,
   ChargerNodeData,
   MpptControllerNodeData,
   DcdcChargerNodeData,
   AcBatteryChargerNodeData,
   BusbarNodeData,
+  NodeDataRegistry,
   PlannerNodeData,
   OnNodeResize,
 } from './types';
@@ -134,8 +139,12 @@ describe('components/nodes/types', () => {
   it('PlannerNodeData should be a union of node types', () => {
     type ExpectedPlannerNodeData =
       | RoofNodeData
+      | RoofSolarNodeData
       | BatteryNodeData
       | ConsumerNodeData
+      | Consumer230VNodeData
+      | FuseNodeData
+      | InverterNodeData
       | SolarNodeData
       | ChargerNodeData
       | MpptControllerNodeData
@@ -143,5 +152,26 @@ describe('components/nodes/types', () => {
       | CommonNodeData;
     expectTypeOf<PlannerNodeData>().toMatchTypeOf<ExpectedPlannerNodeData>();
     expectTypeOf<ExpectedPlannerNodeData>().toMatchTypeOf<PlannerNodeData>();
+  });
+
+  it('NodeDataRegistry maps roofSolar to RoofSolarNodeData and exposes new electrical fields', () => {
+    expectTypeOf<NodeDataRegistry['roofSolar']>().toEqualTypeOf<RoofSolarNodeData>();
+    expectTypeOf<RoofSolarNodeData['voc']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<RoofSolarNodeData['isc']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<RoofSolarNodeData['tempCoefficient']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<InverterNodeData['neutralEarthBond']>().toEqualTypeOf<
+      'always' | 'dynamic' | 'never' | undefined
+    >();
+    expectTypeOf<FuseNodeData['fuseType']>().toEqualTypeOf<
+      'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT' | undefined
+    >();
+    expectTypeOf<FuseNodeData['i2A']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<FuseNodeData['fuseBreakingCapacity']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<ConsumerNodeData['loadClass']>().toEqualTypeOf<
+      'charging' | 'sensitive' | 'standard' | 'safety' | undefined
+    >();
+    expectTypeOf<Consumer230VNodeData['loadClass']>().toEqualTypeOf<
+      'charging' | 'sensitive' | 'standard' | 'safety' | undefined
+    >();
   });
 });
