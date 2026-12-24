@@ -250,7 +250,7 @@ export function AutoWireReviewModal() {
             <strong>{conditionedEdges} Leitung(en) mit eigener Verlegebedingung:</strong> Querschnitt und
             Sicherung wurden gegen die eigene I_z aus Temperatur, Bündelung oder Datenblatt dimensioniert,
             nicht gegen die 0,7-Pauschale. Ungültige Angaben werden im Plan als „nicht ausführbar" markiert.
-            Datengrundlage: docs/KABEL-VERLEGEBEDINGUNGEN.md — keine normgeprüfte Auslegung.
+            Grundlage: hinterlegte Tabellenwerte für Verlegebedingungen — keine normgeprüfte Auslegung.
           </p>
         )}
 
@@ -345,8 +345,8 @@ export function AutoWireReviewModal() {
               )}
               <p className="mt-2 text-xs opacity-80">
                 Alle Werte stammen aus dem Vorschlag bzw. dem aktuellen Plan; die Anzeige berechnet keine
-                Querschnitte oder Sicherungen. Keine normgeprüfte Auslegung — Datengrundlage:
-                docs/KABEL-VERLEGEBEDINGUNGEN.md.
+                Querschnitte oder Sicherungen. Keine normgeprüfte Auslegung — alle Berechnungen basieren auf
+                den hinterlegten Tabellenwerten.
               </p>
             </div>
           </section>

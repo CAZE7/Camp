@@ -184,6 +184,31 @@ describe('nodesToObstacles', () => {
     expect(rects[0]!.x).toBe(200);
     expect(rects[0]!.width).toBeGreaterThan(0);
   });
+
+  it('skips nodes with missing position data instead of throwing', () => {
+    const unpositioned = { id: 'unmeasured', data: {} } as unknown as Node;
+    const measured: Node = { id: 'measured', position: { x: 120, y: 40 }, width: 100, height: 60, data: {} };
+    const rects = nodesToObstacles([unpositioned, measured], new Set());
+    expect(rects).toEqual([{ x: 120, y: 40, width: 100, height: 60 }]);
+  });
+
+  it('expands handle bounds relative to node origin regardless of handle order', () => {
+    const left = { id: 'left', x: -20, y: 40, width: 20, height: 10, position: Position.Left };
+    const right = { id: 'right', x: 100, y: 40, width: 20, height: 10, position: Position.Right };
+    const withHandles = (source: (typeof left)[]) =>
+      ({
+        id: 'n1',
+        position: { x: 50, y: 20 },
+        width: 100,
+        height: 100,
+        data: {},
+        handleBounds: { source },
+      }) as unknown as Node;
+
+    const expected = { x: 30, y: 20, width: 140, height: 100 };
+    expect(nodesToObstacles([withHandles([left, right])], new Set())).toEqual([expected]);
+    expect(nodesToObstacles([withHandles([right, left])], new Set())).toEqual([expected]);
+  });
 });
 
 describe('Kreuzungs-Erkennung', () => {

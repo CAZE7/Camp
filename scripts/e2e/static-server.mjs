@@ -54,7 +54,13 @@ function send(response, status, body, headers = {}) {
 
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? '/', `http://localhost:${port}`);
-  const pathname = decodeURIComponent(url.pathname);
+  let pathname;
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    send(response, 400, 'Bad Request', { 'content-type': 'text/plain; charset=utf-8' });
+    return;
+  }
 
   const target = safeJoin(root, pathname);
   if (!target) {
