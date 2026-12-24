@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3000",
     "dev:preview": "DEV_SERVER_EXPOSED=1 next dev -H 0.0.0.0 -p 3000",
-    "build": "next build && tsx scripts/seo/auditExport.ts",
+    "data:generate": "tsx scripts/data/generate.ts",
+    "build": "tsx scripts/seo/generateLlms.ts && tsx scripts/data/generate.ts && next build && tsx scripts/seo/auditExport.ts",
     "typecheck": "tsc -p tsconfig.typecheck.json --noEmit",
     "pretest": "node scripts/check-node-version.mjs",
     "test": "vitest run",
@@ -19,6 +20,7 @@
     "postinstall": "node -e \"if (require('node:fs').existsSync('scripts/git-hooks/install-hooks.mjs')) import('./scripts/git-hooks/install-hooks.mjs')\"",
     "routing:gallery": "tsx scripts/routing/generate-gallery.ts",
     "routing:audit": "tsx scripts/routing/audit.ts",
+    "seo:llms": "tsx scripts/seo/generateLlms.ts",
     "seo:audit": "tsx scripts/seo/auditExport.ts",
     "perf:lighthouse": "tsx scripts/ci/lighthouseGate.ts",
     "routing:conflict-probe": "tsx scripts/routing/conflictProbe.ts",

@@ -6,10 +6,16 @@ import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
+import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
+import { normalizeBatteryChemistry } from '../../lib/peukert';
+
+const BATTERY_INLINE_OPTIONS = {
+  enumFields: { chemistry: BATTERY_CHEMISTRIES },
+} as const;
 
 const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BatteryNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
-    useInlineNodeEditing(id);
+    useInlineNodeEditing(id, BATTERY_INLINE_OPTIONS);
   const designators = useContext(DesignatorContext);
 
   return (
@@ -60,23 +66,29 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
           </div>
         )}
         {editingField === 'chemistry' ? (
-          <div className="flex items-center gap-1">
+          <label className="flex items-center gap-1">
             <span>Chemie:</span>
-            <input
+            <select
               autoFocus
-              type="text"
-              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
+              className="min-h-11 rounded border border-border bg-background px-1 text-xs"
               value={tempValue}
               onChange={(e) => setTempValue(e.target.value)}
               onBlur={handleBlur}
               onKeyDown={handleKeyDown}
-            />
-            <span></span>
-          </div>
+            >
+              {BATTERY_CHEMISTRIES.map((chem) => (
+                <option key={chem} value={chem}>
+                  {chem}
+                </option>
+              ))}
+            </select>
+          </label>
         ) : (
           <div
             className="cursor-text"
-            onDoubleClick={() => handleDoubleClick('chemistry', data.chemistry || 'LiFePO4')}
+            onDoubleClick={() =>
+              handleDoubleClick('chemistry', normalizeBatteryChemistry(data.chemistry) ?? 'LiFePO4')
+            }
           >
             Chemie: {data.chemistry || 'LiFePO4'}{' '}
           </div>

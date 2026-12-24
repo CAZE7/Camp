@@ -330,4 +330,22 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     });
     expect(invalidRoofSolar.removedFields.sort()).toEqual(['isc', 'tempCoefficient', 'voc']);
   });
+
+  it('erhält Blei als gültige Batterie-Zellchemie und verwirft unbekannte Chemie-Strings', () => {
+    const valid = sanitizeNodeDataBySchema('battery', {
+      label: 'Nassblei-Aufbau',
+      capacity: 120,
+      chemistry: 'Blei',
+    });
+    expect(valid.removedFields).toEqual([]);
+    expect(valid.data.chemistry).toBe('Blei');
+
+    const invalid = sanitizeNodeDataBySchema('battery', {
+      label: 'Unbekannt',
+      capacity: 120,
+      chemistry: 'Unobtainium',
+    });
+    expect(invalid.removedFields).toEqual(['chemistry']);
+    expect(invalid.data.chemistry).toBeUndefined();
+  });
 });

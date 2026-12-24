@@ -15,7 +15,7 @@ import {
 import { designatorMapFor, nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
 import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
-import { isConnectionAllowed } from '../../lib/connectionRules'; // ARCH-002
+import { evaluateConnection as evaluateConnectionRule } from '../../lib/connectionRules'; // ARCH-002
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
@@ -104,6 +104,7 @@ export type GraphSlice = Pick<
   | 'setEdgeIntent'
   | 'captureLockedWaypoints'
   | 'handleChangeAcProtection'
+  | 'evaluateConnection'
   | 'isValidConnection'
   | 'onConnect'
   | 'autoWireSystem'
@@ -173,6 +174,20 @@ function withSelection<T extends { id: string; selected?: boolean }>(items: T[],
   });
   // Auch das Array selbst bleibt dasselbe: React Flow vergleicht die Listen und
   // jeder neue Array-Prop-Wert kostet einen Durchlauf über alle Elemente.
+  return changed ? next : items;
+}
+
+/**
+ * Entfernt die Auswahl-Marke nur bei Elementen, die tatsächlich markiert sind,
+ * damit unveränderte Objekte und Listen ihre Identität behalten (wie `withSelection`).
+ */
+function withoutSelection<T extends { selected?: boolean }>(items: T[]): T[] {
+  let changed = false;
+  const next = items.map((item) => {
+    if (!(item.selected ?? false)) return item;
+    changed = true;
+    return { ...item, selected: false };
+  });
   return changed ? next : items;
 }
 
@@ -1059,7 +1074,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         })
       )
     ),
-  isValidConnection: (connection) => {
+  evaluateConnection: (connection) => {
     // AUDIT ARCH-002: Fachregeln (Domänen-Trennung, Polarität, Serien-,
     // Duplikat-Prüfung) sind als reine Funktion in lib/connectionRules.ts
     // ausgelagert und dort direkt testbar — der Store delegiert nur.
@@ -1068,13 +1083,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const { nodesMap } = getDerivedSystemState(allNodes, []);
     const activeEdges = viewMode === 'water' ? waterEdges : edges;
 
-    return isConnectionAllowed({
+    return evaluateConnectionRule({
       connection,
       getNode: (id) => nodesMap.get(id),
       viewMode,
       activeEdges,
     });
   },
+  isValidConnection: (connection) => get().evaluateConnection(connection).allowed,
   onConnect: (connection) => {
     if (!connection.source || !connection.target) return;
     // Selbstschleifen (Quelle = Ziel) lehnen auch React Flows addEdge und
@@ -1605,12 +1621,20 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       get().addNode(type, label, freePos, watts);
     }
   },
-  addNode: (type, label, position, watts?: number, initialData?: NodeDataPatch) => {
+  addNode: (
+    type,
+    label,
+    position,
+    watts?: number,
+    initialData?: NodeDataPatch,
+    options?: { select?: boolean }
+  ) => {
     // Nachtest 2026-10-16: „Überlappung neuer Teile“ — der freie Drop legte
     // das Bauteil exakt auf ein vorhandenes; nur der Tipp-Zusatz über die
     // Canvas-Mitte wich Kollisionen aus. Jetzt gilt dieselbe Regel für
     // jeden Zugang (Drop, Tipp, Tastatur): freie Stelle bleibt, Treffer
     // sucht die nächste freie Rasterposition.
+    const shouldSelect = options?.select ?? true;
     const domainNodes = get().viewMode === 'water' ? get().waterNodes : get().nodes;
     const candidate = { id: 'new-component', type, data: {}, position } as Node;
     const freePosition =
@@ -1626,6 +1650,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       id: `${type}-${newEntityId()}`,
       type,
       position: freePosition,
+      ...(shouldSelect ? { selected: true } : {}),
       data: {
         ...sanitizedInitial,
         label,
@@ -1672,11 +1697,34 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
 
     const { viewMode } = get();
     if (viewMode === 'water') {
-      set((state) => withHistory(state, { waterNodes: state.waterNodes.concat(newNode) }));
+      set((state) => {
+        if (!shouldSelect) {
+          return withHistory(state, { waterNodes: state.waterNodes.concat(newNode) });
+        }
+        const waterNodes = withoutSelection(state.waterNodes).concat(newNode);
+        const waterEdges = withoutSelection(state.waterEdges);
+        return withHistory(state, {
+          waterNodes,
+          waterEdges,
+          selectedNodes: [newNode],
+          selectedEdges: state.selectedEdges.length === 0 ? state.selectedEdges : [],
+        });
+      });
     } else {
       set((state) => {
-        const nodes = state.nodes.concat(newNode);
-        return withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 });
+        if (!shouldSelect) {
+          const nodes = state.nodes.concat(newNode);
+          return withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 });
+        }
+        const nodes = withoutSelection(state.nodes).concat(newNode);
+        const edges = withoutSelection(state.edges);
+        return withHistory(state, {
+          nodes,
+          edges,
+          electricalRevision: state.electricalRevision + 1,
+          selectedNodes: [newNode],
+          selectedEdges: state.selectedEdges.length === 0 ? state.selectedEdges : [],
+        });
       });
     }
   },

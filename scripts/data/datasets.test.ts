@@ -1,0 +1,205 @@
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { DEFAULT_CHARGE_WINDOW_HOURS } from '../../lib/batterySizing';
+import { SYSTEM_VOLTAGES, sizeCable } from '../../lib/cableSizing';
+import {
+  DERATE_FACTOR,
+  FUSE_MAP,
+  STANDARD_FUSE_SIZES,
+  VDE_AMPACITY,
+  VDE_GROUP_FACTORS,
+  VDE_SIZES,
+} from '../../lib/electrical';
+import { HEATER_CATALOG } from '../../lib/heaterCatalog';
+import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
+import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../lib/materials';
+import { PEUKERT_EXPONENT } from '../../lib/peukert';
+import { SITE_ORIGIN } from '../../lib/site';
+import { DEFAULT_YIELD_KWH_PER_KWP_DAY } from '../../lib/solarSizing';
+import {
+  VDE_BATTERY_DOD,
+  VDE_CHARGE_DERATING_FACTOR,
+  VDE_SOLAR_VMP_VOLTAGE,
+  VDE_SOLAR_WINTER_REDUCTION,
+} from '../../lib/vde-standards';
+import { vehicleTemplates } from '../../lib/vehicleTemplates';
+import { PLANNER_TEMPLATES, TEMPLATES_DICT } from '../../components/planner/templates';
+import {
+  DATA_FILE_NAMES,
+  DATA_SCHEMA_VERSION,
+  PLANNING_AID_DISCLAIMER,
+  buildAllDatasets,
+  buildBatterySolarConstantsDataset,
+  buildCableSizingTablesDataset,
+  buildCapabilitiesDataset,
+  buildHeaterCatalogDataset,
+  buildTemplatesDataset,
+  validateExportedDatasets,
+} from './datasets';
+
+const tempDirs: string[] = [];
+
+function createExportFixture(buildId = 'test123'): string {
+  const root = mkdtempSync(join(tmpdir(), 'camp-data-export-'));
+  tempDirs.push(root);
+  const dataDir = join(root, 'data');
+  mkdirSync(dataDir, { recursive: true });
+
+  const datasets = buildAllDatasets(buildId);
+  for (const fileName of DATA_FILE_NAMES) {
+    writeFileSync(join(dataDir, fileName), `${JSON.stringify(datasets[fileName], null, 2)}\n`, 'utf8');
+  }
+
+  const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
+  writeFileSync(join(root, 'llms.txt'), llms, 'utf8');
+  return root;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
+  it('erzeugt alle fünf Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
+    const datasets = buildAllDatasets('abc1234');
+    expect(Object.keys(datasets).sort()).toEqual([...DATA_FILE_NAMES].sort());
+
+    for (const fileName of DATA_FILE_NAMES) {
+      const parsed = JSON.parse(JSON.stringify(datasets[fileName])) as Record<string, unknown>;
+      expect(parsed.schemaVersion).toBe(DATA_SCHEMA_VERSION);
+      expect(parsed.buildId).toBe('abc1234');
+      expect(parsed.source).toBe(SITE_ORIGIN);
+      expect(parsed.disclaimer).toBe(PLANNING_AID_DISCLAIMER);
+      expect(Array.isArray(parsed.modelLimits)).toBe(true);
+      expect((parsed.modelLimits as unknown[]).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('capabilities.json verlinkt alle Datensätze und beschreibt alle Rechner', () => {
+    const cap = buildCapabilitiesDataset('abc1234');
+    expect(cap.datasets.map((entry) => entry.file)).toEqual([...DATA_FILE_NAMES]);
+    expect(cap.calculators.map((calc) => calc.id)).toEqual(
+      expect.arrayContaining([
+        'cable-sizing',
+        'voltage-drop',
+        'battery-sizing',
+        'solar-sizing',
+        'inverter-sizing',
+        'heat-load',
+      ])
+    );
+  });
+
+  it('cable-sizing-tables.json stimmt exakt mit lib/electrical.ts, lib/materials.ts und sizeCable() überein', () => {
+    const dataset = buildCableSizingTablesDataset('abc1234');
+    expect(dataset.constants.VDE_SIZES).toEqual(VDE_SIZES);
+    expect(dataset.constants.VDE_AMPACITY).toEqual(VDE_AMPACITY);
+    expect(dataset.constants.DERATE_FACTOR).toBe(DERATE_FACTOR);
+    expect(dataset.constants.FUSE_MAP).toEqual(FUSE_MAP);
+    expect(dataset.constants.STANDARD_FUSE_SIZES).toEqual(STANDARD_FUSE_SIZES);
+    expect(dataset.constants.VDE_GROUP_FACTORS).toEqual(VDE_GROUP_FACTORS);
+    expect(dataset.constants.COPPER_CONDUCTIVITY_MS_PER_MM2).toBe(COPPER_CONDUCTIVITY_MS_PER_MM2);
+    expect(dataset.constants.SYSTEM_VOLTAGES).toEqual([...SYSTEM_VOLTAGES]);
+
+    for (const voltage of SYSTEM_VOLTAGES) {
+      const table = dataset.referenceTables[`${voltage}V`];
+      expect(table).toBeDefined();
+      expect(table?.systemVoltageV).toBe(voltage);
+      const sample = table?.entries.find((e) => e.currentA === 20 && e.lengthM === 5);
+      expect(sample).toBeDefined();
+      const live = sizeCable(20, 5, voltage);
+      expect(sample?.crossSectionMm2).toBe(live.crossSectionMm2);
+      expect(sample?.fuseA).toBe(live.fuseA);
+      expect(sample?.maxFuseA).toBe(live.maxFuseA);
+    }
+  });
+
+  it('battery-solar-constants.json stimmt exakt mit lib/vde-standards.ts, lib/peukert.ts, lib/batterySizing.ts und lib/solarSizing.ts überein', () => {
+    const dataset = buildBatterySolarConstantsDataset('abc1234');
+    expect(dataset.constants.VDE_BATTERY_DOD).toEqual(VDE_BATTERY_DOD);
+    expect(dataset.constants.PEUKERT_EXPONENT).toEqual(PEUKERT_EXPONENT);
+    expect(dataset.constants.VDE_CHARGE_DERATING_FACTOR).toBe(VDE_CHARGE_DERATING_FACTOR);
+    expect(dataset.constants.VDE_SOLAR_WINTER_REDUCTION).toBe(VDE_SOLAR_WINTER_REDUCTION);
+    expect(dataset.constants.VDE_SOLAR_VMP_VOLTAGE).toBe(Number(VDE_SOLAR_VMP_VOLTAGE));
+    expect(dataset.constants.DEFAULT_YIELD_KWH_PER_KWP_DAY).toBe(DEFAULT_YIELD_KWH_PER_KWP_DAY);
+    expect(dataset.constants.DEFAULT_CHARGE_WINDOW_HOURS).toBe(DEFAULT_CHARGE_WINDOW_HOURS);
+  });
+
+  it('heater-catalog.json stimmt exakt mit lib/heaterCatalog.ts, lib/vehicleTemplates.ts und lib/heizlast.ts überein', () => {
+    const dataset = buildHeaterCatalogDataset('abc1234');
+    expect(dataset.heaters).toEqual([...HEATER_CATALOG]);
+    expect(dataset.vehicleTemplates).toEqual(vehicleTemplates);
+    expect(dataset.REFERENZ_AUSSENTEMPERATUR_C).toBe(REFERENZ_AUSSENTEMPERATUR_C);
+    expect(dataset.thermodynamicConstants).toEqual(HEIZLAST_CONSTANTS);
+  });
+
+  it('templates.json enthält alle kanonischen PLANNER_TEMPLATES und deren Knoten-/Kanten-Zusammenfassungen', () => {
+    const dataset = buildTemplatesDataset('abc1234');
+    expect(dataset.templates.map((t) => t.id)).toEqual(PLANNER_TEMPLATES.map((t) => t.id));
+    for (const template of dataset.templates) {
+      const liveGraph = TEMPLATES_DICT[template.id];
+      expect(liveGraph).toBeDefined();
+      expect(template.nodeCount).toBe(liveGraph?.nodes.length);
+      expect(template.edgeCount).toBe(liveGraph?.edges.length);
+    }
+  });
+
+  it('public/llms.txt verlinkt alle fünf JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
+    const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
+    expect(llms).toContain(PLANNING_AID_DISCLAIMER);
+    for (const fileName of DATA_FILE_NAMES) {
+      expect(llms).toContain(`https://12v-planer.de/data/${fileName}`);
+    }
+  });
+});
+
+describe('validateExportedDatasets — Export-Audit & Drift-Erkennung', () => {
+  it('besteht für einen vollständig und synchron generierten Export', () => {
+    const outDir = createExportFixture('deadbee');
+    expect(validateExportedDatasets(outDir)).toEqual([]);
+  });
+
+  it('meldet einen Fehler, wenn eine Datensatzdatei fehlt', () => {
+    const outDir = createExportFixture('deadbee');
+    rmSync(join(outDir, 'data', 'heater-catalog.json'));
+
+    const findings = validateExportedDatasets(outDir);
+    expect(findings.some((f) => f.severity === 'fehler' && f.rule === 'data-datei-fehlt')).toBe(true);
+  });
+
+  it('meldet einen Fehler bei ungültigem JSON', () => {
+    const outDir = createExportFixture('deadbee');
+    writeFileSync(join(outDir, 'data', 'templates.json'), '{ kaputt', 'utf8');
+
+    const findings = validateExportedDatasets(outDir);
+    expect(findings.some((f) => f.severity === 'fehler' && f.rule === 'data-json-ungueltig')).toBe(true);
+  });
+
+  it('meldet einen Fehler bei Schema- oder Konstanten-Drift gegenüber lib/', () => {
+    const outDir = createExportFixture('deadbee');
+    const filePath = join(outDir, 'data', 'cable-sizing-tables.json');
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as {
+      constants: { DERATE_FACTOR: number };
+    };
+    parsed.constants.DERATE_FACTOR = 0.85;
+    writeFileSync(filePath, JSON.stringify(parsed, null, 2), 'utf8');
+
+    const findings = validateExportedDatasets(outDir);
+    expect(findings.some((f) => f.severity === 'fehler' && f.rule === 'data-drift')).toBe(true);
+  });
+
+  it('meldet einen Fehler, wenn llms.txt einen Datensatz nicht verlinkt', () => {
+    const outDir = createExportFixture('deadbee');
+    writeFileSync(join(outDir, 'llms.txt'), '# 12V-Planer\nOhne Datensatz-Links.\n', 'utf8');
+
+    const findings = validateExportedDatasets(outDir);
+    expect(findings.filter((f) => f.rule === 'llms-data-link-fehlt').length).toBe(DATA_FILE_NAMES.length);
+  });
+});

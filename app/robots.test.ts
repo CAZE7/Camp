@@ -17,6 +17,7 @@ describe('robots', () => {
     expect(first?.allow).toEqual([...ROBOTS_ALLOW]);
     expect(first?.disallow).toEqual([...ROBOTS_DISALLOW]);
     expect(first?.allow).toContain('/llms.txt');
+    expect(first?.allow).toContain('/llms-full.txt');
     expect(first?.allow).toContain('/robots.txt');
     expect(first?.allow).toContain(INDEXNOW_KEY_PATH);
     expect(first?.allow).not.toContain('/');
@@ -33,6 +34,7 @@ describe('robots', () => {
   it('lässt Seiten und Render-Assets zu und sperrt txt-Nutzlast sowie _rsc-Queries', () => {
     expect(robotsAllows('/camper-elektrik/kabelquerschnitt/')).toBe(true);
     expect(robotsAllows('/llms.txt')).toBe(true);
+    expect(robotsAllows('/llms-full.txt')).toBe(true);
     expect(robotsAllows('/robots.txt')).toBe(true);
     expect(robotsAllows(INDEXNOW_KEY_PATH)).toBe(true);
     expect(robotsAllows('/sitemap.xml')).toBe(true);
@@ -52,6 +54,7 @@ describe('robots', () => {
         '/tools/heizung/index.txt',
         '/__next._tree.txt',
         '/llms.txt',
+        '/llms-full.txt',
         '/robots.txt',
         INDEXNOW_KEY_PATH,
         '/sitemap.xml',

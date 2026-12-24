@@ -896,7 +896,6 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
    — Lesbarkeit des Menüs schlägt Zugehörigkeit zur Leiste. */
 .cad-menubar {
   position: relative;
-  z-index: var(--z-chrome);
   display: flex;
   flex-shrink: 0;
   align-items: stretch;
@@ -1128,7 +1127,6 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
    Vorher scrollte die Leiste auch senkrecht (Inhalt 60 px in 44 px Höhe). */
 .cad-toolbar {
   position: relative;
-  z-index: var(--z-chrome);
   display: flex;
   flex-shrink: 0;
   min-height: var(--cad-toolbar-h);
@@ -3490,6 +3488,7 @@ html.planner-root-active body {
     right: max(0.5rem, env(safe-area-inset-right));
     bottom: auto;
     left: auto;
+    z-index: var(--z-sheet);
     max-height: calc(100dvh - var(--cad-menubar-h, 45px) - var(--cad-toolbar-h, 45px) - 1rem);
     overflow-x: hidden;
     overflow-y: auto;

@@ -12,6 +12,8 @@ import { SITE_HOST } from '@/lib/site';
  */
 export type ExportResult = { type: 'success' | 'error' | 'info'; message: string };
 
+type PlanExportFormat = 'png' | 'svg';
+
 /**
  * Wasserzeichen des Foren-Exports. Jedes Bild, das ein Nutzer zur Kontrolle
  * seines Schaltplans in Forum oder Gruppe lädt, nennt die Quelle — dezent
@@ -66,8 +68,8 @@ function mountWatermark(
   return () => badge.remove();
 }
 
-export async function exportPlanImage(): Promise<ExportResult> {
-  const [{ toPng }, { usePlannerStore }] = await Promise.all([
+export async function exportPlanImage(format: PlanExportFormat = 'png'): Promise<ExportResult> {
+  const [htmlToImage, { usePlannerStore }] = await Promise.all([
     import('html-to-image'),
     import('../../../store/usePlannerStore'),
   ]);
@@ -91,8 +93,9 @@ export async function exportPlanImage(): Promise<ExportResult> {
     }));
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   }
+  const renderer = format === 'svg' ? htmlToImage.toSvg : htmlToImage.toPng;
   try {
-    return await renderAndDownload(toPng, nodes);
+    return await renderAndDownload(renderer, nodes, format);
   } finally {
     if (clearedSelection) {
       usePlannerStore.setState((s) => {
@@ -201,9 +204,10 @@ export async function capturePlanImage(options?: { watermark?: boolean }): Promi
 type RenderedImage = { dataUrl: string; width: number; height: number };
 
 async function renderToDataUrl(
-  toPng: typeof import('html-to-image').toPng,
+  renderer: typeof import('html-to-image').toPng,
   nodes: Node[],
-  watermark: boolean
+  watermark: boolean,
+  format: PlanExportFormat = 'png'
 ): Promise<RenderedImage> {
   const reactFlowWrapper = document.querySelector('.react-flow') as HTMLElement | null;
   if (!reactFlowWrapper) throw new Error('Planfläche nicht gefunden');
@@ -222,9 +226,9 @@ async function renderToDataUrl(
   reactFlowWrapper.classList.add('planner-exporting');
   await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
   try {
-    const dataUrl = await toPng(viewport || reactFlowWrapper, {
+    const dataUrl = await renderer(viewport || reactFlowWrapper, {
       backgroundColor: paper,
-      pixelRatio: 2,
+      ...(format === 'png' ? { pixelRatio: 2 } : {}),
       cacheBust: true,
       width: imageWidth,
       height: imageHeight,
@@ -250,27 +254,38 @@ async function renderToDataUrl(
 }
 
 async function renderAndDownload(
-  toPng: typeof import('html-to-image').toPng,
-  nodes: Node[]
+  renderer: typeof import('html-to-image').toPng,
+  nodes: Node[],
+  format: PlanExportFormat = 'png'
 ): Promise<ExportResult> {
+  if (format === 'svg' && nodes.length === 0) {
+    return {
+      type: 'error',
+      message: 'Nichts zu exportieren — platziere zuerst Komponenten.',
+    };
+  }
   try {
-    const { dataUrl } = await renderToDataUrl(toPng, nodes, true);
+    const { dataUrl } = await renderToDataUrl(renderer, nodes, true, format);
     const link = document.createElement('a');
-    link.download = '12v-planer-schaltplan.png';
+    link.download = format === 'svg' ? '12v-planer-schaltplan.svg' : '12v-planer-schaltplan.png';
     link.href = dataUrl;
     link.click();
     return {
       type: 'success',
-      message: 'Bild mit Wasserzeichen exportiert — bereit zum Posten im Forum oder in der Gruppe.',
+      message:
+        format === 'svg'
+          ? 'Vektorgrafik (SVG) mit Wasserzeichen exportiert — verlustfrei skalierbar zum Drucken und Zoomen.'
+          : 'Bild mit Wasserzeichen exportiert — bereit zum Posten im Forum oder in der Gruppe.',
     };
   } catch (error) {
     document.querySelector('.react-flow.planner-exporting')?.classList.remove('planner-exporting');
+    const exportLabel = format === 'svg' ? 'SVG-Export' : 'Bild-Export';
     const message =
       nodes.length === 0
         ? 'Nichts zu exportieren — platziere zuerst Komponenten.'
         : error instanceof Error && error.name === 'SecurityError'
           ? 'Export blockiert: Der Plan enthält externe Inhalte.'
-          : `Bild-Export fehlgeschlagen${
+          : `${exportLabel} fehlgeschlagen${
               error instanceof Error && error.name ? ` (${error.name})` : ''
             }. Passe die Ansicht an und versuche es erneut.`;
     return { type: 'error', message };

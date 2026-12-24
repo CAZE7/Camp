@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+  BatteryInspector,
   ChargerInspector,
   ComponentInfoInspector,
   Consumer230VInspector,
@@ -822,5 +823,172 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
     const coldVoc = solarColdVocOf({ ...roofSolarNode, data: stored });
     expect(coldVoc).not.toBeNull();
     expect(coldVoc!).toBeCloseTo(27.78, 2); // 24 V * (1 + 0.0035 * 45 K)
+  });
+});
+
+describe('BatteryInspector — Zellchemie Blei, Peukert-Grenzen & optionale Datenblattfelder', () => {
+  const batteryNode = (data: Record<string, unknown>): InspectorNode<'battery'> => ({
+    id: 'bat-1',
+    type: 'battery',
+    position: { x: 0, y: 0 },
+    data: { capacity: 100, ...data },
+  });
+
+  it('bietet Blei als Zellchemie an und normalisiert Altdaten wie lead-acid sauber', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const { rerender } = render(
+      <BatteryInspector node={batteryNode({ chemistry: 'LiFePO4' })} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const select = screen.getByLabelText(/Zellchemie/i) as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['LiFePO4', 'AGM', 'Gel', 'Blei']);
+
+    fireEvent.change(select, { target: { value: 'Blei' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-1', { chemistry: 'Blei' });
+
+    rerender(
+      <BatteryInspector node={batteryNode({ chemistry: 'lead-acid' })} onUpdateNodeData={onUpdateNodeData} />
+    );
+    expect((screen.getByLabelText(/Zellchemie/i) as HTMLSelectElement).value).toBe('Blei');
+  });
+
+  it('validiert peukertExponent gegen Schema-Grenzen [1, 2]', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(<BatteryInspector node={batteryNode({})} onUpdateNodeData={onUpdateNodeData} />);
+
+    const input = screen.getByLabelText(/Peukert-Exponent/i) as HTMLInputElement;
+    expect(input.value).toBe('');
+
+    fireEvent.change(input, { target: { value: '0.9' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByText(/zwischen 1 und 2/i)).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '2.5' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '1,15' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-1', { peukertExponent: 1.15 });
+  });
+
+  it('zeigt die 5 optionalen Batterie-Datenblattfelder ohne Angabe leer an und löscht auf undefined', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const optionalFields: Array<{ label: RegExp; key: string; value: number }> = [
+      { label: /BMS Dauerentladung/i, key: 'bmsContinuousDischarge', value: 150 },
+      { label: /BMS Peak-Entladung/i, key: 'bmsPeakDischarge', value: 300 },
+      { label: /Innenwiderstand/i, key: 'internalResistance', value: 4.5 },
+      { label: /Peukert-Exponent/i, key: 'peukertExponent', value: 1.12 },
+      { label: /BMS Dauer-Ladestrom/i, key: 'bmsContinuousCharge', value: 100 },
+    ];
+
+    const { rerender } = render(
+      <BatteryInspector node={batteryNode({})} onUpdateNodeData={onUpdateNodeData} />
+    );
+    for (const field of optionalFields) {
+      expect((screen.getByLabelText(field.label) as HTMLInputElement).value).toBe('');
+    }
+
+    // Altplan mit gespeicherter 0 rendert sauber und bleibt löschbar
+    rerender(
+      <BatteryInspector
+        node={batteryNode({
+          bmsContinuousDischarge: 0,
+          bmsPeakDischarge: 0,
+          internalResistance: 0,
+          peukertExponent: 0,
+          bmsContinuousCharge: 0,
+        })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    for (const field of optionalFields) {
+      expect((screen.getByLabelText(field.label) as HTMLInputElement).value).toBe('0');
+    }
+
+    rerender(
+      <BatteryInspector
+        node={batteryNode(Object.fromEntries(optionalFields.map((f) => [f.key, f.value])))}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    for (const field of optionalFields) {
+      onUpdateNodeData.mockClear();
+      fireEvent.change(screen.getByLabelText(field.label), { target: { value: '' } });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('bat-1', { [field.key]: undefined });
+    }
+  });
+});
+
+describe('InverterInspector — Eigenverbrauch (idleWatts) Schema-Grenzen [0, 1.000]', () => {
+  it('akzeptiert 0..1000 W und lehnt Werte oberhalb von 1.000 W oder negativ ab', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(
+      <InverterInspector
+        node={{
+          id: 'inv-1',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: { continuousPower: 1000, idleWatts: 10 },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const input = screen.getByLabelText(/Eigenverbrauch im Betrieb/i);
+
+    fireEvent.change(input, { target: { value: '1001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByText(/zwischen 0 und 1\.000 W/i)).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '-1' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '1000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', { idleWatts: 1000 });
+
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', { idleWatts: 0 });
+  });
+});
+
+describe('ChargerInspector & SolarInspector — optionale Datenblattfelder (maxPvVoltage, isc, voc)', () => {
+  it('maxPvVoltage am MPPT ist ohne Angabe leer und lässt sich auf undefined zurücksetzen', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const mppt = (data: Record<string, unknown>): InspectorNode<'mpptController'> => ({
+      id: 'mppt-1',
+      type: 'mpptController',
+      position: { x: 0, y: 0 },
+      data: { amps: 30, ...data },
+    });
+
+    const { rerender } = render(<ChargerInspector node={mppt({})} onUpdateNodeData={onUpdateNodeData} />);
+    const input = screen.getByLabelText(/Max\. PV-Eingangsspannung/i) as HTMLInputElement;
+    expect(input.value).toBe('');
+
+    rerender(<ChargerInspector node={mppt({ maxPvVoltage: 100 })} onUpdateNodeData={onUpdateNodeData} />);
+    fireEvent.change(screen.getByLabelText(/Max\. PV-Eingangsspannung/i), { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvVoltage: undefined });
+  });
+
+  it('isc und voc am Solarmodul sind ohne Angabe leer und lassen sich auf undefined zurücksetzen', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const { rerender } = render(
+      <SolarInspector node={solarNode({ watts: 200 })} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    expect((screen.getByLabelText(/Kurzschlussstrom Isc/i) as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText(/Leerlaufspannung Voc/i) as HTMLInputElement).value).toBe('');
+
+    rerender(
+      <SolarInspector
+        node={solarNode({ watts: 200, isc: 10.5, voc: 22.4 })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/Kurzschlussstrom Isc/i), { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('solar-1', { isc: undefined });
+
+    fireEvent.change(screen.getByLabelText(/Leerlaufspannung Voc/i), { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('solar-1', { voc: undefined });
   });
 });

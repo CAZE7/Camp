@@ -20,6 +20,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
+import { generateLlmsFullTxt, generateLlmsTxt } from '../../lib/seo/llms';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
@@ -37,6 +38,8 @@ import {
   checkCalculatorBundles,
   checkHeavyLibraries,
   checkInitialScriptBudget,
+  checkLlmsAlternateLink,
+  checkLlmsArtifact,
   checkPage,
   checkSitemap,
   checkStructuredData,
@@ -46,6 +49,7 @@ import {
   scriptSources,
   titleOf,
 } from './checks';
+import { DATA_FILE_NAMES, validateExportedDatasets } from '../data/datasets';
 import { analyzeInternalLinkGraph } from './linkGraph';
 
 /** Seiten, die in den Index gehören — erklärt im Inventar, geprüft im Export. */
@@ -201,11 +205,15 @@ function main(): void {
   const titles = new Map<string, string>();
   const descriptions = new Map<string, string>();
 
+  const expectedLlmsHref = `${SITE_BASE_PATH}/llms.txt`;
+
   for (const page of pages) {
     const html = readFileSync(page, 'utf8');
     const path = pagePathOf(page);
     const indexable = indexablePaths.has(path);
     const technisch = TECHNISCHE_SEITEN.includes(path);
+
+    findings.push(...checkLlmsAlternateLink(page, html, expectedLlmsHref));
 
     const entry = pageByPath(path);
     const expectedTitle = entry
@@ -442,7 +450,44 @@ function main(): void {
     process.stdout.write(
       `robots: ${textFiles.length} Textdateien im Export, ${robotViolations.length} Regelverstöße.\n`
     );
+    const disallowTxtIndex = robots.indexOf('Disallow: /*.txt$');
+    for (const allowedPath of ['/llms.txt', '/llms-full.txt']) {
+      const allowIndex = robots.indexOf(`Allow: ${allowedPath}`);
+      if (allowIndex === -1 || (disallowTxtIndex !== -1 && allowIndex > disallowTxtIndex)) {
+        findings.push({
+          severity: 'fehler',
+          file: join(OUT, 'robots.txt'),
+          rule: 'robots-llms',
+          message: `robots.txt muss "Allow: ${allowedPath}" vor "Disallow: /*.txt$" aufführen.`,
+        });
+      }
+    }
   }
+
+  const requiredLlmsUrls = SITEMAP_ROUTES.map((route) => siteUrl(route.path));
+  const llmsTargets: readonly { file: string; expected: string }[] = [
+    { file: join(OUT, 'llms.txt'), expected: generateLlmsTxt(SITE_BASE_PATH) },
+    { file: join(OUT, 'llms-full.txt'), expected: generateLlmsFullTxt(SITE_BASE_PATH) },
+  ];
+  for (const target of llmsTargets) {
+    if (!existsSync(target.file)) {
+      findings.push({
+        severity: 'fehler',
+        file: target.file,
+        rule: 'llms-fehlt',
+        message: `${target.file} fehlt im Export.`,
+      });
+    } else {
+      const actual = readFileSync(target.file, 'utf8');
+      findings.push(...checkLlmsArtifact(target.file, actual, target.expected, requiredLlmsUrls));
+    }
+  }
+
+  const dataFindings = validateExportedDatasets(OUT);
+  findings.push(...dataFindings);
+  process.stdout.write(
+    `data: ${DATA_FILE_NAMES.length} JSON-Referenzdatensätze geprüft, ${dataFindings.length} Befunde.\n`
+  );
 
   if (!existsSync(join(OUT, '.nojekyll'))) {
     findings.push({

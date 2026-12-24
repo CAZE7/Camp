@@ -9,6 +9,7 @@ import type { PlannerOverlay, PlannerOverlayId } from '../../components/planner/
 import type { PlannerMessage } from '../../components/planner/ui/PlannerMessageSlot';
 import type { Domain } from '../../lib/domain/plannerDomains';
 import type { SizingHandoffState, UndersizedMpptFinding } from '../../lib/sizingHandoff';
+import type { ConnectionEvaluation } from '../../lib/connectionRules';
 
 export type { PlannerFlowNode };
 
@@ -265,6 +266,11 @@ export interface PlannerState {
   handleChangeFuseOffset: (id: string, fuseOffset: number) => void;
 
   /**
+   * Bewertet eine geplante Verbindung gegen den aktiven Modus, Knoten und
+   * Kanten und liefert bei Ablehnung den konkreten Regelgrund.
+   */
+  evaluateConnection: (connection: Connection | Edge<CableEdgeData>) => ConnectionEvaluation;
+  /**
    * v12: React Flow prüft mit `IsValidConnection<EdgeType>` — der Callback
    * bekommt beim Verschieben eines Kantenendes die bestehende Kante statt
    * einer reinen `Connection`. Beide Formen tragen source/target/Handles.
@@ -335,7 +341,8 @@ export interface PlannerState {
     label: string,
     position: { x: number; y: number },
     watts?: number,
-    initialData?: NodeDataPatch
+    initialData?: NodeDataPatch,
+    options?: { select?: boolean }
   ) => void;
   /**
    * Übernimmt vorgemerkte Rechner-/Dach-Ergebnisse atomar in den Schaltplan

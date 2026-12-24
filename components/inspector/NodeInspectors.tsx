@@ -7,6 +7,8 @@ import { BatteryBankSection } from './BatteryBankSection'; // AUD-001: Bank-Erkl
 import { solarTempCoefficientPerKelvin } from '../../lib/solar'; // AUDIT S1: %/K ↔ 1/K
 import { UPSTREAM_IMPEDANCE_ASSUMPTION_OHM } from '../../lib/acProtection'; // AUDIT N1: I_k der Einspeisung
 import { QUALIFIED_PERSONNEL_NOTICE } from '../../lib/verify/acScope'; // NET-003: Modellgrenzen
+import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
+import { normalizeBatteryChemistry, PEUKERT_EXPONENT } from '../../lib/peukert';
 import {
   FUSE_BREAKING_CAPACITY_A,
   FUSE_TYPE_LABELS,
@@ -243,6 +245,16 @@ export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspe
   );
 }
 
+const PEUKERT_EXPONENT_RULE: ValidationRule = {
+  validate: (v: number) => v >= 1 && v <= 2,
+  message: 'Peukert-Exponent muss zwischen 1 und 2 liegen.',
+};
+
+const IDLE_WATTS_RULE: ValidationRule = {
+  validate: (v: number) => v >= 0 && v <= 1_000,
+  message: 'Eigenverbrauch muss zwischen 0 und 1.000 W liegen.',
+};
+
 export function BatteryInspector({
   node,
   onUpdateNodeData,
@@ -257,6 +269,9 @@ export function BatteryInspector({
   chargingTimeStr?: string;
   calculatedSolarWatts?: number;
 }) {
+  const normalizedChemistry = normalizeBatteryChemistry(node.data?.chemistry) ?? 'LiFePO4';
+  const defaultPeukert = PEUKERT_EXPONENT[normalizedChemistry] ?? 1.05;
+
   return (
     <>
       <InspectorSection title="Elektrisch" defaultOpen>
@@ -281,16 +296,18 @@ export function BatteryInspector({
             </label>
             <select
               id={`${node.id}-chemistry`}
-              value={node.data?.chemistry || 'LiFePO4'}
+              value={normalizedChemistry}
               onChange={(e) => onUpdateNodeData?.(node.id, { chemistry: e.target.value })}
               className="insp-field__input"
             >
-              <option value="LiFePO4">LiFePO4</option>
-              <option value="AGM">AGM</option>
-              <option value="Gel">Gel</option>
+              {BATTERY_CHEMISTRIES.map((chem) => (
+                <option key={chem} value={chem}>
+                  {chem}
+                </option>
+              ))}
             </select>
             <p className="insp-field__help">
-              Verschiedene Blei-Varianten (AGM/Gel) dürfen nicht parallel geschaltet werden — ihre
+              Verschiedene Blei-Varianten (AGM/Gel/Nassblei) dürfen nicht parallel geschaltet werden — ihre
               Ladeschlussspannungen unterscheiden sich (Gel ~14,1–14,4 V, AGM ~14,2–14,6 V; Schnellladung
               14,6–14,9 V, Float 13,5–13,8 V).
             </p>
@@ -331,7 +348,7 @@ export function BatteryInspector({
               // Platzhalter sagt ehrlich: nicht angegeben, Annahme gilt.
               allowEmpty
               value={node.data?.nominalVoltage ?? ''}
-              placeholder={node.data?.chemistry === 'LiFePO4' ? '12,8 (angenommen)' : '12,0 (angenommen)'}
+              placeholder={normalizedChemistry === 'LiFePO4' ? '12,8 (angenommen)' : '12,0 (angenommen)'}
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { nominalVoltage: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { nominalVoltage: undefined })}
@@ -358,9 +375,12 @@ export function BatteryInspector({
               isFloat
               id={`${node.id}-bmsContinuousDischarge`}
               min="0"
-              value={node.data?.bmsContinuousDischarge || 0}
+              allowEmpty
+              value={node.data?.bmsContinuousDischarge ?? ''}
+              placeholder="optional (Datenblatt)"
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsContinuousDischarge: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsContinuousDischarge: undefined })}
               className="insp-field__input"
             />
           </div>
@@ -372,9 +392,12 @@ export function BatteryInspector({
               isFloat
               id={`${node.id}-bmsPeakDischarge`}
               min="0"
-              value={node.data?.bmsPeakDischarge || 0}
+              allowEmpty
+              value={node.data?.bmsPeakDischarge ?? ''}
+              placeholder="optional (Datenblatt)"
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsPeakDischarge: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsPeakDischarge: undefined })}
               className="insp-field__input"
             />
           </div>
@@ -412,9 +435,12 @@ export function BatteryInspector({
               min="0"
               step="0.1"
               isFloat={true}
-              value={node.data?.internalResistance || 0}
+              allowEmpty
+              value={node.data?.internalResistance ?? ''}
+              placeholder="optional (aus Chemie geschätzt)"
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { internalResistance: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { internalResistance: undefined })}
               className="insp-field__input"
             />
             <p className="insp-field__help">
@@ -431,17 +457,21 @@ export function BatteryInspector({
             <ValidatingInput
               id={`${node.id}-peukertExponent`}
               min="1"
+              max="2"
               step="0.01"
               isFloat={true}
-              value={node.data?.peukertExponent || 0}
-              rules={[COMMON_RULES.positive]}
+              allowEmpty
+              value={node.data?.peukertExponent ?? ''}
+              placeholder={`${defaultPeukert.toFixed(2).replace('.', ',')} (angenommen)`}
+              rules={[PEUKERT_EXPONENT_RULE]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { peukertExponent: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { peukertExponent: undefined })}
               className="insp-field__input"
             />
             <p className="insp-field__help">
               Datenblattwert; k = 1 bedeutet „kein Peukert-Effekt“. Bleibt das Feld leer, gilt der
-              Chemie-Faustwert (LiFePO4 1,05 / AGM 1,12 / Gel 1,15). Höhere Entladeströme mindern dann die
-              angezeigte Autarkie.
+              Chemie-Faustwert (LiFePO4 1,05 / AGM 1,12 / Gel &amp; Blei 1,15). Höhere Entladeströme mindern
+              dann die angezeigte Autarkie.
             </p>
           </div>
           <div className="flex flex-col">
@@ -452,9 +482,12 @@ export function BatteryInspector({
               isFloat
               id={`${node.id}-bmsContinuousCharge`}
               min="0"
-              value={node.data?.bmsContinuousCharge || 0}
+              allowEmpty
+              value={node.data?.bmsContinuousCharge ?? ''}
+              placeholder="optional (Datenblatt)"
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsContinuousCharge: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsContinuousCharge: undefined })}
               className="insp-field__input"
             />
           </div>
@@ -578,9 +611,12 @@ export function ChargerInspector({
                 min="0"
                 step="0.1"
                 isFloat={true}
-                value={node.data?.maxPvVoltage || 0}
+                allowEmpty
+                value={node.data?.maxPvVoltage ?? ''}
+                placeholder="optional (z. B. 100)"
                 rules={[COMMON_RULES.positive]}
                 onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvVoltage: val })}
+                onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvVoltage: undefined })}
                 className="insp-field__input"
               />
               <p className="insp-field__help">
@@ -1041,8 +1077,9 @@ export function InverterInspector({
               isFloat
               id={`${node.id}-idleWatts`}
               min="0"
+              max="1000"
               value={node.data?.idleWatts || 0}
-              rules={[COMMON_RULES.positive, COMMON_RULES.maxPower]}
+              rules={[IDLE_WATTS_RULE]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { idleWatts: val })}
               className="insp-field__input"
             />
@@ -1480,9 +1517,12 @@ export function SolarInspector({
               min="0"
               step="0.1"
               isFloat={true}
-              value={node.data?.isc || 0}
+              allowEmpty
+              value={node.data?.isc ?? ''}
+              placeholder="optional (geschätzt: 1,25 × Imp)"
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { isc: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { isc: undefined })}
               className="insp-field__input"
             />
             <p className="insp-field__help">
@@ -1499,9 +1539,12 @@ export function SolarInspector({
               min="0"
               step="0.1"
               isFloat={true}
-              value={node.data?.voc || 0}
+              allowEmpty
+              value={node.data?.voc ?? ''}
+              placeholder="optional (Datenblatt)"
               rules={[COMMON_RULES.positive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { voc: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { voc: undefined })}
               className="insp-field__input"
             />
           </div>
