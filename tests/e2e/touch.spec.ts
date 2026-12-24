@@ -48,7 +48,13 @@ async function waitForStableHandle(handle: Locator): Promise<void> {
  * Bildschirm-px groß und sitzt an der Kartenkante. Am Viewportrand liegt der
  * Mittelpunkt dieses Ziels manchmal außerhalb des Bildschirms; reale Finger
  * treffen den sichtbaren Teil. Der Helper wartet auf eine stabile Box und tippt
- * dann in die sichtbare Schnittmenge der Trefferfläche.
+ * dann in die sichtbare Schnittmenge der Trefferfläche innerhalb der
+ * Zeichenfläche.
+ *
+ * Nach `addComponent` läuft `requestAutoFit()` asynchron und verkleinert den
+ * Zoom (z. B. Handle 110×110 px → 53×53 px). `toPass()` berechnet die
+ * sichtbare Schnittmenge neu, falls der erste Versuch während des Einpassens
+ * ins Leere läuft.
  */
 async function tapVisibleHandle(page: Page, handle: Locator) {
   await expect(async () => {
@@ -79,10 +85,16 @@ async function tapVisibleHandle(page: Page, handle: Locator) {
     }
 
     const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-    const left = Math.max(0, hitLeft);
-    const right = Math.min(viewport.width, hitRight);
-    const top = Math.max(0, hitTop);
-    const bottom = Math.min(viewport.height, hitBottom);
+    const canvas = await page.getByTestId('planner-canvas-column').boundingBox();
+    const clipLeft = Math.max(0, canvas?.x ?? 0);
+    const clipRight = Math.min(viewport.width, canvas ? canvas.x + canvas.width : viewport.width);
+    const clipTop = Math.max(0, canvas?.y ?? 0);
+    const clipBottom = Math.min(viewport.height, canvas ? canvas.y + canvas.height : viewport.height);
+
+    const left = Math.max(clipLeft, hitLeft);
+    const right = Math.min(clipRight, hitRight);
+    const top = Math.max(clipTop, hitTop);
+    const bottom = Math.min(clipBottom, hitBottom);
 
     expect(right).toBeGreaterThan(left);
     expect(bottom).toBeGreaterThan(top);

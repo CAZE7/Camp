@@ -668,6 +668,23 @@ export function InverterInspector({
             )}
           </div>
           <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-surgePower`}>
+              Spitzenleistung (W)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-surgePower`}
+              min="0"
+              allowEmpty
+              value={node.data?.surgePower ?? ''}
+              placeholder="optional (Anlaufleistung)"
+              rules={[COMMON_RULES.positive, COMMON_RULES.maxPower]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { surgePower: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { surgePower: undefined })}
+              className="insp-field__input"
+            />
+          </div>
+          <div className="flex flex-col">
             <label className="insp-field__label" htmlFor={`${node.id}-idleWatts`}>
               Eigenverbrauch im Betrieb (W)
             </label>
