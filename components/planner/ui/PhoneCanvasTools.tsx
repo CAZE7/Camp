@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Droplets, Frame, Minimize2, Redo2, Undo2, Zap } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
