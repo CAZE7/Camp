@@ -73,6 +73,7 @@ export function PageStructuredData({
       path: page.path,
       name: page.h1,
       description: page.description,
+      ...(page.contentRevision ? { dateModified: page.contentRevision } : {}),
       ...(mainEntityId ? { mainEntityId } : {}),
       ...(hasPartIds.length > 0 ? { hasPartIds } : {}),
       ...(breadcrumbId ? { breadcrumbId } : {}),

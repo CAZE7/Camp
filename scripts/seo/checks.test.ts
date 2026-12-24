@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calculatorBundlesLoaded,
   checkCalculatorBundles,
+  checkContentRevisionTime,
   checkHeavyLibraries,
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
@@ -470,6 +471,42 @@ describe('checkStructuredData', () => {
     }).map((f) => f.rule);
     expect(rules).toEqual(expect.arrayContaining(['json-ld-howto', 'json-ld-h1']));
   });
+
+  it('prüft erwartetes und verbotenes dateModified auf WebPage- und CollectionPage-Knoten', () => {
+    const valid = graph([
+      {
+        '@type': 'CollectionPage',
+        url: `${ORIGIN}${BASE}/rechner/`,
+        name: 'Rechner',
+        description: 'Übersicht',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        dateModified: '2026-10-01',
+      },
+    ]);
+    expect(
+      checkStructuredData('f', valid, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedDateModified: '2026-10-01',
+      })
+    ).toEqual([]);
+
+    expect(
+      checkStructuredData('f', valid, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedDateModified: '2026-11-01',
+      }).map((finding) => finding.rule)
+    ).toContain('json-ld-date-modified');
+
+    expect(
+      checkStructuredData('f', valid, {
+        origin: ORIGIN,
+        basePath: BASE,
+        forbidDateModified: true,
+      }).map((finding) => finding.rule)
+    ).toContain('json-ld-date-modified-verboten');
+  });
 });
 
 describe('checkSitemap', () => {
@@ -532,6 +569,44 @@ describe('checkSitemap', () => {
   it('lässt eine vollständige Sitemap durch', () => {
     const locs = ['/', '/a/', '/b/'].map((path) => `${ORIGIN}${BASE}${path}`);
     expect(checkSitemap('f', sitemap(locs), options)).toEqual([]);
+  });
+
+  it('prüft erwartete <lastmod>-Einträge je kanonischer Route', () => {
+    const xmlWithLastMod =
+      '<urlset>' +
+      `<url><loc>${ORIGIN}${BASE}/</loc><lastmod>2026-11-01</lastmod></url>` +
+      `<url><loc>${ORIGIN}${BASE}/a/</loc><lastmod>2026-10-01</lastmod></url>` +
+      `<url><loc>${ORIGIN}${BASE}/b/</loc><lastmod>2026-12-01</lastmod></url>` +
+      '</urlset>';
+    const expectedLastModified = { '/': '2026-11-01', '/a/': '2026-10-01', '/b/': '2026-12-01' };
+
+    expect(checkSitemap('f', xmlWithLastMod, { ...options, expectedLastModified })).toEqual([]);
+
+    const missingLastMod = xmlWithLastMod.replace('<lastmod>2026-10-01</lastmod>', '');
+    expect(
+      checkSitemap('f', missingLastMod, { ...options, expectedLastModified }).map((f) => f.rule)
+    ).toContain('sitemap-lastmod');
+
+    const wrongLastMod = xmlWithLastMod.replace('2026-12-01', '2026-12');
+    expect(
+      checkSitemap('f', wrongLastMod, { ...options, expectedLastModified }).map((f) => f.rule)
+    ).toContain('sitemap-lastmod');
+  });
+});
+
+describe('checkContentRevisionTime', () => {
+  it('akzeptiert ein passendes <time dateTime>-Element und meldet fehlende oder abweichende Stände', () => {
+    const html = '<p>Inhaltlicher Stand: <time dateTime="2026-11">2026-11</time>.</p>';
+    expect(checkContentRevisionTime('out/seite/index.html', html, '2026-11')).toEqual([]);
+
+    expect(checkContentRevisionTime('out/seite/index.html', html, '2026-12').map((f) => f.rule)).toEqual([
+      'content-revision-time',
+    ]);
+    expect(
+      checkContentRevisionTime('out/seite/index.html', '<p>Inhaltlicher Stand: 2026-11.</p>', '2026-11').map(
+        (f) => f.rule
+      )
+    ).toEqual(['content-revision-time']);
   });
 });
 

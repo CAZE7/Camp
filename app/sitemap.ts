@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 
 import { freigegebeneBilder, bildIstFreigegeben, type Produktionsbild } from '@/lib/seo/bildSitemap';
+import { normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { SITEMAP_ROUTES } from '@/lib/seo/inventory';
 import { siteUrl } from '@/lib/site';
 
@@ -12,10 +13,10 @@ import { siteUrl } from '@/lib/site';
  * Sitemap, eine für die Prüfung) sind zwei Gelegenheiten, eine Seite zu
  * vergessen; eine Liste mit zwei Lesern kann das nicht.
  *
- * Bewusst ohne `lastModified`: Ein Zeitstempel müsste aus der Build-Zeit
- * stammen und würde damit bei jedem Bau behaupten, die Seite habe sich
- * geändert — eine Aussage, die weder belegt noch gemeint ist. Die Sitemap
- * beschreibt deshalb nur, WAS ausgeliefert wird.
+ * `lastModified` stammt ausschließlich aus dem redaktionellen `contentRevision`-Wert
+ * der jeweiligen Seite in `lib/seo/inventory.ts` bzw. `lib/seo/content/` —
+ * niemals aus der Build-Zeit oder Dateisystem-Zeitstempeln. Unveränderte Seiten
+ * behalten daher über aufeinanderfolgende Builds hinweg exakt denselben Stand.
  *
  * `priority` ist eine relative Angabe innerhalb dieser Auslieferung, kein
  * Versprechen an Suchmaschinen.
@@ -42,8 +43,12 @@ export function sitemapEintraege(
 
   return SITEMAP_ROUTES.map((route) => {
     const images = bilderNachSeite.get(route.path);
+    if (!route.contentRevision) {
+      throw new Error(`Sitemap-Route "${route.path}" hat keinen redaktionellen contentRevision-Wert.`);
+    }
     return {
       url: siteUrl(route.path),
+      lastModified: normalizeContentRevision(route.contentRevision),
       changeFrequency: route.changeFrequency,
       priority: route.priority,
       ...(images && images.length > 0 ? { images } : {}),

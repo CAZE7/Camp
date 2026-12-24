@@ -24,6 +24,7 @@
 
 import { siteNodeId, siteUrl } from '@/lib/site';
 
+import { normalizeContentRevision } from './contentRevision';
 import type { FaqEntry, StructuredDataType } from './types';
 
 export type JsonLdNode = Record<string, unknown>;
@@ -69,6 +70,8 @@ export function webPageNode(input: {
   images?: readonly JsonLdNode[];
   /** `CollectionPage` für Übersichten, sonst `WebPage`. */
   type?: Extract<StructuredDataType, 'WebPage' | 'CollectionPage'>;
+  /** Redaktioneller Stand (`YYYY-MM` oder `YYYY-MM-DD`), normiert auf `YYYY-MM-DD`. */
+  dateModified?: string;
 }): JsonLdNode {
   const url = siteUrl(input.path);
   const node: JsonLdNode = {
@@ -81,6 +84,7 @@ export function webPageNode(input: {
     isPartOf: websiteRef(),
     publisher: publisherRef(),
   };
+  if (input.dateModified) node['dateModified'] = normalizeContentRevision(input.dateModified);
   if (input.mainEntityId) node['mainEntity'] = { '@id': input.mainEntityId };
   if (input.hasPartIds && input.hasPartIds.length > 0) {
     node['hasPart'] = input.hasPartIds.map((id) => ({ '@id': id }));

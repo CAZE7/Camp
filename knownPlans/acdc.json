@@ -246,7 +246,7 @@
         "source": "shore-1",
         "sourceHandle": "plus",
         "target": "accharger-1",
-        "targetHandle": "plus"
+        "targetHandle": "ac_in"
       }
     ],
     "nodes": [
@@ -844,11 +844,11 @@
           "y": 96
         },
         {
-          "x": 334,
+          "x": 366,
           "y": 96
         },
         {
-          "x": 334,
+          "x": 366,
           "y": 14
         },
         {
@@ -866,9 +866,9 @@
       ]
     },
     "e-auto-ac-15": {
-      "bends": 0,
+      "bends": 2,
       "crossings": 1,
-      "length": 108,
+      "length": 132,
       "usedSearch": "astar",
       "waypoints": [
         {
@@ -876,8 +876,16 @@
           "y": 96
         },
         {
-          "x": 380,
+          "x": 332,
           "y": 96
+        },
+        {
+          "x": 332,
+          "y": 120
+        },
+        {
+          "x": 380,
+          "y": 120
         }
       ]
     }
