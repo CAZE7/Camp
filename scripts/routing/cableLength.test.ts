@@ -38,7 +38,7 @@ const BASELINE_PX: Record<string, number> = {
   // Referenzplan; gemessen mit `npm run routing:audit`, I1–I7 = 0).
   simple: 2769,
   camper: 3781,
-  solar: 3567,
+  solar: 3512,
   inverter: 4118,
   acdc: 5990,
   complex: 9098,

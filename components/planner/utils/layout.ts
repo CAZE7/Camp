@@ -24,6 +24,7 @@ export const DEFAULT_NODE_HEIGHT = 120;
  */
 export const NODE_SIZE_BY_TYPE: Record<string, { width: number; height: number }> = {
   battery: { width: 192, height: 146 },
+  mainSwitch: { width: 192, height: 126 },
   shunt: { width: 192, height: 126 },
   busbar: { width: 192, height: 126 },
   fuse: { width: 192, height: 126 },
@@ -78,11 +79,12 @@ export const LAYOUT_TYPE_ORDER: Record<string, number> = {
   pump: 15,
 
   battery: 20,
-  shunt: 21,
-  busbar: 22,
-  fuse: 23,
-  conduit: 24,
-  accumulator: 25,
+  mainSwitch: 21,
+  shunt: 22,
+  busbar: 23,
+  fuse: 24,
+  conduit: 25,
+  accumulator: 26,
 
   inverter: 30,
 

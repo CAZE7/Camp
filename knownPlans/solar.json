@@ -260,7 +260,7 @@
         "id": "auto:4:batterie-hauptschalter",
         "position": {
           "x": 0,
-          "y": 304
+          "y": 320
         },
         "type": "mainSwitch"
       },
@@ -402,7 +402,7 @@
     "e-auto-1": {
       "bends": 2,
       "crossings": 1,
-      "length": 192,
+      "length": 208,
       "usedSearch": "catalog",
       "waypoints": [
         {
@@ -410,16 +410,16 @@
           "y": 336
         },
         {
-          "x": 356,
+          "x": 232,
           "y": 336
         },
         {
-          "x": 356,
-          "y": 340
+          "x": 232,
+          "y": 356
         },
         {
           "x": 192,
-          "y": 340
+          "y": 356
         }
       ]
     },
@@ -440,10 +440,10 @@
       ]
     },
     "e-auto-11": {
-      "bends": 4,
+      "bends": 2,
       "crossings": 1,
-      "length": 543.2,
-      "usedSearch": "astar",
+      "length": 488,
+      "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 437.6,
@@ -454,16 +454,8 @@
           "y": 220
         },
         {
-          "x": 318,
-          "y": 220
-        },
-        {
-          "x": 318,
-          "y": 552
-        },
-        {
           "x": 345.6,
-          "y": 552
+          "y": 220
         },
         {
           "x": 345.6,
@@ -499,11 +491,11 @@
         },
         {
           "x": 586,
-          "y": 540
+          "y": 562
         },
         {
           "x": 562,
-          "y": 540
+          "y": 562
         },
         {
           "x": 562,
@@ -546,16 +538,16 @@
     "e-auto-3": {
       "bends": 2,
       "crossings": 0,
-      "length": 368,
+      "length": 352,
       "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 192,
-          "y": 340
+          "y": 356
         },
         {
           "x": 216,
-          "y": 340
+          "y": 356
         },
         {
           "x": 216,

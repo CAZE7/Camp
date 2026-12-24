@@ -59,6 +59,43 @@
       }
     },
     {
+      "id": "auto:1:batterie-hauptschalter",
+      "position": {
+        "x": 0,
+        "y": 800
+      },
+      "measured": {
+        "width": 192,
+        "height": 126
+      },
+      "handleBounds": {
+        "source": [
+          {
+            "id": "plus",
+            "type": "source",
+            "nodeId": "auto:1:batterie-hauptschalter",
+            "position": "right",
+            "x": 169,
+            "y": 41,
+            "width": 44,
+            "height": 44
+          }
+        ],
+        "target": [
+          {
+            "id": "plus",
+            "type": "target",
+            "nodeId": "auto:1:batterie-hauptschalter",
+            "position": "left",
+            "x": -21,
+            "y": 41,
+            "width": 44,
+            "height": 44
+          }
+        ]
+      }
+    },
+    {
       "id": "battery-1",
       "position": {
         "x": 80,

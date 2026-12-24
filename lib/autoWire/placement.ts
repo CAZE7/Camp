@@ -336,10 +336,20 @@ export function applyFlowLayout(nodes: Node[], edges: FlowEdge[], movableIds: Se
         const srcId = firstIncoming.get(node.id);
         const srcNode = srcId ? nodeById.get(srcId) : undefined;
         if (srcNode) {
+          const srcY = srcNode.position?.y ?? 0;
+          const snappedSrcY = snapToGrid(srcY);
+          // Wenn srcY nicht auf dem 16-px-Raster liegt, erzeugt das Rasten in
+          // derselben Zeile einen 1–8-px-Versatz (< laneGrid = 16 px ⇒ I6).
+          // Eine Rasterstufe weiter in Rundungsrichtung ergibt 17–24 px (≥ 16 px).
+          const sameRowY =
+            snappedSrcY === srcY
+              ? snappedSrcY
+              : snappedSrcY + (snappedSrcY > srcY ? AUTO_WIRE_GRID : -AUTO_WIRE_GRID);
           let step = 0;
-          let candidate = boxAt(node, x, snapToGrid((srcNode.position?.y ?? 0) - FLOW_ROW_SPACING));
+          let candidate = boxAt(node, x, snapToGrid(srcY - FLOW_ROW_SPACING));
           while (step < maxRow && blocked.some((other) => boxesOverlap(candidate, other))) {
-            candidate = boxAt(node, x, snapToGrid((srcNode.position?.y ?? 0) + step * FLOW_ROW_SPACING));
+            const candidateY = step === 0 ? sameRowY : snapToGrid(srcY + step * FLOW_ROW_SPACING);
+            candidate = boxAt(node, x, candidateY);
             step++;
           }
           node.position = { x: candidate.x, y: candidate.y };
