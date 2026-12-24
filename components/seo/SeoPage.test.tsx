@@ -100,4 +100,34 @@ describe('SeoPage', () => {
     expect(text.indexOf('Vergleich zuerst')).toBeLessThan(abschnitt);
     expect(text.indexOf('Ratgeber danach')).toBeGreaterThan(abschnitt);
   });
+
+  it('rendert geordnete Listen als <ol> mit list-decimal und ungeordnete Listen als <ul> mit list-disc', () => {
+    const seiteMitListen: SeoPageContent = {
+      ...SEITE,
+      sections: [
+        {
+          id: 'geordnet',
+          heading: 'Geordnete Schritte',
+          list: { items: ['Schritt eins', 'Schritt zwei'], ordered: true },
+        },
+        {
+          id: 'ungeordnet',
+          heading: 'Ungeordnete Punkte',
+          list: { items: ['Punkt A', 'Punkt B'], ordered: false },
+        },
+      ],
+    };
+
+    const { container } = render(<SeoPage page={seiteMitListen} />);
+
+    const orderedSection = container.querySelector('#geordnet');
+    expect(orderedSection?.querySelector('ol')).not.toBeNull();
+    expect(orderedSection?.querySelector('ol')?.className).toContain('list-decimal');
+    expect(orderedSection?.querySelector('ul')).toBeNull();
+
+    const unorderedSection = container.querySelector('#ungeordnet');
+    expect(unorderedSection?.querySelector('ul')).not.toBeNull();
+    expect(unorderedSection?.querySelector('ul')?.className).toContain('list-disc');
+    expect(unorderedSection?.querySelector('ol')).toBeNull();
+  });
 });
