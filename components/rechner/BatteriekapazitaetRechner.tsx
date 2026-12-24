@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
 import { BATTERY_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import {
   BATTERY_CHEMISTRIES,
   type BatteryChemistry,
@@ -13,6 +14,7 @@ import {
 } from '@/lib/batterySizing';
 import { SYSTEM_VOLTAGES, allowedVoltageDropFor } from '@/lib/cableSizing';
 import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
+import { useAppStore } from '@/lib/store';
 
 /**
  * components/rechner/BatteriekapazitaetRechner.tsx — Kapazität aus Tagesbedarf,
@@ -48,6 +50,8 @@ function parseInput(raw: string): number | null {
  */
 const format = (value: number, digits: number): string =>
   value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+const ERROR_ID = 'batterie-fehler';
 
 export function BatteriekapazitaetRechner() {
   const [energyRaw, setEnergyRaw] = useState('');
@@ -95,6 +99,11 @@ export function BatteriekapazitaetRechner() {
     };
   }
 
+  const isInvalid = state.kind === 'invalid';
+  const energyInvalid = isInvalid && (energy === null || !isWithinBounds(energy, BATTERY_BOUNDS.energyWh));
+  const daysInvalid = isInvalid && (days === null || !isWithinBounds(days, BATTERY_BOUNDS.autonomyDays));
+  const reserveInvalid = isInvalid && !isWithinBounds(reserve, BATTERY_BOUNDS.reservePercent);
+
   return (
     <div className="grid gap-6 border border-rule bg-bone p-5 md:grid-cols-2 md:p-6">
       <div className="space-y-5">
@@ -109,7 +118,10 @@ export function BatteriekapazitaetRechner() {
             autoComplete="off"
             value={energyRaw}
             onChange={(event) => setEnergyRaw(event.target.value)}
-            aria-describedby="batterie-energie-hinweis"
+            aria-invalid={energyInvalid || undefined}
+            aria-describedby={
+              energyInvalid ? `batterie-energie-hinweis ${ERROR_ID}` : 'batterie-energie-hinweis'
+            }
             placeholder="z. B. 1000"
           />
           <p id="batterie-energie-hinweis" className="caption-xs text-ink-soft">
@@ -128,7 +140,8 @@ export function BatteriekapazitaetRechner() {
             autoComplete="off"
             value={daysRaw}
             onChange={(event) => setDaysRaw(event.target.value)}
-            aria-describedby="batterie-tage-hinweis"
+            aria-invalid={daysInvalid || undefined}
+            aria-describedby={daysInvalid ? `batterie-tage-hinweis ${ERROR_ID}` : 'batterie-tage-hinweis'}
             placeholder="z. B. 1"
           />
           <p id="batterie-tage-hinweis" className="caption-xs text-ink-soft">
@@ -181,7 +194,10 @@ export function BatteriekapazitaetRechner() {
             autoComplete="off"
             value={reserveRaw}
             onChange={(event) => setReserveRaw(event.target.value)}
-            aria-describedby="batterie-reserve-hinweis"
+            aria-invalid={reserveInvalid || undefined}
+            aria-describedby={
+              reserveInvalid ? `batterie-reserve-hinweis ${ERROR_ID}` : 'batterie-reserve-hinweis'
+            }
           />
           <p id="batterie-reserve-hinweis" className="caption-xs text-ink-soft">
             Standard 0: Das Modell kennt keine Alterung — die Reserve ist deine Entscheidung, nicht seine.
@@ -201,7 +217,11 @@ export function BatteriekapazitaetRechner() {
           </p>
         )}
 
-        {state.kind === 'invalid' && <p className="text-md text-signal">{state.message}</p>}
+        {state.kind === 'invalid' && (
+          <p id={ERROR_ID} className="text-md text-signal">
+            {state.message}
+          </p>
+        )}
 
         {state.kind === 'result' && (
           <div className="space-y-4">
@@ -250,6 +270,22 @@ export function BatteriekapazitaetRechner() {
             <p className="caption-xs text-ink-soft">
               Ergebnis ohne Alterungs- und Temperaturmodell; die Reserve ist oben einstellbar.
             </p>
+
+            <SizingHandoffFooter
+              summary={`Übergibt ${format(state.result.recommendedNominalAh, 0)} Ah (${CHEMISTRY_LABEL[chemistry]}, ${voltage} V) an den Schaltplan.`}
+              onTransfer={() => {
+                if (energy === null || days === null) return;
+                useAppStore.getState().setSizingHandoff('battery', {
+                  recommendedNominalAh: state.result.recommendedNominalAh,
+                  chemistry,
+                  systemVoltageV: Number(voltage),
+                  chargeCurrentA: state.result.chargeCurrentA,
+                  dailyEnergyWh: energy,
+                  autonomyDays: days,
+                  updatedAt: Date.now(),
+                });
+              }}
+            />
           </div>
         )}
       </div>

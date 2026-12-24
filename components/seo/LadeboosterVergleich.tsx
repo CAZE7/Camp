@@ -972,7 +972,7 @@ export function LadeboosterVergleich() {
                 <dd id="lb-out-load">–</dd>
               </div>
             </dl>
-            <p className="lb-result-note" id="lb-result-note"></p>
+            <p className="lb-result-note" id="lb-result-note" aria-atomic="true"></p>
           </form>
           <noscript>
             <p className="lb-note mt-2">

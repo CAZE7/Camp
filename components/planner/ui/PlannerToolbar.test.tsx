@@ -82,6 +82,68 @@ describe('Vorlagenmenü der Werkzeugleiste', () => {
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('erreicht alle Vorlagen und den Beispiele-Link per Pfeiltasten', () => {
+    const { trigger } = renderToolbar();
+    fireEvent.click(trigger);
+
+    const menu = screen.getByRole('menu', { name: 'Vorlage laden' });
+    const examplesLink = screen.getByTestId('toolbar-template-examples');
+    expect(examplesLink).toHaveAttribute('role', 'menuitem');
+    expect(screen.getByText('Fertiges Setup als Startpunkt')).toHaveAttribute('role', 'presentation');
+
+    const firstItem = screen.getByTestId('toolbar-template-minimalist');
+    expect(firstItem).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(examplesLink).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(firstItem).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'End' });
+    expect(examplesLink).toHaveFocus();
+
+    fireEvent.keyDown(examplesLink, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+});
+
+describe('Überlaufmenü der Werkzeugleiste', () => {
+  it('stellt schaltbare Einträge als menuitemcheckbox mit aria-checked dar und traversiert sie per Pfeiltasten', () => {
+    const Icon = ({ className }: { className?: string }) => <span className={className} />;
+    renderToolbar({
+      openMenu: 'more',
+      overflow: [
+        {
+          label: 'Ansicht',
+          items: [
+            { label: 'Sommer', icon: Icon, run: vi.fn(), checked: true },
+            { label: 'Winter', icon: Icon, run: vi.fn(), checked: false },
+            { label: 'Exportieren', icon: Icon, run: vi.fn() },
+          ],
+        },
+      ],
+    });
+
+    const menu = screen.getByRole('menu', { name: 'Weitere Aktionen' });
+    expect(within(menu).getByText('Ansicht')).toHaveAttribute('role', 'presentation');
+
+    const summer = within(menu).getByRole('menuitemcheckbox', { name: 'Sommer' });
+    const winter = within(menu).getByRole('menuitemcheckbox', { name: 'Winter' });
+    const exportItem = within(menu).getByRole('menuitem', { name: 'Exportieren' });
+
+    expect(summer).toHaveAttribute('aria-checked', 'true');
+    expect(winter).toHaveAttribute('aria-checked', 'false');
+    expect(summer).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(winter).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(exportItem).toHaveFocus();
+  });
 });
 
 /**

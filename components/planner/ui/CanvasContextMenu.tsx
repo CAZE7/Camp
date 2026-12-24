@@ -1,5 +1,5 @@
 import { requestConfirm } from '../../ui/ConfirmDialog';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { requestFullFit } from '../../../lib/planner/viewportIntent';
+import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
 
 export type ContextMenuState = {
   /** Bildschirmkoordinaten (clientX/clientY) des Rechtsklicks. */
@@ -44,32 +45,57 @@ const ITEM_CLASS =
  */
 export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const closeMenu = useCallback(
+    (restoreFocus = false) => {
+      onClose();
+      if (restoreFocus) {
+        const target = previousFocusRef.current;
+        if (target?.isConnected) {
+          target.focus();
+        }
+      }
+    },
+    [onClose]
+  );
+
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !ref.current?.contains(active)) {
+      previousFocusRef.current = active;
+    }
+  }, []);
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) onClose();
+      if (ref.current && !ref.current.contains(event.target as Node)) closeMenu(false);
     };
+    // Capture: React Flow schluckt Escape auf dem Weg nach oben.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
     };
     document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [onClose]);
+  }, [closeMenu]);
 
   useEffect(() => {
-    // Fokus in das Menü, damit Tab/Escape sofort greifen (Tastatur-Parität).
-    ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
-  }, []);
+    // Fokus in das Menü, damit Pfeiltasten und Escape sofort greifen (Tastatur-Parität).
+    focusFirstMenuItem(ref.current);
+  }, [state.targetType, state.targetId, state.x, state.y]);
 
   const deleteTarget = async () => {
     const targetLabel = state.targetType === 'node' ? state.label || 'Dieses Bauteil' : 'Diese Leitung';
-    // Menü zuerst schließen: Die Rückfrage ist ein eigener Dialog —
-    // beide Ebenen gleichzeitig offen ließen Fokus und Escape streiten.
-    onClose();
+    // Menü zuerst ohne Fokus-Rückgabe schließen: Die Rückfrage ist ein eigener
+    // Dialog — Fokus darf nicht hinter das Modal zurückspringen.
+    closeMenu(false);
     if (
       !(await requestConfirm(
         `${targetLabel} wirklich löschen? Du kannst die Aktion anschließend mit Rückgängig wiederherstellen.`
@@ -102,7 +128,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   const focusTarget = () => {
     if (state.targetId)
       usePlannerStore.getState().focusElement(state.targetId, state.targetType === 'edge' ? 'edge' : 'node');
-    onClose();
+    closeMenu(true);
   };
 
   const duplicateTarget = () => {
@@ -116,7 +142,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
       store.setSelectedEdges([]);
       store.duplicateSelected();
     }
-    onClose();
+    closeMenu(true);
   };
 
   /**
@@ -167,9 +193,13 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
       aria-label="Kontextmenü der Arbeitsfläche"
       className="fixed z-popover rounded border border-rule-strong bg-card p-2 shadow-[var(--cad-shadow-overlay)]"
       style={{ left: Math.max(8, clampedLeft), top: Math.max(8, clampedTop), width: MENU_WIDTH }}
+      onKeyDown={(event) => handleMenuKeyDown(event, closeMenu)}
     >
       {state.label && (
-        <p className="px-3 py-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+        <p
+          role="presentation"
+          className="px-3 py-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+        >
           {state.label}
         </p>
       )}
@@ -183,7 +213,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
               className={ITEM_CLASS}
               onClick={() => {
                 window.dispatchEvent(new CustomEvent('planner-arm-node', { detail: state.targetId }));
-                onClose();
+                closeMenu(true);
               }}
             >
               <Move className="h-4 w-4" aria-hidden="true" />
@@ -191,8 +221,10 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
             </button>
           )}
           {state.targetType === 'node' && state.targetId && (
-            <div className="px-3 py-2">
-              <p className="mb-1 text-xs font-semibold text-muted-foreground">Fein verschieben</p>
+            <div className="px-3 py-2" role="presentation">
+              <p role="presentation" className="mb-1 text-xs font-semibold text-muted-foreground">
+                Fein verschieben
+              </p>
               <div
                 className="grid grid-cols-3 gap-1"
                 role="group"
@@ -201,6 +233,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <span aria-hidden="true" />
                 <button
                   type="button"
+                  role="menuitem"
                   className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(0, -NUDGE_STEP)}
                   aria-label={`${state.label || 'Bauteil'} nach oben verschieben`}
@@ -210,6 +243,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <span aria-hidden="true" />
                 <button
                   type="button"
+                  role="menuitem"
                   className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(-NUDGE_STEP, 0)}
                   aria-label={`${state.label || 'Bauteil'} nach links verschieben`}
@@ -219,6 +253,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <span aria-hidden="true" />
                 <button
                   type="button"
+                  role="menuitem"
                   className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(NUDGE_STEP, 0)}
                   aria-label={`${state.label || 'Bauteil'} nach rechts verschieben`}
@@ -228,6 +263,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <span aria-hidden="true" />
                 <button
                   type="button"
+                  role="menuitem"
                   className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(0, NUDGE_STEP)}
                   aria-label={`${state.label || 'Bauteil'} nach unten verschieben`}
@@ -257,7 +293,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
             <Trash2 className="h-4 w-4" aria-hidden="true" />
             Löschen
           </button>
-          <div className="my-1 border-t border-border" />
+          <div className="my-1 border-t border-border" role="separator" />
         </>
       )}
 
@@ -267,7 +303,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         className={ITEM_CLASS}
         onClick={() => {
           requestFullFit();
-          onClose();
+          closeMenu(true);
         }}
       >
         <Maximize2 className="h-4 w-4" aria-hidden="true" />
@@ -281,7 +317,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
           const store = usePlannerStore.getState();
           store.setSelectedNodes([]);
           store.setSelectedEdges([]);
-          onClose();
+          closeMenu(true);
         }}
       >
         <XCircle className="h-4 w-4" aria-hidden="true" />

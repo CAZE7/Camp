@@ -26,6 +26,11 @@ const CALCULATORS: Record<CalculatorId, LazyExoticComponent<ComponentType>> = {
       default: module.SolaranlageRechner,
     }))
   ),
+  wechselrichter: lazy(() =>
+    import('@/components/rechner/WechselrichterRechner').then((module) => ({
+      default: module.WechselrichterRechner,
+    }))
+  ),
 };
 
 /** Lädt genau den Rechner, den der Abschnitt tatsächlich rendert. */
