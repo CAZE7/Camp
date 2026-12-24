@@ -312,7 +312,6 @@ function verifyMatrix(matrixPath, safetyCasePath, riskRegisterPath, baselineMatr
     seenReqIds.add(reqId);
 
     const klasseRaw = row[2] || '';
-    const anforderung = row[1] || '';
     const grundlage = row[3] || '';
     const implementierung = row[4] || '';
     const test = row[5] || '';

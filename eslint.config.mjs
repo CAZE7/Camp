@@ -32,8 +32,6 @@ export default defineConfig(
       'playwright-report/**',
       'test-results/**',
       'next-env.d.ts',
-      'benchmarks/**',
-      'scripts/**',
       'docs/**',
       'lighthouse-report/**',
       'public/**',
@@ -86,11 +84,12 @@ export default defineConfig(
     },
   },
 
-  // JavaScript config files are parsed without project type information, so
-  // keep the type-aware TypeScript rules scoped away from them.
+  // JavaScript config files and non-tsconfig ESM scripts are parsed without
+  // project type information, so keep the type-aware TypeScript rules scoped
+  // away from them.
   {
     ...tseslint.configs.disableTypeChecked,
-    files: ['**/*.{js,cjs}'],
+    files: ['**/*.{js,cjs}', 'scripts/**/*.mjs', 'benchmarks/**/*.mjs'],
   },
 
   {
@@ -229,6 +228,79 @@ export default defineConfig(
     files: ['*.config.{ts,mts,mjs,js}', 'playwright.config.ts'],
     rules: {
       'no-console': 'off',
+    },
+  },
+
+  {
+    // CLI-Skripte und Benchmarks laufen unter Node (inkl. Console-Ausgabe).
+    files: ['scripts/**/*.{ts,tsx,mjs,js}', 'benchmarks/**/*.{ts,tsx,mjs,js}'],
+    languageOptions: {
+      globals: {
+        AbortController: 'readonly',
+        AbortSignal: 'readonly',
+        Buffer: 'readonly',
+        Headers: 'readonly',
+        Request: 'readonly',
+        Response: 'readonly',
+        TextDecoder: 'readonly',
+        TextEncoder: 'readonly',
+        URL: 'readonly',
+        URLSearchParams: 'readonly',
+        clearInterval: 'readonly',
+        clearTimeout: 'readonly',
+        console: 'readonly',
+        fetch: 'readonly',
+        performance: 'readonly',
+        process: 'readonly',
+        setInterval: 'readonly',
+        setTimeout: 'readonly',
+        structuredClone: 'readonly',
+      },
+    },
+    rules: {
+      'no-console': 'off',
+    },
+  },
+
+  {
+    // Legacy CommonJS benchmark scripts (require() syntax).
+    // scripts/design-audit/vergleichen.js uses ESM import and stays module.
+    files: ['scripts/benchmark.js', 'scripts/benchmark_inverter.js'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: {
+        __dirname: 'readonly',
+        __filename: 'readonly',
+        exports: 'readonly',
+        module: 'readonly',
+        require: 'readonly',
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+    },
+  },
+
+  {
+    // Playwright page.evaluate() scripts access browser globals inside the page context.
+    files: [
+      'scripts/design-audit/mess-computed-styles.mjs',
+      'scripts/design-audit/mess-gemalte-elemente.mjs',
+      'scripts/design-audit/vermessung-touch-fokus.mjs',
+      'scripts/design/capture-screenshots.mjs',
+      'scripts/dev/capturePlannerShots.mjs',
+    ],
+    languageOptions: {
+      globals: {
+        HTMLElement: 'readonly',
+        SVGElement: 'readonly',
+        document: 'readonly',
+        getComputedStyle: 'readonly',
+        innerHeight: 'readonly',
+        innerWidth: 'readonly',
+        localStorage: 'readonly',
+        window: 'readonly',
+      },
     },
   },
 
