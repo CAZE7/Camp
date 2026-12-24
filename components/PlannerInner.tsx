@@ -27,6 +27,8 @@ import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
 import { ExpertPanel } from './planner/ExpertPanel';
 import { OnboardingWizard, type OnboardingOutcome } from './planner/OnboardingWizard';
 import { ShortcutOverlay } from './planner/ui/ShortcutOverlay';
+import { CanvasSearchBar } from './planner/ui/CanvasSearchBar';
+import { OPEN_CANVAS_SEARCH_EVENT } from './planner/utils/canvasSearch';
 import { ConfirmDialogHost, requestConfirm } from './ui/ConfirmDialog';
 import { ProjectImportDialogHost } from './ui/ProjectImportDialog';
 import { ProjectLibraryModal } from './planner/ui/ProjectLibraryModal';
@@ -407,6 +409,12 @@ function PlannerShell() {
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+        if (document.querySelector('[role="dialog"]')) return;
+        event.preventDefault();
+        window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+        return;
+      }
       // `event.target` kann auch das Document sein (kein fokussiertes Element)
       // — dann gibt es kein `matches`, und der Handler darf trotzdem nicht werfen.
       const target = event.target as HTMLElement | null;
@@ -745,6 +753,7 @@ function PlannerShell() {
                 </ErrorBoundary>
               </React.Suspense>
             </div>
+            <CanvasSearchBar />
             {/*
               Handy-Ansichten über der FLÄCHE (Spec §5, §7) — nicht über der
               ganzen Shell: Der Bezug ist dieser relative Block, also bleiben
