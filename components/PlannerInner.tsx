@@ -401,6 +401,19 @@ function PlannerShell() {
         // nur sichtbar, statt den Browser-Speichern-Dialog zu öffnen.
         event.preventDefault();
         window.dispatchEvent(new CustomEvent('planner-save'));
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'd') {
+        if (document.querySelector('[role="dialog"]')) return;
+        event.preventDefault();
+        usePlannerStore.getState().duplicateSelected();
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
+        if (document.querySelector('[role="dialog"]')) return;
+        if (window.getSelection()?.toString()) return;
+        event.preventDefault();
+        usePlannerStore.getState().copySelected();
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
+        if (document.querySelector('[role="dialog"]')) return;
+        event.preventDefault();
+        usePlannerStore.getState().pasteClipboard();
       } else if (event.key === 'Escape') {
         // Ein offener Dialog (Stückliste, Reset-Rückfrage, Onboarding) hat
         // Vorrang — sonst würden zwei Ebenen gleichzeitig schließen.

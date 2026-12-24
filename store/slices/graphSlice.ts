@@ -2,6 +2,9 @@ import { addEdge, applyNodeChanges, applyEdgeChanges } from '@xyflow/react';
 import type { Node, Edge } from '@xyflow/react';
 import { getLayoutedElements } from '../../components/planner/utils/layout';
 import { collidingNodeIds, findNearestFreePosition } from '../../components/planner/utils/collision';
+import { PLANNER_SNAP_GRID } from '../../components/planner/grid';
+import { isPresentationOnlyNode } from '../../components/edges/utils/routableNodes';
+import { stripNodeMeasurement } from './persistence';
 import { applyAdvancedLayout } from '../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
 import {
   clearStarterAutoLayoutAnchor,
@@ -43,7 +46,7 @@ import {
   isLayoutBaselineCurrent,
   HISTORY_LIMIT,
 } from './graphInternals';
-import type { PlannerSlice, LayoutV2Outcome, PlannerState } from './types';
+import type { PlannerSlice, LayoutV2Outcome, PlannerState, PlannerFlowNode } from './types';
 
 /**
  * AUDIT ROUTE-003 / ADR 0018: Letzte Anfrage gewinnt (P-6-Vertrag des
@@ -86,6 +89,11 @@ export type GraphSlice = Pick<
   | 'onSelectionChange'
   | 'focusElement'
   | 'deleteSelected'
+  | 'clipboardNodes'
+  | 'clipboardDomain'
+  | 'duplicateSelected'
+  | 'copySelected'
+  | 'pasteClipboard'
   | 'updateNodeData'
   | 'handleChangeLength'
   | 'handleChangeFuseSize'
@@ -175,6 +183,77 @@ function withSelection<T extends { id: string; selected?: boolean }>(items: T[],
  */
 function keepIfSame<T>(before: T[], after: T[]): T[] {
   return sameElements(before, after) ? before : after;
+}
+
+const CLONE_OFFSET_X = PLANNER_SNAP_GRID[0] * 2;
+const CLONE_OFFSET_Y = PLANNER_SNAP_GRID[1] * 2;
+
+function cloneNodeForClipboard(node: PlannerFlowNode): PlannerFlowNode {
+  const stripped = stripNodeMeasurement(node);
+  const clone: PlannerFlowNode = {
+    ...stripped,
+    position: { x: stripped.position.x, y: stripped.position.y },
+    data: structuredClone(stripped.data ?? {}),
+  };
+  delete clone.selected;
+  delete clone.dragging;
+  delete clone.resizing;
+  return clone;
+}
+
+function clearEdgeSelection<T extends { selected?: boolean }>(edges: T[]): T[] {
+  let changed = false;
+  const next = edges.map((edge) => {
+    if (!edge.selected) return edge;
+    changed = true;
+    return { ...edge, selected: false };
+  });
+  return changed ? next : edges;
+}
+
+function commitClonedNodes(state: PlannerState, sources: readonly PlannerFlowNode[]): Partial<PlannerState> {
+  const isWater = state.viewMode === 'water';
+  const domainNodes = isWater ? state.waterNodes : state.nodes;
+  const deselectedExisting = domainNodes.map((node) => (node.selected ? { ...node, selected: false } : node));
+  const placedNodes: PlannerFlowNode[] = [...deselectedExisting];
+  const createdIds = new Set<string>();
+
+  for (const source of sources) {
+    const prefix = source.type || 'node';
+    const id = `${prefix}-${newEntityId()}`;
+    const base = cloneNodeForClipboard(source);
+    const candidate: PlannerFlowNode = {
+      ...base,
+      id,
+      position: {
+        x: source.position.x + CLONE_OFFSET_X,
+        y: source.position.y + CLONE_OFFSET_Y,
+      },
+      selected: true,
+    };
+    const freePosition = findNearestFreePosition(candidate, placedNodes, PLANNER_SNAP_GRID);
+    placedNodes.push({ ...candidate, position: freePosition });
+    createdIds.add(id);
+  }
+
+  const normalized = nodesWithUniqueDesignators(placedNodes);
+  const createdNodes = normalized.filter((node) => createdIds.has(node.id));
+
+  if (isWater) {
+    return withHistory(state, {
+      waterNodes: normalized,
+      waterEdges: clearEdgeSelection(state.waterEdges),
+      selectedNodes: createdNodes,
+      selectedEdges: [],
+    });
+  }
+  return withHistory(state, {
+    nodes: normalized,
+    edges: clearEdgeSelection(state.edges),
+    selectedNodes: createdNodes,
+    selectedEdges: [],
+    electricalRevision: state.electricalRevision + 1,
+  });
 }
 
 /**
@@ -372,6 +451,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   historyFuture: [],
   canUndo: false,
   canRedo: false,
+  clipboardNodes: [],
+  clipboardDomain: null,
   autoWirePreview: null,
   autoStructurePending: false,
   templateStructurePending: false,
@@ -639,6 +720,36 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         ...(electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {}),
       });
     });
+  },
+  copySelected: () => {
+    set((state) => {
+      const domainNodes = state.viewMode === 'water' ? state.waterNodes : state.nodes;
+      const selectedIds = new Set(state.selectedNodes.map((node) => node.id));
+      const copyable = domainNodes.filter(
+        (node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node)
+      );
+      if (copyable.length === 0) return state;
+      return {
+        clipboardNodes: copyable.map((node) => cloneNodeForClipboard(node)),
+        clipboardDomain: state.viewMode,
+      };
+    });
+  },
+  duplicateSelected: () => {
+    const current = get();
+    const domainNodes = current.viewMode === 'water' ? current.waterNodes : current.nodes;
+    const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
+    const sources = domainNodes.filter((node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node));
+    if (sources.length === 0) return;
+    set((state) => commitClonedNodes(state, sources));
+  },
+  pasteClipboard: () => {
+    const current = get();
+    if (current.clipboardNodes.length === 0) return;
+    if (current.clipboardDomain !== null && current.clipboardDomain !== current.viewMode) return;
+    const sources = current.clipboardNodes.filter((node) => !isPresentationOnlyNode(node));
+    if (sources.length === 0) return;
+    set((state) => commitClonedNodes(state, sources));
   },
   updateNodeData: (id, data) =>
     set((state) =>

@@ -4,7 +4,9 @@ import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState }
 import {
   Camera,
   Check,
+  ClipboardPaste,
   Copy,
+  CopyPlus,
   Frame,
   Grid3x3,
   Info,
@@ -49,6 +51,7 @@ import { deriveImportProjectTitle } from '../../../store/projectLibraryDb';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { buildShareUrl } from '../../../store/sharePlan';
 import { isStarterPlan, PLANNER_TEMPLATES } from '../templates';
+import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
 import type { ValidationWarning } from './useLiveValidation';
 import { requestAutoFit, requestFullFit } from '../../../lib/planner/viewportIntent';
 
@@ -132,6 +135,9 @@ export interface UsePlannerActionsOptions {
 export const PLANNER_SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: 'Strg + Z', label: 'Rückgängig' },
   { keys: 'Strg + Y', label: 'Wiederholen' },
+  { keys: 'Strg + D', label: 'Ausgewähltes Bauteil duplizieren' },
+  { keys: 'Strg + C', label: 'Ausgewähltes Bauteil kopieren' },
+  { keys: 'Strg + V', label: 'Kopiertes Bauteil einfügen' },
   { keys: 'Strg + S', label: 'Speichern bestätigen (automatisch lokal)' },
   { keys: 'Eingabe / Leertaste', label: 'Bauteil oder Leitung auswählen' },
   { keys: 'Eingabe am Anschluss', label: 'Verbindung beginnen oder abschließen' },
@@ -167,6 +173,11 @@ export function usePlannerActions({
     redo,
     canUndo,
     canRedo,
+    duplicateSelected,
+    copySelected,
+    pasteClipboard,
+    hasSelectedNodes,
+    canPaste,
     autoWireSystem,
     onLayout,
     onLayoutV2,
@@ -190,31 +201,48 @@ export function usePlannerActions({
     // `useShallow`: Der Selektor baut hier ein Objekt aus vielen Feldern. Ohne
     // Vergleich wäre jeder Render ein „neuer" Schnappschuss und React drehte in
     // eine Update-Schleife (Maximum update depth exceeded).
-    useShallow((state) => ({
-      undo: state.undo,
-      redo: state.redo,
-      canUndo: state.canUndo,
-      canRedo: state.canRedo,
-      autoWireSystem: state.autoWireSystem,
-      onLayout: state.onLayout,
-      onLayoutV2: state.onLayoutV2,
-      viewMode: state.viewMode,
-      setViewMode: state.setViewMode,
-      season: state.season,
-      setSeason: state.setSeason,
-      detailLevel: state.detailLevel,
-      setDetailLevel: state.setDetailLevel,
-      trunkMode: state.trunkMode,
-      setTrunkMode: state.setTrunkMode,
-      backboneGrouping: state.backboneGrouping,
-      setBackboneGrouping: state.setBackboneGrouping,
-      isSidebarOpen: state.isSidebarOpen,
-      setSidebarOpen: state.setSidebarOpen,
-      isInspectorOpen: state.isInspectorOpen,
-      setInspectorOpen: state.setInspectorOpen,
-      focusMode: state.focusMode,
-      setFocusMode: state.setFocusMode,
-    }))
+    useShallow((state) => {
+      const domainNodes = state.viewMode === 'water' ? (state.waterNodes ?? []) : (state.nodes ?? []);
+      const selectedIds = new Set((state.selectedNodes ?? []).map((node) => node.id));
+      const hasSelectedNodes = domainNodes.some(
+        (node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node)
+      );
+      const canPaste =
+        (state.clipboardNodes?.length ?? 0) > 0 &&
+        (state.clipboardDomain === null ||
+          state.clipboardDomain === undefined ||
+          state.clipboardDomain === state.viewMode);
+      return {
+        undo: state.undo,
+        redo: state.redo,
+        canUndo: state.canUndo,
+        canRedo: state.canRedo,
+        duplicateSelected: state.duplicateSelected,
+        copySelected: state.copySelected,
+        pasteClipboard: state.pasteClipboard,
+        hasSelectedNodes,
+        canPaste,
+        autoWireSystem: state.autoWireSystem,
+        onLayout: state.onLayout,
+        onLayoutV2: state.onLayoutV2,
+        viewMode: state.viewMode,
+        setViewMode: state.setViewMode,
+        season: state.season,
+        setSeason: state.setSeason,
+        detailLevel: state.detailLevel,
+        setDetailLevel: state.setDetailLevel,
+        trunkMode: state.trunkMode,
+        setTrunkMode: state.setTrunkMode,
+        backboneGrouping: state.backboneGrouping,
+        setBackboneGrouping: state.setBackboneGrouping,
+        isSidebarOpen: state.isSidebarOpen,
+        setSidebarOpen: state.setSidebarOpen,
+        isInspectorOpen: state.isInspectorOpen,
+        setInspectorOpen: state.setInspectorOpen,
+        focusMode: state.focusMode,
+        setFocusMode: state.setFocusMode,
+      };
+    })
   );
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
@@ -635,6 +663,31 @@ export function usePlannerActions({
         {
           items: [
             {
+              label: 'Duplizieren',
+              hint: 'Strg + D',
+              icon: CopyPlus,
+              run: duplicateSelected,
+              disabled: !hasSelectedNodes,
+            },
+            {
+              label: 'Kopieren',
+              hint: 'Strg + C',
+              icon: Copy,
+              run: copySelected,
+              disabled: !hasSelectedNodes,
+            },
+            {
+              label: 'Einfügen',
+              hint: 'Strg + V',
+              icon: ClipboardPaste,
+              run: pasteClipboard,
+              disabled: !canPaste,
+            },
+          ],
+        },
+        {
+          items: [
+            {
               label: 'Auswahl löschen',
               hint: 'Entf',
               icon: Trash2,
@@ -887,15 +940,19 @@ export function usePlannerActions({
     }),
     [
       backboneGrouping,
+      canPaste,
       canRedo,
       canUndo,
+      copySelected,
       detailLevel,
+      duplicateSelected,
       exportImage,
       sharePlan,
       loadTemplate,
       saveProject,
       openProject,
       focusMode,
+      hasSelectedNodes,
       isInspectorOpen,
       isSidebarOpen,
       onLayout,
@@ -905,6 +962,7 @@ export function usePlannerActions({
       openShortcuts,
       openWarnings,
       optimizeRoutingDisabled,
+      pasteClipboard,
       redo,
       runAutoWire,
       runCheck,

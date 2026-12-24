@@ -97,6 +97,7 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   charger: ['plus', 'minus'],
   consumer: ['plus', 'minus'],
   fuse: ['plus', 'minus'],
+  mainSwitch: ['plus'],
   conduit: ['in', 'out'],
   inverter: ['ac_in', 'plus', 'minus'],
   shorePower: ['plus'],
@@ -238,9 +239,10 @@ export function componentBehavior(node: Node): ComponentBehavior {
     case 'ground':
       return { kind: 'REFERENCE', reference: 'chassis' };
     case 'busbar':
+    case 'mainSwitch':
     case 'conduit':
-      // Leerrohr und Sammelschiene FÜHREN weiter, sie unterbrechen nicht:
-      // PASSIVE heißt „verbindet, ohne selbst Quelle/Last zu sein“.
+      // Leerrohr, Hauptschalter und Sammelschiene FÜHREN weiter, sie unterbrechen
+      // im geschlossenen Zustand nicht: PASSIVE heißt „verbindet, ohne selbst Quelle/Last zu sein“.
       return { kind: 'PASSIVE' };
     default:
       break;

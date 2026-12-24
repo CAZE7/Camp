@@ -22,7 +22,10 @@ Routing-Invarianten-Gates festgehalten. **Stand dieses README:** Commit-Stand
 dieses PR; die Zahlen im Abschnitt „Qualitätsstand“ sind mit Datum belegt.
 
 **Demo:** [12v-planer.de](https://12v-planer.de/) ·
-Planer direkt: [12v-planer.de/planer](https://12v-planer.de/planer/)
+Planer direkt: [12v-planer.de/planer](https://12v-planer.de/planer/) ·
+KI-Index (`llms.txt`): [12v-planer.de/llms.txt](https://12v-planer.de/llms.txt)
+(Quelle: `public/llms.txt` — maschinenlesbarer Index der 12V-Planer-Werkzeuge,
+Guides und Rechengrundlagen)
 
 ---
 

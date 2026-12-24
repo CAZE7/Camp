@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  CopyPlus,
   Crosshair,
   Maximize2,
   Move,
@@ -25,10 +26,10 @@ export type ContextMenuState = {
 };
 
 const MENU_WIDTH = 232;
-// Node menu: label, arm action, 3 × 44 px nudge grid, two target actions,
+// Node menu: label, arm action, 3 × 44 px nudge grid, three target actions,
 // separator and two canvas actions, plus container spacing. Keep this slightly
 // conservative so the menu remains completely reachable at the viewport edge.
-const NODE_MENU_HEIGHT = 456;
+const NODE_MENU_HEIGHT = 500;
 const EDGE_MENU_HEIGHT = 244;
 const PANE_MENU_HEIGHT = 112;
 const NUDGE_STEP = 16;
@@ -127,6 +128,20 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   const focusTarget = () => {
     if (state.targetId)
       usePlannerStore.getState().focusElement(state.targetId, state.targetType === 'edge' ? 'edge' : 'node');
+    closeMenu(true);
+  };
+
+  const duplicateTarget = () => {
+    if (state.targetType !== 'node' || !state.targetId) return;
+    const store = usePlannerStore.getState();
+    const node =
+      store.nodes.find((item) => item.id === state.targetId) ||
+      store.waterNodes.find((item) => item.id === state.targetId);
+    if (node) {
+      store.setSelectedNodes([node]);
+      store.setSelectedEdges([]);
+      store.duplicateSelected();
+    }
     closeMenu(true);
   };
 
@@ -258,6 +273,12 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <span aria-hidden="true" />
               </div>
             </div>
+          )}
+          {state.targetType === 'node' && state.targetId && (
+            <button type="button" role="menuitem" className={ITEM_CLASS} onClick={duplicateTarget}>
+              <CopyPlus className="h-4 w-4" aria-hidden="true" />
+              Duplizieren
+            </button>
           )}
           <button type="button" role="menuitem" className={ITEM_CLASS} onClick={focusTarget}>
             <Crosshair className="h-4 w-4" aria-hidden="true" />

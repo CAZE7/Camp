@@ -12,6 +12,7 @@ const store = vi.hoisted(() => ({
   setSelectedNodes: vi.fn(),
   setSelectedEdges: vi.fn(),
   deleteSelected: vi.fn(),
+  duplicateSelected: vi.fn(),
 }));
 
 const requestConfirmMock = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
@@ -76,6 +77,36 @@ describe('CanvasContextMenu', () => {
     ]);
   });
 
+  it('duplicates the targeted node from the node context menu and closes the menu', () => {
+    const onClose = vi.fn();
+    render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={onClose}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplizieren' }));
+
+    expect(store.setSelectedNodes).toHaveBeenCalledWith([store.nodes[0]]);
+    expect(store.setSelectedEdges).toHaveBeenCalledWith([]);
+    expect(store.duplicateSelected).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not show Duplizieren for edge or pane targets', () => {
+    const { rerender } = render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-1', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Duplizieren' })).not.toBeInTheDocument();
+
+    rerender(<CanvasContextMenu state={{ x: 100, y: 100, targetType: 'pane' }} onClose={vi.fn()} />);
+    expect(screen.queryByRole('menuitem', { name: 'Duplizieren' })).not.toBeInTheDocument();
+  });
+
   it('exposes valid menu roles, focuses the first item on open and target change, and supports arrow/Home/End navigation', () => {
     const { rerender } = render(
       <CanvasContextMenu
@@ -86,7 +117,7 @@ describe('CanvasContextMenu', () => {
 
     const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
     const items = screen.getAllByRole('menuitem');
-    expect(items).toHaveLength(9);
+    expect(items).toHaveLength(10);
     expect(items[0]).toHaveFocus();
     expect(screen.getByRole('separator')).toBeInTheDocument();
 
