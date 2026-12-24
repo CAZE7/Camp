@@ -233,6 +233,7 @@ function createInitialPlannerState(nodes: Node[], edges?: Edge[]): PlannerState 
     onWaterNodesChange: vi.fn(),
     onWaterEdgesChange: vi.fn(),
     onConnect: vi.fn(),
+    evaluateConnection: vi.fn(() => ({ allowed: true })),
     isValidConnection: vi.fn(() => true),
     onSelectionChange: vi.fn(),
     onDrop: vi.fn(),

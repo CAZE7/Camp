@@ -9,6 +9,7 @@ import type { PlannerOverlay, PlannerOverlayId } from '../../components/planner/
 import type { PlannerMessage } from '../../components/planner/ui/PlannerMessageSlot';
 import type { Domain } from '../../lib/domain/plannerDomains';
 import type { SizingHandoffState, UndersizedMpptFinding } from '../../lib/sizingHandoff';
+import type { ConnectionEvaluation } from '../../lib/connectionRules';
 
 export type { PlannerFlowNode };
 
@@ -65,6 +66,20 @@ export type PlannerDetailLevel = 'overview' | 'detail';
  * noch Geometrie — sonst wäre er ein versteckter Editiermodus (ADR 0008).
  */
 export type PlannerMode = 'planung' | 'physisch' | 'pruefung';
+
+/**
+ * Darstellungsart des Elektrikplans (DIN EN 61082):
+ *
+ *   `detail`      Vollständiger mehrpoliger Schaltplan (alle Einzeladern).
+ *   `single-line` Einlinien-Übersicht (gebündelte Leitungen mit Adernzahl-Kerbe
+ *                 und Funktionszonen-Bändern).
+ *   `circuits`    Tabellarische Stromkreisliste (Sicherung, Verbraucher, Kabel,
+ *                 Tagesverbrauch Ah/Tag, Status, CSV-Export).
+ *
+ * Alle drei Ansichten sind reine Lese-Ableitungen des kanonischen Graphen
+ * (`nodes`, `edges`) und verändern weder Koordinaten noch Topologie.
+ */
+export type PlanView = 'detail' | 'single-line' | 'circuits';
 
 export interface PlannerState {
   viewMode: 'electric' | 'water';
@@ -197,6 +212,10 @@ export interface PlannerState {
   plannerMode: PlannerMode;
   setPlannerMode: (mode: PlannerMode) => void;
 
+  /** Darstellungsart Detailplan / Einlinien / Stromkreise — siehe `PlanView`. */
+  planView: PlanView;
+  setPlanView: (view: PlanView) => void;
+
   /**
    * Bericht des letzten Auto-Wire-Laufs (V2).
    *
@@ -264,6 +283,11 @@ export interface PlannerState {
    */
   handleChangeFuseOffset: (id: string, fuseOffset: number) => void;
 
+  /**
+   * Bewertet eine geplante Verbindung gegen den aktiven Modus, Knoten und
+   * Kanten und liefert bei Ablehnung den konkreten Regelgrund.
+   */
+  evaluateConnection: (connection: Connection | Edge<CableEdgeData>) => ConnectionEvaluation;
   /**
    * v12: React Flow prüft mit `IsValidConnection<EdgeType>` — der Callback
    * bekommt beim Verschieben eines Kantenendes die bestehende Kante statt
@@ -335,7 +359,8 @@ export interface PlannerState {
     label: string,
     position: { x: number; y: number },
     watts?: number,
-    initialData?: NodeDataPatch
+    initialData?: NodeDataPatch,
+    options?: { select?: boolean }
   ) => void;
   /**
    * Übernimmt vorgemerkte Rechner-/Dach-Ergebnisse atomar in den Schaltplan

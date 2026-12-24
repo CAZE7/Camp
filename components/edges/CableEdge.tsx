@@ -913,8 +913,19 @@ const CableEdge = function ({
   // Nachtest Bug 16: Im Modus „Physisch“ (Frage: Wo liegt es?) sind die
   // Längen-Labels immer sichtbar — sonst unterscheidet sich der Modus
   // nicht von „Planung“.
+  // Einlinien-Ansicht (DIN EN 61082): Desktop-Labels nur auf Hauptsträngen
+  // (Backbone), bei Hover oder Auswahl statt dauerhaft auf jeder Leitung.
   const physicalMode = usePlannerStore((state) => state.plannerMode) === 'physisch';
-  const labelVisible = !isCompact || selected || tapRevealed || physicalMode;
+  const planView = usePlannerStore((state) => state.planView ?? 'detail');
+  const isSingleLine = planView === 'single-line';
+  const singleLineConductorCount =
+    isSingleLine &&
+    typeof (data as { singleLineConductorCount?: unknown } | undefined)?.singleLineConductorCount === 'number'
+      ? Number((data as { singleLineConductorCount?: number }).singleLineConductorCount)
+      : 0;
+  const labelVisible = isSingleLine
+    ? isBackbone || selected || isHovered || tapRevealed || physicalMode
+    : !isCompact || selected || tapRevealed || physicalMode;
 
   /**
    * L1/L10 (Layout-Runde 27.10.2026): Der Routing-Pass meldet, wenn für die
@@ -1008,6 +1019,40 @@ const CableEdge = function ({
         </circle>
       )}
 
+      {/* DIN EN 61082 Adernzahl-Kerbe in der Einlinien-Ansicht (≥ 2 Leiter). */}
+      {isSingleLine && singleLineConductorCount >= 2 && (
+        <g
+          data-testid="single-line-conductor-notch"
+          data-conductor-count={singleLineConductorCount}
+          style={{ pointerEvents: 'none' }}
+          aria-hidden="true"
+        >
+          <line
+            x1={labelX - 5}
+            y1={labelY + 7}
+            x2={labelX + 5}
+            y2={labelY - 7}
+            stroke={stroke}
+            strokeWidth={1.6}
+            strokeLinecap="round"
+          />
+          <text
+            x={labelX + 8}
+            y={labelY - 6}
+            fill="var(--text-high)"
+            stroke="var(--surface-panel)"
+            strokeWidth={3}
+            paintOrder="stroke"
+            fontFamily="var(--font-mono), ui-monospace, monospace"
+            fontSize={11}
+            fontWeight={600}
+            textAnchor="start"
+          >
+            {singleLineConductorCount}
+          </text>
+        </g>
+      )}
+
       {/* Label: compact auf der Zeichenfläche, mit Messwerten bei Auswahl/Touch.
           Der opaque Labelgrund und die Domain-Markierung passen zu den orthogonalen
           Trassen, ohne in deren Routing-Geometrie einzugreifen.
@@ -1018,7 +1063,7 @@ const CableEdge = function ({
           <div
             style={{
               position: 'absolute',
-              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY + labelNudgeY}px)`,
+              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY + labelNudgeY + (isSingleLine && singleLineConductorCount >= 2 ? 18 : 0)}px)`,
               pointerEvents: 'all',
               cursor: 'pointer',
             }}

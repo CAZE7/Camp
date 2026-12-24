@@ -187,7 +187,9 @@ function TypeSpecificInspector({
     case 'mpptController':
     case 'dcdcCharger':
     case 'acBatteryCharger':
-      return <ChargerInspector node={typedAs(node, 'charger')} onUpdateNodeData={onUpdateNodeData} />;
+      return (
+        <ChargerInspector node={typedAs(node, node.type)} onUpdateNodeData={onUpdateNodeData} nodes={nodes} />
+      );
     case 'fuse':
       return <FuseInspector node={typedAs(node, 'fuse')} onUpdateNodeData={onUpdateNodeData} />;
     case 'mainSwitch':
@@ -204,7 +206,11 @@ function TypeSpecificInspector({
       );
     case 'consumer230v':
       return (
-        <Consumer230VInspector node={typedAs(node, 'consumer230v')} onUpdateNodeData={onUpdateNodeData} />
+        <Consumer230VInspector
+          node={typedAs(node, 'consumer230v')}
+          onUpdateNodeData={onUpdateNodeData}
+          nodes={nodes}
+        />
       );
     case 'solar':
       return <SolarInspector node={typedAs(node, 'solar')} onUpdateNodeData={onUpdateNodeData} />;

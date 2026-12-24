@@ -7,6 +7,7 @@ import { Droplets, Frame, Minimize2, Redo2, Undo2, Zap } from 'lucide-react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { CanvasDisplayOptions } from './CanvasDisplayOptions';
 import { PlannerModeSwitch } from './PlannerModeSwitch';
+import { PlanViewSwitch } from './PlanViewSwitch';
 import type { Domain } from '../utils/domainFilter';
 
 function LivePhoneZoomReadout() {
@@ -57,6 +58,8 @@ export function PhoneCanvasTools({
   const setViewMode = usePlannerStore((state) => state.setViewMode);
   const plannerMode = usePlannerStore((state) => state.plannerMode);
   const setPlannerMode = usePlannerStore((state) => state.setPlannerMode);
+  const planView = usePlannerStore((state) => state.planView ?? 'detail');
+  const setPlanView = usePlannerStore((state) => state.setPlanView);
   const focusMode = usePlannerStore((state) => state.focusMode);
   const setFocusMode = usePlannerStore((state) => state.setFocusMode);
   const trunkMode = usePlannerStore((state) => state.trunkMode);
@@ -236,6 +239,12 @@ export function PhoneCanvasTools({
           <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
         </div>
       </div>
+
+      {viewMode === 'electric' && (
+        <div className="flex items-center border-t border-rule px-2 py-1">
+          <PlanViewSwitch view={planView} onSelect={setPlanView} />
+        </div>
+      )}
 
       <p
         data-testid="planner-mode-caption"

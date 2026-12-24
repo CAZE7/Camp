@@ -81,6 +81,11 @@ export function requestAutoFit(options: AutoFitOptions = {}): void {
       : window.requestAnimationFrame(fireAutoFit);
 }
 
+/** Prüft, ob gerade ein automatischer Einpass ansteht. */
+export function hasPendingAutoFit(): boolean {
+  return pending !== null;
+}
+
 /** Hebt einen wartenden automatischen Einpass auf (z. B. beim Verlassen der Ansicht). */
 export function cancelAutoFit(): void {
   if (!pending) return;

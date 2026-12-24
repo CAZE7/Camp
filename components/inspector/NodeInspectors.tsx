@@ -10,6 +10,14 @@ import { QUALIFIED_PERSONNEL_NOTICE } from '../../lib/verify/acScope'; // NET-00
 import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
 import { normalizeBatteryChemistry, PEUKERT_EXPONENT } from '../../lib/peukert';
 import {
+  FUSE_BREAKING_CAPACITY_A,
+  FUSE_TYPE_LABELS,
+  FUSE_TYPES,
+  isFuseType,
+  type FuseType,
+} from '../../lib/shortCircuit';
+import type { LoadClass } from '../../lib/verify/types';
+import {
   getSystemVoltage,
   isStarterBatteryLabel,
   VDE_DISCHARGE_VOLTAGE_FACTOR,
@@ -47,6 +55,117 @@ export interface BaseNodeInspectorProps {
   onUpdateNodeData?: InspectorUpdate;
 }
 
+const LOAD_CLASS_OPTIONS: ReadonlyArray<{ value: LoadClass; label: string }> = [
+  { value: 'standard', label: 'Standard (3 % Spannungsfall-Budget)' },
+  { value: 'charging', label: 'Ladekreis (1 % Spannungsfall-Budget)' },
+  { value: 'sensitive', label: 'Sensibel / Mess- & Funktechnik (1 %)' },
+  { value: 'safety', label: 'Sicherheitsrelevant (1 %)' },
+];
+
+function isLoadClass(value: unknown): value is LoadClass {
+  return value === 'charging' || value === 'sensitive' || value === 'standard' || value === 'safety';
+}
+
+function LoadClassSelector({
+  nodeId,
+  value,
+  onChange,
+}: {
+  nodeId: string;
+  value: unknown;
+  onChange: (next: LoadClass | undefined) => void;
+}) {
+  const selected = isLoadClass(value) ? value : '';
+  return (
+    <div className="flex flex-col">
+      <label className="insp-field__label" htmlFor={`${nodeId}-loadClass`}>
+        Lastklasse (Spannungsfall-Budget)
+      </label>
+      <select
+        id={`${nodeId}-loadClass`}
+        value={selected}
+        onChange={(event) => {
+          const next = event.target.value;
+          onChange(next === '' ? undefined : (next as LoadClass));
+        }}
+        className="insp-field__input min-h-11"
+      >
+        <option value="">— Standard (3 %, Standardwert) —</option>
+        {LOAD_CLASS_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <p className="insp-field__help">
+        Bestimmt das zulässige Spannungsfall-Budget in der Prüfung (1 % für Lade-, Mess- und
+        Sicherheitslasten, 3 % für Standardverbraucher).
+      </p>
+    </div>
+  );
+}
+
+function AcSourceSelector({
+  nodeId,
+  value,
+  nodes,
+  onChange,
+  label = 'Speisende 230-V-Quelle',
+  helpText = 'Bei mehreren 230-V-Quellen im Plan (z. B. Landstrom und Wechselrichter) ordnet dieses Feld das Gerät eindeutig einer Quelle zu.',
+}: {
+  nodeId: string;
+  value: unknown;
+  nodes?: PlannerFlowNode[];
+  onChange: (next: string | undefined) => void;
+  label?: string;
+  helpText?: string;
+}) {
+  const acSources = React.useMemo(
+    () => (nodes ?? []).filter((n) => (n.type === 'shorePower' || n.type === 'inverter') && n.id !== nodeId),
+    [nodes, nodeId]
+  );
+  const currentValue = typeof value === 'string' ? value.trim() : '';
+  const hasUnknownReference = currentValue !== '' && !acSources.some((source) => source.id === currentValue);
+
+  return (
+    <div className="flex flex-col">
+      <label className="insp-field__label" htmlFor={`${nodeId}-acSourceId`}>
+        {label}
+      </label>
+      <select
+        id={`${nodeId}-acSourceId`}
+        value={currentValue}
+        onChange={(event) => {
+          const next = event.target.value;
+          onChange(next === '' ? undefined : next);
+        }}
+        className="insp-field__input min-h-11"
+      >
+        <option value="">— Automatisch (Topologie) —</option>
+        {acSources.map((source) => {
+          const kindLabel = source.type === 'shorePower' ? 'Landstrom' : 'Wechselrichter';
+          const sourceLabel =
+            typeof source.data?.label === 'string' && source.data.label.trim() !== ''
+              ? source.data.label.trim()
+              : kindLabel;
+          return (
+            <option key={source.id} value={source.id}>
+              {sourceLabel} ({kindLabel})
+            </option>
+          );
+        })}
+        {hasUnknownReference && <option value={currentValue}>Unbekannte Quelle ({currentValue})</option>}
+      </select>
+      <p className="insp-field__help">{helpText}</p>
+    </div>
+  );
+}
+
+const SHORE_AC_CURRENT_MAX_RULE: ValidationRule = {
+  validate: (v: number) => v <= 1_000,
+  message: 'AC-Strom darf höchstens 1.000 A betragen.',
+};
+
 const COMPONENT_HELP: Record<string, string> = {
   shunt:
     'Der Batteriemonitor mit Shunt wird in die Minusleitung eingebaut und misst alle ein- und ausgehenden Ströme.',
@@ -74,19 +193,46 @@ export function ComponentInfoInspector({ node, onUpdateNodeData }: BaseNodeInspe
           maximalen Gesamtstrom entsprechen.
         </p>
         <InspectorSection title="Elektrisch" defaultOpen>
-          <div>
-            <label htmlFor={`${node.id}-rating`} className="insp-field__label">
-              Maximaler Strom in Ampere
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-rating`}
-              min="1"
-              value={busbar.data?.rating || 250}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
-              className="insp-field__input"
-            />
+          <div className="flex flex-col gap-3">
+            <div>
+              <label htmlFor={`${node.id}-rating`} className="insp-field__label">
+                Maximaler Strom in Ampere
+              </label>
+              <ValidatingInput
+                isFloat
+                id={`${node.id}-rating`}
+                min="1"
+                value={busbar.data?.rating || 250}
+                rules={[COMMON_RULES.strictlyPositive]}
+                onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
+                className="insp-field__input min-h-11"
+              />
+            </div>
+            <div className="flex flex-col">
+              <label htmlFor={`${node.id}-role`} className="insp-field__label">
+                Polarität / Rolle
+              </label>
+              <select
+                id={`${node.id}-role`}
+                value={
+                  busbar.data?.role === 'positive' || busbar.data?.role === 'negative' ? busbar.data.role : ''
+                }
+                onChange={(event) => {
+                  const value = event.target.value;
+                  onUpdateNodeData?.(node.id, {
+                    role: value === '' ? undefined : (value as 'positive' | 'negative'),
+                  });
+                }}
+                className="insp-field__input min-h-11"
+              >
+                <option value="">— nicht angegeben —</option>
+                <option value="positive">Plus (+)</option>
+                <option value="negative">Minus (−)</option>
+              </select>
+              <p className="insp-field__help">
+                Legt fest, ob die Sammelschiene den Plus- oder Minus-Verteiler im DC-Kreis führt.
+              </p>
+            </div>
           </div>
         </InspectorSection>
       </div>
@@ -411,6 +557,11 @@ export function ConsumerInspector({
               className="insp-field__input"
             />
           </div>
+          <LoadClassSelector
+            nodeId={node.id}
+            value={node.data?.loadClass}
+            onChange={(loadClass) => onUpdateNodeData?.(node.id, { loadClass })}
+          />
           <div className="flex flex-col gap-1">
             <label
               className="flex items-center gap-2 text-sm text-foreground"
@@ -439,9 +590,11 @@ export function ConsumerInspector({
 export function ChargerInspector({
   node,
   onUpdateNodeData,
+  nodes,
 }: {
   node: InspectorNode<'charger' | 'mpptController' | 'dcdcCharger' | 'acBatteryCharger'>;
   onUpdateNodeData?: InspectorUpdate;
+  nodes?: PlannerFlowNode[];
 }) {
   return (
     <>
@@ -471,6 +624,14 @@ export function ChargerInspector({
                 °C) gegen diesen Wert, sobald die Panels ihr Datenblatt-Voc tragen.
               </p>
             </div>
+          )}
+          {node.type === 'acBatteryCharger' && (
+            <AcSourceSelector
+              nodeId={node.id}
+              value={node.data?.acSourceId}
+              nodes={nodes}
+              onChange={(acSourceId) => onUpdateNodeData?.(node.id, { acSourceId })}
+            />
           )}
           <div className="flex flex-col">
             <label className="insp-field__label" htmlFor={`${node.id}-amps`}>
@@ -544,18 +705,93 @@ export function FuseInspector({
     <div className="flex flex-col">
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
-          <label className="insp-field__label" htmlFor={`${node.id}-rating`}>
-            Sicherung (A)
-          </label>
-          <ValidatingInput
-            isFloat
-            id={`${node.id}-rating`}
-            min="0"
-            value={node.data?.rating || 0}
-            rules={[COMMON_RULES.strictlyPositive]}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
-            className="insp-field__input"
-          />
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-rating`}>
+              Sicherung (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-rating`}
+              min="0"
+              value={node.data?.rating || 0}
+              rules={[COMMON_RULES.strictlyPositive]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
+              className="insp-field__input min-h-11"
+            />
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-fuseType`}>
+              Sicherungs-Bauform
+            </label>
+            <select
+              id={`${node.id}-fuseType`}
+              value={isFuseType(node.data?.fuseType) ? node.data.fuseType : ''}
+              onChange={(event) => {
+                const value = event.target.value;
+                onUpdateNodeData?.(node.id, {
+                  fuseType: value === '' ? undefined : (value as FuseType),
+                });
+              }}
+              className="insp-field__input min-h-11"
+            >
+              <option value="">— nicht angegeben —</option>
+              {FUSE_TYPES.map((ft) => (
+                <option key={ft} value={ft}>
+                  {FUSE_TYPE_LABELS[ft]} (
+                  {ft === 'mrbf'
+                    ? '≈ 10 kA @ 12 V / 5 kA @ 24 V'
+                    : `≈ ${(FUSE_BREAKING_CAPACITY_A[ft] / 1000).toLocaleString('de-DE')} kA`}
+                  )
+                </option>
+              ))}
+            </select>
+            <p className="insp-field__help">
+              Abschaltvermögen der Bauform nach Hersteller-Datenblatt. Ohne Bauform oder Datenblattwert bleibt
+              die Kurzschluss-Prüfung offen.
+            </p>
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-i2A`}>
+              Prüfstrom I₂ (A, Datenblatt, optional)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-i2A`}
+              min="0"
+              allowEmpty
+              value={node.data?.i2A ?? ''}
+              placeholder="z. B. 160 (Datenblatt)"
+              rules={[COMMON_RULES.strictlyPositive]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { i2A: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { i2A: undefined })}
+              className="insp-field__input min-h-11"
+            />
+            <p className="insp-field__help">
+              Konventioneller Auslösestrom I₂ laut Produktdatenblatt (IEC 60364-4-43). Leer = Produktnorm der
+              Bauform (ATO und Class T belegt).
+            </p>
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-fuseBreakingCapacity`}>
+              Abschaltvermögen (A, Datenblatt, optional)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-fuseBreakingCapacity`}
+              min="0"
+              allowEmpty
+              value={node.data?.fuseBreakingCapacity ?? ''}
+              placeholder="z. B. 10000 (10 kA)"
+              rules={[COMMON_RULES.strictlyPositive]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: undefined })}
+              className="insp-field__input min-h-11"
+            />
+            <p className="insp-field__help">
+              Direktangabe des Abschaltvermögens in Ampere aus dem Datenblatt — überschreibt den
+              Tabellen-Anker der Bauform.
+            </p>
+          </div>
         </div>
       </InspectorSection>
     </div>
@@ -680,6 +916,29 @@ export function ShorePowerInspector({
       </InspectorSection>
       <InspectorSection title="Berechnung">
         <div className="flex flex-col gap-3">
+          <div className="flex flex-col">
+            <label htmlFor={`${node.id}-acCurrentA`} className="insp-field__label">
+              Modellierter AC-Strom in Ampere (optional)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-acCurrentA`}
+              min="0"
+              max="1000"
+              step="0.1"
+              allowEmpty
+              value={node.data?.acCurrentA ?? ''}
+              placeholder="aus angeschlossenen Lasten abgeleitet"
+              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { acCurrentA: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { acCurrentA: undefined })}
+              className="insp-field__input min-h-11"
+            />
+            <p className="insp-field__help">
+              Optionaler Laststrom am Landstromanschluss in Ampere. Leer = Strom wird aus den angeschlossenen
+              230-V-Verbrauchern berechnet.
+            </p>
+          </div>
           <div className="mt-2">
             <label htmlFor={`${node.id}-prospectiveIkA`} className="insp-field__label">
               Prospektiver Kurzschlussstrom I<sub>k</sub> der Einspeisung in Ampere
@@ -846,6 +1105,67 @@ export function InverterInspector({
               className="insp-field__input"
             />
           </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-hours`}>
+              Einschaltdauer (h/Tag, optional)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-hours`}
+              min="0"
+              max="24"
+              allowEmpty
+              value={node.data?.hours ?? ''}
+              placeholder="Standard: aktive 230-V-Zeit bzw. 24 h"
+              rules={[COMMON_RULES.hours]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { hours: undefined })}
+              className="insp-field__input min-h-11"
+            />
+            <p className="insp-field__help">
+              Steuert den täglichen Standby-Eigenverbrauch in der Energiebilanz. Leer = höchste Laufzeit der
+              230-V-Verbraucher (sonst 24 h).
+            </p>
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-neutralEarthBond`}>
+              N-PE-Erdungsschlüssel im Inselbetrieb (Datenblatt)
+            </label>
+            <select
+              id={`${node.id}-neutralEarthBond`}
+              value={
+                node.data?.neutralEarthBond === 'always' ||
+                node.data?.neutralEarthBond === 'dynamic' ||
+                node.data?.neutralEarthBond === 'never'
+                  ? node.data.neutralEarthBond
+                  : ''
+              }
+              onChange={(event) => {
+                const value = event.target.value;
+                onUpdateNodeData?.(node.id, {
+                  neutralEarthBond: value === '' ? undefined : (value as 'always' | 'dynamic' | 'never'),
+                });
+              }}
+              className="insp-field__input min-h-11"
+            >
+              <option value="">— nicht angegeben —</option>
+              <option value="always">always (feste N-PE-Brücke im Gerät)</option>
+              <option value="dynamic">dynamic (Erdungsrelais im Inselbetrieb)</option>
+              <option value="never">never (kein N-PE-Bezug / potenzialfrei)</option>
+            </select>
+            <p className="insp-field__help">
+              Bei ≥ 2 Verbrauchern am Wechselrichter erforderlich, um den Fehlerschutz (FI-Auslösung, NET-002)
+              nachzuweisen.
+            </p>
+          </div>
+          <AcSourceSelector
+            nodeId={node.id}
+            value={node.data?.acSourceId}
+            nodes={nodes}
+            onChange={(acSourceId) => onUpdateNodeData?.(node.id, { acSourceId })}
+            label="Speisende 230-V-Quelle (Landstrom-Eingang)"
+            helpText="Ordnet den AC-Eingang dieses Wechselrichters bei mehreren 230-V-Quellen eindeutig einer Einspeisung zu."
+          />
           {/* AUDIT AC-001: FI-Schutz am AC-Ausgangskreis pflegbar (30 mA Typ A),
           sonst war die neue Live-Regel „Inverter-Kreis ohne RCD“ nicht behebbar. */}
           <div className="mt-4 flex flex-col gap-2">
@@ -1005,9 +1325,11 @@ const SURGE_MULTIPLIER_RULE: ValidationRule = {
 export function Consumer230VInspector({
   node,
   onUpdateNodeData,
+  nodes,
 }: {
   node: InspectorNode<'consumer230v'>;
   onUpdateNodeData?: InspectorUpdate;
+  nodes?: PlannerFlowNode[];
 }) {
   const activeCategory: InverterLoadCategory | '' = isInverterLoadCategory(node.data?.loadCategory)
     ? node.data.loadCategory
@@ -1096,6 +1418,17 @@ export function Consumer230VInspector({
               className="insp-field__input"
             />
           </div>
+          <LoadClassSelector
+            nodeId={node.id}
+            value={node.data?.loadClass}
+            onChange={(loadClass) => onUpdateNodeData?.(node.id, { loadClass })}
+          />
+          <AcSourceSelector
+            nodeId={node.id}
+            value={node.data?.acSourceId}
+            nodes={nodes}
+            onChange={(acSourceId) => onUpdateNodeData?.(node.id, { acSourceId })}
+          />
         </div>
       </InspectorSection>
       <InspectorSection title="230 V · Modellgrenzen">
@@ -1362,6 +1695,66 @@ export function RoofSolarInspector({
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
               className="insp-field__input"
             />
+          </div>
+        </div>
+      </InspectorSection>
+      <InspectorSection title="Berechnung">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-roof-isc`}>
+              Kurzschlussstrom Isc (A)
+            </label>
+            <ValidatingInput
+              id={`${node.id}-roof-isc`}
+              min="0"
+              step="0.1"
+              isFloat={true}
+              allowEmpty
+              value={node.data?.isc ?? ''}
+              rules={[COMMON_RULES.positive]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { isc: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { isc: undefined })}
+              className="insp-field__input min-h-11"
+            />
+            <p className="insp-field__help">
+              Fehlt der Wert, schätzt der Planer Isc = 1,25 × Imp (konservativ) und sichert die Zuleitung nach
+              der 1,56 × Isc-Regel ab.
+            </p>
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-roof-voc`}>
+              Leerlaufspannung Voc, STC (V)
+            </label>
+            <ValidatingInput
+              id={`${node.id}-roof-voc`}
+              min="0"
+              step="0.1"
+              isFloat={true}
+              allowEmpty
+              value={node.data?.voc ?? ''}
+              rules={[COMMON_RULES.positive]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { voc: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { voc: undefined })}
+              className="insp-field__input min-h-11"
+            />
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-roof-tempCoefficient`}>
+              Temp.-Koeffizient Voc (%/K)
+            </label>
+            <ValidatingInput
+              id={`${node.id}-roof-tempCoefficient`}
+              step="0.01"
+              isFloat={true}
+              value={solarTempCoefficientPercentOf(node.data?.tempCoefficient)}
+              rules={[TEMP_COEFF_PERCENT_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { tempCoefficient: -Math.abs(val) / 100 })}
+              className="insp-field__input min-h-11"
+            />
+            <p className="insp-field__help">
+              Typisch c-Si: −0,25 bis −0,35 %/K. Der Planer rechnet Voc kalt bei −20 °C hoch und prüft es
+              gegen das Regler-Fenster (falls dort ein Maximalwert steht).
+            </p>
           </div>
         </div>
       </InspectorSection>

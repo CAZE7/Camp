@@ -91,6 +91,16 @@ describe('generateLlmsTxt', () => {
     expect(withBase).toContain('https://12v-planer.de/Camp/');
     expect(withBase).toContain('https://12v-planer.de/Camp/llms-full.txt');
     expect(withBase).toContain('https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/');
+    expect(withBase).toContain('https://12v-planer.de/Camp/data/capabilities.json');
+  });
+
+  it('verlinkt alle maschinenlesbaren JSON-Referenzdatensätze', () => {
+    expect(output).toContain('## Maschinenlesbare Datensätze (JSON)');
+    expect(output).toContain('https://12v-planer.de/data/capabilities.json');
+    expect(output).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
+    expect(output).toContain('https://12v-planer.de/data/battery-solar-constants.json');
+    expect(output).toContain('https://12v-planer.de/data/heater-catalog.json');
+    expect(output).toContain('https://12v-planer.de/data/templates.json');
   });
 });
 
