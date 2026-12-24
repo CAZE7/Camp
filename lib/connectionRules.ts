@@ -70,38 +70,59 @@ export interface ConnectionRulesInput {
   activeEdges: Pick<Edge, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>[];
 }
 
+export type ConnectionRejectionReason =
+  | 'missing-endpoint'
+  | 'self-loop'
+  | 'unknown-node'
+  | 'non-connectable-node'
+  | 'water-direction'
+  | 'ac-dc-mismatch'
+  | 'polarity-mismatch'
+  | 'solar-requires-mppt'
+  | 'incompatible-battery-chemistry'
+  | 'busbar-short-circuit'
+  | 'duplicate-edge';
+
+export type ConnectionEvaluation = { allowed: true } | { allowed: false; reason: ConnectionRejectionReason };
+
 /**
- * Darf diese Verbindung gezogen werden? Reine Funktion ohne Store-Zugriff.
+ * Bewertet eine geplante Verbindung und liefert bei Ablehnung den auslösenden
+ * Regelgrund zurück. Reine Funktion ohne Store-Zugriff.
  *
  * Reihenfolge: Existenzfragen (Deny-by-default) → Domäne → Fachregeln →
- * Duplikat. Jede Ablehnung ist ein `return false`; erlaubt wird erst am Ende.
+ * Duplikat. Jede Ablehnung liefert `{ allowed: false, reason }`; erlaubt wird
+ * erst am Ende.
  */
-export function isConnectionAllowed(input: ConnectionRulesInput): boolean {
+export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvaluation {
   const { connection, getNode, viewMode, activeEdges } = input;
 
   // ── 1. Existenzfragen: ohne zwei verschiedene bekannte Endpunkte geht nichts
   const sourceId = connection.source;
   const targetId = connection.target;
-  if (!sourceId || !targetId) return false;
+  if (!sourceId || !targetId) return { allowed: false, reason: 'missing-endpoint' };
   // Self-Loop: topologisch sinnlos, ließ Spannungsfall-Rekursionen über eine
   // Null-Länge-Kante laufen. `onConnect` fing ihn ab — `isValidConnection`
   // nicht, jeder andere Aufrufer (Heilung, Programmcode) konnte ihn ziehen.
-  if (sourceId === targetId) return false;
+  if (sourceId === targetId) return { allowed: false, reason: 'self-loop' };
 
   const sourceNode = getNode(sourceId);
   const targetNode = getNode(targetId);
   // Unbekannter/fehlender Knoten: vorher lieferte die Domänen-Funktion für
   // `undefined` den Default DC_12V und die Verbindung galt als erlaubt.
-  if (!sourceNode || !targetNode) return false;
+  if (!sourceNode || !targetNode) return { allowed: false, reason: 'unknown-node' };
   // Typ muss bekannt UND im aktiven Modus verbindbar sein (Dachfenster und
   // Dachhintergrund haben keine Anschlüsse; ein Wasserbauteil gehört nicht in
   // den Stromplan und umgekehrt).
-  if (!isConnectableNodeType(sourceNode.type, viewMode)) return false;
-  if (!isConnectableNodeType(targetNode.type, viewMode)) return false;
+  if (!isConnectableNodeType(sourceNode.type, viewMode)) {
+    return { allowed: false, reason: 'non-connectable-node' };
+  }
+  if (!isConnectableNodeType(targetNode.type, viewMode)) {
+    return { allowed: false, reason: 'non-connectable-node' };
+  }
 
   if (viewMode === 'water') {
     if (sourceNode.type === 'grayWaterTank' && targetNode.type === 'sink') {
-      return false;
+      return { allowed: false, reason: 'water-direction' };
     }
   } else {
     // ── 2. Strikte Domänen-Trennung
@@ -114,7 +135,7 @@ export function isConnectionAllowed(input: ConnectionRulesInput): boolean {
       (sourceDomain === 'Solar' && targetDomain === 'DC_12V') ||
       (sourceDomain === 'DC_12V' && targetDomain === 'Solar');
     if (sourceDomain !== targetDomain && !solarToDcBridge) {
-      return false; // Blocker!
+      return { allowed: false, reason: 'ac-dc-mismatch' }; // Blocker!
     }
 
     // ── 3. Polarität über die Rollen-Tabelle, nicht über Handle-Namen
@@ -139,7 +160,7 @@ export function isConnectionAllowed(input: ConnectionRulesInput): boolean {
     // AC nutzt L/N/PE, nicht plus/minus — DC-Polarität nur im DC/Solar-Kreis.
     const isAcCircuit = sourceDomain === 'AC_230V' || targetDomain === 'AC_230V';
     if (!isAcCircuit && !isSeriesException && sourcePolarity !== targetPolarity) {
-      return false; // Polaritäts-Mismatch: strikt blockiert
+      return { allowed: false, reason: 'polarity-mismatch' }; // Polaritäts-Mismatch: strikt blockiert
     }
 
     // Direkte Solar↔Batterie- und Solar↔Verbraucher-Verbindungen sind fachlich
@@ -154,7 +175,7 @@ export function isConnectionAllowed(input: ConnectionRulesInput): boolean {
       (sourceSolar && !solarPair && !isSolarController(targetNode.type)) ||
       (targetSolar && !solarPair && !isSolarController(sourceNode.type))
     ) {
-      return false;
+      return { allowed: false, reason: 'solar-requires-mppt' };
     }
 
     // ── 4. Batterie ‖ Batterie: nur bei parallelsicherer Chemie (AUDIT AUTO-003)
@@ -165,7 +186,9 @@ export function isConnectionAllowed(input: ConnectionRulesInput): boolean {
     // stand. Gleiche Prüfung, gleiche Logik (`chemistriesParallelSafe`),
     // früherer Zeitpunkt.
     if (sourceNode.type === 'battery' && targetNode.type === 'battery') {
-      if (!chemistriesParallelSafe(sourceNode, targetNode)) return false;
+      if (!chemistriesParallelSafe(sourceNode, targetNode)) {
+        return { allowed: false, reason: 'incompatible-battery-chemistry' };
+      }
     }
 
     // ── 5. Plus-Schiene ↔ Minus-Schiene ist ein Kurzschluss über die Batterie
@@ -177,7 +200,7 @@ export function isConnectionAllowed(input: ConnectionRulesInput): boolean {
       const sourceRole = busbarRoleOf(sourceNode.data);
       const targetRole = busbarRoleOf(targetNode.data);
       if (sourceRole !== 'unknown' && targetRole !== 'unknown' && sourceRole !== targetRole) {
-        return false;
+        return { allowed: false, reason: 'busbar-short-circuit' };
       }
     }
   }
@@ -190,7 +213,7 @@ export function isConnectionAllowed(input: ConnectionRulesInput): boolean {
       edge.sourceHandle === connection.sourceHandle &&
       edge.targetHandle === connection.targetHandle
   );
-  if (duplicate) return false;
+  if (duplicate) return { allowed: false, reason: 'duplicate-edge' };
 
   // Bewusst KEINE generische Zyklusprüfung: Ein funktionierender Stromkreis
   // ist topologisch immer ein Zyklus (Plus-Leitung hin, Minus-Rückleitung
@@ -198,5 +221,14 @@ export function isConnectionAllowed(input: ConnectionRulesInput): boolean {
   // sobald die Plus-Leitung battery+ → consumer+ existierte. Der
   // Spannungsfall-Walk (cumulativeDropAt) ist gegen echte Zyklen abgesichert.
 
-  return true;
+  return { allowed: true };
+}
+
+/**
+ * Darf diese Verbindung gezogen werden? Reine Funktion ohne Store-Zugriff.
+ *
+ * Boolescher Wrapper um `evaluateConnection` für bestehende Aufrufer.
+ */
+export function isConnectionAllowed(input: ConnectionRulesInput): boolean {
+  return evaluateConnection(input).allowed;
 }

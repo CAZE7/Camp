@@ -10,6 +10,7 @@ import { useAppStore, type AppState } from '../../lib/store';
 import { useDashboardMetrics } from './hooks/useDashboardMetrics';
 import { withSelector } from '../../test-helpers/reactflowMocks';
 import type { PlannerState } from '../../store/usePlannerStore';
+import { connectionRejectionMessage, sameHandleDirectionMessage } from './utils/connectionFeedback';
 
 type MockPanelProps = {
   children?: React.ReactNode;
@@ -22,6 +23,14 @@ type MockReactFlowProps = {
   edges?: unknown[];
   onDragOver?: React.DragEventHandler;
   onDrop?: React.DragEventHandler;
+  onConnect?: (connection: {
+    source: string;
+    target: string;
+    sourceHandle: string | null;
+    targetHandle: string | null;
+  }) => void;
+  onConnectStart?: () => void;
+  onConnectEnd?: (event: MouseEvent, connectionState: Record<string, unknown>) => void;
   className?: string;
   connectOnClick?: boolean;
   style?: React.CSSProperties;
@@ -37,6 +46,9 @@ type CapturedNode = {
   domAttributes?: Record<string, string>;
 };
 let lastNodesProp: CapturedNode[] = [];
+let capturedOnConnect: MockReactFlowProps['onConnect'];
+let capturedOnConnectStart: MockReactFlowProps['onConnectStart'];
+let capturedOnConnectEnd: MockReactFlowProps['onConnectEnd'];
 /** DOM-DragEvent mit den Attributen, die der FlowCanvas-Handler liest. */
 type DragEventish = MouseEvent & {
   dataTransfer?: { dropEffect: string };
@@ -108,11 +120,17 @@ vi.mock('@xyflow/react', async () => {
       edges,
       onDragOver,
       onDrop,
+      onConnect,
+      onConnectStart,
+      onConnectEnd,
       className,
       connectOnClick,
       style,
     }: MockReactFlowProps) => {
       lastNodesProp = (nodes ?? []) as CapturedNode[];
+      capturedOnConnect = onConnect;
+      capturedOnConnectStart = onConnectStart;
+      capturedOnConnectEnd = onConnectEnd;
       return (
         <div
           data-testid="react-flow-mock"
@@ -166,6 +184,7 @@ const mockSetFirstTappedHandle = vi.fn<(updater: TappedHandleUpdater) => void>()
 const mockOnDropFromStore = vi.fn();
 const mockOnCustomDropFromStore = vi.fn();
 
+const mockEvaluateConnection = vi.fn().mockReturnValue({ allowed: true });
 const mockIsValidConnection = vi.fn().mockReturnValue(true);
 const mockOnConnect = vi.fn();
 
@@ -186,6 +205,7 @@ const defaultPlannerStoreState = {
   onWaterNodesChange: vi.fn(),
   onWaterEdgesChange: vi.fn(),
   onConnect: mockOnConnect,
+  evaluateConnection: mockEvaluateConnection,
   isValidConnection: mockIsValidConnection,
   onSelectionChange: vi.fn(),
   onDrop: mockOnDropFromStore,
@@ -655,7 +675,7 @@ describe('FlowCanvas', () => {
       });
 
       expect(newState2).toBeNull(); // It resets after attempt
-      expect(mockIsValidConnection).toHaveBeenCalledWith({
+      expect(mockEvaluateConnection).toHaveBeenCalledWith({
         source: 'nodeA',
         target: 'nodeB',
         sourceHandle: 'handleA',
@@ -1075,5 +1095,158 @@ describe('FlowCanvas · Bauteil-Zusatz bei versteckter Plan-Spalte', () => {
     flush(PANE_WAIT_FRAMES + 2);
 
     expect(addNode).toHaveBeenCalledWith('battery', 'Batterie', { x: 0, y: 0 }, 120);
+  });
+});
+
+describe('FlowCanvas — gezieltes Verbindungsfeedback bei onConnectEnd', () => {
+  it('zeigt keinen Fehler beim Abbrechen eines Zugs auf leerer Zeichenfläche', () => {
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    render(<FlowCanvas />);
+    act(() => {
+      capturedOnConnectStart?.();
+    });
+    received.length = 0; // Start-Hinweis ignorieren
+
+    act(() => {
+      capturedOnConnectEnd?.(new MouseEvent('mouseup'), {
+        fromNode: { id: 'sol1' },
+        fromHandle: { id: 'plus', type: 'source' },
+        toNode: null,
+        toHandle: null,
+      });
+    });
+
+    window.removeEventListener('planner-action-feedback', listener);
+    expect(received).toEqual([]);
+  });
+
+  it('zeigt beim Loslassen auf einem blockierten Ziel den spezifischen deutschen Regelgrund', () => {
+    mockEvaluateConnection.mockReturnValueOnce({ allowed: false, reason: 'solar-requires-mppt' });
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    render(<FlowCanvas />);
+    act(() => {
+      capturedOnConnectStart?.();
+    });
+    received.length = 0;
+
+    act(() => {
+      capturedOnConnectEnd?.(new MouseEvent('mouseup'), {
+        fromNode: { id: 'sol1' },
+        fromHandle: { id: 'plus', type: 'source' },
+        toNode: { id: 'bat1' },
+        toHandle: { id: 'plus', type: 'target' },
+      });
+    });
+
+    window.removeEventListener('planner-action-feedback', listener);
+    expect(mockEvaluateConnection).toHaveBeenCalledWith({
+      source: 'sol1',
+      target: 'bat1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    });
+    expect(received).toEqual([connectionRejectionMessage('solar-requires-mppt')]);
+  });
+
+  it('normalisiert Rückwärts-Ziehen (target → source) vor der Regelauswertung', () => {
+    mockEvaluateConnection.mockReturnValueOnce({ allowed: false, reason: 'water-direction' });
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    render(<FlowCanvas />);
+    act(() => {
+      capturedOnConnectStart?.();
+    });
+    received.length = 0;
+
+    act(() => {
+      capturedOnConnectEnd?.(new MouseEvent('mouseup'), {
+        fromNode: { id: 'sink-1' },
+        fromHandle: { id: 'in', type: 'target' },
+        toNode: { id: 'gray-1' },
+        toHandle: { id: 'out', type: 'source' },
+      });
+    });
+
+    window.removeEventListener('planner-action-feedback', listener);
+    expect(mockEvaluateConnection).toHaveBeenCalledWith({
+      source: 'gray-1',
+      target: 'sink-1',
+      sourceHandle: 'out',
+      targetHandle: 'in',
+    });
+    expect(received).toEqual([connectionRejectionMessage('water-direction')]);
+  });
+
+  it('meldet gleiche Anschlussrichtung, wenn beide Handles denselben Typ haben', () => {
+    mockEvaluateConnection.mockReturnValueOnce({ allowed: true });
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    render(<FlowCanvas />);
+    act(() => {
+      capturedOnConnectStart?.();
+    });
+    received.length = 0;
+
+    act(() => {
+      capturedOnConnectEnd?.(new MouseEvent('mouseup'), {
+        fromNode: { id: 'bat1' },
+        fromHandle: { id: 'plus', type: 'source' },
+        toNode: { id: 'bat2' },
+        toHandle: { id: 'plus', type: 'source' },
+      });
+    });
+
+    window.removeEventListener('planner-action-feedback', listener);
+    expect(received).toEqual([sameHandleDirectionMessage('source')]);
+  });
+
+  it('sendet keine Fehlermeldung nach einer erfolgreichen Verbindung', () => {
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    render(<FlowCanvas />);
+    act(() => {
+      capturedOnConnectStart?.();
+      capturedOnConnect?.({
+        source: 'bat1',
+        target: 'con1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+      });
+    });
+    received.length = 0;
+
+    act(() => {
+      capturedOnConnectEnd?.(new MouseEvent('mouseup'), {
+        fromNode: { id: 'bat1' },
+        fromHandle: { id: 'plus', type: 'source' },
+        toNode: { id: 'con1' },
+        toHandle: { id: 'plus', type: 'target' },
+      });
+    });
+
+    window.removeEventListener('planner-action-feedback', listener);
+    expect(received).toEqual([]);
   });
 });
