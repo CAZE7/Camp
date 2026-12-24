@@ -524,7 +524,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
 /**
- * Werkzeug-Zustände, die das SDK kennt (`uiMessagesSchema` in `ai@6`).
+ * Werkzeug-Zustände, die das SDK kennt (`uiMessagesSchema` in `ai@7`).
  * Jeder Zustand verlangt einen anderen Payload — und genau daran ist die
  * bisherige Prüfung vorbeigelaufen.
  */
@@ -575,10 +575,14 @@ function validateMessagePart(part: Record<string, unknown>): string | null {
     if (typeof part.mediaType !== 'string' || part.mediaType.length === 0) {
       return 'File message part requires a mediaType';
     }
-    // `convertToModelMessages` liest `url` (Data-URL oder https); ohne ihn entsteht
-    // ein Modell-Part ohne Inhalt.
+    // `convertToModelMessages` liest `url` (Data-URL oder https) und parst ihn
+    // seit ai 7 mit `new URL()`: Ein fehlender oder nicht absoluter Wert wirft
+    // dort `TypeError: Invalid URL` — aus der Nutzereingabe würde ein 500.
     if (typeof part.url !== 'string' || part.url.length === 0) {
       return 'File message part requires a url';
+    }
+    if (!URL.canParse(part.url)) {
+      return 'File message part requires an absolute url';
     }
     if (part.filename !== undefined && typeof part.filename !== 'string') {
       return 'File message part filename must be a string';
