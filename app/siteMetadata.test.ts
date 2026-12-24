@@ -74,4 +74,16 @@ describe('pageMetadata', () => {
 
     expect(internal.robots).toEqual({ index: false, follow: true });
   });
+
+  it('setzt openGraph.type standardmäßig auf website und unterstützt article', () => {
+    expect((minimal.openGraph as { type?: string } | undefined)?.type).toBe('website');
+
+    const article = pageMetadata({
+      title: 'Ausbau-Fahrplan',
+      description: 'Beschreibung des Leitfadens.',
+      path: '/guides/ausbau-fahrplan/',
+      ogType: 'article',
+    });
+    expect((article.openGraph as { type?: string } | undefined)?.type).toBe('article');
+  });
 });

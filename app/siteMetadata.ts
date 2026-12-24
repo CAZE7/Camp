@@ -66,6 +66,8 @@ type PageMetadataInput = {
    * der in Ergebnislisten stehen soll.
    */
   index?: boolean;
+  /** Open-Graph-Typ (`article` für Fachartikel und Leitfäden, sonst `website`). */
+  ogType?: 'website' | 'article';
 };
 
 /** Baut die Kopfdaten einer Seite aus Titel, Beschreibung und Pfad. */
@@ -77,6 +79,7 @@ export function pageMetadata({
   image = DEFAULT_PREVIEW_IMAGE,
   absoluteTitle = false,
   index = true,
+  ogType = 'website',
 }: PageMetadataInput): Metadata {
   const url = siteUrl(canonicalPath ?? path);
   const imageUrl = siteUrl(image.path);
@@ -87,7 +90,7 @@ export function pageMetadata({
     alternates: { canonical: url },
     robots: index ? INDEXABLE_ROBOTS : NOINDEX_ROBOTS,
     openGraph: {
-      type: 'website',
+      type: ogType,
       locale: 'de_DE',
       siteName: SITE_NAME,
       url,

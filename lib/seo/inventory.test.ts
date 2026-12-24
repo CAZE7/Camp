@@ -98,6 +98,19 @@ describe('Seiteninventar', () => {
       expect(pageByPath(page.path)?.path).toBe(page.path);
     }
   });
+
+  it('stattet jede WebApplication-Seite mit nicht-leeren featureList- und browserRequirements-Angaben aus', () => {
+    const appPages = PAGES.filter((page) => page.structuredData.includes('WebApplication'));
+    expect(appPages.length).toBeGreaterThanOrEqual(9);
+    for (const page of appPages) {
+      expect(page.webApplication, `webApplication fehlt: ${page.path}`).toBeDefined();
+      expect(page.webApplication!.features.length, `featureList leer: ${page.path}`).toBeGreaterThan(0);
+      expect(
+        page.webApplication!.browserRequirements.trim(),
+        `browserRequirements leer: ${page.path}`
+      ).not.toBe('');
+    }
+  });
 });
 
 describe('Themenbaum', () => {

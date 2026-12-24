@@ -327,6 +327,7 @@ export function checkPage(
     expectedSocialImageWidth?: number;
     expectedSocialImageHeight?: number;
     expectedSocialSiteName?: string;
+    expectedOgType?: 'website' | 'article';
     expectedH1?: string;
     checkSocialMetadata?: boolean;
     forbidSocialMetadata?: boolean;
@@ -444,7 +445,7 @@ export function checkPage(
       ['property', 'og:image:alt', options.expectedSocialImageAlt],
       ['property', 'og:image:width', options.expectedSocialImageWidth?.toString()],
       ['property', 'og:image:height', options.expectedSocialImageHeight?.toString()],
-      ['property', 'og:type', 'website'],
+      ['property', 'og:type', options.expectedOgType ?? 'website'],
       ['name', 'twitter:card', 'summary_large_image'],
       ['name', 'twitter:title', options.expectedSocialTitle],
       ['name', 'twitter:description', options.expectedSocialDescription],
@@ -578,6 +579,18 @@ export function checkStructuredData(
   for (const [index, types] of nodeTypes.entries()) {
     if (types.length === 0) add('fehler', 'json-ld', `Knoten ${index + 1} ohne @type.`);
 
+    if (
+      (types.includes('Organization') || types.includes('BreadcrumbList')) &&
+      'inLanguage' in nodes[index]! &&
+      nodes[index]!['inLanguage'] !== undefined
+    ) {
+      add(
+        'fehler',
+        'json-ld-inlanguage-ungueltig',
+        `${types.includes('Organization') ? 'Organization' : 'BreadcrumbList'} darf kein inLanguage tragen (Schema.org beschränkt inLanguage auf CreativeWork).`
+      );
+    }
+
     for (const [key, value] of Object.entries(nodes[index]!)) {
       // sameAs nennt fremde Profile (GitHub, Reddit). Das sind Identitäten,
       // keine Seiten, die diese Auslieferung beansprucht. Jede andere URL
@@ -666,11 +679,43 @@ export function checkStructuredData(
     }
   }
 
+  const organizations = nodes.filter((node) => node['@type'] === 'Organization');
+  for (const node of organizations) {
+    const hasNonEmptyString = (val: unknown): boolean => typeof val === 'string' && val.trim().length > 0;
+    const hasNonEmptyList = (val: unknown): boolean =>
+      Array.isArray(val) &&
+      val.length > 0 &&
+      val.every((item) =>
+        typeof item === 'string'
+          ? item.trim().length > 0
+          : Boolean(
+              item && typeof item === 'object' && hasNonEmptyString((item as Record<string, unknown>)['name'])
+            )
+      );
+    if (!hasNonEmptyString(node['knowsLanguage']) && !hasNonEmptyList(node['knowsLanguage']))
+      add('fehler', 'json-ld-organisation', 'Organization ohne knowsLanguage.');
+    if (!hasNonEmptyString(node['description']))
+      add('fehler', 'json-ld-organisation', 'Organization ohne description.');
+    if (!hasNonEmptyList(node['knowsAbout']))
+      add('fehler', 'json-ld-organisation', 'Organization ohne nicht-leeres knowsAbout.');
+    if (!hasNonEmptyString(node['areaServed']) && !hasNonEmptyList(node['areaServed']))
+      add('fehler', 'json-ld-organisation', 'Organization ohne areaServed.');
+  }
+
   const applications = nodes.filter((node) => node['@type'] === 'WebApplication');
   for (const node of applications) {
     for (const field of ['name', 'applicationCategory', 'operatingSystem', 'url']) {
       if (!node[field]) add('fehler', 'json-ld-pflichtfeld', `WebApplication ohne ${field}.`);
     }
+    const features = node['featureList'];
+    const hasValidFeatureList =
+      Array.isArray(features) &&
+      features.length > 0 &&
+      features.every((item) => typeof item === 'string' && item.trim().length > 0);
+    if (!hasValidFeatureList)
+      add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne nicht-leeres featureList.');
+    if (typeof node['browserRequirements'] !== 'string' || node['browserRequirements'].trim().length === 0)
+      add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne browserRequirements.');
     if (!node['offers']) add('hinweis', 'json-ld-angebot', 'WebApplication ohne offers (Preisangabe).');
     if (options.expectedCanonical && node['url'] !== options.expectedCanonical)
       add(
@@ -686,6 +731,59 @@ export function checkStructuredData(
         'json-ld-beschreibung',
         'WebApplication.description weicht von der Inventar-Beschreibung ab.'
       );
+  }
+
+  const techArticles = nodes.filter((node) => node['@type'] === 'TechArticle');
+  for (const node of techArticles) {
+    for (const field of ['headline', 'description', 'url', 'inLanguage', 'publisher', 'mainEntityOfPage']) {
+      const value = node[field];
+      const missing =
+        value === undefined || value === null || (typeof value === 'string' && value.trim().length === 0);
+      if (missing) add('fehler', 'json-ld-pflichtfeld', `TechArticle ohne ${field}.`);
+    }
+    if (options.expectedCanonical && node['url'] !== options.expectedCanonical)
+      add(
+        'fehler',
+        'json-ld-url',
+        `TechArticle-URL ${typeof node['url'] === 'string' ? node['url'] : ''} weicht vom Canonical ab.`
+      );
+    if (options.expectedH1 && node['headline'] !== options.expectedH1)
+      add('fehler', 'json-ld-h1', 'TechArticle.headline stimmt nicht mit der sichtbaren H1 überein.');
+    if (options.expectedDescription && node['description'] !== options.expectedDescription)
+      add(
+        'fehler',
+        'json-ld-beschreibung',
+        'TechArticle.description weicht von der Inventar-Beschreibung ab.'
+      );
+  }
+
+  const howTos = nodes.filter((node) => node['@type'] === 'HowTo');
+  for (const node of howTos) {
+    for (const field of ['name', 'description', 'inLanguage']) {
+      const value = node[field];
+      if (typeof value !== 'string' || value.trim().length === 0)
+        add('fehler', 'json-ld-pflichtfeld', `HowTo ohne ${field}.`);
+    }
+    const steps = Array.isArray(node['step']) ? (node['step'] as Array<Record<string, unknown>>) : [];
+    if (steps.length === 0) {
+      add('fehler', 'json-ld-howto', 'HowTo ohne Schritte (step).');
+    } else {
+      const invalidStep = steps.find(
+        (step) =>
+          !step ||
+          typeof step !== 'object' ||
+          step['@type'] !== 'HowToStep' ||
+          typeof step['name'] !== 'string' ||
+          step['name'].trim().length === 0 ||
+          typeof step['text'] !== 'string' ||
+          step['text'].trim().length === 0
+      );
+      if (invalidStep) add('fehler', 'json-ld-howto', 'HowToStep ohne @type="HowToStep", name oder text.');
+    }
+    if (options.expectedH1 && node['name'] !== options.expectedH1)
+      add('fehler', 'json-ld-h1', 'HowTo.name stimmt nicht mit der sichtbaren H1 überein.');
+    if (options.expectedDescription && node['description'] !== options.expectedDescription)
+      add('fehler', 'json-ld-beschreibung', 'HowTo.description weicht von der Inventar-Beschreibung ab.');
   }
 
   const dom = new JSDOM(html, { url: options.origin });

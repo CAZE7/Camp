@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 import { pageMetadata } from '@/app/siteMetadata';
-import { pageByPath } from '@/lib/seo/inventory';
+import { expectedOgTypeFor, pageByPath } from '@/lib/seo/inventory';
 import type { SeoPageContent } from '@/lib/seo/types';
 
 /**
@@ -23,6 +23,7 @@ export function metadataForPage(path: string): Metadata {
     ...(page.canonicalPath ? { canonicalPath: page.canonicalPath } : {}),
     absoluteTitle: page.absoluteTitle ?? false,
     index: page.indexability === 'index',
+    ogType: expectedOgTypeFor(page),
     ...(page.ogImage ? { image: page.ogImage } : {}),
   });
 }

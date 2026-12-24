@@ -27,6 +27,7 @@ import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
   EXCLUDED_INTERNAL_ROUTE_PREFIXES,
+  expectedOgTypeFor,
   indexablePages,
   nonIndexablePages,
   pageByPath,
@@ -246,6 +247,7 @@ function main(): void {
         expectedSocialImageWidth: previewImage.width,
         expectedSocialImageHeight: previewImage.height,
         expectedSocialSiteName: SITE_NAME,
+        expectedOgType: entry ? expectedOgTypeFor(entry) : 'website',
         expectedH1: entry?.h1,
       })
     );
