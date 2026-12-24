@@ -12,12 +12,13 @@ import { convertToModelMessages, type UIMessage } from 'ai';
  * und sie bricht, wenn ein SDK-Upgrade diesen Vertrag ändert — dann ist die
  * Prüfung in der Route anzupassen, nicht dieser Test.
  *
- * Stand: ai 6.0.277 (2026-12-16).
+ * Stand: ai 7.0.176 (2026-12-24). Gegenüber ai 6 geändert: `file.url` wird mit
+ * `new URL()` geparst und wirft, statt still einen Part ohne Daten zu erzeugen.
  */
 
 const asUiMessages = (messages: unknown[]) => messages as UIMessage[];
 
-describe('ai@6 konvertiert, was die Route durchlässt', () => {
+describe('ai@7 konvertiert, was die Route durchlässt', () => {
   it.each([
     ['step-start', { type: 'step-start' }],
     ['text', { type: 'text', text: 'Antwort', state: 'done' }],
@@ -61,7 +62,7 @@ describe('ai@6 konvertiert, was die Route durchlässt', () => {
   });
 });
 
-describe('ai@6 scheitert oder verliert still, was die Route jetzt als 400 ablehnt', () => {
+describe('ai@7 scheitert oder verliert still, was die Route jetzt als 400 ablehnt', () => {
   it('ein tool-Part ohne toolCallId erzeugt einen Tool-Aufruf ohne Referenz', async () => {
     // Der Model-Part verliert `toolCallId` — die Zuordnung Antwort ↔ Ergebnis ist
     // damit weg, und der Anbieter lehnt die Struktur ab.
@@ -105,14 +106,13 @@ describe('ai@6 scheitert oder verliert still, was die Route jetzt als 400 ablehn
     expect(modelMessages).toEqual([]);
   });
 
-  it('ein file-Part ohne url erzeugt einen Datei-Part ohne Daten', async () => {
-    const modelMessages = await convertToModelMessages(
-      asUiMessages([{ id: '1', role: 'assistant', parts: [{ type: 'file', mediaType: 'image/png' }] }])
-    );
-
-    const serialized = JSON.stringify(modelMessages);
-    expect(serialized).toContain('"type":"file"');
-    expect(serialized).not.toContain('"data"');
+  it.each([
+    ['ohne url', { type: 'file', mediaType: 'image/png' }],
+    ['mit relativer url', { type: 'file', mediaType: 'image/png', url: 'bilder/plan.png' }],
+  ])('ein file-Part %s wirft (Grund für die URL-Prüfung)', async (_label, part) => {
+    await expect(
+      convertToModelMessages(asUiMessages([{ id: '1', role: 'assistant', parts: [part] }]))
+    ).rejects.toThrow(TypeError);
   });
 
   it('eine Nutzer-Nachricht ohne parts wirft (Grund für content → parts)', async () => {
