@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import * as batteryBank from './electricalGraph/batteryBank';
 import {
   VDE_SIZES,
   VDE_CROSS_SECTIONS,
@@ -251,6 +252,46 @@ describe('VDE-Standards mit typsicheren Einheiten (K1b)', () => {
       expect(getSystemVoltage([starter, lower])).toBe(LEAD_SYSTEM_VOLTAGE);
       const lead = battery('h3', { label: 'Aufbaubatterie', chemistry: 'Blei' });
       expect(getSystemVoltage([starter, lead])).toBe(LEAD_SYSTEM_VOLTAGE);
+    });
+
+    it('liefert die abgeleitete Bankspannung für erklärte series- und series-parallel-Bänke', () => {
+      const s1 = battery('s1', { nominalVoltage: 12, bankId: '24V', bankTopology: 'series' });
+      const s2 = battery('s2', { nominalVoltage: 12, bankId: '24V', bankTopology: 'series' });
+      expect(getSystemVoltage([s1, s2])).toBe(24);
+
+      const sp = ['b1', 'b2', 'b3', 'b4'].map((id) =>
+        battery(id, {
+          nominalVoltage: 12,
+          bankId: '2S2P',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        })
+      );
+      expect(getSystemVoltage(sp)).toBe(24);
+
+      const s48 = ['c1', 'c2', 'c3', 'c4'].map((id) =>
+        battery(id, { nominalVoltage: 12, bankId: '48V', bankTopology: 'series' })
+      );
+      expect(getSystemVoltage(s48)).toBe(48);
+
+      // Ohne explizite nominalVoltage wird die Basisspannung (12,8 V) nicht doppelt multipliziert
+      const lfp1 = battery('l1', { chemistry: 'LiFePO4', bankId: 'LFP24', bankTopology: 'series' });
+      const lfp2 = battery('l2', { chemistry: 'LiFePO4', bankId: 'LFP24', bankTopology: 'series' });
+      expect(getSystemVoltage([lfp1, lfp2])).toBeCloseTo(25.6, 6);
+    });
+
+    it('ruft deriveBatteryBanks nicht auf, wenn keine series/series-parallel-Bank deklariert ist', () => {
+      const spy = vi.spyOn(batteryBank, 'deriveBatteryBanks');
+      expect(getSystemVoltage([battery('b1', { nominalVoltage: 12 })])).toBe(12);
+      expect(
+        getSystemVoltage([
+          battery('p1', { nominalVoltage: 12, bankId: 'P', bankTopology: 'parallel' }),
+          battery('p2', { nominalVoltage: 12, bankId: 'P', bankTopology: 'parallel' }),
+        ])
+      ).toBe(12);
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
     });
   });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { usePlannerDarkMode } from './planner/hooks/usePlannerTheme';
 import '@xyflow/react/dist/style.css';
@@ -25,13 +25,16 @@ import { PHONE_EXPERT_OPEN_ATTRIBUTE } from './planner/ui/breakpoints';
 import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
 import { ExpertPanel } from './planner/ExpertPanel';
-import { OnboardingWizard } from './planner/OnboardingWizard';
+import { OnboardingWizard, type OnboardingOutcome } from './planner/OnboardingWizard';
 import { ShortcutOverlay } from './planner/ui/ShortcutOverlay';
 import { ConfirmDialogHost, requestConfirm } from './ui/ConfirmDialog';
+import { ProjectImportDialogHost } from './ui/ProjectImportDialog';
+import { ProjectLibraryModal } from './planner/ui/ProjectLibraryModal';
 import { CanvasSkeleton } from './ui/Skeleton';
 import { Minimize2, X } from 'lucide-react';
 import { useAppStore } from '../lib/store';
 import { usePlannerStore } from '../store/usePlannerStore';
+import { selectActiveProjectTitle, useProjectLibraryStore } from '../store/useProjectLibraryStore';
 import { forgetAuxiliaryBrowserStorage, plannerStorageState, restoreFirstVisit } from '../store/freshVisit';
 import { subscribePlannerStorageCleared } from '../store/storage';
 import { PlannerValidationProvider } from './planner/hooks/usePlannerValidation';
@@ -269,8 +272,10 @@ function PlannerShell() {
       if (!detail?.message) return;
       setPlannerMessage({ type: detail.type ?? 'info', message: detail.message });
     };
-    const onSave = () =>
+    const onSave = () => {
+      void useProjectLibraryStore.getState().flushActiveProject();
       setPlannerMessage({ type: 'success', message: 'Plan gespeichert (lokal in diesem Browser).' });
+    };
     const onDismissEntry = () => dismissEntryNotice();
     const onOpenWarningCenter = () => {
       if (phoneChrome) {
@@ -320,13 +325,28 @@ function PlannerShell() {
   // Ein Lesefehler (`'error'`, z. B. blockiertes Storage) ist KEIN Leerstand:
   // er löscht nichts und setzt den Plan nicht zurück (Review-Fund2).
   useEffect(() => {
+    let cancelled = false;
     const initial = plannerStorageState();
     let seen = initial === 'present';
-    if (initial === 'empty') void forgetAuxiliaryBrowserStorage();
+    const startLibrary = async () => {
+      if (initial === 'empty') await forgetAuxiliaryBrowserStorage();
+      if (cancelled) return;
+      await useProjectLibraryStore.getState().initialize();
+      if (cancelled) return;
+      const { storageMode, fallbackNotice } = useProjectLibraryStore.getState();
+      if (storageMode === 'fallback' && fallbackNotice) {
+        setPlannerMessage({ type: 'info', message: fallbackNotice, persistent: true });
+      }
+    };
+    void startLibrary();
+
     const restore = () => {
       seen = false;
+      useProjectLibraryStore.getState().resetOnSiteDataCleared();
       restoreFirstVisit();
-      void forgetAuxiliaryBrowserStorage();
+      void forgetAuxiliaryBrowserStorage().then(() => {
+        if (!cancelled) void useProjectLibraryStore.getState().initialize();
+      });
     };
     const unsubscribe = subscribePlannerStorageCleared(() => restore());
     const timer = window.setInterval(() => {
@@ -336,10 +356,11 @@ function PlannerShell() {
       else seen = state === 'present';
     }, 400);
     return () => {
+      cancelled = true;
       unsubscribe();
       window.clearInterval(timer);
     };
-  }, []);
+  }, [setPlannerMessage]);
 
   // Auswahl öffnet den Inspector, leere Auswahl schließt ihn — dokumentierte
   // Slide-over-Semantik unterhalb des Andock-Breakpoints. Das Effect hängt an
@@ -498,7 +519,8 @@ function PlannerShell() {
 
   const isDarkPlanner = usePlannerDarkMode();
 
-  const projectName = viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan';
+  const activeProjectTitle = useProjectLibraryStore(selectActiveProjectTitle);
+  const projectName = activeProjectTitle ?? (viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan');
   const entryMessage = entryNotice ? { type: entryNotice.type, message: entryNotice.message } : null;
   /** Katalog/Detail sind auf dem Handy volle Ebenen (Spec §7) — dann schweigt die Ansicht. */
   const sheetOpen = activeTab !== 'canvas';
@@ -541,6 +563,16 @@ function PlannerShell() {
     return () => root.classList.remove('planner-root-active');
   }, []);
 
+  const handleOnboardingComplete = useCallback(
+    (outcome: OnboardingOutcome) => {
+      if (phoneChrome && (outcome === 'custom' || outcome === 'template')) {
+        setActiveTab('canvas');
+        setPhoneView('schaltplan');
+      }
+    },
+    [phoneChrome]
+  );
+
   return (
     <div
       data-testid="planner-shell"
@@ -555,8 +587,10 @@ function PlannerShell() {
       {...{ [PHONE_SHELL_ATTRIBUTE]: phoneChrome ? 'true' : 'false' }}
       className={`planner-shell relative flex h-dvh min-h-0 w-full shrink-0 flex-col overflow-hidden bg-background font-sans ${focusMode ? 'planner-shell--focus' : ''} ${isDarkPlanner ? 'dark' : ''}`.trimEnd()}
     >
-      {!hasOnboarded && <OnboardingWizard />}
+      {!hasOnboarded && <OnboardingWizard onComplete={handleOnboardingComplete} />}
       <ConfirmDialogHost />
+      <ProjectImportDialogHost />
+      <ProjectLibraryModal />
       <ShortcutOverlay />
       {focusMode && (
         <button

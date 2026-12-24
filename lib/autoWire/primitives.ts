@@ -9,6 +9,7 @@ import {
   PX_PER_METER,
   parseQuantity,
   quantityOr,
+  volts,
   voltageDrop,
   ZERO_AMPS,
   ZERO_METERS,
@@ -226,4 +227,45 @@ export const chemistriesParallelSafe = (a: ChemistryCarrier, b: ChemistryCarrier
     return ka === kb;
   }
   return isLeadChemistry(a) === isLeadChemistry(b);
+};
+
+export type SeriesBatteryCandidate = {
+  type?: string;
+  data?: Record<string, unknown> | null;
+};
+
+const nominalVoltageForSeriesCheck = (node: SeriesBatteryCandidate): number => {
+  const explicit = parseQuantity(node.data?.nominalVoltage, volts);
+  if (explicit !== null && explicit > 0) return explicit;
+  return isLeadChemistry(node) ? 12.0 : 12.8;
+};
+
+/**
+ * Dürfen zwei Batterien in Reihe (`plus` ↔ `minus`) verbunden werden?
+ *
+ * Eine Quelle für `lib/connectionRules.ts` und `lib/autoWire/routing.ts`:
+ * zulässig ausschließlich, wenn beide Knoten Batterien derselben erklärten
+ * `series`- oder `series-parallel`-Bank sind, dieselbe Zellchemie und
+ * dieselbe Nennspannung tragen. Alles andere bleibt ein Kurzschlusspfad.
+ */
+export const canConnectBatteriesInSeries = (
+  a: SeriesBatteryCandidate | undefined,
+  b: SeriesBatteryCandidate | undefined
+): boolean => {
+  if (!a || !b) return false;
+  if (a.type !== 'battery' || b.type !== 'battery') return false;
+  const bankIdA = safeText(a.data?.bankId).trim();
+  const bankIdB = safeText(b.data?.bankId).trim();
+  if (bankIdA === '' || bankIdA !== bankIdB) return false;
+
+  const topA = a.data?.bankTopology;
+  const topB = b.data?.bankTopology;
+  const isSeriesTopology = topA === 'series' || topA === 'series-parallel';
+  if (!isSeriesTopology || topA !== topB) return false;
+
+  if (!chemistriesParallelSafe(a, b)) return false;
+
+  const voltageA = nominalVoltageForSeriesCheck(a);
+  const voltageB = nominalVoltageForSeriesCheck(b);
+  return Math.abs(voltageA - voltageB) <= 0.01;
 };

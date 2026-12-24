@@ -998,7 +998,7 @@ describe('useLiveValidation — AUD-001 Bank-Verschaltung', () => {
  * ist der Zustand aber erreichbar — dann muss er KRITISCH gemeldet werden,
  * nicht still getragen (Regel M: kein stiller Fallback).
  */
-describe('useLiveValidation — AUD-011 Serienbank nicht bewertet', () => {
+describe('useLiveValidation — Serien- und Reihe-Parallel-Bänke werden unterstützt', () => {
   const houseBattery = (id: string, data: Record<string, unknown> = {}): Node => ({
     id,
     type: 'battery',
@@ -1006,34 +1006,55 @@ describe('useLiveValidation — AUD-011 Serienbank nicht bewertet', () => {
     data: { label: id, capacity: 100, chemistry: 'LiFePO4', role: 'house', ...data },
   });
 
-  it('meldet eine deklarierte Reihenschaltung als kritisch', () => {
+  it('meldet für eine gültige Reihenschaltung kein BANK-SERIES-UNSUPPORTED', () => {
     act(() => clearCableRoutes());
     const nodes = [
-      houseBattery('bat1', { bankId: '24V', bankTopology: 'series' }),
-      houseBattery('bat2', { bankId: '24V', bankTopology: 'series' }),
+      houseBattery('bat1', { nominalVoltage: 12, bankId: '24V', bankTopology: 'series' }),
+      houseBattery('bat2', { nominalVoltage: 12, bankId: '24V', bankTopology: 'series' }),
     ];
     const { result } = renderHook(() => useLiveValidation(nodes, []));
 
-    const warning = plannerWarnings(result.current).find(
-      (entry) => entry.ruleId === 'BANK-SERIES-UNSUPPORTED'
+    expect(plannerWarnings(result.current).some((entry) => entry.ruleId === 'BANK-SERIES-UNSUPPORTED')).toBe(
+      false
     );
-    expect(warning).toBeDefined();
-    expect(warning?.type).toBe('critical');
-    expect(warning?.message).toContain('24 V');
     act(() => clearCableRoutes());
   });
 
-  it('meldet auch eine Reihe-Parallel-Schaltung', () => {
+  it('meldet für eine gültige 2S2P-Reihe-Parallel-Schaltung kein BANK-SERIES-UNSUPPORTED', () => {
     act(() => clearCableRoutes());
     const nodes = [
-      houseBattery('b1', { bankId: 'sp', bankTopology: 'series-parallel', bankSeries: 2, bankParallel: 2 }),
-      houseBattery('b2', { bankId: 'sp', bankTopology: 'series-parallel', bankSeries: 2, bankParallel: 2 }),
-      houseBattery('b3', { bankId: 'sp', bankTopology: 'series-parallel', bankSeries: 2, bankParallel: 2 }),
-      houseBattery('b4', { bankId: 'sp', bankTopology: 'series-parallel', bankSeries: 2, bankParallel: 2 }),
+      houseBattery('b1', {
+        nominalVoltage: 12,
+        bankId: 'sp',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      houseBattery('b2', {
+        nominalVoltage: 12,
+        bankId: 'sp',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      houseBattery('b3', {
+        nominalVoltage: 12,
+        bankId: 'sp',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      houseBattery('b4', {
+        nominalVoltage: 12,
+        bankId: 'sp',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
     ];
     const { result } = renderHook(() => useLiveValidation(nodes, []));
     expect(plannerWarnings(result.current).some((entry) => entry.ruleId === 'BANK-SERIES-UNSUPPORTED')).toBe(
-      true
+      false
     );
     act(() => clearCableRoutes());
   });

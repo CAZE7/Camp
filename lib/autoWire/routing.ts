@@ -1,7 +1,14 @@
 import type { Node } from '../domain/graph'; // ARCH-001
 import { type Meters, type Mm2 } from '../units';
 import { safeText } from '../safeText'; // AUDIT T1
-import { CHARGER_TYPES, type CableEdge, connectionKey, isLeadChemistry, labelOf } from './primitives';
+import {
+  CHARGER_TYPES,
+  type CableEdge,
+  canConnectBatteriesInSeries,
+  connectionKey,
+  isLeadChemistry,
+  labelOf,
+} from './primitives';
 import { isStarterBattery, looksLikeMinusBusbar, looksLikePlusBusbar } from './validation';
 import { isIntentPinned } from '../electricalGraph/intent';
 import { compareIds } from '../sortOrder';
@@ -110,6 +117,33 @@ export function addDcEdge(
     // Messwert. Sie muss als solche erkennbar sein — sonst zeigt der Inspector
     // sie wie eine Nutzereingabe an.
     data: { length, lengthIsAssumption: true, edgeDomain: domain, autoWired: true },
+  };
+  newEdges.push(edge);
+  dcEdges.push(edge);
+  return edge;
+}
+
+export function addDcSeriesEdge(
+  newEdges: CableEdge[],
+  dcEdges: CableEdge[],
+  edgeIdRef: AutoEdgeIdRef,
+  existingConnections: Set<string>,
+  sourceId: string,
+  targetId: string,
+  length: Meters
+): CableEdge | null {
+  const forwardKey = `${sourceId}|${targetId}|plus|minus`;
+  const reverseKey = `${targetId}|${sourceId}|minus|plus`;
+  if (existingConnections.has(forwardKey) || existingConnections.has(reverseKey)) return null;
+  existingConnections.add(forwardKey);
+  const edge: CableEdge = {
+    id: nextAutoEdgeId(edgeIdRef, 'e-auto-'),
+    source: sourceId,
+    target: targetId,
+    sourceHandle: 'plus',
+    targetHandle: 'minus',
+    type: 'cableEdge',
+    data: { length, lengthIsAssumption: true, edgeDomain: 'DC_12V', autoWired: true },
   };
   newEdges.push(edge);
   dcEdges.push(edge);
@@ -368,10 +402,10 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
     const sourceIsHouseMinus = edge.source === houseBatteryId && !!edge.sourceHandle?.includes('minus');
     const targetIsHouseMinus = edge.target === houseBatteryId && !!edge.targetHandle?.includes('minus');
 
-    // AUDIT ELE-001: Batterie×Batterie plus↔minus ist keine modellierte
-    // Serienschaltung. AutoWire würde beide Akkus zusätzlich auf gemeinsame
-    // Plus-/Minus-Schienen legen und daraus einen Kurzschluss bauen. Solche
-    // Kanten werden beim AutoWire-Lauf entfernt statt gefährlich umgesetzt.
+    // AUDIT ELE-001: Batterie×Batterie plus↔minus ist nur innerhalb derselben
+    // erklärten `series`-/`series-parallel`-Bank mit gleicher Chemie und
+    // Nennspannung zulässig. Alles andere bleibt ein Kurzschlusspfad und wird
+    // beim AutoWire-Lauf entfernt.
     const sourceIsBattery = sourceNode?.type === 'battery';
     const targetIsBattery = targetNode?.type === 'battery';
     if (sourceIsBattery && targetIsBattery) {
@@ -379,7 +413,7 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
       const tMinus = !!edge.targetHandle?.includes('minus');
       const sMinus = !!edge.sourceHandle?.includes('minus');
       const tPlus = !!edge.targetHandle?.includes('plus');
-      if ((sPlus && tMinus) || (sMinus && tPlus)) {
+      if (((sPlus && tMinus) || (sMinus && tPlus)) && !canConnectBatteriesInSeries(sourceNode, targetNode)) {
         heal(
           'ELE-001',
           'Plus und Minus zweier Batterien direkt verbunden — ohne erklärte Reihenschaltung (bankTopology) ist das ein Kurzschlusspfad.',

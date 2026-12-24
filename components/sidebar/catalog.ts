@@ -11,7 +11,14 @@ import {
   Smartphone,
   Box,
 } from 'lucide-react';
-import { listSelectableSpecs, type ComponentSpec } from '../registry';
+import {
+  getComponentSpec,
+  listHardwarePresets,
+  listSelectableSpecs,
+  type ComponentSpec,
+  type HardwarePreset,
+} from '../registry';
+import type { NodeDataPatch } from '../nodes/types';
 
 export type Comp = {
   type: string;
@@ -20,6 +27,16 @@ export type Comp = {
   description: string;
   icon: React.ElementType;
   watts?: number;
+  /** Optionale Preset-ID für kuratierte Hardware-Modelle. */
+  presetId?: string;
+  /** Herstellername (für Suche und Markenfilter). */
+  manufacturer?: string;
+  /** Modellbezeichnung laut Datenblatt. */
+  model?: string;
+  /** Kompakte Eckdaten-Zeile für die Kataloganzeige und Suche. */
+  specsSummary?: string;
+  /** Vollständiger Datenblatt-Patch für `node.data` beim Platzieren. */
+  data?: Readonly<NodeDataPatch>;
 };
 
 /**
@@ -46,6 +63,52 @@ const toComp = (spec: ComponentSpec): Comp => ({
  */
 export const useComponentCatalog = (mode: 'electric' | 'water'): Comp[] =>
   React.useMemo(() => listSelectableSpecs(mode).map(toComp), [mode]);
+
+const toPresetComp = (preset: HardwarePreset): Comp => {
+  const spec = getComponentSpec(preset.type);
+  const watts = typeof preset.data.watts === 'number' ? preset.data.watts : undefined;
+  return {
+    type: preset.type,
+    label: preset.label,
+    category: preset.category,
+    description: preset.description,
+    icon: spec?.icon ?? Box,
+    ...(watts !== undefined ? { watts } : {}),
+    presetId: preset.id,
+    manufacturer: preset.manufacturer,
+    model: preset.model,
+    specsSummary: preset.specsSummary,
+    data: preset.data,
+  };
+};
+
+/**
+ * Kuratierte Hardware-Presets für die aktive Betriebsart — liegen bewusst
+ * über der Registry, ohne doppelte React-Flow-Node-Typen zu registrieren.
+ */
+export const useHardwarePresetCatalog = (mode: 'electric' | 'water'): Comp[] =>
+  React.useMemo(() => listHardwarePresets(mode).map(toPresetComp), [mode]);
+
+/**
+ * Suchabgleich über Bezeichnung, Beschreibung, Hersteller, Modell, Eckdaten
+ * und Kategorie (case-insensitive, Token-basiert bei mehreren Suchwörtern).
+ */
+export const matchesCatalogSearch = (item: Comp, rawQuery: string): boolean => {
+  const normalized = rawQuery.trim().toLowerCase();
+  if (normalized === '') return true;
+  const haystack = [
+    item.label,
+    item.description,
+    item.manufacturer ?? '',
+    item.model ?? '',
+    item.specsSummary ?? '',
+    item.category,
+  ]
+    .join(' ')
+    .toLowerCase();
+  const tokens = normalized.split(/\s+/);
+  return tokens.every((token) => haystack.includes(token));
+};
 
 /**
  * Geräte-Vorlagen sind KEINE eigenen Bauteiltypen, sondern vorbelegte
