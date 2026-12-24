@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   AlertTriangle,
   Battery,
@@ -437,6 +437,7 @@ export function ExpertPanel() {
 
   // Read-only subscription to selection state
   const selectedNodes = usePlannerStore((s) => s.selectedNodes);
+  const fabHint = selectedNodes.length > 0 ? 'Tipps für deine Auswahl' : 'Details und Normen';
   const edges = usePlannerStore((s) => s.edges);
   const nodes = usePlannerStore((s) => s.nodes);
   const routingValidation = useCableRouteFinalValidation();
@@ -767,7 +768,8 @@ export function ExpertPanel() {
             'hover:border-copper hover:bg-surface-raised hover:text-ink',
             'transition-colors duration-200'
           )}
-          aria-label="Hilfe und Fachwissen öffnen"
+          // WCAG 2.5.3: wortgleich mit dem sichtbaren Text („&“ statt „und“).
+          aria-label={`Hilfe & Fachwissen: ${fabHint} – öffnen`}
           title="Hilfe und Fachwissen öffnen"
         >
           {/* Die Auswahl wird über den Text angekündigt – ohne ablenkende Daueranimation. */}
@@ -787,13 +789,11 @@ export function ExpertPanel() {
             </svg>
           </span>
           <span className="expert-fab__copy relative hidden flex-col items-start text-left sm:flex">
-            <span className="text-sm leading-tight font-black">Hilfe &amp; Fachwissen</span>
+            <span className="text-sm leading-tight font-black">Hilfe &amp; Fachwissen</span>{' '}
             {/* Ebenfalls L16: `text-paper/80` ist im Dunkelmodus dunkle
                   Schrift auf dunkler Fläche — `ink-soft` bleibt in beiden
                   Themes die gedämpfte Textfarbe. */}
-            <span className="text-xs leading-tight font-bold text-ink-soft">
-              {selectedNodes.length > 0 ? 'Tipps für deine Auswahl' : 'Details und Normen'}
-            </span>
+            <span className="text-xs leading-tight font-bold text-ink-soft">{fabHint}</span>
           </span>
 
           {/* Notification dot */}
