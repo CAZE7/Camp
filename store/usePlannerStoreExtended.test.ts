@@ -700,6 +700,7 @@ const ALLOWED_DATA_GAP_RULES = new Set([
   'RCD-004-two-pole-switching', // Polzahl des Einspeise-Schutzorgans nicht angegeben
   'RCD-005-loop-impedance', // Wechselrichter-Insel: Abschaltbedingung nur über Herstellerdaten belegbar
   'NET-003-ac-model-scope', // 230-V-Modellgrenzen: bewusst ausgewiesene, nicht behebbare Grenzen
+  'ALT-001-alternator-missing', // Lichtmaschinen-Nennstrom der Starterbatterie ist eine Fahrzeugangabe des Nutzers
 ]);
 
 function assertZeroWarnings(nodes: Node[], edges: Edge<CableEdgeData>[]) {

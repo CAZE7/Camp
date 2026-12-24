@@ -51,6 +51,7 @@ export {
 } from './electrical';
 
 // Lokales Binding: der Re-Export oben bindet nichts in diesen Scope.
+import { calculateBoosterInputCurrent, resolveDcdcSideVoltages } from './alternator';
 import { getEdgeDomain } from './electrical';
 import { safeText } from './safeText'; // AUDIT T1
 import { normalizeBatteryChemistry } from './peukert';
@@ -498,8 +499,19 @@ export function calculateEdgeCurrent(
   }
 
   // 5. Generische Ampere-Angabe (Laderegler, Booster, AC-Ladegeräte)
+  //    Starterseitige Eingangsleitung eines DC-DC-Ladeboosters (`targetNode.type === 'dcdcCharger'`)
+  //    trägt den wirkungsgrad- und spannungsverhältnisbereinigten Eingangsstrom:
+  //    I_in = (I_out * (V_out / V_in)) / η.
   if (sData?.amps !== undefined && sourceNode?.type !== 'battery') return currentOf(sData);
-  if (tData?.amps !== undefined && targetNode?.type !== 'battery') return currentOf(tData);
+  if (tData?.amps !== undefined && targetNode?.type !== 'battery') {
+    const outAmps = currentOf(tData);
+    if (targetNode?.type === 'dcdcCharger') {
+      const efficiency = typeof tData.efficiency === 'number' ? tData.efficiency : null;
+      const { vIn, vOut } = resolveDcdcSideVoltages(targetNode.id, nodes, edges, voltage);
+      return amps(calculateBoosterInputCurrent({ outputAmps: outAmps, efficiency, vIn, vOut }));
+    }
+    return outAmps;
+  }
 
   // 6. Fallback: Systemaggregate über alle Komponenten
   // Batterie-Hauptleitungen führen bidirektionalen Strom → max(Last, Ladung).

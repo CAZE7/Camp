@@ -358,3 +358,61 @@ describe('Phase 12 (16) — Determinismus', () => {
     }
   });
 });
+
+describe('DC-DC Ladebooster — Step-Up-Physik & Prozent-Wirkungsgrad', () => {
+  it('rechnet 30-A-Booster (87 %) zwischen 12-V-Starter und 24-V-Aufbau auf ~69 A Eingang und 30 A Ausgang', () => {
+    const nodes: PlanNode[] = [
+      battery('starter', { label: 'Starterbatterie', role: 'starter', chemistry: 'AGM', nominalVoltage: 12 }),
+      node('booster', 'dcdcCharger', { label: 'Orion-Tr Smart 30A', amps: 30, efficiency: 87 }),
+      battery('house', { label: '24V LiFePO4', role: 'house', chemistry: 'LiFePO4', nominalVoltage: 24 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-in', 'starter', 'booster', 'plus', 'plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 25,
+        length: 2,
+      }),
+      edge('e-out', 'booster', 'house', 'plus', 'plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 10,
+        length: 2,
+      }),
+    ];
+    const model = modelOf(nodes, edges);
+
+    // Eingang: (30 * (24 / 12)) / 0.87 = 68.9655... ≈ 68.97 A; Ausgang: 30 A.
+    expect(currentOf(model, 'e-in')).toBeCloseTo(68.97, 1);
+    expect(currentOf(model, 'e-out')).toBeCloseTo(30, 1);
+  });
+
+  it('nutzt Prozent-Wirkungsgrade der Hardware-Presets (87, 98.5, 94, 92) statt Fallback 0,9', () => {
+    const cases = [
+      { amps: 30, efficiency: 87, expectedIn: 30 / 0.87 },
+      { amps: 50, efficiency: 98.5, expectedIn: 50 / 0.985 },
+      { amps: 40, efficiency: 94, expectedIn: 40 / 0.94 },
+      { amps: 30, efficiency: 92, expectedIn: 30 / 0.92 },
+    ];
+    for (const c of cases) {
+      const nodes: PlanNode[] = [
+        battery('starter', { label: 'Starter', role: 'starter', chemistry: 'AGM', nominalVoltage: 12 }),
+        node('booster', 'dcdcCharger', { label: 'Booster', amps: c.amps, efficiency: c.efficiency }),
+        battery('house', { label: 'Aufbau', role: 'house', chemistry: 'LiFePO4', nominalVoltage: 12 }),
+      ];
+      const edges: PlanEdge[] = [
+        edge('e-in', 'starter', 'booster', 'plus', 'plus', {
+          edgeDomain: 'DC_12V',
+          crossSection: 16,
+          length: 2,
+        }),
+        edge('e-out', 'booster', 'house', 'plus', 'plus', {
+          edgeDomain: 'DC_12V',
+          crossSection: 16,
+          length: 2,
+        }),
+      ];
+      const model = modelOf(nodes, edges);
+      expect(currentOf(model, 'e-in')).toBeCloseTo(c.expectedIn, 1);
+      expect(currentOf(model, 'e-out')).toBeCloseTo(c.amps, 1);
+    }
+  });
+});

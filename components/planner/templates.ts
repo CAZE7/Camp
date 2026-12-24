@@ -351,6 +351,7 @@ export const TEMPLATE_AUTARK = {
         capacity: 90,
         chemistry: 'AGM',
         nominalVoltage: 12,
+        alternatorAmps: 150,
       },
     },
     {

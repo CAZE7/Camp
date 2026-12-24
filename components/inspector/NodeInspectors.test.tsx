@@ -1024,6 +1024,100 @@ describe('ChargerInspector & SolarInspector — optionale Datenblattfelder (maxP
   });
 });
 
+describe('BatteryInspector & ChargerInspector — Lichtmaschine, Euro 6 D+ & Ein-/Ausgangsstrom', () => {
+  it('zeigt Lichtmaschinen-Felder im BatteryInspector nur bei Rolle starter', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const houseBattery = {
+      id: 'bat-house',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: { label: 'Aufbaubatterie', role: 'house' as const, capacity: 200, chemistry: 'LiFePO4' },
+    };
+    const starterBattery = {
+      id: 'bat-starter',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Starterbatterie',
+        role: 'starter' as const,
+        capacity: 90,
+        chemistry: 'AGM',
+        alternatorAmps: 150,
+        smartAlternator: false,
+      },
+    };
+
+    const { rerender } = render(<BatteryInspector node={houseBattery} onUpdateNodeData={onUpdateNodeData} />);
+    expect(screen.queryByLabelText(/Lichtmaschine Nennstrom/i)).toBeNull();
+    expect(screen.queryByLabelText(/Intelligente Lichtmaschine/i)).toBeNull();
+
+    rerender(<BatteryInspector node={starterBattery} onUpdateNodeData={onUpdateNodeData} />);
+    const altInput = screen.getByLabelText(/Lichtmaschine Nennstrom/i) as HTMLInputElement;
+    expect(altInput.value).toBe('150');
+    fireEvent.change(altInput, { target: { value: '180' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-starter', { alternatorAmps: 180 });
+
+    const smartCheckbox = screen.getByLabelText(/Intelligente Lichtmaschine/i) as HTMLInputElement;
+    expect(smartCheckbox.checked).toBe(false);
+    fireEvent.click(smartCheckbox);
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-starter', { smartAlternator: true });
+  });
+
+  it('zeigt Steuersignal, dplusRequirement und getrennte Ein-/Ausgangsströme im ChargerInspector (dcdcCharger)', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const starterNode = {
+      id: 'starter-1',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: { role: 'starter' as const, chemistry: 'AGM', nominalVoltage: 12 },
+    };
+    const houseNode = {
+      id: 'house-1',
+      type: 'battery' as const,
+      position: { x: 200, y: 0 },
+      data: { role: 'house' as const, chemistry: 'LiFePO4', nominalVoltage: 24 },
+    };
+    const boosterNode = {
+      id: 'dcdc-1',
+      type: 'dcdcCharger' as const,
+      position: { x: 100, y: 0 },
+      data: {
+        label: 'Orion-Tr 30A',
+        amps: 30,
+        efficiency: 87,
+        controlSignal: 'voltage' as const,
+        dplusRequirement: 'IGN (Klemme 15) bei Euro 6 erforderlich',
+      },
+    };
+    const edges = [
+      { id: 'e-in', source: 'starter-1', target: 'dcdc-1', data: { edgeDomain: 'DC_12V' } },
+      { id: 'e-out', source: 'dcdc-1', target: 'house-1', data: { edgeDomain: 'DC_12V' } },
+    ];
+
+    render(
+      <ChargerInspector
+        node={boosterNode}
+        nodes={[starterNode, boosterNode, houseNode]}
+        edges={edges}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const signalSelect = screen.getByLabelText(/Steuersignal/i) as HTMLSelectElement;
+    expect(signalSelect.value).toBe('voltage');
+    expect(screen.getByText(/IGN \(Klemme 15\) bei Euro 6 erforderlich/i)).toBeTruthy();
+
+    fireEvent.change(signalSelect, { target: { value: 'dplus' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('dcdc-1', { controlSignal: 'dplus' });
+
+    const readout = screen.getByTestId('dcdc-current-readout');
+    expect(readout.textContent).toContain('69,0');
+    expect(readout.textContent).toContain('80 A');
+    expect(readout.textContent).toContain('30,0');
+    expect(readout.textContent).toContain('30 A');
+  });
+});
+
 describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
   it('pflegt hasTransferSwitch, chargerAmps, transferSwitchAmps und acInputLimitAmps am Wechselrichter', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();

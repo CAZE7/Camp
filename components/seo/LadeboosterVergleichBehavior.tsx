@@ -1,6 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
+import {
+  calculateAlternatorUtilization,
+  calculateBoosterInputCurrent,
+  DEFAULT_DCDC_EFFICIENCY,
+  DEFAULT_VEHICLE_BASE_LOAD_AMPS,
+} from '@/lib/alternator';
 
 /**
  * Interaktionen des Ladebooster-Vergleichs: Klassenfilter und Ladestrom-Rechner.
@@ -227,15 +233,24 @@ export function LadeboosterVergleichBehavior() {
       const targetCurrent = (ah / hours) * 1.2;
       const sizedCurrent = clamp(targetCurrent, minCurrent, maxCurrent);
       const cRate = targetCurrent / ah;
-      const inputCurrent = sizedCurrent / 0.9 + 20;
-      const utilization = (inputCurrent / alternator) * 100;
+      const boosterInput = calculateBoosterInputCurrent({
+        outputAmps: sizedCurrent,
+        efficiency: DEFAULT_DCDC_EFFICIENCY,
+      });
+      const alternatorStats = calculateAlternatorUtilization({
+        boosterInputCurrentsA: [boosterInput],
+        alternatorAmps: alternator,
+        vehicleBaseLoadAmps: DEFAULT_VEHICLE_BASE_LOAD_AMPS,
+      });
+      const inputCurrent = alternatorStats.totalLoadAmps;
+      const utilization = alternatorStats.utilizationPercent;
       const windowName = chemistry === 'lifepo4' ? 'LiFePO4-Fenster' : 'Blei-Fenster';
 
       currentOut.textContent = `${de(targetCurrent, 0)} A · ${de(cRate, 2)} C`;
       classOut.textContent = deviceClass(targetCurrent);
       loadOut.textContent = `${de(inputCurrent, 0)} A · ${de(utilization, 0)} %`;
 
-      const state = utilization > 100 ? 'bad' : utilization > 80 ? 'warn' : 'ok';
+      const state = alternatorStats.state;
       setLoadState(state);
 
       let targetText: string;
