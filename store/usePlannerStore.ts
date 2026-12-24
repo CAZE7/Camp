@@ -140,7 +140,9 @@ function createPlannerPersistStorage() {
   const storage: PersistStorage<Partial<PlannerState>> = {
     getItem: (name) => {
       const read = legacyStorage.getItem(name);
-      if (read instanceof Promise) {
+      // zustand ≥ 5.1 erlaubt jedes Thenable (`PromiseLike`), nicht nur `Promise`:
+      // `instanceof Promise` ließe es als vermeintlichen Rohstring durchfallen.
+      if (typeof read === 'object' && read !== null) {
         return read.then((value) => {
           if (name === PLANNER_STORAGE_KEY && recoveryAttempt) {
             recoveryAttempt.rawRead = value;

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useMemo } from 'react';
+import type React from 'react';
+import { createContext, useContext, useEffect, useMemo } from 'react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { useLiveValidation, useVerificationReport, type ValidationWarning } from './useLiveValidation';
 import { buildDomainWarnings, warningToPlannerError } from '../utils/domainWarnings';
