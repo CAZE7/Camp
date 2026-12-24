@@ -40,7 +40,9 @@ const BASELINE_PX: Record<string, number> = {
   camper: 3781,
   solar: 3512,
   inverter: 4118,
-  acdc: 5990,
+  // acdc: +24 px durch den zentrierten AC-Eingang (`ac_in` bei 50 % statt `plus` bei 30 %)
+  // am `acBatteryCharger` (gemessen mit `npm run routing:audit`, I1–I7 = 0).
+  acdc: 6014,
   complex: 9098,
 };
 

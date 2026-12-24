@@ -21,6 +21,9 @@ import {
 import BatteryNode from '../nodes/BatteryNode';
 import ConsumerNode from '../nodes/ConsumerNode';
 import ChargerNode from '../nodes/ChargerNode';
+import MpptControllerNode from '../nodes/MpptControllerNode';
+import DcdcChargerNode from '../nodes/DcdcChargerNode';
+import AcBatteryChargerNode from '../nodes/AcBatteryChargerNode';
 import FuseNode from '../nodes/FuseNode';
 import MainSwitchNode from '../nodes/MainSwitchNode';
 import ShorePowerNode from '../nodes/ShorePowerNode';
@@ -148,8 +151,13 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     mode: 'electric',
     domains: ['DC_12V', 'Solar'],
     icon: Sun,
-    node: ChargerNode,
-    handles: dcPassThrough,
+    node: MpptControllerNode,
+    handles: [
+      { id: 'plus', type: 'target', domain: 'Solar' },
+      { id: 'minus', type: 'target', domain: 'Solar' },
+      { id: 'plus', type: 'source', domain: 'DC_12V' },
+      { id: 'minus', type: 'source', domain: 'DC_12V' },
+    ],
     defaults: { amps: 30 },
   },
   {
@@ -161,7 +169,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     mode: 'electric',
     domains: ['DC_12V'],
     icon: RefreshCw,
-    node: ChargerNode,
+    node: DcdcChargerNode,
     handles: dcPassThrough,
     defaults: { amps: 30 },
   },
@@ -174,13 +182,12 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     mode: 'electric',
     domains: ['DC_12V', 'AC_230V'],
     icon: PlugZap,
-    node: ChargerNode,
-    // Mischdomäne (AUDIT Issue 4): AC-Eingang ist das plus-TARGET, der
-    // Ladeausgang (plus/minus SOURCE) ist DC_12V. Deckungsgleich mit
-    // getHandleDomain in lib/electrical.ts.
+    node: AcBatteryChargerNode,
+    // Mischdomäne: genau ein zentrierter 230-V-AC-Eingang (`ac_in`) links,
+    // zwei 12-V-DC-Ausgänge (`plus`/`minus`) rechts. Deckungsgleich mit
+    // `handleDomain` in `lib/domain/handleDomains.ts` und `ports.ts`.
     handles: [
-      { id: 'plus', type: 'target', domain: 'AC_230V' },
-      { id: 'minus', type: 'target', domain: 'DC_12V' },
+      { id: 'ac_in', type: 'target', domain: 'AC_230V' },
       { id: 'plus', type: 'source', domain: 'DC_12V' },
       { id: 'minus', type: 'source', domain: 'DC_12V' },
     ],

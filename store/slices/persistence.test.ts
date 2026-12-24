@@ -377,4 +377,40 @@ describe('Messwerte sind kein Planinhalt', () => {
     window.localStorage.removeItem(LEGACY_PLANNER_STORAGE_KEY);
     window.localStorage.removeItem(PLANNER_STORAGE_KEY);
   });
+
+  it('normalisiert Altplan-Kanten auf acBatteryCharger (targetHandle plus → ac_in)', () => {
+    const migrated = migratePlannerPersisted(
+      {
+        nodes: [
+          { id: 'shore-1', type: 'shorePower', position: { x: 0, y: 0 }, data: {} },
+          { id: 'ac-1', type: 'acBatteryCharger', position: { x: 200, y: 0 }, data: { amps: 20 } },
+          { id: 'bat-1', type: 'battery', position: { x: 400, y: 0 }, data: {} },
+        ],
+        edges: [
+          {
+            id: 'e-legacy-ac',
+            source: 'shore-1',
+            target: 'ac-1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'AC_230V' },
+          },
+          {
+            id: 'e-dc-out',
+            source: 'ac-1',
+            target: 'bat-1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+        ],
+      },
+      1
+    );
+
+    const legacyAc = migrated.edges?.find((edge) => edge.id === 'e-legacy-ac');
+    const dcOut = migrated.edges?.find((edge) => edge.id === 'e-dc-out');
+    expect(legacyAc?.targetHandle).toBe('ac_in');
+    expect(dcOut?.targetHandle).toBe('plus');
+  });
 });

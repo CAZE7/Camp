@@ -35,6 +35,8 @@ const nodes = new Map<string, ConnectionNode>(
     node('minusRail', 'busbar', { role: 'negative', label: 'Minus-Schiene' }),
     node('unlabeledRail', 'busbar', {}),
     node('mppt', 'mpptController'),
+    node('acCharger', 'acBatteryCharger'),
+    node('legacyCharger', 'charger'),
   ].map((n) => [n.id, n])
 );
 
@@ -193,8 +195,26 @@ describe('V1 — Verbindungsregeln sind deny-by-default', () => {
     expect(check(conn('con', 'bat', 'minus', 'minus'))).toBe(true);
   });
 
-  it('Solar bleibt an den Laderegler angebunden (Domäne Solar ↔ DC als Brücke)', () => {
+  it('Solar bleibt an den Laderegler angebunden und trennt PV-Eingang von Batterie-Ausgang', () => {
+    // Solar → MPPT PV-Eingang (target): erlaubt
     expect(check(conn('sol1', 'mppt', 'plus', 'plus'))).toBe(true);
+    expect(check(conn('sol1', 'mppt', 'minus', 'minus'))).toBe(true);
+    // MPPT Batterie-Ausgang (source) → Batterie/Verbraucher: erlaubt
+    expect(check(conn('mppt', 'bat', 'plus', 'plus'))).toBe(true);
+    expect(check(conn('mppt', 'bat', 'minus', 'minus'))).toBe(true);
+    // Solar → MPPT-Ausgang (source→target umgekehrt) und Batterie/Last → MPPT PV-Eingang: blockiert
+    expect(check(conn('mppt', 'sol1', 'plus', 'plus'))).toBe(false);
+    expect(check(conn('mppt', 'sol1', 'minus', 'minus'))).toBe(false);
+    expect(check(conn('bat', 'mppt', 'plus', 'plus'))).toBe(false);
+    expect(check(conn('bat', 'mppt', 'minus', 'minus'))).toBe(false);
+    expect(check(conn('con', 'mppt', 'plus', 'plus'))).toBe(false);
+    // Alt-Typ charger bleibt als Fallback für Altdaten verbindbar
+    expect(check(conn('sol1', 'legacyCharger', 'plus', 'plus'))).toBe(true);
+    // AC-Ladegerät: Landstrom → ac_in (und Altplan plus) erlaubt, DC-Batterie → ac_in blockiert
+    expect(check(conn('shore', 'acCharger', 'plus', 'ac_in'))).toBe(true);
+    expect(check(conn('shore', 'acCharger', 'plus', 'plus'))).toBe(true);
+    expect(check(conn('bat', 'acCharger', 'plus', 'ac_in'))).toBe(false);
+    expect(check(conn('acCharger', 'bat', 'plus', 'plus'))).toBe(true);
     expect(check(conn('sol1', 'sol2', 'plus', 'minus'))).toBe(true); // String
     expect(check(conn('sol1', 'bat', 'plus', 'plus'))).toBe(false);
     expect(check(conn('sol1', 'shore', 'plus', 'plus'))).toBe(false); // Solar ↔ AC
