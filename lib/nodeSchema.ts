@@ -29,6 +29,10 @@ import {
   INVERTER_SURGE_MULTIPLIER_MAX,
   INVERTER_SURGE_MULTIPLIER_MIN,
 } from './inverterSizing';
+import { FUSE_TYPES } from './shortCircuit';
+
+const LOAD_CLASS_VALUES = ['charging', 'sensitive', 'standard', 'safety'] as const;
+const NEUTRAL_EARTH_BOND_VALUES = ['always', 'dynamic', 'never'] as const;
 
 export type NodeDataFieldType = 'number' | 'string' | 'boolean' | 'stringArray';
 
@@ -120,7 +124,13 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     role: { type: 'string', enumValues: ['positive', 'negative'] },
     rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
   },
-  fuse: { ...COMMON_FIELDS, rating: { type: 'number', allowZero: true, min: 0, max: 10_000 } },
+  fuse: {
+    ...COMMON_FIELDS,
+    rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
+    fuseType: { type: 'string', enumValues: FUSE_TYPES },
+    i2A: { type: 'number', allowZero: false, min: 0, max: 100_000 },
+    fuseBreakingCapacity: { type: 'number', allowZero: false, min: 0, max: 1_000_000 },
+  },
   charger: {
     ...COMMON_FIELDS,
     amps: { type: 'number', allowZero: true, min: 0, max: 10_000 },
@@ -144,10 +154,15 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     /** Speisende 230-V-Quelle (s. consumer230v.acSourceId). */
     acSourceId: { type: 'string' },
   },
-  consumer: { ...COMMON_FIELDS, hours: { type: 'number', allowZero: true, min: 0, max: 24 } },
+  consumer: {
+    ...COMMON_FIELDS,
+    hours: { type: 'number', allowZero: true, min: 0, max: 24 },
+    loadClass: { type: 'string', enumValues: LOAD_CLASS_VALUES },
+  },
   consumer230v: {
     ...COMMON_FIELDS,
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
+    loadClass: { type: 'string', enumValues: LOAD_CLASS_VALUES },
     loadCategory: { type: 'string', enumValues: INVERTER_LOAD_CATEGORIES },
     surgeMultiplier: {
       type: 'number',
@@ -162,6 +177,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     hasRcd: { type: 'boolean' },
     rcdType: { type: 'string', enumValues: ['AC', 'A', 'F', 'B'] },
     rcdProofNoSmoothDc: { type: 'boolean' },
+    neutralEarthBond: { type: 'string', enumValues: NEUTRAL_EARTH_BOND_VALUES },
     idleWatts: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
     /** Landstrom-Quelle am AC-Eingang (s. consumer230v.acSourceId). */

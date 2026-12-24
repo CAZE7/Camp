@@ -2,8 +2,12 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   ChargerInspector,
+  ComponentInfoInspector,
   Consumer230VInspector,
+  ConsumerInspector,
+  FuseInspector,
   InverterInspector,
+  RoofSolarInspector,
   ShorePowerInspector,
   SolarInspector,
 } from './NodeInspectors';
@@ -12,6 +16,12 @@ import { closeTo } from '../../test-helpers/matchers'; // AUDIT T1
 import type { InspectorNode } from './NodeInspectors';
 import { solarColdVocOf } from '../../lib/solar';
 import { evaluateAcEdgeProtection } from '../../lib/acProtection'; // AUDIT N1
+import { buildAcSystem } from '../../lib/electricalGraph/acSystem';
+import { verificationOptions } from '../../lib/verify/context';
+import { buildConductionGraph, componentBehavior, loadClassOf } from '../../lib/verify/graph';
+import { islandPlan } from '../../lib/verify/planFixtures';
+import { checkIslandFaultLoop } from '../../lib/verify/protection';
+import { voltageDropBudgetPercent } from '../../lib/verify/physics';
 
 /**
  * AUDIT S1 — die Naht zwischen Anzeige und Modell.
@@ -486,5 +496,331 @@ describe('Consumer230VInspector — Lastkategorie und Anlauffaktor', () => {
 
     fireEvent.change(screen.getByLabelText(/Anlauffaktor-Überschreibung/i), { target: { value: '4.5' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('consumer-1', { surgeMultiplier: 4.5 });
+  });
+});
+
+describe('InverterInspector — neutralEarthBond (NET-002), hours und acSourceId', () => {
+  const inverterNode = (data: Record<string, unknown> = {}): InspectorNode<'inverter'> => ({
+    id: 'inv-1',
+    type: 'inverter',
+    position: { x: 0, y: 0 },
+    data: { label: 'Wechselrichter', continuousPower: 1600, hasRcd: true, ...data },
+  });
+
+  it('lässt neutralEarthBond initial leer und behebt NET-002 UNVERIFIABLE nach Auswahl', () => {
+    let selectedBond: 'always' | 'dynamic' | 'never' | undefined;
+    render(
+      <InverterInspector
+        node={inverterNode()}
+        onUpdateNodeData={(_id, patch) => {
+          selectedBond = patch.neutralEarthBond as 'always' | 'dynamic' | 'never' | undefined;
+        }}
+      />
+    );
+
+    const select = screen.getByLabelText(/N-PE-Erdungsschlüssel/i) as HTMLSelectElement;
+    expect(select.value).toBe('');
+
+    const runNet002 = (bond: 'always' | 'dynamic' | 'never' | undefined) => {
+      const base = islandPlan();
+      const nodes = base.nodes.map((n) =>
+        n.id === 'inv1'
+          ? { ...n, data: { ...n.data, hasRcd: true, ...(bond ? { neutralEarthBond: bond } : {}) } }
+          : n
+      );
+      const graph = buildConductionGraph(nodes, base.edges);
+      return checkIslandFaultLoop({ nodes, edges: base.edges, graph, options: verificationOptions() });
+    };
+
+    // Ohne Angabe meldet NET-002 UNPROVABLE / UNVERIFIABLE
+    const before = runNet002(undefined);
+    expect(before.ruleId).toBe('NET-002-island-fault-loop');
+    expect(before.status).toBe('UNPROVABLE');
+    expect(before.events[0]?.kind).toBe('UNVERIFIABLE');
+
+    // Nutzer wählt 'dynamic' im Inspector → NET-002 wechselt auf PASS
+    fireEvent.change(select, { target: { value: 'dynamic' } });
+    expect(selectedBond).toBe('dynamic');
+    const after = runNet002(selectedBond);
+    expect(after.status).toBe('PASS');
+    expect(after.events).toEqual([]);
+  });
+
+  it('erlaubt optionale Einschaltdauer (hours 0–24) und Zurücksetzen auf undefined', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const { rerender } = render(
+      <InverterInspector node={inverterNode()} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const hoursInput = screen.getByLabelText(/Einschaltdauer/i) as HTMLInputElement;
+    expect(hoursInput.value).toBe('');
+
+    fireEvent.change(hoursInput, { target: { value: '6.5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', { hours: 6.5 });
+
+    onUpdateNodeData.mockClear();
+    rerender(<InverterInspector node={inverterNode({ hours: 6.5 })} onUpdateNodeData={onUpdateNodeData} />);
+    fireEvent.change(screen.getByLabelText(/Einschaltdauer/i), { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', { hours: undefined });
+  });
+
+  it('bietet acSourceId für den Landstrom-Eingang an und schließt sich selbst aus', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const nodes = [
+      { id: 'shore-1', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'CEE 16A' } },
+      inverterNode(),
+    ];
+    render(<InverterInspector node={inverterNode()} nodes={nodes} onUpdateNodeData={onUpdateNodeData} />);
+
+    const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
+    expect(screen.getByRole('option', { name: /CEE 16A \(Landstrom\)/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('option', { name: /Wechselrichter \(Wechselrichter\)/i })
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: 'shore-1' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', { acSourceId: 'shore-1' });
+  });
+});
+
+describe('AC-Quellenzuordnung (acSourceId) — multiple-sources Konflikt lösen', () => {
+  it('löst einen multiple-sources Konflikt in analyzeAcSystem über Consumer230VInspector', () => {
+    let assignedSourceId: string | undefined;
+    const shore = {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 0, y: 0 },
+      data: { label: 'Landstrom' },
+    };
+    const inv = { id: 'inv-1', type: 'inverter', position: { x: 0, y: 0 }, data: { label: 'MultiPlus' } };
+    const load: InspectorNode<'consumer230v'> = {
+      id: 'load-1',
+      type: 'consumer230v',
+      position: { x: 0, y: 0 },
+      data: { label: 'Steckdose Küche', watts: 1000 },
+    };
+    const edges = [
+      { id: 'e1', source: 'shore-1', sourceHandle: 'ac_out', target: 'load-1', targetHandle: 'ac_in' },
+      { id: 'e2', source: 'inv-1', sourceHandle: 'ac_out', target: 'load-1', targetHandle: 'ac_in' },
+    ];
+
+    // Vor Auswahl: multiple-sources Konflikt
+    const before = buildAcSystem([shore, inv, load], edges);
+    expect(before.conflicts.some((c) => c.kind === 'multiple-sources' && c.loadId === 'load-1')).toBe(true);
+
+    render(
+      <Consumer230VInspector
+        node={load}
+        nodes={[shore, inv, load]}
+        onUpdateNodeData={(_id, patch) => {
+          assignedSourceId = patch.acSourceId as string | undefined;
+        }}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Speisende 230-V-Quelle/i), { target: { value: 'inv-1' } });
+    expect(assignedSourceId).toBe('inv-1');
+
+    // Nach Auswahl: Konflikt gelöst, eindeutige Quelle
+    const after = buildAcSystem(
+      [shore, inv, { ...load, data: { ...load.data, acSourceId: assignedSourceId } }],
+      edges
+    );
+    expect(after.conflicts).toEqual([]);
+    expect(after.sourceOfLoad.get('load-1')).toBe('inv-1');
+  });
+
+  it('zeigt acSourceId im ChargerInspector nur bei acBatteryCharger', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const shore = {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 0, y: 0 },
+      data: { label: 'Landstrom' },
+    };
+
+    const { rerender } = render(
+      <ChargerInspector
+        node={{ id: 'achg-1', type: 'acBatteryCharger', position: { x: 0, y: 0 }, data: { amps: 30 } }}
+        nodes={[shore]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Speisende 230-V-Quelle/i), { target: { value: 'shore-1' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('achg-1', { acSourceId: 'shore-1' });
+
+    rerender(
+      <ChargerInspector
+        node={{ id: 'mppt-1', type: 'mpptController', position: { x: 0, y: 0 }, data: { amps: 30 } }}
+        nodes={[shore]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(screen.queryByLabelText(/Speisende 230-V-Quelle/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('FuseInspector — fuseType, i2A und fuseBreakingCapacity', () => {
+  const fuseNode = (data: Record<string, unknown> = {}): InspectorNode<'fuse'> => ({
+    id: 'fuse-1',
+    type: 'fuse',
+    position: { x: 0, y: 0 },
+    data: { rating: 100, ...data },
+  });
+
+  it('lässt Schutzfelder initial leer und schreibt gültige Datenblattwerte ins Modell', () => {
+    const patchLog: Record<string, unknown> = { rating: 100 };
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>((_id, patch) => {
+      Object.assign(patchLog, patch);
+    });
+
+    render(<FuseInspector node={fuseNode()} onUpdateNodeData={onUpdateNodeData} />);
+
+    const typeSelect = screen.getByLabelText(/Sicherungs-Bauform/i) as HTMLSelectElement;
+    const i2Input = screen.getByLabelText(/Prüfstrom I₂/i) as HTMLInputElement;
+    const bcInput = screen.getByLabelText(/Abschaltvermögen/i) as HTMLInputElement;
+
+    expect(typeSelect.value).toBe('');
+    expect(i2Input.value).toBe('');
+    expect(bcInput.value).toBe('');
+
+    fireEvent.change(typeSelect, { target: { value: 'classT' } });
+    fireEvent.change(i2Input, { target: { value: '160' } });
+    fireEvent.change(bcInput, { target: { value: '20000' } });
+
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { fuseType: 'classT' });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { i2A: 160 });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { fuseBreakingCapacity: 20000 });
+
+    const behavior = componentBehavior(fuseNode(patchLog));
+    expect(behavior).toMatchObject({
+      kind: 'PROTECTION',
+      device: {
+        variant: 'classT',
+        ratedCurrentA: 100,
+        i2A: 160,
+        breakingCapacityA: 20000,
+      },
+    });
+  });
+
+  it('lehnt 0 A für i2A und Abschaltvermögen ab und erlaubt Zurücksetzen auf undefined', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(
+      <FuseInspector
+        node={fuseNode({ fuseType: 'midi', i2A: 160, fuseBreakingCapacity: 2000 })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/Prüfstrom I₂/i), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText(/Abschaltvermögen/i), { target: { value: '0' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/Sicherungs-Bauform/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/Prüfstrom I₂/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/Abschaltvermögen/i), { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { fuseType: undefined });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { i2A: undefined });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { fuseBreakingCapacity: undefined });
+  });
+});
+
+describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSolar', () => {
+  it('setzt loadClass an DC- und 230-V-Verbrauchern und aktualisiert das Spannungsfall-Budget', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const dcNode: InspectorNode<'consumer'> = {
+      id: 'dc-1',
+      type: 'consumer',
+      position: { x: 0, y: 0 },
+      data: { watts: 40, hours: 4 },
+    };
+    render(<ConsumerInspector node={dcNode} onUpdateNodeData={onUpdateNodeData} />);
+
+    fireEvent.change(screen.getByLabelText(/Lastklasse/i), { target: { value: 'safety' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('dc-1', { loadClass: 'safety' });
+    expect(
+      voltageDropBudgetPercent(
+        loadClassOf({ ...dcNode, data: { ...dcNode.data, loadClass: 'safety' } }),
+        'dc'
+      )
+    ).toBe(1);
+
+    onUpdateNodeData.mockClear();
+    const acNode: InspectorNode<'consumer230v'> = {
+      id: 'ac-1',
+      type: 'consumer230v',
+      position: { x: 0, y: 0 },
+      data: { watts: 500, hours: 1 },
+    };
+    render(<Consumer230VInspector node={acNode} onUpdateNodeData={onUpdateNodeData} />);
+    const selects = screen.getAllByLabelText(/Lastklasse/i);
+    fireEvent.change(selects[selects.length - 1]!, { target: { value: 'sensitive' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ac-1', { loadClass: 'sensitive' });
+  });
+
+  it('setzt busbar.role im ComponentInfoInspector', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const busbarNode = {
+      id: 'bus-1',
+      type: 'busbar',
+      position: { x: 0, y: 0 },
+      data: { rating: 250 },
+    };
+    render(<ComponentInfoInspector node={busbarNode} onUpdateNodeData={onUpdateNodeData} />);
+
+    const select = screen.getByLabelText(/Polarität \/ Rolle/i) as HTMLSelectElement;
+    expect(select.value).toBe('');
+
+    fireEvent.change(select, { target: { value: 'negative' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { role: 'negative' });
+  });
+
+  it('setzt shorePower.acCurrentA optional und prüft die Obergrenze (1000 A)', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(<ShorePowerInspector node={shorePowerNode({})} onUpdateNodeData={onUpdateNodeData} />);
+
+    const input = screen.getByLabelText(/Modellierter AC-Strom/i) as HTMLInputElement;
+    expect(input.value).toBe('');
+
+    fireEvent.change(input, { target: { value: '12.5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', { acCurrentA: 12.5 });
+
+    onUpdateNodeData.mockClear();
+    fireEvent.change(input, { target: { value: '1500' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', { acCurrentA: undefined });
+  });
+
+  it('pflegt voc, isc und tempCoefficient (%/K ↔ 1/K) in RoofSolarInspector für Kalt-Voc-Prüfungen', () => {
+    const stored: Record<string, unknown> = { width: 100, height: 150, watts: 200 };
+    const roofSolarNode: InspectorNode<'roofSolar'> = {
+      id: 'roof-solar-1',
+      type: 'roofSolar',
+      position: { x: 0, y: 0 },
+      data: stored,
+    };
+
+    render(
+      <RoofSolarInspector
+        node={roofSolarNode}
+        onUpdateNodeData={(_id, patch) => {
+          Object.assign(stored, patch);
+        }}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/Kurzschlussstrom Isc/i), { target: { value: '10.8' } });
+    fireEvent.change(screen.getByLabelText(/Leerlaufspannung Voc/i), { target: { value: '24' } });
+    fireEvent.change(screen.getByLabelText(/Temp\.-Koeffizient Voc/i), { target: { value: '0.35' } });
+
+    expect(stored.isc).toBe(10.8);
+    expect(stored.voc).toBe(24);
+    expect(stored.tempCoefficient).toBeCloseTo(-0.0035, 12);
+
+    const coldVoc = solarColdVocOf({ ...roofSolarNode, data: stored });
+    expect(coldVoc).not.toBeNull();
+    expect(coldVoc!).toBeCloseTo(27.78, 2); // 24 V * (1 + 0.0035 * 45 K)
   });
 });
