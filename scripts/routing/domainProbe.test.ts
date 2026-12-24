@@ -140,10 +140,10 @@ describe('domainProbe — Referenzpläne (Ratchet)', () => {
     camper: { mixedPairs: 0, crossing: 0, tooClose: 0 },
     solar: { mixedPairs: 0, crossing: 0, tooClose: 0 },
     inverter: { mixedPairs: 10, crossing: 0, tooClose: 0 },
-    // Nachgezogen nach Einführung des Batterie-Hauptschalters (mainSwitch):
-    // acdc crossing 1 → 0, complex tooClose 8 → 6, engstes Paar 12 → 16 px.
-    acdc: { mixedPairs: 36, crossing: 0, tooClose: 0 },
-    complex: { mixedPairs: 40, crossing: 11, tooClose: 6 },
+    // Nachgezogen nach Einführung des Batterie-Hauptschalters (mainSwitch in Schicht 0):
+    // complex zurück auf main-Niveau (crossing 10, tooClose 8, engstes Paar 12 px).
+    acdc: { mixedPairs: 36, crossing: 2, tooClose: 0 },
+    complex: { mixedPairs: 40, crossing: 10, tooClose: 8 },
   };
 
   it.each(Object.keys(GOLDEN_PLANS))('%s', (plan) => {
@@ -160,7 +160,7 @@ describe('domainProbe — Referenzpläne (Ratchet)', () => {
     const rows = Object.keys(GOLDEN_PLANS).map(probePlan);
     const sum = (key: 'mixedPairs' | 'crossing' | 'tooClose'): number =>
       rows.reduce((acc, row) => acc + (row?.[key] ?? 0), 0);
-    expect([sum('mixedPairs'), sum('crossing'), sum('tooClose')]).toEqual([86, 11, 6]);
+    expect([sum('mixedPairs'), sum('crossing'), sum('tooClose')]).toEqual([86, 12, 8]);
   });
 
   it('benennt das engste Paar der Referenzpläne', () => {
@@ -169,6 +169,6 @@ describe('domainProbe — Referenzpläne (Ratchet)', () => {
       .map((row) => row?.closest)
       .filter((c): c is { pair: string; gap: number } => c !== undefined)
       .sort((a, b) => a.gap - b.gap)[0];
-    expect(closest).toEqual({ pair: 'e-charger-busbar × e-shore-inv', gap: 16 });
+    expect(closest).toEqual({ pair: 'e-shore-inv × e-auto-3', gap: 12 });
   });
 });

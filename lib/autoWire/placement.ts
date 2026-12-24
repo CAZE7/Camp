@@ -240,11 +240,18 @@ export function applyFlowLayout(nodes: Node[], edges: FlowEdge[], movableIds: Se
     }
   }
   const nodeTypeById = new Map(nodes.map((n) => [n.id, n.type]));
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const firstIncoming = new Map<string, string>();
+  for (const edge of edges) {
+    if (!firstIncoming.has(edge.target) && nodeById.has(edge.source)) {
+      firstIncoming.set(edge.target, edge.source);
+    }
+  }
   for (let head = 0; head < queue.length; head++) {
     const id = queue[head]!;
     const next = layer.get(id) ?? 0;
-    const step = nodeTypeById.get(id) === 'mainSwitch' ? 0 : 1;
     for (const target of outgoing.get(id) ?? []) {
+      const step = nodeTypeById.get(target) === 'mainSwitch' ? 0 : 1;
       const candidateLayer = next + step;
       const existingLayer = layer.get(target);
       if (existingLayer !== undefined && existingLayer <= candidateLayer) continue;
@@ -265,14 +272,14 @@ export function applyFlowLayout(nodes: Node[], edges: FlowEdge[], movableIds: Se
   }
 
   const polarityBand = (node: Node): string => {
+    if (node.type === 'mainSwitch' || node.type === 'fuse') return '0';
     if (node.type === 'busbar') {
       const role = safeText(node.data?.role);
       if (role === 'positive') return '0';
-      if (role === 'negative') return '3';
+      if (role === 'negative') return '2';
     }
-    if (node.type === 'mainSwitch' || node.type === 'fuse') return '1';
-    if (node.type === 'shunt') return '3';
-    return '2';
+    if (node.type === 'shunt') return '2';
+    return '1';
   };
 
   const sortKey = (node: Node): string => {
@@ -325,6 +332,21 @@ export function applyFlowLayout(nodes: Node[], edges: FlowEdge[], movableIds: Se
     let row = 0;
     for (const node of bucket) {
       const x = snapToGrid(anchor.x + l * FLOW_COLUMN_SPACING);
+      if (node.type === 'mainSwitch') {
+        const srcId = firstIncoming.get(node.id);
+        const srcNode = srcId ? nodeById.get(srcId) : undefined;
+        if (srcNode) {
+          let step = 0;
+          let candidate = boxAt(node, x, snapToGrid((srcNode.position?.y ?? 0) - FLOW_ROW_SPACING));
+          while (step < maxRow && blocked.some((other) => boxesOverlap(candidate, other))) {
+            candidate = boxAt(node, x, snapToGrid((srcNode.position?.y ?? 0) + step * FLOW_ROW_SPACING));
+            step++;
+          }
+          node.position = { x: candidate.x, y: candidate.y };
+          blocked.push(candidate);
+          continue;
+        }
+      }
       let candidate = boxAt(node, x, snapToGrid(anchor.y + row * FLOW_ROW_SPACING));
       while (row < maxRow && blocked.some((other) => boxesOverlap(candidate, other))) {
         row++;

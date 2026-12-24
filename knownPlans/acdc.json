@@ -305,7 +305,7 @@
         "id": "auto:3:smart-shunt",
         "position": {
           "x": 288,
-          "y": 960
+          "y": 768
         },
         "type": "shunt"
       },
@@ -316,8 +316,8 @@
         },
         "id": "auto:4:batterie-hauptschalter",
         "position": {
-          "x": 288,
-          "y": 768
+          "x": 0,
+          "y": 320
         },
         "type": "mainSwitch"
       },
@@ -498,34 +498,18 @@
   },
   "routing": {
     "e-auto-1": {
-      "bends": 4,
-      "crossings": 1,
-      "length": 532.8,
-      "usedSearch": "astar",
+      "bends": 0,
+      "crossings": 2,
+      "length": 188,
+      "usedSearch": "catalog",
       "waypoints": [
         {
-          "x": 437.6,
-          "y": 440
+          "x": 380,
+          "y": 356
         },
         {
-          "x": 437.6,
-          "y": 562
-        },
-        {
-          "x": 494,
-          "y": 562
-        },
-        {
-          "x": 494,
-          "y": 728
-        },
-        {
-          "x": 345.6,
-          "y": 728
-        },
-        {
-          "x": 345.6,
-          "y": 768
+          "x": 192,
+          "y": 356
         }
       ]
     },
@@ -541,11 +525,11 @@
         },
         {
           "x": 710.4,
-          "y": 728
+          "y": 724
         },
         {
           "x": 886,
-          "y": 728
+          "y": 724
         },
         {
           "x": 886,
@@ -613,11 +597,11 @@
         },
         {
           "x": 586,
-          "y": 494
+          "y": 562
         },
         {
           "x": 562,
-          "y": 494
+          "y": 562
         },
         {
           "x": 562,
@@ -636,7 +620,7 @@
     "e-auto-2": {
       "bends": 2,
       "crossings": 1,
-      "length": 612,
+      "length": 420,
       "usedSearch": "catalog",
       "waypoints": [
         {
@@ -645,50 +629,50 @@
         },
         {
           "x": 514.4,
-          "y": 936
+          "y": 744
         },
         {
           "x": 422.4,
-          "y": 936
+          "y": 744
         },
         {
           "x": 422.4,
-          "y": 960
+          "y": 768
         }
       ]
     },
     "e-auto-3": {
-      "bends": 0,
+      "bends": 2,
       "crossings": 0,
-      "length": 72,
-      "usedSearch": "astar",
+      "length": 352,
+      "usedSearch": "catalog",
       "waypoints": [
         {
-          "x": 345.6,
-          "y": 768
+          "x": 192,
+          "y": 356
         },
         {
-          "x": 345.6,
-          "y": 696
+          "x": 232,
+          "y": 356
+        },
+        {
+          "x": 232,
+          "y": 612
+        },
+        {
+          "x": 288,
+          "y": 612
         }
       ]
     },
     "e-auto-4": {
-      "bends": 2,
+      "bends": 0,
       "crossings": 0,
-      "length": 288,
+      "length": 96,
       "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 480,
-          "y": 1044
-        },
-        {
-          "x": 552,
-          "y": 1044
-        },
-        {
-          "x": 552,
           "y": 852
         },
         {
@@ -699,7 +683,7 @@
     },
     "e-auto-5": {
       "bends": 0,
-      "crossings": 3,
+      "crossings": 2,
       "length": 96,
       "usedSearch": "astar",
       "waypoints": [
@@ -786,9 +770,9 @@
       ]
     },
     "e-auto-9": {
-      "bends": 6,
-      "crossings": 2,
-      "length": 1120,
+      "bends": 8,
+      "crossings": 3,
+      "length": 1207.2,
       "usedSearch": "astar",
       "waypoints": [
         {
@@ -797,14 +781,22 @@
         },
         {
           "x": 345.6,
-          "y": 552
+          "y": 520
         },
         {
-          "x": 366,
-          "y": 552
+          "x": 329.6,
+          "y": 520
         },
         {
-          "x": 366,
+          "x": 329.6,
+          "y": 454
+        },
+        {
+          "x": 302,
+          "y": 454
+        },
+        {
+          "x": 302,
           "y": 38
         },
         {
@@ -843,7 +835,7 @@
     },
     "e-auto-ac-14": {
       "bends": 4,
-      "crossings": 0,
+      "crossings": 1,
       "length": 596,
       "usedSearch": "astar",
       "waypoints": [

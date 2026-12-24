@@ -247,7 +247,7 @@
         "id": "auto:2:smart-shunt",
         "position": {
           "x": 288,
-          "y": 768
+          "y": 576
         },
         "type": "shunt"
       },
@@ -258,8 +258,8 @@
         },
         "id": "auto:3:batterie-hauptschalter",
         "position": {
-          "x": 288,
-          "y": 576
+          "x": 0,
+          "y": -32
         },
         "type": "mainSwitch"
       },
@@ -539,32 +539,32 @@
     "e-auto-1": {
       "bends": 2,
       "crossings": 0,
-      "length": 504,
+      "length": 152,
       "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 137.6,
-          "y": 280
+          "y": 160
         },
         {
           "x": 137.6,
-          "y": 336
+          "y": 136
         },
         {
-          "x": 345.6,
-          "y": 336
+          "x": 57.6,
+          "y": 136
         },
         {
-          "x": 345.6,
-          "y": 576
+          "x": 57.6,
+          "y": 88
         }
       ]
     },
     "e-auto-2": {
-      "bends": 4,
+      "bends": 2,
       "crossings": 0,
-      "length": 839.2,
-      "usedSearch": "astar",
+      "length": 504,
+      "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 214.4,
@@ -572,74 +572,50 @@
         },
         {
           "x": 214.4,
-          "y": 324
-        },
-        {
-          "x": 494,
-          "y": 324
-        },
-        {
-          "x": 494,
-          "y": 712
+          "y": 304
         },
         {
           "x": 422.4,
-          "y": 712
+          "y": 304
         },
         {
           "x": 422.4,
-          "y": 768
+          "y": 576
         }
       ]
     },
     "e-auto-3": {
-      "bends": 4,
-      "crossings": 1,
-      "length": 1015.2,
-      "usedSearch": "astar",
+      "bends": 2,
+      "crossings": 0,
+      "length": 128,
+      "usedSearch": "catalog",
       "waypoints": [
         {
-          "x": 345.6,
-          "y": 576
+          "x": 192,
+          "y": 4
         },
         {
-          "x": 345.6,
-          "y": 510
+          "x": 216,
+          "y": 4
         },
         {
-          "x": 66,
-          "y": 510
+          "x": 216,
+          "y": 36
         },
         {
-          "x": 66,
-          "y": 144
-        },
-        {
-          "x": 345.6,
-          "y": 144
-        },
-        {
-          "x": 345.6,
-          "y": 120
+          "x": 288,
+          "y": 36
         }
       ]
     },
     "e-auto-4": {
-      "bends": 2,
+      "bends": 0,
       "crossings": 0,
-      "length": 288,
+      "length": 96,
       "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 480,
-          "y": 852
-        },
-        {
-          "x": 552,
-          "y": 852
-        },
-        {
-          "x": 552,
           "y": 660
         },
         {
@@ -764,7 +740,7 @@
       "bends": 2,
       "crossings": 0,
       "length": 132,
-      "usedSearch": "astar",
+      "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 345.6,
@@ -785,30 +761,22 @@
       ]
     },
     "e-batt-gnd": {
-      "bends": 4,
-      "crossings": 1,
-      "length": 496,
-      "usedSearch": "astar",
+      "bends": 2,
+      "crossings": 0,
+      "length": 304,
+      "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 422.4,
-          "y": 768
+          "y": 576
         },
         {
           "x": 422.4,
-          "y": 728
-        },
-        {
-          "x": 406.4,
-          "y": 728
-        },
-        {
-          "x": 406.4,
-          "y": 710
+          "y": 536
         },
         {
           "x": 214.4,
-          "y": 710
+          "y": 536
         },
         {
           "x": 214.4,
