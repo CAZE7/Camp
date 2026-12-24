@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node (Version aus .nvmrc)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -221,7 +221,7 @@ jobs:
 
       - name: Build-Ausgabe hochladen
         if: ${{ inputs.upload-build }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: static-export
           path: ./out
@@ -247,7 +247,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Node (Version aus .nvmrc)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -270,11 +270,11 @@ jobs:
           MATRIX_BASELINE: ${{ steps.matrix-baseline.outputs.path }}
         run: node scripts/ci/verify-requirements-matrix.mjs docs/verification/REQUIREMENTS-MATRIX.md docs/safety/SAFETY-CASE.md docs/safety/RISK-REGISTER.md "$MATRIX_BASELINE"
 
-  # ── End-to-End gegen den gebauten Static Export ─────────────────────────────
-  e2e:
-    name: End-to-End (Playwright)
+  # ── Shared Build für die geshardeten funktionalen E2E-Läufe ─────────────────
+  e2e-build:
+    name: E2E-Build (Static Export)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -284,7 +284,59 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node (Version aus .nvmrc)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Next.js-Build-Cache wiederherstellen
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx', '**/*.css', '**/*.mjs', 'postcss.config.js') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-${{ hashFiles('package-lock.json') }}-
+
+      - name: Install (reproduzierbar)
+        run: npm ci
+
+      - name: Build (Static Export)
+        run: npm run build
+
+      - name: Static Export vorhanden?
+        run: |
+          test -f ./out/index.html || {
+            echo "::error::Static Export unvollständig - ./out/index.html fehlt"
+            exit 1
+          }
+
+      - name: Static Export für E2E-Shards hochladen
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-static-export
+          path: ./out
+          retention-days: 1
+
+  # ── End-to-End gegen den gebauten Static Export (4 parallele Shards) ────────
+  e2e-shard:
+    name: End-to-End (Shard ${{ matrix.shard }}/4)
+    needs: e2e-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node (Version aus .nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -292,15 +344,35 @@ jobs:
       - name: Install (reproduzierbar)
         run: npm ci
 
-      - name: Playwright-Browser installieren
+      - name: Playwright-Version aus Lockfile ermitteln
+        id: playwright-version
+        run: |
+          VERSION=$(node -e "const lock = require('./package-lock.json'); const v = lock.packages?.['node_modules/@playwright/test']?.version; if (!v) { console.error('Kein @playwright/test-Eintrag in package-lock.json'); process.exit(1); } console.log(v);")
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Playwright-Browser-Cache wiederherstellen
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}
+
+      - name: Playwright-Browser installieren (bei Cache-Miss)
         # Nur Chromium: die Suite prüft Anwendungsverhalten, keine
         # Browser-Unterschiede. Das hält die Laufzeit des Gates niedrig.
-        run: npx playwright install --with-deps chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium
 
-      - name: Build (Static Export)
-        run: npm run build
+      - name: Playwright-Systemabhängigkeiten installieren
+        run: npx playwright install-deps chromium
 
-      - name: E2E-Tests
+      - name: Static Export herunterladen
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: e2e-static-export
+          path: ./out
+
+      - name: E2E-Tests (Shard ${{ matrix.shard }}/4)
         # Blockierend sind ausschließlich die funktionalen Szenarien. Der
         # Pixel-Vergleich läuft im Job `visual` — derselbe Build, dieselben
         # Browser, aber ohne Deploy-Macht.
@@ -312,17 +384,37 @@ jobs:
         # `tests/e2e/pixelMarker.ts`. Dass kein Pixelvergleich ohne diese
         # Kennzeichnung in diesen Lauf rutscht, prüft
         # `scripts/ci/e2eGatePartition.test.ts` im Job `quality`.
-        run: npx playwright test --grep-invert "hält die Baseline"
+        run: npx playwright test --grep-invert "hält die Baseline" --shard=${{ matrix.shard }}/4
 
       - name: Report hochladen
         if: ${{ failure() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-shard-${{ matrix.shard }}
           path: |
             playwright-report
             test-results
           retention-days: 7
+
+  # ── Aggregator für den Pflicht-Status-Check `End-to-End (Playwright)` ───────
+  e2e:
+    name: End-to-End (Playwright)
+    needs: e2e-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Ergebnis aller E2E-Shards prüfen
+        env:
+          SHARD_RESULT: ${{ needs.e2e-shard.result }}
+        run: |
+          if [ "$SHARD_RESULT" != "success" ]; then
+            echo "::error::Mindestens ein E2E-Shard ist nicht erfolgreich beendet (Status: ${SHARD_RESULT})."
+            exit 1
+          fi
+          echo "✔ Alle E2E-Shards bestanden."
 
   # ── Visuelles Gate: Pixel und Lighthouse getrennt ausweisen ────────────────
   visual:
@@ -340,7 +432,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node (Version aus .nvmrc)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -374,7 +466,7 @@ jobs:
 
       - name: Pixel-Diff-Artefakt hochladen
         if: ${{ always() && steps.pixel.outcome == 'failure' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pixel-diff
           path: |

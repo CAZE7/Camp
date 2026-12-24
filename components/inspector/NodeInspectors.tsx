@@ -307,7 +307,7 @@ export function BatteryInspector({
                 type="checkbox"
                 checked={node.data?.hasInternalBms || false}
                 onChange={(e) => onUpdateNodeData?.(node.id, { hasInternalBms: e.target.checked })}
-                className="rounded border-rule text-primary focus:ring-ring"
+                className="rounded border-control-border text-primary focus:ring-ring"
               />
               Internes BMS vorhanden
             </label>
@@ -316,7 +316,7 @@ export function BatteryInspector({
                 type="checkbox"
                 checked={node.data?.hasExternalBms || false}
                 onChange={(e) => onUpdateNodeData?.(node.id, { hasExternalBms: e.target.checked })}
-                className="rounded border-rule text-primary focus:ring-ring"
+                className="rounded border-control-border text-primary focus:ring-ring"
               />
               Externes BMS vorhanden
             </label>
@@ -491,7 +491,7 @@ export function ShorePowerInspector({
               type="checkbox"
               checked={node.data?.hasRcd || false}
               onChange={(e) => onUpdateNodeData?.(node.id, { hasRcd: e.target.checked })}
-              className="rounded border-rule text-primary focus:ring-ring"
+              className="rounded border-control-border text-primary focus:ring-ring"
             />
             RCD (FI-Schalter) 30mA installiert
           </label>
@@ -706,7 +706,7 @@ export function InverterInspector({
                 type="checkbox"
                 checked={node.data?.hasRcd || false}
                 onChange={(e) => onUpdateNodeData?.(node.id, { hasRcd: e.target.checked })}
-                className="rounded border-rule text-primary focus:ring-ring"
+                className="rounded border-control-border text-primary focus:ring-ring"
               />
               FI/LS (RCBO) im AC-Ausgang installiert
             </label>
@@ -751,7 +751,7 @@ export function InverterInspector({
                     onChange={(event) =>
                       onUpdateNodeData?.(node.id, { rcdProofNoSmoothDc: event.target.checked })
                     }
-                    className="rounded border-rule text-primary focus:ring-ring"
+                    className="rounded border-control-border text-primary focus:ring-ring"
                   />
                   Herstellernachweis: keine glatten Gleichfehlerströme
                 </label>
@@ -800,7 +800,7 @@ export function InverterInspector({
                           : curr.filter((id: string) => id !== consumer.id);
                         onUpdateNodeData?.(node.id, { concurrentDevices: next });
                       }}
-                      className="rounded border-rule text-primary focus:ring-ring"
+                      className="rounded border-control-border text-primary focus:ring-ring"
                     />
                     <span className="flex-1 truncate">
                       {consumer.data?.label || '230V Verbraucher'} ({consumer.data?.watts || 0}W)
@@ -1189,7 +1189,7 @@ export function ConduitInspector({
                             }
                             onUpdateNodeData?.(node.id, { assignedEdges: newAssignedEdges });
                           }}
-                          className="rounded border-rule text-primary focus:ring-ring"
+                          className="rounded border-control-border text-primary focus:ring-ring"
                         />
                         <span className="flex-1 truncate">
                           Kabel ({length}m, {crossSection}mm²)

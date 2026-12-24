@@ -79,9 +79,26 @@ describe('Pre-Commit-Hook', () => {
 });
 
 describe('Hook-Installation (postinstall)', () => {
-  it('ruft in package.json `scripts/git-hooks/install-hooks.mjs` statt eines stummen catch-Blocks auf', () => {
+  it('ruft in package.json `scripts/git-hooks/install-hooks.mjs` mit Existenzprüfung statt stummem catch-Block auf', () => {
     expect(existsSync(installHooksPath)).toBe(true);
-    expect(pkg.scripts?.postinstall).toBe('node scripts/git-hooks/install-hooks.mjs');
+    expect(pkg.scripts?.postinstall).toContain('scripts/git-hooks/install-hooks.mjs');
+    expect(pkg.scripts?.postinstall).toContain('existsSync');
+    expect(pkg.scripts?.postinstall).not.toContain('catch');
+  });
+
+  it('bricht in isolierten Sandboxes ohne scripts/git-hooks/install-hooks.mjs (z. B. ci:verify-lockfile-gate) nicht ab', () => {
+    const emptyDir = mkdtempSync(join(tmpdir(), 'postinstall-sandbox-test-'));
+    try {
+      const result = spawnSync(pkg.scripts?.postinstall ?? '', {
+        cwd: emptyDir,
+        shell: true,
+        encoding: 'utf8',
+      });
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe('');
+    } finally {
+      rmSync(emptyDir, { recursive: true, force: true });
+    }
   });
 
   it('überspringt die Einrichtung unter CI=true still mit Exit 0', () => {

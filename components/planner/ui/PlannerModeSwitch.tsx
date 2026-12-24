@@ -67,7 +67,10 @@ export function PlannerModeSwitch({ mode, onSelect }: PlannerModeSwitchProps) {
             type="button"
             data-testid={`planner-mode-${option.mode}`}
             aria-pressed={active}
-            aria-label={option.label}
+            // WCAG 2.5.3: Je nach Breite steht `label` oder `short` da — der Name
+            // enthält beide als ganze Wörter. Klammern gingen nicht: Text darin
+            // zählt beim Abgleich nicht zum Namen.
+            aria-label={`${option.label}, ${option.short}`}
             title={option.question}
             onClick={() => onSelect(option.mode)}
             className={`cad-btn min-h-11 min-w-0 flex-1 px-1.5 text-xs sm:flex-none sm:px-2.5 sm:text-sm ${active ? 'cad-btn--active' : ''}`}

@@ -30,7 +30,7 @@ describe('Sidebar Component', () => {
   describe('Katalogauswahl (B5)', () => {
     it('setzt genau die fokussierte Option auf aria-selected=true', () => {
       render(<Sidebar />);
-      const battery = screen.getByRole('option', { name: /Batterie hinzufügen/ });
+      const battery = screen.getByRole('option', { name: /Hinzufügen: Batterie\./ });
 
       expect(battery).toHaveAttribute('aria-selected', 'false');
       expect(battery.closest('[role="listbox"]')).toHaveAttribute('aria-label', 'Strom speichern');
@@ -38,7 +38,7 @@ describe('Sidebar Component', () => {
       expect(battery).toHaveAttribute('aria-selected', 'true');
 
       fireEvent.click(screen.getByRole('button', { name: /Strom verteilen/ }));
-      const shunt = screen.getByRole('option', { name: /Batteriemonitor.*hinzufügen/ });
+      const shunt = screen.getByRole('option', { name: /Hinzufügen: .*Batteriemonitor/ });
       fireEvent.focus(shunt);
 
       expect(shunt).toHaveAttribute('aria-selected', 'true');

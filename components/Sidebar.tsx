@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { SearchX, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { listPresetManufacturers } from './registry';

@@ -62,6 +62,7 @@ export type GraphSlice = Pick<
   PlannerState,
   | 'nodes'
   | 'edges'
+  | 'electricalRevision'
   | 'setNodes'
   | 'setEdges'
   | 'waterNodes'
@@ -167,6 +168,22 @@ function withSelection<T extends { id: string; selected?: boolean }>(items: T[],
  */
 function keepIfSame<T>(before: T[], after: T[]): T[] {
   return sameElements(before, after) ? before : after;
+}
+
+/**
+ * Hängt `electricalRevision + 1` nur dann an ein Update an, wenn sich `nodes`
+ * oder `edges` tatsächlich geändert haben (Element-Identität). Dadurch bleibt
+ * `withHistoryIfChanged` (Rule Q) für No-ops und reine Wasser-Änderungen
+ * unverändert ein echter No-op.
+ */
+function withElectricalRevisionIfChanged<T extends Partial<PlannerState>>(
+  state: PlannerState,
+  update: T
+): T & { electricalRevision?: number } {
+  const nodesChanged = update.nodes !== undefined && !sameElements(state.nodes, update.nodes);
+  const edgesChanged = update.edges !== undefined && !sameElements(state.edges, update.edges);
+  if (!nodesChanged && !edgesChanged) return update;
+  return { ...update, electricalRevision: state.electricalRevision + 1 };
 }
 
 type LockedMutation = 'move' | 'delete' | 'replace' | 'layout' | 'replace-plan';
@@ -285,6 +302,7 @@ function freePositionFor(
 export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   nodes: [],
   edges: [],
+  electricalRevision: 0,
   setNodes: (update) => {
     const current = get();
     const nodes = typeof update === 'function' ? update(current.nodes) : update;
@@ -309,7 +327,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
       return;
     }
-    set((state) => withHistory(state, { nodes }));
+    set((state) => withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 }));
   },
   setEdges: (update) => {
     const current = get();
@@ -331,7 +349,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       for (const edge of changedLocked) reportLockedMutation(current, edge, 'replace');
       return;
     }
-    set((state) => withHistory(state, { edges }));
+    set((state) => withHistory(state, { edges, electricalRevision: state.electricalRevision + 1 }));
   },
   waterNodes: [],
   waterEdges: [],
@@ -407,13 +425,20 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         return withHistory(state, {
           nodes: newNodes,
           edges: remaining,
+          electricalRevision: state.electricalRevision + 1,
         });
       }
+      const electricalChanged = safeChanges.some(
+        (change) => change.type === 'add' || change.type === 'replace'
+      );
+      const revisionPatch = electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {};
       // Während des Ziehens nicht jeden Pixel als eigenen Undo-Schritt speichern.
       const shouldCheckpoint = safeChanges.some(
         (change) => change.type === 'remove' || (change.type === 'position' && !change.dragging)
       );
-      return shouldCheckpoint ? withHistory(state, { nodes: newNodes }) : { nodes: newNodes };
+      return shouldCheckpoint
+        ? withHistory(state, { nodes: newNodes, ...revisionPatch })
+        : { nodes: newNodes, ...revisionPatch };
     });
   },
   onEdgesChange: (changes) => {
@@ -438,7 +463,13 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       const nextEdges = applyEdgeChanges(safeChanges, state.edges) as Edge<CableEdgeData>[];
       const structural = affectsStructure(safeChanges);
       if (!structural && sameElements(state.edges, nextEdges)) return state;
-      return structural ? withHistory(state, { edges: nextEdges }) : { edges: nextEdges };
+      const electricalChanged = safeChanges.some(
+        (change) => change.type === 'add' || change.type === 'remove' || change.type === 'replace'
+      );
+      const revisionPatch = electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {};
+      return structural
+        ? withHistory(state, { edges: nextEdges, ...revisionPatch })
+        : { edges: nextEdges, ...revisionPatch };
     });
   },
   onWaterNodesChange: (changes) =>
@@ -584,19 +615,21 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       const filterEdge = (e: Edge) =>
         !nodeIdsSet.has(e.source) && !nodeIdsSet.has(e.target) && !edgeIdsSet.has(e.id);
       const nextNodes = state.nodes.filter(filterNode);
+      const nextEdges = state.edges.filter((edge) =>
+        isRouteLocked(edge) ? !nodeIdsSet.has(edge.source) && !nodeIdsSet.has(edge.target) : filterEdge(edge)
+      );
+      const electricalChanged =
+        nextNodes.length !== state.nodes.length || nextEdges.length !== state.edges.length;
       return withHistory(state, {
         nodes: nextNodes,
         // Defense in depth: even if an endpoint slips into `nodeIdsSet`, a
         // locked connection is never silently removed with it.
-        edges: state.edges.filter((edge) =>
-          isRouteLocked(edge)
-            ? !nodeIdsSet.has(edge.source) && !nodeIdsSet.has(edge.target)
-            : filterEdge(edge)
-        ),
+        edges: nextEdges,
         waterNodes: state.waterNodes.filter(filterNode),
         waterEdges: state.waterEdges.filter(filterEdge),
         selectedNodes: state.selectedNodes.filter((node) => protectedNodeIds.has(node.id)),
         selectedEdges: state.selectedEdges.filter((edge) => protectedEdgeIds.has(edge.id)),
+        ...(electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {}),
       });
     });
   },
@@ -604,7 +637,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     set((state) =>
       withHistoryIfChanged(
         state,
-        {
+        withElectricalRevisionIfChanged(state, {
           nodes: state.nodes.map((n) => {
             if (n.id === id) {
               return { ...n, data: { ...n.data, ...data } };
@@ -617,7 +650,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
             }
             return n;
           }),
-        },
+        }),
         // N4 (Nachtest): Tippen in einem Feld = EIN Verlaufsschritt,
         // nicht einer pro Tastendruck (Schlüssel: Bauteil + Feldmenge).
         `node-data:${id}:${Object.keys(data).sort().join('+')}`
@@ -627,7 +660,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     set((state) =>
       withHistoryIfChanged(
         state,
-        {
+        withElectricalRevisionIfChanged(state, {
           edges: state.edges.map((e) => {
             if (e.id === id) {
               // Mit der Nutzereingabe endet der Annahme-Status: Der Wert ist ab
@@ -643,7 +676,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
             }
             return e;
           }),
-        },
+        }),
         `edge-length:${id}`
       )
     ),
@@ -651,13 +684,13 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     set((state) =>
       withHistoryIfChanged(
         state,
-        {
+        withElectricalRevisionIfChanged(state, {
           // Eine andere Nennstromstärke ist ein anderes Produkt — ein alter
           // Datenblatt-Prüfstrom darf nicht stillschweigend weiter gelten.
           edges: state.edges.map((e) =>
             e.id === id ? { ...e, data: { ...e.data!, fuseSize, i2A: undefined } } : e
           ),
-        },
+        }),
         `edge-fuse-size:${id}`
       )
     ),
@@ -665,31 +698,34 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     set((state) =>
       withHistoryIfChanged(
         state,
-        {
+        withElectricalRevisionIfChanged(state, {
           // AUDIT ELE-004: Nur endliche, nicht-negative Offsets speichern —
           // ungültige Eingaben ändern den Zustand nicht.
           edges:
             Number.isFinite(fuseOffset) && fuseOffset >= 0
               ? state.edges.map((e) => (e.id === id ? { ...e, data: { ...e.data!, fuseOffset } } : e))
               : state.edges,
-        },
+        }),
         `edge-fuse-offset:${id}`
       )
     ),
   handleChangeFuseType: (id, fuseType) =>
     set((state) =>
-      withHistoryIfChanged(state, {
-        // AUDIT DOM-002: Bauform (Abschaltvermögens-Check) — defensiv gegen
-        // unbekannte Werte validiert (Import/Persistenz), leeren String als
-        // „Feld zurücksetzen“ lesen. Ein Wechsel der Bauform ändert das
-        // Produkt; der produktspezifische Prüfstrom I₂ wird deshalb geleert.
-        edges:
-          fuseType === undefined || isFuseType(fuseType)
-            ? state.edges.map((e) =>
-                e.id === id ? { ...e, data: { ...e.data!, fuseType, i2A: undefined } } : e
-              )
-            : state.edges,
-      })
+      withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          // AUDIT DOM-002: Bauform (Abschaltvermögens-Check) — defensiv gegen
+          // unbekannte Werte validiert (Import/Persistenz), leeren String als
+          // „Feld zurücksetzen“ lesen. Ein Wechsel der Bauform ändert das
+          // Produkt; der produktspezifische Prüfstrom I₂ wird deshalb geleert.
+          edges:
+            fuseType === undefined || isFuseType(fuseType)
+              ? state.edges.map((e) =>
+                  e.id === id ? { ...e, data: { ...e.data!, fuseType, i2A: undefined } } : e
+                )
+              : state.edges,
+        })
+      )
     ),
   // P0-3: Verlegebedingungen je Leitung. Unbekannte Presets und ungültige
   // Zahlen werden NICHT gespeichert (Regel M: kein stiller Rückfall). Beim
@@ -768,11 +804,11 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       };
       return withHistoryIfChanged(
         state,
-        {
+        withElectricalRevisionIfChanged(state, {
           edges: state.edges.map((edge) =>
             edge.id === id ? { ...edge, data: nextData(edge.data ?? {}) } : edge
           ),
-        },
+        }),
         `edge-cable-conditions:${id}`
       );
     }),
@@ -780,7 +816,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     set((state) =>
       withHistoryIfChanged(
         state,
-        {
+        withElectricalRevisionIfChanged(state, {
           // Nur endliche, positive Werte speichern; 0/leer setzt den
           // Datenblattwert zurück, dann gilt wieder die Produktnorm.
           edges: state.edges.map((e) =>
@@ -794,7 +830,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                 }
               : e
           ),
-        },
+        }),
         `edge-fuse-i2:${id}`
       )
     ),
@@ -838,34 +874,37 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       );
     }
     set((state) =>
-      withHistoryIfChanged(state, {
-        edges: state.edges.map((e) => {
-          if (e.id !== id) return e;
-          const nextIntent = intent === 'auto' ? undefined : intent;
-          const nextLocked = intent === 'locked';
-          // Nur der explizite Auto-Modus gibt AutoWire wieder das Eigentum.
-          // Eine bewusste Nutzerentscheidung beendet dagegen die Herkunft
-          // „AutoWire hat diese Kante erzeugt".
-          const nextAutoWired = intent === 'auto' ? true : false;
-          const previousData = e.data ?? {};
-          const snapshot = nextLocked ? (lockedWaypoints ?? previousData.lockedWaypoints) : undefined;
-          const { lockedWaypoints: _oldSnapshot, ...unlockedData } = previousData;
-          const nextData = {
-            ...unlockedData,
-            intent: nextIntent,
-            locked: nextLocked,
-            autoWired: nextAutoWired,
-            ...(snapshot === undefined
-              ? {}
-              : { lockedWaypoints: snapshot.map((point) => ({ x: point.x, y: point.y })) }),
-          };
-          // Unverändert heißt DASSELBE Objekt — nicht eine gleich aussehende
-          // Kopie. Sonst zählt `withHistoryIfChanged` einen Schritt, und React
-          // Flow übernimmt die Kante neu (Mess-/Routing-Runde ohne Anlass).
-          if (JSON.stringify(previousData) === JSON.stringify(nextData)) return e;
-          return { ...e, data: nextData };
-        }),
-      })
+      withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: state.edges.map((e) => {
+            if (e.id !== id) return e;
+            const nextIntent = intent === 'auto' ? undefined : intent;
+            const nextLocked = intent === 'locked';
+            // Nur der explizite Auto-Modus gibt AutoWire wieder das Eigentum.
+            // Eine bewusste Nutzerentscheidung beendet dagegen die Herkunft
+            // „AutoWire hat diese Kante erzeugt".
+            const nextAutoWired = intent === 'auto' ? true : false;
+            const previousData = e.data ?? {};
+            const snapshot = nextLocked ? (lockedWaypoints ?? previousData.lockedWaypoints) : undefined;
+            const { lockedWaypoints: _oldSnapshot, ...unlockedData } = previousData;
+            const nextData = {
+              ...unlockedData,
+              intent: nextIntent,
+              locked: nextLocked,
+              autoWired: nextAutoWired,
+              ...(snapshot === undefined
+                ? {}
+                : { lockedWaypoints: snapshot.map((point) => ({ x: point.x, y: point.y })) }),
+            };
+            // Unverändert heißt DASSELBE Objekt — nicht eine gleich aussehende
+            // Kopie. Sonst zählt `withHistoryIfChanged` einen Schritt, und React
+            // Flow übernimmt die Kante neu (Mess-/Routing-Runde ohne Anlass).
+            if (JSON.stringify(previousData) === JSON.stringify(nextData)) return e;
+            return { ...e, data: nextData };
+          }),
+        })
+      )
     );
   },
   captureLockedWaypoints: (id, lockedWaypoints) =>
@@ -887,17 +926,20 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           },
         };
       });
-      return changed ? { edges } : state;
+      return changed ? { edges, electricalRevision: state.electricalRevision + 1 } : state;
     }),
   handleChangeAcProtection: (id, acProtection) =>
     set((state) =>
-      withHistoryIfChanged(state, {
-        // AUDIT DOM-001: AC-Schutzorgan (LS/RCBO, B/C, 6/10 kA); die
-        // Regelauswertung (A8) validiert defensiv erneut, hier wird die
-        // Auswahl des Inspektors ehrlich gespeichert. `undefined` löscht
-        // den Stempel — unbewertet ist dann wieder die ehrliche Anzeige.
-        edges: state.edges.map((e) => (e.id === id ? { ...e, data: { ...e.data!, acProtection } } : e)),
-      })
+      withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          // AUDIT DOM-001: AC-Schutzorgan (LS/RCBO, B/C, 6/10 kA); die
+          // Regelauswertung (A8) validiert defensiv erneut, hier wird die
+          // Auswahl des Inspektors ehrlich gespeichert. `undefined` löscht
+          // den Stempel — unbewertet ist dann wieder die ehrliche Anzeige.
+          edges: state.edges.map((e) => (e.id === id ? { ...e, data: { ...e.data!, acProtection } } : e)),
+        })
+      )
     ),
   isValidConnection: (connection) => {
     // AUDIT ARCH-002: Fachregeln (Domänen-Trennung, Polarität, Serien-,
@@ -990,6 +1032,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     set((state) =>
       withHistory(state, {
         edges: addEdge(newEdge, state.edges),
+        electricalRevision: state.electricalRevision + 1,
       })
     );
   },
@@ -1083,6 +1126,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         isLayoutPending: false,
         nodes: [...preview.nodes],
         edges: [...preview.edges],
+        electricalRevision: state.electricalRevision + 1,
         autoStructurePending: true,
         autoWireReport: preview.report,
         autoWirePreview: null,
@@ -1194,13 +1238,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // Bewusst OHNE eigenen History-Schritt: `historyPast` trägt bereits den
     // Stand vor dem Verbinden — ein Undo nimmt Verbinden UND Strukturieren
     // zusammen zurück (ADR 0018: Positionen sind das Ergebnis dieser Schicht).
-    set({
+    set((state) => ({
       nodes: carryCurrentSelection([...structuredNodes], latest.nodes),
       edges: carryCurrentSelection([...result.edges], latest.edges),
+      electricalRevision: state.electricalRevision + 1,
       isLayoutPending: false,
       autoStructurePending: false,
       templateStructurePending: false,
-    });
+    }));
 
     requestAutoFit({ since: layoutSince });
   },
@@ -1247,6 +1292,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         withHistory(state, {
           nodes: [...anchoredNodes],
           edges: [...layoutedEdges],
+          electricalRevision: state.electricalRevision + 1,
           isLayoutPending: true,
         })
       );
@@ -1315,6 +1361,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         isLayoutPending: false,
         nodes: wired ? wired.nodes : templateNodes,
         edges: wired ? wired.edges : templateEdges,
+        electricalRevision: state.electricalRevision + 1,
         ...(wired ? { autoWireReport: wired.report } : {}),
         // Wasserbewusst NICHT zurücksetzen: die Templates beschreiben nur
         // den Elektrikplan. Ein stiller Kollateralschaden auf waterNodes/
@@ -1482,7 +1529,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     } else {
       set((state) => {
         const nodes = state.nodes.concat(newNode);
-        return withHistory(state, { nodes });
+        return withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 });
       });
     }
   },
@@ -1578,6 +1625,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                 latest.nodes
               ),
               edges: carryCurrentSelection([...result.edges], latest.edges),
+              electricalRevision: state.electricalRevision + 1,
               isLayoutPending: false,
             }
       )
@@ -1603,6 +1651,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       const nextFuture = [graphSnapshot(state), ...state.historyFuture].slice(0, HISTORY_LIMIT);
       return {
         ...previous,
+        electricalRevision: state.electricalRevision + 1,
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,
@@ -1634,6 +1683,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       const nextFuture = state.historyFuture.slice(1);
       return {
         ...next,
+        electricalRevision: state.electricalRevision + 1,
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,
@@ -1657,6 +1707,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       withHistory(state, {
         nodes: [],
         edges: [],
+        electricalRevision: state.electricalRevision + 1,
         waterNodes: [],
         waterEdges: [],
         selectedNodes: [],
@@ -1679,6 +1730,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       withHistory(state, {
         nodes: nodesWithUniqueDesignators(plan.nodes),
         edges: plan.edges,
+        electricalRevision: state.electricalRevision + 1,
         waterNodes: nodesWithUniqueDesignators(plan.waterNodes),
         waterEdges: plan.waterEdges,
         selectedNodes: [],

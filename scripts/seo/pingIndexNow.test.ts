@@ -46,7 +46,8 @@ describe('IndexNow', () => {
   });
 
   it('toleriert nicht-2xx und loggt die Antwort, ohne zu werfen', async () => {
-    const fetchImpl = async () => new Response('rejected', { status: 403, statusText: 'Forbidden' });
+    const fetchImpl = () =>
+      Promise.resolve(new Response('rejected', { status: 403, statusText: 'Forbidden' }));
     const result = await postIndexNow(indexNowPayload(['https://12v-planer.de/']), fetchImpl);
     expect(result.status).toBe(403);
     expect(result.body).toBe('rejected');
@@ -69,9 +70,7 @@ describe('IndexNow', () => {
     const code = await runIndexNow(['node', 'pingIndexNow.mjs', 'ping'], {
       log: (message: string) => logs.push(message),
       env: { INDEXNOW_URLS_B64: '' },
-      fetchImpl: async () => {
-        throw new Error('fetch darf nicht laufen');
-      },
+      fetchImpl: () => Promise.reject(new Error('fetch darf nicht laufen')),
     });
     expect(code).toBe(0);
     expect(logs.join('\n')).toContain('keine URL-Liste');

@@ -1,4 +1,3 @@
-import React from 'react';
 import { type Edge } from '@xyflow/react';
 import { InspectorSection } from './InspectorSection';
 import { type CableEdgeData } from '../edges/CableEdge';
@@ -328,7 +327,7 @@ export function EdgeInspector({
                     aria-checked={selectedIntent === choice.value}
                     title={choice.hint}
                     onClick={() => onChangeIntent(edge.id, choice.value)}
-                    className="min-h-11 flex-1 rounded border border-border px-2 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-checked:border-accent aria-checked:bg-accent aria-checked:text-foreground"
+                    className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded border border-border px-1 py-1 text-center text-xs leading-tight font-semibold break-words hyphens-auto text-muted-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-checked:border-accent aria-checked:bg-accent aria-checked:text-foreground"
                   >
                     {choice.label}
                   </button>

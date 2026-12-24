@@ -1444,6 +1444,7 @@ describe('S4 — unvollständige Tool-/Data-Parts enden bei der Eingabeprüfung 
     ['data-Part ohne Payload', { type: 'data-plan' }],
     ['data-Part mit undefined-Payload', { type: 'data-plan', data: undefined }],
     ['file-Part ohne url', { type: 'file', mediaType: 'image/png' }],
+    ['file-Part mit relativer url', { type: 'file', mediaType: 'image/png', url: 'bilder/plan.png' }],
     ['file-Part ohne mediaType', { type: 'file', url: 'https://example.test/a.png' }],
     ['source-url ohne sourceId', { type: 'source-url', url: 'https://example.test' }],
     ['source-document ohne title', { type: 'source-document', sourceId: 's1', mediaType: 'text/markdown' }],
@@ -1550,7 +1551,7 @@ describe('S4 — unvollständige Tool-/Data-Parts enden bei der Eingabeprüfung 
   });
 
   it('übersetzt das Legacy-Format content → parts, bevor das SDK liest', async () => {
-    // Gemessen am installierten `ai@6`: eine Nutzer-Nachricht ohne `parts` wirft
+    // Gemessen am installierten `ai@7`: eine Nutzer-Nachricht ohne `parts` wirft
     // dort `TypeError: Cannot read properties of undefined (reading 'map')`.
     // Die Route akzeptiert die Form weiter, stellt sie aber vorher um.
     const response = await POST(

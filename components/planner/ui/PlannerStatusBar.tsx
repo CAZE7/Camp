@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import { useReactFlow } from '@xyflow/react';
+import { useEffect, useRef } from 'react';
+import { useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { PLANNER_SNAP_GRID } from '../constants';
@@ -9,8 +9,13 @@ import { getSystemVoltage } from '../utils/voltage';
 import { classifySystemVoltage } from '../../../lib/electricalGraph/powerSystem';
 
 export interface PlannerStatusBarProps {
-  /** Aktueller Canvas-Zoomfaktor (1 = 100 %). */
-  zoom: number;
+  /** Optionaler Canvas-Zoomfaktor (1 = 100 %) für isolierte Tests; ohne Angabe live aus React Flow. */
+  zoom?: number;
+}
+
+function LiveZoomReadout() {
+  const zoom = useFlowStore((state) => state.transform[2] ?? 1);
+  return <span>Zoom {Math.round(zoom * 100)} %</span>;
 }
 
 /**
@@ -112,7 +117,7 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
       <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--facts" />
       <span className="cad-statusbar__opt cad-statusbar__opt--facts">Raster {gridMm} mm</span>
       <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--facts" />
-      <span>Zoom {Math.round(zoom * 100)} %</span>
+      {zoom !== undefined ? <span>Zoom {Math.round(zoom * 100)} %</span> : <LiveZoomReadout />}
       <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--facts" />
       <span className="cad-statusbar__opt cad-statusbar__opt--facts">Snap aktiv</span>
       <span className="cad-statusbar__sep" />

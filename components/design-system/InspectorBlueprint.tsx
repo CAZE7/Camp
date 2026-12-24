@@ -8,8 +8,7 @@
  * - Visuelle Trennung Nutzer-Input vs. berechneter Wert (ΔU Ampel)
  */
 
-import React, { useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { useState } from 'react';
 
 type Unit = 'V' | 'A' | 'mm²' | 'W' | 'm' | 'Ah' | '%' | '°C';
 
@@ -232,43 +231,6 @@ export function InspectorBlueprint() {
         <span className="font-mono text-[11px] text-[var(--de-text-dim)]">
           4px Grid • 12px/16px Innenabstand • tabular-nums rechtsbündig
         </span>
-      </div>
-    </div>
-  );
-}
-
-export function InspectorBlueprintCompact() {
-  return (
-    <div className="flex flex-wrap gap-4">
-      <InspectorBlueprint />
-      <div className="w-full max-w-[280px] min-w-0 rounded-[4px] border border-dashed border-[var(--de-rule)] p-4">
-        <h4 className="de-label-eyebrow mb-2">Do&apos;s &amp; Don&apos;ts Inspektor</h4>
-        <ul className="space-y-2 font-mono text-[11px] leading-snug">
-          <li className="flex items-start gap-1.5 text-[var(--de-ok)]">
-            <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            2-spaltig, Fluchtlinie bündig
-          </li>
-          <li className="flex items-start gap-1.5 text-[var(--de-ok)]">
-            <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            Einheit im Suffix, nicht im Label
-          </li>
-          <li className="flex items-start gap-1.5 text-[var(--de-ok)]">
-            <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            Computed = gestrichelt + tint
-          </li>
-          <li className="flex items-start gap-1.5 text-[var(--de-error)]">
-            <X className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            Kein zentrierter Zahlenwust
-          </li>
-          <li className="flex items-start gap-1.5 text-[var(--de-error)]">
-            <X className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            Kein Glas, kein Blur — Kante statt Schatten
-          </li>
-          <li className="flex items-start gap-1.5 text-[var(--de-error)]">
-            <X className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            Kein Text unter 11px
-          </li>
-        </ul>
       </div>
     </div>
   );

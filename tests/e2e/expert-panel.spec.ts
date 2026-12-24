@@ -29,7 +29,7 @@ test.describe('M8-2 Fachwissen-Panel', () => {
     // Handy (Spec §6.4): „Hilfe & Fachwissen“ ist eine Zeile in „Mehr“.
     // Am Desktop öffnet das FAB, sonst der Menüeintrag.
     const moreTab = page.getByTestId('nav-tab-mehr');
-    const openFab = page.getByRole('button', { name: /hilfe und fachwissen öffnen/i });
+    const openFab = page.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i });
     if (await moreTab.isVisible().catch(() => false)) {
       await moreTab.click();
       await page.getByTestId('action-help').click();
