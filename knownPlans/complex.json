@@ -4,6 +4,40 @@
       {
         "data": {
           "autoWired": true,
+          "crossSection": 70,
+          "dropWarning": false,
+          "edgeDomain": "DC_12V",
+          "fuseSize": 100,
+          "fuseType": "mega",
+          "fuseWarning": false,
+          "length": 0.2,
+          "lengthIsAssumption": true
+        },
+        "id": "e-auto-1",
+        "source": "battery-1",
+        "sourceHandle": "plus",
+        "target": "auto:1:batterie-hauptschalter",
+        "targetHandle": "plus"
+      },
+      {
+        "data": {
+          "autoWired": true,
+          "crossSection": 10,
+          "dropWarning": false,
+          "edgeDomain": "DC_12V",
+          "fuseWarning": false,
+          "length": 3,
+          "lengthIsAssumption": true
+        },
+        "id": "e-auto-10",
+        "source": "starter-1",
+        "sourceHandle": "minus",
+        "target": "charger-2",
+        "targetHandle": "minus"
+      },
+      {
+        "data": {
+          "autoWired": true,
           "crossSection": 35,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
@@ -11,7 +45,7 @@
           "length": 0.2,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-1",
+        "id": "e-auto-2",
         "source": "battery-1",
         "sourceHandle": "minus",
         "target": "auto:0:smart-shunt",
@@ -27,7 +61,7 @@
           "length": 1,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-2",
+        "id": "e-auto-3",
         "source": "busbar-minus",
         "sourceHandle": "minus",
         "target": "fusebox-1",
@@ -43,7 +77,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-3",
+        "id": "e-auto-4",
         "source": "busbar-minus",
         "sourceHandle": "minus",
         "target": "cons-fridge",
@@ -59,7 +93,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-4",
+        "id": "e-auto-5",
         "source": "busbar-minus",
         "sourceHandle": "minus",
         "target": "cons-heat",
@@ -75,7 +109,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-5",
+        "id": "e-auto-6",
         "source": "busbar-minus",
         "sourceHandle": "minus",
         "target": "cons-fan",
@@ -91,7 +125,7 @@
           "length": 5,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-6",
+        "id": "e-auto-7",
         "source": "solar-1",
         "sourceHandle": "minus",
         "target": "charger-1",
@@ -107,7 +141,7 @@
           "length": 2,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-7",
+        "id": "e-auto-8",
         "source": "charger-1",
         "sourceHandle": "minus",
         "target": "busbar-minus",
@@ -123,26 +157,10 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-8",
+        "id": "e-auto-9",
         "source": "charger-2",
         "sourceHandle": "minus",
         "target": "busbar-minus",
-        "targetHandle": "minus"
-      },
-      {
-        "data": {
-          "autoWired": true,
-          "crossSection": 10,
-          "dropWarning": false,
-          "edgeDomain": "DC_12V",
-          "fuseWarning": false,
-          "length": 3,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-9",
-        "source": "starter-1",
-        "sourceHandle": "minus",
-        "target": "charger-2",
         "targetHandle": "minus"
       },
       {
@@ -166,13 +184,11 @@
           "crossSection": 70,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
-          "fuseSize": 100,
-          "fuseType": "classT",
           "fuseWarning": false,
           "length": 0.5
         },
         "id": "e-batt-plus",
-        "source": "battery-1",
+        "source": "auto:1:batterie-hauptschalter",
         "sourceHandle": "plus",
         "target": "busbar-plus",
         "targetHandle": "plus"
@@ -397,9 +413,21 @@
         "id": "auto:0:smart-shunt",
         "position": {
           "x": 288,
-          "y": 960
+          "y": 1152
         },
         "type": "shunt"
+      },
+      {
+        "data": {
+          "label": "Batterie-Hauptschalter",
+          "rating": 250
+        },
+        "id": "auto:1:batterie-hauptschalter",
+        "position": {
+          "x": 288,
+          "y": 960
+        },
+        "type": "mainSwitch"
       },
       {
         "data": {
@@ -613,16 +641,17 @@
   "electrical": {
     "cumulativeDrops": {
       "auto:0:smart-shunt": 0.014,
+      "auto:1:batterie-hauptschalter": 0.007,
       "battery-1": 0,
       "busbar-minus": 0.031,
-      "busbar-plus": 0.017,
+      "busbar-plus": 0.024,
       "charger-1": 0,
       "charger-2": 0,
       "cons-fan": 0.261,
       "cons-fridge": 0.238,
       "cons-heat": 0.261,
       "cons-induct": 0,
-      "fusebox-1": 0.043,
+      "fusebox-1": 0.049,
       "inverter-1": 0.089,
       "shore-1": 0,
       "solar-1": 0,
@@ -630,14 +659,15 @@
     },
     "edgeCurrents": {
       "e-auto-1": 70.49,
-      "e-auto-2": 0,
-      "e-auto-3": 5,
-      "e-auto-4": 3.33,
+      "e-auto-10": 22.22,
+      "e-auto-2": 70.49,
+      "e-auto-3": 0,
+      "e-auto-4": 5,
       "e-auto-5": 3.33,
-      "e-auto-6": 0,
-      "e-auto-7": 32.89,
-      "e-auto-8": 20,
-      "e-auto-9": 22.22,
+      "e-auto-6": 3.33,
+      "e-auto-7": 0,
+      "e-auto-8": 32.89,
+      "e-auto-9": 20,
       "e-batt-minus": 70.49,
       "e-batt-plus": 70.49,
       "e-busbar-fuse": 11.67,
@@ -1064,9 +1094,49 @@
   "routing": {
     "e-auto-1": {
       "bends": 2,
-      "crossings": 0,
+      "crossings": 1,
       "length": 448,
       "usedSearch": "catalog",
+      "waypoints": [
+        {
+          "x": 137.6,
+          "y": 720
+        },
+        {
+          "x": 137.6,
+          "y": 776
+        },
+        {
+          "x": 345.6,
+          "y": 776
+        },
+        {
+          "x": 345.6,
+          "y": 960
+        }
+      ]
+    },
+    "e-auto-10": {
+      "bends": 0,
+      "crossings": 3,
+      "length": 108,
+      "usedSearch": "catalog",
+      "waypoints": [
+        {
+          "x": 272,
+          "y": 324
+        },
+        {
+          "x": 380,
+          "y": 324
+        }
+      ]
+    },
+    "e-auto-2": {
+      "bends": 4,
+      "crossings": 1,
+      "length": 640,
+      "usedSearch": "astar",
       "waypoints": [
         {
           "x": 214.4,
@@ -1074,20 +1144,28 @@
         },
         {
           "x": 214.4,
-          "y": 920
+          "y": 764
+        },
+        {
+          "x": 237.6,
+          "y": 764
+        },
+        {
+          "x": 237.6,
+          "y": 1112
         },
         {
           "x": 422.4,
-          "y": 920
+          "y": 1112
         },
         {
           "x": 422.4,
-          "y": 960
+          "y": 1152
         }
       ]
     },
-    "e-auto-2": {
-      "bends": 3,
+    "e-auto-3": {
+      "bends": 4,
       "crossings": 4,
       "length": 668,
       "usedSearch": "catalog",
@@ -1097,11 +1175,15 @@
           "y": 688
         },
         {
-          "x": 668,
-          "y": 688
+          "x": 514.4,
+          "y": 656
         },
         {
-          "x": 668,
+          "x": 604,
+          "y": 656
+        },
+        {
+          "x": 604,
           "y": 344
         },
         {
@@ -1114,9 +1196,9 @@
         }
       ]
     },
-    "e-auto-3": {
+    "e-auto-4": {
       "bends": 4,
-      "crossings": 6,
+      "crossings": 5,
       "length": 1108,
       "usedSearch": "astar",
       "waypoints": [
@@ -1146,7 +1228,7 @@
         }
       ]
     },
-    "e-auto-4": {
+    "e-auto-5": {
       "bends": 4,
       "crossings": 2,
       "length": 876,
@@ -1178,7 +1260,7 @@
         }
       ]
     },
-    "e-auto-5": {
+    "e-auto-6": {
       "bends": 4,
       "crossings": 1,
       "length": 748,
@@ -1210,7 +1292,7 @@
         }
       ]
     },
-    "e-auto-6": {
+    "e-auto-7": {
       "bends": 0,
       "crossings": 0,
       "length": 108,
@@ -1226,10 +1308,10 @@
         }
       ]
     },
-    "e-auto-7": {
+    "e-auto-8": {
       "bends": 4,
-      "crossings": 4,
-      "length": 675.2,
+      "crossings": 5,
+      "length": 820.8,
       "usedSearch": "astar",
       "waypoints": [
         {
@@ -1238,14 +1320,14 @@
         },
         {
           "x": 514.4,
-          "y": 226
+          "y": 218
         },
         {
-          "x": 598,
-          "y": 226
+          "x": 358,
+          "y": 218
         },
         {
-          "x": 598,
+          "x": 358,
           "y": 664
         },
         {
@@ -1258,9 +1340,9 @@
         }
       ]
     },
-    "e-auto-8": {
+    "e-auto-9": {
       "bends": 4,
-      "crossings": 3,
+      "crossings": 4,
       "length": 471.2,
       "usedSearch": "astar",
       "waypoints": [
@@ -1290,39 +1372,23 @@
         }
       ]
     },
-    "e-auto-9": {
-      "bends": 0,
-      "crossings": 1,
-      "length": 108,
-      "usedSearch": "catalog",
-      "waypoints": [
-        {
-          "x": 272,
-          "y": 324
-        },
-        {
-          "x": 380,
-          "y": 324
-        }
-      ]
-    },
     "e-batt-minus": {
       "bends": 2,
       "crossings": 0,
-      "length": 244,
+      "length": 436,
       "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 422.4,
-          "y": 960
+          "y": 1152
         },
         {
           "x": 422.4,
-          "y": 936
+          "y": 1128
         },
         {
           "x": 514.4,
-          "y": 936
+          "y": 1128
         },
         {
           "x": 514.4,
@@ -1331,26 +1397,58 @@
       ]
     },
     "e-batt-plus": {
-      "bends": 2,
-      "crossings": 0,
-      "length": 212,
-      "usedSearch": "catalog",
+      "bends": 10,
+      "crossings": 6,
+      "length": 1708,
+      "usedSearch": "astar",
       "waypoints": [
         {
-          "x": 272,
-          "y": 636
+          "x": 345.6,
+          "y": 960
         },
         {
-          "x": 296,
-          "y": 636
+          "x": 345.6,
+          "y": 936
         },
         {
-          "x": 296,
-          "y": 532
+          "x": 361.6,
+          "y": 936
         },
         {
-          "x": 380,
-          "y": 532
+          "x": 361.6,
+          "y": 676
+        },
+        {
+          "x": 318,
+          "y": 676
+        },
+        {
+          "x": 318,
+          "y": 194
+        },
+        {
+          "x": 584,
+          "y": 194
+        },
+        {
+          "x": 584,
+          "y": 422
+        },
+        {
+          "x": 502.4,
+          "y": 422
+        },
+        {
+          "x": 502.4,
+          "y": 640
+        },
+        {
+          "x": 437.6,
+          "y": 640
+        },
+        {
+          "x": 437.6,
+          "y": 616
         }
       ]
     },
@@ -1388,7 +1486,7 @@
     },
     "e-busbar-inv-minus": {
       "bends": 2,
-      "crossings": 2,
+      "crossings": 1,
       "length": 316,
       "usedSearch": "astar",
       "waypoints": [
@@ -1412,7 +1510,7 @@
     },
     "e-busbar-inv-plus": {
       "bends": 2,
-      "crossings": 4,
+      "crossings": 3,
       "length": 124,
       "usedSearch": "astar",
       "waypoints": [
@@ -1436,8 +1534,8 @@
     },
     "e-charger-busbar": {
       "bends": 4,
-      "crossings": 3,
-      "length": 459.2,
+      "crossings": 5,
+      "length": 523.2,
       "usedSearch": "astar",
       "waypoints": [
         {
@@ -1446,14 +1544,14 @@
         },
         {
           "x": 437.6,
-          "y": 220
+          "y": 206
         },
         {
-          "x": 366,
-          "y": 220
+          "x": 334,
+          "y": 206
         },
         {
-          "x": 366,
+          "x": 334,
           "y": 472
         },
         {
@@ -1588,7 +1686,7 @@
     },
     "e-shore-inv": {
       "bends": 2,
-      "crossings": 7,
+      "crossings": 8,
       "length": 492,
       "usedSearch": "astar",
       "waypoints": [
@@ -1628,7 +1726,7 @@
     },
     "e-starter-dcdc": {
       "bends": 0,
-      "crossings": 1,
+      "crossings": 3,
       "length": 108,
       "usedSearch": "astar",
       "waypoints": [

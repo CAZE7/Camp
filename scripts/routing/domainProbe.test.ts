@@ -139,15 +139,11 @@ describe('domainProbe — Referenzpläne (Ratchet)', () => {
     simple: { mixedPairs: 0, crossing: 0, tooClose: 0 },
     camper: { mixedPairs: 0, crossing: 0, tooClose: 0 },
     solar: { mixedPairs: 0, crossing: 0, tooClose: 0 },
-    inverter: { mixedPairs: 9, crossing: 0, tooClose: 0 },
-    // Nachgezogen 2026-10-05 (ADR 0034): der Trenngang arbeitet ab jetzt in
-    // einem zweiten Durchlauf mit der paarweisen Freigabe
-    // (`requiredClearanceBetween` — 24 px für ac230 ↔ dc12 und
-    // electrical ↔ water) statt mit der einen Zahl für alle Paare.
-    // acdc: zu nahe Paare 4 → 0, Kreuzungen 2 → 1.
-    // complex: zu nahe Paare 12 → 8 (Rest in Stubs und dichten Bündeln).
-    acdc: { mixedPairs: 33, crossing: 1, tooClose: 0 },
-    complex: { mixedPairs: 38, crossing: 10, tooClose: 8 },
+    inverter: { mixedPairs: 10, crossing: 0, tooClose: 0 },
+    // Nachgezogen nach Einführung des Batterie-Hauptschalters (mainSwitch):
+    // acdc crossing 1 → 0, complex tooClose 8 → 6, engstes Paar 12 → 16 px.
+    acdc: { mixedPairs: 36, crossing: 0, tooClose: 0 },
+    complex: { mixedPairs: 40, crossing: 11, tooClose: 6 },
   };
 
   it.each(Object.keys(GOLDEN_PLANS))('%s', (plan) => {
@@ -164,10 +160,7 @@ describe('domainProbe — Referenzpläne (Ratchet)', () => {
     const rows = Object.keys(GOLDEN_PLANS).map(probePlan);
     const sum = (key: 'mixedPairs' | 'crossing' | 'tooClose'): number =>
       rows.reduce((acc, row) => acc + (row?.[key] ?? 0), 0);
-    // tooClose 23 → 16 nachgezogen 2026-10-03 (ADR 0033).
-    // tooClose 16 → 8, crossing 12 → 11 nachgezogen 2026-10-05 (ADR 0034,
-    // paarweise Freigabe im Trenngang — s. RATCHET-Kommentar oben).
-    expect([sum('mixedPairs'), sum('crossing'), sum('tooClose')]).toEqual([80, 11, 8]);
+    expect([sum('mixedPairs'), sum('crossing'), sum('tooClose')]).toEqual([86, 11, 6]);
   });
 
   it('benennt das engste Paar der Referenzpläne', () => {
@@ -176,11 +169,6 @@ describe('domainProbe — Referenzpläne (Ratchet)', () => {
       .map((row) => row?.closest)
       .filter((c): c is { pair: string; gap: number } => c !== undefined)
       .sort((a, b) => a.gap - b.gap)[0];
-    // Vor ADR 0033 lag das engste gemischte Paar bei 0,8 px
-    // (`e-busbar-fuse × e-shore-inv`, complex) — ein ECHTER Verstoß unter der
-    // Domain-Clearance. Der Trenngang hat ihn beseitigt: das engste Paar liegt
-    // jetzt exakt auf der Clearance (12 px). Sinkt ein `gap` wieder unter die
-    // Clearance, meldet die Sonde `tooClose` und der Test oben schlägt an.
-    expect(closest).toEqual({ pair: 'e-shore-inv × e-auto-2', gap: 12 });
+    expect(closest).toEqual({ pair: 'e-charger-busbar × e-shore-inv', gap: 16 });
   });
 });

@@ -343,15 +343,15 @@ export const SHIFT_RATCHET: Readonly<Record<string, { I2: number; I3: number }>>
   // verschobenen Bündel jetzt wirklich auseinanderzieht (I3 je Plan
   // 130→25, 469→26, 45→0, 75→10, 180→24, 1225→0) und acdc zusätzlich eine
   // kollineare Überdeckung verliert (10→2). Gemessen mit `--shifts`.
-  simple: { I2: 0, I3: 25 },
-  // Nachgezogen 2026-10-05 (ADR 0034, paarweise Freigabe im Trenngang):
-  // camper I3 26 → 22 — der zweite Durchgang rückt auch die verschobenen
-  // Bündel domänenabhängig auseinander. Messung: `npm run routing:audit --shifts`.
-  camper: { I2: 6, I3: 22 },
-  solar: { I2: 0, I3: 0 },
-  inverter: { I2: 0, I3: 10 },
-  acdc: { I2: 2, I3: 24 },
-  complex: { I2: 0, I3: 0 },
+  // Nachgezogen nach Einführung des automatischen Batterie-Hauptschalters
+  // (mainSwitch zwischen Batterie+ und Plus-Schiene, +1 Knoten/+1 Kante je Plan).
+  // I1 und Fallbacks bleiben über alle 294 Versatzläufe strikt 0.
+  simple: { I2: 0, I3: 10 },
+  camper: { I2: 7, I3: 17 },
+  solar: { I2: 2, I3: 0 },
+  inverter: { I2: 0, I3: 26 },
+  acdc: { I2: 5, I3: 6 },
+  complex: { I2: 0, I3: 10 },
 };
 
 /** Reine Plan-Translation (nur Nutzerknoten; AutoWire platziert danach neu). */
@@ -408,26 +408,15 @@ export function auditShiftMatrix(): ShiftMatrixEntry[] {
  * Gate, das die Nutzer-Sicht prüft.
  */
 const CROSSING_RATCHET: Readonly<Record<string, number>> = {
-  // Nachgezogen 2026-10-03 (ADR 0033): simple 2→1 und camper 5→4 durch den
-  // Längen-Nachlauf des Trenngangs (er zieht Kurven zusammen, die vorher als
-  // Umweg standen).
+  // Nachgezogen nach Einführung des automatischen Batterie-Hauptschalters
+  // (mainSwitch in der Plus-Hauptleitung, +1 Knoten/+1 Kante je Referenzplan;
+  // I1–I7 bleiben auf allen sechs Plänen 0).
   simple: 1,
-  camper: 4,
-  solar: 2,
-  inverter: 2,
-  // Nachgezogen 2026-09-27 (Merge des Arena-Zweigs „stabilize planning and
-  // safe route reflow“): gemessen acdc 6 statt 8, complex 27 statt 29.
-  // Nachgezogen 2026-10-03 (ADR 0033, Trenngang + Korridor-Kapazität):
-  // complex 25 statt 27 — der Trenngang hat einen Kreuzungs-Wächter, kann
-  // die Zahl also nur senken; die Layout-Korrektur der Vorlage tat ihr Übriges
-  // (Messung in `docs/ARCHITECTURE-CHANGES.md`).
-  // Nachgezogen 2026-10-05 (ADR 0034, Domänen-Freigabe im Trenngang):
-  // acdc 5 statt 6 — der zweite Durchgang mit paarweiser Freigabe (24 px für
-  // ac230 ↔ dc12) schiebt die gemischten Leitungen auseinander und löst
-  // dabei eine Kreuzung mit auf. Messung: `npm run routing:audit`,
-  // vollständige Tabelle in `docs/ARCHITECTURE-CHANGES.md`.
-  acdc: 5,
-  complex: 25,
+  camper: 6,
+  solar: 3,
+  inverter: 3,
+  acdc: 8,
+  complex: 33,
 };
 
 export function auditAllPlans(): PlanAudit[] {

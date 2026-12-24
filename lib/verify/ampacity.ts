@@ -54,7 +54,7 @@ import {
   type OvercurrentProtectionDevice,
 } from './deviceClasses';
 import { auditEvent, checkOrNotApplicable } from './events';
-import { behaviorOf, labelOfNode } from './graph';
+import { behaviorOf, cablesAt, labelOfNode } from './graph';
 import { calculateCorrectedIz, effectiveAmpacityA, type AmpacityResult } from './physics';
 import { cableIzFor, type ResolvedCableConditions } from '../cableConditions';
 import type { AuditEventDetails } from './types';
@@ -80,15 +80,19 @@ import {
  * nicht diese: Ihre I₂-Zahl gegen die I_z dieser Leitung zu stellen, wäre eine
  * erfundene Zuordnung (jede Leitung hat ihren eigenen Schutz).
  */
-function protectingPlacements(cable: CableModel, chain: UpstreamChain): OvercurrentPlacement[] {
+function protectingPlacements(
+  cable: CableModel,
+  chain: UpstreamChain,
+  allowUpstreamCable = false
+): OvercurrentPlacement[] {
   const own = protectionsOnCable(cable);
-  const nodeDevices = chain.devices
-    .filter((entry) => entry.placement.host === 'node')
+  const upstreamDevices = chain.devices
+    .filter((entry) => entry.placement.host === 'node' || (allowUpstreamCable && own.length === 0))
     .map((entry) => entry.placement)
     .filter((placement): placement is OvercurrentPlacement => isOvercurrentProtection(placement.device));
   const seen = new Set<string>();
   const out: OvercurrentPlacement[] = [];
-  for (const placement of [...own, ...nodeDevices]) {
+  for (const placement of [...own, ...upstreamDevices]) {
     const key = `${placement.host}:${placement.hostId}:${placement.device.type}:${placement.device.ratedCurrentA}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -586,7 +590,8 @@ export function checkIbInIz(context: PassContext): CheckResult {
     }
 
     const chain = upstreamChain(context.graph, portGraph, cable);
-    const effective = effectiveOvercurrentDevice(cable, chain);
+    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
+    const effective = effectiveOvercurrentDevice(cable, chain, fromIsMainSwitch);
     if (!effective) {
       // Rückleiter (Minus/Masse) sind über das Schutzorgan ihres Stromkreises
       // geschützt; ihre I_n-Prüfung wäre eine Doppelforderung. Auf der
@@ -678,7 +683,12 @@ export function checkI2VsIz(context: PassContext): CheckResult {
     // Belastbarkeit geprüft (eigene Leitung, sonst das nächstgelegene
     // vorgelagerte) — sonst würde ein zusätzliches Organ am Leitungsanfang die
     // nachgelagerte Leitung doppelt bewerten (Fehlalarm).
-    const placement = effectiveOvercurrentDevice(cable, upstreamChain(context.graph, portGraph, cable));
+    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
+    const placement = effectiveOvercurrentDevice(
+      cable,
+      upstreamChain(context.graph, portGraph, cable),
+      fromIsMainSwitch
+    );
     if (!placement) continue;
     const entity = { kind: 'edge' as const, id: cable.edgeId };
     const label = cableLabel(context, cable);
@@ -918,7 +928,12 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
     // der Batteriebank (der MPPT trennt die Seiten). Eine 1-kA-ATO gegen
     // 3,2 kA Bank-I_k zu prüfen, war ein falscher kritischer Befund.
     if (cable.carrier === 'solar') continue;
-    const placements = protectingPlacements(cable, upstreamChain(context.graph, portGraph, cable));
+    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
+    const placements = protectingPlacements(
+      cable,
+      upstreamChain(context.graph, portGraph, cable),
+      fromIsMainSwitch
+    );
     for (const placement of dedupeByHost(placements)) {
       const device = placement.device;
       if (!(device.ratedCurrentA > 0)) continue;
@@ -1331,6 +1346,88 @@ export function checkConduitFill(context: PassContext): CheckResult {
   return checkOrNotApplicable(ruleId, events, evaluated);
 }
 
+// ============================================================================
+// AMP-007 — Strombelastbarkeit Batterie-Hauptschalter
+// ============================================================================
+
+export function checkMainSwitchAmpacity(context: PassContext): CheckResult {
+  const ruleId = 'AMP-007-main-switch-ampacity' as const;
+  const events: AuditEvent[] = [];
+  let evaluated = 0;
+
+  const switches = context.nodes
+    .filter((node) => node.type === 'mainSwitch')
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  for (const sw of switches) {
+    evaluated += 1;
+    const entity = { kind: 'node' as const, id: sw.id };
+    const label = labelOfNode(context.graph, sw.id);
+    const rawRating = (sw.data as Record<string, unknown> | undefined)?.rating;
+    const ratingA =
+      typeof rawRating === 'number'
+        ? rawRating
+        : typeof rawRating === 'string'
+          ? Number(rawRating.trim().replace(',', '.'))
+          : Number.NaN;
+
+    if (!Number.isFinite(ratingA) || ratingA <= 0) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Batterie-Hauptschalter „${label}“: zulässiger Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
+          autoFixRemedy:
+            'Dauerstrom des Batterie-Hauptschalters in Ampere im Inspektor eintragen (z. B. 250 A).',
+        })
+      );
+      continue;
+    }
+
+    const connected = cablesAt(context.graph, sw.id).filter(
+      (cable) => cable.carrier === 'dc' || cable.carrier === 'solar'
+    );
+    if (connected.length === 0) continue;
+
+    // Nachgelagerter geschalteter Betriebsstrom: ausgehende Leitungen am Schalter;
+    // falls nur eingehende Leitungen vorliegen, diese heranziehen.
+    const outgoing = connected.filter((cable) => cable.from.nodeId === sw.id);
+    const relevant = outgoing.length > 0 ? outgoing : connected;
+
+    if (relevant.some((cable) => cable.currentA === null)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Batterie-Hauptschalter „${label}“: nachgelagerter Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen Verbraucher eintragen.',
+        })
+      );
+      continue;
+    }
+
+    const switchedCurrentA = relevant.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+    if (switchedCurrentA > ratingA + EPSILON_A) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          calculatedValue: switchedCurrentA,
+          allowedLimit: ratingA,
+          unit: 'A',
+          equation: 'I_b,geschaltet ≤ I_n,Schalter',
+          message: `Batterie-Hauptschalter „${label}“: geschalteter Betriebsstrom I_b = ${formatA(switchedCurrentA)} A überschreitet den zulässigen Dauerstrom ${formatA(ratingA)} A.`,
+          autoFixRemedy: `Batterie-Hauptschalter mit mindestens ${Math.ceil(switchedCurrentA)} A Dauerstrom wählen oder die geschaltete Spitzenlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+        })
+      );
+    }
+  }
+
+  return checkOrNotApplicable(ruleId, events, evaluated);
+}
+
 /** Alle Prüfungen des Passes 3 in Prüfreihenfolge. */
 export function runPass3(context: PassContext): CheckResult[] {
   return [
@@ -1340,5 +1437,6 @@ export function runPass3(context: PassContext): CheckResult[] {
     checkBreakingCapacity(context),
     checkSelectivity(context),
     checkConduitFill(context),
+    checkMainSwitchAmpacity(context),
   ];
 }

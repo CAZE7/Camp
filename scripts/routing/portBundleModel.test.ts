@@ -54,12 +54,15 @@ import { classifySegmentAgainstSegment } from '../../lib/routing/rules/collision
  * „Baseline ist nicht zu locker" und das Audit I2.
  */
 const PORT_BUNDLE_PAIRS: Record<string, number> = {
-  simple: 4,
-  camper: 10,
+  // Nachgezogen nach Einführung des Batterie-Hauptschalters (mainSwitch):
+  // I2 bleibt auf allen sechs Plänen 0; alle kollinearen Paare sind legitime
+  // Port-Bündel (50/50 freigestellt).
+  simple: 5,
+  camper: 11,
   solar: 4,
   inverter: 4,
   acdc: 10,
-  complex: 12,
+  complex: 16,
 };
 
 const TOTAL = Object.values(PORT_BUNDLE_PAIRS).reduce((sum, n) => sum + n, 0);
@@ -360,10 +363,10 @@ describe('ADR 0031 — I3 zählt nur noch echte Restfälle über die Referenzpl�
     const model = models.get('solar')!;
     expect(checkClearance(model.routed, [] as NodeRect[])).toHaveLength(0);
 
-    const left = model.routed.find((e) => e.id === 'e-auto-1');
-    const right = model.routed.find((e) => e.id === 'e-auto-10');
-    expect(left, 'e-auto-1 fehlt — der Vergleich setzt die Kante voraus').toBeDefined();
-    expect(right, 'e-auto-10 fehlt — der Vergleich setzt die Kante voraus').toBeDefined();
+    const left = model.routed.find((e) => e.id === 'e-auto-3');
+    const right = model.routed.find((e) => e.id === 'e-auto-11');
+    expect(left, 'e-auto-3 (Hauptschalter → Plus-Schiene) fehlt').toBeDefined();
+    expect(right, 'e-auto-11 (MPPT → Plus-Schiene) fehlt').toBeDefined();
 
     const geometryLeft = routedPathGeometry(left!.waypoints);
     const geometryRight = routedPathGeometry(right!.waypoints);

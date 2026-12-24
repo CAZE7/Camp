@@ -5,6 +5,7 @@ import {
   Sun,
   RefreshCw,
   PlugZap,
+  Power,
   Zap,
   Lightbulb,
   Shield,
@@ -21,6 +22,7 @@ import BatteryNode from '../nodes/BatteryNode';
 import ConsumerNode from '../nodes/ConsumerNode';
 import ChargerNode from '../nodes/ChargerNode';
 import FuseNode from '../nodes/FuseNode';
+import MainSwitchNode from '../nodes/MainSwitchNode';
 import ShorePowerNode from '../nodes/ShorePowerNode';
 import Consumer230VNode from '../nodes/Consumer230VNode';
 import InverterNode from '../nodes/InverterNode';
@@ -286,6 +288,22 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     node: FuseNode,
     handles: dcPassThrough,
     defaults: { rating: 100 },
+  },
+  {
+    id: 'mainSwitch',
+    label: 'Batterie-Hauptschalter',
+    category: 'Schutz & Einbau',
+    description: 'Trennt die Aufbaubatterie sicher für Wartung, Not-Aus und Winterpause.',
+    purpose: 'Trennt das Bordnetz zentral hinter der Hauptsicherung von der Batterie.',
+    mode: 'electric',
+    domains: ['DC_12V'],
+    icon: Power,
+    node: MainSwitchNode,
+    handles: [
+      { id: 'plus', type: 'target', domain: 'DC_12V' },
+      { id: 'plus', type: 'source', domain: 'DC_12V' },
+    ],
+    defaults: { rating: 250 },
   },
   {
     id: 'ground',

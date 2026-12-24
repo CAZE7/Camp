@@ -239,13 +239,17 @@ export function applyFlowLayout(nodes: Node[], edges: FlowEdge[], movableIds: Se
       queue.push(node.id);
     }
   }
+  const nodeTypeById = new Map(nodes.map((n) => [n.id, n.type]));
   for (let head = 0; head < queue.length; head++) {
     const id = queue[head]!;
     const next = layer.get(id) ?? 0;
+    const step = nodeTypeById.get(id) === 'mainSwitch' ? 0 : 1;
     for (const target of outgoing.get(id) ?? []) {
-      if (visited.has(target)) continue;
+      const candidateLayer = next + step;
+      const existingLayer = layer.get(target);
+      if (existingLayer !== undefined && existingLayer <= candidateLayer) continue;
       visited.add(target);
-      layer.set(target, next + 1);
+      layer.set(target, candidateLayer);
       queue.push(target);
     }
   }
@@ -260,14 +264,27 @@ export function applyFlowLayout(nodes: Node[], edges: FlowEdge[], movableIds: Se
     byLayer.set(l, bucket);
   }
 
+  const polarityBand = (node: Node): string => {
+    if (node.type === 'mainSwitch' || node.type === 'fuse') return '0';
+    if (node.type === 'busbar') {
+      const role = safeText(node.data?.role);
+      if (role === 'positive') return '0';
+      if (role === 'negative') return '2';
+    }
+    if (node.type === 'shunt') return '2';
+    return '1';
+  };
+
   const sortKey = (node: Node): string => {
     const data = node.data ?? {};
-    // label+type ist der semantische Sortierschlüssel; die deterministische
+    // Polaritätsband hält Plus-Zweig oben und Minus-Zweig unten (verhindert
+    // X-Kreuzungen zwischen Plus-Schiene und Minus-Schiene in derselben Schicht).
+    // label+type bleibt der semantische Sortierschlüssel; die deterministische
     // AutoWire-ID bleibt nur der letzte Tie-Breaker.
     // safeText statt String(): ein Objekt-Label würde den Sortierschlüssel
     // zu '[object Object]' machen — und damit zwei verschiedene Bauteile
     // gleich aussehen lassen (Determinismus, AGENTS.md §3.6).
-    return `${safeText(data.label)}\u0000${node.type}\u0000${node.id}`;
+    return `${polarityBand(node)}\u0000${safeText(data.label)}\u0000${node.type}\u0000${node.id}`;
   };
 
   /**

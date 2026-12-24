@@ -115,6 +115,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
   },
   fuse: { ...COMMON_FIELDS, rating: { type: 'number', allowZero: true, min: 0, max: 10_000 } },
+  mainSwitch: { ...COMMON_FIELDS, rating: { type: 'number', allowZero: true, min: 0, max: 10_000 } },
   charger: {
     ...COMMON_FIELDS,
     amps: { type: 'number', allowZero: true, min: 0, max: 10_000 },
@@ -138,7 +139,11 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     /** Speisende 230-V-Quelle (s. consumer230v.acSourceId). */
     acSourceId: { type: 'string' },
   },
-  consumer: { ...COMMON_FIELDS, hours: { type: 'number', allowZero: true, min: 0, max: 24 } },
+  consumer: {
+    ...COMMON_FIELDS,
+    hours: { type: 'number', allowZero: true, min: 0, max: 24 },
+    unswitched: { type: 'boolean' },
+  },
   consumer230v: {
     ...COMMON_FIELDS,
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },

@@ -367,6 +367,25 @@ export function ConsumerInspector({
               className="insp-field__input"
             />
           </div>
+          <div className="flex flex-col gap-1">
+            <label
+              className="flex items-center gap-2 text-sm text-foreground"
+              htmlFor={`${node.id}-unswitched`}
+            >
+              <input
+                id={`${node.id}-unswitched`}
+                type="checkbox"
+                checked={Boolean(node.data?.unswitched)}
+                onChange={(e) => onUpdateNodeData?.(node.id, { unswitched: e.target.checked })}
+                className="rounded border-control-border text-primary focus:ring-ring"
+              />
+              Dauerplus vor Hauptschalter
+            </label>
+            <p className="insp-field__help">
+              Für Dauerverbraucher (z. B. Standheizung, Alarmanlage, Bilgepumpe): AutoWire verbindet das Gerät
+              batterieseitig vor dem Hauptschalter mit eigener Leitungssicherung.
+            </p>
+          </div>
         </div>
       </InspectorSection>
     </>
@@ -469,6 +488,45 @@ export function FuseInspector({
             onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
             className="insp-field__input"
           />
+        </div>
+      </InspectorSection>
+    </div>
+  );
+}
+
+export function MainSwitchInspector({
+  node,
+  onUpdateNodeData,
+}: {
+  node: InspectorNode<'mainSwitch'>;
+  onUpdateNodeData?: InspectorUpdate;
+}) {
+  return (
+    <div className="space-y-3">
+      <p className="insp-note">
+        Der Batterie-Hauptschalter sitzt hinter der Hauptsicherung vor der Plus-Sammelschiene und trennt alle
+        geschalteten 12-V-Verbraucher und Wechselrichter für Wartung, Not-Aus und Winterpause.
+      </p>
+      <InspectorSection title="Elektrisch" defaultOpen>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-rating`}>
+              Dauerstrom (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-rating`}
+              min="1"
+              value={node.data?.rating || 0}
+              rules={[COMMON_RULES.strictlyPositive]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
+              className="insp-field__input"
+            />
+            <p className="insp-field__help">
+              Zulässiger Dauerstrom des Trennschalters laut Datenblatt (z. B. 250 A oder 275 A). Muss
+              mindestens dem nachgelagerten geschalteten Betriebsstrom entsprechen.
+            </p>
+          </div>
         </div>
       </InspectorSection>
     </div>

@@ -96,6 +96,8 @@ export interface BatteryNodeData extends CommonNodeData {
 export interface ConsumerNodeData extends CommonNodeData {
   /** Nutzung in Stunden pro Tag. */
   hours?: number;
+  /** Dauerplus vor Hauptschalter: bleibt bei geöffnetem Batterie-Hauptschalter versorgt. */
+  unswitched?: boolean;
 }
 
 export interface Consumer230VNodeData extends CommonNodeData {
@@ -163,6 +165,11 @@ export interface BusbarNodeData extends CommonNodeData {
 
 export interface FuseNodeData extends CommonNodeData {
   /** Auslösestrom der Sicherung in A. */
+  rating?: number;
+}
+
+export interface MainSwitchNodeData extends CommonNodeData {
+  /** Zulässiger Dauerstrom des Batterie-Hauptschalters in A. */
   rating?: number;
 }
 
@@ -275,6 +282,7 @@ export interface NodeDataRegistry {
   acBatteryCharger: AcBatteryChargerNodeData;
   mpptController: MpptControllerNodeData;
   fuse: FuseNodeData;
+  mainSwitch: MainSwitchNodeData;
   ground: GroundNodeData;
   inverter: InverterNodeData;
   shorePower: ShorePowerNodeData;
