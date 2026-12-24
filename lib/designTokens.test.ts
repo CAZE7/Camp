@@ -410,6 +410,138 @@ describe('D-1 — RGB-Triplets als Alpha-Zwillinge der Farbtokens', () => {
   });
 });
 
+/* ────────────────────────────────────────────────────────────────────────────
+ * Designkonzept 2026-12 — die Graphit-Leiste (Chrome)
+ *
+ * Menü- und Werkzeugleiste sind die einzige dunkle Fläche der hellen
+ * Anwendung, und in dunkel liegt dieselbe Leiste *auf* der Seite. Ihre Farben
+ * stehen deshalb als eigene Skala in `globals.css` (`--chrome-*`) und nicht im
+ * Marken-Set — Text, Symbole und Statusfarben sind gegen DIESE Fläche
+ * gemessen, nicht gegen `--surface-panel`.
+ *
+ * Der Guard liest die Werte aus den CSS-Tokens und rechnet den Kontrast aus.
+ * Er dupliziert bewusst KEINE Hexwerte: Eine Farbkorrektur an der Leiste darf
+ * diesen Test nicht rot machen — eine zu schwache Farbe schon.
+ *
+ * Zwei Klassen von Vordergrund:
+ *   inhaltstragend (Text, Symbole, Status) → ≥ 4,5:1 (WCAG AA, Text)
+ *   bedeutungstragende Grafik (1-px-Teiler trägt hier keine Bedeutung)
+ *     → ≥ 3:1, nur wo das Token tatsächlich etwas bedeutet.
+ * Eine dekorative Haarlinie ist kein Inhalt; `--chrome-rule` ist als Teiler
+ * ausdrücklich dekorativ und wird nur auf Vorhandensein + Deckungsgleichheit
+ * mit seinem RGB-Zwilling geprüft (siehe D-1-Zwillinge oben).
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('Designkonzept 2026-12 — Chrome-Tokens (Graphit-Leiste)', () => {
+  /** Inhaltstragende Vordergründe auf der Leiste — alle ≥ 4,5:1. */
+  const CHROME_TEXT = [
+    'chrome-text-high',
+    'chrome-text-med',
+    'chrome-text-low',
+    'chrome-accent',
+    'chrome-ok',
+    'chrome-warn',
+    'chrome-error',
+  ] as const;
+
+  const CHROME_SURFACES = ['chrome-surface', 'chrome-surface-deep'] as const;
+
+  for (const theme of ['hell', 'dunkel'] as const) {
+    const block = theme === 'hell' ? rootTokens : darkTokens;
+
+    it.each(CHROME_SURFACES)(`[${theme}] alle Chrome-Tokens sind auf %s definiert`, (surface) => {
+      // Ein fehlendes Token fällt hier auf, bevor ein Kontrast „grün“ wird,
+      // weil `colorOf` stillschweigend auf :root zurückfiele.
+      expect(block.has(surface), `--${surface} fehlt in ${theme}`).toBe(true);
+      for (const fg of CHROME_TEXT) {
+        expect(block.has(fg), `--${fg} fehlt in ${theme}`).toBe(true);
+        // Löst die Kette auf und wirft, wenn kein 6er-Hex herauskommt.
+        expect(colorOf(block, fg), `--${fg} (${theme}) ist kein Hex`).toMatch(/^[0-9a-f]{6}$/);
+      }
+    });
+
+    // Eine Suite pro Fläche: Der Testname nennt Vordergrund UND Fläche.
+    for (const surface of CHROME_SURFACES) {
+      for (const fg of CHROME_TEXT) {
+        it(`[${theme}] ${fg} auf ${surface} ≥ 4,5:1`, () => {
+          const ratio = contrastRatio(colorOf(block, fg), colorOf(block, surface));
+          expect(ratio, `--${fg} auf --${surface} (${theme})`).toBeGreaterThanOrEqual(4.5);
+        });
+      }
+    }
+
+    /**
+     * Statussymbole sitzen als 1-px-Rahmen oder Punkt auf der Leiste, nicht
+     * als Text — dafür genügen 3:1. Geprüft wird gegen die TATSÄCHLICHE
+     * Graphitfläche, nicht gegen einen Panel-Wert.
+     */
+    it.each(['chrome-ok', 'chrome-warn', 'chrome-error', 'chrome-accent'] as const)(
+      `[${theme}] Statussymbol %s auf der Leiste ≥ 3:1`,
+      (fg) => {
+        const ratio = contrastRatio(colorOf(block, fg), colorOf(block, 'chrome-surface'));
+        expect(ratio, `--${fg} als Symbol auf --chrome-surface (${theme})`).toBeGreaterThanOrEqual(3);
+      }
+    );
+
+    /**
+     * Die Leiste muss als eigene Fläche erkennbar bleiben — aber nicht
+     * zwingend über die Füllung. Designkonzept §2.1: In hell ist das Graphit
+     * deutlich dunkler als Seite und Blatt; in dunkel liegt die Leiste *auf*
+     * der Seite (`--chrome-surface` #121518 gegen `--surface-canvas` #131518,
+     * gemessen 1,00:1) und wird allein von `--chrome-rule` abgeteilt.
+     *
+     * Geprüft wird deshalb die Absicht, nicht ein Zahlenwert pro Theme:
+     * Entweder die Fläche hebt sich ab (≥ 1,3:1) ODER die Haarlinie trennt
+     * sie sichtbar (≥ 1,2:1). Fehlt beides, ist die Leiste von der Seite nicht
+     * mehr unterscheidbar — das ist der Fehler, den dieser Test fängt.
+     */
+    it(`[${theme}] die Leiste bleibt von Seite und Blatt unterscheidbar`, () => {
+      for (const bg of ['surface-canvas', 'surface-sheet'] as const) {
+        const flaeche = contrastRatio(colorOf(block, 'chrome-surface'), colorOf(block, bg));
+        const kante = contrastRatio(colorOf(block, 'chrome-rule'), colorOf(block, bg));
+        expect(
+          Math.max(flaeche, kante),
+          `weder Füllung (${flaeche.toFixed(2)}:1) noch Haarlinie (${kante.toFixed(2)}:1) trennen --chrome-surface von --${bg} (${theme})`
+        ).toBeGreaterThanOrEqual(1.2);
+      }
+    });
+
+    /**
+     * Die Haarlinie ist dekorativ (Designkonzept §2.1) — aber sie muss
+     * überhaupt sichtbar sein. 1,2:1 ist die Untergrenze für „als Linie
+     * erkennbar“, ohne sie zur inhaltstragenden Kante zu erklären.
+     */
+    it(`[${theme}] die Leisten-Haarlinie bleibt als Linie erkennbar (≥ 1,2:1)`, () => {
+      const ratio = contrastRatio(colorOf(block, 'chrome-rule'), colorOf(block, 'chrome-surface'));
+      expect(ratio, `--chrome-rule auf --chrome-surface (${theme})`).toBeGreaterThanOrEqual(1.2);
+    });
+  }
+
+  /**
+   * Tailwind-Aliase: Wer `bg-chrome/10` schreibt, erwartet den Zwilling.
+   * Geprüft wird gegen die Konfiguration, nicht gegen eine Kopie der Liste.
+   */
+  it('jedes Chrome-Token hat seinen Tailwind-Alias und RGB-Zwilling', () => {
+    const config = readFileSync(resolve(process.cwd(), 'tailwind.config.ts'), 'utf8');
+    const expected: Array<[alias: string, token: string]> = [
+      ['DEFAULT', 'chrome-surface'],
+      ['deep', 'chrome-surface-deep'],
+      ['rule', 'chrome-rule'],
+      ['text-high', 'chrome-text-high'],
+      ['text-med', 'chrome-text-med'],
+      ['text-low', 'chrome-text-low'],
+      ['accent', 'chrome-accent'],
+      ['ok', 'chrome-ok'],
+      ['warn', 'chrome-warn'],
+      ['error', 'chrome-error'],
+    ];
+    for (const [alias, token] of expected) {
+      expect(rootTokens.has(`${token}-rgb`), `--${token}-rgb fehlt in :root`).toBe(true);
+      expect(darkTokens.has(`${token}-rgb`), `--${token}-rgb fehlt in .dark`).toBe(true);
+      expect(config, `Tailwind-Alias ${alias} → ${token}`).toContain(`${token}-rgb`);
+    }
+  });
+});
+
 describe('D-1 Marken-Token-Hygiene — keine Farbliterale außerhalb globals.css', () => {
   const ROOTS = ['app', 'components', 'lib', 'store'] as const;
   const IGNORED = /\.(test|spec|stories)\.[jt]sx?$/;
