@@ -191,6 +191,7 @@ describe('lib/sizingHandoff', () => {
         schematicSolarWattsOf([
           { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 100 } },
           { id: 's2', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 150 } },
+          { id: 's3', type: 'solar', position: { x: 0, y: 0 }, data: { watts: Number.NaN } },
           { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { capacity: 100 } },
         ])
       ).toBe(250);
@@ -200,6 +201,7 @@ describe('lib/sizingHandoff', () => {
       expect(isHeaterConsumerNode({ type: 'consumer', data: { label: 'Standheizung' } })).toBe(true);
       expect(isHeaterConsumerNode({ type: 'consumer', data: { label: 'Diesel Heater 2kW' } })).toBe(true);
       expect(isHeaterConsumerNode({ type: 'consumer', data: { label: 'Kühlbox' } })).toBe(false);
+      expect(isHeaterConsumerNode({ type: 'consumer', data: {} })).toBe(false);
       expect(isHeaterConsumerNode({ type: 'battery', data: { label: 'Standheizung' } })).toBe(false);
     });
 
@@ -212,18 +214,36 @@ describe('lib/sizingHandoff', () => {
           data: { label: 'MPPT 10A', amps: 10 },
         },
         {
+          id: 'mppt-unlabeled',
+          type: 'mpptController',
+          position: { x: 0, y: 0 },
+          data: { label: '   ' },
+        },
+        {
           id: 'mppt-big',
           type: 'mpptController',
           position: { x: 0, y: 0 },
           data: { label: 'MPPT 30A', amps: 30 },
         },
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 100 },
+        },
       ];
       const findings = findUndersizedMpptControllers(nodes, 200, 12);
-      expect(findings).toHaveLength(1);
+      expect(findings).toHaveLength(2);
       expect(findings[0]).toEqual({
         nodeId: 'mppt-small',
         label: 'MPPT 10A',
         ratedAmps: 10,
+        requiredAmps: 16.7,
+      });
+      expect(findings[1]).toEqual({
+        nodeId: 'mppt-unlabeled',
+        label: 'MPPT-Laderegler',
+        ratedAmps: 0,
         requiredAmps: 16.7,
       });
       expect(findUndersizedMpptControllers(nodes, 0, 12)).toEqual([]);
@@ -245,7 +265,12 @@ describe('lib/sizingHandoff', () => {
       };
       expect(readPersistedSchematicSolarWatts(fakeStorage)).toBe(100);
       expect(readPersistedSchematicSolarWatts({ getItem: () => '{bad json' })).toBeNull();
+      expect(readPersistedSchematicSolarWatts({ getItem: () => '{}' })).toBeNull();
+      expect(
+        readPersistedSchematicSolarWatts({ getItem: () => JSON.stringify({ state: { nodes: 'bad' } }) })
+      ).toBeNull();
       expect(readPersistedSchematicSolarWatts({ getItem: () => null })).toBeNull();
+      expect(readPersistedSchematicSolarWatts(null)).toBeNull();
     });
   });
 });

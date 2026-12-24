@@ -65,9 +65,20 @@ describe('useAppStore', () => {
       result.current.clearSizingHandoff('battery');
     });
     expect(result.current.sizingHandoff.battery).toBeUndefined();
+
+    act(() => {
+      result.current.setSizingHandoff('roofSolar', { totalWatts: 300, panelCount: 2, updatedAt: 99 });
+      result.current.clearSizingHandoff();
+    });
+    expect(result.current.sizingHandoff).toEqual({});
   });
 
   it('migrates v1/v2 persisted state to v3 without losing calculatedSolarWatts or hasOnboarded', () => {
+    expect(migrateAppPersisted(null, 1)).toEqual({ sizingHandoff: {} });
+    expect(migrateAppPersisted({ calculatedSolarWatts: -5, hasOnboarded: 'yes' }, 1)).toEqual({
+      sizingHandoff: {},
+    });
+
     const migratedV1 = migrateAppPersisted(
       { isProMode: true, calculatedSolarWatts: 400, hasOnboarded: true },
       1
