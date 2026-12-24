@@ -56,6 +56,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       path: page.path,
       name: page.h1,
       description: page.description,
+      dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
       type: collectionId ? 'CollectionPage' : 'WebPage',
       mainEntityId: collectionId ?? (hasCalculator ? pageNodeId(page.path, 'webapplication') : undefined),
@@ -435,7 +436,17 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
   const hasSources = (page.sources?.length ?? 0) > 0;
   const hasAssumptions = (page.assumptions?.length ?? 0) > 0;
   const hasLimits = (page.limits?.length ?? 0) > 0;
-  if (!hasSources && !hasAssumptions && !hasLimits) return null;
+  const hasDetails = hasSources || hasAssumptions || hasLimits;
+
+  const revisionLine = (
+    <p className={hasDetails ? 'caption-xs mt-4 text-ink-soft' : 'caption-xs text-ink-soft'}>
+      Inhaltlicher Stand: <time dateTime={page.contentRevision}>{page.contentRevision}</time>. Keine fachliche
+      Prüfung durch Dritte — Rechenwege, Quellen und Grenzen stehen offen, siehe{' '}
+      <Link href="/ueber-12v-planer/">Über 12V-Planer</Link>.
+    </p>
+  );
+
+  if (!hasDetails) return revisionLine;
 
   return (
     <section aria-labelledby="transparenz-titel" className="scroll-mt-20">
@@ -483,10 +494,7 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
           </div>
         )}
       </div>
-      <p className="caption-xs mt-4 text-ink-soft">
-        Inhaltlicher Stand: {page.contentRevision}. Keine fachliche Prüfung durch Dritte — Rechenwege, Quellen
-        und Grenzen stehen offen, siehe <Link href="/ueber-12v-planer/">Über 12V-Planer</Link>.
-      </p>
+      {revisionLine}
     </section>
   );
 }

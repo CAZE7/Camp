@@ -46,6 +46,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P0',
     structuredData: ['WebPage'],
     sitemap: { changeFrequency: 'monthly', priority: 1 },
+    contentRevision: '2026-11',
     source: 'app/page.tsx',
   },
   {
@@ -70,6 +71,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: '12V-Planer — Camper-Elektrik berechnen und 12-V-Anlage sicher dimensionieren',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.9 },
+    contentRevision: '2026-12',
     source: 'app/elektrik-planung/page.tsx',
   },
   {
@@ -121,6 +123,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: '12V-Planer — Schaltplan im Vollbild mit Bauteilkatalog und Zeichenfläche',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.9 },
+    contentRevision: '2026-12',
     source: 'app/planer/page.tsx',
   },
   {
@@ -143,6 +146,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Solarpanels auf dem Dach eines Campers',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.8 },
+    contentRevision: '2026-12',
     source: 'app/tools/dach/layout.tsx',
   },
   {
@@ -165,6 +169,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Heizlastrechner Camper: 2 kW oder 4 kW?',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.8 },
+    contentRevision: '2026-12',
     source: 'app/tools/heizung/layout.tsx',
   },
   {
@@ -187,6 +192,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Ausbau-Fahrplan: Reihenfolge der Gewerke',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.6 },
+    contentRevision: '2026-12',
     source: 'app/guides/ausbau-fahrplan/page.tsx',
   },
   {
@@ -209,6 +215,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Camper-Ausbauguide: Technik, Normen und Praxis',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.6 },
+    contentRevision: '2026-12',
     source: 'app/guides/camper-ausbauguide/page.tsx',
   },
   {
@@ -231,6 +238,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Holzausbau im Camper: sechs Schritte',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.5 },
+    contentRevision: '2026-10',
     source: 'app/guides/holzausbau/page.tsx',
   },
   {
@@ -247,6 +255,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P1',
     structuredData: ['WebPage', 'BreadcrumbList'],
     sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+    contentRevision: '2026-10',
     source: 'app/guides/page.tsx',
   },
   {
@@ -262,6 +271,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P3',
     structuredData: ['WebPage'],
     sitemap: { changeFrequency: 'yearly', priority: 0.3 },
+    contentRevision: '2026-11',
     source: 'app/impressum/page.tsx',
   },
   {
@@ -278,6 +288,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P3',
     structuredData: ['WebPage'],
     sitemap: { changeFrequency: 'yearly', priority: 0.3 },
+    contentRevision: '2026-12',
     source: 'app/datenschutz/page.tsx',
   },
   {
@@ -392,6 +403,7 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
     // Inventar muss ihn ankündigen, sonst meldet das Gate json-ld-inventar.
     structuredData: page.path === '/camper-elektrik/ladebooster/' ? [...types, 'ItemList' as const] : types,
     sitemap: { changeFrequency: page.changeFrequency, priority: page.sitemapPriority },
+    contentRevision: page.contentRevision,
     source: page.path.startsWith('/beispiele/')
       ? `lib/seo/content/beispiele/${page.path === '/beispiele/' ? 'hub' : page.slug}.ts`
       : `lib/seo/content/${page.slug}.ts`,
@@ -438,4 +450,5 @@ export const SITEMAP_ROUTES = indexablePages()
     path: page.path,
     changeFrequency: page.sitemap.changeFrequency,
     priority: page.sitemap.priority,
+    contentRevision: page.contentRevision,
   }));

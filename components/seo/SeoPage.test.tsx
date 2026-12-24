@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { SeoPageContent } from '@/lib/seo/types';
 import { buttonVariants } from '@/components/ui/button';
 
-import { SeoPage } from './SeoPage';
+import { jsonLdFor, SeoPage } from './SeoPage';
 
 /**
  * Der Tisch-Scrollbereich ist der einzige Ort im Gerüst, an dem Inhalt breiter
@@ -129,5 +129,37 @@ describe('SeoPage', () => {
     expect(unorderedSection?.querySelector('ul')).not.toBeNull();
     expect(unorderedSection?.querySelector('ul')?.className).toContain('list-disc');
     expect(unorderedSection?.querySelector('ol')).toBeNull();
+  });
+
+  it('rendert contentRevision als semantisches <time dateTime>-Element auch ohne Quellen, Annahmen und Grenzen', () => {
+    const { container } = render(<SeoPage page={SEITE} />);
+
+    const time = container.querySelector('time');
+    expect(time).not.toBeNull();
+    expect(time).toHaveAttribute('datetime', '2026-10');
+    expect(time).toHaveTextContent('2026-10');
+    expect(screen.queryByRole('heading', { name: 'Grundlage, Annahmen und Grenzen' })).toBeNull();
+  });
+
+  it('rendert contentRevision im TrustBlock mit Quellen, Annahmen und Grenzen innerhalb von <time>', () => {
+    const mitQuellen: SeoPageContent = {
+      ...SEITE,
+      sources: [{ label: 'DIN VDE 0298-4', detail: 'Strombelastbarkeit' }],
+      assumptions: ['Verlegeart B2 bei 30 °C.'],
+      limits: ['Keine Fachplanung.'],
+    };
+    const { container } = render(<SeoPage page={mitQuellen} />);
+
+    expect(screen.getByRole('heading', { name: 'Grundlage, Annahmen und Grenzen' })).toBeInTheDocument();
+    const time = container.querySelector('time');
+    expect(time).not.toBeNull();
+    expect(time).toHaveAttribute('datetime', '2026-10');
+    expect(time).toHaveTextContent('2026-10');
+  });
+
+  it('gibt dateModified im WebPage-JSON-LD normiert aus contentRevision aus', () => {
+    const graph = jsonLdFor(SEITE);
+    const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
+    expect(webPage?.['dateModified']).toBe('2026-10-01');
   });
 });

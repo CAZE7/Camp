@@ -106,7 +106,7 @@ function SelectContent({
           data-slot="select-content"
           data-align-trigger={alignItemWithTrigger}
           className={cn(
-            'relative isolate z-popover max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-none border border-rule bg-bone text-ink shadow-md duration-100 data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2',
+            'relative isolate z-popover max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-none border border-rule bg-bone text-ink shadow-md data-closed:ui-animate-popup-out data-open:ui-animate-popup-in data-[align-trigger=true]:animate-none data-[side=bottom]:[--ui-enter-y:-0.5rem] data-[side=inline-end]:[--ui-enter-x:-0.5rem] data-[side=inline-start]:[--ui-enter-x:0.5rem] data-[side=left]:[--ui-enter-x:0.5rem] data-[side=right]:[--ui-enter-x:-0.5rem] data-[side=top]:[--ui-enter-y:0.5rem]',
             className
           )}
           {...props}

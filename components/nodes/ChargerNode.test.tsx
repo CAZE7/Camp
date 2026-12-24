@@ -1,6 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import ChargerNode from './ChargerNode';
+import MpptControllerNode from './MpptControllerNode';
+import DcdcChargerNode from './DcdcChargerNode';
+import AcBatteryChargerNode from './AcBatteryChargerNode';
 import { asDivProps, type MockHandleProps } from '../../test-helpers/reactflowMocks';
 
 // Mock reactflow Handle since it might need a context provider
@@ -78,5 +81,71 @@ describe('ChargerNode Component', () => {
     expect(sourceHandles[1]).toHaveAttribute('id', 'minus');
     expect(targetHandles[0]).toHaveAttribute('id', 'plus');
     expect(targetHandles[1]).toHaveAttribute('id', 'minus');
+  });
+});
+
+describe('MpptControllerNode Component', () => {
+  it('renders MPPT symbol, solar tone, PV/BAT handle labels, and maxPvVoltage when configured', () => {
+    const { container } = render(
+      <MpptControllerNode id="mppt-1" data={{ amps: 30, maxPvVoltage: 100 }} isConnectable={true} />
+    );
+    expect(screen.getByText('Solar-Laderegler (MPPT)')).toBeInTheDocument();
+    expect(screen.getByTestId('din-code')).toHaveTextContent('MPPT');
+    expect(container.querySelector('.node-symbol--solar')).not.toBeNull();
+    expect(screen.getByText('Max. PV-Spannung: 100 V')).toBeInTheDocument();
+    expect(screen.getByText('PV+ / PV−')).toBeInTheDocument();
+    expect(screen.getByText('BAT+ / BAT−')).toBeInTheDocument();
+
+    const handles = screen.getAllByTestId('react-flow-handle');
+    expect(handles).toHaveLength(4);
+    const targetHandles = handles.filter((h) => h.getAttribute('type') === 'target');
+    const sourceHandles = handles.filter((h) => h.getAttribute('type') === 'source');
+    expect(targetHandles.map((h) => h.getAttribute('id'))).toEqual(['plus', 'minus']);
+    expect(sourceHandles.map((h) => h.getAttribute('id'))).toEqual(['plus', 'minus']);
+    expect(targetHandles[0]).toHaveAttribute('title', 'PV+');
+    expect(targetHandles[1]).toHaveAttribute('title', 'PV-');
+    expect(sourceHandles[0]).toHaveAttribute('title', 'BAT+');
+    expect(sourceHandles[1]).toHaveAttribute('title', 'BAT-');
+  });
+
+  it('omits maxPvVoltage line when not configured', () => {
+    render(<MpptControllerNode id="mppt-2" data={{ amps: 20 }} isConnectable={true} />);
+    expect(screen.queryByText(/Max\. PV-Spannung/)).not.toBeInTheDocument();
+  });
+});
+
+describe('DcdcChargerNode Component', () => {
+  it('renders DC-DC symbol, DC tone, and four DC handles', () => {
+    const { container } = render(<DcdcChargerNode id="dc-1" data={{ amps: 30 }} isConnectable={true} />);
+    expect(screen.getByText('Ladebooster (DC-DC)')).toBeInTheDocument();
+    expect(screen.getByTestId('din-code')).toHaveTextContent('DC-DC');
+    expect(container.querySelector('.node-symbol--dc')).not.toBeNull();
+
+    const handles = screen.getAllByTestId('react-flow-handle');
+    expect(handles).toHaveLength(4);
+    expect(handles.filter((h) => h.getAttribute('type') === 'target')).toHaveLength(2);
+    expect(handles.filter((h) => h.getAttribute('type') === 'source')).toHaveLength(2);
+  });
+});
+
+describe('AcBatteryChargerNode Component', () => {
+  it('renders AC CHG symbol, AC tone, and exactly three handles (centered ac_in left + plus/minus right)', () => {
+    const { container } = render(<AcBatteryChargerNode id="ac-1" data={{ amps: 20 }} isConnectable={true} />);
+    expect(screen.getByText('230-V-Ladegerät')).toBeInTheDocument();
+    expect(screen.getByTestId('din-code')).toHaveTextContent('AC CHG');
+    expect(container.querySelector('.node-symbol--ac')).not.toBeNull();
+
+    const handles = screen.getAllByTestId('react-flow-handle');
+    expect(handles).toHaveLength(3);
+
+    const targetHandles = handles.filter((h) => h.getAttribute('type') === 'target');
+    const sourceHandles = handles.filter((h) => h.getAttribute('type') === 'source');
+    expect(targetHandles).toHaveLength(1);
+    expect(targetHandles[0]).toHaveAttribute('id', 'ac_in');
+    expect(targetHandles[0]).toHaveAttribute('position', 'left');
+    expect((targetHandles[0] as HTMLElement).style.top).toBe('50%');
+
+    expect(sourceHandles).toHaveLength(2);
+    expect(sourceHandles.map((h) => h.getAttribute('id'))).toEqual(['plus', 'minus']);
   });
 });

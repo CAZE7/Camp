@@ -20,6 +20,7 @@
 
 import { JSDOM } from 'jsdom';
 
+import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
 import type { CalculatorId } from '../../lib/seo/types';
 
 /** Kleinste und größte übliche Länge einer Beschreibung in Ergebnislisten. */
@@ -519,6 +520,8 @@ export function checkStructuredData(
     expectedCanonical?: string;
     expectedH1?: string;
     expectedDescription?: string;
+    expectedDateModified?: string;
+    forbidDateModified?: boolean;
   }
 ): Finding[] {
   const findings: Finding[] = [];
@@ -614,6 +617,18 @@ export function checkStructuredData(
     }
   }
 
+  if (options.forbidDateModified) {
+    for (const node of nodes) {
+      if (node['dateModified'] !== undefined) {
+        add(
+          'fehler',
+          'json-ld-date-modified-verboten',
+          `${typeof node['@type'] === 'string' ? node['@type'] : 'Knoten'} darf auf dieser Route kein dateModified tragen.`
+        );
+      }
+    }
+  }
+
   const webPages = nodes.filter((node) => {
     const type = node['@type'];
     return type === 'WebPage' || type === 'CollectionPage';
@@ -635,6 +650,20 @@ export function checkStructuredData(
       );
     if (options.expectedDescription && node['description'] !== options.expectedDescription)
       add('fehler', 'json-ld-beschreibung', 'WebPage.description weicht von der Inventar-Beschreibung ab.');
+    if (options.expectedDateModified) {
+      const actual = node['dateModified'];
+      if (
+        typeof actual !== 'string' ||
+        !isNormalizedContentRevision(actual) ||
+        actual !== options.expectedDateModified
+      ) {
+        add(
+          'fehler',
+          'json-ld-date-modified',
+          `WebPage.dateModified ist "${typeof actual === 'string' ? actual : ''}" (erwartet: "${options.expectedDateModified}").`
+        );
+      }
+    }
   }
 
   const applications = nodes.filter((node) => node['@type'] === 'WebApplication');
@@ -813,6 +842,8 @@ export function checkSitemap(
     basePath: string;
     origin?: string;
     exists: (path: string) => boolean;
+    /** Erwartete normierte `<lastmod>`-Daten je kanonischem Pfad (`YYYY-MM-DD`). */
+    expectedLastModified?: Record<string, string>;
   }
 ): Finding[] {
   const findings: Finding[] = [];
@@ -870,7 +901,60 @@ export function checkSitemap(
       add('fehler', 'sitemap-fehlend', `Deklariertes Sitemap-Ziel ${path} fehlt in der Sitemap.`);
   }
 
+  if (options.expectedLastModified) {
+    const lastModByPath = new Map<string, string | null>();
+    for (const block of sitemapXml.matchAll(/<url\b[^>]*>([\s\S]*?)<\/url>/g)) {
+      const inner = block[1] ?? '';
+      const locMatch = /<loc>([^<]*)<\/loc>/.exec(inner);
+      if (!locMatch?.[1]) continue;
+      const resolvedPath = toPath(unescapeHtml(locMatch[1]));
+      if (!resolvedPath) continue;
+      const lastModMatch = /<lastmod>([^<]*)<\/lastmod>/.exec(inner);
+      lastModByPath.set(resolvedPath, lastModMatch?.[1] ? unescapeHtml(lastModMatch[1].trim()) : null);
+    }
+
+    for (const [path, expected] of Object.entries(options.expectedLastModified)) {
+      if (!lastModByPath.has(path)) continue;
+      const actual = lastModByPath.get(path);
+      if (!actual) {
+        add('fehler', 'sitemap-lastmod', `Sitemap-Eintrag ${path} hat kein <lastmod>.`);
+      } else if (!isNormalizedContentRevision(actual) || actual !== expected) {
+        add(
+          'fehler',
+          'sitemap-lastmod',
+          `Sitemap-Eintrag ${path} hat <lastmod>${actual}</lastmod> (erwartet: ${expected}).`
+        );
+      }
+    }
+  }
+
   return findings;
+}
+
+/**
+ * Prüft, ob eine Inhaltsseite ihren redaktionellen Stand in einem semantischen
+ * `<time dateTime="...">`-Element ausgibt.
+ */
+export function checkContentRevisionTime(file: string, html: string, expectedRevision: string): Finding[] {
+  const dom = new JSDOM(html);
+  try {
+    const timeElements = [...dom.window.document.querySelectorAll('time')];
+    const hasMatch = timeElements.some(
+      (el) =>
+        el.getAttribute('datetime') === expectedRevision && (el.textContent ?? '').trim() === expectedRevision
+    );
+    if (hasMatch) return [];
+    return [
+      {
+        severity: 'fehler',
+        file,
+        rule: 'content-revision-time',
+        message: `Kein passendes <time dateTime="${expectedRevision}">${expectedRevision}</time> im Export gefunden.`,
+      },
+    ];
+  } finally {
+    dom.window.close();
+  }
 }
 
 /**

@@ -4,6 +4,7 @@ import { createUiSlice } from './slices/uiSlice';
 import { createGraphSlice } from './slices/graphSlice';
 import {
   migratePlannerPersisted,
+  normalizeLegacyChargerEdges,
   persistOptions,
   PLANNER_STORAGE_VERSION,
   stripNodeMeasurement,
@@ -211,11 +212,15 @@ function mergeWithRecovery(persisted: unknown, current: PlannerState): PlannerSt
   if (!attempt || persisted === undefined || persisted === null) {
     const stored = persisted as Partial<PlannerState> | undefined;
     const electricalHydrated = stored !== undefined && ('nodes' in stored || 'edges' in stored);
-    return {
+    const merged: PlannerState = {
       ...current,
       ...stored,
       ...(electricalHydrated ? { electricalRevision: current.electricalRevision + 1 } : {}),
     };
+    if (electricalHydrated) {
+      merged.edges = normalizeLegacyChargerEdges(merged.nodes, merged.edges);
+    }
+    return merged;
   }
   const stored = persisted as Partial<PlannerState>;
   const planChanged = !sameValue(
@@ -249,6 +254,7 @@ function mergeWithRecovery(persisted: unknown, current: PlannerState): PlannerSt
     target[field] = (stored as Record<string, unknown>)[field];
   }
   if ('nodes' in stored || 'edges' in stored) {
+    merged.edges = normalizeLegacyChargerEdges(merged.nodes, merged.edges);
     merged.electricalRevision = current.electricalRevision + 1;
   }
   return merged;
