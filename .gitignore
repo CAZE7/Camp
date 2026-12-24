@@ -4,6 +4,7 @@ node_modules/
 # Next.js build output & cache
 .next/
 out/
+public/data/
 *.tsbuildinfo
 next.pid
 

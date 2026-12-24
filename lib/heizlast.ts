@@ -48,6 +48,23 @@ const AUFHEIZZUSCHLAG = 1.3;
 /** Referenz-Außentemperatur für die Extremwetterlast [°C]. */
 export const REFERENZ_AUSSENTEMPERATUR_C = -10;
 
+/**
+ * Thermodynamische Modellkonstanten der Heizlast-Rechnung — eine Quelle für
+ * Berechnung und maschinenlesbare Referenzdatensätze (`/data/heater-catalog.json`).
+ */
+export const HEIZLAST_CONSTANTS = Object.freeze({
+  U_FENSTER,
+  U_BLANK,
+  K_ARMAFLEX,
+  R_OBERFLAECHEN,
+  LUFTWAERME_KAPAZIT,
+  LUFTWECHSEL_BASIS,
+  LUFTWECHSEL_PRO_FENSTER,
+  LUFTWECHSEL_ZUSATZ_MAX,
+  AUFHEIZZUSCHLAG,
+  REFERENZ_AUSSENTEMPERATUR_C,
+});
+
 /** Eingaben der Heizlast-Rechnung. Einheiten stehen im Feldnamen. */
 export type HeizlastInputs = {
   /** Innenmaße des Fahrzeugs in Metern. */
