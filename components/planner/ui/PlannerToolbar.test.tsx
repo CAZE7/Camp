@@ -127,16 +127,23 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
   it('hält jede sichtbare Beschriftung im zugänglichen Namen (WCAG 2.5.3)', () => {
     renderToolbar();
 
-    const button = screen.getByTestId('action-autowire');
-    const name = button.getAttribute('aria-label') ?? '';
-    const labels = Array.from(button.querySelectorAll('span')).map((span) => span.textContent ?? '');
+    for (const testId of ['action-autowire', 'action-share'] as const) {
+      const button = screen.getByTestId(testId);
+      const name = button.getAttribute('aria-label') ?? '';
+      const labels = Array.from(button.querySelectorAll('span')).map((span) => span.textContent ?? '');
 
-    expect(name).not.toBe('');
-    expect(labels.length).toBeGreaterThan(0);
-    for (const label of labels) {
-      expect(label).not.toBe('');
-      expect(name).toContain(label);
+      expect(name).not.toBe('');
+      expect(labels.length).toBeGreaterThan(0);
+      for (const label of labels) {
+        expect(label).not.toBe('');
+        expect(name).toContain(label);
+      }
     }
+
+    expect(screen.getByTestId('action-share')).toHaveAttribute(
+      'aria-label',
+      'Teilen: Link zum Plan kopieren'
+    );
   });
 
   it('nennt auch im Wasserplan die sichtbare Aktion und den Grund der Sperre', () => {

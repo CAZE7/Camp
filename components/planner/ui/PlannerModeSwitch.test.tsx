@@ -63,4 +63,23 @@ describe('V2-UX-001: PlannerModeSwitch', () => {
   it('startet in der Planung', () => {
     expect(usePlannerStore.getInitialState().plannerMode).toBe('planung');
   });
+
+  it('enthält jede sichtbare Beschriftung im zugänglichen Namen (WCAG 2.5.3)', () => {
+    render(<PlannerModeSwitch mode="planung" onSelect={vi.fn()} />);
+
+    for (const entry of PLANNER_MODES) {
+      const button = screen.getByTestId(`planner-mode-${entry.mode}`);
+      const name = button.getAttribute('aria-label') ?? '';
+      const labels = Array.from(button.querySelectorAll('span')).map((span) => span.textContent ?? '');
+
+      expect(name).not.toBe('');
+      expect(labels.length).toBeGreaterThan(0);
+      for (const label of labels) {
+        expect(label).not.toBe('');
+        expect(name).toContain(label);
+      }
+    }
+
+    expect(screen.getByTestId('planner-mode-physisch')).toHaveAttribute('aria-label', 'Physisch (Lage)');
+  });
 });

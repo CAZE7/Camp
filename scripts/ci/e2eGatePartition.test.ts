@@ -42,8 +42,26 @@ function tests(source: string): Array<{ title: string; body: string }> {
   }));
 }
 
-type Step = { id?: string; name?: string; if?: string; run?: string };
-type Job = { name?: string; 'continue-on-error'?: boolean; steps?: Step[] };
+type Step = {
+  id?: string;
+  name?: string;
+  if?: string;
+  uses?: string;
+  run?: string;
+  with?: Record<string, unknown>;
+  env?: Record<string, string>;
+};
+type Job = {
+  name?: string;
+  if?: string;
+  needs?: string | string[];
+  'continue-on-error'?: boolean;
+  strategy?: {
+    'fail-fast'?: boolean;
+    matrix?: { shard?: number[] };
+  };
+  steps?: Step[];
+};
 
 function grepArgs(job: Job): string[] {
   return (job.steps ?? [])
@@ -51,14 +69,23 @@ function grepArgs(job: Job): string[] {
     .flatMap((step) => step.run!.match(/--grep(?:-invert)?\s+"([^"]+)"/g) ?? []);
 }
 
-/** Die beiden E2E-Läufe aus quality.yml; fehlt einer, ist das Gate unvollständig. */
-function gateJobs(): { blocking: Job; reporting: Job } {
+function needsOf(job: Job): string[] {
+  if (!job.needs) return [];
+  return Array.isArray(job.needs) ? job.needs : [job.needs];
+}
+
+/** Die E2E-Gate-Jobs aus quality.yml; fehlt einer, ist das Gate unvollständig. */
+function gateJobs(): { build: Job; shard: Job; aggregator: Job; reporting: Job } {
   const workflow = load(readFileSync(WORKFLOW, 'utf8')) as { jobs?: Record<string, Job> };
-  const blocking = workflow.jobs?.e2e;
+  const build = workflow.jobs?.['e2e-build'];
+  const shard = workflow.jobs?.['e2e-shard'];
+  const aggregator = workflow.jobs?.e2e;
   const reporting = workflow.jobs?.visual;
-  if (!blocking) throw new Error('quality.yml hat keinen Job `e2e` (blockierender Lauf)');
+  if (!build) throw new Error('quality.yml hat keinen Job `e2e-build` (Shared Static Export)');
+  if (!shard) throw new Error('quality.yml hat keinen Job `e2e-shard` (geshardeter Lauf)');
+  if (!aggregator) throw new Error('quality.yml hat keinen Job `e2e` (Aggregator-Gate)');
   if (!reporting) throw new Error('quality.yml hat keinen Job `visual` (meldender Lauf)');
-  return { blocking, reporting };
+  return { build, shard, aggregator, reporting };
 }
 
 const MARKER = pixelMarker();
@@ -91,16 +118,68 @@ describe('E2E-Gate: blockierender und meldender Lauf', () => {
   });
 
   it('quality.yml trennt mit demselben Text wie die Specs', () => {
-    const { blocking, reporting } = gateJobs();
-    expect(grepArgs(blocking), 'Job e2e filtert nicht mit --grep-invert').toEqual([
+    const { shard, reporting } = gateJobs();
+    expect(grepArgs(shard), 'Job e2e-shard filtert nicht mit --grep-invert').toEqual([
       `--grep-invert "${MARKER}"`,
     ]);
     expect(grepArgs(reporting), 'Job visual filtert nicht mit --grep').toEqual([`--grep "${MARKER}"`]);
   });
 
-  it('beide E2E-Läufe bleiben echte, nicht abgefangene CI-Ergebnisse', () => {
-    const { blocking, reporting } = gateJobs();
-    expect(blocking['continue-on-error'], 'Job e2e darf Fehler nicht abfangen').toBeFalsy();
+  it('funktionale E2E-Shards teilen einen Build, cachen Chromium und melden über den e2e-Aggregator', () => {
+    const { build, shard, aggregator } = gateJobs();
+
+    // Shared Build lädt ./out kurzlebig hoch.
+    const buildSteps = build.steps ?? [];
+    expect(buildSteps.some((step) => step.run?.includes('npm run build'))).toBe(true);
+    const exportUpload = buildSteps.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
+    expect(exportUpload?.with?.path).toBe('./out');
+    expect(exportUpload?.with?.['retention-days']).toBe(1);
+
+    // 4-fach Matrix mit fail-fast: false, ohne eigenen Build, mit Artifact-Download und Browser-Cache.
+    expect(needsOf(shard)).toContain('e2e-build');
+    expect(shard.strategy?.['fail-fast']).toBe(false);
+    expect(shard.strategy?.matrix?.shard).toEqual([1, 2, 3, 4]);
+
+    const shardSteps = shard.steps ?? [];
+    expect(
+      shardSteps.some((step) => step.run?.includes('npm run build')),
+      'e2e-shard darf den Static Export nicht neu bauen'
+    ).toBe(false);
+    const downloadStep = shardSteps.find((step) => step.uses?.startsWith('actions/download-artifact@'));
+    expect(downloadStep?.with?.name).toBe(exportUpload?.with?.name);
+    expect(downloadStep?.with?.path).toBe('./out');
+
+    const cacheStep = shardSteps.find(
+      (step) => step.uses?.startsWith('actions/cache@') && step.with?.path === '~/.cache/ms-playwright'
+    );
+    expect(cacheStep, 'e2e-shard muss ~/.cache/ms-playwright cachen').toBeDefined();
+    expect(shardSteps.some((step) => step.run?.includes('npx playwright install-deps chromium'))).toBe(true);
+
+    const testStep = shardSteps.find((step) => step.run?.includes('npx playwright test'));
+    expect(testStep?.run).toContain('--shard=${{ matrix.shard }}/4');
+
+    const reportUpload = shardSteps.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
+    expect(reportUpload?.with?.name).toBe('playwright-report-shard-${{ matrix.shard }}');
+
+    // Aggregator behält den Branch-Protection-Namen und scheitert, wenn ein Shard nicht grün war.
+    expect(aggregator.name).toBe('End-to-End (Playwright)');
+    expect(needsOf(aggregator)).toContain('e2e-shard');
+    expect(aggregator.if).toBe('always()');
+    const aggregatorSteps = aggregator.steps ?? [];
+    const checkStep = aggregatorSteps.find(
+      (step) =>
+        step.env?.SHARD_RESULT?.includes('needs.e2e-shard.result') ||
+        step.run?.includes('needs.e2e-shard.result')
+    );
+    expect(checkStep, 'e2e-Aggregator muss needs.e2e-shard.result prüfen').toBeDefined();
+    expect(checkStep?.run).toContain('exit 1');
+  });
+
+  it('alle E2E-Gate-Jobs bleiben echte, nicht abgefangene CI-Ergebnisse', () => {
+    const { build, shard, aggregator, reporting } = gateJobs();
+    expect(build['continue-on-error'], 'Job e2e-build darf Fehler nicht abfangen').toBeFalsy();
+    expect(shard['continue-on-error'], 'Job e2e-shard darf Fehler nicht abfangen').toBeFalsy();
+    expect(aggregator['continue-on-error'], 'Job e2e darf Fehler nicht abfangen').toBeFalsy();
     expect(reporting['continue-on-error'], 'Job visual darf Fehler nicht abfangen').toBeFalsy();
   });
 

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import postcss from 'postcss';
 
-import { PIPE_COLORS, WIRE_COLORS, getWireColor } from '@/components/edges/utils/edgeColors';
+import { getWireColor } from '@/components/edges/utils/edgeColors';
 import { TEMPLATE_AUTARK, TEMPLATE_KASTENWAGEN, TEMPLATE_MINIMALIST } from '@/components/planner/templates';
 
 /**
@@ -93,25 +93,28 @@ const PLAENE: Array<[string, Plan]> = [
   ['vorlage autark', TEMPLATE_AUTARK as unknown as Plan],
 ];
 for (const datei of fs.readdirSync(path.join(WURZEL, 'knownPlans')).filter((f) => f.endsWith('.json'))) {
-  const inhalt = JSON.parse(fs.readFileSync(path.join(WURZEL, 'knownPlans', datei), 'utf8'));
-  PLAENE.push([`knownPlans/${datei}`, (inhalt.input ?? inhalt) as Plan]);
+  const inhalt = JSON.parse(fs.readFileSync(path.join(WURZEL, 'knownPlans', datei), 'utf8')) as Plan & {
+    input?: Plan;
+  };
+  PLAENE.push([`knownPlans/${datei}`, inhalt.input ?? inhalt]);
 }
 
 const gezeichnet = new Map<
   string,
   { token: string; hell: string; dunkel: string; kanten: number; plaene: Set<string> }
 >();
-let fehlerFarbKanten = 0;
 
 for (const [planName, plan] of PLAENE) {
   for (const kante of plan.edges) {
     const daten = (kante.data ?? {}) as Record<string, unknown>;
-    const handle = String(kante.sourceHandle ?? kante.targetHandle ?? '');
-    const domäne = String(daten.edgeDomain ?? 'DC_12V');
+    const rawHandle = kante.sourceHandle ?? kante.targetHandle;
+    const handle = typeof rawHandle === 'string' ? rawHandle : '';
+    const domäne = typeof daten.edgeDomain === 'string' ? daten.edgeDomain : 'DC_12V';
     const isPlus = handle.includes('plus');
     const farbe = getWireColor({ edgeDomain: domäne as never, isPlus });
     const name = tokenDer(farbe);
-    const schluessel = `${domäne}/${isPlus ? '+' : '−'}${daten.polarity ? `/${daten.polarity}` : ''}`;
+    const polarity = typeof daten.polarity === 'string' ? daten.polarity : '';
+    const schluessel = `${domäne}/${isPlus ? '+' : '−'}${polarity ? `/${polarity}` : ''}`;
     const eintrag = gezeichnet.get(schluessel) ?? {
       token: `--${name}`,
       hell: FARBEN[name]?.hell ?? '—',

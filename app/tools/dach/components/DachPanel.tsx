@@ -3,35 +3,47 @@
 import React from 'react';
 import { Panel, type Node } from '@xyflow/react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { type RoofNodeData } from '@/components/nodes/types';
-import { Sun, Home } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Sun, Home, ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
+
+const NUDGE_STEP_CM = 5;
 
 export function DachPanel({
   selectedNode,
   updateSelectedNodeWatts,
   updateSelectedNodeWidth,
   updateSelectedNodeHeight,
+  updateSelectedNodePosition,
+  nudgeSelectedNode,
   totalRoofSolarWatts,
 }: {
   selectedNode: Node<RoofNodeData> | undefined;
   updateSelectedNodeWatts: (watts: number) => void;
   updateSelectedNodeWidth: (widthCm: number) => void;
   updateSelectedNodeHeight: (heightCm: number) => void;
+  updateSelectedNodePosition: (axis: 'x' | 'y', valueCm: number) => void;
+  nudgeSelectedNode: (dxCm: number, dyCm: number) => void;
   totalRoofSolarWatts: number;
 }) {
   const isSolar = selectedNode?.type === 'roofSolar';
   const isWindow = selectedNode?.type === 'roofWindow';
+  const hasSelectedPanel = Boolean(selectedNode && (isSolar || isWindow));
 
   return (
     <Panel
       position="top-right"
-      className="pointer-events-auto m-3 flex max-w-[calc(100vw-1.5rem)] flex-col gap-3"
+      className={cn(
+        'pointer-events-auto m-3 flex max-w-[calc(100vw-1.5rem)] flex-col gap-3',
+        hasSelectedPanel && 'max-h-[calc(100%-1.5rem)] overflow-y-auto'
+      )}
     >
       {selectedNode && (isSolar || isWindow) && (
         <Card className="w-72 max-w-full rounded-none border border-rule bg-bone shadow-xl ring-0">
-          <CardHeader className="pb-3">
+          <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-semibold text-ink">
               {isSolar ? (
                 <Sun className="h-4 w-4 text-copper" aria-hidden="true" />
@@ -44,7 +56,7 @@ export function DachPanel({
               Werte werden sofort übernommen.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-3">
             {isSolar && (
               <div className="space-y-1.5">
                 <Label htmlFor="watts-input" className="text-xs font-semibold text-ink-soft">
@@ -126,6 +138,108 @@ export function DachPanel({
                 </div>
               </div>
             </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="pos-x-input" className="text-xs font-semibold text-ink-soft">
+                  Position X (cm)
+                </Label>
+                <div className="relative">
+                  <DecimalInput
+                    id="pos-x-input"
+                    value={Math.round(selectedNode.position.x / 2)}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      if (raw === '') return;
+                      const parsed = Number(raw);
+                      if (!Number.isFinite(parsed)) return;
+                      updateSelectedNodePosition('x', parsed);
+                    }}
+                    className="h-11 pr-9"
+                    aria-describedby="pos-x-unit"
+                  />
+                  <span
+                    id="pos-x-unit"
+                    className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
+                  >
+                    cm
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="pos-y-input" className="text-xs font-semibold text-ink-soft">
+                  Position Y (cm)
+                </Label>
+                <div className="relative">
+                  <DecimalInput
+                    id="pos-y-input"
+                    value={Math.round(selectedNode.position.y / 2)}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      if (raw === '') return;
+                      const parsed = Number(raw);
+                      if (!Number.isFinite(parsed)) return;
+                      updateSelectedNodePosition('y', parsed);
+                    }}
+                    className="h-11 pr-9"
+                    aria-describedby="pos-y-unit"
+                  />
+                  <span
+                    id="pos-y-unit"
+                    className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
+                  >
+                    cm
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-ink-soft">Verschieben ({NUDGE_STEP_CM} cm)</p>
+              <div
+                className="flex items-center justify-between gap-2"
+                role="group"
+                aria-label="Position schrittweise verschieben"
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => nudgeSelectedNode(-NUDGE_STEP_CM, 0)}
+                  aria-label={`${NUDGE_STEP_CM} cm nach links verschieben`}
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => nudgeSelectedNode(0, -NUDGE_STEP_CM)}
+                  aria-label={`${NUDGE_STEP_CM} cm nach oben verschieben`}
+                >
+                  <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => nudgeSelectedNode(0, NUDGE_STEP_CM)}
+                  aria-label={`${NUDGE_STEP_CM} cm nach unten verschieben`}
+                >
+                  <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => nudgeSelectedNode(NUDGE_STEP_CM, 0)}
+                  aria-label={`${NUDGE_STEP_CM} cm nach rechts verschieben`}
+                >
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -135,7 +249,9 @@ export function DachPanel({
           <CardDescription className="kicker text-paper/70">Live-Sync</CardDescription>
           <CardTitle className="flex items-center justify-between text-lg font-semibold text-paper">
             <span>Solarleistung</span>
-            <span className="measure text-warn">{totalRoofSolarWatts} W</span>
+            <span className="measure text-warn" aria-live="polite">
+              {totalRoofSolarWatts} W
+            </span>
           </CardTitle>
         </CardHeader>
         <CardContent>

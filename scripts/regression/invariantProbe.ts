@@ -22,6 +22,7 @@ import {
   checkClearance,
   checkEdgeEdgeOverlaps,
   checkEdgeNodeCollisions,
+  type NodeRect,
   type RoutedEdge,
 } from '../../lib/routing/invariants';
 
@@ -36,8 +37,7 @@ export type ScenarioInvariants = {
 
 export function measureScenarioInvariants(
   edges: readonly RoutedEdge[],
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  nodes: readonly any[]
+  nodes: readonly NodeRect[]
 ): { i1: number; i2: number; i3: number; details: string[] } {
   const i1 = checkEdgeNodeCollisions(edges, nodes);
   const i2 = checkEdgeEdgeOverlaps(edges);

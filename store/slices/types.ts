@@ -109,6 +109,14 @@ export interface PlannerState {
 
   nodes: PlannerFlowNode[];
   edges: Edge<CableEdgeData>[];
+  /**
+   * Monoton steigender Revisionszähler ausschließlich für elektrische
+   * Graph-Änderungen (Bauteil-/Leitungs-Mitgliedschaft, Typ, Daten, Endpunkte,
+   * Undo/Redo, Plan-Laden, Reset). Reine Positions-, Auswahl- und
+   * Dimensions-Updates lassen den Zähler unverändert, damit Validierung und
+   * Verifikation beim Ziehen nicht laufen.
+   */
+  electricalRevision: number;
   setNodes: (nodes: PlannerFlowNode[] | ((nds: PlannerFlowNode[]) => PlannerFlowNode[])) => void;
   setEdges: (edges: Edge<CableEdgeData>[] | ((eds: Edge<CableEdgeData>[]) => Edge<CableEdgeData>[])) => void;
 
