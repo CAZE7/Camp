@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
@@ -61,6 +61,14 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   const [view, setView] = useState<'configurator' | 'templates'>('configurator');
   const [sources, setSources] = useState<Record<string, boolean>>({});
   const [consumers, setConsumers] = useState<Record<string, boolean>>({});
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const previousViewRef = useRef(view);
+
+  useEffect(() => {
+    if (previousViewRef.current === view) return;
+    previousViewRef.current = view;
+    stepHeadingRef.current?.focus({ preventScroll: true });
+  }, [view]);
 
   const builtPlan = useMemo(() => buildOnboardingPlan({ sources, consumers }), [sources, consumers]);
   const { summary } = builtPlan;
@@ -192,7 +200,11 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {/* Linke Spalte: Stromquellen & Geräte */}
             <div className="space-y-4">
-              <h3 className="text-xs font-bold tracking-wider text-foreground uppercase">
+              <h3
+                ref={stepHeadingRef}
+                tabIndex={-1}
+                className="text-xs font-bold tracking-wider text-foreground uppercase focus:outline-none"
+              >
                 1. Stromquellen &amp; Geräte
               </h3>
 
@@ -325,7 +337,12 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
         ) : (
           <section aria-labelledby="onboarding-template-title" className="space-y-4">
             <div>
-              <h3 id="onboarding-template-title" className="text-base font-semibold text-foreground">
+              <h3
+                ref={stepHeadingRef}
+                id="onboarding-template-title"
+                tabIndex={-1}
+                className="text-base font-semibold text-foreground focus:outline-none"
+              >
                 Feste Vorlagen
               </h3>
               <p className="mt-1 text-sm text-muted-foreground">

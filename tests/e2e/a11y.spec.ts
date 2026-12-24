@@ -216,3 +216,161 @@ test.describe('axe: Ladebooster-Vergleich im dunklen Schema', () => {
     ).toEqual([]);
   });
 });
+
+test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', () => {
+  test('AccessibleDialog fängt Shift+Tab vom Dialog-Container ein und hält Hintergrund inert', async ({
+    page,
+  }) => {
+    await page.goto('/planer/');
+    const dialog = page.getByRole('dialog', { name: 'Dein Camper-Energieplan' });
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+
+    // Hintergrund ist inert, solange der Dialog offen ist.
+    const backgroundInert = await page.evaluate(() => {
+      const shell = document.querySelector('.planner-shell');
+      return Boolean(shell?.closest('[inert]'));
+    });
+    expect(backgroundInert).toBe(true);
+
+    // Fokus auf den Dialog-Container (tabIndex=-1) setzen und Shift+Tab drücken.
+    await dialog.focus();
+    await page.keyboard.press('Shift+Tab');
+
+    const focusState = await dialog.evaluate((el) => ({
+      inside: el.contains(document.activeElement),
+      isContainer: document.activeElement === el,
+      tag: document.activeElement?.tagName ?? '',
+    }));
+    expect(focusState.inside).toBe(true);
+    expect(focusState.isContainer).toBe(false);
+    expect(focusState.tag).not.toBe('BODY');
+  });
+
+  test('OnboardingWizard bewegt Fokus bei Ansichts-Wechsel auf die neue Überschrift', async ({ page }) => {
+    await page.goto('/planer/');
+    const dialog = page.getByRole('dialog', { name: 'Dein Camper-Energieplan' });
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+
+    const toTemplates = dialog.getByRole('button', { name: 'Feste Vorlagen ansehen' });
+    await toTemplates.focus();
+    await page.keyboard.press('Enter');
+
+    const templatesHeading = dialog.getByRole('heading', { level: 3, name: 'Feste Vorlagen' });
+    await expect(templatesHeading).toBeFocused();
+
+    const backToConfig = dialog.getByRole('button', { name: 'Zurück zur Konfiguration' });
+    await backToConfig.focus();
+    await page.keyboard.press('Enter');
+
+    const configHeading = dialog.getByRole('heading', { level: 3, name: '1. Stromquellen & Geräte' });
+    await expect(configHeading).toBeFocused();
+  });
+
+  test('ExpertPanel öffnet als Dialog, fängt Tab ein und gibt Fokus bei Escape zurück', async ({ page }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width < 768, 'Das schwebende Fachwissen-FAB ist ab 768 px sichtbar.');
+
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await dismissOnboarding(page);
+
+    const fab = page.getByRole('button', { name: /^Hilfe & Fachwissen.*öffnen$/ });
+    await expect(fab).toBeVisible();
+    await fab.focus();
+    await page.keyboard.press('Enter');
+
+    const dialog = page.getByTestId('expert-panel-open');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('role', 'dialog');
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await dialog.focus();
+    await page.keyboard.press('Shift+Tab');
+    const trappedAfterShiftTab = await dialog.evaluate(
+      (el) => el.contains(document.activeElement) && document.activeElement !== el
+    );
+    expect(trappedAfterShiftTab).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Hilfe & Fachwissen.*öffnen$/ })).toBeFocused();
+  });
+
+  test('WarningCenter verknüpft aria-controls, fängt Tab ein und gibt Fokus bei Escape zurück', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width < 768, 'WarningCenter-Dialog sitzt in PlannerDashboard (ab 768 px).');
+
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await dismissOnboarding(page);
+
+    let trigger = page.getByRole('button', { name: /Planungsprüfung öffnen/ });
+    if (!(await trigger.isVisible().catch(() => false))) {
+      await addComponent(page, 'battery');
+      trigger = page.getByRole('button', { name: /Planungsprüfung öffnen/ });
+    }
+    await expect(trigger).toBeVisible();
+    const controlsId = await trigger.getAttribute('aria-controls');
+    expect(controlsId).toBeTruthy();
+
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+
+    const dialog = page.getByRole('dialog', { name: 'Planungsprüfung' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await expect(dialog).toHaveAttribute('id', controlsId!);
+
+    await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await dialog.focus();
+    await page.keyboard.press('Shift+Tab');
+    const trappedAfterShiftTab = await dialog.evaluate(
+      (el) => el.contains(document.activeElement) && document.activeElement !== el
+    );
+    expect(trappedAfterShiftTab).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+
+  test('Mobiles Fachwissen-Blatt setzt Fokus, fängt Tab ein und gibt Fokus bei Escape zurück', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width >= 768, 'Handy-Hülle gibt es nur unter 768 px.');
+
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await dismissOnboarding(page);
+
+    await page.getByTestId('nav-tab-mehr').click();
+    const helpTrigger = page.getByRole('button', { name: /Hilfe & Fachwissen/ });
+    await expect(helpTrigger).toBeVisible();
+    await helpTrigger.focus();
+    await page.keyboard.press('Enter');
+
+    const dialog = page.getByTestId('expert-panel-open');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('role', 'dialog');
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+
+    await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await dialog.focus();
+    await page.keyboard.press('Shift+Tab');
+    const trappedAfterShiftTab = await dialog.evaluate(
+      (el) => el.contains(document.activeElement) && document.activeElement !== el
+    );
+    expect(trappedAfterShiftTab).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(helpTrigger).toBeFocused();
+  });
+});

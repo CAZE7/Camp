@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Battery,
@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils';
 import { type Node, type Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
 import { PHONE_EXPERT_OPEN_ATTRIBUTE } from './ui/breakpoints';
+import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 
 /* ─── Knowledge Database ─── */
 
@@ -434,6 +435,9 @@ export function ExpertPanel() {
   const [autoWireSummary, setAutoWireSummary] = useState<{ edgeCount: number; topology: string } | null>(
     null
   );
+  const fabRef = useRef<HTMLButtonElement>(null);
+  const dialogId = useId();
+  const closePanel = useCallback(() => setIsOpen(false), []);
 
   // Read-only subscription to selection state
   const selectedNodes = usePlannerStore((s) => s.selectedNodes);
@@ -483,17 +487,6 @@ export function ExpertPanel() {
     window.addEventListener('planner-open-expert-panel', openExpertPanel);
     return () => window.removeEventListener('planner-open-expert-panel', openExpertPanel);
   }, []);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setIsOpen(false);
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  }, [isOpen]);
 
   const currentKnowledge = useMemo(() => {
     const firstSelected = selectedNodes.at(0);
@@ -553,213 +546,217 @@ export function ExpertPanel() {
           : 'planner-expert-panel--closed right-4 bottom-20 w-auto max-w-xs md:bottom-16'
       )}
     >
-      {isOpen && (
-        <button
-          type="button"
-          className="planner-sheet-backdrop pointer-events-auto"
-          aria-label="Fachwissen zuklappen"
-          onClick={() => setIsOpen(false)}
-        />
-      )}
       {/* Expanded Panel */}
-      {isOpen && (
-        <div
-          data-testid="expert-panel-open"
-          // Nachtest Bug 18: 28 rem zwangen den Fachwissen-Text in einen
-          // schmalen Schlitz mit Dauer-Scrollen. Auf Desktop darf das
-          // Panel deutlich höher wachsen (36 rem), begrenzt bleibt die
-          // Fensterhöhe minus Leisten.
-          className="pointer-events-auto relative z-sheet flex max-h-[min(28rem,100%)] min-h-0 flex-col overflow-hidden rounded border border-rule-strong bg-surface-panel duration-150 animate-in fade-in md:max-h-[min(36rem,100%)]"
-        >
-          {/* Header — sticky, Token-Farben (bg-ink / text-bone) in hell und dunkel. */}
-          <div className="sticky top-0 z-10 flex shrink-0 items-center gap-3 bg-ink px-5 py-4 text-bone">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border-bone/25 bg-bone/10">
-              <currentKnowledge.icon size={17} aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-black break-words text-bone">{currentKnowledge.title}</h3>
-              <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-bone/80 uppercase">
-                Fachwissen &amp; Normen
-              </p>
-            </div>
-            <button
-              type="button"
-              data-testid="expert-panel-close"
-              onClick={() => setIsOpen(false)}
-              className="flex h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-bone transition-colors hover:bg-bone/15 hover:text-bone focus-visible:ring-2 focus-visible:ring-bone focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
-              aria-label="Panel schließen"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-4 w-4"
-              >
-                <path d="M18 6 6 18" />
-                <path d="m6 6 12 12" />
-              </svg>
-            </button>
+      <AccessibleDialog
+        open={isOpen}
+        onClose={closePanel}
+        ariaLabel={currentKnowledge.title}
+        dialogId={dialogId}
+        dialogTestId="expert-panel-open"
+        portalContainer={null}
+        unstyledPanel
+        hideHeader
+        preventScroll
+        lockBodyScroll={false}
+        backdropButtonClassName="planner-sheet-backdrop pointer-events-auto"
+        backdropLabel="Fachwissen zuklappen"
+        returnFocusRef={fabRef}
+        // Nachtest Bug 18: 28 rem zwangen den Fachwissen-Text in einen
+        // schmalen Schlitz mit Dauer-Scrollen. Auf Desktop darf das
+        // Panel deutlich höher wachsen (36 rem), begrenzt bleibt die
+        // Fensterhöhe minus Leisten.
+        className="pointer-events-auto relative z-sheet flex max-h-[min(28rem,100%)] min-h-0 flex-col overflow-hidden rounded border border-rule-strong bg-surface-panel duration-150 animate-in fade-in focus:outline-none md:max-h-[min(36rem,100%)]"
+      >
+        {/* Header — sticky, Token-Farben (bg-ink / text-bone) in hell und dunkel. */}
+        <div className="sticky top-0 z-10 flex shrink-0 items-center gap-3 bg-ink px-5 py-4 text-bone">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border-bone/25 bg-bone/10">
+            <currentKnowledge.icon size={17} aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-black break-words text-bone">{currentKnowledge.title}</h3>
+            <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-bone/80 uppercase">
+              Fachwissen &amp; Normen
+            </p>
           </div>
-
-          {/* Automatische Verbindung Zusammenfassung (grün nur ohne offene Fehler) */}
-          {autoWireSummary && autoWireSummary.topology === currentTopology && (
-            <div
-              data-testid="autowire-summary-banner"
-              className={`mx-4 mt-4 rounded border p-3.5 duration-150 animate-in fade-in ${
-                autoWireIssues.hasIssues
-                  ? 'border-oxide/50 bg-oxide/10 text-oxide'
-                  : 'border-moss bg-moss/10 text-moss'
-              }`}
+          <button
+            type="button"
+            data-testid="expert-panel-close"
+            onClick={() => setIsOpen(false)}
+            className="flex h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-bone transition-colors hover:bg-bone/15 hover:text-bone focus-visible:ring-2 focus-visible:ring-bone focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label="Panel schließen"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4"
             >
-              <div className="flex items-start gap-2.5">
-                {autoWireIssues.hasIssues ? (
-                  <AlertTriangle size={16} className="mt-0.5 shrink-0 text-oxide" aria-hidden="true" />
-                ) : (
-                  <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-moss" aria-hidden="true" />
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-black">
-                    {autoWireIssues.hasIssues
-                      ? 'Automatische Verbindung mit Prüfpunkten'
-                      : 'Automatische Verbindung abgeschlossen'}
-                  </p>
-                  <p className="mt-1 text-xs leading-snug">
-                    {autoWireIssues.hasIssues
-                      ? `${autoWireSummary.edgeCount} Kabel verlegt · einige Leitungen oder Prüfregeln erfordern noch Nachkontrolle. Bitte die Prüfliste oben beachten.`
-                      : `${autoWireSummary.edgeCount} Kabel verlegt · Sicherungen & Querschnitte dimensioniert (DIN VDE 0298-4 / 0100-721). Klicke auf eine Komponente für Details.`}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setAutoWireSummary(null)}
-                  className={`flex h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-md transition-colors ${
-                    autoWireIssues.hasIssues
-                      ? 'text-oxide/70 hover:bg-oxide/10 hover:text-oxide'
-                      : 'text-moss/60 hover:bg-moss/10 hover:text-moss'
-                  }`}
-                  aria-label="Automatische Verbindung Zusammenfassung schließen"
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Automatische Verbindung Zusammenfassung (grün nur ohne offene Fehler) */}
+        {autoWireSummary && autoWireSummary.topology === currentTopology && (
+          <div
+            data-testid="autowire-summary-banner"
+            className={`mx-4 mt-4 rounded border p-3.5 duration-150 animate-in fade-in ${
+              autoWireIssues.hasIssues
+                ? 'border-oxide/50 bg-oxide/10 text-oxide'
+                : 'border-moss bg-moss/10 text-moss'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {autoWireIssues.hasIssues ? (
+                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-oxide" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-moss" aria-hidden="true" />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-black">
+                  {autoWireIssues.hasIssues
+                    ? 'Automatische Verbindung mit Prüfpunkten'
+                    : 'Automatische Verbindung abgeschlossen'}
+                </p>
+                <p className="mt-1 text-xs leading-snug">
+                  {autoWireIssues.hasIssues
+                    ? `${autoWireSummary.edgeCount} Kabel verlegt · einige Leitungen oder Prüfregeln erfordern noch Nachkontrolle. Bitte die Prüfliste oben beachten.`
+                    : `${autoWireSummary.edgeCount} Kabel verlegt · Sicherungen & Querschnitte dimensioniert (DIN VDE 0298-4 / 0100-721). Klicke auf eine Komponente für Details.`}
+                </p>
+              </div>
+              <button
+                onClick={() => setAutoWireSummary(null)}
+                className={`flex h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-md transition-colors ${
+                  autoWireIssues.hasIssues
+                    ? 'text-oxide/70 hover:bg-oxide/10 hover:text-oxide'
+                    : 'text-moss/60 hover:bg-moss/10 hover:text-moss'
+                }`}
+                aria-label="Automatische Verbindung Zusammenfassung schließen"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3.5 w-3.5"
                 >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Dynamic Calculation Card */}
+        {(() => {
+          const first = selectedNodes.at(0);
+          return first ? <LiveRecommendationCard node={first} nodes={nodes} edges={edges} /> : null;
+        })()}
+
+        {/* Tip Accordion */}
+        <div
+          data-testid="expert-sheet-body"
+          className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        >
+          {currentKnowledge.tips.map((tip, idx) => {
+            const isExpanded = expandedTip === idx;
+            return (
+              <div key={idx} className="border-b border-rule/40 last:border-b-0">
+                <button
+                  onClick={() => setExpandedTip(isExpanded ? null : idx)}
+                  className="group flex min-h-11 w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none focus-visible:ring-inset"
+                  aria-expanded={isExpanded}
+                  aria-controls={`tip-content-${idx}`}
+                >
+                  {/* Accent dot */}
+                  <span
+                    className={cn(
+                      'h-2 w-2 flex-shrink-0 rounded-full transition-all',
+                      isExpanded ? currentKnowledge.color : 'bg-clay group-hover:bg-ink'
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      'flex-1 text-sm font-bold transition-colors',
+                      isExpanded ? 'text-ink' : 'text-ink-soft'
+                    )}
+                  >
+                    {tip.heading}
+                  </span>
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="2.5"
+                    strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    className="h-3.5 w-3.5"
+                    className={cn(
+                      'h-4 w-4 text-ink-soft transition-transform duration-200',
+                      isExpanded && 'rotate-180'
+                    )}
                   >
-                    <path d="M18 6 6 18" />
-                    <path d="m6 6 12 12" />
+                    <path d="m6 9 6 6 6-6" />
                   </svg>
                 </button>
+
+                {/* Expanded content */}
+                {isExpanded && (
+                  <div id={`tip-content-${idx}`} className="px-5 pb-4 pl-10 duration-150 animate-in fade-in">
+                    <p className="text-sm leading-relaxed text-ink-soft">{tip.body}</p>
+                    {tip.norm && (
+                      <span className="mt-2 inline-flex items-center gap-1 rounded-md border border-oxide/20 bg-oxide/10 px-2 py-0.5 text-xs font-bold tracking-wider text-oxide uppercase">
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          className="h-3 w-3"
+                        >
+                          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                        </svg>
+                        {tip.norm}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
-          )}
-
-          {/* Dynamic Calculation Card */}
-          {(() => {
-            const first = selectedNodes.at(0);
-            return first ? <LiveRecommendationCard node={first} nodes={nodes} edges={edges} /> : null;
-          })()}
-
-          {/* Tip Accordion */}
-          <div
-            data-testid="expert-sheet-body"
-            className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
-          >
-            {currentKnowledge.tips.map((tip, idx) => {
-              const isExpanded = expandedTip === idx;
-              return (
-                <div key={idx} className="border-b border-rule/40 last:border-b-0">
-                  <button
-                    onClick={() => setExpandedTip(isExpanded ? null : idx)}
-                    className="group flex min-h-11 w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none focus-visible:ring-inset"
-                    aria-expanded={isExpanded}
-                    aria-controls={`tip-content-${idx}`}
-                  >
-                    {/* Accent dot */}
-                    <span
-                      className={cn(
-                        'h-2 w-2 flex-shrink-0 rounded-full transition-all',
-                        isExpanded ? currentKnowledge.color : 'bg-clay group-hover:bg-ink'
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        'flex-1 text-sm font-bold transition-colors',
-                        isExpanded ? 'text-ink' : 'text-ink-soft'
-                      )}
-                    >
-                      {tip.heading}
-                    </span>
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className={cn(
-                        'h-4 w-4 text-ink-soft transition-transform duration-200',
-                        isExpanded && 'rotate-180'
-                      )}
-                    >
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  </button>
-
-                  {/* Expanded content */}
-                  {isExpanded && (
-                    <div
-                      id={`tip-content-${idx}`}
-                      className="px-5 pb-4 pl-10 duration-150 animate-in fade-in"
-                    >
-                      <p className="text-sm leading-relaxed text-ink-soft">{tip.body}</p>
-                      {tip.norm && (
-                        <span className="mt-2 inline-flex items-center gap-1 rounded-md border border-oxide/20 bg-oxide/10 px-2 py-0.5 text-xs font-bold tracking-wider text-oxide uppercase">
-                          <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2.5"
-                            className="h-3 w-3"
-                          >
-                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                          </svg>
-                          {tip.norm}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Footer */}
-          <div className="shrink-0 border-t border-rule bg-paper px-5 py-3">
-            {currentKnowledge === DEFAULT_TIP ? (
-              <p className="text-xs font-medium text-ink-soft">Wähle eine Komponente für passende Tipps.</p>
-            ) : (
-              <p className="text-xs font-medium text-ink-soft">Tipps zur ausgewählten Komponente.</p>
-            )}
-            <p className="mt-1 text-xs font-semibold text-signal">
-              230-V-Anlagen müssen von einer Elektrofachkraft geprüft und angeschlossen werden.
-            </p>
-          </div>
+            );
+          })}
         </div>
-      )}
+
+        {/* Footer */}
+        <div className="shrink-0 border-t border-rule bg-paper px-5 py-3">
+          {currentKnowledge === DEFAULT_TIP ? (
+            <p className="text-xs font-medium text-ink-soft">Wähle eine Komponente für passende Tipps.</p>
+          ) : (
+            <p className="text-xs font-medium text-ink-soft">Tipps zur ausgewählten Komponente.</p>
+          )}
+          <p className="mt-1 text-xs font-semibold text-signal">
+            230-V-Anlagen müssen von einer Elektrofachkraft geprüft und angeschlossen werden.
+          </p>
+        </div>
+      </AccessibleDialog>
 
       {/* FAB Toggle Button — bewusst groß & auffällig („Fachwissen") */}
       {!isOpen && (
         <button
+          ref={fabRef}
+          type="button"
           onClick={() => setIsOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          aria-controls={dialogId}
           className={cn(
             // L16 (Layout-Runde 27.10.2026): `bg-ink text-bone` kehrt im
             // Dunkelmodus um — `--ink` ist dort die HELLE Textfarbe und
