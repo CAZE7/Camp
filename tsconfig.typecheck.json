@@ -14,7 +14,6 @@
     "coverage",
     "**/*.test.ts",
     "**/*.test.tsx",
-    "**/*.stories.tsx",
     "**/__tests__/**",
     "vitest.setup.ts"
   ]

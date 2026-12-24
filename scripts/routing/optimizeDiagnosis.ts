@@ -125,17 +125,6 @@ export function spanningGridPlan(n = 100): { nodes: RoutableNode[]; edges: Route
   return { nodes, edges };
 }
 
-const toMeasures = (snapshot: DiagnosticStateSnapshot | null | undefined): DiagnosisMeasure => {
-  if (!snapshot) return { hard: 0, weighted: 0, crossings: 0, bends: 0, length: 0 };
-  return {
-    hard: 0,
-    weighted: 0,
-    crossings: snapshot.routes.reduce((sum, r) => sum + r.crossings, 0),
-    bends: snapshot.routes.reduce((sum, r) => sum + r.bends, 0),
-    length: snapshot.routes.reduce((sum, r) => sum + r.length, 0),
-  };
-};
-
 const measureState = (
   edges: readonly AcceptanceEdge[],
   nodes: readonly AcceptanceNodeRect[]

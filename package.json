@@ -16,7 +16,7 @@
     "ci:verify-deploy-trigger": "tsx scripts/ci/verifyDeployTrigger.ts",
     "ci:verify-legal-notice": "tsx scripts/ci/verifyLegalNotice.ts",
     "ci:verify-privacy-notice": "tsx scripts/ci/verifyPrivacyNotice.ts",
-    "postinstall": "node -e \"try { require('child_process').execSync('git config core.hooksPath scripts/git-hooks') } catch {}\"",
+    "postinstall": "node -e \"if (require('node:fs').existsSync('scripts/git-hooks/install-hooks.mjs')) import('./scripts/git-hooks/install-hooks.mjs')\"",
     "routing:gallery": "tsx scripts/routing/generate-gallery.ts",
     "routing:audit": "tsx scripts/routing/audit.ts",
     "seo:audit": "tsx scripts/seo/auditExport.ts",

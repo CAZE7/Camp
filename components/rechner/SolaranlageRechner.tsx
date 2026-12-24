@@ -162,7 +162,7 @@ export function SolaranlageRechner() {
             type="checkbox"
             checked={winter}
             onChange={(event) => setWinter(event.target.checked)}
-            className="h-5 w-5 border border-rule"
+            className="h-5 w-5 border border-control-border"
           />
           <Label htmlFor="solar-winter" className="min-h-11 cursor-pointer">
             Winterfall auslegen (35 % des Sommerertrags)

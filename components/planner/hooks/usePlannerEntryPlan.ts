@@ -12,6 +12,7 @@ import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
 import {
   isStarterPlan,
+  isUnanchoredStarterTopology,
   planFingerprint,
   primeStarterPlanFingerprint,
   shouldLoadStarterPlan,
@@ -83,20 +84,82 @@ function cancelFitViewSoon() {
   cancelAutoFit();
 }
 
-export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice: () => void } {
+export function usePlannerEntryPlan(): {
+  notice: EntryPlanNotice;
+  dismissNotice: () => void;
+  /**
+   * Läuft der Einstieg noch? `true`, solange die Rangfolge (geteilter Plan →
+   * Vorlage → Beispiel) noch nicht entschieden hat. Der Wert ist rein
+   * informativ: Er steuert nichts, er macht nur abfragbar, wann ein Bild der
+   * Anwendung ihren Einstiegszustand zeigt und wann den fertigen Plan.
+   */
+  entryPending: boolean;
+} {
   const [notice, setNotice] = useState<EntryPlanNotice>(null);
-  const handled = useRef(false);
+  /**
+   * Lebenslauf-Sperre über drei Zustände — NICHT „schon gestartet“.
+   *
+   * `handled` war ein einfaches `true` beim Betreten des Effekts. Das bricht
+   * unter React Strict Mode, und der ist in Next.js im App Router
+   * **standardmäßig an** (`reactStrictMode` fehlt in `next.config.mjs`, also
+   * `__NEXT_STRICT_MODE_APP = true`; `node_modules/next/dist/build/define-env.js`).
+   * Der Replay läuft so:
+   *
+   *   1. Effekt 1 setzt `handled = true` und wartet auf
+   *      `primeStarterPlanFingerprint()`.
+   *   2. Strict Mode räumt auf: `alive = false`.
+   *   3. Effekt 2 startet und steigt sofort aus — `handled` ist `true`.
+   *   4. Effekt 1 kehrt aus dem `await` zurück, sieht `!alive` und beendet
+   *      sich, OHNE `concludeEntry()` zu erreichen.
+   *
+   * Ergebnis: niemand entscheidet den Einstieg, `entryPending` bleibt für
+   * immer `true` und `data-plan-settled` nie `true`. Reproduziert in
+   * `usePlannerEntryPlan.test.tsx` (beide Fälle blieben auf `true` hängen).
+   *
+   * Deshalb heißt die Sperre jetzt „verbindlich entschieden“ (`'committed'`)
+   * und nicht mehr „angefangen“. Ein abgebrochener Lauf gibt sie frei, ein
+   * erfolgreicher behält sie — ein zweiter Effect-Setup entscheidet dann
+   * nicht noch einmal (kein doppelter Import, keine doppelte Vorlage).
+   *
+   * `'declining'` deckt das Zeitfenster ab, in dem der Lauf nur noch auf die
+   * In-App-Rückfrage wartet. Ohne diesen Zwischenzustand sähe ein Replay eine
+   * freie Sperre und würde die Frage ein zweites Mal stellen.
+   */
+  const entryLifecycle = useRef<'idle' | 'running' | 'declining' | 'committed'>('idle');
+  // Ein Lauf, der seinen Abschluss nicht mehr melden darf (`alive === false`),
+  // muss die Sperre wieder freigeben — sonst blockiert er den nächsten.
+  const releaseEntry = useCallback(() => {
+    if (entryLifecycle.current !== 'committed') entryLifecycle.current = 'idle';
+  }, []);
+  // Startet als `true`: Auch der allererste Render liegt VOR der Entscheidung.
+  // Ein Plan, der beim Öffnen schon im Speicher lag, wird zwar nicht neu
+  // geladen — aber die Frage „ist das mein Plan?“ beantwortet erst der Effekt.
+  //
+  // Einzige Ausnahme: ein Store ohne die beiden Einstiegs-Aktionen. Dann gibt
+  // es nichts zu entscheiden, und der Einstieg ist von Anfang an durch — sonst
+  // bliebe der Anker für immer „offen“. Das steht im Initialisierer und nicht
+  // im Effekt: Ein synchrones `setState` im Effektkörper löste eine zweite
+  // Renderrunde aus (`react-hooks/set-state-in-effect`).
+  const [entryPending, setEntryPending] = useState(() => {
+    const state = usePlannerStore.getState();
+    return typeof state.applyTemplate === 'function' && typeof state.importProject === 'function';
+  });
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
 
   useEffect(() => {
-    if (handled.current) return;
-    handled.current = true;
+    // „Verbinde mich“ statt „ich will“: Nur ein noch offener Einstieg startet.
+    // Der Replay nach einem Abbruch sieht `'idle'` (siehe `releaseEntry`) und
+    // läuft erneut; ein abgeschlossener sieht `'committed'` und schweigt.
+    if (entryLifecycle.current !== 'idle') return;
+    entryLifecycle.current = 'running';
     let alive = true;
     const scheduleFit = () => {
       if (alive) fitViewSoon();
     };
 
     const initialState = usePlannerStore.getState();
+    // Ohne die beiden Aktionen gibt es keinen Einstieg zu entscheiden — der
+    // Initialisierer oben hat den Zustand dann schon geschlossen.
     if (typeof initialState.applyTemplate !== 'function' || typeof initialState.importProject !== 'function')
       return;
 
@@ -157,6 +220,12 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
      */
     const confirmReplace = async (was: string): Promise<boolean> => {
       if (!hasOwnPlan()) return true;
+      const current = usePlannerStore.getState();
+      if (current.waterNodes.length === 0 && isUnanchoredStarterTopology(current.nodes, current.edges)) {
+        await primeStarterPlanFingerprint();
+        if (!alive) return false;
+        if (!hasOwnPlan()) return true;
+      }
       return requestConfirm(
         `${was} ersetzt den aktuellen Plan auf der Zeichenfläche. Du kannst das anschließend rückgängig machen. Fortfahren?`
       );
@@ -199,6 +268,9 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
     const loadSharedPlan = async (): Promise<boolean> => {
       if (!window.location.hash.includes('plan=')) return false;
       const result = await decodeSharePlan(window.location.hash);
+      // Abgelöster Lauf (Strict-Mode-Replay): keine Meldung, keine Rückfrage
+      // und kein Aufräumen der Adresse — das entscheidet der aktuelle Lauf.
+      if (!alive) return true;
       if (!result.ok) {
         setNotice({
           type: 'error',
@@ -214,11 +286,17 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
           result.plan.waterNodes,
           result.plan.waterEdges
         ) &&
-        !(await confirmReplace('Der geteilte Plan'))
+        !(await awaitConfirm('Der geteilte Plan'))
       ) {
+        // Verlassen, während die Rückfrage offen war: Adresse stehen lassen.
+        if (!alive) return true;
         clearEntryFromUrl();
         return true;
       }
+      // Nach einem `await`: Ist dieser Lauf noch der aktuelle? Wenn nicht,
+      // darf er den Plan nicht mehr anfassen — sonst importiert der
+      // abgebrochene Durchlauf einen zweiten Plan über den neuen.
+      if (!alive) return true;
       const applied = usePlannerStore.getState().importProject({
         viewMode: result.plan.viewMode,
         season: result.plan.season,
@@ -261,32 +339,40 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
      * hier einmal festgehalten und unten nur noch gelesen.
      */
     const persistedAtEntry = hasPersistedPlan();
-    let userMutatedDuringPrime = false;
-    const unsubscribePlanMutation =
-      typeof usePlannerStore.subscribe === 'function'
-        ? usePlannerStore.subscribe((state, previousState) => {
-            if (
-              state.nodes !== previousState.nodes ||
-              state.edges !== previousState.edges ||
-              state.waterNodes !== previousState.waterNodes ||
-              state.waterEdges !== previousState.waterEdges ||
-              state.historyPast !== previousState.historyPast
-            ) {
-              userMutatedDuringPrime = true;
-            }
-          })
-        : () => undefined;
+
+    /**
+     * Einstieg entschieden — ab hier zeigt die Fläche ihren endgültigen Plan.
+     *
+     * Wird nur auf den Pfaden aufgerufen, die den Lauf wirklich zu Ende
+     * bringen (dort ist `alive` immer `true`; die Prüfung bleibt als Wächter
+     * gegen einen künftigen Aufruf nach dem Cleanup). Erst hier wird die
+     * Sperre verbindlich: Ein abgebrochener Lauf darf sie nicht behalten.
+     */
+    const concludeEntry = () => {
+      if (!alive) return;
+      entryLifecycle.current = 'committed';
+      setEntryPending(false);
+    };
+
+    /** Wartet die In-App-Rückfrage ab und gibt die Sperre bei Abbruch frei. */
+    const awaitConfirm = async (was: string): Promise<boolean> => {
+      entryLifecycle.current = 'declining';
+      const accepted = await confirmReplace(was);
+      if (alive) entryLifecycle.current = 'running';
+      return accepted;
+    };
 
     void (async () => {
-      // Der Starter-Fingerprint braucht den strukturierten Graphen (AutoWire +
-      // ELK). Er wird hier EINMAL im Hintergrund gebaut, damit die Prüfung
-      // „ist das noch der unveränderte Starter?“ nicht auf den Rohstand
-      // zurückfällt und einen frisch geladenen Starter als eigenen Plan
-      // behandelt (Rückfrage ohne Anlass).
-      await primeStarterPlanFingerprint();
-      unsubscribePlanMutation();
+      // Einmal abgeben, bevor etwas entschieden wird: Der Strict-Mode-Replay
+      // läuft synchron nach diesem Effekt. Ohne die Pause stellte schon der
+      // verworfene erste Lauf die Rückfrage — und der zweite sie noch einmal.
+      await Promise.resolve();
       if (!alive) return;
-      if (await loadSharedPlan()) return;
+      if (window.location.hash.includes('plan=') && (await loadSharedPlan())) {
+        concludeEntry();
+        return;
+      }
+      if (!alive) return;
 
       const rawTemplateParam = new URLSearchParams(window.location.search).get('template');
       const templateId = templateIdFromSearch(window.location.search);
@@ -295,13 +381,16 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
         const targetLabel = PLANNER_TEMPLATES.find((entry) => entry.id === templateId)?.label;
         const alreadyLoaded =
           targetTemplate !== undefined && isSameAsCurrentPlan(targetTemplate.nodes, targetTemplate.edges);
-        if (alreadyLoaded || (await confirmReplace('Die Vorlage'))) {
+        const accepted = alreadyLoaded || (await awaitConfirm('Die Vorlage'));
+        if (!alive) return;
+        if (accepted) {
           applyTemplateOrNotify(templateId);
           setHasOnboarded(true);
           scheduleFit();
           setNotice(vorlagenMeldung(targetLabel, templateId));
         }
         clearEntryFromUrl();
+        concludeEntry();
         return;
       }
 
@@ -309,7 +398,6 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
         clearEntryFromUrl();
         const current = usePlannerStore.getState();
         if (
-          !userMutatedDuringPrime &&
           shouldLoadStarterPlan({
             hasPersistedPlan: persistedAtEntry,
             nodeCount: current.nodes.length,
@@ -329,12 +417,12 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
             message: `Vorlage „${rawTemplateParam.trim()}“ wurde nicht gefunden. Dein aktueller Plan bleibt unverändert.`,
           });
         }
+        concludeEntry();
         return;
       }
 
       const current = usePlannerStore.getState();
       if (
-        !userMutatedDuringPrime &&
         shouldLoadStarterPlan({
           hasPersistedPlan: persistedAtEntry,
           nodeCount: current.nodes.length,
@@ -350,15 +438,21 @@ export function usePlannerEntryPlan(): { notice: EntryPlanNotice; dismissNotice:
             'Beispiel geladen: klassisches Kastenwagen-Setup (100 Ah LiFePO4, 200 W Solar, 30 A Ladebooster) — bereits automatisch verbunden und angeordnet. Werte anklicken und anpassen oder über „Vorlage laden“ neu starten.',
         });
       }
+      // Auch der Fall „nichts zu laden" (eigener Plan im Speicher, leere
+      // Adresszeile) endet hier — dann steht der Plan bereits auf der Fläche.
+      concludeEntry();
     })();
     return () => {
       alive = false;
-      unsubscribePlanMutation();
+      // Der Lauf ist abgebrochen (Strict-Mode-Replay oder Unmount): Sperre
+      // freigeben, damit ein nachfolgendes Effect-Setup den Einstieg erneut
+      // entscheiden kann. `releaseEntry` schützt `'committed'`.
+      releaseEntry();
       cancelFitViewSoon();
     };
-  }, [setHasOnboarded]);
+  }, [setHasOnboarded, releaseEntry]);
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
-  return { notice, dismissNotice };
+  return { notice, dismissNotice, entryPending };
 }

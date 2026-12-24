@@ -137,9 +137,6 @@ export async function applyAdvancedLayout<E extends Edge = V2CableEdge>(
   edges: readonly E[],
   direction: 'LR' | 'TB' = 'LR'
 ): Promise<{ nodes: V2Node[]; edges: E[]; engine: LayoutEngineName }> {
-  const { ElkLayoutEngine } = await import('./layout-engine/elk');
-  const { DagreLayoutEngine } = await import('./layout-engine/dagre');
-
   const kindById = new Map(
     nodes.map((node) => [node.id, typeof node.type === 'string' ? node.type : undefined])
   );
@@ -178,8 +175,10 @@ export async function applyAdvancedLayout<E extends Edge = V2CableEdge>(
 
   let layoutResult: LayoutResult;
   try {
+    const { ElkLayoutEngine } = await import('./layout-engine/elk');
     layoutResult = await new ElkLayoutEngine().layout(request);
   } catch {
+    const { DagreLayoutEngine } = await import('./layout-engine/dagre');
     layoutResult = await new DagreLayoutEngine().layout(request);
   }
 

@@ -1,7 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { load } from 'js-yaml';
 import { LEGAL_PLACEHOLDER, type SiteLegal } from '../../lib/siteLegal';
 import {
   checkLegalNotice,
@@ -21,8 +18,6 @@ import {
  * kein Workflow aufruft, wäre genau die Fehlerklasse, die er melden soll
  * (Präzedenz: AUDIT T7).
  */
-
-const REPO_ROOT = process.cwd();
 
 const filled: SiteLegal = {
   providerName: '12V-Planer Ausbau GmbH',
