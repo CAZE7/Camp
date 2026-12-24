@@ -1,7 +1,53 @@
-import { dedupePlannerErrors } from '../../lib/planner/plannerError';
+import { dedupePlannerErrors, type PlannerError } from '../../lib/planner/plannerError';
 import type { PlannerSlice, PlannerState } from './types';
 import type { PlannerOverlay, PlannerOverlayId } from '../../components/planner/ui/overlayRoute';
 import { DOMAINS } from '../../lib/domain/plannerDomains';
+
+function sameStringArray(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameErrorDetails(a: PlannerError['details'], b: PlannerError['details']): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, key) || a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
+function samePlannerErrorList(a: readonly PlannerError[], b: readonly PlannerError[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i];
+    const right = b[i];
+    if (left === right) continue;
+    if (!left || !right) return false;
+    if (
+      left.code !== right.code ||
+      left.severity !== right.severity ||
+      left.category !== right.category ||
+      left.message !== right.message ||
+      left.explanation !== right.explanation ||
+      left.suggestedFix !== right.suggestedFix ||
+      !sameStringArray(left.nodeIds, right.nodeIds) ||
+      !sameStringArray(left.edgeIds, right.edgeIds) ||
+      !sameErrorDetails(left.details, right.details)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /**
  * UI-Slice: alles, was die Anordnung/Oberfläche des Planers beschreibt —
@@ -86,7 +132,11 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   addPlannerError: (error) =>
     set((state) => ({ plannerErrors: dedupePlannerErrors([...state.plannerErrors, error]) })),
   clearPlannerErrors: () => set({ plannerErrors: [] }),
-  setPlannerErrors: (errors) => set({ plannerErrors: dedupePlannerErrors(errors) }),
+  setPlannerErrors: (errors) =>
+    set((state) => {
+      const next = dedupePlannerErrors(errors);
+      return samePlannerErrorList(state.plannerErrors, next) ? state : { plannerErrors: next };
+    }),
   // Separate Quelle: Dashboard ersetzt `plannerErrors` mit der jeweils
   // aktuellen Validierungsliste; blockierte Lock-Mutationen müssen bis zum
   // expliziten Entsperren trotzdem als Warnung sichtbar bleiben.
