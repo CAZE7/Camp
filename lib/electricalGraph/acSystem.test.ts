@@ -42,10 +42,12 @@ describe('V2-AC — mehrere Quellen, Kreise und Verbraucher', () => {
     });
 
     it('AC-Ladegerät verbraucht nur an seinem AC-Eingang', () => {
+      expect(AC_BATTERY_CHARGER_AC_TARGET_HANDLES).toContain('ac_in');
       for (const handle of AC_BATTERY_CHARGER_AC_TARGET_HANDLES) {
         expect(acEndpointRole('acBatteryCharger', handle, 'target')).toBe('consume');
       }
       expect(acEndpointRole('acBatteryCharger', 'plus', 'source')).toBe('pass');
+      expect(acEndpointRole('acBatteryCharger', 'minus', 'source')).toBe('pass');
     });
 
     it('alles andere leitet nur durch', () => {

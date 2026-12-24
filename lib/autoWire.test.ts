@@ -1682,6 +1682,7 @@ describe('M6-8 — AUDIT-Testgruppen', () => {
     expect(supply.data?.fuseSize ?? 0).toBeGreaterThanOrEqual(40);
     const feed = res.edges.find((ed) => ed.source === 'sp' && ed.target === 'ac')!;
     expect(feed.data?.edgeDomain).toBe('AC_230V');
+    expect(feed.targetHandle).toBe('ac_in');
   });
 
   // Gruppe 4 (Issue 5) ── Heal-Zweige Batterie-Plus ─────────────────────────

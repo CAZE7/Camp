@@ -9,9 +9,9 @@
 export const NODE_TYPE_DESIGNATOR_BASE: Readonly<Record<string, string>> = {
   battery: 'G1',
   charger: 'G2',
-  mpptController: 'G2',
-  dcdcCharger: 'G2',
-  acBatteryCharger: 'G2',
+  mpptController: 'G4',
+  dcdcCharger: 'G5',
+  acBatteryCharger: 'G6',
   solar: 'G3',
   consumer: 'E1',
   consumer230v: 'E2',
