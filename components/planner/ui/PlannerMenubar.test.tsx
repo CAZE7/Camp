@@ -1,0 +1,60 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { PlannerMenus } from '../hooks/usePlannerActions';
+import { PlannerMenubar } from './PlannerMenubar';
+
+const DummyIcon = ({ className }: { className?: string }) => <span className={className} />;
+
+const menus: PlannerMenus = {
+  datei: [{ items: [{ label: 'Neu', icon: DummyIcon, run: vi.fn() }] }],
+  bearbeiten: [{ items: [{ label: 'Rückgängig', icon: DummyIcon, run: vi.fn() }] }],
+  ansicht: [
+    {
+      label: 'Darstellung',
+      items: [
+        { label: 'Fokusmodus', icon: DummyIcon, run: vi.fn(), checked: true },
+        { label: 'Bauteilkatalog', icon: DummyIcon, run: vi.fn(), checked: false },
+        { label: 'Ganzen Plan einpassen', icon: DummyIcon, run: vi.fn() },
+      ],
+    },
+  ],
+  werkzeuge: [{ items: [{ label: 'Prüfen', icon: DummyIcon, run: vi.fn() }] }],
+  planung: [{ items: [{ label: 'Sommer', icon: DummyIcon, run: vi.fn(), checked: true }] }],
+  hilfe: [{ items: [{ label: 'Tastaturkürzel', icon: DummyIcon, run: vi.fn() }] }],
+};
+
+describe('PlannerMenubar', () => {
+  it('exposes menuitemcheckbox with aria-checked, marks group headings as presentation, and navigates all items with arrow keys', () => {
+    const onOpenMenu = vi.fn();
+    render(
+      <PlannerMenubar
+        menus={menus}
+        projectName="Testplan"
+        openMenu="ansicht"
+        onOpenMenu={onOpenMenu}
+        status={<span>Gespeichert</span>}
+      />
+    );
+
+    const dropdown = screen.getByRole('menu', { name: 'Menü' });
+    expect(within(dropdown).getByText('Darstellung')).toHaveAttribute('role', 'presentation');
+
+    const focusMode = within(dropdown).getByRole('menuitemcheckbox', { name: 'Fokusmodus' });
+    const catalog = within(dropdown).getByRole('menuitemcheckbox', { name: 'Bauteilkatalog' });
+    const fitAll = within(dropdown).getByRole('menuitem', { name: 'Ganzen Plan einpassen' });
+
+    expect(focusMode).toHaveAttribute('aria-checked', 'true');
+    expect(catalog).toHaveAttribute('aria-checked', 'false');
+    expect(focusMode).toHaveFocus();
+
+    fireEvent.keyDown(dropdown, { key: 'ArrowDown' });
+    expect(catalog).toHaveFocus();
+
+    fireEvent.keyDown(dropdown, { key: 'ArrowDown' });
+    expect(fitAll).toHaveFocus();
+
+    fireEvent.keyDown(dropdown, { key: 'Escape' });
+    expect(onOpenMenu).toHaveBeenCalledWith(null);
+    expect(screen.getByTestId('menubar-ansicht')).toHaveFocus();
+  });
+});
