@@ -1,7 +1,6 @@
 'use client';
 
 import './globals.css';
-import React from 'react';
 
 export default function GlobalError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
