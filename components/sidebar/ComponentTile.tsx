@@ -6,7 +6,7 @@ import type { Comp } from './catalog';
 interface ComponentTileProps {
   comp: Comp;
   onMobileAdd?: () => void;
-  accent: 'default' | 'device';
+  accent: 'default' | 'device' | 'preset';
   /** Echte Einzelauswahl der umgebenden `listbox`, nicht nur CSS-Zustand. */
   selected?: boolean;
   onSelect?: () => void;
@@ -35,7 +35,9 @@ export function ComponentTile({
   onNavigate,
 }: ComponentTileProps) {
   const Icon = comp.icon;
-  const meta = comp.watts !== undefined ? `${comp.watts} W · ${comp.description}` : comp.description;
+  const meta =
+    comp.specsSummary ??
+    (comp.watts !== undefined ? `${comp.watts} W · ${comp.description}` : comp.description);
   const desktopDragStarted = useRef(false);
   // Nachtest/B-05: Druckpunkt merken, um einen Desktop-Klick (praktisch
   // keine Bewegung) von einem echten Ziehen zu unterscheiden. Vorher
@@ -55,6 +57,7 @@ export function ComponentTile({
       data-testid="sidebar-item"
       data-component-type={comp.type}
       data-component-label={comp.label}
+      data-preset-id={comp.presetId}
       data-accent={accent}
       role="option"
       aria-selected={selected}

@@ -315,7 +315,13 @@ export interface PlannerState {
     event: Event,
     screenToFlowPosition: (client: { x: number; y: number }) => { x: number; y: number }
   ) => void;
-  addNode: (type: string, label: string, position: { x: number; y: number }, watts?: number) => void;
+  addNode: (
+    type: string,
+    label: string,
+    position: { x: number; y: number },
+    watts?: number,
+    initialData?: NodeDataPatch
+  ) => void;
   /** Lädt eine offizielle Vorlage über den Auto-Wire-Pfad; `false`, wenn sie nicht ersetzt werden durfte. */
   applyTemplate: (templateId: string) => boolean;
   /**
