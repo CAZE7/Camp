@@ -101,6 +101,7 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   conduit: ['in', 'out'],
   inverter: ['ac_in', 'plus', 'minus'],
   shorePower: ['plus'],
+  transferSwitch: ['ac_shore_in', 'ac_inv_in', 'ac_out'],
   consumer230v: ['plus'],
   ground: ['minus'],
   freshWaterTank: ['in', 'out'],
@@ -240,6 +241,7 @@ export function componentBehavior(node: Node): ComponentBehavior {
       return { kind: 'REFERENCE', reference: 'chassis' };
     case 'busbar':
     case 'mainSwitch':
+    case 'transferSwitch':
     case 'conduit':
       // Leerrohr, Hauptschalter und Sammelschiene FÜHREN weiter, sie unterbrechen
       // im geschlossenen Zustand nicht: PASSIVE heißt „verbindet, ohne selbst Quelle/Last zu sein“.
@@ -324,9 +326,10 @@ export function polarityOfHandle(nodeType: string, handleId: string | null, role
   if (handleId === 'in' || handleId === 'out') return 'none';
   if (handleId === 'PE' || handleId === 'pe' || handleId === 'earth') return 'protective-earth';
   if (NEUTRAL_LIKE.has(handleId)) return 'neutral';
-  if (handleId === 'ac_in') return 'line';
+  if (handleId === 'ac_in' || handleId === 'ac_shore_in' || handleId === 'ac_inv_in') return 'line';
   if (PLUS_LIKE.has(handleId)) {
-    const isAcSide = nodeType === 'shorePower' || nodeType === 'consumer230v';
+    const isAcSide =
+      nodeType === 'shorePower' || nodeType === 'consumer230v' || nodeType === 'transferSwitch';
     const isInverterOutput = nodeType === 'inverter' && role === 'source' && handleId !== 'minus';
     return isAcSide || isInverterOutput ? 'line' : 'positive';
   }

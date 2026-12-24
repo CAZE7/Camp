@@ -121,7 +121,11 @@ function AcSourceSelector({
   helpText?: string;
 }) {
   const acSources = React.useMemo(
-    () => (nodes ?? []).filter((n) => (n.type === 'shorePower' || n.type === 'inverter') && n.id !== nodeId),
+    () =>
+      (nodes ?? []).filter(
+        (n) =>
+          (n.type === 'shorePower' || n.type === 'inverter' || n.type === 'transferSwitch') && n.id !== nodeId
+      ),
     [nodes, nodeId]
   );
   const currentValue = typeof value === 'string' ? value.trim() : '';
@@ -143,7 +147,12 @@ function AcSourceSelector({
       >
         <option value="">— Automatisch (Topologie) —</option>
         {acSources.map((source) => {
-          const kindLabel = source.type === 'shorePower' ? 'Landstrom' : 'Wechselrichter';
+          const kindLabel =
+            source.type === 'shorePower'
+              ? 'Landstrom'
+              : source.type === 'transferSwitch'
+                ? 'Netzvorrangschaltung'
+                : 'Wechselrichter';
           const sourceLabel =
             typeof source.data?.label === 'string' && source.data.label.trim() !== ''
               ? source.data.label.trim()
@@ -1228,6 +1237,89 @@ export function InverterInspector({
           </div>
         </div>
       </InspectorSection>
+      <InspectorSection title="Kombi: Ladegerät & Netzvorrang">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label
+              className="flex items-center gap-2 text-sm text-foreground"
+              htmlFor={`${node.id}-hasTransferSwitch`}
+            >
+              <input
+                id={`${node.id}-hasTransferSwitch`}
+                type="checkbox"
+                checked={node.data?.hasTransferSwitch === true}
+                onChange={(e) => onUpdateNodeData?.(node.id, { hasTransferSwitch: e.target.checked })}
+                className="rounded border-control-border text-primary focus:ring-ring"
+              />
+              Integrierte Netzvorrangschaltung (ATS)
+            </label>
+            <p className="insp-field__help">
+              Schaltet 230-V-Verbraucher am Ausgang automatisch zwischen Landstrom-Eingang und Wechselrichter
+              um.
+            </p>
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-chargerAmps`}>
+              Integrierter Ladestrom (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-chargerAmps`}
+              min="0"
+              max="1000"
+              allowEmpty
+              value={node.data?.chargerAmps ?? ''}
+              placeholder="optional (z. B. 70)"
+              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerAmps: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerAmps: undefined })}
+              className="insp-field__input"
+            />
+            <p className="insp-field__help">
+              Zählt in der Ladezeit-Berechnung und bei der DC-Kabeldimensionierung mit.
+            </p>
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-transferSwitchAmps`}>
+              Transferschalter-Nennstrom (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-transferSwitchAmps`}
+              min="0"
+              max="1000"
+              allowEmpty
+              value={node.data?.transferSwitchAmps ?? ''}
+              placeholder="optional (z. B. 16 oder 32)"
+              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { transferSwitchAmps: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { transferSwitchAmps: undefined })}
+              className="insp-field__input"
+            />
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-acInputLimitAmps`}>
+              AC-Eingangslimit (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-acInputLimitAmps`}
+              min="0"
+              max="1000"
+              allowEmpty
+              value={node.data?.acInputLimitAmps ?? ''}
+              placeholder="optional (z. B. 16)"
+              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { acInputLimitAmps: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { acInputLimitAmps: undefined })}
+              className="insp-field__input"
+            />
+            <p className="insp-field__help">
+              Maximaler Landstrom-Eingangsstrom (z. B. PowerControl-Limit für Campingplatz-Absicherung).
+            </p>
+          </div>
+        </div>
+      </InspectorSection>
       <InspectorSection title="Berechnung">
         <div className="flex flex-col gap-3">
           <div className="mt-4 flex flex-col">
@@ -1314,6 +1406,61 @@ export function InverterInspector({
         </div>
       </InspectorSection>
     </>
+  );
+}
+
+export function TransferSwitchInspector({
+  node,
+  onUpdateNodeData,
+}: {
+  node: InspectorNode<'transferSwitch'>;
+  onUpdateNodeData?: InspectorUpdate;
+}) {
+  return (
+    <InspectorSection title="Elektrisch" defaultOpen>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col">
+          <label className="insp-field__label" htmlFor={`${node.id}-transferSwitchAmps`}>
+            Nennstrom / Belastbarkeit (A)
+          </label>
+          <ValidatingInput
+            isFloat
+            id={`${node.id}-transferSwitchAmps`}
+            min="0"
+            max="1000"
+            allowEmpty
+            value={node.data?.transferSwitchAmps ?? ''}
+            placeholder="z. B. 16 oder 32"
+            rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { transferSwitchAmps: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { transferSwitchAmps: undefined })}
+            className="insp-field__input"
+          />
+          <p className="insp-field__help">
+            Maximaler Schalt- und Dauerstrom der Netzvorrangschaltung (typisch 16 A oder 32 A).
+          </p>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            className="flex items-center gap-2 text-sm text-foreground"
+            htmlFor={`${node.id}-interlocked`}
+          >
+            <input
+              id={`${node.id}-interlocked`}
+              type="checkbox"
+              checked={node.data?.interlocked !== false}
+              onChange={(e) => onUpdateNodeData?.(node.id, { interlocked: e.target.checked })}
+              className="rounded border-control-border text-primary focus:ring-ring"
+            />
+            Gegeneinander verriegelte Umschaltung (Interlock)
+          </label>
+          <p className="insp-field__help">
+            Verhindert die gleichzeitige Paralleleinspeisung von Landstrom und Wechselrichter. Ohne
+            Verriegelung meldet der Planer einen Quellenkonflikt.
+          </p>
+        </div>
+      </div>
+    </InspectorSection>
   );
 }
 

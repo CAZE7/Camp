@@ -47,8 +47,8 @@ const CORE_DISTRIBUTION_TYPES = new Set([
   'accumulator',
 ]);
 
-/** Rang 3 — Wechselrichter (eigene Stufe vor den 230-V-Lasten). */
-const INVERTER_TYPES = new Set(['inverter']);
+/** Rang 3 — Wechselrichter & Netzvorrangschaltung (eigene Stufe vor den 230-V-Lasten). */
+const INVERTER_TYPES = new Set(['inverter', 'transferSwitch']);
 
 /** Rang 4 — Verbraucher und Masse. */
 const CONSUMER_TYPES = new Set(['consumer', 'consumer230v', 'sink', 'shower', 'grayWaterTank', 'ground']);

@@ -104,6 +104,11 @@ const PORTS_BY_KIND: Readonly<Record<string, readonly LayoutPortSpec[]>> = {
     spec('source', 'plus', 'EAST', 0),
   ],
   shorePower: [spec('source', 'plus', 'EAST', 0)],
+  transferSwitch: [
+    spec('target', 'ac_shore_in', 'WEST', 0),
+    spec('target', 'ac_inv_in', 'WEST', 1),
+    spec('source', 'ac_out', 'EAST', 0),
+  ],
   consumer230v: [spec('target', 'plus', 'WEST', 0)],
   ground: [spec('target', 'minus', 'WEST', 0), spec('source', 'minus', 'EAST', 0)],
   mainSwitch: [spec('target', 'plus', 'WEST', 0), spec('source', 'plus', 'EAST', 0)],

@@ -22,6 +22,7 @@ import {
   RoofWindowInspector,
   ShorePowerInspector,
   SolarInspector,
+  TransferSwitchInspector,
   ComponentInfoInspector,
 } from './inspector/NodeInspectors';
 import { WaterPipeInspector } from './inspector/WaterPipeInspector';
@@ -197,6 +198,10 @@ function TypeSpecificInspector({
       return <MainSwitchInspector node={typedAs(node, 'mainSwitch')} onUpdateNodeData={onUpdateNodeData} />;
     case 'shorePower':
       return <ShorePowerInspector node={typedAs(node, 'shorePower')} onUpdateNodeData={onUpdateNodeData} />;
+    case 'transferSwitch':
+      return (
+        <TransferSwitchInspector node={typedAs(node, 'transferSwitch')} onUpdateNodeData={onUpdateNodeData} />
+      );
     case 'inverter':
       return (
         <InverterInspector

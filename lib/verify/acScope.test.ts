@@ -119,4 +119,72 @@ describe('NET-003 — Verhalten im Prüfbericht', () => {
     expect(report.events).toEqual([]);
     expect(report.skippedRules).toContain('NET-003-ac-model-scope');
   });
+
+  it('Plan mit Kombi-Wechselrichter (hasTransferSwitch) stuft changeover & backfeed als assumption-based ein', () => {
+    const base = shorePlan();
+    const withCombi: FixturePlan = {
+      ...base,
+      nodes: [
+        ...base.nodes,
+        {
+          id: 'mp1',
+          type: 'inverter',
+          position: { x: 200, y: 0 },
+          data: {
+            label: 'MultiPlus',
+            continuousPower: 1300,
+            hasTransferSwitch: true,
+            transferSwitchAmps: 16,
+          },
+        },
+      ],
+    };
+    const check = checkAcModelScope(contextOf(withCombi));
+    const items = check.events.flatMap((event) => event.details?.acScopeItems ?? []);
+    expect(items.find((i) => i.id === 'changeover')?.assessment).toBe('assumption-based');
+    expect(items.find((i) => i.id === 'backfeed')?.assessment).toBe('assumption-based');
+    expect(items.find((i) => i.id === 'two-pole-disconnect')?.assessment).toBe('unverifiable');
+    for (const event of check.events) {
+      expect(event.message).toContain(QUALIFIED_PERSONNEL_NOTICE);
+    }
+  });
+
+  it('Plan mit verriegelter transferSwitch-Node stuft changeover & backfeed als assumption-based ein, ohne Verriegelung unverifiable', () => {
+    const base = shorePlan();
+    const withAts: FixturePlan = {
+      ...base,
+      nodes: [
+        ...base.nodes,
+        {
+          id: 'ats1',
+          type: 'transferSwitch',
+          position: { x: 200, y: 0 },
+          data: { label: 'ATS', transferSwitchAmps: 16, interlocked: true },
+        },
+      ],
+    };
+    const checkAts = checkAcModelScope(contextOf(withAts));
+    const atsItems = checkAts.events.flatMap((event) => event.details?.acScopeItems ?? []);
+    expect(atsItems.find((i) => i.id === 'changeover')?.assessment).toBe('assumption-based');
+    expect(atsItems.find((i) => i.id === 'backfeed')?.assessment).toBe('assumption-based');
+
+    const withUninterlockedAts: FixturePlan = {
+      ...base,
+      nodes: [
+        ...base.nodes,
+        {
+          id: 'ats2',
+          type: 'transferSwitch',
+          position: { x: 200, y: 0 },
+          data: { label: 'ATS', transferSwitchAmps: 16, interlocked: false },
+        },
+      ],
+    };
+    const checkUninterlocked = checkAcModelScope(contextOf(withUninterlockedAts));
+    const uninterlockedItems = checkUninterlocked.events.flatMap(
+      (event) => event.details?.acScopeItems ?? []
+    );
+    expect(uninterlockedItems.find((i) => i.id === 'changeover')?.assessment).toBe('unverifiable');
+    expect(uninterlockedItems.find((i) => i.id === 'backfeed')?.assessment).toBe('unverifiable');
+  });
 });

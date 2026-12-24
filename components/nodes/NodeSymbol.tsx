@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ArrowLeftRight,
   Battery,
   Cable,
   Earth,
@@ -26,6 +27,7 @@ type NodeSymbolKind =
   | 'ground'
   | 'inverter'
   | 'shore'
+  | 'transferSwitch'
   | 'shunt'
   | 'solar'
   | 'busbar'
@@ -195,6 +197,7 @@ const SYMBOLS: Record<
   ground: { icon: Earth, dinIcon: DinGroundIcon, code: 'PE', dinCode: 'PE', tone: 'node-symbol--ground' },
   inverter: { icon: Zap, dinIcon: DinInverterIcon, code: 'INV', dinCode: 'U1', tone: 'node-symbol--ac' },
   shore: { icon: PlugZap, code: 'AC IN', dinCode: 'X1', tone: 'node-symbol--ac' },
+  transferSwitch: { icon: ArrowLeftRight, code: 'ATS', dinCode: 'K1', tone: 'node-symbol--ac' },
   shunt: { icon: Gauge, code: 'SHUNT', dinCode: 'R1', tone: 'node-symbol--measure' },
   solar: { icon: Sun, dinIcon: DinSolarIcon, code: 'PV', dinCode: 'G3', tone: 'node-symbol--solar' },
   busbar: { icon: Network, code: 'BUS', dinCode: 'W1', tone: 'node-symbol--measure' },

@@ -50,6 +50,7 @@ export const ELECTRIC_NODE_TYPES: readonly string[] = [
   'charger',
   'inverter',
   'shorePower',
+  'transferSwitch',
   'consumer',
   'consumer230v',
   'fuse',
