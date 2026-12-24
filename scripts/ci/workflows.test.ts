@@ -30,6 +30,7 @@ type Job = {
   uses?: string;
   needs?: string | string[];
   permissions?: Record<string, string> | string;
+  outputs?: Record<string, string>;
   steps?: Step[];
   'runs-on'?: string;
   environment?: unknown;
@@ -329,9 +330,9 @@ describe('GitHub-Actions-Workflows', () => {
       if (writeScopes.length === 0) continue;
       expect(['build', 'deploy'], `Job ${jobId} hat unerwartete Schreibrechte`).toContain(jobId);
       if (jobId === 'build') {
-        // build-Job braucht nur pages:write für upload-pages-artifact.
-        // id-token:write ist bewusst NICHT gesetzt (Least-Privilege).
-        expect(writeScopes.sort()).toEqual(['pages']);
+        // build-Job braucht pages:write (upload-pages-artifact) sowie
+        // id-token:write + attestations:write für actions/attest-build-provenance.
+        expect(writeScopes.sort()).toEqual(['attestations', 'id-token', 'pages']);
       } else {
         expect(writeScopes.sort()).toEqual(['id-token', 'pages']);
       }
@@ -350,17 +351,86 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
-  it('id-token:write ist ausschließlich auf dem deploy-Job (nicht build)', () => {
+  it('id-token:write ist ausschließlich auf build/deploy und attestations:write nur auf build', () => {
     const workflow = readWorkflow('deploy.yml');
     for (const [jobId, job] of Object.entries(workflow.jobs)) {
       if (job.uses) continue; // Reusable-Workflow-Aufruf: Permissions kommen vom Caller.
       const permissions = job.permissions;
       if (typeof permissions !== 'object' || permissions === null) continue;
-      const hasIdToken = (permissions as Record<string, string>)['id-token'] === 'write';
-      if (hasIdToken) {
-        expect(jobId, 'id-token:write darf nur auf dem deploy-Job stehen').toBe('deploy');
+      const scopes = permissions as Record<string, string>;
+      if (scopes['id-token'] === 'write') {
+        expect(['build', 'deploy'], 'id-token:write darf nur auf build und deploy stehen').toContain(jobId);
+      }
+      if (scopes['attestations'] === 'write') {
+        expect(jobId, 'attestations:write darf nur auf dem build-Job stehen').toBe('build');
       }
     }
+    const buildPerms = workflow.jobs.build?.permissions as Record<string, string> | undefined;
+    const deployPerms = workflow.jobs.deploy?.permissions as Record<string, string> | undefined;
+    expect(buildPerms?.['attestations']).toBe('write');
+    expect(buildPerms?.['id-token']).toBe('write');
+    expect(deployPerms?.['id-token']).toBe('write');
+    expect(deployPerms?.['attestations']).toBeUndefined();
+  });
+
+  it('Pages-Build erzeugt SHA-256-Manifest, signiert SLSA-Provenance und zeigt Digest im Deploy-Summary', () => {
+    const SHA_RE = /^[0-9a-f]{40}$/;
+    const workflow = readWorkflow('deploy.yml');
+    const buildJob = workflow.jobs.build;
+    const buildSteps = buildJob?.steps ?? [];
+
+    const nojekyllIndex = buildSteps.findIndex((step) => step.run?.includes('./out/.nojekyll'));
+    const removeMapsIndex = buildSteps.findIndex((step) => step.run?.includes('*.map'));
+    const checksumIndex = buildSteps.findIndex(
+      (step) => step.run?.includes('sha256sum') && step.run?.includes('LC_ALL=C')
+    );
+    const provenanceIndex = buildSteps.findIndex((step) =>
+      step.uses?.startsWith('actions/attest-build-provenance@')
+    );
+    const uploadChecksumsIndex = buildSteps.findIndex(
+      (step) => step.uses?.startsWith('actions/upload-artifact@') && step.with?.['name'] === 'pages-checksums'
+    );
+    const uploadPagesIndex = buildSteps.findIndex((step) =>
+      step.uses?.startsWith('actions/upload-pages-artifact@')
+    );
+
+    expect(nojekyllIndex).toBeGreaterThanOrEqual(0);
+    expect(removeMapsIndex).toBeGreaterThan(nojekyllIndex);
+    expect(
+      checksumIndex,
+      'SHA-256-Manifest-Schritt fehlt nach .nojekyll/Source-Map-Bereinigung'
+    ).toBeGreaterThan(removeMapsIndex);
+    expect(
+      provenanceIndex,
+      'actions/attest-build-provenance fehlt vor upload-pages-artifact'
+    ).toBeGreaterThan(checksumIndex);
+    expect(provenanceIndex).toBeLessThan(uploadPagesIndex);
+    expect(uploadChecksumsIndex, 'pages-checksums-Artefakt-Upload fehlt').toBeGreaterThan(checksumIndex);
+
+    const checksumStep = buildSteps[checksumIndex]!;
+    expect(checksumStep.run).toContain('sort');
+    expect(checksumStep.run).toContain('RUNNER_TEMP');
+    expect(checksumStep.run).not.toMatch(/>\s*"?\.\/out\//);
+
+    const provenanceStep = buildSteps[provenanceIndex]!;
+    const [, provenanceRef] = provenanceStep.uses!.split('@');
+    expect(provenanceRef).toMatch(SHA_RE);
+    expect(provenanceStep.with?.['subject-path']).toBeTruthy();
+
+    const uploadChecksumsStep = buildSteps[uploadChecksumsIndex]!;
+    const [, uploadRef] = uploadChecksumsStep.uses!.split('@');
+    expect(uploadRef).toMatch(SHA_RE);
+    expect(uploadChecksumsStep.with?.['name']).toBe('pages-checksums');
+    expect(uploadChecksumsStep.with?.['name']).not.toBe('github-pages');
+
+    expect(buildJob?.outputs?.['manifest_sha256']).toBeTruthy();
+    expect(buildJob?.outputs?.['attestation_url']).toBeTruthy();
+
+    const deploySteps = workflow.jobs.deploy?.steps ?? [];
+    const summaryStep = deploySteps.find((step) => step.run?.includes('GITHUB_STEP_SUMMARY'));
+    expect(summaryStep, 'Zusammenfassung im deploy-Job fehlt').toBeDefined();
+    expect(summaryStep?.run).toContain('needs.build.outputs.manifest_sha256');
+    expect(summaryStep?.run).toContain('needs.build.outputs.attestation_url');
   });
 
   it('alle Actions sind per Commit-SHA gepinnt (keine reinen Tag-Referenzen)', () => {
