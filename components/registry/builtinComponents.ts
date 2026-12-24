@@ -33,6 +33,7 @@ import BusbarNode from '../nodes/BusbarNode';
 import ShuntNode from '../nodes/ShuntNode';
 import WaterNode from '../nodes/WaterNode';
 
+import { BUILTIN_COMPONENT_DEFAULTS } from '../../lib/domain/componentDefaults';
 import type { ComponentSpec, HandleSpec } from './componentRegistry';
 
 /**
@@ -109,7 +110,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: Battery,
     node: BatteryNode,
     handles: dcPassThrough,
-    defaults: { capacity: 100, chemistry: 'LiFePO4' },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.battery,
   },
 
   // ── Strom verteilen ───────────────────────────────────────────────────────
@@ -150,7 +151,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: Sun,
     node: ChargerNode,
     handles: dcPassThrough,
-    defaults: { amps: 30 },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.mpptController,
   },
   {
     id: 'dcdcCharger',
@@ -163,7 +164,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: RefreshCw,
     node: ChargerNode,
     handles: dcPassThrough,
-    defaults: { amps: 30 },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.dcdcCharger,
   },
   {
     id: 'acBatteryCharger',
@@ -184,7 +185,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
       { id: 'plus', type: 'source', domain: 'DC_12V' },
       { id: 'minus', type: 'source', domain: 'DC_12V' },
     ],
-    defaults: { amps: 20 },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.acBatteryCharger,
   },
   {
     id: 'solar',
@@ -197,7 +198,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: Sun,
     node: SolarNode,
     handles: solarPassThrough,
-    defaults: { watts: 200 },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.solar,
   },
   {
     id: 'charger',
@@ -212,6 +213,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: RefreshCw,
     node: ChargerNode,
     handles: dcPassThrough,
+    defaults: BUILTIN_COMPONENT_DEFAULTS.charger,
     selectable: false,
   },
 
@@ -232,7 +234,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
       { id: 'minus', type: 'target', domain: 'DC_12V' },
       { id: 'plus', type: 'source', domain: 'AC_230V' },
     ],
-    defaults: { watts: 1000 },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.inverter,
   },
   {
     id: 'shorePower',
@@ -245,6 +247,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: PlugZap,
     node: ShorePowerNode,
     handles: [{ id: 'plus', type: 'source', domain: 'AC_230V' }],
+    defaults: BUILTIN_COMPONENT_DEFAULTS.shorePower,
   },
 
   // ── Geräte ────────────────────────────────────────────────────────────────
@@ -259,7 +262,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: Lightbulb,
     node: ConsumerNode,
     handles: dcPassThrough,
-    defaults: { watts: 50 },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.consumer,
   },
   {
     id: 'consumer230v',
@@ -272,7 +275,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: Zap,
     node: Consumer230VNode,
     handles: [{ id: 'plus', type: 'target', domain: 'AC_230V' }],
-    defaults: { watts: 500 },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.consumer230v,
   },
 
   // ── Schutz & Einbau ───────────────────────────────────────────────────────
@@ -287,7 +290,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: Shield,
     node: FuseNode,
     handles: dcPassThrough,
-    defaults: { rating: 100 },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.fuse,
   },
   {
     id: 'mainSwitch',
@@ -303,7 +306,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
       { id: 'plus', type: 'target', domain: 'DC_12V' },
       { id: 'plus', type: 'source', domain: 'DC_12V' },
     ],
-    defaults: { rating: 250 },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.mainSwitch,
   },
   {
     id: 'ground',
@@ -334,7 +337,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
       { id: 'in', type: 'target', domain: 'DC_12V' },
       { id: 'out', type: 'source', domain: 'DC_12V' },
     ],
-    defaults: { conduitType: 'EN 20' },
+    defaults: BUILTIN_COMPONENT_DEFAULTS.conduit,
   },
 
   // ── Wasser ────────────────────────────────────────────────────────────────
