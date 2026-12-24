@@ -178,6 +178,20 @@ function withSelection<T extends { id: string; selected?: boolean }>(items: T[],
 }
 
 /**
+ * Entfernt die Auswahl-Marke nur bei Elementen, die tatsächlich markiert sind,
+ * damit unveränderte Objekte und Listen ihre Identität behalten (wie `withSelection`).
+ */
+function withoutSelection<T extends { selected?: boolean }>(items: T[]): T[] {
+  let changed = false;
+  const next = items.map((item) => {
+    if (!(item.selected ?? false)) return item;
+    changed = true;
+    return { ...item, selected: false };
+  });
+  return changed ? next : items;
+}
+
+/**
  * Gibt die alte Liste zurück, wenn sich inhaltlich nichts geändert hat.
  * Wird ein Element geändert, dürfen die **unbeteiligten** Listen nicht
  * mitwandern — sonst verliert React Flow ihre Identität (Rule Q).
@@ -1675,13 +1689,21 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       get().addNode(type, label, freePos, watts);
     }
   },
-  addNode: (type, label, position, watts?: number, initialData?: NodeDataPatch) => {
+  addNode: (
+    type,
+    label,
+    position,
+    watts?: number,
+    initialData?: NodeDataPatch,
+    options?: { select?: boolean }
+  ) => {
     if (get().readOnlyShare) return;
     // Nachtest 2026-10-16: „Überlappung neuer Teile“ — der freie Drop legte
     // das Bauteil exakt auf ein vorhandenes; nur der Tipp-Zusatz über die
     // Canvas-Mitte wich Kollisionen aus. Jetzt gilt dieselbe Regel für
     // jeden Zugang (Drop, Tipp, Tastatur): freie Stelle bleibt, Treffer
     // sucht die nächste freie Rasterposition.
+    const shouldSelect = options?.select ?? true;
     const domainNodes = get().viewMode === 'water' ? get().waterNodes : get().nodes;
     const candidate = { id: 'new-component', type, data: {}, position } as Node;
     const freePosition =
@@ -1697,6 +1719,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       id: `${type}-${newEntityId()}`,
       type,
       position: freePosition,
+      ...(shouldSelect ? { selected: true } : {}),
       data: {
         ...sanitizedInitial,
         label,
@@ -1743,11 +1766,34 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
 
     const { viewMode } = get();
     if (viewMode === 'water') {
-      set((state) => withHistory(state, { waterNodes: state.waterNodes.concat(newNode) }));
+      set((state) => {
+        if (!shouldSelect) {
+          return withHistory(state, { waterNodes: state.waterNodes.concat(newNode) });
+        }
+        const waterNodes = withoutSelection(state.waterNodes).concat(newNode);
+        const waterEdges = withoutSelection(state.waterEdges);
+        return withHistory(state, {
+          waterNodes,
+          waterEdges,
+          selectedNodes: [newNode],
+          selectedEdges: state.selectedEdges.length === 0 ? state.selectedEdges : [],
+        });
+      });
     } else {
       set((state) => {
-        const nodes = state.nodes.concat(newNode);
-        return withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 });
+        if (!shouldSelect) {
+          const nodes = state.nodes.concat(newNode);
+          return withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 });
+        }
+        const nodes = withoutSelection(state.nodes).concat(newNode);
+        const edges = withoutSelection(state.edges);
+        return withHistory(state, {
+          nodes,
+          edges,
+          electricalRevision: state.electricalRevision + 1,
+          selectedNodes: [newNode],
+          selectedEdges: state.selectedEdges.length === 0 ? state.selectedEdges : [],
+        });
       });
     }
   },

@@ -47,7 +47,7 @@ import {
 } from './utils/connectionFeedback';
 import { usePlannerDragDrop } from './hooks/usePlannerDragDrop';
 import { useCoarsePointer, useMediaQuery } from './hooks/useMediaCapabilities';
-import { PHONE_CHROME_QUERY } from './ui/breakpoints';
+import { PHONE_CHROME_QUERY, TABLET_SLIDE_OVER_QUERY } from './ui/breakpoints';
 import { usePlannerDarkMode } from './hooks/usePlannerTheme';
 import { useSaveFailure } from './hooks/useSaveFailure';
 import { RecoverySnapshotsPanel } from './ui/RecoverySnapshotsPanel';
@@ -732,6 +732,12 @@ export function FlowCanvas() {
           : undefined;
       if (!type || !label) return;
 
+      const tabletSlideOver =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia(TABLET_SLIDE_OVER_QUERY).matches;
+      const addOptions = tabletSlideOver ? { select: false } : undefined;
+
       if (!bounds || bounds.width < 1 || bounds.height < 1) {
         // Auf dem Handy ist die Plan-Spalte beim Tippen auf eine Katalog-Kachel
         // noch `hidden` (Katalog ist ein eigener Tab) — der Tab-Wechsel folgt
@@ -746,7 +752,16 @@ export function FlowCanvas() {
         // Defensive fallback for an interrupted tab switch. It preserves the
         // former deterministic grid rather than dropping the user's action.
         const count = state.viewMode === 'water' ? state.waterNodes.length : state.nodes.length;
-        if (initialData) {
+        if (addOptions) {
+          state.addNode(
+            type,
+            label,
+            { x: (count % 2) * 192, y: count * 144 },
+            watts,
+            initialData,
+            addOptions
+          );
+        } else if (initialData) {
           state.addNode(type, label, { x: (count % 2) * 192, y: count * 144 }, watts, initialData);
         } else {
           state.addNode(type, label, { x: (count % 2) * 192, y: count * 144 }, watts);
@@ -772,7 +787,9 @@ export function FlowCanvas() {
       };
       const domainNodes = state.viewMode === 'water' ? state.waterNodes : state.nodes;
       const position = findNearestFreePosition({ ...candidate, position: initialPosition }, domainNodes);
-      if (initialData) {
+      if (addOptions) {
+        state.addNode(type, label, position, watts, initialData, addOptions);
+      } else if (initialData) {
         state.addNode(type, label, position, watts, initialData);
       } else {
         state.addNode(type, label, position, watts);

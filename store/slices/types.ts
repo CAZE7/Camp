@@ -341,7 +341,8 @@ export interface PlannerState {
     label: string,
     position: { x: number; y: number },
     watts?: number,
-    initialData?: NodeDataPatch
+    initialData?: NodeDataPatch,
+    options?: { select?: boolean }
   ) => void;
   /**
    * Übernimmt vorgemerkte Rechner-/Dach-Ergebnisse atomar in den Schaltplan
