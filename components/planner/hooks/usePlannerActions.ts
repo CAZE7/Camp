@@ -45,7 +45,7 @@ import { autoWireFeedbackFor } from '../utils/guidedSteps';
 import { requestBomModalOpen } from '../utils/bomModalEvents';
 import { requestShareModalOpen } from '../utils/shareModalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
-import { requestProjectImportChoice } from '../../ui/ProjectImportDialog';
+import { requestProjectImportChoice } from '../../ui/projectImportEvents';
 import { useOptimizeRoutingCommand } from '../ui/optimizeRoutingCommand';
 import { downloadTextFile, pickTextFile } from '../utils/fileIO';
 import { parsePlannerProject, projectFileName, serializePlannerProject } from '../../../store/projectFile';
