@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Node } from '@xyflow/react';
 import type { RoofNodeData } from '@/components/nodes/types';
 import DachPlanerPage from './page';
+import { DachPanel } from './components/DachPanel';
 import { useAppStore } from '@/lib/store';
 import { DACH_PLANER_STORAGE_KEY } from '@/lib/storageKeys';
 
@@ -319,5 +320,88 @@ describe('DachPlanerPage', () => {
 
     const selectTrigger = screen.getByRole('combobox');
     expect(selectTrigger).toBeInTheDocument();
+  });
+
+  it('exposes named aside landmark, h2 section headings, and polite live regions', () => {
+    render(<DachPlanerPage />);
+
+    const aside = screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    expect(aside).toBeInTheDocument();
+    expect(aside).toHaveAttribute('tabindex', '0');
+
+    const komponentenHeading = within(aside).getByRole('heading', { level: 2, name: 'Komponenten' });
+    expect(komponentenHeading.tagName).toBe('H2');
+
+    const safeZoneStatus = within(aside).getByRole('status');
+    expect(safeZoneStatus).toHaveAttribute('aria-live', 'polite');
+    expect(safeZoneStatus).toHaveTextContent(/Safe Zone/i);
+
+    const liveWattRegions = document.querySelectorAll('[aria-live="polite"]');
+    // Header total watts + DachPanel total watts + safe-zone confirmation
+    expect(liveWattRegions.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('DachPanel non-drag position controls', () => {
+  const selectedSolarNode: Node<RoofNodeData> = {
+    id: 'solar-1',
+    type: 'roofSolar',
+    position: { x: 40, y: 100 }, // 20cm, 50cm
+    selected: true,
+    data: { watts: 200, width: 100, height: 60 },
+  };
+
+  it('renders X/Y coordinate inputs and 44x44px nudge buttons for a selected node', () => {
+    const updatePosition = vi.fn();
+    const nudgeNode = vi.fn();
+
+    render(
+      <DachPanel
+        selectedNode={selectedSolarNode}
+        updateSelectedNodeWatts={vi.fn()}
+        updateSelectedNodeWidth={vi.fn()}
+        updateSelectedNodeHeight={vi.fn()}
+        updateSelectedNodePosition={updatePosition}
+        nudgeSelectedNode={nudgeNode}
+        totalRoofSolarWatts={200}
+      />
+    );
+
+    const xInput = screen.getByLabelText('Position X (cm)') as HTMLInputElement;
+    const yInput = screen.getByLabelText('Position Y (cm)') as HTMLInputElement;
+    expect(xInput.value).toBe('20');
+    expect(yInput.value).toBe('50');
+
+    // Ignores empty and non-numeric values
+    fireEvent.change(xInput, { target: { value: '' } });
+    fireEvent.change(xInput, { target: { value: 'abc' } });
+    expect(updatePosition).not.toHaveBeenCalled();
+
+    // Accepts numeric cm values
+    fireEvent.change(xInput, { target: { value: '35' } });
+    fireEvent.change(yInput, { target: { value: '60' } });
+    expect(updatePosition).toHaveBeenCalledWith('x', 35);
+    expect(updatePosition).toHaveBeenCalledWith('y', 60);
+
+    // Nudge buttons trigger 5cm steps and use 44x44px (h-11 w-11) icon sizing
+    const leftBtn = screen.getByRole('button', { name: '5 cm nach links verschieben' });
+    const upBtn = screen.getByRole('button', { name: '5 cm nach oben verschieben' });
+    const downBtn = screen.getByRole('button', { name: '5 cm nach unten verschieben' });
+    const rightBtn = screen.getByRole('button', { name: '5 cm nach rechts verschieben' });
+
+    for (const btn of [leftBtn, upBtn, downBtn, rightBtn]) {
+      expect(btn.className).toContain('h-11');
+      expect(btn.className).toContain('w-11');
+    }
+
+    fireEvent.click(leftBtn);
+    fireEvent.click(upBtn);
+    fireEvent.click(downBtn);
+    fireEvent.click(rightBtn);
+
+    expect(nudgeNode).toHaveBeenNthCalledWith(1, -5, 0);
+    expect(nudgeNode).toHaveBeenNthCalledWith(2, 0, -5);
+    expect(nudgeNode).toHaveBeenNthCalledWith(3, 0, 5);
+    expect(nudgeNode).toHaveBeenNthCalledWith(4, 5, 0);
   });
 });

@@ -398,4 +398,86 @@ describe('useDachNodes', () => {
     expect(result.current.nodes.map((n) => n.id)).toEqual(['background', 'solar-1']);
     expect(result.current.totalRoofSolarWatts).toBe(200);
   });
+
+  it('should updateSelectedNodePosition in cm (2 px/cm) and revalidate safe zone', () => {
+    const { result } = renderHook(() => useDachNodes(mockVehicle));
+
+    act(() => {
+      result.current.setNodes((nodes: Node<RoofNodeData>[]) =>
+        nodes.map((n) => (n.id === 'solar-1' ? { ...n, selected: true } : n))
+      );
+    });
+
+    // Move within safe zone: x = 15cm -> 30px, y = 40cm -> 80px
+    act(() => {
+      result.current.updateSelectedNodePosition('x', 15);
+      result.current.updateSelectedNodePosition('y', 40);
+    });
+
+    let node = result.current.nodes.find((n) => n.id === 'solar-1');
+    expect(node?.position).toEqual({ x: 30, y: 80 });
+    expect(node?.data.isInvalid).toBe(false);
+
+    // Move outside front safe margin (15cm): y = 5cm -> 10px
+    act(() => {
+      result.current.updateSelectedNodePosition('y', 5);
+    });
+
+    node = result.current.nodes.find((n) => n.id === 'solar-1');
+    expect(node?.position.y).toBe(10);
+    expect(node?.data.isInvalid).toBe(true);
+    expect(result.current.totalRoofSolarWatts).toBe(0);
+  });
+
+  it('should nudgeSelectedNode in cm steps and revalidate safe zone and overlap', () => {
+    const { result } = renderHook(() => useDachNodes(mockVehicle));
+
+    act(() => {
+      result.current.setNodes((nodes: Node<RoofNodeData>[]) =>
+        nodes.map((n) => (n.id === 'solar-1' ? { ...n, selected: true } : n))
+      );
+    });
+
+    // Initial position is { x: 40, y: 100 } (20cm, 50cm)
+    act(() => {
+      result.current.nudgeSelectedNode(5, -5);
+    });
+
+    let node = result.current.nodes.find((n) => n.id === 'solar-1');
+    expect(node?.position).toEqual({ x: 50, y: 90 });
+    expect(node?.data.isInvalid).toBe(false);
+
+    // Nudge left past the 5cm safe margin (x: 50px -> 0px)
+    act(() => {
+      result.current.nudgeSelectedNode(-25, 0);
+    });
+
+    node = result.current.nodes.find((n) => n.id === 'solar-1');
+    expect(node?.position.x).toBe(0);
+    expect(node?.data.isInvalid).toBe(true);
+  });
+
+  it('should ignore position updates when no node is selected or input is non-finite', () => {
+    const { result } = renderHook(() => useDachNodes(mockVehicle));
+
+    act(() => {
+      result.current.updateSelectedNodePosition('x', 50);
+      result.current.nudgeSelectedNode(5, 5);
+    });
+
+    expect(result.current.nodes.find((n) => n.id === 'solar-1')?.position).toEqual({ x: 40, y: 100 });
+
+    act(() => {
+      result.current.setNodes((nodes: Node<RoofNodeData>[]) =>
+        nodes.map((n) => (n.id === 'solar-1' ? { ...n, selected: true } : n))
+      );
+    });
+
+    act(() => {
+      result.current.updateSelectedNodePosition('x', Number.NaN);
+      result.current.nudgeSelectedNode(Number.POSITIVE_INFINITY, 0);
+    });
+
+    expect(result.current.nodes.find((n) => n.id === 'solar-1')?.position).toEqual({ x: 40, y: 100 });
+  });
 });

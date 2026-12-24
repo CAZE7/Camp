@@ -1542,7 +1542,8 @@
 }
 
 /* M10-2: Hover / Active / Focus / Disabled an jedem Control, hell + dunkel. */
-.planner-shell .react-flow__controls-button:hover:not(:disabled) {
+.planner-shell .react-flow__controls-button:hover:not(:disabled),
+.react-flow-wrapper .react-flow__controls-button:hover:not(:disabled) {
   background-color: var(--surface-2);
   color: var(--text-high);
 }
@@ -1551,12 +1552,14 @@
 }
 .planner-shell button:focus-visible,
 .planner-shell .react-flow__controls-button:focus-visible,
+.react-flow-wrapper .react-flow__controls-button:focus-visible,
 .planner-shell a:focus-visible {
   outline: 2px solid var(--accent-line);
   outline-offset: 2px;
 }
 .planner-shell button:disabled,
-.planner-shell .react-flow__controls-button:disabled {
+.planner-shell .react-flow__controls-button:disabled,
+.react-flow-wrapper .react-flow__controls-button:disabled {
   cursor: not-allowed;
   opacity: 0.4;
 }
@@ -1566,13 +1569,15 @@
    im dunklen Theme leuchteten die Buttons als weiße Kacheln aus der Fläche
    heraus. Token-Werte überschreiben beider Themes korrekt; das SVG folgt
    `currentColor`. */
-.planner-shell .react-flow__controls {
+.planner-shell .react-flow__controls,
+.react-flow-wrapper .react-flow__controls {
   background: var(--surface-1);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--text-high) 18%, transparent);
 }
 /* Canvas zoom actions are used on phones and tablets as well as desktop.
    Keep every button at Apple's 44 px recommendation (well above WCAG 2.5.8's
    24 px floor) instead of React Flow's compact 26/32 px defaults. */
+.react-flow-wrapper .react-flow__controls-button,
 .planner-shell .react-flow__controls-button {
   width: 2.75rem;
   height: 2.75rem;
@@ -1581,10 +1586,12 @@
   border-bottom: 1px solid var(--rule);
   fill: currentColor;
 }
-.planner-shell .react-flow__controls-button:last-child {
+.planner-shell .react-flow__controls-button:last-child,
+.react-flow-wrapper .react-flow__controls-button:last-child {
   border-bottom: 0;
 }
-.planner-shell .react-flow__controls-button svg {
+.planner-shell .react-flow__controls-button svg,
+.react-flow-wrapper .react-flow__controls-button svg {
   fill: currentColor;
 }
 

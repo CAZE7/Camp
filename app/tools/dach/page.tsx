@@ -75,6 +75,8 @@ function DachPlanerInner() {
     updateSelectedNodeWatts,
     updateSelectedNodeWidth,
     updateSelectedNodeHeight,
+    updateSelectedNodePosition,
+    nudgeSelectedNode,
     totalRoofSolarWatts,
     validateNodes,
     onNodeResize,
@@ -223,7 +225,7 @@ function DachPlanerInner() {
           <div className="flex items-center gap-4">
             <div className="text-right">
               <p className="kicker text-ink-soft">Solarleistung gesamt</p>
-              <p className="measure text-xl font-semibold text-ink">
+              <p className="measure text-xl font-semibold text-ink" aria-live="polite">
                 {totalRoofSolarWatts} <span className="caption-xs font-semibold text-ink-soft">W</span>
               </p>
             </div>
@@ -274,6 +276,7 @@ function DachPlanerInner() {
         {/* Sidebar */}
         <aside
           tabIndex={0}
+          aria-label="Dach-Planer Werkzeuge"
           className="w-full shrink-0 overflow-y-auto border-b border-rule bg-bone p-5 lg:w-72 lg:border-r lg:border-b-0"
         >
           <div className="space-y-3">
@@ -314,7 +317,9 @@ function DachPlanerInner() {
           </div>
 
           <div className="mt-6 space-y-3">
-            <Label className="kicker text-ink-soft">Komponenten</Label>
+            <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-ink-soft">
+              Komponenten
+            </h2>
 
             {/* Solarpanel-Karte: Drag + Tap-to-place-Button */}
             <div
@@ -373,7 +378,9 @@ function DachPlanerInner() {
           {/* Validierungsliste */}
           {invalidNodes.length > 0 && (
             <div className="mt-6 space-y-2">
-              <Label className="kicker text-warn-critical">Hinweise</Label>
+              <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-critical">
+                Hinweise
+              </h2>
               <ul className="space-y-2" role="alert">
                 {invalidNodes.map((n) => {
                   const text = describeOverrun(n, roofWidthCm, roofHeightCm);
@@ -392,7 +399,9 @@ function DachPlanerInner() {
           {/* Überlappungswarnung */}
           {overlappingNodes.length > 0 && (
             <div className="mt-4 space-y-2">
-              <Label className="kicker text-warn-warning">Überlappung</Label>
+              <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-warning">
+                Überlappung
+              </h2>
               <ul className="space-y-2" role="alert">
                 {overlappingNodes.map((n) => (
                   <li key={n.id} className="warn-card warn-card-warning text-sm">
@@ -410,7 +419,7 @@ function DachPlanerInner() {
 
           {/* Empfehlungshinweis */}
           {placementCount > 0 && invalidNodes.length === 0 && overlappingNodes.length === 0 && (
-            <div className="warn-card warn-card-ok mt-6 text-sm">
+            <div className="warn-card warn-card-ok mt-6 text-sm" role="status" aria-live="polite">
               <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
               <span>Alle Elemente liegen sicher und ohne Überlappung in der Safe Zone.</span>
             </div>
@@ -484,6 +493,8 @@ function DachPlanerInner() {
                 updateSelectedNodeWatts={updateSelectedNodeWatts}
                 updateSelectedNodeWidth={updateSelectedNodeWidth}
                 updateSelectedNodeHeight={updateSelectedNodeHeight}
+                updateSelectedNodePosition={updateSelectedNodePosition}
+                nudgeSelectedNode={nudgeSelectedNode}
                 totalRoofSolarWatts={totalRoofSolarWatts}
               />
             </ReactFlow>

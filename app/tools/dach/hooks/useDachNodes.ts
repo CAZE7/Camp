@@ -466,6 +466,50 @@ export function useDachNodes(
     [selectedNode, setNodes, validateNodes]
   );
 
+  const updateSelectedNodePosition = useCallback(
+    (axis: 'x' | 'y', valueCm: number) => {
+      if (!selectedNode || !Number.isFinite(valueCm)) return;
+      setNodes((nds: Node<RoofNodeData>[]) => {
+        const nextNodes = nds.map((node) => {
+          if (node.id === selectedNode.id) {
+            return {
+              ...node,
+              position: {
+                ...node.position,
+                [axis]: valueCm * 2,
+              },
+            };
+          }
+          return node;
+        });
+        return validateNodes(nextNodes);
+      });
+    },
+    [selectedNode, setNodes, validateNodes]
+  );
+
+  const nudgeSelectedNode = useCallback(
+    (dxCm: number, dyCm: number) => {
+      if (!selectedNode || !Number.isFinite(dxCm) || !Number.isFinite(dyCm)) return;
+      setNodes((nds: Node<RoofNodeData>[]) => {
+        const nextNodes = nds.map((node) => {
+          if (node.id === selectedNode.id) {
+            return {
+              ...node,
+              position: {
+                x: node.position.x + dxCm * 2,
+                y: node.position.y + dyCm * 2,
+              },
+            };
+          }
+          return node;
+        });
+        return validateNodes(nextNodes);
+      });
+    },
+    [selectedNode, setNodes, validateNodes]
+  );
+
   const totalRoofSolarWatts = useMemo(() => {
     let total = 0;
     for (const n of nodes) {
@@ -489,6 +533,8 @@ export function useDachNodes(
     updateSelectedNodeWatts,
     updateSelectedNodeWidth,
     updateSelectedNodeHeight,
+    updateSelectedNodePosition,
+    nudgeSelectedNode,
     totalRoofSolarWatts,
     validateNodes,
     onNodeResize,
