@@ -200,6 +200,24 @@ describe('Designkonzept 2026-10 — Ebenen (z-Index-Skala)', () => {
     for (const root of ROOTS) walk(root);
     expect(offenders, offenders.join('\n')).toEqual([]);
   });
+
+  it('keine konkurrierenden --de-z-*-Tokens in dark-engineering.css', () => {
+    const deCss = readFileSync(resolve(process.cwd(), 'app/dark-engineering.css'), 'utf8');
+    expect(deCss).not.toMatch(/--de-z-[\w-]+\s*:/);
+  });
+
+  it('keine !important-z-index-Überschreibungen auf Planer-Overlays in globals.css', () => {
+    const offenders: string[] = [];
+    ast.walkDecls('z-index', (decl) => {
+      if (!decl.important) return;
+      const selector = decl.parent?.type === 'rule' ? decl.parent.selector : '';
+      // Nur React-Flow-Hintergrundrahmen (.planner-backbone-group-node) darf
+      // gegen React Flows Inline-zIndex:0 mit -10 !important arbeiten.
+      if (selector.includes('planner-backbone-group-node')) return;
+      offenders.push(`${selector} → z-index: ${decl.value} !important`);
+    });
+    expect(offenders, offenders.join('\n')).toEqual([]);
+  });
 });
 
 describe('M7-5 — Kontraste WCAG ≥ 4,5:1 (Text) bzw. ≥ 3:1 (Leitungen)', () => {
