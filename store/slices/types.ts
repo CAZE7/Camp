@@ -207,6 +207,13 @@ export interface PlannerState {
   onSelectionChange: (params: import('@xyflow/react').OnSelectionChangeParams) => void;
   focusElement: (id: string, elementType: 'node' | 'edge') => void;
   deleteSelected: () => void;
+  /** Zwischenablage für kopierte Bauteile (nur im Arbeitsspeicher, nicht persistiert). */
+  clipboardNodes: PlannerFlowNode[];
+  /** Planbereich (`electric` | `water`), aus dem `clipboardNodes` kopiert wurden. */
+  clipboardDomain: 'electric' | 'water' | null;
+  duplicateSelected: () => void;
+  copySelected: () => void;
+  pasteClipboard: () => void;
   updateNodeData: (id: string, data: NodeDataPatch) => void;
   handleChangeLength: (id: string, length: number) => void;
   handleChangeFuseSize: (id: string, fuseSize: number) => void;

@@ -801,4 +801,155 @@ describe('usePlannerStore', () => {
       expect(result.current.waterEdges).toHaveLength(0);
     });
   });
+
+  describe('Duplicate and Copy-Paste', () => {
+    beforeEach(() => {
+      usePlannerStore.setState({
+        clipboardNodes: [],
+        clipboardDomain: null,
+      });
+    });
+
+    it('duplicates selected nodes with unique IDs, unique designators, grid-snapped non-overlapping positions, and single-step undo/redo', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const battery = result.current.nodes.find((n) => n.id === 'battery')!;
+      act(() => {
+        usePlannerStore.setState({ selectedNodes: [battery] });
+        result.current.duplicateSelected();
+      });
+
+      expect(result.current.nodes).toHaveLength(initialNodes.length + 1);
+      const clone = result.current.selectedNodes[0]!;
+      expect(result.current.selectedNodes).toHaveLength(1);
+      expect(clone.id).not.toBe(battery.id);
+      expect(clone.id.startsWith('battery-')).toBe(true);
+      expect(clone.data).toMatchObject({ capacity: 100, chemistry: 'LiFePO4', designator: 'G1.2' });
+      expect(result.current.nodes.find((n) => n.id === 'battery')?.data).toMatchObject({
+        designator: 'G1',
+      });
+      expect(clone.position.x % 16).toBe(0);
+      expect(clone.position.y % 16).toBe(0);
+      expect(collidingNodeIds(clone, result.current.nodes)).toEqual([]);
+      expect(result.current.nodes.find((n) => n.id === 'battery')?.selected).toBeFalsy();
+      expect(clone.selected).toBe(true);
+
+      // Single-step undo removes the duplicate
+      expect(result.current.canUndo).toBe(true);
+      act(() => {
+        result.current.undo();
+      });
+      expect(result.current.nodes).toHaveLength(initialNodes.length);
+
+      // Redo restores the duplicate
+      expect(result.current.canRedo).toBe(true);
+      act(() => {
+        result.current.redo();
+      });
+      expect(result.current.nodes).toHaveLength(initialNodes.length + 1);
+      expect(result.current.nodes.some((n) => n.id === clone.id)).toBe(true);
+    });
+
+    it('copies selected nodes deeply and offsets repeated pastes without overlapping', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const consumer = result.current.nodes.find((n) => n.id === 'consumer-1')!;
+      act(() => {
+        usePlannerStore.setState({ selectedNodes: [consumer] });
+        result.current.copySelected();
+      });
+
+      expect(result.current.clipboardNodes).toHaveLength(1);
+      expect(result.current.clipboardDomain).toBe('electric');
+      expect(result.current.clipboardNodes[0]?.data).not.toBe(consumer.data);
+
+      act(() => {
+        result.current.pasteClipboard();
+      });
+      const firstPaste = result.current.selectedNodes[0]!;
+      expect(result.current.nodes).toHaveLength(initialNodes.length + 1);
+
+      act(() => {
+        result.current.pasteClipboard();
+      });
+      const secondPaste = result.current.selectedNodes[0]!;
+      expect(result.current.nodes).toHaveLength(initialNodes.length + 2);
+      expect(secondPaste.id).not.toBe(firstPaste.id);
+      expect(secondPaste.position).not.toEqual(firstPaste.position);
+      expect(firstPaste.position.x % 16).toBe(0);
+      expect(firstPaste.position.y % 16).toBe(0);
+      expect(secondPaste.position.x % 16).toBe(0);
+      expect(secondPaste.position.y % 16).toBe(0);
+      expect(collidingNodeIds(firstPaste, result.current.nodes)).toEqual([]);
+      expect(collidingNodeIds(secondPaste, result.current.nodes)).toEqual([]);
+      expect(firstPaste.data).toMatchObject({ designator: 'E1.2' });
+      expect(secondPaste.data).toMatchObject({ designator: 'E1.3' });
+    });
+
+    it('isolates electric and water domains for copy, paste, and duplicate', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const battery = result.current.nodes.find((n) => n.id === 'battery')!;
+      act(() => {
+        usePlannerStore.setState({ selectedNodes: [battery] });
+        result.current.copySelected();
+        result.current.setViewMode('water');
+      });
+
+      // Cross-domain paste into water view must be ignored
+      act(() => {
+        result.current.pasteClipboard();
+      });
+      expect(result.current.waterNodes).toHaveLength(0);
+      expect(result.current.nodes).toHaveLength(initialNodes.length);
+
+      // Water node copy/paste stays in waterNodes
+      const pump: Node = {
+        id: 'pump-1',
+        type: 'pump',
+        position: { x: 64, y: 64 },
+        data: { label: 'Druckpumpe' },
+      };
+      act(() => {
+        usePlannerStore.setState({ waterNodes: [pump], selectedNodes: [pump] });
+        result.current.copySelected();
+        result.current.pasteClipboard();
+      });
+      expect(result.current.waterNodes).toHaveLength(2);
+      expect(result.current.nodes).toHaveLength(initialNodes.length);
+      expect(result.current.clipboardDomain).toBe('water');
+    });
+
+    it('ignores presentation-only nodes and leaves locked electrical edges untouched', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const presentationNode: Node = {
+        id: 'backbone-frame',
+        type: 'backboneGroup',
+        position: { x: 0, y: 0 },
+        data: { presentationOnly: true },
+      };
+      const lockedEdge: Edge = {
+        ...initialEdges[0]!,
+        data: { ...initialEdges[0]!.data, intent: 'locked', lockedWaypoints: [{ x: 100, y: 100 }] },
+      };
+      act(() => {
+        usePlannerStore.setState({
+          nodes: [...initialNodes, presentationNode],
+          edges: [lockedEdge, initialEdges[1]!],
+          selectedNodes: [presentationNode],
+        });
+        result.current.copySelected();
+        result.current.duplicateSelected();
+      });
+
+      expect(result.current.clipboardNodes).toHaveLength(0);
+      expect(result.current.nodes).toHaveLength(initialNodes.length + 1);
+      expect(result.current.canUndo).toBe(false);
+
+      // Duplicating a real node connected to a locked edge succeeds without mutating the locked edge
+      act(() => {
+        usePlannerStore.setState({ selectedNodes: [initialNodes[0]!] });
+        result.current.duplicateSelected();
+      });
+      expect(result.current.nodes).toHaveLength(initialNodes.length + 2);
+      expect(result.current.edges[0]).toEqual(lockedEdge);
+    });
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { usePlannerActions, type PlannerMenuGroup } from './usePlannerActions';
+import { PLANNER_SHORTCUTS, usePlannerActions, type PlannerMenuGroup } from './usePlannerActions';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
   configureProjectLibraryForTests,
@@ -317,5 +317,60 @@ describe('usePlannerActions — Klartext für Layout-Hinweise und Fehlermeldunge
     expect(feedback?.type).toBe('error');
     expect(feedback?.message).not.toMatch(/ELK|Dagre-Fallback/);
     failingLayout.mockRestore();
+  });
+});
+
+describe('usePlannerActions — Bearbeiten-Menü und Tastaturkürzel für Duplizieren/Kopieren/Einfügen', () => {
+  beforeEach(() => {
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({ clipboardNodes: [], clipboardDomain: null });
+  });
+
+  it('listet Strg + D, Strg + C und Strg + V in PLANNER_SHORTCUTS', () => {
+    const keys = PLANNER_SHORTCUTS.map((entry) => entry.keys);
+    expect(keys).toContain('Strg + D');
+    expect(keys).toContain('Strg + C');
+    expect(keys).toContain('Strg + V');
+  });
+
+  it('steuert Aktivierung und Ausführung von Duplizieren, Kopieren und Einfügen im Bearbeiten-Menü', () => {
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    const findItem = (label: string) =>
+      result.current.menus.bearbeiten.flatMap((g) => g.items).find((item) => item.label === label);
+
+    expect(findItem('Duplizieren')?.hint).toBe('Strg + D');
+    expect(findItem('Kopieren')?.hint).toBe('Strg + C');
+    expect(findItem('Einfügen')?.hint).toBe('Strg + V');
+    expect(findItem('Duplizieren')?.disabled).toBe(true);
+    expect(findItem('Kopieren')?.disabled).toBe(true);
+    expect(findItem('Einfügen')?.disabled).toBe(true);
+
+    act(() => {
+      usePlannerStore.getState().addNode('battery', 'Batterie', { x: 64, y: 64 });
+      const created = usePlannerStore.getState().nodes[0]!;
+      usePlannerStore.setState({ selectedNodes: [created] });
+    });
+
+    expect(findItem('Duplizieren')?.disabled).toBe(false);
+    expect(findItem('Kopieren')?.disabled).toBe(false);
+    expect(findItem('Einfügen')?.disabled).toBe(true);
+
+    act(() => {
+      findItem('Kopieren')?.run();
+    });
+    expect(findItem('Einfügen')?.disabled).toBe(false);
+
+    act(() => {
+      findItem('Einfügen')?.run();
+    });
+    expect(usePlannerStore.getState().nodes).toHaveLength(2);
+
+    act(() => {
+      findItem('Duplizieren')?.run();
+    });
+    expect(usePlannerStore.getState().nodes).toHaveLength(3);
   });
 });
