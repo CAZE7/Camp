@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { type RoofNodeData } from '@/components/nodes/types';
+import { cn } from '@/lib/utils';
 import { Sun, Home, ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 
 const NUDGE_STEP_CM = 5;
@@ -30,11 +31,15 @@ export function DachPanel({
 }) {
   const isSolar = selectedNode?.type === 'roofSolar';
   const isWindow = selectedNode?.type === 'roofWindow';
+  const hasSelectedPanel = Boolean(selectedNode && (isSolar || isWindow));
 
   return (
     <Panel
       position="top-right"
-      className="pointer-events-auto m-3 flex max-h-[calc(100%-1.5rem)] max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto"
+      className={cn(
+        'pointer-events-auto m-3 flex max-w-[calc(100vw-1.5rem)] flex-col gap-3',
+        hasSelectedPanel && 'max-h-[calc(100%-1.5rem)] overflow-y-auto'
+      )}
     >
       {selectedNode && (isSolar || isWindow) && (
         <Card className="w-72 max-w-full rounded-none border border-rule bg-bone shadow-xl ring-0">

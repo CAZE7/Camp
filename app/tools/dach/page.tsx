@@ -291,7 +291,9 @@ function DachPlanerInner() {
           </div>
 
           <div className="mt-6 space-y-3">
-            <h2 className="kicker text-ink-soft">Komponenten</h2>
+            <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-ink-soft">
+              Komponenten
+            </h2>
 
             {/* Solarpanel-Karte: Drag + Tap-to-place-Button */}
             <div
@@ -350,7 +352,9 @@ function DachPlanerInner() {
           {/* Validierungsliste */}
           {invalidNodes.length > 0 && (
             <div className="mt-6 space-y-2">
-              <h2 className="kicker text-warn-critical">Hinweise</h2>
+              <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-critical">
+                Hinweise
+              </h2>
               <ul className="space-y-2" role="alert">
                 {invalidNodes.map((n) => {
                   const text = describeOverrun(n, roofWidthCm, roofHeightCm);
@@ -369,7 +373,9 @@ function DachPlanerInner() {
           {/* Überlappungswarnung */}
           {overlappingNodes.length > 0 && (
             <div className="mt-4 space-y-2">
-              <h2 className="kicker text-warn-warning">Überlappung</h2>
+              <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-warning">
+                Überlappung
+              </h2>
               <ul className="space-y-2" role="alert">
                 {overlappingNodes.map((n) => (
                   <li key={n.id} className="warn-card warn-card-warning text-sm">
