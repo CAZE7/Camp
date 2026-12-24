@@ -642,7 +642,7 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
     return (
       <>
         {liveRegion}
-        <span className="hidden min-h-11 items-center gap-1 rounded border border-moss bg-moss/10 px-3 text-xs font-semibold text-moss md:inline-flex">
+        <span className="hidden min-h-11 items-center gap-1 rounded border border-chrome-ok bg-chrome-ok/10 px-3 text-xs font-semibold text-chrome-ok md:inline-flex">
           <Check className="h-4 w-4" />
           Keine Hinweise
         </span>
