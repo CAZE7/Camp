@@ -35,6 +35,13 @@ export interface ReleaseAssessment {
   blockers: string[];
   /** Zahl der offenen Befunde (alle Schweregrade). */
   openPoints: number;
+  /** Aufschlüsselung der offenen Planbefunde nach Schweregrad (identisch zu Toolbar & Statusleiste). */
+  counts: {
+    critical: number;
+    warning: number;
+    info: number;
+    total: number;
+  };
   /** Dürfen Planungsdokumente (Stückliste/Export) erzeugt werden? */
   canExportDocument: boolean;
   /** Planstand, auf den sich die Bewertung bezieht (leer ohne Prüfung). */
@@ -53,13 +60,32 @@ export const DOCUMENT_STATUS_LABEL: Record<DocumentStatus, string> = {
   gesperrt: 'Gesperrt – kritische Befunde',
 };
 
+function countFindings(findings: readonly ValidationWarning[]) {
+  let critical = 0;
+  let warning = 0;
+  let info = 0;
+  for (const finding of findings) {
+    if (finding.type === 'critical') critical += 1;
+    else if (finding.type === 'warning') warning += 1;
+    else info += 1;
+  }
+  return { critical, warning, info, total: critical + warning + info };
+}
+
 /**
  * Bewertet den Planstand. `summary` ist `null`, wenn keine Prüfung vorliegt
  * (z. B. leerer Plan); dann gilt der Plan als Entwurf.
+ *
+ * Wird `unifiedFindings` übergeben (die zentrale `domainWarnings`-Liste aus
+ * `usePlannerValidation`), stützen sich Sperrung und offene Befundzahl auf
+ * dieselbe Quelle wie Werkzeugleiste (`WarningCenter`) und Statuszeile
+ * (`PlannerStatusBar`). Ohne Angabe fällt die Funktion auf `summary.findings`
+ * zurück.
  */
 export function assessRelease(
   summary: VerificationSummary | null,
-  componentCount: number
+  componentCount: number,
+  unifiedFindings?: readonly ValidationWarning[]
 ): ReleaseAssessment {
   if (componentCount === 0 || summary === null) {
     return {
@@ -68,14 +94,17 @@ export function assessRelease(
       explanation: 'Der Plan ist leer. Es gibt nichts zu prüfen und nichts zu dokumentieren.',
       blockers: [],
       openPoints: 0,
+      counts: { critical: 0, warning: 0, info: 0, total: 0 },
       canExportDocument: false,
       planFingerprintHash: null,
     };
   }
 
-  const blockers = summary.findings.filter(isBlockingFinding).map((finding) => finding.message);
-  // Jeder Befund ist genau ein offener Punkt (Verletzung, Hinweis oder Datenlücke).
-  const openPoints = summary.findings.length;
+  const findings = unifiedFindings ?? summary.findings;
+  const counts = countFindings(findings);
+  const blockers = findings.filter(isBlockingFinding).map((finding) => finding.message);
+  // Jeder Befund ist genau ein offener Punkt (Verletzung, Warnung oder Hinweis).
+  const openPoints = counts.total;
 
   if (blockers.length > 0) {
     return {
@@ -84,12 +113,13 @@ export function assessRelease(
       explanation: `${blockers.length} kritische ${blockers.length === 1 ? 'Verletzung' : 'Verletzungen'}. Dokumente werden erst erzeugt, wenn sie behoben sind.`,
       blockers,
       openPoints,
+      counts,
       canExportDocument: false,
       planFingerprintHash: summary.planFingerprintHash,
     };
   }
 
-  if (summary.verdict === 'COMPLIANT') {
+  if (summary.verdict === 'COMPLIANT' && openPoints === 0) {
     return {
       status: 'softwaregeprueft',
       label: DOCUMENT_STATUS_LABEL.softwaregeprueft,
@@ -97,20 +127,27 @@ export function assessRelease(
         'Die Software-Prüfung hat für diesen Planstand keine Verletzung gefunden. Das ersetzt weder eine Prüfung durch eine Elektrofachkraft noch eine normative Abnahme.',
       blockers: [],
       openPoints,
+      counts,
       canExportDocument: true,
       planFingerprintHash: summary.planFingerprintHash,
     };
   }
 
+  const explanation =
+    summary.unprovable > 0
+      ? // L17 (Layout-Runde 27.10.2026): „1 Regel(n) sind …“ — die Klammerform
+        // war an dieser Stelle stehen geblieben, als anderswo Einzahl/Mehrzahl
+        // eingeführt wurde (Commit 2385069).
+        `Der Plan gilt nicht als geprüft: ${summary.unprovable} ${summary.unprovable === 1 ? 'Regel ist' : 'Regeln sind'} mit den vorhandenen Angaben nicht entscheidbar. Offene Befunde: ${openPoints}.`
+      : `Der Plan gilt nicht als geprüft. Offene Befunde: ${openPoints}.`;
+
   return {
     status: 'entwurf',
     label: DOCUMENT_STATUS_LABEL.entwurf,
-    // L17 (Layout-Runde 27.10.2026): „1 Regel(n) sind …“ — die Klammerform
-    // war an dieser Stelle stehen geblieben, als anderswo Einzahl/Mehrzahl
-    // eingeführt wurde (Commit 2385069).
-    explanation: `Der Plan gilt nicht als geprüft: ${summary.unprovable} ${summary.unprovable === 1 ? 'Regel ist' : 'Regeln sind'} mit den vorhandenen Angaben nicht entscheidbar. Offene Befunde: ${openPoints}.`,
+    explanation,
     blockers: [],
     openPoints,
+    counts,
     canExportDocument: true,
     planFingerprintHash: summary.planFingerprintHash,
   };

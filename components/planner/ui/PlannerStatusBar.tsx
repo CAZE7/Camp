@@ -5,6 +5,7 @@ import { useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { PLANNER_SNAP_GRID } from '../constants';
+import { usePlannerFindingCounts } from '../hooks/usePlannerValidation';
 import { getSystemVoltage } from '../utils/voltage';
 import { classifySystemVoltage } from '../../../lib/electricalGraph/powerSystem';
 
@@ -34,7 +35,7 @@ function LiveZoomReadout() {
 export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
   const coordsRef = useRef<HTMLSpanElement>(null);
   const { screenToFlowPosition } = useReactFlow();
-  const { nodeCount, edgeCount, viewMode, dcLabel, criticalCount, warningCount, hintCount } = usePlannerStore(
+  const { nodeCount, edgeCount, viewMode, dcLabel } = usePlannerStore(
     useShallow((state) => {
       const vClass = classifySystemVoltage(getSystemVoltage(state.nodes));
       const resolvedDcLabel = vClass === '24V' ? '24 V' : vClass === '48V' ? '48 V' : '12 V';
@@ -43,18 +44,16 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
         edgeCount: state.viewMode === 'water' ? state.waterEdges.length : state.edges.length,
         viewMode: state.viewMode,
         dcLabel: `${resolvedDcLabel} / 230 V`,
-        // „kritisch“ umfasst beide harten Stufen der Domäne (`error`, `critical`).
-        criticalCount: state.plannerErrors.filter(
-          (error) => error.severity === 'error' || error.severity === 'critical'
-        ).length,
-        // Nur `warning` ist eine Warnung. `info` sind Datenlücken/Hinweise
-        // („Angaben fehlen“) — sie dürfen nicht als Warnung gezählt werden,
-        // sonst stand bei einem Plan ohne Fehler „7 Warnungen“.
-        warningCount: state.plannerErrors.filter((error) => error.severity === 'warning').length,
-        hintCount: state.plannerErrors.filter((error) => error.severity === 'info').length,
       };
     })
   );
+  const {
+    critical: criticalCount,
+    warning: warningCount,
+    info: hintCount,
+    routingFindings,
+    hasRoutingFinding,
+  } = usePlannerFindingCounts({ includeRouting: viewMode !== 'water' });
 
   useEffect(() => {
     const onPointerMove = (event: PointerEvent) => {
@@ -161,6 +160,12 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
         </span>
       ) : (
         <span className="cad-statusbar__ok">Keine Fehler</span>
+      )}
+      {viewMode !== 'water' && hasRoutingFinding && (
+        <span className="hidden text-ink-soft md:inline" data-testid="statusbar-routing-count">
+          {' '}
+          · {routingFindings} im Kabelrouting
+        </span>
       )}
     </div>
   );

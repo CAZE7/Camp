@@ -7,7 +7,102 @@ import { useLiveValidation, useVerificationReport, type ValidationWarning } from
 import { buildDomainWarnings, warningToPlannerError } from '../utils/domainWarnings';
 import { verificationSummary, type VerificationSummary } from '../utils/verificationWarnings';
 import { nextStepSummary } from '../utils/verificationActions';
+import {
+  useRoutingStatusView,
+  type RoutingStatusTone,
+  type RoutingStatusView,
+} from '../ui/routingStatusView';
 import type { VerificationReport } from '../../../lib/verify';
+
+export interface PlannerFindingCounts {
+  /** Planbefunde (`domainWarnings`) nach Schweregrad. */
+  critical: number;
+  warning: number;
+  info: number;
+  /** Summe der Planbefunde (`critical + warning + info`). */
+  total: number;
+  /** Kabeltrassen-Befunde aus dem globalen Router (0 im Wasserplan oder bei gültigem Routing). */
+  routingFindings: number;
+  /** Ton des Kabelrouting-Status (`ok | warn | bad | neutral | null`). */
+  routingTone: RoutingStatusTone | null;
+  /** Kritische Planbefunde plus fehlgeschlagenes/nicht konvergierendes Routing (`routingTone === 'bad'`). */
+  criticalTotal: number;
+  /** Warnungs-Planbefunde plus Layout-Regelverletzung (`routingTone === 'warn'`). */
+  warningishTotal: number;
+  /** Gemeinsame Gesamtzahl aus Planbefunden und Kabeltrassen-Befunden. */
+  combinedTotal: number;
+  /** `true`, sobald mindestens ein Kabeltrassen-Befund offen ist. */
+  hasRoutingFinding: boolean;
+}
+
+/**
+ * Kanonische Befund-Aggregation — EINE Quelle für Werkzeugleiste
+ * (`WarningCenter`), Statuszeile (`PlannerStatusBar`), Menüleiste und
+ * Stückliste (`BOMModal` / `assessRelease`).
+ */
+export function aggregateFindings(
+  warnings: readonly ValidationWarning[],
+  routingView: RoutingStatusView | null = null
+): PlannerFindingCounts {
+  let critical = 0;
+  let warning = 0;
+  let info = 0;
+  for (const item of warnings) {
+    if (item.type === 'critical') critical += 1;
+    else if (item.type === 'warning') warning += 1;
+    else info += 1;
+  }
+  const total = critical + warning + info;
+  const routingFindings = routingView?.findingCount ?? 0;
+  const routingTone = routingView?.tone ?? null;
+  const criticalTotal = critical + (routingTone === 'bad' ? 1 : 0);
+  const warningishTotal = warning + (routingTone === 'warn' ? 1 : 0);
+  const combinedTotal = total + routingFindings;
+  return {
+    critical,
+    warning,
+    info,
+    total,
+    routingFindings,
+    routingTone,
+    criticalTotal,
+    warningishTotal,
+    combinedTotal,
+    hasRoutingFinding: routingFindings > 0,
+  };
+}
+
+function aggregatePlannerErrors(
+  plannerErrors: ReadonlyArray<{ severity: string }>,
+  routingView: RoutingStatusView | null = null
+): PlannerFindingCounts {
+  let critical = 0;
+  let warning = 0;
+  let info = 0;
+  for (const error of plannerErrors) {
+    if (error.severity === 'error' || error.severity === 'critical') critical += 1;
+    else if (error.severity === 'warning') warning += 1;
+    else info += 1;
+  }
+  const total = critical + warning + info;
+  const routingFindings = routingView?.findingCount ?? 0;
+  const routingTone = routingView?.tone ?? null;
+  const criticalTotal = critical + (routingTone === 'bad' ? 1 : 0);
+  const warningishTotal = warning + (routingTone === 'warn' ? 1 : 0);
+  const combinedTotal = total + routingFindings;
+  return {
+    critical,
+    warning,
+    info,
+    total,
+    routingFindings,
+    routingTone,
+    criticalTotal,
+    warningishTotal,
+    combinedTotal,
+    hasRoutingFinding: routingFindings > 0,
+  };
+}
 
 export interface PlannerValidationState {
   verificationReport: VerificationReport | null;
@@ -15,6 +110,7 @@ export interface PlannerValidationState {
   nextStep: string;
   liveWarnings: readonly ValidationWarning[];
   domainWarnings: ValidationWarning[];
+  findingCounts: PlannerFindingCounts;
 }
 
 const PlannerValidationContext = createContext<PlannerValidationState | null>(null);
@@ -91,6 +187,7 @@ export function useComputePlannerValidation(): PlannerValidationState {
     autoWireReport,
     electricalRevision
   );
+  const routingStatus = useRoutingStatusView();
   const domainWarnings = useMemo(
     () =>
       buildDomainWarnings({
@@ -103,6 +200,11 @@ export function useComputePlannerValidation(): PlannerValidationState {
       }),
     [viewMode, nodes, edges, liveWarnings, lockedMutationErrors, waterWarning]
   );
+  const routingView = viewMode === 'electric' ? routingStatus : null;
+  const findingCounts = useMemo(
+    () => aggregateFindings(domainWarnings, routingView),
+    [domainWarnings, routingView]
+  );
 
   return useMemo(
     () => ({
@@ -111,8 +213,9 @@ export function useComputePlannerValidation(): PlannerValidationState {
       nextStep,
       liveWarnings,
       domainWarnings,
+      findingCounts,
     }),
-    [verificationReport, summary, nextStep, liveWarnings, domainWarnings]
+    [verificationReport, summary, nextStep, liveWarnings, domainWarnings, findingCounts]
   );
 }
 
@@ -148,6 +251,41 @@ export function PlannerValidationProvider({
  */
 export function useSharedPlannerValidation(): PlannerValidationState | null {
   return useContext(PlannerValidationContext);
+}
+
+/**
+ * Gemeinsamer Befund-Selektor für Werkzeugleiste (`WarningCenter`),
+ * Statuszeile (`PlannerStatusBar`) und weitere Oberflächen.
+ *
+ * - Mit expliziter `warnings`-Liste (z. B. isolierte Komponenten-Tests) wird
+ *   genau diese Liste kanonisch über `aggregateFindings` gezählt.
+ * - Im Produktivbetrieb unter `PlannerValidationProvider` teilen sich alle
+ *   Oberflächen denselben `domainWarnings`-Stand.
+ * - Ohne Provider (z. B. isolierter `PlannerStatusBar`-Test) greift der
+ *   Store-Fallback auf `state.plannerErrors` mit identischem Schema.
+ */
+export function usePlannerFindingCounts(options?: {
+  warnings?: readonly ValidationWarning[];
+  includeRouting?: boolean;
+}): PlannerFindingCounts {
+  const shared = useSharedPlannerValidation();
+  const routingStatus = useRoutingStatusView();
+  const includeRouting = options?.includeRouting ?? true;
+  const routingView = includeRouting ? routingStatus : null;
+  const explicitWarnings = options?.warnings;
+  const fallbackPlannerErrors = usePlannerStore((state) =>
+    explicitWarnings === undefined && shared === null ? state.plannerErrors : null
+  );
+
+  return useMemo(() => {
+    if (explicitWarnings !== undefined) {
+      return aggregateFindings(explicitWarnings, routingView);
+    }
+    if (shared !== null) {
+      return aggregateFindings(shared.domainWarnings, routingView);
+    }
+    return aggregatePlannerErrors(fallbackPlannerErrors ?? [], routingView);
+  }, [explicitWarnings, shared, fallbackPlannerErrors, routingView]);
 }
 
 function FallbackPlannerValidationConsumer({

@@ -176,7 +176,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
   const activeProjectTitle = useProjectLibraryStore(selectActiveProjectTitle);
   const openProjectsModal = useProjectLibraryStore((state) => state.openModal);
 
-  const criticalCount = warnings.filter((warning) => warning.type === 'critical').length;
+  const criticalCount = validation.findingCounts.critical;
   const projectName = activeProjectTitle ?? (viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan');
   const planNodeCount = viewMode === 'water' ? waterNodes.length : nodes.length;
   const planEdgeCount = viewMode === 'water' ? waterEdges.length : edges.length;
