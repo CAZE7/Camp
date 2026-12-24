@@ -470,6 +470,37 @@ describe('VDE-Standards mit typsicheren Einheiten (K1b)', () => {
       const I = calculateEdgeCurrent(undefined, consumer, [consumer], volts(12));
       expect(I).toBeCloseTo(60 / 11.25, 5); // floor 11.25
     });
+
+    it('berücksichtigt Wirkungsgrad und Step-Up-Verhältnis auf der Starterseite eines dcdcCharger', () => {
+      const starter = {
+        id: 'starter-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { role: 'starter', chemistry: 'AGM', nominalVoltage: 12 },
+      };
+      const booster = {
+        id: 'booster-1',
+        type: 'dcdcCharger',
+        position: { x: 100, y: 0 },
+        data: { amps: 30, efficiency: 87 },
+      };
+      const house = {
+        id: 'house-1',
+        type: 'battery',
+        position: { x: 200, y: 0 },
+        data: { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 24 },
+      };
+      const nodes = [starter, booster, house];
+      const edges = [
+        { id: 'e-in', source: 'starter-1', target: 'booster-1', data: { edgeDomain: 'DC_12V' } },
+        { id: 'e-out', source: 'booster-1', target: 'house-1', data: { edgeDomain: 'DC_12V' } },
+      ];
+
+      // Starterseite (Eingang): (30 * (24 / 12)) / 0.87 ≈ 68.97 A
+      expect(calculateEdgeCurrent(starter, booster, nodes, volts(24), edges)).toBeCloseTo(60 / 0.87, 3);
+      // Aufbauseite (Ausgang): 30 A
+      expect(calculateEdgeCurrent(booster, house, nodes, volts(24), edges)).toBeCloseTo(30, 5);
+    });
   });
 
   describe('typisierte Berechnungen', () => {

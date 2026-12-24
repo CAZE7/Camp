@@ -329,6 +329,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 30,
       efficiency: 87,
+      controlSignal: 'voltage',
+      dplusRequirement: 'Spannungserkennung ab Werk; bei Euro 6 Remote-Eingang (D+ / IGN) empfohlen',
     },
   }),
   makePreset({
@@ -344,6 +346,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 50,
       efficiency: 98.5,
+      controlSignal: 'voltage',
+      dplusRequirement: 'Spannungserkennung ab Werk; bei Euro 6 Remote-Eingang (D+ / IGN) empfohlen',
     },
   }),
   makePreset({
@@ -359,6 +363,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 40,
       efficiency: 94,
+      controlSignal: 'ign',
+      dplusRequirement: 'IGN-Signalleitung (Klemme 15) bei intelligenten Euro-6-Lichtmaschinen erforderlich',
     },
   }),
   makePreset({
@@ -374,6 +380,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 30,
       efficiency: 92,
+      controlSignal: 'dplus',
+      dplusRequirement: 'D+-Signal (8–16 V) für den Betrieb erforderlich',
     },
   }),
   makePreset({

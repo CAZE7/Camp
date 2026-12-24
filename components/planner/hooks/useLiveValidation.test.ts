@@ -1408,3 +1408,114 @@ describe('Wechselrichter-Anlaufspitze (ELE-011)', () => {
     expect(result.current.some((w) => w.ruleId === 'ELE-011-inverter-surge')).toBe(false);
   });
 });
+
+describe('Lichtmaschine & Euro-6-Steuerung (ALT-001 / ALT-002)', () => {
+  const makeBoosterPlan = (
+    starterData: Record<string, unknown>,
+    boosterData: Record<string, unknown>,
+    houseData: Record<string, unknown> = { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 12 }
+  ) => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Starterbatterie',
+          role: 'starter',
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          ...starterData,
+        },
+      },
+      {
+        id: 'booster',
+        type: 'dcdcCharger',
+        position: { x: 200, y: 0 },
+        data: { label: 'Ladebooster', ...boosterData },
+      },
+      {
+        id: 'house',
+        type: 'battery',
+        position: { x: 400, y: 0 },
+        data: { label: 'Aufbaubatterie', ...houseData },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-in',
+        source: 'starter',
+        target: 'booster',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 35, length: 2 },
+      },
+      {
+        id: 'e-out',
+        source: 'booster',
+        target: 'house',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 35, length: 2 },
+      },
+    ];
+    return { nodes, edges };
+  };
+
+  it('meldet kritische Überlast (> 100 %) mit Ist- und Soll-Ampere bei 90-A-Lichtmaschine und 90-A-Booster + 20-A-Grundlast', () => {
+    const { nodes, edges } = makeBoosterPlan(
+      { alternatorAmps: 90, vehicleBaseLoadAmps: 20 },
+      { amps: 90, efficiency: 90 }
+    );
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const overload = result.current.find((w) => w.ruleId === 'ALT-001-alternator-overload');
+    expect(overload).toBeDefined();
+    expect(overload?.type).toBe('critical');
+    expect(overload?.measuredValue).toContain('120 A');
+    expect(overload?.expectedValue).toContain('90 A');
+  });
+
+  it('meldet Warnung bei > 80 % bis 100 % Lichtmaschinen-Auslastung', () => {
+    // 70 A / 0.9 = 77.78 A + 20 A = 97.78 A / 115 A = 85 % → warning
+    const { nodes, edges } = makeBoosterPlan({ alternatorAmps: 115 }, { amps: 70, efficiency: 90 });
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const highLoad = result.current.find((w) => w.ruleId === 'ALT-001-alternator-high-load');
+    expect(highLoad).toBeDefined();
+    expect(highLoad?.type).toBe('warning');
+    expect(result.current.some((w) => w.ruleId === 'ALT-001-alternator-overload')).toBe(false);
+  });
+
+  it('meldet bei fehlendem alternatorAmps nur einen Info-Hinweis und keine falsche Überlast', () => {
+    const { nodes, edges } = makeBoosterPlan({}, { amps: 90, efficiency: 90 });
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const missing = result.current.find((w) => w.ruleId === 'ALT-001-alternator-missing');
+    expect(missing).toBeDefined();
+    expect(missing?.type).toBe('info');
+    expect(result.current.some((w) => w.ruleId === 'ALT-001-alternator-overload')).toBe(false);
+    expect(result.current.some((w) => w.ruleId === 'ALT-001-alternator-high-load')).toBe(false);
+  });
+
+  it('warnt bei Euro-6-Lichtmaschine, wenn der Booster Spannungserkennung oder kein Steuersignal nutzt', () => {
+    for (const controlSignal of ['voltage', 'none', undefined] as const) {
+      const { nodes, edges } = makeBoosterPlan(
+        { alternatorAmps: 150, smartAlternator: true },
+        { amps: 30, efficiency: 87, controlSignal }
+      );
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const dplusWarn = result.current.find((w) => w.ruleId === 'ALT-002-euro6-dplus-missing');
+      expect(dplusWarn, `controlSignal=${String(controlSignal)}`).toBeDefined();
+      expect(dplusWarn?.type).toBe('warning');
+    }
+  });
+
+  it('warnt NICHT bei Euro-6-Lichtmaschine, wenn D+ oder IGN konfiguriert ist', () => {
+    for (const controlSignal of ['dplus', 'ign'] as const) {
+      const { nodes, edges } = makeBoosterPlan(
+        { alternatorAmps: 150, smartAlternator: true },
+        { amps: 30, efficiency: 87, controlSignal }
+      );
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.some((w) => w.ruleId === 'ALT-002-euro6-dplus-missing')).toBe(false);
+    }
+  });
+});

@@ -57,6 +57,12 @@
  * Schicht (ADR 0008): reine Domäne, keine UI-/Geometrie-Importe.
  */
 
+import {
+  calculateBoosterInputCurrent,
+  DEFAULT_DCDC_EFFICIENCY,
+  normalizeEfficiency,
+  resolveDcdcSideVoltages,
+} from '../alternator';
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import type { Edge, Node } from '../domain/graph';
 import { getSystemVoltage, VDE_INVERTER_EFFICIENCY, VDE_SOLAR_VMP_VOLTAGE } from '../vde-standards';
@@ -716,7 +722,7 @@ function buildFlowNet(
     const loadW = Math.max(own ?? 0, island);
     if (loadW <= 0) return null;
     const efficiency = numberField(data, 'efficiency');
-    const eta = efficiency !== null && efficiency > 0 && efficiency <= 1 ? efficiency : etaDefault;
+    const eta = normalizeEfficiency(efficiency, etaDefault);
     return loadW / floor / eta;
   };
   const consumerDemandOf = (node: Node): number | null => {
@@ -751,8 +757,10 @@ function buildFlowNet(
       const data = node.data as Record<string, unknown>;
       const rated = numberField(data, 'amps');
       const effRaw = numberField(data, 'efficiency');
-      const eta =
-        effRaw !== null && effRaw > 0 && effRaw <= 1 ? effRaw : node.type === 'mpptController' ? 0.95 : 0.9;
+      const eta = normalizeEfficiency(
+        effRaw,
+        node.type === 'mpptController' ? 0.95 : DEFAULT_DCDC_EFFICIENCY
+      );
       const batteryA = solarW / (systemVoltageV * eta);
       const capped = rated !== null && rated > 0 ? Math.min(rated, batteryA) : batteryA;
       return roundCurrent(capped);
@@ -774,7 +782,7 @@ function buildFlowNet(
       const amps = numberField(data, 'amps');
       if (amps !== null && amps > 0) {
         const effRaw = numberField(data, 'efficiency');
-        const eta = effRaw !== null && effRaw > 0 && effRaw <= 1 ? effRaw : 0.9;
+        const eta = normalizeEfficiency(effRaw, DEFAULT_DCDC_EFFICIENCY);
         return roundCurrent((amps * systemVoltageV) / AC_VOLTAGE_V / eta);
       }
     }
@@ -876,14 +884,30 @@ function buildFlowNet(
           const supply = chargerSupplyOf(node);
           const hasSolarFeed = solarGraph.panelsFeedingNode(node.id).length > 0;
           const efficiency = numberField(node.data as Record<string, unknown>, 'efficiency');
-          const eta = efficiency !== null && efficiency > 0 && efficiency <= 1 ? efficiency : 0.9;
+          const eta = normalizeEfficiency(efficiency, DEFAULT_DCDC_EFFICIENCY);
+          let loadDemand: number | null = null;
+          if (supply !== null && !hasSolarFeed) {
+            if (type === 'dcdcCharger') {
+              const { vIn, vOut } = resolveDcdcSideVoltages(
+                node.id,
+                index.sortedNodes,
+                index.validEdges,
+                systemVoltageV
+              );
+              loadDemand = roundCurrent(
+                calculateBoosterInputCurrent({ outputAmps: supply, efficiency, vIn, vOut })
+              );
+            } else {
+              loadDemand = roundCurrent(supply / eta);
+            }
+          }
           return {
             ...base,
             nodeId: node.id,
             isFlexibleSource: false,
             isFixedSource: supply !== null,
             isSink: supply !== null && !hasSolarFeed,
-            loadDemand: supply === null || hasSolarFeed ? null : roundCurrent(supply / eta),
+            loadDemand,
             supply,
           };
         }

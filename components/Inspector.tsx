@@ -189,7 +189,12 @@ function TypeSpecificInspector({
     case 'dcdcCharger':
     case 'acBatteryCharger':
       return (
-        <ChargerInspector node={typedAs(node, node.type)} onUpdateNodeData={onUpdateNodeData} nodes={nodes} />
+        <ChargerInspector
+          node={typedAs(node, node.type)}
+          onUpdateNodeData={onUpdateNodeData}
+          nodes={nodes}
+          edges={edges}
+        />
       );
     case 'fuse':
       return <FuseInspector node={typedAs(node, 'fuse')} onUpdateNodeData={onUpdateNodeData} />;
