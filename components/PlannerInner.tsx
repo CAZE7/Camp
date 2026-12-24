@@ -30,6 +30,9 @@ import { ShortcutOverlay } from './planner/ui/ShortcutOverlay';
 import { ConfirmDialogHost, requestConfirm } from './ui/ConfirmDialog';
 import { ProjectImportDialogHost } from './ui/ProjectImportDialog';
 import { ProjectLibraryModal } from './planner/ui/ProjectLibraryModal';
+import { ReadOnlyShareBanner } from './planner/ui/ReadOnlyShareBanner';
+import { SharePlanModal } from './planner/ui/SharePlanModal';
+import { isReadOnlyShareHash } from '../store/sharePlan';
 import { CanvasSkeleton } from './ui/Skeleton';
 import { Minimize2, X } from 'lucide-react';
 import { useAppStore } from '../lib/store';
@@ -123,6 +126,7 @@ function PlannerShell() {
     return () => query.removeEventListener('change', apply);
   }, []);
   const viewMode = usePlannerStore((state) => state.viewMode);
+  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
 
   // Eigene Pläne starten beim ersten echten Graph-Edit — auf Desktop UND Handy
   // (in der Handy-Hülle ist `PlannerDashboard` nicht montiert). `track`
@@ -131,6 +135,7 @@ function PlannerShell() {
   useEffect(() => {
     if (typeof usePlannerStore.subscribe !== 'function') return;
     return usePlannerStore.subscribe((state, previousState) => {
+      if (state.readOnlyShare || previousState.readOnlyShare) return;
       const graphChanged = state.nodes !== previousState.nodes || state.edges !== previousState.edges;
       if (
         !graphChanged ||
@@ -342,8 +347,12 @@ function PlannerShell() {
     const initial = plannerStorageState();
     let seen = initial === 'present';
     const startLibrary = async () => {
+      // Im schreibgeschützten Teilen-Modus (`#plan=...&view=ro`) keine
+      // Projektbibliothek-Initialisierung oder Storage-Bereinigung auslösen.
+      if (isReadOnlyShareHash(window.location.hash) || usePlannerStore.getState().readOnlyShare) return;
       if (initial === 'empty') await forgetAuxiliaryBrowserStorage();
       if (cancelled) return;
+      if (usePlannerStore.getState().readOnlyShare) return;
       await useProjectLibraryStore.getState().initialize();
       if (cancelled) return;
       const { storageMode, fallbackNotice } = useProjectLibraryStore.getState();
@@ -403,10 +412,12 @@ function PlannerShell() {
       const target = event.target as HTMLElement | null;
       if (target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        if (usePlannerStore.getState().readOnlyShare) return;
         event.preventDefault();
         if (event.shiftKey) usePlannerStore.getState().redo();
         else usePlannerStore.getState().undo();
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        if (usePlannerStore.getState().readOnlyShare) return;
         event.preventDefault();
         usePlannerStore.getState().redo();
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
@@ -415,15 +426,18 @@ function PlannerShell() {
         event.preventDefault();
         window.dispatchEvent(new CustomEvent('planner-save'));
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'd') {
+        if (usePlannerStore.getState().readOnlyShare) return;
         if (document.querySelector('[role="dialog"]')) return;
         event.preventDefault();
         usePlannerStore.getState().duplicateSelected();
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
+        if (usePlannerStore.getState().readOnlyShare) return;
         if (document.querySelector('[role="dialog"]')) return;
         if (window.getSelection()?.toString()) return;
         event.preventDefault();
         usePlannerStore.getState().copySelected();
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
+        if (usePlannerStore.getState().readOnlyShare) return;
         if (document.querySelector('[role="dialog"]')) return;
         event.preventDefault();
         usePlannerStore.getState().pasteClipboard();
@@ -445,6 +459,7 @@ function PlannerShell() {
         state.setInspectorOpen(false);
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
         const state = usePlannerStore.getState();
+        if (state.readOnlyShare) return;
         if (state.selectedNodes.length > 0 || state.selectedEdges.length > 0) {
           event.preventDefault();
           void requestConfirm(
@@ -619,10 +634,11 @@ function PlannerShell() {
       {...{ [PHONE_SHELL_ATTRIBUTE]: phoneChrome ? 'true' : 'false' }}
       className={`planner-shell relative flex h-dvh min-h-0 w-full shrink-0 flex-col overflow-hidden bg-background font-sans ${focusMode ? 'planner-shell--focus' : ''} ${isDarkPlanner ? 'dark' : ''}`.trimEnd()}
     >
-      {!hasOnboarded && <OnboardingWizard onComplete={handleOnboardingComplete} />}
+      {!hasOnboarded && !readOnlyShare && <OnboardingWizard onComplete={handleOnboardingComplete} />}
       <ConfirmDialogHost />
       <ProjectImportDialogHost />
       <ProjectLibraryModal />
+      <SharePlanModal />
       <ShortcutOverlay />
       {focusMode && (
         <button
@@ -650,6 +666,7 @@ function PlannerShell() {
         </div>
       )}
       {phoneChrome && <PlannerPhoneHeader projectName={projectName} />}
+      <ReadOnlyShareBanner />
 
       <div
         data-testid="planner-workspace"

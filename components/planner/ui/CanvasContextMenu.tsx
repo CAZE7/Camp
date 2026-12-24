@@ -44,6 +44,7 @@ const ITEM_CLASS =
  * damit das Menü am rechten/unteren Rand nicht abgeschnitten wird.
  */
 export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState; onClose: () => void }) {
+  const readOnlyShare = Boolean(usePlannerStore.getState().readOnlyShare);
   const ref = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -206,7 +207,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
 
       {state.targetType !== 'pane' && (
         <>
-          {state.targetType === 'node' && state.targetId && (
+          {!readOnlyShare && state.targetType === 'node' && state.targetId && (
             <button
               type="button"
               role="menuitem"
@@ -220,7 +221,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
               Verschieben aktivieren
             </button>
           )}
-          {state.targetType === 'node' && state.targetId && (
+          {!readOnlyShare && state.targetType === 'node' && state.targetId && (
             <div className="px-3 py-2" role="presentation">
               <p role="presentation" className="mb-1 text-xs font-semibold text-muted-foreground">
                 Fein verschieben
@@ -274,7 +275,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
               </div>
             </div>
           )}
-          {state.targetType === 'node' && state.targetId && (
+          {!readOnlyShare && state.targetType === 'node' && state.targetId && (
             <button type="button" role="menuitem" className={ITEM_CLASS} onClick={duplicateTarget}>
               <CopyPlus className="h-4 w-4" aria-hidden="true" />
               Duplizieren
@@ -284,15 +285,17 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
             <Crosshair className="h-4 w-4" aria-hidden="true" />
             Ansehen und markieren
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={`${ITEM_CLASS} text-destructive`}
-            onClick={() => void deleteTarget()}
-          >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            Löschen
-          </button>
+          {!readOnlyShare && (
+            <button
+              type="button"
+              role="menuitem"
+              className={`${ITEM_CLASS} text-destructive`}
+              onClick={() => void deleteTarget()}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              Löschen
+            </button>
+          )}
           <div className="my-1 border-t border-border" role="separator" />
         </>
       )}

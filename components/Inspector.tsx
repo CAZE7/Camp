@@ -5,7 +5,7 @@ import type React from 'react';
 import { useState } from 'react';
 import { type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
-import { MousePointerClick, Trash2 } from 'lucide-react';
+import { Lock, MousePointerClick, Trash2 } from 'lucide-react';
 import { type CableEdgeData } from './edges/CableEdge';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
@@ -73,6 +73,7 @@ interface InspectorProps {
   chargingTimeStr?: string;
   calculatedSolarWatts?: number;
   viewMode?: PlannerViewMode;
+  readOnly?: boolean;
 }
 
 type PlannerViewMode = 'electric' | 'water';
@@ -246,6 +247,7 @@ const NodeInspector = ({
   edges,
   chargingTimeStr,
   calculatedSolarWatts,
+  readOnly = false,
 }: {
   node: PlannerFlowNode;
   onDelete: (nodeId: string) => void;
@@ -254,6 +256,7 @@ const NodeInspector = ({
   edges?: Edge[];
   chargingTimeStr?: string;
   calculatedSolarWatts?: number;
+  readOnly?: boolean;
 }) => {
   const [label, setLabel] = useState(node.data?.label || '');
 
@@ -275,56 +278,60 @@ const NodeInspector = ({
     // Spaltenkante und Inputs liefen über die 288-px-Spalte hinaus
     // (Kanten-Inspector nutzte den Abstand bereits). DE: 4px/8px Grid + de-inspector__section
     <div className="panel-section de-inspector__section flex flex-col gap-4">
-      <div>
-        <label className="mb-1 block text-xs font-medium text-foreground" htmlFor={`${node.id}-label`}>
-          Bezeichnung
-        </label>
-        <input
-          id={`${node.id}-label`}
-          type="text"
-          value={label}
-          onChange={handleLabelChange}
-          onBlur={commitLabel}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') event.currentTarget.blur();
-          }}
-          className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none"
-          placeholder="Bezeichnung"
+      <fieldset disabled={readOnly} className="contents">
+        <div>
+          <label className="mb-1 block text-xs font-medium text-foreground" htmlFor={`${node.id}-label`}>
+            Bezeichnung
+          </label>
+          <input
+            id={`${node.id}-label`}
+            type="text"
+            value={label}
+            onChange={handleLabelChange}
+            onBlur={commitLabel}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.currentTarget.blur();
+            }}
+            className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
+            placeholder="Bezeichnung"
+          />
+          {(node.data?.manufacturer || node.data?.model) && (
+            <p className="mt-1.5 font-mono text-xs text-muted-foreground" data-testid="inspector-preset-meta">
+              {[node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ')}
+            </p>
+          )}
+        </div>
+
+        <TypeSpecificInspector
+          node={node}
+          onUpdateNodeData={readOnly ? () => {} : onUpdate}
+          nodes={nodes}
+          edges={edges}
+          chargingTimeStr={chargingTimeStr}
+          calculatedSolarWatts={calculatedSolarWatts}
         />
-        {(node.data?.manufacturer || node.data?.model) && (
-          <p className="mt-1.5 font-mono text-xs text-muted-foreground" data-testid="inspector-preset-meta">
-            {[node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ')}
-          </p>
-        )}
-      </div>
+      </fieldset>
 
-      <TypeSpecificInspector
-        node={node}
-        onUpdateNodeData={onUpdate}
-        nodes={nodes}
-        edges={edges}
-        chargingTimeStr={chargingTimeStr}
-        calculatedSolarWatts={calculatedSolarWatts}
-      />
-
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          void requestConfirm(
-            `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`
-          ).then((ok) => {
-            if (ok) onDelete(node.id);
-          });
-        }}
-        // §10 (B6, Freigabe 2026-11-04): Statusfarbe wird nicht gefüllt — die
-        // Löschaktion behält Wort, Symbol und Rückfrage als benannten Weg und
-        // trägt die Fehlerfarbe als Umriss.
-        className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
-      >
-        <Trash2 size={16} />
-        Löschen
-      </Button>
+      {!readOnly && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            void requestConfirm(
+              `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`
+            ).then((ok) => {
+              if (ok) onDelete(node.id);
+            });
+          }}
+          // §10 (B6, Freigabe 2026-11-04): Statusfarbe wird nicht gefüllt — die
+          // Löschaktion behält Wort, Symbol und Rückfrage als benannten Weg und
+          // trägt die Fehlerfarbe als Umriss.
+          className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+        >
+          <Trash2 size={16} />
+          Löschen
+        </Button>
+      )}
     </div>
   );
 };
@@ -349,6 +356,7 @@ export default function Inspector({
   chargingTimeStr,
   calculatedSolarWatts,
   viewMode = 'electric',
+  readOnly = false,
 }: InspectorProps) {
   const hasSelection = selectedNode || selectedEdge;
 
@@ -357,8 +365,17 @@ export default function Inspector({
       tabIndex={0}
       className="panel de-inspector relative flex h-full w-full flex-col overflow-y-auto text-foreground"
     >
-      <div className="panel-header de-inspector__header sticky top-0 z-10">
+      <div className="panel-header de-inspector__header sticky top-0 z-10 flex items-center justify-between gap-2">
         <h2 className="panel-title de-label-eyebrow">Details</h2>
+        {readOnly && (
+          <span
+            className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+            data-testid="inspector-readonly-badge"
+          >
+            <Lock className="h-3 w-3" aria-hidden="true" />
+            Schreibgeschützt
+          </span>
+        )}
       </div>
 
       {!hasSelection ? (
@@ -367,10 +384,12 @@ export default function Inspector({
         <NodeInspector
           node={selectedNode}
           onDelete={(id: string) => {
+            if (readOnly) return;
             if (onDeleteNode) return onDeleteNode(id);
             if (onDelete) return onDelete(id);
           }}
           onUpdate={(id: string, data: NodeDataPatch) => {
+            if (readOnly) return;
             if (onUpdateNode) return onUpdateNode(id, data);
             if (onUpdateNodeData) return onUpdateNodeData(id, data);
           }}
@@ -378,25 +397,31 @@ export default function Inspector({
           edges={edges}
           chargingTimeStr={chargingTimeStr}
           calculatedSolarWatts={calculatedSolarWatts}
+          readOnly={readOnly}
         />
       ) : selectedEdge ? (
         <div className="panel-section space-y-4">
-          {selectedEdge.type === 'waterPipe' ? (
-            <WaterPipeInspector edge={selectedEdge} onChangeLength={onChangeLength || (() => {})} />
-          ) : (
-            <EdgeInspector
-              edge={selectedEdge}
-              onChangeLength={onChangeLength || (() => {})}
-              onChangeFuseSize={onChangeFuseSize}
-              onChangeFuseOffset={onChangeFuseOffset}
-              onChangeFuseType={onChangeFuseType}
-              onChangeCableConditions={onChangeCableConditions}
-              onChangeFuseI2={onChangeFuseI2}
-              onChangeAcProtection={onChangeAcProtection}
-              onChangeIntent={onChangeIntent}
-            />
-          )}
-          {onDelete && (
+          <fieldset disabled={readOnly} className="contents">
+            {selectedEdge.type === 'waterPipe' ? (
+              <WaterPipeInspector
+                edge={selectedEdge}
+                onChangeLength={readOnly ? () => {} : onChangeLength || (() => {})}
+              />
+            ) : (
+              <EdgeInspector
+                edge={selectedEdge}
+                onChangeLength={readOnly ? () => {} : onChangeLength || (() => {})}
+                onChangeFuseSize={readOnly ? undefined : onChangeFuseSize}
+                onChangeFuseOffset={readOnly ? undefined : onChangeFuseOffset}
+                onChangeFuseType={readOnly ? undefined : onChangeFuseType}
+                onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
+                onChangeFuseI2={readOnly ? undefined : onChangeFuseI2}
+                onChangeAcProtection={readOnly ? undefined : onChangeAcProtection}
+                onChangeIntent={readOnly ? undefined : onChangeIntent}
+              />
+            )}
+          </fieldset>
+          {!readOnly && onDelete && (
             <Button
               variant="outline"
               size="sm"

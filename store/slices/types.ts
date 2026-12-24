@@ -401,11 +401,45 @@ export interface PlannerState {
   canRedo: boolean;
   clearPlan: () => void;
   /**
+   * Isolierter Nur-Lese-Modus für geteilte Pläne (`#plan=…&view=ro`).
+   * Nicht persistiert: `PLANNER_STORAGE_KEY` und IndexedDB bleiben unberührt.
+   */
+  readOnlyShare: boolean;
+  /** Dekodierter Inhalt des aktuell betrachteten Nur-Lese-Plans (für „Als Kopie bearbeiten“). */
+  readOnlySharePlan: ImportedProjectPlan | null;
+  /** Gesicherter Nutzerplan im Arbeitsspeicher für „Zurück zu meinem Plan“. */
+  readOnlyShareBackup: ReadOnlyShareBackup | null;
+  /** Lädt einen geteilten Plan in eine isolierte, nicht persistierte Nur-Lese-Sitzung. */
+  enterReadOnlyShare: (plan: ImportedProjectPlan) => void;
+  /** Beendet den Nur-Lese-Modus und stellt den unveränderten Nutzerplan wieder her. */
+  exitReadOnlyShare: () => void;
+  /**
+   * Überführt den aktuell angezeigten Nur-Lese-Plan im Fallback-Modus (ohne IndexedDB)
+   * als rückgängig machbare Kopie in den bearbeitbaren Editor.
+   */
+  promoteReadOnlyShareToEditable: () => void;
+
+  /**
    * Ersetzt den Planinhalt durch eine geprüfte Projektdatei (siehe
    * `store/projectFile.ts`). Undo-fähig. Gibt `false` zurück, wenn der Import
    * wegen fest verdrahteter Leitungen abgelehnt wurde (Meldung im Store).
    */
   importProject: (plan: ImportedProjectPlan) => boolean;
+}
+
+/** Gesicherter In-Memory-Stand des Nutzerplans während einer Nur-Lese-Sitzung. */
+export interface ReadOnlyShareBackup {
+  viewMode: 'electric' | 'water';
+  season: 'summer' | 'winter';
+  nodes: PlannerFlowNode[];
+  edges: Edge<CableEdgeData>[];
+  waterNodes: PlannerFlowNode[];
+  waterEdges: PlannerWaterEdge[];
+  historyPast: GraphSnapshot[];
+  historyFuture: GraphSnapshot[];
+  canUndo: boolean;
+  canRedo: boolean;
+  lockedMutationErrors: readonly PlannerError[];
 }
 
 /** Der Teil einer geprüften Projektdatei, den der Store übernimmt. */

@@ -113,8 +113,21 @@ async function decompress(bytes: Uint8Array): Promise<Uint8Array> {
   return pipeThrough(new DecompressionStream('deflate-raw'), bytes, PROJECT_FILE_MAX_BYTES);
 }
 
-/** Erzeugt den Hash-Wert (`plan=…`) für einen Plan. */
-export async function encodeSharePlan(content: PlannerProjectContent): Promise<string> {
+/** Modus eines geteilten Plan-Links (`view=ro` = schreibgeschützt). */
+export type ShareLinkMode = 'readonly' | 'editable';
+
+export interface SharePlanEncodeOptions {
+  /** Hängt `&view=ro` an den Hash an, damit der Plan schreibgeschützt öffnet. */
+  readOnly?: boolean;
+}
+
+const READONLY_VIEW_PARAM = 'view=ro';
+
+/** Erzeugt den Hash-Wert (`plan=…` bzw. `plan=…&view=ro`) für einen Plan. */
+export async function encodeSharePlan(
+  content: PlannerProjectContent,
+  options?: SharePlanEncodeOptions
+): Promise<string> {
   // Kompakt statt hübsch: Im Link zählt jedes Zeichen, die Projektdatei im
   // Download darf weiter lesbar formatiert bleiben.
   const text = JSON.stringify(JSON.parse(serializePlannerProject(content)) as unknown);
@@ -128,13 +141,17 @@ export async function encodeSharePlan(content: PlannerProjectContent): Promise<s
       'Der Plan ist zu groß für einen Teilen-Link. Bitte stattdessen „Projekt speichern“ (.json) verwenden.'
     );
   }
-  return `plan=${value}`;
+  return options?.readOnly ? `plan=${value}&${READONLY_VIEW_PARAM}` : `plan=${value}`;
 }
 
 /** Baut die vollständige teilbare Adresse aus Basis-Adresse und Plan. */
-export async function buildShareUrl(content: PlannerProjectContent, baseUrl: string): Promise<string> {
+export async function buildShareUrl(
+  content: PlannerProjectContent,
+  baseUrl: string,
+  options?: SharePlanEncodeOptions
+): Promise<string> {
   const withoutHash = baseUrl.split('#')[0]!;
-  return `${withoutHash}#${await encodeSharePlan(content)}`;
+  return `${withoutHash}#${await encodeSharePlan(content, options)}`;
 }
 
 /** Zieht den `plan=`-Wert aus einem Hash (`#plan=…`, auch neben anderen Werten). */
@@ -142,6 +159,18 @@ export function shareValueFromHash(hash: string): string | null {
   const raw = hash.startsWith('#') ? hash.slice(1) : hash;
   if (raw === '') return null;
   return new URLSearchParams(raw).get('plan');
+}
+
+/** Prüft, ob ein Share-Hash explizit den schreibgeschützten Ansichtsmodus (`view=ro`) verlangt. */
+export function isReadOnlyShareHash(hash: string): boolean {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (raw === '') return false;
+  return new URLSearchParams(raw).get('view') === 'ro';
+}
+
+/** Liest den Modus eines Share-Hashes (`readonly` bei `view=ro`, sonst `editable`). */
+export function shareLinkModeFromHash(hash: string): ShareLinkMode {
+  return isReadOnlyShareHash(hash) ? 'readonly' : 'editable';
 }
 
 /**

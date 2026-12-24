@@ -95,6 +95,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
     clearPlan,
     focusMode,
     setFocusMode,
+    readOnlyShare,
   } = usePlannerStore(
     useShallow((state) => ({
       viewMode: state.viewMode,
@@ -110,6 +111,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
       clearPlan: state.clearPlan,
       focusMode: state.focusMode,
       setFocusMode: state.setFocusMode,
+      readOnlyShare: state.readOnlyShare,
     }))
   );
 
@@ -118,6 +120,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
   // ein geladenes Muster nicht fälschlich als eigener Plan etikettiert wird.
   useEffect(() => {
     return usePlannerStore.subscribe((state, previousState) => {
+      if (state.readOnlyShare || previousState.readOnlyShare) return;
       const graphChanged = state.nodes !== previousState.nodes || state.edges !== previousState.edges;
       if (
         !graphChanged ||
@@ -218,6 +221,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         onExport={() => void actions.exportImage()}
         onShare={() => void actions.sharePlan()}
         onLoadTemplate={actions.loadTemplate}
+        readOnly={readOnlyShare}
         viewMode={viewMode}
         onSelectViewMode={setViewMode}
         focusMode={focusMode}

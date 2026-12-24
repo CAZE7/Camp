@@ -1,7 +1,18 @@
+import type { Edge } from '@xyflow/react';
 import { dedupePlannerErrors, type PlannerError } from '../../lib/planner/plannerError';
-import type { PlannerSlice, PlannerState } from './types';
+import type {
+  PlannerFlowNode,
+  PlannerSlice,
+  PlannerState,
+  PlannerWaterEdge,
+  ReadOnlyShareBackup,
+} from './types';
 import type { PlannerOverlay, PlannerOverlayId } from '../../components/planner/ui/overlayRoute';
 import { DOMAINS } from '../../lib/domain/plannerDomains';
+import { nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
+import type { CableEdgeData } from '../../lib/domain/cableEdgeData';
+import { setReadOnlyPersistenceSuppressed } from '../readOnlyPersistenceGuard';
+import { withHistory } from './graphInternals';
 
 function sameStringArray(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   if (a === b) return true;
@@ -112,6 +123,12 @@ export type UiSlice = Pick<
   | 'lockedMutationErrors'
   | 'addLockedMutationError'
   | 'clearLockedMutationErrors'
+  | 'readOnlyShare'
+  | 'readOnlySharePlan'
+  | 'readOnlyShareBackup'
+  | 'enterReadOnlyShare'
+  | 'exitReadOnlyShare'
+  | 'promoteReadOnlyShareToEditable'
 >;
 
 export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
@@ -233,4 +250,163 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   // beide hier — eine neue ersetzt die alte, es gibt keine Warteschlange.
   plannerMessage: null,
   setPlannerMessage: (message) => set({ plannerMessage: message }),
+
+  // Schreibgeschützter Teilen-Modus (`#plan=...&view=ro`): hält den geteilten Plan
+  // isoliert im Speicher, ohne `PLANNER_STORAGE_KEY` oder IndexedDB zu überschreiben.
+  readOnlyShare: false,
+  readOnlySharePlan: null,
+  readOnlyShareBackup: null,
+  enterReadOnlyShare: (plan) => {
+    setReadOnlyPersistenceSuppressed(true);
+    set((state) => {
+      const backup: ReadOnlyShareBackup = state.readOnlyShare
+        ? (state.readOnlyShareBackup ?? {
+            viewMode: state.viewMode,
+            season: state.season,
+            nodes: state.nodes,
+            edges: state.edges,
+            waterNodes: state.waterNodes,
+            waterEdges: state.waterEdges,
+            historyPast: state.historyPast,
+            historyFuture: state.historyFuture,
+            canUndo: state.canUndo,
+            canRedo: state.canRedo,
+            lockedMutationErrors: state.lockedMutationErrors,
+          })
+        : {
+            viewMode: state.viewMode,
+            season: state.season,
+            nodes: state.nodes,
+            edges: state.edges,
+            waterNodes: state.waterNodes,
+            waterEdges: state.waterEdges,
+            historyPast: state.historyPast,
+            historyFuture: state.historyFuture,
+            canUndo: state.canUndo,
+            canRedo: state.canRedo,
+            lockedMutationErrors: state.lockedMutationErrors,
+          };
+
+      return {
+        readOnlyShare: true,
+        readOnlySharePlan: plan,
+        readOnlyShareBackup: backup,
+        viewMode: plan.viewMode,
+        season: plan.season,
+        nodes: nodesWithUniqueDesignators(plan.nodes as PlannerFlowNode[]),
+        edges: plan.edges as Edge<CableEdgeData>[],
+        electricalRevision: state.electricalRevision + 1,
+        waterNodes: nodesWithUniqueDesignators(plan.waterNodes as PlannerFlowNode[]),
+        waterEdges: plan.waterEdges as PlannerWaterEdge[],
+        selectedNodes: [],
+        selectedEdges: [],
+        highlightedNodeId: null,
+        highlightedEdgeId: null,
+        firstTappedHandle: null,
+        historyPast: [],
+        historyFuture: [],
+        canUndo: false,
+        canRedo: false,
+        autoStructurePending: false,
+        templateStructurePending: false,
+        autoWirePreview: null,
+        lockedMutationErrors: [],
+      };
+    });
+  },
+  exitReadOnlyShare: () => {
+    const current = get();
+    if (!current.readOnlyShare) return;
+    const backup = current.readOnlyShareBackup;
+    // Während der Wiederherstellung bleibt Persistenz unterdrückt, damit das
+    // Zurückschalten keinen überflüssigen Schreibvorgang auslöst.
+    setReadOnlyPersistenceSuppressed(true);
+    set((state) => ({
+      readOnlyShare: false,
+      readOnlySharePlan: null,
+      readOnlyShareBackup: null,
+      ...(backup
+        ? {
+            viewMode: backup.viewMode,
+            season: backup.season,
+            nodes: backup.nodes,
+            edges: backup.edges,
+            waterNodes: backup.waterNodes,
+            waterEdges: backup.waterEdges,
+            historyPast: backup.historyPast,
+            historyFuture: backup.historyFuture,
+            canUndo: backup.canUndo,
+            canRedo: backup.canRedo,
+            lockedMutationErrors: backup.lockedMutationErrors,
+          }
+        : { lockedMutationErrors: [] }),
+      electricalRevision: state.electricalRevision + 1,
+      selectedNodes: [],
+      selectedEdges: [],
+      highlightedNodeId: null,
+      highlightedEdgeId: null,
+      firstTappedHandle: null,
+      autoStructurePending: false,
+      templateStructurePending: false,
+      autoWirePreview: null,
+    }));
+    setReadOnlyPersistenceSuppressed(false);
+  },
+  promoteReadOnlyShareToEditable: () => {
+    const current = get();
+    if (!current.readOnlyShare) return false;
+    const backup = current.readOnlyShareBackup;
+    const sharedPlan = current.readOnlySharePlan;
+    setReadOnlyPersistenceSuppressed(false);
+    set((state) => {
+      const baseState: PlannerState = backup
+        ? {
+            ...state,
+            viewMode: backup.viewMode,
+            season: backup.season,
+            nodes: backup.nodes,
+            edges: backup.edges,
+            waterNodes: backup.waterNodes,
+            waterEdges: backup.waterEdges,
+            historyPast: backup.historyPast,
+            historyFuture: backup.historyFuture,
+            canUndo: backup.canUndo,
+            canRedo: backup.canRedo,
+          }
+        : state;
+      const nextNodes = sharedPlan
+        ? nodesWithUniqueDesignators(sharedPlan.nodes as PlannerFlowNode[])
+        : state.nodes;
+      const nextEdges = sharedPlan ? (sharedPlan.edges as Edge<CableEdgeData>[]) : state.edges;
+      const nextWaterNodes = sharedPlan
+        ? nodesWithUniqueDesignators(sharedPlan.waterNodes as PlannerFlowNode[])
+        : state.waterNodes;
+      const nextWaterEdges = sharedPlan ? (sharedPlan.waterEdges as PlannerWaterEdge[]) : state.waterEdges;
+
+      return {
+        ...withHistory(baseState, {
+          nodes: nextNodes,
+          edges: nextEdges,
+          waterNodes: nextWaterNodes,
+          waterEdges: nextWaterEdges,
+          electricalRevision: state.electricalRevision + 1,
+        }),
+        readOnlyShare: false,
+        readOnlySharePlan: null,
+        readOnlyShareBackup: null,
+        viewMode: sharedPlan ? sharedPlan.viewMode : state.viewMode,
+        season: sharedPlan ? sharedPlan.season : state.season,
+        selectedNodes: [],
+        selectedEdges: [],
+        highlightedNodeId: null,
+        highlightedEdgeId: null,
+        firstTappedHandle: null,
+        autoStructurePending: false,
+        templateStructurePending: false,
+        autoWirePreview: null,
+        lockedMutationErrors: [],
+      };
+    });
+    return true;
+  },
 });

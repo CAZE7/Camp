@@ -19,6 +19,7 @@ import {
 } from './storage';
 import { sameValue } from './persistedSnapshot';
 import { removePlannerRecoverySnapshot, type PlannerRecoveryEntry } from './storage';
+import { isReadOnlyPersistenceSuppressed } from './readOnlyPersistenceGuard';
 import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY, withLegacyTakeover } from '../lib/storageKeys';
 
 /**
@@ -156,6 +157,9 @@ function createPlannerPersistStorage() {
       return parseRaw(read);
     },
     setItem: (name, value) => {
+      if (name === PLANNER_STORAGE_KEY && isReadOnlyPersistenceSuppressed()) {
+        return;
+      }
       if (
         name === PLANNER_STORAGE_KEY &&
         lastPersisted !== null &&

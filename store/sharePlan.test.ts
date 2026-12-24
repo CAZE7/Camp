@@ -7,7 +7,9 @@ import {
   buildShareUrl,
   decodeSharePlan,
   encodeSharePlan,
+  isReadOnlyShareHash,
   SHARE_HASH_MAX_LENGTH,
+  shareLinkModeFromHash,
   shareValueFromHash,
 } from './sharePlan';
 
@@ -131,5 +133,30 @@ describe('Plan-Link teilen (#plan=)', () => {
     } finally {
       if (originalCompression) globalThis.CompressionStream = originalCompression;
     }
+  });
+
+  it('kodiert und erkennt view=ro neben #plan= bei voller Rückwärtskompatibilität', async () => {
+    const roHash = `#${await encodeSharePlan(PLAN, { readOnly: true })}`;
+    const editHash = `#${await encodeSharePlan(PLAN)}`;
+    const roUrl = await buildShareUrl(PLAN, 'https://12v-planer.de/planer/', { readOnly: true });
+
+    expect(roHash).toContain('&view=ro');
+    expect(editHash).not.toContain('view=ro');
+    expect(roUrl).toContain('#plan=');
+    expect(roUrl).toContain('&view=ro');
+
+    expect(isReadOnlyShareHash(roHash)).toBe(true);
+    expect(isReadOnlyShareHash('#view=ro&plan=abc')).toBe(true);
+    expect(isReadOnlyShareHash(editHash)).toBe(false);
+    expect(isReadOnlyShareHash('#plan=abc&view=edit')).toBe(false);
+    expect(isReadOnlyShareHash('')).toBe(false);
+
+    expect(shareLinkModeFromHash(roHash)).toBe('readonly');
+    expect(shareLinkModeFromHash(editHash)).toBe('editable');
+
+    const decodedRo = await decodeSharePlan(roHash);
+    expect(decodedRo.ok).toBe(true);
+    if (!decodedRo.ok) return;
+    expect(decodedRo.plan.nodes.map((n) => n.id)).toEqual(PLAN.nodes.map((n) => n.id));
   });
 });

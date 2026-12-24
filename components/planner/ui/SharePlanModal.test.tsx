@@ -1,0 +1,82 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SharePlanModal } from './SharePlanModal';
+import { requestShareModalOpen } from '../utils/shareModalEvents';
+import { usePlannerStore } from '../../../store/usePlannerStore';
+
+describe('SharePlanModal', () => {
+  beforeEach(() => {
+    usePlannerStore.setState({
+      readOnlyShare: false,
+      readOnlySharePlan: null,
+      readOnlyShareBackup: null,
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Aufbaubatterie', capacity: 200 },
+        },
+        {
+          id: 'c-1',
+          type: 'consumer',
+          position: { x: 240, y: 0 },
+          data: { label: 'Kühlbox', watts: 45, hours: 8 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-1',
+          source: 'bat-1',
+          target: 'c-1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', crossSection: 4, length: 2.5, fuseSize: 15, fuseType: 'ato' },
+        },
+      ],
+      waterNodes: [],
+      waterEdges: [],
+    });
+  });
+
+  it('startet im Nur-Lese-Modus (&view=ro), wechselt auf Bearbeitbaren Link und kopiert URL sowie Forum-Markdown', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const urlInput = (await screen.findByTestId('share-url-input')) as HTMLInputElement;
+    await waitFor(() => expect(urlInput.value).toContain('#plan='));
+    expect(urlInput.value).toContain('&view=ro');
+    expect(screen.getByTestId('share-mode-ro')).toHaveAttribute('aria-checked', 'true');
+
+    // Link kopieren (Nur-Lese)
+    fireEvent.click(screen.getByTestId('share-copy-url'));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(String(writeText.mock.calls[0]?.[0])).toContain('&view=ro');
+
+    // Wechsel auf bearbeitbaren Link
+    fireEvent.click(screen.getByTestId('share-mode-edit'));
+    expect(screen.getByTestId('share-mode-edit')).toHaveAttribute('aria-checked', 'true');
+    expect(urlInput.value).toContain('#plan=');
+    expect(urlInput.value).not.toContain('view=ro');
+
+    // Forum-Zusammenfassung (Markdown) enthält immer den schreibgeschützten Link
+    const preview = screen.getByTestId('share-markdown-preview');
+    expect(preview.textContent).toContain('### Camper-Elektrikplan');
+    expect(preview.textContent).toContain('&view=ro');
+
+    fireEvent.click(screen.getByTestId('share-copy-markdown'));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    expect(String(writeText.mock.calls[1]?.[0])).toContain('**Bauteile:**');
+    expect(String(writeText.mock.calls[1]?.[0])).toContain('&view=ro');
+  });
+});

@@ -25,6 +25,7 @@ import {
 } from './projectLibraryDb';
 import type { PlannerFlowNode, PlannerWaterEdge } from './slices/types';
 import { flushPlannerStorage } from './storage';
+import { setReadOnlyPersistenceSuppressed } from './readOnlyPersistenceGuard';
 import { usePlannerStore } from './usePlannerStore';
 
 /**
@@ -105,8 +106,12 @@ function captureCurrentPlannerContent(): PlannerProjectContent {
 function applyContentToPlannerStore(content: PlannerProjectContent): void {
   const sanitized = sanitizePlannerProjectContent(content);
   isApplyingProject = true;
+  setReadOnlyPersistenceSuppressed(false);
   try {
     usePlannerStore.setState((state) => ({
+      readOnlyShare: false,
+      readOnlySharePlan: null,
+      readOnlyShareBackup: null,
       viewMode: sanitized.viewMode,
       season: sanitized.season,
       nodes: nodesWithUniqueDesignators(sanitized.nodes as PlannerFlowNode[]),
@@ -177,7 +182,7 @@ function attachSubscriptions(): void {
   if (plannerUnsubscribe) return;
   if (typeof usePlannerStore.subscribe === 'function') {
     plannerUnsubscribe = usePlannerStore.subscribe((state, previousState) => {
-      if (isApplyingProject) return;
+      if (isApplyingProject || state.readOnlyShare || previousState.readOnlyShare) return;
       const lib = useProjectLibraryStore.getState();
       if (!lib.initialized || lib.storageMode !== 'indexeddb' || !lib.activeProjectId) return;
 
@@ -240,6 +245,9 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
 
     initialize: async () => {
       if (get().initialized) return;
+      // Im schreibgeschützten Teilen-Modus niemals IndexedDB-Migration oder
+      // Bestandsplan-Überschreibung auslösen.
+      if (usePlannerStore.getState().readOnlyShare) return;
       if (initPromise) return initPromise;
 
       initPromise = (async () => {
@@ -385,6 +393,9 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
 
     flushActiveProject: async () => {
       clearPendingSyncTimer();
+      // Im schreibgeschützten Teilen-Modus niemals den geteilten Plan in
+      // `PLANNER_STORAGE_KEY` oder in den IndexedDB-Snapshot des Nutzers schreiben.
+      if (usePlannerStore.getState().readOnlyShare) return false;
       // Immer zuerst den entprellten `PLANNER_STORAGE_KEY`-Adapter flushen.
       flushPlannerStorage();
 
@@ -648,7 +659,7 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
 
       set({ busy: true });
       try {
-        if (state.activeProjectId) {
+        if (state.activeProjectId && !usePlannerStore.getState().readOnlyShare) {
           const flushed = await get().flushActiveProject();
           if (!flushed) return null;
         }

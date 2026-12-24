@@ -90,3 +90,28 @@ describe('constants', () => {
     expect(NODE_DRAG_HANDLE_SELECTOR).toBe('.node-drag-handle');
   });
 });
+
+describe('getFlowInteractionProps (readOnly mode)', () => {
+  it('disables dragging and connecting while keeping pan, zoom, and selection active on fine pointer', () => {
+    const roMouse = getFlowInteractionProps('fine', { readOnly: true });
+    expect(roMouse.nodesDraggable).toBe(false);
+    expect(roMouse.nodesConnectable).toBe(false);
+    expect(roMouse.elementsSelectable).toBe(true);
+    expect(roMouse.deleteKeyCode).toBeNull();
+    expect(roMouse.selectionKeyCode).toBeNull();
+    expect(roMouse.multiSelectionKeyCode).toBeNull();
+    expect(roMouse.panOnDrag).toEqual([0, 1]);
+    expect(roMouse.zoomOnScroll).toBe(true);
+    expect(roMouse.zoomOnPinch).toBe(true);
+  });
+
+  it('disables dragging and connecting while keeping touch pan, pinch zoom, and selection active on coarse pointer', () => {
+    const roTouch = getFlowInteractionProps('coarse', { readOnly: true });
+    expect(roTouch.nodesDraggable).toBe(false);
+    expect(roTouch.nodesConnectable).toBe(false);
+    expect(roTouch.elementsSelectable).toBe(true);
+    expect(roTouch.deleteKeyCode).toBeNull();
+    expect(roTouch.panOnDrag).toBe(true);
+    expect(roTouch.zoomOnPinch).toBe(true);
+  });
+});
