@@ -872,3 +872,64 @@ export function checkSitemap(
 
   return findings;
 }
+
+/**
+ * Prüft, ob `<head>` den alternativen Textverweis auf `llms.txt`
+ * (`<link rel="alternate" type="text/plain" href="...">`) trägt.
+ */
+export function checkLlmsAlternateLink(file: string, html: string, expectedHref: string): Finding[] {
+  const headEnd = html.toLowerCase().indexOf('</head>');
+  const head = html.slice(0, headEnd === -1 ? html.length : headEnd);
+  const matchingLinks = [...head.matchAll(/<link\b[^>]*>/gi)].filter((match) => {
+    const tag = match[0];
+    const rel = (tagAttribute(tag, 'rel') ?? '').toLocaleLowerCase('en-US').split(/\s+/);
+    const type = (tagAttribute(tag, 'type') ?? '').toLocaleLowerCase('en-US').trim();
+    const href = tagAttribute(tag, 'href');
+    return rel.includes('alternate') && type === 'text/plain' && href === expectedHref;
+  });
+
+  if (matchingLinks.length === 1) return [];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'llms-alternate-link',
+      message:
+        matchingLinks.length === 0
+          ? `Alternativer Verweis <link rel="alternate" type="text/plain" href="${expectedHref}"> fehlt im <head>.`
+          : `${matchingLinks.length}× <link rel="alternate" type="text/plain" href="${expectedHref}"> (erwartet: genau 1).`,
+    },
+  ];
+}
+
+/**
+ * Prüft ein exportiertes KI-Index-Artefakt (`out/llms.txt` oder `out/llms-full.txt`):
+ * byte-identischer Abgleich gegen den Generator sowie Abdeckung aller Sitemap-URLs.
+ */
+export function checkLlmsArtifact(
+  file: string,
+  actual: string,
+  expected: string,
+  requiredUrls: readonly string[]
+): Finding[] {
+  const findings: Finding[] = [];
+  if (Buffer.compare(Buffer.from(actual, 'utf8'), Buffer.from(expected, 'utf8')) !== 0) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-drift',
+      message: `${file} weicht vom deterministischen Generator-Stand ab. Mit "npm run seo:llms" neu erzeugen.`,
+    });
+  }
+  for (const url of requiredUrls) {
+    if (!actual.includes(url)) {
+      findings.push({
+        severity: 'fehler',
+        file,
+        rule: 'llms-route-fehlt',
+        message: `Kanonische Route ${url} fehlt in ${file}.`,
+      });
+    }
+  }
+  return findings;
+}
