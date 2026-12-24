@@ -94,23 +94,6 @@ export default defineConfig(
   },
 
   {
-    files: ['lib/design-system/style-dictionary.config.js'],
-    languageOptions: {
-      globals: {
-        module: 'readonly',
-      },
-    },
-  },
-
-  // Story files are documented design references but there is no Storybook
-  // build in this repository. Keep syntax/rule linting without requiring their
-  // Storybook-only types or attaching them to the app's TypeScript project.
-  {
-    ...tseslint.configs.disableTypeChecked,
-    files: ['**/*.stories.tsx'],
-  },
-
-  {
     files: ['**/*.{ts,tsx}'],
     plugins: {
       'react-hooks': reactHooks,
