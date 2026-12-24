@@ -9,12 +9,14 @@ vi.mock('../../store/usePlannerStore', () => ({
   usePlannerStore: vi.fn(),
 }));
 
+const mockUpdateNodeInternals = vi.fn();
+
 // Mock reactflow Handle since it might need a context provider
 vi.mock('@xyflow/react', async () => {
   const actual = await vi.importActual('@xyflow/react');
   return {
     ...actual,
-    useUpdateNodeInternals: () => vi.fn(),
+    useUpdateNodeInternals: () => mockUpdateNodeInternals,
     Handle: ({ 'data-testid': testId, isConnectable, ...props }: MockHandleProps) => (
       <div data-testid={testId || 'react-flow-handle'} {...asDivProps(props)} />
     ),
@@ -134,6 +136,19 @@ describe('BusbarNode Component', () => {
     const handles = screen.getAllByTestId('react-flow-handle');
     expect(handles).toHaveLength(2);
     expect(handles.every((h) => h.id === 'minus')).toBe(true);
+  });
+
+  it('calls updateNodeInternals only when role changes after initial mount', () => {
+    const { rerender } = render(
+      <BusbarNode id="busbar-1" data={{ label: 'Plus-Schiene', role: 'positive' }} isConnectable={true} />
+    );
+    expect(mockUpdateNodeInternals).not.toHaveBeenCalled();
+
+    rerender(
+      <BusbarNode id="busbar-1" data={{ label: 'Minus-Schiene', role: 'negative' }} isConnectable={true} />
+    );
+    expect(mockUpdateNodeInternals).toHaveBeenCalledTimes(1);
+    expect(mockUpdateNodeInternals).toHaveBeenCalledWith('busbar-1');
   });
 
   describe('Interactions', () => {

@@ -1,5 +1,5 @@
 'use client';
-import React, { useContext, useEffect } from 'react';
+import React, { useContext, useEffect, useRef } from 'react';
 import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
 import { type BusbarNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
@@ -18,7 +18,14 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
   const plusTop = role === 'unknown' ? '30%' : '50%';
   const minusTop = role === 'unknown' ? '70%' : '50%';
 
+  // Only refresh handle geometry when the busbar's polarity role actually
+  // changes after mount; calling updateNodeInternals on initial mount measures
+  // the busbar before sibling nodes and causes React Flow's initial fitView to
+  // zoom onto this single node instead of the whole plan.
+  const prevRoleRef = useRef(role);
   useEffect(() => {
+    if (prevRoleRef.current === role) return;
+    prevRoleRef.current = role;
     updateNodeInternals(id);
   }, [id, role, updateNodeInternals]);
 
