@@ -354,16 +354,27 @@ test.describe('Kontrast gemalter Elemente', () => {
       });
 
       // Die Zeichenfläche malt die Rollen-Farbe, nicht die Seitenfarbe: der
-      // Inline-Hintergrund von FlowCanvas (--canvas-bg) liegt über .de-canvas.
+      // Inline-Hintergrund von FlowCanvas (--canvas-bg) liegt über .de-canvas
+      // (--surface-drawing). Beide müssen übereinstimmen, sonst liegt ein
+      // 1-px-Rand der falschen Farbe um das Blatt.
       expect(flaechen.zeichnen).toBe(flaechen.zeichnenContainer);
 
+      // Drei Stufen, seit Designkonzept 2026-12: Seite/Panels (`--surface-canvas`)
+      // und Zeichenblatt (`--surface-sheet`) sind getrennte Rollen — das Blatt
+      // ist die hellste Fläche der Anwendung, in dunkel die tiefste. Geprüft
+      // wird die GEMALTE Farbe gegen die Tokens aus `globals.css`; die alten
+      // Werte (#eceef0/#131518) standen hier, solange beide Rollen denselben
+      // Wert hatten.
       if (schema === 'dunkel') {
-        expect(flaechen.zeichnen).toBe('#0e1114');
-        expect(flaechen.seite).toBe('#131518');
+        expect(flaechen.zeichnen).toBe('#0e1114'); // --surface-sheet = --de-surface-0
+        expect(flaechen.seite).toBe('#131518'); // --surface-canvas
       } else {
-        expect(flaechen.zeichnen).toBe('#eceef0');
-        expect(flaechen.seite).toBe('#eceef0');
+        expect(flaechen.zeichnen).toBe('#f8fafb'); // --surface-sheet
+        expect(flaechen.seite).toBe('#e4e8ea'); // --surface-canvas
       }
+      // Die Trennung ist die Aussage: In beiden Schemata dürfen Blatt und Seite
+      // NICHT dieselbe Farbe tragen.
+      expect(flaechen.zeichnen).not.toBe(flaechen.seite);
     });
   }
 });

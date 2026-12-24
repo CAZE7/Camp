@@ -56,6 +56,7 @@ export const DESIGN_BUDGET_RULES = {
   exceeded: 'AUTO-BMS-001',
   headroom: 'AUTO-BMS-002',
   otherLimit: 'AUTO-BUDGET-001',
+  invalidConstraint: 'AUTO-BUDGET-002',
 } as const;
 
 export type DesignBudgetAssessment = 'ok' | 'warning' | 'critical' | 'not-assessable';
@@ -197,11 +198,19 @@ export function evaluateDesignBudget(
   // Verteilorgane (Sammelschiene etc.). Batterie und Wechselrichter sind
   // hier Quelle bzw. Last, keine Durchgangsgrenze.
   const componentCandidates: number[] = [];
+  const rejectedConstraintMessages: string[] = [];
   for (const edge of plusEdges) {
     for (const id of [edge.source, edge.target]) {
       const node = nodeMap.get(id);
-      if (!node || node.type === 'battery' || node.type === 'inverter') continue;
-      const continuous = resolveComponentConstraints(node).continuousCurrent;
+      if (!node) continue;
+      const constraints = resolveComponentConstraints(node);
+      for (const rejected of constraints.rejectedInputs ?? []) {
+        rejectedConstraintMessages.push(
+          `Bauteil „${node.id}“: Grenzwert „${rejected.key}“ wurde verworfen (${rejected.reason}).`
+        );
+      }
+      if (node.type === 'battery' || node.type === 'inverter') continue;
+      const continuous = constraints.continuousCurrent;
       if (continuous !== undefined && continuous > 0) componentCandidates.push(continuous);
     }
   }
@@ -228,6 +237,7 @@ export function evaluateDesignBudget(
     notAssessable.push(
       `Verlegebedingungen ungültig (${invalidConditionEdges.join(', ')}) — die Kabeltragfähigkeit ist nicht bewertbar, bis die Werte stimmen.`
     );
+  notAssessable.push(...new Set(rejectedConstraintMessages));
   if (bmsLimit === undefined)
     notAssessable.push(
       'Am Akku ist kein BMS-Dauerentladestrom eingetragen — die Lieferfähigkeit der Batterie ist nicht bewertbar.'
@@ -312,6 +322,18 @@ export function addDesignBudgetConflicts(
       ? 'Batterie: nicht bewertbar (BMS-Grenze fehlt)'
       : `Batterie kann die Last ${verdict.batteryCanSupply ? 'liefern' : 'NICHT liefern'} (BMS ${round(verdict.bmsLimit!)})`,
   ].join(' · ');
+
+  const rejectedConstraints = verdict.notAssessable.filter((item) => item.startsWith('Bauteil „'));
+  if (rejectedConstraints.length > 0) {
+    collector.add({
+      kind: 'load-exceeds-limit',
+      severity: 'warning',
+      ruleId: DESIGN_BUDGET_RULES.invalidConstraint,
+      message: `${basis}${rejectedConstraints.join(' ')} Bitte korrigiere oder entferne die ungültige Grenzwert-Eingabe; sie wurde nicht für die Auslegung verwendet.`,
+      edgeIds: verdict.edgeIds,
+      nodeIds,
+    });
+  }
 
   if (verdict.bmsLimit === undefined) {
     collector.add({

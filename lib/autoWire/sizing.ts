@@ -40,6 +40,105 @@ export type PathDropResult = { supply: Volts; any: Volts; hasSupplyPath: boolean
 
 export const NO_DROP: PathDropResult = { supply: ZERO_VOLTS, any: ZERO_VOLTS, hasSupplyPath: false };
 
+const SUPPLY_ZERO_DROP: PathDropResult = { supply: ZERO_VOLTS, any: ZERO_VOLTS, hasSupplyPath: true };
+
+type CableCurrentByEdgeId = ReturnType<typeof getCableCurrents>['byEdgeId'];
+type PointLookup = (id: string) => Node['position'] | undefined;
+type IndexedDropResult = { result: PathDropResult; hitCycle: boolean };
+
+function currentFromMap(currentsByEdgeId: CableCurrentByEdgeId, edgeId: string): Amps {
+  const operating = currentsByEdgeId.get(edgeId)?.operatingCurrent;
+  return amps(operating ?? 0);
+}
+
+/**
+ * Gruppiert alle nicht-AC-Kanten nach `edge.target` in ursprünglicher Array-Reihenfolge,
+ * damit `cumulativeDropAt` und `chainOf` keine linearen Vollscans über `edges` ausführen.
+ */
+function buildIncomingDcEdges(edges: readonly CableEdge[]): Map<string, CableEdge[]> {
+  const byTarget = new Map<string, CableEdge[]>();
+  for (const edge of edges) {
+    if (edge.data?.edgeDomain === 'AC_230V') continue;
+    const list = byTarget.get(edge.target);
+    if (list) {
+      list.push(edge);
+    } else {
+      byTarget.set(edge.target, [edge]);
+    }
+  }
+  return byTarget;
+}
+
+function cumulativeDropAtIndexed(
+  nodeId: string,
+  nodeMap: Map<string, Node>,
+  pointOf: PointLookup,
+  incomingByTarget: Map<string, CableEdge[]>,
+  currentsByEdgeId: CableCurrentByEdgeId,
+  visited: Set<string>,
+  memo?: Map<string, PathDropResult>
+): IndexedDropResult {
+  if (visited.has(nodeId)) return { result: NO_DROP, hitCycle: true };
+  const cached = memo?.get(nodeId);
+  if (cached !== undefined) return { result: cached, hitCycle: false };
+
+  const node = nodeMap.get(nodeId);
+  if (!node) return { result: NO_DROP, hitCycle: false };
+  if (node.type === 'battery' || node.type === 'shorePower') {
+    return { result: SUPPLY_ZERO_DROP, hitCycle: false };
+  }
+  if (isVoltageDropStopType(node.type)) {
+    return { result: NO_DROP, hitCycle: false };
+  }
+
+  const incoming = incomingByTarget.get(nodeId);
+  if (!incoming || incoming.length === 0) {
+    return { result: NO_DROP, hitCycle: false };
+  }
+
+  visited.add(nodeId);
+  let supplyMax: Volts = ZERO_VOLTS;
+  let anyMax: Volts = ZERO_VOLTS;
+  let hasSupply = false;
+  let hitCycle = false;
+  try {
+    for (const edge of incoming) {
+      const I = currentFromMap(currentsByEdgeId, edge.id);
+      const ownDrop = edgeVoltageDrop(
+        I,
+        planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH,
+        edgeCrossSection(edge)
+      );
+      const sub = cumulativeDropAtIndexed(
+        edge.source,
+        nodeMap,
+        pointOf,
+        incomingByTarget,
+        currentsByEdgeId,
+        visited,
+        memo
+      );
+      if (sub.hitCycle) hitCycle = true;
+
+      const cumAny = addVolts(ownDrop, sub.result.any);
+      if (cumAny > anyMax) anyMax = cumAny;
+      if (sub.result.hasSupplyPath) {
+        hasSupply = true;
+        const cumSupply = addVolts(ownDrop, sub.result.supply);
+        if (cumSupply > supplyMax) supplyMax = cumSupply;
+      }
+    }
+  } finally {
+    visited.delete(nodeId);
+  }
+
+  const result: PathDropResult = { supply: supplyMax, any: anyMax, hasSupplyPath: hasSupply };
+  if (memo && !hitCycle) {
+    memo.set(nodeId, result);
+  }
+  return { result, hitCycle };
+}
+
 /**
  * EINE Stromquelle für die Dimensionierung (AUDIT §2/§13): dasselbe
  * Topologie-Strommodell, das die Verifikations-Engine und die Kanten-Anzeige
@@ -57,8 +156,7 @@ export const NO_DROP: PathDropResult = { supply: ZERO_VOLTS, any: ZERO_VOLTS, ha
  * genau EINMAL berechnet und von allen Kanten geteilt.
  */
 export function modelCurrentOf(nodes: Node[], edges: CableEdge[], edgeId: string): Amps {
-  const operating = getCableCurrents(nodes, edges).byEdgeId.get(edgeId)?.operatingCurrent;
-  return amps(operating ?? 0);
+  return currentFromMap(getCableCurrents(nodes, edges).byEdgeId, edgeId);
 }
 
 /**
@@ -78,44 +176,13 @@ export function cumulativeDropAt(
   sysVoltage: Volts,
   visited: Set<string>
 ): PathDropResult {
-  if (visited.has(nodeId)) return NO_DROP;
+  void sysVoltage;
   const pointOf = (id: string) => nodeMap.get(id)?.position;
-  const node = nodeMap.get(nodeId);
-  if (!node) return NO_DROP;
-  if (node.type === 'battery' || node.type === 'shorePower') {
-    return { supply: ZERO_VOLTS, any: ZERO_VOLTS, hasSupplyPath: true };
-  }
-  if (isVoltageDropStopType(node.type)) {
-    return NO_DROP;
-  }
-
-  const nextVisited = new Set(visited).add(nodeId);
-  let supplyMax: Volts = ZERO_VOLTS;
-  let anyMax: Volts = ZERO_VOLTS;
-  let hasSupply = false;
-  let hasIncoming = false;
-  for (const edge of edges) {
-    if (edge.target !== nodeId) continue;
-    if (edge.data?.edgeDomain === 'AC_230V') continue;
-    hasIncoming = true;
-    const I = modelCurrentOf(nodes, edges, edge.id);
-    const ownDrop = edgeVoltageDrop(
-      I,
-      planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH,
-      edgeCrossSection(edge)
-    );
-    const sub = cumulativeDropAt(edge.source, nodeMap, edges, nodes, sysVoltage, nextVisited);
-
-    const cumAny = addVolts(ownDrop, sub.any);
-    if (cumAny > anyMax) anyMax = cumAny;
-    if (sub.hasSupplyPath) {
-      hasSupply = true;
-      const cumSupply = addVolts(ownDrop, sub.supply);
-      if (cumSupply > supplyMax) supplyMax = cumSupply;
-    }
-  }
-  if (!hasIncoming) return NO_DROP;
-  return { supply: supplyMax, any: anyMax, hasSupplyPath: hasSupply };
+  const incomingByTarget = buildIncomingDcEdges(edges);
+  const currentsByEdgeId = getCableCurrents(nodes, edges).byEdgeId;
+  const memo = visited.size === 0 ? new Map<string, PathDropResult>() : undefined;
+  return cumulativeDropAtIndexed(nodeId, nodeMap, pointOf, incomingByTarget, currentsByEdgeId, visited, memo)
+    .result;
 }
 
 export function relevantCumulativeDrop(
@@ -139,6 +206,22 @@ export function sizeDcEdges(
   nodeMap: Map<string, Node> = new Map(nodes.map((n) => [n.id, n]))
 ): void {
   const pointOf = (id: string) => nodeMap.get(id)?.position;
+  const incomingByTarget = buildIncomingDcEdges(allEdges);
+  const currentsByEdgeId = getCableCurrents(nodes, allEdges).byEdgeId;
+  const dropMemo = new Map<string, PathDropResult>();
+  const dropVisited = new Set<string>();
+  const dropAt = (nodeId: string): Volts => {
+    const { result } = cumulativeDropAtIndexed(
+      nodeId,
+      nodeMap,
+      pointOf,
+      incomingByTarget,
+      currentsByEdgeId,
+      dropVisited,
+      dropMemo
+    );
+    return result.hasSupplyPath ? result.supply : result.any;
+  };
   const dropLimit = scaleVolts(sysVoltage, VDE_MAX_DC_DROP_FRACTION);
   const perEdgeCap = scaleVolts(sysVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION);
   // AUDIT ELE-007 (Restpunkt, nachgezogen 2026-09-08): Panel-Zuleitungen
@@ -151,7 +234,7 @@ export function sizeDcEdges(
   const sizeEdge = (edge: CableEdge, allowedOwn: Volts): Mm2 => {
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
-    const I = modelCurrentOf(nodes, allEdges, edge.id);
+    const I = currentFromMap(currentsByEdgeId, edge.id);
     // AUDIT ELE-007: Solar-Zuleitungen werden thermisch UND im Spannungsfall
     // mit dem DESIGN-Strom (≥ 1,25 × Isc, IEC-62548-Kontext) dimensioniert —
     // nicht mit der Imp-Näherung. Konservativ: Isc-Schätzwert ohne Datenblatt
@@ -199,9 +282,9 @@ export function sizeDcEdges(
     for (const edge of dcEdges) {
       const sourceNode = nodeMap.get(edge.source);
       const targetNode = nodeMap.get(edge.target);
-      const I = modelCurrentOf(nodes, allEdges, edge.id);
+      const I = currentFromMap(currentsByEdgeId, edge.id);
       const currentCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
-      const cumAtSource = relevantCumulativeDrop(edge.source, nodeMap, allEdges, nodes, sysVoltage);
+      const cumAtSource = dropAt(edge.source);
       const ownDrop = edgeVoltageDrop(I, planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH, currentCs);
 
       // ELE-007: Budget der Panel-Kante an der MPP-Basis bemessen.
@@ -215,6 +298,7 @@ export function sizeDcEdges(
       const finalCs = sizeEdge(edge, allowedOwn);
       if (finalCs > currentCs) {
         edge.data!.crossSection = finalCs;
+        dropMemo.clear();
         changed = true;
       }
     }
@@ -237,25 +321,26 @@ export function sizeDcEdges(
     }
     visited.add(nodeId);
     const chain: CableEdge[] = [];
-    for (const edge of allEdges) {
-      if (edge.target !== nodeId) continue;
-      if (edge.data?.edgeDomain === 'AC_230V') continue;
-      chain.push(edge);
-      chain.push(...chainOf(edge.source, visited));
+    const incoming = incomingByTarget.get(nodeId);
+    if (incoming) {
+      for (const edge of incoming) {
+        chain.push(edge);
+        chain.push(...chainOf(edge.source, visited));
+      }
     }
     return chain;
   };
 
   for (const loadNode of nodes) {
     if (loadNode.type !== 'consumer' && loadNode.type !== 'inverter') continue;
-    if (relevantCumulativeDrop(loadNode.id, nodeMap, allEdges, nodes, sysVoltage) <= dropLimit) continue;
+    if (dropAt(loadNode.id) <= dropLimit) continue;
     const chain = chainOf(loadNode.id, new Set<string>());
     if (chain.length === 0) continue;
     // Termination: jede Iteration hebt genau eine Kante um einen Normschritt;
     // mehr als Kanten × Stufen ist unmöglich.
     const guardMax = dcEdges.length * VDE_SIZES.length + 1;
     for (let guard = 0; guard < guardMax; guard++) {
-      if (relevantCumulativeDrop(loadNode.id, nodeMap, allEdges, nodes, sysVoltage) <= dropLimit) break;
+      if (dropAt(loadNode.id) <= dropLimit) break;
       let victim: CableEdge | undefined;
       let victimDrop: Volts = ZERO_VOLTS;
       for (const edge of chain) {
@@ -263,7 +348,7 @@ export function sizeDcEdges(
         const cs = edgeCrossSection(edge, MIN_CROSS_SECTION);
         if (cs >= MAX_CROSS_SECTION) continue;
         const own = edgeVoltageDrop(
-          modelCurrentOf(nodes, allEdges, edge.id),
+          currentFromMap(currentsByEdgeId, edge.id),
           planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH,
           cs
         );
@@ -282,6 +367,7 @@ export function sizeDcEdges(
       victim.data!.crossSection = nextStandardCrossSection(
         mm2(edgeCrossSection(victim, MIN_CROSS_SECTION) + 0.1)
       );
+      dropMemo.clear();
     }
   }
 }
@@ -297,12 +383,13 @@ export function applyFuseSizes(
   /** ELE-005: volle Kantenliste für die Insel-BFS der Wechselrichter-Last. */
   allEdges: CableEdge[] = []
 ): void {
+  const currentsByEdgeId = getCableCurrents(nodes, allEdges).byEdgeId;
   for (const edge of dcEdges) {
     if (!edge.sourceHandle?.includes('plus')) continue;
     if (!edge.data) edge.data = {};
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
-    const I = modelCurrentOf(nodes, allEdges, edge.id);
+    const I = currentFromMap(currentsByEdgeId, edge.id);
     // AUDIT ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,56 × Isc
     // (NEC 690.8 × 690.9 als Modellannahme, Quellendoku in lib/solar.ts).
     // Der höhere Wert steuert Bump-Logik und selectFuseSize — der Querschnitt
@@ -355,13 +442,32 @@ export function applyFuseSizes(
   // Nur machbare Anhebungen innerhalb der 70-mm²-/100-A-Modellgrenze werden
   // ausgeführt; Ladezweige (MPPT, Booster, AC-Lader → Sammelschiene) sind keine
   // vorgelagerte Hauptsicherung und bleiben unberührt.
+  const plusOutgoingBySource = new Map<string, CableEdge[]>();
+  const plusIncomingByTarget = new Map<string, CableEdge[]>();
+  for (const edge of dcEdges) {
+    if (!edge.sourceHandle?.includes('plus')) continue;
+    const outgoing = plusOutgoingBySource.get(edge.source);
+    if (outgoing) {
+      outgoing.push(edge);
+    } else {
+      plusOutgoingBySource.set(edge.source, [edge]);
+    }
+    const incoming = plusIncomingByTarget.get(edge.target);
+    if (incoming) {
+      incoming.push(edge);
+    } else {
+      plusIncomingByTarget.set(edge.target, [edge]);
+    }
+  }
+
   for (let pass = 0; pass < 4; pass++) {
     let raised = false;
     for (const node of nodes) {
       if (node.type !== 'busbar' && node.type !== 'fuse') continue;
+      const downstreamEdges = plusOutgoingBySource.get(node.id);
+      if (!downstreamEdges) continue;
       let maxDownstreamFuse = 0;
-      for (const edge of dcEdges) {
-        if (edge.source !== node.id || !edge.sourceHandle?.includes('plus')) continue;
+      for (const edge of downstreamEdges) {
         const fuse = Number(edge.data?.fuseSize ?? 0);
         if (Number.isFinite(fuse) && fuse > maxDownstreamFuse) maxDownstreamFuse = fuse;
       }
@@ -369,8 +475,9 @@ export function applyFuseSizes(
       const selectivityFloor = amps(maxDownstreamFuse * 1.6);
       if (!isFuseFeasible(selectivityFloor, MAX_CROSS_SECTION)) continue;
 
-      for (const upstream of dcEdges) {
-        if (upstream.target !== node.id || !upstream.sourceHandle?.includes('plus')) continue;
+      const upstreamEdges = plusIncomingByTarget.get(node.id);
+      if (!upstreamEdges) continue;
+      for (const upstream of upstreamEdges) {
         const srcNode = nodeMap.get(upstream.source);
         if (srcNode?.type !== 'battery' && srcNode?.type !== 'busbar' && srcNode?.type !== 'fuse') {
           continue;

@@ -173,7 +173,13 @@ function VehicleConfiguration({
         <Label htmlFor="vehicle" className="sr-only">
           Fahrzeug
         </Label>
-        <Select value={selectedVehicleId} onValueChange={(val) => val && setSelectedVehicleId(val)}>
+        <Select
+          value={selectedVehicleId}
+          items={Object.fromEntries(
+            vehicleTemplates.map((v) => [v.id, `${v.brand} ${v.model} ${v.version}`])
+          )}
+          onValueChange={(val) => val && setSelectedVehicleId(val)}
+        >
           <SelectTrigger id="vehicle" className="h-12 border-control-border bg-bone text-base font-medium">
             <SelectValue placeholder="Wähle dein Fahrzeug" />
           </SelectTrigger>
@@ -233,7 +239,11 @@ function HeaterSelection({
         <Label htmlFor="heater" className="sr-only">
           Heizgerät
         </Label>
-        <Select value={selectedHeaterId} onValueChange={(val) => val && setSelectedHeaterId(val)}>
+        <Select
+          value={selectedHeaterId}
+          items={Object.fromEntries(HEATER_CATALOG.map((h) => [h.id, h.name]))}
+          onValueChange={(val) => val && setSelectedHeaterId(val)}
+        >
           <SelectTrigger id="heater" className="h-12 border-control-border bg-bone text-base font-medium">
             <SelectValue placeholder="Wähle dein Heizgerät" />
           </SelectTrigger>
