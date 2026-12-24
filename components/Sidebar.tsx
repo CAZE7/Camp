@@ -89,7 +89,8 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   const hasAnyResult =
     filteredComponents.length > 0 || filteredDevices.length > 0 || filteredPresets.length > 0;
   const resultCount = filteredComponents.length + filteredDevices.length + filteredPresets.length;
-  const totalCatalogCount = activeComponents.length + hardwarePresets.length;
+  const totalCatalogCount =
+    activeComponents.length + (mode === 'electric' ? deviceAssistant.length : 0) + hardwarePresets.length;
 
   /**
    * Pfeiltasten laufen durch die Zeilen quer über die Gruppen hinweg (wie in
@@ -122,6 +123,9 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
             className="text-xs text-muted-foreground tabular-nums"
             title="So viele Bauteile und Hardware-Modelle stehen im Katalog zur Auswahl — nicht die Anzahl im Plan"
           >
+            {/* Die Zahl muss die Liste zählen, die darunter steht (Bauteile,
+                Geräte-Vorlagen und Hardware-Modelle). Der Zähler ist die einzige
+                Aussage darüber, ob man alles sieht. */}
             {isSearching || isBrandFiltered ? `${resultCount} Treffer` : `${totalCatalogCount} im Katalog`}
           </span>
           {onCloseMobile && (
