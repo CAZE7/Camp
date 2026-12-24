@@ -17,9 +17,10 @@ import { usePlannerStore } from './usePlannerStore';
 export function restoreFirstVisit(): void {
   const template = TEMPLATES_DICT[STARTER_TEMPLATE_ID];
   if (!template) return;
-  usePlannerStore.setState({
+  usePlannerStore.setState((state) => ({
     nodes: nodesWithUniqueDesignators(template.nodes),
     edges: [...template.edges],
+    electricalRevision: state.electricalRevision + 1,
     waterNodes: [],
     waterEdges: [],
     selectedNodes: [],
@@ -31,7 +32,7 @@ export function restoreFirstVisit(): void {
     canRedo: false,
     autoStructurePending: false,
     templateStructurePending: false,
-  });
+  }));
   useAppStore.getState().setHasOnboarded(false);
   if (typeof window === 'undefined') return;
   if (window.location.hash.includes('plan=')) {

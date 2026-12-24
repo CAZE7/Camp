@@ -44,12 +44,7 @@ import {
   routingDomainOf,
   type RoutingDomain,
 } from '../../lib/routing/rules/collision';
-import {
-  distanceSegmentToSegment,
-  segmentsCross,
-  waypointsToSegments,
-  type Segment,
-} from '../../lib/routing/geometry';
+import { waypointsToSegments, type Segment } from '../../lib/routing/geometry';
 import { ROUTING_TOKENS } from '../../lib/routing/tokens';
 import { GOLDEN_PLANS } from '../goldenmaster/plans';
 

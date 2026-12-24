@@ -898,6 +898,38 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* M10-2: Hover / Focus / Disabled / Theme-Oberfläche an React-Flow-Controls im Dachplaner. */
+.react-flow-wrapper .react-flow__controls-button:hover:not(:disabled) {
+  background-color: var(--surface-2);
+  color: var(--text-high);
+}
+.react-flow-wrapper .react-flow__controls-button:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+.react-flow-wrapper .react-flow__controls-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+.react-flow-wrapper .react-flow__controls {
+  background: var(--surface-1);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--text-high) 18%, transparent);
+}
+.react-flow-wrapper .react-flow__controls-button {
+  width: 2.75rem;
+  height: 2.75rem;
+  background: var(--surface-1);
+  color: var(--text-high);
+  border-bottom: 1px solid var(--rule);
+  fill: currentColor;
+}
+.react-flow-wrapper .react-flow__controls-button:last-child {
+  border-bottom: 0;
+}
+.react-flow-wrapper .react-flow__controls-button svg {
+  fill: currentColor;
+}
+
 /* Chat panel: fill the safe mobile viewport without fixed 384×600 px
    dimensions; keep a compact anchored window when there is desktop space. */
 .chat-window {

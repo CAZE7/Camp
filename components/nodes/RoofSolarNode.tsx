@@ -30,7 +30,7 @@ const RoofSolarNode = function ({
         minHeight={30}
         isVisible={selected}
         lineClassName="!border-copper"
-        handleClassName="!h-5 !w-5 !bg-bone !border-2 !border-copper rounded-full"
+        handleClassName="!h-6 !w-6 !bg-bone !border-2 !border-copper rounded-full"
         onResize={(event, params) => {
           if (onNodeResize) {
             onNodeResize(event, { id, ...params });
