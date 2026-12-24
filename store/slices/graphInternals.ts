@@ -219,50 +219,6 @@ export function plannerGraphSignature(nodes: Node[], edges: Edge[]): string {
   return lastPlannerGraphSignature;
 }
 
-let versionNodesRef: Node[] | undefined;
-let versionEdgesRef: Edge[] | undefined;
-let electricalGraphVersionCounter = 0;
-
-const sameElectricalNode = (a: Node, b: Node): boolean =>
-  a === b || (a.id === b.id && a.type === b.type && a.data === b.data);
-
-const sameElectricalEdge = (a: Edge, b: Edge): boolean =>
-  a === b ||
-  (a.id === b.id &&
-    a.source === b.source &&
-    a.target === b.target &&
-    a.sourceHandle === b.sourceHandle &&
-    a.targetHandle === b.targetHandle &&
-    a.data === b.data);
-
-/**
- * Versionszähler des elektrisch wirksamen Plans — Auslöser für Neuberechnungen.
- *
- * Steigt, sobald sich Topologie oder IRGENDEIN Bauteil-/Kabelwert ändert, und
- * bleibt bei reinen Positions-, Auswahl- und Mess-Änderungen stehen (React Flow
- * tauscht dort nur die Hülle; `data` behält seine Identität).
- *
- * Verglichen wird bewusst die `data`-IDENTITÄT und keine Feldliste: Das
- * Strommodell liest u. a. `efficiency`, `role`, `label`, `totalAmps` und die
- * Bank-Angaben, die `plannerGraphSignature` nicht führt. Als Auslöser hätte die
- * Signatur Ströme und Sicherungsbefunde entfernter Leitungen veralten lassen
- * (dieselbe Klasse wie AUDIT CACHE-001).
- */
-export function electricalGraphVersion(nodes: Node[], edges: Edge[]): number {
-  if (nodes === versionNodesRef && edges === versionEdgesRef) return electricalGraphVersionCounter;
-  const previousNodes = versionNodesRef;
-  const previousEdges = versionEdgesRef;
-  const unchanged =
-    previousNodes?.length === nodes.length &&
-    previousEdges?.length === edges.length &&
-    nodes.every((node, index) => sameElectricalNode(node, previousNodes[index]!)) &&
-    edges.every((edge, index) => sameElectricalEdge(edge, previousEdges[index]!));
-  versionNodesRef = nodes;
-  versionEdgesRef = edges;
-  if (!unchanged) electricalGraphVersionCounter += 1;
-  return electricalGraphVersionCounter;
-}
-
 /**
  * Vollständige Identität des Layout-Eingangs (AP-1: Stale-Result-Erkennung).
  *

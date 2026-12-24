@@ -339,9 +339,5 @@ export function restorePlannerRecoverySnapshot(entry: PlannerRecoveryEntry): Res
 }
 
 export type { PlannerState, GraphSnapshot } from './slices/types';
-export {
-  electricalGraphVersion,
-  getDerivedSystemState,
-  plannerGraphSignature,
-} from './slices/graphInternals';
+export { getDerivedSystemState, plannerGraphSignature } from './slices/graphInternals';
 export { PLANNER_STORAGE_VERSION, migratePlannerPersisted } from './slices/persistence';

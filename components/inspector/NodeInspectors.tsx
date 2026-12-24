@@ -845,8 +845,8 @@ export function Consumer230VInspector({
         <p className="insp-field__help" data-testid="inspector-230v-scope-note">
           Der Plan bildet 230 V einleiterig ab. L/N/PE als getrennte Leiter im Graphen, die Netzform, FI/LS
           als reale Schaltgeräte, die Umschaltung Landstrom/Wechselrichter, der Rückspeiseschutz und der
-          PE-Anschluss zur Karosserie sind nicht modelliert. Der Prüfbericht weist sie unter NET-003 einzeln
-          als „nicht überprüfbar“ aus. {QUALIFIED_PERSONNEL_NOTICE}
+          PE-Anschluss zur Karosserie sind nicht modelliert. Der Prüfbericht weist sie im Abschnitt zu den
+          230-V-Modellgrenzen einzeln als „nicht überprüfbar“ aus. {QUALIFIED_PERSONNEL_NOTICE}
         </p>
       </InspectorSection>
     </>

@@ -48,10 +48,10 @@ function npmCiDryRun(cwd) {
   // Ein einzelner Befehlsstring statt args-Array: vermeidet Node DEP0190
   // (Argumente werden bei `shell: true` nur konkateniert, nicht escaped).
   // Die Argumente sind hier fest — keine benutzerkontrollierte Zeichenkette.
-  // `--ignore-scripts`: Die Kopie enthält nur package.json und Lockfile. npm
-  // führt `postinstall` auch bei `--dry-run` aus; dort fehlt das Hook-Skript
-  // (`scripts/git-hooks/install-hooks.mjs`), und die Gegenprobe scheiterte an
-  // MODULE_NOT_FOUND statt an der Synchronität, die hier geprüft wird.
+  // `--ignore-scripts`: npm führt die Lifecycle-Skripte des Wurzelpakets auch
+  // bei `--dry-run` aus. Das `postinstall` (Git-Hooks) liegt nicht in der Kopie
+  // und ließ die Gegenprobe scheitern, obwohl das Lockfile synchron war. Die
+  // Synchronitätsprüfung selbst läuft vor den Skripten und bleibt unberührt.
   const result = spawnSync(`${npmCommand} ci --dry-run --ignore-scripts --no-audit --no-fund`, {
     cwd,
     encoding: 'utf8',

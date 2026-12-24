@@ -8,6 +8,8 @@ import type { PlannerFlowNode } from '../../store/slices/types';
 import { clearCableRoutes, publishCableRoutes } from './utils/cableRouteStore';
 import type { PathResult } from './utils/pathfinding';
 import { crossingSegmentsNear } from './utils/routingCache';
+import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
+import { assessCableSelection } from '../../lib/electrical';
 import { type MockBaseEdgeProps } from '../../test-helpers/reactflowMocks';
 
 const baseEdgeRenderCounts = new Map<string, number>();
@@ -353,60 +355,77 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
     expect(getByText(/16 mm² · 3,0 m/)).toBeInTheDocument();
   });
 
-  // Zusammenführung #653 + #661: Der Auslöser muss JEDEN Wert erfassen, den das
-  // Strommodell liest. `efficiency` fehlt in `plannerGraphSignature` — mit der
-  // Signatur als Auslöser behielt eine entfernte Leitung ihren alten Strom.
-  it('recomputes a remote edge when a node value outside plannerGraphSignature changes', () => {
-    const { routes } = buildMultiNodePlan();
+  it('zeigt nach einer Wirkungsgrad-Änderung am ENTFERNTEN Wechselrichter keinen veralteten Strom', () => {
+    // `efficiency` steht nicht in plannerGraphSignature, und e1 (Batterie → Shunt)
+    // hat den Wechselrichter nicht als Endpunkt: Kein Endpunkt-Trigger, kein
+    // Signatur-Trigger. Der Strom muss trotzdem dem Modell folgen.
     const nodes: PlannerFlowNode[] = [
-      { id: 'b', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Bat', nominalVoltage: 12.8 } },
-      { id: 's', type: 'shunt', position: { x: 240, y: 0 }, data: { label: 'Shunt' } },
+      { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { nominalVoltage: 12.8 } },
+      { id: 'sh', type: 'shunt', position: { x: 240, y: 0 }, data: { label: 'Shunt' } },
+      { id: 'inv', type: 'inverter', position: { x: 480, y: 0 }, data: { watts: 1000, efficiency: 0.95 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
       {
-        id: 'i',
-        type: 'inverter',
-        position: { x: 480, y: 0 },
-        data: { label: 'WR', continuousPower: 600, efficiency: 1 },
+        id: 'e1',
+        source: 'bat',
+        target: 'sh',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e2',
+        source: 'sh',
+        target: 'inv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V' },
       },
     ];
-    const remote: Edge<CableEdgeData> = {
-      id: 'e1',
-      source: 'b',
-      target: 's',
-      sourceHandle: 'plus',
-      targetHandle: 'plus',
-      data: { length: 1, edgeDomain: 'DC_12V' },
+    const currentOf = () => {
+      const state = usePlannerStore.getState();
+      return getCableCurrents(state.nodes, state.edges).byEdgeId.get('e1')?.operatingCurrent ?? null;
     };
-    const edges = [remote, { ...remote, id: 'e2', source: 's', target: 'i' }];
+
     act(() => {
       usePlannerStore.setState({ nodes, edges });
-      publishCableRoutes(routes);
+      publishCableRoutes(new Map([['e1', makePublishedRoute(0)]]));
     });
-
     const { container } = render(
       <svg>
         <CableEdge
-          id={remote.id}
-          source={remote.source}
-          target={remote.target}
+          id="e1"
+          source="bat"
+          target="sh"
           sourceX={0}
           sourceY={0}
           targetX={240}
           targetY={0}
           sourcePosition={Position.Right}
           targetPosition={Position.Left}
-          data={remote.data}
+          data={edges[0]!.data}
           selected={true}
-          sourceHandle={remote.sourceHandle}
-          targetHandle={remote.targetHandle}
+          sourceHandle="plus"
+          targetHandle="plus"
         />
       </svg>
     );
-    const before = container.textContent;
+
+    // Das Label nennt keinen Strom, sondern den daraus empfohlenen Querschnitt.
+    const shown = (amps: number) =>
+      `${String(assessCableSelection(amps, 1, undefined, 'DC_12V').installedCrossSection).replace('.', ',')} mm²`;
+    const before = currentOf();
+    expect(before).not.toBeNull();
+    expect(container.textContent).toContain(shown(before!));
 
     act(() => {
-      usePlannerStore.getState().updateNodeData('i', { efficiency: 0.5 });
+      usePlannerStore.getState().updateNodeData('inv', { efficiency: 0.4 });
     });
 
-    expect(container.textContent).not.toBe(before);
+    const after = currentOf();
+    expect(after!).toBeGreaterThan(before!);
+    expect(shown(after!)).not.toBe(shown(before!));
+    expect(container.textContent).toContain(shown(after!));
+    expect(container.textContent).not.toContain(shown(before!));
   });
 });

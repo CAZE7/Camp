@@ -6,7 +6,41 @@ import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { cn } from '@/lib/utils';
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from 'lucide-react';
 
-const Select = SelectPrimitive.Root;
+function collectSelectItems(children: React.ReactNode, map: Record<string, React.ReactNode>): void {
+  React.Children.forEach(children, (child) => {
+    if (!React.isValidElement(child)) return;
+    if (child.type === SelectItem) {
+      const props = child.props as SelectPrimitive.Item.Props;
+      if (typeof props.value === 'string' && props.value !== '') {
+        map[props.value] = props.label ?? props.children;
+      }
+      return;
+    }
+    const props = child.props as { children?: React.ReactNode };
+    if (props.children) {
+      collectSelectItems(props.children, map);
+    }
+  });
+}
+
+function Select<Value, Multiple extends boolean | undefined = false>({
+  items,
+  children,
+  ...props
+}: SelectPrimitive.Root.Props<Value, Multiple>) {
+  const resolvedItems = React.useMemo(() => {
+    if (items !== undefined) return items;
+    const map: Record<string, React.ReactNode> = {};
+    collectSelectItems(children, map);
+    return Object.keys(map).length > 0 ? map : undefined;
+  }, [items, children]);
+
+  return (
+    <SelectPrimitive.Root items={resolvedItems} {...props}>
+      {children}
+    </SelectPrimitive.Root>
+  );
+}
 
 function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
   return (
