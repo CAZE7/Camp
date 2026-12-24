@@ -346,11 +346,11 @@ export const SHIFT_RATCHET: Readonly<Record<string, { I2: number; I3: number }>>
   // Nachgezogen nach Einführung des automatischen Batterie-Hauptschalters
   // (mainSwitch zwischen Batterie+ und Plus-Schiene, +1 Knoten/+1 Kante je Plan).
   // I1 und Fallbacks bleiben über alle 294 Versatzläufe strikt 0.
-  simple: { I2: 0, I3: 10 },
-  camper: { I2: 7, I3: 17 },
-  solar: { I2: 2, I3: 0 },
-  inverter: { I2: 0, I3: 26 },
-  acdc: { I2: 5, I3: 6 },
+  simple: { I2: 0, I3: 7 },
+  camper: { I2: 10, I3: 43 },
+  solar: { I2: 4, I3: 45 },
+  inverter: { I2: 0, I3: 12 },
+  acdc: { I2: 4, I3: 32 },
   complex: { I2: 0, I3: 10 },
 };
 
@@ -412,10 +412,10 @@ const CROSSING_RATCHET: Readonly<Record<string, number>> = {
   // (mainSwitch in der Plus-Hauptleitung, +1 Knoten/+1 Kante je Referenzplan;
   // I1–I7 bleiben auf allen sechs Plänen 0).
   simple: 1,
-  camper: 6,
+  camper: 5,
   solar: 3,
-  inverter: 3,
-  acdc: 8,
+  inverter: 2,
+  acdc: 5,
   complex: 33,
 };
 

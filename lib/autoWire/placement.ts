@@ -265,14 +265,14 @@ export function applyFlowLayout(nodes: Node[], edges: FlowEdge[], movableIds: Se
   }
 
   const polarityBand = (node: Node): string => {
-    if (node.type === 'mainSwitch' || node.type === 'fuse') return '0';
     if (node.type === 'busbar') {
       const role = safeText(node.data?.role);
       if (role === 'positive') return '0';
-      if (role === 'negative') return '2';
+      if (role === 'negative') return '3';
     }
-    if (node.type === 'shunt') return '2';
-    return '1';
+    if (node.type === 'mainSwitch' || node.type === 'fuse') return '1';
+    if (node.type === 'shunt') return '3';
+    return '2';
   };
 
   const sortKey = (node: Node): string => {

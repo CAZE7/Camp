@@ -179,7 +179,7 @@
         "id": "auto:0:plus-schiene",
         "position": {
           "x": 288,
-          "y": 384
+          "y": 0
         },
         "type": "busbar"
       },
@@ -214,7 +214,7 @@
         "id": "auto:3:batterie-hauptschalter",
         "position": {
           "x": 288,
-          "y": 0
+          "y": 384
         },
         "type": "mainSwitch"
       },
@@ -352,24 +352,24 @@
     "e-auto-1": {
       "bends": 2,
       "crossings": 0,
-      "length": 176,
+      "length": 312,
       "usedSearch": "catalog",
       "waypoints": [
         {
-          "x": 272,
-          "y": 196
+          "x": 137.6,
+          "y": 280
         },
         {
-          "x": 280,
-          "y": 196
+          "x": 137.6,
+          "y": 332
         },
         {
-          "x": 280,
-          "y": 36
+          "x": 345.6,
+          "y": 332
         },
         {
-          "x": 288,
-          "y": 36
+          "x": 345.6,
+          "y": 384
         }
       ]
     },
@@ -398,10 +398,10 @@
       ]
     },
     "e-auto-2": {
-      "bends": 2,
+      "bends": 4,
       "crossings": 0,
-      "length": 504,
-      "usedSearch": "catalog",
+      "length": 647.2,
+      "usedSearch": "astar",
       "waypoints": [
         {
           "x": 214.4,
@@ -409,6 +409,14 @@
         },
         {
           "x": 214.4,
+          "y": 320
+        },
+        {
+          "x": 494,
+          "y": 320
+        },
+        {
+          "x": 494,
           "y": 552
         },
         {
@@ -422,18 +430,34 @@
       ]
     },
     "e-auto-3": {
-      "bends": 0,
+      "bends": 4,
       "crossings": 0,
-      "length": 264,
-      "usedSearch": "catalog",
+      "length": 823.2,
+      "usedSearch": "astar",
       "waypoints": [
         {
           "x": 345.6,
-          "y": 120
+          "y": 384
         },
         {
           "x": 345.6,
-          "y": 384
+          "y": 344
+        },
+        {
+          "x": 66,
+          "y": 344
+        },
+        {
+          "x": 66,
+          "y": 144
+        },
+        {
+          "x": 345.6,
+          "y": 144
+        },
+        {
+          "x": 345.6,
+          "y": 120
         }
       ]
     },
@@ -456,24 +480,24 @@
     "e-auto-5": {
       "bends": 2,
       "crossings": 0,
-      "length": 196,
-      "usedSearch": "catalog",
+      "length": 132,
+      "usedSearch": "astar",
       "waypoints": [
         {
           "x": 345.6,
-          "y": 384
+          "y": 120
         },
         {
           "x": 345.6,
-          "y": 344
+          "y": 140
         },
         {
           "x": 437.6,
-          "y": 344
+          "y": 140
         },
         {
           "x": 437.6,
-          "y": 280
+          "y": 160
         }
       ]
     },
