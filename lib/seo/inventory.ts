@@ -281,20 +281,6 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     source: 'app/datenschutz/page.tsx',
   },
   {
-    path: '/design-system/',
-    label: 'Design-System',
-    kind: 'ansicht',
-    indexability: 'noindex',
-    h1: 'DARK ENGINEERING DESIGN SYSTEM',
-    title: 'Design-System',
-    description: 'Interne Übersicht der Bausteine, Zustände und Typografiestufen des Planers.',
-    searchIntent: 'interne Übersicht der Bausteine — kein Inhalt für Ergebnislisten.',
-    topicId: 'vertrauen',
-    priority: 'P3',
-    structuredData: [],
-    source: 'app/design-system/page.tsx',
-  },
-  {
     /**
      * Älteste Adresse der Vertrauensseite (`/ueber-werft/`).
      *
@@ -344,14 +330,14 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
   },
   {
     path: '/ki-assistent/',
-    label: 'Camper-Assistent',
+    label: 'Planungshilfe & Werkzeuge',
     kind: 'ansicht',
     indexability: 'noindex',
-    h1: 'Camper-Assistent',
-    title: 'Camper-Assistent',
+    h1: 'Planungshilfe & Werkzeuge',
+    title: 'Planungshilfe & Werkzeuge',
     description:
-      'Fragen zum Camper-Ausbau im Dialog — als Ergänzung zu Schaltplan, Dach-Planer und Heizlast-Rechner.',
-    searchIntent: 'Fragen im Dialog stellen — ergänzende Ansicht ohne eigenen Inhalt für Ergebnislisten.',
+      'Direkter Einstieg in Schaltplan-Planer, Elektro-Rechner, Dach-Planer, Heizlast-Rechner und Guides — direkt im Browser ohne Chat-Bot.',
+    searchIntent: 'Einstiegsseite für frühere Lesezeichen — verweist direkt auf die Planungswerkzeuge.',
     topicId: 'start',
     priority: 'P3',
     structuredData: [],
@@ -360,19 +346,15 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
 ];
 
 /**
- * Technische und interne Ansichten: Fehlerseiten plus nicht-indexierbare
- * Prototyp-Routen, die absichtlich nicht Teil des SEO-Inventars sind.
+ * Interne Entwurfs- und Token-Routen, die im Produktions-Export (`out/`)
+ * vollständig ausgeschlossen bleiben (`scripts/seo/auditExport.ts` prüft ihre Abwesenheit).
  */
-const VISUAL_LAB_VARIANTS = ['a', 'b', 'c'] as const;
-const VISUAL_LAB_SCREENS = ['start', 'ratgeber', 'rechner', 'planer'] as const;
-const VISUAL_LAB_PAGES = [
-  '/visual-lab/',
-  ...VISUAL_LAB_VARIANTS.flatMap((variant) =>
-    VISUAL_LAB_SCREENS.map((screen) => `/visual-lab/${variant}/${screen}/`)
-  ),
-];
+export const EXCLUDED_INTERNAL_ROUTE_PREFIXES: readonly string[] = ['/design-system/', '/visual-lab/'];
 
-export const TECHNICAL_PAGES: readonly string[] = ['/404/', '/_not-found/', ...VISUAL_LAB_PAGES];
+/**
+ * Technische Ansichten: Fehlerseiten, die absichtlich nicht Teil des SEO-Inventars sind.
+ */
+export const TECHNICAL_PAGES: readonly string[] = ['/404/', '/_not-found/'];
 
 /** Strukturierte Daten, die jede inhaltsgetriebene Seite trägt. */
 function structuredDataOf(hasFaq: boolean, hasCalculator: boolean): StructuredDataType[] {

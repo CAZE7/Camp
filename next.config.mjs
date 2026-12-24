@@ -69,6 +69,13 @@ const nextConfig = /** @type {import('next').NextConfig} */ ({
   // Leere. Der Export wird je Adresse gegen diese Form geprüft
   // (scripts/seo/auditExport.ts, „sitemap-ziel" und „verweis-ohne-ziel").
   trailingSlash: true,
+  // Interne Entwurfs- und Token-Ansichten (`*.dev.tsx`, z. B. /design-system/
+  // und /visual-lab/) bleiben in der lokalen Entwicklung erreichbar, werden
+  // aber im Produktions-Export (`next build`) vollständig ausgeschlossen.
+  pageExtensions:
+    process.env.NODE_ENV === 'production'
+      ? ['tsx', 'ts', 'jsx', 'js']
+      : ['dev.tsx', 'tsx', 'ts', 'jsx', 'js'],
   // Nur im Development relevant (für Sandbox-Previews). Im Produktions-Build
   // hat diese Option keine Wirkung und Wildcards gehören nicht committet.
   ...(process.env.NODE_ENV !== 'production' ? { allowedDevOrigins: ['*.e2b.app', 'localhost'] } : {}),

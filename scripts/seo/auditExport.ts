@@ -23,6 +23,7 @@ import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
+  EXCLUDED_INTERNAL_ROUTE_PREFIXES,
   indexablePages,
   nonIndexablePages,
   pageByPath,
@@ -94,7 +95,6 @@ const INITIAL_SCRIPT_BUDGETS: Record<string, number> = {
    */
   '/tools/heizung/': 900 * 1024,
   '/tools/dach/': 1100 * 1024,
-  // Auch ohne Indexstatus soll die Chat-Ansicht das AI-SDK erst nach Klick laden.
   '/ki-assistent/': 700 * 1024,
 };
 
@@ -184,6 +184,17 @@ function main(): void {
   }
 
   const findings: Finding[] = [];
+  for (const prefix of EXCLUDED_INTERNAL_ROUTE_PREFIXES) {
+    const dir = join(OUT, prefix.replace(/^\/|\/$/g, ''));
+    if (existsSync(dir)) {
+      findings.push({
+        severity: 'fehler',
+        file: dir,
+        rule: 'interne-route-exportiert',
+        message: `Interne Entwurfsroute ${prefix} darf im Produktions-Export (${OUT}/) nicht ausgeliefert werden.`,
+      });
+    }
+  }
   const pages = listPages();
   const indexablePaths = new Set(INDEXIERBARE_SEITEN);
 
