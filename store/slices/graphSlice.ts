@@ -1613,12 +1613,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // würde den Plan trotzdem verschieben.
     return true;
   },
-  applyCustomPlan: (nodes): boolean => {
+  applyCustomPlan: (nodes, seededEdges = []): boolean => {
     if (get().readOnlyShare) return false;
     if (nodes.length === 0) return false;
     const current = get();
     const planNodes = nodesWithUniqueDesignators(nodes);
-    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, []);
+    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, seededEdges);
     if (lockedMutations.length > 0) {
       for (const mutation of lockedMutations) {
         reportLockedMutation(current, mutation.edge, 'replace-plan', mutation.nodeId);
@@ -1626,7 +1626,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return false;
     }
 
-    const wired = performAutoWiring(planNodes, []);
+    const wired = performAutoWiring(planNodes, seededEdges);
     ++layoutV2Seq;
     set((state) =>
       withHistory(state, {

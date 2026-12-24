@@ -65,10 +65,12 @@ type DragEventish = MouseEvent & {
 vi.mock('next/dynamic', async () => {
   const { BOMModal } = await import('./BOMModal');
   const { AutoWireReviewModal } = await import('./AutoWireReviewModal');
+  const { CircuitTableView } = await import('./ui/CircuitTableView');
   return {
     default: (loader: () => Promise<unknown>) => {
       const src = loader.toString();
       if (src.includes('AutoWireReviewModal')) return AutoWireReviewModal;
+      if (src.includes('CircuitTableView')) return CircuitTableView;
       return BOMModal;
     },
   };

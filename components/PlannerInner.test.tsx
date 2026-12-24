@@ -2,6 +2,25 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PlannerInner from './PlannerInner';
 
+vi.mock('next/dynamic', async () => {
+  const { OnboardingWizard } = await import('./planner/OnboardingWizard');
+  const { ProjectLibraryModal } = await import('./planner/ui/ProjectLibraryModal');
+  const { SharePlanModal } = await import('./planner/ui/SharePlanModal');
+  const { ShortcutOverlay } = await import('./planner/ui/ShortcutOverlay');
+  const { ProjectImportDialogHost } = await import('./ui/ProjectImportDialog');
+  return {
+    default: (loader: () => Promise<unknown>) => {
+      const src = loader.toString();
+      if (src.includes('OnboardingWizard')) return OnboardingWizard;
+      if (src.includes('ProjectLibraryModal')) return ProjectLibraryModal;
+      if (src.includes('SharePlanModal')) return SharePlanModal;
+      if (src.includes('ShortcutOverlay')) return ShortcutOverlay;
+      if (src.includes('ProjectImportDialog')) return ProjectImportDialogHost;
+      return () => null;
+    },
+  };
+});
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => '/elektrik-planung',

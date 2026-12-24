@@ -1,8 +1,6 @@
 import type { Point, Rect } from './pathfinding';
 import {
   isOrthogonalPath,
-  pathHitsObstacles,
-  segmentHitsAny,
   containsPoint,
   stitchOrthogonal,
   routeDefectScore,
@@ -11,7 +9,23 @@ import {
   waypointsToSegments,
   type Segment,
 } from './pathfinding';
-import { countBends, hasMinimumStubs, segmentsCross, segmentsOverlap } from '../../../lib/routing/geometry';
+import {
+  areCollinearWith,
+  collinearOverlap,
+  countBends,
+  createIndexedNodeRect,
+  createIndexedSegment,
+  createSpatialQueryScratch,
+  hasMinimumStubs,
+  orientationsOf,
+  segmentHitsRect,
+  segmentsCross,
+  segmentsCrossWith,
+  SpatialGridIndex,
+  type IndexedNodeRect,
+  type IndexedSegment,
+  type SpatialQueryScratch,
+} from '../../../lib/routing/geometry';
 import { ROUTING_TOKENS } from '../../../lib/routing/tokens';
 import { compareIds } from '../../../lib/sortOrder';
 
@@ -193,14 +207,59 @@ const isSafeNudgeVertex = (points: Point[], index: number, axis: 'h' | 'v', delt
   return Math.sign(after) === Math.sign(before) && Math.abs(after) >= ROUTING_TOKENS.stubMin - EPS;
 };
 
-const obstaclesForPath = (obstacles: Rect[], start: Point, end: Point): Rect[] => {
-  const out: Rect[] = [];
-  for (let i = 0; i < obstacles.length; i++) {
-    const r = at(obstacles, i);
-    if (containsPoint(r, start) || containsPoint(r, end)) continue;
-    out.push(r);
+type ObstacleQueryContext = {
+  readonly index: SpatialGridIndex<IndexedNodeRect>;
+  readonly scratch: SpatialQueryScratch;
+  readonly candidates: number[];
+};
+
+const segmentHitsIndexedObstacles = (
+  a: Point,
+  b: Point,
+  start: Point,
+  end: Point,
+  obstacles: ObstacleQueryContext
+): boolean => {
+  if (obstacles.index.size === 0) return false;
+  // Non-orthogonal fallback matches `segmentHitsRect` (which returns true for any diagonal segment).
+  if (Math.abs(a.x - b.x) > EPS && Math.abs(a.y - b.y) > EPS) {
+    const items = obstacles.index.items;
+    for (let i = 0; i < items.length; i++) {
+      const r = items[i]!.rect;
+      if (containsPoint(r, start) || containsPoint(r, end)) continue;
+      return true;
+    }
+    return false;
   }
-  return out;
+  obstacles.index.queryBoundsInto(
+    Math.min(a.x, b.x),
+    Math.max(a.x, b.x),
+    Math.min(a.y, b.y),
+    Math.max(a.y, b.y),
+    0,
+    obstacles.candidates,
+    obstacles.scratch
+  );
+  const items = obstacles.index.items;
+  for (let i = 0; i < obstacles.candidates.length; i++) {
+    const r = items[obstacles.candidates[i]!]!.rect;
+    if (containsPoint(r, start) || containsPoint(r, end)) continue;
+    if (segmentHitsRect(a, b, r)) return true;
+  }
+  return false;
+};
+
+const pathHitsIndexedObstacles = (
+  points: Point[],
+  start: Point,
+  end: Point,
+  obstacles: ObstacleQueryContext
+): boolean => {
+  if (obstacles.index.size === 0) return false;
+  for (let i = 0; i < points.length - 1; i++) {
+    if (segmentHitsIndexedObstacles(at(points, i), at(points, i + 1), start, end, obstacles)) return true;
+  }
+  return false;
 };
 
 const groupSegmentsAt = (points: Point[], segs: Seg[], indices: number[], axis: 'h' | 'v'): Seg[] => {
@@ -224,32 +283,147 @@ const groupSegmentsAt = (points: Point[], segs: Seg[], indices: number[], axis: 
 const sameLaneOverlap = (a: Seg, b: Seg): boolean =>
   Math.abs(a.perp - b.perp) <= EPS && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > EPS;
 
-/** Wie pathfinding.countCrossings, aber ohne die für Nudge irrelevante Clearance-Distanz. */
-const crossingOrOverlapCount = (points: Point[], others: Segment[]): number => {
+const buildPathSegmentIndex = (
+  segmentsByPath: readonly (readonly Segment[])[]
+): SpatialGridIndex<IndexedSegment> => {
+  const indexed: IndexedSegment[] = [];
+  for (let pathIdx = 0; pathIdx < segmentsByPath.length; pathIdx++) {
+    const segs = at(segmentsByPath, pathIdx);
+    for (let si = 0; si < segs.length; si++) {
+      indexed.push(createIndexedSegment(pathIdx, si, at(segs, si)));
+    }
+  }
+  return new SpatialGridIndex(indexed);
+};
+
+const MAX_DIRTY_PATHS_BEFORE_REBUILD = 32;
+
+const segmentsOverlapOrCross = (a: Segment, b: Segment): boolean => {
+  const a0 = a[0];
+  const a1 = a[1];
+  const b0 = b[0];
+  const b1 = b[1];
+  const aHoriz = Math.abs(a0.y - a1.y) <= EPS;
+  const aVert = Math.abs(a0.x - a1.x) <= EPS;
+  const bHoriz = Math.abs(b0.y - b1.y) <= EPS;
+  const bVert = Math.abs(b0.x - b1.x) <= EPS;
+
+  if (aHoriz && bHoriz && !aVert && !bVert) {
+    if (Math.abs(a0.y - b0.y) > EPS) return false;
+    return (
+      Math.min(Math.max(a0.x, a1.x), Math.max(b0.x, b1.x)) -
+        Math.max(Math.min(a0.x, a1.x), Math.min(b0.x, b1.x)) >
+      EPS
+    );
+  }
+  if (aVert && bVert && !aHoriz && !bHoriz) {
+    if (Math.abs(a0.x - b0.x) > EPS) return false;
+    return (
+      Math.min(Math.max(a0.y, a1.y), Math.max(b0.y, b1.y)) -
+        Math.max(Math.min(a0.y, a1.y), Math.min(b0.y, b1.y)) >
+      EPS
+    );
+  }
+  if (aHoriz && bVert && !aVert && !bHoriz) {
+    const minAx = Math.min(a0.x, a1.x);
+    const maxAx = Math.max(a0.x, a1.x);
+    const minBy = Math.min(b0.y, b1.y);
+    const maxBy = Math.max(b0.y, b1.y);
+    if (b0.x > minAx + EPS && b0.x < maxAx - EPS && a0.y > minBy + EPS && a0.y < maxBy - EPS) {
+      return true;
+    }
+    if (b0.x < minAx - EPS || b0.x > maxAx + EPS || a0.y < minBy - EPS || a0.y > maxBy + EPS) {
+      return false;
+    }
+  } else if (aVert && bHoriz && !aHoriz && !bVert) {
+    const minBx = Math.min(b0.x, b1.x);
+    const maxBx = Math.max(b0.x, b1.x);
+    const minAy = Math.min(a0.y, a1.y);
+    const maxAy = Math.max(a0.y, a1.y);
+    if (a0.x > minBx + EPS && a0.x < maxBx - EPS && b0.y > minAy + EPS && b0.y < maxAy - EPS) {
+      return true;
+    }
+    if (a0.x < minBx - EPS || a0.x > maxBx + EPS || b0.y < minAy - EPS || b0.y > maxAy + EPS) {
+      return false;
+    }
+  }
+  const o = orientationsOf(a, b);
+  return (areCollinearWith(o) && collinearOverlap(a, b)) || segmentsCrossWith(o);
+};
+
+/** Wie pathfinding.countCrossings, aber ohne die für Nudge irrelevante Clearance-Distanz — räumlich indiziert. */
+const crossingOrOverlapCountIndexed = (
+  points: Point[],
+  excludePath: number,
+  segmentIndex: SpatialGridIndex<IndexedSegment>,
+  dirtyPathIds: readonly number[],
+  isDirty: Uint8Array,
+  segmentsByPath: readonly (readonly Segment[])[],
+  queryScratch: ReturnType<typeof createSpatialQueryScratch>,
+  candidates: number[],
+  countedState: { visited: Uint32Array; stamp: number },
+  limit: number = Number.POSITIVE_INFINITY
+): number => {
   const own = waypointsToSegments(points);
+  if (own.length === 0) return 0;
+
+  const indexed = segmentIndex.items;
+  if (countedState.visited.length < indexed.length) {
+    countedState.visited = new Uint32Array(indexed.length);
+    countedState.stamp = 0;
+  }
+  let stamp = ++countedState.stamp;
+  if (stamp === 0xffffffff) {
+    countedState.visited.fill(0);
+    stamp = 1;
+    countedState.stamp = 1;
+  }
+  const counted = countedState.visited;
   let count = 0;
-  for (let i = 0; i < others.length; i++) {
-    const other = at(others, i);
-    const oMinX = Math.min(other[0].x, other[1].x);
-    const oMaxX = Math.max(other[0].x, other[1].x);
-    const oMinY = Math.min(other[0].y, other[1].y);
-    const oMaxY = Math.max(other[0].y, other[1].y);
-    for (let j = 0; j < own.length; j++) {
-      const self = at(own, j);
-      if (
-        Math.max(self[0].x, self[1].x) < oMinX ||
-        oMaxX < Math.min(self[0].x, self[1].x) ||
-        Math.max(self[0].y, self[1].y) < oMinY ||
-        oMaxY < Math.min(self[0].y, self[1].y)
-      ) {
-        continue;
-      }
-      if (segmentsOverlap(self, other) || segmentsCross(self, other)) {
-        count++;
-        break;
+
+  for (let j = 0; j < own.length; j++) {
+    const self = at(own, j);
+    segmentIndex.querySegmentInto(self, 0, candidates, queryScratch);
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const idx = candidates[ci]!;
+      if (counted[idx] === stamp) continue;
+      const cand = indexed[idx]!;
+      if (cand.edgeIndex === excludePath || isDirty[cand.edgeIndex]) continue;
+      if (segmentsOverlapOrCross(self, cand.segment)) {
+        counted[idx] = stamp;
+        if (++count > limit) return count;
       }
     }
   }
+
+  for (let di = 0; di < dirtyPathIds.length; di++) {
+    const otherPath = dirtyPathIds[di]!;
+    if (otherPath === excludePath) continue;
+    const others = at(segmentsByPath, otherPath);
+    for (let i = 0; i < others.length; i++) {
+      const other = at(others, i);
+      const oMinX = Math.min(other[0].x, other[1].x);
+      const oMaxX = Math.max(other[0].x, other[1].x);
+      const oMinY = Math.min(other[0].y, other[1].y);
+      const oMaxY = Math.max(other[0].y, other[1].y);
+      for (let j = 0; j < own.length; j++) {
+        const self = at(own, j);
+        if (
+          Math.max(self[0].x, self[1].x) < oMinX - EPS ||
+          oMaxX < Math.min(self[0].x, self[1].x) - EPS ||
+          Math.max(self[0].y, self[1].y) < oMinY - EPS ||
+          oMaxY < Math.min(self[0].y, self[1].y) - EPS
+        ) {
+          continue;
+        }
+        if (segmentsOverlapOrCross(self, other)) {
+          if (++count > limit) return count;
+          break;
+        }
+      }
+    }
+  }
+
   return count;
 };
 
@@ -266,25 +440,33 @@ const conflictsWithPlacedSegments = (candidate: Seg[], placed: Map<number, Seg[]
 };
 
 type CandidateSafetyContext = {
-  relevantObstacles: Rect[];
+  start: Point;
+  end: Point;
+  obstacles: ObstacleQueryContext;
   originalDefect: number;
   originalHitsObstacles: boolean;
 };
 
-const pathHitsChangedSegments = (points: Point[], original: Point[], obstacles: Rect[]): boolean => {
-  if (points.length !== original.length) return pathHitsObstacles(points, obstacles);
+const pathHitsChangedSegments = (
+  points: Point[],
+  original: Point[],
+  start: Point,
+  end: Point,
+  obstacles: ObstacleQueryContext
+): boolean => {
+  if (points.length !== original.length) return pathHitsIndexedObstacles(points, start, end, obstacles);
   for (let i = 0; i < points.length - 1; i++) {
-    const start = at(points, i);
-    const end = at(points, i + 1);
+    const segStart = at(points, i);
+    const segEnd = at(points, i + 1);
     const originalStart = at(original, i);
     const originalEnd = at(original, i + 1);
     if (
-      start.x !== originalStart.x ||
-      start.y !== originalStart.y ||
-      end.x !== originalEnd.x ||
-      end.y !== originalEnd.y
+      segStart.x !== originalStart.x ||
+      segStart.y !== originalStart.y ||
+      segEnd.x !== originalEnd.x ||
+      segEnd.y !== originalEnd.y
     ) {
-      if (segmentHitsAny(start, end, obstacles)) return true;
+      if (segmentHitsIndexedObstacles(segStart, segEnd, start, end, obstacles)) return true;
     }
   }
   return false;
@@ -297,10 +479,10 @@ const candidateIsSafe = (
 ): Point[] | null => {
   const repaired = stitchOrthogonal(candidate);
   if (!isOrthogonalPath(repaired) || !hasMinimumStubs(repaired)) return null;
-  if (context.relevantObstacles.length > 0) {
+  if (context.obstacles.index.size > 0) {
     const hitsObstacles = context.originalHitsObstacles
-      ? pathHitsObstacles(repaired, context.relevantObstacles)
-      : pathHitsChangedSegments(repaired, original, context.relevantObstacles);
+      ? pathHitsIndexedObstacles(repaired, context.start, context.end, context.obstacles)
+      : pathHitsChangedSegments(repaired, original, context.start, context.end, context.obstacles);
     if (hitsObstacles) return null;
   }
   return routeDefectScore(repaired) <= context.originalDefect + EPS ? repaired : null;
@@ -328,6 +510,12 @@ const applyAxisPass = (
   if (segs.length < 2) return false;
 
   const segmentsByPath = clones.map((path) => waypointsToSegments(path));
+  let segmentIndex = buildPathSegmentIndex(segmentsByPath);
+  const queryScratch = createSpatialQueryScratch(segmentIndex.size);
+  const countedState = createSpatialQueryScratch(segmentIndex.size);
+  const candidates: number[] = [];
+  const isDirty = new Uint8Array(clones.length);
+  const dirtyPathIds: number[] = [];
   const groups = clustersOf(segs);
   for (let g = 0; g < groups.length; g++) {
     const group = at(groups, g);
@@ -374,11 +562,7 @@ const applyAxisPass = (
       const originalPath = at(originals, p);
       const currentPath = at(clones, p);
       const list = byPath.get(p)!;
-      const otherSegments: Segment[] = [];
-      for (let other = 0; other < segmentsByPath.length; other++) {
-        if (other !== p) otherSegments.push(...at(segmentsByPath, other));
-      }
-      const currentCrossings = crossingOrOverlapCount(currentPath, otherSegments);
+      let currentCrossings: number | undefined;
       let accepted: Point[] | undefined;
       let acceptedSegments: Seg[] | undefined;
       // Bound the local search in laneGrid units. If no candidate survives all
@@ -413,12 +597,36 @@ const applyAxisPass = (
           }
 
           if (moved.size === 0 && Math.abs(delta) > EPS) continue;
-          const repaired = candidateIsSafe(candidate, originalPath, at(safetyByPath, p));
-          if (!repaired) continue;
-          const candidateCrossings = crossingOrOverlapCount(repaired, otherSegments);
-          if (candidateCrossings > currentCrossings) continue;
           const candidateSegments = groupSegmentsAt(candidate, segs, list, axis);
           if (conflictsWithPlacedSegments(candidateSegments, placed)) continue;
+          const repaired = candidateIsSafe(candidate, originalPath, at(safetyByPath, p));
+          if (!repaired) continue;
+          if (currentCrossings === undefined) {
+            currentCrossings = crossingOrOverlapCountIndexed(
+              currentPath,
+              p,
+              segmentIndex,
+              dirtyPathIds,
+              isDirty,
+              segmentsByPath,
+              queryScratch,
+              candidates,
+              countedState
+            );
+          }
+          const candidateCrossings = crossingOrOverlapCountIndexed(
+            repaired,
+            p,
+            segmentIndex,
+            dirtyPathIds,
+            isDirty,
+            segmentsByPath,
+            queryScratch,
+            candidates,
+            countedState,
+            currentCrossings
+          );
+          if (candidateCrossings > currentCrossings) continue;
           accepted = candidate;
           acceptedSegments = candidateSegments;
           break;
@@ -434,6 +642,15 @@ const applyAxisPass = (
           at(currentPath, i).y = at(accepted, i).y;
         }
         segmentsByPath[p] = waypointsToSegments(currentPath);
+        if (!isDirty[p]) {
+          isDirty[p] = 1;
+          dirtyPathIds.push(p);
+          if (dirtyPathIds.length > MAX_DIRTY_PATHS_BEFORE_REBUILD) {
+            segmentIndex = buildPathSegmentIndex(segmentsByPath);
+            isDirty.fill(0);
+            dirtyPathIds.length = 0;
+          }
+        }
         placed.set(p, acceptedSegments);
       } else {
         // Keep the existing path, but reserve its actual lane so later members
@@ -465,7 +682,11 @@ const applyAxis = (
   }
 };
 
-type NudgeQuality = { overlaps: number; crossings: number; bends: number; length: number };
+export type NudgeQuality = { overlaps: number; crossings: number; bends: number; length: number };
+
+type IndexedNudgeSegment = IndexedSegment & {
+  readonly isInterior: boolean;
+};
 
 const hasCollinearOverlap = (a: Segment, b: Segment): boolean => {
   const aHorizontal = Math.abs(a[0].y - a[1].y) <= EPS;
@@ -487,24 +708,53 @@ const hasCollinearOverlap = (a: Segment, b: Segment): boolean => {
   );
 };
 
-const nudgeQuality = (paths: Point[][]): NudgeQuality => {
-  const segments = paths.map((points) => waypointsToSegments(simplifyWaypoints(points)));
+export const nudgeQuality = (paths: Point[][]): NudgeQuality => {
   let overlaps = 0;
   let crossings = 0;
-  for (let i = 0; i < segments.length; i++) {
-    for (let j = i + 1; j < segments.length; j++) {
-      const a = at(segments, i);
-      const b = at(segments, j);
-      let hasOverlap = false;
-      for (let ai = 1; ai < a.length - 1; ai++) {
-        for (let bi = 1; bi < b.length - 1; bi++) {
-          if (hasCollinearOverlap(at(a, ai), at(b, bi))) hasOverlap = true;
-        }
+  if (paths.length >= 2) {
+    const indexedSegments: IndexedNudgeSegment[] = [];
+    const pathRanges = new Array<{ start: number; end: number }>(paths.length);
+    for (let i = 0; i < paths.length; i++) {
+      const start = indexedSegments.length;
+      const segs = waypointsToSegments(simplifyWaypoints(at(paths, i)));
+      for (let si = 0; si < segs.length; si++) {
+        const base = createIndexedSegment(i, si, at(segs, si));
+        indexedSegments.push({ ...base, isInterior: si > 0 && si < segs.length - 1 });
       }
-      if (hasOverlap) overlaps++;
-      for (let ai = 0; ai < a.length; ai++) {
-        for (let bi = 0; bi < b.length; bi++) {
-          if (segmentsCross(at(a, ai), at(b, bi))) crossings++;
+      pathRanges[i] = { start, end: indexedSegments.length };
+    }
+
+    if (indexedSegments.length >= 2) {
+      const segmentIndex = new SpatialGridIndex(indexedSegments);
+      const scratch = createSpatialQueryScratch(indexedSegments.length);
+      const candidates: number[] = [];
+      const overlapEdgeStamp = new Uint32Array(paths.length);
+      let edgeStamp = 0;
+
+      for (let i = 0; i < paths.length; i++) {
+        const range = pathRanges[i]!;
+        if (range.start === range.end) continue;
+        const currentStamp = ++edgeStamp;
+        for (let idx = range.start; idx < range.end; idx++) {
+          const item = indexedSegments[idx]!;
+          segmentIndex.queryBoundsInto(item.minX, item.maxX, item.minY, item.maxY, 0, candidates, scratch);
+          for (let ci = 0; ci < candidates.length; ci++) {
+            const cand = indexedSegments[candidates[ci]!]!;
+            const j = cand.edgeIndex;
+            if (j <= i) continue;
+            if (
+              item.isInterior &&
+              cand.isInterior &&
+              overlapEdgeStamp[j] !== currentStamp &&
+              hasCollinearOverlap(item.segment, cand.segment)
+            ) {
+              overlapEdgeStamp[j] = currentStamp;
+              overlaps++;
+            }
+            if (segmentsCross(item.segment, cand.segment)) {
+              crossings++;
+            }
+          }
         }
       }
     }
@@ -541,12 +791,21 @@ export function nudgeOrthogonalPaths(
   const gap = options?.gap ?? NUDGE_GAP;
   const obstacles = options?.obstacles ?? [];
   const fixedIds = options?.fixedIds ?? new Set<string>();
+  const obstacleIndex = new SpatialGridIndex(obstacles.map((rect, idx) => createIndexedNodeRect(idx, rect)));
+  const obstacleContext: ObstacleQueryContext = {
+    index: obstacleIndex,
+    scratch: createSpatialQueryScratch(obstacleIndex.size),
+    candidates: [],
+  };
   const safetyByPath = originals.map((original) => {
-    const relevantObstacles = obstaclesForPath(obstacles, at(original, 0), at(original, original.length - 1));
+    const start = at(original, 0);
+    const end = at(original, original.length - 1);
     return {
-      relevantObstacles,
+      start,
+      end,
+      obstacles: obstacleContext,
       originalDefect: routeDefectScore(original),
-      originalHitsObstacles: relevantObstacles.length > 0 && pathHitsObstacles(original, relevantObstacles),
+      originalHitsObstacles: pathHitsIndexedObstacles(original, start, end, obstacleContext),
     };
   });
   applyAxis(clones, originals, ids, 'h', gap, safetyByPath, fixedIds);
@@ -566,7 +825,6 @@ export function nudgeOrthogonalPaths(
     );
     const repaired = changed ? stitchOrthogonal(clone) : orig;
     const safety = at(safetyByPath, i);
-    const relevant = safety.relevantObstacles;
     // ROUTE-BUG-8: Nudging darf eine Route nur verbessern. Ein verschobener
     // Punkt kann den Ellbogen neben einem Stub entstehen lassen — der Pfad
     // bleibt dann zwar orthogonal, kehrt aber am Handle um (I4) oder baut ein
@@ -576,10 +834,10 @@ export function nudgeOrthogonalPaths(
     const ok =
       isOrthogonalPath(repaired) &&
       hasMinimumStubs(repaired) &&
-      (relevant.length === 0 ||
+      (obstacleIndex.size === 0 ||
         !(safety.originalHitsObstacles
-          ? pathHitsObstacles(repaired, relevant)
-          : pathHitsChangedSegments(repaired, orig, relevant))) &&
+          ? pathHitsIndexedObstacles(repaired, safety.start, safety.end, obstacleContext)
+          : pathHitsChangedSegments(repaired, orig, safety.start, safety.end, obstacleContext))) &&
       routeDefectScore(repaired) <= safety.originalDefect + EPS;
     out.set(id, ok ? repaired : orig);
   }

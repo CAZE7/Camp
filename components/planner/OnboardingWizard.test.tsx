@@ -219,6 +219,95 @@ describe('recommendedTemplateId', () => {
     expect(recommendedTemplateId({}, { a: true, b: true, c: true })).toBe('kastenwagen');
     expect(recommendedTemplateId({ solar: true }, { a: true, b: true, c: true, d: true })).toBe('autark');
   });
+
+  it('empfiehlt bei 24 V und 48 V die jeweilige Hochvolt-Vorlage', () => {
+    expect(recommendedTemplateId({}, {}, 24)).toBe('autark-24v');
+    expect(recommendedTemplateId({ solar: true }, {}, 24)).toBe('autark-24v');
+    expect(recommendedTemplateId({}, {}, 48)).toBe('autark-48v');
+    expect(recommendedTemplateId({ landstrom: true }, { kuehlschrank: true }, 48)).toBe('autark-48v');
+  });
+});
+
+describe('OnboardingWizard — Systemspannung, Wechselrichter & Fahrzeug', () => {
+  beforeEach(() => {
+    useAppStore.setState({ hasOnboarded: false });
+    usePlannerStore.setState({
+      nodes: [],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+      templateStructurePending: false,
+      autoStructurePending: false,
+    });
+  });
+
+  it('wechselt zwischen 12 V, 24 V und 48 V in der Live-Vorschau und erzeugt passende Batteriespannungen', async () => {
+    render(<OnboardingWizard />);
+    expect(screen.getByTestId('onboarding-voltage-badge')).toHaveTextContent('12 V System');
+
+    fireEvent.click(screen.getByRole('button', { name: '24 V' }));
+    expect(screen.getByTestId('onboarding-voltage-badge')).toHaveTextContent('24 V System');
+    expect(screen.getByTestId('onboarding-summary')).toHaveTextContent('25,6 V');
+    expect(screen.getByLabelText('230 V Wechselrichter (1500 W)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '48 V' }));
+    expect(screen.getByTestId('onboarding-voltage-badge')).toHaveTextContent('48 V System');
+    expect(screen.getByTestId('onboarding-summary')).toHaveTextContent('51,2 V');
+    expect(screen.getByLabelText('230 V Wechselrichter (2500 W)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Solar'));
+    fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+
+    await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+    const battery = usePlannerStore.getState().nodes.find((node) => node.id === 'battery-1');
+    expect(battery?.data).toMatchObject({ nominalVoltage: 51.2, chemistry: 'LiFePO4' });
+  });
+
+  it('fügt bei aktiviertem 230-V-Wechselrichter den Inverter-Knoten hinzu und zeigt den 230-V-Hinweis', async () => {
+    render(<OnboardingWizard />);
+    expect(screen.queryByTestId('onboarding-inverter-ac-scope-note')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '24 V' }));
+    fireEvent.click(screen.getByLabelText('230 V Wechselrichter (1500 W)'));
+
+    const note = screen.getByTestId('onboarding-inverter-ac-scope-note');
+    expect(note).toBeInTheDocument();
+    expect(note.textContent).toContain(AC_230V_PRODUCT_SCOPE_NOTE);
+    expect(screen.getByTestId('onboarding-summary')).toHaveTextContent('230 V Wechselrichter (1500 W)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+    await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+
+    const inverter = usePlannerStore.getState().nodes.find((node) => node.type === 'inverter');
+    expect(inverter?.data).toMatchObject({ watts: 1500, continuousPower: 1500 });
+  });
+
+  it('übernimmt Fahrzeug-Innenmaße als Leitungslängen in die automatische Verdrahtung', async () => {
+    render(<OnboardingWizard />);
+
+    fireEvent.click(screen.getByRole('button', { name: '24 V' }));
+    fireEvent.change(screen.getByLabelText('Fahrzeug (optional)'), {
+      target: { value: 'sprinter-l3' },
+    });
+    fireEvent.click(screen.getByLabelText('Solar'));
+    fireEvent.click(screen.getByLabelText('Lichtmaschine mit Ladebooster'));
+    fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
+
+    expect(screen.getByTestId('onboarding-vehicle-badge')).toHaveTextContent('Sprinter L3 (4,41 m)');
+    expect(screen.getByTestId('onboarding-summary')).toHaveTextContent('4,2 m');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+    await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+
+    const boosterEdge = usePlannerStore
+      .getState()
+      .edges.find((edge) => edge.source === 'starter-1' && edge.target === 'dcdc-1');
+    expect(boosterEdge?.data?.length).toBe(4.2);
+  });
 });
 
 /**

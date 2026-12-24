@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { ReactFlowProvider } from '@xyflow/react';
 import { usePlannerDarkMode } from './planner/hooks/usePlannerTheme';
 import '@xyflow/react/dist/style.css';
@@ -25,15 +26,13 @@ import { PHONE_EXPERT_OPEN_ATTRIBUTE } from './planner/ui/breakpoints';
 import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
 import { ExpertPanel } from './planner/ExpertPanel';
-import { OnboardingWizard, type OnboardingOutcome } from './planner/OnboardingWizard';
-import { ShortcutOverlay } from './planner/ui/ShortcutOverlay';
+import type { OnboardingOutcome } from './planner/OnboardingWizard';
 import { CanvasSearchBar } from './planner/ui/CanvasSearchBar';
 import { OPEN_CANVAS_SEARCH_EVENT } from './planner/utils/canvasSearch';
 import { ConfirmDialogHost, requestConfirm } from './ui/ConfirmDialog';
-import { ProjectImportDialogHost } from './ui/ProjectImportDialog';
-import { ProjectLibraryModal } from './planner/ui/ProjectLibraryModal';
+import { getPendingProjectImport, subscribeProjectImport } from './ui/projectImportEvents';
 import { ReadOnlyShareBanner } from './planner/ui/ReadOnlyShareBanner';
-import { SharePlanModal } from './planner/ui/SharePlanModal';
+import { ensureShareModalOpenPending, hasPendingShareModalOpen } from './planner/utils/shareModalEvents';
 import { isReadOnlyShareHash } from '../store/sharePlan';
 import { CanvasSkeleton } from './ui/Skeleton';
 import { Minimize2, X } from 'lucide-react';
@@ -95,6 +94,110 @@ import {
  * `ReactFlowProvider` erlaubt. Läge der Aufruf in derselben Komponente, die den
  * Provider rendert, gäbe es keinen Kontext — deshalb zwei Ebenen.
  */
+const DynamicOnboardingWizard = dynamic(
+  () => import('./planner/OnboardingWizard').then((mod) => mod.OnboardingWizard),
+  { ssr: false, loading: () => null }
+);
+
+const DynamicProjectLibraryModal = dynamic(
+  () => import('./planner/ui/ProjectLibraryModal').then((mod) => mod.ProjectLibraryModal),
+  { ssr: false, loading: () => null }
+);
+
+const DynamicSharePlanModal = dynamic(
+  () => import('./planner/ui/SharePlanModal').then((mod) => mod.SharePlanModal),
+  { ssr: false, loading: () => null }
+);
+
+const DynamicShortcutOverlay = dynamic(
+  () => import('./planner/ui/ShortcutOverlay').then((mod) => mod.ShortcutOverlay),
+  { ssr: false, loading: () => null }
+);
+
+const DynamicProjectImportDialogHost = dynamic(
+  () => import('./ui/ProjectImportDialog').then((mod) => mod.ProjectImportDialogHost),
+  { ssr: false, loading: () => null }
+);
+
+function ProjectLibraryModalShell() {
+  const modalOpen = useProjectLibraryStore((state) => state.modalOpen);
+  return modalOpen ? <DynamicProjectLibraryModal /> : null;
+}
+
+function SharePlanModalShell() {
+  const [mounted, setMounted] = useState(() => hasPendingShareModalOpen());
+
+  useEffect(() => {
+    if (mounted) return;
+    const onShowShareModal = () => {
+      ensureShareModalOpenPending();
+      setMounted(true);
+    };
+    window.addEventListener('show-share-modal', onShowShareModal);
+    return () => window.removeEventListener('show-share-modal', onShowShareModal);
+  }, [mounted]);
+
+  return mounted ? <DynamicSharePlanModal /> : null;
+}
+
+function ShortcutOverlayShell() {
+  const [open, setOpen] = useState(false);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const openRef = useRef(open);
+
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+
+  useEffect(() => {
+    const rememberFocus = () => {
+      const active = document.activeElement;
+      returnFocusRef.current = active instanceof HTMLElement ? active : null;
+    };
+    const openFromMenu = () => {
+      rememberFocus();
+      setOpen(true);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable;
+      if (event.key !== '?' || typing) return;
+      event.preventDefault();
+      if (openRef.current) {
+        setOpen(false);
+      } else {
+        rememberFocus();
+        setOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('open-shortcut-overlay', openFromMenu);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('open-shortcut-overlay', openFromMenu);
+    };
+  }, []);
+
+  const close = useCallback(() => setOpen(false), []);
+
+  return open ? <DynamicShortcutOverlay open onClose={close} returnFocusRef={returnFocusRef} /> : null;
+}
+
+function ProjectImportDialogShell() {
+  const [hasPending, setHasPending] = useState(() => getPendingProjectImport() !== null);
+
+  useEffect(() => {
+    return subscribeProjectImport((next) => setHasPending(next !== null));
+  }, []);
+
+  return hasPending ? <DynamicProjectImportDialogHost /> : null;
+}
+
 export default function PlannerInner() {
   return (
     <ErrorBoundary fallback={(reset) => <PlannerCrashFallback onRetry={reset} />}>
@@ -642,12 +745,12 @@ function PlannerShell() {
       {...{ [PHONE_SHELL_ATTRIBUTE]: phoneChrome ? 'true' : 'false' }}
       className={`planner-shell relative flex h-dvh min-h-0 w-full shrink-0 flex-col overflow-hidden bg-background font-sans ${focusMode ? 'planner-shell--focus' : ''} ${isDarkPlanner ? 'dark' : ''}`.trimEnd()}
     >
-      {!hasOnboarded && !readOnlyShare && <OnboardingWizard onComplete={handleOnboardingComplete} />}
+      {!hasOnboarded && !readOnlyShare && <DynamicOnboardingWizard onComplete={handleOnboardingComplete} />}
       <ConfirmDialogHost />
-      <ProjectImportDialogHost />
-      <ProjectLibraryModal />
-      <SharePlanModal />
-      <ShortcutOverlay />
+      <ProjectImportDialogShell />
+      <ProjectLibraryModalShell />
+      <SharePlanModalShell />
+      <ShortcutOverlayShell />
       {focusMode && (
         <button
           type="button"
