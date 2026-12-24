@@ -1115,3 +1115,80 @@ export function checkLlmsArtifact(
   }
   return findings;
 }
+
+/** Alle `<link rel="preload" as="font" href="...">`-Adressen einer HTML-Seite. */
+export function fontPreloadHrefs(html: string): string[] {
+  return [...html.matchAll(/<link\b[^>]*>/gi)]
+    .filter((match) => {
+      const tag = match[0];
+      const rel = (tagAttribute(tag, 'rel') ?? '').toLocaleLowerCase('en-US').split(/\s+/);
+      const asAttr = (tagAttribute(tag, 'as') ?? '').toLocaleLowerCase('en-US').trim();
+      return rel.includes('preload') && asAttr === 'font';
+    })
+    .map((match) => tagAttribute(match[0], 'href'))
+    .filter((href): href is string => href !== null);
+}
+
+/**
+ * Prüft, dass jede gebaute HTML-Seite genau die erwartete Anzahl eindeutiger
+ * Schrift-Preloads (Standard: 4 lateinische WOFF2-Schnitte) ohne Duplikate trägt.
+ */
+export function checkFontPreloads(file: string, html: string, expectedCount: number | null = 4): Finding[] {
+  const findings: Finding[] = [];
+  const hrefs = fontPreloadHrefs(html);
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const href of hrefs) {
+    if (seen.has(href)) duplicates.add(href);
+    else seen.add(href);
+  }
+  if (duplicates.size > 0) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'font-preload-doppelt',
+      message: `Doppelte Schrift-Preloads im HTML: ${[...duplicates].join(', ')}.`,
+    });
+  }
+  if (expectedCount !== null && hrefs.length !== expectedCount) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'font-preload-anzahl',
+      message: `${hrefs.length} Schrift-Preloads gefunden (erwartet: genau ${expectedCount}).`,
+    });
+  }
+  return findings;
+}
+
+/**
+ * Prüft die exportierten Schriftdateien unter `out/_next/static/media/`:
+ * keine Legacy-`.woff`-Dateien und genau die erwartete Anzahl `.woff2`-Subsets.
+ */
+export function checkFontAssets(
+  outDir: string,
+  exportPaths: readonly string[],
+  expectedWoff2Count = 5
+): Finding[] {
+  const findings: Finding[] = [];
+  const mediaPaths = exportPaths.filter((p) => p.startsWith('/_next/static/media/'));
+  const legacyWoff = mediaPaths.filter((p) => p.toLowerCase().endsWith('.woff'));
+  if (legacyWoff.length > 0) {
+    findings.push({
+      severity: 'fehler',
+      file: outDir,
+      rule: 'font-legacy-woff',
+      message: `Legacy-.woff-Dateien im Export gefunden (${legacyWoff.length}): ${legacyWoff.join(', ')}.`,
+    });
+  }
+  const woff2Files = mediaPaths.filter((p) => p.toLowerCase().endsWith('.woff2'));
+  if (woff2Files.length !== expectedWoff2Count) {
+    findings.push({
+      severity: 'fehler',
+      file: outDir,
+      rule: 'font-woff2-anzahl',
+      message: `${woff2Files.length} .woff2-Schriftdateien in _next/static/media/ gefunden (erwartet: genau ${expectedWoff2Count}).`,
+    });
+  }
+  return findings;
+}

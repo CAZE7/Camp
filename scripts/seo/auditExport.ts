@@ -40,6 +40,8 @@ import {
   type HeavyLibrary,
   checkCalculatorBundles,
   checkContentRevisionTime,
+  checkFontAssets,
+  checkFontPreloads,
   checkHeavyLibraries,
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
@@ -221,6 +223,7 @@ function main(): void {
     const technisch = TECHNISCHE_SEITEN.includes(path);
 
     findings.push(...checkLlmsAlternateLink(page, html, expectedLlmsHref));
+    findings.push(...checkFontPreloads(page, html, technisch ? null : 4));
 
     const entry = pageByPath(path);
     const expectedTitle = entry
@@ -520,6 +523,8 @@ function main(): void {
   process.stdout.write(
     `data: ${DATA_FILE_NAMES.length} JSON-Referenzdatensätze geprüft, ${dataFindings.length} Befunde.\n`
   );
+
+  findings.push(...checkFontAssets(OUT, listExportPaths(OUT)));
 
   if (!existsSync(join(OUT, '.nojekyll'))) {
     findings.push({

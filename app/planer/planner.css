@@ -643,8 +643,8 @@
    & Co. nicht in die Marketing-Schrift kippen. Werte: IBM Plex Mono mit
    tabular-nums. */
 .planner-shell {
-  --font-display: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-heading: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-heading: var(--font-sans);
   --space-1: 4px;
 }
 

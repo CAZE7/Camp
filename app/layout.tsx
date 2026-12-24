@@ -1,13 +1,7 @@
 import './globals.css';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/outfit';
-import '@fontsource/ibm-plex-mono/400.css';
-import '@fontsource/ibm-plex-mono/500.css';
-import interLatinUrl from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2';
-import outfitLatinUrl from '@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2';
-import mono400LatinUrl from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2';
-import mono500LatinUrl from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2';
 import type { Metadata, Viewport } from 'next';
+
+import { fontVariables } from './fonts';
 
 import { Analytics } from '@/components/analytics/Analytics';
 import { SystemThemeSync } from '@/components/theme/SystemThemeSync';
@@ -106,7 +100,7 @@ function siteDescriptionJsonLd() {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="de" suppressHydrationWarning>
+    <html lang="de" className={fontVariables} suppressHydrationWarning>
       <head>
         {/* M11-7 / N11: Content-Security-Policy auf Dokumentebene für Static
             Hosting (GitHub Pages liefert keine benutzerdefinierten HTTP-Header;
@@ -137,14 +131,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteDescriptionJsonLd() }} />
         <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms.txt`} title="LLMs Index" />
-        {/* Vorladen der lateinischen Schnitte der selbst gehosteten Schriften
-            (Inter, Outfit, IBM Plex Mono): ohne Preload beginnt ihr Download
-            erst nach dem CSS-Parsen, was beim Austausch der Ersatzschrift CLS
-            auslöst (insb. auf der Startseite und bei 375 px in visual-de.spec.ts). */}
-        <link rel="preload" as="font" type="font/woff2" href={interLatinUrl} crossOrigin="anonymous" />
-        <link rel="preload" as="font" type="font/woff2" href={outfitLatinUrl} crossOrigin="anonymous" />
-        <link rel="preload" as="font" type="font/woff2" href={mono400LatinUrl} crossOrigin="anonymous" />
-        <link rel="preload" as="font" type="font/woff2" href={mono500LatinUrl} crossOrigin="anonymous" />
       </head>
       <body className="min-h-dvh font-sans">
         <SystemThemeSync />
