@@ -20,6 +20,8 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
+import { CONTENT_PAGES } from '../../lib/seo/content';
+import { normalizeContentRevision } from '../../lib/seo/contentRevision';
 import { generateLlmsFullTxt, generateLlmsTxt } from '../../lib/seo/llms';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
@@ -36,6 +38,7 @@ import {
   type Finding,
   type HeavyLibrary,
   checkCalculatorBundles,
+  checkContentRevisionTime,
   checkHeavyLibraries,
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
@@ -206,6 +209,9 @@ function main(): void {
   const descriptions = new Map<string, string>();
 
   const expectedLlmsHref = `${SITE_BASE_PATH}/llms.txt`;
+  const contentRevisionByPath = new Map(
+    CONTENT_PAGES.map((content) => [content.path, content.contentRevision])
+  );
 
   for (const page of pages) {
     const html = readFileSync(page, 'utf8');
@@ -243,6 +249,17 @@ function main(): void {
         expectedH1: entry?.h1,
       })
     );
+    const isCanonical = entry?.indexability === 'index' && !entry.canonicalPath;
+    if (isCanonical && !entry.contentRevision) {
+      findings.push({
+        severity: 'fehler',
+        file: page,
+        rule: 'content-revision-fehlt',
+        message: `Kanonische Route ${path} hat keinen redaktionellen contentRevision-Wert im Inventar.`,
+      });
+    }
+    const expectedDateModified =
+      isCanonical && entry.contentRevision ? normalizeContentRevision(entry.contentRevision) : undefined;
     findings.push(
       ...checkStructuredData(page, html, {
         origin: SITE_ORIGIN,
@@ -253,10 +270,16 @@ function main(): void {
               expectedCanonical: canonical,
               expectedH1: entry.h1,
               expectedDescription: entry.description,
+              ...(expectedDateModified ? { expectedDateModified } : {}),
             }
           : {}),
+        ...(entry && !isCanonical ? { forbidDateModified: true } : {}),
       })
     );
+    const expectedContentRevision = contentRevisionByPath.get(path);
+    if (expectedContentRevision) {
+      findings.push(...checkContentRevisionTime(page, html, expectedContentRevision));
+    }
     const resolveChunk = (source: string) => {
       const withoutOrigin = source.replace(/^https?:\/\/[^/]+/i, '');
       const relative = withoutOrigin.split('?')[0]!.replace(/^\/+/, '');
@@ -349,6 +372,12 @@ function main(): void {
   const sitemapPaths: string[] = [];
   if (existsSync(sitemapFile)) {
     const sitemapXml = readFileSync(sitemapFile, 'utf8');
+    const expectedLastModified: Record<string, string> = {};
+    for (const route of SITEMAP_ROUTES) {
+      if (route.contentRevision) {
+        expectedLastModified[route.path] = normalizeContentRevision(route.contentRevision);
+      }
+    }
     findings.push(
       ...checkSitemap(sitemapFile, sitemapXml, {
         indexable: INDEXIERBARE_SEITEN,
@@ -357,6 +386,7 @@ function main(): void {
         basePath: SITE_BASE_PATH,
         origin: SITE_ORIGIN,
         exists: (path) => fileForPath(path) !== null,
+        expectedLastModified,
       })
     );
     sitemapPaths.push(...sitemapPathsFromXml(sitemapXml));

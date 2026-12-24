@@ -172,7 +172,7 @@ export type SeoPageContent = {
    * `CollectionPage` und die Liste ein `ItemList` aus denselben Namen und Pfaden.
    */
   collection?: readonly { name: string; path: string }[];
-  /** Stand der fachlichen Durchsicht als ISO-Monat (`2026-10`). */
+  /** Stand der fachlichen Durchsicht als ISO-Monat (`2026-10`) oder ISO-Datum (`2026-10-15`). */
   contentRevision: string;
   /** Änderungsfrequenz für die Sitemap (nur indexierbare Seiten). */
   changeFrequency: 'monthly' | 'yearly';
@@ -226,4 +226,9 @@ export type PageEntry = {
   ogImage?: { path: string; width: number; height: number; alt: string };
   /** Eingebaute interaktive Rechner, die die Seite tatsächlich rendert. */
   calculators?: readonly CalculatorId[];
+  /**
+   * Redaktioneller Stand der Seite als ISO-Monat (`YYYY-MM`) oder ISO-Datum (`YYYY-MM-DD`).
+   * Nur für kanonische, indexierbare Routen — Weiterleitungen und `noindex`-Routen bleiben frei.
+   */
+  contentRevision?: string;
 };
