@@ -2707,6 +2707,12 @@ summary:active {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--error) 25%, transparent);
 }
 
+/* Zeichenflächen-Container: trägt dieselbe Rollenfarbe wie FlowCanvas (--canvas-bg),
+   auch ohne globalen dark-engineering.css-Import. */
+.de-canvas {
+  background-color: var(--de-surface-0);
+}
+
 /* Nachtest Bug 16: Modus „Prüfung“ — Befunde markieren, Unauffälliges
    abdunkeln. Reine Anzeige (Klassen setzt FlowCanvas nur in diesem Modus). */
 .de-canvas[data-planner-mode='pruefung'] .react-flow__node.planner-node--clean {
