@@ -40,7 +40,12 @@ import { subscribePlannerStorageCleared } from '../store/storage';
 import { PlannerValidationProvider } from './planner/hooks/usePlannerValidation';
 import { track } from './analytics/Analytics';
 import { isStarterPlan } from './planner/templates';
-import { currentUserViewportGeneration, requestAutoFit, requestFullFit } from '../lib/planner/viewportIntent';
+import {
+  currentUserViewportGeneration,
+  hasPendingAutoFit,
+  requestAutoFit,
+  requestFullFit,
+} from '../lib/planner/viewportIntent';
 
 /**
  * Layout-Container des Planers — drei Geräteklassen, ein DOM-Baum.
@@ -152,6 +157,7 @@ function PlannerShell() {
    */
   const previousPhoneView = useRef<PhoneView | null>(null);
   const fittedInPhoneCanvasRef = useRef(false);
+  const skipNextPhoneFocusRef = useRef(false);
   useEffect(() => {
     const onFit = () => {
       if (phoneView !== 'schaltplan') {
@@ -179,8 +185,15 @@ function PlannerShell() {
     if (previous === null || previous === phoneView || phoneView !== 'schaltplan') return;
     if (typeof window === 'undefined') return;
     const state = usePlannerStore.getState();
+    const skipFocus = skipNextPhoneFocusRef.current;
+    skipNextPhoneFocusRef.current = false;
     const totalSelected = (state.selectedNodes?.length ?? 0) + (state.selectedEdges?.length ?? 0);
-    if (totalSelected === 1 && typeof state.focusElement === 'function') {
+    if (
+      totalSelected === 1 &&
+      !skipFocus &&
+      !hasPendingAutoFit() &&
+      typeof state.focusElement === 'function'
+    ) {
       const targetId = state.selectedNodes?.[0]?.id ?? state.selectedEdges?.[0]?.id;
       const targetType: 'node' | 'edge' = (state.selectedNodes?.length ?? 0) === 1 ? 'node' : 'edge';
       if (targetId) {
@@ -443,7 +456,13 @@ function PlannerShell() {
     }
     // Handy: Nach dem Hinzufügen öffnet sich das Detail des neuen Bauteils
     // (Spec §6.1, Schritt 2). Der Auswahl-Effekt hat den Inspector bereits
-    // geöffnet — hier wird nur die Ebene sichtbar, in der er liegt.
+    // geöffnet — hier wird nur die Ebene sichtbar, in der er liegt. Beim
+    // anschließenden Wechsel auf „Schaltplan“ soll `placeAtCanvasCenter` /
+    // `requestAutoFit` den Ausschnitt halten statt ihn mit einem 115-%-Fokus
+    // auf nur das neue Bauteil zu überschreiben.
+    if (phoneChrome) {
+      skipNextPhoneFocusRef.current = true;
+    }
     setActiveTab(phoneChrome ? 'inspector' : 'canvas');
   };
 
