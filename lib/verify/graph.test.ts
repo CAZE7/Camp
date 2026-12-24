@@ -400,6 +400,22 @@ describe('lib/verify/graph — Randfälle der Modellbildung', () => {
 
     const solarCable = { ...cable!, carrier: 'solar' as const };
     expect(nominalVoltageOfCable(solarCable, dc.systemVoltageV)).toBeGreaterThan(0);
+
+    // 2s-Solarstring: buildConductionGraph hinterlegt die aufgelöste String-Vmp (~38,8 V).
+    const solarGraph = buildConductionGraph(
+      [
+        fixtureNode('s1', 'solar', { watts: 175, vmp: 19.4, isc: 9.89 }),
+        fixtureNode('s2', 'solar', { watts: 175, vmp: 19.4, isc: 9.89 }),
+        fixtureNode('m1', 'mpptController', { amps: 50, maxPvVoltage: 100, maxPvIsc: 60 }),
+      ],
+      [
+        fixtureEdge('e-series', 's1', 'plus', 's2', 'minus', { length: 1, crossSection: 4 }),
+        fixtureEdge('e-mppt', 's2', 'plus', 'm1', 'plus', { length: 5, crossSection: 4 }),
+      ]
+    );
+    const pvCable = solarGraph.cableById.get('e-mppt');
+    expect(pvCable).toBeDefined();
+    expect(nominalVoltageOfCable(pvCable!, solarGraph.systemVoltageV)).toBeCloseTo(38.8, 2);
   });
 
   it('meldet unbekannte Knoten und Leitungen als solche (kein Absturz, keine Erfindung)', () => {

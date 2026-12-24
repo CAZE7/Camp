@@ -207,6 +207,34 @@ describe('edgeDropInputs — Solar-Bewertung auf MPP-Basis (AUDIT ELE-007)', () 
     expect(inputs.sysVoltage).toBe(18);
   });
 
+  it('nutzt für einen 2s-Solarstring die aufgelöste String-Vmp (~38,8 V) statt 18 V', () => {
+    const nodes = [
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 175, vmp: 19.4, isc: 9.89 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 50 }, data: { watts: 175, vmp: 19.4, isc: 9.89 } },
+      { id: 'm1', type: 'mpptController', position: { x: 200, y: 0 }, data: {} },
+    ] as Node[];
+    const edges = [
+      {
+        id: 'e-series',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-mppt',
+        source: 's2',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 5, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+    ] as Edge<CableEdgeData>[];
+    const inputs = edgeDropInputs(edges[1]!, nodes[1], nodes[2], nodes, edges);
+    expect(inputs.sysVoltage).toBeCloseTo(38.8, 2);
+  });
+
   it('lässt reine DC-Kanten unverändert auf der Systemreferenz (12,8 V)', () => {
     const inputs = edgeDropInputs(
       { id: 'e1', source: 'a', target: 'b', data: { length: 2, edgeDomain: 'DC_12V' } },

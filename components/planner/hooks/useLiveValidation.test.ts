@@ -246,6 +246,240 @@ describe('useLiveValidation', () => {
       // Keine Falschmeldung: es wird kein Fensterverstoß behauptet.
       expect(result.current.some((w) => w.ruleId === 'ELE-007-voc-window')).toBe(false);
     });
+
+    it('2s2p mit vier 175-W-Modulen an SmartSolar 100/50 (24-V-Bank) besteht Kalt-Voc, Isc und Startspannung', () => {
+      const p175 = (id: string): Node =>
+        panel(id, {
+          label: `Panel ${id}`,
+          watts: 175,
+          vmp: 19.4,
+          voltage: 19.4,
+          amps: 9.03,
+          voc: 23.7,
+          isc: 9.89,
+          tempCoefficient: -0.0035,
+        });
+      const nodes: Node[] = [
+        p175('p1'),
+        p175('p2'),
+        p175('p3'),
+        p175('p4'),
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: {
+            label: 'Victron SmartSolar MPPT 100/50',
+            amps: 50,
+            maxPvVoltage: 100,
+            maxPvIsc: 60,
+            startupVoltageOffset: 5,
+          },
+          position: { x: 200, y: 0 },
+        },
+        {
+          id: 'b1',
+          type: 'battery',
+          data: { label: '24V LiFePO4', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 25.6 },
+          position: { x: 400, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 's1', source: 'p1', target: 'p2', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 's2', source: 'p3', target: 'p4', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 'par-p', source: 'p2', target: 'p4', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'par-m', source: 'p1', target: 'p3', sourceHandle: 'minus', targetHandle: 'minus' },
+        { id: 'm-p', source: 'p4', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'm-m', source: 'p3', target: 'm1', sourceHandle: 'minus', targetHandle: 'minus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const solarRules = new Set([
+        'ELE-007-voc-window',
+        'ELE-007-isc-limit',
+        'ELE-007-isc-limit-unknown',
+        'ELE-007-startup-voltage',
+        'ELE-007-parallel-mismatch',
+        'ELE-007-solar-topology-ambiguous',
+        'ELE-007-mppt-power-overload',
+      ]);
+      expect(result.current.filter((w) => solarRules.has(w.ruleId ?? ''))).toEqual([]);
+    });
+
+    it('warnt bei fehlender Startspannung (12-V-Panel an 24-V- und 48-V-Batteriebank)', () => {
+      for (const nominalVoltage of [25.6, 51.2]) {
+        const nodes: Node[] = [
+          panel('p1', { label: '175W Panel', watts: 175, vmp: 19.4, voc: 23.7, isc: 9.89 }),
+          {
+            id: 'm1',
+            type: 'mpptController',
+            data: { label: 'MPPT 100/50', amps: 50, maxPvVoltage: 100, maxPvIsc: 60 },
+            position: { x: 200, y: 0 },
+          },
+          {
+            id: 'b1',
+            type: 'battery',
+            data: { label: `${nominalVoltage}V Bank`, capacity: 200, chemistry: 'LiFePO4', nominalVoltage },
+            position: { x: 400, y: 0 },
+          },
+        ];
+        const edges: Edge<CableEdgeData>[] = [
+          { id: 'e1', source: 'p1', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+        ];
+        const { result } = renderHook(() => useLiveValidation(nodes, edges));
+        const startup = result.current.find((w) => w.ruleId === 'ELE-007-startup-voltage');
+        expect(startup).toEqual(
+          expect.objectContaining({
+            category: 'topology',
+            type: 'warning',
+            focusId: 'm1',
+          })
+        );
+        expect(startup?.message).toContain('Serie');
+      }
+    });
+
+    it('warnt kritisch, wenn kombinierter paralleler Isc maxPvIsc überschreitet', () => {
+      const p = (id: string): Node =>
+        panel(id, { label: `Panel ${id}`, watts: 175, vmp: 19.4, voc: 23.7, isc: 9.89 });
+      const nodes: Node[] = [
+        p('p1'),
+        p('p2'),
+        p('p3'),
+        p('p4'),
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'SmartSolar 75/15', amps: 15, maxPvVoltage: 75, maxPvIsc: 15 },
+          position: { x: 200, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'p1', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e2', source: 'p2', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e3', source: 'p3', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e4', source: 'p4', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const iscWarning = result.current.find((w) => w.ruleId === 'ELE-007-isc-limit');
+      expect(iscWarning).toEqual(
+        expect.objectContaining({
+          category: 'safety',
+          type: 'critical',
+          focusId: 'm1',
+        })
+      );
+      expect(iscWarning?.measuredValue).toContain('39.6 A');
+    });
+
+    it('meldet fehlendes maxPvIsc am benutzerdefinierten MPPT als unbewertet (ELE-007-isc-limit-unknown)', () => {
+      const nodes: Node[] = [
+        panel('p1', { label: 'Panel 1', watts: 175, vmp: 19.4, voc: 23.7, isc: 9.89 }),
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'Custom MPPT', amps: 30, maxPvVoltage: 100 },
+          position: { x: 200, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'p1', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const unknownIsc = result.current.find((w) => w.ruleId === 'ELE-007-isc-limit-unknown');
+      expect(unknownIsc).toEqual(
+        expect.objectContaining({
+          category: 'estimation',
+          type: 'warning',
+          focusId: 'm1',
+        })
+      );
+      expect(result.current.some((w) => w.ruleId === 'ELE-007-isc-limit')).toBe(false);
+    });
+
+    it('meldet ungleiche parallele Strings (2s parallel zu 1s) als Topologie-Warnung', () => {
+      const p = (id: string): Node =>
+        panel(id, { label: `Panel ${id}`, watts: 175, vmp: 19.4, voc: 23.7, isc: 9.89 });
+      const nodes: Node[] = [
+        p('p1'),
+        p('p2'),
+        p('p3'),
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'MPPT 100/50', amps: 50, maxPvVoltage: 100, maxPvIsc: 60 },
+          position: { x: 200, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 's1', source: 'p1', target: 'p2', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 'e1', source: 'p2', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e2', source: 'p3', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const mismatch = result.current.find((w) => w.ruleId === 'ELE-007-parallel-mismatch');
+      expect(mismatch).toEqual(
+        expect.objectContaining({
+          category: 'topology',
+          type: 'warning',
+          focusId: 'm1',
+        })
+      );
+    });
+
+    it('meldet Solar↔Solar-Kanten ohne Handle-IDs als Schätz-Warnung (ELE-007-solar-topology-ambiguous)', () => {
+      const nodes: Node[] = [
+        panel('p1', { label: 'Panel 1', watts: 175, vmp: 19.4, voc: 23.7, isc: 9.89 }),
+        panel('p2', { label: 'Panel 2', watts: 175, vmp: 19.4, voc: 23.7, isc: 9.89 }),
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'MPPT 100/50', amps: 50, maxPvVoltage: 100, maxPvIsc: 60 },
+          position: { x: 200, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e-amb', source: 'p1', target: 'p2' },
+        { id: 'e-m', source: 'p2', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const amb = result.current.find((w) => w.ruleId === 'ELE-007-solar-topology-ambiguous');
+      expect(amb).toEqual(
+        expect.objectContaining({
+          category: 'estimation',
+          type: 'warning',
+          focusId: 'e-amb',
+        })
+      );
+    });
+
+    it('Rule B prüft jeden MPPT gegen sein eigenes angeschlossenes Solarfeld (nicht nur global)', () => {
+      // m1 (15 A @ 12,8 V = 192 W) bekommt 400 W → überlastet;
+      // m2 (50 A @ 12,8 V = 640 W) bekommt 100 W → ok.
+      // Global wären 500 W <= 832 W (früher still!).
+      const nodes: Node[] = [
+        panel('p1', { label: '400W', watts: 400, vmp: 20, voc: 24, isc: 10 }),
+        panel('p2', { label: '100W', watts: 100, vmp: 20, voc: 24, isc: 5 }),
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'MPPT Klein', amps: 15, maxPvVoltage: 75, maxPvIsc: 15 },
+          position: { x: 200, y: 0 },
+        },
+        {
+          id: 'm2',
+          type: 'mpptController',
+          data: { label: 'MPPT Groß', amps: 50, maxPvVoltage: 100, maxPvIsc: 60 },
+          position: { x: 200, y: 120 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'p1', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e2', source: 'p2', target: 'm2', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const overloads = result.current.filter((w) => w.ruleId === 'ELE-007-mppt-power-overload');
+      expect(overloads).toHaveLength(1);
+      expect(overloads[0]?.focusId).toBe('m1');
+    });
   });
 
   describe('Quellschutz (0,2-m-Regel) — Engine-Regel AMP-003 statt Planer-Regel', () => {

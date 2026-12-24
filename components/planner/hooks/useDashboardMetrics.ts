@@ -24,6 +24,7 @@ import {
   peukertExponentOf,
   usableCapacityWithPeukertAh,
 } from '../../../lib/peukert'; // DOM-002-Nachpflege
+import { solarArrayTopologyOf } from '../../../lib/solar';
 
 /** Ohne eingetragenen Verbrauch gibt es keine Autonomiezeit — weder 0 noch „unendlich“. */
 
@@ -114,7 +115,6 @@ export function useDashboardMetrics(
     const { totalSolarAmps, totalSolarVoltage, seasonalSolarWatts } = calculateSolarMetrics(
       categories.solarNodes,
       debouncedEdges,
-      categories.nodeTypeMap,
       season
     );
 
@@ -270,57 +270,43 @@ function calculateAutarky(usableCapacityAh: number, dailyConsumptionAh: number):
   return `${Math.floor(autarkyHours / 24)} Tage / ${Math.floor(autarkyHours % 24)} Stunden`;
 }
 
-function calculateSolarMetrics(
-  solarNodes: Node[],
-  edges: Edge[],
-  nodeTypeMap: Record<string, string | undefined>,
-  season: 'summer' | 'winter'
-) {
+function calculateSolarMetrics(solarNodes: Node[], edges: Edge[], season: 'summer' | 'winter') {
   let totalSolarAmps = 0;
   let totalSolarVoltage = 0;
   let rawSolarWatts = 0;
 
   if (solarNodes.length > 0) {
-    let hasSeriesConnection = false;
-    for (const e of edges) {
-      if (nodeTypeMap[e.source] === 'solar' && nodeTypeMap[e.target] === 'solar') {
-        if (
-          (e.sourceHandle === 'plus' && e.targetHandle === 'minus') ||
-          (e.sourceHandle === 'minus' && e.targetHandle === 'plus')
-        ) {
-          hasSeriesConnection = true;
-          break;
-        }
+    const topology = solarArrayTopologyOf(solarNodes, edges);
+    let maxStringV = 0;
+
+    for (const string of topology.strings) {
+      let stringV = 0;
+      let stringMinA = Infinity;
+      for (const s of string.panels) {
+        const sData = s.data as SolarNodeData | undefined;
+        const explicitVmp = Math.max(0, Number(sData?.vmp) || 0);
+        const explicitVoltage = Math.max(0, Number(sData?.voltage) || 0);
+        const w = Math.max(0, Number(sData?.watts) || 0);
+        const v =
+          explicitVmp > 0
+            ? explicitVmp
+            : explicitVoltage > 0
+              ? explicitVoltage
+              : w > 0
+                ? Number(VDE_SOLAR_VMP_VOLTAGE)
+                : 0;
+        const explicitAmps = Math.max(0, Number(sData?.amps) || 0);
+        const a = explicitAmps > 0 ? explicitAmps : w > 0 && v > 0 ? w / v : 0;
+
+        rawSolarWatts += w > 0 ? w : v * a;
+        stringV += v;
+        if (a < stringMinA) stringMinA = a;
       }
+      if (stringV > maxStringV) maxStringV = stringV;
+      totalSolarAmps += stringMinA === Infinity ? 0 : stringMinA;
     }
 
-    for (const s of solarNodes) {
-      const sData = s.data as SolarNodeData | undefined;
-      const v = Math.max(0, Number(sData?.voltage) || 0);
-      const a = Math.max(0, Number(sData?.amps) || 0);
-      const w = Math.max(0, Number(sData?.watts) || 0);
-      rawSolarWatts += w > 0 ? w : v * a;
-    }
-
-    if (hasSeriesConnection) {
-      let minAmps = Infinity;
-      for (const s of solarNodes) {
-        const sData = s.data as SolarNodeData;
-        totalSolarVoltage += Math.max(0, Number(sData?.voltage) || 0);
-        const amps = Math.max(0, Number(sData?.amps) || 0);
-        if (amps < minAmps) minAmps = amps;
-      }
-      totalSolarAmps = minAmps === Infinity ? 0 : minAmps;
-    } else {
-      let maxV = 0;
-      for (const s of solarNodes) {
-        const sData = s.data as SolarNodeData;
-        totalSolarAmps += Math.max(0, Number(sData?.amps) || 0);
-        const v = Math.max(0, Number(sData?.voltage) || 0);
-        if (v > maxV) maxV = v;
-      }
-      totalSolarVoltage = maxV;
-    }
+    totalSolarVoltage = maxStringV;
   }
 
   // Winterreduktion zentral aus VDE_SOLAR_WINTER_REDUCTION (0.35 = 35% Ertrag)

@@ -145,6 +145,8 @@ describe('Preset-Platzierung über Store (onCustomDrop & addNode)', () => {
     expect(placed.data.model).toBe('SmartSolar MPPT 100/30');
     expect(placed.data.amps).toBe(30);
     expect(placed.data.maxPvVoltage).toBe(100);
+    expect(placed.data.maxPvIsc).toBe(35);
+    expect(placed.data.startupVoltageOffset).toBe(5);
     expect(placed.data.efficiency).toBe(98);
 
     // Nachbearbeitung im Inspector darf nicht auf Preset-Defaults zurückspringen

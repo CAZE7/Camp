@@ -93,6 +93,8 @@ const UNVERIFIED_WARNING_PREFIXES = [
   'solar-voc-window-unknown',
   'solar-voc-missing',
   'solar-voc-uncomputable',
+  'solar-isc-limit-unknown',
+  'solar-topology-ambiguous',
   'ac-descriptor-assumed',
   'ac-protection-not-modeled',
   'ac-breaking-capacity-reach',
@@ -443,6 +445,16 @@ export function nextStep(warning: ValidationWarning) {
     return 'So löst du es: Reduziere die Anzahl der Panels in Serie oder wähle einen Laderegler mit höherer maximaler PV-Eingangsspannung.';
   if (warning.id.startsWith('solar-voc-uncomputable'))
     return 'So löst du es: Korrigiere den Temperaturkoeffizienten Voc im Panel-Inspektor (für c-Si üblich: −0,20 bis −0,50 %/K).';
+  if (warning.id.startsWith('solar-isc-limit-unknown'))
+    return 'So löst du es: Trage im Inspektor des Ladereglers den maximal zulässigen PV-Kurzschlussstrom (maxPvIsc) aus dem Datenblatt ein.';
+  if (warning.id.startsWith('solar-isc-limit'))
+    return 'So löst du es: Reduziere die Anzahl paralleler Solar-Strings (z. B. Module in Serie zu 2s2p verschalten) oder wähle einen Laderegler mit höherem max. PV-Kurzschlussstrom.';
+  if (warning.id.startsWith('solar-startup-voltage'))
+    return 'So löst du es: Schalte mehrere Solarmodule in Serie (plus → minus), sodass die String-Vmp mindestens 5 V über der Batteriespannung liegt.';
+  if (warning.id.startsWith('solar-parallel-mismatch'))
+    return 'So löst du es: Bringe alle parallelen Strings am selben MPPT auf dieselbe Modulzahl (Ns) und Spannung oder nutze getrennte MPPT-Regler.';
+  if (warning.id.startsWith('solar-topology-ambiguous'))
+    return 'So löst du es: Ziehe die Verbindung zwischen den Solarmodulen neu über die expliziten Plus-/Minus-Anschlüsse (plus→minus für Serie, plus→plus / minus→minus für Parallel).';
   // Die Dimensionierungsgrenze des Modells ist 70 mm² (VDE_SIZES) mit 100 A.
   // Der frühere Text („den nächsten Normquerschnitt über 70 mm² wählen“)
   // verwies auf eine Stufe, die es hier nicht gibt — der Nutzer suchte sie.
@@ -458,7 +470,7 @@ export function nextStep(warning: ValidationWarning) {
     return 'So löst du es: Bauform (LS oder FI/LS), Charakteristik (B/C) und Abschaltvermögen des Schutzorgans im Leitungs-Inspektor eintragen — dann prüft der Plan gegen das echte Gerät statt gegen eine Annahme.';
   if (warning.id.startsWith('solar-voc-missing'))
     return 'So löst du es: Trage im Panel-Inspektor die Leerlaufspannung (Voc) aus dem Datenblatt ein — erst dann kann das Regler-Fenster geprüft werden.';
-  if (warning.id === 'solar-overload')
+  if (warning.id.startsWith('solar-overload'))
     return 'So löst du es: Wähle einen Solar-Laderegler mit höherem zulässigem Ladestrom oder reduziere die Solarleistung.';
   if (warning.id === 'battery-capacity')
     return 'So löst du es: Reduziere tägliche Nutzungszeiten, ergänze Solarleistung oder plane mehr nutzbare Batteriekapazität.';

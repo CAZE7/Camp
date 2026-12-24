@@ -32,7 +32,7 @@ import type { CableEdgeData } from '../domain/cableEdgeData';
 import type { Edge, Node } from '../domain/graph';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
 import { isFuseType, type FuseType } from '../shortCircuit';
-import { solarDropBasisVoltageOf } from '../solar';
+import { solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
 import { safeText } from '../safeText';
 import { parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
 import { getHandleDomain, getSystemVoltage, isStarterBatteryNode } from '../vde-standards';
@@ -477,7 +477,11 @@ export interface BuildGraphOptions {
 /** Spannungsbasis einer Leitung für die ΔU-Prozentrechnung. */
 export function nominalVoltageOfCable(cable: CableModel, systemVoltageV: number): number {
   if (cable.carrier === 'ac') return 230;
-  if (cable.carrier === 'solar') return toNumber(solarDropBasisVoltageOf());
+  if (cable.carrier === 'solar') {
+    return cable.solarBasisVoltageV !== undefined && cable.solarBasisVoltageV > 0
+      ? cable.solarBasisVoltageV
+      : toNumber(solarDropBasisVoltageOf());
+  }
   return systemVoltageV;
 }
 
@@ -507,6 +511,7 @@ export function buildConductionGraph(
   // Engine, Edge-Label und Live-Validierung dieselbe Rechnung teilen (das
   // Modell löst die Spannung selbst aus den Knoten auf — eine Quelle).
   const currentModel = getCableCurrents(nodeList, edgeList, options.systemVoltageV);
+  const solarTopology = solarArrayTopologyOf(nodeList, edgeList);
 
   const componentPorts = new Map<string, PortRef[]>();
   const components = new Map<string, CircuitComponent>();
@@ -595,6 +600,18 @@ export function buildConductionGraph(
           ? 'currentFlow: nicht bestimmbar (Datenlücke — keine 0-A-Erfindung)'
           : `currentFlow: ${currentFlowMethodLabel(explanation.calculationMethod)}`;
 
+    const solarBasisVoltageV =
+      carrier === 'solar'
+        ? toNumber(
+            solarDropBasisVoltageOf({
+              nodes: nodeList,
+              edges: edgeList,
+              edge,
+              topology: solarTopology,
+            })
+          )
+        : undefined;
+
     const cable: CableModel = {
       edgeId: edge.id,
       from,
@@ -603,6 +620,7 @@ export function buildConductionGraph(
         from.domain === 'FLUID' || from.domain === 'NON_ELECTRICAL' ? from.domain : isAc ? 'AC_LV' : 'DC_ELV',
       sourceDomain: edgeDomain,
       carrier,
+      ...(solarBasisVoltageV !== undefined ? { solarBasisVoltageV } : {}),
       lengthM: length === null ? null : toNumber(length),
       lengthIsAssumption: data?.lengthIsAssumption === true,
       crossSectionMm2: crossSection === null ? null : toNumber(crossSection),
