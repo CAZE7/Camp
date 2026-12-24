@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import { applyAdvancedLayout } from './routingV2Adapter';
 import { setElkInstanceForTest } from '../routing/elk/runner';
@@ -253,5 +253,47 @@ describe('routingV2Adapter - advanced layout integration', () => {
     );
     const minRightX = Math.min(...result.nodes.filter((n) => n.id.startsWith('t')).map((n) => n.position.x));
     expect(minRightX - maxLeftRight).toBeGreaterThanOrEqual(200);
+  }, 20_000);
+
+  it('lädt Dagre nicht bei erfolgreichem ELK-Lauf und lädt Dagre dynamisch nur bei ELK-Fehler', async () => {
+    let dagreLoaded = false;
+    vi.resetModules();
+    vi.doMock('./layout-engine/dagre', async (importOriginal) => {
+      dagreLoaded = true;
+      return importOriginal<typeof import('./layout-engine/dagre')>();
+    });
+
+    try {
+      const { applyAdvancedLayout: applyIsolated } = await import('./routingV2Adapter');
+      const { setElkInstanceForTest: setIsolatedElk } = await import('../routing/elk/runner');
+
+      const nodes = [node('a', 'battery', 0, 0), node('b', 'busbar', 160, 0)];
+      const edges = [edge('e1', 'a', 'b')];
+
+      // 1) Erfolgreicher ELK-Lauf darf Dagre nicht importieren
+      setIsolatedElk({
+        layout: (graph) => Promise.resolve(graph),
+      });
+      const elkResult = await applyIsolated(nodes, edges, 'LR');
+      expect(elkResult.engine).toBe('elk');
+      expect(dagreLoaded).toBe(false);
+
+      // 2) Bei ELK-Fehler wird Dagre dynamisch nachgeladen und liefert ein gültiges Layout
+      setIsolatedElk({
+        layout: () => Promise.reject(new Error('elkjs simuliert defekt')),
+      });
+      const dagreResult = await applyIsolated(nodes, edges, 'LR');
+      expect(dagreLoaded).toBe(true);
+      expect(dagreResult.engine).toBe('dagre');
+      expect(dagreResult.nodes).toHaveLength(2);
+      expect(
+        dagreResult.nodes.every((n) => Number.isFinite(n.position.x) && Number.isFinite(n.position.y))
+      ).toBe(true);
+
+      setIsolatedElk(null);
+    } finally {
+      vi.doUnmock('./layout-engine/dagre');
+      vi.resetModules();
+    }
   }, 20_000);
 });

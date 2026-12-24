@@ -204,38 +204,40 @@ export function pruefeBudgets(bericht: LighthouseBericht, budget: Budget): strin
 
 /** Statikserver mit gzip, wie ihn die Auslieferung liefert. */
 async function starteServer(): Promise<{ origin: string; server: Server }> {
-  const server = createServer(async (req, res) => {
-    let pfad = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
-    if (pfad.endsWith('/')) pfad += 'index.html';
-    let datei = join(ROOT, pfad);
-    try {
-      const info = await stat(datei);
-      if (info.isDirectory()) datei = join(datei, 'index.html');
-    } catch {
-      res.writeHead(404);
-      res.end();
-      return;
-    }
-    try {
-      let inhalt = await readFile(datei);
-      const endung = extname(datei);
-      const kopf: Record<string, string> = {
-        'Content-Type': MIME[endung] ?? 'application/octet-stream',
-        'Cache-Control': 'public, max-age=3600',
-      };
-      if (
-        /\.(html|css|js|json|svg|txt|xml)$/.test(endung) &&
-        (req.headers['accept-encoding'] ?? '').includes('gzip')
-      ) {
-        inhalt = gzipSync(inhalt, { level: 9 });
-        kopf['Content-Encoding'] = 'gzip';
+  const server = createServer((req, res) => {
+    void (async () => {
+      let pfad = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+      if (pfad.endsWith('/')) pfad += 'index.html';
+      let datei = join(ROOT, pfad);
+      try {
+        const info = await stat(datei);
+        if (info.isDirectory()) datei = join(datei, 'index.html');
+      } catch {
+        res.writeHead(404);
+        res.end();
+        return;
       }
-      res.writeHead(200, kopf);
-      res.end(inhalt);
-    } catch (fehler) {
-      res.writeHead(500);
-      res.end(String(fehler));
-    }
+      try {
+        let inhalt = await readFile(datei);
+        const endung = extname(datei);
+        const kopf: Record<string, string> = {
+          'Content-Type': MIME[endung] ?? 'application/octet-stream',
+          'Cache-Control': 'public, max-age=3600',
+        };
+        if (
+          /\.(html|css|js|json|svg|txt|xml)$/.test(endung) &&
+          (req.headers['accept-encoding'] ?? '').includes('gzip')
+        ) {
+          inhalt = gzipSync(inhalt, { level: 9 });
+          kopf['Content-Encoding'] = 'gzip';
+        }
+        res.writeHead(200, kopf);
+        res.end(inhalt);
+      } catch (fehler) {
+        res.writeHead(500);
+        res.end(String(fehler));
+      }
+    })();
   });
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

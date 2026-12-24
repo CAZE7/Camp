@@ -1,7 +1,16 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 import { addComponent, dismissOnboarding } from './helpers';
+
+async function expandLadeboosterSources(page: Page): Promise<void> {
+  const sources = page.locator('details#vergleich-quellen');
+  const isOpen = await sources.evaluate((el: HTMLDetailsElement) => el.open);
+  if (!isOpen) {
+    await sources.locator('summary').click();
+  }
+  await expect(sources).toHaveAttribute('open', '');
+}
 
 /**
  * Automatisiertes Barrierefreiheits-Gate (ersetzt das frühere, händische
@@ -42,7 +51,17 @@ for (const { path, name } of PAGES) {
     await expect(page.locator('body')).not.toBeEmpty();
     await page.waitForLoadState('networkidle');
 
-    const builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
+    if (path === '/camper-elektrik/ladebooster/') {
+      await expandLadeboosterSources(page);
+    }
+
+    const builder = new AxeBuilder({ page }).withTags([
+      'wcag2a',
+      'wcag2aa',
+      'wcag21a',
+      'wcag21aa',
+      'wcag22aa',
+    ]);
 
     if (path === '/planer/') {
       // Der React-Flow-Canvas ist eine Anwendung mit Zeiger-/Tastatur-Modell
@@ -175,9 +194,10 @@ test.describe('axe: Ladebooster-Vergleich im dunklen Schema', () => {
     await page.goto('/camper-elektrik/ladebooster/');
     await expect(page.locator('body')).not.toBeEmpty();
     await page.waitForLoadState('networkidle');
+    await expandLadeboosterSources(page);
 
     const results = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
     const blocking = results.violations.filter(
       (violation) => violation.impact === 'critical' || violation.impact === 'serious'

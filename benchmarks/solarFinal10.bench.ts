@@ -58,7 +58,7 @@ const numNodes = 1000;
 const numEdges = 1000;
 
 function runTestReal(fn: (n: Node[], e: Edge[]) => boolean) {
-  let start = performance.now();
+  const start = performance.now();
 
   for (let i = 0; i < 1000; i++) {
     const nodes: Node[] = [];

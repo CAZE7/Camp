@@ -1,4 +1,4 @@
-import { Node } from '@xyflow/react';
+import type { Node } from '@xyflow/react';
 
 const generateNodes = (count: number): Node[] => {
   const nodes: Node[] = [];
@@ -17,11 +17,11 @@ const currentNodes = generateNodes(20000); // 120,000 nodes
 
 const start1 = performance.now();
 for (let i = 0; i < 100; i++) {
-  const inverters = currentNodes.filter((n) => n.type === 'inverter');
-  const solars = currentNodes.filter((n) => n.type === 'solar' || n.type === 'roofsolar');
-  const mppts = currentNodes.filter((n) => n.type === 'mpptController');
-  const dcdcs = currentNodes.filter((n) => n.type === 'dcdcCharger');
-  const consumers = currentNodes.filter((n) => n.type === 'consumer');
+  const _inverters = currentNodes.filter((n) => n.type === 'inverter');
+  const _solars = currentNodes.filter((n) => n.type === 'solar' || n.type === 'roofsolar');
+  const _mppts = currentNodes.filter((n) => n.type === 'mpptController');
+  const _dcdcs = currentNodes.filter((n) => n.type === 'dcdcCharger');
+  const _consumers = currentNodes.filter((n) => n.type === 'consumer');
 }
 const end1 = performance.now();
 console.log(`Multiple filters: ${(end1 - start1).toFixed(2)} ms`);
@@ -34,11 +34,11 @@ for (let i = 0; i < 100; i++) {
     if (arr) arr.push(node);
     else nodesByType.set(node.type!, [node]);
   }
-  const inverters = nodesByType.get('inverter') || [];
-  const solars = [...(nodesByType.get('solar') || []), ...(nodesByType.get('roofsolar') || [])];
-  const mppts = nodesByType.get('mpptController') || [];
-  const dcdcs = nodesByType.get('dcdcCharger') || [];
-  const consumers = nodesByType.get('consumer') || [];
+  const _inverters = nodesByType.get('inverter') || [];
+  const _solars = [...(nodesByType.get('solar') || []), ...(nodesByType.get('roofsolar') || [])];
+  const _mppts = nodesByType.get('mpptController') || [];
+  const _dcdcs = nodesByType.get('dcdcCharger') || [];
+  const _consumers = nodesByType.get('consumer') || [];
 }
 const end2 = performance.now();
 console.log(`Map grouping: ${(end2 - start2).toFixed(2)} ms`);

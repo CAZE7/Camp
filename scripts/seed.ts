@@ -2,7 +2,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { embedMany } from 'ai';
 import pool from '../lib/db';
 import * as dotenv from 'dotenv';
-import { PoolClient } from 'pg';
+import type { PoolClient } from 'pg';
 
 dotenv.config();
 
@@ -167,7 +167,9 @@ const logger = {
   error: (msg: string, err?: unknown) => {
     process.stderr.write(`[ERROR] ${msg}\n`);
     if (err) {
-      process.stderr.write(`${err instanceof Error ? err.stack || err.message : String(err)}\n`);
+      const detail =
+        err instanceof Error ? err.stack || err.message : typeof err === 'string' ? err : JSON.stringify(err);
+      process.stderr.write(`${detail}\n`);
     }
   },
 };
@@ -212,7 +214,7 @@ async function seedKnowledgeChunks(client: PoolClient) {
 
   logger.info('Inserting knowledge chunks...');
   if (guides.length > 0) {
-    const values: any[] = [];
+    const values: unknown[] = [];
     const placeholders: string[] = [];
     let paramIndex = 1;
 
@@ -233,7 +235,7 @@ async function seedComponents(client: PoolClient) {
   // 4. Insert dummy components
   logger.info('Inserting components...');
   if (dummyComponents.length > 0) {
-    const values: any[] = [];
+    const values: unknown[] = [];
     const placeholders: string[] = [];
     let i = 1;
 
@@ -262,7 +264,7 @@ async function seed() {
     logger.error('Error during seeding:', err);
   } finally {
     client.release();
-    pool.end();
+    await pool.end();
   }
 }
 
