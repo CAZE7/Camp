@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   type Node,
   type NodeChange,
@@ -7,19 +7,253 @@ import {
   useNodesState,
 } from '@xyflow/react';
 import { type OnNodeResize, type RoofNodeData } from '@/components/nodes/types';
-import { type VehicleTemplate } from '@/lib/vehicleTemplates';
+import { nodeHeight, nodeWidth } from '@/components/edges/utils/nodeGeometry';
+import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates, type VehicleTemplate } from '@/lib/vehicleTemplates';
+import { DACH_PLANER_STORAGE_KEY } from '@/lib/storageKeys';
 import { SAFE_MARGINS, validateRoofNodes } from '../validation';
 import { useAppStore } from '@/lib/store';
 
-export function useDachNodes(selectedVehicle: VehicleTemplate) {
+export interface PersistedRoofNode {
+  id: string;
+  type: 'roofSolar' | 'roofWindow';
+  position: { x: number; y: number };
+  width: number;
+  height: number;
+  data: {
+    label?: string;
+    watts?: number;
+    width: number;
+    height: number;
+  };
+}
+
+export interface PersistedDachState {
+  version: 1;
+  selectedVehicleId: string;
+  nodes: PersistedRoofNode[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isFinitePositiveNumber(value: unknown): value is number {
+  return isFiniteNumber(value) && value > 0;
+}
+
+function parsePersistedNode(raw: unknown): PersistedRoofNode | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.id !== 'string' || raw.id.trim().length === 0) return null;
+  if (raw.type !== 'roofSolar' && raw.type !== 'roofWindow') return null;
+
+  if (!isRecord(raw.position) || !isFiniteNumber(raw.position.x) || !isFiniteNumber(raw.position.y)) {
+    return null;
+  }
+
+  if (!isFinitePositiveNumber(raw.width) || !isFinitePositiveNumber(raw.height)) {
+    return null;
+  }
+
+  if (!isRecord(raw.data)) return null;
+  if (!isFinitePositiveNumber(raw.data.width) || !isFinitePositiveNumber(raw.data.height)) {
+    return null;
+  }
+
+  if (raw.data.label !== undefined && typeof raw.data.label !== 'string') {
+    return null;
+  }
+
+  if (raw.data.watts !== undefined && (!isFiniteNumber(raw.data.watts) || raw.data.watts < 0)) {
+    return null;
+  }
+
+  return {
+    id: raw.id,
+    type: raw.type,
+    position: { x: raw.position.x, y: raw.position.y },
+    width: raw.width,
+    height: raw.height,
+    data: {
+      ...(raw.data.label !== undefined ? { label: raw.data.label } : {}),
+      ...(raw.data.watts !== undefined ? { watts: raw.data.watts } : {}),
+      width: raw.data.width,
+      height: raw.data.height,
+    },
+  };
+}
+
+export function readPersistedDachState(): PersistedDachState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(DACH_PLANER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return null;
+
+    const vehicleId = parsed.selectedVehicleId;
+    if (typeof vehicleId !== 'string' || !vehicleTemplates.some((v) => v.id === vehicleId)) {
+      return null;
+    }
+
+    if (!Array.isArray(parsed.nodes)) return null;
+
+    const nodes: PersistedRoofNode[] = [];
+    for (const entry of parsed.nodes) {
+      const node = parsePersistedNode(entry);
+      if (!node) return null;
+      nodes.push(node);
+    }
+
+    return {
+      version: 1,
+      selectedVehicleId: vehicleId,
+      nodes,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writePersistedDachState(selectedVehicleId: string, nodes: Node<RoofNodeData>[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const serializableNodes: PersistedRoofNode[] = [];
+    for (const node of nodes) {
+      if (node.type !== 'roofSolar' && node.type !== 'roofWindow') continue;
+      const isSolar = node.type === 'roofSolar';
+      const fallbackWidthPx = isFinitePositiveNumber(node.data?.width)
+        ? node.data.width * 2
+        : isSolar
+          ? 200
+          : 80;
+      const fallbackHeightPx = isFinitePositiveNumber(node.data?.height)
+        ? node.data.height * 2
+        : isSolar
+          ? 120
+          : 80;
+      const widthPx = nodeWidth(node, fallbackWidthPx);
+      const heightPx = nodeHeight(node, fallbackHeightPx);
+      const widthCm = isFinitePositiveNumber(node.data?.width) ? node.data.width : widthPx / 2;
+      const heightCm = isFinitePositiveNumber(node.data?.height) ? node.data.height : heightPx / 2;
+
+      serializableNodes.push({
+        id: node.id,
+        type: node.type,
+        position: { x: node.position.x, y: node.position.y },
+        width: widthPx,
+        height: heightPx,
+        data: {
+          ...(typeof node.data?.label === 'string' ? { label: node.data.label } : {}),
+          ...(isSolar && isFiniteNumber(node.data?.watts) ? { watts: node.data.watts } : {}),
+          width: widthCm,
+          height: heightCm,
+        },
+      });
+    }
+
+    const payload: PersistedDachState = {
+      version: 1,
+      selectedVehicleId,
+      nodes: serializableNodes,
+    };
+    window.localStorage.setItem(DACH_PLANER_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Speicher im Privatmodus oder bei vollem Kontingent ggf. blockiert — kein Abbruch.
+  }
+}
+
+export function clearPersistedDachState(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(DACH_PLANER_STORAGE_KEY);
+  } catch {
+    // Speicher im Privatmodus ggf. blockiert.
+  }
+}
+
+function createBackgroundNode(vehicle: VehicleTemplate, onNodeResize: OnNodeResize): Node<RoofNodeData> {
+  return {
+    id: 'background',
+    type: 'roofBackground',
+    position: { x: 0, y: 0 },
+    draggable: false,
+    selectable: false,
+    width: vehicle.roofWidth * 200, // m to px (100cm/m * 2px/cm)
+    height: vehicle.roofLength * 200,
+    style: {
+      width: vehicle.roofWidth * 200,
+      height: vehicle.roofLength * 200,
+    },
+    data: {
+      width: vehicle.roofWidth * 100, // m to cm
+      height: vehicle.roofLength * 100,
+      safeMargins: SAFE_MARGINS,
+      onNodeResize,
+    },
+  };
+}
+
+function createDefaultPlacedNodes(onNodeResize: OnNodeResize): Node<RoofNodeData>[] {
+  return [
+    {
+      id: 'solar-1',
+      type: 'roofSolar',
+      position: { x: 40, y: 100 }, // px (20cm * 2, 50cm * 2)
+      width: 200, // px (100cm * 2)
+      height: 120, // px (60cm * 2)
+      style: {
+        width: 200,
+        height: 120,
+      },
+      data: { watts: 200, width: 100, height: 60, onNodeResize },
+    },
+  ];
+}
+
+function rehydratePlacedNodes(
+  persistedNodes: PersistedRoofNode[],
+  onNodeResize: OnNodeResize
+): Node<RoofNodeData>[] {
+  return persistedNodes.map(({ id, type, position, width, height, data }) => ({
+    id,
+    type,
+    position: { x: position.x, y: position.y },
+    width,
+    height,
+    style: {
+      width,
+      height,
+    },
+    data: {
+      ...data,
+      onNodeResize,
+    },
+  }));
+}
+
+export function useDachNodes(
+  selectedVehicle: VehicleTemplate,
+  onHydrateVehicleId?: (vehicleId: string) => void
+) {
   // v12: `useNodesState` ist über den NODE-Typ generisch, nicht über die Datenform.
   const [nodes, setNodes] = useNodesState<Node<RoofNodeData>>([]);
   const { setCalculatedSolarWatts } = useAppStore();
 
+  const validateNodes = useCallback(
+    (nds: Node<RoofNodeData>[]) => {
+      return validateRoofNodes(nds, selectedVehicle);
+    },
+    [selectedVehicle]
+  );
+
   const onNodeResize: OnNodeResize = useCallback(
-    (event, { id, width, height }) => {
-      setNodes((nds: Node<RoofNodeData>[]) =>
-        nds.map((node) => {
+    (_event, { id, width, height }) => {
+      setNodes((nds: Node<RoofNodeData>[]) => {
+        const nextNodes = nds.map((node) => {
           if (node.id === id) {
             return {
               ...node,
@@ -38,59 +272,107 @@ export function useDachNodes(selectedVehicle: VehicleTemplate) {
             };
           }
           return node;
-        })
-      );
+        });
+        return validateNodes(nextNodes);
+      });
     },
-    [setNodes]
+    [setNodes, validateNodes]
   );
 
-  const initialNodes: Node<RoofNodeData>[] = useMemo(
-    () => [
-      {
-        id: 'background',
-        type: 'roofBackground',
-        position: { x: 0, y: 0 },
-        draggable: false,
-        selectable: false,
-        width: selectedVehicle.roofWidth * 200, // m to px (100cm/m * 2px/cm)
-        height: selectedVehicle.roofLength * 200,
-        style: {
-          width: selectedVehicle.roofWidth * 200,
-          height: selectedVehicle.roofLength * 200,
-        },
-        data: {
-          width: selectedVehicle.roofWidth * 100, // m to cm
-          height: selectedVehicle.roofLength * 100,
-          safeMargins: SAFE_MARGINS,
-          onNodeResize,
-        },
-      },
-      {
-        id: 'solar-1',
-        type: 'roofSolar',
-        position: { x: 40, y: 100 }, // px (20cm * 2, 50cm * 2)
-        width: 200, // px (100cm * 2)
-        height: 120, // px (60cm * 2)
-        style: {
-          width: 200,
-          height: 120,
-        },
-        data: { watts: 200, width: 100, height: 60, onNodeResize },
-      },
-    ],
-    [selectedVehicle, onNodeResize]
-  );
+  const hasHydratedRef = useRef(false);
+  const lastVehicleIdRef = useRef<string | null>(null);
+  const pendingVehicleIdRef = useRef<string | null>(null);
+  const onHydrateVehicleIdRef = useRef(onHydrateVehicleId);
 
-  // Set initial nodes or reset on vehicle change
   useEffect(() => {
-    setNodes(initialNodes);
-  }, [initialNodes, setNodes]);
+    onHydrateVehicleIdRef.current = onHydrateVehicleId;
+  }, [onHydrateVehicleId]);
 
-  const validateNodes = useCallback(
-    (nds: Node<RoofNodeData>[]) => {
-      return validateRoofNodes(nds, selectedVehicle);
+  // Hydrate from localStorage on mount; on subsequent vehicle switches, resize
+  // only the background node and re-validate existing components.
+  useEffect(() => {
+    if (!hasHydratedRef.current) {
+      hasHydratedRef.current = true;
+      const persisted = readPersistedDachState();
+      if (persisted) {
+        const hydratedVehicle =
+          vehicleTemplates.find((v) => v.id === persisted.selectedVehicleId) ?? DEFAULT_VEHICLE_TEMPLATE;
+        lastVehicleIdRef.current = hydratedVehicle.id;
+        if (onHydrateVehicleIdRef.current && hydratedVehicle.id !== selectedVehicle.id) {
+          pendingVehicleIdRef.current = hydratedVehicle.id;
+          onHydrateVehicleIdRef.current(hydratedVehicle.id);
+        }
+        const hydratedNodes = validateRoofNodes(
+          [
+            createBackgroundNode(hydratedVehicle, onNodeResize),
+            ...rehydratePlacedNodes(persisted.nodes, onNodeResize),
+          ],
+          hydratedVehicle
+        );
+        setNodes(hydratedNodes);
+        return;
+      }
+
+      lastVehicleIdRef.current = selectedVehicle.id;
+      const defaultNodes = validateRoofNodes(
+        [createBackgroundNode(selectedVehicle, onNodeResize), ...createDefaultPlacedNodes(onNodeResize)],
+        selectedVehicle
+      );
+      setNodes(defaultNodes);
+      return;
+    }
+
+    if (pendingVehicleIdRef.current) {
+      if (selectedVehicle.id !== pendingVehicleIdRef.current) return;
+      pendingVehicleIdRef.current = null;
+      // Aktualisiert onNodeResize auf allen Knoten nach Übernahme des geladenen Fahrzeugs.
+      setNodes((nds: Node<RoofNodeData>[]) =>
+        validateRoofNodes(
+          nds.map((node) =>
+            node.id === 'background'
+              ? createBackgroundNode(selectedVehicle, onNodeResize)
+              : { ...node, data: { ...node.data, onNodeResize } }
+          ),
+          selectedVehicle
+        )
+      );
+      return;
+    }
+
+    if (lastVehicleIdRef.current !== selectedVehicle.id) {
+      lastVehicleIdRef.current = selectedVehicle.id;
+      setNodes((nds: Node<RoofNodeData>[]) => {
+        const hasBackground = nds.some((node) => node.id === 'background');
+        const nextNodes = hasBackground
+          ? nds.map((node) =>
+              node.id === 'background'
+                ? createBackgroundNode(selectedVehicle, onNodeResize)
+                : { ...node, data: { ...node.data, onNodeResize } }
+            )
+          : [createBackgroundNode(selectedVehicle, onNodeResize), ...nds];
+        return validateRoofNodes(nextNodes, selectedVehicle);
+      });
+    }
+  }, [selectedVehicle, onNodeResize, setNodes]);
+
+  // Persist vehicle selection and placed nodes after hydration.
+  useEffect(() => {
+    if (!hasHydratedRef.current || pendingVehicleIdRef.current !== null || nodes.length === 0) return;
+    writePersistedDachState(lastVehicleIdRef.current ?? selectedVehicle.id, nodes);
+  }, [nodes, selectedVehicle.id]);
+
+  const resetToDefaults = useCallback(
+    (vehicle: VehicleTemplate = DEFAULT_VEHICLE_TEMPLATE) => {
+      clearPersistedDachState();
+      lastVehicleIdRef.current = vehicle.id;
+      pendingVehicleIdRef.current = null;
+      const defaultNodes = validateRoofNodes(
+        [createBackgroundNode(vehicle, onNodeResize), ...createDefaultPlacedNodes(onNodeResize)],
+        vehicle
+      );
+      setNodes(defaultNodes);
     },
-    [selectedVehicle]
+    [onNodeResize, setNodes]
   );
 
   const onNodesChange: OnNodesChange = useCallback(
@@ -210,5 +492,6 @@ export function useDachNodes(selectedVehicle: VehicleTemplate) {
     totalRoofSolarWatts,
     validateNodes,
     onNodeResize,
+    resetToDefaults,
   };
 }
