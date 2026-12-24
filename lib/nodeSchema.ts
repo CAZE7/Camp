@@ -139,6 +139,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     ...COMMON_FIELDS,
     amps: { type: 'number', allowZero: true, min: 0, max: 10_000 },
     efficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
+    hours: { type: 'number', allowZero: true, min: 0, max: 24 },
   },
   acBatteryCharger: {
     ...COMMON_FIELDS,
@@ -146,6 +147,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     efficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
     /** Speisende 230-V-Quelle (s. consumer230v.acSourceId). */
     acSourceId: { type: 'string' },
+    hours: { type: 'number', allowZero: true, min: 0, max: 24 },
   },
   consumer: {
     ...COMMON_FIELDS,

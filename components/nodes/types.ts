@@ -156,10 +156,15 @@ export type MpptControllerNodeData = ChargerNodeData & {
    */
   maxPvVoltage?: number;
 };
-export type DcdcChargerNodeData = ChargerNodeData;
+export type DcdcChargerNodeData = ChargerNodeData & {
+  /** Tägliche Fahr-/Betriebsdauer des Ladeboosters in h/Tag (Standard: 0). */
+  hours?: number;
+};
 export type AcBatteryChargerNodeData = ChargerNodeData & {
   /** Speisende 230-V-Quelle (s. `Consumer230VNodeData.acSourceId`). */
   acSourceId?: string;
+  /** Tägliche Landstrom-Ladedauer in h/Tag (Standard: 0). */
+  hours?: number;
 };
 
 export interface BusbarNodeData extends CommonNodeData {

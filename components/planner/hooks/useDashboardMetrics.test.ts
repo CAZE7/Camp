@@ -542,3 +542,75 @@ describe('Audit K1, K2, M3, M9 — Starterbatterie, Solar+MPPT, WR-Leerlauf & 24
     expect(result.current.dailyConsumptionAh).toBeCloseTo(10, 3);
   });
 });
+
+describe('Energiebilanz-Integration in useDashboardMetrics', () => {
+  const emptyEdges: Edge[] = [];
+
+  it('stellt energyBalance mit regionalem Preset, Fahrzeit und Landstrom bereit', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', data: { capacity: 200, chemistry: 'LiFePO4' }, position: { x: 0, y: 0 } },
+      { id: 's1', type: 'solar', data: { watts: 200, voltage: 20, amps: 10 }, position: { x: 0, y: 0 } },
+      { id: 'mppt', type: 'mpptController', data: { amps: 20, efficiency: 98 }, position: { x: 0, y: 0 } },
+      { id: 'b2b', type: 'dcdcCharger', data: { amps: 30 }, position: { x: 0, y: 0 } },
+      {
+        id: 'c1',
+        type: 'consumer',
+        data: { label: 'Kühlbox', watts: 45, hours: 10 },
+        position: { x: 0, y: 0 },
+      },
+    ];
+
+    const { result, rerender } = renderHook(
+      ({ presetId, drivingHours }) =>
+        useDashboardMetrics(nodes, emptyEdges, 'summer', 0, {
+          solarPresetId: presetId,
+          drivingHoursOverride: drivingHours,
+        }),
+      {
+        initialProps: {
+          presetId: 'transition_central_eu' as
+            'summer_central_eu' | 'transition_central_eu' | 'winter_flat_roof' | 'winter_southern_eu',
+          drivingHours: 1.5,
+        },
+      }
+    );
+
+    expect(result.current.energyBalance.status).toBe('self_sustaining');
+    expect(result.current.energyBalance.recharge.b2bDrivingAh).toBeGreaterThan(30);
+    expect(result.current.energyBalance.fiveDaySoc.every((d) => d.endOfDaySocPercent === 100)).toBe(true);
+
+    // Presetwechsel ohne Wartezeit (Szenario-Wechsel)
+    rerender({ presetId: 'winter_flat_roof', drivingHours: 0 });
+    expect(result.current.energyBalance.status).toBe('deficit');
+    expect(result.current.energyBalance.assumptions.presetId).toBe('winter_flat_roof');
+    expect(result.current.energyBalance.recharge.b2bDrivingAh).toBe(0);
+  });
+
+  it('aktualisiert energyBalance nach Änderung von Charger-Stunden innerhalb des 300-ms-Debounce-Fensters', () => {
+    const nodesInitial: Node[] = [
+      { id: 'b1', type: 'battery', data: { capacity: 100, chemistry: 'LiFePO4' }, position: { x: 0, y: 0 } },
+      { id: 'b2b', type: 'dcdcCharger', data: { amps: 30, hours: 0 }, position: { x: 0, y: 0 } },
+      { id: 'c1', type: 'consumer', data: { watts: 40, hours: 10 }, position: { x: 0, y: 0 } },
+    ];
+
+    const { result, rerender } = renderHook(
+      ({ nodes }) => useDashboardMetrics(nodes, emptyEdges, 'winter', 0),
+      { initialProps: { nodes: nodesInitial } }
+    );
+
+    expect(result.current.energyBalance.recharge.b2bDrivingAh).toBe(0);
+
+    const nodesUpdated: Node[] = [
+      { id: 'b1', type: 'battery', data: { capacity: 100, chemistry: 'LiFePO4' }, position: { x: 0, y: 0 } },
+      { id: 'b2b', type: 'dcdcCharger', data: { amps: 30, hours: 2 }, position: { x: 0, y: 0 } },
+      { id: 'c1', type: 'consumer', data: { watts: 40, hours: 10 }, position: { x: 0, y: 0 } },
+    ];
+    rerender({ nodes: nodesUpdated });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(result.current.energyBalance.recharge.b2bDrivingAh).toBeGreaterThan(50);
+    expect(result.current.energyBalance.status).toBe('self_sustaining');
+  });
+});

@@ -1,0 +1,559 @@
+/**
+ * lib/energyBalance.ts — Tägliche Netto-Energiebilanz für den 12V-Planer.
+ *
+ * Reines Domänenmodul (ADR-0008 / ARCHITECTURE-RULES Regel A, B, D, M):
+ * - Keine React- oder React-Flow-Imports (arbeitet mit `lib/domain/graph.ts`).
+ * - Ersetzt den versteckten binären 0,35-Winterfaktor durch sichtbare
+ *   Saison-/Region-Ertragspresets (inkl. Winter-Flachdach bei 15 %) und
+ *   optionaler manueller kWh/kWp/Tag-Eingabe.
+ * - Trennt Tagesverbrauch (12V DC, 230V AC inkl. WR-Wirkungsgrad, WR-Leerlauf)
+ *   und Tagesladung (Solar inkl. MPPT-Wirkungsgrad, B2B-Fahrtladung,
+ *   AC-Landstrom jeweils mit `VDE_CHARGE_DERATING_FACTOR`).
+ * - Berechnet Netto-Tagesbilanz, Peukert-korrigierte Netto-Autarkietage und
+ *   einen 5-Tage-SoC-Verlauf gegen die Chemie-DoD-Grenze (`VDE_BATTERY_DOD`).
+ * - Legt alle aktiven Modellannahmen explizit offen (Regel M).
+ */
+
+import type { Edge, Node } from './domain/graph';
+import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukertAh } from './peukert';
+import { safeText } from './safeText';
+import {
+  isStarterBatteryNode,
+  VDE_BATTERY_DOD,
+  VDE_CHARGE_DERATING_FACTOR,
+  VDE_DOD_REFERENCE,
+  VDE_INVERTER_EFFICIENCY,
+} from './vde-standards';
+
+/** Standard-MPPT-Wirkungsgrad, wenn kein expliziter Wert am Regler gepflegt ist. */
+export const DEFAULT_MPPT_EFFICIENCY = 0.95;
+
+/** Referenz-Systemspannung als sicherer Fallback bei fehlender Batterieangabe. */
+const FALLBACK_SYSTEM_VOLTAGE = 12.8;
+
+export type SolarYieldPresetId =
+  'summer_central_eu' | 'transition_central_eu' | 'winter_flat_roof' | 'winter_southern_eu';
+
+export interface SolarYieldPreset {
+  id: SolarYieldPresetId;
+  /** Kurze Beschriftung für den Preset-Schalter im Drawer. */
+  shortLabel: string;
+  /** Vollständige Bezeichnung inkl. Region/Montageart. */
+  label: string;
+  /** Spezifischer Tagesertrag in kWh pro kWp und Tag (Flachdach-Richtwert). */
+  yieldKwhPerKwpDay: number;
+  /** Kurzer Kontexttext für die Annahmenzeile (z. B. „Flachdach · 15 %“). */
+  caption: string;
+  /** Ob Winter-Heizfaktor (2× für Heizgeräte) aktiv ist. */
+  isWinter: boolean;
+}
+
+/**
+ * Sichtbare Saison- und Region-Presets für flach montierte Camper-Solaranlagen.
+ * - Sommer Mitteleuropa: 4,2 kWh/kWp/Tag
+ * - Übergangszeit: 2,0 kWh/kWp/Tag
+ * - Winter Flachdach (15 % des Sommerertrags): 0,63 kWh/kWp/Tag
+ * - Winter Südeuropa: 2,5 kWh/kWp/Tag
+ */
+export const SOLAR_YIELD_PRESETS: readonly SolarYieldPreset[] = [
+  {
+    id: 'summer_central_eu',
+    shortLabel: 'Sommer',
+    label: 'Sommer Mitteleuropa',
+    yieldKwhPerKwpDay: 4.2,
+    caption: 'Flachdach · Mitteleuropa',
+    isWinter: false,
+  },
+  {
+    id: 'transition_central_eu',
+    shortLabel: 'Übergang',
+    label: 'Übergangszeit',
+    yieldKwhPerKwpDay: 2.0,
+    caption: 'Flachdach · Frühjahr/Herbst',
+    isWinter: false,
+  },
+  {
+    id: 'winter_flat_roof',
+    shortLabel: 'Winter Flachdach',
+    label: 'Winter Flachdach (15 %)',
+    yieldKwhPerKwpDay: 0.63,
+    caption: 'Flachdach · 15 % Sommerertrag',
+    isWinter: true,
+  },
+  {
+    id: 'winter_southern_eu',
+    shortLabel: 'Winter Süd',
+    label: 'Winter Südeuropa',
+    yieldKwhPerKwpDay: 2.5,
+    caption: 'Flachdach · Südeuropa',
+    isWinter: false,
+  },
+] as const;
+
+export function getSolarYieldPreset(presetId: SolarYieldPresetId): SolarYieldPreset {
+  const found = SOLAR_YIELD_PRESETS.find((preset) => preset.id === presetId);
+  return found ?? SOLAR_YIELD_PRESETS[0]!;
+}
+
+export function defaultPresetForSeason(season: 'summer' | 'winter'): SolarYieldPresetId {
+  return season === 'winter' ? 'winter_flat_roof' : 'summer_central_eu';
+}
+
+export interface EnergyBalanceScenario {
+  solarPresetId: SolarYieldPresetId;
+  /** Optionaler manueller Tagesertrag in kWh/kWp/Tag (überschreibt das Preset). */
+  manualYieldKwhPerKwpDay?: number;
+  /** Optionale globale Fahrzeit in h/Tag für B2B-Ladebooster (undefined → Node-Feld `hours`). */
+  drivingHoursOverride?: number;
+  /** Landstrom-Ladung aktivieren/deaktivieren (false → 0 Ah Landstrom). */
+  shoreChargingEnabled?: boolean;
+  /** Optionale globale Landstrom-Ladezeit in h/Tag (undefined → Node-Feld `hours`). */
+  shoreHoursOverride?: number;
+}
+
+export interface EnergyBalanceInput {
+  nodes: readonly Node[];
+  edges: readonly Edge[];
+  systemVoltage: number;
+  /** Fallback-Solarleistung in Wp aus dem Dachplaner, wenn keine Solar-Nodes im Plan liegen. */
+  calculatedSolarWatts?: number;
+  scenario: EnergyBalanceScenario;
+}
+
+export interface DailyConsumptionBreakdown {
+  dcConsumersAh: number;
+  dcConsumersWh: number;
+  acConsumersAh: number;
+  acConsumersWh: number;
+  inverterIdleAh: number;
+  inverterIdleWh: number;
+  totalAh: number;
+  totalWh: number;
+}
+
+export interface DailyRechargeBreakdown {
+  solarAh: number;
+  solarWh: number;
+  b2bDrivingAh: number;
+  b2bDrivingWh: number;
+  shoreAcAh: number;
+  shoreAcWh: number;
+  totalAh: number;
+  totalWh: number;
+}
+
+export interface DaySocPoint {
+  day: 1 | 2 | 3 | 4 | 5;
+  /** Ladezustand am Tagesende in Prozent (0–100). */
+  endOfDaySocPercent: number;
+  /** true, wenn der SoC die Chemie-DoD-Untergrenze erreicht oder unterschritten hat. */
+  belowDodFloor: boolean;
+  /** true ausschließlich am ersten Tag, an dem die DoD-Grenze erreicht/unterschritten wird. */
+  isFirstDodBreach: boolean;
+}
+
+export type EnergyBalanceStatus = 'no_consumption' | 'self_sustaining' | 'deficit';
+
+export interface EnergyBalanceAssumptions {
+  presetId: SolarYieldPresetId;
+  presetLabel: string;
+  presetCaption: string;
+  yieldKwhPerKwpDay: number;
+  isManualYield: boolean;
+  installedSolarWp: number;
+  mpptEfficiency: number;
+  inverterEfficiency: number;
+  chargeDeratingFactor: number;
+  drivingHours: number;
+  shoreHours: number;
+  shoreEnabled: boolean;
+  /** Zulässige Entladetiefe in Prozent (z. B. 90 % bei LiFePO4, 50 % bei AGM). */
+  dodLimitPercent: number;
+  /** Verbleibender Mindest-SoC in Prozent (100 - dodLimitPercent, z. B. 10 % bei LiFePO4). */
+  dodFloorPercent: number;
+  systemVoltage: number;
+  hasB2bCharger: boolean;
+  hasShoreCharger: boolean;
+  winterHeaterFactorApplied: boolean;
+}
+
+export interface EnergyBalanceResult {
+  status: EnergyBalanceStatus;
+  consumption: DailyConsumptionBreakdown;
+  recharge: DailyRechargeBreakdown;
+  netBalanceAh: number;
+  netBalanceWh: number;
+  /**
+   * Effektive Netto-Autarkietage (Peukert-korrigierte nutzbare Kapazität / Netto-Defizit).
+   * `null` bei fehlendem Verbrauch (`no_consumption`) oder selbsttragender Bilanz (`self_sustaining`).
+   */
+  netAutonomyDays: number | null;
+  /** Nennkapazität aller Aufbaubatterien (Starterbatterien ausgeschlossen) in Ah. */
+  nominalCapacityAh: number;
+  /** Peukert-korrigierte nutzbare Kapazität aller Aufbaubatterien in Ah. */
+  usableCapacityAh: number;
+  /** Kurzbezeichnung der Batteriebank (z. B. „200 Ah LiFePO4“). */
+  batterySummary: string;
+  /** 5-Tage-End-of-Day-SoC-Verlauf (Tag 1 bis Tag 5). */
+  fiveDaySoc: readonly [DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint];
+  /** Erster Tag (1–5), an dem die DoD-Grenze erreicht/unterschritten wird, oder null. */
+  firstDodBreachDay: number | null;
+  /** Transparente Modellannahmen (Regel M). */
+  assumptions: EnergyBalanceAssumptions;
+}
+
+function readNonNegativeNumber(value: unknown): number {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+}
+
+function readOptionalHours(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return undefined;
+  return Math.min(24, num);
+}
+
+function isHeaterConsumer(node: Node): boolean {
+  const label = safeText((node.data as Record<string, unknown> | undefined)?.label).toLowerCase();
+  return (
+    node.type === 'heater' || label.includes('heiz') || label.includes('heater') || label.includes('autoterm')
+  );
+}
+
+function computeConsumption(
+  nodes: readonly Node[],
+  sysVoltage: number,
+  isWinter: boolean
+): { breakdown: DailyConsumptionBreakdown; winterHeaterFactorApplied: boolean } {
+  let dcConsumersAh = 0;
+  let acConsumersAh = 0;
+  let inverterIdleAh = 0;
+  let maxAcHours = 0;
+  let winterHeaterFactorApplied = false;
+
+  const inverters: Node[] = [];
+
+  for (const node of nodes) {
+    const data = node.data as Record<string, unknown> | undefined;
+    if (node.type === 'consumer') {
+      const watts = readNonNegativeNumber(data?.watts);
+      const hours = readNonNegativeNumber(data?.hours);
+      let ah = (watts / sysVoltage) * hours;
+      if (isWinter && ah > 0 && isHeaterConsumer(node)) {
+        ah *= 2;
+        winterHeaterFactorApplied = true;
+      }
+      dcConsumersAh += ah;
+    } else if (node.type === 'consumer230v') {
+      const watts = readNonNegativeNumber(data?.watts);
+      const hours = readNonNegativeNumber(data?.hours);
+      if (watts > 0 && hours > maxAcHours) {
+        maxAcHours = hours;
+      }
+      acConsumersAh += ((watts / sysVoltage) * hours) / VDE_INVERTER_EFFICIENCY;
+    } else if (node.type === 'inverter') {
+      inverters.push(node);
+    }
+  }
+
+  for (const inv of inverters) {
+    const data = inv.data as Record<string, unknown> | undefined;
+    const idleWatts = readNonNegativeNumber(data?.idleWatts ?? data?.idleW);
+    if (idleWatts <= 0) continue;
+    const explicitHours = readOptionalHours(data?.hours);
+    const activeHours =
+      explicitHours !== undefined ? explicitHours : maxAcHours > 0 ? Math.min(24, maxAcHours) : 24;
+    inverterIdleAh += (idleWatts * activeHours) / sysVoltage;
+  }
+
+  const totalAh = dcConsumersAh + acConsumersAh + inverterIdleAh;
+
+  return {
+    breakdown: {
+      dcConsumersAh,
+      dcConsumersWh: dcConsumersAh * sysVoltage,
+      acConsumersAh,
+      acConsumersWh: acConsumersAh * sysVoltage,
+      inverterIdleAh,
+      inverterIdleWh: inverterIdleAh * sysVoltage,
+      totalAh,
+      totalWh: totalAh * sysVoltage,
+    },
+    winterHeaterFactorApplied,
+  };
+}
+
+function computeBatteryStats(
+  nodes: readonly Node[],
+  dailyConsumptionAh: number
+): {
+  nominalCapacityAh: number;
+  usableCapacityAh: number;
+  effectiveDod: number;
+  batterySummary: string;
+} {
+  // Starterbatterien strikt ausschließen (K1).
+  const houseBatteries = nodes.filter((n) => n.type === 'battery' && !isStarterBatteryNode(n));
+  if (houseBatteries.length === 0) {
+    return {
+      nominalCapacityAh: 0,
+      usableCapacityAh: 0,
+      effectiveDod: VDE_DOD_REFERENCE,
+      batterySummary: 'Keine Aufbaubatterie',
+    };
+  }
+
+  const averageSystemCurrentA = dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0;
+  const shareA = averageSystemCurrentA / houseBatteries.length;
+
+  let nominalCapacityAh = 0;
+  let usableCapacityAh = 0;
+  let weightedDodSum = 0;
+  const chemistries = new Set<string>();
+
+  for (const batteryNode of houseBatteries) {
+    const data = batteryNode.data as Record<string, unknown> | undefined;
+    const capacityAh = readNonNegativeNumber(data?.capacity);
+    const chemistry = normalizeBatteryChemistry(data?.chemistry) ?? 'LiFePO4';
+    const dod = VDE_BATTERY_DOD[chemistry] ?? VDE_DOD_REFERENCE;
+
+    nominalCapacityAh += capacityAh;
+    weightedDodSum += capacityAh * dod;
+    usableCapacityAh += usableCapacityWithPeukertAh(capacityAh, dod, shareA, peukertExponentOf(data));
+    if (capacityAh > 0) {
+      chemistries.add(chemistry);
+    }
+  }
+
+  const effectiveDod = nominalCapacityAh > 0 ? weightedDodSum / nominalCapacityAh : VDE_DOD_REFERENCE;
+  const chemistryLabel =
+    chemistries.size === 1 ? Array.from(chemistries)[0]! : chemistries.size > 1 ? 'Mix' : 'LiFePO4';
+  const roundedCap = Math.round(nominalCapacityAh);
+  const batterySummary = roundedCap > 0 ? `${roundedCap} Ah ${chemistryLabel}` : 'Keine Aufbaubatterie';
+
+  return {
+    nominalCapacityAh,
+    usableCapacityAh,
+    effectiveDod,
+    batterySummary,
+  };
+}
+
+function computeMpptEfficiency(nodes: readonly Node[]): number {
+  let weightedEffSum = 0;
+  let totalAmps = 0;
+  let fallbackEffSum = 0;
+  let mpptCount = 0;
+
+  for (const node of nodes) {
+    if (node.type !== 'mpptController') continue;
+    const data = node.data as Record<string, unknown> | undefined;
+    const rawEff = readNonNegativeNumber(data?.efficiency);
+    const eff = rawEff > 0 ? Math.min(1, rawEff / 100) : DEFAULT_MPPT_EFFICIENCY;
+    const amps = readNonNegativeNumber(data?.amps);
+    mpptCount += 1;
+    fallbackEffSum += eff;
+    if (amps > 0) {
+      weightedEffSum += amps * eff;
+      totalAmps += amps;
+    }
+  }
+
+  if (totalAmps > 0) return weightedEffSum / totalAmps;
+  if (mpptCount > 0) return fallbackEffSum / mpptCount;
+  return DEFAULT_MPPT_EFFICIENCY;
+}
+
+function computeInstalledSolarWp(nodes: readonly Node[], calculatedSolarWatts: number): number {
+  let solarNodesWp = 0;
+  let hasSolarNodes = false;
+
+  for (const node of nodes) {
+    if (node.type !== 'solar') continue;
+    hasSolarNodes = true;
+    const data = node.data as Record<string, unknown> | undefined;
+    const w = readNonNegativeNumber(data?.watts);
+    const v = readNonNegativeNumber(data?.voltage);
+    const a = readNonNegativeNumber(data?.amps);
+    solarNodesWp += w > 0 ? w : v * a;
+  }
+
+  if (hasSolarNodes) return solarNodesWp;
+  return readNonNegativeNumber(calculatedSolarWatts);
+}
+
+/**
+ * Berechnet die vollständige tägliche Netto-Energiebilanz inkl. 5-Tage-SoC-Verlauf.
+ */
+export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalanceResult {
+  const sysVoltage =
+    Number.isFinite(input.systemVoltage) && input.systemVoltage > 0
+      ? input.systemVoltage
+      : FALLBACK_SYSTEM_VOLTAGE;
+
+  const preset = getSolarYieldPreset(input.scenario.solarPresetId);
+  const manualYield =
+    input.scenario.manualYieldKwhPerKwpDay !== undefined &&
+    Number.isFinite(input.scenario.manualYieldKwhPerKwpDay) &&
+    input.scenario.manualYieldKwhPerKwpDay >= 0
+      ? input.scenario.manualYieldKwhPerKwpDay
+      : undefined;
+  const isManualYield = manualYield !== undefined;
+  const effectiveYieldKwhPerKwpDay = isManualYield ? manualYield : preset.yieldKwhPerKwpDay;
+
+  const { breakdown: consumption, winterHeaterFactorApplied } = computeConsumption(
+    input.nodes,
+    sysVoltage,
+    preset.isWinter
+  );
+
+  const battery = computeBatteryStats(input.nodes, consumption.totalAh);
+  const dodLimitPercent = Math.round(battery.effectiveDod * 100);
+  const dodFloorPercent = Math.max(0, Math.min(100, 100 - dodLimitPercent));
+
+  // Solarertrag
+  const installedSolarWp = computeInstalledSolarWp(input.nodes, input.calculatedSolarWatts ?? 0);
+  const mpptEfficiency = computeMpptEfficiency(input.nodes);
+  const solarWh = installedSolarWp * effectiveYieldKwhPerKwpDay * mpptEfficiency;
+  const solarAh = solarWh / sysVoltage;
+
+  // B2B-Fahrtladung (dcdcCharger) & AC-Landstrom (acBatteryCharger / charger)
+  const drivingOverride = readOptionalHours(input.scenario.drivingHoursOverride);
+  const shoreOverride = readOptionalHours(input.scenario.shoreHoursOverride);
+  const shoreEnabled = input.scenario.shoreChargingEnabled !== false;
+
+  let b2bDrivingAh = 0;
+  let shoreAcAh = 0;
+  let hasB2bCharger = false;
+  let hasShoreCharger = false;
+  let maxNodeDrivingHours = 0;
+  let maxNodeShoreHours = 0;
+
+  for (const node of input.nodes) {
+    const data = node.data as Record<string, unknown> | undefined;
+    if (node.type === 'dcdcCharger') {
+      hasB2bCharger = true;
+      const amps = readNonNegativeNumber(data?.amps);
+      const nodeHours = readOptionalHours(data?.hours) ?? 0;
+      if (nodeHours > maxNodeDrivingHours) maxNodeDrivingHours = nodeHours;
+      const effectiveHours = drivingOverride !== undefined ? drivingOverride : nodeHours;
+      b2bDrivingAh += (amps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
+    } else if (node.type === 'acBatteryCharger' || node.type === 'charger') {
+      hasShoreCharger = true;
+      const amps = readNonNegativeNumber(data?.amps);
+      const nodeHours = readOptionalHours(data?.hours) ?? 0;
+      if (nodeHours > maxNodeShoreHours) maxNodeShoreHours = nodeHours;
+      if (shoreEnabled) {
+        const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeHours;
+        shoreAcAh += (amps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
+      }
+    }
+  }
+
+  const effectiveDrivingHours = drivingOverride !== undefined ? drivingOverride : maxNodeDrivingHours;
+  const effectiveShoreHours = shoreEnabled
+    ? shoreOverride !== undefined
+      ? shoreOverride
+      : maxNodeShoreHours
+    : 0;
+
+  const totalRechargeAh = solarAh + b2bDrivingAh + shoreAcAh;
+  const recharge: DailyRechargeBreakdown = {
+    solarAh,
+    solarWh,
+    b2bDrivingAh,
+    b2bDrivingWh: b2bDrivingAh * sysVoltage,
+    shoreAcAh,
+    shoreAcWh: shoreAcAh * sysVoltage,
+    totalAh: totalRechargeAh,
+    totalWh: totalRechargeAh * sysVoltage,
+  };
+
+  const netBalanceAh = recharge.totalAh - consumption.totalAh;
+  const netBalanceWh = recharge.totalWh - consumption.totalWh;
+
+  let status: EnergyBalanceStatus;
+  let netAutonomyDays: number | null;
+
+  if (consumption.totalAh <= 0) {
+    status = 'no_consumption';
+    netAutonomyDays = null;
+  } else if (netBalanceAh >= 0) {
+    status = 'self_sustaining';
+    netAutonomyDays = null;
+  } else {
+    status = 'deficit';
+    const dailyDeficitAh = -netBalanceAh;
+    netAutonomyDays = battery.usableCapacityAh > 0 ? battery.usableCapacityAh / dailyDeficitAh : 0;
+  }
+
+  // 5-Tage-End-of-Day-SoC-Verlauf
+  let firstDodBreachDay: number | null = null;
+  const days = [1, 2, 3, 4, 5] as const;
+  const usableSpanPercent = 100 - dodFloorPercent;
+
+  const socPoints = days.map((day): DaySocPoint => {
+    if (status !== 'deficit') {
+      return {
+        day,
+        endOfDaySocPercent: 100,
+        belowDodFloor: false,
+        isFirstDodBreach: false,
+      };
+    }
+
+    const dailyDeficitAh = -netBalanceAh;
+    const socDropPerDay =
+      battery.usableCapacityAh > 0 ? (dailyDeficitAh / battery.usableCapacityAh) * usableSpanPercent : 100;
+    const rawSoc = 100 - socDropPerDay * day;
+    const endOfDaySocPercent = Math.max(0, Math.min(100, rawSoc));
+    const belowDodFloor = endOfDaySocPercent <= dodFloorPercent + 1e-6;
+    let isFirstDodBreach = false;
+    if (belowDodFloor && firstDodBreachDay === null) {
+      firstDodBreachDay = day;
+      isFirstDodBreach = true;
+    }
+
+    return {
+      day,
+      endOfDaySocPercent,
+      belowDodFloor,
+      isFirstDodBreach,
+    };
+  }) as [DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint];
+
+  return {
+    status,
+    consumption,
+    recharge,
+    netBalanceAh,
+    netBalanceWh,
+    netAutonomyDays,
+    nominalCapacityAh: battery.nominalCapacityAh,
+    usableCapacityAh: battery.usableCapacityAh,
+    batterySummary: battery.batterySummary,
+    fiveDaySoc: socPoints,
+    firstDodBreachDay,
+    assumptions: {
+      presetId: preset.id,
+      presetLabel: isManualYield ? 'Manueller Ertrag' : preset.label,
+      presetCaption: isManualYield ? 'Benutzerdefiniert' : preset.caption,
+      yieldKwhPerKwpDay: effectiveYieldKwhPerKwpDay,
+      isManualYield,
+      installedSolarWp,
+      mpptEfficiency,
+      inverterEfficiency: VDE_INVERTER_EFFICIENCY,
+      chargeDeratingFactor: VDE_CHARGE_DERATING_FACTOR,
+      drivingHours: effectiveDrivingHours,
+      shoreHours: effectiveShoreHours,
+      shoreEnabled,
+      dodLimitPercent,
+      dodFloorPercent,
+      systemVoltage: sysVoltage,
+      hasB2bCharger,
+      hasShoreCharger,
+      winterHeaterFactorApplied,
+    },
+  };
+}

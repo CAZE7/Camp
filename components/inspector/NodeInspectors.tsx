@@ -487,6 +487,27 @@ export function ChargerInspector({
               className="insp-field__input"
             />
           </div>
+          {(node.type === 'dcdcCharger' || node.type === 'acBatteryCharger') && (
+            <div className="flex flex-col">
+              <label className="insp-field__label" htmlFor={`${node.id}-hours`}>
+                {node.type === 'dcdcCharger' ? 'Fahrzeit / Betrieb (h/Tag)' : 'Landstrom-Ladezeit (h/Tag)'}
+              </label>
+              <ValidatingInput
+                id={`${node.id}-hours`}
+                min="0"
+                max="24"
+                step="0.5"
+                isFloat
+                allowEmpty
+                value={node.data?.hours ?? ''}
+                placeholder="0 (optional)"
+                rules={[COMMON_RULES.hours]}
+                onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
+                onEmptyChange={() => onUpdateNodeData?.(node.id, { hours: undefined })}
+                className="insp-field__input"
+              />
+            </div>
+          )}
         </div>
       </InspectorSection>
       <InspectorSection title="Berechnung">

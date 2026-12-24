@@ -1,0 +1,272 @@
+import { describe, it, expect } from 'vitest';
+import {
+  calculateEnergyBalance,
+  defaultPresetForSeason,
+  getSolarYieldPreset,
+  SOLAR_YIELD_PRESETS,
+} from './energyBalance';
+import type { Edge, Node } from './domain/graph';
+import { VDE_CHARGE_DERATING_FACTOR, VDE_INVERTER_EFFICIENCY } from './vde-standards';
+
+const pos = { x: 0, y: 0 };
+const emptyEdges: Edge[] = [];
+
+describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
+  it('liefert alle vier regionalen/saisonalen Presets inklusive Winter Flachdach (15 %)', () => {
+    expect(SOLAR_YIELD_PRESETS.map((p) => p.id)).toEqual([
+      'summer_central_eu',
+      'transition_central_eu',
+      'winter_flat_roof',
+      'winter_southern_eu',
+    ]);
+    const summer = getSolarYieldPreset('summer_central_eu');
+    const winterFlat = getSolarYieldPreset('winter_flat_roof');
+    expect(winterFlat.yieldKwhPerKwpDay / summer.yieldKwhPerKwpDay).toBeCloseTo(0.15, 2);
+    expect(defaultPresetForSeason('summer')).toBe('summer_central_eu');
+    expect(defaultPresetForSeason('winter')).toBe('winter_flat_roof');
+  });
+
+  it('Sommer-Überschuss: selbsttragend mit 100 % End-of-Day-SoC an allen 5 Tagen', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 's1', type: 'solar', position: pos, data: { watts: 300, voltage: 20, amps: 15 } },
+      { id: 'mppt', type: 'mpptController', position: pos, data: { amps: 30, efficiency: 98 } },
+      { id: 'c1', type: 'consumer', position: pos, data: { label: 'Kühlbox', watts: 45, hours: 10 } },
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+
+    // Verbrauch: (45 / 12.8) * 10 = 35.15625 Ah (450 Wh)
+    expect(result.consumption.dcConsumersAh).toBeCloseTo(35.156, 3);
+    expect(result.consumption.totalWh).toBeCloseTo(450, 2);
+
+    // Solar: 300 Wp * 4.2 kWh/kWp/Tag * 0.98 = 1234.8 Wh → 96.46875 Ah
+    expect(result.recharge.solarWh).toBeCloseTo(1234.8, 2);
+    expect(result.recharge.solarAh).toBeCloseTo(96.469, 3);
+
+    expect(result.status).toBe('self_sustaining');
+    expect(result.netBalanceAh).toBeGreaterThan(0);
+    expect(result.netAutonomyDays).toBeNull();
+    expect(result.firstDodBreachDay).toBeNull();
+    expect(result.fiveDaySoc.every((d) => d.endOfDaySocPercent === 100 && !d.belowDodFloor)).toBe(true);
+    expect(result.batterySummary).toBe('200 Ah LiFePO4');
+    expect(result.assumptions.dodFloorPercent).toBe(10);
+  });
+
+  it('Winter Flachdach (15 %): Defizit markiert den ersten Tag, der die DoD-Grenze unterschreitet', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 's1', type: 'solar', position: pos, data: { watts: 200, voltage: 20, amps: 10 } },
+      { id: 'mppt', type: 'mpptController', position: pos, data: { amps: 20, efficiency: 95 } },
+      { id: 'c1', type: 'consumer', position: pos, data: { label: 'Kühlbox', watts: 40, hours: 12 } },
+      { id: 'c2', type: 'consumer', position: pos, data: { label: 'Autoterm Heizung', watts: 20, hours: 8 } },
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof' },
+    });
+
+    // Kühlbox: 40*12/12.8 = 37.5 Ah; Heizung im Winter (2x): 20*8*2/12.8 = 25 Ah → 62.5 Ah
+    expect(result.consumption.totalAh).toBeCloseTo(62.5, 3);
+    expect(result.assumptions.winterHeaterFactorApplied).toBe(true);
+
+    // Solar Winter Flachdach (0.63 kWh/kWp/Tag): 200 * 0.63 * 0.95 = 119.7 Wh → 9.35156 Ah
+    expect(result.recharge.solarWh).toBeCloseTo(119.7, 2);
+    expect(result.status).toBe('deficit');
+    expect(result.netBalanceAh).toBeLessThan(0);
+
+    // Nutzbare Kapazität LiFePO4 100 Ah (DoD 90 %) ≈ 90 Ah; Defizit ≈ 53.15 Ah/Tag → ~1.69 Tage
+    expect(result.netAutonomyDays).not.toBeNull();
+    expect(result.netAutonomyDays!).toBeCloseTo(1.69, 1);
+
+    // Tag 1 noch über 10 % SoC, Tag 2 erreicht/unterschreitet 10 % SoC → firstDodBreachDay === 2
+    expect(result.firstDodBreachDay).toBe(2);
+    expect(result.fiveDaySoc[0].belowDodFloor).toBe(false);
+    expect(result.fiveDaySoc[0].isFirstDodBreach).toBe(false);
+    expect(result.fiveDaySoc[1].belowDodFloor).toBe(true);
+    expect(result.fiveDaySoc[1].isFirstDodBreach).toBe(true);
+    expect(result.fiveDaySoc[2].belowDodFloor).toBe(true);
+    expect(result.fiveDaySoc[2].isFirstDodBreach).toBe(false);
+  });
+
+  it('B2B-Fahrtladung (dcdcCharger) und AC-Landstrom nutzen VDE_CHARGE_DERATING_FACTOR und Node-/Override-Stunden', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'b2b', type: 'dcdcCharger', position: pos, data: { amps: 30, hours: 1.5 } },
+      { id: 'ac', type: 'acBatteryCharger', position: pos, data: { amps: 20, hours: 2 } },
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 64, hours: 10 } }, // 50 Ah
+    ];
+
+    // Ohne Override: liest hours direkt aus den Charger-Nodes
+    const fromNodes = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'transition_central_eu' },
+    });
+
+    expect(fromNodes.recharge.b2bDrivingAh).toBeCloseTo((30 * 1.5) / VDE_CHARGE_DERATING_FACTOR, 4);
+    expect(fromNodes.recharge.shoreAcAh).toBeCloseTo((20 * 2) / VDE_CHARGE_DERATING_FACTOR, 4);
+    expect(fromNodes.assumptions.drivingHours).toBe(1.5);
+    expect(fromNodes.assumptions.shoreHours).toBe(2);
+    expect(fromNodes.status).toBe('self_sustaining');
+
+    // Mit Landstrom-Toggle AUS und Fahrzeit-Override 1 h
+    const withOverride = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: {
+        solarPresetId: 'transition_central_eu',
+        drivingHoursOverride: 1,
+        shoreChargingEnabled: false,
+        shoreHoursOverride: 5,
+      },
+    });
+
+    expect(withOverride.recharge.b2bDrivingAh).toBeCloseTo((30 * 1) / VDE_CHARGE_DERATING_FACTOR, 4);
+    expect(withOverride.recharge.shoreAcAh).toBe(0);
+    expect(withOverride.assumptions.shoreEnabled).toBe(false);
+    expect(withOverride.assumptions.shoreHours).toBe(0);
+    expect(withOverride.status).toBe('deficit');
+  });
+
+  it('schließt Starterbatterien (role="starter" und Label) strikt aus Kapazität und SoC aus', () => {
+    const nodes: Node[] = [
+      {
+        id: 'house',
+        type: 'battery',
+        position: pos,
+        data: { label: 'Aufbaubatterie', capacity: 100, chemistry: 'AGM' },
+      },
+      {
+        id: 's1',
+        type: 'battery',
+        position: pos,
+        data: { label: 'Starterbatterie', capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 's2',
+        type: 'battery',
+        position: pos,
+        data: { label: 'Fahrzeugakku', role: 'starter', capacity: 95, chemistry: 'AGM' },
+      },
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 12, hours: 25 } }, // 25 Ah @ 12 V
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12,
+      scenario: { solarPresetId: 'winter_flat_roof' },
+    });
+
+    // Nur die 100 Ah AGM Aufbaubatterie zählt (DoD 50 % → 50 Ah nutzbar, DoD-Grenze 50 % SoC)
+    expect(result.nominalCapacityAh).toBe(100);
+    expect(result.usableCapacityAh).toBeCloseTo(50, 2);
+    expect(result.batterySummary).toBe('100 Ah AGM');
+    expect(result.assumptions.dodLimitPercent).toBe(50);
+    expect(result.assumptions.dodFloorPercent).toBe(50);
+    expect(result.netAutonomyDays).toBeCloseTo(2, 2);
+    expect(result.firstDodBreachDay).toBe(2);
+  });
+
+  it('berechnet 230V-Verbraucher inkl. Wechselrichter-Wirkungsgrad und Leerlauf korrekt', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'inv', type: 'inverter', position: pos, data: { idleWatts: 12.8, hours: 10 } },
+      { id: 'ac1', type: 'consumer230v', position: pos, data: { watts: 128, hours: 2 } },
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_southern_eu', manualYieldKwhPerKwpDay: 3.5 },
+      calculatedSolarWatts: 100,
+    });
+
+    // 230V: (128 / 12.8) * 2 / 0.85 = 23.5294 Ah
+    expect(result.consumption.acConsumersAh).toBeCloseTo(20 / VDE_INVERTER_EFFICIENCY, 3);
+    // Leerlauf: (12.8 * 10) / 12.8 = 10 Ah
+    expect(result.consumption.inverterIdleAh).toBeCloseTo(10, 3);
+    expect(result.consumption.totalAh).toBeCloseTo(20 / VDE_INVERTER_EFFICIENCY + 10, 3);
+    // Manueller Ertrag + Dachplaner-Fallback (100 Wp * 3.5 * 0.95 = 332.5 Wh)
+    expect(result.assumptions.isManualYield).toBe(true);
+    expect(result.assumptions.yieldKwhPerKwpDay).toBe(3.5);
+    expect(result.recharge.solarWh).toBeCloseTo(332.5, 2);
+  });
+
+  it('liefert no_consumption statt unendlicher Autarkie bei Tagesverbrauch 0', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 45, hours: 0 } },
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+
+    expect(result.status).toBe('no_consumption');
+    expect(result.netAutonomyDays).toBeNull();
+    expect(result.firstDodBreachDay).toBeNull();
+    expect(result.fiveDaySoc.every((d) => d.endOfDaySocPercent === 100)).toBe(true);
+  });
+
+  it('behandelt fehlende Aufbaubatterie, ungültige Systemspannung und MPPT ohne Amps robust', () => {
+    const nodes: Node[] = [
+      { id: 'mppt', type: 'mpptController', position: pos, data: { efficiency: 96 } },
+      { id: 's1', type: 'solar', position: pos, data: { voltage: 20, amps: 5 } },
+      { id: 'inv', type: 'inverter', position: pos, data: { idleW: 12.8 } },
+      { id: 'c1', type: 'consumer230v', position: pos, data: { watts: 128, hours: 1 } },
+      { id: 'ch', type: 'charger', position: pos, data: { amps: 10 } },
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 0,
+      scenario: { solarPresetId: 'winter_flat_roof', shoreHoursOverride: 0 },
+    });
+
+    expect(result.assumptions.systemVoltage).toBe(12.8);
+    expect(result.assumptions.mpptEfficiency).toBeCloseTo(0.96, 3);
+    expect(result.nominalCapacityAh).toBe(0);
+    expect(result.batterySummary).toBe('Keine Aufbaubatterie');
+    expect(result.status).toBe('deficit');
+    expect(result.netAutonomyDays).toBe(0);
+    expect(result.firstDodBreachDay).toBe(1);
+    expect(result.fiveDaySoc[0].endOfDaySocPercent).toBe(0);
+  });
+
+  it('zeigt Mix-Batteriebank bei gemischten Chemien', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 'b2', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'AGM' } },
+      { id: 'inv', type: 'inverter', position: pos, data: { idleWatts: 10 } },
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+
+    expect(result.batterySummary).toBe('200 Ah Mix');
+    expect(result.assumptions.dodLimitPercent).toBe(70); // (0.9 + 0.5) / 2
+    // Inverter ohne 230V-Verbraucher und ohne explizite Stunden → 24 h Leerlauf
+    expect(result.consumption.inverterIdleWh).toBeCloseTo(240, 2);
+  });
+});

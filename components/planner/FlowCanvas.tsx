@@ -1414,7 +1414,7 @@ export function FlowCanvas() {
             {!phoneChrome && viewMode === 'electric' && (
               <Panel
                 position="top-right"
-                className="planner-display-options-panel pointer-events-none m-2 flex flex-col items-end gap-1.5 sm:m-3 2xl:flex-row-reverse 2xl:items-start"
+                className="planner-display-options-panel pointer-events-none z-popover m-2 flex flex-col items-end gap-1.5 sm:m-3 2xl:flex-row-reverse 2xl:items-start"
               >
                 <div className="pointer-events-auto relative z-overlay">
                   <CanvasDisplayOptions
