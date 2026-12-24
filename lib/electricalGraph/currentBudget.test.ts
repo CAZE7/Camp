@@ -45,6 +45,9 @@ describe('V2-BUDGET — Strombudget aus allen bekannten Grenzen', () => {
 
     const verdict = evaluateLoadFeasibility(amps(120), budget, 'Wechselrichter „Test“');
     expect(verdict.severity).toBe('warning');
+    expect(verdict.feasible).toBe(false);
+    expect(verdict.assessable).toBe(false);
+    expect(verdict.allowedCurrent).toBeUndefined();
     expect(verdict.limitedBy).toBe('unknown');
     expect(verdict.message).toContain('nicht bewertbar');
   });

@@ -1,13 +1,13 @@
-import { Position } from '@xyflow/react';
+import type { Position } from '@xyflow/react';
+import { nodeHandleBounds, type HandleBoundsMap, type RoutableNode } from './nodeGeometry';
+import { polylineMidpoint, waypointsToPath } from './pathUtils';
 import {
-  nodeHandleBounds,
-  nodeHeight,
-  nodeOriginX,
-  nodeOriginY,
-  nodeWidth,
-  type HandleBoundsMap,
-  type RoutableNode,
-} from './nodeGeometry';
+  edgesToCrossingSegments,
+  nodesToObstacles,
+  sourceExitVector,
+  targetEntryVector,
+  type CrossingEdgeRef,
+} from './pathfinding';
 import { LEGACY_ROUTING_TOKENS, ROUTING_TOKENS } from '../../../lib/routing/tokens';
 import { segmentsIntersect } from '../../../lib/routing/geometry';
 
@@ -76,29 +76,7 @@ const at = <T>(arr: readonly T[], i: number): T => {
   return v;
 };
 
-/** Richtung, in der eine Kante den Source-Node verlässt. */
-export const sourceExitVector = (position?: Position): Point => {
-  switch (position) {
-    case Position.Left:
-      return { x: -1, y: 0 };
-    case Position.Top:
-      return { x: 0, y: -1 };
-    case Position.Bottom:
-      return { x: 0, y: 1 };
-    case Position.Right:
-    default:
-      return { x: 1, y: 0 };
-  }
-};
-
-/** Richtung, in der eine Kante in den Target-Node eintritt. */
-export const targetEntryVector = (position?: Position): Point => {
-  const d = sourceExitVector(position);
-  // Explizite 0-Normalisierung: `-0` ist in JavaScript falsy UND ungleich 0
-  // (Object.is), was toEqual-Assertions und potenzielle Pfadlogik brechen
-  // würde. Das frühere `-d.x || 0` erzeugte zwar 0, verdeckte die Absicht.
-  return { x: d.x === 0 ? 0 : -d.x, y: d.y === 0 ? 0 : -d.y };
-};
+export { sourceExitVector, targetEntryVector };
 
 const isHorizontal = (d: Point): boolean => Math.abs(d.x) === 1;
 
@@ -364,57 +342,7 @@ export function dedupe(points: Point[]): Point[] {
   return out;
 }
 
-const fmt = (n: number): string => (Math.round(n * 100) / 100).toString();
-
-const distance = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.y - a.y);
-
-/** Punkt auf der Strecke a→b im Abstand `d` von `a`. */
-const toward = (a: Point, b: Point, d: number): Point => {
-  const len = distance(a, b);
-  if (len === 0) return { ...a };
-  const t = Math.min(1, d / len);
-  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-};
-
-/** Wandelt Wegpunkte in einen SVG-Pfad mit abgerundeten Ecken um. */
-export function waypointsToPath(waypoints: Point[], radius: number): string {
-  if (waypoints.length < 2) return '';
-  let d = `M ${fmt(at(waypoints, 0).x)} ${fmt(at(waypoints, 0).y)}`;
-  for (let i = 1; i < waypoints.length - 1; i++) {
-    const prev = at(waypoints, i - 1);
-    const curr = at(waypoints, i);
-    const next = at(waypoints, i + 1);
-    const r = Math.min(radius, distance(prev, curr) / 2, distance(curr, next) / 2);
-    const inPt = toward(curr, prev, r);
-    const outPt = toward(curr, next, r);
-    d += ` L ${fmt(inPt.x)} ${fmt(inPt.y)} Q ${fmt(curr.x)} ${fmt(curr.y)} ${fmt(outPt.x)} ${fmt(outPt.y)}`;
-  }
-  const last = at(waypoints, waypoints.length - 1);
-  d += ` L ${fmt(last.x)} ${fmt(last.y)}`;
-  return d;
-}
-
-/** Punkt in der Mitte der Polylinie (nach kumulierter Länge) — für das Label. */
-export function polylineMidpoint(waypoints: Point[]): Point {
-  if (waypoints.length === 0) return { x: 0, y: 0 };
-  if (waypoints.length === 1) return { ...at(waypoints, 0) };
-
-  let total = 0;
-  const lengths: number[] = [];
-  for (let i = 0; i < waypoints.length - 1; i++) {
-    const len = distance(at(waypoints, i), at(waypoints, i + 1));
-    lengths.push(len);
-    total += len;
-  }
-  let acc = 0;
-  for (let i = 0; i < lengths.length; i++) {
-    if (acc + at(lengths, i) >= total / 2) {
-      return toward(at(waypoints, i), at(waypoints, i + 1), total / 2 - acc);
-    }
-    acc += at(lengths, i);
-  }
-  return { ...at(waypoints, waypoints.length - 1) };
-}
+export { waypointsToPath, polylineMidpoint };
 
 /* ------------------------------------------------------------------ *
  * Kreuzungs-Reduktion
@@ -574,76 +502,4 @@ export function buildOrthogonalPath(input: OrthogonalPathInput): OrthogonalPathR
   };
 }
 
-/** Erstellt Sperr-Rechtecke aus Nodes (ohne Source/Target). */
-export function nodesToObstacles(nodes: RoutableNode[], excludeIds: Set<string>): Rect[] {
-  const rects: Rect[] = [];
-  for (const node of nodes) {
-    if (!node || excludeIds.has(node.id)) continue;
-    // R-10: Gemessene Bounds sind die Pflichtquelle; der Fallback bleibt
-    // nur für ungemessene Knoten (Tests, erster Frame) erhalten.
-    // Absolute Position statt `position`: React Flow liefert für Kindknoten
-    // einer Gruppe (parentId) die Position relativ zum Parent; geroutet
-    // wird im Canvas-Koordinatensystem. Aktuell vergibt die App keine
-    // parentId — der Fix ist defensiv für zukünftige Gruppen.
-    let x = nodeOriginX(node);
-    let y = nodeOriginY(node);
-    let width = nodeWidth(node, NODE_FALLBACK_WIDTH);
-    let height = nodeHeight(node, NODE_FALLBACK_HEIGHT);
-    // R-10: Handles (inkl. überstehender Anschlusspunkte) gehören zur
-    // belegten Fläche — die Box wächst auf die Handle-Ausdehnung.
-    const bounds = readHandleBounds(node);
-    const groups = bounds ? [...(bounds.source ?? []), ...(bounds.target ?? [])] : [];
-    for (const hb of groups) {
-      const hx = x + hb.x;
-      const hy = y + hb.y;
-      const x2 = Math.max(x + width, hx + hb.width);
-      const y2 = Math.max(y + height, hy + hb.height);
-      x = Math.min(x, hx);
-      y = Math.min(y, hy);
-      width = x2 - x;
-      height = y2 - y;
-    }
-    rects.push({
-      x,
-      y,
-      width,
-      height,
-    });
-  }
-  return rects;
-}
-
-export type CrossingEdgeRef = { id: string; source: string; target: string };
-
-/**
- * Näherung der übrigen Leitungsverläufe als Mittelpunkt-zu-Mittelpunkt-Strecken.
- *
- * Warum genähert? Die exakten Handle-Koordinaten fremder Kanten kennt eine
- * einzelne Kante nicht (React Flow reicht sie nur an die jeweils eigene Kante
- * durch). Für die Frage „liegt hier ein Kabelknäuel?“ genügt die Näherung —
- * sie ist O(E), deterministisch und rein.
- */
-export function edgesToCrossingSegments(
-  edges: CrossingEdgeRef[],
-  nodes: RoutableNode[],
-  skip: (edge: CrossingEdgeRef) => boolean
-): Segment[] {
-  const centers = new Map<string, Point>();
-  for (const node of nodes) {
-    if (!node) continue;
-    centers.set(node.id, {
-      x: node.position.x + nodeWidth(node, NODE_FALLBACK_WIDTH) / 2,
-      y: node.position.y + nodeHeight(node, NODE_FALLBACK_HEIGHT) / 2,
-    });
-  }
-
-  const segments: Segment[] = [];
-  for (const edge of edges) {
-    if (skip(edge)) continue;
-    const a = centers.get(edge.source);
-    const b = centers.get(edge.target);
-    if (!a || !b) continue;
-    segments.push([a, b]);
-  }
-  return segments;
-}
+export { nodesToObstacles, edgesToCrossingSegments, type CrossingEdgeRef };

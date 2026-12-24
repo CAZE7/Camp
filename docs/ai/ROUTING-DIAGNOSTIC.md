@@ -240,7 +240,7 @@ test('Routing-Qualität verbessert sich nach Fix', () => {
 
 ### Debug-Ansicht
 
-Für die visuelle Analyse kann der Export in eine Debug-Ansicht geladen werden:
+Für die visuelle Analyse kann der Export als JSON gespeichert werden:
 
 ```typescript
 const export_ = session.export();
@@ -248,9 +248,6 @@ const json = JSON.stringify(export_, null, 2);
 
 // In eine Datei speichern
 writeFileSync('diagnostic-export.json', json);
-
-// In einer Debug-UI laden (z. B. React-Komponente)
-<DiagnosticViewer export={export_} />
 ```
 
 ## Performance
