@@ -571,21 +571,20 @@
     z-index: -10 !important;
   }
 
-  .react-flow__node.planner-trace-dim,
+  /* WCAG 2.2 SC 1.4.3: Deckkraft-Dimmen gilt nur für Leitungen; Bauteilkarten
+     bleiben bei voller Deckkraft (≥ 4,5:1) und werden stattdessen über Fläche
+     und Rahmen zurückgenommen (siehe Regeln im Planer-Kartenblock unten). */
   .react-flow__edge.planner-trace-dim {
     opacity: 0.2;
   }
-  .react-flow__node.planner-trace-active,
   .react-flow__edge.planner-trace-active {
     opacity: 1;
   }
 
-  .react-flow__node.planner-focus-dim,
   .react-flow__edge.planner-focus-dim {
     opacity: var(--canvas-dim);
   }
 
-  .react-flow__node.planner-domain-dim,
   .react-flow__edge.planner-domain-dim {
     opacity: var(--canvas-domain-dim);
   }
@@ -1849,6 +1848,54 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   box-shadow: none;
 }
 
+/* WCAG 2.2 SC 1.4.3 / 1.4.1 / 1.4.11 / 2.4.7: Gedimmte Bauteile behalten volle
+   Text-Deckkraft (≥ 4,5:1 auf --surface-panel) und treten über Fläche und
+   Haarlinie zurück; die aktive Nachbarschaft trägt einen klaren Form-Ring. */
+.react-flow__node.planner-focus-dim .node-card,
+.react-flow__node.planner-trace-dim .node-card,
+.react-flow__node.planner-domain-dim .node-card {
+  --node-card-bg: var(--surface-panel);
+  background: var(--node-card-bg);
+}
+
+.react-flow__node.planner-focus-dim .node-card:not(.node-card--selected):not(.node-card--error),
+.react-flow__node.planner-trace-dim .node-card:not(.node-card--selected):not(.node-card--error),
+.react-flow__node.planner-domain-dim .node-card:not(.node-card--selected):not(.node-card--error) {
+  border-color: var(--rule);
+}
+
+.react-flow__node.planner-focus-dim:hover .node-card,
+.react-flow__node.planner-trace-dim:hover .node-card,
+.react-flow__node.planner-domain-dim:hover .node-card,
+.react-flow__node.planner-focus-dim:focus-within .node-card,
+.react-flow__node.planner-trace-dim:focus-within .node-card,
+.react-flow__node.planner-domain-dim:focus-within .node-card {
+  --node-card-bg: var(--surface-raised);
+  background: var(--node-card-bg);
+}
+
+.react-flow__node.planner-focus-dim:hover .node-card:not(.node-card--selected):not(.node-card--error),
+.react-flow__node.planner-trace-dim:hover .node-card:not(.node-card--selected):not(.node-card--error),
+.react-flow__node.planner-domain-dim:hover .node-card:not(.node-card--selected):not(.node-card--error),
+.react-flow__node.planner-focus-dim:focus-within .node-card:not(.node-card--selected):not(.node-card--error),
+.react-flow__node.planner-trace-dim:focus-within .node-card:not(.node-card--selected):not(.node-card--error),
+.react-flow__node.planner-domain-dim:focus-within
+  .node-card:not(.node-card--selected):not(.node-card--error) {
+  border-color: var(--rule-strong);
+}
+
+.react-flow__node.planner-focus-active .node-card:not(.node-card--selected),
+.react-flow__node.planner-trace-active .node-card:not(.node-card--selected) {
+  box-shadow:
+    0 0 0 1px var(--rule-strong),
+    0 0 0 3px color-mix(in srgb, var(--text-high) 12%, transparent);
+}
+
+.react-flow__node.planner-focus-active .node-card:not(.node-card--selected):not(.node-card--error),
+.react-flow__node.planner-trace-active .node-card:not(.node-card--selected):not(.node-card--error) {
+  border-color: var(--rule-strong);
+}
+
 /* Selektion im Planer: identische Sprache wie auf der übrigen Zeichenfläche
    (2 px Umriss in --text-high + Oxid-Halo) — kein zweiter Auswahl-Stil. */
 .planner-shell .node-card--selected {
@@ -1890,7 +1937,9 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   display: none !important;
 }
 .planner-exporting .node-card--selected,
-.planner-exporting .de-node-card--selected {
+.planner-exporting .de-node-card--selected,
+.planner-exporting .react-flow__node.planner-focus-active .node-card,
+.planner-exporting .react-flow__node.planner-trace-active .node-card {
   box-shadow: none !important;
 }
 
