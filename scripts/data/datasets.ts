@@ -1,0 +1,1092 @@
+/**
+ * scripts/data/datasets.ts — Build-Zeit-Datensätze für KI-Assistenten und
+ * maschinenlesbare Referenzabfragen (`/data/*.json`).
+ *
+ * Alle Konstanten, Tabellen, Formeln, Kataloge und Vorlagen werden direkt aus
+ * `lib/` und `components/` importiert — nichts wird von Hand in JSON kopiert.
+ * `scripts/data/generate.ts` schreibt die Dateien vor `next build` nach
+ * `public/data/`; `scripts/seo/auditExport.ts` prüft den gebauten Export
+ * (`out/data/*.json`) über `validateExportedDatasets` gegen den Live-Stand.
+ */
+import { execSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { BATTERY_CHEMISTRIES, DEFAULT_CHARGE_WINDOW_HOURS } from '../../lib/batterySizing';
+import {
+  MAX_STANDARD_CROSS_SECTION_MM2,
+  MIN_STANDARD_CROSS_SECTION_MM2,
+  SYSTEM_VOLTAGES,
+  allowedVoltageDropFor,
+  sizeCable,
+} from '../../lib/cableSizing';
+import {
+  DERATE_FACTOR,
+  FUSE_MAP,
+  FUSE_MAX_UNPROTECTED_LENGTH_M,
+  FUSE_MAX_UNPROTECTED_SOURCE,
+  MAX_MODELED_AMPACITY_A,
+  STANDARD_FUSE_SIZES,
+  VDE_AMPACITY,
+  VDE_GROUP_FACTORS,
+  VDE_GROUP_FACTORS_MAX_N,
+  VDE_SIZES,
+  VOLTAGE_DROP_PCT_CRITICAL,
+  VOLTAGE_DROP_PCT_PLAN_LIMIT,
+  VOLTAGE_DROP_PCT_TARGET,
+} from '../../lib/electrical';
+import { DEFAULT_HEATER, HEATER_CATALOG } from '../../lib/heaterCatalog';
+import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
+import {
+  INVERTER_LOAD_CATEGORIES,
+  INVERTER_SURGE_MULTIPLIER_MAX,
+  INVERTER_SURGE_MULTIPLIER_MIN,
+  LOAD_CATEGORY_LABELS,
+  LOAD_CATEGORY_SURGE_MULTIPLIERS,
+} from '../../lib/inverterSizing';
+import { COPPER_CONDUCTIVITY_MS_PER_MM2, COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../../lib/materials';
+import { PEUKERT_EXPONENT } from '../../lib/peukert';
+import { LLMS_CALCULATION_DISCLAIMER } from '../../lib/seo/llms';
+import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
+import { DEFAULT_YIELD_KWH_PER_KWP_DAY, KWP_REFERENCE_WATTS } from '../../lib/solarSizing';
+import {
+  VDE_BATTERY_DOD,
+  VDE_CHARGE_DERATING_FACTOR,
+  VDE_DISCHARGE_VOLTAGE_FACTOR,
+  VDE_INVERTER_EFFICIENCY,
+  VDE_SOLAR_VMP_VOLTAGE,
+  VDE_SOLAR_WINTER_REDUCTION,
+} from '../../lib/vde-standards';
+import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates } from '../../lib/vehicleTemplates';
+import { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID, TEMPLATES_DICT } from '../../components/planner/templates';
+import {
+  BATTERY_BOUNDS,
+  HEIZUNG_BOUNDS,
+  INVERTER_BOUNDS,
+  SOLAR_BOUNDS,
+  VOLTAGE_DROP_BOUNDS,
+} from '../../components/rechner/inputBounds';
+import { type Finding } from '../seo/checks';
+
+/** Version des JSON-Schemas aller veröffentlichten Referenzdatensätze. */
+export const DATA_SCHEMA_VERSION = '1.0.0';
+
+/** Dateinamen aller generierten Datensätze unter `/data/`. */
+export const DATA_FILE_NAMES = [
+  'capabilities.json',
+  'cable-sizing-tables.json',
+  'battery-solar-constants.json',
+  'heater-catalog.json',
+  'templates.json',
+] as const;
+
+export type DataFileName = (typeof DATA_FILE_NAMES)[number];
+
+/**
+ * Einheitlicher Sicherheitshinweis — direkt aus `lib/seo/llms.ts` (wortgleich mit `public/llms.txt`).
+ */
+export const PLANNING_AID_DISCLAIMER = LLMS_CALCULATION_DISCLAIMER;
+
+/** Referenzströme (A) für die vorberechneten 12V-/24V-/48V-Tabellen. */
+export const REFERENCE_TABLE_CURRENTS_A = [5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100] as const;
+
+/** Einfache Leitungslängen (m) für die vorberechneten 12V-/24V-/48V-Tabellen. */
+export const REFERENCE_TABLE_LENGTHS_M = [1, 2, 3, 5, 7, 10] as const;
+
+/** Kurze Build-Kennung analog zu `next.config.mjs:shortBuildId()`. */
+export function resolveBuildId(): string {
+  const explicit = process.env.NEXT_PUBLIC_BUILD_ID || process.env.GITHUB_SHA || '';
+  if (explicit.trim() !== '') return explicit.trim().slice(0, 7);
+  try {
+    const id = execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim();
+    return id || 'dev';
+  } catch {
+    return 'dev';
+  }
+}
+
+export interface DatasetEnvelope {
+  schemaVersion: string;
+  buildId: string;
+  site: string;
+  source: string;
+  dataset: string;
+  disclaimer: string;
+  modelLimits: readonly string[];
+}
+
+function roundTo(value: number, decimals: number): number {
+  const factor = Math.pow(10, decimals);
+  return Math.round(value * factor) / factor;
+}
+
+/** Öffentliche URL eines Datensatzes unter Berücksichtigung von `SITE_BASE_PATH`. */
+function datasetEntry(fileName: DataFileName, description: string) {
+  const path = `/data/${fileName}`;
+  return {
+    id: fileName.replace(/\.json$/, ''),
+    file: fileName,
+    path,
+    url: siteUrl(path),
+    canonicalUrl: `${SITE_ORIGIN}${path}`,
+    description,
+  };
+}
+
+export function buildCapabilitiesDataset(buildId: string) {
+  const maxDesignCurrentA = roundTo(MAX_MODELED_AMPACITY_A * DERATE_FACTOR, 2);
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'capabilities',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      `Statischer Export ohne Server-Laufzeit: alle Referenzdatensätze werden zur Build-Zeit aus lib/ erzeugt.`,
+      `Leitungsmodell umfasst DIN-VDE-0298-4-Normquerschnitte von ${MIN_STANDARD_CROSS_SECTION_MM2} bis ${MAX_STANDARD_CROSS_SECTION_MM2} mm² (max. ${maxDesignCurrentA} A bei ${Math.round(DERATE_FACTOR * 100)} % Derating).`,
+      `230-V-Anlagen erfordern zwingend eine Erstprüfung durch eine Elektrofachkraft.`,
+    ],
+    datasets: [
+      datasetEntry(
+        'capabilities.json',
+        'Übersicht aller Rechner, Eingabeparameter, Einheiten, gültigen Bereiche, Formeln, Modellgrenzen und Datensatz-Links.'
+      ),
+      datasetEntry(
+        'cable-sizing-tables.json',
+        'DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating, Sicherungszuordnung, Häufungsfaktoren und vorberechnete 12V-/24V-/48V-Tabellen.'
+      ),
+      datasetEntry(
+        'battery-solar-constants.json',
+        'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung und Wechselrichter-Kennwerte.'
+      ),
+      datasetEntry(
+        'heater-catalog.json',
+        'Standheizungs-Katalog, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur, thermodynamische Konstanten und Heizlast-Formeln.'
+      ),
+      datasetEntry(
+        'templates.json',
+        'Kanonische Schaltplan-Vorlagen mit Metadaten, Deep-Links und vereinfachten Knoten- und Leitungszusammenfassungen.'
+      ),
+    ],
+    calculators: [
+      {
+        id: 'cable-sizing',
+        name: 'Kabelquerschnitt- & Sicherungsrechner',
+        pagePath: '/camper-elektrik/kabelquerschnitt/',
+        pageUrl: siteUrl('/camper-elektrik/kabelquerschnitt/'),
+        datasetPath: '/data/cable-sizing-tables.json',
+        datasetUrl: siteUrl('/data/cable-sizing-tables.json'),
+        inputs: [
+          {
+            name: 'currentA',
+            type: 'number',
+            unit: 'A',
+            required: true,
+            bounds: { min: VOLTAGE_DROP_BOUNDS.currentA.min, max: maxDesignCurrentA },
+            description: 'Betriebsstrom der Leitung in Ampere.',
+          },
+          {
+            name: 'lengthM',
+            type: 'number',
+            unit: 'm',
+            required: true,
+            bounds: VOLTAGE_DROP_BOUNDS.lengthM,
+            description: 'Einfache Leitungslänge in Metern (Hin- und Rückleitung = 2 × L).',
+          },
+          {
+            name: 'systemVoltageV',
+            type: 'number',
+            unit: 'V',
+            required: false,
+            default: 12,
+            enum: [...SYSTEM_VOLTAGES],
+            description: 'DC-Systemspannung in Volt (12, 24 oder 48 V).',
+          },
+        ],
+        outputs: [
+          { name: 'crossSectionMm2', unit: 'mm²' },
+          { name: 'requiredCrossSectionMm2', unit: 'mm²' },
+          { name: 'voltageDropV', unit: 'V' },
+          { name: 'voltageDropPercent', unit: '%' },
+          { name: 'fuseA', unit: 'A' },
+          { name: 'maxFuseA', unit: 'A' },
+          { name: 'criterion', unit: 'enum(voltageDrop|ampacity|standardMinimum)' },
+        ],
+        formulas: {
+          allowedVoltageDropV: `ΔU_zul = systemVoltageV * (${VOLTAGE_DROP_PCT_PLAN_LIMIT} / 100)`,
+          requiredCrossSectionVoltageDrop: `A_drop = (currentA * 2 * lengthM) / (${COPPER_CONDUCTIVITY_MS_PER_MM2} * ΔU_zul)`,
+          designAmpacity: `I_z,design = VDE_AMPACITY[A] * ${DERATE_FACTOR}`,
+          actualVoltageDrop: `ΔU = (currentA * 2 * lengthM) / (${COPPER_CONDUCTIVITY_MS_PER_MM2} * A)`,
+          fuseCoordination:
+            'I_B <= I_n <= I_z,design (kleinste Norm-Sicherung >= ceil(I_B) und <= FUSE_MAP[A])',
+        },
+        modelLimits: [
+          `Normreihe von ${MIN_STANDARD_CROSS_SECTION_MM2} bis ${MAX_STANDARD_CROSS_SECTION_MM2} mm² (Kupfer, PVC, Verlegeart B2, 30 °C, 2 belastete Adern).`,
+          `Pauschales Derating von ${DERATE_FACTOR} (max. modellierter Dauerstrom ${maxDesignCurrentA} A bei ${MAX_STANDARD_CROSS_SECTION_MM2} mm²).`,
+          'Oberhalb von 70 mm² oder 120,4 A wird exceedsStandardRange / beyondModeledRange gemeldet und keine Sicherung ausgegeben.',
+        ],
+        disclaimer: PLANNING_AID_DISCLAIMER,
+      },
+      {
+        id: 'voltage-drop',
+        name: 'Spannungsabfall-Rechner',
+        pagePath: '/rechner/spannungsabfall-12v/',
+        pageUrl: siteUrl('/rechner/spannungsabfall-12v/'),
+        datasetPath: '/data/cable-sizing-tables.json',
+        datasetUrl: siteUrl('/data/cable-sizing-tables.json'),
+        inputs: [
+          {
+            name: 'currentA',
+            type: 'number',
+            unit: 'A',
+            required: true,
+            bounds: VOLTAGE_DROP_BOUNDS.currentA,
+            description: 'Betriebsstrom in Ampere.',
+          },
+          {
+            name: 'lengthM',
+            type: 'number',
+            unit: 'm',
+            required: true,
+            bounds: VOLTAGE_DROP_BOUNDS.lengthM,
+            description: 'Einfache Leitungslänge in Metern.',
+          },
+          {
+            name: 'crossSectionMm2',
+            type: 'number',
+            unit: 'mm²',
+            required: true,
+            enum: [...VDE_SIZES],
+            description: 'Vorhandener oder geplanter Leiterquerschnitt in mm².',
+          },
+          {
+            name: 'systemVoltageV',
+            type: 'number',
+            unit: 'V',
+            required: false,
+            default: 12,
+            enum: [...SYSTEM_VOLTAGES],
+            description: 'DC-Systemspannung in Volt.',
+          },
+        ],
+        outputs: [
+          { name: 'dropV', unit: 'V' },
+          { name: 'dropPercent', unit: '%' },
+          { name: 'verdict', unit: 'enum(ziel|planungsgrenze|verstoss|kritisch)' },
+          { name: 'recommendedCrossSectionMm2', unit: 'mm²|null' },
+        ],
+        formulas: {
+          voltageDropV: `ΔU = (currentA * 2 * lengthM) / (${COPPER_CONDUCTIVITY_MS_PER_MM2} * crossSectionMm2)`,
+          voltageDropPercent: 'ΔU_% = (ΔU / systemVoltageV) * 100',
+          verdictThresholds: `<= ${VOLTAGE_DROP_PCT_TARGET}% ziel, <= ${VOLTAGE_DROP_PCT_PLAN_LIMIT}% planungsgrenze, <= ${VOLTAGE_DROP_PCT_CRITICAL}% verstoss, > ${VOLTAGE_DROP_PCT_CRITICAL}% kritisch`,
+        },
+        modelLimits: [
+          `Kupferleitfähigkeit κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C ohne Temperaturzuschlag.`,
+          'Bewertet Hin- und Rückleitung gemeinsam (Faktor 2).',
+        ],
+        disclaimer: PLANNING_AID_DISCLAIMER,
+      },
+      {
+        id: 'battery-sizing',
+        name: 'Batteriekapazitäts-Rechner',
+        pagePath: '/rechner/batteriekapazitaet/',
+        pageUrl: siteUrl('/rechner/batteriekapazitaet/'),
+        datasetPath: '/data/battery-solar-constants.json',
+        datasetUrl: siteUrl('/data/battery-solar-constants.json'),
+        inputs: [
+          {
+            name: 'dailyEnergyWh',
+            type: 'number',
+            unit: 'Wh/Tag',
+            required: true,
+            bounds: BATTERY_BOUNDS.energyWh,
+            description: 'Täglicher Energiebedarf in Wattstunden.',
+          },
+          {
+            name: 'autonomyDays',
+            type: 'number',
+            unit: 'Tage',
+            required: true,
+            bounds: BATTERY_BOUNDS.autonomyDays,
+            description: 'Gewünschte Autarkietage ohne Nachladung.',
+          },
+          {
+            name: 'systemVoltageV',
+            type: 'number',
+            unit: 'V',
+            required: true,
+            enum: [...SYSTEM_VOLTAGES],
+            description: 'Systemspannung des Bordnetzes in Volt.',
+          },
+          {
+            name: 'chemistry',
+            type: 'string',
+            unit: 'enum',
+            required: true,
+            enum: [...BATTERY_CHEMISTRIES],
+            description: 'Batteriechemie (bestimmt DoD und Peukert-Exponent).',
+          },
+          {
+            name: 'reservePercent',
+            type: 'number',
+            unit: '%',
+            required: false,
+            default: 0,
+            bounds: BATTERY_BOUNDS.reservePercent,
+            description: 'Optionaler Reservezuschlag für Alterung/Kälte.',
+          },
+          {
+            name: 'chargeWindowHours',
+            type: 'number',
+            unit: 'h',
+            required: false,
+            default: DEFAULT_CHARGE_WINDOW_HOURS,
+            bounds: { min: 0.5, max: 24 },
+            description: 'Ladefenster pro Tag in Stunden.',
+          },
+        ],
+        outputs: [
+          { name: 'requiredUsableWh', unit: 'Wh' },
+          { name: 'requiredNominalAh', unit: 'Ah' },
+          { name: 'recommendedNominalAh', unit: 'Ah' },
+          { name: 'peukertFactor', unit: '1' },
+          { name: 'usableAhOfRecommendation', unit: 'Ah' },
+          { name: 'chargeCurrentA', unit: 'A' },
+        ],
+        formulas: {
+          requiredNominalAh:
+            'C_erf = (dailyEnergyWh * autonomyDays) / (systemVoltageV * VDE_BATTERY_DOD[chemistry])',
+          withReserve: 'C_res = C_erf * (1 + reservePercent / 100), gerundet auf 5-Ah-Stufen',
+          peukertFactor: 'f_P = min(1, ((C_20 / 20) / I_ref)^(k - 1))',
+          chargeCurrentA: `I_lade = (dailyEnergyWh / (systemVoltageV * chargeWindowHours)) * ${VDE_CHARGE_DERATING_FACTOR}`,
+        },
+        modelLimits: [
+          'Keine Alterungs-, Temperatur- oder Zyklenmodellierung (über reservePercent abzubilden).',
+          'Peukert-Exponenten sind chemiespezifische Faustwerte; Datenblattwerte haben Vorrang.',
+          'BMS-Abschaltschwellen sind nicht modelliert.',
+        ],
+        disclaimer: PLANNING_AID_DISCLAIMER,
+      },
+      {
+        id: 'solar-sizing',
+        name: 'Solaranlagen-Rechner',
+        pagePath: '/rechner/solaranlage/',
+        pageUrl: siteUrl('/rechner/solaranlage/'),
+        datasetPath: '/data/battery-solar-constants.json',
+        datasetUrl: siteUrl('/data/battery-solar-constants.json'),
+        inputs: [
+          {
+            name: 'dailyEnergyWh',
+            type: 'number',
+            unit: 'Wh/Tag',
+            required: true,
+            bounds: SOLAR_BOUNDS.energyWh,
+            description: 'Täglicher Energiebedarf in Wattstunden.',
+          },
+          {
+            name: 'yieldKwhPerKwpDay',
+            type: 'number',
+            unit: 'kWh/(kWp·Tag)',
+            required: false,
+            default: DEFAULT_YIELD_KWH_PER_KWP_DAY,
+            bounds: SOLAR_BOUNDS.yieldKwhPerKwpDay,
+            description: 'Spezifischer Tagesertrag pro kWp.',
+          },
+          {
+            name: 'systemVoltageV',
+            type: 'number',
+            unit: 'V',
+            required: true,
+            enum: [...SYSTEM_VOLTAGES],
+            description: 'DC-Systemspannung in Volt.',
+          },
+          {
+            name: 'panelWatts',
+            type: 'number',
+            unit: 'Wp',
+            required: false,
+            default: 100,
+            bounds: SOLAR_BOUNDS.panelWatts,
+            description: 'Nennleistung eines einzelnen Solarmoduls.',
+          },
+          {
+            name: 'winterDesign',
+            type: 'boolean',
+            unit: 'boolean',
+            required: false,
+            default: false,
+            description: `Winterauslegung mit Faktor ${VDE_SOLAR_WINTER_REDUCTION} (35 % des Sommerertrags).`,
+          },
+          {
+            name: 'deratePercent',
+            type: 'number',
+            unit: '%',
+            required: false,
+            default: 0,
+            bounds: SOLAR_BOUNDS.deratePercent,
+            description: 'Verschattungs- oder Ausrichtungsabschlag.',
+          },
+        ],
+        outputs: [
+          { name: 'effectiveYieldKwhPerKwpDay', unit: 'kWh/(kWp·Tag)' },
+          { name: 'requiredPeakWatts', unit: 'Wp' },
+          { name: 'recommendedPeakWatts', unit: 'Wp' },
+          { name: 'panelCount', unit: 'Stück' },
+          { name: 'expectedChargeCurrentA', unit: 'A' },
+          { name: 'coverageFactor', unit: '1' },
+        ],
+        formulas: {
+          effectiveYield: `E_eff = yieldKwhPerKwpDay * (winterDesign ? ${VDE_SOLAR_WINTER_REDUCTION} : 1) * (1 - deratePercent / 100)`,
+          requiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000)) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
+          effectiveMppVoltageV: `U_mpp = ${VDE_SOLAR_VMP_VOLTAGE} * (systemVoltageV / 12)`,
+          expectedChargeCurrentA: 'I_mpp = recommendedPeakWatts / U_mpp',
+        },
+        modelLimits: [
+          'Standort-, Neigungs- und Verschattungseinflüsse müssen über yieldKwhPerKwpDay und deratePercent abgebildet werden.',
+          `MPP-Bezugsspannung ist auf ${VDE_SOLAR_VMP_VOLTAGE} V je 12-V-Systemstufe skaliert.`,
+        ],
+        disclaimer: PLANNING_AID_DISCLAIMER,
+      },
+      {
+        id: 'inverter-sizing',
+        name: 'Wechselrichter-Rechner',
+        pagePath: '/rechner/wechselrichter/',
+        pageUrl: siteUrl('/rechner/wechselrichter/'),
+        datasetPath: '/data/battery-solar-constants.json',
+        datasetUrl: siteUrl('/data/battery-solar-constants.json'),
+        inputs: [
+          {
+            name: 'loads[].watts',
+            type: 'number',
+            unit: 'W',
+            required: true,
+            bounds: INVERTER_BOUNDS.watts,
+            description: 'Nennleistung eines gleichzeitig laufenden 230-V-Verbrauchers.',
+          },
+          {
+            name: 'loads[].loadCategory',
+            type: 'string',
+            unit: 'enum',
+            required: false,
+            enum: [...INVERTER_LOAD_CATEGORIES],
+            description: 'Lastkategorie zur Bestimmung des Anlaufstrom-Multiplikators.',
+          },
+          {
+            name: 'loads[].surgeMultiplier',
+            type: 'number',
+            unit: '1',
+            required: false,
+            bounds: { min: INVERTER_SURGE_MULTIPLIER_MIN, max: INVERTER_SURGE_MULTIPLIER_MAX },
+            description: 'Optionale Überschreibung des Anlaufstrom-Multiplikators.',
+          },
+          {
+            name: 'systemVoltageV',
+            type: 'number',
+            unit: 'V',
+            required: true,
+            enum: [...SYSTEM_VOLTAGES],
+            description: 'DC-Systemspannung in Volt.',
+          },
+          {
+            name: 'efficiency',
+            type: 'number',
+            unit: '1',
+            required: false,
+            default: VDE_INVERTER_EFFICIENCY,
+            bounds: { min: 0.01, max: 1 },
+            description: 'Wirkungsgrad des Wechselrichters.',
+          },
+        ],
+        outputs: [
+          { name: 'continuousWatts', unit: 'W' },
+          { name: 'peakSurgeWatts', unit: 'W' },
+          { name: 'dcInputAmps', unit: 'A' },
+          { name: 'peakDcInputAmps', unit: 'A' },
+          { name: 'floorVoltageV', unit: 'V' },
+        ],
+        formulas: {
+          peakSurgeWatts: 'P_peak = sum(P_i) + max_i(P_i * (k_i - 1))',
+          floorVoltageV: `U_min = systemVoltageV * ${VDE_DISCHARGE_VOLTAGE_FACTOR}`,
+          dcInputAmps: 'I_dc = continuousWatts / (U_min * efficiency)',
+        },
+        modelLimits: [
+          `Standard-Wirkungsgrad η = ${VDE_INVERTER_EFFICIENCY} (konservativ).`,
+          'Kabelquerschnitte und Sicherungen richten sich nach dem Dauerstrom, nicht nach dem kurzzeitigen Anlaufstrom.',
+          '230-V-Ausgangskreise (FI/LS, Schutzleiter) erfordern eine Prüfung durch eine Elektrofachkraft.',
+        ],
+        disclaimer: PLANNING_AID_DISCLAIMER,
+      },
+      {
+        id: 'heat-load',
+        name: 'Heizlast-Rechner Camper',
+        pagePath: '/tools/heizung/',
+        pageUrl: siteUrl('/tools/heizung/'),
+        datasetPath: '/data/heater-catalog.json',
+        datasetUrl: siteUrl('/data/heater-catalog.json'),
+        inputs: [
+          {
+            name: 'vehicle.length',
+            type: 'number',
+            unit: 'm',
+            required: true,
+            description: 'Innenlänge des Laderaums in Metern.',
+          },
+          {
+            name: 'vehicle.width',
+            type: 'number',
+            unit: 'm',
+            required: true,
+            description: 'Innenbreite des Laderaums in Metern.',
+          },
+          {
+            name: 'vehicle.height',
+            type: 'number',
+            unit: 'm',
+            required: true,
+            description: 'Innenhöhe des Laderaums in Metern.',
+          },
+          {
+            name: 'insulationThicknessMm',
+            type: 'number',
+            unit: 'mm',
+            required: true,
+            bounds: { min: 0, max: 100 },
+            description: 'Armaflex-Dämmstärke in Millimetern (0 = ungedämmt).',
+          },
+          {
+            name: 'tempInsideC',
+            type: 'number',
+            unit: '°C',
+            required: true,
+            bounds: HEIZUNG_BOUNDS.tempInsideC,
+            description: 'Gewünschte Innentemperatur in °C.',
+          },
+          {
+            name: 'tempOutsideC',
+            type: 'number',
+            unit: '°C',
+            required: true,
+            bounds: HEIZUNG_BOUNDS.tempOutsideC,
+            description: 'Auslegungs-Außentemperatur in °C.',
+          },
+          {
+            name: 'windowAreaM2',
+            type: 'number',
+            unit: 'm²',
+            required: true,
+            bounds: HEIZUNG_BOUNDS.windowAreaM2,
+            description: 'Summe der Glasflächen in m².',
+          },
+          {
+            name: 'insulationCoveragePercent',
+            type: 'number',
+            unit: '%',
+            required: true,
+            bounds: HEIZUNG_BOUNDS.insulationCoveragePercent,
+            description: 'Anteil der gedämmten Innenfläche in Prozent.',
+          },
+          {
+            name: 'quickHeat',
+            type: 'boolean',
+            unit: 'boolean',
+            required: false,
+            default: false,
+            description: `Aufheizzuschlag (Faktor ${HEIZLAST_CONSTANTS.AUFHEIZZUSCHLAG}).`,
+          },
+        ],
+        outputs: [
+          { name: 'area', unit: 'm²' },
+          { name: 'volume', unit: 'm³' },
+          { name: 'U_mix', unit: 'W/(m²·K)' },
+          { name: 'Q_trans', unit: 'W' },
+          { name: 'Q_luft', unit: 'W' },
+          { name: 'Q_total', unit: 'W' },
+          { name: 'referenceLoadAtMinus10C', unit: 'W' },
+        ],
+        formulas: {
+          area: 'A = 2 * (l * h + w * h + l * w)',
+          volume: 'V = l * w * h',
+          uInsulated: `U_iso = 1 / (${HEIZLAST_CONSTANTS.R_OBERFLAECHEN} + (d_mm / 1000) / ${HEIZLAST_CONSTANTS.K_ARMAFLEX})`,
+          transmissionLoss: `Q_trans = (${HEIZLAST_CONSTANTS.U_FENSTER} * A_fenster + U_iso * A_iso + ${HEIZLAST_CONSTANTS.U_BLANK} * A_blank) * ΔT`,
+          ventilationLoss: `Q_luft = ${HEIZLAST_CONSTANTS.LUFTWAERME_KAPAZIT} * V * (${HEIZLAST_CONSTANTS.LUFTWECHSEL_BASIS} + min(${HEIZLAST_CONSTANTS.LUFTWECHSEL_ZUSATZ_MAX}, A_fenster * ${HEIZLAST_CONSTANTS.LUFTWECHSEL_PRO_FENSTER})) * ΔT`,
+          totalHeatLoad: `Q_total = (Q_trans + Q_luft) * (quickHeat ? ${HEIZLAST_CONSTANTS.AUFHEIZZUSCHLAG} : 1)`,
+        },
+        modelLimits: [
+          'U-Werte und λ sind Faustwerte für Armaflex-Ausbauten ohne separaten Wärmebrückenzuschlag.',
+          'Bei ΔT <= 0 liefert das Modell kein Ergebnis (no-heating-demand), statt einen Mindestwert zu erfinden.',
+          `Zusätzlich wird immer die Referenzlast bei ${REFERENZ_AUSSENTEMPERATUR_C} °C berechnet.`,
+        ],
+        disclaimer: PLANNING_AID_DISCLAIMER,
+      },
+    ],
+  };
+}
+
+export function buildCableSizingTablesDataset(buildId: string) {
+  const maxModeledDesignCurrentA = roundTo(MAX_MODELED_AMPACITY_A * DERATE_FACTOR, 2);
+
+  const allowedVoltageDropV: Record<string, number> = {};
+  const referenceTables: Record<
+    string,
+    {
+      systemVoltageV: number;
+      allowedVoltageDropV: number;
+      currentsA: readonly number[];
+      lengthsM: readonly number[];
+      entries: Array<{
+        currentA: number;
+        lengthM: number;
+        crossSectionMm2: number;
+        requiredCrossSectionMm2: number;
+        voltageDropV: number;
+        voltageDropPercent: number;
+        fuseA: number | null;
+        maxFuseA: number | null;
+        criterion: string;
+        exceedsStandardRange: boolean;
+        beyondModeledRange: boolean;
+      }>;
+    }
+  > = {};
+
+  for (const voltage of SYSTEM_VOLTAGES) {
+    const allowedDrop = roundTo(allowedVoltageDropFor(voltage), 4);
+    allowedVoltageDropV[String(voltage)] = allowedDrop;
+
+    const entries = [];
+    for (const currentA of REFERENCE_TABLE_CURRENTS_A) {
+      for (const lengthM of REFERENCE_TABLE_LENGTHS_M) {
+        const result = sizeCable(currentA, lengthM, voltage);
+        entries.push({
+          currentA,
+          lengthM,
+          crossSectionMm2: result.crossSectionMm2,
+          requiredCrossSectionMm2: roundTo(result.requiredCrossSectionMm2, 4),
+          voltageDropV: roundTo(result.voltageDropV, 4),
+          voltageDropPercent: roundTo(result.voltageDropPercent, 4),
+          fuseA: result.fuseA,
+          maxFuseA: result.maxFuseA,
+          criterion: result.criterion,
+          exceedsStandardRange: result.exceedsStandardRange,
+          beyondModeledRange: result.beyondModeledRange,
+        });
+      }
+    }
+
+    referenceTables[`${voltage}V`] = {
+      systemVoltageV: voltage,
+      allowedVoltageDropV: allowedDrop,
+      currentsA: [...REFERENCE_TABLE_CURRENTS_A],
+      lengthsM: [...REFERENCE_TABLE_LENGTHS_M],
+      entries,
+    };
+  }
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'cable-sizing-tables',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      `Belastbarkeitswerte nach DIN VDE 0298-4 (Verlegeart B2, Kupfer, PVC, 30 °C, 2 belastete Adern) für ${MIN_STANDARD_CROSS_SECTION_MM2}–${MAX_STANDARD_CROSS_SECTION_MM2} mm².`,
+      `Einheitliches pauschales Derating: ${DERATE_FACTOR} (max. ${maxModeledDesignCurrentA} A bei ${MAX_STANDARD_CROSS_SECTION_MM2} mm²).`,
+      `Häufungsfaktoren VDE_GROUP_FACTORS sind für n = 1…${VDE_GROUP_FACTORS_MAX_N} definiert; n > ${VDE_GROUP_FACTORS_MAX_N} ist außerhalb des Modells.`,
+      `Ungeschützte Leitungslänge ab Batteriepol (Planungsvorgabe): ${FUSE_MAX_UNPROTECTED_LENGTH_M} m (${FUSE_MAX_UNPROTECTED_SOURCE}).`,
+      'Fahrzeugleitungen (FLRY / ISO 6722) sind nicht separat modelliert; die Werte sind bewusst konservativ.',
+    ],
+    constants: {
+      VDE_SIZES: [...VDE_SIZES],
+      VDE_AMPACITY: { ...VDE_AMPACITY },
+      DERATE_FACTOR,
+      FUSE_MAP: { ...FUSE_MAP },
+      STANDARD_FUSE_SIZES: [...STANDARD_FUSE_SIZES],
+      VDE_GROUP_FACTORS: { ...VDE_GROUP_FACTORS },
+      VDE_GROUP_FACTORS_MAX_N,
+      COPPER_CONDUCTIVITY_MS_PER_MM2,
+      COPPER_RESISTIVITY_OHM_MM2_PER_M,
+      SYSTEM_VOLTAGES: [...SYSTEM_VOLTAGES],
+      VOLTAGE_DROP_PCT_TARGET,
+      VOLTAGE_DROP_PCT_PLAN_LIMIT,
+      VOLTAGE_DROP_PCT_CRITICAL,
+      FUSE_MAX_UNPROTECTED_LENGTH_M,
+      MIN_STANDARD_CROSS_SECTION_MM2,
+      MAX_STANDARD_CROSS_SECTION_MM2,
+      MAX_MODELED_AMPACITY_A,
+      MAX_MODELED_DESIGN_CURRENT_A: maxModeledDesignCurrentA,
+      allowedVoltageDropV,
+    },
+    formulas: {
+      voltageDropV: `ΔU = (2 * L * I) / (${COPPER_CONDUCTIVITY_MS_PER_MM2} * A)`,
+      voltageDropPercent: 'ΔU_% = (ΔU / U_sys) * 100',
+      requiredCrossSectionVoltageDropMm2: `A_drop = (2 * L * I) / (${COPPER_CONDUCTIVITY_MS_PER_MM2} * ΔU_zul)`,
+      designAmpacityA: `I_z,design = VDE_AMPACITY[A] * ${DERATE_FACTOR}`,
+      fuseCoordination: 'I_B <= I_n <= I_z,design mit I_n aus STANDARD_FUSE_SIZES und I_n <= FUSE_MAP[A]',
+    },
+    referenceTables,
+  };
+}
+
+export function buildBatterySolarConstantsDataset(buildId: string) {
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'battery-solar-constants',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Keine Alterungs-, Temperatur- oder Zyklenmodellierung für Batterien (über optionalen Reservezuschlag 0–50 % abzubilden).',
+      'Peukert-Exponenten sind chemiespezifische Faustwerte; Hersteller-Datenblätter haben Vorrang.',
+      'Der Peukert-Faktor ist nach oben auf 1,0 gedeckelt (kleine Lasten erhöhen die Nennkapazität im Modell nicht).',
+      `Solarertrag hängt von Standort, Neigung und Verschattung ab (Standardwert ${DEFAULT_YIELD_KWH_PER_KWP_DAY} kWh/(kWp·Tag) ist ein Eingabestandard, keine Messung).`,
+    ],
+    constants: {
+      VDE_BATTERY_DOD: { ...VDE_BATTERY_DOD },
+      PEUKERT_EXPONENT: { ...PEUKERT_EXPONENT },
+      VDE_CHARGE_DERATING_FACTOR,
+      VDE_SOLAR_WINTER_REDUCTION,
+      VDE_SOLAR_VMP_VOLTAGE: Number(VDE_SOLAR_VMP_VOLTAGE),
+      DEFAULT_YIELD_KWH_PER_KWP_DAY,
+      DEFAULT_CHARGE_WINDOW_HOURS,
+      BATTERY_CHEMISTRIES: [...BATTERY_CHEMISTRIES],
+      KWP_REFERENCE_WATTS,
+      VDE_INVERTER_EFFICIENCY: Number(VDE_INVERTER_EFFICIENCY),
+      VDE_DISCHARGE_VOLTAGE_FACTOR: Number(VDE_DISCHARGE_VOLTAGE_FACTOR),
+      LOAD_CATEGORY_SURGE_MULTIPLIERS: { ...LOAD_CATEGORY_SURGE_MULTIPLIERS },
+      LOAD_CATEGORY_LABELS: { ...LOAD_CATEGORY_LABELS },
+    },
+    formulas: {
+      batteryRequiredNominalAh:
+        'C_erf = (dailyEnergyWh * autonomyDays) / (systemVoltageV * VDE_BATTERY_DOD[chemistry])',
+      batteryPeukertFactor: 'f_P = min(1, ((C_20 / 20) / I_ref)^(PEUKERT_EXPONENT[chemistry] - 1))',
+      batteryChargeCurrentA: `I_lade = (dailyEnergyWh / (systemVoltageV * chargeWindowHours)) * ${VDE_CHARGE_DERATING_FACTOR}`,
+      solarEffectiveYieldKwhPerKwpDay: `E_eff = yieldKwhPerKwpDay * (winterDesign ? ${VDE_SOLAR_WINTER_REDUCTION} : 1) * (1 - deratePercent / 100)`,
+      solarRequiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000)) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
+      solarEffectiveMppVoltageV: `U_mpp = ${VDE_SOLAR_VMP_VOLTAGE} * (systemVoltageV / 12)`,
+      inverterDcInputAmps: `I_dc = continuousWatts / (systemVoltageV * ${VDE_DISCHARGE_VOLTAGE_FACTOR} * ${VDE_INVERTER_EFFICIENCY})`,
+    },
+  };
+}
+
+export function buildHeaterCatalogDataset(buildId: string) {
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'heater-catalog',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'U-Werte und Wärmeleitfähigkeit (Armaflex) sind Faustwerte für Camper-Ausbauten ohne separaten Wärmebrückenzuschlag.',
+      'Der Luftwechsel hängt im Modell an Grundlüftung und Fensterfläche; reale Undichtigkeiten werden nicht einzeln gemessen.',
+      `quickHeat addiert pauschal +${Math.round((HEIZLAST_CONSTANTS.AUFHEIZZUSCHLAG - 1) * 100)} % Aufheizzuschlag (Faktor ${HEIZLAST_CONSTANTS.AUFHEIZZUSCHLAG}).`,
+      'Bei ΔT <= 0 wird kein Heizbedarf ausgewiesen (no-heating-demand).',
+    ],
+    REFERENZ_AUSSENTEMPERATUR_C,
+    thermodynamicConstants: { ...HEIZLAST_CONSTANTS },
+    inputBounds: {
+      tempInsideC: { ...HEIZUNG_BOUNDS.tempInsideC },
+      tempOutsideC: { ...HEIZUNG_BOUNDS.tempOutsideC },
+      windowAreaM2: { ...HEIZUNG_BOUNDS.windowAreaM2 },
+      insulationCoveragePercent: { ...HEIZUNG_BOUNDS.insulationCoveragePercent },
+    },
+    formulas: {
+      envelopeAreaM2: 'A = 2 * (l * h + w * h + l * w)',
+      interiorVolumeM3: 'V = l * w * h',
+      insulatedAreaM2: 'A_iso = (A - A_fenster) * (coveragePercent / 100)',
+      blankAreaM2: 'A_blank = (A - A_fenster) * (1 - coveragePercent / 100)',
+      uInsulatedWPerM2K: `U_iso = 1 / (${HEIZLAST_CONSTANTS.R_OBERFLAECHEN} + (d_mm / 1000) / ${HEIZLAST_CONSTANTS.K_ARMAFLEX})`,
+      transmissionLossW: `Q_trans = (${HEIZLAST_CONSTANTS.U_FENSTER} * A_fenster + U_iso * A_iso + ${HEIZLAST_CONSTANTS.U_BLANK} * A_blank) * (T_innen - T_aussen)`,
+      airChangeRatePerH: `n = ${HEIZLAST_CONSTANTS.LUFTWECHSEL_BASIS} + min(${HEIZLAST_CONSTANTS.LUFTWECHSEL_ZUSATZ_MAX}, A_fenster * ${HEIZLAST_CONSTANTS.LUFTWECHSEL_PRO_FENSTER})`,
+      ventilationLossW: `Q_luft = ${HEIZLAST_CONSTANTS.LUFTWAERME_KAPAZIT} * V * n * (T_innen - T_aussen)`,
+      totalHeatLoadW: `Q_total = (Q_trans + Q_luft) * (quickHeat ? ${HEIZLAST_CONSTANTS.AUFHEIZZUSCHLAG} : 1)`,
+    },
+    defaultHeaterId: DEFAULT_HEATER.id,
+    heaters: HEATER_CATALOG.map((heater) => ({ ...heater })),
+    defaultVehicleTemplateId: DEFAULT_VEHICLE_TEMPLATE.id,
+    vehicleTemplates: vehicleTemplates.map((template) => ({ ...template })),
+  };
+}
+
+function summarizeNodeData(data: Record<string, unknown> | undefined) {
+  const summary: Record<string, string | number | boolean> = {};
+  if (!data) return summary;
+
+  const keys = [
+    'label',
+    'designator',
+    'role',
+    'capacity',
+    'chemistry',
+    'voltage',
+    'watts',
+    'amps',
+    'rating',
+    'fuseType',
+    'hoursPerDay',
+    'vmp',
+    'voc',
+    'isc',
+    'maxCurrent',
+    'efficiency',
+    'loadCategory',
+  ] as const;
+
+  for (const key of keys) {
+    const value = data[key];
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      summary[key] = value;
+    }
+  }
+  return summary;
+}
+
+export function buildTemplatesDataset(buildId: string) {
+  const templates = PLANNER_TEMPLATES.map((meta) => {
+    const graph = TEMPLATES_DICT[meta.id];
+    if (!graph) {
+      throw new Error(`Vorlage "${meta.id}" aus PLANNER_TEMPLATES fehlt in TEMPLATES_DICT.`);
+    }
+
+    const nodes = graph.nodes.map((node) => {
+      const data = node.data as Record<string, unknown> | undefined;
+      return {
+        id: node.id,
+        type: node.type ?? 'unknown',
+        ...summarizeNodeData(data),
+      };
+    });
+
+    const edges = graph.edges.map((edge) => {
+      const edgeSummary: {
+        id: string;
+        source: string;
+        sourceHandle?: string;
+        target: string;
+        targetHandle?: string;
+        lengthM?: number;
+        crossSectionMm2?: number;
+        fuseSizeA?: number;
+      } = {
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+      };
+      if (typeof edge.sourceHandle === 'string' && edge.sourceHandle.length > 0) {
+        edgeSummary.sourceHandle = edge.sourceHandle;
+      }
+      if (typeof edge.targetHandle === 'string' && edge.targetHandle.length > 0) {
+        edgeSummary.targetHandle = edge.targetHandle;
+      }
+      if (typeof edge.data?.length === 'number') {
+        edgeSummary.lengthM = edge.data.length;
+      }
+      if (typeof edge.data?.crossSection === 'number') {
+        edgeSummary.crossSectionMm2 = edge.data.crossSection;
+      }
+      if (typeof edge.data?.fuseSize === 'number') {
+        edgeSummary.fuseSizeA = edge.data.fuseSize;
+      }
+      return edgeSummary;
+    });
+
+    return {
+      id: meta.id,
+      label: meta.label,
+      description: meta.description,
+      aliases: [...meta.aliases],
+      href: meta.href,
+      url: siteUrl(meta.href),
+      canonicalUrl: `${SITE_ORIGIN}${meta.href}`,
+      nodeCount: nodes.length,
+      edgeCount: edges.length,
+      nodes,
+      edges,
+    };
+  });
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'templates',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Vorlagen enthalten plausible Startwerte (Nutzungsdauer, Arbeitspunkte, Sicherungen) als Ausgangspunkt, keine Gerätedatenblätter.',
+      'Jeder reale Ausbau muss auf konkrete Bauteildatenblätter, Leitungslängen und Umgebungseinflüsse angepasst werden.',
+      '230-V-Bestandteile (z. B. Landstrom, FI/LS, Wechselrichter) ersetzen keine Prüfung durch eine Elektrofachkraft.',
+    ],
+    starterTemplateId: STARTER_TEMPLATE_ID,
+    templates,
+  };
+}
+
+export function buildAllDatasets(buildId: string): Record<DataFileName, unknown> {
+  return {
+    'capabilities.json': buildCapabilitiesDataset(buildId),
+    'cable-sizing-tables.json': buildCableSizingTablesDataset(buildId),
+    'battery-solar-constants.json': buildBatterySolarConstantsDataset(buildId),
+    'heater-catalog.json': buildHeaterCatalogDataset(buildId),
+    'templates.json': buildTemplatesDataset(buildId),
+  };
+}
+
+/**
+ * Normalisiert beliebige JSON-Werte (stabile Schlüsselreihenfolge) für
+ * deterministische Drift-Vergleiche.
+ */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Prüft alle exportierten JSON-Datensätze unter `<outDir>/data/` sowie die
+ * Verlinkung in `<outDir>/llms.txt` gegen die Live-Werte aus `lib/`.
+ */
+export function validateExportedDatasets(outDir: string, options?: { llmsTxtContent?: string }): Finding[] {
+  const findings: Finding[] = [];
+  const dataDir = join(outDir, 'data');
+
+  const parsedFiles = new Map<DataFileName, Record<string, unknown>>();
+  let detectedBuildId: string | null = null;
+
+  for (const fileName of DATA_FILE_NAMES) {
+    const filePath = join(dataDir, fileName);
+    if (!existsSync(filePath)) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-datei-fehlt',
+        message: `Referenzdatensatz /data/${fileName} fehlt im Export.`,
+      });
+      continue;
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+    } catch (error) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-json-ungueltig',
+        message: `Referenzdatensatz /data/${fileName} ist kein gültiges JSON: ${error instanceof Error ? error.message : String(error)}`,
+      });
+      continue;
+    }
+
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-schema-ungueltig',
+        message: `Referenzdatensatz /data/${fileName} muss ein JSON-Objekt sein.`,
+      });
+      continue;
+    }
+
+    const record = parsed as Record<string, unknown>;
+    if (record.schemaVersion !== DATA_SCHEMA_VERSION) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-schema-version',
+        message: `Erwartete schemaVersion "${DATA_SCHEMA_VERSION}", fand ${JSON.stringify(record.schemaVersion)}.`,
+      });
+    }
+
+    if (typeof record.buildId !== 'string' || record.buildId.trim().length === 0) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-build-id',
+        message: `buildId fehlt oder ist leer in /data/${fileName}.`,
+      });
+    } else if (detectedBuildId === null) {
+      detectedBuildId = record.buildId;
+    } else if (record.buildId !== detectedBuildId) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-build-id-drift',
+        message: `buildId "${record.buildId}" weicht von "${detectedBuildId}" ab.`,
+      });
+    }
+
+    if (record.disclaimer !== PLANNING_AID_DISCLAIMER) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-disclaimer',
+        message: `Sicherheitshinweis (disclaimer) fehlt oder weicht von llms.txt ab.`,
+      });
+    }
+
+    if (!Array.isArray(record.modelLimits) || record.modelLimits.length === 0) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-model-limits',
+        message: `modelLimits muss ein nicht-leeres Array sein.`,
+      });
+    }
+
+    parsedFiles.set(fileName, record);
+  }
+
+  if (detectedBuildId !== null) {
+    const expectedDatasets = buildAllDatasets(detectedBuildId);
+    for (const [fileName, parsed] of parsedFiles) {
+      const expected = JSON.parse(JSON.stringify(expectedDatasets[fileName])) as unknown;
+      if (canonicalJson(parsed) !== canonicalJson(expected)) {
+        findings.push({
+          severity: 'fehler',
+          file: join(dataDir, fileName),
+          rule: 'data-drift',
+          message: `Referenzdatensatz /data/${fileName} weicht von den aktuellen Exporten in lib/ ab. Bitte neu generieren (npm run data:generate).`,
+        });
+      }
+    }
+  }
+
+  const llmsFile = join(outDir, 'llms.txt');
+  const llmsContent =
+    options?.llmsTxtContent ?? (existsSync(llmsFile) ? readFileSync(llmsFile, 'utf8') : null);
+  if (llmsContent === null) {
+    findings.push({
+      severity: 'fehler',
+      file: llmsFile,
+      rule: 'llms-txt-fehlt',
+      message: 'llms.txt fehlt im Export.',
+    });
+  } else {
+    for (const fileName of DATA_FILE_NAMES) {
+      const expectedUrl = siteUrl(`/data/${fileName}`);
+      if (!llmsContent.includes(expectedUrl)) {
+        findings.push({
+          severity: 'fehler',
+          file: llmsFile,
+          rule: 'llms-data-link-fehlt',
+          message: `llms.txt verlinkt nicht auf ${expectedUrl}.`,
+        });
+      }
+    }
+  }
+
+  return findings;
+}

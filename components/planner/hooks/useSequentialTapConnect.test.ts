@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useSequentialTapConnect } from './useSequentialTapConnect';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { withSelector } from '../../../test-helpers/reactflowMocks';
+import { connectionRejectionMessage } from '../utils/connectionFeedback';
 
 // Mock the store
 vi.mock('../../../store/usePlannerStore', () => ({
@@ -11,7 +12,7 @@ vi.mock('../../../store/usePlannerStore', () => ({
 
 describe('useSequentialTapConnect', () => {
   let mockOnConnect: ReturnType<typeof vi.fn>;
-  let mockIsValidConnection: ReturnType<typeof vi.fn>;
+  let mockEvaluateConnection: ReturnType<typeof vi.fn>;
   let mockSetFirstTappedHandle: ReturnType<typeof vi.fn>;
 
   type FirstTapped = { nodeId: string; handleId: string; handleType: string };
@@ -22,7 +23,7 @@ describe('useSequentialTapConnect', () => {
     currentFirstTappedHandle = null;
 
     mockOnConnect = vi.fn();
-    mockIsValidConnection = vi.fn().mockReturnValue(true);
+    mockEvaluateConnection = vi.fn().mockReturnValue({ allowed: true });
     mockSetFirstTappedHandle = vi
       .fn()
       .mockImplementation(
@@ -39,7 +40,7 @@ describe('useSequentialTapConnect', () => {
     vi.mocked(usePlannerStore).mockImplementation(
       withSelector({
         onConnect: mockOnConnect,
-        isValidConnection: mockIsValidConnection,
+        evaluateConnection: mockEvaluateConnection,
         setFirstTappedHandle: mockSetFirstTappedHandle,
       }) as typeof usePlannerStore
     );
@@ -154,7 +155,7 @@ describe('useSequentialTapConnect', () => {
 
     handle2.click();
 
-    expect(mockIsValidConnection).toHaveBeenCalledWith({
+    expect(mockEvaluateConnection).toHaveBeenCalledWith({
       source: 'node-1',
       target: 'node-2',
       sourceHandle: 'source-1',
@@ -168,34 +169,65 @@ describe('useSequentialTapConnect', () => {
       targetHandle: 'target-2',
     });
 
-    expect(currentFirstTappedHandle).toBeNull(); // Reset after attempt
+    expect(currentFirstTappedHandle).toBeNull(); // Reset after successful connection
   });
 
-  it('should not call onConnect if connection is invalid, but still reset state', () => {
-    mockIsValidConnection.mockReturnValue(false);
+  it('should show specific German reason and preserve firstTappedHandle when second tap is rejected', () => {
+    mockEvaluateConnection
+      .mockReturnValueOnce({ allowed: false, reason: 'solar-requires-mppt' })
+      .mockReturnValueOnce({ allowed: true });
+    const onFeedback = vi.fn();
 
-    renderHook(() => useSequentialTapConnect());
+    renderHook(() => useSequentialTapConnect(onFeedback));
 
     // First tap
     const handle1 = document.createElement('div');
-    handle1.classList.add('react-flow__handle', 'target');
-    handle1.setAttribute('data-nodeid', 'node-1');
-    handle1.setAttribute('data-handleid', 'target-1');
+    handle1.classList.add('react-flow__handle', 'source');
+    handle1.setAttribute('data-nodeid', 'solar-1');
+    handle1.setAttribute('data-handleid', 'plus');
     document.body.appendChild(handle1);
 
     handle1.click();
 
-    // Second tap
+    // Invalid second tap (e.g. battery directly)
     const handle2 = document.createElement('div');
-    handle2.classList.add('react-flow__handle', 'source');
-    handle2.setAttribute('data-nodeid', 'node-2');
-    handle2.setAttribute('data-handleid', 'source-2');
+    handle2.classList.add('react-flow__handle', 'target');
+    handle2.setAttribute('data-nodeid', 'battery-1');
+    handle2.setAttribute('data-handleid', 'plus');
     document.body.appendChild(handle2);
 
     handle2.click();
 
-    expect(mockIsValidConnection).toHaveBeenCalled();
+    expect(mockEvaluateConnection).toHaveBeenCalledWith({
+      source: 'solar-1',
+      target: 'battery-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    });
     expect(mockOnConnect).not.toHaveBeenCalled();
+    expect(onFeedback).toHaveBeenCalledWith(connectionRejectionMessage('solar-requires-mppt'), 4000);
+    // First tapped handle must stay selected so the user can tap a valid target next.
+    expect(currentFirstTappedHandle).toEqual({
+      nodeId: 'solar-1',
+      handleId: 'plus',
+      handleType: 'source',
+    });
+
+    // Follow-up valid second tap (MPPT) completes the wire without re-selecting the first handle.
+    const handle3 = document.createElement('div');
+    handle3.classList.add('react-flow__handle', 'target');
+    handle3.setAttribute('data-nodeid', 'mppt-1');
+    handle3.setAttribute('data-handleid', 'plus');
+    document.body.appendChild(handle3);
+
+    handle3.click();
+
+    expect(mockOnConnect).toHaveBeenCalledWith({
+      source: 'solar-1',
+      target: 'mppt-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    });
     expect(currentFirstTappedHandle).toBeNull();
   });
 });

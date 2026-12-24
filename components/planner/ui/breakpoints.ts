@@ -12,6 +12,14 @@
  */
 export const PHONE_CHROME_QUERY = '(max-width: 767px), (max-height: 500px)';
 
+/**
+ * Slide-over-Bereich für den Inspector (Tablet 768–1279 px, mit normaler Höhe):
+ * entspricht `md:` (`min-width: 768px`) bis unter `xl:` (`max-width: 1279px`)
+ * ohne Handy-Querformat (`min-height: 501px`). In diesem Bereich deckt ein
+ * offener Inspector den gesamten Arbeitsbereich mit Backdrop ab.
+ */
+export const TABLET_SLIDE_OVER_QUERY = '(min-width: 768px) and (max-width: 1279px) and (min-height: 501px)';
+
 /** Tailwind-`md`-Grenze in Pixeln — Kataloggrenze, Sidebar-Spalte, Inspector. */
 export const MD_BREAKPOINT = 768;
 

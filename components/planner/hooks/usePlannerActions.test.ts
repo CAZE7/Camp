@@ -17,6 +17,14 @@ import type { MinimalStorage } from '../../../lib/storageKeys';
 const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.resolve(false));
 const requestProjectImportChoice = vi.fn((): Promise<'new' | 'replace' | 'cancel'> => Promise.resolve('new'));
 const pickTextFile = vi.fn((): Promise<{ name: string; text: string } | null> => Promise.resolve(null));
+const exportPlanImageMock = vi.fn(
+  (_format?: 'png' | 'svg'): Promise<{ type: 'success' | 'error' | 'info'; message: string }> =>
+    Promise.resolve({ type: 'success', message: 'ok' })
+);
+
+vi.mock('../utils/exportPlanImage', () => ({
+  exportPlanImage: (format?: 'png' | 'svg') => exportPlanImageMock(format),
+}));
 
 vi.mock('../../ui/ConfirmDialog', () => ({
   requestConfirm: (message: string) => requestConfirm(message),
@@ -372,5 +380,42 @@ describe('usePlannerActions — Bearbeiten-Menü und Tastaturkürzel für Dupliz
       findItem('Duplizieren')?.run();
     });
     expect(usePlannerStore.getState().nodes).toHaveLength(3);
+  });
+});
+
+describe('usePlannerActions — Datei-Menü SVG-Export', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePlannerStore.getState().clearPlan();
+  });
+
+  it('enthält action-export-svg direkt nach action-export-image und ruft exportPlanImage("svg") auf', async () => {
+    const onFeedback = vi.fn();
+    exportPlanImageMock.mockResolvedValueOnce({
+      type: 'success',
+      message: 'Vektorgrafik (SVG) exportiert.',
+    });
+
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    const dateiItems = result.current.menus.datei[0]?.items ?? [];
+    expect(dateiItems[1]?.testId).toBe('action-export-image');
+    const svgItem = dateiItems[2];
+    expect(svgItem?.testId).toBe('action-export-svg');
+    expect(svgItem?.label).toBe('Plan als Vektorgrafik exportieren (SVG)');
+
+    act(() => {
+      svgItem?.run();
+    });
+
+    await waitFor(() => expect(exportPlanImageMock).toHaveBeenCalledWith('svg'));
+    await waitFor(() =>
+      expect(onFeedback).toHaveBeenCalledWith({
+        type: 'success',
+        message: 'Vektorgrafik (SVG) exportiert.',
+      })
+    );
   });
 });

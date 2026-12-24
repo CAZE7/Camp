@@ -772,6 +772,54 @@ describe('usePlannerStore', () => {
       });
       expect(valid).toBe(true);
     });
+
+    it('should expose evaluateConnection with structured rejection reasons for active mode, nodes, and edges', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      act(() => {
+        result.current.setNodes([
+          { id: 'sol', type: 'solar', position: { x: 0, y: 0 }, data: {} },
+          { id: 'bat', type: 'battery', position: { x: 100, y: 0 }, data: {} },
+          { id: 'con', type: 'consumer', position: { x: 200, y: 0 }, data: {} },
+        ]);
+        result.current.setEdges([
+          {
+            id: 'e-existing',
+            source: 'bat',
+            target: 'con',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: {},
+          },
+        ]);
+      });
+
+      expect(
+        result.current.evaluateConnection({
+          source: 'sol',
+          target: 'bat',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+        })
+      ).toEqual({ allowed: false, reason: 'solar-requires-mppt' });
+
+      expect(
+        result.current.evaluateConnection({
+          source: 'bat',
+          target: 'con',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+        })
+      ).toEqual({ allowed: false, reason: 'duplicate-edge' });
+
+      expect(
+        result.current.evaluateConnection({
+          source: 'bat',
+          target: 'con',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+        })
+      ).toEqual({ allowed: true });
+    });
   });
 
   describe('onConnect — Selbstschleifen-Guard', () => {

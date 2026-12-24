@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isConnectionAllowed, type ConnectionNode } from './connectionRules';
+import { evaluateConnection, isConnectionAllowed, type ConnectionNode } from './connectionRules';
 
 /**
  * AUDIT ARCH-002: Charakter-Tests der Verbindungsregeln — reine Funktion,
@@ -280,5 +280,142 @@ describe('V1 — Verbindungsregeln sind deny-by-default', () => {
     expect(checkSeries('s1', 'mixVolt', 'plus', 'minus')).toBe(false);
     expect(checkSeries('s1', 'otherBank', 'plus', 'minus')).toBe(false);
     expect(checkSeries('par1', 'par2', 'plus', 'minus')).toBe(false);
+  });
+});
+
+describe('evaluateConnection — strukturierte Ablehnungsgründe', () => {
+  const evalConn = (
+    connection: ReturnType<typeof conn>,
+    opts: Partial<{
+      viewMode: 'electric' | 'water';
+      activeEdges: {
+        source: string;
+        target: string;
+        sourceHandle?: string | null;
+        targetHandle?: string | null;
+      }[];
+    }> = {}
+  ) =>
+    evaluateConnection({
+      connection,
+      getNode: (id) => nodes.get(id),
+      viewMode: opts.viewMode ?? 'electric',
+      activeEdges: opts.activeEdges ?? [],
+    });
+
+  it('liefert { allowed: true } für zulässige Verbindungen', () => {
+    expect(evalConn(conn('bat', 'con', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(evalConn(conn('sol1', 'mppt', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(evalConn(conn('fresh', 'pump'), { viewMode: 'water' })).toEqual({ allowed: true });
+  });
+
+  it('meldet fehlende Endpunkte als missing-endpoint', () => {
+    expect(evalConn(conn('', 'bat', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'missing-endpoint',
+    });
+    expect(evalConn(conn('bat', '', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'missing-endpoint',
+    });
+  });
+
+  it('meldet Selbstschleifen als self-loop', () => {
+    expect(evalConn(conn('bat', 'bat', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'self-loop',
+    });
+  });
+
+  it('meldet nicht vorhandene Knoten als unknown-node', () => {
+    expect(evalConn(conn('bat', 'gibt-es-nicht', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'unknown-node',
+    });
+  });
+
+  it('meldet nicht verbindbare oder modusfremde Knoten als non-connectable-node', () => {
+    expect(evalConn(conn('roofwin', 'bat', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'non-connectable-node',
+    });
+    expect(evalConn(conn('unknown', 'bat', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'non-connectable-node',
+    });
+    expect(evalConn(conn('pump', 'bat', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'non-connectable-node',
+    });
+    expect(evalConn(conn('bat', 'con', 'plus', 'plus'), { viewMode: 'water' })).toEqual({
+      allowed: false,
+      reason: 'non-connectable-node',
+    });
+  });
+
+  it('meldet Grauwasser → Spüle als water-direction', () => {
+    expect(evalConn(conn('gray', 'sink'), { viewMode: 'water' })).toEqual({
+      allowed: false,
+      reason: 'water-direction',
+    });
+  });
+
+  it('meldet AC/DC-Mischung als ac-dc-mismatch', () => {
+    expect(evalConn(conn('shore', 'con', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'ac-dc-mismatch',
+    });
+    expect(evalConn(conn('bat', 'c230', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'ac-dc-mismatch',
+    });
+    expect(evalConn(conn('sol1', 'shore', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'ac-dc-mismatch',
+    });
+  });
+
+  it('meldet vertauschte DC-Polung als polarity-mismatch', () => {
+    expect(evalConn(conn('bat', 'con', 'plus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+    expect(evalConn(conn('bat', 'bat2', 'plus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+  });
+
+  it('meldet direkte Solar-Verbindungen ohne Laderegler als solar-requires-mppt', () => {
+    expect(evalConn(conn('sol1', 'bat', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'solar-requires-mppt',
+    });
+    expect(evalConn(conn('con', 'sol1', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'solar-requires-mppt',
+    });
+  });
+
+  it('meldet inkompatible Batterie-Chemien als incompatible-battery-chemistry', () => {
+    expect(evalConn(conn('lifelife', 'agm', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'incompatible-battery-chemistry',
+    });
+  });
+
+  it('meldet Plus-Schiene ↔ Minus-Schiene als busbar-short-circuit', () => {
+    expect(evalConn(conn('plusRail', 'minusRail', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'busbar-short-circuit',
+    });
+  });
+
+  it('meldet identische bestehende Kanten als duplicate-edge', () => {
+    const existing = [{ source: 'bat', target: 'con', sourceHandle: 'plus', targetHandle: 'plus' }];
+    expect(evalConn(conn('bat', 'con', 'plus', 'plus'), { activeEdges: existing })).toEqual({
+      allowed: false,
+      reason: 'duplicate-edge',
+    });
   });
 });
