@@ -18,17 +18,44 @@ import {
   shouldLoadStarterPlan,
   STARTER_TEMPLATE_ID,
   TEMPLATE_ALLROUNDER,
+  TEMPLATE_AUTARK_24V,
+  TEMPLATE_AUTARK_48V,
   TEMPLATE_KASTENWAGEN,
   templateIdFromSearch,
   TEMPLATES_DICT,
 } from './templates';
 
 describe('PLANNER_TEMPLATES', () => {
-  it('führt die drei Ausbaustufen mit auflösbaren Deep-Links', () => {
-    expect(PLANNER_TEMPLATES.map((template) => template.id)).toEqual(['minimalist', 'kastenwagen', 'autark']);
+  it('führt alle Ausbaustufen (inkl. 24 V und 48 V) mit auflösbaren Deep-Links', () => {
+    expect(PLANNER_TEMPLATES.map((template) => template.id)).toEqual([
+      'minimalist',
+      'kastenwagen',
+      'autark',
+      'autark-24v',
+      'autark-48v',
+    ]);
     for (const template of PLANNER_TEMPLATES) {
       expect(TEMPLATES_DICT[template.id], `Vorlage fehlt: ${template.id}`).toBeDefined();
       expect(templateIdFromSearch(template.href.slice(template.href.indexOf('?')))).toBe(template.id);
+    }
+  });
+
+  it('enthält VDE-konforme 24-V- und 48-V-Vorlagen ohne kritische Verstöße', () => {
+    for (const [id, template, expectedVoltage] of [
+      ['autark-24v', TEMPLATE_AUTARK_24V, 25.6],
+      ['autark-48v', TEMPLATE_AUTARK_48V, 51.2],
+    ] as const) {
+      const battery = template.nodes.find((node) => node.id === 'battery-1');
+      expect(battery?.data?.nominalVoltage, id).toBe(expectedVoltage);
+      expect(template.edges.length, id).toBeGreaterThan(8);
+
+      const report = verifyPlan({
+        nodes: template.nodes,
+        edges: template.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      expect(report.verdict, id).not.toBe('NON_COMPLIANT');
+      expect(report.coverage.failed, id).toBe(0);
     }
   });
 
@@ -51,6 +78,8 @@ describe('resolvePlannerTemplateId', () => {
     expect(resolvePlannerTemplateId('wochenende')).toBe('minimalist');
     expect(resolvePlannerTemplateId('winter-autark')).toBe('autark');
     expect(resolvePlannerTemplateId('allrounder')).toBe('kastenwagen');
+    expect(resolvePlannerTemplateId('24v')).toBe('autark-24v');
+    expect(resolvePlannerTemplateId('48v')).toBe('autark-48v');
   });
 
   it('lehnt unbekannte Werte ausdrücklich ab statt still eine Vorlage zu laden', () => {

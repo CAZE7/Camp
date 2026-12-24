@@ -151,6 +151,14 @@ export interface PlannerState {
   season: 'summer' | 'winter';
   setSeason: (season: 'summer' | 'winter') => void;
 
+  /**
+   * Optionales Fahrzeugprofil aus `lib/vehicleTemplates.ts` (z. B. `'sprinter-l3'`).
+   * Wird im Onboarding gewählt, im Plan mitgespeichert und von Auto-Wire sowie
+   * Dach-/Heizlast-Werkzeugen für realistische Leitungslängen genutzt.
+   */
+  vehicleTemplateId: string | null;
+  setVehicleTemplateId: (vehicleTemplateId: string | null) => void;
+
   waterWarning: string | null;
   setWaterWarning: (warning: string | null) => void;
 
@@ -379,7 +387,7 @@ export interface PlannerState {
    * Gibt `false` zurück, wenn die Liste leer ist oder fixierte Leitungen das
    * Ersetzen blockieren.
    */
-  applyCustomPlan: (nodes: PlannerFlowNode[]) => boolean;
+  applyCustomPlan: (nodes: PlannerFlowNode[], options?: { vehicleTemplateId?: string | null }) => boolean;
   /**
    * Kumulierter Spannungsfall bis zu einem Knoten — in Volt (typsicher).
    * Aufrufer, die weiterhin mit `number` rechnen, funktionieren unverändert,

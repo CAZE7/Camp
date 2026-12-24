@@ -4,6 +4,7 @@ import { sanitizeEdgeDataBySchema } from '../../lib/edgeSchema'; // DOM-004
 import { createJSONStorage, type PersistOptions } from 'zustand/middleware';
 
 import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY, withLegacyTakeover } from '../../lib/storageKeys';
+import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { type Node, type Edge } from '@xyflow/react';
 import { plannerDebouncedStorage } from '../storage';
 import type { PlannerState } from './types';
@@ -15,7 +16,9 @@ import type { PlannerState } from './types';
  * lebt hier und NICHT im Store-Body. Der Speichername ist Teil des Contracts
  * mit bestehenden Planungen und darf nicht ohne Versionsschritt ändern.
  */
-export const PLANNER_STORAGE_VERSION = 1;
+export const PLANNER_STORAGE_VERSION = 2;
+
+const VALID_VEHICLE_TEMPLATE_IDS = new Set(vehicleTemplates.map((template) => template.id));
 
 /**
  * AUDIT PERSIST-001: Form-Prüfung mit echten Typchecks statt reiner
@@ -192,6 +195,11 @@ export function migratePlannerPersisted(persisted: unknown, version: number): Pa
 
   if (p.viewMode === 'electric' || p.viewMode === 'water') safe.viewMode = p.viewMode;
   if (p.season === 'summer' || p.season === 'winter') safe.season = p.season;
+  if (p.vehicleTemplateId === null) {
+    safe.vehicleTemplateId = null;
+  } else if (typeof p.vehicleTemplateId === 'string' && VALID_VEHICLE_TEMPLATE_IDS.has(p.vehicleTemplateId)) {
+    safe.vehicleTemplateId = p.vehicleTemplateId;
+  }
   if (typeof p.isSidebarOpen === 'boolean') safe.isSidebarOpen = p.isSidebarOpen;
   if (typeof p.isInspectorOpen === 'boolean') safe.isInspectorOpen = p.isInspectorOpen;
   if (typeof p.backboneGrouping === 'boolean') safe.backboneGrouping = p.backboneGrouping;
@@ -212,6 +220,8 @@ export function migratePlannerPersisted(persisted: unknown, version: number): Pa
   if (Array.isArray(p.waterEdges)) safe.waterEdges = p.waterEdges.filter(isEdgeShape).map(sanitizeEdgeData);
 
   // Version 0 → 1: keine Feldumbenennungen, nur Validierung.
+  // Version 1 → 2: optionales `vehicleTemplateId` ergänzt; bestehende v1-Pläne
+  // ohne dieses Feld bleiben unverändert gültig (Store-Default `null`).
   void version;
   // S5 (AUDIT): Erst ganz zum Schluss — danach hat kein Fremdfeld mehr die
   // Chance, über einen Merge in den Prototypen zu gelangen.
@@ -232,6 +242,7 @@ export const persistOptions: PersistOptions<PlannerState, Partial<PlannerState>>
   partialize: (state) => ({
     viewMode: state.viewMode,
     season: state.season,
+    vehicleTemplateId: state.vehicleTemplateId,
     nodes: state.nodes.map(stripNodeMeasurement),
     edges: state.edges,
     waterNodes: state.waterNodes.map(stripNodeMeasurement),

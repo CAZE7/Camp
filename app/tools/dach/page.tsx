@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
+import { readSavedVehicleTemplateId } from '@/lib/onboardingPlan';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { useDachNodes } from './hooks/useDachNodes';
 import { DachPanel } from './components/DachPanel';
@@ -61,8 +62,18 @@ function describeOverrun(node: Node<RoofNodeData>, roofWidthCm: number, roofHeig
   return `${label} ragt ${overruns.join(', ')}.`;
 }
 
+function resolveInitialVehicleId(): string {
+  if (typeof window !== 'undefined') {
+    const param = new URLSearchParams(window.location.search).get('vehicle');
+    if (param && vehicleTemplates.some((v) => v.id === param)) return param;
+  }
+  const saved = readSavedVehicleTemplateId();
+  if (saved) return saved;
+  return DEFAULT_VEHICLE_TEMPLATE.id;
+}
+
 function DachPlanerInner() {
-  const [selectedVehicleId, setSelectedVehicleId] = useState(DEFAULT_VEHICLE_TEMPLATE.id);
+  const [selectedVehicleId, setSelectedVehicleId] = useState(resolveInitialVehicleId);
   const [onboardingOpen, setOnboardingOpen] = useState(true);
   const sizingHandoff = useAppStore((state) => state.sizingHandoff);
   const selectedVehicle = useMemo(

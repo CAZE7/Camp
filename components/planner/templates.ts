@@ -3,6 +3,7 @@ import { type CableEdgeData } from '../edges/CableEdge';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
 import { getNodeLayoutSize } from './utils/layout';
 import { performAutoWiring } from '../../lib/autoWire';
+import { buildVehicleOnboardingPlan } from '../../lib/onboardingPlan';
 
 /**
  * Konventioneller Auslösestrom der in den Vorlagen verwendeten 40-A-MIDI-
@@ -660,7 +661,72 @@ export const TEMPLATE_KASTENWAGEN = {
   ] as Edge<CableEdgeData>[],
 };
 
-for (const template of [TEMPLATE_MINIMALIST, TEMPLATE_ALLROUNDER, TEMPLATE_AUTARK, TEMPLATE_KASTENWAGEN]) {
+function buildVoltageStarterTemplate(selection: Parameters<typeof buildVehicleOnboardingPlan>[0]): {
+  nodes: Node[];
+  edges: Edge<CableEdgeData>[];
+} {
+  const built = buildVehicleOnboardingPlan(selection);
+  const rawNodes = nodesWithUniqueDesignators(built.nodes as Node[]);
+  const wired = performAutoWiring(rawNodes, [], {
+    vehicleTemplateId: selection.vehicleTemplateId ?? null,
+  });
+  const nodes = (wired ? wired.nodes : rawNodes) as Node[];
+  const mainSwitchIds = new Set(
+    nodes.filter((n) => n.type === 'switch' || n.type === 'mainSwitch').map((n) => n.id)
+  );
+  const edges = ((wired ? wired.edges : []) as Edge<CableEdgeData>[]).map((edge) => {
+    if (edge.source === 'battery-1' && edge.sourceHandle === 'plus') {
+      return {
+        ...edge,
+        data: {
+          ...edge.data,
+          crossSection: 70,
+          fuseSize: 100,
+          fuseType: 'classT',
+        },
+      };
+    }
+    if (mainSwitchIds.has(edge.source) && edge.target === 'busbar-plus') {
+      const rest = { ...edge.data };
+      delete rest.fuseSize;
+      delete rest.fuseType;
+      return {
+        ...edge,
+        data: {
+          ...rest,
+          crossSection: 70,
+        },
+      };
+    }
+    return edge;
+  });
+  return { nodes, edges };
+}
+
+export const TEMPLATE_AUTARK_24V = buildVoltageStarterTemplate({
+  systemVoltage: 24,
+  vehicleTemplateId: 'ducato-l3h2',
+  sources: { solar: true, booster: true },
+  consumers: { kuehlschrank: true, licht: true, heizung: true },
+  inverter: 1200,
+});
+
+export const TEMPLATE_AUTARK_48V = buildVoltageStarterTemplate({
+  systemVoltage: 48,
+  vehicleTemplateId: 'sprinter-l3',
+  sources: { solar: true, landstrom: true },
+  consumers: { kuehlschrank: true, licht: true, heizung: true, wasser: true },
+  inverter: 2400,
+});
+
+for (const template of [
+  TEMPLATE_MINIMALIST,
+  TEMPLATE_ALLROUNDER,
+  TEMPLATE_AUTARK,
+  TEMPLATE_KASTENWAGEN,
+  TEMPLATE_AUTARK_24V,
+  TEMPLATE_AUTARK_48V,
+]) {
   template.nodes = nodesWithUniqueDesignators(template.nodes);
 }
 
@@ -669,6 +735,8 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   allrounder: TEMPLATE_ALLROUNDER,
   autark: TEMPLATE_AUTARK,
   kastenwagen: TEMPLATE_KASTENWAGEN,
+  'autark-24v': TEMPLATE_AUTARK_24V,
+  'autark-48v': TEMPLATE_AUTARK_48V,
   // Deep-Link-Aliasse (Ratgeber, SEO-Text unter dem Planer, Foren-Links):
   // Dieselben Pläne unter den Namen, unter denen sie verlinkt werden.
   wochenende: TEMPLATE_MINIMALIST,
@@ -677,6 +745,10 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   'autarker-kastenwagen': TEMPLATE_KASTENWAGEN,
   'winter-autark': TEMPLATE_AUTARK,
   'grosses-autark-setup': TEMPLATE_AUTARK,
+  '24v': TEMPLATE_AUTARK_24V,
+  '24v-autark': TEMPLATE_AUTARK_24V,
+  '48v': TEMPLATE_AUTARK_48V,
+  'expedition-48v': TEMPLATE_AUTARK_48V,
 };
 
 /** Eine anwählbare Vorlage: kanonische Kennung plus alle Deep-Link-Namen. */
@@ -723,6 +795,22 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
       'Für lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, Ladebooster, Landstrom, Standheizung und 600 W Wechselrichter für 230-V-Verbraucher.',
     aliases: ['winter-autark', 'grosses-autark-setup'],
     href: '/planer/?template=autark',
+  },
+  {
+    id: 'autark-24v',
+    label: 'Autark 24 V',
+    description:
+      '24-V-System für Kastenwagen: 100 Ah 24 V LiFePO4 (2,56 kWh), 400 W Solar mit MPPT, 15 A Ladebooster und 1200 W Wechselrichter bei halbem Strom.',
+    aliases: ['24v', '24v-autark'],
+    href: '/planer/?template=autark-24v',
+  },
+  {
+    id: 'autark-48v',
+    label: 'Expedition 48 V',
+    description:
+      '48-V-Hochleistungsnetz für Induktion & Autarkie: 100 Ah 48 V LiFePO4 (5,12 kWh), 600 W Solar mit MPPT, Landstrom-Ladegerät und 2400 W Wechselrichter.',
+    aliases: ['48v', 'expedition-48v'],
+    href: '/planer/?template=autark-48v',
   },
 ];
 

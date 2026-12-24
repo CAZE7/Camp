@@ -88,6 +88,7 @@ import { deriveBatteryBanks, primaryHouseBank, type BatteryBank } from './electr
 import { buildAcSystem, resolveAcSourceForLoad } from './electricalGraph/acSystem';
 import { compareIds } from './sortOrder';
 import { safeText } from './safeText';
+import { estimateVehicleCableRuns, findVehicleTemplate } from './onboardingPlan';
 
 export { isStarterBatteryLabel };
 export { AUTO_EDGE_PREFIX, isAutoWiredEdge } from './autoWire/primitives';
@@ -145,10 +146,17 @@ function stableNodeOrder(nodes: readonly Node[]): Node[] {
  */
 export type AutoWireResult = { nodes: Node[]; edges: CableEdge[]; report: AutoWireReport };
 
+export interface AutoWireOptions {
+  /** Optionales Fahrzeugprofil aus dem Onboarding — bestimmt Standard-Leitungslängen. */
+  vehicleTemplateId?: string | null;
+}
+
 export function performAutoWiring(
   initialNodes: Node[],
-  existingEdges: CableEdge[] = []
+  existingEdges: CableEdge[] = [],
+  options?: AutoWireOptions
 ): AutoWireResult | null {
+  const cableRuns = estimateVehicleCableRuns(findVehicleTemplate(options?.vehicleTemplateId));
   const conflicts = createConflictCollector();
   const currentNodes = initialNodes.map((n) => ({ ...n, data: { ...(n.data || {}) } }));
   // Keep prior IDs attached to their generated connection across recalculation.
@@ -578,7 +586,7 @@ export function performAutoWiring(
       fuseBoxNode.id,
       consumer.id,
       'plus',
-      meters(3)
+      meters(cableRuns.consumerBranchM)
     );
     addDcEdge(
       newEdges,
@@ -588,7 +596,7 @@ export function performAutoWiring(
       rails.minus.id,
       consumer.id,
       'minus',
-      meters(3)
+      meters(cableRuns.consumerBranchM)
     );
   }
 
@@ -606,7 +614,7 @@ export function performAutoWiring(
       rails.plus.id,
       inverter.id,
       'plus',
-      meters(1)
+      meters(cableRuns.inverterToBusbarM)
     );
     addDcEdge(
       newEdges,
@@ -616,7 +624,7 @@ export function performAutoWiring(
       rails.minus.id,
       inverter.id,
       'minus',
-      meters(1)
+      meters(cableRuns.inverterToBusbarM)
     );
   }
 
@@ -630,7 +638,7 @@ export function performAutoWiring(
         solar.id,
         mpptNode.id,
         'plus',
-        meters(5),
+        meters(cableRuns.roofToMpptM),
         'Solar'
       );
       addDcEdge(
@@ -641,7 +649,7 @@ export function performAutoWiring(
         solar.id,
         mpptNode.id,
         'minus',
-        meters(5),
+        meters(cableRuns.roofToMpptM),
         'Solar'
       );
     }
@@ -653,7 +661,7 @@ export function performAutoWiring(
       mpptNode.id,
       rails.plus.id,
       'plus',
-      meters(2)
+      meters(cableRuns.chargerToBusbarM)
     );
     addDcEdge(
       newEdges,
@@ -663,7 +671,7 @@ export function performAutoWiring(
       mpptNode.id,
       rails.minus.id,
       'minus',
-      meters(2)
+      meters(cableRuns.chargerToBusbarM)
     );
   }
 
@@ -683,7 +691,7 @@ export function performAutoWiring(
       charger.id,
       rails.plus.id,
       'plus',
-      meters(3)
+      meters(options?.vehicleTemplateId ? cableRuns.chargerToBusbarM : 3)
     );
     addDcEdge(
       newEdges,
@@ -693,7 +701,7 @@ export function performAutoWiring(
       charger.id,
       rails.minus.id,
       'minus',
-      meters(3)
+      meters(options?.vehicleTemplateId ? cableRuns.chargerToBusbarM : 3)
     );
   }
 
@@ -708,7 +716,7 @@ export function performAutoWiring(
         starterBatteryNode.id,
         booster.id,
         'plus',
-        meters(3)
+        meters(cableRuns.starterToHouseM)
       );
       addDcEdge(
         newEdges,
@@ -718,7 +726,7 @@ export function performAutoWiring(
         starterBatteryNode.id,
         booster.id,
         'minus',
-        meters(3)
+        meters(cableRuns.starterToHouseM)
       );
     }
   }

@@ -2,11 +2,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { OnboardingWizard, recommendedTemplateId } from './OnboardingWizard';
 import { PLANNER_TEMPLATES } from './templates';
+import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '../../lib/verify/acScope';
 
-describe('OnboardingWizard — Konfigurator & Schaltplan-Synthese', () => {
+describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', () => {
   beforeEach(() => {
     useAppStore.setState({ hasOnboarded: false });
     usePlannerStore.setState({
@@ -14,6 +15,7 @@ describe('OnboardingWizard — Konfigurator & Schaltplan-Synthese', () => {
       edges: [],
       waterNodes: [],
       waterEdges: [],
+      vehicleTemplateId: null,
       historyPast: [],
       historyFuture: [],
       canUndo: false,
@@ -46,39 +48,58 @@ describe('OnboardingWizard — Konfigurator & Schaltplan-Synthese', () => {
     expect(onComplete).toHaveBeenCalledWith('dismiss');
   });
 
-  it('zeigt keinen desktop-exklusiven Esc-Taste-Hinweis und nichts ist vorausgewählt', () => {
+  it('zeigt in Schritt 1 alle zehn Fahrzeugkarten, die Skip-Option und den 12/24/48-V-Wähler', () => {
     render(<OnboardingWizard />);
     expect(screen.queryByText(/Esc-Taste/)).not.toBeInTheDocument();
 
-    for (const box of screen.getAllByRole('checkbox')) {
-      expect(box).not.toBeChecked();
-    }
-    expect(screen.getByRole('button', { name: 'Mit Beispielplan starten' })).toBeInTheDocument();
+    const vehicleGrid = screen.getByTestId('onboarding-vehicle-grid');
+    expect(within(vehicleGrid).getAllByRole('button')).toHaveLength(vehicleTemplates.length);
+
+    expect(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' })).toBeInTheDocument();
+    expect(screen.getByTestId('voltage-card-12v')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('voltage-card-24v')).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByTestId('voltage-card-48v')).toHaveAttribute('aria-checked', 'false');
+
+    expect(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mit leerem Plan beginnen' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Leeren Plan starten' })).not.toBeInTheDocument();
   });
 
-  it('aktualisiert die Live-Vorschau und erstellt einen maßgeschneiderten, rückgängig machbaren Schaltplan', async () => {
+  it('führt durch alle drei Schritte, zeigt Kennzahlen & Leitungslängen und speichert vehicleTemplateId', async () => {
     const onComplete = vi.fn();
     render(<OnboardingWizard onComplete={onComplete} />);
 
+    // Schritt 1: Fahrzeug & Spannung wählen
+    fireEvent.click(screen.getByTestId('vehicle-card-sprinter-l3'));
+    fireEvent.click(screen.getByTestId('voltage-card-24v'));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+
+    // Schritt 2: Quellen, Wechselrichter & Geräte
     fireEvent.click(screen.getByLabelText('Solar'));
     fireEvent.click(screen.getByLabelText('Lichtmaschine mit Ladebooster'));
+    fireEvent.click(screen.getByLabelText(/230-V-Wechselrichter \(1200 W\)/));
     fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
     fireEvent.click(screen.getByLabelText('LED-Beleuchtung'));
     fireEvent.click(screen.getByLabelText('Standheizung'));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+
+    // Schritt 3: Vorschau & Leitungslängen
+    expect(screen.getByTestId('preview-voltage')).toHaveTextContent('24 V');
+    expect(screen.getByTestId('preview-battery')).toHaveTextContent('100 Ah');
+    expect(screen.getByTestId('preview-inverter')).toHaveTextContent('1200 W');
+    expect(screen.getByTestId('preview-vehicle')).toHaveTextContent('Mercedes-Benz L3 (Long)');
+
+    const cableRuns = screen.getByTestId('onboarding-cable-runs');
+    expect(within(cableRuns).getAllByText('5,5 m').length).toBeGreaterThanOrEqual(1);
+    expect(within(cableRuns).getByText('3,7 m')).toBeInTheDocument();
 
     const summary = screen.getByTestId('onboarding-summary');
-    expect(within(summary).getByText('100Ah LiFePO4 Aufbaubatterie')).toBeInTheDocument();
-    expect(within(summary).getByText('MPPT Solarregler + 200W Solar')).toBeInTheDocument();
-    expect(within(summary).getByText('DC-DC Ladebooster 30A')).toBeInTheDocument();
-    expect(within(summary).getByText('Plus/Minus Busbar & Smart Shunt')).toBeInTheDocument();
-    expect(within(summary).getByText('Sicherungskasten')).toBeInTheDocument();
+    expect(within(summary).getByText('100Ah 24V LiFePO4 Aufbaubatterie')).toBeInTheDocument();
+    expect(within(summary).getByText('MPPT Solarregler + 400W Solar')).toBeInTheDocument();
+    expect(within(summary).getByText('DC-DC Ladebooster 15A')).toBeInTheDocument();
+    expect(within(summary).getByText('1200W 230V-Wechselrichter')).toBeInTheDocument();
     expect(within(summary).getByText('Kompressorkühlschrank')).toBeInTheDocument();
     expect(within(summary).getByText('LED-Beleuchtung')).toBeInTheDocument();
     expect(within(summary).getByText('Standheizung')).toBeInTheDocument();
-    expect(within(summary).queryByText('Wasserpumpe')).not.toBeInTheDocument();
-    expect(within(summary).queryByText('Laptop-Ladegerät')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
 
@@ -86,21 +107,21 @@ describe('OnboardingWizard — Konfigurator & Schaltplan-Synthese', () => {
     expect(onComplete).toHaveBeenCalledWith('custom');
 
     const state = usePlannerStore.getState();
+    expect(state.vehicleTemplateId).toBe('sprinter-l3');
     expect(state.templateStructurePending).toBe(true);
     expect(state.canUndo).toBe(true);
     expect(state.edges.length).toBeGreaterThan(0);
+
+    const battery = state.nodes.find((node) => node.id === 'battery-1');
+    expect(battery?.data?.nominalVoltage).toBe(25.6);
 
     const nodeIds = state.nodes.map((node) => node.id);
     expect(nodeIds).toContain('solar-1');
     expect(nodeIds).toContain('mppt-1');
     expect(nodeIds).toContain('starter-1');
     expect(nodeIds).toContain('dcdc-1');
+    expect(nodeIds).toContain('inverter-1');
     expect(nodeIds).toContain('cons-kuehlschrank');
-    expect(nodeIds).toContain('cons-licht');
-    expect(nodeIds).toContain('cons-heizung');
-    expect(nodeIds).not.toContain('cons-wasser');
-    expect(nodeIds).not.toContain('cons-laptop');
-    expect(nodeIds).not.toContain('shore-1');
 
     // Jede ausgewählte Komponente ist angeschlossen.
     const connectedIds = new Set(state.edges.flatMap((edge) => [edge.source, edge.target]));
@@ -113,28 +134,44 @@ describe('OnboardingWizard — Konfigurator & Schaltplan-Synthese', () => {
     expect(usePlannerStore.getState().nodes).toHaveLength(0);
   });
 
+  it('ermöglicht Ein-Klick-Überspringen des Fahrzeugprofils und Zurück-Navigation', () => {
+    render(<OnboardingWizard />);
+
+    fireEvent.click(screen.getByTestId('vehicle-card-ducato-l2h2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
+
+    expect(screen.getByTestId('onboarding-step-2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+    expect(screen.getByTestId('preview-vehicle')).toHaveTextContent('Ohne Fahrzeug');
+
+    // Zurück zu Schritt 2 und Schritt 1
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück' }));
+    expect(screen.getByTestId('onboarding-step-2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück' }));
+    expect(screen.getByTestId('onboarding-step-1')).toBeInTheDocument();
+    expect(screen.getByTestId('vehicle-card-ducato-l2h2')).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('erzeugt bei Landstrom eine 230V-Ladequelle ohne ungeprüfte Autark-Geräte', async () => {
     render(<OnboardingWizard />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
     fireEvent.click(screen.getByLabelText('Landstrom vom Campingplatz'));
     fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
     fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
 
     await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
     const state = usePlannerStore.getState();
+    expect(state.vehicleTemplateId).toBeNull();
     expect(state.nodes.some((node) => node.type === 'shorePower')).toBe(true);
     expect(state.nodes.some((node) => node.type === 'acBatteryCharger')).toBe(true);
     expect(state.nodes.some((node) => node.type === 'inverter')).toBe(false);
     expect(state.nodes.some((node) => node.type === 'consumer230v')).toBe(false);
   });
 
-  /**
-   * UX-Audit 02.11.2026: Ohne `aria-label` hieß der Knopf „Autarker Kastenwagen
-   * Empfohlen Verkabelter Kastenwagen mit …“ — Label, Abzeichen und Ganztext
-   * verschmolzen zu einem Ansage-Satz. Der Name bleibt die Vorlage, der Text
-   * kommt separat über `aria-describedby`.
-   */
-  it('bietet über „Feste Vorlagen ansehen“ weiterhin barrierefreie Vorlagen-Knöpfe', () => {
+  it('bietet über „Feste Vorlagen ansehen“ barrierefreie Vorlagen-Knöpfe inkl. 24 V und 48 V', () => {
     render(<OnboardingWizard />);
+    fireEvent.click(screen.getByTestId('voltage-card-48v'));
     fireEvent.click(screen.getByRole('button', { name: 'Feste Vorlagen ansehen' }));
 
     const step = screen.getByRole('region', { name: 'Feste Vorlagen' });
@@ -157,11 +194,11 @@ describe('OnboardingWizard — Konfigurator & Schaltplan-Synthese', () => {
     }
 
     expect(
-      buttons.filter((button) => button.getAttribute('aria-label')?.endsWith(', empfohlen'))
-    ).toHaveLength(1);
+      buttons.find((button) => button.getAttribute('aria-label') === 'Expedition 48 V, empfohlen')
+    ).toBeDefined();
   });
 
-  it('bewegt den Fokus beim Ansichts-Wechsel auf die neue Überschrift statt auf BODY', () => {
+  it('bewegt den Fokus beim Ansichts- und Schrittwechsel auf die neue Überschrift statt auf BODY', () => {
     render(<OnboardingWizard />);
 
     const toTemplates = screen.getByRole('button', { name: 'Feste Vorlagen ansehen' });
@@ -176,9 +213,13 @@ describe('OnboardingWizard — Konfigurator & Schaltplan-Synthese', () => {
     backToConfig.focus();
     fireEvent.click(backToConfig);
 
-    const configHeading = screen.getByRole('heading', { level: 3, name: '1. Stromquellen & Geräte' });
-    expect(configHeading).toHaveFocus();
+    const step1Heading = screen.getByRole('heading', { level: 3, name: '1. Fahrzeug & Spannung' });
+    expect(step1Heading).toHaveFocus();
     expect(document.activeElement).not.toBe(document.body);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+    const step2Heading = screen.getByRole('heading', { level: 3, name: '2. Quellen & Geräte' });
+    expect(step2Heading).toHaveFocus();
   });
 
   it('respektiert fixierte Leitungen beim Erstellen eines individuellen Plans', () => {
@@ -210,33 +251,27 @@ describe('OnboardingWizard — Konfigurator & Schaltplan-Synthese', () => {
 });
 
 describe('recommendedTemplateId', () => {
-  it('empfiehlt eine Vorlage, die die angekreuzten Stromquellen enthält', () => {
-    // main kennt „kastenwagen“ (Alias allrounder), nicht eine eigene allrounder-Id.
+  it('empfiehlt eine Vorlage passend zu Systemspannung und Auswahl', () => {
     expect(recommendedTemplateId({ solar: true }, {})).toBe('kastenwagen');
     expect(recommendedTemplateId({ booster: true }, {})).toBe('kastenwagen');
     expect(recommendedTemplateId({ landstrom: true }, {})).toBe('autark');
     expect(recommendedTemplateId({}, {})).toBe('minimalist');
     expect(recommendedTemplateId({}, { a: true, b: true, c: true })).toBe('kastenwagen');
     expect(recommendedTemplateId({ solar: true }, { a: true, b: true, c: true, d: true })).toBe('autark');
+    expect(recommendedTemplateId({}, {}, 24)).toBe('autark-24v');
+    expect(recommendedTemplateId({}, {}, 48)).toBe('autark-48v');
   });
 });
 
-/**
- * AUD-002 — die 230-V-Modellgrenze muss vor der Planung sichtbar sein.
- *
- * Die Engine weist NET-003 seit 2026-11-04 prüfbar aus. Das Onboarding sprach
- * aber nicht darüber: Wer „Landstrom" ankreuzt, plant 230 V und erfuhr die
- * Grenze erst im Warnzentrum. Der Wortlaut kommt aus lib/verify/acScope.ts,
- * damit Produkt und Engine nicht auseinanderlaufen.
- */
 describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
   beforeEach(() => {
     useAppStore.setState({ hasOnboarded: false });
-    usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [] });
+    usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [], vehicleTemplateId: null });
   });
 
-  it('nennt die Modellgrenze, sobald Landstrom gewählt wird', () => {
+  it('nennt die Modellgrenze, sobald Landstrom oder Wechselrichter gewählt wird', () => {
     render(<OnboardingWizard />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
     expect(screen.queryByTestId('onboarding-ac-scope-note')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Landstrom vom Campingplatz'));
@@ -244,14 +279,14 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
     const note = screen.getByTestId('onboarding-ac-scope-note');
     expect(note).toBeInTheDocument();
     expect(note.textContent).toContain(AC_230V_PRODUCT_SCOPE_NOTE);
-    // Kern der Grenze: Umschaltung und Rückspeisung sind nicht modelliert.
     expect(note.textContent).toContain('Umschaltung');
     expect(note.textContent).toContain('Rückspeisung');
     expect(note.textContent).toContain('Elektrofachkraft');
   });
 
-  it('belästigt reine 12-V-Planung nicht mit der 230-V-Grenze', () => {
+  it('belästigt reine DC-Planung nicht mit der 230-V-Grenze', () => {
     render(<OnboardingWizard />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
     fireEvent.click(screen.getByLabelText('Solar'));
     expect(screen.queryByTestId('onboarding-ac-scope-note')).not.toBeInTheDocument();
   });

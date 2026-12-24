@@ -1823,6 +1823,14 @@ Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500
 
 Lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, 20-A-Booster, Landstrom, Standheizung, 600-W-Wechselrichter. [Zur Detailseite](https://12v-planer.de/beispiele/grosses-autark-setup/). [Im Planer öffnen](https://12v-planer.de/planer/?template=autark).
 
+#### Autark 24 V
+
+24-V-Bordnetz für mittlere bis große Transporter: 100 Ah 24 V LiFePO4 (2,56 kWh), 400 W Solar mit MPPT, 15-A-Ladebooster und 1500-W-Wechselrichter. [Im Planer öffnen](https://12v-planer.de/planer/?template=autark-24v).
+
+#### Expedition 48 V
+
+48-V-Hochleistungsnetz für Induktion und Autarkie: 100 Ah 48 V LiFePO4 (5,12 kWh), 600 W Solar mit MPPT, Landstrom-Ladegerät und 2500-W-Wechselrichter. [Im Planer öffnen](https://12v-planer.de/planer/?template=autark-48v).
+
 ### So nutzt du die Beispiele
 
 1. Beispiel öffnen. Ein eigener Plan wird dabei nicht still überschrieben, der Planer fragt vorher nach.

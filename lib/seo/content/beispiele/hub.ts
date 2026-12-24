@@ -50,6 +50,18 @@ export const BEISPIELE_HUB: SeoPageContent = {
             'Lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, 20-A-Booster, Landstrom, Standheizung, 600-W-Wechselrichter. [Zur Detailseite](/beispiele/grosses-autark-setup/). [Im Planer öffnen](/planer/?template=autark).',
           ],
         },
+        {
+          heading: 'Autark 24 V',
+          body: [
+            '24-V-Bordnetz für mittlere bis große Transporter: 100 Ah 24 V LiFePO4 (2,56 kWh), 400 W Solar mit MPPT, 15-A-Ladebooster und 1500-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-24v).',
+          ],
+        },
+        {
+          heading: 'Expedition 48 V',
+          body: [
+            '48-V-Hochleistungsnetz für Induktion und Autarkie: 100 Ah 48 V LiFePO4 (5,12 kWh), 600 W Solar mit MPPT, Landstrom-Ladegerät und 2500-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-48v).',
+          ],
+        },
       ],
     },
     {
