@@ -1,7 +1,14 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import BatteryNode from './BatteryNode';
 import { asDivProps, type MockHandleProps } from '../../test-helpers/reactflowMocks';
+
+const mockUpdateNodeData = vi.fn();
+vi.mock('../../store/usePlannerStore', () => ({
+  usePlannerStore: vi.fn((selector: (state: { updateNodeData: unknown }) => unknown) =>
+    selector({ updateNodeData: mockUpdateNodeData })
+  ),
+}));
 
 // Mock reactflow Handle since it might need a context provider
 vi.mock('@xyflow/react', async () => {
@@ -21,6 +28,10 @@ vi.mock('@xyflow/react', async () => {
 });
 
 describe('BatteryNode Component', () => {
+  beforeEach(() => {
+    mockUpdateNodeData.mockClear();
+  });
+
   it('renders default label when no label is provided', () => {
     render(<BatteryNode id="1" data={{}} />);
     expect(screen.getByText('Batterie')).toBeInTheDocument();
@@ -85,5 +96,28 @@ describe('BatteryNode Component', () => {
     // Target Minus
     expect(handles[3]).toHaveAttribute('type', 'target');
     expect(handles[3]).toHaveAttribute('id', 'minus');
+  });
+
+  it('opens a constrained chemistry select on double-click and commits Blei', () => {
+    render(<BatteryNode id="bat-1" data={{ chemistry: 'LiFePO4' }} />);
+
+    fireEvent.doubleClick(screen.getByText(/Chemie: LiFePO4/));
+    const select = screen.getByRole('combobox', { name: /Chemie/i }) as HTMLSelectElement;
+    const options = Array.from(select.options).map((o) => o.value);
+    expect(options).toEqual(['LiFePO4', 'AGM', 'Gel', 'Blei']);
+
+    fireEvent.change(select, { target: { value: 'Blei' } });
+    fireEvent.blur(select);
+
+    expect(mockUpdateNodeData).toHaveBeenCalledWith('bat-1', { chemistry: 'Blei' });
+  });
+
+  it('normalizes legacy unnormalized chemistry strings cleanly when opening inline editor', () => {
+    render(<BatteryNode id="bat-2" data={{ chemistry: 'lead-acid' }} />);
+    expect(screen.getByText('Chemie: lead-acid')).toBeInTheDocument();
+
+    fireEvent.doubleClick(screen.getByText('Chemie: lead-acid'));
+    const select = screen.getByRole('combobox', { name: /Chemie/i }) as HTMLSelectElement;
+    expect(select.value).toBe('Blei');
   });
 });

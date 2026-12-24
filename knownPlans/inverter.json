@@ -16,8 +16,24 @@
         "id": "e-auto-1",
         "source": "battery-1",
         "sourceHandle": "plus",
-        "target": "auto:0:plus-schiene",
+        "target": "auto:4:batterie-hauptschalter",
         "targetHandle": "plus"
+      },
+      {
+        "data": {
+          "autoWired": true,
+          "crossSection": 70,
+          "dropWarning": false,
+          "edgeDomain": "DC_12V",
+          "fuseWarning": false,
+          "length": 1,
+          "lengthIsAssumption": true
+        },
+        "id": "e-auto-10",
+        "source": "auto:1:minus-schiene",
+        "sourceHandle": "minus",
+        "target": "inverter-1",
+        "targetHandle": "minus"
       },
       {
         "data": {
@@ -42,10 +58,26 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
-          "length": 0.5,
+          "length": 0.2,
           "lengthIsAssumption": true
         },
         "id": "e-auto-3",
+        "source": "auto:4:batterie-hauptschalter",
+        "sourceHandle": "plus",
+        "target": "auto:0:plus-schiene",
+        "targetHandle": "plus"
+      },
+      {
+        "data": {
+          "autoWired": true,
+          "crossSection": 70,
+          "dropWarning": false,
+          "edgeDomain": "DC_12V",
+          "fuseWarning": false,
+          "length": 0.5,
+          "lengthIsAssumption": true
+        },
+        "id": "e-auto-4",
         "source": "auto:3:smart-shunt",
         "sourceHandle": "minus",
         "target": "auto:1:minus-schiene",
@@ -63,7 +95,7 @@
           "length": 1,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-4",
+        "id": "e-auto-5",
         "source": "auto:0:plus-schiene",
         "sourceHandle": "plus",
         "target": "auto:2:12v-sicherungskasten",
@@ -79,7 +111,7 @@
           "length": 1,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-5",
+        "id": "e-auto-6",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "auto:2:12v-sicherungskasten",
@@ -97,7 +129,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-6",
+        "id": "e-auto-7",
         "source": "auto:2:12v-sicherungskasten",
         "sourceHandle": "plus",
         "target": "cons-light",
@@ -113,7 +145,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-7",
+        "id": "e-auto-8",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "cons-light",
@@ -131,27 +163,11 @@
           "length": 1,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-8",
+        "id": "e-auto-9",
         "source": "auto:0:plus-schiene",
         "sourceHandle": "plus",
         "target": "inverter-1",
         "targetHandle": "plus"
-      },
-      {
-        "data": {
-          "autoWired": true,
-          "crossSection": 70,
-          "dropWarning": false,
-          "edgeDomain": "DC_12V",
-          "fuseWarning": false,
-          "length": 1,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-9",
-        "source": "auto:1:minus-schiene",
-        "sourceHandle": "minus",
-        "target": "inverter-1",
-        "targetHandle": "minus"
       },
       {
         "data": {
@@ -162,7 +178,7 @@
           "length": 2,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-ac-10",
+        "id": "e-auto-ac-11",
         "source": "inverter-1",
         "sourceHandle": "plus",
         "target": "cons-230v",
@@ -219,6 +235,18 @@
       },
       {
         "data": {
+          "label": "Batterie-Hauptschalter",
+          "rating": 250
+        },
+        "id": "auto:4:batterie-hauptschalter",
+        "position": {
+          "x": 0,
+          "y": 16
+        },
+        "type": "mainSwitch"
+      },
+      {
+        "data": {
           "capacity": 200,
           "chemistry": "LiFePO4",
           "label": "200Ah Lithium"
@@ -271,26 +299,28 @@
   },
   "electrical": {
     "cumulativeDrops": {
-      "auto:0:plus-schiene": 0.01,
+      "auto:0:plus-schiene": 0.02,
       "auto:1:minus-schiene": 0.034,
-      "auto:2:12v-sicherungskasten": 0.048,
+      "auto:2:12v-sicherungskasten": 0.058,
       "auto:3:smart-shunt": 0.01,
+      "auto:4:batterie-hauptschalter": 0.01,
       "battery-1": 0,
       "cons-230v": 0,
-      "cons-light": 0.163,
+      "cons-light": 0.173,
       "inverter-1": 0.083
     },
     "edgeCurrents": {
       "e-auto-1": 99.71,
+      "e-auto-10": 98.04,
       "e-auto-2": 99.71,
       "e-auto-3": 99.71,
-      "e-auto-4": 1.67,
-      "e-auto-5": 0,
-      "e-auto-6": 1.67,
+      "e-auto-4": 99.71,
+      "e-auto-5": 1.67,
+      "e-auto-6": 0,
       "e-auto-7": 1.67,
-      "e-auto-8": 98.04,
+      "e-auto-8": 1.67,
       "e-auto-9": 98.04,
-      "e-auto-ac-10": 2.61
+      "e-auto-ac-11": 2.61
     },
     "systemVoltage": 12.8
   },
@@ -353,33 +383,65 @@
   "routing": {
     "e-auto-1": {
       "bends": 2,
-      "crossings": 1,
-      "length": 464,
+      "crossings": 0,
+      "length": 144,
       "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 137.6,
-          "y": 320
+          "y": 200
         },
         {
           "x": 137.6,
-          "y": 376
+          "y": 160
         },
         {
-          "x": 345.6,
-          "y": 376
+          "x": 57.6,
+          "y": 160
         },
         {
-          "x": 345.6,
-          "y": 576
+          "x": 57.6,
+          "y": 136
+        }
+      ]
+    },
+    "e-auto-10": {
+      "bends": 4,
+      "crossings": 1,
+      "length": 807.2,
+      "usedSearch": "astar",
+      "waypoints": [
+        {
+          "x": 710.4,
+          "y": 768
+        },
+        {
+          "x": 710.4,
+          "y": 712
+        },
+        {
+          "x": 782,
+          "y": 712
+        },
+        {
+          "x": 782,
+          "y": 240
+        },
+        {
+          "x": 614.4,
+          "y": 240
+        },
+        {
+          "x": 614.4,
+          "y": 200
         }
       ]
     },
     "e-auto-2": {
-      "bends": 4,
+      "bends": 2,
       "crossings": 1,
       "length": 656,
-      "usedSearch": "astar",
+      "usedSearch": "catalog",
       "waypoints": [
         {
           "x": 214.4,
@@ -387,14 +449,6 @@
         },
         {
           "x": 214.4,
-          "y": 364
-        },
-        {
-          "x": 237.6,
-          "y": 364
-        },
-        {
-          "x": 237.6,
           "y": 744
         },
         {
@@ -408,18 +462,26 @@
       ]
     },
     "e-auto-3": {
-      "bends": 0,
-      "crossings": 0,
-      "length": 96,
-      "usedSearch": "catalog",
+      "bends": 2,
+      "crossings": 1,
+      "length": 728,
+      "usedSearch": "astar",
       "waypoints": [
         {
-          "x": 480,
-          "y": 852
+          "x": 57.6,
+          "y": 136
         },
         {
-          "x": 576,
-          "y": 852
+          "x": 57.6,
+          "y": 536
+        },
+        {
+          "x": 345.6,
+          "y": 536
+        },
+        {
+          "x": 345.6,
+          "y": 576
         }
       ]
     },
@@ -431,6 +493,22 @@
       "waypoints": [
         {
           "x": 480,
+          "y": 852
+        },
+        {
+          "x": 576,
+          "y": 852
+        }
+      ]
+    },
+    "e-auto-5": {
+      "bends": 0,
+      "crossings": 0,
+      "length": 96,
+      "usedSearch": "catalog",
+      "waypoints": [
+        {
+          "x": 480,
           "y": 612
         },
         {
@@ -439,11 +517,11 @@
         }
       ]
     },
-    "e-auto-5": {
+    "e-auto-6": {
       "bends": 0,
       "crossings": 0,
       "length": 72,
-      "usedSearch": "catalog",
+      "usedSearch": "astar",
       "waypoints": [
         {
           "x": 710.4,
@@ -455,7 +533,7 @@
         }
       ]
     },
-    "e-auto-6": {
+    "e-auto-7": {
       "bends": 2,
       "crossings": 0,
       "length": 192,
@@ -479,10 +557,10 @@
         }
       ]
     },
-    "e-auto-7": {
-      "bends": 6,
+    "e-auto-8": {
+      "bends": 4,
       "crossings": 1,
-      "length": 527.2,
+      "length": 551.2,
       "usedSearch": "astar",
       "waypoints": [
         {
@@ -491,22 +569,14 @@
         },
         {
           "x": 710.4,
-          "y": 728
+          "y": 724
         },
         {
-          "x": 726.4,
-          "y": 728
+          "x": 794,
+          "y": 724
         },
         {
-          "x": 726.4,
-          "y": 710
-        },
-        {
-          "x": 782,
-          "y": 710
-        },
-        {
-          "x": 782,
+          "x": 794,
           "y": 516
         },
         {
@@ -519,7 +589,7 @@
         }
       ]
     },
-    "e-auto-8": {
+    "e-auto-9": {
       "bends": 4,
       "crossings": 0,
       "length": 568,
@@ -539,11 +609,11 @@
         },
         {
           "x": 361.6,
-          "y": 240
+          "y": 224
         },
         {
           "x": 537.6,
-          "y": 240
+          "y": 224
         },
         {
           "x": 537.6,
@@ -551,39 +621,7 @@
         }
       ]
     },
-    "e-auto-9": {
-      "bends": 4,
-      "crossings": 1,
-      "length": 831.2,
-      "usedSearch": "astar",
-      "waypoints": [
-        {
-          "x": 710.4,
-          "y": 768
-        },
-        {
-          "x": 710.4,
-          "y": 724
-        },
-        {
-          "x": 794,
-          "y": 724
-        },
-        {
-          "x": 794,
-          "y": 224
-        },
-        {
-          "x": 614.4,
-          "y": 224
-        },
-        {
-          "x": 614.4,
-          "y": 200
-        }
-      ]
-    },
-    "e-auto-ac-10": {
+    "e-auto-ac-11": {
       "bends": 0,
       "crossings": 0,
       "length": 208,

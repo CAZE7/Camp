@@ -53,6 +53,7 @@ export const ELECTRIC_NODE_TYPES: readonly string[] = [
   'consumer',
   'consumer230v',
   'fuse',
+  'mainSwitch',
   'ground',
   'conduit',
   ...SOLAR_NODE_TYPES.filter((type) => type !== 'solar'), // 'roofSolar'

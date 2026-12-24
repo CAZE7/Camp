@@ -11,25 +11,35 @@ import { parseDecimalString } from '../../../lib/units';
  * waren ein Drift-Risiko: ein Fix in einer Node (z. B. Escape bricht ab)
  * erreichte die anderen nicht. Das Hook ist jetzt die einzige Stelle.
  *
- * Verhalten (identisch zur bisherigen Implementierung):
+ * Verhalten:
  *  - Double-Click auf ein Feld öffnet einen Inline-Input mit dem alten Wert.
- *  - Textfelder (`label`, `chemistry`) werden unvalidiert übernommen.
- *  - Alle anderen Felder müssen endliche Zahlen > 0 sein; `hours` darf 0 sein.
+ *  - Textfelder (`label`) werden unvalidiert übernommen.
+ *  - Enum-Felder (`enumFields`) müssen einem der erlaubten Werte entsprechen.
+ *  - Alle anderen Felder müssen endliche Zahlen > 0 sein; `hours` darf 0 sein
+ *    und wird standardmäßig auf maximal 24 begrenzt (`maxValues`).
  *  - Ungültige Eingaben senden ein `planner-input-error`-CustomEvent
  *    (PlannerDashboard blendet es als Toast ein) und verwerfen den Edit.
  *  - Enter und Blur committen, Escape bricht ab (Verbesserung ggü. Kopie).
  */
 
 /** Felder, die Freitext sind und keine Zahlenvalidierung durchlaufen. */
-const DEFAULT_TEXT_FIELDS = ['label', 'chemistry'] as const;
+const DEFAULT_TEXT_FIELDS = ['label'] as const;
 /** Felder, bei denen 0 ein zulässiger Wert ist (sonst > 0). */
 const DEFAULT_ZERO_ALLOWED_FIELDS = ['hours'] as const;
+/** Standard-Obergrenzen (inklusive) für numerische Inline-Felder (Spiegel zu NODE_DATA_SCHEMA). */
+const DEFAULT_MAX_VALUES: Readonly<Record<string, number>> = {
+  hours: 24,
+};
 
 export interface InlineNodeEditingOptions {
-  /** Feldnamen, die als Freitext behandelt werden. Standard: label, chemistry. */
+  /** Feldnamen, die als Freitext behandelt werden. Standard: label. */
   textFields?: readonly string[];
   /** Feldnamen, bei denen 0 erlaubt ist. Standard: hours. */
   zeroAllowedFields?: readonly string[];
+  /** Erlaubte Enum-Werte je Feldname (z. B. chemistry). */
+  enumFields?: Readonly<Record<string, readonly string[]>>;
+  /** Obere Schranken (inklusive) je Zahlenfeld. Standard: { hours: 24 }. */
+  maxValues?: Readonly<Record<string, number>>;
 }
 
 export interface InlineNodeEditing<K extends string = string> {
@@ -64,6 +74,8 @@ export function useInlineNodeEditing<K extends string = string>(
 
   const textFields = options.textFields ?? DEFAULT_TEXT_FIELDS;
   const zeroAllowedFields = options.zeroAllowedFields ?? DEFAULT_ZERO_ALLOWED_FIELDS;
+  const enumFields = options.enumFields;
+  const maxValues = options.maxValues ? { ...DEFAULT_MAX_VALUES, ...options.maxValues } : DEFAULT_MAX_VALUES;
 
   const handleDoubleClick = useCallback((field: K, currentValue: string | number | undefined) => {
     setEditingField(field);
@@ -76,9 +88,17 @@ export function useInlineNodeEditing<K extends string = string>(
     if (!editingField) return;
     const field: string = editingField;
     const isText = textFields.includes(field);
+    const allowedEnumValues = enumFields?.[field];
 
     let finalValue: string | number = tempValue;
-    if (!isText) {
+    if (allowedEnumValues !== undefined) {
+      if (!allowedEnumValues.includes(tempValue)) {
+        dispatchInputError(`Ungültiger Wert. Erlaubt: ${allowedEnumValues.join(', ')}.`);
+        setEditingField(null);
+        return;
+      }
+      finalValue = tempValue;
+    } else if (!isText) {
       // Nachtest (Komma-Bug): `Number("12,5")` ist NaN — der Inline-Editor
       // verwarf deutsche Dezimalzahlen als „ungültig“. Derselbe strenge
       // Parser wie in den Inspektor-Feldern liest Komma und Punkt.
@@ -89,12 +109,18 @@ export function useInlineNodeEditing<K extends string = string>(
         setEditingField(null);
         return;
       }
+      const maxValue = maxValues[field];
+      if (maxValue !== undefined && parsed > maxValue) {
+        dispatchInputError(`Der Wert darf höchstens ${maxValue} betragen.`);
+        setEditingField(null);
+        return;
+      }
       finalValue = parsed;
     }
     updateNodeData(id, { [field]: finalValue });
     setEditingField(null);
-    // textFields/zeroAllowedFields sind stabil (Modul-Konstanten oder
-    // Moduleigene Arrays der aufrufenden Komponente); ein Re-Memoing pro
+    // textFields/zeroAllowedFields/enumFields/maxValues sind stabil (Modul-Konstanten
+    // oder Moduleigene Objekte der aufrufenden Komponente); ein Re-Memoing pro
     // Render wäre Rauschen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingField, tempValue, id, updateNodeData]);

@@ -5,6 +5,8 @@ import {
   checkCalculatorBundles,
   checkHeavyLibraries,
   checkInitialScriptBudget,
+  checkLlmsAlternateLink,
+  checkLlmsArtifact,
   checkPage,
   checkSitemap,
   checkStructuredData,
@@ -508,5 +510,55 @@ describe('exportFileCandidates', () => {
   it('behandelt Dateien mit Endung als Dateien, nicht als Seiten', () => {
     expect(exportFileCandidates('/icon.svg')).toEqual(['icon.svg']);
     expect(exportFileCandidates('/_next/static/chunks/abc.js')).toEqual(['_next/static/chunks/abc.js']);
+  });
+});
+
+describe('checkLlmsAlternateLink', () => {
+  it('akzeptiert einen eindeutigen text/plain alternate-Verweis im <head>', () => {
+    const html =
+      '<!doctype html><html><head><link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs Index"/></head><body></body></html>';
+    expect(checkLlmsAlternateLink('out/index.html', html, '/llms.txt')).toEqual([]);
+  });
+
+  it('unterstützt einen gesetzten Basis-Pfad im href', () => {
+    const html =
+      '<!doctype html><html><head><link rel="alternate" type="text/plain" href="/Camp/llms.txt" title="LLMs Index"/></head><body></body></html>';
+    expect(checkLlmsAlternateLink('out/index.html', html, '/Camp/llms.txt')).toEqual([]);
+    expect(checkLlmsAlternateLink('out/index.html', html, '/llms.txt').map((f) => f.rule)).toContain(
+      'llms-alternate-link'
+    );
+  });
+
+  it('meldet fehlende oder doppelte alternate-Verweise', () => {
+    const missing = '<!doctype html><html><head><title>x</title></head><body></body></html>';
+    expect(checkLlmsAlternateLink('out/index.html', missing, '/llms.txt').map((f) => f.rule)).toContain(
+      'llms-alternate-link'
+    );
+
+    const duplicate =
+      '<!doctype html><html><head>' +
+      '<link rel="alternate" type="text/plain" href="/llms.txt"/>' +
+      '<link rel="alternate" type="text/plain" href="/llms.txt"/>' +
+      '</head><body></body></html>';
+    expect(checkLlmsAlternateLink('out/index.html', duplicate, '/llms.txt').map((f) => f.rule)).toContain(
+      'llms-alternate-link'
+    );
+  });
+});
+
+describe('checkLlmsArtifact', () => {
+  it('besteht bei byte-identischem Inhalt und vollständigen Routen', () => {
+    const content = '# 12V-Planer\n- [Start](https://12v-planer.de/)\n';
+    expect(checkLlmsArtifact('out/llms.txt', content, content, ['https://12v-planer.de/'])).toEqual([]);
+  });
+
+  it('meldet Abweichungen vom Generator-Stand und fehlende Routen', () => {
+    const findings = checkLlmsArtifact(
+      'out/llms.txt',
+      '# veraltet\n',
+      '# aktuell\n- [Start](https://12v-planer.de/)\n',
+      ['https://12v-planer.de/']
+    );
+    expect(findings.map((f) => f.rule)).toEqual(['llms-drift', 'llms-route-fehlt']);
   });
 });

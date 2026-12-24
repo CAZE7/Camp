@@ -1,0 +1,441 @@
+/**
+ * lib/seo/llms.ts — Deterministischer Generator für `llms.txt` und `llms-full.txt`.
+ *
+ * Beide Dateien entstehen direkt aus dem SEO-Inventar (`lib/seo/inventory.ts`),
+ * den strukturierten Inhaltsseiten (`lib/seo/content/index.ts`) und den
+ * physikalischen Modellkonstanten (`lib/cableSizing.ts`, `lib/electrical.ts`,
+ * `lib/materials.ts`). So können Zusammenfassungen, Spannungsbereiche, Tabellen
+ * und Routenlisten nicht mehr von der Auslieferung wegdriften.
+ *
+ * Kein React, keine App-Importe, kein Dateisystemzugriff — die Schichtenregel
+ * für `lib/` (ARCHITECTURE-RULES Rule A) gilt auch hier.
+ */
+
+import {
+  MAX_STANDARD_CROSS_SECTION_MM2,
+  MIN_STANDARD_CROSS_SECTION_MM2,
+  SYSTEM_VOLTAGES,
+} from '../cableSizing';
+import { DERATE_FACTOR, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '../electrical';
+import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
+import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
+import { CONTENT_PAGES } from './content';
+import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, PAGES, SITEMAP_ROUTES } from './inventory';
+import { topicOf } from './topics';
+import type {
+  ContentLink,
+  ContentSection,
+  ContentTable,
+  ContentTableCell,
+  PageEntry,
+  SeoPageContent,
+} from './types';
+
+const LINK_PATTERN = /\[([^\]]+)\]\(((?:\/|https:\/\/)[^)\s]*)\)/g;
+const RAW_HTML_TAG_PATTERN = /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/g;
+
+/** Abschnittsreihenfolge für `llms.txt`. */
+const SECTION_ORDER = [
+  'Einstieg',
+  'Werkzeuge',
+  'Camper-Elektrik',
+  'Beispiele',
+  'Rechner',
+  'Heizung',
+  'Ausbau & Guides',
+  'Über das Projekt',
+  'Optional',
+  'Weitere Seiten',
+] as const;
+
+type LlmsSection = (typeof SECTION_ORDER)[number];
+
+/** Formatiert eine Liste unterstützter Systemspannungen als lesbaren Text. */
+function formatSystemVoltages(voltages: readonly number[]): string {
+  if (voltages.length === 0) return '';
+  if (voltages.length === 1) return `${voltages[0]} V`;
+  const head = voltages
+    .slice(0, -1)
+    .map((voltage) => `${voltage} V`)
+    .join(', ');
+  const tail = voltages[voltages.length - 1];
+  return `${head} und ${tail} V`;
+}
+
+/** Formatiert eine Zahl deutsch mit Komma ohne unnötige Nachkommastellen. */
+function formatDeNumber(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(value).replace('.', ',');
+}
+
+/** Löst einen internen Pfad zu einer vollständigen `siteUrl(...)`-Adresse auf. */
+function resolveHref(href: string, basePath: string): string {
+  if (href.startsWith('/')) return siteUrl(href, basePath);
+  return href;
+}
+
+/**
+ * Bereinigt `RichText` für Markdown-Ausgaben:
+ * - löst interne Markdown-Links `[Label](/pfad/)` über `siteUrl(...)` auf,
+ * - belässt externe `https://`-Links unverändert,
+ * - entfernt etwaige rohe HTML-Tags, ohne Vergleichsoperatoren (`< 12 V`, `> 3 %`) anzutasten.
+ */
+export function resolveRichText(text: string, basePath: string = SITE_BASE_PATH): string {
+  const withResolvedLinks = text.replace(LINK_PATTERN, (_match, label: string, href: string) => {
+    const resolved = resolveHref(href, basePath);
+    return `[${label}](${resolved})`;
+  });
+  return withResolvedLinks.replace(RAW_HTML_TAG_PATTERN, '');
+}
+
+/** Ordnet einen kanonischen Inventareintrag einer Themen-Sektion in `llms.txt` zu. */
+function sectionForPage(page: PageEntry): LlmsSection {
+  if (page.path === '/' || page.kind === 'start') return 'Einstieg';
+  if (page.kind === 'rechtliches') return 'Optional';
+  if (page.kind === 'vertrauen') return 'Über das Projekt';
+  if (page.path.startsWith('/beispiele/')) return 'Beispiele';
+  if (page.path.startsWith('/rechner/') || page.kind === 'rechner') return 'Rechner';
+  if (page.path.startsWith('/heizung-daemmung/')) return 'Heizung';
+  if (
+    page.path.startsWith('/guides/') ||
+    page.path === '/camper-ausbau/' ||
+    page.path === '/wohnmobilzulassung/'
+  ) {
+    return 'Ausbau & Guides';
+  }
+  if (page.path === '/planer/' || page.path.startsWith('/tools/')) return 'Werkzeuge';
+  if (page.path === '/elektrik-planung/' || page.path.startsWith('/camper-elektrik/')) {
+    return 'Camper-Elektrik';
+  }
+  return 'Weitere Seiten';
+}
+
+/** Kanonische, indexierbare Seiten in der deterministischen Reihenfolge von `SITEMAP_ROUTES`. */
+function canonicalPages(): readonly PageEntry[] {
+  const byPath = new Map(PAGES.map((page) => [page.path, page]));
+  const pages: PageEntry[] = [];
+  for (const route of SITEMAP_ROUTES) {
+    if (EXCLUDED_INTERNAL_ROUTE_PREFIXES.some((prefix) => route.path.startsWith(prefix))) continue;
+    const entry = byPath.get(route.path);
+    if (!entry || entry.indexability !== 'index' || entry.canonicalPath !== undefined) continue;
+    pages.push(entry);
+  }
+  return pages;
+}
+
+/** Maschinenlesbare Referenzdatensätze unter `/data/`, erzeugt durch `scripts/data/generate.ts`. */
+export const LLMS_DATA_DATASETS = [
+  {
+    file: 'capabilities.json',
+    label: 'Rechner-Spezifikationen & Übersicht (capabilities.json)',
+    description:
+      'Alle Rechner, Eingabeparameter, Einheiten, gültige Bereiche, Formeln, Modellgrenzen, Sicherheitshinweise und Links zu allen JSON-Datensätzen.',
+  },
+  {
+    file: 'cable-sizing-tables.json',
+    label: 'Kabelquerschnitt- & VDE-Tabellen (cable-sizing-tables.json)',
+    description:
+      'DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating (0,7), Sicherungszuordnung, Häufungsfaktoren, Kupferleitfähigkeit und vorberechnete 12-V-, 24-V- und 48-V-Referenztabellen.',
+  },
+  {
+    file: 'battery-solar-constants.json',
+    label: 'Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)',
+    description:
+      'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.',
+  },
+  {
+    file: 'heater-catalog.json',
+    label: 'Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)',
+    description:
+      'Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.',
+  },
+  {
+    file: 'templates.json',
+    label: 'Schaltplan-Vorlagen (templates.json)',
+    description:
+      'Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.',
+  },
+] as const;
+
+/** Einheitlicher Rechengrundlagen- und Sicherheitshinweis (genutzt in `llms.txt`, `llms-full.txt` und `/data/*.json`). */
+export const LLMS_CALCULATION_DISCLAIMER = (() => {
+  const voltagesLabel = formatSystemVoltages(SYSTEM_VOLTAGES);
+  const deratingPct = Math.round(DERATE_FACTOR * 100);
+  const minSection = formatDeNumber(MIN_STANDARD_CROSS_SECTION_MM2);
+  const maxSection = formatDeNumber(MAX_STANDARD_CROSS_SECTION_MM2);
+  return `Rechengrundlagen: Systemspannungen ${voltagesLabel}, Kupfer mit κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²), Normreihe ${minSection} bis ${maxSection} mm², Zielmarke ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % Spannungsfall (> ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % Verstoß, > ${VOLTAGE_DROP_PCT_CRITICAL} % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit ${deratingPct} % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).`;
+})();
+
+/** Gemeinsamer Vorspann mit aktuellem Systemüberblick und Rechengrundlagen. */
+function buildHeaderLines(basePath: string, mode: 'index' | 'full'): string[] {
+  const voltagesLabel = formatSystemVoltages(SYSTEM_VOLTAGES);
+  const companionLine =
+    mode === 'index'
+      ? `Vollständige Textausgabe aller Wissensseiten, Tabellen, Formeln und FAQs: [llms-full.txt](${siteUrl('/llms-full.txt', basePath)})`
+      : `Kompaktes Routenverzeichnis: [llms.txt](${siteUrl('/llms.txt', basePath)})`;
+
+  return [
+    `# ${SITE_NAME}`,
+    '',
+    `> Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH): Schaltplan und Rechner für ${voltagesLabel} mit automatisch berechnetem Kabelquerschnitt, Absicherung und Spannungsfall, dazu Rechner für Batterie, Solar, Wechselrichter, Dachbelegung und Heizlast. Ohne Konto, Pläne bleiben lokal im Browser. Früherer Name: Elektroplaner Camper (elektroplaner-camper.de).`,
+    '',
+    LLMS_CALCULATION_DISCLAIMER,
+    '',
+    companionLine,
+  ];
+}
+
+/**
+ * Erzeugt `llms.txt` deterministisch aus `SITEMAP_ROUTES` und `PAGES`.
+ * Enthält alle kanonischen, indexierbaren Routen inklusive `/`, gruppiert nach Thema.
+ */
+export function generateLlmsTxt(basePath: string = SITE_BASE_PATH): string {
+  const grouped = new Map<LlmsSection, PageEntry[]>();
+  for (const section of SECTION_ORDER) {
+    grouped.set(section, []);
+  }
+
+  for (const page of canonicalPages()) {
+    const bucket = grouped.get(sectionForPage(page));
+    bucket?.push(page);
+  }
+
+  const lines: string[] = [...buildHeaderLines(basePath, 'index')];
+
+  for (const section of SECTION_ORDER) {
+    if (section === 'Über das Projekt') {
+      lines.push('', '## Maschinenlesbare Datensätze (JSON)');
+      for (const dataset of LLMS_DATA_DATASETS) {
+        lines.push(
+          `- [${dataset.label}](${siteUrl(`/data/${dataset.file}`, basePath)}): ${dataset.description}`
+        );
+      }
+    }
+    const entries = grouped.get(section);
+    if (!entries || entries.length === 0) continue;
+    lines.push('', `## ${section}`);
+    for (const page of entries) {
+      lines.push(`- [${page.title}](${siteUrl(page.path, basePath)}): ${page.description}`);
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+/** Maskiert Zelltext für GitHub-Flavored-Markdown-Tabellen. */
+function escapeTableCell(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().replaceAll('|', '\\|');
+}
+
+/** Expandiert eine Tabellenzeile inklusive `colSpan`-Zellen auf die Spaltenanzahl des Kopfes. */
+function expandTableRow(row: readonly ContentTableCell[], columnCount: number, basePath: string): string[] {
+  const cells: string[] = [];
+  for (const cell of row) {
+    if (typeof cell === 'string') {
+      cells.push(escapeTableCell(resolveRichText(cell, basePath)));
+    } else {
+      cells.push(escapeTableCell(resolveRichText(cell.text, basePath)));
+      for (let pad = 1; pad < cell.colSpan; pad += 1) {
+        cells.push('');
+      }
+    }
+  }
+  while (cells.length < columnCount) {
+    cells.push('');
+  }
+  return cells.slice(0, columnCount);
+}
+
+/** Serialisiert eine `ContentTable` als saubere Markdown-Tabelle. */
+function renderTable(table: ContentTable, basePath: string): string[] {
+  const lines: string[] = [];
+  if (table.caption) {
+    lines.push(`*${resolveRichText(table.caption, basePath)}*`, '');
+  }
+  const headCells = table.head.map((cell) => escapeTableCell(resolveRichText(cell, basePath)));
+  const columnCount = headCells.length;
+  lines.push(`| ${headCells.join(' | ')} |`);
+  lines.push(`| ${headCells.map(() => '---').join(' | ')} |`);
+  for (const row of table.rows) {
+    const expanded = expandTableRow(row, columnCount, basePath);
+    lines.push(`| ${expanded.join(' | ')} |`);
+  }
+  if (table.note) {
+    lines.push('', `Hinweis zur Tabelle: ${resolveRichText(table.note, basePath)}`);
+  }
+  return lines;
+}
+
+/** Serialisiert eine Liste von `ContentLink`-Einträgen als Markdown-Aufzählung. */
+function renderLinks(links: readonly ContentLink[], basePath: string): string[] {
+  return links.map((link) => {
+    const target = resolveHref(link.href, basePath);
+    const desc = link.description ? `: ${resolveRichText(link.description, basePath)}` : '';
+    return `- [${link.label}](${target})${desc}`;
+  });
+}
+
+/** Serialisiert einen einzelnen `ContentSection`-Abschnitt als Markdown. */
+function renderSection(section: ContentSection, basePath: string): string[] {
+  const blocks: string[] = [`### ${section.heading}`];
+
+  if (section.body && section.body.length > 0) {
+    for (const paragraph of section.body) {
+      blocks.push('', resolveRichText(paragraph, basePath));
+    }
+  }
+
+  if (section.formula) {
+    blocks.push('', `**Formel:** \`${section.formula.expression}\``);
+    if (section.formula.caption) {
+      blocks.push('', resolveRichText(section.formula.caption, basePath));
+    }
+  }
+
+  if (section.definitions && section.definitions.length > 0) {
+    blocks.push('');
+    for (const def of section.definitions) {
+      blocks.push(`- **${def.term}:** ${resolveRichText(def.description, basePath)}`);
+    }
+  }
+
+  if (section.list && section.list.items.length > 0) {
+    blocks.push('');
+    section.list.items.forEach((item, index) => {
+      const prefix = section.list?.ordered ? `${index + 1}.` : '-';
+      blocks.push(`${prefix} ${resolveRichText(item, basePath)}`);
+    });
+  }
+
+  if (section.table) {
+    blocks.push('', ...renderTable(section.table, basePath));
+  }
+
+  if (section.callout) {
+    const label = section.callout.tone === 'warning' ? 'Warnung' : 'Hinweis';
+    blocks.push('', `> **${label}:** ${resolveRichText(section.callout.text, basePath)}`);
+  }
+
+  if (section.subsections && section.subsections.length > 0) {
+    for (const sub of section.subsections) {
+      blocks.push('', `#### ${sub.heading}`);
+      for (const paragraph of sub.body) {
+        blocks.push('', resolveRichText(paragraph, basePath));
+      }
+    }
+  }
+
+  if (section.links && section.links.length > 0) {
+    blocks.push('', ...renderLinks(section.links, basePath));
+  }
+
+  return blocks;
+}
+
+/** Serialisiert eine vollständige `SeoPageContent`-Seite als Markdown. */
+function renderContentPage(page: SeoPageContent, basePath: string): string[] {
+  const topic = topicOf(page.topicId);
+  const lines: string[] = [
+    `## ${page.h1}`,
+    '',
+    `- **URL:** ${siteUrl(page.path, basePath)}`,
+    `- **Titel:** ${page.title}`,
+    `- **Beschreibung:** ${page.description}`,
+    `- **Thema:** ${topic.label}`,
+    `- **Stand:** ${page.contentRevision}`,
+    '',
+    resolveRichText(page.lead, basePath),
+  ];
+
+  if (page.collection && page.collection.length > 0) {
+    lines.push('', '### Übersicht');
+    for (const item of page.collection) {
+      lines.push(`- [${item.name}](${siteUrl(item.path, basePath)})`);
+    }
+  }
+
+  for (const section of page.sections) {
+    lines.push('', ...renderSection(section, basePath));
+  }
+
+  if (page.faq && page.faq.length > 0) {
+    lines.push('', '### Häufige Fragen');
+    for (const entry of page.faq) {
+      lines.push('', `#### ${entry.question}`, '', resolveRichText(entry.answer, basePath));
+    }
+  }
+
+  if (page.assumptions && page.assumptions.length > 0) {
+    lines.push('', '### Modellannahmen');
+    for (const item of page.assumptions) {
+      lines.push(`- ${resolveRichText(item, basePath)}`);
+    }
+  }
+
+  if (page.limits && page.limits.length > 0) {
+    lines.push('', '### Grenzen');
+    for (const item of page.limits) {
+      lines.push(`- ${resolveRichText(item, basePath)}`);
+    }
+  }
+
+  if (page.sources && page.sources.length > 0) {
+    lines.push('', '### Quellen');
+    for (const source of page.sources) {
+      lines.push(`- **${source.label}:** ${resolveRichText(source.detail, basePath)}`);
+    }
+  }
+
+  if (page.related.length > 0) {
+    lines.push('', '### Weiterführende Seiten', ...renderLinks(page.related, basePath));
+  }
+
+  return lines;
+}
+
+/** Serialisiert eine statische `EXISTING_PAGES`-Route als strukturierte Metadaten-Zusammenfassung. */
+function renderStaticPageSummary(page: PageEntry, basePath: string): string[] {
+  const topic = topicOf(page.topicId);
+  const lines: string[] = [
+    `## ${page.h1}`,
+    '',
+    `- **URL:** ${siteUrl(page.path, basePath)}`,
+    `- **Titel:** ${page.title}`,
+    `- **Beschreibung:** ${page.description}`,
+    `- **Suchintention:** ${page.searchIntent}`,
+    `- **Seitenart:** ${page.kind}`,
+    `- **Thema:** ${topic.label}`,
+  ];
+  if (page.calculators && page.calculators.length > 0) {
+    lines.push(`- **Rechner:** ${page.calculators.join(', ')}`);
+  }
+  return lines;
+}
+
+/**
+ * Erzeugt `llms-full.txt` deterministisch aus allen strukturierten `CONTENT_PAGES`
+ * sowie strukturierten Metadaten-Zusammenfassungen für alle übrigen kanonischen Routen.
+ */
+export function generateLlmsFullTxt(basePath: string = SITE_BASE_PATH): string {
+  const canonical = canonicalPages();
+  const contentByPath = new Map(CONTENT_PAGES.map((page) => [page.path, page]));
+
+  const staticRoutes = canonical.filter((page) => !contentByPath.has(page.path));
+  const contentRoutes = canonical
+    .map((page) => contentByPath.get(page.path))
+    .filter((page): page is SeoPageContent => page !== undefined);
+
+  const lines: string[] = [...buildHeaderLines(basePath, 'full')];
+
+  for (const page of contentRoutes) {
+    lines.push('', '---', '', ...renderContentPage(page, basePath));
+  }
+
+  if (staticRoutes.length > 0) {
+    lines.push('', '---', '', '# Statische Seiten und Werkzeuge');
+    for (const page of staticRoutes) {
+      lines.push('', ...renderStaticPageSummary(page, basePath));
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
+}

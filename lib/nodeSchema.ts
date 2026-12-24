@@ -75,6 +75,8 @@ const ROOF_NODE_FIELDS: Record<string, NodeDataFieldSpec> = {
   rows: { type: 'number', min: 1, max: 100 },
 };
 
+export const BATTERY_CHEMISTRIES = ['LiFePO4', 'AGM', 'Gel', 'Blei'] as const;
+
 /**
  * Deklarative Feldtabelle je Bauteiltyp — Spiegel von
  * components/nodes/types.ts (NodeDataRegistry). Änderungen dort gehören
@@ -87,7 +89,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     capacity: { type: 'number', allowZero: true, min: 0, max: 100_000 },
     chemistry: {
       type: 'string',
-      enumValues: ['LiFePO4', 'AGM', 'Gel'],
+      enumValues: BATTERY_CHEMISTRIES,
     },
     nominalVoltage: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     role: { type: 'string', enumValues: ['starter', 'house'] },
@@ -121,6 +123,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
   },
   fuse: { ...COMMON_FIELDS, rating: { type: 'number', allowZero: true, min: 0, max: 10_000 } },
+  mainSwitch: { ...COMMON_FIELDS, rating: { type: 'number', allowZero: true, min: 0, max: 10_000 } },
   charger: {
     ...COMMON_FIELDS,
     amps: { type: 'number', allowZero: true, min: 0, max: 10_000 },
@@ -144,7 +147,11 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     /** Speisende 230-V-Quelle (s. consumer230v.acSourceId). */
     acSourceId: { type: 'string' },
   },
-  consumer: { ...COMMON_FIELDS, hours: { type: 'number', allowZero: true, min: 0, max: 24 } },
+  consumer: {
+    ...COMMON_FIELDS,
+    hours: { type: 'number', allowZero: true, min: 0, max: 24 },
+    unswitched: { type: 'boolean' },
+  },
   consumer230v: {
     ...COMMON_FIELDS,
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },

@@ -54,11 +54,14 @@ import { classifySegmentAgainstSegment } from '../../lib/routing/rules/collision
  * „Baseline ist nicht zu locker" und das Audit I2.
  */
 const PORT_BUNDLE_PAIRS: Record<string, number> = {
+  // Nachgezogen nach Einführung des Batterie-Hauptschalters (mainSwitch in Schicht 0):
+  // I2 bleibt auf allen sechs Plänen 0; alle kollinearen Paare sind legitime
+  // Port-Bündel (44/44 freigestellt — identisch zu main).
   simple: 4,
   camper: 10,
   solar: 4,
-  inverter: 4,
-  acdc: 10,
+  inverter: 5,
+  acdc: 9,
   complex: 12,
 };
 
@@ -360,10 +363,10 @@ describe('ADR 0031 — I3 zählt nur noch echte Restfälle über die Referenzpl�
     const model = models.get('solar')!;
     expect(checkClearance(model.routed, [] as NodeRect[])).toHaveLength(0);
 
-    const left = model.routed.find((e) => e.id === 'e-auto-1');
-    const right = model.routed.find((e) => e.id === 'e-auto-10');
-    expect(left, 'e-auto-1 fehlt — der Vergleich setzt die Kante voraus').toBeDefined();
-    expect(right, 'e-auto-10 fehlt — der Vergleich setzt die Kante voraus').toBeDefined();
+    const left = model.routed.find((e) => e.id === 'e-auto-6');
+    const right = model.routed.find((e) => e.id === 'e-auto-8');
+    expect(left, 'e-auto-6 (Minus-Schiene → Sicherungskasten) fehlt').toBeDefined();
+    expect(right, 'e-auto-8 (Minus-Schiene → Verbraucher) fehlt').toBeDefined();
 
     const geometryLeft = routedPathGeometry(left!.waypoints);
     const geometryRight = routedPathGeometry(right!.waypoints);
@@ -380,16 +383,16 @@ describe('ADR 0031 — I3 zählt nur noch echte Restfälle über die Referenzpl�
       }
     }
     // Der ehemalige Restfall existiert noch (die beiden Pfade laufen sich am
-    // gemeinsamen Zielanschluss in die Quere) …
+    // gemeinsamen Anschluss in die Quere) …
     expect(minimumGap, 'Der ehemalige Restfall ist verschwunden — Test prüft ins Leere').toBeLessThan(
       ROUTING_TOKENS.cableClearance
     );
-    // … ist aber jetzt ein LEGITIMER Bündel-Fall: beide Pfade enden am selben
+    // … ist aber jetzt ein LEGITIMER Bündel-Fall: beide Pfade starten am selben
     // Anschluss, und die engste Stelle liegt im Port-Korridor. Genau diese
     // Begründung nimmt der Checker (dieselbe Funktion!) — der Verstoß ist
     // nicht stummgeschaltet, sondern strukturell aufgelöst.
-    expect(left!.waypoints.at(-1), 'e-auto-1 endet nicht mehr am gemeinsamen Ziel').toEqual(
-      right!.waypoints.at(-1)
+    expect(left!.waypoints[0], 'e-auto-6 startet nicht mehr am gemeinsamen Anschluss').toEqual(
+      right!.waypoints[0]
     );
     expect(
       isPortBundleProximity(

@@ -17,6 +17,7 @@ import {
   ConsumerInspector,
   FuseInspector,
   InverterInspector,
+  MainSwitchInspector,
   RoofSolarInspector,
   RoofWindowInspector,
   ShorePowerInspector,
@@ -189,6 +190,8 @@ function TypeSpecificInspector({
       return <ChargerInspector node={typedAs(node, 'charger')} onUpdateNodeData={onUpdateNodeData} />;
     case 'fuse':
       return <FuseInspector node={typedAs(node, 'fuse')} onUpdateNodeData={onUpdateNodeData} />;
+    case 'mainSwitch':
+      return <MainSwitchInspector node={typedAs(node, 'mainSwitch')} onUpdateNodeData={onUpdateNodeData} />;
     case 'shorePower':
       return <ShorePowerInspector node={typedAs(node, 'shorePower')} onUpdateNodeData={onUpdateNodeData} />;
     case 'inverter':

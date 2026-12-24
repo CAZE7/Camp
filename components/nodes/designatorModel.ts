@@ -16,6 +16,7 @@ export const NODE_TYPE_DESIGNATOR_BASE: Readonly<Record<string, string>> = {
   consumer: 'E1',
   consumer230v: 'E2',
   fuse: 'F1',
+  mainSwitch: 'Q1',
   ground: 'PE',
   inverter: 'U1',
   shorePower: 'X1',

@@ -46,6 +46,7 @@ import {
 } from '../../lib/inverterSizing';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2, COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
+import { LLMS_CALCULATION_DISCLAIMER } from '../../lib/seo/llms';
 import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, KWP_REFERENCE_WATTS } from '../../lib/solarSizing';
 import {
@@ -82,10 +83,9 @@ export const DATA_FILE_NAMES = [
 export type DataFileName = (typeof DATA_FILE_NAMES)[number];
 
 /**
- * Einheitlicher Sicherheitshinweis — wortgleich mit `public/llms.txt:L5`.
+ * Einheitlicher Sicherheitshinweis — direkt aus `lib/seo/llms.ts` (wortgleich mit `public/llms.txt`).
  */
-export const PLANNING_AID_DISCLAIMER =
-  'Rechengrundlagen: Kupfer mit κ = 58 m/(Ω·mm²), Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).';
+export const PLANNING_AID_DISCLAIMER = LLMS_CALCULATION_DISCLAIMER;
 
 /** Referenzströme (A) für die vorberechneten 12V-/24V-/48V-Tabellen. */
 export const REFERENCE_TABLE_CURRENTS_A = [5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100] as const;
@@ -1076,7 +1076,7 @@ export function validateExportedDatasets(outDir: string, options?: { llmsTxtCont
     });
   } else {
     for (const fileName of DATA_FILE_NAMES) {
-      const expectedUrl = `${SITE_ORIGIN}/data/${fileName}`;
+      const expectedUrl = siteUrl(`/data/${fileName}`);
       if (!llmsContent.includes(expectedUrl)) {
         findings.push({
           severity: 'fehler',
