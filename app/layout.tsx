@@ -5,6 +5,7 @@ import { fontVariables } from './fonts';
 
 import { Analytics } from '@/components/analytics/Analytics';
 import { SystemThemeSync } from '@/components/theme/SystemThemeSync';
+import { dataCatalogNode } from '@/lib/seo/jsonLd';
 import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/lib/site';
 
 /**
@@ -92,6 +93,7 @@ function siteDescriptionJsonLd() {
           height: 512,
         },
       },
+      dataCatalogNode(),
     ],
   };
 
@@ -131,6 +133,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteDescriptionJsonLd() }} />
         <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms.txt`} title="LLMs Index" />
+        <link
+          rel="alternate"
+          type="application/json"
+          href={`${SITE_BASE_PATH}/data/capabilities.json`}
+          title="Maschinenlesbare Referenzdatensätze (JSON)"
+        />
       </head>
       <body className="min-h-dvh font-sans">
         <SystemThemeSync />

@@ -6,6 +6,13 @@ Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω
 
 Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt)
 
+## Maschinenlesbare Datensätze (JSON)
+- [Rechner-Spezifikationen & Übersicht (capabilities.json)](https://12v-planer.de/data/capabilities.json): Alle Rechner, Eingabeparameter, Einheiten, gültige Bereiche, Formeln, Modellgrenzen, Sicherheitshinweise und Links zu allen JSON-Datensätzen.
+- [Kabelquerschnitt- & VDE-Tabellen (cable-sizing-tables.json)](https://12v-planer.de/data/cable-sizing-tables.json): DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating (0,7), Sicherungszuordnung, Häufungsfaktoren, Kupferleitfähigkeit und vorberechnete 12-V-, 24-V- und 48-V-Referenztabellen.
+- [Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)](https://12v-planer.de/data/battery-solar-constants.json): Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.
+- [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.
+- [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
+
 ---
 
 ## Camper-Elektrik planen

@@ -40,6 +40,7 @@ import {
   type HeavyLibrary,
   checkCalculatorBundles,
   checkContentRevisionTime,
+  checkDataAlternateLink,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
@@ -212,6 +213,8 @@ function main(): void {
   const descriptions = new Map<string, string>();
 
   const expectedLlmsHref = `${SITE_BASE_PATH}/llms.txt`;
+  const expectedDataHref = `${SITE_BASE_PATH}/data/capabilities.json`;
+  const expectedDatasetUrls = DATA_FILE_NAMES.map((fileName) => siteUrl(`/data/${fileName}`));
   const contentRevisionByPath = new Map(
     CONTENT_PAGES.map((content) => [content.path, content.contentRevision])
   );
@@ -223,6 +226,7 @@ function main(): void {
     const technisch = TECHNISCHE_SEITEN.includes(path);
 
     findings.push(...checkLlmsAlternateLink(page, html, expectedLlmsHref));
+    findings.push(...checkDataAlternateLink(page, html, expectedDataHref));
     findings.push(...checkFontPreloads(page, html, technisch ? null : 4));
 
     const entry = pageByPath(path);
@@ -269,6 +273,7 @@ function main(): void {
       ...checkStructuredData(page, html, {
         origin: SITE_ORIGIN,
         basePath: SITE_BASE_PATH,
+        expectedDatasetUrls,
         ...(entry?.indexability === 'index'
           ? {
               expectedTypes: entry.structuredData,

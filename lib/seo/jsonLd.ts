@@ -22,9 +22,10 @@
  *     Maschinenfassung etwas anderes als die Seite.
  */
 
-import { siteNodeId, siteUrl } from '@/lib/site';
+import { SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
 
 import { normalizeContentRevision } from './contentRevision';
+import { LLMS_DATA_DATASETS } from './llms';
 import type { FaqEntry, StructuredDataType } from './types';
 
 export type JsonLdNode = Record<string, unknown>;
@@ -301,6 +302,60 @@ export function howToNode(input: {
       text: step.text,
       ...(step.url ? { url: step.url } : {}),
     })),
+  };
+}
+
+/** Ein Eintrag für den maschinenlesbaren Datenkatalog (`DataCatalog`). */
+export type DataCatalogDatasetEntry = {
+  file: string;
+  label: string;
+  description: string;
+};
+
+/**
+ * Maschinenlesbarer Datenkatalog als ein einzelner Top-Level-`DataCatalog`-Knoten
+ * mit verschachtelten `Dataset`- und `DataDownload`-Einträgen.
+ *
+ * Bewusst EIN `DataCatalog`-Knoten statt fünf Top-Level-`Dataset`-Knoten:
+ * Das Gate `json-ld-inventar` bleibt bei einem Knoten pro Typ, und alle
+ * Adressen liegen auf `SITE_ORIGIN` (`json-ld-adresse`).
+ */
+export function dataCatalogNode(input?: {
+  datasets?: readonly DataCatalogDatasetEntry[];
+  basePath?: string;
+}): JsonLdNode {
+  const datasets = input?.datasets ?? LLMS_DATA_DATASETS;
+  const basePath = input?.basePath;
+
+  return {
+    '@type': 'DataCatalog',
+    '@id': siteNodeId('datacatalog', basePath),
+    name: `${SITE_NAME} Referenzdatensätze (JSON)`,
+    description:
+      'Maschinenlesbare JSON-Referenzdatensätze für Camper-Elektrik (DIN VDE 0298-4), Batterie-, Solar-, Wechselrichter- und Heizlast-Konstanten sowie kanonische Schaltplan-Vorlagen.',
+    url: siteUrl('/data/capabilities.json', basePath),
+    inLanguage: 'de-DE',
+    isPartOf: { '@id': siteNodeId('website', basePath) },
+    publisher: { '@id': siteNodeId('organization', basePath) },
+    dataset: datasets.map((entry) => {
+      const id = entry.file.replace(/\.json$/i, '');
+      const url = siteUrl(`/data/${entry.file}`, basePath);
+      return {
+        '@type': 'Dataset',
+        '@id': siteNodeId(`dataset-${id}`, basePath),
+        name: entry.label,
+        description: entry.description,
+        url,
+        inLanguage: 'de-DE',
+        isAccessibleForFree: true,
+        creator: { '@id': siteNodeId('organization', basePath) },
+        distribution: {
+          '@type': 'DataDownload',
+          encodingFormat: 'application/json',
+          contentUrl: url,
+        },
+      };
+    }),
   };
 }
 

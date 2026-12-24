@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { siteNodeId, siteUrl } from '@/lib/site';
 
-import { breadcrumbNode, howToNode, pageNodeId, techArticleNode, webPageNode } from './jsonLd';
+import {
+  breadcrumbNode,
+  dataCatalogNode,
+  howToNode,
+  pageNodeId,
+  techArticleNode,
+  webPageNode,
+} from './jsonLd';
+import { LLMS_DATA_DATASETS } from './llms';
 
 describe('breadcrumbNode', () => {
   it('names the BreadcrumbList from the same visible trail without invalid inLanguage', () => {
@@ -134,5 +142,43 @@ describe('webPageNode', () => {
         dateModified: '2026-13',
       })
     ).toThrow(RangeError);
+  });
+});
+
+describe('dataCatalogNode', () => {
+  it('builds a single DataCatalog node with all five nested Dataset and DataDownload entries', () => {
+    const node = dataCatalogNode({ basePath: '' });
+    expect(node['@type']).toBe('DataCatalog');
+    expect(node['@id']).toBe(siteNodeId('datacatalog', ''));
+    expect(node['url']).toBe(siteUrl('/data/capabilities.json', ''));
+    expect(node['inLanguage']).toBe('de-DE');
+    expect(node['isPartOf']).toEqual({ '@id': siteNodeId('website', '') });
+    expect(node['publisher']).toEqual({ '@id': siteNodeId('organization', '') });
+
+    const datasets = node['dataset'] as Array<Record<string, unknown>>;
+    expect(datasets).toHaveLength(LLMS_DATA_DATASETS.length);
+    for (const [index, entry] of LLMS_DATA_DATASETS.entries()) {
+      const ds = datasets[index]!;
+      const expectedUrl = siteUrl(`/data/${entry.file}`, '');
+      expect(ds['@type']).toBe('Dataset');
+      expect(ds['name']).toBe(entry.label);
+      expect(ds['description']).toBe(entry.description);
+      expect(ds['url']).toBe(expectedUrl);
+      expect(ds['isAccessibleForFree']).toBe(true);
+      expect(ds['distribution']).toEqual({
+        '@type': 'DataDownload',
+        encodingFormat: 'application/json',
+        contentUrl: expectedUrl,
+      });
+    }
+  });
+
+  it('berücksichtigt einen gesetzten Basis-Pfad für Katalog- und Datensatz-URLs', () => {
+    const node = dataCatalogNode({ basePath: '/Camp' });
+    expect(node['url']).toBe('https://12v-planer.de/Camp/data/capabilities.json');
+    const datasets = node['dataset'] as Array<Record<string, unknown>>;
+    expect((datasets[0]!['distribution'] as Record<string, unknown>)['contentUrl']).toBe(
+      'https://12v-planer.de/Camp/data/capabilities.json'
+    );
   });
 });
