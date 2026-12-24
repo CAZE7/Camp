@@ -713,18 +713,18 @@ test.describe('Assistent im kurzen Fenster', () => {
     test.skip(testInfo.project.name !== 'mobile-375', 'einmal, im Projekt mobile-375');
   });
 
-  test('Weiter liegt im Bild', async ({ page }) => {
+  test('Hauptaktion liegt im Bild', async ({ page }) => {
     await page.goto('/planer/');
     await page.evaluate(() => {
       localStorage.clear();
       sessionStorage.clear();
     });
     await page.reload();
-    const weiter = page
+    const primaryCta = page
       .getByTestId('onboarding-actions')
-      .getByRole('button', { name: 'Weiter', exact: true });
-    await expect(weiter).toBeVisible({ timeout: 15_000 });
-    const box = await boxOf(weiter);
+      .getByRole('button', { name: 'Mit Beispielplan starten', exact: true });
+    await expect(primaryCta).toBeVisible({ timeout: 15_000 });
+    const box = await boxOf(primaryCta);
     expect(insideViewport(box, { width: 852, height: 393 })).toBe(true);
   });
 });

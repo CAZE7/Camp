@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { usePlannerDarkMode } from './planner/hooks/usePlannerTheme';
 import '@xyflow/react/dist/style.css';
@@ -25,7 +25,7 @@ import { PHONE_EXPERT_OPEN_ATTRIBUTE } from './planner/ui/breakpoints';
 import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
 import { ExpertPanel } from './planner/ExpertPanel';
-import { OnboardingWizard } from './planner/OnboardingWizard';
+import { OnboardingWizard, type OnboardingOutcome } from './planner/OnboardingWizard';
 import { ShortcutOverlay } from './planner/ui/ShortcutOverlay';
 import { ConfirmDialogHost, requestConfirm } from './ui/ConfirmDialog';
 import { ProjectImportDialogHost } from './ui/ProjectImportDialog';
@@ -563,6 +563,16 @@ function PlannerShell() {
     return () => root.classList.remove('planner-root-active');
   }, []);
 
+  const handleOnboardingComplete = useCallback(
+    (outcome: OnboardingOutcome) => {
+      if (phoneChrome && (outcome === 'custom' || outcome === 'template')) {
+        setActiveTab('canvas');
+        setPhoneView('schaltplan');
+      }
+    },
+    [phoneChrome]
+  );
+
   return (
     <div
       data-testid="planner-shell"
@@ -577,7 +587,7 @@ function PlannerShell() {
       {...{ [PHONE_SHELL_ATTRIBUTE]: phoneChrome ? 'true' : 'false' }}
       className={`planner-shell relative flex h-dvh min-h-0 w-full shrink-0 flex-col overflow-hidden bg-background font-sans ${focusMode ? 'planner-shell--focus' : ''} ${isDarkPlanner ? 'dark' : ''}`.trimEnd()}
     >
-      {!hasOnboarded && <OnboardingWizard />}
+      {!hasOnboarded && <OnboardingWizard onComplete={handleOnboardingComplete} />}
       <ConfirmDialogHost />
       <ProjectImportDialogHost />
       <ProjectLibraryModal />
