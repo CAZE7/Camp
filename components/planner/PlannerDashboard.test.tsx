@@ -245,8 +245,8 @@ describe('PlannerDashboard - Core Interactions', () => {
     expect(screen.getAllByText(/Am Raster ausrichten/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Bild exportieren/)).toBeInTheDocument();
     openMenu('planung');
-    expect(screen.getByRole('menuitem', { name: 'Sommer' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Winter' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Sommer' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Winter' })).toBeInTheDocument();
 
     // Der Pro-Modus-Schalter wurde entfernt; Fachdetails sind immer sichtbar.
   });
@@ -311,9 +311,11 @@ describe('PlannerDashboard - Core Interactions', () => {
     fireEvent.click(trigger);
 
     const menu = screen.getByRole('menu', { name: 'Menü' });
-    const items = within(menu)
-      .getAllByRole('menuitem')
-      .filter((item) => !(item as HTMLButtonElement).disabled);
+    const items = Array.from(
+      menu.querySelectorAll<HTMLElement>(
+        '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled), [role="menuitemradio"]:not(:disabled)'
+      )
+    );
     const firstItem = items[0];
     const lastItem = items[items.length - 1];
     if (!firstItem || !lastItem) throw new Error('Menubar menu must have at least one action.');
@@ -379,11 +381,11 @@ describe('PlannerDashboard - Core Interactions', () => {
     // Die Jahreszeit ist eine Planungsannahme und liegt im Menü „Planung“;
     // ein Menüpunkt schließt das Menü, deshalb wird es erneut geöffnet.
     openMenu('planung');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Winter' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Winter' }));
     expect(mockSetSeason).toHaveBeenCalledWith('winter');
 
     openMenu('planung');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Sommer' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Sommer' }));
     expect(mockSetSeason).toHaveBeenCalledWith('summer');
   });
 });

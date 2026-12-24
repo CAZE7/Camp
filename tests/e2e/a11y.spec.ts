@@ -187,6 +187,141 @@ test.describe('axe: Planer-Blätter auf dem Handy', () => {
   });
 });
 
+test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
+  async function openExamplePlanner(page: Page): Promise<void> {
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    const dialog = page.getByRole('dialog');
+    await dialog
+      .first()
+      .waitFor({ state: 'visible', timeout: 8_000 })
+      .catch(() => undefined);
+    if ((await dialog.count()) > 0) {
+      await dialog.getByRole('button', { name: 'Dialog schließen' }).click();
+    }
+    await expect(page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)').first()).toBeVisible({
+      timeout: 15_000,
+    });
+  }
+
+  async function expectNoBlockingAxe(page: Page): Promise<void> {
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .exclude('.react-flow')
+      .analyze();
+    const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+    expect(
+      blocking,
+      blocking
+        .map(
+          (v) =>
+            `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+              .map((n) => String(n.target).slice(0, 120))
+              .join('\n  → ')}`
+        )
+        .join('\n')
+    ).toEqual([]);
+  }
+
+  test('TemplateMenuButton, PlannerMenubar und OverflowMenu erfüllen ARIA-Rollen und Tastaturführung', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width < 768, 'Menüleiste und Desktop-Toolbar-Dropdowns sind ab 768 px aktiv.');
+
+    await openExamplePlanner(page);
+
+    // 1. TemplateMenuButton
+    const templateTrigger = page.getByTestId('action-templates');
+    await templateTrigger.click();
+    const templateMenu = page.getByRole('menu', { name: 'Vorlage laden' });
+    await expect(templateMenu).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    const examplesLink = templateMenu.getByTestId('toolbar-template-examples');
+    await expect(examplesLink).toHaveAttribute('role', 'menuitem');
+    await page.keyboard.press('ArrowUp');
+    await expect(examplesLink).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(templateMenu).toBeHidden();
+    await expect(templateTrigger).toBeFocused();
+
+    // 2. PlannerMenubar (Ansicht enthält Standard- und menuitemcheckbox-Einträge)
+    const ansichtTrigger = page.getByTestId('menubar-ansicht');
+    await ansichtTrigger.click();
+    const menubarDropdown = page.getByRole('menu', { name: 'Menü' });
+    await expect(menubarDropdown).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    const allMenubarItems = menubarDropdown.locator(
+      '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)'
+    );
+    const checkboxes = menubarDropdown.getByRole('menuitemcheckbox');
+    expect(await checkboxes.count()).toBeGreaterThan(0);
+    await expect(checkboxes.first()).toHaveAttribute('aria-checked', /true|false/);
+    await expect(allMenubarItems.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(allMenubarItems.nth(1)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menubarDropdown).toBeHidden();
+    await expect(ansichtTrigger).toBeFocused();
+
+    // 3. OverflowMenu
+    const moreTrigger = page.getByTestId('action-more');
+    await moreTrigger.click();
+    const overflowMenu = page.getByRole('menu', { name: 'Weitere Aktionen' });
+    await expect(overflowMenu).toBeVisible();
+    await expectNoBlockingAxe(page);
+    expect(await overflowMenu.getByRole('menuitemcheckbox').count()).toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    await expect(overflowMenu).toBeHidden();
+    await expect(moreTrigger).toBeFocused();
+  });
+
+  test('CanvasContextMenu ist barrierefrei, per Pfeiltasten navigierbar und schließt sofort mit Escape', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name === 'touch-pixel5',
+      'Auf Touch-Geräten öffnet das Kontextmenü per 500-ms-Long-Press statt contextmenu.'
+    );
+    await openExamplePlanner(page);
+
+    const schaltplanTab = page.getByTestId('nav-tab-schaltplan');
+    if (await schaltplanTab.isVisible().catch(() => false)) {
+      await schaltplanTab.click();
+    }
+
+    const firstNode = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)').first();
+    await firstNode.dispatchEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 120,
+      clientY: 200,
+    });
+
+    const contextMenu = page.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
+    await expect(contextMenu).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    const items = contextMenu.getByRole('menuitem');
+    expect(await items.count()).toBeGreaterThanOrEqual(7);
+    await expect(items.first()).toBeFocused();
+
+    await page.keyboard.press('ArrowDown');
+    await expect(items.nth(1)).toBeFocused();
+
+    await page.keyboard.press('End');
+    await expect(items.last()).toBeFocused();
+
+    await page.keyboard.press('Home');
+    await expect(items.first()).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(contextMenu).toBeHidden();
+  });
+});
+
 test.describe('axe: Ladebooster-Vergleich im dunklen Schema', () => {
   test.use({ colorScheme: 'dark' });
 

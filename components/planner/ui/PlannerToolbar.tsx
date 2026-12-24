@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import type { PlannerBusy, PlannerMenuGroup } from '../hooks/usePlannerActions';
 import type { PlannerMenuId } from '../hooks/usePlannerActions';
-import { handleMenuKeyDown } from './menuKeyboard';
+import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
 import { PLANNER_TEMPLATES } from '../templates';
 
 /**
@@ -114,7 +114,7 @@ function OverflowMenu({
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
+    focusFirstMenuItem(ref.current);
     const onPointerDown = (event: MouseEvent) => {
       const menuRegion = ref.current?.parentElement;
       if (menuRegion && !menuRegion.contains(event.target as Node)) onClose();
@@ -138,14 +138,20 @@ function OverflowMenu({
       {groups.map((group, index) => (
         <React.Fragment key={group.label ?? `g${index}`}>
           {index > 0 && <div className="cad-menu__sep" role="separator" />}
-          {group.label && <p className="cad-menu__label">{group.label}</p>}
+          {group.label && (
+            <p className="cad-menu__label" role="presentation">
+              {group.label}
+            </p>
+          )}
           {group.items.map((item) => {
             const Icon = item.icon;
+            const checkable = item.checked !== undefined;
             return (
               <button
                 key={item.label}
                 type="button"
-                role="menuitem"
+                role={checkable ? 'menuitemcheckbox' : 'menuitem'}
+                aria-checked={checkable ? item.checked : undefined}
                 {...(item.testId ? { 'data-testid': item.testId } : {})}
                 disabled={item.disabled}
                 onClick={() => {
@@ -210,7 +216,7 @@ function TemplateMenuButton({ onLoadTemplate }: { onLoadTemplate: (templateId: s
     place();
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
-    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
+    focusFirstMenuItem(menuRef.current);
     return () => {
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
@@ -266,7 +272,9 @@ function TemplateMenuButton({ onLoadTemplate }: { onLoadTemplate: (templateId: s
               if (!menuRef.current?.contains(event.relatedTarget as Node | null)) close();
             }}
           >
-            <p className="cad-menu__label">Fertiges Setup als Startpunkt</p>
+            <p className="cad-menu__label" role="presentation">
+              Fertiges Setup als Startpunkt
+            </p>
             {PLANNER_TEMPLATES.map((template) => (
               <button
                 key={template.id}
@@ -283,7 +291,12 @@ function TemplateMenuButton({ onLoadTemplate }: { onLoadTemplate: (templateId: s
                 <span className="flex-1 truncate">{template.label}</span>
               </button>
             ))}
-            <Link href="/beispiele/" className="cad-menu__item" data-testid="toolbar-template-examples">
+            <Link
+              href="/beispiele/"
+              role="menuitem"
+              className="cad-menu__item"
+              data-testid="toolbar-template-examples"
+            >
               Alle Beispiele ansehen
             </Link>
           </div>,

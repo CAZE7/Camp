@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { Menu, X } from 'lucide-react';
 import type { PlannerMenuGroup, PlannerMenuId, PlannerMenus } from '../hooks/usePlannerActions';
-import { handleMenuKeyDown } from './menuKeyboard';
+import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
 
 /**
  * Menüleiste der Planer-Anwendung (klassische Anwendungsstruktur).
@@ -56,14 +56,20 @@ function MenuGroupList({
       {groups.map((group, index) => (
         <React.Fragment key={group.label ?? `g${index}`}>
           {index > 0 && <div className="cad-menu__sep" role="separator" />}
-          {group.label && <p className="cad-menu__label">{group.label}</p>}
+          {group.label && (
+            <p className="cad-menu__label" role="presentation">
+              {group.label}
+            </p>
+          )}
           {group.items.map((item) => {
             const Icon = item.icon;
+            const checkable = item.checked !== undefined;
             return (
               <button
                 key={item.label}
                 type="button"
-                role="menuitem"
+                role={checkable ? 'menuitemcheckbox' : 'menuitem'}
+                aria-checked={checkable ? item.checked : undefined}
                 {...(item.testId ? { 'data-testid': item.testId } : {})}
                 disabled={item.disabled}
                 onClick={() => {
@@ -103,7 +109,7 @@ function MenuDropdown({
   // Fokus in den ersten Eintrag: Tastaturbedienung ist der Normalfall in
   // technischen Anwendungen (Alt-unabhängig über die Menüleiste erreichbar).
   useEffect(() => {
-    ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    focusFirstMenuItem(ref.current);
   }, []);
 
   // Die Menüs folgen mit ihrer Breite dem Inhalt (globals.css: `width:
