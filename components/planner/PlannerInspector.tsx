@@ -29,6 +29,7 @@ export function PlannerInspector() {
     updateNodeData,
     isInspectorOpen,
     toggleInspector,
+    readOnlyShare,
   } = usePlannerStore(
     useShallow((state) => ({
       nodes: state.nodes,
@@ -51,6 +52,7 @@ export function PlannerInspector() {
       updateNodeData: state.updateNodeData,
       isInspectorOpen: state.isInspectorOpen,
       toggleInspector: state.toggleInspector,
+      readOnlyShare: state.readOnlyShare,
     }))
   );
 
@@ -125,6 +127,7 @@ export function PlannerInspector() {
             calculatedSolarWatts={calculatedSolarWatts}
             nodes={nodes}
             viewMode={viewMode}
+            readOnly={readOnlyShare}
           />
         </div>
       </div>

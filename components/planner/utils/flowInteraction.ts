@@ -29,6 +29,11 @@ export const NODE_DRAG_HANDLE_SELECTOR = '.node-drag-handle';
  */
 export const LONG_PRESS_MOVE_TOLERANCE = 10;
 
+export type FlowInteractionOptions = {
+  /** Schreibgeschützte Ansicht (`#plan=...&view=ro`): Ziehen, Verbinden und Löschen gesperrt; Pan, Zoom und Auswahl aktiv. */
+  readOnly?: boolean;
+};
+
 export type FlowInteractionProps = {
   panOnDrag: boolean | number[];
   panOnScroll: boolean;
@@ -38,6 +43,8 @@ export type FlowInteractionProps = {
   preventScrolling: boolean;
   connectionRadius: number;
   nodesDraggable: boolean;
+  nodesConnectable: boolean;
+  elementsSelectable: boolean;
   nodeDragThreshold: number;
   selectionOnDrag: boolean;
   selectionKeyCode: string | null;
@@ -52,7 +59,12 @@ export type FlowInteractionProps = {
  * Liefert die vollständige Interaktions-Konfiguration für eine Zeigerklasse.
  * Jede Prop ist begründet — bitte Kommentare mitpflegen, wenn etwas geändert wird.
  */
-export function getFlowInteractionProps(mode: PointerMode): FlowInteractionProps {
+export function getFlowInteractionProps(
+  mode: PointerMode,
+  options?: FlowInteractionOptions
+): FlowInteractionProps {
+  const readOnly = options?.readOnly === true;
+
   if (mode === 'coarse') {
     return {
       // Ein Finger auf leerer Fläche = Pan. Das ist die häufigste Touch-Geste
@@ -83,7 +95,10 @@ export function getFlowInteractionProps(mode: PointerMode): FlowInteractionProps
       // Nodes sind grundsätzlich beweglich — am Finger wie an der Maus am
       // Kartenkörper, nicht nur am schmalen Griff. Pannen bleibt ein Finger
       // auf leerer Fläche; der Griff bleibt als zusätzliche Affordance.
-      nodesDraggable: true,
+      // Im schreibgeschützten Teilen-Modus bleiben Ziehen und Verbinden aus.
+      nodesDraggable: !readOnly,
+      nodesConnectable: !readOnly,
+      elementsSelectable: true,
       requiresDragHandle: false,
 
       // Kleine Totzone gegen Wackler beim Antippen des Griffs.
@@ -125,14 +140,17 @@ export function getFlowInteractionProps(mode: PointerMode): FlowInteractionProps
     connectionRadius: MOUSE_CONNECTION_RADIUS,
 
     // Maus: Node überall anfassen, kein Griff nötig (Drag-to-Connect via Handles).
-    nodesDraggable: true,
+    // Im schreibgeschützten Teilen-Modus bleiben Ziehen und Verbinden aus.
+    nodesDraggable: !readOnly,
+    nodesConnectable: !readOnly,
+    elementsSelectable: true,
     requiresDragHandle: false,
     nodeDragThreshold: 1,
 
     // Shift+Ziehen = Auswahlrahmen (Linksziehen pannt ja bereits).
     selectionOnDrag: false,
-    selectionKeyCode: 'Shift',
-    multiSelectionKeyCode: ['Meta', 'Control'],
+    selectionKeyCode: readOnly ? null : 'Shift',
+    multiSelectionKeyCode: readOnly ? null : ['Meta', 'Control'],
 
     // Löschen läuft bewusst über den globalen Handler in PlannerInner
     // (mit Rückfrage + Undo). React Flow darf nicht zusätzlich löschen.

@@ -1,4 +1,4 @@
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BOMModal } from './BOMModal';
 import { usePlannerStore } from '../../store/usePlannerStore';
@@ -223,7 +223,7 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     const closeBtn = screen.getByRole('button', { name: 'Schließen' });
     const printBtn = screen.getByTestId('bom-print-report');
     const csvBtn = screen.getByTestId('bom-export-csv');
-    const copyBtn = screen.getByRole('button', { name: 'Stückliste kopieren' });
+    const copyBtn = screen.getByRole('button', { name: 'Forum-Zusammenfassung kopieren' });
 
     // Schließen ist Ghost-Button (kein bg-primary), Druckbericht ist der einzige Primär-CTA (bg-primary)
     expect(closeBtn.className).not.toContain('bg-primary');
@@ -234,5 +234,63 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
 
     // Einheitliche Zählerzeile ist im Dokumentstatus sichtbar
     expect(screen.getByTestId('bom-finding-counts')).toHaveTextContent('0 kritisch');
+  });
+
+  it('erlaubt Forum-Zusammenfassung kopieren (Markdown) und JSON kopieren auch bei kritischen Befunden, während CSV/PDF gesperrt bleiben', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    // Kante mit kritischem Befund (z. B. fehlende Sicherung bei hoher Stromlast)
+    act(() => {
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'bat',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: 'Batterie', capacity: 200 },
+          },
+          {
+            id: 'inv',
+            type: 'inverter',
+            position: { x: 200, y: 0 },
+            data: { label: 'Wechselrichter', watts: 2000 },
+          },
+        ],
+        edges: [
+          {
+            id: 'e-crit',
+            source: 'bat',
+            target: 'inv',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { length: 2, crossSection: 1.5 },
+          },
+        ],
+      });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    const copyMdBtn = await screen.findByTestId('bom-copy-markdown');
+    const copyJsonBtn = screen.getByTestId('bom-copy-json');
+    expect(screen.getByTestId('bom-export-csv')).toBeDisabled();
+    expect(screen.getByTestId('bom-print-report')).toBeDisabled();
+    expect(copyMdBtn).not.toBeDisabled();
+    expect(copyJsonBtn).not.toBeDisabled();
+
+    fireEvent.click(copyMdBtn);
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const md = String(writeText.mock.calls[0]?.[0]);
+    expect(md).toContain('### Camper-Elektrikplan (Entwurf)');
+    expect(md).toContain('**Bauteile:**');
+
+    fireEvent.click(copyJsonBtn);
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    expect(String(writeText.mock.calls[1]?.[0])).toContain('```json');
   });
 });

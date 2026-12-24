@@ -56,13 +56,10 @@ describe('usePlannerActions — Automatisch verbinden (B-11)', () => {
     expect(usePlannerStore.getState().autoWirePreview).toBeFalsy();
   });
 
-  it('H5: sharePlan kopiert den Link in die Zwischenablage, ohne #plan= in die eigene Adresszeile zu schreiben', async () => {
+  it('H5: sharePlan öffnet den Teilen-Dialog, ohne #plan= in die eigene Adresszeile zu schreiben', async () => {
     const onFeedback = vi.fn();
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    });
+    const onShowShare = vi.fn();
+    window.addEventListener('show-share-modal', onShowShare);
     window.history.replaceState(null, '', '/planer/');
     usePlannerStore.getState().applyTemplate('kastenwagen');
 
@@ -74,8 +71,8 @@ describe('usePlannerActions — Automatisch verbinden (B-11)', () => {
       await result.current.sharePlan();
     });
 
-    expect(writeText).toHaveBeenCalledTimes(1);
-    expect(String(writeText.mock.calls[0]?.[0])).toContain('#plan=');
+    window.removeEventListener('show-share-modal', onShowShare);
+    expect(onShowShare).toHaveBeenCalledTimes(1);
     expect(window.location.hash).toBe('');
   });
 });

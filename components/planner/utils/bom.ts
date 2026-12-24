@@ -603,3 +603,195 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
 
   return `\uFEFF${rows.join('\r\n')}\r\n`;
 }
+
+export interface ForumMarkdownMetrics {
+  systemVoltage?: number;
+  batteryCapacityAh?: number;
+  solarWatts?: number;
+  inverterWatts?: number;
+  dailyConsumptionWh?: number;
+  season?: 'summer' | 'winter';
+}
+
+export interface ForumMarkdownWarning {
+  severity?: 'critical' | 'error' | 'warning' | 'info';
+  message: string;
+}
+
+export interface ForumMarkdownOptions {
+  /** Schreibgeschützter Teilen-Link (`#plan=...&view=ro`). */
+  shareUrl?: string | null;
+  /** Elektrische Eckdaten des Plans. */
+  metrics?: ForumMarkdownMetrics;
+  /** Offene Validierungswarnungen / Befunde. */
+  warnings?: readonly ForumMarkdownWarning[];
+  /** Markiert den Export als Entwurf, wenn kritische Befunde vorliegen. */
+  hasCriticalFindings?: boolean;
+  /** Optionaler Planstand-Hash (Kurzform wird im Footer genannt). */
+  planFingerprint?: string;
+}
+
+/**
+ * Berechnet kompakte elektrische Eckdaten direkt aus dem Plan-Snapshot für die
+ * Forum-Zusammenfassung (rein funktional, ohne React-Hook-Abhängigkeit).
+ */
+export function computeForumMetrics(
+  nodes: readonly Node[],
+  season: 'summer' | 'winter' = 'summer'
+): ForumMarkdownMetrics {
+  let systemVoltage = 12;
+  let batteryCapacityAh = 0;
+  let solarWatts = 0;
+  let inverterWatts = 0;
+  let dailyConsumptionWh = 0;
+
+  for (const node of nodes) {
+    const data = (node.data ?? {}) as Record<string, unknown>;
+    if (node.type === 'battery' && !isStarterBatteryNode(node)) {
+      const cap = Number(data.capacity);
+      if (Number.isFinite(cap) && cap > 0) batteryCapacityAh += cap;
+      const v = Number(data.nominalVoltage ?? data.voltage);
+      if (v === 24 || v === 48) systemVoltage = v;
+    } else if (node.type === 'solar' || node.type === 'roofSolar') {
+      const w = Number(data.watts);
+      if (Number.isFinite(w) && w > 0) solarWatts += w;
+    } else if (node.type === 'inverter') {
+      const w = Number(data.continuousPower ?? data.watts);
+      if (Number.isFinite(w) && w > 0) inverterWatts = Math.max(inverterWatts, w);
+    } else if (node.type === 'consumer' || node.type === 'consumer230v') {
+      const w = Number(data.watts);
+      const h = Number(data.hours);
+      if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
+        dailyConsumptionWh += w * h;
+      }
+    }
+  }
+
+  return {
+    systemVoltage,
+    batteryCapacityAh: batteryCapacityAh > 0 ? Math.round(batteryCapacityAh) : undefined,
+    solarWatts: solarWatts > 0 ? Math.round(solarWatts) : undefined,
+    inverterWatts: inverterWatts > 0 ? Math.round(inverterWatts) : undefined,
+    dailyConsumptionWh: dailyConsumptionWh > 0 ? Math.round(dailyConsumptionWh) : undefined,
+    season,
+  };
+}
+
+function fmtMetersDe(meters: number): string {
+  return meters.toFixed(1).replace('.', ',');
+}
+
+/**
+ * Formatiert Stückliste, elektrische Eckdaten, offene Warnungen und den
+ * schreibgeschützten Plan-Link als direkt kopierbares deutsches Forum-Markdown.
+ * Bleibt bewusst auch bei kritischen Befunden verfügbar (als Entwurf markiert),
+ * damit Nutzer ihren Stand zur Fehlersuche im Forum teilen können.
+ */
+export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions = {}): string {
+  const warnings = options.warnings ?? [];
+  const criticalCount = warnings.filter((w) => w.severity === 'critical' || w.severity === 'error').length;
+  const isDraft = options.hasCriticalFindings === true || criticalCount > 0;
+  const lines: string[] = [];
+
+  lines.push(isDraft ? '### Camper-Elektrikplan (Entwurf)' : '### Camper-Elektrikplan');
+  if (isDraft) {
+    lines.push(
+      '> **Entwurf:** Der Plan enthält noch offene kritische Befunde — bitte vor der Umsetzung prüfen.'
+    );
+  }
+
+  // Elektrische Eckdaten
+  const metrics = options.metrics;
+  const metricParts: string[] = [];
+  if (metrics?.systemVoltage) metricParts.push(`Systemspannung: **${metrics.systemVoltage} V DC**`);
+  if (metrics?.batteryCapacityAh) metricParts.push(`Aufbaubatterie: **${metrics.batteryCapacityAh} Ah**`);
+  if (metrics?.solarWatts) metricParts.push(`Solar: **${metrics.solarWatts} Wp**`);
+  if (metrics?.inverterWatts) metricParts.push(`Wechselrichter: **${metrics.inverterWatts} W**`);
+  if (metrics?.dailyConsumptionWh) {
+    const ah =
+      metrics.systemVoltage && metrics.systemVoltage > 0
+        ? ` (~${Math.round(metrics.dailyConsumptionWh / metrics.systemVoltage)} Ah/Tag)`
+        : '';
+    metricParts.push(`Tagesverbrauch: **${metrics.dailyConsumptionWh} Wh/Tag**${ah}`);
+  }
+  if (metricParts.length > 0) {
+    lines.push('');
+    lines.push('**Eckdaten:** ' + metricParts.join(' · '));
+  }
+
+  // Bauteile
+  const componentEntries = Object.entries(bom.counts);
+  if (componentEntries.length > 0) {
+    lines.push('');
+    lines.push('**Bauteile:**');
+    for (const [type, count] of componentEntries) {
+      lines.push(`- ${count}× ${componentTypeInfo(type).label}`);
+    }
+  }
+
+  // Kabel & Querschnitte
+  const dcEntries = sortedCableEntries(bom.cableLengths);
+  const dcReturn = bom.dcReturnLengths ?? {};
+  const acEntries = bom.acCableLengths ? sortedCableEntries(bom.acCableLengths) : [];
+  const pipeEntries = Object.entries(bom.pipeLengths);
+  if (dcEntries.length > 0 || acEntries.length > 0 || pipeEntries.length > 0) {
+    lines.push('');
+    lines.push('**Kabel & Leitungen:**');
+    for (const [crossSection, meters] of dcEntries) {
+      const returnMeters = dcReturn[crossSection] ?? 0;
+      const totalMeters = meters + returnMeters;
+      const suffix = returnMeters > 0 ? ' (inkl. Minus-Rückleitung)' : '';
+      lines.push(
+        `- DC ${formatCrossSectionDe(crossSection)} mm²: ca. ${fmtMetersDe(totalMeters)} m${suffix}`
+      );
+    }
+    for (const [crossSection, meters] of acEntries) {
+      lines.push(`- 230 V 3G ${formatCrossSectionDe(crossSection)} mm²: ca. ${fmtMetersDe(meters)} m`);
+    }
+    for (const [pipeType, meters] of pipeEntries) {
+      const label = pipeType === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr';
+      lines.push(`- ${label}: ca. ${fmtMetersDe(meters)} m`);
+    }
+  }
+
+  // Sicherungen
+  const fuses = bom.fuses ?? [];
+  if (fuses.length > 0) {
+    lines.push('');
+    lines.push('**Sicherungen & Schutzorgane:**');
+    for (const fuse of fuses) {
+      lines.push(`- ${fuse.count}× ${fuse.label}`);
+    }
+  }
+
+  // Offene Warnungen
+  if (warnings.length > 0) {
+    lines.push('');
+    lines.push(`**Offene Prüfhinweise (${warnings.length}):**`);
+    for (const warning of warnings.slice(0, 8)) {
+      const badge =
+        warning.severity === 'critical' || warning.severity === 'error'
+          ? '[KRITISCH]'
+          : warning.severity === 'warning'
+            ? '[WARNUNG]'
+            : '[HINWEIS]';
+      lines.push(`- ${badge} ${warning.message}`);
+    }
+    if (warnings.length > 8) {
+      lines.push(`- … und ${warnings.length - 8} weitere Hinweise im Plan.`);
+    }
+  }
+
+  // Schreibgeschützter Plan-Link
+  if (options.shareUrl) {
+    lines.push('');
+    lines.push(`**Schaltplan (schreibgeschützt ansehen):** ${options.shareUrl}`);
+  }
+
+  if (options.planFingerprint) {
+    lines.push('');
+    lines.push(`_Planstand: \`${options.planFingerprint.slice(0, 8)}\`_`);
+  }
+
+  return lines.join('\n');
+}

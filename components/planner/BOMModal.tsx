@@ -16,14 +16,19 @@ import { assessRelease, type ReleaseAssessment } from './utils/releaseStatus';
 import {
   buildBom,
   bomToCsv,
+  bomToForumMarkdown,
   bomToJson,
+  computeForumMetrics,
   formatCrossSectionDe,
   LENGTH_DIVERGENCE_TOLERANCE,
   componentTypeInfo,
   sortedCableEntries,
   type BomData,
+  type ForumMarkdownMetrics,
+  type ForumMarkdownWarning,
   type LengthAssumption,
 } from './utils/bom';
+import { buildShareUrl } from '../../store/sharePlan';
 import { downloadTextFile } from './utils/fileIO';
 import {
   buildPrintReportHtml,
@@ -54,6 +59,9 @@ interface BomSnapshot {
   assessment: ReleaseAssessment;
   componentCount: number;
   summary: VerificationSummary | null;
+  metrics: ForumMarkdownMetrics;
+  warnings: ForumMarkdownWarning[];
+  shareUrl: string | null;
   /**
    * Identität der DARSTELLUNG beim Öffnen. Der Prüf-Fingerprint allein reicht
    * nicht: er deckt weder die Lage der Bauteile noch das Wasser-Gewerk ab,
@@ -71,9 +79,10 @@ export function BOMModal() {
   const [snapshot, setSnapshot] = useState<BomSnapshot | null>(null);
   const bomData = snapshot?.bom ?? EMPTY_BOM;
   // AUDIT T1 (react-hooks/immutability): Zustände stehen über dem Effekt.
-  const [copied, setCopied] = useState(false);
+  const [copiedMode, setCopiedMode] = useState<'markdown' | 'json' | null>(null);
   // M6-4: Fehlerursache sichtbar machen statt stillem catch.
   const [copyError, setCopyError] = useState<string | null>(null);
+  const [copyFallbackText, setCopyFallbackText] = useState<string>('');
   // AUD-004: Die Plan-Aufnahme dauert einen Moment — der Knopf zeigt das.
   const [reportBusy, setReportBusy] = useState(false);
   // Berichtserzeugung hat eigene Fehler: der Kopier-Fallback (JSON-Textarea)
@@ -109,18 +118,45 @@ export function BOMModal() {
               waterWarning,
             });
       const assessment = assessRelease(componentCount > 0 ? summary : null, componentCount, unifiedFindings);
+      const metrics = computeForumMetrics(nodes, state.season);
+      const warnings: ForumMarkdownWarning[] = unifiedFindings.map((w) => ({
+        severity: w.severity,
+        message: w.message,
+      }));
+      const captureIdentity = planCaptureIdentity(state);
       setSnapshot({
         bom,
         assessment,
         componentCount,
         summary: componentCount > 0 ? summary : null,
-        captureIdentity: planCaptureIdentity(state),
+        metrics,
+        warnings,
+        shareUrl: null,
+        captureIdentity,
         viewMode,
       });
-      setCopied(false);
+      setCopiedMode(null);
       setCopyError(null);
+      setCopyFallbackText('');
       setReportError(null);
       setOpen(true);
+
+      if (componentCount > 0 && typeof window !== 'undefined') {
+        const base = `${window.location.origin}${window.location.pathname}`;
+        void buildShareUrl(
+          { viewMode: state.viewMode, season: state.season, nodes, edges, waterNodes, waterEdges },
+          base,
+          { readOnly: true }
+        )
+          .then((url) => {
+            setSnapshot((prev) =>
+              prev && prev.captureIdentity === captureIdentity ? { ...prev, shareUrl: url } : prev
+            );
+          })
+          .catch(() => {
+            // Plan zu groß für Share-URL: Forum-Zusammenfassung bleibt ohne Link kopierbar.
+          });
+      }
     };
     return subscribeToBomModalOpen(handleShowBom);
   }, []);
@@ -149,6 +185,17 @@ export function BOMModal() {
   const generatedTimestamp = useMemo(() => (snapshot ? formatReportTimestamp(new Date()) : ''), [snapshot]);
 
   const bomJson = useMemo(() => bomToJson(bomData), [bomData]);
+  const forumMarkdown = useMemo(
+    () =>
+      bomToForumMarkdown(bomData, {
+        shareUrl: snapshot?.shareUrl ?? null,
+        metrics: snapshot?.metrics,
+        warnings: snapshot?.warnings,
+        hasCriticalFindings: assessment ? !assessment.canExportDocument && !empty : false,
+        planFingerprint,
+      }),
+    [bomData, snapshot, assessment, empty, planFingerprint]
+  );
 
   const exportCsv = () => {
     if (!assessment?.canExportDocument) return;
@@ -248,19 +295,43 @@ export function BOMModal() {
     }
   };
 
-  // Kopiert die Stückliste als JSON in die Zwischenablage.
-  const copyBomToClipboard = async () => {
+  // Kopiert die deutsche Forum-Zusammenfassung (Markdown) in die Zwischenablage —
+  // bewusst auch bei offenen kritischen Befunden freigegeben (als Entwurf markiert).
+  const copyForumMarkdown = async () => {
+    try {
+      if (!navigator.clipboard) {
+        throw new Error('Clipboard API steht in diesem Browser/Kontext nicht zur Verfügung.');
+      }
+      await navigator.clipboard.writeText(forumMarkdown);
+      setCopiedMode('markdown');
+      setCopyError(null);
+      setCopyFallbackText('');
+      window.setTimeout(() => setCopiedMode((curr) => (curr === 'markdown' ? null : curr)), 2500);
+    } catch (error) {
+      setCopiedMode(null);
+      setCopyFallbackText(forumMarkdown);
+      setCopyError(
+        'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.'
+      );
+      console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error);
+    }
+  };
+
+  // Sekundäre Aktion: Kopiert die Stückliste als Roh-JSON in die Zwischenablage.
+  const copyBomJsonToClipboard = async () => {
     const message = `Stückliste aus dem Schaltplan:\n\n\`\`\`json\n${bomJson}\n\`\`\``;
     try {
       if (!navigator.clipboard) {
         throw new Error('Clipboard API steht in diesem Browser/Kontext nicht zur Verfügung.');
       }
       await navigator.clipboard.writeText(message);
-      setCopied(true);
+      setCopiedMode('json');
       setCopyError(null);
-      window.setTimeout(() => setCopied(false), 2500);
+      setCopyFallbackText('');
+      window.setTimeout(() => setCopiedMode((curr) => (curr === 'json' ? null : curr)), 2500);
     } catch (error) {
-      setCopied(false);
+      setCopiedMode(null);
+      setCopyFallbackText(`Stückliste aus dem Schaltplan:\n${bomJson}`);
       setCopyError(
         'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.'
       );
@@ -540,7 +611,7 @@ export function BOMModal() {
             <textarea
               id="bom-json-fallback"
               readOnly
-              value={`Stückliste aus dem Schaltplan:\n${bomJson}`}
+              value={copyFallbackText || forumMarkdown}
               rows={4}
               onFocus={(e) => e.currentTarget.select()}
               className="mt-1 w-full rounded border border-border bg-card p-2 font-mono text-xs"
@@ -559,21 +630,33 @@ export function BOMModal() {
           >
             Schließen
           </Button>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
             <Button
               variant="outline"
               size="sm"
-              // AUDIT T1: copyBomToClipboard meldet Fehlschläge selbst über
-              // `copyError` im Dialog; `void` markiert das bewusste
-              // Nicht-Abwarten (no-misused-promises).
               onClick={() => {
-                void copyBomToClipboard();
+                void copyForumMarkdown();
               }}
               disabled={empty}
+              data-testid="bom-copy-markdown"
+              title="Kompakte deutsche Markdown-Zusammenfassung inkl. Nur-Lese-Link für Foren kopieren"
               className="min-h-11 gap-1.5"
             >
               <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
-              {copied ? 'Kopiert!' : 'Stückliste kopieren'}
+              {copiedMode === 'markdown' ? 'Kopiert!' : 'Forum-Zusammenfassung kopieren'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                void copyBomJsonToClipboard();
+              }}
+              disabled={empty}
+              data-testid="bom-copy-json"
+              title="Rohdaten der Stückliste als JSON kopieren"
+              className="min-h-11 gap-1.5 text-muted-foreground hover:text-foreground"
+            >
+              {copiedMode === 'json' ? 'JSON kopiert!' : 'JSON kopieren'}
             </Button>
             <Button
               variant="outline"

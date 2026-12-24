@@ -42,6 +42,7 @@ import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
 import { requestBomModalOpen } from '../utils/bomModalEvents';
+import { requestShareModalOpen } from '../utils/shareModalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import { requestProjectImportChoice } from '../../ui/ProjectImportDialog';
 import { useOptimizeRoutingCommand } from '../ui/optimizeRoutingCommand';
@@ -49,7 +50,6 @@ import { downloadTextFile, pickTextFile } from '../utils/fileIO';
 import { parsePlannerProject, projectFileName, serializePlannerProject } from '../../../store/projectFile';
 import { deriveImportProjectTitle } from '../../../store/projectLibraryDb';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
-import { buildShareUrl } from '../../../store/sharePlan';
 import { isStarterPlan, PLANNER_TEMPLATES } from '../templates';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
 import type { ValidationWarning } from './useLiveValidation';
@@ -197,6 +197,7 @@ export function usePlannerActions({
     setInspectorOpen,
     focusMode,
     setFocusMode,
+    readOnlyShare,
   } = usePlannerStore(
     // `useShallow`: Der Selektor baut hier ein Objekt aus vielen Feldern. Ohne
     // Vergleich wäre jeder Render ein „neuer" Schnappschuss und React drehte in
@@ -241,6 +242,7 @@ export function usePlannerActions({
         setInspectorOpen: state.setInspectorOpen,
         focusMode: state.focusMode,
         setFocusMode: state.setFocusMode,
+        readOnlyShare: state.readOnlyShare,
       };
     })
   );
@@ -350,74 +352,20 @@ export function usePlannerActions({
   }, [onFeedback]);
 
   /**
-   * Link zum Plan kopieren: Der Plan steckt komprimiert im Hash der Adresse
-   * (`store/sharePlan.ts`) — kein Server, kein Konto. Wer den Link in einem
-   * Forum postet, gibt Helfern denselben Plan zur Korrektur zurück.
-   * Klappt die Zwischenablage nicht, steht der Link sichtbar in der
-   * Adresszeile zum Kopieren von Hand — kein stilles Scheitern.
+   * Öffnet den „Teilen & Forum-Export“-Dialog (Nur-Lese-Link als Standard,
+   * bearbeitbarer Link als Alternative sowie kopierbare Markdown-Zusammenfassung).
    */
-  const sharePlan = useCallback(async () => {
+  const sharePlan = useCallback((): Promise<void> => {
     const state = usePlannerStore.getState();
     if (state.nodes.length === 0 && state.waterNodes.length === 0) {
       onFeedback({
         type: 'info',
         message: 'Noch nichts zu teilen — platziere zuerst Bauteile oder lade eine Vorlage.',
       });
-      return;
+      return Promise.resolve();
     }
-    try {
-      const url = await buildShareUrl(
-        {
-          viewMode: state.viewMode,
-          season: state.season,
-          nodes: state.nodes,
-          edges: state.edges,
-          waterNodes: state.waterNodes,
-          waterEdges: state.waterEdges,
-        },
-        window.location.href
-      );
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        try {
-          await navigator.clipboard.writeText(url);
-          // H5: Den Share-Hash NICHT in die eigene Adresszeile schreiben, wenn
-          // die Zwischenablage geklappt hat — sonst überschreibt ein späteres
-          // F5 den weiterbearbeiteten Plan mit dem alten Link-Stand.
-          if (window.location.hash.includes('plan=')) {
-            const hashParams = new URLSearchParams(window.location.hash.slice(1));
-            hashParams.delete('plan');
-            const restHash = hashParams.toString();
-            window.history.replaceState(
-              null,
-              '',
-              `${window.location.pathname}${window.location.search}${restHash ? `#${restHash}` : ''}`
-            );
-          }
-          onFeedback({
-            type: 'success',
-            message:
-              'Link zum Plan kopiert — im Forum oder in der Gruppe einfügen, Helfer öffnen genau diesen Plan.',
-          });
-          return;
-        } catch {
-          // Fällt unten auf die Adresszeile zurück (z. B. ohne Clipboard-Recht).
-        }
-      }
-      window.history.replaceState(null, '', url);
-      onFeedback({
-        type: 'info',
-        message: 'Link steht in der Adresszeile — dort kopieren und weitergeben.',
-      });
-    } catch (error) {
-      const detail =
-        error instanceof Error && error.message.includes('zu groß')
-          ? error.message
-          : 'Link konnte nicht erstellt oder kopiert werden. Der Plan bleibt unverändert.';
-      onFeedback({
-        type: 'error',
-        message: detail,
-      });
-    }
+    requestShareModalOpen();
+    return Promise.resolve();
   }, [onFeedback]);
 
   /**
@@ -616,7 +564,7 @@ export function usePlannerActions({
               run: () => void exportImage(),
             },
             {
-              label: 'Link zum Plan kopieren',
+              label: 'Teilen & Forum-Export…',
               icon: Share2,
               testId: 'action-share-plan',
               run: () => void sharePlan(),
@@ -631,12 +579,14 @@ export function usePlannerActions({
               label: 'Projekt öffnen (.json)',
               icon: FolderOpen,
               testId: 'action-project-open',
+              disabled: readOnlyShare,
               run: () => void openProject(),
             },
             {
               label: 'Projekte verwalten…',
               icon: ListTree,
               testId: 'action-project-library',
+              disabled: readOnlyShare,
               run: () => useProjectLibraryStore.getState().openModal(),
             },
           ],
@@ -648,6 +598,7 @@ export function usePlannerActions({
               label: 'Neuen leeren Plan starten',
               icon: Trash2,
               danger: true,
+              disabled: readOnlyShare,
               run: onRequestReset,
             },
           ],
@@ -656,8 +607,20 @@ export function usePlannerActions({
       bearbeiten: [
         {
           items: [
-            { label: 'Rückgängig', hint: 'Strg + Z', icon: Undo2, run: undo, disabled: !canUndo },
-            { label: 'Wiederholen', hint: 'Strg + Y', icon: Redo2, run: redo, disabled: !canRedo },
+            {
+              label: 'Rückgängig',
+              hint: 'Strg + Z',
+              icon: Undo2,
+              run: undo,
+              disabled: readOnlyShare || !canUndo,
+            },
+            {
+              label: 'Wiederholen',
+              hint: 'Strg + Y',
+              icon: Redo2,
+              run: redo,
+              disabled: readOnlyShare || !canRedo,
+            },
           ],
         },
         {
@@ -667,21 +630,21 @@ export function usePlannerActions({
               hint: 'Strg + D',
               icon: CopyPlus,
               run: duplicateSelected,
-              disabled: !hasSelectedNodes,
+              disabled: readOnlyShare || !hasSelectedNodes,
             },
             {
               label: 'Kopieren',
               hint: 'Strg + C',
               icon: Copy,
               run: copySelected,
-              disabled: !hasSelectedNodes,
+              disabled: readOnlyShare || !hasSelectedNodes,
             },
             {
               label: 'Einfügen',
               hint: 'Strg + V',
               icon: ClipboardPaste,
               run: pasteClipboard,
-              disabled: !canPaste,
+              disabled: readOnlyShare || !canPaste,
             },
           ],
         },
@@ -692,6 +655,7 @@ export function usePlannerActions({
               hint: 'Entf',
               icon: Trash2,
               danger: true,
+              disabled: readOnlyShare,
               run: () => usePlannerStore.getState().deleteSelected(),
             },
             {
@@ -792,6 +756,7 @@ export function usePlannerActions({
               icon: Wand2,
               hint: 'Übernahme erst nach Bestätigung',
               testId: 'action-autowire-menu',
+              disabled: readOnlyShare,
               run: runAutoWire,
             },
             {
@@ -799,6 +764,7 @@ export function usePlannerActions({
               icon: Network,
               hint: 'Leitungen bleiben, wie sie sind',
               testId: 'action-layout-v2-menu',
+              disabled: readOnlyShare,
               run: () => void runLayoutV2(),
             },
             {
@@ -806,7 +772,7 @@ export function usePlannerActions({
               icon: Route,
               hint: 'Geräte bleiben stehen',
               testId: 'action-optimize-routing',
-              disabled: optimizeRoutingDisabled,
+              disabled: readOnlyShare || optimizeRoutingDisabled,
               run: runOptimizeRouting,
             },
           ],
@@ -819,6 +785,7 @@ export function usePlannerActions({
               icon: LayoutGrid,
               hint: 'einfache Raster-Ordnung',
               testId: 'action-layout',
+              disabled: readOnlyShare,
               run: onLayout,
             },
           ],
@@ -845,7 +812,7 @@ export function usePlannerActions({
         {
           items: [
             { label: 'Prüfung öffnen', icon: Info, run: openWarnings },
-            { label: 'Bauteil hinzufügen …', icon: Plus, run: openCatalog },
+            { label: 'Bauteil hinzufügen …', icon: Plus, disabled: readOnlyShare, run: openCatalog },
           ],
         },
         {
@@ -854,6 +821,7 @@ export function usePlannerActions({
             label: template.label,
             icon: LayoutTemplate,
             testId: `action-template-${template.id}`,
+            disabled: readOnlyShare,
             run: () => loadTemplate(template.id),
           })),
         },
@@ -963,6 +931,7 @@ export function usePlannerActions({
       openWarnings,
       optimizeRoutingDisabled,
       pasteClipboard,
+      readOnlyShare,
       redo,
       runAutoWire,
       runCheck,

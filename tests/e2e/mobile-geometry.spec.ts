@@ -482,7 +482,7 @@ for (const viewport of [
       expect(scrollHeight).toBeGreaterThan(120);
       const sideways = await scrollBody.evaluate((element) => element.scrollWidth - element.clientWidth);
       expect(sideways).toBeLessThanOrEqual(1);
-      for (const name of [/CSV exportieren/, /Druckbericht/, /Stückliste kopieren/]) {
+      for (const name of [/CSV exportieren/, /Druckbericht/, /Forum-Zusammenfassung kopieren/]) {
         const action = bom.getByRole('button', { name });
         const mark = action.locator('svg');
         await expect(mark).toBeVisible();

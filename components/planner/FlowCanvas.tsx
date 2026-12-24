@@ -429,9 +429,10 @@ export function FlowCanvas() {
         : { top: '128px' as const, right: '24px' as const, bottom: '84px' as const, left: '24px' as const },
     [phoneChrome]
   );
+  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
   const interaction = useMemo(
-    () => getFlowInteractionProps(pointerModeFromCoarse(coarsePointer)),
-    [coarsePointer]
+    () => getFlowInteractionProps(pointerModeFromCoarse(coarsePointer), { readOnly: readOnlyShare }),
+    [coarsePointer, readOnlyShare]
   );
   const armedNodeId = useLongPressNodeDrag(interaction.requiresDragHandle);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -1098,18 +1099,18 @@ export function FlowCanvas() {
   // v12 reicht das native Event durch (v11: React-SyntheticEvent).
   const handleNodeDrag = React.useCallback(
     (_event: MouseEvent | TouchEvent, node: Node) => {
-      if (isPresentationOnlyNode(node)) return;
+      if (readOnlyShare || isPresentationOnlyNode(node)) return;
       const domainNodes =
         viewMode === 'water' ? usePlannerStore.getState().waterNodes : usePlannerStore.getState().nodes;
       setCollidingNodeId(collidingNodeIds(node, domainNodes).length > 0 ? node.id : null);
     },
-    [viewMode]
+    [readOnlyShare, viewMode]
   );
 
   const handleNodeDragStop = React.useCallback(
     (_event: MouseEvent | TouchEvent, node: Node) => {
       setContextMenu(null);
-      if (isPresentationOnlyNode(node)) return;
+      if (readOnlyShare || isPresentationOnlyNode(node)) return;
       const state = usePlannerStore.getState();
       const domainNodes = viewMode === 'water' ? state.waterNodes : state.nodes;
       const current = domainNodes.find((candidate) => candidate.id === node.id);
@@ -1143,7 +1144,7 @@ export function FlowCanvas() {
       }
       setCollidingNodeId(null);
     },
-    [viewMode, showConnectionFeedback]
+    [readOnlyShare, viewMode, showConnectionFeedback]
   );
 
   // Einmal pro Mount aufgelöst: getComputedStyle pro Node im
@@ -1164,10 +1165,11 @@ export function FlowCanvas() {
   const handleConnect = React.useCallback(
     (connection: Connection) => {
       connectionAttempt.current = false;
+      if (readOnlyShare) return;
       onConnect(connection);
       showConnectionFeedback('Verbindung erstellt.', 2200);
     },
-    [onConnect, showConnectionFeedback]
+    [onConnect, readOnlyShare, showConnectionFeedback]
   );
 
   // AUDIT D3: Ein voller/blockierter localStorage brach den Debounce-Flush
@@ -1245,6 +1247,7 @@ export function FlowCanvas() {
             onEdgesChange={viewMode === 'water' ? onWaterEdgesChange : onEdgesChange}
             onConnect={handleConnect}
             onConnectStart={() => {
+              if (readOnlyShare) return;
               connectionAttempt.current = true;
               showConnectionFeedback(
                 'Verbindung gestartet: Ziehe zum passenden Anschluss oder tippe ihn an.',
@@ -1252,7 +1255,7 @@ export function FlowCanvas() {
               );
             }}
             onConnectEnd={() => {
-              if (connectionAttempt.current)
+              if (!readOnlyShare && connectionAttempt.current)
                 showConnectionFeedback(
                   'Diese Verbindung ist nicht möglich. Prüfe Spannung, Polung und Richtung; möglicherweise besteht die Verbindung bereits.'
                 );
@@ -1264,8 +1267,8 @@ export function FlowCanvas() {
             onNodeMouseLeave={() => setHighlightedNodeId(null)}
             onEdgeMouseEnter={(_, edge) => setHighlightedEdgeId(edge.id)}
             onEdgeMouseLeave={() => setHighlightedEdgeId(null)}
-            onDragOver={onDragOver}
-            onDrop={onDrop}
+            onDragOver={readOnlyShare ? undefined : onDragOver}
+            onDrop={readOnlyShare ? undefined : onDrop}
             fitView
             fitViewOptions={{ padding: fitPanelPadding, minZoom: fitMinZoom }}
             minZoom={PLANNER_MIN_ZOOM}
@@ -1273,7 +1276,7 @@ export function FlowCanvas() {
             snapToGrid
             snapGrid={PLANNER_SNAP_GRID}
             deleteKeyCode={interaction.deleteKeyCode}
-            elementsSelectable
+            elementsSelectable={interaction.elementsSelectable}
             nodesFocusable
             edgesFocusable
             translateExtent={translateExtent}
@@ -1292,6 +1295,7 @@ export function FlowCanvas() {
             preventScrolling={interaction.preventScrolling}
             connectionRadius={interaction.connectionRadius}
             nodesDraggable={interaction.nodesDraggable}
+            nodesConnectable={interaction.nodesConnectable}
             nodeDragThreshold={interaction.nodeDragThreshold}
             selectionOnDrag={interaction.selectionOnDrag}
             selectionKeyCode={interaction.selectionKeyCode}

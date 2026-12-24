@@ -50,6 +50,8 @@ export interface PlannerToolbarProps {
   onShare?: () => void;
   /** Lädt eine Vorlage aus `PLANNER_TEMPLATES`. */
   onLoadTemplate?: (templateId: string) => void;
+  /** Schreibgeschützte Ansicht (`#plan=...&view=ro`): sperrt verändernde Werkzeuge. */
+  readOnly?: boolean;
   viewMode: 'electric' | 'water';
   onSelectViewMode: (mode: 'electric' | 'water') => void;
   focusMode: boolean;
@@ -183,7 +185,13 @@ function OverflowMenu({
  * einer leeren ist. Die Einträge kommen aus `PLANNER_TEMPLATES` (dieselbe
  * Liste wie Onboarding und Deep-Links).
  */
-function TemplateMenuButton({ onLoadTemplate }: { onLoadTemplate: (templateId: string) => void }) {
+function TemplateMenuButton({
+  onLoadTemplate,
+  disabled = false,
+}: {
+  onLoadTemplate: (templateId: string) => void;
+  disabled?: boolean;
+}) {
   const [open, setOpen] = React.useState(false);
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
@@ -249,6 +257,7 @@ function TemplateMenuButton({ onLoadTemplate }: { onLoadTemplate: (templateId: s
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? 'planner-template-menu' : undefined}
+        disabled={disabled}
         onClick={() => setOpen((value) => !value)}
         className="cad-btn cad-btn--line"
         data-tooltip="Fertiges Setup laden und anpassen"
@@ -310,11 +319,13 @@ function AutoWireButton({
   busy,
   viewMode,
   onAutoWire,
+  disabled = false,
   className = '',
 }: {
   busy: PlannerBusy;
   viewMode: 'electric' | 'water';
   onAutoWire: () => void;
+  disabled?: boolean;
   className?: string;
 }) {
   const water = viewMode === 'water';
@@ -323,7 +334,7 @@ function AutoWireButton({
       type="button"
       data-testid="action-autowire"
       onClick={onAutoWire}
-      disabled={busy !== null}
+      disabled={disabled || busy !== null}
       // WCAG 2.5.3 („Label in Name"): Der zugängliche Name enthält die
       // sichtbare Beschriftung. Kanonischer Name ist „Automatisch verbinden"
       // (Spezifikation §16.2) — „Auto“, „Auto-verbinden“ und „Vorschlag
@@ -366,6 +377,7 @@ export function PlannerToolbar({
   onExport,
   onShare,
   onLoadTemplate,
+  readOnly = false,
   viewMode,
   onSelectViewMode,
   focusMode,
@@ -404,7 +416,7 @@ export function PlannerToolbar({
             hint="Strg+Z"
             icon={Undo2}
             onClick={onUndo}
-            disabled={!canUndo}
+            disabled={readOnly || !canUndo}
             testId="toolbar-undo"
             className="cad-toolbar__desktop-tool hidden md:inline-flex"
           />
@@ -413,7 +425,7 @@ export function PlannerToolbar({
             hint="Strg+Y"
             icon={Redo2}
             onClick={onRedo}
-            disabled={!canRedo}
+            disabled={readOnly || !canRedo}
             testId="toolbar-redo"
             className="cad-toolbar__desktop-tool hidden md:inline-flex"
           />
@@ -425,13 +437,13 @@ export function PlannerToolbar({
           <>
             <span className="cad-toolbar__sep" aria-hidden="true" />
             <div className="cad-toolbar__group">
-              {onLoadTemplate && <TemplateMenuButton onLoadTemplate={onLoadTemplate} />}
+              {onLoadTemplate && <TemplateMenuButton onLoadTemplate={onLoadTemplate} disabled={readOnly} />}
               {onShare && (
                 <ToolButton
                   label="Teilen: Link zum Plan kopieren"
                   visibleLabel="Teilen"
                   showLabel
-                  hint="Plan als Link weitergeben (ohne Konto)"
+                  hint="Nur-Lese-Link & Forum-Markdown (ohne Konto)"
                   icon={Share2}
                   onClick={onShare}
                   testId="action-share"
@@ -464,7 +476,7 @@ export function PlannerToolbar({
                 (`usePlannerActions.menus.werkzeuge`) und sind damit über
                 Menüleiste → Werkzeuge UND `⋯` erreichbar.
               */}
-          <AutoWireButton busy={busy} viewMode={viewMode} onAutoWire={onAutoWire} />
+          <AutoWireButton busy={busy} viewMode={viewMode} onAutoWire={onAutoWire} disabled={readOnly} />
         </div>
 
         <span className="cad-toolbar__sep cad-toolbar__desktop-sep" aria-hidden="true" />

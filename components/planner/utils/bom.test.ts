@@ -4,8 +4,10 @@ import type { CableEdgeData } from '../../edges/CableEdge';
 import {
   BOM_CSV_HEADER,
   bomToCsv,
+  bomToForumMarkdown,
   bomToJson,
   buildBom,
+  computeForumMetrics,
   csvCell,
   edgeLengthOf,
   lengthsDiverge,
@@ -381,5 +383,78 @@ describe('buildBom — Batterie-Hauptschalter und Dauerplus-Zweige', () => {
 
     expect((bom.fuses ?? []).some((f) => f.ratingA === 10)).toBe(true);
     expect(bom.counts.inlineFuseHolder).toBe(1);
+  });
+});
+
+describe('bomToForumMarkdown', () => {
+  it('erzeugt deutsches Forum-Markdown mit Bauteilen, Kabelquerschnitten, Sicherungen, Eckdaten, Warnungen und Nur-Lese-Link', () => {
+    const bom = buildBom(
+      {
+        nodes: [
+          { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'LiFePO4', capacity: 200 } },
+          { id: 's1', type: 'solar', position: { x: 100, y: 0 }, data: { label: 'Solar', watts: 400 } },
+          {
+            id: 'c1',
+            type: 'consumer',
+            position: { x: 200, y: 0 },
+            data: { label: 'Kühlschrank', watts: 45, hours: 8 },
+          },
+        ],
+        edges: [
+          {
+            id: 'e1',
+            source: 'b1',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V', crossSection: 6, length: 3.5, fuseSize: 20, fuseType: 'ato' },
+          } as Edge<CableEdgeData>,
+        ],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+    const metrics = computeForumMetrics([
+      { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { capacity: 200 } },
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 400 } },
+      { id: 'c1', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 45, hours: 8 } },
+    ]);
+
+    const md = bomToForumMarkdown(bom, {
+      shareUrl: 'https://camper-elektrik.de/planer/#plan=z.abc&view=ro',
+      metrics,
+      warnings: [{ severity: 'warning', message: 'Spannungsfall prüfen' }],
+      hasCriticalFindings: false,
+      planFingerprint: '1234567890abcdef',
+    });
+
+    expect(md).toContain('### Camper-Elektrikplan');
+    expect(md).not.toContain('(Entwurf)');
+    expect(md).toContain('12 V DC');
+    expect(md).toContain('200 Ah');
+    expect(md).toContain('400 Wp');
+    expect(md).toContain('360 Wh/Tag');
+    expect(md).toContain('**Bauteile:**');
+    expect(md).toContain('DC 6 mm²');
+    expect(md).toContain('ATO-Flachsicherung 20 A');
+    expect(md).toContain('[WARNUNG] Spannungsfall prüfen');
+    expect(md).toContain('https://camper-elektrik.de/planer/#plan=z.abc&view=ro');
+    expect(md).toContain('12345678');
+  });
+
+  it('markiert den Entwurfsstatus bei kritischen Befunden ausdrücklich', () => {
+    const md = bomToForumMarkdown(
+      { counts: { battery: 1 }, cableLengths: {}, pipeLengths: {}, lengthAssumptions: [] },
+      {
+        hasCriticalFindings: true,
+        warnings: [{ severity: 'critical', message: 'Fehlende Hauptsicherung' }],
+        shareUrl: 'https://camper-elektrik.de/planer/#plan=z.xyz&view=ro',
+      }
+    );
+
+    expect(md).toContain('### Camper-Elektrikplan (Entwurf)');
+    expect(md).toContain('**Entwurf:**');
+    expect(md).toContain('[KRITISCH] Fehlende Hauptsicherung');
   });
 });

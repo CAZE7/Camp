@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAppStore } from '../../../lib/store';
 import { requestConfirm } from '../../ui/ConfirmDialog';
-import { decodeSharePlan } from '../../../store/sharePlan';
+import { decodeSharePlan, isReadOnlyShareHash } from '../../../store/sharePlan';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
 import type { Edge } from '@xyflow/react';
@@ -73,6 +73,9 @@ export function buildCleanEntryUrl(location: Pick<Location, 'pathname' | 'search
   if (nextHash.includes('plan=')) {
     const hashParams = new URLSearchParams(nextHash.startsWith('#') ? nextHash.slice(1) : nextHash);
     hashParams.delete('plan');
+    if (hashParams.get('view') === 'ro') {
+      hashParams.delete('view');
+    }
     const rest = hashParams.toString();
     nextHash = rest ? `#${rest}` : '';
   }
@@ -282,6 +285,20 @@ export function usePlannerEntryPlan(): {
           message: `Geteilter Plan konnte nicht geladen werden: ${result.errors.join(' ')} Dein aktueller Plan bleibt unverändert.`,
         });
         clearEntryFromUrl();
+        return true;
+      }
+      if (isReadOnlyShareHash(window.location.hash)) {
+        // Isolierte schreibgeschützte Ansicht (`#plan=...&view=ro`): überspringt
+        // die Ersetzen-Rückfrage sowie Sperrprüfungen des eigenen Plans und
+        // überschreibt weder localStorage noch die Projektbibliothek.
+        usePlannerStore.getState().enterReadOnlyShare(result.plan);
+        scheduleFit();
+        if (result.warnings.length > 0) {
+          setNotice({
+            type: 'info',
+            message: `Schreibgeschützte Ansicht geladen. ${result.warnings.length} Hinweis(e) zur Bereinigung stehen im Plan.`,
+          });
+        }
         return true;
       }
       if (

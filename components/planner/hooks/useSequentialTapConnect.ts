@@ -6,8 +6,10 @@ export function useSequentialTapConnect(onFeedback?: (message: string, timeout?:
   const onConnect = usePlannerStore((state) => state.onConnect);
   const isValidConnection = usePlannerStore((state) => state.isValidConnection);
   const setFirstTappedHandle = usePlannerStore((state) => state.setFirstTappedHandle);
+  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
 
   useEffect(() => {
+    if (readOnlyShare) return;
     const handleGlobalClick = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
       const handleElement = target.closest<HTMLElement>('.react-flow__handle');
@@ -63,5 +65,5 @@ export function useSequentialTapConnect(onFeedback?: (message: string, timeout?:
 
     document.addEventListener('click', handleGlobalClick);
     return () => document.removeEventListener('click', handleGlobalClick);
-  }, [isValidConnection, onConnect, onFeedback, setFirstTappedHandle]);
+  }, [isValidConnection, onConnect, onFeedback, readOnlyShare, setFirstTappedHandle]);
 }

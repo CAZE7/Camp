@@ -25,6 +25,7 @@ vi.mock('../templates', async (importOriginal) => {
 
 const applyTemplate = vi.fn();
 const importProject = vi.fn(() => true);
+const enterReadOnlyShare = vi.fn();
 const setHasOnboarded = vi.fn();
 const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.resolve(false));
 
@@ -78,6 +79,7 @@ const plannerState = {
   season: 'summer',
   applyTemplate,
   importProject,
+  enterReadOnlyShare,
 };
 
 vi.mock('../../../store/usePlannerStore', () => ({
@@ -527,5 +529,48 @@ describe('usePlannerEntryPlan — React Strict Mode', () => {
     decodeGate.release();
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(window.location.hash).toBe('#plan=kaputt');
+  });
+
+  it('view=ro öffnet geteilten Plan direkt schreibgeschützt ohne Rückfrage und ohne importProject', async () => {
+    enterReadOnlyShare.mockClear();
+    importProject.mockClear();
+    requestConfirm.mockClear();
+    plannerState.nodes = [
+      { id: 'own-bat', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Eigene' } },
+    ];
+    plannerState.edges = [
+      { id: 'own-locked', source: 'own-bat', target: 'own-bat', data: { intent: 'locked' } },
+    ];
+
+    const hash = await encodeSharePlan(
+      {
+        viewMode: 'electric',
+        season: 'summer',
+        nodes: TEMPLATE_MINIMALIST.nodes as never,
+        edges: TEMPLATE_MINIMALIST.edges as never,
+        waterNodes: [],
+        waterEdges: [],
+      },
+      { readOnly: true }
+    );
+    window.history.pushState({}, '', `/planer/#${hash}`);
+
+    render(<Probe />);
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+
+    expect(requestConfirm).not.toHaveBeenCalled();
+    expect(importProject).not.toHaveBeenCalled();
+    expect(enterReadOnlyShare).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toContain('view=ro');
+  });
+
+  it('buildCleanEntryUrl entfernt plan= und view=ro, behält fremde Parameter', () => {
+    expect(
+      buildCleanEntryUrl({
+        pathname: '/planer/',
+        search: '?utm_source=forum&template=kastenwagen',
+        hash: '#plan=z.abc&view=ro&section=top',
+      })
+    ).toBe('/planer/?utm_source=forum#section=top');
   });
 });
