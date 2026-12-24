@@ -1,0 +1,385 @@
+{
+  "generated": "2026-12-18T07:35:38.357Z",
+  "captures": [
+    {
+      "file": "proposal/start-1440x900.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "start",
+      "screenTitle": "Startseite",
+      "viewport": "1440x900",
+      "firstView": true,
+      "bytes": 121913,
+      "sha256": "7b87119208eff2c6970272a0cbb8f44811e95c58ee131d797b8368f0a7c79b47"
+    },
+    {
+      "file": "proposal/start-1440x900-ganz.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "start",
+      "viewport": "1440x900",
+      "state": "ganzseite",
+      "bytes": 282724,
+      "sha256": "4b28569c2f7d2cf168eeefc16458fff78b1fa42744e47d07deb4dddcfca453db"
+    },
+    {
+      "file": "proposal/ratgeber-1440x900.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "ratgeber",
+      "screenTitle": "Ratgeber Spannungsfall",
+      "viewport": "1440x900",
+      "firstView": true,
+      "bytes": 144454,
+      "sha256": "e313d1ff1f59a5f4389dba62b74d14bc2912ff14b8f5ecc5f496980ec4ac84b9"
+    },
+    {
+      "file": "proposal/ratgeber-1440x900-ganz.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "ratgeber",
+      "viewport": "1440x900",
+      "state": "ganzseite",
+      "bytes": 585065,
+      "sha256": "7a17eefcd46ab5d360d2cee73b006835a411e5ee8a6e35f23d6305e41002c86f"
+    },
+    {
+      "file": "proposal/ratgeber-1440x900-anker-aktiv.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "ratgeber",
+      "viewport": "1440x900",
+      "state": "anker-aktiv",
+      "bytes": 123548,
+      "sha256": "b330f0641f20c425484366d7a653043461fdb6447276e783365555ca0e53ab43"
+    },
+    {
+      "file": "proposal/rechner-1440x900.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "rechner",
+      "screenTitle": "Rechner Spannungsfall 12 V",
+      "viewport": "1440x900",
+      "firstView": true,
+      "bytes": 142294,
+      "sha256": "5e94a948d15bec06663c7b3defbaed49be0c52ff98e38ca7a557ccceb545de37"
+    },
+    {
+      "file": "proposal/rechner-1440x900-ergebnis-ok.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "rechner",
+      "viewport": "1440x900",
+      "state": "ergebnis-ok",
+      "bytes": 143074,
+      "sha256": "c8e1f70ae1ae461301bdb3f296be0bd9117d60a42679d35fd319a379607155fd"
+    },
+    {
+      "file": "proposal/rechner-1440x900-ergebnis-fehler.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "rechner",
+      "viewport": "1440x900",
+      "state": "ergebnis-fehler",
+      "bytes": 143137,
+      "sha256": "38ed74c3d26513ea89c65f8082775a7d68bd8f4d6faa5e2884d34aa7b7f4d80b"
+    },
+    {
+      "file": "proposal/rechner-1440x900-ungueltig.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "rechner",
+      "viewport": "1440x900",
+      "state": "ungueltig",
+      "bytes": 139726,
+      "sha256": "2bc1cb7609d38036ed5dd8fcc42ae2ac1c52b1a7f905c82315b8591660e6cdbc"
+    },
+    {
+      "file": "proposal/rechner-1440x900-leer.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "rechner",
+      "viewport": "1440x900",
+      "state": "leer",
+      "bytes": 142294,
+      "sha256": "5e94a948d15bec06663c7b3defbaed49be0c52ff98e38ca7a557ccceb545de37"
+    },
+    {
+      "file": "proposal/rechner-1440x900-fokus-tastatur.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "rechner",
+      "viewport": "1440x900",
+      "state": "fokus-tastatur",
+      "bytes": 143086,
+      "sha256": "98c7c10549396bea2199fc7f19155f4c235d62adfe330ef4e0b85b85f47978e4"
+    },
+    {
+      "file": "proposal/planer-1440x900.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "planer",
+      "screenTitle": "12V-Elektroplaner",
+      "viewport": "1440x900",
+      "firstView": true,
+      "bytes": 171279,
+      "sha256": "aa64c7d0a6c85321d2fa413874b8fc412cb91714388690a68cc24381fbd30569"
+    },
+    {
+      "file": "proposal/planer-1440x900-baustein-selektiert.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "planer",
+      "viewport": "1440x900",
+      "state": "baustein-selektiert",
+      "bytes": 175033,
+      "sha256": "eaee6831e397bef14b7caaeb72357ce58126ffee6e177467d3c04887b4c0bcdd"
+    },
+    {
+      "file": "proposal/planer-1440x900-bibliothek-hover.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "planer",
+      "viewport": "1440x900",
+      "state": "bibliothek-hover",
+      "bytes": 172318,
+      "sha256": "7413a60a763f4bb8cb236b8b515dc4f625d8f46c8755468e2621bc715160fa09"
+    },
+    {
+      "file": "proposal/planer-1440x900-dunkelblatt.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "planer",
+      "viewport": "1440x900",
+      "state": "dunkelblatt",
+      "bytes": 170927,
+      "sha256": "1f9240b59c30eb00461f5e3b3e682d6aadcc18d055468f1f2ec333cde298a45d"
+    },
+    {
+      "file": "proposal/planer-1440x900-dialog-offen.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "planer",
+      "viewport": "1440x900",
+      "state": "dialog-offen",
+      "bytes": 171985,
+      "sha256": "d4c50bdd801969574494f889cc20aca578e729abd34f2d4c3ade53bf2ae0e3ca"
+    },
+    {
+      "file": "proposal/planer-1440x900-inspector-leer.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "planer",
+      "viewport": "1440x900",
+      "state": "inspector-leer",
+      "bytes": 163635,
+      "sha256": "284078d1c51724d322ae9b56f68bf198636ea85e8e72ff7684213916d0711f05"
+    },
+    {
+      "file": "proposal/planer-1440x900-blatt-leer.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "planer",
+      "viewport": "1440x900",
+      "state": "blatt-leer",
+      "bytes": 163770,
+      "sha256": "5630b27bc4fa2a919fe3474e18c649182ecc93e7b54028c0d1235837041fe9c0"
+    },
+    {
+      "file": "proposal/system-1440x900.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "system",
+      "screenTitle": "Systemtafel DS 2.0",
+      "viewport": "1440x900",
+      "firstView": true,
+      "bytes": 138203,
+      "sha256": "52e9968fdc1c7313375b8ac15bfbf0c10e0ef2143819468c14aff5158ebe9c37"
+    },
+    {
+      "file": "proposal/system-1440x900-ganz.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "system",
+      "viewport": "1440x900",
+      "state": "ganzseite",
+      "bytes": 782097,
+      "sha256": "94f8c8c12224aa1db225ef9dfe6089740391b3a9b6429e9a2d324927b291be61"
+    },
+    {
+      "file": "proposal/system-1440x900-details-offen.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "system",
+      "viewport": "1440x900",
+      "state": "details-offen",
+      "bytes": 132190,
+      "sha256": "9cab2d0817fdc7f7dc3411657caacf3501fa32b73da3322decdb493c7a95a793"
+    },
+    {
+      "file": "proposal/start-1024x768.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "start",
+      "screenTitle": "Startseite",
+      "viewport": "1024x768",
+      "firstView": true,
+      "bytes": 88592,
+      "sha256": "d8cb379891d69fb9659cdb8a64891686d8cda6390660ef12974755ca2e0f37e5"
+    },
+    {
+      "file": "proposal/ratgeber-1024x768.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "ratgeber",
+      "screenTitle": "Ratgeber Spannungsfall",
+      "viewport": "1024x768",
+      "firstView": true,
+      "bytes": 113975,
+      "sha256": "12aa9a6dea9f915b2db9a40775728584dd15368a377c152a21081a4cb861ffc6"
+    },
+    {
+      "file": "proposal/rechner-1024x768.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "rechner",
+      "screenTitle": "Rechner Spannungsfall 12 V",
+      "viewport": "1024x768",
+      "firstView": true,
+      "bytes": 99133,
+      "sha256": "18a1dff539572a7e0b809013fdb82910a19efaee5850248fcbcad78f80b70e8f"
+    },
+    {
+      "file": "proposal/planer-1024x768.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "planer",
+      "screenTitle": "12V-Elektroplaner",
+      "viewport": "1024x768",
+      "firstView": true,
+      "bytes": 118397,
+      "sha256": "2a96ee71210e92d25364ee6e0bbcd5a306d33c73561afa3b4f7a418d06ddebb0"
+    },
+    {
+      "file": "proposal/system-1024x768.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "system",
+      "screenTitle": "Systemtafel DS 2.0",
+      "viewport": "1024x768",
+      "firstView": true,
+      "bytes": 103510,
+      "sha256": "c0706a73a17b64b3d1337a29816dc83196ac8aeedf029ad8f19c8d5088141cbb"
+    },
+    {
+      "file": "proposal/start-768x1024.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "start",
+      "screenTitle": "Startseite",
+      "viewport": "768x1024",
+      "firstView": true,
+      "bytes": 87543,
+      "sha256": "9eb7d312abefc4046fdf360ab19abc69dbac7b5cc3222f749413b772c66e633f"
+    },
+    {
+      "file": "proposal/ratgeber-768x1024.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "ratgeber",
+      "screenTitle": "Ratgeber Spannungsfall",
+      "viewport": "768x1024",
+      "firstView": true,
+      "bytes": 97910,
+      "sha256": "3bd4560d80112ac7c44b12cc45fd3568dd792d32dac7dd689e30997128446ebe"
+    },
+    {
+      "file": "proposal/rechner-768x1024.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "rechner",
+      "screenTitle": "Rechner Spannungsfall 12 V",
+      "viewport": "768x1024",
+      "firstView": true,
+      "bytes": 118281,
+      "sha256": "bede52d84be7aae8db0f2dc93c93bece3622787070bc5af057175e039fe4e499"
+    },
+    {
+      "file": "proposal/planer-768x1024.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "planer",
+      "screenTitle": "12V-Elektroplaner",
+      "viewport": "768x1024",
+      "firstView": true,
+      "bytes": 102960,
+      "sha256": "c0d625c89cb1b7d40c10cfd312e72d0d6c068e88deb4a7c3e4a204c9814071e9"
+    },
+    {
+      "file": "proposal/system-768x1024.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "system",
+      "screenTitle": "Systemtafel DS 2.0",
+      "viewport": "768x1024",
+      "firstView": true,
+      "bytes": 108402,
+      "sha256": "b2652d80c9e4e5060deec6d01ee201eff121d6fe42b7b770446e2962682b4069"
+    },
+    {
+      "file": "proposal/start-390x844.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "start",
+      "screenTitle": "Startseite",
+      "viewport": "390x844",
+      "firstView": true,
+      "bytes": 47583,
+      "sha256": "b2aaa4f5aaf96ab48d49bd9e980073d266ee6762316eb20fa13f213890b7fbf4"
+    },
+    {
+      "file": "proposal/ratgeber-390x844.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "ratgeber",
+      "screenTitle": "Ratgeber Spannungsfall",
+      "viewport": "390x844",
+      "firstView": true,
+      "bytes": 60075,
+      "sha256": "9d213570f9384181598b03e7db6cace458b69bb521bed13cdda5d6451041b060"
+    },
+    {
+      "file": "proposal/rechner-390x844.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "rechner",
+      "screenTitle": "Rechner Spannungsfall 12 V",
+      "viewport": "390x844",
+      "firstView": true,
+      "bytes": 53126,
+      "sha256": "347c488960c345ed23a506bf5365320c8b2e8c5be265291d6779b89ee3e85f46"
+    },
+    {
+      "file": "proposal/planer-390x844.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "planer",
+      "screenTitle": "12V-Elektroplaner",
+      "viewport": "390x844",
+      "firstView": true,
+      "bytes": 53027,
+      "sha256": "9ab301f66df4205f748dfd925c0e37f97032130a474409fa5a8aa9d836f7512e"
+    },
+    {
+      "file": "proposal/system-390x844.jpg",
+      "series": "proposal",
+      "variant": null,
+      "screen": "system",
+      "screenTitle": "Systemtafel DS 2.0",
+      "viewport": "390x844",
+      "firstView": true,
+      "bytes": 49208,
+      "sha256": "7cd280175def4619f2bcd5fa404cb4382d5fe66ec5c070f1cd8548b03f321143"
+    }
+  ]
+}

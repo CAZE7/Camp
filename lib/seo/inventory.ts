@@ -372,7 +372,16 @@ const VISUAL_LAB_PAGES = [
   ),
 ];
 
-export const TECHNICAL_PAGES: readonly string[] = ['/404/', '/_not-found/', ...VISUAL_LAB_PAGES];
+/** Design-System-2.0-Studie (Phase 1): Systemtafel plus vier beurteilbare Seiten. */
+const DESIGN_2_SCREENS = ['start', 'ratgeber', 'rechner', 'planer'] as const;
+const DESIGN_2_PAGES = ['/design-2/', ...DESIGN_2_SCREENS.map((screen) => `/design-2/${screen}/`)];
+
+export const TECHNICAL_PAGES: readonly string[] = [
+  '/404/',
+  '/_not-found/',
+  ...VISUAL_LAB_PAGES,
+  ...DESIGN_2_PAGES,
+];
 
 /** Strukturierte Daten, die jede inhaltsgetriebene Seite trägt. */
 function structuredDataOf(hasFaq: boolean, hasCalculator: boolean): StructuredDataType[] {

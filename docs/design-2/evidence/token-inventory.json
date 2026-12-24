@@ -1,0 +1,4027 @@
+{
+  "erzeugt": "2026-12-21T09:33:51.888Z",
+  "quelldateien": 451,
+  "bestand": {
+    "tokens_gesamt": 320,
+    "tokens_mit_farbliteral": 67,
+    "tokens_ungenutzt": 114,
+    "vorschlag_tokens": 88
+  },
+  "umgehungen": {
+    "text-[…] freie Größe": {
+      "nennungen": 128,
+      "häufigste": [
+        ["text-[11px]", 46],
+        ["text-[var(--de-text-low)]", 13],
+        ["text-[var(--de-ok)]", 11],
+        ["text-[12px]", 11],
+        ["text-[var(--de-error)]", 11]
+      ]
+    },
+    "rounded-lg|xl|2xl|3xl": {
+      "nennungen": 51,
+      "häufigste": [
+        ["rounded-lg", 50],
+        ["rounded-xl", 1]
+      ]
+    },
+    "shadow-lg|xl|2xl|md|sm": {
+      "nennungen": 11,
+      "häufigste": [
+        ["shadow-lg", 3],
+        ["shadow-2xl", 3],
+        ["shadow-xl", 2],
+        ["shadow-md", 2],
+        ["shadow-sm", 1]
+      ]
+    },
+    "z-… über 40": {
+      "nennungen": 3,
+      "häufigste": [
+        ["z-50", 2],
+        ["z-200", 1]
+      ]
+    },
+    "backdrop-blur": {
+      "nennungen": 0,
+      "häufigste": []
+    },
+    "bg-gradient-to-…": {
+      "nennungen": 0,
+      "häufigste": []
+    },
+    "animate-… (ohne spin)": {
+      "nennungen": 7,
+      "häufigste": [
+        ["animate-in", 4],
+        ["animate-none", 2],
+        ["animate-out", 1]
+      ]
+    }
+  },
+  "drift_gleicher_wert": [
+    {
+      "wert": "#ffffff",
+      "tokens": [
+        "--surface-raised@bestand-hell",
+        "--destructive-foreground@bestand-hell",
+        "--on-signal@bestand-hell",
+        "--de-surface-2@bestand-dunkel",
+        "--de-surface-overlay@bestand-dunkel",
+        "--d2-raised@vorschlag-ds2",
+        "--d2-oxide-ink@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#eceef0",
+      "tokens": [
+        "--surface-canvas@bestand-hell",
+        "--de-canvas-base@bestand-dunkel",
+        "--de-surface-0@bestand-dunkel",
+        "--d2-canvas@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#a34a24",
+      "tokens": [
+        "--oxide@bestand-hell",
+        "--de-accent@bestand-dunkel",
+        "--de-wire-dc-24v@bestand-dunkel",
+        "--d2-oxide@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#4a5158",
+      "tokens": [
+        "--text-med@bestand-hell",
+        "--de-text-med@bestand-dunkel",
+        "--d2-ink-2@vorschlag-ds2",
+        "--d2-edge-2@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#5c646b",
+      "tokens": [
+        "--text-low@bestand-hell",
+        "--de-text-low@bestand-dunkel",
+        "--d2-ink-3@vorschlag-ds2",
+        "--d2-edge@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#1e6b4f",
+      "tokens": [
+        "--ok@bestand-hell",
+        "--de-wire-ac-pe@bestand-dunkel",
+        "--de-ok@bestand-dunkel",
+        "--d2-ok@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#8a5a0a",
+      "tokens": [
+        "--warn@bestand-hell",
+        "--de-wire-dc-48v@bestand-dunkel",
+        "--de-warn@bestand-dunkel",
+        "--d2-caution@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#b3261e",
+      "tokens": [
+        "--error@bestand-hell",
+        "--de-pipe-hot@bestand-dunkel",
+        "--de-error@bestand-dunkel",
+        "--d2-fault@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#f9fafb",
+      "tokens": ["--surface-panel@bestand-hell", "--de-surface-1@bestand-dunkel", "--d2-panel@vorschlag-ds2"]
+    },
+    {
+      "wert": "#d3d7db",
+      "tokens": ["--rule@bestand-hell", "--de-rule@bestand-dunkel", "--d2-hair@vorschlag-ds2"]
+    },
+    {
+      "wert": "#16181a",
+      "tokens": ["--text-high@bestand-hell", "--de-text-high@bestand-dunkel", "--d2-ink@vorschlag-ds2"]
+    },
+    {
+      "wert": "#c62f21",
+      "tokens": [
+        "--wire-dc@bestand-hell",
+        "--de-wire-dc-12v-plus@bestand-dunkel",
+        "--d2-wire-plus@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#3f4750",
+      "tokens": [
+        "--wire-dc-minus@bestand-hell",
+        "--de-wire-dc-12v-minus@bestand-dunkel",
+        "--d2-wire-minus@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#2563eb",
+      "tokens": ["--wire-ac@bestand-hell", "--de-wire-ac-l@bestand-dunkel", "--d2-wire-ac@vorschlag-ds2"]
+    },
+    {
+      "wert": "#fbeeec",
+      "tokens": [
+        "--warn-critical-bg@bestand-hell",
+        "--de-error-bg@bestand-dunkel",
+        "--d2-fault-tint@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#f8f1e0",
+      "tokens": [
+        "--warn-warning-bg@bestand-hell",
+        "--de-warn-bg@bestand-dunkel",
+        "--d2-caution-tint@vorschlag-ds2"
+      ]
+    },
+    {
+      "wert": "#e7eaed",
+      "tokens": ["--surface-hover@bestand-hell", "--d2-hover@vorschlag-ds2"]
+    },
+    {
+      "wert": "#b4bac1",
+      "tokens": ["--rule-strong@bestand-hell", "--de-rule-strong@bestand-dunkel"]
+    },
+    {
+      "wert": "#b45309",
+      "tokens": ["--wire-solar@bestand-hell", "--de-wire-solar@bestand-dunkel"]
+    },
+    {
+      "wert": "#1d4ed8",
+      "tokens": ["--pipe-fresh@bestand-hell", "--de-pipe-fresh@bestand-dunkel"]
+    },
+    {
+      "wert": "#4b5563",
+      "tokens": ["--pipe-gray@bestand-hell", "--de-pipe-gray@bestand-dunkel"]
+    },
+    {
+      "wert": "#f0c7c2",
+      "tokens": ["--warn-critical-border@bestand-hell", "--de-error-border@bestand-dunkel"]
+    },
+    {
+      "wert": "#e7d5ab",
+      "tokens": ["--warn-warning-border@bestand-hell", "--de-warn-border@bestand-dunkel"]
+    }
+  ],
+  "ungenutzt": [
+    "--font-heading (app/globals.css)",
+    "--surface-page (app/globals.css)",
+    "--surface-0 (app/globals.css)",
+    "--background (app/globals.css)",
+    "--card-foreground (app/globals.css)",
+    "--popover (app/globals.css)",
+    "--popover-foreground (app/globals.css)",
+    "--primary (app/globals.css)",
+    "--primary-foreground (app/globals.css)",
+    "--secondary (app/globals.css)",
+    "--secondary-foreground (app/globals.css)",
+    "--muted (app/globals.css)",
+    "--muted-foreground (app/globals.css)",
+    "--accent (app/globals.css)",
+    "--accent-foreground (app/globals.css)",
+    "--destructive-foreground (app/globals.css)",
+    "--input (app/globals.css)",
+    "--ring (app/globals.css)",
+    "--chart-1 (app/globals.css)",
+    "--chart-2 (app/globals.css)",
+    "--chart-3 (app/globals.css)",
+    "--chart-4 (app/globals.css)",
+    "--chart-5 (app/globals.css)",
+    "--z-canvas (app/globals.css)",
+    "--sidebar (app/globals.css)",
+    "--sidebar-foreground (app/globals.css)",
+    "--sidebar-primary (app/globals.css)",
+    "--sidebar-primary-foreground (app/globals.css)",
+    "--sidebar-accent (app/globals.css)",
+    "--sidebar-accent-foreground (app/globals.css)",
+    "--sidebar-border (app/globals.css)",
+    "--sidebar-ring (app/globals.css)",
+    "--ink-soft (app/globals.css)",
+    "--clay (app/globals.css)",
+    "--copper-deep (app/globals.css)",
+    "--oak (app/globals.css)",
+    "--signal (app/globals.css)",
+    "--wire-error-bg (app/globals.css)",
+    "--warning (app/globals.css)",
+    "--danger (app/globals.css)",
+    "--control-border-rgb (app/globals.css)",
+    "--soot-rgb (app/globals.css)",
+    "--wire-dc-rgb (app/globals.css)",
+    "--wire-dc-minus-rgb (app/globals.css)",
+    "--wire-solar-rgb (app/globals.css)",
+    "--pipe-fresh-rgb (app/globals.css)",
+    "--pipe-gray-rgb (app/globals.css)",
+    "--background-rgb (app/globals.css)",
+    "--foreground-rgb (app/globals.css)",
+    "--card-rgb (app/globals.css)",
+    "--card-foreground-rgb (app/globals.css)",
+    "--popover-rgb (app/globals.css)",
+    "--popover-foreground-rgb (app/globals.css)",
+    "--primary-rgb (app/globals.css)",
+    "--primary-foreground-rgb (app/globals.css)",
+    "--secondary-rgb (app/globals.css)",
+    "--secondary-foreground-rgb (app/globals.css)",
+    "--muted-rgb (app/globals.css)",
+    "--muted-foreground-rgb (app/globals.css)",
+    "--accent-rgb (app/globals.css)",
+    "--accent-foreground-rgb (app/globals.css)",
+    "--destructive-rgb (app/globals.css)",
+    "--destructive-foreground-rgb (app/globals.css)",
+    "--border-rgb (app/globals.css)",
+    "--input-rgb (app/globals.css)",
+    "--ring-rgb (app/globals.css)",
+    "--info-rgb (app/globals.css)",
+    "--success-rgb (app/globals.css)",
+    "--warning-rgb (app/globals.css)",
+    "--wire-selected-rgb (app/globals.css)",
+    "--wire-error-rgb (app/globals.css)",
+    "--pipe-selected-rgb (app/globals.css)",
+    "--warn-critical-rgb (app/globals.css)",
+    "--warn-warning-rgb (app/globals.css)",
+    "--chart-1-rgb (app/globals.css)",
+    "--chart-2-rgb (app/globals.css)",
+    "--chart-3-rgb (app/globals.css)",
+    "--chart-4-rgb (app/globals.css)",
+    "--chart-5-rgb (app/globals.css)",
+    "--motion-swap (app/globals.css)",
+    "--motion-stagger (app/globals.css)",
+    "--ease-swap (app/globals.css)",
+    "--space-1 (app/globals.css)",
+    "--cad-palette-w (app/globals.css)",
+    "--cad-grid (app/globals.css)",
+    "--de-canvas-base-rgb (app/dark-engineering.css)",
+    "--de-surface-0-rgb (app/dark-engineering.css)",
+    "--de-surface-1-rgb (app/dark-engineering.css)",
+    "--de-surface-2-rgb (app/dark-engineering.css)",
+    "--de-rule-rgb (app/dark-engineering.css)",
+    "--de-rule-strong-rgb (app/dark-engineering.css)",
+    "--de-text-high-rgb (app/dark-engineering.css)",
+    "--de-text-med-rgb (app/dark-engineering.css)",
+    "--de-text-low-rgb (app/dark-engineering.css)",
+    "--de-accent-rgb (app/dark-engineering.css)",
+    "--de-wire-dc-12v-plus-rgb (app/dark-engineering.css)",
+    "--de-wire-dc-12v-minus-rgb (app/dark-engineering.css)",
+    "--de-wire-dc-24v-rgb (app/dark-engineering.css)",
+    "--de-wire-dc-48v-rgb (app/dark-engineering.css)",
+    "--de-wire-ac-l-rgb (app/dark-engineering.css)",
+    "--de-wire-ac-n-rgb (app/dark-engineering.css)",
+    "--de-wire-ac-pe-rgb (app/dark-engineering.css)",
+    "--de-wire-solar-rgb (app/dark-engineering.css)",
+    "--de-wire-can-h-rgb (app/dark-engineering.css)",
+    "--de-wire-can-l-rgb (app/dark-engineering.css)",
+    "--de-wire-sensor-rgb (app/dark-engineering.css)",
+    "--de-pipe-fresh-rgb (app/dark-engineering.css)",
+    "--de-pipe-gray-rgb (app/dark-engineering.css)",
+    "--de-pipe-hot-rgb (app/dark-engineering.css)",
+    "--de-ok-rgb (app/dark-engineering.css)",
+    "--de-warn-rgb (app/dark-engineering.css)",
+    "--de-error-rgb (app/dark-engineering.css)",
+    "--de-canvas-grid-strong (app/dark-engineering.css)",
+    "--de-domain-dim (app/dark-engineering.css)"
+  ],
+  "meistnutzung": [
+    "--d2-ink-3 78× (app/design-2/ds2.css)",
+    "--d2-s-2 77× (app/design-2/ds2.css)",
+    "--d2-s-3 69× (app/design-2/ds2.css)",
+    "--text-high 65× (app/globals.css)",
+    "--d2-hair 64× (app/design-2/ds2.css)",
+    "--d2-s-4 53× (app/design-2/ds2.css)",
+    "--surface-panel 49× (app/globals.css)",
+    "--d2-ink 44× (app/design-2/ds2.css)",
+    "--font-mono 42× (app/globals.css)",
+    "--d2-raised 40× (app/design-2/ds2.css)",
+    "--rule 38× (app/globals.css)",
+    "--d2-edge 35× (app/design-2/ds2.css)",
+    "--d2-mono 34× (app/design-2/ds2.css)",
+    "--d2-oxide 33× (app/design-2/ds2.css)",
+    "--oxide 32× (app/globals.css)",
+    "--de-rule 32× (app/dark-engineering.css)",
+    "--text-med 31× (app/globals.css)",
+    "--rule-strong 30× (app/globals.css)",
+    "--d2-ink-2 30× (app/design-2/ds2.css)",
+    "--d2-r-2 28× (app/design-2/ds2.css)"
+  ],
+  "tokens": [
+    {
+      "name": "--font-sans",
+      "wert": "'Inter Variable', ui-sans-serif, system-ui, sans-serif",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 23,
+      "farbliteral": 0
+    },
+    {
+      "name": "--font-display",
+      "wert": "'Outfit Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 7,
+      "farbliteral": 0
+    },
+    {
+      "name": "--font-mono",
+      "wert": "'IBM Plex Mono', ui-monospace, monospace",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 42,
+      "farbliteral": 0
+    },
+    {
+      "name": "--font-heading",
+      "wert": "var(--font-display)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--surface-canvas",
+      "wert": "#eceef0",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 2,
+      "nutzung_css": 8,
+      "farbliteral": 1
+    },
+    {
+      "name": "--surface-panel",
+      "wert": "#f9fafb",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 6,
+      "nutzung_css": 43,
+      "farbliteral": 1
+    },
+    {
+      "name": "--surface-raised",
+      "wert": "#ffffff",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 25,
+      "farbliteral": 1
+    },
+    {
+      "name": "--surface-hover",
+      "wert": "#e7eaed",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 13,
+      "farbliteral": 1
+    },
+    {
+      "name": "--surface-page",
+      "wert": "var(--surface-canvas)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--surface-drawing",
+      "wert": "var(--surface-canvas)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--rule",
+      "wert": "#d3d7db",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 37,
+      "farbliteral": 1
+    },
+    {
+      "name": "--rule-strong",
+      "wert": "#b4bac1",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 3,
+      "nutzung_css": 27,
+      "farbliteral": 1
+    },
+    {
+      "name": "--oxide",
+      "wert": "#a34a24",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 2,
+      "nutzung_css": 30,
+      "farbliteral": 1
+    },
+    {
+      "name": "--text-high",
+      "wert": "#16181a",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 6,
+      "nutzung_css": 59,
+      "farbliteral": 1
+    },
+    {
+      "name": "--text-med",
+      "wert": "#4a5158",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 30,
+      "farbliteral": 1
+    },
+    {
+      "name": "--text-low",
+      "wert": "#5c646b",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 12,
+      "farbliteral": 1
+    },
+    {
+      "name": "--ok",
+      "wert": "#1e6b4f",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 7,
+      "nutzung_css": 12,
+      "farbliteral": 1
+    },
+    {
+      "name": "--warn",
+      "wert": "#8a5a0a",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 3,
+      "nutzung_css": 5,
+      "farbliteral": 1
+    },
+    {
+      "name": "--error",
+      "wert": "#b3261e",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 24,
+      "farbliteral": 1
+    },
+    {
+      "name": "--surface-0",
+      "wert": "var(--surface-canvas)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--surface-1",
+      "wert": "var(--surface-panel)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--surface-2",
+      "wert": "var(--surface-raised)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--accent-line",
+      "wert": "var(--oxide)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 20,
+      "farbliteral": 0
+    },
+    {
+      "name": "--background",
+      "wert": "var(--surface-canvas)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--foreground",
+      "wert": "var(--text-high)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 2,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--card",
+      "wert": "var(--surface-panel)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--card-foreground",
+      "wert": "var(--text-high)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--popover",
+      "wert": "var(--surface-raised)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--popover-foreground",
+      "wert": "var(--text-high)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--primary",
+      "wert": "var(--oxide)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--primary-foreground",
+      "wert": "var(--on-signal)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--secondary",
+      "wert": "var(--surface-hover)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--secondary-foreground",
+      "wert": "var(--text-high)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--muted",
+      "wert": "var(--surface-hover)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--muted-foreground",
+      "wert": "var(--text-med)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--accent",
+      "wert": "var(--surface-hover)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--accent-foreground",
+      "wert": "var(--text-high)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--destructive",
+      "wert": "var(--error)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--destructive-foreground",
+      "wert": "#ffffff",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--border",
+      "wert": "var(--rule)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--input",
+      "wert": "var(--rule-strong)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--ring",
+      "wert": "var(--oxide)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--chart-1",
+      "wert": "var(--oxide)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--chart-2",
+      "wert": "var(--ok)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--chart-3",
+      "wert": "var(--warn)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--chart-4",
+      "wert": "var(--wire-ac)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--chart-5",
+      "wert": "var(--text-low)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--radius",
+      "wert": "0.25rem",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--control-border",
+      "wert": "var(--text-low)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--z-canvas",
+      "wert": "0",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--z-overlay",
+      "wert": "10",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--z-chrome",
+      "wert": "20",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 6,
+      "farbliteral": 0
+    },
+    {
+      "name": "--z-popover",
+      "wert": "30",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 5,
+      "farbliteral": 0
+    },
+    {
+      "name": "--z-sheet",
+      "wert": "40",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 17,
+      "farbliteral": 0
+    },
+    {
+      "name": "--z-toast",
+      "wert": "50",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--sidebar",
+      "wert": "var(--surface-panel)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--sidebar-foreground",
+      "wert": "var(--text-high)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--sidebar-primary",
+      "wert": "var(--text-high)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--sidebar-primary-foreground",
+      "wert": "var(--surface-panel)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--sidebar-accent",
+      "wert": "var(--surface-hover)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--sidebar-accent-foreground",
+      "wert": "var(--text-high)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--sidebar-border",
+      "wert": "var(--rule)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--sidebar-ring",
+      "wert": "var(--oxide)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--paper",
+      "wert": "var(--surface-canvas)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--bone",
+      "wert": "var(--surface-panel)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--ink",
+      "wert": "var(--text-high)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 6,
+      "farbliteral": 0
+    },
+    {
+      "name": "--ink-soft",
+      "wert": "var(--text-med)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--muted-ink",
+      "wert": "var(--text-med)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--clay",
+      "wert": "var(--text-low)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--copper",
+      "wert": "var(--oxide)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--copper-deep",
+      "wert": "var(--oxide)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--oak",
+      "wert": "var(--oxide)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--moss",
+      "wert": "var(--ok)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--soot",
+      "wert": "#1a1d20",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--signal",
+      "wert": "var(--error)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--canvas-bg",
+      "wert": "var(--surface-drawing)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--canvas-grid",
+      "wert": "#a8aeb5",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 3,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--canvas-dim",
+      "wert": "0.32",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--canvas-domain-dim",
+      "wert": "0.18",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--canvas-minimap-mask",
+      "wert": "rgba(22, 24, 26, 0.14)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--edge-glow",
+      "wert": "rgba(22, 24, 26, 0.45)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--scrim",
+      "wert": "rgba(16, 18, 20, 0.6)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--scrim-soft",
+      "wert": "rgba(16, 18, 20, 0.4)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--on-signal",
+      "wert": "#ffffff",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 9,
+      "farbliteral": 1
+    },
+    {
+      "name": "--wire-dc",
+      "wert": "#c62f21",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 22,
+      "nutzung_css": 5,
+      "farbliteral": 1
+    },
+    {
+      "name": "--wire-dc-minus",
+      "wert": "#3f4750",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 19,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--wire-ac",
+      "wert": "#2563eb",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 7,
+      "nutzung_css": 7,
+      "farbliteral": 1
+    },
+    {
+      "name": "--wire-solar",
+      "wert": "#b45309",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 3,
+      "nutzung_css": 3,
+      "farbliteral": 1
+    },
+    {
+      "name": "--wire-selected",
+      "wert": "var(--oxide)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--wire-error",
+      "wert": "var(--error)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--wire-error-bg",
+      "wert": "rgba(179, 38, 30, 0.1)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--pipe-fresh",
+      "wert": "#1d4ed8",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 3,
+      "nutzung_css": 3,
+      "farbliteral": 1
+    },
+    {
+      "name": "--pipe-gray",
+      "wert": "#4b5563",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--pipe-selected",
+      "wert": "var(--oxide)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warn-critical",
+      "wert": "var(--error)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 6,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warn-critical-bg",
+      "wert": "#fbeeec",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 2,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--warn-critical-border",
+      "wert": "#f0c7c2",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 2,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--warn-warning",
+      "wert": "var(--warn)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 8,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warn-warning-bg",
+      "wert": "#f8f1e0",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 2,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--warn-warning-border",
+      "wert": "#e7d5ab",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 2,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--warn-info",
+      "wert": "var(--text-med)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 3,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warn-info-bg",
+      "wert": "var(--surface-raised)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warn-info-border",
+      "wert": "var(--rule-strong)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--info",
+      "wert": "var(--warn-info)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--success",
+      "wert": "var(--ok)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warning",
+      "wert": "var(--warn)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--danger",
+      "wert": "var(--error)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--surface-canvas-rgb",
+      "wert": "236 238 240",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--surface-panel-rgb",
+      "wert": "249 250 251",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--surface-raised-rgb",
+      "wert": "255 255 255",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--surface-hover-rgb",
+      "wert": "231 234 237",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--rule-rgb",
+      "wert": "211 215 219",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--rule-strong-rgb",
+      "wert": "180 186 193",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--control-border-rgb",
+      "wert": "var(--text-low-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--oxide-rgb",
+      "wert": "163 74 36",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 5,
+      "farbliteral": 0
+    },
+    {
+      "name": "--text-high-rgb",
+      "wert": "22 24 26",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 7,
+      "farbliteral": 0
+    },
+    {
+      "name": "--text-med-rgb",
+      "wert": "74 81 88",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--text-low-rgb",
+      "wert": "92 100 107",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--ok-rgb",
+      "wert": "30 107 79",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warn-rgb",
+      "wert": "138 90 10",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--error-rgb",
+      "wert": "179 38 30",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--soot-rgb",
+      "wert": "26 29 32",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--on-signal-rgb",
+      "wert": "255 255 255",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--wire-dc-rgb",
+      "wert": "198 47 33",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--wire-dc-minus-rgb",
+      "wert": "63 71 80",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--wire-ac-rgb",
+      "wert": "37 99 235",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--wire-solar-rgb",
+      "wert": "180 83 9",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--pipe-fresh-rgb",
+      "wert": "29 78 216",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--pipe-gray-rgb",
+      "wert": "75 85 99",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warn-info-rgb",
+      "wert": "var(--text-med-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--background-rgb",
+      "wert": "var(--surface-canvas-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--foreground-rgb",
+      "wert": "var(--text-high-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--card-rgb",
+      "wert": "var(--surface-panel-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--card-foreground-rgb",
+      "wert": "var(--text-high-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--popover-rgb",
+      "wert": "var(--surface-raised-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--popover-foreground-rgb",
+      "wert": "var(--text-high-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--primary-rgb",
+      "wert": "var(--oxide-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--primary-foreground-rgb",
+      "wert": "var(--on-signal-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--secondary-rgb",
+      "wert": "var(--surface-hover-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--secondary-foreground-rgb",
+      "wert": "var(--text-high-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--muted-rgb",
+      "wert": "var(--surface-hover-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--muted-foreground-rgb",
+      "wert": "var(--text-med-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--accent-rgb",
+      "wert": "var(--surface-hover-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--accent-foreground-rgb",
+      "wert": "var(--text-high-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--destructive-rgb",
+      "wert": "var(--error-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--destructive-foreground-rgb",
+      "wert": "255 255 255",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--border-rgb",
+      "wert": "var(--rule-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--input-rgb",
+      "wert": "var(--rule-strong-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--ring-rgb",
+      "wert": "var(--oxide-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--info-rgb",
+      "wert": "var(--warn-info-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--success-rgb",
+      "wert": "var(--ok-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warning-rgb",
+      "wert": "var(--warn-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--wire-selected-rgb",
+      "wert": "var(--oxide-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--wire-error-rgb",
+      "wert": "var(--error-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--pipe-selected-rgb",
+      "wert": "var(--oxide-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warn-critical-rgb",
+      "wert": "var(--error-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--warn-warning-rgb",
+      "wert": "var(--warn-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--chart-1-rgb",
+      "wert": "var(--oxide-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--chart-2-rgb",
+      "wert": "var(--ok-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--chart-3-rgb",
+      "wert": "var(--warn-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--chart-4-rgb",
+      "wert": "var(--wire-ac-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--chart-5-rgb",
+      "wert": "var(--text-low-rgb)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--image-outline",
+      "wert": "oklch(0 0 0 / 0.1)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--motion-press",
+      "wert": "150ms",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--motion-swap",
+      "wert": "300ms",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--motion-stagger",
+      "wert": "100ms",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--press-scale",
+      "wert": "0.96",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--ease-out",
+      "wert": "ease-out",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--ease-swap",
+      "wert": "cubic-bezier(0.2, 0, 0, 1)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--node-card-bg",
+      "wert": "color-mix(in srgb, var(--pipe-fresh) 16%, var(--surface-panel))",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--planner-sidebar-w",
+      "wert": "260px",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--planner-inspector-w",
+      "wert": "320px",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--node-symbol-color",
+      "wert": "var(--wire-dc)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--node-symbol-bg",
+      "wert": "color-mix(in srgb, var(--wire-dc) 10%, var(--surface-panel))",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--planner-hit-target-screen-size",
+      "wert": "44px",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--planner-handle-hit-size",
+      "wert": "60px",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 6,
+      "farbliteral": 0
+    },
+    {
+      "name": "--space-1",
+      "wert": "4px",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--cad-menubar-h",
+      "wert": "48px",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 11,
+      "farbliteral": 0
+    },
+    {
+      "name": "--cad-toolbar-h",
+      "wert": "44px",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 1,
+      "nutzung_css": 10,
+      "farbliteral": 0
+    },
+    {
+      "name": "--cad-statusbar-h",
+      "wert": "28px",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 8,
+      "farbliteral": 0
+    },
+    {
+      "name": "--cad-palette-w",
+      "wert": "232px",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--cad-grid",
+      "wert": "var(--canvas-grid)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--cad-shadow-overlay",
+      "wert": "0 8px 20px -12px rgb(0 0 0 / 0.55)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 3,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--edge-label-tone",
+      "wert": "var(--wire-dc)",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--cad-nav-h",
+      "wert": "3.5rem",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 16,
+      "farbliteral": 0
+    },
+    {
+      "name": "--planner-phone-sheet-top",
+      "wert": "12.5rem",
+      "datei": "app/globals.css",
+      "serie": "bestand-hell",
+      "nutzung_markup": 0,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-grid-unit",
+      "wert": "4px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-grid-layout",
+      "wert": "8px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-0",
+      "wert": "0px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-1",
+      "wert": "4px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-2",
+      "wert": "8px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-3",
+      "wert": "12px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-4",
+      "wert": "16px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-5",
+      "wert": "20px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-6",
+      "wert": "24px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-8",
+      "wert": "32px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-10",
+      "wert": "40px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-12",
+      "wert": "48px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-16",
+      "wert": "64px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-20",
+      "wert": "80px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-24",
+      "wert": "96px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-fluid-2",
+      "wert": "clamp(8px, 0.5rem + 0.25vw, 12px)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-fluid-4",
+      "wert": "clamp(12px, 0.75rem + 0.5vw, 20px)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-fluid-6",
+      "wert": "clamp(16px, 1rem + 0.75vw, 32px)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-space-fluid-8",
+      "wert": "clamp(24px, 1.5rem + 1vw, 48px)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-node-w-sm",
+      "wert": "192px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-node-w-md",
+      "wert": "224px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-node-w-lg",
+      "wert": "256px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-node-h-min",
+      "wert": "96px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-node-radius",
+      "wert": "4px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-node-border",
+      "wert": "1px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-node-header-h",
+      "wert": "40px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-node-port-visual",
+      "wert": "12px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-node-port-hit",
+      "wert": "44px",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-font-sans",
+      "wert": "'Inter Variable', ui-sans-serif, system-ui, sans-serif",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-font-mono",
+      "wert": "'IBM Plex Mono', ui-monospace, monospace",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 5,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-font-display",
+      "wert": "'Outfit Variable', var(--de-font-sans)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-11",
+      "wert": "0.6875rem",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-12",
+      "wert": "0.75rem",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-13",
+      "wert": "0.8125rem",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-14",
+      "wert": "0.875rem",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-16",
+      "wert": "1rem",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-20",
+      "wert": "1.25rem",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-24",
+      "wert": "1.5rem",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-32",
+      "wert": "2rem",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-fluid-11",
+      "wert": "clamp(0.6875rem, 0.65rem + 0.15vw, 0.75rem)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-fluid-12",
+      "wert": "clamp(0.75rem, 0.72rem + 0.15vw, 0.8125rem)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-fluid-13",
+      "wert": "clamp(0.8125rem, 0.78rem + 0.18vw, 0.875rem)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-fluid-14",
+      "wert": "clamp(0.875rem, 0.84rem + 0.2vw, 1rem)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-leading-tight",
+      "wert": "1.15",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-leading-normal",
+      "wert": "1.35",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-leading-relaxed",
+      "wert": "1.5",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-tracking-mono",
+      "wert": "0.02em",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-tracking-wide",
+      "wert": "0.12em",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-tracking-wider",
+      "wert": "0.16em",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-canvas-base",
+      "wert": "#eceef0",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-surface-0",
+      "wert": "#eceef0",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 10,
+      "nutzung_css": 3,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-surface-1",
+      "wert": "#f9fafb",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 17,
+      "nutzung_css": 3,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-surface-2",
+      "wert": "#ffffff",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 7,
+      "nutzung_css": 3,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-surface-overlay",
+      "wert": "#ffffff",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-rule",
+      "wert": "#d3d7db",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 26,
+      "nutzung_css": 6,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-rule-strong",
+      "wert": "#b4bac1",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 9,
+      "nutzung_css": 5,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-rule-highlight",
+      "wert": "#a6adb3",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 4,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-text-high",
+      "wert": "#16181a",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 3,
+      "nutzung_css": 3,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-text-med",
+      "wert": "#4a5158",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 9,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-text-low",
+      "wert": "#5c646b",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 15,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-text-dim",
+      "wert": "#8b939a",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 9,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-accent",
+      "wert": "#a34a24",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 14,
+      "nutzung_css": 5,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-accent-hover",
+      "wert": "#b85a30",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-accent-active",
+      "wert": "#8a3d1d",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-dc-12v-plus",
+      "wert": "#c62f21",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 11,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-dc-12v-minus",
+      "wert": "#3f4750",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 4,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-dc-24v",
+      "wert": "#a34a24",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-dc-48v",
+      "wert": "#8a5a0a",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-ac-l",
+      "wert": "#2563eb",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 10,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-ac-n",
+      "wert": "#4a7de8",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 4,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-ac-pe",
+      "wert": "#1e6b4f",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 4,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-ac-pe-striped",
+      "wert": "repeating-linear-gradient(\n    45deg,\n    #1e6b4f 0px,\n    #1e6b4f 4px,\n    #f9c846 4px,\n    #f9c846 8px\n  )",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 3,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-solar",
+      "wert": "#b45309",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 4,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-can-h",
+      "wert": "#7c3aed",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 5,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-can-l",
+      "wert": "#6d28d9",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 3,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-wire-sensor",
+      "wert": "#0e7490",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 5,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-pipe-fresh",
+      "wert": "#1d4ed8",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 3,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-pipe-gray",
+      "wert": "#4b5563",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-pipe-hot",
+      "wert": "#b3261e",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-ok",
+      "wert": "#1e6b4f",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 17,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-warn",
+      "wert": "#8a5a0a",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 7,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-error",
+      "wert": "#b3261e",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 21,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-error-bg",
+      "wert": "#fbeeec",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 5,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-error-border",
+      "wert": "#f0c7c2",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 3,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-warn-bg",
+      "wert": "#f8f1e0",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 4,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-warn-border",
+      "wert": "#e7d5ab",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 2,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-ok-bg",
+      "wert": "#ecfdf5",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 4,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-ok-border",
+      "wert": "#a7f3d0",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 4,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-canvas-base-rgb",
+      "wert": "236 238 240",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-surface-0-rgb",
+      "wert": "236 238 240",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-surface-1-rgb",
+      "wert": "249 250 251",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-surface-2-rgb",
+      "wert": "255 255 255",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-rule-rgb",
+      "wert": "211 215 219",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-rule-strong-rgb",
+      "wert": "180 186 193",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-high-rgb",
+      "wert": "22 24 26",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-med-rgb",
+      "wert": "74 81 88",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-text-low-rgb",
+      "wert": "92 100 107",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-accent-rgb",
+      "wert": "163 74 36",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-dc-12v-plus-rgb",
+      "wert": "198 47 33",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-dc-12v-minus-rgb",
+      "wert": "63 71 80",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-dc-24v-rgb",
+      "wert": "163 74 36",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-dc-48v-rgb",
+      "wert": "138 90 10",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-ac-l-rgb",
+      "wert": "37 99 235",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-ac-n-rgb",
+      "wert": "74 125 232",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-ac-pe-rgb",
+      "wert": "30 107 79",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-solar-rgb",
+      "wert": "180 83 9",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-can-h-rgb",
+      "wert": "124 58 237",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-can-l-rgb",
+      "wert": "109 40 217",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-wire-sensor-rgb",
+      "wert": "14 116 144",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-pipe-fresh-rgb",
+      "wert": "29 78 216",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-pipe-gray-rgb",
+      "wert": "75 85 99",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-pipe-hot-rgb",
+      "wert": "179 38 30",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-ok-rgb",
+      "wert": "30 107 79",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-warn-rgb",
+      "wert": "138 90 10",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-error-rgb",
+      "wert": "179 38 30",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-ease-out",
+      "wert": "cubic-bezier(0.16, 1, 0.3, 1)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 8,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-ease-in-out",
+      "wert": "cubic-bezier(0.65, 0, 0.35, 1)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-duration-100",
+      "wert": "100ms",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-duration-150",
+      "wert": "150ms",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 7,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-duration-160",
+      "wert": "160ms",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-duration-300",
+      "wert": "300ms",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-z-canvas",
+      "wert": "0",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-z-nodes",
+      "wert": "1",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-z-edges",
+      "wert": "2",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-z-labels",
+      "wert": "4",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-z-panel",
+      "wert": "10",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-z-overlay",
+      "wert": "40",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-z-modal",
+      "wert": "100",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-z-tooltip",
+      "wert": "200",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-canvas-grid",
+      "wert": "#1f262e",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-canvas-grid-strong",
+      "wert": "#2c3542",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--de-edge-glow",
+      "wert": "rgba(226, 168, 106, 0.35)",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 3,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-focus-dim",
+      "wert": "0.28",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 1,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--de-domain-dim",
+      "wert": "0.15",
+      "datei": "app/dark-engineering.css",
+      "serie": "bestand-dunkel",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-canvas",
+      "wert": "#eceef0",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 1,
+      "nutzung_css": 9,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-panel",
+      "wert": "#f9fafb",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 20,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-raised",
+      "wert": "#ffffff",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 2,
+      "nutzung_css": 38,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-recess",
+      "wert": "#e3e7ea",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 1,
+      "nutzung_css": 7,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-hover",
+      "wert": "#e7eaed",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 12,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-selected",
+      "wert": "#e6edf1",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-ink",
+      "wert": "#16181a",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 6,
+      "nutzung_css": 38,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-ink-2",
+      "wert": "#4a5158",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 2,
+      "nutzung_css": 28,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-ink-3",
+      "wert": "#5c646b",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 24,
+      "nutzung_css": 54,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-hair",
+      "wert": "#d3d7db",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 2,
+      "nutzung_css": 62,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-edge",
+      "wert": "#5c646b",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 3,
+      "nutzung_css": 32,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-edge-2",
+      "wert": "#4a5158",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 6,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-oxide",
+      "wert": "#a34a24",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 4,
+      "nutzung_css": 29,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-oxide-ink",
+      "wert": "#ffffff",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-oxide-tint",
+      "wert": "#f5ede8",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 7,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-ok",
+      "wert": "#1e6b4f",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 7,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-ok-tint",
+      "wert": "#e9f1ed",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-caution",
+      "wert": "#8a5a0a",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 5,
+      "nutzung_css": 12,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-caution-tint",
+      "wert": "#f8f1e0",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 5,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-fault",
+      "wert": "#b3261e",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 2,
+      "nutzung_css": 16,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-fault-tint",
+      "wert": "#fbeeec",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 7,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-info",
+      "wert": "var(--d2-ink-2)",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-wire-plus",
+      "wert": "#c62f21",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-wire-minus",
+      "wert": "#3f4750",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-wire-ac",
+      "wert": "#2563eb",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-wire-solar",
+      "wert": "#a2761a",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-wire-can",
+      "wert": "#6b4fa0",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-bg",
+      "wert": "#12161a",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-panel",
+      "wert": "#1a2026",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-raised",
+      "wert": "#1d2429",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-grid",
+      "wert": "#242c33",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 4,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-hair",
+      "wert": "#2a3238",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-edge",
+      "wert": "#66727e",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-ink",
+      "wert": "#e6eaed",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-ink-2",
+      "wert": "#a8b3bb",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-ink-3",
+      "wert": "#8b969f",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-oxide",
+      "wert": "#e08a5a",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-wire-plus",
+      "wert": "#d0402f",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-wire-minus",
+      "wert": "#7d8b96",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-wire-ac",
+      "wert": "#3f7dc4",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-dc-wire-solar",
+      "wert": "#c08f22",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-study-bg",
+      "wert": "#1b1f24",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-study-line",
+      "wert": "#333b43",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-study-pill",
+      "wert": "#262d34",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-study-ink",
+      "wert": "#e6eaed",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 5,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-study-mute",
+      "wert": "#a8b3bb",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 5,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-study-faint",
+      "wert": "#8b969f",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-study-signal",
+      "wert": "#e08a5a",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-study-caution",
+      "wert": "#d9a441",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 1
+    },
+    {
+      "name": "--d2-sans",
+      "wert": "'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 1,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-display",
+      "wert": "'Outfit Variable', Outfit, 'Inter Variable', sans-serif",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 1,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-mono",
+      "wert": "'IBM Plex Mono', ui-monospace, monospace",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 1,
+      "nutzung_css": 33,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-s-1",
+      "wert": "4px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-s-2",
+      "wert": "8px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 14,
+      "nutzung_css": 63,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-s-3",
+      "wert": "12px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 14,
+      "nutzung_css": 55,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-s-4",
+      "wert": "16px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 17,
+      "nutzung_css": 36,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-s-5",
+      "wert": "20px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-s-6",
+      "wert": "24px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 4,
+      "nutzung_css": 15,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-s-8",
+      "wert": "32px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 2,
+      "nutzung_css": 7,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-s-12",
+      "wert": "48px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 2,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-s-16",
+      "wert": "64px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-r-0",
+      "wert": "0px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-r-1",
+      "wert": "2px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 18,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-r-2",
+      "wert": "4px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 1,
+      "nutzung_css": 27,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-h-field",
+      "wert": "44px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-h-tool",
+      "wert": "32px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-h-menubar",
+      "wert": "48px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-h-toolbar",
+      "wert": "44px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-h-status",
+      "wert": "28px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-h-site",
+      "wert": "56px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-w-rail",
+      "wert": "288px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-w-inspect",
+      "wert": "320px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-w-measure",
+      "wert": "42rem",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 3,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-w-content",
+      "wert": "76rem",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-w-tool",
+      "wert": "88rem",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-canvas",
+      "wert": "0",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-overlay",
+      "wert": "10",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-chrome",
+      "wert": "20",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-popover",
+      "wert": "30",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-sheet",
+      "wert": "40",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-z-toast",
+      "wert": "50",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 0,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-shadow-overlay",
+      "wert": "0 10px 24px -12px rgba(22, 24, 26, 0.32), 0 1px 2px rgba(22, 24, 26, 0.1)",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 4,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-ease",
+      "wert": "cubic-bezier(0.2, 0, 0.2, 1)",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 12,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-t-fast",
+      "wert": "90ms",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 5,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-t",
+      "wert": "150ms",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 7,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-grid-minor",
+      "wert": "24px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-grid-major",
+      "wert": "96px",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 2,
+      "farbliteral": 0
+    },
+    {
+      "name": "--d2-fill",
+      "wert": "var(--d2-canvas)",
+      "datei": "app/design-2/ds2.css",
+      "serie": "vorschlag-ds2",
+      "nutzung_markup": 0,
+      "nutzung_css": 1,
+      "farbliteral": 0
+    }
+  ]
+}

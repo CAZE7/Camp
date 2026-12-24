@@ -1,0 +1,181 @@
+{
+  "generated": "2026-12-16T11:44:38.045Z",
+  "captures": [
+    {
+      "file": "baseline/start-1440x900.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "start",
+      "screenTitle": "Startseite",
+      "viewport": "1440x900",
+      "firstView": true,
+      "bytes": 109003,
+      "sha256": "f861a9255c4522b0dc670301ca80877f91110fab53e8902dde2ca707ff286cc8"
+    },
+    {
+      "file": "baseline/ratgeber-1440x900.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "ratgeber",
+      "screenTitle": "Ratgeber Spannungsfall",
+      "viewport": "1440x900",
+      "firstView": true,
+      "bytes": 103527,
+      "sha256": "6f0440a314b3ee4cb089774b45c6245daf4fc448357cd32269246e982c9caf94"
+    },
+    {
+      "file": "baseline/rechner-1440x900.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "rechner",
+      "screenTitle": "Rechner Spannungsfall 12 V",
+      "viewport": "1440x900",
+      "firstView": true,
+      "bytes": 95375,
+      "sha256": "f223effa78f72015fa2ce3da1d971885108d29ef8d82fe10c0a885e81f80ad51"
+    },
+    {
+      "file": "baseline/planer-1440x900.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "planer",
+      "screenTitle": "12V-Elektroplaner",
+      "viewport": "1440x900",
+      "firstView": true,
+      "bytes": 154325,
+      "sha256": "4fb141e46b8178f44523de75e47a022d6183a42640665f9214347fad1cc102cd"
+    },
+    {
+      "file": "baseline/start-1024x768.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "start",
+      "screenTitle": "Startseite",
+      "viewport": "1024x768",
+      "firstView": true,
+      "bytes": 94573,
+      "sha256": "560c4f47f5e02f75fe2acaba4015fe3659f26a8e719c4cb8159d483c3ffa56a4"
+    },
+    {
+      "file": "baseline/ratgeber-1024x768.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "ratgeber",
+      "screenTitle": "Ratgeber Spannungsfall",
+      "viewport": "1024x768",
+      "firstView": true,
+      "bytes": 85093,
+      "sha256": "4ba4f8b3959e2fa22c6de4738829378c7f92999134f9d52b9ca9d6c7fbd4775c"
+    },
+    {
+      "file": "baseline/rechner-1024x768.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "rechner",
+      "screenTitle": "Rechner Spannungsfall 12 V",
+      "viewport": "1024x768",
+      "firstView": true,
+      "bytes": 80978,
+      "sha256": "30e387b7d83221ef0e68837559c5c4c6c65f23a25d6541bed5ac65d322e1f1c3"
+    },
+    {
+      "file": "baseline/planer-1024x768.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "planer",
+      "screenTitle": "12V-Elektroplaner",
+      "viewport": "1024x768",
+      "firstView": true,
+      "bytes": 106729,
+      "sha256": "86320c77d3d7d2a004a7ccab728892051f54cae38a321678553222dea274cedb"
+    },
+    {
+      "file": "baseline/start-768x1024.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "start",
+      "screenTitle": "Startseite",
+      "viewport": "768x1024",
+      "firstView": true,
+      "bytes": 88245,
+      "sha256": "4dcfa76628cf77662bfbad3566b64c2df29784276e64b385b0829e34c9a3c62b"
+    },
+    {
+      "file": "baseline/ratgeber-768x1024.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "ratgeber",
+      "screenTitle": "Ratgeber Spannungsfall",
+      "viewport": "768x1024",
+      "firstView": true,
+      "bytes": 106492,
+      "sha256": "4a97c1500eec20d501dfd4d740b4121653236ea96030ac29ed998e45728aa8a1"
+    },
+    {
+      "file": "baseline/rechner-768x1024.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "rechner",
+      "screenTitle": "Rechner Spannungsfall 12 V",
+      "viewport": "768x1024",
+      "firstView": true,
+      "bytes": 101106,
+      "sha256": "e7c804a674e86bab7148f468e19b0b1964959ef322c02533eb04f2624328d91e"
+    },
+    {
+      "file": "baseline/planer-768x1024.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "planer",
+      "screenTitle": "12V-Elektroplaner",
+      "viewport": "768x1024",
+      "firstView": true,
+      "bytes": 95413,
+      "sha256": "d59a34eec854edca2207cbf37ab50b2400a2eff51fd03681dbd2cd6edd06fdd7"
+    },
+    {
+      "file": "baseline/start-390x844.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "start",
+      "screenTitle": "Startseite",
+      "viewport": "390x844",
+      "firstView": true,
+      "bytes": 54003,
+      "sha256": "b28f0648f834cab34463481dc0cca29f533d85870f50a030bee3a71fdc4b6ef4"
+    },
+    {
+      "file": "baseline/ratgeber-390x844.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "ratgeber",
+      "screenTitle": "Ratgeber Spannungsfall",
+      "viewport": "390x844",
+      "firstView": true,
+      "bytes": 60249,
+      "sha256": "2c3c6206b21109804ad2955c00c043e47f29077c231d2c52217ab654f014a17d"
+    },
+    {
+      "file": "baseline/rechner-390x844.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "rechner",
+      "screenTitle": "Rechner Spannungsfall 12 V",
+      "viewport": "390x844",
+      "firstView": true,
+      "bytes": 57139,
+      "sha256": "f3147ac69e0eede2900cd5e57d652912443f8821780af554ffcba420ec638e72"
+    },
+    {
+      "file": "baseline/planer-390x844.jpg",
+      "series": "baseline",
+      "variant": null,
+      "screen": "planer",
+      "screenTitle": "12V-Elektroplaner",
+      "viewport": "390x844",
+      "firstView": true,
+      "bytes": 40999,
+      "sha256": "289970cabb807bed5333abfb94e796332e201583cd62002288cba0406d713db0"
+    }
+  ]
+}
