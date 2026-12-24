@@ -565,7 +565,7 @@ export function ExpertPanel() {
         // schmalen Schlitz mit Dauer-Scrollen. Auf Desktop darf das
         // Panel deutlich höher wachsen (36 rem), begrenzt bleibt die
         // Fensterhöhe minus Leisten.
-        className="pointer-events-auto relative z-sheet flex max-h-[min(28rem,100%)] min-h-0 flex-col overflow-hidden rounded border border-rule-strong bg-surface-panel duration-150 animate-in fade-in focus:outline-none md:max-h-[min(36rem,100%)]"
+        className="pointer-events-auto relative z-sheet flex max-h-[min(28rem,100%)] min-h-0 ui-animate-fade-in flex-col overflow-hidden rounded border border-rule-strong bg-surface-panel focus:outline-none md:max-h-[min(36rem,100%)]"
       >
         {/* Header — sticky, Token-Farben (bg-ink / text-bone) in hell und dunkel. */}
         <div className="sticky top-0 z-10 flex shrink-0 items-center gap-3 bg-ink px-5 py-4 text-bone">
@@ -605,7 +605,7 @@ export function ExpertPanel() {
         {autoWireSummary && autoWireSummary.topology === currentTopology && (
           <div
             data-testid="autowire-summary-banner"
-            className={`mx-4 mt-4 rounded border p-3.5 duration-150 animate-in fade-in ${
+            className={`mx-4 mt-4 ui-animate-fade-in rounded border p-3.5 ${
               autoWireIssues.hasIssues
                 ? 'border-oxide/50 bg-oxide/10 text-oxide'
                 : 'border-moss bg-moss/10 text-moss'
@@ -711,7 +711,7 @@ export function ExpertPanel() {
 
                 {/* Expanded content */}
                 {isExpanded && (
-                  <div id={`tip-content-${idx}`} className="px-5 pb-4 pl-10 duration-150 animate-in fade-in">
+                  <div id={`tip-content-${idx}`} className="ui-animate-fade-in px-5 pb-4 pl-10">
                     <p className="text-sm leading-relaxed text-ink-soft">{tip.body}</p>
                     {tip.norm && (
                       <span className="mt-2 inline-flex items-center gap-1 rounded-md border border-oxide/20 bg-oxide/10 px-2 py-0.5 text-xs font-bold tracking-wider text-oxide uppercase">
