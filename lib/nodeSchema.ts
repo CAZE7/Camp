@@ -24,6 +24,12 @@
  * Anspruch und bleibt auditierbar.
  */
 
+import {
+  INVERTER_LOAD_CATEGORIES,
+  INVERTER_SURGE_MULTIPLIER_MAX,
+  INVERTER_SURGE_MULTIPLIER_MIN,
+} from './inverterSizing';
+
 export type NodeDataFieldType = 'number' | 'string' | 'boolean' | 'stringArray';
 
 export interface NodeDataFieldSpec {
@@ -142,6 +148,12 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   consumer230v: {
     ...COMMON_FIELDS,
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
+    loadCategory: { type: 'string', enumValues: INVERTER_LOAD_CATEGORIES },
+    surgeMultiplier: {
+      type: 'number',
+      min: INVERTER_SURGE_MULTIPLIER_MIN,
+      max: INVERTER_SURGE_MULTIPLIER_MAX,
+    },
     acSourceId: { type: 'string' },
   },
   inverter: {

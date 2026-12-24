@@ -1072,3 +1072,105 @@ describe('useLiveValidation — Serien- und Reihe-Parallel-Bänke werden unterst
     act(() => clearCableRoutes());
   });
 });
+
+describe('Wechselrichter-Anlaufspitze (ELE-011)', () => {
+  it('warnt am Wechselrichter, wenn die Anlaufspitze surgePower überschreitet', () => {
+    const nodes: Node[] = [
+      {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '1600W Inverter',
+          continuousPower: 1600,
+          surgePower: 2000,
+          concurrentDevices: ['fridge', 'coffee'],
+        },
+      },
+      {
+        id: 'fridge',
+        type: 'consumer230v',
+        position: { x: 300, y: 0 },
+        data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+      },
+      {
+        id: 'coffee',
+        type: 'consumer230v',
+        position: { x: 300, y: 120 },
+        data: { label: 'Kaffeemaschine', watts: 500, loadCategory: 'resistive' },
+      },
+    ];
+
+    // Dauer: 850 W; Anlaufspitze: 350 * 5 + 500 = 2250 W > 2000 W
+    const { result } = renderHook(() => useLiveValidation(nodes, []));
+    const surgeWarning = result.current.find((w) => w.ruleId === 'ELE-011-inverter-surge');
+    expect(surgeWarning).toBeDefined();
+    expect(surgeWarning?.type).toBe('warning');
+    expect(surgeWarning?.focusId).toBe('inv-1');
+    expect(surgeWarning?.focusType).toBe('node');
+    expect(surgeWarning?.measuredValue).toBe('2250 W');
+    expect(surgeWarning?.expectedValue).toBe('max. 2000 W');
+  });
+
+  it('gibt keine falsche Warnung aus, wenn surgePower ausreicht', () => {
+    const nodes: Node[] = [
+      {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '1600W Inverter',
+          continuousPower: 1600,
+          surgePower: 3200,
+          concurrentDevices: ['fridge', 'coffee'],
+        },
+      },
+      {
+        id: 'fridge',
+        type: 'consumer230v',
+        position: { x: 300, y: 0 },
+        data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+      },
+      {
+        id: 'coffee',
+        type: 'consumer230v',
+        position: { x: 300, y: 120 },
+        data: { label: 'Kaffeemaschine', watts: 500, loadCategory: 'resistive' },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, []));
+    expect(result.current.some((w) => w.ruleId === 'ELE-011-inverter-surge')).toBe(false);
+    expect(result.current.some((w) => w.ruleId === 'ELE-011-inverter-surge-unknown')).toBe(false);
+  });
+
+  it('meldet fehlende surgePower bei gewählten gleichzeitigen Geräten explizit als ungeprüft', () => {
+    const nodes: Node[] = [
+      {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Altplan-Inverter',
+          continuousPower: 1600,
+          concurrentDevices: ['pump'],
+        },
+      },
+      {
+        id: 'pump',
+        type: 'consumer230v',
+        position: { x: 300, y: 0 },
+        data: { label: 'Wasserpumpe', watts: 300, loadCategory: 'pump' },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, []));
+    const unknown = result.current.find((w) => w.ruleId === 'ELE-011-inverter-surge-unknown');
+    expect(unknown).toBeDefined();
+    expect(unknown?.type).toBe('info');
+    expect(unknown?.unverified).toBe(true);
+    expect(unknown?.status).toBe('incomplete');
+    expect(unknown?.focusId).toBe('inv-1');
+    expect(result.current.some((w) => w.ruleId === 'ELE-011-inverter-surge')).toBe(false);
+  });
+});

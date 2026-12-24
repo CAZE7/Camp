@@ -8,6 +8,7 @@ import { reachableNodeIds } from '../../../lib/domain/graph';
 import type { VerificationReport } from '../../../lib/verify';
 
 import { getSystemVoltage } from '../utils/voltage';
+import { isInverterLoadCategory, sizeInverter } from '../../../lib/inverterSizing';
 import { getBaseBatteryVoltage } from '../../../lib/vde-standards';
 // V2: Bauteilgrenzen und Strombudget kommen aus der elektrischen Ebene —
 // eine Tabelle statt verstreuter `node.type ===`-Zweige.
@@ -842,6 +843,101 @@ export function useLiveValidation(
         source: 'Bauteildaten (Nennstrom/Dauerstrom laut Eingabe)',
         message: `Kritisch: ${verdict.message} Die Leitung ist zwar passend dimensioniert, das Bauteil selbst trägt diesen Strom aber nicht.`,
       });
+    }
+
+    // --- Rule INV-SURGE: Wechselrichter-Anlaufspitze vs. surgePower ---
+    // Prüft die gleichzeitig ausgewählten 230-V-Verbraucher (`concurrentDevices`)
+    // gegen die eingetragene Spitzenleistung (`surgePower`) des Wechselrichters.
+    // Fehlt `surgePower`, wird kein stiller Default erfunden — stattdessen meldet
+    // das Modell die Prüfung explizit als ungeprüft (Regel M).
+    for (const inverter of inverters) {
+      const inverterData = inverter.data as Record<string, unknown> | undefined;
+      const rawConcurrent = inverterData?.concurrentDevices;
+      const selectedIds = new Set(
+        Array.isArray(rawConcurrent)
+          ? rawConcurrent.filter((entry): entry is string => typeof entry === 'string')
+          : []
+      );
+      if (selectedIds.size === 0) continue;
+
+      const selectedLoads = consumers
+        .filter((consumer) => consumer.type === 'consumer230v' && selectedIds.has(consumer.id))
+        .map((consumer) => {
+          const cData = consumer.data as Record<string, unknown> | undefined;
+          const rawWatts = Number(cData?.watts);
+          return {
+            watts: Number.isFinite(rawWatts) && rawWatts > 0 ? rawWatts : 0,
+            loadCategory: isInverterLoadCategory(cData?.loadCategory) ? cData.loadCategory : undefined,
+            surgeMultiplier: typeof cData?.surgeMultiplier === 'number' ? cData.surgeMultiplier : undefined,
+          };
+        });
+
+      const sizing = sizeInverter({
+        loads: selectedLoads,
+        systemVoltageV: sysVoltage > 0 ? sysVoltage : 12,
+      });
+      if (sizing.peakSurgeWatts <= 0) continue;
+
+      const rawSurgePower = inverterData?.surgePower;
+      const surgePower =
+        typeof rawSurgePower === 'number' && Number.isFinite(rawSurgePower) && rawSurgePower > 0
+          ? rawSurgePower
+          : undefined;
+
+      if (surgePower === undefined) {
+        warnings.push({
+          id: `inverter-surge-unknown-${inverter.id}`,
+          category: 'estimation',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+          title: 'Wechselrichter-Spitzenleistung nicht angegeben — Anlaufstrom ungeprüft',
+          focusId: inverter.id,
+          focusType: 'node',
+          ruleId: 'ELE-011-inverter-surge-unknown',
+          measuredValue: `Anlaufspitze ≈ ${Math.round(sizing.peakSurgeWatts)} W`,
+          expectedValue: 'Spitzenleistung (W) laut Datenblatt eintragen',
+          unit: '',
+          source: 'Regel M: fehlende Datenblatt-Spitzenleistung ⇒ ungeprüft statt still angenommen',
+          remedy:
+            'Spitzenleistung (W) im Wechselrichter-Inspektor eintragen, damit der Anlaufstrom geprüft werden kann.',
+          message: `Hinweis: Am Wechselrichter „${nodeLabel(
+            inverter,
+            'Wechselrichter'
+          )}“ ist keine Spitzenleistung eingetragen. Die berechnete Anlaufspitze der gleichzeitig gewählten 230-V-Verbraucher liegt bei ≈ ${Math.round(
+            sizing.peakSurgeWatts
+          )} W (Dauerlast ${Math.round(
+            sizing.continuousWatts
+          )} W) und ist damit ungeprüft. Trage die Spitzenleistung laut Datenblatt im Inspektor ein.`,
+        });
+        continue;
+      }
+
+      if (sizing.peakSurgeWatts > surgePower + 1e-9) {
+        warnings.push({
+          id: `inverter-surge-${inverter.id}`,
+          category: 'safety',
+          type: 'warning',
+          title: 'Wechselrichter-Spitzenleistung überschritten',
+          focusId: inverter.id,
+          focusType: 'node',
+          ruleId: 'ELE-011-inverter-surge',
+          measuredValue: `${Math.round(sizing.peakSurgeWatts)} W`,
+          expectedValue: `max. ${Math.round(surgePower)} W`,
+          unit: 'W',
+          source: 'Wechselrichter-Anlaufstrommodell (Lastkategorie vs. Datenblatt-Spitzenleistung)',
+          remedy:
+            'Wechselrichter mit höherer Spitzenleistung wählen oder gleichzeitig laufende 230-V-Verbraucher reduzieren.',
+          message: `Warnung: Die berechnete Anlaufspitze der gleichzeitig laufenden 230-V-Geräte liegt bei ≈ ${Math.round(
+            sizing.peakSurgeWatts
+          )} W (Dauerlast ${Math.round(sizing.continuousWatts)} W), der Wechselrichter „${nodeLabel(
+            inverter,
+            'Wechselrichter'
+          )}“ erlaubt aber nur ${Math.round(
+            surgePower
+          )} W Spitzenleistung. Beim Einschalten von Motoren, Pumpen oder Kompressoren kann der Wechselrichter abschalten.`,
+        });
+      }
     }
 
     // --- Rule E: DC-DC Charger Connection ---

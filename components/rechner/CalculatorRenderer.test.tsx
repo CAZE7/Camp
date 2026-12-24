@@ -12,4 +12,11 @@ describe('CalculatorRenderer', () => {
     expect(screen.queryByLabelText('Spezifischer Ertrag in kWh je kWp und Tag')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Betriebsstrom I in Ampere')).not.toBeInTheDocument();
   });
+
+  it('rendert den Wechselrichter-Rechner über CalculatorRenderer', async () => {
+    render(<CalculatorRenderer calculator="wechselrichter" />);
+
+    expect(await screen.findByLabelText('Systemspannung')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Gerät hinzufügen/i })).toBeInTheDocument();
+  });
 });
