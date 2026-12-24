@@ -5,6 +5,7 @@ import {
   ELECTRIC_NODE_TYPES,
   NON_CONNECTABLE_NODE_TYPES,
   WATER_NODE_TYPES,
+  allowedPoleForNode,
   busbarRoleOf,
   handlePolarity,
   isConnectableNodeType,
@@ -131,5 +132,18 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     expect(busbarRoleOf({ role: 'positive', label: 'Minus-Schiene' })).toBe('positive');
     expect(busbarRoleOf({})).toBe('unknown');
     expect(busbarRoleOf(undefined)).toBe('unknown');
+  });
+
+  it('allowedPoleForNode erzwingt einpolige Bauteile und typisierte Sammelschienen', () => {
+    expect(allowedPoleForNode('shunt')).toBe('minus');
+    expect(allowedPoleForNode('ground')).toBe('minus');
+    expect(allowedPoleForNode('fuse')).toBe('plus');
+    expect(allowedPoleForNode('mainSwitch')).toBe('plus');
+    expect(allowedPoleForNode('busbar', { role: 'positive' })).toBe('plus');
+    expect(allowedPoleForNode('busbar', { role: 'negative' })).toBe('minus');
+    expect(allowedPoleForNode('busbar', { label: 'Minus-Schiene' })).toBe('minus');
+    expect(allowedPoleForNode('busbar', {})).toBeNull();
+    expect(allowedPoleForNode('battery', {})).toBeNull();
+    expect(allowedPoleForNode('consumer', {})).toBeNull();
   });
 });

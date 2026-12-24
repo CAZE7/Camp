@@ -87,7 +87,7 @@ export const SOLAR_PANEL_NODE_TYPES: readonly string[] = ['solar', 'roofSolar'];
  */
 export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   battery: ['plus', 'minus'],
-  shunt: ['plus', 'minus'],
+  shunt: ['minus'],
   busbar: ['plus', 'minus'],
   mpptController: ['plus', 'minus'],
   dcdcCharger: ['plus', 'minus'],
@@ -96,7 +96,7 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   roofSolar: ['plus', 'minus'],
   charger: ['plus', 'minus'],
   consumer: ['plus', 'minus'],
-  fuse: ['plus', 'minus'],
+  fuse: ['plus'],
   mainSwitch: ['plus'],
   conduit: ['in', 'out'],
   inverter: ['ac_in', 'plus', 'minus'],

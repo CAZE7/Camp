@@ -266,9 +266,15 @@ describe('Auftrag §15 — Regresstests des Strommodells', () => {
     expect(byPair('Plus-Schiene', '1000W Inverter')).toBeCloseTo(inverterIn, 1);
 
     // Zweiter Originalbefund: „Kabel Minus Busbar → Sicherungskasten:
-    // Ib = 158.7 A“ — die belastungslose Rückleitung hinter dem Kasten
-    // trägt 0 A (die LED-Rückleitung läuft direkt über die Minus-Schiene).
-    expect(byPair('Minus-Schiene', '12V Sicherungskasten')).toBe(0);
+    // Ib = 158.7 A“ — Sicherungen sind einpolig im Plus-Pfad; Auto-Wire legt
+    // daher gar keine Minus-Rückleitung mehr an den Sicherungskasten (die
+    // LED-Rückleitung läuft direkt über die Minus-Schiene).
+    const hasMinusToFuse = wEdges.some(
+      (e) =>
+        (label(e.source) === 'Minus-Schiene' && label(e.target) === '12V Sicherungskasten') ||
+        (label(e.source) === '12V Sicherungskasten' && label(e.target) === 'Minus-Schiene')
+    );
+    expect(hasMinusToFuse).toBe(false);
 
     // Der historische Befund ist ausgeschlossen: KEINE Kante, die nicht der
     // Batterie-Hauptstrang (Batterie→Shunt, Batterie→Hauptschalter,

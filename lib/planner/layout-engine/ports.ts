@@ -84,9 +84,9 @@ const waterPassThrough: readonly LayoutPortSpec[] = [
 const PORTS_BY_KIND: Readonly<Record<string, readonly LayoutPortSpec[]>> = {
   // Strom speichern / verteilen / laden
   battery: dcPassThrough,
-  shunt: dcPassThrough,
+  shunt: [spec('target', 'minus', 'WEST', 0), spec('source', 'minus', 'EAST', 0)],
   busbar: dcPassThrough,
-  fuse: dcPassThrough,
+  fuse: [spec('target', 'plus', 'WEST', 0), spec('source', 'plus', 'EAST', 0)],
   charger: dcPassThrough,
   mpptController: dcPassThrough,
   dcdcCharger: dcPassThrough,

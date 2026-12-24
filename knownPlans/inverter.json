@@ -26,22 +26,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
-          "length": 1,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-10",
-        "source": "auto:1:minus-schiene",
-        "sourceHandle": "minus",
-        "target": "inverter-1",
-        "targetHandle": "minus"
-      },
-      {
-        "data": {
-          "autoWired": true,
-          "crossSection": 70,
-          "dropWarning": false,
-          "edgeDomain": "DC_12V",
-          "fuseWarning": false,
           "length": 0.2,
           "lengthIsAssumption": true
         },
@@ -107,29 +91,13 @@
           "crossSection": 1.5,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
-          "fuseWarning": false,
-          "length": 1,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-6",
-        "source": "auto:1:minus-schiene",
-        "sourceHandle": "minus",
-        "target": "auto:2:12v-sicherungskasten",
-        "targetHandle": "minus"
-      },
-      {
-        "data": {
-          "autoWired": true,
-          "crossSection": 1.5,
-          "dropWarning": false,
-          "edgeDomain": "DC_12V",
           "fuseSize": 5,
           "fuseType": "mrbf",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-7",
+        "id": "e-auto-6",
         "source": "auto:2:12v-sicherungskasten",
         "sourceHandle": "plus",
         "target": "cons-light",
@@ -145,7 +113,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-8",
+        "id": "e-auto-7",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "cons-light",
@@ -163,11 +131,27 @@
           "length": 1,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-9",
+        "id": "e-auto-8",
         "source": "auto:0:plus-schiene",
         "sourceHandle": "plus",
         "target": "inverter-1",
         "targetHandle": "plus"
+      },
+      {
+        "data": {
+          "autoWired": true,
+          "crossSection": 70,
+          "dropWarning": false,
+          "edgeDomain": "DC_12V",
+          "fuseWarning": false,
+          "length": 1,
+          "lengthIsAssumption": true
+        },
+        "id": "e-auto-9",
+        "source": "auto:1:minus-schiene",
+        "sourceHandle": "minus",
+        "target": "inverter-1",
+        "targetHandle": "minus"
       },
       {
         "data": {
@@ -178,7 +162,7 @@
           "length": 2,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-ac-11",
+        "id": "e-auto-ac-10",
         "source": "inverter-1",
         "sourceHandle": "plus",
         "target": "cons-230v",
@@ -311,16 +295,15 @@
     },
     "edgeCurrents": {
       "e-auto-1": 99.71,
-      "e-auto-10": 98.04,
       "e-auto-2": 99.71,
       "e-auto-3": 99.71,
       "e-auto-4": 99.71,
       "e-auto-5": 1.67,
-      "e-auto-6": 0,
+      "e-auto-6": 1.67,
       "e-auto-7": 1.67,
-      "e-auto-8": 1.67,
+      "e-auto-8": 98.04,
       "e-auto-9": 98.04,
-      "e-auto-ac-11": 2.61
+      "e-auto-ac-10": 2.61
     },
     "systemVoltage": 12.8
   },
@@ -405,38 +388,6 @@
         }
       ]
     },
-    "e-auto-10": {
-      "bends": 4,
-      "crossings": 1,
-      "length": 807.2,
-      "usedSearch": "astar",
-      "waypoints": [
-        {
-          "x": 710.4,
-          "y": 768
-        },
-        {
-          "x": 710.4,
-          "y": 712
-        },
-        {
-          "x": 782,
-          "y": 712
-        },
-        {
-          "x": 782,
-          "y": 240
-        },
-        {
-          "x": 614.4,
-          "y": 240
-        },
-        {
-          "x": 614.4,
-          "y": 200
-        }
-      ]
-    },
     "e-auto-2": {
       "bends": 2,
       "crossings": 1,
@@ -503,7 +454,7 @@
     },
     "e-auto-5": {
       "bends": 0,
-      "crossings": 0,
+      "crossings": 1,
       "length": 96,
       "usedSearch": "catalog",
       "waypoints": [
@@ -518,24 +469,8 @@
       ]
     },
     "e-auto-6": {
-      "bends": 0,
-      "crossings": 0,
-      "length": 72,
-      "usedSearch": "astar",
-      "waypoints": [
-        {
-          "x": 710.4,
-          "y": 768
-        },
-        {
-          "x": 710.4,
-          "y": 696
-        }
-      ]
-    },
-    "e-auto-7": {
       "bends": 2,
-      "crossings": 0,
+      "crossings": 1,
       "length": 192,
       "usedSearch": "catalog",
       "waypoints": [
@@ -557,10 +492,10 @@
         }
       ]
     },
-    "e-auto-8": {
+    "e-auto-7": {
       "bends": 4,
-      "crossings": 1,
-      "length": 551.2,
+      "crossings": 2,
+      "length": 488.8,
       "usedSearch": "astar",
       "waypoints": [
         {
@@ -569,14 +504,14 @@
         },
         {
           "x": 710.4,
-          "y": 724
+          "y": 712
         },
         {
-          "x": 794,
-          "y": 724
+          "x": 562,
+          "y": 712
         },
         {
-          "x": 794,
+          "x": 562,
           "y": 516
         },
         {
@@ -589,7 +524,7 @@
         }
       ]
     },
-    "e-auto-9": {
+    "e-auto-8": {
       "bends": 4,
       "crossings": 0,
       "length": 568,
@@ -609,11 +544,11 @@
         },
         {
           "x": 361.6,
-          "y": 224
+          "y": 240
         },
         {
           "x": 537.6,
-          "y": 224
+          "y": 240
         },
         {
           "x": 537.6,
@@ -621,7 +556,39 @@
         }
       ]
     },
-    "e-auto-ac-11": {
+    "e-auto-9": {
+      "bends": 4,
+      "crossings": 0,
+      "length": 807.2,
+      "usedSearch": "astar",
+      "waypoints": [
+        {
+          "x": 710.4,
+          "y": 768
+        },
+        {
+          "x": 710.4,
+          "y": 728
+        },
+        {
+          "x": 782,
+          "y": 728
+        },
+        {
+          "x": 782,
+          "y": 224
+        },
+        {
+          "x": 614.4,
+          "y": 224
+        },
+        {
+          "x": 614.4,
+          "y": 200
+        }
+      ]
+    },
+    "e-auto-ac-10": {
       "bends": 0,
       "crossings": 0,
       "length": 208,

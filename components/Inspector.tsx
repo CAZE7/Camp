@@ -238,9 +238,9 @@ function TypeSpecificInspector({
     case 'preFilter':
     case 'sink':
     case 'shower':
-      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
+      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
     default:
-      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
+      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
   }
 }
 

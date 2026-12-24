@@ -50,21 +50,21 @@ describe('ShuntNode Component', () => {
     expect(mainDiv.className).not.toContain('ring-[color:var(--accent-line)]');
   });
 
-  it('renders target and source Handle components with correct props', () => {
+  it('renders only minus target and source Handle components with correct props', () => {
     render(<ShuntNode id="1" data={{}} isConnectable={true} />);
     const handles = screen.getAllByTestId('react-flow-handle');
-    expect(handles.length).toBe(4);
+    expect(handles.length).toBe(2);
 
     const targetHandles = handles.filter((h) => h.getAttribute('type') === 'target');
     const sourceHandles = handles.filter((h) => h.getAttribute('type') === 'source');
 
-    expect(targetHandles.length).toBe(2);
-    expect(sourceHandles.length).toBe(2);
+    expect(targetHandles.length).toBe(1);
+    expect(sourceHandles.length).toBe(1);
 
-    expect(targetHandles.find((h) => h.getAttribute('id') === 'plus')).toBeInTheDocument();
     expect(targetHandles.find((h) => h.getAttribute('id') === 'minus')).toBeInTheDocument();
+    expect(targetHandles.find((h) => h.getAttribute('id') === 'plus')).toBeUndefined();
 
-    expect(sourceHandles.find((h) => h.getAttribute('id') === 'plus')).toBeInTheDocument();
     expect(sourceHandles.find((h) => h.getAttribute('id') === 'minus')).toBeInTheDocument();
+    expect(sourceHandles.find((h) => h.getAttribute('id') === 'plus')).toBeUndefined();
   });
 });

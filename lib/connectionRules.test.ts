@@ -438,4 +438,63 @@ describe('evaluateConnection — strukturierte Ablehnungsgründe', () => {
       reason: 'duplicate-edge',
     });
   });
+
+  it('erzwingt Einpoligkeit an Shunt (nur Minus), Sicherung (nur Plus) und typisierter Sammelschiene', () => {
+    const spNodes = new Map<string, ConnectionNode>([
+      ['bat', node('bat', 'battery', { chemistry: 'LiFePO4' })],
+      ['con', node('con', 'consumer')],
+      ['shunt', node('shunt', 'shunt')],
+      ['fuse', node('fuse', 'fuse')],
+      ['plusRail', node('plusRail', 'busbar', { role: 'positive' })],
+      ['minusRail', node('minusRail', 'busbar', { role: 'negative' })],
+      ['legacyRail', node('legacyRail', 'busbar', {})],
+    ]);
+    const checkSp = (c: ReturnType<typeof conn>) =>
+      evaluateConnection({
+        connection: c,
+        getNode: (id) => spNodes.get(id),
+        viewMode: 'electric',
+        activeEdges: [],
+      });
+
+    // Shunt: nur Minus erlaubt, Plus abgelehnt
+    expect(checkSp(conn('bat', 'shunt', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+    expect(checkSp(conn('shunt', 'con', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+    expect(checkSp(conn('bat', 'shunt', 'minus', 'minus'))).toEqual({ allowed: true });
+    expect(checkSp(conn('shunt', 'minusRail', 'minus', 'minus'))).toEqual({ allowed: true });
+
+    // Sicherungskasten: nur Plus erlaubt, Minus abgelehnt
+    expect(checkSp(conn('minusRail', 'fuse', 'minus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+    expect(checkSp(conn('fuse', 'con', 'minus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+    expect(checkSp(conn('plusRail', 'fuse', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(checkSp(conn('fuse', 'con', 'plus', 'plus'))).toEqual({ allowed: true });
+
+    // Typisierte Sammelschiene: nur eigene Polarität erlaubt
+    expect(checkSp(conn('bat', 'plusRail', 'minus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+    expect(checkSp(conn('minusRail', 'con', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+    expect(checkSp(conn('bat', 'plusRail', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(checkSp(conn('minusRail', 'con', 'minus', 'minus'))).toEqual({ allowed: true });
+
+    // Untypisierte Alt-Sammelschiene bleibt verbindbar, bis eine Rolle gewählt wird
+    expect(checkSp(conn('bat', 'legacyRail', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(checkSp(conn('bat', 'legacyRail', 'minus', 'minus'))).toEqual({ allowed: true });
+  });
 });

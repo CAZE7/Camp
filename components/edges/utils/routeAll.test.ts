@@ -137,7 +137,7 @@ describe('routeAll-Nachoptimierung (R-6)', () => {
     expect(report.status).toBe('INVALID');
     expect(report.contractViolations).toEqual([
       expect.objectContaining({ code: 'ROUTE-OWN-NODE', edgeId: 'e-batt-minus' }),
-      expect.objectContaining({ code: 'ROUTE-OWN-NODE', edgeId: 'e-charger-busbar' }),
+      expect.objectContaining({ code: 'ROUTE-OWN-NODE', edgeId: 'e-dcdc-busbar' }),
     ]);
   });
 
