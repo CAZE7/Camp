@@ -81,6 +81,16 @@ function parseInput(raw: string): number | null {
 const format = (value: number, digits: number): string =>
   value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
+const ERROR_ID = 'wechselrichter-fehler';
+
+type ValidationField = 'watts' | 'multiplier';
+
+interface ActiveValidationError {
+  rowId: number;
+  field: ValidationField;
+  message: string;
+}
+
 export function WechselrichterRechner() {
   const [voltage, setVoltage] = useState('12');
   const [appliances, setAppliances] = useState<ApplianceRow[]>([...INITIAL_APPLIANCES]);
@@ -112,43 +122,67 @@ export function WechselrichterRechner() {
 
   let state: State;
   const parsedLoads: InverterLoadInput[] = [];
-  let validationError: string | null = null;
+  const invalidWattsRowIds = new Set<number>();
+  const invalidMultiplierRowIds = new Set<number>();
+  let activeError: ActiveValidationError | null = null;
 
   for (const row of appliances) {
     if (row.wattsRaw.trim() === '') continue;
+    let rowValid = true;
     const watts = parseInput(row.wattsRaw);
     if (watts === null) {
-      validationError = 'Bitte für alle 230-V-Verbraucher eine gültige Leistung in Watt eingeben.';
-      break;
-    }
-    if (!isWithinBounds(watts, INVERTER_BOUNDS.watts)) {
-      validationError = rangeMessage('Die Verbraucherleistung', INVERTER_BOUNDS.watts, 'W');
-      break;
+      rowValid = false;
+      invalidWattsRowIds.add(row.id);
+      activeError ??= {
+        rowId: row.id,
+        field: 'watts',
+        message: 'Bitte für alle 230-V-Verbraucher eine gültige Leistung in Watt eingeben.',
+      };
+    } else if (!isWithinBounds(watts, INVERTER_BOUNDS.watts)) {
+      rowValid = false;
+      invalidWattsRowIds.add(row.id);
+      activeError ??= {
+        rowId: row.id,
+        field: 'watts',
+        message: rangeMessage('Die Verbraucherleistung', INVERTER_BOUNDS.watts, 'W'),
+      };
     }
 
     let surgeMultiplier: number | undefined;
     if (row.customMultiplierRaw.trim() !== '') {
       const parsedMultiplier = parseInput(row.customMultiplierRaw);
       if (parsedMultiplier === null) {
-        validationError = 'Bitte als Anlauffaktor-Überschreibung eine Zahl eingeben.';
-        break;
+        rowValid = false;
+        invalidMultiplierRowIds.add(row.id);
+        activeError ??= {
+          rowId: row.id,
+          field: 'multiplier',
+          message: 'Bitte als Anlauffaktor-Überschreibung eine Zahl eingeben.',
+        };
+      } else if (!isWithinBounds(parsedMultiplier, INVERTER_BOUNDS.surgeMultiplier)) {
+        rowValid = false;
+        invalidMultiplierRowIds.add(row.id);
+        activeError ??= {
+          rowId: row.id,
+          field: 'multiplier',
+          message: rangeMessage('Der Anlauffaktor', INVERTER_BOUNDS.surgeMultiplier),
+        };
+      } else {
+        surgeMultiplier = parsedMultiplier;
       }
-      if (!isWithinBounds(parsedMultiplier, INVERTER_BOUNDS.surgeMultiplier)) {
-        validationError = rangeMessage('Der Anlauffaktor', INVERTER_BOUNDS.surgeMultiplier);
-        break;
-      }
-      surgeMultiplier = parsedMultiplier;
     }
 
-    parsedLoads.push({
-      watts,
-      loadCategory: row.loadCategory,
-      surgeMultiplier,
-    });
+    if (rowValid && watts !== null) {
+      parsedLoads.push({
+        watts,
+        loadCategory: row.loadCategory,
+        surgeMultiplier,
+      });
+    }
   }
 
-  if (validationError !== null) {
-    state = { kind: 'invalid', message: validationError };
+  if (activeError !== null) {
+    state = { kind: 'invalid', message: activeError.message };
   } else if (parsedLoads.length === 0) {
     state = { kind: 'empty' };
   } else {
@@ -217,92 +251,108 @@ export function WechselrichterRechner() {
                 loadCategory: row.loadCategory,
                 surgeMultiplier: parseInput(row.customMultiplierRaw) ?? undefined,
               });
+              const wattsInvalid = invalidWattsRowIds.has(row.id);
+              const multiplierInvalid = invalidMultiplierRowIds.has(row.id);
+              const wattsDescribedByError = activeError?.rowId === row.id && activeError.field === 'watts';
+              const multiplierDescribedByError =
+                activeError?.rowId === row.id && activeError.field === 'multiplier';
               return (
-                <fieldset key={row.id} className="space-y-3 border border-rule bg-surface-raised p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <legend className="text-xs font-medium text-ink-soft">
-                      Verbraucher {index + 1} · Faktor{' '}
-                      {format(activeMultiplier, activeMultiplier % 1 === 0 ? 0 : 2)}×
+                <div key={row.id} className="relative border border-rule bg-surface-raised p-3">
+                  <fieldset className="m-0 min-w-0 border-0 p-0">
+                    <legend
+                      className={
+                        appliances.length > 1
+                          ? 'block w-full pr-24 text-xs leading-5 font-medium text-ink-soft'
+                          : 'block w-full text-xs leading-5 font-medium text-ink-soft'
+                      }
+                    >
+                      {`Verbraucher ${index + 1} · Faktor ${format(activeMultiplier, activeMultiplier % 1 === 0 ? 0 : 2)}×`}
                     </legend>
                     {appliances.length > 1 && (
                       <button
                         type="button"
                         onClick={() => removeAppliance(row.id)}
                         aria-label={`Verbraucher ${index + 1} entfernen`}
-                        className="inline-flex items-center gap-1 text-xs text-ink-soft hover:text-signal"
+                        className="absolute top-0 right-3 inline-flex items-center gap-1 text-xs text-ink-soft hover:text-signal"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Entfernen
                       </button>
                     )}
-                  </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label htmlFor={`wechselrichter-name-${row.id}`}>Bezeichnung (optional)</Label>
-                      <input
-                        id={`wechselrichter-name-${row.id}`}
-                        type="text"
-                        value={row.name}
-                        onChange={(event) => updateAppliance(row.id, { name: event.target.value })}
-                        placeholder="z. B. Kühlschrank"
-                        className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor={`wechselrichter-leistung-${row.id}`}>Leistung in Watt</Label>
-                      <DecimalInput
-                        id={`wechselrichter-leistung-${row.id}`}
-                        inputMode="decimal"
-                        min={INVERTER_BOUNDS.watts.min}
-                        max={INVERTER_BOUNDS.watts.max}
-                        step="10"
-                        autoComplete="off"
-                        value={row.wattsRaw}
-                        onChange={(event) => updateAppliance(row.id, { wattsRaw: event.target.value })}
-                        placeholder="z. B. 120"
-                      />
-                    </div>
-                  </div>
+                    <div className="mt-3 space-y-3">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <Label htmlFor={`wechselrichter-name-${row.id}`}>Bezeichnung (optional)</Label>
+                          <input
+                            id={`wechselrichter-name-${row.id}`}
+                            type="text"
+                            value={row.name}
+                            onChange={(event) => updateAppliance(row.id, { name: event.target.value })}
+                            placeholder="z. B. Kühlschrank"
+                            className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor={`wechselrichter-leistung-${row.id}`}>Leistung in Watt</Label>
+                          <DecimalInput
+                            id={`wechselrichter-leistung-${row.id}`}
+                            inputMode="decimal"
+                            min={INVERTER_BOUNDS.watts.min}
+                            max={INVERTER_BOUNDS.watts.max}
+                            step="10"
+                            autoComplete="off"
+                            value={row.wattsRaw}
+                            onChange={(event) => updateAppliance(row.id, { wattsRaw: event.target.value })}
+                            aria-invalid={wattsInvalid || undefined}
+                            aria-describedby={wattsDescribedByError ? ERROR_ID : undefined}
+                            placeholder="z. B. 120"
+                          />
+                        </div>
+                      </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label htmlFor={`wechselrichter-kategorie-${row.id}`}>Lastkategorie</Label>
-                      <select
-                        id={`wechselrichter-kategorie-${row.id}`}
-                        value={row.loadCategory}
-                        onChange={(event) =>
-                          updateAppliance(row.id, {
-                            loadCategory: event.target.value as InverterLoadCategory,
-                          })
-                        }
-                        className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
-                      >
-                        {INVERTER_LOAD_CATEGORIES.map((category) => (
-                          <option key={category} value={category}>
-                            {LOAD_CATEGORY_LABELS[category]}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <Label htmlFor={`wechselrichter-kategorie-${row.id}`}>Lastkategorie</Label>
+                          <select
+                            id={`wechselrichter-kategorie-${row.id}`}
+                            value={row.loadCategory}
+                            onChange={(event) =>
+                              updateAppliance(row.id, {
+                                loadCategory: event.target.value as InverterLoadCategory,
+                              })
+                            }
+                            className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+                          >
+                            {INVERTER_LOAD_CATEGORIES.map((category) => (
+                              <option key={category} value={category}>
+                                {LOAD_CATEGORY_LABELS[category]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor={`wechselrichter-faktor-${row.id}`}>Eigener Faktor (optional)</Label>
+                          <DecimalInput
+                            id={`wechselrichter-faktor-${row.id}`}
+                            inputMode="decimal"
+                            min={INVERTER_BOUNDS.surgeMultiplier.min}
+                            max={INVERTER_BOUNDS.surgeMultiplier.max}
+                            step="0.25"
+                            autoComplete="off"
+                            value={row.customMultiplierRaw}
+                            onChange={(event) =>
+                              updateAppliance(row.id, { customMultiplierRaw: event.target.value })
+                            }
+                            aria-invalid={multiplierInvalid || undefined}
+                            aria-describedby={multiplierDescribedByError ? ERROR_ID : undefined}
+                            placeholder={`Standard: ${format(catFactor, catFactor % 1 === 0 ? 0 : 2)}`}
+                          />
+                        </div>
+                      </div>
                     </div>
-                    <div className="space-y-1">
-                      <Label htmlFor={`wechselrichter-faktor-${row.id}`}>Eigener Faktor (optional)</Label>
-                      <DecimalInput
-                        id={`wechselrichter-faktor-${row.id}`}
-                        inputMode="decimal"
-                        min={INVERTER_BOUNDS.surgeMultiplier.min}
-                        max={INVERTER_BOUNDS.surgeMultiplier.max}
-                        step="0.25"
-                        autoComplete="off"
-                        value={row.customMultiplierRaw}
-                        onChange={(event) =>
-                          updateAppliance(row.id, { customMultiplierRaw: event.target.value })
-                        }
-                        placeholder={`Standard: ${format(catFactor, catFactor % 1 === 0 ? 0 : 2)}`}
-                      />
-                    </div>
-                  </div>
-                </fieldset>
+                  </fieldset>
+                </div>
               );
             })}
           </div>
@@ -321,7 +371,11 @@ export function WechselrichterRechner() {
           </p>
         )}
 
-        {state.kind === 'invalid' && <p className="text-md text-signal">{state.message}</p>}
+        {state.kind === 'invalid' && (
+          <p id={ERROR_ID} className="text-md text-signal">
+            {state.message}
+          </p>
+        )}
 
         {state.kind === 'result' && (
           <div className="space-y-4">

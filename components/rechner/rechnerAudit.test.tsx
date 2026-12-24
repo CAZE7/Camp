@@ -464,4 +464,64 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(alternator).not.toHaveAttribute('aria-invalid');
     expect(alternator).not.toHaveAttribute('aria-describedby');
   });
+
+  it('WechselrichterRechner benennt jede Verbrauchergruppe über direktes legend und verknüpft Fehlerfelder', () => {
+    render(<WechselrichterRechner />);
+
+    const group1 = screen.getByRole('group', { name: /Verbraucher 1/ });
+    const group2 = screen.getByRole('group', { name: /Verbraucher 2/ });
+    expect(group1.firstElementChild?.tagName).toBe('LEGEND');
+    expect(group2.firstElementChild?.tagName).toBe('LEGEND');
+    expect(group1.firstElementChild?.textContent).not.toContain('Entfernen');
+
+    const wattsInputs = screen.getAllByLabelText('Leistung in Watt');
+    const factorInputs = screen.getAllByLabelText('Eigener Faktor (optional)');
+    const watts1 = wattsInputs[0]!;
+    const watts2 = wattsInputs[1]!;
+    const factor1 = factorInputs[0]!;
+    const factor2 = factorInputs[1]!;
+
+    expect(watts1).not.toHaveAttribute('aria-invalid');
+    expect(watts1).not.toHaveAttribute('aria-describedby');
+    expect(factor1).not.toHaveAttribute('aria-invalid');
+    expect(factor1).not.toHaveAttribute('aria-describedby');
+    expect(status().querySelector('#wechselrichter-fehler')).not.toBeInTheDocument();
+
+    // Ungültige Leistung in Zeile 1 und ungültiger Faktor in Zeile 2 gleichzeitig:
+    // Beide erhalten aria-invalid="true", aber nur die aktive Fehlerquelle aria-describedby.
+    fireEvent.change(watts1, { target: { value: '50000' } });
+    fireEvent.change(factor2, { target: { value: '99' } });
+
+    const errorNode = status().querySelector('#wechselrichter-fehler');
+    expect(errorNode).toBeInTheDocument();
+    expect(errorNode?.textContent).toContain('Die Verbraucherleistung liegt zwischen 1 und 10.000 W.');
+
+    expect(watts1).toHaveAttribute('aria-invalid', 'true');
+    expect(watts1).toHaveAttribute('aria-describedby', 'wechselrichter-fehler');
+    expect(factor2).toHaveAttribute('aria-invalid', 'true');
+    expect(factor2).not.toHaveAttribute('aria-describedby');
+    expect(watts2).not.toHaveAttribute('aria-invalid');
+    expect(watts2).not.toHaveAttribute('aria-describedby');
+    expect(factor1).not.toHaveAttribute('aria-invalid');
+    expect(factor1).not.toHaveAttribute('aria-describedby');
+
+    // Nach Korrektur von Zeile 1 wandert aria-describedby auf den ungültigen Faktor in Zeile 2.
+    fireEvent.change(watts1, { target: { value: '120' } });
+    expect(watts1).not.toHaveAttribute('aria-invalid');
+    expect(watts1).not.toHaveAttribute('aria-describedby');
+    expect(factor2).toHaveAttribute('aria-invalid', 'true');
+    expect(factor2).toHaveAttribute('aria-describedby', 'wechselrichter-fehler');
+    expect(status().querySelector('#wechselrichter-fehler')?.textContent).toContain('Der Anlauffaktor');
+
+    // Nach Korrektur verschwinden alle Fehlerattribute und die Fehler-ID.
+    fireEvent.change(factor2, { target: { value: '2' } });
+    expect(factor2).not.toHaveAttribute('aria-invalid');
+    expect(factor2).not.toHaveAttribute('aria-describedby');
+    expect(status().querySelector('#wechselrichter-fehler')).not.toBeInTheDocument();
+
+    // Dynamisch hinzugefügte Zeile erhält ebenfalls einen gültigen Gruppennamen.
+    fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));
+    const group3 = screen.getByRole('group', { name: /Verbraucher 3/ });
+    expect(group3.firstElementChild?.tagName).toBe('LEGEND');
+  });
 });
