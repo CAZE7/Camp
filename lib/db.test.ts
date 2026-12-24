@@ -50,6 +50,9 @@ describe('db utility', () => {
 
     expect(Pool).toHaveBeenCalledWith({
       connectionString: 'postgres://user:pass@host:5432/db',
+      connectionTimeoutMillis: 5_000,
+      idleTimeoutMillis: 30_000,
+      query_timeout: 10_000,
     });
     expect(db).toBeDefined();
   });
@@ -61,7 +64,11 @@ describe('db utility', () => {
     const { Pool } = await import('pg');
     const db = (await import('./db')).default;
 
-    expect(Pool).toHaveBeenCalledWith({});
+    expect(Pool).toHaveBeenCalledWith({
+      connectionTimeoutMillis: 5_000,
+      idleTimeoutMillis: 30_000,
+      query_timeout: 10_000,
+    });
     expect(db).toBeDefined();
   });
 

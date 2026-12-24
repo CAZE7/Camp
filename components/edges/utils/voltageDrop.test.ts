@@ -4,7 +4,7 @@ import type { CableEdgeData } from '../CableEdge';
 import { hasVoltageDropError, edgeDropInputs } from './voltageDrop';
 
 describe('hasVoltageDropError', () => {
-  it('flaggt eine lange, hoch belastete AC-Leitung (3 % von 230 V = 6,9 V)', () => {
+  it('flaggt eine AC-Leitung oberhalb der 2-%-Grenze (4,6 V von 230 V)', () => {
     // ownDrop = 10 * (50*2) / (58*1.5) ≈ 11,49 V → 5,0 % bei 230 V
     const result = hasVoltageDropError({
       isAC: true,
@@ -16,6 +16,31 @@ describe('hasVoltageDropError', () => {
     });
     expect(result.hasDropError).toBe(true);
     expect(result.totalDropPercentage).toBeGreaterThan(3);
+  });
+
+  it('wendet 2 % auf AC und 3 % auf DC an, nicht dieselbe 3-%-Grenze', () => {
+    // 10 A, 25 m, 1,5 mm² ergibt rund 5,75 V = 2,5 % bei 230 V.
+    const ac = hasVoltageDropError({
+      isAC: true,
+      I: 10,
+      length: 25,
+      crossSection: 1.5,
+      sysVoltage: 230,
+      cumulativeDropVolts: 0,
+    });
+    const dc = hasVoltageDropError({
+      isAC: false,
+      I: 10,
+      length: 25,
+      crossSection: 1.5,
+      sysVoltage: 230,
+      cumulativeDropVolts: 0,
+    });
+
+    expect(ac.totalDropPercentage).toBeGreaterThan(2);
+    expect(ac.totalDropPercentage).toBeLessThan(3);
+    expect(ac.hasDropError).toBe(true);
+    expect(dc.hasDropError).toBe(false);
   });
 
   it('meldet keine Fehler für eine unbelastete AC-Leitung', () => {
