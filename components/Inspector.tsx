@@ -22,6 +22,7 @@ import {
   RoofWindowInspector,
   ShorePowerInspector,
   SolarInspector,
+  TransferSwitchInspector,
   ComponentInfoInspector,
 } from './inspector/NodeInspectors';
 import { WaterPipeInspector } from './inspector/WaterPipeInspector';
@@ -189,7 +190,12 @@ function TypeSpecificInspector({
     case 'dcdcCharger':
     case 'acBatteryCharger':
       return (
-        <ChargerInspector node={typedAs(node, node.type)} onUpdateNodeData={onUpdateNodeData} nodes={nodes} />
+        <ChargerInspector
+          node={typedAs(node, node.type)}
+          onUpdateNodeData={onUpdateNodeData}
+          nodes={nodes}
+          edges={edges}
+        />
       );
     case 'fuse':
       return <FuseInspector node={typedAs(node, 'fuse')} onUpdateNodeData={onUpdateNodeData} />;
@@ -197,6 +203,10 @@ function TypeSpecificInspector({
       return <MainSwitchInspector node={typedAs(node, 'mainSwitch')} onUpdateNodeData={onUpdateNodeData} />;
     case 'shorePower':
       return <ShorePowerInspector node={typedAs(node, 'shorePower')} onUpdateNodeData={onUpdateNodeData} />;
+    case 'transferSwitch':
+      return (
+        <TransferSwitchInspector node={typedAs(node, 'transferSwitch')} onUpdateNodeData={onUpdateNodeData} />
+      );
     case 'inverter':
       return (
         <InverterInspector
@@ -233,9 +243,9 @@ function TypeSpecificInspector({
     case 'preFilter':
     case 'sink':
     case 'shower':
-      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
+      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
     default:
-      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
+      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
   }
 }
 

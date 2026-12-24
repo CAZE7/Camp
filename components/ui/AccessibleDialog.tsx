@@ -108,6 +108,11 @@ export interface AccessibleDialogProps {
   lockBodyScroll?: boolean;
   /** Explizites Rücksprungziel für den Fokus, falls der Auslöser beim Öffnen aus- und wieder eingehängt wird. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
+  /**
+   * Optionales `data-testid` des Auslösers für verzögert gemountete Dialoge
+   * (`next/dynamic`), falls der Auslöser vor dem Dialog-Mount ausgehängt wurde.
+   */
+  returnFocusTestId?: string | null;
   /** Optionales Ref auf das `role="dialog"`-Panel-Element. */
   panelRef?: React.RefObject<HTMLDivElement | null>;
   showClose?: boolean;
@@ -171,6 +176,7 @@ export function AccessibleDialog({
   preventScroll = false,
   lockBodyScroll = true,
   returnFocusRef: explicitReturnFocusRef,
+  returnFocusTestId,
   panelRef: externalPanelRef,
   showClose = true,
   closeOnBackdrop = true,
@@ -184,6 +190,7 @@ export function AccessibleDialog({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   const explicitReturnFocusRefLatest = useRef(explicitReturnFocusRef);
+  const returnFocusTestIdLatest = useRef(returnFocusTestId);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -192,6 +199,10 @@ export function AccessibleDialog({
   useEffect(() => {
     explicitReturnFocusRefLatest.current = explicitReturnFocusRef;
   }, [explicitReturnFocusRef]);
+
+  useEffect(() => {
+    returnFocusTestIdLatest.current = returnFocusTestId;
+  }, [returnFocusTestId]);
 
   const setPanelNode = useCallback(
     (node: HTMLDivElement | null) => {
@@ -220,7 +231,8 @@ export function AccessibleDialog({
     const isTopmost = () => openDialogStack.at(-1)?.key === dialogKey;
     const previousElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     previousFocusRef.current = previousElement;
-    const previousTestId = previousElement?.getAttribute('data-testid') ?? null;
+    const previousTestId =
+      previousElement?.getAttribute('data-testid') ?? returnFocusTestIdLatest.current ?? null;
 
     const rafId = window.requestAnimationFrame(() => {
       const panel = internalPanelRef.current;

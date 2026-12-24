@@ -24,6 +24,7 @@
  * Anspruch und bleibt auditierbar.
  */
 
+import { DCDC_CONTROL_SIGNALS } from './alternator';
 import {
   INVERTER_LOAD_CATEGORIES,
   INVERTER_SURGE_MULTIPLIER_MAX,
@@ -120,6 +121,12 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     bankSeries: { type: 'number', min: 1, max: 64 },
     /** Parallele Stränge (nur `series-parallel`). */
     bankParallel: { type: 'number', min: 1, max: 64 },
+    /** Nennstrom der Lichtmaschine in A (nur Starterbatterie). */
+    alternatorAmps: { type: 'number', allowZero: false, min: 0, max: 1_000 },
+    /** Fahrzeug-Grundlast in A (Default 20 A bei Auslassung). */
+    vehicleBaseLoadAmps: { type: 'number', allowZero: true, min: 0, max: 500 },
+    /** Intelligente Lichtmaschine (Euro 6 / Rekuperation). */
+    smartAlternator: { type: 'boolean' },
   },
   busbar: {
     ...COMMON_FIELDS,
@@ -152,6 +159,10 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     amps: { type: 'number', allowZero: true, min: 0, max: 10_000 },
     efficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
+    /** Steuersignal zur Motorlauferkennung (D+, IGN/Klemme 15, Spannungserkennung, keines). */
+    controlSignal: { type: 'string', enumValues: DCDC_CONTROL_SIGNALS },
+    /** Hersteller-/Preset-Hinweis zur D+/IGN-Anforderung (z. B. bei Euro 6). */
+    dplusRequirement: { type: 'string' },
   },
   acBatteryCharger: {
     ...COMMON_FIELDS,
@@ -190,6 +201,11 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
     /** Landstrom-Quelle am AC-Eingang (s. consumer230v.acSourceId). */
     acSourceId: { type: 'string' },
+    chargerAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    chargerEfficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
+    hasTransferSwitch: { type: 'boolean' },
+    transferSwitchAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    acInputLimitAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
   },
   shorePower: {
     ...COMMON_FIELDS,
@@ -198,6 +214,11 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     systemForm: { type: 'string', enumValues: ['TN-S', 'TN-C', 'TT', 'IT'] },
     acCurrentA: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     prospectiveIkA: { type: 'number', allowZero: true, min: 0, max: 100_000 },
+  },
+  transferSwitch: {
+    ...COMMON_FIELDS,
+    transferSwitchAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    interlocked: { type: 'boolean' },
   },
   solar: {
     ...COMMON_FIELDS,

@@ -470,6 +470,54 @@ describe('VDE-Standards mit typsicheren Einheiten (K1b)', () => {
       const I = calculateEdgeCurrent(undefined, consumer, [consumer], volts(12));
       expect(I).toBeCloseTo(60 / 11.25, 5); // floor 11.25
     });
+
+    it('berücksichtigt Wirkungsgrad und Step-Up-Verhältnis auf der Starterseite eines dcdcCharger', () => {
+      const starter = {
+        id: 'starter-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { role: 'starter', chemistry: 'AGM', nominalVoltage: 12 },
+      };
+      const booster = {
+        id: 'booster-1',
+        type: 'dcdcCharger',
+        position: { x: 100, y: 0 },
+        data: { amps: 30, efficiency: 87 },
+      };
+      const house = {
+        id: 'house-1',
+        type: 'battery',
+        position: { x: 200, y: 0 },
+        data: { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 24 },
+      };
+      const nodes = [starter, booster, house];
+      const edges = [
+        { id: 'e-in', source: 'starter-1', target: 'booster-1', data: { edgeDomain: 'DC_12V' } },
+        { id: 'e-out', source: 'booster-1', target: 'house-1', data: { edgeDomain: 'DC_12V' } },
+      ];
+
+      // Starterseite (Eingang): (30 * (24 / 12)) / 0.87 ≈ 68.97 A
+      expect(calculateEdgeCurrent(starter, booster, nodes, volts(24), edges)).toBeCloseTo(60 / 0.87, 3);
+      // Aufbauseite (Ausgang): 30 A
+      expect(calculateEdgeCurrent(booster, house, nodes, volts(24), edges)).toBeCloseTo(30, 5);
+    });
+
+    it('dimensioniert direkte Batterieleitung eines Kombi-WR auf max(Wechselrichter-Strom, chargerAmps)', () => {
+      const bat = node('battery', { capacity: 100, nominalVoltage: 12.8 });
+      // 500 W / (12.0 V * 0.85) ≈ 49.02 A < 70 A Ladestrom → 70 A gewinnt
+      const combi = node('inverter', { continuousPower: 500, watts: 500, chargerAmps: 70 });
+      const directCurrent = calculateEdgeCurrent(bat, combi, [bat, combi], volts(12.8));
+      expect(directCurrent).toBeCloseTo(70, 5);
+    });
+
+    it('zählt chargerAmps eines Kombi-WR in totalChargerAmps im System-Fallback (max(Last, Ladung))', () => {
+      const bat = node('battery', { capacity: 100, nominalVoltage: 12.8 });
+      const busbar = node('busbar', {});
+      // 300 W / (12.0 * 0.85) ≈ 29.41 A Last, aber 70 A Kombi-Lader → 70 A im Fallback
+      const combi = node('inverter', { continuousPower: 300, watts: 300, chargerAmps: 70 });
+      const backboneCurrent = calculateEdgeCurrent(bat, busbar, [bat, busbar, combi], volts(12.8));
+      expect(backboneCurrent).toBeCloseTo(70, 5);
+    });
   });
 
   describe('typisierte Berechnungen', () => {

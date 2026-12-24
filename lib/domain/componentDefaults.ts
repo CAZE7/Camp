@@ -29,6 +29,7 @@ const DEFAULT_SOLAR_WATTS = 200;
  */
 export const BUILTIN_COMPONENT_DEFAULTS = {
   battery: { capacity: 100, chemistry: 'LiFePO4' },
+  busbar: { role: 'positive', rating: 250 },
   consumer: { watts: 50, hours: 2 },
   mpptController: { amps: 30 },
   dcdcCharger: { amps: 30 },
@@ -44,6 +45,7 @@ export const BUILTIN_COMPONENT_DEFAULTS = {
   fuse: { rating: 100 },
   mainSwitch: { rating: 250 },
   shorePower: { hasRcd: false },
+  transferSwitch: { transferSwitchAmps: 16, interlocked: true },
   conduit: { conduitType: 'EN 20' },
 } as const satisfies Record<string, Readonly<Record<string, unknown>>>;
 

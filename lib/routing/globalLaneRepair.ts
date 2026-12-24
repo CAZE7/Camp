@@ -1,6 +1,6 @@
 import { compareIds } from '../sortOrder';
 import { validateFinalRouting } from './finalValidation';
-import { checkInvariants, countCrossings, type NodeRect, type RoutedEdge } from './invariants';
+import { countCrossings, countRouteDefects, type NodeRect, type RoutedEdge } from './invariants';
 import {
   countBends,
   isOrthogonalPath,
@@ -24,10 +24,7 @@ const intervalOverlap = (a: Segment, b: Segment, normal: 'x' | 'y'): boolean => 
     Math.min(Math.max(a[0][along], a[1][along]), Math.max(b[0][along], b[1][along]))
   );
 };
-const defects = (edges: RoutedEdge[], nodes: readonly NodeRect[]): number => {
-  const report = checkInvariants(edges, nodes);
-  return report.I4.length + report.I5.length + report.I6.length + report.I7.length;
-};
+const defects = (edges: RoutedEdge[]): number => countRouteDefects(edges);
 
 /**
  * Move a conflicting lane and push the parallel neighbors it would otherwise hit.
@@ -55,7 +52,7 @@ export function repairClearanceClusters(
   const beforeLength = edges.reduce((total, edge) => total + pathLength(edge.waypoints), 0);
   const beforeBends = edges.reduce((total, edge) => total + countBends(edge.waypoints), 0);
   const beforeCrossings = countCrossings(edges);
-  const beforeDefects = defects(edges, nodes);
+  const beforeDefects = defects(edges);
   const seeds: { route: number; segment: number; delta: number; normal: 'x' | 'y'; peerRoute?: number }[] =
     [];
   for (let a = 0; a < edges.length && seeds.length < LANE_REPAIR_BUDGET.seeds; a++) {
@@ -156,7 +153,7 @@ export function repairClearanceClusters(
       candidate.reduce((sum, edge) => sum + pathLength(edge.waypoints), 0) > beforeLength ||
       candidate.reduce((sum, edge) => sum + countBends(edge.waypoints), 0) > beforeBends ||
       countCrossings(candidate) > beforeCrossings ||
-      defects(candidate, nodes) > beforeDefects
+      defects(candidate) > beforeDefects
     )
       continue;
     // Lane order is a discrete variable, not just a distance. Try bounded pair swaps
@@ -212,10 +209,7 @@ export function repairClearanceClusters(
               (crossingCount === bestCrossings && length === bestLength && bends === bestBends)
             )
               continue;
-            if (
-              validateFinalRouting(trial, nodes).status !== 'VALID' ||
-              defects(trial, nodes) > beforeDefects
-            )
+            if (validateFinalRouting(trial, nodes).status !== 'VALID' || defects(trial) > beforeDefects)
               continue;
             best = trial;
             bestCrossings = crossingCount;

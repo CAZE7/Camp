@@ -56,6 +56,7 @@ describe('graphSlice · addNode component defaults', () => {
   it('applies exact expected defaults for all electric component types including non-registry fields', () => {
     const expectedCases: Array<[string, Record<string, unknown>]> = [
       ['battery', { capacity: 100, chemistry: 'LiFePO4' }],
+      ['busbar', { role: 'positive', rating: 250 }],
       ['consumer', { watts: 50, hours: 2 }],
       ['mpptController', { amps: 30 }],
       ['dcdcCharger', { amps: 30 }],
@@ -67,6 +68,7 @@ describe('graphSlice · addNode component defaults', () => {
       ['fuse', { rating: 100 }],
       ['mainSwitch', { rating: 250 }],
       ['shorePower', { hasRcd: false }],
+      ['transferSwitch', { transferSwitchAmps: 16, interlocked: true }],
       ['conduit', { conduitType: 'EN 20' }],
     ];
 
@@ -76,6 +78,12 @@ describe('graphSlice · addNode component defaults', () => {
       expect(added.data).toMatchObject(expected);
       expect(BUILTIN_COMPONENT_DEFAULTS[type as keyof typeof BUILTIN_COMPONENT_DEFAULTS]).toEqual(expected);
     });
+  });
+
+  it('infers negative busbar role from label while keeping default rating', () => {
+    usePlannerStore.getState().addNode('busbar', 'Minus-Sammelschiene', { x: 0, y: 0 });
+    const added = (usePlannerStore.getState().nodes as Node[]).at(-1)!;
+    expect(added.data).toMatchObject({ role: 'negative', rating: 250 });
   });
 
   it('overrides default 200 W on solar when explicit watts are passed and recalculates amps at 18 V', () => {

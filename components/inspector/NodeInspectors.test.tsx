@@ -12,6 +12,7 @@ import {
   RoofSolarInspector,
   ShorePowerInspector,
   SolarInspector,
+  TransferSwitchInspector,
 } from './NodeInspectors';
 import { type NodeDataPatch } from '../nodes/types'; // AUDIT T1: Mock-Signatur
 import { closeTo } from '../../test-helpers/matchers'; // AUDIT T1
@@ -778,6 +779,36 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
     expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { role: 'negative' });
   });
 
+  it('warnt im ComponentInfoInspector bei falsch gepolten Kanten und meldet getrennte Kanten beim Rollenwechsel', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const busbarNode = {
+      id: 'bus-1',
+      type: 'busbar',
+      position: { x: 0, y: 0 },
+      data: { rating: 250, role: 'positive' as const },
+    };
+    const attachedEdges = [
+      { id: 'e-plus', source: 'bat-1', target: 'bus-1', sourceHandle: 'plus', targetHandle: 'plus' },
+      { id: 'e-minus', source: 'bus-1', target: 'con-1', sourceHandle: 'minus', targetHandle: 'minus' },
+    ];
+    render(
+      <ComponentInfoInspector node={busbarNode} onUpdateNodeData={onUpdateNodeData} edges={attachedEdges} />
+    );
+
+    // Bestehende Minus-Kante an Plus-Schiene löst Warnhinweis aus
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /1 angeschlossene Leitung passt nicht zur gewählten Polarität/i
+    );
+
+    // Wechsel auf Minus trennt die Plus-Kante (1 Leitung) und meldet es
+    const select = screen.getByLabelText(/Polarität \/ Rolle/i) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'negative' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { role: 'negative' });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /1 nicht passende Leitung wurde beim Polaritätswechsel getrennt/i
+    );
+  });
+
   it('setzt shorePower.acCurrentA optional und prüft die Obergrenze (1000 A)', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
     render(<ShorePowerInspector node={shorePowerNode({})} onUpdateNodeData={onUpdateNodeData} />);
@@ -1059,5 +1090,144 @@ describe('ConduitInspector — VDE-Rohrgrößen und ungesetzter Typ', () => {
 
     fireEvent.change(select, { target: { value: 'EN 50' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { conduitType: 'EN 50' });
+  });
+});
+
+describe('BatteryInspector & ChargerInspector — Lichtmaschine, Euro 6 D+ & Ein-/Ausgangsstrom', () => {
+  it('zeigt Lichtmaschinen-Felder im BatteryInspector nur bei Rolle starter', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const houseBattery = {
+      id: 'bat-house',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: { label: 'Aufbaubatterie', role: 'house' as const, capacity: 200, chemistry: 'LiFePO4' },
+    };
+    const starterBattery = {
+      id: 'bat-starter',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Starterbatterie',
+        role: 'starter' as const,
+        capacity: 90,
+        chemistry: 'AGM',
+        alternatorAmps: 150,
+        smartAlternator: false,
+      },
+    };
+
+    const { rerender } = render(<BatteryInspector node={houseBattery} onUpdateNodeData={onUpdateNodeData} />);
+    expect(screen.queryByLabelText(/Lichtmaschine Nennstrom/i)).toBeNull();
+    expect(screen.queryByLabelText(/Intelligente Lichtmaschine/i)).toBeNull();
+
+    rerender(<BatteryInspector node={starterBattery} onUpdateNodeData={onUpdateNodeData} />);
+    const altInput = screen.getByLabelText(/Lichtmaschine Nennstrom/i) as HTMLInputElement;
+    expect(altInput.value).toBe('150');
+    fireEvent.change(altInput, { target: { value: '180' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-starter', { alternatorAmps: 180 });
+
+    const smartCheckbox = screen.getByLabelText(/Intelligente Lichtmaschine/i) as HTMLInputElement;
+    expect(smartCheckbox.checked).toBe(false);
+    fireEvent.click(smartCheckbox);
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-starter', { smartAlternator: true });
+  });
+
+  it('zeigt Steuersignal, dplusRequirement und getrennte Ein-/Ausgangsströme im ChargerInspector (dcdcCharger)', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const starterNode = {
+      id: 'starter-1',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: { role: 'starter' as const, chemistry: 'AGM', nominalVoltage: 12 },
+    };
+    const houseNode = {
+      id: 'house-1',
+      type: 'battery' as const,
+      position: { x: 200, y: 0 },
+      data: { role: 'house' as const, chemistry: 'LiFePO4', nominalVoltage: 24 },
+    };
+    const boosterNode = {
+      id: 'dcdc-1',
+      type: 'dcdcCharger' as const,
+      position: { x: 100, y: 0 },
+      data: {
+        label: 'Orion-Tr 30A',
+        amps: 30,
+        efficiency: 87,
+        controlSignal: 'voltage' as const,
+        dplusRequirement: 'IGN (Klemme 15) bei Euro 6 erforderlich',
+      },
+    };
+    const edges = [
+      { id: 'e-in', source: 'starter-1', target: 'dcdc-1', data: { edgeDomain: 'DC_12V' } },
+      { id: 'e-out', source: 'dcdc-1', target: 'house-1', data: { edgeDomain: 'DC_12V' } },
+    ];
+
+    render(
+      <ChargerInspector
+        node={boosterNode}
+        nodes={[starterNode, boosterNode, houseNode]}
+        edges={edges}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const signalSelect = screen.getByLabelText(/Steuersignal/i) as HTMLSelectElement;
+    expect(signalSelect.value).toBe('voltage');
+    expect(screen.getByText(/IGN \(Klemme 15\) bei Euro 6 erforderlich/i)).toBeTruthy();
+
+    fireEvent.change(signalSelect, { target: { value: 'dplus' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('dcdc-1', { controlSignal: 'dplus' });
+
+    const readout = screen.getByTestId('dcdc-current-readout');
+    expect(readout.textContent).toContain('69,0');
+    expect(readout.textContent).toContain('80 A');
+    expect(readout.textContent).toContain('30,0');
+    expect(readout.textContent).toContain('30 A');
+  });
+});
+
+describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
+  it('pflegt hasTransferSwitch, chargerAmps, transferSwitchAmps und acInputLimitAmps am Wechselrichter', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const inv: InspectorNode<'inverter'> = {
+      id: 'inv-combi',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { continuousPower: 1300, watts: 1300 },
+    };
+    render(<InverterInspector node={inv} onUpdateNodeData={onUpdateNodeData} />);
+
+    // Sektion "Kombi: Ladegerät & Netzvorrang" öffnen
+    fireEvent.click(screen.getByRole('button', { name: /Kombi: Ladegerät & Netzvorrang/i }));
+
+    fireEvent.click(screen.getByLabelText(/Integrierte Netzvorrangschaltung/i));
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { hasTransferSwitch: true });
+
+    fireEvent.change(screen.getByLabelText(/Integrierter Ladestrom/i), { target: { value: '70' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerAmps: 70 });
+
+    fireEvent.change(screen.getByLabelText(/Transferschalter-Nennstrom/i), { target: { value: '16' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { transferSwitchAmps: 16 });
+
+    fireEvent.change(screen.getByLabelText(/AC-Eingangslimit/i), { target: { value: '16' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { acInputLimitAmps: 16 });
+  });
+
+  it('pflegt transferSwitchAmps und interlocked im TransferSwitchInspector', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const ats: InspectorNode<'transferSwitch'> = {
+      id: 'ats-1',
+      type: 'transferSwitch',
+      position: { x: 0, y: 0 },
+      data: { transferSwitchAmps: 16, interlocked: true },
+    };
+    render(<TransferSwitchInspector node={ats} onUpdateNodeData={onUpdateNodeData} />);
+
+    fireEvent.change(screen.getByLabelText(/Nennstrom \/ Belastbarkeit/i), { target: { value: '32' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ats-1', { transferSwitchAmps: 32 });
+
+    fireEvent.click(screen.getByLabelText(/Gegeneinander verriegelte Umschaltung/i));
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ats-1', { interlocked: false });
   });
 });

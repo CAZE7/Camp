@@ -2,6 +2,12 @@ import { useMemo } from 'react';
 import { type Node, type Edge } from '@xyflow/react';
 import { type CableEdgeData } from '../../edges/CableEdge';
 import {
+  calculateAlternatorUtilization,
+  calculateBoosterInputCurrent,
+  hasSmartAlternatorControlSignal,
+  resolveDcdcSideVoltages,
+} from '../../../lib/alternator';
+import {
   SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
   SOLAR_DESIGN_MIN_TEMPERATURE_C,
   solarArrayTopologyOf,
@@ -28,6 +34,7 @@ import type { AutoWireConflict, AutoWireReport } from '../../../lib/autoWire/con
 // AUDIT T1: Diagnose-Texte (Typ statt `[object Object]`) kommen aus derselben
 // Stelle wie alle anderen Modellwert-Texte — keine zweite Implementierung.
 import { diagnosticText } from '../../../lib/safeText';
+import { allowedPoleForNode, handlePolarity } from '../../../lib/domain/connectionPolicy';
 import { isRouteLocked } from '../../../lib/electricalGraph/intent';
 import { useCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
 
@@ -494,6 +501,69 @@ export function useLiveValidation(
         message: `${mismatch ? 'Kritisch' : 'Hinweis'}: ${question.question}`,
       });
     }
+
+    // --- Rule A5b: Einpolige DC-Bauteile (Shunt, Sicherung, typisierte Sammelschiene,
+    // Masse, Hauptschalter) — Altpläne/Importe mit falscher Polung explizit melden. ---
+    const poleText = (pole: 'plus' | 'minus'): string => (pole === 'plus' ? 'Plus (+)' : 'Minus (−)');
+    edges.forEach((edge) => {
+      if (edge.data?.edgeDomain === 'AC_230V') return;
+      const sourceNode = nodeMap.get(edge.source);
+      const targetNode = nodeMap.get(edge.target);
+      const mismatches: Array<{
+        node: Node;
+        actual: 'plus' | 'minus';
+        expected: 'plus' | 'minus';
+      }> = [];
+
+      if (sourceNode) {
+        const expected = allowedPoleForNode(
+          sourceNode.type,
+          sourceNode.data as Record<string, unknown> | undefined
+        );
+        const actual = handlePolarity(edge.sourceHandle);
+        if (expected !== null && actual !== null && actual !== expected) {
+          mismatches.push({ node: sourceNode, actual, expected });
+        }
+      }
+      if (targetNode) {
+        const expected = allowedPoleForNode(
+          targetNode.type,
+          targetNode.data as Record<string, unknown> | undefined
+        );
+        const actual = handlePolarity(edge.targetHandle);
+        if (expected !== null && actual !== null && actual !== expected) {
+          mismatches.push({ node: targetNode, actual, expected });
+        }
+      }
+
+      if (mismatches.length === 0) return;
+      const first = mismatches[0]!;
+      const affectedLabel = nodeLabel(first.node, first.node.type ?? 'Bauteil');
+      const remedy =
+        first.node.type === 'fuse'
+          ? 'Leitung trennen: Sicherungen gehören ausschließlich in den Plus-Pfad, Minus-Leitungen direkt an die Minus-Sammelschiene führen.'
+          : first.node.type === 'shunt'
+            ? 'Leitung trennen: Der Batteriemonitor (Shunt) gehört ausschließlich in die Minus-Rückleitung der Batterie.'
+            : first.node.type === 'busbar'
+              ? `Leitung trennen und an eine ${poleText(first.actual)}-Sammelschiene anschließen oder die Polarität der Sammelschiene „${affectedLabel}“ im Inspektor anpassen.`
+              : `Leitung trennen und ausschließlich über den ${poleText(first.expected)}-Anschluss von „${affectedLabel}“ verdrahten.`;
+
+      warnings.push({
+        id: `single-pole-mismatch-${edge.id}`,
+        category: 'safety',
+        type: 'critical',
+        title: 'Falsche Polung an einpoligem Bauteil',
+        focusId: edge.id,
+        focusType: 'edge',
+        ruleId: 'ELE-012-single-pole-mismatch',
+        measuredValue: `${poleText(first.actual)} an „${affectedLabel}“`,
+        expectedValue: `${poleText(first.expected)}`,
+        unit: '',
+        source: 'Einpolige Bauteilregel (lib/domain/connectionPolicy.ts)',
+        remedy,
+        message: `Kritisch: Die Leitung führt ${poleText(first.actual)} über „${affectedLabel}“, dieses Bauteil ist aber ausschließlich für ${poleText(first.expected)} zulässig. ${remedy}`,
+      });
+    });
 
     // --- Rule A5: Parallelschaltung inkompatibler Batterie-Chemien (AUTO-003) ---
     // Auto-Wire legt AGM ‖ Gel nicht mehr auf die Schiene, aber Nutzer-Kanten
@@ -1163,6 +1233,197 @@ export function useLiveValidation(
               'Regel E2: Pfadprüfung Lader → Verteilung → Aufbaubatterie (Regel M: keine stille Annahme „angeschlossen")',
             message: `Hinweis: Der Ladebooster hat Ein- und Ausgang, aber vom Ausgang führt kein Pfad zu einer Aufbaubatterie — geladen wird nur die Starterseite. Verbindung zur Verteilung/Sammelschiene prüfen, an der die Aufbaubatterie hängt.`,
           });
+        }
+      }
+
+      // --- Rule ALT-001 & ALT-002: Lichtmaschinen-Auslastung & Euro-6-D+-Steuerung ---
+      // Ordnet jeden angeschlossenen Ladebooster seiner Starterbatterie zu (BFS
+      // über die DC-Eingangsseite, ohne Wandler zu queren) und prüft:
+      //   - ALT-001: Gesamtlast (Σ Booster-Eingang + Fahrzeug-Grundlast) gegen
+      //     alternatorAmps (> 80 % Warnung, > 100 % Kritisch; fehlender
+      //     Nennstrom nur als Info-Hinweis, nie als falsche Überlast).
+      //   - ALT-002: Intelligente Euro-6-Lichtmaschine ohne D+- oder IGN-Signal.
+      const decouplingTypes = new Set(['dcdcCharger', 'inverter', 'acBatteryCharger']);
+      const findConnectedStarterBatteries = (chargerId: string): Node[] => {
+        const found: Node[] = [];
+        const visited = new Set<string>([chargerId]);
+        const queue: string[] = [];
+        for (const edge of edgesByTarget.get(chargerId) ?? []) {
+          const domain = edge.data?.edgeDomain;
+          if (domain === 'AC_230V' || domain === 'Solar') continue;
+          if (!visited.has(edge.source)) {
+            visited.add(edge.source);
+            queue.push(edge.source);
+          }
+        }
+        while (queue.length > 0) {
+          const currentId = queue.shift();
+          if (currentId === undefined) break;
+          const current = nodeMap.get(currentId);
+          if (!current) continue;
+          if (current.type === 'battery') {
+            if (!isHouseBattery(current)) found.push(current);
+            continue;
+          }
+          if (decouplingTypes.has(current.type ?? '')) continue;
+          for (const edge of [
+            ...(edgesBySource.get(currentId) ?? []),
+            ...(edgesByTarget.get(currentId) ?? []),
+          ]) {
+            const domain = edge.data?.edgeDomain;
+            if (domain === 'AC_230V' || domain === 'Solar') continue;
+            const otherId = edge.source === currentId ? edge.target : edge.source;
+            if (visited.has(otherId)) continue;
+            visited.add(otherId);
+            queue.push(otherId);
+          }
+        }
+        return found;
+      };
+
+      const boostersByStarter = new Map<string, Node[]>();
+      for (const charger of dcdcChargers) {
+        const connectedStarters = findConnectedStarterBatteries(charger.id);
+        for (const starter of connectedStarters) {
+          const list = boostersByStarter.get(starter.id) ?? [];
+          if (!list.some((item) => item.id === charger.id)) {
+            list.push(charger);
+          }
+          boostersByStarter.set(starter.id, list);
+        }
+      }
+
+      for (const [starterId, connectedBoosters] of boostersByStarter) {
+        const starter = nodeMap.get(starterId);
+        if (!starter || connectedBoosters.length === 0) continue;
+        const starterData = starter.data as Record<string, unknown> | undefined;
+        const starterName = nodeLabel(starter, 'Starterbatterie');
+
+        const rawAltAmps = starterData?.alternatorAmps;
+        const alternatorAmps =
+          typeof rawAltAmps === 'number' && Number.isFinite(rawAltAmps) && rawAltAmps > 0 ? rawAltAmps : null;
+        const rawBaseLoad = starterData?.vehicleBaseLoadAmps;
+        const vehicleBaseLoadAmps =
+          typeof rawBaseLoad === 'number' && Number.isFinite(rawBaseLoad) && rawBaseLoad >= 0
+            ? rawBaseLoad
+            : undefined;
+
+        const boosterInputCurrentsA: number[] = [];
+        for (const charger of connectedBoosters) {
+          const cData = charger.data as Record<string, unknown> | undefined;
+          const rawAmps = cData?.amps;
+          const outputAmps =
+            typeof rawAmps === 'number' && Number.isFinite(rawAmps) && rawAmps > 0 ? rawAmps : 0;
+          if (outputAmps <= 0) continue;
+          const efficiency = typeof cData?.efficiency === 'number' ? cData.efficiency : null;
+          const { vIn, vOut } = resolveDcdcSideVoltages(charger.id, nodes, edges, sysVoltage);
+          boosterInputCurrentsA.push(calculateBoosterInputCurrent({ outputAmps, efficiency, vIn, vOut }));
+        }
+
+        if (alternatorAmps === null) {
+          warnings.push({
+            id: `alternator-missing-${starter.id}`,
+            category: 'estimation',
+            type: 'info',
+            unverified: true,
+            title: 'Lichtmaschinen-Nennstrom nicht angegeben',
+            focusId: starter.id,
+            focusType: 'node',
+            ruleId: 'ALT-001-alternator-missing',
+            measuredValue: 'nicht angegeben',
+            expectedValue: 'Nennstrom der Lichtmaschine (A)',
+            unit: '',
+            source: 'Batteriemodell: battery.alternatorAmps (Starterbatterie)',
+            remedy:
+              'Trage im Inspektor der Starterbatterie den Nennstrom der Lichtmaschine (z. B. 150 A) ein, um die Auslastung zu prüfen.',
+            message: `Hinweis: An „${starterName}“ ist ein Ladebooster angeschlossen, aber der Lichtmaschinen-Nennstrom ist nicht eingetragen. Ohne diese Angabe kann die Lichtmaschinen-Auslastung nicht geprüft werden.`,
+          });
+        } else if (boosterInputCurrentsA.length > 0) {
+          const stats = calculateAlternatorUtilization({
+            boosterInputCurrentsA,
+            alternatorAmps,
+            vehicleBaseLoadAmps,
+          });
+          const totalRounded = Math.round(stats.totalLoadAmps);
+          const utilRounded = Math.round(stats.utilizationPercent);
+          const altRounded = Math.round(stats.alternatorAmps);
+
+          if (stats.state === 'bad') {
+            warnings.push({
+              id: `alternator-overload-${starter.id}`,
+              category: 'safety',
+              type: 'critical',
+              title: 'Lichtmaschine überlastet',
+              focusId: starter.id,
+              focusType: 'node',
+              ruleId: 'ALT-001-alternator-overload',
+              measuredValue: `${totalRounded} A (${utilRounded} %)`,
+              expectedValue: `max. ${altRounded} A`,
+              unit: 'A',
+              source: 'Lichtmaschinen-Auslastungsmodell (Booster-Eingang + Fahrzeug-Grundlast / Nennstrom)',
+              remedy:
+                'Ladebooster kleiner dimensionieren oder drosseln, damit die Gesamtlast innerhalb der Lichtmaschinen-Nennleistung bleibt.',
+              message: `Kritisch: Die Gesamtlast an „${starterName}“ beträgt ≈ ${totalRounded} A (${Math.round(
+                stats.boosterInputSumA
+              )} A Booster-Eingang + ${Math.round(
+                stats.vehicleBaseLoadAmps
+              )} A Fahrzeug-Grundlast = ${utilRounded} %), die Lichtmaschine liefert aber nur ${altRounded} A Nennstrom. Booster kleiner dimensionieren oder drosseln.`,
+            });
+          } else if (stats.state === 'warn') {
+            warnings.push({
+              id: `alternator-high-load-${starter.id}`,
+              category: 'safety',
+              type: 'warning',
+              title: 'Hohe Lichtmaschinen-Auslastung (> 80 %)',
+              focusId: starter.id,
+              focusType: 'node',
+              ruleId: 'ALT-001-alternator-high-load',
+              measuredValue: `${totalRounded} A (${utilRounded} %)`,
+              expectedValue: `≤ ${Math.round(stats.alternatorAmps * 0.8)} A (80 % von ${altRounded} A)`,
+              unit: 'A',
+              source: 'Lichtmaschinen-Auslastungsmodell (80-%-Thermikreserve)',
+              remedy:
+                'Thermische Reserve für Leerlauf, Licht und Lüftung prüfen; gegebenenfalls Booster leicht drosseln.',
+              message: `Warnung: Die Lichtmaschine an „${starterName}“ wird mit ≈ ${totalRounded} A (${utilRounded} % von ${altRounded} A inkl. ${Math.round(
+                stats.vehicleBaseLoadAmps
+              )} A Fahrzeug-Grundlast) nahe ihrer Nennleistung belastet. Reserve für Leerlauf, Licht und Lüftung einplanen.`,
+            });
+          }
+        }
+
+        if (starterData?.smartAlternator === true) {
+          for (const charger of connectedBoosters) {
+            const signal = (charger.data as Record<string, unknown> | undefined)?.controlSignal;
+            if (hasSmartAlternatorControlSignal(signal)) continue;
+            const signalLabel =
+              signal === 'voltage'
+                ? 'Spannungserkennung'
+                : signal === 'none'
+                  ? 'kein Steuersignal'
+                  : 'nicht angegeben';
+            warnings.push({
+              id: `dcdc-euro6-dplus-${charger.id}`,
+              category: 'topology',
+              type: 'warning',
+              title: 'Euro-6-Lichtmaschine: D+- oder IGN-Steuersignal fehlt',
+              focusId: charger.id,
+              focusType: 'node',
+              ruleId: 'ALT-002-euro6-dplus-missing',
+              measuredValue: signalLabel,
+              expectedValue: 'D+ oder Zündplus (IGN / Klemme 15)',
+              unit: '',
+              source:
+                'Euro-6-Regel: Intelligente Lichtmaschinen regeln die Spannung während der Fahrt herunter',
+              remedy:
+                'Im Booster-Inspektor das Steuersignal auf „D+ Signal“ oder „Zündplus (IGN / Klemme 15)“ umstellen und die Steuerleitung entsprechend anschließen.',
+              message: `Warnung: „${starterName}“ ist als intelligente Euro-6-Lichtmaschine markiert, aber „${nodeLabel(
+                charger,
+                'Ladebooster'
+              )}“ nutzt ${
+                signal === 'voltage' ? 'nur Spannungserkennung' : 'kein D+- oder IGN-Steuersignal'
+              }. Bei Rekuperation fällt die Bordspannung ab — ohne D+ oder Zündplus (IGN / Klemme 15) schaltet der Booster ab oder lädt unzuverlässig.`,
+            });
+          }
         }
       }
     }

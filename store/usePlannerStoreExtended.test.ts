@@ -20,12 +20,16 @@ import type { Node, Edge } from '@xyflow/react';
 import { resetViewportIntentForTests } from '../lib/planner/viewportIntent';
 import { type CableEdgeData } from '../components/edges/CableEdge';
 
-vi.mock('../components/planner/utils/layout', () => ({
-  getLayoutedElements: vi.fn((nodes: Node[], edges: Edge<CableEdgeData>[]) => ({
-    nodes: nodes.map((n: Node) => ({ ...n, position: { x: n.position.x + 10, y: n.position.y + 20 } })),
-    edges,
-  })),
-}));
+vi.mock('../components/planner/utils/layout', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/planner/utils/layout')>();
+  return {
+    ...actual,
+    getLayoutedElements: vi.fn((nodes: Node[], edges: Edge<CableEdgeData>[]) => ({
+      nodes: nodes.map((n: Node) => ({ ...n, position: { x: n.position.x + 10, y: n.position.y + 20 } })),
+      edges,
+    })),
+  };
+});
 
 // AUDIT ROUTE-003 / ADR 0018: Der ELK/Dagre-Adapter wird für die
 // Store-Verträge gemockt — eigene Läufe des echten ELK stehen in
@@ -510,6 +514,55 @@ describe('usePlannerStore - extended coverage', () => {
       expect(a.nodesMap).not.toBe(b.nodesMap);
     });
   });
+
+  describe('Busbar defaults and polarity role switching', () => {
+    it('initializes new busbar nodes with default role positive and rating 250', () => {
+      usePlannerStore.setState({ nodes: [], edges: [] });
+
+      act(() => {
+        usePlannerStore.getState().addNode('busbar', 'Sammelschiene', { x: 100, y: 100 });
+      });
+
+      const created = usePlannerStore.getState().nodes[0];
+      expect(created?.type).toBe('busbar');
+      expect(created?.data.role).toBe('positive');
+      expect(created?.data.rating).toBe(250);
+    });
+
+    it('infers negative role when addNode creates a busbar with a minus label', () => {
+      usePlannerStore.setState({ nodes: [], edges: [] });
+
+      act(() => {
+        usePlannerStore.getState().addNode('busbar', 'Minus-Schiene', { x: 100, y: 100 });
+      });
+
+      const created = usePlannerStore.getState().nodes[0];
+      expect(created?.data.role).toBe('negative');
+      expect(created?.data.rating).toBe(250);
+    });
+
+    it('detaches incompatible attached edges when toggling a busbar role', () => {
+      const nodes: Node[] = [
+        { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { capacity: 100 } },
+        { id: 'bus', type: 'busbar', position: { x: 100, y: 0 }, data: { role: 'positive', rating: 250 } },
+        { id: 'con', type: 'consumer', position: { x: 200, y: 0 }, data: { watts: 60 } },
+      ];
+      const edges: Edge[] = [
+        { id: 'e-plus', source: 'bat', target: 'bus', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e-minus', source: 'bus', target: 'con', sourceHandle: 'minus', targetHandle: 'minus' },
+        { id: 'e-unrelated', source: 'bat', target: 'con', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      usePlannerStore.setState({ nodes, edges });
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bus', { role: 'negative' });
+      });
+
+      const state = usePlannerStore.getState();
+      expect(state.nodes.find((n) => n.id === 'bus')?.data.role).toBe('negative');
+      expect(state.edges.map((e) => e.id)).toEqual(['e-minus', 'e-unrelated']);
+    });
+  });
 });
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -647,6 +700,7 @@ const ALLOWED_DATA_GAP_RULES = new Set([
   'RCD-004-two-pole-switching', // Polzahl des Einspeise-Schutzorgans nicht angegeben
   'RCD-005-loop-impedance', // Wechselrichter-Insel: Abschaltbedingung nur über Herstellerdaten belegbar
   'NET-003-ac-model-scope', // 230-V-Modellgrenzen: bewusst ausgewiesene, nicht behebbare Grenzen
+  'ALT-001-alternator-missing', // Lichtmaschinen-Nennstrom der Starterbatterie ist eine Fahrzeugangabe des Nutzers
 ]);
 
 function assertZeroWarnings(nodes: Node[], edges: Edge<CableEdgeData>[]) {

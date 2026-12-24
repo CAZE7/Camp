@@ -69,10 +69,9 @@ import {
 import { CanvasDisplayOptions } from './ui/CanvasDisplayOptions';
 import { PlannerModeSwitch } from './ui/PlannerModeSwitch';
 import { PlanViewSwitch } from './ui/PlanViewSwitch';
-import { CircuitTableView } from './ui/CircuitTableView';
 import { ZoneBandNode } from './ui/ZoneBandNode';
 import { withFunctionalZoneBands, ZONE_BAND_NODE_TYPE } from './utils/zoneBands';
-import { getMemoizedSingleLineProjection } from './utils/singleLineProjection';
+import type { SingleLineProjection } from './utils/singleLineProjection';
 import { markErrorEdgesZIndex } from './utils/errorEdges';
 import { useTouchContextMenu } from './hooks/useTouchContextMenu';
 import { applyCircuitTrace, circuitTraceLabel, traceCircuit } from './utils/circuitTrace';
@@ -132,6 +131,24 @@ const DynamicBOMModal = dynamic(() => import('./BOMModal').then((mod) => mod.BOM
 const DynamicAutoWireReviewModal = dynamic(
   () => import('./AutoWireReviewModal').then((mod) => mod.AutoWireReviewModal),
   { ssr: false, loading: () => null }
+);
+
+// Stromkreis-Tabellenansicht: lädt inkl. circuitTable.ts erst beim Wechsel auf
+// die Ansicht „Stromkreise“ (nicht im initialen Canvas-Chunk).
+const DynamicCircuitTableView = dynamic(
+  () => import('./ui/CircuitTableView').then((mod) => mod.CircuitTableView),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex h-full w-full flex-1 items-center justify-center bg-background text-sm text-muted-foreground"
+      >
+        Stromkreistabelle wird geladen…
+      </div>
+    ),
+  }
 );
 
 /**
@@ -928,9 +945,27 @@ export function FlowCanvas() {
   const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
 
-  const singleLineProjection = useMemo(
-    () => (isSingleLineView ? getMemoizedSingleLineProjection(nodes, edges, electricalRevision) : null),
-    [isSingleLineView, nodes, edges, electricalRevision]
+  const [singleLineProjector, setSingleLineProjector] = useState<
+    typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
+  >(null);
+
+  useEffect(() => {
+    if (!isSingleLineView || singleLineProjector) return;
+    let cancelled = false;
+    void import('./utils/singleLineProjection').then((mod) => {
+      if (!cancelled) {
+        setSingleLineProjector(() => mod.getMemoizedSingleLineProjection);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSingleLineView, singleLineProjector]);
+
+  const singleLineProjection: SingleLineProjection | null = useMemo(
+    () =>
+      isSingleLineView && singleLineProjector ? singleLineProjector(nodes, edges, electricalRevision) : null,
+    [isSingleLineView, singleLineProjector, nodes, edges, electricalRevision]
   );
 
   const rawNodes = useMemo(() => {
@@ -1353,7 +1388,7 @@ export function FlowCanvas() {
 
       <DesignatorContext.Provider value={designators}>
         {isCircuitsView ? (
-          <CircuitTableView
+          <DynamicCircuitTableView
             returnCanvasView={lastCanvasView}
             headerControls={
               !phoneChrome ? (

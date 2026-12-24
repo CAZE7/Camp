@@ -74,26 +74,10 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
-          "length": 1,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-5",
-        "source": "auto:1:minus-schiene",
-        "sourceHandle": "minus",
-        "target": "fusebox-1",
-        "targetHandle": "minus"
-      },
-      {
-        "data": {
-          "autoWired": true,
-          "crossSection": 1.5,
-          "dropWarning": false,
-          "edgeDomain": "DC_12V",
-          "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-6",
+        "id": "e-auto-5",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "cons-light",
@@ -109,7 +93,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-7",
+        "id": "e-auto-6",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "cons-usb",
@@ -125,7 +109,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-8",
+        "id": "e-auto-7",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "cons-cool",
@@ -360,7 +344,7 @@
       "cons-cool": 0.31,
       "cons-light": 0.267,
       "cons-usb": 0.277,
-      "fusebox-1": 0.145,
+      "fusebox-1": 0.086,
       "ground-1": 0.041
     },
     "edgeCurrents": {
@@ -368,10 +352,9 @@
       "e-auto-2": 8.98,
       "e-auto-3": 8.98,
       "e-auto-4": 8.98,
-      "e-auto-5": 0,
-      "e-auto-6": 1.78,
-      "e-auto-7": 3.2,
-      "e-auto-8": 4,
+      "e-auto-5": 1.78,
+      "e-auto-6": 3.2,
+      "e-auto-7": 4,
       "e-batt-fuse": 8.98,
       "e-batt-gnd": 0,
       "e-fuse-cool": 4,
@@ -625,33 +608,9 @@
       ]
     },
     "e-auto-5": {
-      "bends": 2,
-      "crossings": 0,
-      "length": 492,
-      "usedSearch": "catalog",
-      "waypoints": [
-        {
-          "x": 710.4,
-          "y": 576
-        },
-        {
-          "x": 710.4,
-          "y": 552
-        },
-        {
-          "x": 514.4,
-          "y": 552
-        },
-        {
-          "x": 514.4,
-          "y": 280
-        }
-      ]
-    },
-    "e-auto-6": {
       "bends": 4,
-      "crossings": 3,
-      "length": 592.6,
+      "crossings": 2,
+      "length": 602.13,
       "usedSearch": "astar",
       "waypoints": [
         {
@@ -660,14 +619,14 @@
         },
         {
           "x": 710.4,
-          "y": 520
+          "y": 519.33
         },
         {
-          "x": 664.1,
-          "y": 520
+          "x": 659.33,
+          "y": 519.33
         },
         {
-          "x": 664.1,
+          "x": 659.33,
           "y": 204
         },
         {
@@ -680,10 +639,10 @@
         }
       ]
     },
-    "e-auto-7": {
+    "e-auto-6": {
       "bends": 4,
-      "crossings": 2,
-      "length": 496.6,
+      "crossings": 1,
+      "length": 483.2,
       "usedSearch": "astar",
       "waypoints": [
         {
@@ -692,14 +651,14 @@
         },
         {
           "x": 710.4,
-          "y": 536
+          "y": 535.33
         },
         {
-          "x": 632.1,
-          "y": 536
+          "x": 886,
+          "y": 535.33
         },
         {
-          "x": 632.1,
+          "x": 886,
           "y": 364
         },
         {
@@ -712,9 +671,9 @@
         }
       ]
     },
-    "e-auto-8": {
+    "e-auto-7": {
       "bends": 2,
-      "crossings": 0,
+      "crossings": 1,
       "length": 180,
       "usedSearch": "astar",
       "waypoints": [
@@ -724,11 +683,11 @@
         },
         {
           "x": 710.4,
-          "y": 536
+          "y": 551.33
         },
         {
           "x": 814.4,
-          "y": 536
+          "y": 551.33
         },
         {
           "x": 814.4,
@@ -786,7 +745,7 @@
     },
     "e-fuse-cool": {
       "bends": 4,
-      "crossings": 2,
+      "crossings": 1,
       "length": 328,
       "usedSearch": "astar",
       "waypoints": [
@@ -803,11 +762,11 @@
           "y": 276
         },
         {
-          "x": 648.1,
+          "x": 643.33,
           "y": 276
         },
         {
-          "x": 648.1,
+          "x": 643.33,
           "y": 416
         },
         {
@@ -851,11 +810,11 @@
           "y": 196
         },
         {
-          "x": 651.9,
+          "x": 647.33,
           "y": 196
         },
         {
-          "x": 651.9,
+          "x": 647.33,
           "y": 256
         },
         {

@@ -63,11 +63,11 @@ describe('FuseNode Component', () => {
     expect(mainDiv.className).not.toContain('ring-[color:var(--accent-line)]');
   });
 
-  it('renders all Handles with correct props', () => {
+  it('renders only plus target and source Handles with correct props', () => {
     render(<FuseNode id="1" data={{}} isConnectable={true} />);
 
     const handles = screen.getAllByTestId('react-flow-handle');
-    expect(handles).toHaveLength(4);
+    expect(handles).toHaveLength(2);
 
     const targetPlus = handles.find(
       (h) => h.getAttribute('type') === 'target' && h.getAttribute('id') === 'plus'
@@ -75,22 +75,12 @@ describe('FuseNode Component', () => {
     expect(targetPlus).toBeInTheDocument();
     expect(targetPlus).toHaveAttribute('position', 'left');
 
-    const targetMinus = handles.find(
-      (h) => h.getAttribute('type') === 'target' && h.getAttribute('id') === 'minus'
-    );
-    expect(targetMinus).toBeInTheDocument();
-    expect(targetMinus).toHaveAttribute('position', 'left');
-
     const sourcePlus = handles.find(
       (h) => h.getAttribute('type') === 'source' && h.getAttribute('id') === 'plus'
     );
     expect(sourcePlus).toBeInTheDocument();
     expect(sourcePlus).toHaveAttribute('position', 'right');
 
-    const sourceMinus = handles.find(
-      (h) => h.getAttribute('type') === 'source' && h.getAttribute('id') === 'minus'
-    );
-    expect(sourceMinus).toBeInTheDocument();
-    expect(sourceMinus).toHaveAttribute('position', 'right');
+    expect(handles.find((h) => h.getAttribute('id') === 'minus')).toBeUndefined();
   });
 });

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { performAutoWiring } from '../../lib/autoWire';
+import { estimateVehicleCableLengths, findVehicleTemplate } from '../../lib/vehicleCableLengths';
+import { verifyPlan } from '../../lib/verify';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
-import { buildOnboardingPlan, STROMQUELLEN, VERBRAUCHER } from './onboardingPlanBuilder';
+import {
+  buildOnboardingPlan,
+  DEFAULT_INVERTER_WATTS,
+  NOMINAL_LIFEPO4_VOLTAGE,
+  STROMQUELLEN,
+  VERBRAUCHER,
+  type OnboardingSystemVoltage,
+} from './onboardingPlanBuilder';
 
 describe('buildOnboardingPlan', () => {
   it('erzeugt die 12V-Kernkomponenten ohne ungeprüfte optionale Geräte bei leerer Auswahl', () => {
@@ -102,6 +111,55 @@ describe('buildOnboardingPlan', () => {
     const connectedIds = new Set(wired!.edges.flatMap((edge) => [edge.source, edge.target]));
     for (const node of wired!.nodes) {
       expect(connectedIds.has(node.id)).toBe(true);
+    }
+  });
+
+  it('erzeugt normkonforme 12V-, 24V- und 48V-Pläne mit Wechselrichter und Fahrzeug-Leitungslängen ohne kritische VDE-Befunde', () => {
+    const sprinterL3 = findVehicleTemplate('sprinter-l3')!;
+    const expectedLengths = estimateVehicleCableLengths(sprinterL3);
+
+    for (const voltage of [12, 24, 48] as OnboardingSystemVoltage[]) {
+      const { nodes, seededEdges, summary } = buildOnboardingPlan({
+        systemVoltage: voltage,
+        includeInverter: true,
+        vehicleTemplateId: sprinterL3.id,
+        sources: { solar: true, booster: true },
+        consumers: { kuehlschrank: true, licht: true, heizung: true },
+      });
+
+      const battery = nodes.find((node) => node.id === 'battery-1');
+      const inverter = nodes.find((node) => node.id === 'inverter-1');
+      expect(battery?.data).toMatchObject({
+        chemistry: 'LiFePO4',
+        nominalVoltage: NOMINAL_LIFEPO4_VOLTAGE[voltage],
+      });
+      expect(inverter?.data).toMatchObject({
+        watts: DEFAULT_INVERTER_WATTS[voltage],
+        continuousPower: DEFAULT_INVERTER_WATTS[voltage],
+      });
+      expect(summary.estimatedMainCableLengthM).toBe(expectedLengths.mainRunEstimate);
+      expect(seededEdges.length).toBeGreaterThan(0);
+
+      const wired = performAutoWiring(nodesWithUniqueDesignators(nodes), seededEdges);
+      expect(wired).not.toBeNull();
+
+      const boosterEdge = wired!.edges.find(
+        (edge) => edge.source === 'starter-1' && edge.target === 'dcdc-1'
+      );
+      expect(boosterEdge?.data?.length, `${voltage}V booster length`).toBe(expectedLengths.starterToBooster);
+
+      const solarEdge = wired!.edges.find((edge) => edge.source === 'solar-1' && edge.target === 'mppt-1');
+      expect(solarEdge?.data?.length, `${voltage}V solar length`).toBe(expectedLengths.solarToMppt);
+
+      const report = verifyPlan({
+        nodes: wired!.nodes,
+        edges: wired!.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const criticalViolations = report.events.filter(
+        (event) => event.kind === 'VIOLATION' && event.severity === 'CRITICAL_SAFETY'
+      );
+      expect(criticalViolations, `${voltage}V critical VDE violations`).toHaveLength(0);
     }
   });
 });

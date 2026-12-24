@@ -30,7 +30,7 @@ vi.mock('../../ui/ConfirmDialog', () => ({
   requestConfirm: (message: string) => requestConfirm(message),
 }));
 
-vi.mock('../../ui/ProjectImportDialog', () => ({
+vi.mock('../../ui/projectImportEvents', () => ({
   requestProjectImportChoice: () => requestProjectImportChoice(),
 }));
 

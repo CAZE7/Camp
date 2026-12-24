@@ -16,6 +16,7 @@ import { designatorMapFor, nodesWithUniqueDesignators } from '../../components/n
 import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
 import { evaluateConnection as evaluateConnectionRule } from '../../lib/connectionRules'; // ARCH-002
+import { allowedPoleForNode, busbarRoleOf, handlePolarity } from '../../lib/domain/connectionPolicy';
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
@@ -809,30 +810,62 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     set((state) => commitClonedNodes(state, sources));
   },
   updateNodeData: (id, data) =>
-    set((state) =>
-      state.readOnlyShare
-        ? state
-        : withHistoryIfChanged(
-            state,
-            withElectricalRevisionIfChanged(state, {
-              nodes: state.nodes.map((n) => {
-                if (n.id === id) {
-                  return { ...n, data: { ...n.data, ...data } };
-                }
-                return n;
-              }),
-              waterNodes: state.waterNodes.map((n) => {
-                if (n.id === id) {
-                  return { ...n, data: { ...n.data, ...data } };
-                }
-                return n;
-              }),
-            }),
-            // N4 (Nachtest): Tippen in einem Feld = EIN Verlaufsschritt,
-            // nicht einer pro Tastendruck (Schlüssel: Bauteil + Feldmenge).
-            `node-data:${id}:${Object.keys(data).sort().join('+')}`
-          )
-    ),
+    set((state) => {
+      if (state.readOnlyShare) return state;
+      const targetNode = state.nodes.find((n) => n.id === id);
+      const nextNodes = state.nodes.map((n) => {
+        if (n.id === id) {
+          return { ...n, data: { ...n.data, ...data } };
+        }
+        return n;
+      });
+      const nextWaterNodes = state.waterNodes.map((n) => {
+        if (n.id === id) {
+          return { ...n, data: { ...n.data, ...data } };
+        }
+        return n;
+      });
+
+      // Beim Polaritätswechsel einer Sammelschiene werden nicht passende
+      // angehängte Leitungen sauber getrennt, damit keine hängenden Alt-Handles
+      // auf dem Canvas verbleiben.
+      let nextEdges = state.edges;
+      if (targetNode?.type === 'busbar' && Object.prototype.hasOwnProperty.call(data, 'role')) {
+        const updatedNode = nextNodes.find((n) => n.id === id);
+        const allowedPole = allowedPoleForNode(
+          updatedNode?.type,
+          updatedNode?.data as Record<string, unknown> | undefined
+        );
+        if (allowedPole !== null) {
+          const filtered = state.edges.filter((edge) => {
+            if (edge.source === id) {
+              const pole = handlePolarity(edge.sourceHandle);
+              if (pole !== null && pole !== allowedPole) return false;
+            }
+            if (edge.target === id) {
+              const pole = handlePolarity(edge.targetHandle);
+              if (pole !== null && pole !== allowedPole) return false;
+            }
+            return true;
+          });
+          if (filtered.length !== state.edges.length) {
+            nextEdges = filtered;
+          }
+        }
+      }
+
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          nodes: nextNodes,
+          waterNodes: nextWaterNodes,
+          ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
+        }),
+        // N4 (Nachtest): Tippen in einem Feld = EIN Verlaufsschritt,
+        // nicht einer pro Tastendruck (Schlüssel: Bauteil + Feldmenge).
+        `node-data:${id}:${Object.keys(data).sort().join('+')}`
+      );
+    }),
   handleChangeLength: (id, length) =>
     set((state) =>
       state.readOnlyShare
@@ -1581,12 +1614,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // würde den Plan trotzdem verschieben.
     return true;
   },
-  applyCustomPlan: (nodes): boolean => {
+  applyCustomPlan: (nodes, seededEdges = []): boolean => {
     if (get().readOnlyShare) return false;
     if (nodes.length === 0) return false;
     const current = get();
     const planNodes = nodesWithUniqueDesignators(nodes);
-    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, []);
+    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, seededEdges);
     if (lockedMutations.length > 0) {
       for (const mutation of lockedMutations) {
         reportLockedMutation(current, mutation.edge, 'replace-plan', mutation.nodeId);
@@ -1594,7 +1627,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return false;
     }
 
-    const wired = performAutoWiring(planNodes, []);
+    const wired = performAutoWiring(planNodes, seededEdges);
     ++layoutV2Seq;
     set((state) =>
       withHistory(state, {
@@ -1732,7 +1765,16 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       watts ?? (typeof sanitizedInitial?.watts === 'number' ? sanitizedInitial.watts : undefined);
     const defaults = getComponentDefaults(type, resolvedWatts);
     if (defaults) {
-      newNode.data = { ...defaults, ...newNode.data };
+      if (type === 'busbar') {
+        const inferredRole = busbarRoleOf({ ...newNode.data, label });
+        newNode.data = {
+          ...defaults,
+          ...(inferredRole !== 'unknown' ? { role: inferredRole } : {}),
+          ...newNode.data,
+        };
+      } else {
+        newNode.data = { ...defaults, ...newNode.data };
+      }
     }
 
     const peers = get().viewMode === 'water' ? get().waterNodes : get().nodes;

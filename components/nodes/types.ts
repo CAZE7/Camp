@@ -1,4 +1,5 @@
 import { type ResizeDragEvent, type Node, type NodeProps } from '@xyflow/react';
+import type { DcdcControlSignal } from '../../lib/alternator';
 import type { InverterLoadCategory } from '../../lib/inverterSizing';
 import type { FuseType } from '../../lib/shortCircuit';
 import type { LoadClass } from '../../lib/verify/types';
@@ -94,6 +95,12 @@ export interface BatteryNodeData extends CommonNodeData {
   bankSeries?: number;
   /** Parallele Stränge (nur `series-parallel`). */
   bankParallel?: number;
+  /** Nennstrom der Lichtmaschine in A (nur bei Starterbatterie relevant). */
+  alternatorAmps?: number;
+  /** Fahrzeug-Grundlast in A (Default 20 A, falls nicht eingetragen). */
+  vehicleBaseLoadAmps?: number;
+  /** Intelligente Euro-6-Lichtmaschine (erfordert D+ oder IGN am Ladebooster). */
+  smartAlternator?: boolean;
 }
 
 export interface ConsumerNodeData extends CommonNodeData {
@@ -181,6 +188,10 @@ export type MpptControllerNodeData = ChargerNodeData & {
 export type DcdcChargerNodeData = ChargerNodeData & {
   /** Tägliche Fahr-/Betriebsdauer des Ladeboosters in h/Tag (Standard: 0). */
   hours?: number;
+  /** Steuersignal zur Motorlauferkennung ('dplus' | 'ign' | 'voltage' | 'none'). */
+  controlSignal?: DcdcControlSignal;
+  /** Hersteller-/Preset-Hinweis zur D+- bzw. IGN-Anforderung. */
+  dplusRequirement?: string;
 };
 export type AcBatteryChargerNodeData = ChargerNodeData & {
   /** Speisende 230-V-Quelle (s. `Consumer230VNodeData.acSourceId`). */
@@ -247,6 +258,24 @@ export interface InverterNodeData extends CommonNodeData {
   neutralEarthBond?: 'always' | 'dynamic' | 'never';
   /** Speisende 230-V-Quelle am Landstrom-EINGANG (s. `Consumer230VNodeData.acSourceId`). */
   acSourceId?: string;
+  /** Integrierter AC-Ladestrom in A bei Wechselrichter-Ladegerät-Kombi (z. B. MultiPlus 70 A). */
+  chargerAmps?: number;
+  /** Wirkungsgrad des integrierten AC-Ladegeräts in Prozent (z. B. 90). */
+  chargerEfficiency?: number;
+  /** Integrierte Netzvorrangschaltung / automatischer Transferschalter (ATS). */
+  hasTransferSwitch?: boolean;
+  /** Belastbarkeit des integrierten Transferschalters in A (z. B. 16 A, 32 A, 50 A). */
+  transferSwitchAmps?: number;
+  /** Maximaler Landstrom-Eingangsstrom / PowerControl-Limit in A. */
+  acInputLimitAmps?: number;
+}
+
+/** Eigenständige Netzvorrangschaltung / automatischer Transferschalter (ATS). */
+export interface TransferSwitchNodeData extends CommonNodeData {
+  /** Nennstrom / Belastbarkeit der Netzvorrangschaltung in A (z. B. 16 A oder 32 A). */
+  transferSwitchAmps?: number;
+  /** Mechanisch/elektrisch gegeneinander verriegelte Umschaltung (Standard: true). */
+  interlocked?: boolean;
 }
 
 export interface ShorePowerNodeData extends CommonNodeData {
@@ -339,6 +368,7 @@ export interface NodeDataRegistry {
   ground: GroundNodeData;
   inverter: InverterNodeData;
   shorePower: ShorePowerNodeData;
+  transferSwitch: TransferSwitchNodeData;
   shunt: ShuntNodeData;
   solar: SolarNodeData;
   roofSolar: RoofSolarNodeData;

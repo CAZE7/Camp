@@ -16,6 +16,7 @@ describe('lib/domain/componentDefaults', () => {
 
   it('returns defaults for all built-in electric component types', () => {
     expect(getComponentDefaults('battery')).toEqual(BUILTIN_COMPONENT_DEFAULTS.battery);
+    expect(getComponentDefaults('busbar')).toEqual({ role: 'positive', rating: 250 });
     expect(getComponentDefaults('consumer')).toEqual({ watts: 50, hours: 2 });
     expect(getComponentDefaults('mpptController')).toEqual({ amps: 30 });
     expect(getComponentDefaults('dcdcCharger')).toEqual({ amps: 30 });
@@ -27,6 +28,7 @@ describe('lib/domain/componentDefaults', () => {
     expect(getComponentDefaults('fuse')).toEqual({ rating: 100 });
     expect(getComponentDefaults('mainSwitch')).toEqual({ rating: 250 });
     expect(getComponentDefaults('shorePower')).toEqual({ hasRcd: false });
+    expect(getComponentDefaults('transferSwitch')).toEqual({ transferSwitchAmps: 16, interlocked: true });
     expect(getComponentDefaults('conduit')).toEqual({ conduitType: 'EN 20' });
   });
 
@@ -45,7 +47,6 @@ describe('lib/domain/componentDefaults', () => {
 
   it('returns undefined for types without defaults or prototype keys', () => {
     expect(getComponentDefaults('shunt')).toBeUndefined();
-    expect(getComponentDefaults('busbar')).toBeUndefined();
     expect(getComponentDefaults('ground')).toBeUndefined();
     expect(getComponentDefaults('pump')).toBeUndefined();
     expect(getComponentDefaults('toString')).toBeUndefined();

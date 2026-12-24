@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Battery,
   Gauge,
   Network,
@@ -27,6 +28,7 @@ import AcBatteryChargerNode from '../nodes/AcBatteryChargerNode';
 import FuseNode from '../nodes/FuseNode';
 import MainSwitchNode from '../nodes/MainSwitchNode';
 import ShorePowerNode from '../nodes/ShorePowerNode';
+import TransferSwitchNode from '../nodes/TransferSwitchNode';
 import Consumer230VNode from '../nodes/Consumer230VNode';
 import InverterNode from '../nodes/InverterNode';
 import SolarNode from '../nodes/SolarNode';
@@ -127,7 +129,10 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     domains: ['DC_12V'],
     icon: Gauge,
     node: ShuntNode,
-    handles: dcPassThrough,
+    handles: [
+      { id: 'minus', type: 'target', domain: 'DC_12V' },
+      { id: 'minus', type: 'source', domain: 'DC_12V' },
+    ],
   },
   {
     id: 'busbar',
@@ -140,6 +145,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     icon: Network,
     node: BusbarNode,
     handles: dcPassThrough,
+    defaults: BUILTIN_COMPONENT_DEFAULTS.busbar,
   },
 
   // ── Strom laden ───────────────────────────────────────────────────────────
@@ -256,6 +262,23 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     handles: [{ id: 'plus', type: 'source', domain: 'AC_230V' }],
     defaults: BUILTIN_COMPONENT_DEFAULTS.shorePower,
   },
+  {
+    id: 'transferSwitch',
+    label: 'Netzvorrangschaltung',
+    category: '230 Volt',
+    description: 'Schaltet automatisch zwischen Landstrom und Wechselrichter um (ATS).',
+    purpose: 'Verriegelte Umschaltung zwischen Landstrom und Wechselrichter für gemeinsame 230-V-Steckdosen.',
+    mode: 'electric',
+    domains: ['AC_230V'],
+    icon: ArrowLeftRight,
+    node: TransferSwitchNode,
+    handles: [
+      { id: 'ac_shore_in', type: 'target', domain: 'AC_230V' },
+      { id: 'ac_inv_in', type: 'target', domain: 'AC_230V' },
+      { id: 'ac_out', type: 'source', domain: 'AC_230V' },
+    ],
+    defaults: BUILTIN_COMPONENT_DEFAULTS.transferSwitch,
+  },
 
   // ── Geräte ────────────────────────────────────────────────────────────────
   {
@@ -296,7 +319,10 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     domains: ['DC_12V'],
     icon: Shield,
     node: FuseNode,
-    handles: dcPassThrough,
+    handles: [
+      { id: 'plus', type: 'target', domain: 'DC_12V' },
+      { id: 'plus', type: 'source', domain: 'DC_12V' },
+    ],
     defaults: BUILTIN_COMPONENT_DEFAULTS.fuse,
   },
   {
