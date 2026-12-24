@@ -16,7 +16,7 @@
         "id": "e-auto-1",
         "source": "battery-1",
         "sourceHandle": "plus",
-        "target": "auto:0:plus-schiene",
+        "target": "auto:3:batterie-hauptschalter",
         "targetHandle": "plus"
       },
       {
@@ -42,10 +42,26 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
-          "length": 0.5,
+          "length": 0.2,
           "lengthIsAssumption": true
         },
         "id": "e-auto-3",
+        "source": "auto:3:batterie-hauptschalter",
+        "sourceHandle": "plus",
+        "target": "auto:0:plus-schiene",
+        "targetHandle": "plus"
+      },
+      {
+        "data": {
+          "autoWired": true,
+          "crossSection": 1.5,
+          "dropWarning": false,
+          "edgeDomain": "DC_12V",
+          "fuseWarning": false,
+          "length": 0.5,
+          "lengthIsAssumption": true
+        },
+        "id": "e-auto-4",
         "source": "auto:2:smart-shunt",
         "sourceHandle": "minus",
         "target": "auto:1:minus-schiene",
@@ -61,7 +77,7 @@
           "length": 1,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-4",
+        "id": "e-auto-5",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "fusebox-1",
@@ -77,7 +93,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-5",
+        "id": "e-auto-6",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "cons-light",
@@ -93,7 +109,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-6",
+        "id": "e-auto-7",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "cons-usb",
@@ -109,7 +125,7 @@
           "length": 3,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-7",
+        "id": "e-auto-8",
         "source": "auto:1:minus-schiene",
         "sourceHandle": "minus",
         "target": "cons-cool",
@@ -237,6 +253,18 @@
       },
       {
         "data": {
+          "label": "Batterie-Hauptschalter",
+          "rating": 250
+        },
+        "id": "auto:3:batterie-hauptschalter",
+        "position": {
+          "x": 0,
+          "y": -32
+        },
+        "type": "mainSwitch"
+      },
+      {
+        "data": {
           "capacity": 100,
           "chemistry": "AGM",
           "designator": "G1",
@@ -324,9 +352,10 @@
   },
   "electrical": {
     "cumulativeDrops": {
-      "auto:0:plus-schiene": 0.041,
+      "auto:0:plus-schiene": 0.083,
       "auto:1:minus-schiene": 0.145,
       "auto:2:smart-shunt": 0.041,
+      "auto:3:batterie-hauptschalter": 0.041,
       "battery-1": 0,
       "cons-cool": 0.31,
       "cons-light": 0.267,
@@ -338,10 +367,11 @@
       "e-auto-1": 8.98,
       "e-auto-2": 8.98,
       "e-auto-3": 8.98,
-      "e-auto-4": 0,
-      "e-auto-5": 1.78,
-      "e-auto-6": 3.2,
-      "e-auto-7": 4,
+      "e-auto-4": 8.98,
+      "e-auto-5": 0,
+      "e-auto-6": 1.78,
+      "e-auto-7": 3.2,
+      "e-auto-8": 4,
       "e-batt-fuse": 8.98,
       "e-batt-gnd": 0,
       "e-fuse-cool": 4,
@@ -509,24 +539,24 @@
     "e-auto-1": {
       "bends": 2,
       "crossings": 0,
-      "length": 176,
+      "length": 152,
       "usedSearch": "catalog",
       "waypoints": [
         {
-          "x": 272,
-          "y": 196
+          "x": 137.6,
+          "y": 160
         },
         {
-          "x": 280,
-          "y": 196
+          "x": 137.6,
+          "y": 136
         },
         {
-          "x": 280,
-          "y": 36
+          "x": 57.6,
+          "y": 136
         },
         {
-          "x": 288,
-          "y": 36
+          "x": 57.6,
+          "y": 88
         }
       ]
     },
@@ -555,6 +585,30 @@
       ]
     },
     "e-auto-3": {
+      "bends": 2,
+      "crossings": 0,
+      "length": 128,
+      "usedSearch": "catalog",
+      "waypoints": [
+        {
+          "x": 192,
+          "y": 4
+        },
+        {
+          "x": 216,
+          "y": 4
+        },
+        {
+          "x": 216,
+          "y": 36
+        },
+        {
+          "x": 288,
+          "y": 36
+        }
+      ]
+    },
+    "e-auto-4": {
       "bends": 0,
       "crossings": 0,
       "length": 96,
@@ -570,7 +624,7 @@
         }
       ]
     },
-    "e-auto-4": {
+    "e-auto-5": {
       "bends": 2,
       "crossings": 0,
       "length": 492,
@@ -594,7 +648,7 @@
         }
       ]
     },
-    "e-auto-5": {
+    "e-auto-6": {
       "bends": 4,
       "crossings": 3,
       "length": 592.6,
@@ -626,7 +680,7 @@
         }
       ]
     },
-    "e-auto-6": {
+    "e-auto-7": {
       "bends": 4,
       "crossings": 2,
       "length": 496.6,
@@ -658,7 +712,7 @@
         }
       ]
     },
-    "e-auto-7": {
+    "e-auto-8": {
       "bends": 2,
       "crossings": 0,
       "length": 180,

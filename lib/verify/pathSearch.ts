@@ -209,7 +209,8 @@ export function protectionsOnCable(cable: CableModel, chain?: UpstreamChain): Ov
  */
 export function effectiveOvercurrentDevice(
   cable: CableModel,
-  chain?: UpstreamChain
+  chain?: UpstreamChain,
+  allowUpstreamCable = false
 ): OvercurrentPlacement | null {
   const own = protectionsOnCable(cable)
     .filter((placement) => placement.device.ratedCurrentA > 0)
@@ -222,7 +223,7 @@ export function effectiveOvercurrentDevice(
   if (ownFirst) return ownFirst;
   if (!chain) return null;
   for (const entry of chain.devices) {
-    if (entry.placement.host !== 'node') continue;
+    if (!allowUpstreamCable && entry.placement.host !== 'node') continue;
     const device = entry.placement.device;
     if (!isOvercurrentProtection(device)) continue;
     if (!(device.ratedCurrentA > 0)) continue;

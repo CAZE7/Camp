@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-import { addComponent, dismissOnboarding } from './helpers';
+import { addComponent, autoWire, dismissOnboarding } from './helpers';
 
 async function expandLadeboosterSources(page: Page): Promise<void> {
   const sources = page.locator('details#vergleich-quellen');
@@ -446,6 +446,7 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
     let trigger = page.getByRole('button', { name: /Planungsprüfung öffnen/ });
     if (!(await trigger.isVisible().catch(() => false))) {
       await addComponent(page, 'battery');
+      await autoWire(page);
       trigger = page.getByRole('button', { name: /Planungsprüfung öffnen/ });
     }
     await expect(trigger).toBeVisible();

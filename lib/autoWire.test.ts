@@ -1477,12 +1477,17 @@ describe('autoWire — behobene Audit-Fehler', () => {
     const busbars = out.nodes.filter((x) => x.type === 'busbar');
     const plus = out.nodes.find((x) => x.type === 'busbar' && x.data?.role === 'positive');
     const minus = out.nodes.find((x) => x.type === 'busbar' && x.data?.role === 'negative');
+    const mainSwitch = out.nodes.find((x) => x.type === 'mainSwitch');
     expect(busbars.length).toBeGreaterThanOrEqual(2);
     expect(plus).toBeDefined();
     expect(minus).toBeDefined();
+    expect(mainSwitch).toBeDefined();
     expect(plus!.id).not.toBe(minus!.id);
     expect(
-      out.edges.some((x) => x.source === 'b1' && x.target === plus!.id && x.sourceHandle === 'plus')
+      out.edges.some((x) => x.source === 'b1' && x.target === mainSwitch!.id && x.sourceHandle === 'plus')
+    ).toBe(true);
+    expect(
+      out.edges.some((x) => x.source === mainSwitch!.id && x.target === plus!.id && x.sourceHandle === 'plus')
     ).toBe(true);
     expect(
       out.edges.some((x) => x.target === minus!.id && x.sourceHandle === 'minus' && x.source !== 'b1')
@@ -1621,10 +1626,10 @@ describe('M6-8 — AUDIT-Testgruppen', () => {
       n('x1', 'battery', { label: 'Zweit', chemistry: 'LiFePO4', bankId: 'haus', bankTopology: 'parallel' }),
     ];
     const res = performAutoWiring(nodes)!;
-    const plusRail = res.nodes.find((nd) => nd.type === 'busbar' && nd.data?.role === 'positive')!;
+    const mainSwitch = res.nodes.find((nd) => nd.type === 'mainSwitch')!;
     const shunt = res.nodes.find((nd) => nd.type === 'shunt')!;
     const targets = res.edges.filter((ed) => ed.source === 'x1').map((ed) => ed.target);
-    expect(targets).toContain(plusRail.id);
+    expect(targets).toContain(mainSwitch.id);
     expect(targets).toContain(shunt.id);
   });
 
@@ -1891,17 +1896,19 @@ describe('M6-8 — AUDIT-Testgruppen', () => {
           edge.targetHandle === 'minus'
       )
     ).toBe(true);
+    const mainSwitch = res.nodes.find((node) => node.type === 'mainSwitch')!;
     expect(
       res.edges.some(
         (edge) =>
           edge.source === 'b2' &&
-          edge.target === plusRail.id &&
+          edge.target === mainSwitch.id &&
           edge.sourceHandle === 'plus' &&
           edge.targetHandle === 'plus'
       )
     ).toBe(true);
-    // Kein Kurzschluss: b1(+) darf nicht zusätzlich auf der Plus-Schiene liegen
+    // Kein Kurzschluss: b1(+) darf nicht zusätzlich auf der Plus-Schiene oder dem Hauptschalter liegen
     expect(res.edges.some((edge) => edge.source === 'b1' && edge.target === plusRail.id)).toBe(false);
+    expect(res.edges.some((edge) => edge.source === 'b1' && edge.target === mainSwitch.id)).toBe(false);
   });
 
   it('verdrahtet eine erklärte 2S2P-Reihe-Parallel-Bank als zwei 2S-Stränge ohne AUTO-BANK-001', () => {
@@ -1954,6 +1961,7 @@ describe('M6-8 — AUDIT-Testgruppen', () => {
 
     expect(res.report.conflicts.some((c) => c.ruleId === 'AUTO-BANK-001')).toBe(false);
     const shunt = res.nodes.find((node) => node.type === 'shunt')!;
+    const mainSwitch = res.nodes.find((node) => node.type === 'mainSwitch')!;
     const plusRail = res.nodes.find((node) => node.type === 'busbar' && node.data?.role === 'positive')!;
     const seriesEdges = res.edges.filter(
       (edge) => edge.sourceHandle === 'plus' && edge.targetHandle === 'minus'
@@ -1961,13 +1969,18 @@ describe('M6-8 — AUDIT-Testgruppen', () => {
     expect(seriesEdges).toHaveLength(2);
     expect(seriesEdges.some((edge) => edge.source === 'b1' && edge.target === 'b2')).toBe(true);
     expect(seriesEdges.some((edge) => edge.source === 'b3' && edge.target === 'b4')).toBe(true);
-    // Beide Strang-Minus-Enden (b1, b3) gehen zum Shunt, beide Plus-Enden (b2, b4) zur Plus-Schiene
+    // Beide Strang-Minus-Enden (b1, b3) gehen zum Shunt, beide Plus-Enden (b2, b4) zum Hauptschalter → Plus-Schiene
     expect(
       res.edges.filter((edge) => edge.target === shunt.id && edge.sourceHandle === 'minus')
     ).toHaveLength(2);
     expect(
-      res.edges.filter((edge) => edge.target === plusRail.id && edge.sourceHandle === 'plus')
+      res.edges.filter((edge) => edge.target === mainSwitch.id && edge.sourceHandle === 'plus')
     ).toHaveLength(2);
+    expect(
+      res.edges.some(
+        (edge) => edge.source === mainSwitch.id && edge.target === plusRail.id && edge.sourceHandle === 'plus'
+      )
+    ).toBe(true);
   });
 
   // AUDIT ELE-002: Direkte Solar→Batterie-Kanten werden verworfen; das Panel
@@ -2194,5 +2207,105 @@ describe('Auto-Wire Property: Idempotenz (Spec #6)', () => {
       }),
       { numRuns: 80, seed: 20261004 }
     );
+  });
+});
+
+describe('Batterie-Hauptschalter (mainSwitch) und Dauerplus-Verbraucher (unswitched)', () => {
+  it('fügt mainSwitch zwischen Batterie+ und Plus-Schiene ein und sichert Batterie→Hauptschalter ab', () => {
+    const res = performAutoWiring([
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('c1', 'consumer', { label: 'LED', watts: 24 }),
+    ])!;
+    const mainSwitch = res.nodes.find((nd) => nd.type === 'mainSwitch');
+    const plusRail = res.nodes.find((nd) => nd.type === 'busbar' && nd.data?.role === 'positive');
+    expect(mainSwitch).toBeDefined();
+    expect(mainSwitch!.data.rating).toBe(250);
+    expect(plusRail).toBeDefined();
+
+    const batToSwitch = res.edges.find(
+      (ed) => ed.source === 'b1' && ed.target === mainSwitch!.id && ed.sourceHandle === 'plus'
+    );
+    const switchToPlus = res.edges.find(
+      (ed) => ed.source === mainSwitch!.id && ed.target === plusRail!.id && ed.sourceHandle === 'plus'
+    );
+    expect(batToSwitch).toBeDefined();
+    expect(batToSwitch!.data?.fuseSize).toBeGreaterThan(0);
+    expect(switchToPlus).toBeDefined();
+    expect(switchToPlus!.data?.fuseSize).toBeUndefined();
+    expect(switchToPlus!.data?.crossSection).toBeGreaterThanOrEqual(batToSwitch!.data?.crossSection ?? 0);
+  });
+
+  it('verwendet einen vorhandenen Batterie-Hauptschalter wieder, statt einen zweiten anzulegen', () => {
+    const res = performAutoWiring([
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('sw1', 'mainSwitch', { label: 'Trennschalter Aufbau', rating: 300 }),
+      n('c1', 'consumer', { label: 'Kühlbox', watts: 60 }),
+    ])!;
+    const switches = res.nodes.filter((nd) => nd.type === 'mainSwitch');
+    expect(switches).toHaveLength(1);
+    expect(switches[0]!.id).toBe('sw1');
+    expect(switches[0]!.data.rating).toBe(300);
+    expect(
+      res.edges.some((ed) => ed.source === 'b1' && ed.target === 'sw1' && ed.sourceHandle === 'plus')
+    ).toBe(true);
+  });
+
+  it('verdrahtet unswitched-Verbraucher batterieseitig vor dem Hauptschalter mit eigener Sicherung und Minus über Minus-Schiene', () => {
+    const res = performAutoWiring([
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('c-switched', 'consumer', { label: 'Licht', watts: 24 }),
+      n('c-always', 'consumer', { label: 'Standheizung', watts: 48, unswitched: true }),
+    ])!;
+    const fuseBox = res.nodes.find((nd) => nd.type === 'fuse')!;
+    const minusRail = res.nodes.find((nd) => nd.type === 'busbar' && nd.data?.role === 'negative')!;
+
+    // Normaler Verbraucher bleibt am Sicherungskasten
+    expect(
+      res.edges.some(
+        (ed) => ed.source === fuseBox.id && ed.target === 'c-switched' && ed.sourceHandle === 'plus'
+      )
+    ).toBe(true);
+
+    // Dauerplus-Verbraucher hängt direkt batterieseitig mit eigener Zweigsicherung
+    const unswitchedPlus = res.edges.find(
+      (ed) => ed.source === 'b1' && ed.target === 'c-always' && ed.sourceHandle === 'plus'
+    );
+    expect(unswitchedPlus).toBeDefined();
+    expect(unswitchedPlus!.data?.fuseSize).toBeGreaterThan(0);
+    expect(res.edges.some((ed) => ed.source === fuseBox.id && ed.target === 'c-always')).toBe(false);
+
+    // Rückleitung liegt auf der Lastseite des Shunts (Minus-Schiene), nicht direkt an der Batterie
+    expect(
+      res.edges.some(
+        (ed) => ed.source === minusRail.id && ed.target === 'c-always' && ed.sourceHandle === 'minus'
+      )
+    ).toBe(true);
+    expect(
+      res.edges.some((ed) => ed.source === 'b1' && ed.target === 'c-always' && ed.sourceHandle === 'minus')
+    ).toBe(false);
+  });
+
+  it('erhält eine vom Nutzer gezeichnete Batterie→Dauerplus-Kante ohne AUTO-FUSE-BYPASS', () => {
+    const userEdge: Edge = {
+      id: 'u-always-plus',
+      source: 'b1',
+      target: 'c-always',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 2.5, crossSection: 4, fuseSize: 15 },
+    };
+    const res = performAutoWiring(
+      [
+        n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+        n('c-always', 'consumer', { label: 'Alarmanlage', watts: 12, unswitched: true }),
+      ],
+      [userEdge]
+    )!;
+    expect(res.report.conflicts.some((c) => c.ruleId === 'AUTO-FUSE-BYPASS')).toBe(false);
+    const kept = res.edges.find((ed) => ed.id === 'u-always-plus');
+    expect(kept).toBeDefined();
+    expect(kept!.source).toBe('b1');
+    expect(kept!.target).toBe('c-always');
   });
 });

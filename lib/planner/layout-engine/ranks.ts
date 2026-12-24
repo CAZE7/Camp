@@ -37,7 +37,15 @@ const CHARGER_CONVERTER_TYPES = new Set([
 ]);
 
 /** Rang 2 — Speicher und Hauptverteilung. */
-const CORE_DISTRIBUTION_TYPES = new Set(['battery', 'shunt', 'busbar', 'fuse', 'conduit', 'accumulator']);
+const CORE_DISTRIBUTION_TYPES = new Set([
+  'battery',
+  'shunt',
+  'busbar',
+  'fuse',
+  'mainSwitch',
+  'conduit',
+  'accumulator',
+]);
 
 /** Rang 3 — Wechselrichter (eigene Stufe vor den 230-V-Lasten). */
 const INVERTER_TYPES = new Set(['inverter']);

@@ -239,13 +239,24 @@ export function applyFlowLayout(nodes: Node[], edges: FlowEdge[], movableIds: Se
       queue.push(node.id);
     }
   }
+  const nodeTypeById = new Map(nodes.map((n) => [n.id, n.type]));
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const firstIncoming = new Map<string, string>();
+  for (const edge of edges) {
+    if (!firstIncoming.has(edge.target) && nodeById.has(edge.source)) {
+      firstIncoming.set(edge.target, edge.source);
+    }
+  }
   for (let head = 0; head < queue.length; head++) {
     const id = queue[head]!;
     const next = layer.get(id) ?? 0;
     for (const target of outgoing.get(id) ?? []) {
-      if (visited.has(target)) continue;
+      const step = nodeTypeById.get(target) === 'mainSwitch' ? 0 : 1;
+      const candidateLayer = next + step;
+      const existingLayer = layer.get(target);
+      if (existingLayer !== undefined && existingLayer <= candidateLayer) continue;
       visited.add(target);
-      layer.set(target, next + 1);
+      layer.set(target, candidateLayer);
       queue.push(target);
     }
   }
@@ -260,14 +271,27 @@ export function applyFlowLayout(nodes: Node[], edges: FlowEdge[], movableIds: Se
     byLayer.set(l, bucket);
   }
 
+  const polarityBand = (node: Node): string => {
+    if (node.type === 'mainSwitch' || node.type === 'fuse') return '0';
+    if (node.type === 'busbar') {
+      const role = safeText(node.data?.role);
+      if (role === 'positive') return '0';
+      if (role === 'negative') return '2';
+    }
+    if (node.type === 'shunt') return '2';
+    return '1';
+  };
+
   const sortKey = (node: Node): string => {
     const data = node.data ?? {};
-    // label+type ist der semantische Sortierschlüssel; die deterministische
+    // Polaritätsband hält Plus-Zweig oben und Minus-Zweig unten (verhindert
+    // X-Kreuzungen zwischen Plus-Schiene und Minus-Schiene in derselben Schicht).
+    // label+type bleibt der semantische Sortierschlüssel; die deterministische
     // AutoWire-ID bleibt nur der letzte Tie-Breaker.
     // safeText statt String(): ein Objekt-Label würde den Sortierschlüssel
     // zu '[object Object]' machen — und damit zwei verschiedene Bauteile
     // gleich aussehen lassen (Determinismus, AGENTS.md §3.6).
-    return `${safeText(data.label)}\u0000${node.type}\u0000${node.id}`;
+    return `${polarityBand(node)}\u0000${safeText(data.label)}\u0000${node.type}\u0000${node.id}`;
   };
 
   /**
@@ -308,6 +332,31 @@ export function applyFlowLayout(nodes: Node[], edges: FlowEdge[], movableIds: Se
     let row = 0;
     for (const node of bucket) {
       const x = snapToGrid(anchor.x + l * FLOW_COLUMN_SPACING);
+      if (node.type === 'mainSwitch') {
+        const srcId = firstIncoming.get(node.id);
+        const srcNode = srcId ? nodeById.get(srcId) : undefined;
+        if (srcNode) {
+          const srcY = srcNode.position?.y ?? 0;
+          const snappedSrcY = snapToGrid(srcY);
+          // Wenn srcY nicht auf dem 16-px-Raster liegt, erzeugt das Rasten in
+          // derselben Zeile einen 1–8-px-Versatz (< laneGrid = 16 px ⇒ I6).
+          // Eine Rasterstufe weiter in Rundungsrichtung ergibt 17–24 px (≥ 16 px).
+          const sameRowY =
+            snappedSrcY === srcY
+              ? snappedSrcY
+              : snappedSrcY + (snappedSrcY > srcY ? AUTO_WIRE_GRID : -AUTO_WIRE_GRID);
+          let step = 0;
+          let candidate = boxAt(node, x, snapToGrid(srcY - FLOW_ROW_SPACING));
+          while (step < maxRow && blocked.some((other) => boxesOverlap(candidate, other))) {
+            const candidateY = step === 0 ? sameRowY : snapToGrid(srcY + step * FLOW_ROW_SPACING);
+            candidate = boxAt(node, x, candidateY);
+            step++;
+          }
+          node.position = { x: candidate.x, y: candidate.y };
+          blocked.push(candidate);
+          continue;
+        }
+      }
       let candidate = boxAt(node, x, snapToGrid(anchor.y + row * FLOW_ROW_SPACING));
       while (row < maxRow && blocked.some((other) => boxesOverlap(candidate, other))) {
         row++;
