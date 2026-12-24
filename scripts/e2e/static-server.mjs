@@ -17,9 +17,10 @@
  */
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 4173);
+const host = process.env.HOST || '127.0.0.1';
 const root = resolve(process.argv[3] ?? 'out');
 
 const MIME = {
@@ -47,6 +48,20 @@ function safeJoin(base, target) {
   return candidate;
 }
 
+/** Berechnet ein kanonisches, ursprungsgebundenes Redirect-Ziel aus dem aufgelösten Pfad. */
+function canonicalDirectoryLocation(base, dir, search) {
+  const rel = relative(base, dir);
+  if (rel.startsWith('..') || isAbsolute(rel)) return null;
+  const segments = rel
+    .split(sep)
+    .filter(Boolean)
+    .map((segment) => encodeURIComponent(segment));
+  const canonicalPath = segments.length === 0 ? '/' : `/${segments.join('/')}/`;
+  const location = `${canonicalPath}${search}`;
+  if (!location.startsWith('/') || location.startsWith('//')) return null;
+  return location;
+}
+
 function send(response, status, body, headers = {}) {
   response.writeHead(status, { 'cache-control': 'no-store', ...headers });
   response.end(body);
@@ -71,7 +86,12 @@ const server = createServer((request, response) => {
   let file = target;
   if (existsSync(file) && statSync(file).isDirectory()) {
     if (!pathname.endsWith('/')) {
-      send(response, 308, '', { location: `${pathname}/${url.search}` });
+      const location = canonicalDirectoryLocation(root, file, url.search);
+      if (!location) {
+        send(response, 400, 'Bad Request', { 'content-type': 'text/plain; charset=utf-8' });
+        return;
+      }
+      send(response, 308, '', { location });
       return;
     }
     file = join(file, 'index.html');
@@ -117,6 +137,6 @@ const server = createServer((request, response) => {
   createReadStream(file).pipe(response);
 });
 
-server.listen(port, '0.0.0.0', () => {
-  console.log(`Static export served from ${root} on http://0.0.0.0:${port}`);
+server.listen(port, host, () => {
+  console.log(`Static export served from ${root} on http://${host}:${port}`);
 });
