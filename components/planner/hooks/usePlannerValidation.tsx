@@ -1,9 +1,10 @@
 'use client';
 
-import React, { createContext, useContext, useMemo } from 'react';
+import type React from 'react';
+import { createContext, useContext, useEffect, useMemo } from 'react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { useLiveValidation, useVerificationReport, type ValidationWarning } from './useLiveValidation';
-import { buildDomainWarnings } from '../utils/domainWarnings';
+import { buildDomainWarnings, warningToPlannerError } from '../utils/domainWarnings';
 import { verificationSummary, type VerificationSummary } from '../utils/verificationWarnings';
 import { nextStepSummary } from '../utils/verificationActions';
 import type { VerificationReport } from '../../../lib/verify';
@@ -42,17 +43,39 @@ const EMPTY_VERIFICATION_SUMMARY: VerificationSummary = {
 
 /**
  * Berechnet Prüfbericht, Live-Validierung und domänenspezifische Warnliste
- * genau EINMAL für den aktuellen Graph-Stand in `PlannerShell`.
+ * genau EINMAL pro elektrischer Graph-Revision (ohne Neuberechnung bei
+ * reinen Positions-, Auswahl- oder Zoom-Updates).
  */
 export function useComputePlannerValidation(): PlannerValidationState {
-  const nodes = usePlannerStore((state) => state.nodes);
-  const edges = usePlannerStore((state) => state.edges);
+  const electricalRevision = usePlannerStore((state) => state.electricalRevision);
+  // Fallback für isolierte Unit-Test-Mocks ohne `electricalRevision`: im
+  // produktiven Store ist `electricalRevision` immer eine Zahl, sodass dort
+  // keine Subscription auf `state.nodes`/`state.edges` entsteht.
+  const fallbackNodes = usePlannerStore((state) =>
+    typeof state.electricalRevision === 'number' ? null : state.nodes
+  );
+  const fallbackEdges = usePlannerStore((state) =>
+    typeof state.electricalRevision === 'number' ? null : state.edges
+  );
   const viewMode = usePlannerStore((state) => state.viewMode);
   const waterWarning = usePlannerStore((state) => state.waterWarning);
   const lockedMutationErrors = usePlannerStore((state) => state.lockedMutationErrors);
   const autoWireReport = usePlannerStore((state) => state.autoWireReport);
 
-  const verificationReport = useVerificationReport(nodes, edges) as VerificationReport | null;
+  const { nodes, edges } = useMemo(() => {
+    if (fallbackNodes !== null && fallbackEdges !== null) {
+      return { nodes: fallbackNodes, edges: fallbackEdges };
+    }
+    const state = usePlannerStore.getState();
+    return { nodes: state.nodes, edges: state.edges };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Snapshot der elektrischen Knoten/Kanten wird gezielt bei Änderungen von electricalRevision (bzw. fallbackNodes/fallbackEdges in Teil-Mocks) neu gelesen.
+  }, [electricalRevision, fallbackNodes, fallbackEdges]);
+
+  const verificationReport = useVerificationReport(
+    nodes,
+    edges,
+    electricalRevision
+  ) as VerificationReport | null;
   const summary = useMemo(
     () => (verificationReport ? verificationSummary(verificationReport) : EMPTY_VERIFICATION_SUMMARY),
     [verificationReport]
@@ -61,7 +84,13 @@ export function useComputePlannerValidation(): PlannerValidationState {
     () => (verificationReport ? nextStepSummary(verificationReport) : ''),
     [verificationReport]
   );
-  const liveWarnings = useLiveValidation(nodes, edges, verificationReport ?? undefined, autoWireReport);
+  const liveWarnings = useLiveValidation(
+    nodes,
+    edges,
+    verificationReport ?? undefined,
+    autoWireReport,
+    electricalRevision
+  );
   const domainWarnings = useMemo(
     () =>
       buildDomainWarnings({
@@ -87,14 +116,29 @@ export function useComputePlannerValidation(): PlannerValidationState {
   );
 }
 
+function ComputedPlannerValidationProvider({ children }: { children: React.ReactNode }) {
+  const validation = useComputePlannerValidation();
+  const setPlannerErrors = usePlannerStore((state) => state.setPlannerErrors);
+
+  useEffect(() => {
+    if (typeof setPlannerErrors !== 'function') return;
+    setPlannerErrors(validation.domainWarnings.map((warning) => warningToPlannerError(warning)));
+  }, [validation.domainWarnings, setPlannerErrors]);
+
+  return <PlannerValidationContext.Provider value={validation}>{children}</PlannerValidationContext.Provider>;
+}
+
 export function PlannerValidationProvider({
   value,
   children,
 }: {
-  value: PlannerValidationState;
+  value?: PlannerValidationState;
   children: React.ReactNode;
 }) {
-  return <PlannerValidationContext.Provider value={value}>{children}</PlannerValidationContext.Provider>;
+  if (value !== undefined) {
+    return <PlannerValidationContext.Provider value={value}>{children}</PlannerValidationContext.Provider>;
+  }
+  return <ComputedPlannerValidationProvider>{children}</ComputedPlannerValidationProvider>;
 }
 
 /**

@@ -1,13 +1,19 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
 import { createUiSlice } from './slices/uiSlice';
 import { createGraphSlice } from './slices/graphSlice';
-import { migratePlannerPersisted, persistOptions, PLANNER_STORAGE_VERSION } from './slices/persistence';
+import {
+  migratePlannerPersisted,
+  persistOptions,
+  PLANNER_STORAGE_VERSION,
+  stripNodeMeasurement,
+} from './slices/persistence';
 import type { PlannerState } from './slices/types';
-import type { StateStorage } from 'zustand/middleware';
+import type { PersistStorage, StorageValue } from 'zustand/middleware';
 import {
   plannerDebouncedStorage,
   retainExternalValue,
+  scheduleDeferredWrite,
   subscribePlannerStorageReadRecovered,
   writePlannerRecovery,
 } from './storage';
@@ -70,38 +76,121 @@ function pick<K extends keyof PlannerState>(state: Partial<PlannerState>, keys: 
   return Object.fromEntries(keys.map((key) => [key, state[key]]));
 }
 
+const PERSISTED_FIELDS = [...PLAN_FIELDS, ...PREFERENCE_FIELDS] as const;
+
+function pickPersistedReferences(state: PlannerState): Partial<PlannerState> {
+  return {
+    viewMode: state.viewMode,
+    season: state.season,
+    nodes: state.nodes,
+    edges: state.edges,
+    waterNodes: state.waterNodes,
+    waterEdges: state.waterEdges,
+    isSidebarOpen: state.isSidebarOpen,
+    isInspectorOpen: state.isInspectorOpen,
+    backboneGrouping: state.backboneGrouping,
+    guidedMode: state.guidedMode,
+    detailLevel: state.detailLevel,
+  };
+}
+
+function samePersistedReferences(prev: Partial<PlannerState>, next: Partial<PlannerState>): boolean {
+  for (const field of PERSISTED_FIELDS) {
+    if (!Object.is(prev[field], next[field])) return false;
+  }
+  return true;
+}
+
+function serializePersistedValue(value: StorageValue<Partial<PlannerState>>): string {
+  const { state, version } = value;
+  const strippedState: Partial<PlannerState> = {
+    ...state,
+    ...(state.nodes ? { nodes: state.nodes.map(stripNodeMeasurement) } : {}),
+    ...(state.waterNodes ? { waterNodes: state.waterNodes.map(stripNodeMeasurement) } : {}),
+  };
+  return JSON.stringify({ state: strippedState, version });
+}
+
+const legacyStorage = withLegacyTakeover(
+  plannerDebouncedStorage,
+  PLANNER_STORAGE_KEY,
+  LEGACY_PLANNER_STORAGE_KEY
+);
+
 /**
- * Rohwert-Erfassung: Der gelesene Plan wird als Originalstring gesichert, nicht neu serialisiert.
- * So bleibt die Sicherung byte-genau erhalten (Version und Format wie gespeichert).
+ * Eigener `PersistStorage`-Adapter für den Planer:
+ * - Rohwert-Erfassung beim Lesen (`recoveryAttempt.rawRead`) bleibt byte-genau erhalten.
+ * - Ephemere UI-Updates (alle 11 persistierten Feldreferenzen unverändert) werden in O(1)
+ *   übersprungen, ohne Klonen, `JSON.stringify` oder Timer.
+ * - `stripNodeMeasurement` und `JSON.stringify` laufen erst beim Debounce- oder Lifecycle-Flush.
  */
-const capturingStorage: StateStorage = {
-  getItem: (name) => {
-    const read = withLegacyTakeover(
-      plannerDebouncedStorage,
-      PLANNER_STORAGE_KEY,
-      LEGACY_PLANNER_STORAGE_KEY
-    ).getItem(name);
-    if (name === PLANNER_STORAGE_KEY && recoveryAttempt) {
-      if (read instanceof Promise) {
+function createPlannerPersistStorage() {
+  let lastPersisted: { state: Partial<PlannerState>; version: number | undefined } | null = null;
+
+  const parseRaw = (raw: string | null | undefined): StorageValue<Partial<PlannerState>> | null => {
+    if (raw === null || raw === undefined) return null;
+    const parsed = JSON.parse(raw) as StorageValue<Partial<PlannerState>>;
+    if (parsed && parsed.version !== PLANNER_STORAGE_VERSION) {
+      // Version unterscheidet sich: Migration muss anschließend schreiben dürfen.
+      lastPersisted = null;
+    }
+    return parsed;
+  };
+
+  const storage: PersistStorage<Partial<PlannerState>> = {
+    getItem: (name) => {
+      const read = legacyStorage.getItem(name);
+      // zustand ≥ 5.1 erlaubt jedes Thenable (`PromiseLike`), nicht nur `Promise`:
+      // `instanceof Promise` ließe es als vermeintlichen Rohstring durchfallen.
+      if (typeof read === 'object' && read !== null) {
         return read.then((value) => {
-          if (recoveryAttempt) recoveryAttempt.rawRead = value;
-          return value;
+          if (name === PLANNER_STORAGE_KEY && recoveryAttempt) {
+            recoveryAttempt.rawRead = value;
+          }
+          return parseRaw(value);
         });
       }
-      recoveryAttempt.rawRead = read;
-    }
-    return read;
-  },
-  setItem: (name, value) =>
-    withLegacyTakeover(plannerDebouncedStorage, PLANNER_STORAGE_KEY, LEGACY_PLANNER_STORAGE_KEY).setItem(
-      name,
-      value
-    ),
-  removeItem: (name) =>
-    withLegacyTakeover(plannerDebouncedStorage, PLANNER_STORAGE_KEY, LEGACY_PLANNER_STORAGE_KEY).removeItem(
-      name
-    ),
-};
+      if (name === PLANNER_STORAGE_KEY && recoveryAttempt) {
+        recoveryAttempt.rawRead = read;
+      }
+      return parseRaw(read);
+    },
+    setItem: (name, value) => {
+      if (
+        name === PLANNER_STORAGE_KEY &&
+        lastPersisted !== null &&
+        lastPersisted.version === value.version &&
+        samePersistedReferences(lastPersisted.state, value.state)
+      ) {
+        return;
+      }
+      if (name === PLANNER_STORAGE_KEY) {
+        lastPersisted = { state: value.state, version: value.version };
+      }
+      scheduleDeferredWrite(plannerDebouncedStorage, name, () => serializePersistedValue(value));
+    },
+    removeItem: (name) => {
+      if (name === PLANNER_STORAGE_KEY) {
+        lastPersisted = null;
+      }
+      return legacyStorage.removeItem(name);
+    },
+  };
+
+  return {
+    storage,
+    seedBaselineIfUnset: (state: PlannerState, version: number | undefined) => {
+      if (lastPersisted === null) {
+        lastPersisted = { state: pickPersistedReferences(state), version };
+      }
+    },
+    syncBaseline: (state: PlannerState, version: number | undefined) => {
+      lastPersisted = { state: pickPersistedReferences(state), version };
+    },
+  };
+}
+
+const plannerPersistStorage = createPlannerPersistStorage();
 
 /**
  * Merge des gespeicherten Plans. Außerhalb einer Recovery entspricht es dem Standard von zustand
@@ -116,7 +205,13 @@ const capturingStorage: StateStorage = {
 function mergeWithRecovery(persisted: unknown, current: PlannerState): PlannerState {
   const attempt = recoveryAttempt;
   if (!attempt || persisted === undefined || persisted === null) {
-    return { ...current, ...(persisted as Partial<PlannerState> | undefined) };
+    const stored = persisted as Partial<PlannerState> | undefined;
+    const electricalHydrated = stored !== undefined && ('nodes' in stored || 'edges' in stored);
+    return {
+      ...current,
+      ...stored,
+      ...(electricalHydrated ? { electricalRevision: current.electricalRevision + 1 } : {}),
+    };
   }
   const stored = persisted as Partial<PlannerState>;
   const planChanged = !sameValue(
@@ -149,6 +244,9 @@ function mergeWithRecovery(persisted: unknown, current: PlannerState): PlannerSt
     if (userChanged) continue;
     target[field] = (stored as Record<string, unknown>)[field];
   }
+  if ('nodes' in stored || 'edges' in stored) {
+    merged.electricalRevision = current.electricalRevision + 1;
+  }
   return merged;
 }
 
@@ -157,8 +255,17 @@ export const usePlannerStore = create<PlannerState>()(
     (...args) => ({ ...createUiSlice(...args), ...createGraphSlice(...args) }),
     {
       ...persistOptions,
-      storage: createJSONStorage(() => capturingStorage),
+      partialize: pickPersistedReferences,
+      storage: plannerPersistStorage.storage,
       merge: mergeWithRecovery,
+      onRehydrateStorage: (state) => {
+        plannerPersistStorage.seedBaselineIfUnset(state, PLANNER_STORAGE_VERSION);
+        return (hydratedState, error) => {
+          if (!error && hydratedState) {
+            plannerPersistStorage.syncBaseline(hydratedState, PLANNER_STORAGE_VERSION);
+          }
+        };
+      },
     }
   )
 );
@@ -237,7 +344,10 @@ export function restorePlannerRecoverySnapshot(entry: PlannerRecoveryEntry): Res
   if (!writePlannerRecovery(PLANNER_STORAGE_KEY, currentRaw, 'conflict')) return 'not-secured';
 
   const migrated = migratePlannerPersisted(parsed.state, Number(parsed.version ?? 0));
-  usePlannerStore.setState(migrated);
+  usePlannerStore.setState((state) => ({
+    ...migrated,
+    electricalRevision: state.electricalRevision + 1,
+  }));
   removePlannerRecoverySnapshot(entry);
   return 'restored';
 }

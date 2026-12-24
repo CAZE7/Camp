@@ -65,6 +65,38 @@ async function clickVisibleNode(
   return null;
 }
 
+/**
+ * Wartet, bis der Plan entschieden ist UND die Fläche stillsteht.
+ *
+ * `data-plan-settled` fällt, sobald Vorlage und Anordnung feststehen; danach
+ * schiebt das animierte Einpassen die Bauteile noch rund 450 ms über den
+ * Schirm. Ein Klick auf eine vorher gemessene Position traf in dieser Zeit die
+ * leere Fläche. Geprüft wird der Zustand (Lage der Fläche über 20 Bilder
+ * unverändert), nicht die Uhr.
+ */
+async function planStehtStill(page: import('@playwright/test').Page): Promise<void> {
+  await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+    timeout: 30_000,
+  });
+  await page.waitForFunction(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const lage = () => document.querySelector<HTMLElement>('.react-flow__viewport')?.style.transform;
+        const start = lage();
+        let bilder = 0;
+        const pruefe = () => {
+          if (lage() !== start) return resolve(false);
+          bilder += 1;
+          if (bilder >= 20) return resolve(true);
+          requestAnimationFrame(pruefe);
+        };
+        requestAnimationFrame(pruefe);
+      }),
+    undefined,
+    { timeout: 15_000 }
+  );
+}
+
 async function zeigeLegende(page: import('@playwright/test').Page): Promise<boolean> {
   const legende = page.locator('.cad-routing-legend').first();
   if (await legende.isVisible().catch(() => false)) return true;
@@ -304,6 +336,7 @@ test.describe('Kontrast gemalter Elemente', () => {
           )
           .toBe(true);
       }
+      await planStehtStill(page);
       const viewport = page.viewportSize()!;
       const auswahl = await clickVisibleNode(page, knoten, viewport);
       expect(auswahl, 'kein Bauteil im Bild anklickbar').not.toBeNull();
@@ -354,16 +387,27 @@ test.describe('Kontrast gemalter Elemente', () => {
       });
 
       // Die Zeichenfläche malt die Rollen-Farbe, nicht die Seitenfarbe: der
-      // Inline-Hintergrund von FlowCanvas (--canvas-bg) liegt über .de-canvas.
+      // Inline-Hintergrund von FlowCanvas (--canvas-bg) liegt über .de-canvas
+      // (--surface-drawing). Beide müssen übereinstimmen, sonst liegt ein
+      // 1-px-Rand der falschen Farbe um das Blatt.
       expect(flaechen.zeichnen).toBe(flaechen.zeichnenContainer);
 
+      // Drei Stufen, seit Designkonzept 2026-12: Seite/Panels (`--surface-canvas`)
+      // und Zeichenblatt (`--surface-sheet`) sind getrennte Rollen — das Blatt
+      // ist die hellste Fläche der Anwendung, in dunkel die tiefste. Geprüft
+      // wird die GEMALTE Farbe gegen die Tokens aus `globals.css`; die alten
+      // Werte (#eceef0/#131518) standen hier, solange beide Rollen denselben
+      // Wert hatten.
       if (schema === 'dunkel') {
-        expect(flaechen.zeichnen).toBe('#0e1114');
-        expect(flaechen.seite).toBe('#131518');
+        expect(flaechen.zeichnen).toBe('#0e1114'); // --surface-sheet = --de-surface-0
+        expect(flaechen.seite).toBe('#131518'); // --surface-canvas
       } else {
-        expect(flaechen.zeichnen).toBe('#eceef0');
-        expect(flaechen.seite).toBe('#eceef0');
+        expect(flaechen.zeichnen).toBe('#f8fafb'); // --surface-sheet
+        expect(flaechen.seite).toBe('#e4e8ea'); // --surface-canvas
       }
+      // Die Trennung ist die Aussage: In beiden Schemata dürfen Blatt und Seite
+      // NICHT dieselbe Farbe tragen.
+      expect(flaechen.zeichnen).not.toBe(flaechen.seite);
     });
   }
 });
@@ -542,6 +586,173 @@ test.describe('§10 B6 — der Löschknopf malt keine Fehlerfläche', () => {
         verhaeltnis,
         `${schema}: ${gemessen.schrift} auf ${gemessen.flaeche} = ${verhaeltnis.toFixed(2)}:1`
       ).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});
+
+const FORM_CONTRAST_ROUTES = [
+  '/tools/dach/',
+  '/tools/heizung/',
+  '/rechner/batteriekapazitaet/',
+  '/rechner/spannungsabfall-12v/',
+  '/rechner/solaranlage/',
+  '/camper-elektrik/ladebooster/',
+] as const;
+
+test.describe('WCAG 1.4.11 & G195 — Formularfeld-Kontrast und Fokusring', () => {
+  for (const schema of ['hell', 'dunkel'] as const) {
+    test(`sichtbare Formularfelder halten ≥ 3:1 Randkontrast und zeigen sichtbaren Fokusring (${schema})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: schema === 'dunkel' ? 'dark' : 'light' });
+
+      const borderViolations: string[] = [];
+      const focusViolations: string[] = [];
+
+      for (const route of FORM_CONTRAST_ROUTES) {
+        await page.goto(route);
+
+        const controls = page.locator(
+          'input:not([type="hidden"]):not([type="range"]):not([aria-hidden="true"]), select:not([aria-hidden="true"]), [data-slot="select-trigger"]'
+        );
+        await expect(controls.first(), `${route} zeigt kein sichtbares Formularfeld`).toBeVisible({
+          timeout: 15_000,
+        });
+        const count = await controls.count();
+        let checkedOnRoute = 0;
+
+        for (let i = 0; i < count; i += 1) {
+          const control = controls.nth(i);
+          if (!(await control.isVisible().catch(() => false))) continue;
+
+          const borderInfo = await control.evaluate((el) => {
+            const toHex = (value: string): string | null => {
+              const m = value.match(/rgba?\(([^)]+)\)/);
+              if (!m) return null;
+              const parts = (m[1] ?? '')
+                .split(/[,\s/]+/)
+                .filter(Boolean)
+                .map(Number);
+              if ((parts[3] ?? 1) < 0.02) return null;
+              const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+              return `#${two(parts[0] ?? 0)}${two(parts[1] ?? 0)}${two(parts[2] ?? 0)}`;
+            };
+            const effectiveBg = (node: Element | null): string => {
+              for (let cur = node; cur; cur = cur.parentElement) {
+                const c = toHex(getComputedStyle(cur).backgroundColor);
+                if (c) return c;
+              }
+              return '#ffffff';
+            };
+            const style = getComputedStyle(el);
+            const id = el.id || el.getAttribute('name') || el.getAttribute('aria-label') || el.tagName;
+            const isNativeCheckbox =
+              el.tagName.toLowerCase() === 'input' &&
+              (el as HTMLInputElement).type === 'checkbox' &&
+              style.appearance === 'auto';
+            return {
+              id,
+              tag: el.tagName.toLowerCase(),
+              isNativeCheckbox,
+              borderWidth: parseFloat(style.borderTopWidth) || 0,
+              borderColor: toHex(style.borderTopColor),
+              bg: effectiveBg(el),
+              parentBg: effectiveBg(el.parentElement),
+            };
+          });
+
+          checkedOnRoute += 1;
+
+          if ((!borderInfo.isNativeCheckbox && borderInfo.borderWidth <= 0) || !borderInfo.borderColor) {
+            borderViolations.push(`${route} [${borderInfo.id}]: kein sichtbarer Rahmen`);
+          } else {
+            const ratioOnSelf = kontrast(borderInfo.borderColor, borderInfo.bg);
+            const ratioOnParent = kontrast(borderInfo.borderColor, borderInfo.parentBg);
+            const bestRatio = Math.max(ratioOnSelf, ratioOnParent);
+            if (bestRatio < 3) {
+              borderViolations.push(
+                `${route} [${borderInfo.id}]: Rand ${borderInfo.borderColor} auf ${borderInfo.bg}/${borderInfo.parentBg} = ${bestRatio.toFixed(2)}:1 (< 3:1)`
+              );
+            }
+          }
+
+          await control.scrollIntoViewIfNeeded();
+          // Tastaturmodalität aktivieren, damit :focus-visible auf Buttons/Checkboxen greift (G195).
+          await page.keyboard.press('Shift');
+          await control.focus();
+
+          const focusInfo = await control.evaluate((el) => {
+            const toHex = (value: string): string | null => {
+              const m = value.match(/rgba?\(([^)]+)\)/);
+              if (!m) return null;
+              const parts = (m[1] ?? '')
+                .split(/[,\s/]+/)
+                .filter(Boolean)
+                .map(Number);
+              if ((parts[3] ?? 1) < 0.02) return null;
+              const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+              return `#${two(parts[0] ?? 0)}${two(parts[1] ?? 0)}${two(parts[2] ?? 0)}`;
+            };
+            const effectiveBg = (node: Element | null): string => {
+              for (let cur = node; cur; cur = cur.parentElement) {
+                const c = toHex(getComputedStyle(cur).backgroundColor);
+                if (c) return c;
+              }
+              return '#ffffff';
+            };
+            const firstOpaqueColor = (value: string): string | null => {
+              const matches = value.matchAll(/rgba?\(([^)]+)\)/g);
+              for (const m of matches) {
+                const candidate = toHex(`rgba(${m[1] ?? ''})`);
+                if (candidate) return candidate;
+              }
+              return null;
+            };
+            const style = getComputedStyle(el);
+            const outlineWidth = style.outlineStyle !== 'none' ? parseFloat(style.outlineWidth) || 0 : 0;
+            const outlineColor = outlineWidth > 0 ? toHex(style.outlineColor) : null;
+            const shadowColor = style.boxShadow !== 'none' ? firstOpaqueColor(style.boxShadow) : null;
+            return {
+              id: el.id || el.getAttribute('name') || el.getAttribute('aria-label') || el.tagName,
+              outlineWidth,
+              outlineColor,
+              shadowColor,
+              bg: effectiveBg(el),
+              parentBg: effectiveBg(el.parentElement),
+            };
+          });
+
+          const outlineRatio = focusInfo.outlineColor
+            ? Math.max(
+                kontrast(focusInfo.outlineColor, focusInfo.bg),
+                kontrast(focusInfo.outlineColor, focusInfo.parentBg)
+              )
+            : 0;
+          const shadowRatio = focusInfo.shadowColor
+            ? Math.max(
+                kontrast(focusInfo.shadowColor, focusInfo.bg),
+                kontrast(focusInfo.shadowColor, focusInfo.parentBg)
+              )
+            : 0;
+
+          if (outlineRatio < 3 && shadowRatio < 3) {
+            focusViolations.push(
+              `${route} [${focusInfo.id}]: kein Fokusring ≥ 3:1 (outline=${focusInfo.outlineWidth}px ${focusInfo.outlineColor ?? 'none'}, shadow=${focusInfo.shadowColor ?? 'none'})`
+            );
+          }
+        }
+
+        expect(checkedOnRoute, `${route} hat keine sichtbaren Formularfelder`).toBeGreaterThan(0);
+      }
+
+      expect(
+        borderViolations,
+        `Formularfeld-Ränder unter 3:1 (${schema}):\n${borderViolations.join('\n')}`
+      ).toEqual([]);
+      expect(
+        focusViolations,
+        `Fehlende oder kontrastarme Fokusrings (${schema}):\n${focusViolations.join('\n')}`
+      ).toEqual([]);
     });
   }
 });

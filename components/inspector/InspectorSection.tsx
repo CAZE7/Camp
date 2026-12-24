@@ -1,17 +1,20 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import type React from 'react';
+import { useId, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export interface InspectorSectionProps {
-  /** Technische Gruppenüberschrift (Allgemein, Elektrisch, Anschluss, Berechnung). */
+  /** Technische Gruppenüberschrift (Basisdaten, Elektrisch, Anschluss, Berechnung). */
   title: string;
   /**
    * Schlüssel-Eigenschaften stehen offen, erweiterte Werte eingeklappt
    * (schrittweise Offenlegung statt Wertewand).
    */
   defaultOpen?: boolean;
+  /** Kurzer Hinweistext rechts neben dem Titel, wenn die Sektion eingeklappt ist. */
+  summary?: string;
   children: React.ReactNode;
 }
 
@@ -21,7 +24,7 @@ export interface InspectorSectionProps {
  * Spezialwerte erst auf Klick erscheinen. Reine Ordnung — keine Karten, keine
  * Farbflächen.
  */
-export function InspectorSection({ title, defaultOpen = false, children }: InspectorSectionProps) {
+export function InspectorSection({ title, defaultOpen = false, summary, children }: InspectorSectionProps) {
   const [open, setOpen] = useState(defaultOpen);
   const bodyId = useId();
 
@@ -43,7 +46,12 @@ export function InspectorSection({ title, defaultOpen = false, children }: Inspe
             className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open ? '' : '-rotate-90')}
             aria-hidden="true"
           />
-          <span className="flex-1 truncate text-left">{title}</span>
+          <span className="min-w-0 flex-1 truncate text-left">{title}</span>
+          {!open && summary && (
+            <span className="max-w-[45%] shrink-0 truncate text-right text-xs font-normal tracking-normal text-muted-foreground normal-case">
+              {summary}
+            </span>
+          )}
         </button>
       </h3>
       <div id={bodyId} hidden={!open} className="de-inspector__group-body flex flex-col gap-3">

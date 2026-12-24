@@ -344,8 +344,8 @@ describe('ShorePowerInspector — Netzform der Einspeisung', () => {
   });
 });
 
-describe('Consumer230VInspector — NET-003 (Modellgrenzen im Bauteil-Inspektor)', () => {
-  it('nennt die nicht modellierten Gegenstände und die Pflicht zur Fachprüfung', () => {
+describe('Consumer230VInspector — Modellgrenzen im Bauteil-Inspektor', () => {
+  it('nennt die nicht modellierten Gegenstände und die Pflicht zur Fachprüfung im Klartext', () => {
     render(
       <Consumer230VInspector
         node={{
@@ -357,7 +357,8 @@ describe('Consumer230VInspector — NET-003 (Modellgrenzen im Bauteil-Inspektor)
       />
     );
     const note = screen.getByTestId('inspector-230v-scope-note');
-    expect(note).toHaveTextContent('NET-003');
+    expect(note).toHaveTextContent('230-V-Modellgrenzen');
+    expect(note).not.toHaveTextContent('NET-003');
     expect(note).toHaveTextContent('L/N/PE');
     expect(note).toHaveTextContent('Umschaltung');
     expect(note).toHaveTextContent('Rückspeiseschutz');

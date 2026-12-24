@@ -1,6 +1,6 @@
-import React from 'react';
+import type React from 'react';
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { NodeProps } from '@xyflow/react';
 import { NodeDragHandle, withNodeDragHandle, withNodeDragHandles } from './NodeDragHandle';
 
@@ -42,5 +42,21 @@ describe('withNodeDragHandle', () => {
   it('keeps a readable displayName for React DevTools', () => {
     const Wrapped = withNodeDragHandle(dummyAsNode);
     expect((Wrapped as { displayName?: string }).displayName).toContain('DummyNode');
+  });
+
+  it('memoizes the wrapped component so unchanged props do not re-render', () => {
+    const renderSpy = vi.fn();
+    const TrackedNode = ({ id }: { id: string }) => {
+      renderSpy();
+      return <div data-testid="tracked">{id}</div>;
+    };
+    const Wrapped = withNodeDragHandle(TrackedNode as unknown as React.ComponentType<NodeProps>);
+    const sharedProps = { id: 'battery-1', data: {} } as NodeProps;
+
+    const { rerender } = render(<Wrapped {...sharedProps} />);
+    expect(renderSpy).toHaveBeenCalledTimes(1);
+
+    rerender(<Wrapped {...sharedProps} />);
+    expect(renderSpy).toHaveBeenCalledTimes(1);
   });
 });

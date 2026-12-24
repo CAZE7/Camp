@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call --
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment --
  * Altbestand der Vorgängerversion (übernommen 2026-09): nutzt noch `any` für AI-SDK-
  * Mocks/Datenstrukturen. FOLLOW-UP: typisieren, dann Disable entfernen.
  *
@@ -18,7 +18,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { POST, pickForwardedIp, parseTrustedProxyHops } from './route';
-import pool from '../../../lib/db';
 import { streamText, embed, convertToModelMessages } from 'ai';
 
 vi.mock('ai', () => ({
@@ -38,18 +37,22 @@ vi.mock('@ai-sdk/openai', () => {
   };
 });
 
+const { mockPoolQuery, mockPoolConnect } = vi.hoisted(() => ({
+  mockPoolQuery: vi.fn().mockResolvedValue({ rows: [] }),
+  mockPoolConnect: vi.fn(),
+}));
+
 vi.mock('../../../lib/db', () => ({
   default: {
-    connect: vi.fn().mockResolvedValue({
-      query: vi.fn().mockResolvedValue({ rows: [] }),
-      release: vi.fn(),
-    }),
+    query: mockPoolQuery,
+    connect: mockPoolConnect,
   },
 }));
 
 describe('POST /api/chat', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPoolQuery.mockResolvedValue({ rows: [] });
     delete process.env.CHAT_SHARED_SECRET; // S1: pro Test neu entscheiden
     delete process.env.CHAT_PROXY_IP_SECRET;
     process.env.OPENAI_API_KEY = 'test_key';
@@ -60,13 +63,8 @@ describe('POST /api/chat', () => {
 
   it('performs a successful RAG query and calls streamText', async () => {
     // Mock the database query specifically for this test
-    const mockQuery = vi.fn().mockResolvedValue({
+    mockPoolQuery.mockResolvedValueOnce({
       rows: [{ content: 'Context chunk 1' }, { content: 'Context chunk 2' }],
-    });
-
-    (pool.connect as any).mockResolvedValueOnce({
-      query: mockQuery,
-      release: vi.fn(),
     });
 
     const req = new Request('http://localhost/api/chat', {
@@ -94,8 +92,9 @@ describe('POST /api/chat', () => {
       })
     );
 
-    // Verify the DB was queried for vector similarity
-    expect(mockQuery).toHaveBeenCalledWith(
+    // Verify the DB was queried via pool.query for vector similarity without pool.connect
+    expect(mockPoolConnect).not.toHaveBeenCalled();
+    expect(mockPoolQuery).toHaveBeenCalledWith(
       expect.stringContaining('SELECT content, metadata'),
       expect.any(Array)
     );
@@ -113,8 +112,8 @@ describe('POST /api/chat', () => {
   it('handles database connection errors gracefully without crashing', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    // Force pool.connect to throw an error
-    (pool.connect as any).mockRejectedValueOnce(new Error('Database Connection Failed'));
+    // Force pool.query to throw a connection error
+    mockPoolQuery.mockRejectedValueOnce(new Error('Database Connection Failed'));
 
     const req = new Request('http://localhost/api/chat', {
       method: 'POST',
@@ -239,10 +238,7 @@ describe('POST /api/chat', () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     // Force the DB query to throw an error
-    (pool.connect as any).mockResolvedValueOnce({
-      query: vi.fn().mockRejectedValue(new Error('DB Connection Failed')),
-      release: vi.fn(),
-    });
+    mockPoolQuery.mockRejectedValueOnce(new Error('DB Connection Failed'));
 
     const req = new Request('http://localhost/api/chat', {
       method: 'POST',
@@ -274,21 +270,17 @@ describe('POST /api/chat', () => {
   });
 
   it('parses valid BOM JSON with cables and provides product recommendations', async () => {
-    // Mock the DB query to return components for the BOM
-    const mockQuery = vi
-      .fn()
-      .mockResolvedValueOnce({ rows: [] }) // 1st query: Knowledge RAG (mock empty)
-      .mockResolvedValueOnce({
-        // 2nd query: Products for the cables
-        rows: [
-          { name: 'Cable A', brand: 'BrandX', price: 10.5, cross_section: 4 },
-          { name: 'Cable B', brand: 'BrandY', price: 12.0, cross_section: 4 },
-        ],
-      });
-
-    (pool.connect as any).mockResolvedValueOnce({
-      query: mockQuery,
-      release: vi.fn(),
+    // Mock pool.query by SQL statement so assertions are independent of concurrent resolution order
+    mockPoolQuery.mockImplementation((sql: string) => {
+      if (sql.includes('FROM Components')) {
+        return Promise.resolve({
+          rows: [
+            { name: 'Cable A', brand: 'BrandX', price: 10.5, cross_section: 4 },
+            { name: 'Cable B', brand: 'BrandY', price: 12.0, cross_section: 4 },
+          ],
+        });
+      }
+      return Promise.resolve({ rows: [] });
     });
 
     const bomJson = JSON.stringify({
@@ -316,10 +308,10 @@ describe('POST /api/chat', () => {
 
     expect(response).toBeInstanceOf(Response);
 
-    // Verify DB was queried for the products using the unique cross section (4)
-    expect(mockQuery).toHaveBeenCalledTimes(2);
-    expect(mockQuery).toHaveBeenNthCalledWith(
-      2,
+    // Verify DB was queried via pool.query without pool.connect
+    expect(mockPoolConnect).not.toHaveBeenCalled();
+    expect(mockPoolQuery).toHaveBeenCalledTimes(2);
+    expect(mockPoolQuery).toHaveBeenCalledWith(
       expect.stringContaining('SELECT name, brand, price, cross_section'),
       [[4]]
     );
@@ -333,6 +325,171 @@ describe('POST /api/chat', () => {
     expect((systemMessage as any)?.content).toContain('DER NUTZER HAT EINE STÜCKLISTE (BOM) GESENDET.');
     expect(systemMessage?.content).toContain('Cable A');
     expect(systemMessage?.content).toContain('BrandX');
+  });
+
+  it('runs pool.query only after embed() resolves and never calls pool.connect', async () => {
+    let resolveEmbed!: (value: Awaited<ReturnType<typeof embed>>) => void;
+    vi.mocked(embed).mockImplementationOnce(
+      () =>
+        new Promise<Awaited<ReturnType<typeof embed>>>((resolve) => {
+          resolveEmbed = resolve;
+        })
+    );
+
+    const req = new Request('http://localhost/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: [
+          {
+            id: 'embed-before-query',
+            role: 'user',
+            content: 'Explain LiFePO4 charging',
+          },
+        ],
+      }),
+    });
+
+    const responsePromise = POST(req);
+
+    // Flush microtasks so handleChatRequest reaches await embed()
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(embed).toHaveBeenCalledTimes(1);
+    expect(mockPoolConnect).not.toHaveBeenCalled();
+    expect(mockPoolQuery).not.toHaveBeenCalled();
+
+    resolveEmbed({ embedding: [0.3, 0.4] } as Awaited<ReturnType<typeof embed>>);
+    const response = await responsePromise;
+
+    expect(response.status).toBe(200);
+    expect(mockPoolConnect).not.toHaveBeenCalled();
+    expect(mockPoolQuery).toHaveBeenCalledTimes(1);
+    expect(mockPoolQuery).toHaveBeenCalledWith(expect.stringContaining('FROM Knowledge_Chunks'), [
+      JSON.stringify([0.3, 0.4]),
+    ]);
+  });
+
+  it('executes BOM and RAG queries concurrently without pool.connect', async () => {
+    let resolveEmbed!: (value: Awaited<ReturnType<typeof embed>>) => void;
+    vi.mocked(embed).mockImplementationOnce(
+      () =>
+        new Promise<Awaited<ReturnType<typeof embed>>>((resolve) => {
+          resolveEmbed = resolve;
+        })
+    );
+
+    mockPoolQuery.mockImplementation((sql: string) => {
+      if (sql.includes('FROM Components')) {
+        return Promise.resolve({
+          rows: [{ name: 'FLYY 6mm²', brand: 'Standard', price: 19.99, cross_section: 6 }],
+        });
+      }
+      return Promise.resolve({
+        rows: [{ content: 'VDE 0100-721 knowledge chunk' }],
+      });
+    });
+
+    const bomJson = JSON.stringify({ cables: [{ crossSection: 6, length: 3 }] });
+    const req = new Request('http://localhost/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: [
+          {
+            id: 'parallel-bom-rag',
+            role: 'user',
+            content: `Check BOM\n\`\`\`json\n${bomJson}\n\`\`\``,
+          },
+        ],
+      }),
+    });
+
+    const responsePromise = POST(req);
+
+    // While embed() is still pending, BOM lookup must already have queried Components
+    await new Promise((r) => setTimeout(r, 10));
+    expect(mockPoolConnect).not.toHaveBeenCalled();
+    expect(mockPoolQuery).toHaveBeenCalledTimes(1);
+    expect(mockPoolQuery).toHaveBeenCalledWith(expect.stringContaining('FROM Components'), [[6]]);
+
+    // Resolve embed() so RAG query completes
+    resolveEmbed({ embedding: [0.5, 0.6] } as Awaited<ReturnType<typeof embed>>);
+    const response = await responsePromise;
+
+    expect(response.status).toBe(200);
+    expect(mockPoolConnect).not.toHaveBeenCalled();
+    expect(mockPoolQuery).toHaveBeenCalledTimes(2);
+    expect(mockPoolQuery).toHaveBeenCalledWith(expect.stringContaining('FROM Knowledge_Chunks'), [
+      JSON.stringify([0.5, 0.6]),
+    ]);
+
+    const streamTextArgs = vi.mocked(streamText).mock.calls[0]![0];
+    const systemMessage = streamTextArgs.messages?.find((m: any) => m.role === 'system');
+    expect((systemMessage as any)?.content).toContain('VDE 0100-721 knowledge chunk');
+    expect((systemMessage as any)?.content).toContain('FLYY 6mm²');
+  });
+
+  it('skips BOM pool.query when BOM has zero valid cables', async () => {
+    const bomJson = JSON.stringify({
+      cables: [{ crossSection: -1, length: 2 }, { crossSection: 'invalid' }],
+    });
+
+    const req = new Request('http://localhost/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: [
+          {
+            id: 'zero-valid-cables',
+            role: 'user',
+            content: `Check BOM\n\`\`\`json\n${bomJson}\n\`\`\``,
+          },
+        ],
+      }),
+    });
+
+    const response = await POST(req);
+
+    expect(response.status).toBe(200);
+    expect(mockPoolConnect).not.toHaveBeenCalled();
+    expect(mockPoolQuery).toHaveBeenCalledTimes(1);
+    expect(mockPoolQuery).toHaveBeenCalledWith(
+      expect.stringContaining('FROM Knowledge_Chunks'),
+      expect.any(Array)
+    );
+  });
+
+  it('degrades gracefully to streamText when pool.query rejects with a timeout error', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockPoolQuery.mockRejectedValueOnce(new Error('Query read timeout'));
+
+    const req = new Request('http://localhost/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: [
+          {
+            id: 'query-timeout',
+            role: 'user',
+            content: 'What fuse for 10mm2?',
+          },
+        ],
+      }),
+    });
+
+    const response = await POST(req);
+
+    expect(response).toBeInstanceOf(Response);
+    expect(response.status).toBe(200);
+    expect(consoleSpy).toHaveBeenCalledWith('Error during RAG pipeline:', expect.any(Error));
+    expect(streamText).toHaveBeenCalled();
+
+    const streamTextArgs = vi.mocked(streamText).mock.calls[0]![0];
+    const systemMessage = streamTextArgs.messages?.find((m: any) => m.role === 'system');
+    expect((systemMessage as any)?.content).toContain('Kein spezifischer Kontext gefunden.');
+
+    consoleSpy.mockRestore();
   });
 
   it('returns 400 Bad Request if the JSON body is invalid', async () => {
@@ -1287,6 +1444,7 @@ describe('S4 — unvollständige Tool-/Data-Parts enden bei der Eingabeprüfung 
     ['data-Part ohne Payload', { type: 'data-plan' }],
     ['data-Part mit undefined-Payload', { type: 'data-plan', data: undefined }],
     ['file-Part ohne url', { type: 'file', mediaType: 'image/png' }],
+    ['file-Part mit relativer url', { type: 'file', mediaType: 'image/png', url: 'bilder/plan.png' }],
     ['file-Part ohne mediaType', { type: 'file', url: 'https://example.test/a.png' }],
     ['source-url ohne sourceId', { type: 'source-url', url: 'https://example.test' }],
     ['source-document ohne title', { type: 'source-document', sourceId: 's1', mediaType: 'text/markdown' }],
@@ -1393,7 +1551,7 @@ describe('S4 — unvollständige Tool-/Data-Parts enden bei der Eingabeprüfung 
   });
 
   it('übersetzt das Legacy-Format content → parts, bevor das SDK liest', async () => {
-    // Gemessen am installierten `ai@6`: eine Nutzer-Nachricht ohne `parts` wirft
+    // Gemessen am installierten `ai@7`: eine Nutzer-Nachricht ohne `parts` wirft
     // dort `TypeError: Cannot read properties of undefined (reading 'map')`.
     // Die Route akzeptiert die Form weiter, stellt sie aber vorher um.
     const response = await POST(

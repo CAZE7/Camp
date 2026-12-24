@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import type React from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -12,7 +12,7 @@ interface StepperSliderProps {
   onChange: (value: number) => void;
   className?: string;
   unit?: string;
-  ariaLabel?: string;
+  ariaLabel: string;
 }
 
 export function StepperSlider({
@@ -23,8 +23,13 @@ export function StepperSlider({
   onChange,
   className,
   unit = '',
-  ariaLabel = 'Wert anpassen',
+  ariaLabel,
 }: StepperSliderProps) {
+  const normalizedLabel = ariaLabel.trim();
+  const sliderAriaLabel = normalizedLabel || 'Wert anpassen';
+  const decrementAriaLabel = normalizedLabel ? `${normalizedLabel} verringern` : 'Wert verringern';
+  const incrementAriaLabel = normalizedLabel ? `${normalizedLabel} erhöhen` : 'Wert erhöhen';
+
   const handleDecrement = () => {
     const newValue = Math.max(min, value - step);
     onChange(newValue);
@@ -55,7 +60,7 @@ export function StepperSlider({
         onClick={handleDecrement}
         disabled={value <= min}
         className="flex h-11 min-h-11 w-11 min-w-11 touch-manipulation items-center justify-center rounded border border-control-border bg-surface-raised text-ink-soft transition-colors hover:bg-oxide/10 hover:text-oxide active:scale-95 disabled:opacity-40 disabled:hover:bg-surface-raised disabled:hover:text-ink-soft"
-        aria-label="Wert verringern"
+        aria-label={decrementAriaLabel}
       >
         <Minus size={18} />
       </button>
@@ -68,7 +73,7 @@ export function StepperSlider({
           step={step}
           value={value}
           onChange={handleSliderChange}
-          aria-label={ariaLabel}
+          aria-label={sliderAriaLabel}
           className="range-slider w-full"
         />
         <span className="mt-1 rounded border border-control-border bg-surface-raised px-2.5 py-0.5 text-xs font-semibold text-ink tabular-nums select-none">
@@ -82,7 +87,7 @@ export function StepperSlider({
         onClick={handleIncrement}
         disabled={value >= max}
         className="flex h-11 min-h-11 w-11 min-w-11 touch-manipulation items-center justify-center rounded border border-control-border bg-surface-raised text-ink-soft transition-colors hover:bg-oxide/10 hover:text-oxide active:scale-95 disabled:opacity-40 disabled:hover:bg-surface-raised disabled:hover:text-ink-soft"
-        aria-label="Wert erhöhen"
+        aria-label={incrementAriaLabel}
       >
         <Plus size={18} />
       </button>

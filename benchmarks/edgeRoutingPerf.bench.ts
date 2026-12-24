@@ -18,7 +18,7 @@
  *
  * Läuft mit: `npm run perf:edge-routing`
  */
-import { Node, Position } from '@xyflow/react';
+import { type Node, Position } from '@xyflow/react';
 import {
   nodesToObstacles,
   edgesToCrossingSegments,
@@ -28,6 +28,20 @@ import { obstaclesExcluding, crossingSegmentsExcluding } from '../components/edg
 import { polarityPathOffset } from '../components/edges/utils/pathUtils';
 import { routeAllCables, type RouteEdgeRef } from '../components/edges/utils/routeAll';
 import type { RoutableNode } from '../components/edges/utils/nodeGeometry';
+
+interface BenchEdge {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle: string;
+  targetHandle: string;
+}
+
+interface BenchEdgeRef {
+  id: string;
+  source: string;
+  target: string;
+}
 
 function buildPlan(nodeCount: number, edgesPerNode: number) {
   const nodes: Node[] = [];
@@ -41,7 +55,7 @@ function buildPlan(nodeCount: number, edgesPerNode: number) {
       data: { label: `Node ${i}` },
     } as Node);
   }
-  const edges: any[] = [];
+  const edges: BenchEdge[] = [];
   for (let i = 1; i < nodeCount; i++) {
     for (let j = 0; j < edgesPerNode; j++) {
       const target = i - 1 - j;
@@ -59,11 +73,11 @@ function buildPlan(nodeCount: number, edgesPerNode: number) {
 }
 
 /** `refs` wird pro Frame EINMAL gebaut (die Kantenliste bleibt in React Flow stabil). */
-function buildRefs(edges: any[]) {
+function buildRefs(edges: BenchEdge[]): BenchEdgeRef[] {
   return edges.map((e) => ({ id: e.id, source: e.source, target: e.target }));
 }
 
-function renderEdges(nodes: Node[], edges: any[], refs: any[], cached: boolean) {
+function renderEdges(nodes: Node[], edges: BenchEdge[], refs: BenchEdgeRef[], cached: boolean) {
   const centers = new Map<string, { x: number; y: number }>();
   for (const node of nodes) centers.set(node.id, { x: node.position.x + 96, y: node.position.y + 60 });
 

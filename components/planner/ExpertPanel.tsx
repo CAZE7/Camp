@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   AlertTriangle,
   Battery,
@@ -318,7 +318,7 @@ const DEFAULT_TIP: ExpertTip = {
       // AUDIT DOM-001/002: Ehrliche Abgrenzung statt impliziter
       // Vollständigkeits-Anspruch — der Planer dimensioniert, er prüft nicht.
       heading: 'Was der Planer NICHT leistet (Modellgrenzen)',
-      body: 'Der Planer ist ein Dimensionierungs-Hilfsmittel und ersetzt keine Elektrofachkraft. 230-V-Mehrleiter: Kanten bleiben Single-Line-Schemata, aber die Aderung ist seit DOM-001 modelliert — PE-Mindestquerschnitt nach IEC 60364-5-54 Tabelle 54.2, LS-Daten (Bauform/Charakteristik/Icn) im Leitungs-Inspektor und eine geschätzte Abschaltbedingung (TN, Zs·Ia ≤ U0 nach IEC 60364-4-41 mit 2/3-Regel; vorgelagerte Netzimpedanz ≈ 0,8 Ω als Annahme — Schleifenimpedanz vor Ort messen lassen). Wechselrichter-Ausgänge bleiben Hersteller-Datenblatt (elektronische Strombegrenzung, kein TN-Schleifenmodell). Nicht modelliert bleiben: N-Leiterführung einzeln, Trenn-/Umschalteinrichtungen, Anlassströme, Selektivität/I²t-Koordination sowie die exakte Sicherungsposition (nur Abstand zur Quelle als Feld). Kurzschlussstrom und Abschaltvermögen (kA) sind seit DOM-002 als Schätzung modelliert (Batterie-Innenwiderstand oder Chemie-Faustformel + Bauform-Datenblattanker nach Littelfuse/Blue Sea — das konkrete Produkt kann abweichen; geprüft wird nur: kann die Sicherung den Bank-Kurzschlussstrom trennen?). Peukert-Lastkorrektur der Autarkie ist seit der Nachpflege als Faustformel aktiv (k = 1,05 LiFePO4 / 1,12 AGM / 1,15 Gel oder Datenblatt). Weiterhin nicht modelliert: Temperatur-/Alterseffekte (Kälte erhöht den Innenwiderstand und senkt den Kurzschlussstrom — wirkt hier entlastend, für die Verfügbarkeit aber relevant), Selbstentladung. Für die endgültige Auslegung gelten die einschlägigen Normen durch eine fachkundige Person.',
+      body: 'Der Planer ist ein Dimensionierungs-Hilfsmittel und ersetzt keine Elektrofachkraft. 230-V-Mehrleiter: Kanten bleiben einleiterige Schemata, aber die Aderung ist im Modell berücksichtigt — PE-Mindestquerschnitt nach IEC 60364-5-54 Tabelle 54.2, LS-Daten (Bauform/Charakteristik/Icn) im Leitungs-Inspektor und eine geschätzte Abschaltbedingung (TN, Zs·Ia ≤ U0 nach IEC 60364-4-41 mit 2/3-Regel; vorgelagerte Netzimpedanz ≈ 0,8 Ω als Annahme — Schleifenimpedanz vor Ort messen lassen). Wechselrichter-Ausgänge bleiben Hersteller-Datenblatt (elektronische Strombegrenzung, kein TN-Schleifenmodell). Nicht modelliert bleiben: N-Leiterführung einzeln, Trenn-/Umschalteinrichtungen, Anlassströme, Selektivität/I²t-Koordination sowie die exakte Sicherungsposition (nur Abstand zur Quelle als Feld). Kurzschlussstrom und Abschaltvermögen (kA) sind als Schätzung modelliert (Batterie-Innenwiderstand oder Chemie-Faustformel + Bauform-Datenblattanker nach Littelfuse/Blue Sea — das konkrete Produkt kann abweichen; geprüft wird nur: kann die Sicherung den Bank-Kurzschlussstrom trennen?). Peukert-Lastkorrektur der Autarkie ist als Faustformel aktiv (k = 1,05 LiFePO4 / 1,12 AGM / 1,15 Gel oder Datenblatt). Weiterhin nicht modelliert: Temperatur-/Alterseffekte (Kälte erhöht den Innenwiderstand und senkt den Kurzschlussstrom — wirkt hier entlastend, für die Verfügbarkeit aber relevant), Selbstentladung. Für die endgültige Auslegung gelten die einschlägigen Normen durch eine fachkundige Person.',
     },
   ],
 };
@@ -437,6 +437,7 @@ export function ExpertPanel() {
 
   // Read-only subscription to selection state
   const selectedNodes = usePlannerStore((s) => s.selectedNodes);
+  const fabHint = selectedNodes.length > 0 ? 'Tipps für deine Auswahl' : 'Details und Normen';
   const edges = usePlannerStore((s) => s.edges);
   const nodes = usePlannerStore((s) => s.nodes);
   const routingValidation = useCableRouteFinalValidation();
@@ -770,7 +771,8 @@ export function ExpertPanel() {
             'hover:border-copper hover:bg-surface-raised hover:text-ink',
             'transition-colors duration-200'
           )}
-          aria-label="Hilfe und Fachwissen öffnen"
+          // WCAG 2.5.3: wortgleich mit dem sichtbaren Text („&“ statt „und“).
+          aria-label={`Hilfe & Fachwissen: ${fabHint} – öffnen`}
           title="Hilfe und Fachwissen öffnen"
         >
           {/* Die Auswahl wird über den Text angekündigt – ohne ablenkende Daueranimation. */}
@@ -790,13 +792,11 @@ export function ExpertPanel() {
             </svg>
           </span>
           <span className="expert-fab__copy relative hidden flex-col items-start text-left sm:flex">
-            <span className="text-sm leading-tight font-black">Hilfe &amp; Fachwissen</span>
+            <span className="text-sm leading-tight font-black">Hilfe &amp; Fachwissen</span>{' '}
             {/* Ebenfalls L16: `text-paper/80` ist im Dunkelmodus dunkle
                   Schrift auf dunkler Fläche — `ink-soft` bleibt in beiden
                   Themes die gedämpfte Textfarbe. */}
-            <span className="text-xs leading-tight font-bold text-ink-soft">
-              {selectedNodes.length > 0 ? 'Tipps für deine Auswahl' : 'Details und Normen'}
-            </span>
+            <span className="text-xs leading-tight font-bold text-ink-soft">{fabHint}</span>
           </span>
 
           {/* Notification dot */}

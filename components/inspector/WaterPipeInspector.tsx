@@ -1,4 +1,3 @@
-import React from 'react';
 import { ValidatingInput, COMMON_RULES } from '../ui/ValidatingInput';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { type PlannerWaterEdge } from '../../store/slices/types';
@@ -40,7 +39,7 @@ export function WaterPipeInspector({
               )
             )
           }
-          className="min-h-11 w-full rounded border border-border bg-card px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none"
+          className="insp-field__input"
         >
           <option value="fresh">Frischwasser</option>
           <option value="gray">Abwasser</option>
@@ -58,7 +57,7 @@ export function WaterPipeInspector({
           value={edge.data?.length ?? 2}
           rules={[COMMON_RULES.strictlyPositive]}
           onValidChange={(value) => onChangeLength(edge.id, value)}
-          className="min-h-11 rounded border border-border bg-card px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none"
+          className="insp-field__input"
         />
       </div>
       <p className="rounded-lg bg-accent p-3 text-sm text-foreground">

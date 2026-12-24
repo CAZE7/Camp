@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useId, useState } from 'react';
+import type React from 'react';
+import { useEffect, useId, useState } from 'react';
 import { BadgeCheck, ChevronDown, Info, ShieldAlert, ShieldQuestion, X } from 'lucide-react';
 import type { VerificationSummary } from '../utils/verificationWarnings';
 
@@ -117,7 +118,14 @@ export function VerificationSeal({ summary, nextStep }: VerificationSealProps) {
             vollständig im `aria-label`, im Tooltip und im Bericht. */}
         {tone.icon}
         <span className="cad-tb-explain">{tone.label}:</span>{' '}
-        <span className={`hidden truncate rounded px-1.5 py-0.5 text-xs font-bold xl:inline ${tone.badge}`}>
+        {/* `cad-seal-badge` ist der Haken für die Werkzeugleiste: Die
+            Tönungsklassen des Verdikts sind für helle Flächen gemischt und
+            setzen dunkle Schrift (`text-ink`). Auf Graphit bleibt nur die
+            Farbe des Rahmens stehen, die Schrift kommt aus dem Konzept
+            (Designkonzept 2026-12, Chrome-Token). */}
+        <span
+          className={`cad-seal-badge hidden truncate rounded px-1.5 py-0.5 text-xs font-bold xl:inline ${tone.badge}`}
+        >
           {summary.label}
         </span>{' '}
         {/* „{n} Regeln angewandt · {x} % entschieden“ bleibt im DOM (Teil des

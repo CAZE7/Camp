@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /**
  * Golden Master Comparison Tool
  *
@@ -13,8 +12,7 @@
  *   npm run diagnostic:compare-golden -- --reference=golden/simple.json --current=current.json
  */
 
-import { readFileSync, writeFileSync, existsSync, readdirSync } from 'fs';
-import { resolve, join, basename } from 'path';
+import { readFileSync, writeFileSync, existsSync } from 'fs';
 import type { RoutingDiagnosticExport, RoutingMetrics, DiagnosticStateId } from '@/lib/routing/diagnostic';
 
 interface ComparisonConfig {
@@ -103,7 +101,7 @@ function loadExport(path: string): RoutingDiagnosticExport {
     throw new Error(`File not found: ${path}`);
   }
   const content = readFileSync(path, 'utf-8');
-  return JSON.parse(content);
+  return JSON.parse(content) as RoutingDiagnosticExport;
 }
 
 function compareMetric(

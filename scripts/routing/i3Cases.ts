@@ -16,7 +16,7 @@
  */
 import { performAutoWiring } from '../../lib/autoWire';
 import { routeAllCables, type RouteEdgeRef } from '../../components/edges/utils/routeAll';
-import { nodesToObstacles } from '../../components/edges/utils/pathfinding';
+import type { nodesToObstacles } from '../../components/edges/utils/pathfinding';
 import { ROUTING_TOKENS } from '../../lib/routing/tokens';
 import { classifySegmentAgainstSegment } from '../../lib/routing/rules/collision';
 import {

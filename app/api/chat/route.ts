@@ -16,7 +16,6 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { streamText, embed, convertToModelMessages } from 'ai';
 import type { UIMessage } from 'ai';
 import pool from '../../../lib/db';
-import type { PoolClient } from 'pg';
 
 interface Message {
   id: string;
@@ -525,7 +524,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
 /**
- * Werkzeug-Zustände, die das SDK kennt (`uiMessagesSchema` in `ai@6`).
+ * Werkzeug-Zustände, die das SDK kennt (`uiMessagesSchema` in `ai@7`).
  * Jeder Zustand verlangt einen anderen Payload — und genau daran ist die
  * bisherige Prüfung vorbeigelaufen.
  */
@@ -576,10 +575,14 @@ function validateMessagePart(part: Record<string, unknown>): string | null {
     if (typeof part.mediaType !== 'string' || part.mediaType.length === 0) {
       return 'File message part requires a mediaType';
     }
-    // `convertToModelMessages` liest `url` (Data-URL oder https); ohne ihn entsteht
-    // ein Modell-Part ohne Inhalt.
+    // `convertToModelMessages` liest `url` (Data-URL oder https) und parst ihn
+    // seit ai 7 mit `new URL()`: Ein fehlender oder nicht absoluter Wert wirft
+    // dort `TypeError: Invalid URL` — aus der Nutzereingabe würde ein 500.
     if (typeof part.url !== 'string' || part.url.length === 0) {
       return 'File message part requires a url';
+    }
+    if (!URL.canParse(part.url)) {
+      return 'File message part requires an absolute url';
     }
     if (part.filename !== undefined && typeof part.filename !== 'string') {
       return 'File message part filename must be a string';
@@ -788,7 +791,7 @@ function validateMessages(messages: unknown[]): Response | null {
   return null;
 }
 
-async function performKnowledgeRAG(client: PoolClient, userQuery: string): Promise<string> {
+async function performKnowledgeRAG(userQuery: string): Promise<string> {
   const { embedding } = await embed({
     model: openai.embedding('text-embedding-3-small'),
     value: userQuery,
@@ -800,7 +803,7 @@ async function performKnowledgeRAG(client: PoolClient, userQuery: string): Promi
     ORDER BY embedding <-> $1::vector
     LIMIT 3
   `;
-  const knowledgeRes = await client.query(knowledgeQuery, [JSON.stringify(embedding)]);
+  const knowledgeRes = await pool.query(knowledgeQuery, [JSON.stringify(embedding)]);
   const rows = knowledgeRes.rows as KnowledgeRow[];
   return rows.map((row) => String(row.content)).join('\n\n');
 }
@@ -831,7 +834,7 @@ function isBomCable(value: unknown): value is BomCable {
   return isRecord(value) && isValidCrossSection(value.crossSection) && isValidLength(value.length);
 }
 
-async function extractAndProcessBOM(client: PoolClient, userQuery: string): Promise<string> {
+async function extractAndProcessBOM(userQuery: string): Promise<string> {
   const bomContent = extractBomJson(userQuery);
   if (!bomContent) {
     return '';
@@ -875,7 +878,7 @@ async function extractAndProcessBOM(client: PoolClient, userQuery: string): Prom
       WHERE rank <= 2
       ORDER BY cross_section, price ASC
     `;
-    const productRes = await client.query(productQuery, [uniqueCrossSections]);
+    const productRes = await pool.query(productQuery, [uniqueCrossSections]);
     const productRows = productRes.rows as ProductRow[];
 
     // Group the database results by cross_section for efficient lookup
@@ -979,17 +982,13 @@ async function handleChatRequest(req: Request): Promise<Response> {
   // Static-Export ohne Backend schlägt die RAG-Pipeline sonst stillschweigend
   // pro Request fehl.
   if (process.env.DATABASE_URL) {
-    let dbClient;
     try {
-      dbClient = await pool.connect();
-      contextText = await performKnowledgeRAG(dbClient, userQuery);
-      productRecommendations = await extractAndProcessBOM(dbClient, userQuery);
+      [contextText, productRecommendations] = await Promise.all([
+        performKnowledgeRAG(userQuery),
+        extractAndProcessBOM(userQuery),
+      ]);
     } catch (error) {
       console.error('Error during RAG pipeline:', error);
-    } finally {
-      if (dbClient) {
-        dbClient.release();
-      }
     }
   }
 

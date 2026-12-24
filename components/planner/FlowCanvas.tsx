@@ -343,6 +343,38 @@ function TouchZoomFix() {
   return null;
 }
 
+const REACT_FLOW_STYLE: React.CSSProperties = {
+  backgroundColor: 'var(--canvas-bg)',
+};
+
+/**
+ * Isoliert die Zoom-Subscription (`state.transform[2]`) als Kind von
+ * `<ReactFlow>`, damit Zoom-Frames nicht die gesamte `FlowCanvas`-Komponente
+ * neu rendern. Schreibt `--planner-viewport-zoom` direkt per Ref ans DOM und
+ * aktualisiert die Handle-Trefferbereiche.
+ */
+function ViewportZoomSync({
+  canvasWrapperRef,
+}: {
+  canvasWrapperRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const viewportZoom = useStore((state) => state.transform[2]);
+  useAccessibleHandles(viewportZoom);
+
+  React.useEffect(() => {
+    const wrapper = canvasWrapperRef.current;
+    if (!wrapper) return;
+    const zoomValue = String(viewportZoom);
+    wrapper.style.setProperty('--planner-viewport-zoom', zoomValue);
+    const canvas = wrapper.querySelector<HTMLElement>('.planner-canvas');
+    if (canvas) {
+      canvas.style.setProperty('--planner-viewport-zoom', zoomValue);
+    }
+  }, [canvasWrapperRef, viewportZoom]);
+
+  return null;
+}
+
 export function FlowCanvas() {
   const { screenToFlowPosition, fitView, getNode, setCenter, getViewport, setViewport, zoomTo } =
     useReactFlow();
@@ -352,11 +384,7 @@ export function FlowCanvas() {
     (zoom: number) => Math.min(PLANNER_MAX_ZOOM, Math.max(PLANNER_MIN_ZOOM, zoom)),
     []
   );
-  const viewportZoom = useStore((state) => state.transform[2]);
-  const reactFlowStyle: React.CSSProperties & { '--planner-viewport-zoom': number } = {
-    backgroundColor: 'var(--canvas-bg)',
-    '--planner-viewport-zoom': viewportZoom,
-  };
+  const canvasWrapperRef = useRef<HTMLDivElement>(null);
   const cableRoutes = useCableRoutes();
   const viewportsRef = useRef<Partial<Record<'electric' | 'water', Viewport>>>({});
   const previousViewMode = useRef<'electric' | 'water' | null>(null);
@@ -765,7 +793,6 @@ export function FlowCanvas() {
   const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts);
   const { onDragOver, onDrop } = usePlannerDragDrop(screenToFlowPosition);
   useSequentialTapConnect(showConnectionFeedback);
-  useAccessibleHandles(viewportZoom);
 
   React.useEffect(() => {
     document
@@ -794,7 +821,14 @@ export function FlowCanvas() {
   // Eindeutige Bauteil-Bezeichnungen (Nachtest: doppelte Kürzel) — der
   // Canvas nummeriert pro Art durch und reicht die Karte per Kontext an
   // die Knoten (G1, G1.2 …), siehe components/nodes/designators.ts.
-  const designators = React.useMemo(() => designatorMapFor(rawNodes), [rawNodes]);
+  // Über den Strukturschlüssel aus IDs und Typen bleibt die Map-Referenz
+  // bei reinen Positions-Drags und Daten-Edits identisch, sodass
+  // React.memo auf allen 12 Elektro-Knoten greift.
+  const designatorStructureKey = JSON.stringify(rawNodes.map((node) => [node.id, node.type ?? null]));
+  const designators = React.useMemo(() => {
+    const pairs = JSON.parse(designatorStructureKey) as Array<[string, string | null]>;
+    return designatorMapFor(pairs.map(([id, type]) => ({ id, type })));
+  }, [designatorStructureKey]);
   const rawEdges = viewMode === 'water' ? waterEdges : edges;
 
   // Pan-Begrenzung wächst mit dem Planinhalt. Die frühere feste Grenze
@@ -865,10 +899,23 @@ export function FlowCanvas() {
   }, [rawNodes, rawEdges, selectedNodes, selectedEdges]);
   const focusSeedIds = selectedTrace ? null : hoverSeedIds;
 
+  // Fehler-Kanten oberhalb der Nodes rendern — getrennt von Hover-/Fokus-
+  // Updates (`focusSeedIds`), damit ein Hover nicht für alle Kanten den
+  // Spannungsfall neu berechnet.
+  const errorMarkedEdges = useMemo(() => {
+    if (viewMode !== 'electric') return rawEdges;
+    return markErrorEdgesZIndex(
+      rawEdges,
+      rawNodes,
+      (sourceId) => usePlannerStore.getState().calculatePathVoltageDrop(sourceId, nodes, edges),
+      (edgeId) => cableRoutes.get(edgeId)?.length
+    );
+  }, [viewMode, rawEdges, rawNodes, nodes, edges, cableRoutes]);
+
   const { nodes: displayedNodes, edges: displayedEdges } = useMemo(() => {
     const focused = selectedTrace
-      ? applyCircuitTrace(rawNodes, rawEdges, selectedTrace)
-      : applyFocusHighlight(rawNodes, rawEdges, focusSeedIds);
+      ? applyCircuitTrace(rawNodes, errorMarkedEdges, selectedTrace)
+      : applyFocusHighlight(rawNodes, errorMarkedEdges, focusSeedIds);
     let outNodes = focused.nodes;
     let outEdges = focused.edges;
 
@@ -876,17 +923,10 @@ export function FlowCanvas() {
       const filtered = applyDomainFilter(outNodes, outEdges, activeDomains);
       outNodes = filtered.nodes;
       outEdges = filtered.edges;
-      // Fehler-Kanten oberhalb der Nodes rendern.
-      outEdges = markErrorEdgesZIndex(
-        outEdges,
-        rawNodes,
-        (sourceId) => usePlannerStore.getState().calculatePathVoltageDrop(sourceId, nodes, edges),
-        (edgeId) => cableRoutes.get(edgeId)?.length
-      );
     }
 
     return { nodes: outNodes, edges: outEdges };
-  }, [rawNodes, rawEdges, selectedTrace, focusSeedIds, viewMode, activeDomains, nodes, edges, cableRoutes]);
+  }, [rawNodes, errorMarkedEdges, selectedTrace, focusSeedIds, viewMode, activeDomains]);
 
   const traceLabel = useMemo(
     () => (selectedTrace ? circuitTraceLabel(rawNodes, selectedTrace, rawEdges) : null),
@@ -1131,7 +1171,11 @@ export function FlowCanvas() {
       )}
 
       <DesignatorContext.Provider value={designators}>
-        <div className="de-canvas relative h-full w-full flex-1" data-planner-mode={plannerMode}>
+        <div
+          ref={canvasWrapperRef}
+          className="de-canvas relative h-full w-full flex-1"
+          data-planner-mode={plannerMode}
+        >
           <ReactFlow
             nodes={reviewNodes}
             edges={reviewEdges}
@@ -1214,13 +1258,14 @@ export function FlowCanvas() {
             }}
             aria-label={`${viewMode === 'water' ? 'Wasserplan' : 'Elektrik-Schaltplan'} Arbeitsfläche`}
             ariaLabelConfig={FLOW_ARIA_LABEL_CONFIG}
-            style={reactFlowStyle}
+            style={REACT_FLOW_STYLE}
             /* Detailgrad als Container-Klasse: Die Karten bleiben dieselben
              Komponenten (M8-1: eine Darstellung je Zoomstufe), nur die
              CSS-Ebene entscheidet, ob Messwerte sichtbar sind. */
             className={`planner-canvas planner-detail-${detailLevel} ${isLayoutPending ? 'planner-layout-animating' : ''}`}
           >
             <CableRouteSync />
+            <ViewportZoomSync canvasWrapperRef={canvasWrapperRef} />
 
             {/* Zweistufiges Raster wie im technischen Zeichenbrett: ein feines
               Punktraster auf dem Snap-Maß und kräftigere Linien alle fünf
@@ -1314,9 +1359,9 @@ export function FlowCanvas() {
             {!phoneChrome && viewMode === 'electric' && (
               <Panel
                 position="top-right"
-                className="planner-display-options-panel pointer-events-none m-2 flex flex-col items-end gap-2 sm:m-3"
+                className="planner-display-options-panel pointer-events-none m-2 flex flex-col items-end gap-1.5 sm:m-3 2xl:flex-row-reverse 2xl:items-start"
               >
-                <div className="pointer-events-auto relative z-20">
+                <div className="pointer-events-auto relative z-overlay">
                   <CanvasDisplayOptions
                     activeDomains={activeDomains}
                     onToggleDomain={toggleDomain}
@@ -1335,11 +1380,12 @@ export function FlowCanvas() {
             {traceLabel && (
               <Panel
                 position="bottom-left"
-                /* Ab lg rückt die Strompfad-Kachel über MiniMap (bis 259 px)
-                 und Statuszeile (bis ~55 px) — sonst liegen drei schwebende
-                 Panels exakt aufeinander. ml-[17rem] = 272 px =
-                 MiniMap-Kante + 16 px. */
-                className="mb-20 ml-2 max-w-[min(36rem,calc(100vw-6rem))] md:mb-4 md:ml-14 lg:mb-20 lg:ml-[17rem] lg:max-w-[min(20rem,calc(100vw-34rem))]"
+                /* Deterministischer Platz neben Controls (md) bzw. MiniMap (ab lg):
+                 React Flow setzt `.react-flow__panel { margin: 15px }`, weshalb
+                 reine Tailwind-`ml-*`-Klassen überschrieben wurden und die Kachel
+                 unter der MiniMap lag. `.planner-circuit-trace-panel` positioniert
+                 sie direkt über `left`/`bottom` in `app/globals.css`. */
+                className="planner-circuit-trace-panel z-overlay"
               >
                 <div
                   data-testid="circuit-trace-info"
