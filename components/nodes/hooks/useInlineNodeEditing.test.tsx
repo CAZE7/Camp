@@ -76,12 +76,66 @@ describe('useInlineNodeEditing', () => {
     expect(result.current.editingField).toBeNull();
   });
 
-  it('übernimmt Textfelder (label/chemistry) ohne Zahlenvalidierung', () => {
+  it('übernimmt Textfelder (label) ohne Zahlenvalidierung', () => {
     const { result } = renderHook(() => useInlineNodeEditing('n1'));
     act(() => result.current.handleDoubleClick('label', 'Batterie'));
     act(() => result.current.setTempValue('Aufbau'));
     act(() => result.current.handleBlur());
     expect(mockUpdateNodeData).toHaveBeenCalledWith('n1', { label: 'Aufbau' });
+  });
+
+  it('behandelt chemistry nicht mehr als Freitext ohne enumFields', () => {
+    const { result } = renderHook(() => useInlineNodeEditing('n1'));
+    act(() => result.current.handleDoubleClick('chemistry', 'LiFePO4'));
+    act(() => result.current.setTempValue('Irgendwas'));
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(errorEvents).toHaveLength(1);
+  });
+
+  it('validiert enumFields gegen erlaubte Werte und lehnt fremde Strings ab', () => {
+    const options = { enumFields: { chemistry: ['LiFePO4', 'AGM', 'Gel', 'Blei'] as const } };
+    const { result } = renderHook(() => useInlineNodeEditing('n1', options));
+
+    act(() => result.current.handleDoubleClick('chemistry', 'LiFePO4'));
+    act(() => result.current.setTempValue('Blei'));
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).toHaveBeenCalledWith('n1', { chemistry: 'Blei' });
+
+    mockUpdateNodeData.mockClear();
+    act(() => result.current.handleDoubleClick('chemistry', 'Blei'));
+    act(() => result.current.setTempValue('Nickel'));
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]!.detail).toContain('Blei');
+  });
+
+  it('lehnt hours > 24 mit planner-input-error ab und erlaubt hours = 24', () => {
+    const { result } = renderHook(() => useInlineNodeEditing('n1'));
+
+    act(() => result.current.handleDoubleClick('hours', 4));
+    act(() => result.current.setTempValue('25'));
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]!.detail).toBe('Der Wert darf höchstens 24 betragen.');
+
+    act(() => result.current.handleDoubleClick('hours', 4));
+    act(() => result.current.setTempValue('24'));
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).toHaveBeenCalledWith('n1', { hours: 24 });
+  });
+
+  it('erzwingt benutzerdefinierte maxValues für numerische Felder', () => {
+    const { result } = renderHook(() => useInlineNodeEditing('n1', { maxValues: { capacity: 1000 } }));
+
+    act(() => result.current.handleDoubleClick('capacity', 200));
+    act(() => result.current.setTempValue('1500'));
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]!.detail).toBe('Der Wert darf höchstens 1000 betragen.');
   });
 
   it('lehnt NaN ab, sendet planner-input-error und schreibt nichts', () => {

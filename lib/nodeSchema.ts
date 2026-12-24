@@ -75,6 +75,8 @@ const ROOF_NODE_FIELDS: Record<string, NodeDataFieldSpec> = {
   rows: { type: 'number', min: 1, max: 100 },
 };
 
+export const BATTERY_CHEMISTRIES = ['LiFePO4', 'AGM', 'Gel', 'Blei'] as const;
+
 /**
  * Deklarative Feldtabelle je Bauteiltyp — Spiegel von
  * components/nodes/types.ts (NodeDataRegistry). Änderungen dort gehören
@@ -87,7 +89,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     capacity: { type: 'number', allowZero: true, min: 0, max: 100_000 },
     chemistry: {
       type: 'string',
-      enumValues: ['LiFePO4', 'AGM', 'Gel'],
+      enumValues: BATTERY_CHEMISTRIES,
     },
     nominalVoltage: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     role: { type: 'string', enumValues: ['starter', 'house'] },
