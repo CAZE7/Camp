@@ -1359,9 +1359,9 @@ export function FlowCanvas() {
             {!phoneChrome && viewMode === 'electric' && (
               <Panel
                 position="top-right"
-                className="planner-display-options-panel pointer-events-none m-2 flex flex-col items-end gap-2 sm:m-3"
+                className="planner-display-options-panel pointer-events-none m-2 flex flex-col items-end gap-1.5 sm:m-3 2xl:flex-row-reverse 2xl:items-start"
               >
-                <div className="pointer-events-auto relative z-20">
+                <div className="pointer-events-auto relative z-overlay">
                   <CanvasDisplayOptions
                     activeDomains={activeDomains}
                     onToggleDomain={toggleDomain}
@@ -1380,11 +1380,12 @@ export function FlowCanvas() {
             {traceLabel && (
               <Panel
                 position="bottom-left"
-                /* Ab lg rückt die Strompfad-Kachel über MiniMap (bis 259 px)
-                 und Statuszeile (bis ~55 px) — sonst liegen drei schwebende
-                 Panels exakt aufeinander. ml-[17rem] = 272 px =
-                 MiniMap-Kante + 16 px. */
-                className="mb-20 ml-2 max-w-[min(36rem,calc(100vw-6rem))] md:mb-4 md:ml-14 lg:mb-20 lg:ml-[17rem] lg:max-w-[min(20rem,calc(100vw-34rem))]"
+                /* Deterministischer Platz neben Controls (md) bzw. MiniMap (ab lg):
+                 React Flow setzt `.react-flow__panel { margin: 15px }`, weshalb
+                 reine Tailwind-`ml-*`-Klassen überschrieben wurden und die Kachel
+                 unter der MiniMap lag. `.planner-circuit-trace-panel` positioniert
+                 sie direkt über `left`/`bottom` in `app/globals.css`. */
+                className="planner-circuit-trace-panel z-overlay"
               >
                 <div
                   data-testid="circuit-trace-info"

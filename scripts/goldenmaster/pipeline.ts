@@ -78,7 +78,7 @@ const round = (v: number, digits: number): number => {
 };
 
 const slug = (value: unknown): string =>
-  String(value ?? 'node')
+  (typeof value === 'string' || typeof value === 'number' ? String(value) : 'node')
     .toLowerCase()
     .replace(/[äöüß]/g, (c) => ({ ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' })[c] ?? c)
     .replace(/[^a-z0-9]+/g, '-')

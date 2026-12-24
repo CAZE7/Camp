@@ -1,5 +1,5 @@
 import type React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import HeatingCalculatorPage from './page';
 import { HEIZUNG_BOUNDS } from '@/components/rechner/inputBounds';
@@ -100,8 +100,12 @@ describe('HeatingCalculatorPage', () => {
   it('updates advanced parameters', () => {
     render(<HeatingCalculatorPage />);
 
-    const windowAreaInput = screen.getByLabelText(/Fensterfläche/i) as HTMLInputElement;
-    const coverageInput = screen.getByLabelText(/Abdeckungsgrad der Dämmung/i) as HTMLInputElement;
+    const windowAreaInput = screen.getByLabelText(/Fensterfläche/i, {
+      selector: '#window-area',
+    }) as HTMLInputElement;
+    const coverageInput = screen.getByLabelText(/Abdeckungsgrad der Dämmung/i, {
+      selector: '#insulation-coverage',
+    }) as HTMLInputElement;
     const quickHeatSwitch = screen.getByRole('switch', { name: /Aufheizzuschlag/i });
 
     expect(windowAreaInput.value).toBe('1');
@@ -218,10 +222,11 @@ describe('Heizlast — Eingabegrenzen sind geprüft, nicht beschriftet', () => {
   it('meldt Unsinn im Textfeld ebenso wie eine Zahl außerhalb des Bereichs', () => {
     render(<HeatingCalculatorPage />);
 
-    fireEvent.change(screen.getByLabelText(/Fensterfläche/i), { target: { value: 'abc' } });
+    const windowAreaInput = screen.getByLabelText(/Fensterfläche/i, { selector: '#window-area' });
+    fireEvent.change(windowAreaInput, { target: { value: 'abc' } });
     expect(screen.getAllByText(/Die Fensterfläche braucht eine Zahl/i).length).toBe(1);
 
-    fireEvent.change(screen.getByLabelText(/Fensterfläche/i), { target: { value: '9' } });
+    fireEvent.change(windowAreaInput, { target: { value: '9' } });
     expect(screen.getAllByText(/Fensterfläche liegt zwischen 0 und 5/i).length).toBe(1);
     expect(screen.queryByText(/Heizleistung \(Q_total\)/)).toBeNull();
   });
@@ -243,5 +248,81 @@ describe('Heizlast — Eingabegrenzen sind geprüft, nicht beschriftet', () => {
       expect(Number(input?.getAttribute('min')), `#${id} min`).toBe(bounds.min);
       expect(Number(input?.getAttribute('max')), `#${id} max`).toBe(bounds.max);
     }
+  });
+});
+
+describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 / 1.3.1)', () => {
+  it('vergibt eindeutige Labels und Fieldset-Gruppen für Innen- und Außentemperatur', () => {
+    render(<HeatingCalculatorPage />);
+
+    const insideGroup = screen.getByRole('group', { name: 'Wunsch-Temperatur' });
+    const outsideGroup = screen.getByRole('group', { name: 'Außen-Temperatur' });
+
+    expect(insideGroup.tagName).toBe('FIELDSET');
+    expect(outsideGroup.tagName).toBe('FIELDSET');
+
+    const insideInput = within(insideGroup).getByRole('textbox', { name: 'Innentemperatur' });
+    const outsideInput = within(outsideGroup).getByRole('textbox', { name: 'Außentemperatur' });
+    expect(insideInput).toHaveAttribute('id', 'temp-inside');
+    expect(outsideInput).toHaveAttribute('id', 'temp-outside');
+
+    expect(within(insideGroup).getByRole('slider', { name: 'Innentemperatur' })).toBeInTheDocument();
+    expect(within(outsideGroup).getByRole('slider', { name: 'Außentemperatur' })).toBeInTheDocument();
+  });
+
+  it('vergibt eindeutige Namen für alle vier Regler und ihre Schritt-Tasten', () => {
+    render(<HeatingCalculatorPage />);
+
+    const expectedLabels = [
+      'Innentemperatur',
+      'Außentemperatur',
+      'Fensterfläche',
+      'Abdeckungsgrad der Dämmung',
+    ];
+
+    const sliders = screen.getAllByRole('slider');
+    expect(sliders).toHaveLength(expectedLabels.length);
+
+    for (const label of expectedLabels) {
+      expect(screen.getByRole('slider', { name: label })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `${label} verringern` })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `${label} erhöhen` })).toBeInTheDocument();
+    }
+  });
+
+  it('vergibt eindeutige Namen für alle sechs InfoHint-Aufklapper', () => {
+    render(<HeatingCalculatorPage />);
+
+    const expectedTitles = [
+      'Fensterfläche',
+      'Abdeckungsgrad',
+      'Luftwechselrate',
+      'U-Wert',
+      'Transmissionswärmeverlust',
+      'Lüftungswärmeverlust',
+    ];
+
+    const summaries = Array.from(document.querySelectorAll('details > summary'));
+    expect(summaries).toHaveLength(expectedTitles.length);
+
+    const names = summaries.map((el) => el.getAttribute('aria-label'));
+    expect(names).toEqual(expectedTitles.map((title) => `Erklärung zu ${title} einblenden`));
+    expect(new Set(names).size).toBe(expectedTitles.length);
+  });
+
+  it('gruppiert die fünf Dämmstärken-Schaltflächen programmatisch mit aria-pressed', () => {
+    render(<HeatingCalculatorPage />);
+
+    const insulationGroup = screen.getByRole('group', { name: /Isolierung \(Armaflex-Stärke\)/i });
+    const toggleButtons = within(insulationGroup).getAllByRole('button');
+
+    expect(toggleButtons).toHaveLength(5);
+    expect(toggleButtons.map((btn) => btn.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'false',
+      'true',
+      'false',
+      'false',
+    ]);
   });
 });

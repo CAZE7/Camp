@@ -205,7 +205,13 @@ const plannerPersistStorage = createPlannerPersistStorage();
 function mergeWithRecovery(persisted: unknown, current: PlannerState): PlannerState {
   const attempt = recoveryAttempt;
   if (!attempt || persisted === undefined || persisted === null) {
-    return { ...current, ...(persisted as Partial<PlannerState> | undefined) };
+    const stored = persisted as Partial<PlannerState> | undefined;
+    const electricalHydrated = stored !== undefined && ('nodes' in stored || 'edges' in stored);
+    return {
+      ...current,
+      ...stored,
+      ...(electricalHydrated ? { electricalRevision: current.electricalRevision + 1 } : {}),
+    };
   }
   const stored = persisted as Partial<PlannerState>;
   const planChanged = !sameValue(
@@ -237,6 +243,9 @@ function mergeWithRecovery(persisted: unknown, current: PlannerState): PlannerSt
       );
     if (userChanged) continue;
     target[field] = (stored as Record<string, unknown>)[field];
+  }
+  if ('nodes' in stored || 'edges' in stored) {
+    merged.electricalRevision = current.electricalRevision + 1;
   }
   return merged;
 }
@@ -335,7 +344,10 @@ export function restorePlannerRecoverySnapshot(entry: PlannerRecoveryEntry): Res
   if (!writePlannerRecovery(PLANNER_STORAGE_KEY, currentRaw, 'conflict')) return 'not-secured';
 
   const migrated = migratePlannerPersisted(parsed.state, Number(parsed.version ?? 0));
-  usePlannerStore.setState(migrated);
+  usePlannerStore.setState((state) => ({
+    ...migrated,
+    electricalRevision: state.electricalRevision + 1,
+  }));
   removePlannerRecoverySnapshot(entry);
   return 'restored';
 }

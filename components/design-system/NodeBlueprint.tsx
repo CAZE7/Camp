@@ -220,29 +220,3 @@ export function InverterNodeExample() {
     />
   );
 }
-
-/* === STATE MATRIX DOKUMENTATION (für visuelle Regression) === */
-export const NODE_STATES = [
-  'Default',
-  'Hover',
-  'Active',
-  'Focus-Visible',
-  'Selected',
-  'Dragging',
-  'Disabled',
-  'Error',
-  'Warning',
-] as const;
-
-export const NODE_STATE_CLASSES: Record<(typeof NODE_STATES)[number], string> = {
-  Default: 'de-node-card',
-  Hover: 'de-node-card hover:border-[var(--de-rule-highlight)]',
-  Active: 'de-node-card active:scale-[0.99]',
-  'Focus-Visible':
-    'de-node-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--de-accent)]',
-  Selected: 'de-node-card de-node-card--selected',
-  Dragging: 'de-node-card opacity-90 rotate-[0.5deg] shadow-none',
-  Disabled: 'de-node-card opacity-40 pointer-events-none',
-  Error: 'de-node-card de-node-card--error',
-  Warning: 'de-node-card de-node-card--warning',
-};

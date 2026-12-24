@@ -6,6 +6,7 @@ import { AC_230V_SCOPE_ITEMS } from '../../../lib/verify/acScope';
 import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
 import { validateFinalRouting } from '../../../lib/routing/finalValidation';
 import type { NodeRect, RoutedEdge } from '../../../lib/routing/invariants';
+import { usePlannerStore } from '../../../store/usePlannerStore';
 
 /**
  * AUDIT A5/A6 — die Warn-Zentrale muss auch ohne Sehen und ohne Maus lesbar sein.
@@ -483,5 +484,50 @@ describe('WarningCenter — NET-003 Klartext-Vertrag (E2E fresh-session-retest)'
     fireEvent.click(screen.getByRole('button', { name: /Warum\? Technische Details/ }));
     expect(screen.getByTestId('ac-scope-items')).toHaveTextContent('L/N/PE');
     expect(screen.getByTestId('ac-scope-items')).toHaveTextContent('AMP-001');
+  });
+});
+
+describe('WarningCenter — Portal & Desktop-Inspector-Offset', () => {
+  afterEach(() => {
+    cleanup();
+    usePlannerStore.setState({ isInspectorOpen: false });
+  });
+
+  it('portaliert Dialog und Backdrop außerhalb von .cad-toolbar in .planner-shell', () => {
+    usePlannerStore.setState({ isInspectorOpen: true });
+    render(
+      <div className="planner-shell">
+        <div className="cad-toolbar">
+          <WarningCenter warnings={[warning()]} />
+        </div>
+      </div>
+    );
+
+    const trigger = screen.getByRole('button', { name: /Planungsprüfung öffnen/ });
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: 'Planungsprüfung' });
+    const backdrop = screen.getByRole('button', { name: 'Prüfliste zuklappen' });
+    expect(dialog.closest('.cad-toolbar')).toBeNull();
+    expect(dialog.closest('.planner-shell')).not.toBeNull();
+    expect(backdrop.closest('.cad-toolbar')).toBeNull();
+    expect(dialog).toHaveClass('planner-warning-dialog--inspector-open');
+
+    // Klick im portalierten Dialog darf ihn nicht vorzeitig schließen
+    fireEvent.mouseDown(dialog);
+    expect(screen.getByRole('dialog', { name: 'Planungsprüfung' })).toBeInTheDocument();
+
+    // Escape schließt den Dialog und stellt den Fokus auf den Auslöser wieder her
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Planungsprüfung' })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('setzt keinen Inspector-Offset-Modifier, wenn der Inspector geschlossen ist', () => {
+    usePlannerStore.setState({ isInspectorOpen: false });
+    openPanel([warning()]);
+
+    const dialog = screen.getByRole('dialog', { name: 'Planungsprüfung' });
+    expect(dialog).not.toHaveClass('planner-warning-dialog--inspector-open');
   });
 });

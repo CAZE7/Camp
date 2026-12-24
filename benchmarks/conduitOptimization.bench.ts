@@ -19,7 +19,13 @@ const CABLE_OUTER_DIAMETERS: Record<number, number> = {
   50.0: 13.5,
 };
 
-function originalLogic(conduitType: string, assignedCables: any[]) {
+interface AssignedCable {
+  data?: {
+    crossSection?: number;
+  };
+}
+
+function originalLogic(conduitType: string, assignedCables: AssignedCable[]) {
   const innerDiameter = CONDUIT_SIZES[conduitType as keyof typeof CONDUIT_SIZES];
   const innerArea = Math.PI * Math.pow(innerDiameter / 2, 2);
 
@@ -63,13 +69,13 @@ const CONDUIT_AREAS = Object.fromEntries(
   Object.entries(CONDUIT_SIZES).map(([type, diam]) => [type, Math.PI * Math.pow(diam / 2, 2)])
 );
 
-function optimizedLogic(conduitType: string, assignedCables: any[]) {
+function optimizedLogic(conduitType: string, assignedCables: AssignedCable[]) {
   const innerArea = CONDUIT_AREAS[conduitType as keyof typeof CONDUIT_SIZES]!;
 
   let totalCableArea = 0;
   // USE FOR LOOP instead of forEach
   for (let i = 0; i < assignedCables.length; i++) {
-    const edge = assignedCables[i];
+    const edge = assignedCables[i]!;
     const edgeData = edge.data;
     const crossSection = edgeData?.crossSection || 2.5;
     const cableArea = CABLE_AREAS[crossSection] || CABLE_AREAS[2.5]!;

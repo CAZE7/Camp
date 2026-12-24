@@ -20,6 +20,7 @@ vi.mock('@xyflow/react', async () => {
       <div
         data-testid={testId || 'node-resizer'}
         data-is-visible={isVisible}
+        data-handle-class={handleClassName}
         onClick={(e) => {
           if (onResize) {
             onResize(e, { width: 50, height: 60 });
@@ -77,5 +78,13 @@ describe('RoofWindowNode Component', () => {
 
     expect(onNodeResizeMock).toHaveBeenCalledTimes(1);
     expect(onNodeResizeMock).toHaveBeenCalledWith(expect.any(Object), { id: '1', width: 50, height: 60 });
+  });
+
+  it('uses 24x24px (!h-6 !w-6) resize handles for WCAG 2.5.8 target size', () => {
+    render(<RoofWindowNode id="1" data={{}} selected={true} />);
+    const resizer = screen.getByTestId('node-resizer');
+    const handleClass = resizer.getAttribute('data-handle-class') ?? '';
+    expect(handleClass).toContain('!h-6');
+    expect(handleClass).toContain('!w-6');
   });
 });

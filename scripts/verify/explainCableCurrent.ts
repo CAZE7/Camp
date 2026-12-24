@@ -22,7 +22,9 @@ const plan = validation158RegressionPlan();
 const model = computeCableCurrents({ nodes: plan.nodes, edges: plan.edges });
 const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges, options: { profile: 'CAMP_MODEL' } });
 
-const labels = new Map(plan.nodes.map((node) => [node.id, String(node.data.label ?? node.id)]));
+const labels = new Map(
+  plan.nodes.map((node) => [node.id, typeof node.data.label === 'string' ? node.data.label : node.id])
+);
 const cable = plan.edges.find((edge) => edge.id === VALIDATION158_EDGE_ID);
 if (!cable) throw new Error(`Kante ${VALIDATION158_EDGE_ID} fehlt`);
 
