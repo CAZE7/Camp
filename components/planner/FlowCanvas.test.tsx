@@ -440,6 +440,69 @@ describe('FlowCanvas', () => {
     expect(addNode).toHaveBeenCalledWith('battery', 'Batterie', { x: 304, y: 208 }, 120);
   });
 
+  it('forwards preset data payload from planner-add-at-canvas-center to addNode', () => {
+    const addNode = vi.fn();
+    const centeredStore = { ...defaultPlannerStoreState, nodes: [], addNode } as PlannerState;
+    Object.assign(usePlannerStore, { getState: () => centeredStore });
+    vi.mocked(usePlannerStore).mockImplementation(withSelector(centeredStore));
+    mockScreenToFlowPosition.mockImplementation(({ x, y }: { x: number; y: number }) => ({ x, y }));
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('react-flow__pane')) {
+        return {
+          x: 100,
+          y: 80,
+          width: 600,
+          height: 400,
+          top: 80,
+          right: 700,
+          bottom: 480,
+          left: 100,
+          toJSON: () => ({}),
+        };
+      }
+      return {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        toJSON: () => ({}),
+      };
+    });
+    render(<FlowCanvas />);
+
+    const presetData = {
+      presetId: 'victron-smartsolar-mppt-100-30',
+      manufacturer: 'Victron Energy',
+      model: 'SmartSolar MPPT 100/30',
+      amps: 30,
+      maxPvVoltage: 100,
+      efficiency: 98,
+    };
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('planner-add-at-canvas-center', {
+          detail: {
+            type: 'mpptController',
+            label: 'Victron SmartSolar MPPT 100/30',
+            data: presetData,
+          },
+        })
+      );
+    });
+
+    expect(addNode).toHaveBeenCalledTimes(1);
+    const call = addNode.mock.calls[0];
+    expect(call?.[0]).toBe('mpptController');
+    expect(call?.[1]).toBe('Victron SmartSolar MPPT 100/30');
+    expect(call?.[3]).toBeUndefined();
+    expect(call?.[4]).toEqual(presetData);
+  });
+
   it('does not render domain filter chips in water mode', () => {
     Object.assign(usePlannerStore, { getState: () => defaultPlannerStoreState });
     vi.mocked(usePlannerStore).mockImplementation(
@@ -731,7 +794,7 @@ describe('FlowCanvas', () => {
       // removed direct battery warning text check as it requires click
     });
 
-    it('displays roof planner detection panel when calculatedSolarWatts > 0', () => {
+    it('displays actionable sizing handoff bar when calculatedSolarWatts > 0', () => {
       vi.mocked(useAppStore).mockImplementation((selector) => {
         return selector({
           ...defaultAppStoreState,
@@ -741,8 +804,10 @@ describe('FlowCanvas', () => {
 
       render(<FlowCanvas />);
 
-      expect(screen.getByText('Dachplaner-Daten erkannt:')).toBeInTheDocument();
-      expect(screen.getByText(/500 W Solarleistung verfügbar/)).toBeInTheDocument();
+      expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
+      expect(screen.getByText(/500 W/)).toBeInTheDocument();
+      expect(screen.getByTestId('sizing-handoff-apply')).toBeInTheDocument();
+      expect(screen.getByTestId('sizing-handoff-dismiss')).toBeInTheDocument();
     });
   });
 });
@@ -783,8 +848,8 @@ describe('FlowCanvas · Detailgrad (UX-Reset 2026-09 / RECHERCHE C1)', () => {
    * lässt den Status-Chip „Routing: n Zwänge“ mit der Ansichtsstufe kippen
    * (gemessen: 3× I2 + 2× I3 statt 1× I2 auf denselben Positionen).
    */
-  it('hinterlegt die Übersichtsstufe in globals.css', () => {
-    const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
+  it('hinterlegt die Übersichtsstufe in planner.css', () => {
+    const css = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
     expect(css).toContain('.planner-detail-overview .node-card .measure');
     // Sicherheit vor Kompaktheit: Der Status-Rand bleibt unangetastet.
     expect(css).not.toContain('.planner-detail-overview .node-card--error');
@@ -794,17 +859,17 @@ describe('FlowCanvas · Detailgrad (UX-Reset 2026-09 / RECHERCHE C1)', () => {
   });
 
   it('lässt die Kartenbox in der Übersichtsstufe unverändert (Routing-Input)', () => {
-    const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
+    const css = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
     // Es gibt bewusst KEINE Kartenbox-Regel für die Übersichtsstufe: jede
     // Größen-/Innenabstands-Änderung an `.node-card` verschiebt die Anschlüsse
-    // und damit das Routing (siehe Kommentar in globals.css).
+    // und damit das Routing (siehe Kommentar in planner.css).
     expect(css).not.toContain('.planner-detail-overview .node-card {');
     // Einzige Regel der Stufe ist das Ausblenden der Messwerte (mit Platz).
     expect(css).toContain('.planner-detail-overview .node-card .measure');
   });
 
   it('behält bei iPhone-Querformat trotz Breite über md mobile Tabs und Panels', () => {
-    const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
+    const css = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
     expect(css).toContain('@media (orientation: landscape) and (max-height: 500px)');
     expect(css).toContain(
       '.planner-shell:not(.planner-shell--focus) .planner-bottom-nav {\n    display: flex !important;'

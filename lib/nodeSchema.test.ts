@@ -131,4 +131,50 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     expect(isKnownNodeType('warpDrive')).toBe(false);
     expect(isKnownNodeType(undefined)).toBe(false);
   });
+
+  it('validiert Preset-Metadaten (presetId, manufacturer, model) und Wechselrichter-Spitzenleistung (surgePower)', () => {
+    const valid = sanitizeNodeDataBySchema('inverter', {
+      label: 'Victron MultiPlus 12/1600/70',
+      presetId: 'victron-multiplus-12-1600-70',
+      manufacturer: 'Victron Energy',
+      model: 'MultiPlus 12/1600/70-16',
+      continuousPower: 1300,
+      surgePower: 2800,
+      idleWatts: 10,
+    });
+    expect(valid.removedFields).toEqual([]);
+    expect(valid.data.presetId).toBe('victron-multiplus-12-1600-70');
+    expect(valid.data.surgePower).toBe(2800);
+
+    const invalid = sanitizeNodeDataBySchema('inverter', {
+      presetId: 123,
+      manufacturer: true,
+      model: ['x'],
+      surgePower: -500,
+    });
+    expect(invalid.removedFields.sort()).toEqual(['manufacturer', 'model', 'presetId', 'surgePower']);
+  });
+
+  it('validiert loadCategory und surgeMultiplier an 230-V-Verbrauchern', () => {
+    const valid = sanitizeNodeDataBySchema('consumer230v', {
+      label: 'Kompressor-Kühlschrank',
+      watts: 120,
+      loadCategory: 'compressor',
+      surgeMultiplier: 4.5,
+    });
+    expect(valid.removedFields).toEqual([]);
+    expect(valid.data.loadCategory).toBe('compressor');
+    expect(valid.data.surgeMultiplier).toBe(4.5);
+
+    const invalidEnum = sanitizeNodeDataBySchema('consumer230v', {
+      loadCategory: 'inductive',
+      surgeMultiplier: 0.5,
+    });
+    expect(invalidEnum.removedFields.sort()).toEqual(['loadCategory', 'surgeMultiplier']);
+
+    const tooHigh = sanitizeNodeDataBySchema('consumer230v', {
+      surgeMultiplier: 12,
+    });
+    expect(tooHigh.removedFields).toEqual(['surgeMultiplier']);
+  });
 });

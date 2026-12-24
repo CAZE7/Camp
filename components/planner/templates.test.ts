@@ -474,4 +474,22 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
     expect(report12v.verdict).not.toBe('NON_COMPLIANT');
     expect(report12v.coverage.failed).toBe(0);
   });
+
+  it('Autarker Kastenwagen lädt über applyTemplate ohne kritische Befunde, BMS-Lücken oder Shunt-Umlegung', () => {
+    usePlannerStore.getState().clearPlan();
+    expect(usePlannerStore.getState().applyTemplate('kastenwagen')).toBe(true);
+    const state = usePlannerStore.getState();
+    const conflicts = state.autoWireReport?.conflicts ?? [];
+    expect(conflicts.filter((c) => c.ruleId === 'AUTO-BMS-000')).toHaveLength(0);
+    expect(conflicts.filter((c) => c.ruleId === 'AUTO-SHUNT-BYPASS')).toHaveLength(0);
+    expect(state.autoWireReport?.questions ?? []).toHaveLength(0);
+
+    const report = verifyPlan({
+      nodes: state.nodes,
+      edges: state.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(report.coverage.failed).toBe(0);
+    expect(report.verdict).not.toBe('NON_COMPLIANT');
+  });
 });

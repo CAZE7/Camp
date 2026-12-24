@@ -13,11 +13,18 @@ import { designatorMapFor, nodesWithUniqueDesignators } from '../../components/n
 import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
 import { isConnectionAllowed } from '../../lib/connectionRules'; // ARCH-002
+import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
+import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
 import { createPlannerError } from '../../lib/planner/plannerError';
+import {
+  effectiveSolarHandoff,
+  findUndersizedMpptControllers,
+  isHeaterConsumerNode,
+} from '../../lib/sizingHandoff';
 import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEdgeData';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
 import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
@@ -101,9 +108,11 @@ export type GraphSlice = Pick<
   | 'templateStructurePending'
   | 'onLayout'
   | 'applyTemplate'
+  | 'applyCustomPlan'
   | 'onDrop'
   | 'onCustomDrop'
   | 'addNode'
+  | 'applySizingHandoff'
   | 'undo'
   | 'redo'
   | 'clearPlan'
@@ -1379,15 +1388,57 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // würde den Plan trotzdem verschieben.
     return true;
   },
+  applyCustomPlan: (nodes): boolean => {
+    if (nodes.length === 0) return false;
+    const current = get();
+    const planNodes = nodesWithUniqueDesignators(nodes);
+    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, []);
+    if (lockedMutations.length > 0) {
+      for (const mutation of lockedMutations) {
+        reportLockedMutation(current, mutation.edge, 'replace-plan', mutation.nodeId);
+      }
+      return false;
+    }
+
+    const wired = performAutoWiring(planNodes, []);
+    ++layoutV2Seq;
+    set((state) =>
+      withHistory(state, {
+        isLayoutPending: false,
+        nodes: wired ? wired.nodes : planNodes,
+        edges: wired ? wired.edges : [],
+        electricalRevision: state.electricalRevision + 1,
+        ...(wired ? { autoWireReport: wired.report } : {}),
+        selectedNodes: [],
+        selectedEdges: [],
+        autoStructurePending: false,
+        templateStructurePending: wired !== null,
+      })
+    );
+    return true;
+  },
   onDrop: (event, screenToFlowPosition) => {
     event.preventDefault();
 
     const type = event.dataTransfer.getData('application/reactflow');
     const label = event.dataTransfer.getData('application/reactflow-label');
     const wattsStr = event.dataTransfer.getData('application/reactflow-watts');
+    const dataStr = event.dataTransfer.getData('application/reactflow-data');
 
     if (typeof type === 'undefined' || !type) {
       return;
+    }
+
+    let parsedData: NodeDataPatch | undefined;
+    if (dataStr) {
+      try {
+        const raw: unknown = JSON.parse(dataStr);
+        if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+          parsedData = raw as NodeDataPatch;
+        }
+      } catch {
+        // Ignoriere ungültiges JSON aus externem Drag-Transfer.
+      }
     }
 
     const position = screenToFlowPosition({
@@ -1395,12 +1446,13 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       y: event.clientY,
     });
 
-    get().addNode(
-      type,
-      label,
-      freePositionFor(get(), type, position),
-      wattsStr ? Number(wattsStr) : undefined
-    );
+    const watts = wattsStr ? Number(wattsStr) : undefined;
+    const freePos = freePositionFor(get(), type, position);
+    if (parsedData) {
+      get().addNode(type, label, freePos, watts, parsedData);
+    } else {
+      get().addNode(type, label, freePos, watts);
+    }
   },
   onCustomDrop: (event, screenToFlowPosition) => {
     // AUDIT T1: `event as CustomEvent` ist `CustomEvent<any>` — damit liefen
@@ -1409,7 +1461,15 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // wird die Detail-Form hier geprüft statt vorausgesetzt. Ein Drop ohne
     // verwertbaren Typ legt keinen Knoten an (wie `onDrop` oben).
     const detail = (event as CustomEvent<unknown>).detail as
-      { clientX?: unknown; clientY?: unknown; type?: unknown; label?: unknown; watts?: unknown } | undefined;
+      | {
+          clientX?: unknown;
+          clientY?: unknown;
+          type?: unknown;
+          label?: unknown;
+          watts?: unknown;
+          data?: unknown;
+        }
+      | undefined;
     const clientX = Number(detail?.clientX);
     const clientY = Number(detail?.clientY);
     const type = typeof detail?.type === 'string' ? detail.type : '';
@@ -1417,15 +1477,24 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const label = typeof detail?.label === 'string' && detail.label !== '' ? detail.label : type;
     const watts =
       typeof detail?.watts === 'number' && Number.isFinite(detail.watts) ? detail.watts : undefined;
+    const initialData =
+      typeof detail?.data === 'object' && detail.data !== null && !Array.isArray(detail.data)
+        ? (detail.data as NodeDataPatch)
+        : undefined;
 
     const position = screenToFlowPosition({
       x: clientX,
       y: clientY,
     });
 
-    get().addNode(type, label, freePositionFor(get(), type, position), watts);
+    const freePos = freePositionFor(get(), type, position);
+    if (initialData) {
+      get().addNode(type, label, freePos, watts, initialData);
+    } else {
+      get().addNode(type, label, freePos, watts);
+    }
   },
-  addNode: (type, label, position, watts?: number) => {
+  addNode: (type, label, position, watts?: number, initialData?: NodeDataPatch) => {
     // Nachtest 2026-10-16: „Überlappung neuer Teile“ — der freie Drop legte
     // das Bauteil exakt auf ein vorhandenes; nur der Tipp-Zusatz über die
     // Canvas-Mitte wich Kollisionen aus. Jetzt gilt dieselbe Regel für
@@ -1438,11 +1507,19 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         ? position
         : findNearestFreePosition(candidate, domainNodes as Node[]);
 
+    const sanitizedInitial = initialData
+      ? sanitizeNodeDataBySchema(type, initialData as Record<string, unknown>).data
+      : undefined;
+
     const newNode: Node = {
       id: `${type}-${newEntityId()}`,
       type,
       position: freePosition,
-      data: { label, ...(watts !== undefined ? { watts } : {}) },
+      data: {
+        ...sanitizedInitial,
+        label,
+        ...(watts !== undefined ? { watts } : {}),
+      },
     };
 
     if (type === 'battery') {
@@ -1491,6 +1568,179 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         return withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 });
       });
     }
+  },
+  applySizingHandoff: (handoff, fallbackCalculatedSolarWatts = 0) => {
+    const currentNodes = get().nodes;
+    let nextNodes = [...currentNodes];
+    const updatedNodeIds: string[] = [];
+    const createdNodeIds: string[] = [];
+
+    const buildElectricNode = (
+      type: string,
+      label: string,
+      desiredPosition: { x: number; y: number },
+      extraData: Record<string, unknown>
+    ): Node => {
+      const candidate = { id: 'new-component', type, data: {}, position: desiredPosition } as Node;
+      const freePosition =
+        collidingNodeIds(candidate, nextNodes as Node[]).length === 0
+          ? desiredPosition
+          : findNearestFreePosition(candidate, nextNodes as Node[]);
+      const newNode: Node = {
+        id: `${type}-${newEntityId()}`,
+        type,
+        position: freePosition,
+        data: { label, ...extraData },
+      };
+      const designator = designatorMapFor([...nextNodes, { id: newNode.id, type: newNode.type }]).get(
+        newNode.id
+      );
+      if (designator) newNode.data = { ...newNode.data, designator };
+      return newNode;
+    };
+
+    if (handoff.battery) {
+      const { recommendedNominalAh, chemistry, systemVoltageV } = handoff.battery;
+      const existingBattery =
+        nextNodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter') ??
+        nextNodes.find((n) => n.type === 'battery');
+      if (existingBattery) {
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingBattery.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  capacity: recommendedNominalAh,
+                  chemistry,
+                  nominalVoltage: systemVoltageV,
+                },
+              }
+            : n
+        );
+        updatedNodeIds.push(existingBattery.id);
+      } else {
+        const created = buildElectricNode(
+          'battery',
+          'Aufbaubatterie',
+          { x: 100, y: 200 },
+          {
+            capacity: recommendedNominalAh,
+            chemistry,
+            nominalVoltage: systemVoltageV,
+            role: 'house',
+          }
+        );
+        nextNodes = nextNodes.concat(created);
+        createdNodeIds.push(created.id);
+      }
+    }
+
+    const solarTarget = effectiveSolarHandoff(handoff, fallbackCalculatedSolarWatts);
+    if (solarTarget) {
+      const existingSolar = nextNodes.find((n) => n.type === 'solar');
+      if (existingSolar) {
+        const voltage =
+          typeof existingSolar.data?.voltage === 'number' &&
+          Number.isFinite(existingSolar.data.voltage) &&
+          existingSolar.data.voltage > 0
+            ? existingSolar.data.voltage
+            : 18;
+        const amps = Math.round((solarTarget.watts / voltage) * 10) / 10;
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingSolar.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  watts: solarTarget.watts,
+                  voltage,
+                  amps,
+                },
+              }
+            : n
+        );
+        updatedNodeIds.push(existingSolar.id);
+      } else {
+        const created = buildElectricNode(
+          'solar',
+          'Solarmodul',
+          { x: 100, y: 40 },
+          {
+            watts: solarTarget.watts,
+            voltage: 18,
+            amps: Math.round((solarTarget.watts / 18) * 10) / 10,
+          }
+        );
+        nextNodes = nextNodes.concat(created);
+        createdNodeIds.push(created.id);
+      }
+    }
+
+    if (handoff.heater) {
+      const heaterLabel = `Standheizung ${handoff.heater.heaterClassKw} kW`;
+      const existingHeater = nextNodes.find((n) => isHeaterConsumerNode(n));
+      if (existingHeater) {
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingHeater.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  label: heaterLabel,
+                  watts: handoff.heater!.electricWatts,
+                },
+              }
+            : n
+        );
+        updatedNodeIds.push(existingHeater.id);
+      } else {
+        const created = buildElectricNode(
+          'consumer',
+          heaterLabel,
+          { x: 420, y: 200 },
+          {
+            watts: handoff.heater.electricWatts,
+            hours: 4,
+          }
+        );
+        nextNodes = nextNodes.concat(created);
+        createdNodeIds.push(created.id);
+      }
+    }
+
+    set((state) => withHistoryIfChanged(state, withElectricalRevisionIfChanged(state, { nodes: nextNodes })));
+
+    const undersizedMppt = solarTarget
+      ? findUndersizedMpptControllers(nextNodes, solarTarget.watts, getSystemVoltage(nextNodes))
+      : [];
+
+    for (const finding of undersizedMppt) {
+      get().addPlannerError(
+        createPlannerError({
+          code: 'COMPONENT_CURRENT_EXCEEDED',
+          severity: 'warning',
+          category: 'current',
+          nodeIds: [finding.nodeId],
+          message: `${finding.label} (${finding.ratedAmps} A) ist für ${solarTarget!.watts} W Solarleistung unterdimensioniert (mind. ${finding.requiredAmps} A erforderlich).`,
+          explanation:
+            'Die übernommene Solarleistung erzeugt mehr Ladestrom, als der vorhandene MPPT-Laderegler verarbeiten kann.',
+          suggestedFix: `MPPT-Laderegler im Inspector auf mindestens ${Math.ceil(finding.requiredAmps)} A anpassen.`,
+          details: {
+            solarWatts: solarTarget!.watts,
+            ratedAmps: finding.ratedAmps,
+            requiredAmps: finding.requiredAmps,
+          },
+        })
+      );
+    }
+
+    return {
+      appliedCount: updatedNodeIds.length + createdNodeIds.length,
+      updatedNodeIds,
+      createdNodeIds,
+      undersizedMppt,
+    };
   },
   // ELK-Layout (Knotenpositionen, ADR 0018). Die Kabelgeometrie entsteht
   // danach reaktiv im globalen Routing-Pass (`CableRouteSync`), sobald sich

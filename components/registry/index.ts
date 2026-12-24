@@ -19,3 +19,4 @@ if (componentCount() === 0) {
 
 export { BUILTIN_COMPONENT_SPECS };
 export * from './componentRegistry';
+export * from './hardwarePresets';

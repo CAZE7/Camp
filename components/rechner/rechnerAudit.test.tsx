@@ -1,9 +1,12 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittRechner';
+import { LadeboosterVergleich } from '@/components/seo/LadeboosterVergleich';
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
 import { SolaranlageRechner } from './SolaranlageRechner';
 import { SpannungsabfallRechner } from './SpannungsabfallRechner';
+import { WechselrichterRechner } from './WechselrichterRechner';
 import {
   BATTERY_BOUNDS,
   HEIZUNG_BOUNDS,
@@ -199,5 +202,266 @@ describe('inputBounds-Helfer', () => {
     expect(leer).toBe('Die Fensterfläche braucht eine Zahl zwischen 0 und 5 m².');
     // 0 ist innerhalb der Grenze und damit ausdrücklich kein Problem.
     expect(fieldIssue('0', 'Die Fensterfläche', HEIZUNG_BOUNDS.windowAreaM2, 'm²')).toBeNull();
+  });
+});
+
+describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
+  it('KabelquerschnittRechner bietet 12 V / 24 V / 48 V und passt Querschnitt und Planungsgrenze an', () => {
+    render(<KabelquerschnittRechner />);
+    const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
+
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '5' },
+    });
+    expect(status().textContent).toContain('6,0 mm²');
+    expect(status().textContent).toContain('0,36 V');
+
+    fireEvent.change(select, { target: { value: '24' } });
+    expect(status().textContent).toContain('2,5 mm²');
+    expect(status().textContent).toContain('0,72 V');
+
+    fireEvent.change(select, { target: { value: '48' } });
+    expect(status().textContent).toContain('1,5 mm²');
+    expect(status().textContent).toContain('1,44 V');
+    expect(status().textContent).toContain('48 V');
+  });
+
+  it('SpannungsabfallRechner bietet 12 V / 24 V / 48 V und aktualisiert Grenze und Empfehlung', () => {
+    render(<SpannungsabfallRechner />);
+    const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
+
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '5' },
+    });
+    expect(status().textContent).toContain('0,36 V');
+    expect(status().textContent).toContain('6,0 mm²');
+
+    fireEvent.change(select, { target: { value: '48' } });
+    expect(status().textContent).toContain('1,44 V');
+    expect(status().textContent).toContain('48 V');
+    expect(status().textContent).toContain('1,5 mm²');
+  });
+
+  it('BatteriekapazitaetRechner bietet 12 V / 24 V / 48 V und viertelt die Ah-Kapazität bei 48 V', () => {
+    render(<BatteriekapazitaetRechner />);
+    const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
+
+    fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
+    // 1000 Wh / (12 V * 0.90 DoD) = 92,6 Ah → 95 Ah
+    expect(status().textContent).toContain('95 Ah');
+
+    fireEvent.change(select, { target: { value: '48' } });
+    // 1000 Wh / (48 V * 0.90 DoD) = 23,1 Ah → 25 Ah
+    expect(status().textContent).toContain('25 Ah');
+    expect(status().textContent).toContain('48 V');
+    expect(status().textContent).toContain('1,44 V');
+  });
+
+  it('SolaranlageRechner bietet 12 V / 24 V / 48 V und aktualisiert Ladestrom und Planungsgrenze', () => {
+    render(<SolaranlageRechner />);
+    const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
+
+    fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
+    expect(status().textContent).toContain('22,2 A');
+    expect(status().textContent).toContain('MPP 18 V');
+
+    fireEvent.change(select, { target: { value: '48' } });
+    expect(status().textContent).toContain('5,6 A');
+    expect(status().textContent).toContain('MPP 72 V');
+    expect(status().textContent).toContain('48 V');
+    expect(status().textContent).toContain('1,44 V');
+  });
+
+  it('WechselrichterRechner berechnet Dauerleistung, Anlaufspitze und DC-Strom für 12 V / 24 V / 48 V', () => {
+    render(<WechselrichterRechner />);
+    const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
+
+    // Default: Kompressor-Kühlschrank 120 W (5x) + Laptop 100 W (1.25x)
+    // Dauer: 220 W; Anlaufspitze: 120 * 5 + 100 = 700 W; DC bei 12 V: 220 / (11.25 * 0.85) = 23,0 A
+    expect(status().textContent).toContain('220 W');
+    expect(status().textContent).toContain('700 W');
+    expect(status().textContent).toContain('23,0 A');
+
+    // Bei 24 V halbiert sich der DC-Strom auf 11,5 A
+    fireEvent.change(select, { target: { value: '24' } });
+    expect(status().textContent).toContain('11,5 A');
+
+    // Bei 48 V viertelt sich der DC-Strom auf 5,8 A
+    fireEvent.change(select, { target: { value: '48' } });
+    expect(status().textContent).toContain('5,8 A');
+
+    // Ungültige Leistung oberhalb der Obergrenze wird mit Bereichsmeldung abgewiesen
+    const wattsInputs = screen.getAllByLabelText('Leistung in Watt');
+    fireEvent.change(wattsInputs[0]!, { target: { value: '50000' } });
+    expect(status().textContent).toContain('Die Verbraucherleistung liegt zwischen 1 und 10.000 W.');
+  });
+});
+
+describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
+  it('BatteriekapazitaetRechner setzt aria-invalid und erweitert aria-describedby unter Erhalt der Hinweis-IDs', () => {
+    render(<BatteriekapazitaetRechner />);
+    const energy = screen.getByLabelText('Tagesbedarf in Wattstunden');
+    const days = screen.getByLabelText('Autarke Tage ohne Ladung');
+    const reserve = screen.getByLabelText('Reserve für Alterung und Kälte in Prozent');
+
+    expect(energy).not.toHaveAttribute('aria-invalid');
+    expect(energy).toHaveAttribute('aria-describedby', 'batterie-energie-hinweis');
+    expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis');
+    expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis');
+
+    fireEvent.change(energy, { target: { value: '1000' } });
+    fireEvent.change(days, { target: { value: '840' } });
+
+    const errorNode = status().querySelector('#batterie-fehler');
+    expect(errorNode).toBeInTheDocument();
+    expect(errorNode?.textContent).toContain('Die Zahl autarker Tage liegt zwischen 0,5 und 14.');
+
+    expect(days).toHaveAttribute('aria-invalid', 'true');
+    expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis batterie-fehler');
+    expect(energy).not.toHaveAttribute('aria-invalid');
+    expect(energy).toHaveAttribute('aria-describedby', 'batterie-energie-hinweis');
+    expect(reserve).not.toHaveAttribute('aria-invalid');
+    expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis');
+
+    fireEvent.change(days, { target: { value: '2' } });
+    fireEvent.change(reserve, { target: { value: '-5' } });
+    expect(days).not.toHaveAttribute('aria-invalid');
+    expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis');
+    expect(reserve).toHaveAttribute('aria-invalid', 'true');
+    expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis batterie-fehler');
+
+    fireEvent.change(reserve, { target: { value: '10' } });
+    expect(reserve).not.toHaveAttribute('aria-invalid');
+    expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis');
+    expect(status().querySelector('#batterie-fehler')).not.toBeInTheDocument();
+  });
+
+  it('SolaranlageRechner verknüpft ungültige Felder mit und ohne Hinweis-ID auf die Fehlermeldung', () => {
+    render(<SolaranlageRechner />);
+    const energy = screen.getByLabelText('Tagesbedarf in Wattstunden');
+    const yieldInput = screen.getByLabelText('Spezifischer Ertrag in kWh je kWp und Tag');
+    const panel = screen.getByLabelText('Panel in Wp');
+    const derate = screen.getByLabelText('Abschlag in Prozent');
+
+    expect(energy).toHaveAttribute('aria-describedby', 'solar-energie-hinweis');
+    expect(yieldInput).toHaveAttribute('aria-describedby', 'solar-ertrag-hinweis');
+    expect(panel).not.toHaveAttribute('aria-describedby');
+    expect(derate).not.toHaveAttribute('aria-describedby');
+
+    fireEvent.change(energy, { target: { value: '1000' } });
+    fireEvent.change(panel, { target: { value: '30000' } });
+
+    expect(status().querySelector('#solar-fehler')).toBeInTheDocument();
+    expect(panel).toHaveAttribute('aria-invalid', 'true');
+    expect(panel).toHaveAttribute('aria-describedby', 'solar-fehler');
+    expect(energy).not.toHaveAttribute('aria-invalid');
+    expect(energy).toHaveAttribute('aria-describedby', 'solar-energie-hinweis');
+
+    fireEvent.change(panel, { target: { value: '100' } });
+    fireEvent.change(yieldInput, { target: { value: '400' } });
+    expect(panel).not.toHaveAttribute('aria-invalid');
+    expect(panel).not.toHaveAttribute('aria-describedby');
+    expect(yieldInput).toHaveAttribute('aria-invalid', 'true');
+    expect(yieldInput).toHaveAttribute('aria-describedby', 'solar-ertrag-hinweis solar-fehler');
+
+    fireEvent.change(yieldInput, { target: { value: '3,5' } });
+    expect(yieldInput).not.toHaveAttribute('aria-invalid');
+    expect(yieldInput).toHaveAttribute('aria-describedby', 'solar-ertrag-hinweis');
+    expect(status().querySelector('#solar-fehler')).not.toBeInTheDocument();
+  });
+
+  it('SpannungsabfallRechner setzt und entfernt aria-invalid sowie aria-describedby am fehlerhaften Feld', () => {
+    render(<SpannungsabfallRechner />);
+    const current = screen.getByLabelText('Betriebsstrom I in Ampere');
+    const length = screen.getByLabelText('Einfache Leitungslänge L in Metern');
+
+    expect(current).toHaveAttribute('aria-describedby', 'spannung-strom-hinweis');
+    expect(length).toHaveAttribute('aria-describedby', 'spannung-laenge-hinweis');
+
+    fireEvent.change(current, { target: { value: '501' } });
+    fireEvent.change(length, { target: { value: '5' } });
+
+    expect(status().querySelector('#spannung-fehler')).toBeInTheDocument();
+    expect(current).toHaveAttribute('aria-invalid', 'true');
+    expect(current).toHaveAttribute('aria-describedby', 'spannung-strom-hinweis spannung-fehler');
+    expect(length).not.toHaveAttribute('aria-invalid');
+    expect(length).toHaveAttribute('aria-describedby', 'spannung-laenge-hinweis');
+
+    fireEvent.change(current, { target: { value: '10' } });
+    expect(current).not.toHaveAttribute('aria-invalid');
+    expect(current).toHaveAttribute('aria-describedby', 'spannung-strom-hinweis');
+    expect(status().querySelector('#spannung-fehler')).not.toBeInTheDocument();
+  });
+
+  it('KabelquerschnittRechner setzt und entfernt aria-invalid sowie aria-describedby bei ungültigen Eingaben', () => {
+    render(<KabelquerschnittRechner />);
+    const current = screen.getByLabelText('Betriebsstrom I in Ampere');
+    const length = screen.getByLabelText('Einfache Leitungslänge L in Metern');
+
+    expect(current).toHaveAttribute('aria-describedby', 'rechner-strom-hinweis');
+    expect(length).toHaveAttribute('aria-describedby', 'rechner-laenge-hinweis');
+
+    fireEvent.change(current, { target: { value: '0' } });
+    fireEvent.change(length, { target: { value: '5' } });
+
+    expect(status().querySelector('#rechner-fehler')).toBeInTheDocument();
+    expect(current).toHaveAttribute('aria-invalid', 'true');
+    expect(current).toHaveAttribute('aria-describedby', 'rechner-strom-hinweis rechner-fehler');
+    expect(length).not.toHaveAttribute('aria-invalid');
+    expect(length).toHaveAttribute('aria-describedby', 'rechner-laenge-hinweis');
+
+    fireEvent.change(current, { target: { value: '10' } });
+    expect(current).not.toHaveAttribute('aria-invalid');
+    expect(current).toHaveAttribute('aria-describedby', 'rechner-strom-hinweis');
+    expect(status().querySelector('#rechner-fehler')).not.toBeInTheDocument();
+  });
+
+  it('LadeboosterVergleich schaltet role="alert" sowie aria-invalid und aria-describedby je Feld um', () => {
+    const { container } = render(<LadeboosterVergleich />);
+    const ah = screen.getByLabelText('Batteriekapazität (Ah)');
+    const hours = screen.getByLabelText('Gewünschte Fahrzeit (h)');
+    const alternator = screen.getByLabelText('Lichtmaschine (A)');
+    const note = container.querySelector<HTMLElement>('#lb-result-note');
+
+    expect(note).toBeInTheDocument();
+    expect(note).not.toHaveAttribute('role');
+    expect(ah).not.toHaveAttribute('aria-invalid');
+    expect(hours).not.toHaveAttribute('aria-invalid');
+    expect(alternator).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.input(ah, { target: { value: '10' } });
+    expect(note).toHaveAttribute('role', 'alert');
+    expect(note?.textContent).toContain('Bitte Werte innerhalb der angegebenen Grenzen eingeben');
+    expect(ah).toHaveAttribute('aria-invalid', 'true');
+    expect(ah).toHaveAttribute('aria-describedby', 'lb-result-note');
+    expect(hours).not.toHaveAttribute('aria-invalid');
+    expect(hours).not.toHaveAttribute('aria-describedby');
+    expect(alternator).not.toHaveAttribute('aria-invalid');
+    expect(alternator).not.toHaveAttribute('aria-describedby');
+
+    fireEvent.input(hours, { target: { value: '0' } });
+    fireEvent.input(alternator, { target: { value: '500' } });
+    expect(hours).toHaveAttribute('aria-invalid', 'true');
+    expect(hours).toHaveAttribute('aria-describedby', 'lb-result-note');
+    expect(alternator).toHaveAttribute('aria-invalid', 'true');
+    expect(alternator).toHaveAttribute('aria-describedby', 'lb-result-note');
+
+    fireEvent.input(ah, { target: { value: '330' } });
+    fireEvent.input(hours, { target: { value: '5' } });
+    fireEvent.input(alternator, { target: { value: '180' } });
+    expect(note).not.toHaveAttribute('role');
+    expect(ah).not.toHaveAttribute('aria-invalid');
+    expect(ah).not.toHaveAttribute('aria-describedby');
+    expect(hours).not.toHaveAttribute('aria-invalid');
+    expect(hours).not.toHaveAttribute('aria-describedby');
+    expect(alternator).not.toHaveAttribute('aria-invalid');
+    expect(alternator).not.toHaveAttribute('aria-describedby');
   });
 });

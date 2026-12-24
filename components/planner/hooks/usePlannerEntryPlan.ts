@@ -9,7 +9,11 @@ import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
-import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
+import {
+  LEGACY_PLANNER_STORAGE_KEY,
+  PLANNER_STORAGE_KEY,
+  PROJECT_LIBRARY_MANIFEST_KEY,
+} from '@/lib/storageKeys';
 import {
   isStarterPlan,
   isUnanchoredStarterTopology,
@@ -47,7 +51,8 @@ function hasPersistedPlan(): boolean {
   try {
     return (
       window.localStorage.getItem(PLANNER_STORAGE_KEY) !== null ||
-      window.localStorage.getItem(LEGACY_PLANNER_STORAGE_KEY) !== null
+      window.localStorage.getItem(LEGACY_PLANNER_STORAGE_KEY) !== null ||
+      window.localStorage.getItem(PROJECT_LIBRARY_MANIFEST_KEY) !== null
     );
   } catch {
     return false;

@@ -35,7 +35,9 @@ import {
 } from './constants';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { useAppStore } from '../../lib/store';
+import { countPendingHandoffs, EMPTY_SIZING_HANDOFF } from '../../lib/sizingHandoff';
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
+import { SizingHandoffBar } from './ui/SizingHandoffBar';
 import { useSequentialTapConnect } from './hooks/useSequentialTapConnect';
 import { usePlannerDragDrop } from './hooks/usePlannerDragDrop';
 import { useCoarsePointer, useMediaQuery } from './hooks/useMediaCapabilities';
@@ -440,7 +442,7 @@ export function FlowCanvas() {
    * über den Trassen und blieb stehen, auch wenn man es gelesen hatte. Jetzt
    * ein Hinweis mit Schließen, der die Fläche freigibt.
    */
-  const [solarNoticeDismissed, setSolarNoticeDismissed] = useState(false);
+  const [handoffDismissed, setHandoffDismissed] = useState(false);
   const connectionAttempt = useRef(false);
 
   const showConnectionFeedback = React.useCallback((message: string, timeout = 0) => {
@@ -698,7 +700,12 @@ export function FlowCanvas() {
    * switch time to reveal the React Flow pane before its bounds are read.
    */
   React.useEffect(() => {
-    type AddAtCanvasCenterDetail = { type?: unknown; label?: unknown; watts?: unknown };
+    type AddAtCanvasCenterDetail = {
+      type?: unknown;
+      label?: unknown;
+      watts?: unknown;
+      data?: unknown;
+    };
     let cancelled = false;
     let rafId = 0;
 
@@ -710,6 +717,10 @@ export function FlowCanvas() {
       const type = typeof detail.type === 'string' ? detail.type : '';
       const label = typeof detail.label === 'string' ? detail.label : '';
       const watts = typeof detail.watts === 'number' ? detail.watts : undefined;
+      const initialData =
+        typeof detail.data === 'object' && detail.data !== null && !Array.isArray(detail.data)
+          ? (detail.data as Record<string, string | number | boolean | string[] | undefined | null>)
+          : undefined;
       if (!type || !label) return;
 
       if (!bounds || bounds.width < 1 || bounds.height < 1) {
@@ -726,7 +737,11 @@ export function FlowCanvas() {
         // Defensive fallback for an interrupted tab switch. It preserves the
         // former deterministic grid rather than dropping the user's action.
         const count = state.viewMode === 'water' ? state.waterNodes.length : state.nodes.length;
-        state.addNode(type, label, { x: (count % 2) * 192, y: count * 144 }, watts);
+        if (initialData) {
+          state.addNode(type, label, { x: (count % 2) * 192, y: count * 144 }, watts, initialData);
+        } else {
+          state.addNode(type, label, { x: (count % 2) * 192, y: count * 144 }, watts);
+        }
         return;
       }
 
@@ -748,7 +763,11 @@ export function FlowCanvas() {
       };
       const domainNodes = state.viewMode === 'water' ? state.waterNodes : state.nodes;
       const position = findNearestFreePosition({ ...candidate, position: initialPosition }, domainNodes);
-      state.addNode(type, label, position, watts);
+      if (initialData) {
+        state.addNode(type, label, position, watts, initialData);
+      } else {
+        state.addNode(type, label, position, watts);
+      }
       showConnectionFeedback(`${label} wurde in der aktuellen Ansicht hinzugefügt.`, 2200);
 
       // `findNearestFreePosition` weicht belegten Flächen aus und darf den
@@ -791,6 +810,42 @@ export function FlowCanvas() {
   }, [screenToFlowPosition, showConnectionFeedback, fitView, getViewport]);
 
   const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts);
+  const sizingHandoff = useAppStore((state) => state.sizingHandoff) ?? EMPTY_SIZING_HANDOFF;
+  const hasPendingHandoff =
+    countPendingHandoffs(sizingHandoff) > 0 || (calculatedSolarWatts > 0 && !handoffDismissed);
+
+  const handleApplySizingHandoff = React.useCallback(() => {
+    const planner = usePlannerStore.getState();
+    const result = planner.applySizingHandoff?.(sizingHandoff, handoffDismissed ? 0 : calculatedSolarWatts);
+    useAppStore.getState().clearSizingHandoff?.();
+    setHandoffDismissed(true);
+    if (!result) return;
+    if (result.undersizedMppt.length > 0) {
+      const first = result.undersizedMppt[0]!;
+      planner.setPlannerMessage?.({
+        type: 'error',
+        message: `Werte übernommen — Achtung: ${first.label} (${first.ratedAmps} A) ist unterdimensioniert (mind. ${first.requiredAmps} A).`,
+      });
+    } else if (result.appliedCount > 0) {
+      planner.setPlannerMessage?.({
+        type: 'success',
+        message:
+          result.appliedCount === 1
+            ? '1 Bauteil aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).'
+            : `${result.appliedCount} Bauteile aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).`,
+      });
+    } else {
+      planner.setPlannerMessage?.({
+        type: 'info',
+        message: 'Leitungsreferenz aus dem Rechner zur Kenntnis genommen.',
+      });
+    }
+  }, [calculatedSolarWatts, handoffDismissed, sizingHandoff]);
+
+  const handleDismissSizingHandoff = React.useCallback(() => {
+    useAppStore.getState().clearSizingHandoff?.();
+    setHandoffDismissed(true);
+  }, []);
   const { onDragOver, onDrop } = usePlannerDragDrop(screenToFlowPosition);
   useSequentialTapConnect(showConnectionFeedback);
 
@@ -1398,26 +1453,15 @@ export function FlowCanvas() {
               </Panel>
             )}
 
-            {viewMode === 'electric' && calculatedSolarWatts > 0 && !solarNoticeDismissed && (
-              <Panel
-                position="bottom-center"
-                className="mb-4 max-w-[min(32rem,calc(100vw-2rem))] border border-rule-strong bg-surface-panel p-2 text-xs text-foreground"
-              >
-                <div role="status" className="flex items-start gap-2">
-                  <p className="min-w-0">
-                    <strong className="font-semibold">Dachplaner-Daten erkannt:</strong>{' '}
-                    {calculatedSolarWatts} W Solarleistung verfügbar. Der Solar-Laderegler (MPPT) muss dafür
-                    passend dimensioniert sein.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setSolarNoticeDismissed(true)}
-                    aria-label="Hinweis schließen"
-                    className="-mt-1 -mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-ink-soft hover:bg-surface-hover hover:text-ink"
-                  >
-                    <span aria-hidden="true">×</span>
-                  </button>
-                </div>
+            {viewMode === 'electric' && hasPendingHandoff && (
+              <Panel position="bottom-center" className="mb-4 w-[min(36rem,calc(100vw-2rem))]">
+                <SizingHandoffBar
+                  handoff={sizingHandoff}
+                  calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
+                  nodes={nodes}
+                  onApply={handleApplySizingHandoff}
+                  onDismiss={handleDismissSizingHandoff}
+                />
               </Panel>
             )}
           </ReactFlow>

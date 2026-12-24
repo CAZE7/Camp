@@ -1,28 +1,153 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { ArrowRight, Calculator, Sun, Thermometer, Workflow } from 'lucide-react';
 
 import { metadataForPage } from '@/app/seoMetadata';
 import { PageShell } from '@/components/brand/PageShell';
-import AssistantLauncher from '@/components/chat/AssistantLauncher';
-import ChatUnavailablePanel from '@/components/chat/ChatUnavailablePanel';
+import { buttonVariants } from '@/components/ui/button';
+import { pageByPath } from '@/lib/seo/inventory';
+import { cn } from '@/lib/utils';
 
 /**
- * Die Assistenten-Ansicht ruft eine Server-Schnittstelle auf, die es in der
- * statischen Auslieferung nur mit konfiguriertem externem Endpunkt gibt. Ohne
- * Endpunkt bleibt ein leichter Hinweis sichtbar; mit Endpunkt lädt der
- * Launcher das AI-SDK erst, wenn jemand den Chat tatsächlich öffnet.
+ * Statische Einstiegsseite für frühere `/ki-assistent/`-Lesezeichen.
+ *
+ * Statt eines deaktivierten Chat-Dialogs führt die Ansicht direkt zu den
+ * produktiven Planungswerkzeugen und Praxis-Guides im Browser. Die URL bleibt
+ * mit `noindex` erhalten, damit bestehende Lesezeichen keinen 404 liefern.
  */
 export const metadata: Metadata = metadataForPage('/ki-assistent/');
 
-const configuredChatEndpoint = process.env.NEXT_PUBLIC_CHAT_API_URL?.trim();
-const chatAvailable =
-  process.env.NODE_ENV === 'development' ||
-  Boolean(configuredChatEndpoint?.startsWith('/') && !configuredChatEndpoint.startsWith('//'));
+const PAGE = pageByPath('/ki-assistent/');
+
+const TOOLS = [
+  {
+    href: '/planer/',
+    title: 'Schaltplan-Planer',
+    description: '12V- und 230V-Anlage zeichnen, Kabelquerschnitte und Sicherungen prüfen.',
+    cta: 'Schaltplan starten',
+    icon: Workflow,
+    primary: true,
+  },
+  {
+    href: '/rechner/',
+    title: 'Elektro-Rechner',
+    description: 'Batteriekapazität, Solaranlage und Spannungsabfall schnell berechnen.',
+    cta: 'Rechner öffnen',
+    icon: Calculator,
+    primary: false,
+  },
+  {
+    href: '/tools/dach/',
+    title: 'Dach-Planer',
+    description: 'Solarmodule, Dachluken und Markise maßstabsgetreu anordnen.',
+    cta: 'Dach planen',
+    icon: Sun,
+    primary: false,
+  },
+  {
+    href: '/tools/heizung/',
+    title: 'Heizlast-Rechner',
+    description: 'Wärmebedarf für Dämmung und Winterbetrieb abschätzen.',
+    cta: 'Heizlast prüfen',
+    icon: Thermometer,
+    primary: false,
+  },
+] as const;
+
+const QUICK_LINKS = [
+  {
+    href: '/guides/ausbau-fahrplan/',
+    label: 'Reihenfolge der Gewerke (Fahrplan)',
+  },
+  {
+    href: '/camper-elektrik/kabelquerschnitt/',
+    label: 'Kabelquerschnitt richtig bestimmen',
+  },
+  {
+    href: '/beispiele/',
+    label: 'Schaltplan-Beispiele ansehen',
+  },
+  {
+    href: '/guides/',
+    label: 'Alle Guides & Leitfäden',
+  },
+] as const;
 
 export default function KiAssistent() {
+  const heading = PAGE?.h1 ?? 'Planungshilfe & Werkzeuge';
+
   return (
-    <PageShell variant="tool" mainClassName="relative">
-      <h1 className="sr-only">Camper-Assistent</h1>
-      {chatAvailable ? <AssistantLauncher /> : <ChatUnavailablePanel />}
+    <PageShell variant="article" mainClassName="container-page w-full px-5 py-10 md:py-16">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-10">
+        <header className="max-w-2xl">
+          <p className="kicker">PLANUNGSHILFE</p>
+          <h1 className="h1 mt-3">{heading}</h1>
+          <p className="mt-4 text-base leading-relaxed text-ink-soft">
+            Die Planung deines Camper-Ausbaus läuft direkt im Browser — ohne Konto und ohne Chat-Bot. Wähle
+            das passende Werkzeug für deinen nächsten Schritt.
+          </p>
+        </header>
+
+        <section aria-label="Planungswerkzeuge" className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          {TOOLS.map((tool) => {
+            const Icon = tool.icon;
+            return (
+              <article
+                key={tool.href}
+                className="flex flex-col justify-between rounded border border-rule bg-surface-raised p-6"
+              >
+                <div>
+                  <div className="mb-5 flex h-10 w-10 items-center justify-center rounded border border-rule bg-surface-panel text-ink-soft">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <h2 className="h2 mb-2">{tool.title}</h2>
+                  <p className="mb-6 text-sm leading-relaxed text-ink-soft">{tool.description}</p>
+                </div>
+                <div>
+                  {tool.primary ? (
+                    <Link
+                      href={tool.href}
+                      className={cn(buttonVariants({ variant: 'default' }), 'min-h-11 gap-2 px-4')}
+                    >
+                      <span>{tool.cta}</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <Link
+                      href={tool.href}
+                      className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink transition-colors hover:text-oxide"
+                    >
+                      <span>{tool.cta}</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </section>
+
+        <section
+          aria-labelledby="einstiegsfragen-titel"
+          className="flex flex-col gap-4 rounded border border-rule bg-surface-raised px-6 py-5 lg:flex-row lg:items-center lg:justify-between"
+        >
+          <h2 id="einstiegsfragen-titel" className="panel-title shrink-0">
+            Häufige Einstiegsfragen
+          </h2>
+          <div className="flex flex-col items-start gap-x-8 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center">
+            {QUICK_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink transition-colors hover:text-oxide"
+              >
+                <span>{item.label}</span>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      </div>
     </PageShell>
   );
 }

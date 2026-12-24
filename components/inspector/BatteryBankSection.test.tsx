@@ -112,27 +112,88 @@ describe('BatteryBankSection — AUD-001 Bank-Erklärung in der Oberfläche', ()
     expect(summary.textContent).toContain('2 Batterien');
   });
 
-  it('bietet keine Serien-Verschaltung zur Wahl an (kein halb unterstützter Zustand)', () => {
+  it('bietet alle unterstützten Verschaltungen inklusive Reihe und Reihe-Parallel an', () => {
     render(<BatteryBankSection node={asBatteryNode(battery('bat1'))} onUpdateNodeData={onUpdateNodeData} />);
     const select = screen.getByLabelText('Verschaltung') as HTMLSelectElement;
     const values = [...select.options].map((option) => option.value);
     expect(values).toContain('parallel');
     expect(values).toContain('single');
-    expect(values).not.toContain('series');
-    expect(values).not.toContain('series-parallel');
+    expect(values).toContain('series');
+    expect(values).toContain('series-parallel');
   });
 
-  it('weist eine importierte Serien-Deklaration sichtbar als nicht unterstützt aus', () => {
-    const node = battery('bat1', { bankId: '24V', bankTopology: 'series' });
-    render(<BatteryBankSection node={asBatteryNode(node)} onUpdateNodeData={onUpdateNodeData} />);
-
-    expect(screen.getByTestId('battery-bank-series-unsupported')).toBeTruthy();
-    // Und es gibt einen Ausweg zurück in einen erklärbaren Zustand.
-    fireEvent.click(screen.getByRole('button', { name: /Deklaration zurücksetzen/i }));
-    expect(onUpdateNodeData).toHaveBeenCalledWith(
-      'bat1',
-      expect.objectContaining({ bankTopology: undefined, bankId: undefined })
+  it('zeigt für eine 2S-Reihenschaltung 24 V Bankspannung ohne Blocker an', () => {
+    const first = battery('bat1', { nominalVoltage: 12, bankId: '24V', bankTopology: 'series' });
+    const second = battery('bat2', { nominalVoltage: 12, bankId: '24V', bankTopology: 'series' });
+    render(
+      <BatteryBankSection
+        node={asBatteryNode(first)}
+        nodes={[first, second]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
     );
+
+    expect(screen.queryByTestId('battery-bank-series-unsupported')).toBeNull();
+    expect((screen.getByLabelText('Verschaltung') as HTMLSelectElement).value).toBe('series');
+    const summary = screen.getByTestId('battery-bank-summary');
+    expect(summary.textContent).toContain('24 V');
+    expect(summary.textContent).toContain('100 Ah');
+    expect(summary.textContent).toContain('2 Batterien');
+  });
+
+  it('bietet für series-parallel numerische Felder für bankSeries und bankParallel an', () => {
+    const b1 = battery('b1', {
+      nominalVoltage: 12,
+      bankId: '24V-Bank',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    });
+    const b2 = battery('b2', {
+      nominalVoltage: 12,
+      bankId: '24V-Bank',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    });
+    const b3 = battery('b3', {
+      nominalVoltage: 12,
+      bankId: '24V-Bank',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    });
+    const b4 = battery('b4', {
+      nominalVoltage: 12,
+      bankId: '24V-Bank',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    });
+
+    render(
+      <BatteryBankSection
+        node={asBatteryNode(b1)}
+        nodes={[b1, b2, b3, b4]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const seriesInput = screen.getByLabelText('In Reihe (S)') as HTMLInputElement;
+    const parallelInput = screen.getByLabelText('Parallel (P)') as HTMLInputElement;
+    expect(seriesInput.value).toBe('2');
+    expect(parallelInput.value).toBe('2');
+
+    fireEvent.change(seriesInput, { target: { value: '4' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('b1', { bankSeries: 4 });
+
+    fireEvent.change(parallelInput, { target: { value: '3' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('b1', { bankParallel: 3 });
+
+    const summary = screen.getByTestId('battery-bank-summary');
+    expect(summary.textContent).toContain('24 V');
+    expect(summary.textContent).toContain('200 Ah');
+    expect(summary.textContent).toContain('4 Batterien');
   });
 
   it('erklärt Starterbatterien statt Bank-Felder anzubieten', () => {

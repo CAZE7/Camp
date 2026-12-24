@@ -1,0 +1,4969 @@
+/* Route-scoped planner styles extracted from app/globals.css.
+ * Loaded exclusively via app/planer/layout.tsx after app/dark-engineering.css.
+ */
+
+@layer components {
+  /* --- D-6: Toolbar-Details — Tooltips & Shortcut-Badges --------------- */
+  /* Icon-Toolbar-Buttons: zentriertes Icon, Tooltip via ::after (CSS-only,
+     ressourcenlos, im Markenstil: Panel-Fläche, 1-px-Linie, Mono). */
+  .tool-btn {
+    position: relative;
+  }
+  .tool-btn::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 6px;
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    background: var(--surface-raised);
+    color: var(--text-high);
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.75rem; /* D-2-Lesbarkeitsfloor: kein Text unter 12 px */
+    line-height: 1rem;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease;
+    z-index: var(--z-popover);
+  }
+  .tool-btn:hover::after,
+  .tool-btn:focus-visible::after {
+    opacity: 1;
+  }
+  /* Shortcut-Badge (kbd) im Markenstil */
+  kbd.shortcut-key,
+  .shortcut-key {
+    display: inline-block;
+    padding: 0 4px;
+    border: 1px solid var(--rule);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: var(--surface-raised);
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.75rem; /* 12 px – Lesbarkeits-Untergrenze */
+    line-height: 1.25rem;
+    color: var(--text-med);
+  }
+
+  /* --- D-6: Shortcut-Overlay (?) im Markenstil ------------------------- */
+  .shortcut-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-sheet);
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: var(--scrim);
+  }
+  .shortcut-overlay__card {
+    width: 100%;
+    max-width: 30rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 4px;
+    background: var(--surface-panel);
+    color: var(--text-high);
+    box-shadow: 0 8px 24px var(--scrim-soft);
+  }
+  .shortcut-overlay__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.5rem 1rem;
+    font-size: 0.8125rem;
+  }
+  .shortcut-overlay__row + .shortcut-overlay__row {
+    border-top: 1px solid var(--rule);
+  }
+
+  /* --- Wasser-Bauteile: Token-Tints (D-1/D-4) --------------------------
+     Setzen die Karten-Hintergrundvariable; .node-card konsumiert sie.
+     So bleiben Tint und Kartenrahmen eine Ebene, hell wie dunkel. */
+  .tint-fresh {
+    --node-card-bg: color-mix(in srgb, var(--pipe-fresh) 12%, var(--surface-raised));
+  }
+  .tint-gray-water {
+    --node-card-bg: color-mix(in srgb, var(--pipe-gray) 12%, var(--surface-raised));
+  }
+  .tint-pump {
+    --node-card-bg: color-mix(in srgb, var(--pipe-fresh) 20%, var(--surface-raised));
+  }
+  .tint-acc {
+    --node-card-bg: color-mix(in srgb, var(--wire-ac) 10%, var(--surface-raised));
+  }
+  .tint-filter {
+    --node-card-bg: color-mix(in srgb, var(--ok) 10%, var(--surface-raised));
+  }
+
+  /* --- Detailgrad der Bauteilkarten (UX-Reset 2026-09, RECHERCHE C1) -----
+     Zwei Stufen, NUTZERGESTEUERT über die Ansichtsoptionen — nicht
+     zoom-automatisch: M8-1 hat Zoom-Stufen entfernt, weil beim Zoomen
+     umschlagende Karten desorientieren. Diese Erkenntnis bleibt gültig,
+     deshalb steht der Schalter explizit im Panel und nicht am Zoomfaktor.
+
+     WICHTIG — Routing-Invariante: Die Übersichtsstufe blendet NUR die
+     Messwerte aus; die Kartenbox bleibt Pixel für Pixel die der Detailstufe.
+     Grund: Die gemessene Box ist Routing-Input (Anschlüsse, Hindernisse,
+     Lane-Korridore). Schrumpft sie, rechnen Router und Abschlussvalidierung
+     mit anderen Anschlüssen als die Karte zeichnet — und der Status-Chip
+     „Routing: n Zwänge“ kippt mit der Ansichtsstufe. Gemessen an denselben
+     ELK-Positionen: Detailboxen (192×126…202) → 1× I2; Übersichtsboxen
+     (~120×84) → 3× I2 + 2× I3 = 5. `visibility` statt `display`, damit die
+     Messzeilen ihren Platz im Layout behalten; `width`/`padding` dürfen hier
+     NICHT überschrieben werden (genau das tat die frühere Fassung).
+
+     Sicherheit vor Kompaktheit: Warnflächen (z. B. „Überlastung!“ am
+     Wechselrichter) und der Status-Rand bleiben unberührt (Rule F). */
+  .planner-detail-overview .node-card .measure {
+    visibility: hidden;
+  }
+
+  .planner-detail-overview .de-node-card > .node-symbol,
+  .planner-detail-overview .de-node-card > .node-symbol + div {
+    transform: translateY(14px);
+    transition: transform 150ms ease;
+  }
+
+  /* --- Planer-Layout: feste Spaltenbreiten als Variablen -------------
+     Damit kennen auch absolut positionierte Bedienelemente (die Ein-/
+     Ausklapp-Pfeile) die exakte Spaltenbreite, ohne dass Zahlen doppelt
+     im JSX stehen. Breakpoints identisch zu Tailwind md/xl/2xl. */
+  .planner-shell {
+    --planner-sidebar-w: 260px;
+    --planner-inspector-w: 320px;
+    /* viewport-fit=cover lets the planner reach an iPhone/iPad edge. Keep
+       persistent chrome out of camera cut-outs and rounded corners. */
+    padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  @media (min-width: 1280px) {
+    .planner-shell {
+      --planner-sidebar-w: 248px;
+      --planner-inspector-w: 288px;
+    }
+  }
+  @media (min-width: 1536px) {
+    .planner-shell {
+      --planner-inspector-w: 320px;
+    }
+  }
+  /* Die Umschalter sitzen auf der Panelkante: ein schmaler Griff am Rand der
+     Palette bzw. der Eigenschaften-Spalte, wie in Konstruktionswerkzeugen.
+     Bezugselement ist der Arbeitsbereich (PlannerInner), deshalb bleiben beide
+     auch im eingeklappten Zustand an derselben Kante erreichbar. */
+  .planner-sidebar-toggle--open {
+    /* Mitte auf der Panelkante (wie .planner-inspector-toggle--open):
+       1.375rem = halbe Knopfbreite (44 px / 2), damit der Griff keine
+       Kategorie-Zähler im Katalog überdeckt. */
+    left: calc(var(--planner-sidebar-w) - 1.375rem);
+  }
+  .planner-inspector-toggle--open {
+    /* Mitte auf der Panelkante, nicht das ganze Feld im Panel: Der Knopf ist
+       44 px breit (w-11), ein Versatz von 2.75rem schob ihn vollständig in
+       die Spalte hinein — er lag auf Eingabefeldern, dem M19-Hinweis und dem
+       Fachwissen-Panel (Befund L2, Layout-Runde 27.10.2026). 1.375rem = halbe
+       Knopfbreite ⇒ die Knopfmitte sitzt auf der Kante. */
+    right: calc(var(--planner-inspector-w) - 1.375rem);
+  }
+
+  /* Bottom-Navigation: iOS-Home-Indicator darf nichts verdecken.
+     Die Leiste ist ein Flex-Geschwister (nicht fixed) und überlagert den
+     Canvas deshalb nie — die Safe-Area kommt zusätzlich als Innenabstand. */
+  .planner-bottom-nav {
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+  }
+
+  /* A 56 px navigation row becomes taller on iPhones with a Home indicator.
+     Floating canvas controls use this shared clearance instead of assuming a
+     fixed 64 px bar, so their hit areas never overlap the system gesture zone. */
+  @media (max-width: 767px) {
+    /* Unter dem Canvas liegen Statuszeile (~26 px) und Bottom-Navigation
+       (56 px): Der Undo/Redo-Griff sitzt darüber, nicht darin. */
+    .planner-mobile-history {
+      bottom: calc(6.5rem + env(safe-area-inset-bottom)) !important;
+    }
+    .planner-mobile-feedback {
+      bottom: calc(6rem + env(safe-area-inset-bottom)) !important;
+    }
+    .planner-expert-panel--closed {
+      bottom: calc(5rem + env(safe-area-inset-bottom)) !important;
+    }
+    .planner-expert-panel--open {
+      bottom: calc(7rem + env(safe-area-inset-bottom)) !important;
+    }
+    .planner-shell .planner-controls {
+      bottom: calc(8rem + env(safe-area-inset-bottom)) !important;
+    }
+  }
+
+  /* --- Touch: Drag-Griff am Bauteil --------------------------------
+     Die Hülle nutzt display:contents, erzeugt also keine eigene Box —
+     React Flow misst weiterhin exakt die Node-Komponente. */
+  .node-drag-shell {
+    display: contents;
+  }
+  .node-drag-handle {
+    position: absolute;
+    top: -22px;
+    left: 50%;
+    transform: translateX(-50%);
+    /* LOKAL im Knoten (Stapelkontext der Karte), kein globaler Ebenenwert. */
+    z-index: 20;
+    display: flex;
+    /* 44x44 CSS-Pixel Touch-Target (WCAG 2.5.5 / Apple HIG). */
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    border: 1px solid var(--rule);
+    background: var(--bone);
+    color: var(--muted-ink);
+    box-shadow: 0 1px 3px rgba(20, 17, 14, 0.25);
+    touch-action: none; /* Der Griff zieht — er scrollt nicht. */
+    cursor: grab;
+  }
+
+  .node-symbol {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: -0.15rem -0.15rem 0.7rem;
+    padding: 0.45rem 0.55rem;
+    border-bottom: 1px solid currentColor;
+    color: var(--node-symbol-color, var(--ink));
+    background: var(--node-symbol-bg, #f4f5f7);
+    border-radius: 0.2rem;
+  }
+  .node-symbol__icon {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+  }
+  /* Identitätscode der Bauteilkarte (BAT, MPPT, …): Inter mit Sperrung.
+     Mono ist Tastenkürzeln und der CSV-Vorschau vorbehalten, und die
+     Untergrenze liegt bei 12 px (Designkonzept 2026-10, Planer-Regel 2). */
+  .node-symbol__code {
+    font-family: var(--font-sans);
+    font-size: 0.75rem; /* 12 px */
+    line-height: 1rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.06em;
+  }
+  /* D-4: Domain-Tints über Signaltokens gemischt — hell und dunkel korrekt. */
+  .node-symbol--dc {
+    --node-symbol-color: var(--wire-dc);
+    --node-symbol-bg: color-mix(in srgb, var(--wire-dc) 8%, var(--surface-raised));
+  }
+  .node-symbol--ac {
+    --node-symbol-color: var(--wire-ac);
+    --node-symbol-bg: color-mix(in srgb, var(--wire-ac) 8%, var(--surface-raised));
+  }
+  .node-symbol--solar {
+    --node-symbol-color: var(--wire-solar);
+    --node-symbol-bg: color-mix(in srgb, var(--wire-solar) 10%, var(--surface-raised));
+  }
+  .node-symbol--load {
+    --node-symbol-color: var(--ok);
+    --node-symbol-bg: color-mix(in srgb, var(--ok) 8%, var(--surface-raised));
+  }
+  .node-symbol--protect {
+    --node-symbol-color: var(--wire-dc);
+    --node-symbol-bg: color-mix(in srgb, var(--wire-dc) 8%, var(--surface-raised));
+  }
+  .node-symbol--ground {
+    --node-symbol-color: var(--text-low);
+    --node-symbol-bg: color-mix(in srgb, var(--text-low) 8%, var(--surface-raised));
+  }
+  .node-symbol--measure {
+    --node-symbol-color: var(--wire-ac);
+    --node-symbol-bg: color-mix(in srgb, var(--wire-ac) 6%, var(--surface-raised));
+  }
+  .node-drag-handle:active {
+    cursor: grabbing;
+  }
+  /* Mit Maus ist der ganze Node greifbar — dann stört der Griff nur. */
+  @media (pointer: fine) {
+    .node-drag-handle {
+      display: none;
+    }
+  }
+  /* Per Long-Press scharfgeschalteter Node: sichtbar „entsperrt“. */
+  .react-flow__node.node-drag-armed {
+    outline: 2px dashed var(--copper);
+    outline-offset: 4px;
+  }
+
+  /* Label-Ebene über die Bauteilkarten heben (Befund 2026-09-28).
+     React Flow rendert den Label-Container VOR der Node-Ebene im DOM
+     (beide ohne z-index) — gemalte Karten deckten den Text deshalb zu,
+     sobald eine Trasse unter einer Karte hindurchlief (Screenshot:
+     „SOLAR · 25 mm²" halb hinter der PV-Karte). z-index 4 liegt über den
+     Karten (0), unter den Panels (`.react-flow__panel`, 5) und unter
+     ausgewählten Karten (React Flow setzt dort 1000) — Bedienelemente
+     bleiben also erreichbar. Die Platzierung hält Labels trotzdem von
+     Karten frei (`routeAll`); diese Regel ist die Rückfallebene. */
+  .react-flow__edgelabel-renderer {
+    z-index: 4;
+  }
+
+  /* Kabel-Labels bleiben bei jedem Zoom sichtbar (M8-1). Auf schmalen
+     Displays nur die Schrift etwas dichter, nie display:none —
+     D-2 hält die 12-px-Lesbarkeitsgrenze ein. */
+  @media (max-width: 767px) {
+    .edge-label {
+      font-size: 12px;
+      padding: 1px 4px;
+    }
+  }
+
+  /* Screen-space hit targets are wider than the visible CAD port but leave
+     the router's measured handle box at its existing 60 plan-px footprint. */
+  .planner-shell .react-flow {
+    --planner-hit-target-screen-size: 44px;
+  }
+  .react-flow__handle {
+    --planner-handle-hit-size: 60px;
+    width: var(--planner-handle-hit-size) !important;
+    height: var(--planner-handle-hit-size) !important;
+    border: 0 !important;
+    background: transparent !important;
+  }
+  .react-flow__handle-left {
+    transform: translate(-100%, -50%) !important;
+  }
+  .react-flow__handle-right {
+    transform: translate(100%, -50%) !important;
+  }
+  .react-flow__handle-top {
+    transform: translate(-50%, -100%) !important;
+  }
+  .react-flow__handle-bottom {
+    transform: translate(-50%, 100%) !important;
+  }
+
+  /* Keep React Flow's real port box/anchor untouched. Its pseudo-element is a
+     separate 44 × 44 screen-px target: inverse viewport zoom cancels the
+     canvas scale, while the target starts at the node edge and extends out.
+     This avoids placing a 176-plan-px box over neighboring components at z=.25. */
+  .planner-shell .react-flow__handle.connectable {
+    pointer-events: none !important;
+  }
+  .planner-shell .react-flow__handle.connectable::before {
+    position: absolute;
+    z-index: 2;
+    display: block;
+    width: calc(var(--planner-hit-target-screen-size) / var(--planner-viewport-zoom, 1));
+    height: calc(var(--planner-hit-target-screen-size) / var(--planner-viewport-zoom, 1));
+    background: transparent;
+    content: '';
+    pointer-events: auto;
+  }
+  .planner-shell .react-flow__handle-left.connectable::before {
+    top: 50%;
+    right: calc(-1px / var(--planner-viewport-zoom, 1));
+    transform: translateY(calc(-50% + var(--planner-hit-offset-y, 0px)));
+  }
+  .planner-shell .react-flow__handle-right.connectable::before {
+    top: 50%;
+    left: calc(-1px / var(--planner-viewport-zoom, 1));
+    transform: translateY(calc(-50% + var(--planner-hit-offset-y, 0px)));
+  }
+  .planner-shell .react-flow__handle-top.connectable::before {
+    bottom: calc(-1px / var(--planner-viewport-zoom, 1));
+    left: 50%;
+    transform: translateX(calc(-50% + var(--planner-hit-offset-x, 0px)));
+  }
+  .planner-shell .react-flow__handle-bottom.connectable::before {
+    top: calc(-1px / var(--planner-viewport-zoom, 1));
+    left: 50%;
+    transform: translateX(calc(-50% + var(--planner-hit-offset-x, 0px)));
+  }
+
+  /* Place the visible port marker on the real routing anchor. */
+  .react-flow__handle-left > div {
+    position: relative;
+    left: calc(var(--planner-handle-hit-size) / 2);
+    pointer-events: none;
+  }
+  .react-flow__handle-right > div {
+    position: relative;
+    left: calc(var(--planner-handle-hit-size) / -2);
+    pointer-events: none;
+  }
+  .react-flow__handle-top > div {
+    position: relative;
+    top: calc(var(--planner-handle-hit-size) / 2);
+    pointer-events: none;
+  }
+  .react-flow__handle-bottom > div {
+    position: relative;
+    top: calc(var(--planner-handle-hit-size) / -2);
+    pointer-events: none;
+  }
+
+  /* The invisible SVG stroke follows the same screen-space target size as a
+     port. Its path/route geometry stays identical at every viewport zoom. */
+  .planner-shell .planner-edge-hit-target {
+    stroke: transparent !important;
+    stroke-width: calc(var(--planner-hit-target-screen-size) / var(--planner-viewport-zoom, 1)) !important;
+    pointer-events: stroke;
+  }
+
+  /* Plus und Minus sitzen auf 20/80 % der Kartenhöhe. Bei niedrigem Zoom
+     hält die separate Trefferlage die Bildschirmabstände zusätzlich ein,
+     ohne die CAD-Anschlusspositionen zu verschieben. */
+  .react-flow__handle[data-handleid*='plus'] {
+    top: 20% !important;
+  }
+  .react-flow__handle[data-handleid*='minus'] {
+    top: 80% !important;
+  }
+
+  /* Das Bibliotheks-Attributionsziel bleibt sichtbar und erhält auf schmalen
+     Geräten die WCAG-Mindesthöhe, statt als 13-px-Link nicht treffbar zu sein. */
+  .react-flow__attribution a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+  @media (max-width: 767px) {
+    /* History-Leiste links und Zoomleiste rechts belegen beide Ecken unten.
+       Die Bibliotheks-Attribution sitzt deshalb im freien oberen rechten
+       Canvas-Bereich, ohne die Modus-/Ansichtstasten zu überlagern. */
+    .react-flow__attribution {
+      top: 4rem !important;
+      right: 0 !important;
+      bottom: auto !important;
+      left: auto !important;
+    }
+  }
+
+  /* In der Handy-Hülle (`[data-phone-shell="true"]` — unter 768 px UND im
+     flachen Querformat) gibt es im Canvas weder History-Leiste noch Zoomleiste;
+     beide sitzen in der Werkzeugzone UNTER dem Canvas. Unten rechts ist der
+     Canvas frei, während `top: 4rem` mitten durch eingefügte Bauteilkarten und
+     deren Anschlüsse lief. */
+  .planner-shell[data-phone-shell='true'] .react-flow__attribution {
+    top: auto !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: auto !important;
+  }
+
+  /* D-4: 12-px-Anschluss, Hover vergrößert auf 14 px und färbt akzentuiert. */
+  .react-flow__handle > div {
+    width: 12px !important;
+    height: 12px !important;
+    border: 2px solid var(--surface-panel);
+    box-shadow: 0 0 0 1px var(--rule-strong);
+    transition:
+      width 150ms ease,
+      height 150ms ease,
+      box-shadow 150ms ease;
+  }
+  .react-flow__handle:hover > div {
+    width: 14px !important;
+    height: 14px !important;
+    box-shadow: 0 0 0 1.5px var(--accent-line);
+  }
+
+  /* A1 (WCAG 2.4.7): @xyflow/react/dist/style.css setzt
+     `.react-flow__node.selectable:focus` und `:focus-visible` auf
+     `outline: none` — Spezifität 0,3,0 schlägt den globalen
+     `[tabindex]:focus-visible`-Ring (0,2,0). Ohne diese Gegenregel ist der
+     Tastaturfokus im Plan unsichtbar: Wer per Tab navigiert, sieht nicht, wo
+     er ist. Gleiches gilt für die Kanten (dort färbt die Bibliothek nur den
+     Pfad um). */
+  .react-flow__node.selectable:focus,
+  .react-flow__node.selectable:focus-visible,
+  .react-flow__edge.selectable:focus,
+  .react-flow__edge.selectable:focus-visible,
+  .react-flow__pane:focus-visible {
+    outline: 3px solid var(--oxide) !important;
+    outline-offset: 3px;
+    border-radius: 8px;
+  }
+
+  .react-flow__handle:focus-visible > div,
+  .react-flow__handle.connecting > div,
+  .react-flow__handle.tap-connect-selected > div {
+    box-shadow:
+      0 0 0 4px var(--bone),
+      0 0 0 7px var(--wire-selected);
+  }
+
+  .react-flow__handle.valid > div {
+    box-shadow:
+      0 0 0 4px var(--bone),
+      0 0 0 7px var(--success);
+  }
+
+  .react-flow__handle[data-handleid*='plus'] > div,
+  .react-flow__handle[data-handleid='in'] > div {
+    border-radius: 9999px !important;
+  }
+
+  .react-flow__handle[data-handleid*='minus'] > div,
+  .react-flow__handle[data-handleid='out'] > div {
+    border-radius: 2px !important;
+  }
+
+  .react-flow__handle[data-handleid*='ac'] > div {
+    border-radius: 2px !important;
+    transform: rotate(45deg);
+  }
+
+  /* M8-1: keine Zoom-Stufen mehr. Der Wrapper nimmt keinen Platz weg. */
+  .node-presentation-shell {
+    display: contents;
+  }
+
+  /* M8-3: Karten haben eine Mindestbreite und brechen lange Inter-Texte,
+     statt sie über Nachbarn zu schieben. `overflow: visible` (statt hidden):
+     Anschlusspunkte sitzen auf der Rahmenlinie und der Touch-Drag-Griff
+     ragt über die Kartenkante hinaus — beides würde mit hidden abgeschnitten
+     (Griff war auf Touch praktisch unsichtbar).
+
+     Brechen übernimmt `overflow-wrap: break-word` mit Silbentrennung —
+     nicht `anywhere`. `anywhere` darf innerhalb eines Wortes trennen und
+     erzeugte damit Brüche wie „Ladegerä/t“; außerdem wuchs die Karte mit
+     langen Namen in die Nachbarkarte (Befund L3, Layout-Runde 27.10.2026,
+     Stresstest „Victron MultiPlus-II 12/3000/120-32 …“). */
+  .react-flow__node .custom-drag-handle,
+  .react-flow__node [data-testid='planner-node'] {
+    min-width: 12rem;
+    overflow: visible;
+    overflow-wrap: break-word;
+    word-break: normal;
+    hyphens: auto;
+  }
+
+  /* Auto-layout animates position changes; collision resolution uses the same
+     short transform transition and announces itself via a red outline. */
+  .react-flow__node:not(.dragging),
+  .planner-layout-animating .react-flow__node,
+  .react-flow__node.planner-node-collision {
+    transition:
+      transform 300ms ease,
+      opacity 180ms ease;
+  }
+  .react-flow__node.planner-node-collision {
+    outline: 3px solid var(--wire-error);
+    outline-offset: 5px;
+  }
+  /* QA B-21: Prüfmodus — Bauteile mit Befund bekommen eine gestrichelte Markierung. */
+  .react-flow__node.planner-node-finding {
+    outline: 2px dashed var(--destructive);
+    outline-offset: 4px;
+  }
+  .react-flow__node.planner-backbone-group-node {
+    pointer-events: none !important;
+    z-index: -10 !important;
+  }
+
+  .react-flow__node.planner-trace-dim,
+  .react-flow__edge.planner-trace-dim {
+    opacity: 0.2;
+  }
+  .react-flow__node.planner-trace-active,
+  .react-flow__edge.planner-trace-active {
+    opacity: 1;
+  }
+
+  .react-flow__node.planner-focus-dim,
+  .react-flow__edge.planner-focus-dim {
+    opacity: var(--canvas-dim);
+  }
+
+  .react-flow__node.planner-domain-dim,
+  .react-flow__edge.planner-domain-dim {
+    opacity: var(--canvas-domain-dim);
+  }
+
+  /* --- Dark Engineering: Kanten gestochen scharf, kein Pixelmatsch (Modul 2/5) ---
+     vector-effect: non-scaling-stroke — Stroke bleibt 1-3px bei jedem Zoom,
+     kein Aufblähen, keine unsauberen Splines. Null-Toleranz visuelle Regression. */
+  .react-flow__edge-path,
+  .de-edge,
+  .de-edge-bridge {
+    vector-effect: non-scaling-stroke;
+  }
+
+  /* Fehler-Kabel: "marschierende" gestrichelte Linie als zusätzliches Signal. */
+  .planner-edge-error-dash {
+    animation: wire-error-dash 1s linear infinite;
+  }
+
+  @keyframes wire-error-dash {
+    to {
+      stroke-dashoffset: -28;
+    }
+  }
+
+  /* --- D-4: Anschlusspunkte auf der Kartenkante ------------------------
+     Ziel unverändert: der Punkt-Mittelpunkt liegt exakt auf der Rahmenlinie
+     — wie Anschlusspunkte in CAD-Schaltplänen; Kabel enden an der Kante.
+
+     KEINE Gegenrechnung mehr. React Flow 11 setzte einen festen Pixel-Offset
+     (`right: -4px`) ohne Achsen-Transform; der galt für 6-px-Handles, und
+     unsere 44-px-Trefferfläche musste ihn mit -22 px korrigieren. React
+     Flow 12 setzt stattdessen `right: 0` PLUS `transform: translate(50%, -50%)`
+     — der Kasten wird also unabhängig von seiner Größe selbst auf der Kante
+     zentriert. Die alte -22-px-Korrektur addierte sich in v12 zum Transform
+     und schob Trefferfläche und Punkt eine halbe Fläche (22 px) nach außen:
+     der sichtbare Punkt schwebte neben der Karte, und ein Tap auf den
+     Anschluss landete auf der leeren Fläche daneben (Touch-E2E, pixel5).
+
+     Wer hier wieder einen Offset einträgt, bricht beides. Größe ändern ist
+     gefahrlos: das Transform zentriert jede Kantenlänge. Voraussetzung
+     bleibt das `overflow: visible` unten (sonst schneidet die Karte den
+     halben Punkt und den Touch-Drag-Griff ab). */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planner-flow-particle {
+    display: none;
+  }
+}
+
+/* --- Mission 7 (M7-2/M7-3/M7-4): Planer-Schrift, Dichte, Statuszeile --- */
+
+/* M7-2/D-2: Die GESAMTE Seite läuft auf Inter (D-2); Outfit ist echten
+   Display-Headlines vorbehalten. Im Planer ist alles UI — display/heading
+   biegen im planner-shell-Scope deshalb zurück auf Inter, damit CardTitle
+   & Co. nicht in die Marketing-Schrift kippen. Werte: IBM Plex Mono mit
+   tabular-nums. */
+.planner-shell {
+  --font-display: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-heading: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --space-1: 4px;
+}
+
+/* M10-2: Hover / Active / Focus / Disabled an jedem Control, hell + dunkel. */
+.planner-shell .react-flow__controls-button:hover:not(:disabled) {
+  background-color: var(--surface-2);
+  color: var(--text-high);
+}
+.planner-shell button:active:not(:disabled) {
+  filter: brightness(0.96);
+}
+.planner-shell button:focus-visible,
+.planner-shell .react-flow__controls-button:focus-visible,
+.planner-shell a:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+.planner-shell button:disabled,
+.planner-shell .react-flow__controls-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+/* D-4: Zoom-Controls im Marken-Panel-Stil. React Flows mitgeliefertes
+   style.css härtert `#fefefe`-Buttons auf weißer Fläche mit #eee-Trennern —
+   im dunklen Theme leuchteten die Buttons als weiße Kacheln aus der Fläche
+   heraus. Token-Werte überschreiben beider Themes korrekt; das SVG folgt
+   `currentColor`. */
+.planner-shell .react-flow__controls {
+  background: var(--surface-1);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--text-high) 18%, transparent);
+}
+/* Canvas zoom actions are used on phones and tablets as well as desktop.
+   Keep every button at Apple's 44 px recommendation (well above WCAG 2.5.8's
+   24 px floor) instead of React Flow's compact 26/32 px defaults. */
+.planner-shell .react-flow__controls-button {
+  width: 2.75rem;
+  height: 2.75rem;
+  background: var(--surface-1);
+  color: var(--text-med);
+  border-bottom: 1px solid var(--rule);
+  fill: currentColor;
+}
+.planner-shell .react-flow__controls-button:last-child {
+  border-bottom: 0;
+}
+.planner-shell .react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+/* Die React-Flow-Attribution bleibt (Lizenz), aber dezent: kein weißer
+   Kasten auf dunkler Fläche. */
+.planner-shell .react-flow__attribution {
+  background: transparent;
+}
+.planner-shell .react-flow__attribution a {
+  color: var(--text-low);
+}
+.planner-shell .react-flow__attribution a:hover {
+  color: var(--oxide);
+}
+
+/* D-4: MiniMap im Werkzeug-Stil — Panel-Fläche, 1-px-Linie, Radius 4.
+   Die Kante in --rule-strong, sonst verschwindet sie gegen die Zeichenfläche
+   und das Feld liest sich als Ausschnitt statt als Instrument. */
+.planner-shell .react-flow__minimap {
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: none;
+}
+/* Innenabstand: ohne ihn stoßen die Bauteilblöcke an die 1-px-Linie und die
+   Übersicht wirkt wie ein Vollbild statt wie ein Instrumentenfeld. */
+.planner-shell .react-flow__minimap svg {
+  padding: 6px;
+}
+.planner-shell .react-flow__minimap-mask {
+  stroke: var(--accent-line);
+}
+.planner-shell .react-flow__panel {
+  font-family: var(--font-mono);
+}
+
+/* Inspector-Werte: Ziffern rechtsbündig in Plex Mono, damit Einheiten
+   (im Label bzw. Suffix) und Stellenwerte spaltenrein stehen. */
+.planner-shell input[type='number'] {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* M7-3 Statuszeile: Cursor-Koordinaten, Zoom, Planumfang — dezent am
+   unteren Rand, Mono-Text auf surface-2. */
+/* Die Statuszeile sitzt jetzt fest im Shell-Raster (Zeile unter der
+   Zeichenfläche) statt als schwebendes Panel im Canvas. Diese Regel hält nur
+   noch die Typografie-Rolle fest; Umbruch und Rahmen des früheren Panels
+   entfallen — sonst stünde sie auf schmalen Geräten dreizeilig im Canvas. */
+.planner-statusbar {
+  font-family: var(--font-sans);
+  font-size: 0.75rem; /* 12 px — Untergrenze, auch für die Statusleiste */
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-med);
+}
+.planner-statusbar > * {
+  white-space: nowrap;
+}
+
+/* Rückmeldung („Plan gespeichert“, Fehler): unten mittig über der
+   Statuszeile. Vorher lag sie mit `fixed top-20` auf Titel-/Werkzeugleiste,
+   dem offenen ⋯-Menü und dem Schließen der Einstiegsmeldung (gemessen
+   2026-10-24). Die Menü-Blätter (`--z-sheet`) liegen über ihr
+   (`--z-chrome`); auf dem Handy sitzt sie oberhalb der Undo-Leiste. */
+.planner-action-feedback {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--cad-statusbar-h, 28px) + 0.75rem);
+  z-index: var(--z-chrome);
+  transform: translateX(-50%);
+}
+
+/* Ein offener Dialog bzw. ein Blatt ist die aktive Ebene. Die Meldung lag im
+   kurzen Querformat (852×393) über „Planungsprüfung“ und „Hilfe & Fachwissen“
+   und verdeckte deren Inhalt (gemessen 2026-10-25, `nachtest.spec.ts`). Sie
+   erscheint wieder, sobald das Blatt geschlossen ist — der Zustand bleibt. */
+body:has([role='dialog']) .planner-action-feedback,
+body:has(.planner-expert-panel--open) .planner-action-feedback,
+body:has(.planner-verification-panel) .planner-action-feedback,
+body:has(.planner-warning-dialog) .planner-action-feedback {
+  display: none;
+}
+
+@media (max-width: 767px), (max-height: 500px) {
+  .planner-action-feedback {
+    bottom: calc(var(--cad-nav-h, 3.5rem) + var(--cad-statusbar-h, 22px) + 4.25rem);
+  }
+}
+
+/* ==========================================================================
+   CAD-ARBEITSFLÄCHE — eigenständige Application Shell des Planers
+   ==========================================================================
+   Der Planer ist ein Werkzeug, keine Webseite: Menüleiste, Werkzeugleiste,
+   Werkzeug-/Komponentenpalette, Zeichenfläche, Eigenschaften und Statuszeile
+   in einem festen Raster. Kein Seiten-Scroll — nur einzelne Panels scrollen.
+
+   Regeln dieses Blocks:
+   - nur Tokens (Hex lebt in den Token-Blöcken oben),
+   - Radien ≤ 4 px (Ingenieurs-Optik, keine SaaS-Karten),
+   - 1-px-Linien statt Schatten,
+   - Farbe ausschließlich semantisch (Fehler/Warnung/OK/Auswahl).
+   ========================================================================== */
+
+.planner-shell {
+  /* Chrome-Höhen: Kopfzeile 48 px (Designkonzept 2026-10, Planer-Regel 4),
+     die Statuszeile ist flach, die Werkzeugleiste kompakt. Interaktive
+     Leisten behalten ihre 44-px-Trefferflächen. */
+  --cad-menubar-h: 48px;
+  --cad-toolbar-h: 44px;
+  --cad-statusbar-h: 28px;
+  --cad-palette-w: 232px;
+  /* Zeichenfläche des Canvas: feines Raster (10 px) — siehe FlowCanvas. */
+  --cad-grid: var(--canvas-grid);
+}
+
+@media (min-width: 1280px) {
+  .planner-shell {
+    --cad-palette-w: 248px;
+  }
+}
+
+/* Fokusmodus: Der Planer übernimmt das Fenster (eigene Anwendung, kein
+   Seiten-Scroll, keine Marketing-Rahmen). Wird über `#planer` beim Öffnen
+   sowie über „Vollbild“ in der Werkzeugleiste aktiviert. */
+.planner-shell--focus {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-chrome);
+}
+
+/* Fokus ist ein echter ablenkungsfreier Canvas-Modus, nicht nur ein weiterer
+   Vollbild-Wrapper. Ein klarer, erreichbarer Griff bleibt zum Zurückkehren. */
+.planner-shell--focus [data-testid='planner-dashboard'],
+.planner-shell--focus [data-testid='planner-sidebar-slot'],
+.planner-shell--focus #inspector-panel,
+.planner-shell--focus [data-testid='inspector-backdrop'],
+.planner-shell--focus .planner-statusbar,
+.planner-shell--focus .planner-bottom-nav,
+/* Die Handy-Kopfzeile gehört zum ablenkungsfreien Modus wie der Fuß: Beide
+   verschwinden. Der sichtbare Ausstieg ist der Fokus-Knopf auf der Fläche
+   (`planner-focus-exit`) — ein Kopf ohne Ansichten darunter wäre ein Ziel
+   ohne Wirkung. */
+.planner-shell--focus .planner-phone-header,
+.planner-shell--focus .planner-mobile-history,
+.planner-shell--focus .planner-expert-panel,
+.planner-shell--focus .de-hud-card,
+.planner-shell--focus .planner-mode-switch-panel,
+.planner-shell--focus .planner-display-options-panel {
+  display: none !important;
+}
+
+.planner-shell--focus .planner-workspace,
+.planner-shell--focus [data-testid='planner-canvas-column'] {
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.planner-focus-exit {
+  position: absolute;
+  top: max(0.5rem, env(safe-area-inset-top));
+  right: max(0.5rem, env(safe-area-inset-right));
+  z-index: var(--z-popover);
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-panel);
+}
+
+.cad-scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+}
+.cad-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.cad-scroll::-webkit-scrollbar-thumb {
+  background: var(--rule-strong);
+  border: 3px solid var(--surface-panel);
+  border-radius: 4px;
+}
+.cad-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* --- 1. Menüleiste -------------------------------------------------------
+   Designkonzept 2026-12: Die Kopfzeile ist die einzige dunkle Fläche der
+   hellen Anwendung. Sie trägt die Marke, das offene Projekt, die Menüs und
+   den Planumfang — zurückhaltend in Typografie und Linien, nicht in Fläche:
+   Der Kontrast zwischen Graphit-Leiste und hellem Zeichenblatt ist die
+   Hierarchie der Anwendung.
+
+   `.cad-chrome` (Werkzeugleiste, siehe unten) teilt dieselbe Skala. Alle
+   Farben der Leisten kommen aus den `--chrome-*`-Tokens; die Seiten-Tokens
+   gelten hier nicht. Die Dropdowns sind bewusst wieder hell (`--surface-raised`)
+   — Lesbarkeit des Menüs schlägt Zugehörigkeit zur Leiste. */
+.cad-menubar {
+  position: relative;
+  z-index: var(--z-chrome);
+  display: flex;
+  flex-shrink: 0;
+  align-items: stretch;
+  min-height: 45px;
+  height: var(--cad-menubar-h);
+  border-bottom: 1px solid var(--chrome-rule);
+  background: var(--chrome-surface);
+  color: var(--chrome-text-high);
+  font-size: 0.8125rem;
+  user-select: none;
+}
+.cad-menubar__brand {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 0.75rem;
+  border-right: 1px solid var(--chrome-rule);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--chrome-text-high);
+  white-space: nowrap;
+}
+/* Die Wortmarke ist der Ausgang der Anwendung (Route `/planer/` ohne
+   Website-Kopfleiste). Ruhend sieht sie aus wie zuvor — Farbe und Textstil
+   erbt sie von `.cad-menubar__brand` (Tailwind-Preflight setzt `a` auf
+   `inherit`). Die 44-px-Trefferhöhe füllt nur die ohnehin 44 px hohe
+   Markenfläche aus; sie vergrößert weder Menüleiste noch Schrift. Die
+   Unterstreichung kommt erst auf Zeiger und Fokus, damit der Weg zurück
+   auffindbar ist, ohne die Titelleiste lauter zu machen. */
+.cad-menubar__home {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--chrome-text-high);
+  letter-spacing: -0.01em;
+}
+.cad-menubar__home:hover,
+.cad-menubar__home:focus-visible {
+  color: var(--chrome-text-high);
+  text-decoration: underline;
+  text-decoration-color: var(--chrome-accent);
+  text-underline-offset: 0.3em;
+}
+/* Projektname als Dateiname: zweite, leisere Zeile neben der Marke. Die
+   Trennlinie davor ist der einzige „Schmuck“ der Kopfzeile — sie markiert den
+   Übergang von Marke zu Dokument. */
+.cad-menubar__project {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 0.75rem;
+  border-right: 1px solid var(--chrome-rule);
+  color: var(--chrome-text-med);
+  white-space: nowrap;
+}
+.cad-menubar__project-name {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--chrome-text-high);
+}
+.cad-menubar__menus {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: stretch;
+  /* Auf dem Handy passen sechs Menüs nicht nebeneinander: Die Leiste scrollt
+     waagerecht (wie eine Werkzeugleiste), statt Menüs abzuschneiden. */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cad-menubar__menus::-webkit-scrollbar {
+  display: none;
+}
+.cad-menubar__item {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  padding-inline: 0.6875rem;
+  border: 0;
+  background: transparent;
+  color: var(--chrome-text-med);
+  font-size: 0.8125rem;
+  letter-spacing: 0.005em;
+  cursor: pointer;
+}
+/* Hover hellt die Schrift, nicht die Fläche: In einer 48-px-Leiste mit sechs
+   Menüs wirken Flächen-Hover wie sechs Schaltflächen. Die Fläche kommt erst
+   mit dem offenen Menü und bleibt dann auch (Offen ≠ Hover, Nachtest 14). */
+.cad-menubar__item:hover {
+  background: transparent;
+  color: var(--chrome-text-high);
+}
+/* Nachtest Bug 14: „Offen“ sah exakt wie „Hover“ aus — man erkannte nicht,
+   welches Menü geöffnet ist. Offen bekommt Fläche + Akzentlinie unten. */
+.cad-menubar__item[data-open='true'] {
+  background: var(--chrome-surface-deep);
+  color: var(--chrome-text-high);
+  box-shadow: inset 0 -2px 0 var(--chrome-accent);
+}
+.cad-menubar__item:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: -3px;
+}
+.cad-menubar__status {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+  padding-inline: 0.75rem;
+  border-left: 1px solid var(--chrome-rule);
+  color: var(--chrome-text-med);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Statusfarben auf der dunklen Leiste: eigene, aufgehellte Werte. Die
+   Seiten-Statusfarben (--ok/--warn/--error) sind für helle Flächen gemessen
+   und verlieren auf Graphit (3,0:1 / 3,9:1 / 3,3:1). */
+.cad-menubar__status .text-destructive {
+  color: var(--chrome-error);
+}
+.cad-menubar__status .text-muted-foreground {
+  color: var(--chrome-text-med);
+}
+
+/* Dropdown eines Menüs — Popover-Ebene (Designkonzept 2026-10, Ebenen). */
+.cad-menu {
+  position: absolute;
+  top: 100%;
+  z-index: var(--z-popover);
+  min-width: 15rem;
+  /* Die Breite folgt dem Inhalt: Eine feste 240-px-Spalte presste
+     „Auto-verbinden — Vorschlag prüfen“ neben den 150-px-Hinweis auf fünf
+     Zeilen (gemessen 2026-10-24, 375 px und 1440 px). Die Obergrenze hält
+     jedes Menü im Fenster; auf den Blättern (≤ 767 px) setzen die
+     `planner-*-sheet`-Regeln Breite und Ränder ohnehin absolut. */
+  width: max-content;
+  max-width: calc(100vw - 1rem);
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  padding-block: 0.25rem;
+  /* Kein `left`/`right` hier: Der Auslöser bestimmt die Ausrichtung.
+     Mit einem `left: 0` an dieser Stelle öffnete das `⋯`-Menü der
+     Werkzeugleiste nach rechts aus der Leiste heraus — gemessen bei 1280 px:
+     rechte Kante 1285 px, also 5 px abgeschnitten; bei 768 px lag es ganz
+     außerhalb. `left-0` steht jetzt dort, wo es gemeint ist (Menüleiste),
+     `right-0` beim `⋯`. */
+}
+.cad-menu__label {
+  padding: 0.25rem 0.75rem;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-low);
+}
+.cad-menu__item {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-high);
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+.cad-menu__item:hover:not(:disabled),
+.cad-menu__item:focus-visible:not(:disabled) {
+  background: var(--surface-hover);
+  outline: none;
+}
+.cad-menu__item:focus-visible:not(:disabled) {
+  outline: 2px solid var(--accent-line);
+  outline-offset: -2px;
+}
+.cad-menu__item:disabled {
+  color: var(--text-low);
+  cursor: not-allowed;
+}
+.cad-menu__item[aria-checked='true']::before,
+.cad-menu__check {
+  color: var(--accent-line);
+}
+.cad-menu__hint {
+  margin-left: auto;
+  padding-left: 1.5rem;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.75rem;
+  color: var(--text-low);
+}
+.cad-menu__sep {
+  height: 1px;
+  margin-block: 0.25rem;
+  background: var(--rule);
+}
+
+/* --- 2. Werkzeugleiste ---------------------------------------------------
+   Aufbau (M12): Die Leiste ist zweigeteilt und scrollt NUR in der Waagerechten.
+
+   `.cad-toolbar__actions`  — die Aktionsgruppen. Sie dürfen auf schmalen
+                              Geräten seitlich durchlaufen (`overflow-x: auto`);
+                              die Leiste bleibt dabei hoch wie eine Zeile.
+   `.cad-toolbar__status`   — rechts festgenagelt: `⋯`-Menü und Statuschips.
+                              Dieses Feld wird NIE weggescrollt — vorher lag es
+                              im selben Scrollbereich und war bei 320 px außerhalb
+                              des Bildes (gemessen: Leiste 356 px Inhalt auf
+                              320 px Fläche, `⋯` unsichtbar).
+
+   `overflow-y` ist überall `hidden`: Ein Knopf, der 44 px hoch ist, kann in
+   einer 44-px-Zeile liegen — aber er darf nicht halb abgeschnitten werden und
+   dann eine zweite (unsichtbare) Scroll-Ebene in der Werkzeugleiste erzeugen.
+   Vorher scrollte die Leiste auch senkrecht (Inhalt 60 px in 44 px Höhe). */
+.cad-toolbar {
+  position: relative;
+  z-index: var(--z-chrome);
+  display: flex;
+  flex-shrink: 0;
+  min-height: var(--cad-toolbar-h);
+  align-items: center;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--chrome-rule);
+  background: var(--chrome-surface);
+  color: var(--chrome-text-high);
+  padding-inline: 0.5rem;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.cad-toolbar__actions {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.25rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.cad-toolbar__actions::-webkit-scrollbar {
+  display: none;
+}
+.cad-toolbar__status {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.25rem;
+  padding-inline-start: 0.375rem;
+  border-inline-start: 1px solid var(--chrome-rule);
+}
+.cad-toolbar__group {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.25rem;
+}
+/* Bereichswechsel (Elektrik/Wasser) sitzt im festgenagelten Statusfeld,
+   nicht mehr in der scrollenden Aktionsgruppe. Dort lag „Wasser“ bei 768 px
+   hinter dem Speicherzustand (gemessen: Tab 373–417, Statusfeld ab 280). */
+@media (min-width: 768px) {
+  .cad-toolbar__views {
+    margin-inline-end: 0.25rem;
+    padding-inline-end: 0.375rem;
+    border-inline-end: 1px solid var(--chrome-rule);
+  }
+}
+/* Die Werkzeugleiste bekommt auf groben Zeigern etwas mehr Zeilenhöhe;
+   die 44-px-Mindestgröße der einzelnen Knöpfe gilt bereits für alle Geräte. */
+@media (pointer: coarse) {
+  .cad-toolbar {
+    --cad-toolbar-h: 48px;
+  }
+  .cad-toolbar .cad-btn,
+  .cad-toolbar .tool-btn {
+    min-height: 44px;
+  }
+}
+.cad-toolbar__sep {
+  width: 1px;
+  height: 1.25rem;
+  margin-inline: 0.25rem;
+  background: var(--chrome-rule);
+  flex-shrink: 0;
+}
+
+/* Werkzeugknopf: flach, 1-px-Linie, kein Dauer-Farbton. */
+@layer components {
+  .cad-btn {
+    display: inline-flex;
+  }
+}
+.cad-btn {
+  align-items: center;
+  /* Harte Untergrenze auf allen Zeigertypen; die Werkzeugleiste darf
+     Schaltflächen nicht nur auf Touch-Geräten auf 44 px vergrößern. */
+  min-width: 44px;
+  min-height: 44px;
+  padding-block: 0.1875rem;
+  gap: 0.375rem;
+  padding-inline: 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-med);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cad-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-high);
+}
+.cad-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.cad-btn:disabled {
+  opacity: 0.4;
+}
+.cad-btn:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+
+/* --- Knöpfe auf der dunklen Leiste (Designkonzept 2026-12) -----------------
+   Dieselben Varianten, aber auf Graphit gemessen: Ghost-Knöpfe tragen die
+   helle Tinte, Hover ist ein heller Tint statt `--surface-hover` (das auf
+   dunkel eine helle Fläche wäre und den Knopf zum Leuchtfeld macht). Die
+   Primärfläche bleibt Oxid — auf dunkel das hellere `--chrome-accent` mit
+   dunkler Schrift, damit sie nicht mit der Plus-Leitung konkurriert. */
+.planner-shell .cad-menubar .cad-btn,
+.planner-shell .cad-toolbar .cad-btn {
+  color: var(--chrome-text-med);
+}
+.planner-shell .cad-menubar .cad-btn:hover:not(:disabled),
+.planner-shell .cad-toolbar .cad-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chrome-text-high) 10%, transparent);
+  color: var(--chrome-text-high);
+}
+.planner-shell .cad-toolbar .cad-btn--line,
+.planner-shell .cad-menubar .cad-btn--line {
+  border-color: var(--chrome-rule);
+  background: transparent;
+  color: var(--chrome-text-high);
+}
+.planner-shell .cad-toolbar .cad-btn--line:hover:not(:disabled),
+.planner-shell .cad-menubar .cad-btn--line:hover:not(:disabled) {
+  border-color: var(--chrome-text-low);
+  background: color-mix(in srgb, var(--chrome-text-high) 10%, transparent);
+}
+.planner-shell .cad-toolbar .cad-btn--active,
+.planner-shell .cad-menubar .cad-btn--active {
+  border-color: var(--chrome-accent);
+  background: color-mix(in srgb, var(--chrome-accent) 16%, transparent);
+  color: var(--chrome-text-high);
+}
+.planner-shell .cad-toolbar .cad-btn--primary,
+.planner-shell .cad-menubar .cad-btn--primary {
+  border-color: var(--chrome-accent);
+  background: var(--chrome-accent);
+  color: var(--chrome-surface-deep);
+  font-weight: 600;
+}
+.planner-shell .cad-toolbar .cad-btn--primary:hover:not(:disabled),
+.planner-shell .cad-menubar .cad-btn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chrome-accent) 88%, var(--chrome-text-high));
+  border-color: color-mix(in srgb, var(--chrome-accent) 88%, var(--chrome-text-high));
+  color: var(--chrome-surface-deep);
+}
+.planner-shell .cad-toolbar .cad-btn--primary:focus-visible,
+.planner-shell .cad-menubar .cad-btn--primary:focus-visible {
+  outline: 2px solid var(--chrome-text-high);
+  outline-offset: 2px;
+}
+.planner-shell .cad-toolbar .cad-btn:focus-visible,
+.planner-shell .cad-menubar .cad-btn:focus-visible,
+.planner-shell .cad-toolbar .tool-btn:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: 1px;
+}
+/* Zustandschips in der Leiste: helle Tinte auf einer dunklen Fläche mit
+   Haarlinie — die helle `--surface-raised`-Fläche wäre auf Graphit ein
+   weißer Kasten und würde die Leiste in Einzelkacheln zerlegen. */
+.planner-shell .cad-toolbar__status .text-success {
+  color: var(--chrome-ok);
+}
+.planner-shell .cad-toolbar__status .text-warning {
+  color: var(--chrome-warn);
+}
+
+.cad-btn--line {
+  border-color: var(--rule-strong);
+  background: var(--surface-raised);
+  color: var(--text-high);
+}
+.cad-btn--active {
+  border-color: var(--accent-line);
+  background: color-mix(in srgb, var(--accent-line) 12%, transparent);
+  color: var(--text-high);
+}
+/* Primärknopf (Designkonzept 2026-10, Planer-Regel 3): 44 px hoch, 4 px
+   Radius, Fläche --oxide, Text --on-signal. Genau EINE gefüllte Fläche pro
+   Ansicht: „Automatisch verbinden“ (`PlannerToolbar`). Bis 2026-11-06 gab es
+   zusätzlich die Schrittaktion der Schrittleiste; die Leiste ist entfallen.
+   Hinweise, Prüfstatus und Schließen sind nie primär. */
+.cad-btn--primary {
+  min-height: 44px;
+  padding-inline: 0.75rem;
+  border-color: var(--oxide);
+  background: var(--oxide);
+  color: var(--on-signal);
+  font-weight: 600;
+}
+.cad-btn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--oxide) 86%, var(--text-high));
+  border-color: color-mix(in srgb, var(--oxide) 86%, var(--text-high));
+  color: var(--on-signal);
+}
+.cad-btn--primary:focus-visible {
+  outline: 2px solid var(--text-high);
+  outline-offset: 2px;
+}
+/* Ghost: der stille dritte Rang (Expertenmodus, Wiederholen, Zurück). */
+.cad-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-med);
+}
+.cad-btn--ghost:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-high);
+}
+
+/* --- 3. Panels (Palette / Eigenschaften) --------------------------------- */
+.cad-panel {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex-direction: column;
+  background: var(--surface-panel);
+}
+.cad-panel__head {
+  display: flex;
+  min-height: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  height: auto;
+  padding-inline: 0.75rem;
+  border-bottom: 1px solid var(--rule);
+  /* Kopfzeile der Panels: Kapitälchen-Titel links, Zähler rechts in Zahlen-
+     breite. Der Zähler war eine eigene Zeile `text-xs text-muted-foreground`
+     ohne Bezug zum Titel — jetzt sitzt er auf derselben Grundlinie wie ein
+     Messwert (Konzept §3). */
+  background: var(--surface-panel);
+  color: var(--text-med);
+}
+.cad-panel__body {
+  min-height: 0;
+  flex: 1;
+}
+
+/* Schwebende Flächen (Prüfbericht, Kontextmenü, Expertenblatt): EIN
+   Schattenwert für alle. Die Kante macht die Trennung (1px Rahmen auf
+   angehobener Fläche), der Schatten nur die Lesbarkeit über dem Raster —
+   keine „schwebenden Karten" mit 24px-Blur. */
+:root {
+  --cad-shadow-overlay: 0 8px 20px -12px rgb(0 0 0 / 0.55);
+}
+
+/* Eigenschafts-Sektion im Inspector (Allgemein/Elektrisch/Anschluss/
+   Berechnung): Titelzeile als Klappgriff, darunter die Felder. Die Trennung
+   ist eine Haarlinie — Ordnung, keine Karte. */
+.de-inspector__group + .de-inspector__group {
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--rule);
+  padding-top: 0.375rem;
+}
+.de-inspector__group-title {
+  margin: 0;
+  font: inherit;
+}
+.de-inspector__group-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.125rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-med);
+  font-family: var(--font-sans);
+  font-size: 0.75rem; /* 12 px — Untergrenze */
+  line-height: 1rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+  cursor: pointer;
+}
+.de-inspector__group-toggle:hover {
+  color: var(--text-high);
+}
+.de-inspector__group-toggle:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: -2px;
+}
+.de-inspector__group-body {
+  padding-top: 0.375rem;
+}
+
+/* Eingabefelder im Inspector bleiben auch in dichten Bauteil-Formularen
+   mindestens 44 px hoch; Mehrzeiler dürfen bei Inhalt weiter wachsen. */
+.de-inspector input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']),
+.de-inspector select,
+.de-inspector textarea {
+  min-height: 44px;
+}
+
+/* Sektion im Panel: klappbar, Titelzeile mindestens 44 px. */
+.cad-section {
+  border-bottom: 1px solid var(--rule);
+}
+.cad-section__head {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.5rem;
+  /* Rechts 1.75rem (28 px) Luft für den auf der Panelkante zentrierten
+     Umschalter (.planner-sidebar-toggle--open ragt 22 px hinein), damit
+     Kategorie-Zähler wie „SCHUTZ & EINBAU 3“ nie verdeckt werden. */
+  padding-inline: 0.75rem 1.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-med);
+  /* Designkonzept 2026-12 §3: Gruppenlabels sind die EINE Stelle mit
+     Kapitälchen — 12 px, 600, 0,04 em in der UI-Schrift. Vorher stand hier
+     Monospace mit 0,12 em Sperrung: Auf 248 px Palettenbreite wirkte das wie
+     ein Terminal, und die Maßschrift ist laut Konzept Messwerten vorbehalten. */
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem; /* 12 px – Lesbarkeits-Untergrenze */
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.cad-section__head:hover {
+  background: var(--surface-hover);
+  color: var(--text-high);
+}
+.cad-section__head:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: -2px;
+}
+.cad-section__body {
+  padding: 0.5rem 0.75rem 0.75rem;
+}
+
+/* Komponenteneintrag der Palette: eine Zeile, Icon + Name + technische Info. */
+.cad-item {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-high);
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: grab;
+}
+/* Konzept §6: Hover zeigt Fläche ODER Kante, nie beides laut. Die Zeile
+   bekommt die Fläche; ihre Kante bleibt still. */
+.cad-item:hover {
+  background: var(--surface-hover);
+  border-color: transparent;
+}
+.cad-item:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: -2px;
+}
+.cad-item__icon {
+  display: grid;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  place-items: center;
+  color: var(--text-med);
+}
+.cad-item__text {
+  min-width: 0;
+  flex: 1;
+}
+.cad-item__label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+}
+.cad-item__meta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Die Kurzinfo ist Beschreibung, kein Messwert — deshalb UI-Schrift. Mono
+     bleibt den Werten in Karten, Statuszeile und Tastenkürzeln. */
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem; /* 12 px – Lesbarkeits-Untergrenze */
+  line-height: 1rem;
+  color: var(--text-low);
+}
+/* Die Zeile hat zwei Textzeilen in 44 px: Label 13/16 plus Meta 12/16 und
+   2 px Luft. Vorher addierte der Innenabstand 0,25 rem oben und unten dazu —
+   die Zeile war real 48 px hoch und die Liste lief bei 20 Einträgen über den
+   Rahmen. */
+.cad-item {
+  padding-block: 0.125rem;
+}
+.cad-item[aria-selected='true'] {
+  /* B5 (Vertrag, `lib/designTokens.test.ts`): Auswahl ist Form, nicht nur
+     Farbe — dunkle 1-px-Kante, eigener 2-px-Umriss und der leise Akzent-Tint.
+     Die Reihenfolge der Signale bleibt, damit eine ausgewählte Zeile auch ohne
+     Farbwahrnehmung eindeutig ist. */
+  border-color: var(--text-high);
+  outline: 2px solid var(--accent-line);
+  outline-offset: -3px;
+  background: color-mix(in srgb, var(--accent-line) 10%, transparent);
+}
+.cad-item--active {
+  border-color: var(--accent-line);
+  background: color-mix(in srgb, var(--accent-line) 10%, transparent);
+}
+
+/* --- 4. Key-Value-Zeilen für technische Werte ---------------------------- */
+.cad-kv {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding-block: 0.125rem;
+}
+.cad-kv__key {
+  color: var(--text-med);
+  font-size: 0.8125rem;
+}
+.cad-kv__val {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  font-size: 0.8125rem;
+  color: var(--text-high);
+  text-align: right;
+  white-space: nowrap;
+}
+.cad-kv__val--empty {
+  color: var(--text-low);
+}
+.cad-kv__val--signal {
+  color: var(--error);
+}
+.cad-kv__val--warn {
+  color: var(--warn);
+}
+.cad-kv__val--ok {
+  color: var(--ok);
+}
+
+/* --- 5. Statuszeile ------------------------------------------------------ */
+.cad-statusbar {
+  display: flex;
+  flex-shrink: 0;
+  min-height: var(--cad-statusbar-h);
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+  border-top: 1px solid var(--rule);
+  background: var(--surface-panel);
+  padding-inline: 0.5rem;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem; /* 12 px – Lesbarkeits-Untergrenze */
+  font-variant-numeric: tabular-nums;
+  color: var(--text-med);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.cad-statusbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Rangfolge der Statuszeile (M12): Was immer da sein muss, bleibt; was
+   zusätzlich ist, erscheint erst, wenn die Zeile breit genug ist. Vorher lief
+   die Zeile auf 320–1024 px über (gemessen: 539 px Inhalt in 375 px, 889 px
+   Inhalt in 764 px) — der Prüfstand am rechten Rand war nur über eine
+   unsichtbare waagerechte Scroll-Geste erreichbar. Bezug ist die
+   Canvas-Spalte, nicht das Fenster: Deshalb greifen die Stufen an der
+   Fensterbreite nur als Näherung und werden durch die Messung im E2E-Test
+   (`layout-geometry.spec.ts`: `scrollWidth === clientWidth`) abgesichert. */
+.cad-statusbar__opt {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .cad-statusbar__opt--coords {
+    display: inline-block;
+  }
+}
+
+@media (min-width: 1280px) {
+  .cad-statusbar__opt--facts {
+    display: inline-block;
+  }
+}
+@media (min-width: 768px) {
+  .cad-statusbar {
+    gap: 0.75rem;
+    padding-inline: 0.75rem;
+  }
+}
+.cad-statusbar__cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+}
+.cad-statusbar__sep {
+  width: 1px;
+  height: 0.875rem;
+  background: var(--rule);
+}
+
+/* Designkonzept 2026-12 §5.6: Die Statuszeile ist die Messleiste des Blattes.
+   Sie erbt die Blatt-Sprache (heller als die Panels, Haarlinie oben) und trägt
+   den technischen Zustand in der Maßschrift — Koordinaten, Umfang, Domäne,
+   Raster, Zoom stehen dort als Werte, nicht als Fließtext. Die Farbe bleibt
+   dem Prüfstand vorbehalten: eine Statuszeile, in der jedes Feld eine eigene
+   Tönung trägt, ist ein Dashboard, keine Messleiste. */
+.planner-shell .cad-statusbar {
+  border-top: 1px solid var(--sheet-rule);
+  background: var(--surface-sheet);
+  color: var(--text-med);
+}
+.planner-shell .cad-statusbar__sep {
+  background: var(--sheet-rule);
+}
+/* Werte in Maßschrift-Ziffernbreite: `tabular-nums` steht schon am Container,
+   die Ziffernform kommt aus der UI-Schrift. Das bleibt so — Mono wäre auf
+   28 px Höhe lauter als der Plan darüber. Der Prüfstand bleibt die einzige
+   farbige Aussage. */
+.planner-shell .cad-statusbar__signal {
+  color: var(--error);
+  font-weight: 600;
+}
+.cad-statusbar__signal {
+  color: var(--error);
+}
+.cad-statusbar__ok {
+  color: var(--ok);
+}
+
+/* --- 6. Bottom-Sheet (Handy) --------------------------------------------- */
+.cad-sheet {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: var(--z-sheet);
+  display: flex;
+  max-height: 82dvh;
+  flex-direction: column;
+  border-top: 1px solid var(--rule-strong);
+  background: var(--surface-panel);
+}
+.cad-sheet__bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.cad-sheet__title {
+  font-family: var(--font-sans);
+  font-size: 0.75rem; /* 12 px — Untergrenze */
+  line-height: 1rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-med);
+}
+
+/* --- 7. Leerzustände ----------------------------------------------------- */
+.cad-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 0.75rem;
+  color: var(--text-med);
+  font-size: 0.8125rem;
+}
+.cad-empty__title {
+  color: var(--text-high);
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   ROUTING-FIRST WORKBENCH — clarity without changing route geometry
+   ==========================================================================
+   Routes are global, orthogonal and recalculated from measured node bounds.
+   These styles improve reading order and labels; they do not set node sizes,
+   port coordinates, waypoint positions or routing costs. */
+
+.planner-shell {
+  /* Eine Kopfzeile, 48 px — dieselbe Höhe wie der Website-Kopf. */
+  --cad-menubar-h: 48px;
+  --cad-toolbar-h: 44px;
+  --cad-statusbar-h: 28px;
+}
+
+.cad-toolbar {
+  gap: 0.375rem;
+  padding-inline: 0.625rem;
+}
+
+.cad-toolbar__sep {
+  margin-inline: 0.375rem;
+}
+
+/* Nutzer-Entscheidung 2026-11-06: Hier stand die einzeilige Schrittleiste
+   (Planungsschritte „Anlage · Kern · Verbinden · Prüfen · Ergebnis"). Sie ist
+   ersatzlos entfallen; ihre Regeln hatten danach kein Element mehr und sind
+   mit ihr entfernt. Die Aktionen stehen direkt in der Werkzeugleiste. */
+
+/* Empty inspector doubles as a routing legend. Orthogonal swatches make the
+   router's existing line grammar visible without placing a permanent HUD over
+   the drawing area. */
+.cad-empty-selection {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1rem;
+  color: var(--text-med);
+}
+
+.cad-empty-selection__intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.cad-empty-selection__icon {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--rule-strong);
+  background: var(--surface-raised);
+  color: var(--accent-line);
+}
+
+.cad-empty-selection__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border-top: 1px solid var(--rule);
+  padding-top: 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.cad-routing-legend {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  padding-block: 0.75rem;
+}
+
+.cad-routing-legend__title {
+  margin: 0 0 0.5rem;
+  color: var(--text-med);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.75rem; /* 12 px – Lesbarkeits-Untergrenze */
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.cad-routing-legend__list {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cad-routing-legend__row {
+  display: grid;
+  min-height: 26px;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-high);
+  font-size: 0.75rem;
+}
+
+.cad-routing-legend__sample {
+  display: block;
+  width: 40px;
+  height: 16px;
+  overflow: visible;
+}
+
+.cad-routing-legend__note {
+  margin: 0.5rem 0 0;
+  color: var(--text-med);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+/* Nodes keep their measured footprint and port geometry. A compact identity
+   strip, left-aligned names and stable mono values make each card easier to
+   scan while the router continues to use the same React Flow bounds. */
+.planner-shell .node-card {
+  box-shadow: none;
+}
+
+.planner-shell .node-card:hover {
+  box-shadow: none;
+}
+
+/* Selektion im Planer: identische Sprache wie auf der übrigen Zeichenfläche
+   (2 px Umriss in --text-high + Oxid-Halo) — kein zweiter Auswahl-Stil. */
+.planner-shell .node-card--selected {
+  border-color: var(--text-high);
+  outline: 2px solid var(--text-high);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--oxide) 25%, transparent);
+}
+
+.planner-shell .node-card--error.node-card--selected {
+  border-color: var(--error);
+  outline-color: var(--error);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--error) 25%, transparent);
+}
+
+/* Zeichenflächen-Container: trägt die Blatt-Rollenfarbe (--surface-drawing),
+   auch ohne globalen dark-engineering.css-Import (siehe 2fa53c8a). */
+.de-canvas {
+  background-color: var(--surface-drawing);
+}
+
+/* Nachtest Bug 16: Modus „Prüfung“ — Befunde markieren, Unauffälliges
+   abdunkeln. Reine Anzeige (Klassen setzt FlowCanvas nur in diesem Modus). */
+.de-canvas[data-planner-mode='pruefung'] .react-flow__node.planner-node--clean {
+  opacity: 0.45;
+}
+.de-canvas[data-planner-mode='pruefung'] .react-flow__node.planner-node--finding {
+  outline: 2px solid var(--warn-critical, var(--error));
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.de-canvas[data-planner-mode='pruefung'] .react-flow__edge.planner-edge--clean {
+  opacity: 0.35;
+}
+
+/* Nachtest Bug 13 (Rest): Während des PNG-Exports keine Auswahlrahmen
+   ins Bild rendern (Klasse setzt exportPlanImage temporär). */
+.planner-exporting .react-flow__nodesselection-rect,
+.planner-exporting .react-flow__selection {
+  display: none !important;
+}
+.planner-exporting .node-card--selected,
+.planner-exporting .de-node-card--selected {
+  box-shadow: none !important;
+}
+
+.planner-shell .node-symbol {
+  align-items: center;
+  justify-content: flex-start;
+  overflow: visible;
+  gap: 0.5rem;
+  margin: -0.15rem -0.15rem 0.7rem;
+  padding: 0.45rem 0.55rem;
+  /* Designkonzept 2026-12 §5.4: Der Kopf der Bauteilkarte ist eine
+     Haarlinie, kein getöntes Band. Vorher lag hier die Domänentönung als
+     Fläche — zusammen mit der Karte ergab das eine Karte in der Karte, und
+     beim Stapeln mehrerer Karten konkurrierten fünf Tönungen um dieselbe
+     Aufmerksamkeit. Die Domänenfarbe bleibt am Symbol und am Code; der Kopf
+     tritt zurück. Höhe, Innenabstand und Außenabstand sind unverändert —
+     Kartenbox und Anschlüsse bleiben Routing-Input. */
+  background: transparent;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 26%, var(--rule));
+  border-radius: 0;
+}
+
+.planner-shell .node-symbol__icon {
+  flex: 0 0 auto;
+  /* Technisches Zeichen, kein Abzeichen: Das Symbol saß in einem Kreis. Jetzt
+     steht es in einer quadratischen Feldmarke mit 2 px Radius — dieselbe
+     2-rem-Box, dieselbe Grundlinie, also derselbe Kopf. Die Domänentönung
+     bleibt als leise Fläche darin; sie markiert das Symbol, nicht den Kopf. */
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 2px;
+  background: var(--node-symbol-bg, transparent);
+}
+
+.node-symbol__identity {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: max-content;
+  align-items: baseline;
+  gap: 0.375rem;
+  overflow: visible;
+}
+
+.planner-shell .node-symbol__code {
+  color: var(--text-high);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.node-symbol__din-code {
+  flex: 0 0 auto;
+  overflow: visible;
+  color: var(--text-med);
+  font-family: var(--font-sans);
+  font-size: 0.75rem; /* 12 px statt 11 px */
+  line-height: 1rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.planner-shell .node-card > .node-symbol + div {
+  margin-bottom: 0.5rem;
+  /* Kartentitel auf zwei Zeilen begrenzt (Befund L3, Layout-Runde
+     27.10.2026): Ein Bauteilname wie „Victron MultiPlus-II 12/3000/120-32
+     Wechselrichter/Ladegerät“ wuchs sonst über drei und mehr Zeilen und
+     schob die Karte in die Nachbarkarte, weil das Layout mit der
+     Standardgröße rechnet. Der volle Name bleibt als `title` am Element
+     (Node-Komponenten) und in der Auswahl im Inspector lesbar. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: auto;
+  text-align: left;
+}
+
+.planner-shell .node-card > .measure {
+  color: var(--text-med);
+  /* Werte in Inter mit tabular-nums — Zahlen bleiben in der Flucht, ohne
+     Monospace-Optik (Planer-Regel 2). */
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1rem;
+}
+
+/* Opaque micro-labels sit above the route stroke and below panel chrome.
+   The little elbow in the legend mirrors the Hanan-grid path model. */
+.planner-shell .edge-label {
+  display: flex;
+  max-width: min(22rem, calc(100vw - 24px));
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  padding: 0.25rem 0.375rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background: var(--surface-raised);
+  color: var(--text-high);
+  /* Kabelbeschriftung in Inter mit tabular-nums (Planer-Regel 2): Mono ist
+     Tastenkürzeln und der CSV-Vorschau vorbehalten. */
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.edge-label--dc-plus {
+  --edge-label-tone: var(--wire-dc);
+}
+
+.edge-label--dc-minus {
+  --edge-label-tone: var(--wire-dc-minus);
+}
+
+.edge-label--ac {
+  --edge-label-tone: var(--wire-ac);
+}
+
+.edge-label--solar {
+  --edge-label-tone: var(--wire-solar);
+}
+
+.edge-label--water-fresh {
+  --edge-label-tone: var(--pipe-fresh);
+}
+
+.edge-label--water-gray {
+  --edge-label-tone: var(--pipe-gray);
+}
+
+.edge-label-main {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.edge-label__domain {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  border-left: 2px solid var(--edge-label-tone);
+  background: color-mix(in srgb, var(--edge-label-tone) 9%, var(--surface-raised));
+  padding: 0.0625rem 0.25rem;
+  color: var(--text-high);
+  font-size: 0.75rem; /* 12 px – Lesbarkeits-Untergrenze */
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.edge-label__spec {
+  min-width: 0;
+  color: var(--text-high);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.edge-label__spec--error {
+  color: var(--error);
+  font-weight: 700;
+}
+
+.edge-label--error {
+  border-color: var(--error);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--error) 20%, transparent);
+}
+
+.edge-label__detail {
+  color: var(--text-med);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.edge-label__note,
+.edge-label__fuse,
+.edge-label__error-message {
+  display: block;
+  border-left: 2px solid var(--info);
+  background: color-mix(in srgb, var(--info) 8%, var(--surface-raised));
+  padding: 0.125rem 0.25rem;
+  color: var(--text-high);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.edge-label__fuse {
+  border-left-color: var(--success);
+  background: color-mix(in srgb, var(--success) 8%, var(--surface-raised));
+}
+
+.edge-label__hint {
+  color: var(--text-med);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.edge-label__error-message {
+  border-left-color: var(--error);
+  background: color-mix(in srgb, var(--error) 9%, var(--surface-raised));
+  color: var(--error);
+}
+
+.planner-shell .edge-label--water {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.375rem;
+  border-color: var(--rule-strong);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.edge-label--water::before {
+  width: 0.25rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  background: var(--edge-label-tone);
+  content: '';
+}
+
+.edge-label--water.edge-label--selected {
+  border-color: var(--accent-line);
+}
+
+@media (max-width: 767px) {
+  .planner-shell .edge-label {
+    max-width: calc(100vw - 24px);
+    padding: 0.125rem 0.25rem;
+  }
+}
+
+/* Electrical polarity is encoded by colour, shape AND a tiny glyph. The
+   glyph lives inside the existing 12 px visual port; the 44-screen-px hit
+   target and the unchanged 60-plan-px React Flow box stay separate. */
+.planner-shell .react-flow__handle > div {
+  display: grid !important;
+  place-items: center;
+}
+
+.planner-shell .react-flow__handle[data-handleid*='plus'] > div::after {
+  color: var(--on-signal);
+  content: '+';
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.5625rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.planner-shell .react-flow__handle[data-handleid*='minus'] > div::after {
+  color: var(--on-signal);
+  content: '−';
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.5625rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.planner-shell .react-flow__handle[data-handleid*='ac'] > div::after {
+  color: var(--on-signal);
+  content: '~';
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.5rem;
+  font-weight: 700;
+  line-height: 1;
+  transform: rotate(-45deg);
+}
+
+.cad-toolbar__desktop-tool,
+.cad-toolbar__desktop-group,
+.cad-toolbar__desktop-sep {
+  display: none;
+}
+
+.cad-toolbar .tool-btn__label {
+  display: none;
+}
+
+.cad-toolbar .tool-btn--labeled {
+  gap: 0.375rem;
+  padding-inline: 0.5rem;
+}
+
+@media (min-width: 768px) {
+  .cad-toolbar__desktop-tool {
+    display: inline-flex;
+  }
+
+  .cad-toolbar__desktop-sep {
+    display: block;
+  }
+}
+
+/* Ausgabe-Gruppe (Prüfen/Stückliste/Export): Schwelle nach gemessener Breite.
+   Am Tablet (768–1279 px) war die Werkzeugleiste mit Verlauf, Auto-Wire,
+   Ausgabe, Bereichswechsel und fünf Statuschips 983 px breit auf 768 px
+   Fläche: Der Warnchip stand bei x = 670…861 (gemessen) und die Aktionsgruppe
+   war auf 0 px zusammengedrückt. Darunter liegen die drei Aktionen im
+   `⋯`-Menü (dieselben Einträge, dieselben Handler).
+
+   Nachtrag 2026-11-06: Die Schwelle 1280 px war zu niedrig — die Gruppe ragte
+   in den Bereichs-Umschalter. Gemessen im Browser (rechte Kante der Gruppe
+   862 px mit Text, 733 px als Symbol; linke Kante des Umschalters = Breite
+   minus 676 px bis 1535 px, danach minus 759 px):
+
+     Breite  Gruppe mit Text   linker Umschalter   Abstand
+     1280    862               604                 -258 px
+     1440    862               764                  -98 px
+     1620    862               861                   -1 px
+     1640    862               881                  +19 px
+
+   Der Fehler bestand schon vor der Umbenennung (mit „Vorschlag prüfen"
+   −58 px bei 1440); der längere Name „Automatisch verbinden" hat ihn
+   verbreitert und für alle sichtbar gemacht. Deshalb:
+     · ab 1440 px die Gruppe als Symbole (733 px rechts — bei 1440 ist der
+       Umschalter bei 764 px, also 31 px Luft),
+     · ab 1640 px mit Text, wo der gemessene Abstand positiv wird.
+   Die Beschriftung bleibt in jedem Fall im `aria-label` und als Tooltip. */
+@media (min-width: 1440px) {
+  .cad-toolbar__desktop-group {
+    display: flex;
+  }
+}
+
+@media (min-width: 1640px) {
+  .cad-toolbar .tool-btn__label {
+    display: inline;
+  }
+}
+
+/* ==========================================================================
+   M12 — Anwendungshülle: eine Scroll-Achse pro Bereich
+   ==========================================================================
+   Ziel dieser Sektion: Der Planer hat genau EINE Scroll-Achse je Zone.
+
+     · Dokument   — scrollt auf `/planer/` nicht. Die Hülle ist der Rahmen
+                    (`.planner-shell`, volle dynamische Fensterhöhe).
+     · Canvas     — bekommt Touch/Pinch/Wheel; er verschiebt den Plan, nie die
+                    Seite (`overscroll-behavior: contain`).
+     · Panels     — scrollen ausschließlich in ihrem eigenen Körper
+                    (`.cad-scroll`), und ihr Ende reicht nicht nach außen
+                    (`overscroll-behavior: contain`).
+     · Popover    — auf dem Handy als Blatt von unten (`position: fixed`),
+                    damit ein Menü nie aus dem Bild oder hinter den Rand
+                    gescrollt wird.
+
+   Diese Sektion ist bewusst NICHT in `@layer components` geschrieben: Sie muss
+   Tailwind-Utilities wie `h-dvh`, `min-h-screen` oder `overflow-hidden`
+   überschreiben können, die später im Kaskadenblatt derselben Spezifität
+   stehen. Jede Regel hier nennt deswegen, was sie ersetzt.
+   ========================================================================== */
+
+/* --- 1. Höhe und Dokument-Sperre ------------------------------------------
+   `height: 100dvh` mit `100vh`-Fallback: Auf Mobil folgt die Hülle der
+   dynamischen Browserleiste. Ein reiner `vh`-Wert bleibt beim Ausblenden der
+   Adressleiste stehen; die Werkzeugleiste läge dann dauerhaft außerhalb des
+   sichtbaren Bereichs (die häufigste Ursache für „Toolbar verschwindet“).
+   Browser ohne `dvh` behalten den `vh`-Wert. */
+.planner-shell {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Solange der Planer montiert ist, bleibt der erste Bildschirm (100dvh) eine
+   in sich geschlossene Arbeitsfläche (`overscroll-behavior: contain` am
+   `.planner-shell`), während der statische Ratgeberteil (`PlanerSeoContent`)
+   darunter weiterhin per Seiten-Scroll erreichbar bleibt (M6). */
+.planner-shell {
+  overscroll-behavior: contain;
+}
+
+html.planner-root-active,
+html.planner-root-active body {
+  max-width: 100%;
+  overflow-x: clip;
+  overscroll-behavior: none;
+}
+
+/* --- 2. Menüs als Blatt auf dem Handy ------------------------------------
+   Zwischen 320 und 767 px passen die sechs Menüs nicht nebeneinander; die
+   Menüreihe scrollt waagerecht. Ein Dropdown, das an seinem (gescrollten)
+   Auslöser hängt, ragt dann aus dem Fenster — gemessen bei 375 px: „Hilfe“
+   stand bei x = 331, das 240 px breite Menü endete bei 571 px und war
+   abgeschnitten. Auf dem Handy öffnet es deshalb als Blatt über der
+   Fußleiste: immer vollständig im Bild, immer mit dem Daumen erreichbar. */
+@media (max-width: 767px) {
+  .planner-menubar-sheet,
+  .planner-toolbar-sheet {
+    position: fixed;
+    left: max(0.5rem, env(safe-area-inset-left));
+    right: max(0.5rem, env(safe-area-inset-right));
+    top: auto;
+    bottom: calc(var(--cad-nav-h) + env(safe-area-inset-bottom) + 0.5rem);
+    max-height: min(60dvh, 26rem);
+    min-width: 0;
+    width: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: var(--z-sheet);
+    box-shadow: var(--cad-shadow-overlay);
+  }
+  /* Solange ein Blatt offen ist, liegen die schwebenden Canvas-Griffe ruhig:
+     Sie gehören zur Zeichenfläche DARUNTER und dürfen nicht über dem Blatt
+     stehen (`planner-mobile-history` und Expertenschalter sind `z-50`). */
+  .planner-shell[data-panel-open='true'] .planner-mobile-history,
+  .planner-shell[data-panel-open='true'] .planner-expert-panel,
+  .planner-shell[data-panel-open='true'] .planner-mobile-feedback {
+    display: none;
+  }
+
+  /* Dasselbe für die Menü-Blätter: Werkzeug-/Menüleisten-Blatt und das
+     Telefon-Menü hängen am `body` (Portal). Die Undo-Leiste liegt im
+     Canvas-Stapel und malte sonst über die unteren Zeilen des Blattes
+     (gemessen 375 px: „Stückliste“/„Export“ verdeckt). */
+  body:has(.planner-toolbar-sheet) .planner-mobile-history,
+  body:has(.planner-menubar-sheet) .planner-mobile-history,
+  body:has(.planner-phone-menu-sheet) .planner-mobile-history {
+    display: none !important;
+  }
+}
+
+/* --- 3. Blatt hinter einer geöffneten Werkzeugleiste ---------------------- */
+@media (max-width: 767px) {
+  .planner-shell {
+    --cad-nav-h: 3.5rem;
+  }
+}
+
+/* --- 4. Flaches Querformat ------------------------------------------------
+   Ein Handy im Querformat ist 320–360 px hoch. Gemessen 2026-10-14 bei
+   640×320: Menüleiste 28 + Werkzeugleiste 40 + Schrittleiste 40 +
+   Statuszeile 26 + Fußleiste 44 = 178 px Chrome — es blieben 121 px
+   Zeichenfläche (38 % der Höhe). Deshalb:
+     · die Statuszeile entfällt (Zoom und Raster sitzen als Bedienelemente auf
+       der Zeichenfläche, Umfang und Prüfstand stehen in Menüleiste und
+       Werkzeugleiste),
+     · die Werkzeugleiste wird 36 px flach (Knöpfe 34 px — über der
+       WCAG-2.5.8-Mindestkante von 24 px, unter dem 44-px-Zielwert: eine
+       bewusste, dokumentierte Abweichung für Fenster unter 500 px Höhe),
+     · die Fußleiste bleibt bei 44 px (sie ist der einzige Weg zu den
+       Blättern, dort gilt der Zielwert).
+   Ergebnis: ~178 → 189 px Zeichenfläche bei 320 px Fensterhöhe. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .planner-shell {
+    --cad-menubar-h: 45px;
+    --cad-nav-h: 44px;
+  }
+  .cad-toolbar {
+    --cad-toolbar-h: 45px;
+    min-height: 45px;
+  }
+  .cad-toolbar .cad-btn,
+  .cad-toolbar .tool-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  /* 22 px Statuszeile würden die Zeichenfläche bei 320 px Höhe unter 150 px
+     drücken. Sichtbar wird sie erst ab 360 px Fensterhöhe (unten). */
+  .cad-statusbar {
+    display: none;
+  }
+  .planner-bottom-nav button {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+    padding-block: 0;
+  }
+
+  /* Schwebende Zeichenflächen-Griffe: Die Hochkant-Werte (8 rem für die
+     Zoom-Bedienung, 6.5 rem für Undo/Redo, 6/7 rem für das Expertenblatt)
+     sind für 812 px Höhe gerechnet. Gemessen bei 640×320: Die Zoom-Bedienung
+     stand bei y = −6 px — hinter der Werkzeugleiste und außerhalb des Bildes
+     (`elementFromPoint` traf die Werkzeugleiste), weil in einer 150 px hohen
+     Zeichenfläche schlicht kein Platz für 134 px senkrechter Griffe plus
+     128 px Abstand ist. Im flachen Querformat deshalb:
+       · Zoom-Bedienung waagerecht (4 × 46 px) mit kurzem Abstand über der
+         44-px-Fußleiste,
+       · Undo/Redo nach oben links (unten ist der Platz belegt),
+       · die reine Statuskarte („Hilfe & Fachwissen“, `pointer-events: none`)
+         entfällt — sie trug die halbe Zeichenfläche und keine Bedienung. */
+  .planner-shell .planner-controls {
+    bottom: calc(3rem + env(safe-area-inset-bottom)) !important;
+    flex-direction: row;
+  }
+  .planner-shell .planner-controls button {
+    border-right: 1px solid var(--rule);
+    border-bottom: 0;
+  }
+  /* Undo/Redo wandern in die Werkzeugleiste: Der schwebende Griff lag im
+     flachen Fenster immer auf einem der anderen Griffe. */
+  .planner-shell .planner-mobile-history {
+    display: none;
+  }
+  .cad-toolbar__desktop-tool {
+    display: inline-flex;
+  }
+  .cad-toolbar__desktop-sep {
+    display: block;
+  }
+  /* Die Meldungsfläche (Rückmeldung nach Aktionen) bleibt im DOM, wird aber
+     auf 1 px geschrumpft statt ausgeblendet: Sie trägt `role="status"` und
+     `aria-live="polite"` — `display: none` würde sie auch aus dem
+     Barrierefreiheitsbaum nehmen und Ansagen verschlucken. */
+  .planner-shell .planner-mobile-feedback {
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* Die Messwert-Karte („Aktueller Status") ist eine dritte Anzeige derselben
+     Zahlen wie Statuszeile und Inspektor; bei 149 px Zeichenflächenhöhe ragte
+     sie unten heraus und lag über dem Expertenblatt (gemessen 640×320). Sie
+     entfällt hier — die Zahlen stehen im Blatt „Details" der Fußleiste. */
+  .planner-shell .de-hud-card {
+    display: none;
+  }
+  /* Expertenblatt unten rechts — unterhalb der Zeile aus Anzeige-Chip
+     (y 137–181) und ohne die Zoom-Bedienung (x 15–149) zu berühren. */
+  .planner-shell .planner-expert-panel--closed,
+  .planner-shell .planner-expert-panel--open {
+    right: 0.5rem;
+    bottom: calc(0.5rem + env(safe-area-inset-bottom)) !important;
+  }
+  /* Der geschlossene Zugang schrumpft auf sein Symbol: Die Karte ist
+     197 × 58 px groß und belegte damit 39 % der 149 px hohen Zeichenfläche
+     (gemessen 640×320). Der Text bleibt als `aria-label` erhalten. */
+  .planner-shell .planner-expert-panel--closed {
+    padding: 0.25rem;
+  }
+  .planner-shell .planner-expert-panel--closed .expert-fab__copy {
+    display: none;
+  }
+  .planner-shell .planner-expert-panel--closed .expert-fab__icon {
+    height: 2.25rem;
+    width: 2.25rem;
+  }
+}
+
+/* Kurzform der Statuszeile — siehe `PlannerStatusBar`: unter 360 px steht
+   „15 Bt · 23 Lt“ statt „15 Bauteile · 23 Leitungen“. Die Ziffern sind echte
+   Textknoten, die Kürzel CSS-Inhalt; der vollständige Satz bleibt damit im
+   `textContent` (Vertrag: PlannerStatusBar.test.tsx). */
+.cad-statusbar__long {
+  display: inline;
+}
+.cad-statusbar__short {
+  display: none;
+}
+
+@media (max-width: 359.98px) {
+  .cad-statusbar__long {
+    display: none;
+  }
+  .cad-statusbar__short {
+    display: inline;
+  }
+  .planner-mode-switch-panel .planner-mode-icon {
+    display: none !important;
+  }
+  .planner-mode-switch-panel .cad-btn {
+    padding-inline: 0.3rem;
+    font-size: 0.75rem;
+  }
+}
+
+/* --- 5. Panel-Körper: Scroll endet im Panel ------------------------------- */
+.cad-scroll {
+  overscroll-behavior: contain;
+}
+
+/* --- 6. Keine unsichtbaren Tooltips in der Werkzeugleiste -----------------
+   `.tool-btn::after` (globals.css §D-6) positioniert die Blase *unter* ihrem
+   Knopf. In einer 44 px hohen Leiste mit `overflow: hidden` — die Leiste darf
+   nicht wachsen, sonst entsteht eine zweite Scroll-Achse — ist sie damit
+   grundsätzlich abgeschnitten: sie war nie sichtbar, erzeugte aber messbare
+   36 px Scrollbreite („Leiste läuft über“) und ließ Knöpfe abgeschnitten
+   wirken. Die Beschriftung trägt deshalb hier die native `title`-Blase und
+   `aria-label`; die Tooltip-Klasse bleibt außerhalb der Leiste erhalten. */
+.cad-toolbar .tool-btn::after {
+  display: none;
+}
+
+/* --- 7a. Breitenbudget der Werkzeugleiste ----------------------------------
+   Die Leiste ist in JEDER Breite 100 % des Fensters breit (sie liegt über
+   Katalog, Zeichenfläche und Inspektor, nicht darin). Gemessen 2026-10-14 am
+   gebauten Export mit dem Referenzplan (`knownPlans/simple.json`) und den
+   M12-Blättern aktiv; die Zahlen sind Ist-Breiten der Statusgruppe
+   (`--cad-toolbar__status`, rechts festgenagelt) und der Aktionsgruppe:
+
+     Fensterbreite | Statusgruppe     | Rest für Aktionen (gemessen)
+     ≤ 359 px      | 145 px (s. u.)   | 155 px
+     360– 767 px   | 232 px           | 123 px @ 375
+     768– 1399 px  | 338 px (Zahl)    | 404 px @ 768
+     ab 1400 px    | 613 px (Satz)    | 761 px @ 1400
+     ab 1980 px    | 1040 px (Texte)  | 784 px @ 1980
+
+   Deshalb hängen die optionalen Texte NICHT an den Tailwind-Breakpoints
+   (`xl` = 1280, `2xl` = 1536), sondern an drei eigenen Stufen, die genau dort
+   liegen, wo die gemessene Restbreite sie zulässt. Vorher zeigte die Leiste
+   ab 1536 px gleichzeitig volle Statuszusätze und alle Aktionsgruppen: In der
+   Messung war die Aktionsgruppe dort 883 px breit bei 513 px Platz, d. h. die
+   Ansichts-Tabs („Wasserplan anzeigen“) lagen außerhalb des sichtbaren
+   Bereichs — auf 1536–1919 px breiten Notebooks unbedienbar.
+
+   Stand 2026-10-26 (Entflechtung der Automatikknöpfe): Der Chip „Kabel
+   optimieren“ (in der Tabelle oben mit 81 px geführt) und der Knopf „Plan
+   automatisch ordnen“ (ab 1024 px sichtbar) sind aus der Leiste entfallen;
+   beide Aktionen stehen in der Menügruppe „Automatik“ (Menüleiste →
+   Werkzeuge und `⋯`). Die Tabelle bleibt als Messprotokoll von 2026-10-14
+   stehen; die Ist-Breiten sind seither kleiner, nicht größer. Neue
+   Breitenregeln sind deshalb nicht nötig — die früheren Sonderregeln für
+   beide Knöpfe sind mit ihnen entfallen. */
+.tb-label,
+.cad-tb-explain {
+  display: none;
+}
+
+/* Speicherzustand ist eine Aussage. Unter 480 px bleibt das Häkchen; das Wort
+   „Gespeichert“ wich sonst „Vorlage laden“ aus der Leiste. Der Satz steht
+   weiter in `aria-label`. */
+@media (min-width: 480px) {
+  .cad-toolbar [data-testid='save-indicator'] .cad-tb-explain {
+    display: inline;
+  }
+}
+
+/* Am Tablet ist das Statusfeld breiter als in der Messung von 2026-10-14
+   (478 px statt 338 px: „Ungespeichert“ + „Optimieren“). Damit der
+   Bereichswechsel dort sichtbar bleibt, entfällt die redundante Textfläche:
+   Der Speicherzustand trägt seinen Satz weiter im `aria-label`. Der damals
+   zweite Grund — der Chip „Kabel optimieren“ — ist am 2026-10-26 aus der
+   Leiste entfallen (Menügruppe „Automatik“), die Regel bleibt für den
+   Speichertext und gewinnt dadurch 81 px Luft. */
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .cad-toolbar [data-testid='save-indicator'] .cad-tb-explain {
+    display: none;
+  }
+}
+
+/* Unter 480 px bleibt Auto-verbinden als Symbol in der Leiste; Teilen weicht
+   in das ⋯-Menü, sonst liegt das Symbol auf dem Statusfeld.
+
+   Nutzer-Rückmeldung 2026-11-06: Hier stand zuletzt `.cad-autowire-phone`
+   mit `display:none` über 480 px. Der Knopf war damit im geführten Modus auf
+   Desktop unsichtbar und nur über die Schrittleiste erreichbar. Die Leiste
+   ist entfallen und der Knopf steht jetzt in jeder Breite direkt in der
+   Werkzeugleiste — die Regel ist ersatzlos entfernt. */
+@media (max-width: 479.98px) {
+  .cad-toolbar [data-testid='action-share'] {
+    display: none;
+  }
+
+  .cad-toolbar [data-testid='action-autowire'] .tb-label,
+  .cad-toolbar [data-testid='action-share'] .tool-btn__label {
+    display: none;
+  }
+
+  /* Tighten the decorative separator so the 44 px primary action clears the
+     saved-state icon when it changes from a 10 px to a 14 px SVG. */
+  .cad-toolbar__actions > .cad-toolbar__sep {
+    margin-inline: 2px;
+  }
+
+  .cad-toolbar__status {
+    gap: 0.15rem;
+    padding-inline-start: 0.15rem;
+  }
+
+  [data-testid='verification-seal-toggle'] svg:last-of-type {
+    display: none;
+  }
+}
+
+/* Grundstufe: die kürzeste Beschriftung. WICHTIG: Diese Regeln stehen VOR den
+   beiden Medienabfragen — Medienabfragen erhöhen die Spezifität nicht, es
+   gewinnt nur die spätere Regel derselben Stufe. */
+.cad-toolbar .tb-label--kurz,
+.cad-toolbar .cad-tb-short {
+  display: inline;
+}
+
+@media (min-width: 520px) {
+  .cad-toolbar .tb-label--kurz {
+    display: none;
+  }
+  .cad-toolbar .tb-label--mittel {
+    display: inline;
+  }
+}
+
+@media (min-width: 1980px) {
+  .cad-toolbar .cad-tb-explain {
+    display: inline;
+  }
+  .cad-toolbar .cad-tb-short {
+    display: none;
+  }
+  .cad-toolbar .tb-label--mittel {
+    display: none;
+  }
+  .cad-toolbar .tb-label--lang {
+    display: inline;
+  }
+}
+
+/* Warnabzeichen: Der Satz („14 von 24 kritisch“, gemessen 191 px) steht erst,
+   wenn die Statusgruppe ihn bezahlen kann; darunter bleibt die Zahl der
+   schwersten Stufe. Die Ziffer ist CSS-Inhalt eines Elements ohne Textknoten,
+   damit der vollständige Satz im `textContent` der Leiste erhalten bleibt
+   (Vertrag: WarningCenter.test.tsx). */
+.cad-warn-chip__text {
+  display: inline;
+}
+.cad-warn-chip__count {
+  display: none;
+}
+.cad-toolbar .cad-warn-chip__count::after {
+  content: attr(data-compact);
+}
+
+@media (max-width: 1399.98px) {
+  .cad-toolbar .cad-warn-chip__text {
+    display: none;
+  }
+  .cad-toolbar .cad-warn-chip__count {
+    display: inline-block;
+  }
+}
+
+/* Schmaler Innenraum: 2 px Polster und 2 px Abstand zurückgewinnen — damit
+   bleibt bei 360 px zwischen „Verbinden“ und Statuschips Luft (gemessen
+   vorher: 2 px zu eng). */
+@media (max-width: 430px) {
+  .cad-toolbar {
+    padding-inline: 0.5rem;
+    gap: 0.25rem;
+  }
+}
+
+/* --- 6b. Sichtbarkeit der Panel-Umschalter ---------------------------------
+   Befund (gemessen 2026-10-14 im gebauten Export): Tailwind gibt `.hidden`
+   WEIT VOR den unlayered Regeln dieser Datei aus (`.hidden{display:none}` bei
+   Byte 25.178, `.cad-btn{display:inline-flex}` bei 64.839). Ein unlayered
+   `display` schlägt damit jedes einfache `hidden` — die beiden Umschalter
+   trugen aber genau diese Kombination:
+
+     .planner-sidebar-toggle    „hidden … md:inline-flex"
+     .planner-inspector-toggle  „hidden … xl:inline-flex"
+
+   Beide waren deshalb auf JEDER Breite sichtbar: Auf dem Handy lag ein
+   44-px-Knopf mitten über dem Katalog-Blatt (gemessen bei 375 px: y = 141,
+   genau auf der Kopfzeile „Eigenschaften" des anderen Blattes) und über der
+   Zeichenfläche. Hier steht die Sichtbarkeit deshalb ausdrücklich und an
+   einer Stelle, die NACH `.cad-btn` liegt; die Varianten-Utilities
+   (`md:inline-flex`, `xl:inline-flex`) liegen noch später und bestätigen
+   dieselben Haltepunkte. */
+.planner-sidebar-toggle,
+.planner-inspector-toggle {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .planner-sidebar-toggle {
+    display: inline-flex;
+  }
+}
+
+@media (min-width: 1280px) {
+  .planner-inspector-toggle {
+    display: inline-flex;
+  }
+}
+
+/* --- 7b. Menüleiste: Dropdowns hängen am Auslöser --------------------------
+   Befund (gemessen 2026-10-14, 768 px): `.cad-menubar__menus` trägt
+   `overflow-x: auto` — und weil ein Achsenwert `visible` neben `auto` zu
+   `auto` wird, war die Reihe damit AUCH ein senkrechter Scroll-Container. Das
+   geöffnete Dropdown (359 px hoch) liegt als absolut positioniertes Kind in
+   dieser Reihe, wurde Teil ihres Scroll-Inhalts, und der Fokus im ersten
+   Menüeintrag ließ den Browser die Reihe um 61 px nach unten scrollen: Das
+   Menü stand mit y = -26 px über dem Fensterrand, der Auslöser bei y = -61.
+   Ab 768 px ist `overflow: visible` (die sechs Menüs brauchen 426 px und
+   passen) — nur die Kleinstbreiten scrollen weiter waagerecht, und dort liegt
+   das Menü ohnehin als `position: fixed`-Blatt außerhalb des Scroll-Inhalts
+   (§2/§8). Der Speicherzustand der Leiste entfällt unter 1280 px: Er ist eine
+   zweite Anzeige desselben Werts wie die Statuszeile unten („n Bauteile ·
+   m Leitungen") und hielt bei 768 px 192 px besetzt. */
+@media (min-width: 768px) {
+  .cad-menubar__menus {
+    overflow: visible;
+    flex-shrink: 0;
+  }
+  .cad-menubar__brand {
+    min-width: 0;
+  }
+  .cad-menubar__project-name {
+    max-width: 12rem;
+  }
+}
+
+/* Der Speicherchip der Menüleiste erst ab 1280 px: Unter 768 px lief er aus
+   dem Fenster (gemessen: rechte Kante 621 px bei 375 px Breite, „· 23 Leit…“
+   abgeschnitten), zwischen 768 und 1279 px stehen „n Bauteile · m Leitungen“
+   und der Zoom ohnehin in der Statuszeile unter der Zeichenfläche. */
+.cad-menubar__status {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .cad-menubar__status {
+    display: flex;
+  }
+}
+
+/* --- 8. Menüeinträge in den Blättern (Handy) ------------------------------
+   Die Einträge bleiben auch im mobilen Blatt mindestens 44 px hoch. Das Blatt
+   scrollt bei vielen Optionen in sich — ein klar abgegrenzter Scrollbereich. */
+@media (max-width: 767px) {
+  .planner-menubar-sheet .cad-menu__item,
+  .planner-toolbar-sheet .cad-menu__item {
+    min-height: 2.75rem;
+    font-size: 0.875rem;
+  }
+  .planner-menubar-sheet .cad-menu__hint,
+  .planner-toolbar-sheet .cad-menu__hint {
+    font-size: 0.75rem;
+  }
+
+  .planner-mode-switch-panel {
+    left: 0.5rem !important;
+    right: auto !important;
+    transform: none !important;
+  }
+
+  .planner-display-options-panel {
+    top: 0.25rem !important;
+    right: 0.25rem !important;
+    left: auto !important;
+  }
+
+  .planner-menubar-sheet,
+  .planner-toolbar-sheet {
+    position: fixed;
+    left: max(0.5rem, env(safe-area-inset-left));
+    right: max(0.5rem, env(safe-area-inset-right));
+    top: auto;
+    bottom: calc(var(--cad-nav-h, 3.5rem) + env(safe-area-inset-bottom) + 0.5rem);
+    width: auto;
+    min-width: min(18rem, calc(100vw - 1rem));
+    max-height: min(70dvh, 26rem);
+    overflow-x: hidden;
+    overflow-y: auto;
+    z-index: var(--z-sheet);
+  }
+
+  .planner-toolbar-sheet .cad-menu__item,
+  .planner-menubar-sheet .cad-menu__item {
+    flex-wrap: wrap;
+  }
+
+  .planner-toolbar-sheet .cad-menu__hint,
+  .planner-menubar-sheet .cad-menu__hint {
+    flex-basis: 100%;
+    margin-left: 1.5rem;
+    padding-left: 0;
+  }
+
+  /* Die Hilfe bleibt über das Hilfe-Menü erreichbar; ein dauerhaftes FAB
+     nimmt auf der kleinen Zeichenfläche sonst wertvolle Fläche weg. */
+  .planner-shell .planner-expert-panel--closed {
+    display: none !important;
+  }
+}
+
+/* Querformat auf Telefonen ist ein mobiles Arbeitsfeld – nicht automatisch
+   ein Desktop, nur weil die kurze Kante jetzt die lange ist. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .planner-shell:not(.planner-shell--focus) .planner-workspace {
+    flex-direction: column !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus) .planner-bottom-nav {
+    display: flex !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus)[data-active-tab='canvas'] [data-testid='planner-sidebar-slot'],
+  .planner-shell:not(.planner-shell--focus)[data-active-tab='inspector']
+    [data-testid='planner-sidebar-slot'] {
+    display: none !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus)[data-active-tab='sidebar'] [data-testid='planner-sidebar-slot'] {
+    position: absolute !important;
+    inset: 0 !important;
+    z-index: var(--z-chrome);
+    display: flex !important;
+    width: 100% !important;
+    height: 100% !important;
+    flex-direction: column !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus)[data-active-tab='sidebar'] #component-palette-panel {
+    width: 100% !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus)[data-active-tab='sidebar'] [data-testid='sidebar-close'] {
+    display: inline-flex !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus)[data-active-tab='canvas'] #inspector-panel,
+  .planner-shell:not(.planner-shell--focus)[data-active-tab='sidebar'] #inspector-panel {
+    display: none !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus)[data-active-tab='inspector'] #inspector-panel {
+    position: absolute !important;
+    inset: 0 !important;
+    z-index: var(--z-chrome);
+    display: flex !important;
+    width: 100% !important;
+    height: 100% !important;
+    border: 0 !important;
+    visibility: visible !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus) [data-testid='inspector-backdrop'],
+  .planner-shell:not(.planner-shell--focus) .planner-sidebar-toggle,
+  .planner-shell:not(.planner-shell--focus) .planner-inspector-toggle {
+    display: none !important;
+  }
+
+  /* Designkonzept 2026-10, Befund Querformat: Die Blätter waren auf
+     min(60dvh, 26rem) begrenzt und zeigten bei 393 px Fensterhöhe nur rund
+     150 px Inhalt („Hilfe erst nach Scrollen“). Im flachen Fenster nutzen sie
+     jetzt die volle Höhe zwischen Kopfzeile und Fußleiste — ein Scrollbereich,
+     Kopf und Fuß bleiben stehen. */
+  .planner-shell:not(.planner-shell--focus) .planner-warning-dialog {
+    position: fixed !important;
+    top: calc(var(--cad-menubar-h, 44px) + 0.5rem) !important;
+    right: max(0.5rem, env(safe-area-inset-right)) !important;
+    bottom: calc(var(--cad-nav-h, 3.5rem) + env(safe-area-inset-bottom) + 0.5rem) !important;
+    left: max(0.5rem, env(safe-area-inset-left)) !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .planner-menubar-sheet,
+  .planner-toolbar-sheet {
+    position: fixed;
+    left: max(0.5rem, env(safe-area-inset-left));
+    right: max(0.5rem, env(safe-area-inset-right));
+    /* Volle Höhe zwischen Kopfzeile und Fußleiste statt 60 dvh/26 rem
+       (Designkonzept 2026-10: „Hilfe erst nach Scrollen sichtbar“). */
+    top: calc(var(--cad-menubar-h, 44px) + 0.5rem);
+    bottom: calc(var(--cad-nav-h, 3.5rem) + env(safe-area-inset-bottom) + 0.5rem);
+    width: auto;
+    min-width: 0;
+    max-height: none;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: var(--z-sheet);
+    box-shadow: var(--cad-shadow-overlay);
+  }
+
+  .planner-menubar-sheet .cad-menu__item,
+  .planner-toolbar-sheet .cad-menu__item {
+    min-height: 44px;
+    font-size: 0.875rem;
+  }
+
+  .planner-mode-switch-panel {
+    left: 0.5rem !important;
+    right: auto !important;
+    transform: none !important;
+  }
+
+  .planner-display-options-panel {
+    top: 4rem !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus) .planner-expert-panel--closed {
+    display: none !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus) .planner-expert-panel--open {
+    top: 0.5rem;
+    right: 0.5rem;
+    bottom: 0.5rem !important;
+    left: 0.5rem;
+    width: auto;
+    max-width: none;
+  }
+
+  .planner-shell:not(.planner-shell--focus) [data-testid='expert-panel-open'] {
+    height: 100%;
+    max-height: 100% !important;
+  }
+
+  .cad-menubar__item {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .cad-menubar__brand,
+  .cad-menubar__home {
+    min-height: 44px;
+  }
+
+  .cad-toolbar .cad-btn,
+  .cad-toolbar .tool-btn,
+  .planner-bottom-nav button,
+  .cad-section__head,
+  .cad-item,
+  .de-inspector__group-toggle,
+  .planner-shell #component-search {
+    min-height: 44px;
+  }
+
+  .cad-toolbar .cad-btn,
+  .cad-toolbar .tool-btn {
+    min-width: 44px;
+  }
+
+  .cad-panel__head {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .planner-shell [aria-label='Filter zurücksetzen'] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Nachtest Bug 19/28: Die 44-px-Mindesthöhe der Menüleiste hing nur an
+   `pointer: coarse`. In schmalen Fenstern mit feinem Zeiger (und in der
+   Mess-Spec) blieben die Menü-Knöpfe 19,5 px hoch — praktisch untippbar,
+   sobald das Fenster Handy-Breite hat. Breite entscheidet mit. */
+@media (max-width: 900px) {
+  .planner-shell {
+    --cad-menubar-h: 45px;
+  }
+
+  .cad-menubar__item {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (pointer: coarse) {
+  .planner-shell {
+    --cad-menubar-h: 45px;
+  }
+
+  .cad-menubar__item {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .cad-menubar__brand,
+  .cad-menubar__home,
+  .cad-section__head,
+  .cad-item,
+  .de-inspector__group-toggle,
+  .planner-shell #component-search {
+    min-height: 44px;
+  }
+
+  .cad-toolbar .cad-btn,
+  .cad-toolbar .tool-btn {
+    min-width: 44px;
+  }
+
+  .cad-panel__head {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .planner-shell [aria-label='Filter zurücksetzen'] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Auf kleinen Screens bleiben die zwei Prüf-Zugänge im sichtbaren Statusfeld:
+   Prüf-Einstieg (alle Befunde in EINER Zahl) und Prüfsiegel. Die frühere
+   Regel, die hier die Routing-Plakette ausblendete, ist am 2026-10-26 mit der
+   Plakette entfallen: Die Kabeltrassen-Befunde zählen jetzt in den
+   Prüf-Einstieg und stehen als Abschnitt im Bericht. */
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .planner-shell:not(.planner-shell--focus) .planner-verification-panel {
+    position: fixed !important;
+    top: calc(var(--cad-menubar-h, 44px) + 0.5rem) !important;
+    right: max(0.5rem, env(safe-area-inset-right)) !important;
+    bottom: calc(var(--cad-nav-h, 3.5rem) + env(safe-area-inset-bottom) + 0.5rem) !important;
+    left: max(0.5rem, env(safe-area-inset-left)) !important;
+    width: auto !important;
+    max-width: none !important;
+    /* Auch der Prüfbericht nutzt die volle Höhe (vorher 150 px sichtbar). */
+    max-height: none !important;
+    overscroll-behavior: contain;
+  }
+}
+
+/* Letzte Querformat-Regel: schmale Fenster dürfen Chrome ausblenden,
+   aber interaktive Flächen nicht unter 44 px verkleinern oder abschneiden. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .cad-toolbar {
+    --cad-toolbar-h: 45px;
+    min-height: 45px;
+    max-height: 45px;
+  }
+
+  .cad-toolbar .cad-btn,
+  .cad-toolbar .tool-btn {
+    min-height: 44px;
+    max-height: 44px;
+    min-width: 44px;
+  }
+
+  .planner-bottom-nav {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .planner-bottom-nav button {
+    min-height: 44px;
+    max-height: 48px;
+    padding-block: 0;
+  }
+
+  /* Die Modus-Erklärung ist zwei Zeilen hoch und lag als schwebende Karte bei
+     150 px Zeichenfläche auf den Zoom-Griffen. In der Handy-Hülle steht sie
+     dagegen IM FLUSS in der Werkzeugzone (Spec §6.2) und überdeckt nichts —
+     dort bleibt sie sichtbar. Ausgeblendet wird nur die schwebende Karte der
+     Zeichenfläche (`.planner-mode-switch-panel`), und die gibt es in der
+     Hülle nicht mehr. */
+  .react-flow__panel [data-testid='planner-mode-caption'] {
+    display: none;
+  }
+
+  .planner-shell .react-flow__controls.planner-controls {
+    top: auto !important;
+    right: auto !important;
+    bottom: 0.25rem !important;
+    left: 0.25rem !important;
+    margin: 0 !important;
+    flex-direction: row !important;
+  }
+}
+
+/* Zoom-Griffe auf dem Handy: nicht mitten auf dem eingepassten Plan
+   (`bottom: 8rem` deckte die Batterie) und nicht auf Rückgängig/Wiederholen
+   (die bleiben links). Sie sitzen unten rechts; die Fußleiste ist ein
+   Geschwister unter der Zeichenfläche. */
+@media (max-width: 767px) {
+  .planner-shell .react-flow__controls.planner-controls {
+    top: auto !important;
+    left: auto !important;
+    right: 0.25rem !important;
+    bottom: 0.25rem !important;
+    margin: 0 !important;
+    flex-direction: row !important;
+  }
+}
+
+/* Tablet: das Ansicht-Blatt ist `fixed` und im Canvas-Stacking-Kontext
+   gefangen (`isolate`). Die Seitenleiste liegt darüber und schluckt
+   Klicks auf „Hauptstromkreis“. Das Blatt beginnt deshalb rechts davon. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  #canvas-display-options-panel {
+    left: calc(var(--planner-sidebar-w) + 0.75rem) !important;
+  }
+}
+
+/* Nachtest Handy: Menüs in einer zweiten Zeile, statt Hilfe nur per
+   unsichtbarem Querscroll. Im flachen Querformat bleibt es eine Zeile,
+   der Projektname weicht, die Leiste zeigt ihre Scrollbar. */
+@media (max-width: 520px) and (orientation: portrait) {
+  .cad-menubar {
+    height: auto;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .cad-menubar__menus {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .cad-menubar__project-name {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  .cad-menubar__project-name {
+    display: none;
+  }
+
+  .cad-menubar__menus {
+    scrollbar-width: thin;
+  }
+
+  /* Zoom bleibt links: rechts sitzt der Anzeige-Chip, und bei 640×320
+     deckt eine rechte Zoomleiste dessen Mitte. */
+  .planner-shell .react-flow__controls.planner-controls {
+    top: auto !important;
+    right: auto !important;
+    bottom: 0.25rem !important;
+    left: 0.25rem !important;
+  }
+
+  .react-flow__panel:has([data-testid='circuit-trace-info']) {
+    top: 0.25rem !important;
+    right: 0.5rem !important;
+    bottom: auto !important;
+    left: 0.5rem !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 2.25rem !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    z-index: var(--z-overlay);
+  }
+
+  .planner-mobile-feedback {
+    top: 2.75rem !important;
+    bottom: auto !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus) .planner-warning-dialog {
+    top: 7.25rem !important;
+    right: 0.5rem !important;
+    bottom: auto !important;
+    left: 0.5rem !important;
+    width: auto !important;
+    max-height: 6.5rem !important;
+    z-index: var(--z-sheet);
+  }
+
+  .planner-shell:not(.planner-shell--focus) .planner-verification-panel {
+    max-height: 8rem !important;
+  }
+
+  .planner-shell .planner-expert-panel--open {
+    position: fixed !important;
+    top: 4.5rem !important;
+    right: 0.5rem !important;
+    bottom: calc(var(--cad-nav-h, 3.5rem) + var(--cad-statusbar-h, 22px) + 0.35rem) !important;
+    left: 0.5rem !important;
+    width: auto !important;
+    max-width: none !important;
+    z-index: var(--z-sheet);
+  }
+
+  .planner-shell .planner-expert-panel--open [data-testid='expert-panel-open'] {
+    height: 100%;
+    max-height: none;
+  }
+}
+
+/* Ab 360 px Höhe trägt das Querformat die Statuszeile und die schwebende
+   Undo-Leiste, ohne die 150-px-Zeichenfläche bei 320 px zu unterschreiten.
+   Die Leiste sitzt oben, der Zoom unten links. */
+@media (orientation: landscape) and (max-height: 480px) and (min-height: 360px) {
+  .cad-statusbar {
+    display: flex;
+    min-height: 22px;
+    height: 22px;
+    overflow: hidden;
+  }
+
+  .planner-mobile-history {
+    display: flex !important;
+    top: auto !important;
+    /* Über Fußleiste und Statuszeile. `bottom: 0.25rem` lag in der Fußleiste
+       (z-50) und die Übersicht war dort verdeckt. */
+    bottom: calc(var(--cad-nav-h, 44px) + var(--cad-statusbar-h, 22px) + 0.35rem) !important;
+    left: auto !important;
+    right: 0.25rem !important;
+    z-index: var(--z-overlay);
+  }
+
+  .planner-shell .planner-mobile-feedback {
+    top: 0.35rem !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: 50% !important;
+    width: min(24rem, calc(100% - 7rem));
+    height: auto;
+    max-height: 3.25rem;
+    overflow: hidden;
+    clip-path: none;
+    z-index: var(--z-overlay);
+  }
+}
+
+/* Strompfad liegt über der Zeichenfläche, nicht auf Übersicht und Zoom. */
+@media (max-width: 767px) {
+  .react-flow__panel:has([data-testid='circuit-trace-info']) {
+    top: 0.25rem !important;
+    right: 0.5rem !important;
+    bottom: auto !important;
+    left: 0.5rem !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 2.5rem !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    z-index: var(--z-overlay);
+  }
+
+  .planner-shell .planner-warning-dialog {
+    top: calc(var(--cad-menubar-h) + var(--cad-toolbar-h) + 0.35rem) !important;
+    right: 0.5rem !important;
+    bottom: auto !important;
+    left: 0.5rem !important;
+    width: auto !important;
+    max-height: min(28dvh, 11rem) !important;
+    z-index: var(--z-sheet);
+  }
+
+  .planner-shell .planner-verification-panel {
+    max-height: min(40dvh, 18rem) !important;
+  }
+
+  .planner-shell .planner-expert-panel--open {
+    position: fixed !important;
+    top: calc(var(--cad-menubar-h) + var(--cad-toolbar-h) + 0.25rem) !important;
+    right: 0.5rem !important;
+    bottom: calc(
+      var(--cad-nav-h, 3.5rem) + var(--cad-statusbar-h, 28px) + 0.5rem + env(safe-area-inset-bottom)
+    ) !important;
+    left: 0.5rem !important;
+    width: auto !important;
+    max-width: none !important;
+    z-index: var(--z-sheet);
+  }
+
+  .planner-shell .planner-expert-panel--open [data-testid='expert-panel-open'] {
+    height: 100%;
+    max-height: none;
+  }
+}
+
+.planner-shell .react-flow__controls,
+.planner-shell .react-flow__controls-button {
+  touch-action: manipulation;
+}
+
+.planner-shell .react-flow__controls {
+  z-index: 6;
+}
+
+[data-testid='bom-scroll-body'] {
+  min-height: min(40dvh, 16rem);
+}
+
+@media (max-width: 767px), (max-height: 700px) {
+  .planner-dialog-backdrop {
+    align-items: flex-start;
+    justify-content: center;
+    overflow-y: auto;
+    padding: 0.5rem;
+  }
+
+  .planner-dialog {
+    display: flex;
+    width: min(42rem, calc(100vw - 1rem));
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100dvh - 1rem) !important;
+    overflow: hidden !important;
+    margin-bottom: 0.5rem;
+  }
+
+  [data-testid='bom-scroll-body'] {
+    overflow: auto;
+    flex: 1 1 auto;
+    min-height: 6rem;
+  }
+
+  [data-testid='bom-actions'] {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface-panel, var(--card));
+  }
+}
+
+/* Zwei Menüzeilen: die Leiste ist höher als die Token-Höhe. Blätter beginnen
+   darunter, sonst liegt „Schließen“ auf „Weitere Aktionen“. */
+@media (max-width: 520px) and (orientation: portrait) {
+  .planner-shell {
+    --planner-phone-sheet-top: 12.5rem;
+  }
+}
+
+/* Handy-Blätter: Prüfbericht, Prüfhinweise und Hilfe füllen den Streifen
+   zwischen den Leisten. Die früheren Höhenkappen (5–8 rem) ließen nur einen
+   Schlitz, und Ansicht, Undo und Übersicht lagen auf Kopf und Fuß.
+   Solange ein Blatt offen ist, weichen diese Griffe. */
+@media (max-width: 767px), ((orientation: landscape) and (max-height: 520px)) {
+  .planner-shell {
+    --planner-phone-sheet-top: 8.75rem;
+  }
+
+  .planner-shell:not(.planner-shell--focus) .planner-verification-panel,
+  .planner-shell:not(.planner-shell--focus) .planner-warning-dialog {
+    position: fixed !important;
+    top: var(--planner-phone-sheet-top) !important;
+    right: 0.35rem !important;
+    bottom: calc(var(--cad-nav-h, 44px) + 0.25rem) !important;
+    left: 0.35rem !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    z-index: var(--z-sheet);
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus) .planner-expert-panel--open {
+    position: fixed !important;
+    top: var(--planner-phone-sheet-top) !important;
+    right: 0.35rem !important;
+    bottom: calc(var(--cad-nav-h, 44px) + 0.25rem) !important;
+    left: 0.35rem !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    z-index: var(--z-sheet);
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: stretch !important;
+  }
+
+  .planner-shell:not(.planner-shell--focus) .planner-expert-panel--open [data-testid='expert-panel-open'] {
+    height: 100% !important;
+    max-height: none !important;
+    flex: 1 1 auto;
+  }
+
+  .planner-sheet-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-panel);
+  }
+
+  .planner-shell:has(.planner-verification-panel) .planner-mobile-history,
+  .planner-shell:has(.planner-verification-panel) .planner-display-options-panel,
+  .planner-shell:has(.planner-verification-panel) .planner-mode-switch-panel,
+  .planner-shell:has(.planner-warning-dialog) .planner-mobile-history,
+  .planner-shell:has(.planner-warning-dialog) .planner-display-options-panel,
+  .planner-shell:has(.planner-warning-dialog) .planner-mode-switch-panel,
+  .planner-shell:has(.planner-expert-panel--open) .planner-mobile-history,
+  .planner-shell:has(.planner-expert-panel--open) .planner-display-options-panel,
+  .planner-shell:has(.planner-expert-panel--open) .planner-mode-switch-panel,
+  .planner-shell:has(.planner-verification-panel) .cad-statusbar,
+  .planner-shell:has(.planner-warning-dialog) .cad-statusbar,
+  .planner-shell:has(.planner-expert-panel--open) .cad-statusbar {
+    display: none !important;
+  }
+
+  .planner-shell:has(.planner-verification-panel):has(.planner-warning-dialog) .planner-verification-panel {
+    bottom: 54% !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+
+  .planner-shell:has(.planner-verification-panel) .planner-warning-dialog {
+    top: 48% !important;
+    height: auto !important;
+    max-height: none !important;
+    bottom: calc(var(--cad-nav-h, 44px) + 0.25rem) !important;
+  }
+
+  .planner-mode-switch-panel {
+    top: 0.25rem !important;
+    left: 0.25rem !important;
+    right: 8.5rem !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    transform: none !important;
+    overflow: hidden;
+  }
+
+  [data-testid='planner-mode-caption'] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .planner-display-options-panel {
+    top: 0.25rem !important;
+    right: 0.25rem !important;
+    left: auto !important;
+    margin: 0 !important;
+  }
+
+  .react-flow__panel:has([data-testid='circuit-trace-info']) {
+    top: 5rem !important;
+    right: 0.35rem !important;
+    bottom: auto !important;
+    left: 0.35rem !important;
+    width: auto !important;
+    max-height: 2.25rem !important;
+    margin: 0 !important;
+    z-index: var(--z-overlay);
+  }
+}
+
+@media (max-width: 520px) and (orientation: portrait) {
+  .planner-shell {
+    --planner-phone-sheet-top: 12.5rem;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .planner-shell {
+    --planner-phone-sheet-top: 7.25rem;
+  }
+
+  /* Ebenso im flachen Querformat: Die Erklärung steht in der Werkzeugzone im
+     Fluss (Spec §6.2, „eine Zeile, gekürzt mit ellipsis“), nicht mehr als
+     Karte über den Zoom-Griffen. */
+  .react-flow__panel [data-testid='planner-mode-caption'] {
+    display: none;
+  }
+
+  .react-flow__panel:has([data-testid='circuit-trace-info']) {
+    top: 2.85rem !important;
+    right: 8.5rem !important;
+    bottom: auto !important;
+    left: 0.35rem !important;
+    max-height: 2rem !important;
+  }
+
+  .planner-shell .planner-expert-panel--open [data-testid='expert-panel-open'] > div:first-child,
+  .planner-shell .planner-expert-panel--open [data-testid='expert-panel-open'] > div:last-child {
+    padding-block: 0.35rem !important;
+  }
+}
+
+/* Das Dropdown hängt am Auslöser in der Titelleiste. Die Werkzeugleiste
+   darunter liegt im selben Stapel und deckte den Anfang („Hilfe & Fachwissen“)
+   ab, sobald das Menü bei y der Titelleiste begann. Es startet deshalb unter
+   beiden Leisten. „Hilfe“ ist der letzte Eintrag und bleibt rechts im Bild. */
+@media (min-width: 768px) and (min-height: 501px) {
+  .cad-menubar {
+    z-index: var(--z-sheet);
+  }
+
+  .cad-menubar .cad-menu.planner-menubar-sheet {
+    top: calc(100% + var(--cad-toolbar-h, 45px) + 4px);
+    z-index: var(--z-sheet);
+    max-height: calc(100dvh - var(--cad-menubar-h, 45px) - var(--cad-toolbar-h, 45px) - 1rem);
+    min-width: min(16rem, calc(100vw - 1.5rem));
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .cad-menubar__menus > div:last-child .planner-menubar-sheet {
+    left: auto;
+    right: 0;
+  }
+}
+
+/* The overflow menu can contain more than a viewport of actions. Anchor it
+   under the app bars and scroll inside the menu rather than letting the
+   dropdown escape the screen. */
+@media (min-width: 768px) and (min-height: 501px) {
+  .planner-shell .cad-toolbar .cad-menu.planner-toolbar-sheet {
+    position: fixed;
+    top: calc(var(--cad-menubar-h, 45px) + var(--cad-toolbar-h, 45px) + 0.25rem);
+    right: max(0.5rem, env(safe-area-inset-right));
+    bottom: auto;
+    left: auto;
+    max-height: calc(100dvh - var(--cad-menubar-h, 45px) - var(--cad-toolbar-h, 45px) - 1rem);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* Vorlage-Menü: am `body` (siehe PlannerToolbar), damit die Werkzeugleiste
+   es nicht abschneidet. Ab 768 px hängt es unter seinem Auslöser; die Lage
+   liefert die Komponente als CSS-Variablen, die Breite folgt dem Inhalt. */
+@media (min-width: 768px) and (min-height: 501px) {
+  .cad-menu.planner-template-sheet {
+    position: fixed;
+    top: var(--planner-template-top, calc(var(--cad-menubar-h, 45px) + var(--cad-toolbar-h, 45px) + 0.25rem));
+    left: var(--planner-template-left, 0.5rem);
+    right: auto;
+    width: max-content;
+    min-width: min(18rem, calc(100vw - 1rem));
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100dvh - var(--planner-template-top, 6rem) - 0.5rem);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: var(--z-sheet);
+    box-shadow: var(--cad-shadow-overlay);
+  }
+}
+
+/* Bei 768 px ist die Zeichenfläche 512 px breit: Die mittig gesetzte
+   Moduszeile (306 px) und „Ansicht“ (96 px) überschnitten sich um 10 px
+   (gemessen: Modus 361–667, Ansicht 657–753). Bis 1023 px sitzt die
+   Moduszeile deshalb links; „Ansicht“ behält ihren Platz rechts. */
+@media (min-width: 768px) and (max-width: 1023.98px) and (min-height: 501px) {
+  .planner-mode-switch-panel {
+    left: 0.5rem !important;
+    right: 8.5rem !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0.5rem 0 0 0 !important;
+    transform: none !important;
+    overflow: hidden;
+  }
+
+  .planner-mode-switch-panel [role='group'] {
+    width: 100%;
+  }
+
+  .planner-mode-switch-panel .cad-btn {
+    flex: 1 1 0;
+  }
+}
+
+@media (max-width: 767px), (max-height: 700px) {
+  .planner-dialog-backdrop {
+    align-items: center;
+    padding: 0.5rem;
+  }
+
+  .planner-dialog {
+    height: auto;
+    max-height: calc(100dvh - 1rem) !important;
+  }
+
+  .planner-dialog__description {
+    white-space: normal;
+  }
+
+  [data-testid='bom-scroll-body'] {
+    flex: 1 1 auto;
+    min-height: 9rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  [data-testid='bom-actions'] svg {
+    display: inline-flex;
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+  }
+}
+
+/* Die Einstiegsmeldung („Beispiel geladen“) lag mit „Meldung schließen“
+   auf dem Ansicht-Knopf: volle Breite, oben rechts, z-30. Auf dem Telefon
+   beginnt sie unter der Zeile aus Modus und Ansicht. Der Strompfad rückt
+   darunter, solange die Meldung offen ist. Im kurzen Querformat bleibt der
+   Strompfad in seiner Zeile; die Meldung folgt darunter. */
+@media (max-width: 767px), ((orientation: landscape) and (max-height: 520px)) {
+  .planner-entry-notice {
+    top: 3.25rem;
+    max-height: 2.75rem;
+    overflow: auto;
+  }
+}
+
+@media (max-width: 767px) and (orientation: portrait) {
+  [data-testid='planner-canvas-column']:has(.planner-entry-notice)
+    .react-flow__panel:has([data-testid='circuit-trace-info']) {
+    top: 6.35rem !important;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .planner-entry-notice {
+    top: 5.15rem;
+    max-height: 2.5rem;
+  }
+}
+
+/* Drei Wörter plus Symbole passen neben Ansicht nicht auf 375/393 px:
+   der Text lief aus dem Knopf in den Nachbarn. Ohne Symbole bleiben
+   Planung, Physisch und Prüfung ganz; ein Überlauf wird abgeschnitten,
+   nicht über den nächsten Knopf gemalt. */
+@media (max-width: 430px) and (orientation: portrait) {
+  .planner-mode-switch-panel {
+    right: 7.25rem !important;
+  }
+
+  .planner-mode-switch-panel .planner-mode-icon {
+    display: none;
+  }
+
+  .planner-mode-switch-panel .cad-btn {
+    min-width: 0;
+    justify-content: center;
+    overflow: hidden;
+    padding-inline: 0.15rem;
+  }
+
+  .planner-mode-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Telefon-Kopf: eine Werkzeugzeile, ein Knopfstil.
+   Die Menüleiste (Datei … Hilfe) wird zum Knopf „Menü“ in derselben Zeile.
+   Dasselbe gilt bei wenig Höhe (Querformat), sonst bleiben Titelleiste,
+   Werkzeugleiste und Modus übereinander. Höhe, Radius und Kontur
+   sind gemeinsam; der Akzent bleibt „Automatisch verbinden“.
+   Schrift der Chromelemente ist die UI-Schrift, nicht die Maßschrift. */
+.planner-mode-short {
+  display: none;
+}
+
+.cad-phone-menu {
+  display: none;
+}
+
+@media (max-width: 767px), (max-height: 500px) {
+  .cad-menubar {
+    display: none !important;
+    height: 0 !important;
+    overflow: hidden;
+  }
+
+  .cad-phone-menu {
+    display: inline-flex;
+    flex: 0 0 auto;
+  }
+
+  .planner-shell {
+    --cad-menubar-h: 0px;
+    --planner-phone-sheet-top: 7.25rem;
+  }
+
+  /* Designkonzept 2026-12: Die Telefon-Hülle übernimmt die Werkzeugleiste als
+     EINE Werkzeugzeile auf dunklem Graphit. Vorher stand hier Radius 8 px und
+     `--rule-strong` — genau die SaaS-Rundung, die das Konzept ausschließt, und
+     die helle Kante, die auf Graphit nicht messbar ist. */
+  .cad-toolbar .cad-btn,
+  .cad-toolbar .tool-btn,
+  .cad-phone-menu__button,
+  .planner-display-options-panel .cad-btn,
+  .de-warning-center > button,
+  [data-testid='verification-seal-toggle'] {
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    border-radius: 4px;
+    border: 1px solid var(--chrome-rule);
+    background: transparent;
+    color: var(--chrome-text-high);
+    font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+    font-weight: 500;
+    box-shadow: none;
+  }
+
+  .cad-toolbar .cad-btn--primary,
+  [data-testid='verification-seal-toggle'] {
+    border-color: var(--chrome-accent);
+  }
+
+  .cad-toolbar .cad-btn--primary {
+    background: var(--chrome-accent);
+    color: var(--chrome-surface-deep);
+  }
+
+  .cad-statusbar,
+  .planner-mode-caption,
+  .planner-mode-switch-panel,
+  .de-warning-center > button {
+    font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .cad-toolbar [data-testid='save-indicator'] svg,
+  .cad-toolbar [data-testid='verification-seal-toggle'] svg {
+    color: var(--chrome-text-high);
+  }
+
+  .de-warning-center > button.bg-warn-info,
+  .de-warning-center > button.bg-warn-warning,
+  .de-warning-center > button.bg-warn-critical {
+    background: transparent !important;
+    color: var(--chrome-text-high) !important;
+    border-color: var(--chrome-rule);
+  }
+
+  .planner-mode-switch-panel {
+    top: 0.35rem !important;
+    left: 0.35rem !important;
+    right: auto !important;
+    display: flex !important;
+    flex-direction: column;
+    align-items: flex-start;
+    width: max-content !important;
+    max-width: calc(100% - 7rem) !important;
+    overflow: visible !important;
+  }
+
+  .planner-mode-switch-panel [role='group'] {
+    width: max-content;
+    max-width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface-panel);
+    padding: 2px;
+  }
+
+  .planner-mode-switch-panel .cad-btn {
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    flex: 0 0 auto;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+    overflow: visible;
+    padding-inline: 0.4rem;
+  }
+
+  .planner-mode-switch-panel .cad-btn--active {
+    border-color: var(--rule-strong);
+    background: var(--surface-raised);
+  }
+
+  .planner-mode-switch-panel .planner-mode-icon {
+    display: inline-flex !important;
+  }
+
+  .planner-mode-label {
+    display: none !important;
+  }
+
+  .planner-mode-short {
+    display: inline;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  /* Der Hinweis umbricht in der Breite der Modus-Gruppe. Eine feste
+     Breite würde die Gruppe nach rechts aufblasen. */
+  .planner-mode-caption {
+    width: 0;
+    min-width: 100%;
+    max-width: 100%;
+    white-space: normal;
+    text-overflow: clip;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .planner-phone-menu-layer {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-sheet);
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .planner-phone-menu-backdrop {
+    pointer-events: auto;
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: transparent;
+    padding: 0;
+  }
+
+  .planner-phone-menu-sheet {
+    pointer-events: auto;
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    left: max(0.5rem, env(safe-area-inset-left));
+    right: max(0.5rem, env(safe-area-inset-right));
+    top: calc(var(--cad-toolbar-h, 45px) + 0.35rem);
+    bottom: calc(var(--cad-nav-h, 56px) + env(safe-area-inset-bottom) + 0.35rem);
+    max-height: none;
+    overflow: hidden;
+    border: 1px solid var(--rule-strong);
+    border-radius: 8px;
+    background: var(--surface-raised);
+    color: var(--text-high);
+    padding: 0;
+  }
+
+  .planner-phone-menu-sheet__header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding-inline: 0.75rem;
+    border-bottom: 1px solid var(--rule);
+    background: var(--surface-raised);
+  }
+
+  .planner-phone-menu-sheet__title {
+    margin: 0;
+    font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .planner-phone-menu-sheet__close {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-high);
+  }
+
+  .planner-phone-menu-sheet__body {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.35rem;
+    background: var(--surface-raised);
+  }
+
+  .planner-phone-menu-sheet__section {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    align-items: center;
+    padding-inline: 0.75rem;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-high);
+    font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    text-align: left;
+  }
+
+  .planner-phone-menu-sheet__section[aria-expanded='true'] {
+    background: var(--surface-hover);
+  }
+
+  .planner-phone-menu-sheet__menu {
+    position: static;
+    margin: 0 0.15rem 0.35rem;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--surface-panel);
+    color: var(--text-high);
+  }
+
+  .planner-phone-menu-sheet__menu .cad-menu__item {
+    min-height: 44px;
+    height: auto;
+    align-items: flex-start;
+    background: var(--surface-panel);
+    white-space: normal;
+  }
+
+  /* Der Hinweis stand neben der Beschriftung und quetschte
+     „Auto-verbinden — Vorschlag prüfen“ auf fünf Zeilen (gemessen 375 px).
+     In den Blättern steht er deshalb unter dem Text; die Beschriftung
+     behält die volle Breite. */
+  .planner-phone-menu-sheet__menu .cad-menu__item {
+    flex-wrap: wrap;
+  }
+
+  .planner-phone-menu-sheet__menu .cad-menu__hint {
+    flex-basis: 100%;
+    margin-left: 1.5rem;
+    padding-left: 0;
+    white-space: normal;
+  }
+
+  .planner-phone-menu-sheet__menu .cad-menu__item span {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .planner-phone-menu-sheet .cad-menu__label {
+    font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: 0.04em;
+  }
+}
+
+.planner-entry-notice__text {
+  min-width: 0;
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* Kurzes Querformat: die Meldung steht in der Lücke zwischen Modus und
+   Ansicht, eine Zeile mit Auslassung. So deckt sie weder den Hinweis noch
+   das Ansicht-Menü. Aufklappen bleibt in derselben Lücke. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .planner-entry-notice {
+    top: 0.25rem;
+    left: 14.5rem;
+    right: 7.5rem;
+    align-items: center;
+    max-height: 2.15rem;
+    overflow: hidden;
+    padding-block: 0.15rem;
+    z-index: 5;
+  }
+
+  .planner-entry-notice__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .planner-entry-notice--expanded {
+    align-items: flex-start;
+    max-height: 4.5rem;
+    overflow: auto;
+  }
+
+  .planner-entry-notice--expanded .planner-entry-notice__text {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+}
+
+/* Desktop und Tablet: die Meldung beginnt unter der Moduszeile samt
+   Hinweis. Oben liegen Modus (Mitte) und Ansicht (rechts); eine Leiste
+   über die volle Breite nahm dort die Klicks auf „Physisch“ an. */
+@media (min-width: 768px) and (min-height: 501px) {
+  .planner-entry-notice {
+    top: 8rem;
+    right: 0.5rem;
+    left: 0.5rem;
+    z-index: 45;
+    max-height: 4.5rem;
+    overflow: auto;
+  }
+
+  [data-testid='planner-canvas-column']:has(.planner-entry-notice) .de-hud-card {
+    margin-top: 8.5rem;
+  }
+}
+
+/* Hochformat: dieselbe Freigabe. Die Modusknöpfe sind 44 px, der Hinweis
+   darunter zwei Zeilen. Die frühere Lage (3,25 rem) schnitt den Hinweis.
+   Der Text war zusätzlich in einer 44-px-Box scrollbar (scrollHeight 136 px
+   bei 375 px). Statt eines winzigen Scrollstreifens: zwei Zeilen mit
+   Auslassung, Antippen klappt die Meldung auf. */
+@media (max-width: 767px) and (orientation: portrait) {
+  .planner-entry-notice {
+    top: 7.25rem;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .planner-entry-notice__text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .planner-entry-notice--expanded {
+    max-height: min(40dvh, 14rem);
+    overflow-y: auto;
+  }
+
+  .planner-entry-notice--expanded .planner-entry-notice__text {
+    display: block;
+    overflow: visible;
+    -webkit-line-clamp: unset;
+  }
+
+  [data-testid='planner-canvas-column']:has(.planner-entry-notice)
+    .react-flow__panel:has([data-testid='circuit-trace-info']) {
+    top: 10.35rem !important;
+  }
+}
+
+.planner-sheet-backdrop {
+  position: fixed;
+  top: calc(var(--cad-menubar-h, 0px) + var(--cad-toolbar-h, 45px));
+  right: 0;
+  bottom: 0;
+  left: 0;
+  /* Unter dem Blatt (40), über Leisten und Zeichenfläche: Der Schleier
+     schluckt Klicks auf die Fläche, darf aber nie das Blatt selbst oder
+     einen Dialog überdecken. */
+  z-index: var(--z-popover);
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.planner-layer-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface-panel);
+  padding: 0.35rem 0.75rem;
+}
+
+.planner-layer-header h3 {
+  margin: 0;
+  color: var(--text-high);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+.planner-layer-close {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-high);
+}
+
+.planner-minimap.planner-minimap--open {
+  display: block !important;
+  z-index: var(--z-popover);
+}
+
+/* Desktop-Planungsprüfung: ab 1280 px dockt der Inspector rechts an; der
+   Dialog weicht um --planner-inspector-w + 12 px Gutter nach links aus. */
+@media (min-width: 1280px) {
+  .planner-warning-dialog--inspector-open {
+    right: calc(var(--planner-inspector-w, 288px) + 0.75rem);
+  }
+}
+
+/* Kompakter Status-Chip: Unter 1440 px entfällt das Präfix „Status:“, damit
+   die Pille neben dem Modus-Umschalter bei 1280 px mit angedocktem Inspector
+   vollständig kollisionsfrei bleibt. */
+.de-hud-card__prefix {
+  display: none;
+}
+@media (min-width: 1440px) {
+  .de-hud-card__prefix {
+    display: inline;
+  }
+}
+
+/* Desktop-Strompfad: deterministischer Platz unterhalb der MiniMap/Controls
+   (ab md) mit 12 px Rand links, damit weder MiniMap noch Controls noch
+   „Hilfe & Fachwissen“ überdeckt werden. */
+@media (min-width: 768px) {
+  .planner-shell .react-flow__panel.planner-circuit-trace-panel {
+    left: 0.75rem;
+    bottom: 0.25rem;
+    margin: 0;
+    max-width: min(32rem, calc(100% - 14rem));
+  }
+}
+
+/* Kurzes Querformat: Prüfbericht und Prüfliste teilen sich die Höhe,
+   sonst liegt die Überschrift des Berichts auf der Liste. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .planner-shell:has(.planner-verification-panel):has(.planner-warning-dialog) .planner-verification-panel {
+    top: var(--planner-phone-sheet-top, 7.25rem) !important;
+    bottom: auto !important;
+    height: 7.25rem !important;
+    max-height: 7.25rem !important;
+  }
+
+  .planner-shell:has(.planner-verification-panel) .planner-warning-dialog {
+    top: calc(var(--planner-phone-sheet-top, 7.25rem) + 7.5rem) !important;
+    bottom: calc(var(--cad-nav-h, 44px) + 0.25rem) !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+}
+
+@media (max-width: 1023px) {
+  .planner-minimap.planner-minimap--open {
+    left: 0.5rem !important;
+    bottom: calc(var(--cad-nav-h, 44px) + var(--cad-statusbar-h, 22px) + 3.25rem) !important;
+    width: 7.5rem !important;
+    height: 5.25rem !important;
+  }
+}
+
+/* Auch bei kurzer Viewport-Höhe bleiben Werkzeugaktionen 44 px groß. */
+@media (max-height: 480px) {
+  .cad-toolbar .cad-btn,
+  .cad-toolbar .tool-btn,
+  .cad-phone-menu__button {
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+  }
+}
+
+/* Unter 480 px teilt sich die Zeile „Menü“, das Auto-verbinden-Symbol und die
+   Statuschips. „Vorlage“ bleibt als Symbol (der Name steht im aria-label). */
+@media (max-width: 479.98px) {
+  .cad-toolbar [data-testid='action-templates'] .tb-label,
+  .cad-toolbar [data-testid='action-templates'] .cad-template-chevron {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   LAYOUT-RUNDE 27.10.2026 — Befunde L2, L4–L9, L11, L14, L15
+   --------------------------------------------------------------------------
+   Grundlage: Audit-PDF „Planer-Layout-klein.pdf“ (Prüfung 27.10.2026,
+   Chromium/WebKit/Firefox, 360–1920 px, Zoom 125/150/200 %, Dark Mode,
+   Druckansicht). 18 Befunde L1–L18; die elektrische Logik ist von keinem
+   davon betroffen — es sind ausschließlich Darstellungsfehler.
+
+   Diese Regeln stehen bewusst am Ende der Datei: Mehrere Befunde sind
+   Korrekturen an Abfragen weiter oben (Mobil-Overrides, Breitenbudget der
+   Werkzeugleiste), und Medienabfragen erhöhen die Spezifität nicht — es
+   gewinnt die spätere Regel derselben Stufe.
+   ========================================================================== */
+
+/* L2 — Der Inspector-Umschalter verschwindet, solange das Fachwissen-Panel
+   offen ist. Der Knopf sitzt auf der Panelkante und lag sonst über dem
+   Panelinhalt (Beleg lay_toggle_hilfe.png). Der Zustand steckt in der
+   Klasse des Panels, deshalb hier über `:has` statt neuem Store-Feld. */
+body:has(.planner-expert-panel--open) .planner-inspector-toggle {
+  display: none !important;
+}
+
+/* L4 — Strompfad-Kachel auf dem Handy (Hochformat).
+   Gemessen 390×844: Modus-Beschriftung y 165–208, Kachel y 185, die
+   „React Flow“-Attribution (y ≈ 169, z-index über dem Panel) darüber.
+   Die Kachel rückt deshalb unter den Modus-Block (7rem ≈ 112 px in der
+   Canvas-Spalte ⇒ y ≈ 217). Nur Hochformat: Im flachen Querformat gelten
+   weiter die knapperen Werte der Blöcke „Flaches Querformat“. */
+@media (max-width: 767px) and (orientation: portrait) {
+  .react-flow__panel:has([data-testid='circuit-trace-info']) {
+    top: 7rem !important;
+    right: 0.35rem !important;
+    bottom: auto !important;
+    left: 0.35rem !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 2.25rem !important;
+    margin: 0 !important;
+    z-index: var(--z-overlay);
+  }
+}
+
+/* L5 — Stückliste: Fußleiste muss bei wenig Höhe erreichbar bleiben.
+   Ursache: `max-h-[min(100dvh-1rem,90dvh)] overflow-hidden` am Dialog — bei
+   390 px Höhe blieben ~140 px Inhalt, „Druckbericht (PDF)“ war abgeschnitten
+   und nicht erreichbar, weil nur `bom-scroll-body` scrollte. Unter 520 px
+   Höhe scrollt deshalb das ganze Blatt, die klebrige Fußzeile wird normaler
+   Inhalt (sie überdeckte sonst beim Scrollen Zeilen).
+   Keine Zeilenklemmung an `.planner-dialog__description`: der Prüfbericht
+   verlangt einen unbeschnittenen Untertitel
+   (`tests/e2e/mobile-geometry.spec.ts`: `scrollHeight > clientHeight` ist
+   dort ein Fehler), und das scrollende Blatt holt die Fußzeile auch mit
+   vollem Text. */
+@media (max-height: 520px) {
+  .planner-dialog {
+    overflow-y: auto !important;
+  }
+  .planner-dialog [data-testid='bom-scroll-body'] {
+    flex: none !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  /* Mit scrollendem Blatt ist die klebrige Fußleiste wirkungslos und würde
+     nur Inhalt überdecken. */
+  [data-testid='bom-actions'] {
+    position: static !important;
+  }
+}
+
+/* L6 — Werkzeugleiste unter 400 px. Gemessen 360×740 und 390×844: Der
+   Auto-verbinden-Knopf war rechts angeschnitten, und das Speicher-Häkchen
+   schien darauf zu liegen.
+   Ursache: `.cad-toolbar__actions` scrollt waagerecht (`overflow-x: auto`),
+   das rechts festgenagelte Statusfeld (`__status`) ist aber **transparent** —
+   die weggescrollten Knöpfe malen deshalb unter Häkchen und Chip weiter.
+   Das Feld bekommt seine deckende Fläche zurück (Leiste = Flächenfarbe);
+   unter 400 px kommen die Abstände auf das Minimum. Nichts wird ausgeblendet:
+   Das Häkchen und das Auto-verbinden-Symbol sind beide Testvertrag
+   (`tests/e2e/mobile-geometry.spec.ts`), und die Aktionen stehen zusätzlich im
+   „⋯“-Menü. */
+@media (max-width: 767px) {
+  .cad-toolbar__status {
+    background: var(--chrome-surface);
+  }
+}
+
+@media (max-width: 399.98px) {
+  .cad-toolbar__status {
+    gap: 0.05rem;
+    padding-inline-start: 0.05rem;
+  }
+  .cad-toolbar__actions > .cad-toolbar__sep {
+    margin-inline: 0;
+  }
+  .cad-toolbar [data-testid='save-indicator'] {
+    min-width: 0;
+    padding-inline: 0.125rem;
+  }
+}
+
+/* L7 — Wortmarke der Menüleiste. Ab 768 px setzte `min-width: 0` die Marke
+   frei schrumpfbar, damit brach die Wortmarke neben „Elektrikplan“ zweizeilig
+   in die Menüleiste. Die Marke ist der Ausgang der Anwendung und bleibt jetzt
+   starr; dafür entfällt der Projektname zwischen 768 und 1099 px — er
+   gewinnt die ~90 px, die die Marke braucht (Beleg lay_tablet_768.png). */
+@media (min-width: 768px) {
+  .cad-menubar__brand {
+    flex-shrink: 0;
+  }
+}
+@media (min-width: 768px) and (max-width: 1099.98px) {
+  .cad-menubar__project-name {
+    display: none;
+  }
+}
+
+/* L8 — Tablet 768–1099 px: Die Modus-Beschriftung lag unter der Status-Karte
+   („Aktueller Status“, oben rechts). Statt die Karte zu versenken, rückt der
+   Modus-Block nach links (wie unter 768 px) und die Beschriftung bleibt so
+   schmal, dass sie die Karte nicht erreicht: Bei 768 px sind das 288 px
+   (Canvas 520 px, Karte ≈ 197 px rechts). Beleg lay_tablet_768.png. */
+@media (min-width: 768px) and (max-width: 1099.98px) {
+  .planner-mode-switch-panel {
+    left: 0.5rem !important;
+    right: auto !important;
+    transform: none !important;
+  }
+  /* Nur die schwebende Karte auf der Fläche: Sie muss die Karte rechts
+     freihalten. In der Werkzeugzone der Handy-Hülle ist die Erklärung eine
+     Zeile der Zone (Spec §6.2) und nutzt die volle Breite. */
+  .react-flow__panel [data-testid='planner-mode-caption'] {
+    max-width: min(22rem, calc(100vw - 30rem));
+    text-align: left;
+  }
+}
+
+/* L9 — Hinweis „Erster Anschluss gewählt…“ und die Aktionsmeldung („Link zum
+   Plan kopiert…“) lagen aufeinander: Der Hinweis saß bei `md:bottom-6`
+   (24 px), die Meldung bei Statuszeile + 0.75rem und ist rund 70 px hoch. Ab
+   768 px sitzt der Hinweis deshalb über der Meldungszeile und bleibt auf die
+   Canvas-Breite begrenzt (Belege lay_hint_1280.png, lay_share_toast.png). */
+@media (min-width: 768px) {
+  .planner-mobile-feedback {
+    bottom: calc(var(--cad-statusbar-h, 28px) + 7rem) !important;
+    max-width: min(36rem, calc(100% - 2rem));
+  }
+}
+
+/* L11 — Sehr kleine Fenster (Zoom 200 % ⇒ 640×400 CSS-px, Breite < 700 px
+   oder Höhe ≤ 480 px): Die mittlere Beschriftungsstufe „Vorlage laden“ wurde
+   angeschnitten („Vorlage la…“). Es bleibt die Kurzform bzw. das Symbol; der
+   volle Name steht in `aria-label` und `title`. */
+@media (max-width: 699.98px), (max-height: 480px) {
+  .cad-toolbar .tb-label--mittel {
+    display: none;
+  }
+  .cad-toolbar .tb-label--kurz {
+    display: inline;
+  }
+}
+
+/* L14 — Browser-Druck (Strg + P). Es gab keine `@media print`-Regel: Menü-,
+   Werkzeug- und Schrittleiste, Seitenleiste, Inspector, schwebende Griffe
+   und der SEO-Text wurden mitgedruckt, der Plan war rechts abgeschnitten.
+   Gedruckt wird die Zeichenfläche; gefüllte Knöpfe (weiße Schrift auf
+   dunkler Fläche) werden auf hell umgestellt, weil Browser
+   Hintergrundfarben im Druck standardmäßig unterdrücken. Der eigene
+   „Druckbericht (PDF)“ der Anwendung ist davon nicht betroffen. */
+@media print {
+  .cad-menubar,
+  .cad-toolbar,
+  .cad-statusbar,
+  .planner-sidebar,
+  .planner-inspector,
+  .planner-inspector-toggle,
+  .planner-bottom-nav,
+  .planner-mobile-history,
+  .planner-action-feedback,
+  .planner-expert-panel,
+  .react-flow__panel,
+  .react-flow__controls,
+  .react-flow__minimap,
+  .de-warning-center {
+    display: none !important;
+  }
+  .planner-shell {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  /* Der Erklärteil unter der Anwendung (`PlanerSeoContent`) füllte drei
+     Seiten. Gedruckt wird nur der erste Bildschirm — die Anwendung. */
+  main#main > *:not([aria-label='12V-Planer']) {
+    display: none !important;
+  }
+  /* `height: auto` würde die Zeichenfläche auf 0 px zusammenziehen (der
+     Inhalt ist absolut positioniert) — der Plan wäre gar nicht im Druck.
+     Eine feste Höhe hält ihn auf einer Seite. */
+  .react-flow {
+    width: 100% !important;
+    height: 60vh !important;
+  }
+  .planner-shell .cad-btn,
+  .planner-shell button {
+    background: #fff !important;
+    color: #000 !important;
+    border-color: #999 !important;
+  }
+}
+
+/* L15 — Undo/Redo im Querformat doppelt: Der schwebende Griff war zusätzlich
+   zur Werkzeugleiste sichtbar (Beleg lay_undo_dup.png, 844×390 und 932×430).
+   Der Fix aus dem Bericht (schwebende Gruppe überall außer Handy-Hochformat
+   ausblenden) greift hier zu kurz und brach das E2E-Gate: Im flachen
+   Querformat (ab Zeile ~3989, 360–480 px Höhe) wird die schwebende Gruppe
+   bewusst WIEDER eingeblendet, weil die Bottom-Tabs dort fehlen und sie der
+   einzig erreichbare Weg zu Rückgängig/Übersicht ist — `mobile-overview` und
+   `mobile-undo` sind Testvertrag (tests/e2e/mobile-geometry.spec.ts,
+   touch.spec.ts). Es entfällt deshalb die KOPIE in der Werkzeugleiste, und
+   zwar genau in dem Band, in dem beide sichtbar sind. */
+@media (orientation: landscape) and (max-height: 480px) and (min-height: 360px) {
+  .cad-toolbar__group:has(> [data-testid='toolbar-undo']) {
+    display: none !important;
+  }
+}
+
+/* --- Handy-Hülle: vier Ansichten, eine Fläche, keine schwebenden Griffe ----
+
+   Die Hülle (Spezifikation §5–§8) bringt eigene Werkzeuge mit: Zoom und
+   Verlauf in der Werkzeugzone, den Modus im Fluss, die Prüfzahl am Fuß.
+   Deshalb entfallen auf dem Handy alle schwebenden Canvas-Griffe — sie lägen
+   sonst als zweite Bedienung über der Fläche und verdeckten den Plan.
+
+   Die Grenze ist dieselbe wie in `PlannerInner`/`PHONE_CHROME_QUERY`:
+   `(max-width: 767px), (max-height: 500px)`. Das Attribut setzt die Shell,
+   damit CSS und JS nicht auseinanderlaufen können. */
+
+.planner-shell[data-phone-shell='true'] .planner-controls,
+.planner-shell[data-phone-shell='true'] .planner-minimap,
+.planner-shell[data-phone-shell='true'] .planner-mode-switch-panel,
+.planner-shell[data-phone-shell='true'] .planner-display-options-panel,
+.planner-shell[data-phone-shell='true'] .planner-mobile-history,
+.planner-shell[data-phone-shell='true'] .planner-expert-panel {
+  display: none !important;
+}
+
+/* Der Fokus-Ausstieg bleibt AUCH auf dem Handy sichtbar (Spec §6.2): Dort gibt
+   es keinen `Controls`-Block und keine Werkzeugzone im Fokus, also wäre ein
+   verdeckter Ausstieg ein Fokusmodus ohne Rückweg — nur die Escape-Taste
+   hätte ihn beendet. Im Normalzustand ist der Knopf gar nicht gerendert. */
+
+/* Kopf und Fuß der Hülle: 48 px plus Safe-Area (Spec §5.1/§5.2). Der
+   Home-Indicator darf nichts überdecken. */
+.planner-phone-header {
+  min-height: 48px;
+  padding-top: env(safe-area-inset-top);
+}
+
+/* Designkonzept 2026-12: Auch die Handy-Hülle trägt den dunklen Rahmen. Die
+   Kopfzeile (Home · Projektname · Speicherzustand) war hell und setzte sich
+   damit optisch vom Desktop-Planer ab — auf dem Telefon sah dieselbe Anwendung
+   aus wie ein anderer Baustein. Sie übernimmt die Leisten-Sprache der
+   Menüleiste: Graphit, helle Tinte, Haarlinie darunter. Fußnavigation und
+   Werkzeugzeile folgen; die Ränder (#E4E8EA) verschwinden. */
+.planner-shell .planner-phone-header {
+  border-bottom-color: var(--chrome-rule);
+  background: var(--chrome-surface);
+  color: var(--chrome-text-high);
+}
+.planner-shell .planner-phone-header a,
+.planner-shell .planner-phone-header button {
+  color: var(--chrome-text-med);
+}
+.planner-shell .planner-phone-header a:hover,
+.planner-shell .planner-phone-header button:hover {
+  background: color-mix(in srgb, var(--chrome-text-high) 10%, transparent);
+  color: var(--chrome-text-high);
+}
+.planner-shell .planner-phone-header a:focus-visible,
+.planner-shell .planner-phone-header button:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: 1px;
+}
+.planner-shell .planner-phone-header [data-testid='save-indicator'] {
+  color: var(--chrome-text-med);
+}
+.planner-shell .planner-phone-header [data-testid='save-indicator'] svg {
+  color: var(--chrome-ok);
+}
+.planner-shell .planner-phone-header > span {
+  color: var(--chrome-text-high);
+}
+
+/* Fußnavigation: gleiche Fläche wie die Kopfzeile, aktiver Bereich über Form
+   (2-px-Akzentlinie oben) statt über eine gefüllte Zeile. Vorher war der
+   aktive Tab ein `bg-accent`-Block — eine 56-px-Fläche in derselben Tinte wie
+   die Warnzonen. */
+.planner-shell .planner-bottom-nav {
+  border-top-color: var(--chrome-rule);
+  background: var(--chrome-surface);
+  color: var(--chrome-text-med);
+}
+.planner-shell .planner-bottom-nav button {
+  color: var(--chrome-text-med);
+}
+.planner-shell .planner-bottom-nav button[aria-current='page'] {
+  background: transparent;
+  box-shadow: inset 0 2px 0 var(--chrome-accent);
+  color: var(--chrome-text-high);
+}
+.planner-shell .planner-bottom-nav button:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: -3px;
+}
+/* Die Zahl kritischer Befunde bleibt ein Umriss in der Warnfarbe, keine
+   gefüllte Blase (Konzept §2.2). */
+.planner-shell .planner-bottom-nav button > span[aria-hidden='true'] {
+  border-color: var(--chrome-rule);
+  background: var(--chrome-surface-deep);
+  color: var(--chrome-error);
+}
+
+/* Der Meldungsplatz im Fluss ist höchstens 4,5 rem hoch; längerer Text
+   scrollt in der Meldung statt die Ansicht zusammenzudrücken (Spec §5.3). */
+.planner-message-slot--phone > * {
+  max-height: 4.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Übergang der Ansichten: nur Deckkraft, höchstens 150 ms — und nur, wenn
+   der Nutzer Bewegung nicht abbestellt hat (Spec §8). */
+@media (prefers-reduced-motion: no-preference) {
+  .planner-phone-view {
+    animation: planner-phone-view-in 150ms ease-out;
+  }
+}
+
+@keyframes planner-phone-view-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planner-phone-view {
+    animation: none;
+  }
+}
+
+/*…… aber das OFFENE Expertenblatt („Hilfe & Fachwissen“ aus „Mehr“) ist auf
+   dem Handy eine eigene volle Ebene wie Katalog und Detail (Spec §7): Es
+   beginnt unter der Kopfzeile, endet über der Fußleiste und füllt die Breite.
+   Die Desktop-Karte (`bottom-28`, `w-11/12`) ließe in der 346-px-Fläche
+   0×0 px übrig — gemessen 375×667. */
+.planner-shell[data-phone-shell='true'] .planner-expert-panel--open {
+  display: flex !important;
+  /* Eine Stufe über der Ansicht. Ein bloßes `z-index` am Panel genügt nicht:
+     Es sitzt in einem eigenen Stapelkontext der Canvas-Spalte, die Ansicht
+     daneben in einem anderen — deshalb wird die Ansicht hier aktiv
+     zurückgesetzt, solange das Expertenblatt offen ist (gemessen 375×667:
+     das Blatt lag unter der Ansicht und war nicht bedienbar). */
+  z-index: calc(var(--z-sheet) + 1);
+  top: calc(3rem + env(safe-area-inset-top) + 0.25rem) !important;
+  right: 0.25rem !important;
+  bottom: calc(var(--cad-nav-h, 3.5rem) + env(safe-area-inset-bottom) + 0.25rem) !important;
+  left: 0.25rem !important;
+  width: auto !important;
+  max-width: none !important;
+}
+
+.planner-shell[data-phone-shell='true'] .planner-expert-panel--open > div {
+  max-height: 100%;
+}
+
+.planner-shell[data-phone-shell='true']:has(.planner-expert-panel--open) [data-testid='planner-phone-layer'] {
+  z-index: calc(var(--z-sheet) - 1);
+}
+
+/* Im flachen Querformat ist die Höhe das knappe Gut (393 px). Der aufgeklappte
+   Bereich „Darstellung“ darf die Zeichenfläche nicht auf null drücken: Die
+   Zone bleibt auf ein Drittel der Fensterhöhe begrenzt, der Rest scrollt in
+   ihr. Gemessen 852×393: 197 px Zone ließen 19 px Fläche übrig. */
+@media (orientation: landscape) and (max-height: 500px) {
+  /* Meldungsplatz: Bei 320 px Fensterhöhe fraß die vierzeilige
+     Einstiegsmeldung 84 px — ein Viertel des Bildes, die Zeichenfläche
+     behielt 38 px. Deshalb sind es hier höchstens zwei Zeilen; der Rest
+     bleibt über den Scroll im Meldungstext erreichbar (Spec §5.3: „danach
+     scrollt der Text in der Meldung“). */
+  .planner-message-slot--phone > * {
+    max-height: 3rem;
+  }
+
+  .planner-phone-toolbar {
+    /* Spec §6.2: Im flachen Querformat ist die Werkzeugzone EINE Zeile,
+       waagerecht scrollbar. Gestapelt (drei Zeilen à 48/57/9 px) fraß sie bei
+       640×320 114 px von 320 — die Zeichenfläche behielt 66 px. Als eine Zeile
+       bleiben ihr 48 px, die Fläche bekommt den Rest (AT-13: > 96 px). */
+    flex-direction: row;
+    align-items: center;
+    max-height: none;
+  }
+
+  /* Die Zeilen behalten ihre Knopfhöhe. Ohne `flex-shrink: 0` verteilt der
+     Flex-Container den knappen Platz auf die Zeilen: Bei 640×320 wurde die
+     Knopfzeile 29 px hoch, die 44-px-Knöpfe ragten oben aus der Zeile
+     (y = 41 statt 49) und lagen hinter der Kopfzeile. */
+  .planner-phone-toolbar > div {
+    flex-shrink: 0;
+  }
+
+  /* In der einen Zeile stehen die Bausteine nebeneinander: Knopfzeile,
+     Modus-Zeile, Erklärung. Die Trennlinien wandern von oben nach links.
+     `overflow-x: auto` ist geerbt — die Zeile scrollt waagerecht (Spec §6.2
+     und AT-13: „Werkzeugzeile scrollbar“); Ziele dürfen außerhalb des ersten
+     Blickfelds liegen. */
+  .planner-phone-toolbar > * {
+    flex-shrink: 0;
+    border-top: 0;
+    border-left: 1px solid var(--rule, rgb(0 0 0 / 0.1));
+  }
+
+  .planner-phone-toolbar > *:first-child {
+    border-left: 0;
+  }
+
+  /* Der Modus-Satz soll nicht über den Rand hinausragen, wenn man ihn
+     erreicht: Er bleibt am Stück, die Zeile scrollt. */
+  .planner-phone-toolbar > div:has([role='group'][aria-label='Arbeitsmodus']) {
+    scroll-margin-right: 0.5rem;
+  }
+
+  /* Der aufgeklappte Bereich „Darstellung“ bleibt in der Zone: Er bekommt
+     eine eigene Spalte mit begrenzter Höhe und scrollt in sich, statt die
+     eine Zeile beliebig hoch zu machen. */
+  .planner-phone-toolbar > [data-testid='phone-display-options'] {
+    max-height: calc(6.5rem - 8px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Kopf und Fuß der Hülle schrumpfen auf 40 px. Der Desktop geht im flachen
+     Querformat denselben Weg (Werkzeugleiste 36 px, dokumentierte Abweichung
+     unter der 44-px-Kante, WCAG 2.5.8 verlangt 24 px); hier ist es der
+     einzige Hebel, der die Zeichenfläche über 96 px (AT-13) hält: Bei
+     640×320 waren es mit 48+44 px nur 62 px. */
+  .planner-phone-header {
+    min-height: 40px;
+  }
+
+  /* Der Heim-Knopf trägt `min-h-11` (44 px) im Markup; `min-height` allein
+     reicht deshalb nicht, er gibt die Höhe der Kopfzeile vor. Die Ziele der
+     Werkzeugzone bleiben bei 44 px — Spec §8 verlangt sie dort ausdrücklich
+     (die 36-px-Ausnahme gilt nur für die alte Desktop-Leiste). */
+  .planner-phone-header .cad-btn {
+    min-height: 40px;
+  }
+}
+
+/* Flaches Querformat: EINE Zeile, waagerecht scrollbar (Spec §6.2). Im
+   Hochformat bricht die Zeile um — dort ist Scrollen nicht vorgesehen. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .planner-phone-toolbar > div:first-child {
+    flex-wrap: nowrap;
+  }
+}
+
+/* ==========================================================================
+   DESIGNKONZEPT 2026-12 — PLANER-CHROME: ZUSTANDSCHIPS AUF GRAPHIT
+   ==========================================================================
+   Die drei Zustandselemente der Werkzeugleiste (Speicherung, Prüfsiegel,
+   Befunde) waren für helle Flächen gebaut: `bg-surface-raised` + dunkle Tinte.
+   Auf der dunklen Leiste lasen sie sich als drei weiße Kacheln — die Leiste
+   zerfiel in Einzelteile, und der Graphit-Rahmen verlor seine Rolle als
+   ruhige Navigationsfläche. Hier bekommen sie die Leisten-Sprache: Haarlinie,
+   transparente Fläche, helle Tinte. Statusfarbe bleibt Statusfarbe (Symbol),
+   nie die Füllung.
+
+   Die Regeln greifen nur innerhalb der Werkzeugleiste; dieselben Komponenten
+   erscheinen auf dem Handy in der Fußleiste und in den Blättern weiterhin auf
+   heller Fläche und behalten dort ihre bisherige Gestalt. */
+
+/* Speicherzustand: Textzeile ohne Rahmen. */
+.planner-shell .cad-toolbar [data-testid='save-indicator'] {
+  color: var(--chrome-text-med);
+}
+/* Das Häkchen war `text-success` (dunkles Grün für helle Flächen) — auf
+   Graphit 3,0:1 und damit unter der Textgrenze. Auf der Leiste gilt die
+   aufgehellte Statusfarbe; dieselbe Bedeutung, gemessener Kontrast. */
+.planner-shell .cad-toolbar [data-testid='save-indicator'] svg.text-success {
+  color: var(--chrome-ok);
+}
+.planner-shell .cad-toolbar [data-testid='save-indicator'] svg.text-warning {
+  color: var(--chrome-warn);
+}
+
+/* Der Befund-Container selbst trägt in `dark-engineering.css` die helle
+   Panel-Fläche (`.de-warning-center` war für das Blatt gedacht). In der Leiste
+   muss er durchlässig sein, sonst legt sich hinter dem Chip ein weißes Feld
+   über den Graphit. Fläche und Kante bleiben dort, wo der aufgeklappte
+   Bericht sie braucht — am Dialog, nicht am Anker. */
+.planner-shell .cad-toolbar .de-warning-center {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Prüfsiegel und Befund-Chip: 1-px-Haarlinie, keine Füllung. */
+.planner-shell .cad-toolbar [data-testid='verification-seal-toggle'],
+.planner-shell .cad-toolbar .de-warning-center > button {
+  border-color: var(--chrome-rule);
+  background: transparent;
+  color: var(--chrome-text-high);
+  box-shadow: none;
+}
+.planner-shell .cad-toolbar [data-testid='verification-seal-toggle']:hover,
+.planner-shell .cad-toolbar .de-warning-center > button:hover {
+  border-color: var(--chrome-text-low);
+  background: color-mix(in srgb, var(--chrome-text-high) 10%, transparent);
+  color: var(--chrome-text-high);
+}
+.planner-shell .cad-toolbar [data-testid='verification-seal-toggle']:focus-visible,
+.planner-shell .cad-toolbar .de-warning-center > button:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: 2px;
+}
+/* Das Verdikt-Abzeichen („Unvollständig belegt“) trägt helle Tönung und
+   dunkle Schrift aus dem Verdikt-Tone; auf Graphit wäre das eine helle
+   Schrift auf heller Fläche und damit unlesbar. Die Fläche fällt weg, der
+   Rahmen bleibt in der Statusfarbe, die Schrift wird hell. */
+.planner-shell .cad-toolbar .cad-seal-badge {
+  background: transparent;
+  color: var(--chrome-text-high);
+}
+/* Befund-Chip: Zahl immer in der hellen Tinte, Symbol in der Statusfarbe
+   (die Komponente setzt die Statusfarbe selbst — hier nur die Grundtinte). */
+.planner-shell .cad-toolbar .de-warning-center > button .cad-warn-chip__text,
+.planner-shell .cad-toolbar .de-warning-center > button .cad-warn-chip__count {
+  color: var(--chrome-text-high);
+}
+
+/* Die aufgeklappten Berichte (Prüfsiegel, Befunde) sind Leseflächen und
+   bleiben hell — sie liegen als schwebende Ebene über dem Blatt, nicht in
+   der Leiste. */
+
+/* ==========================================================================
+   DESIGNKONZEPT 2026-12 — INSPECTOR: EINE FELD-SPRACHE
+   ==========================================================================
+   Der Inspector hatte drei Idiome für dieselbe Sache: Kapitälchen-Labels
+   (`text-xs uppercase tracking-wider`, 34×), Satzschrift-Labels
+   (`text-sm font-medium`, 3×) und drei verschiedene Eingabefeld-Klassen mit
+   unterschiedlicher Höhe, Füllung und Fokusring. Auf derselben Fläche las sich
+   das als gewachsene Sammlung, nicht als Werkzeug. Die Felder heißen jetzt
+   `insp-field__label`, `insp-field__input`, `insp-field__help`,
+   `insp-field__mono` — eine Definition, alle Formulare.
+
+   Regeln aus dem Konzept §3/§5: Labels sind Inhalt, kein Ordnungszeichen —
+   deshalb Satzschreibung 13 px / 500, keine Kapitälchen (die bleiben den
+   Gruppen-Titeln). Werte stehen in der Maßschrift-Ziffernbreite
+   (`tabular-nums`), Hilfetexte in 12 px ruhigem Grau. */
+.insp-field__label {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--text-med);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8125rem; /* 13 px */
+  font-weight: 500;
+  line-height: 1.25rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.insp-label-light .insp-field__label,
+.insp-field__label--inline {
+  font-size: 0.75rem;
+  color: var(--text-low);
+}
+.insp-field__input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--text-high);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color var(--motion-press) var(--ease-out),
+    background-color var(--motion-press) var(--ease-out);
+}
+.insp-field__input:hover:not(:disabled):not(:focus) {
+  border-color: var(--text-low);
+}
+.insp-field__input:focus,
+.insp-field__input:focus-visible {
+  border-color: var(--accent-line);
+  outline: 2px solid var(--accent-line);
+  outline-offset: -1px;
+}
+.insp-field__input:disabled {
+  background: var(--surface-canvas);
+  color: var(--text-low);
+}
+.insp-field__help {
+  margin-top: 0.25rem;
+  color: var(--text-low);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem; /* 12 px — Lesbarkeits-Untergrenze */
+  line-height: 1.0625rem;
+  white-space: normal;
+}
+.insp-field__mono {
+  margin-top: 0.25rem;
+  color: var(--text-low);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Erklärender Absatz am Kopf eines Formulars (Sammelschiene, Wasserpumpe):
+   war eine gefüllte `bg-accent`-Fläche mit `rounded-lg` — eine Karte in der
+   Karte mit 8 px Radius. Jetzt eine ruhige Notiz: Haarlinie links, keine
+   Füllung, kein Radius. */
+.insp-note {
+  margin: 0;
+  padding: 0.125rem 0 0.125rem 0.625rem;
+  border-left: 2px solid var(--rule-strong);
+  color: var(--text-med);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8125rem;
+  line-height: 1.375rem;
+}
+
+/* Kopfzeile des Inspectors: Titel plus Art des ausgewählten Elements, darunter
+   eine Haarlinie. Die Zeile ist 44 px hoch und bleibt beim Scrollen stehen. */
+.de-inspector .panel-header {
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface-panel);
+}
+.de-inspector {
+  background: var(--surface-panel);
+}
+
+/* ==========================================================================
+   DESIGNKONZEPT 2026-12 — FLÄCHEN-ÜBERLAGERUNGEN AUF DEM ZEICHENBLATT
+   ==========================================================================
+   Über der Zeichenfläche liegen vier Bedienelemente: Arbeitsmodus, „Ansicht“,
+   Kennzahlen und „Hilfe & Fachwissen“. Sie waren in drei verschiedenen
+   Sprachen gebaut (gefüllte Fläche, Umriss, FAB mit Farbkante) und lasen sich
+   dadurch wie drei Anwendungen übereinander. Auf dem Blatt gilt jetzt eine:
+   deckende Fläche `--surface-raised`, 1-px `--rule-strong`, Radius 4,
+   kein Schatten (nur die Karte darf einen haben, weil sie schwebt).
+
+   Die Flächen bleiben deckend — durchscheinende Leitungen hinter Zahlen
+   wären ein HUD, kein Werkzeug (siehe `dark-engineering.css`, §11). */
+
+/* Die Griffe an den Panelkanten („Palette einklappen“, „Eigenschaften“) hatten
+   als `.cad-btn--line` die helle erhabene Fläche — auf dem hellen Blatt zwei
+   freistehende weiße Kacheln mitten in der Zeichnung, ohne Bezug zu einer
+   Kante. Sie bekommen die Blatt-Sprache: `--surface-panel`, Haarlinie, kein
+   Schatten; sie sitzen sichtbar auf der Kante, nicht darauf. */
+.planner-shell .planner-sidebar-toggle,
+.planner-shell .planner-inspector-toggle {
+  border-color: var(--rule-strong);
+  background: var(--surface-panel);
+  color: var(--text-med);
+  box-shadow: none;
+}
+.planner-shell .planner-sidebar-toggle:hover,
+.planner-shell .planner-inspector-toggle:hover {
+  border-color: var(--text-low);
+  background: var(--surface-panel);
+  color: var(--text-high);
+}
+.planner-shell .planner-sidebar-toggle:focus-visible,
+.planner-shell .planner-inspector-toggle:focus-visible {
+  outline: 2px solid var(--oxide);
+  outline-offset: 1px;
+}
+
+/* Moduszeile: Gruppe und Erklärzeile bilden eine Einheit, die Erklärzeile
+   sitzt ohne eigenen Rahmen darunter. */
+.planner-shell .planner-mode-switch-panel > div > [role='group'] {
+  border-color: var(--rule-strong);
+  background: var(--surface-raised);
+}
+/* Die Modusknöpfe tragen Satzschrift statt Maßschrift: „Planung“,
+   „Physisch“, „Prüfung“ sind Wörter, keine Messwerte. */
+.planner-shell .planner-mode-switch-panel .cad-btn {
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+/* Der Erklärsatz ist Beiwerk, kein zweiter Dialog: keine eigene Kante. Er
+   stand in der Maßschrift — ein ganzer Satz in Mono liest sich wie ein
+   Datenblatt. Fließtext in der UI-Schrift (Konzept §3), 12 px, ruhiges Grau. */
+.planner-mode-caption {
+  border: 0 !important;
+  background: transparent !important;
+  padding: 0.25rem 0 0 !important;
+  color: var(--text-low);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  text-wrap: pretty;
+}
+/* Aktiver Modus: Akzent als 2-px-Unterkante plus Tint — dieselbe Sprache wie
+   der offene Menüpunkt der Menüleiste, nicht ein gefüllter Primärknopf. */
+.planner-mode-switch-panel .cad-btn--active {
+  border-color: var(--rule-strong);
+  background: color-mix(in srgb, var(--oxide) 12%, var(--surface-raised));
+  box-shadow: inset 0 -2px 0 var(--oxide);
+  color: var(--text-high);
+}
+
+/* Kennzahlen: Kopfzeile als Textzeile, Werte als Zahlenzeile. Die Karte hatte
+   `p-4` und einen 44-px-Klappknopf mit `rounded-lg` — auf dem Blatt zu viel
+   Innenraum für vier Zahlen. */
+.planner-shell .de-hud-card {
+  border-color: var(--rule-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  box-shadow: none;
+}
+.planner-shell .de-hud-card > div {
+  padding: 0.5rem 0.75rem 0.625rem;
+}
+.planner-shell .de-hud-card [aria-expanded] {
+  margin-bottom: 0.375rem;
+  border-radius: 2px;
+}
+.planner-shell .de-hud-card [aria-expanded] > span > span:first-child {
+  color: var(--text-low);
+  /* Kapitälchen in der UI-Schrift, wie alle Gruppenlabels: Die Kopfzeile stand
+     in der Maßschrift mit weiter Sperrung und las sich wie ein Messwert —
+     sie ist aber eine Überschrift. */
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+/* Der Autarkie-Wert war eine gefüllte Pille (`rounded-full bg-moss/10`).
+   Status ist nie eine Pille (Konzept §2.2) — hier bleibt das Symbol/die
+   Zahl, die Fläche fällt weg. */
+.planner-shell .de-hud-card dd.rounded-full {
+  padding: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+/* „Hilfe & Fachwissen“: Der FAB war der einzige Knopf mit farbiger Fläche und
+   Schatten auf dem Blatt — er las sich wie ein Werbebanner über dem Plan.
+   Jetzt eine Werkzeugmarke in derselben Sprache wie die übrigen Überlagerungen;
+   das Symbol behält die Oxid-Kante als einzigen Akzent. */
+.planner-shell .planner-expert-panel--closed > button {
+  border-color: var(--rule-strong);
+  background: var(--surface-raised);
+  box-shadow: none;
+}
+.planner-shell .planner-expert-panel--closed > button:hover {
+  border-color: var(--text-low);
+  background: var(--surface-raised);
+}
+.planner-shell .planner-expert-panel--closed > button > span:first-child {
+  border-color: color-mix(in srgb, var(--oxide) 45%, var(--rule-strong));
+  background: transparent;
+  color: var(--oxide);
+}
+/* Der Hinweispunkt war ein 20-px-Kreis mit 2-px-Ring — eine Benachrichtigungs-
+   blase aus einer Chat-Anwendung. Er wird zur 6-px-Marke am Symbol. */
+.planner-shell .planner-expert-panel--closed > button > span[aria-hidden='true'] {
+  top: 0.25rem;
+  right: 0.25rem;
+  width: 0.375rem;
+  height: 0.375rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--oxide);
+  box-shadow: none;
+  font-size: 0;
+}
+
+/* Minimap, Zoom-Steuerung und React-Flow-Attribution liegen ebenfalls auf dem
+   Blatt. Sie bleiben funktional unverändert, bekommen aber dieselbe Kante und
+   Fläche wie die übrigen Überlagerungen — vorher trugen sie `--border` auf
+   `--surface-panel` und lasen sich als drei verschiedene Werkzeuge. */
+.planner-shell .react-flow__controls {
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  box-shadow: none;
+  overflow: hidden;
+}
+.planner-shell .react-flow__controls-button {
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--text-med);
+}
+.planner-shell .react-flow__controls-button:hover {
+  background: var(--surface-hover);
+  color: var(--text-high);
+}
+.planner-shell .react-flow__controls-button:focus-visible {
+  outline: 2px solid var(--oxide);
+  outline-offset: -2px;
+}
+.planner-shell .react-flow__controls-button svg {
+  fill: currentColor;
+}
+.planner-shell .planner-minimap {
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  box-shadow: none;
+}
+.planner-shell .react-flow__attribution {
+  background: transparent;
+  color: var(--text-low);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem; /* 12 px — Lesbarkeits-Untergrenze */
+}

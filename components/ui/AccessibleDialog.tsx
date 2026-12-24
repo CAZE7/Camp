@@ -1,25 +1,115 @@
 'use client';
 
 import type React from 'react';
-import { useEffect, useId, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
- * Dialog-Stapel für die Escape-/Tab-Behandlung: Liegen zwei Dialoge
- * übereinander (z. B. Rückfrage über dem Assistenten), darf nur der
- * oberste auf Escape reagieren — sonst schlösse ein Esc beide Ebenen.
+ * Dialog-Stapel für die Escape-/Tab-Behandlung und Hintergrund-`inert`:
+ * Liegen zwei Dialoge übereinander (z. B. Rückfrage über dem Assistenten),
+ * darf nur der oberste auf Escape/Tab reagieren — sonst schlösse ein Esc
+ * beide Ebenen.
  */
-const openDialogStack: string[] = [];
+interface OpenDialogEntry {
+  key: string;
+  getRoots: () => HTMLElement[];
+}
 
-interface AccessibleDialogProps {
+const openDialogStack: OpenDialogEntry[] = [];
+const inertByDialogs = new Set<HTMLElement>();
+const INERT_IGNORED_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE']);
+
+function syncInertBackground(): void {
+  if (typeof document === 'undefined' || !document.body) return;
+
+  const desiredInert = new Set<HTMLElement>();
+  let activeRoots: HTMLElement[] = [];
+
+  for (let i = openDialogStack.length - 1; i >= 0; i -= 1) {
+    const entry = openDialogStack[i];
+    if (!entry) continue;
+    const roots = entry.getRoots().filter((root) => document.body.contains(root));
+    if (roots.length > 0) {
+      activeRoots = roots;
+      break;
+    }
+  }
+
+  if (activeRoots.length > 0) {
+    const keepActive = new Set<HTMLElement>();
+    for (const root of activeRoots) {
+      let current: HTMLElement | null = root;
+      while (current && current !== document.body) {
+        keepActive.add(current);
+        current = current.parentElement;
+      }
+    }
+
+    for (const activeNode of keepActive) {
+      const parent = activeNode.parentElement;
+      if (!parent) continue;
+      for (const child of Array.from(parent.children)) {
+        if (
+          child instanceof HTMLElement &&
+          !keepActive.has(child) &&
+          !INERT_IGNORED_TAGS.has(child.tagName)
+        ) {
+          desiredInert.add(child);
+        }
+      }
+    }
+  }
+
+  for (const element of Array.from(inertByDialogs)) {
+    if (!desiredInert.has(element)) {
+      element.removeAttribute('inert');
+      inertByDialogs.delete(element);
+    }
+  }
+
+  for (const element of desiredInert) {
+    if (!element.hasAttribute('inert')) {
+      element.setAttribute('inert', '');
+      inertByDialogs.add(element);
+    }
+  }
+}
+
+export interface AccessibleDialogProps {
   open: boolean;
   onClose: () => void;
-  title: string;
+  title?: string;
+  /** Expliziter barrierefreier Name, wenn `hideHeader` aktiv ist. */
+  ariaLabel?: string;
   description?: string;
   children: React.ReactNode;
   className?: string;
+  /** Ersetzt die Standard-Panel-Klassen für verankerte Blätter statt zentrierter Modale. */
+  unstyledPanel?: boolean;
+  /** Optionaler Wrapper um Backdrop und Panel (z. B. `planner-phone-menu-layer`). */
+  backdropClassName?: string;
+  /** Rendert einen beschrifteten Schließen-Knopf als Backdrop (Blatt-Pattern). */
+  backdropButtonClassName?: string;
+  /** Zugänglicher Name des Backdrop-Knopfes (nur mit `backdropButtonClassName`). */
+  backdropLabel?: string;
+  /** Portal-Ziel (`document.body` als Standard; `null` rendert inline im aktuellen Baum). */
+  portalContainer?: Element | null;
+  /** Optionales `id`-Attribut auf dem `role="dialog"`-Element (für `aria-controls`). */
+  dialogId?: string;
+  /** Optionales `data-testid` auf dem `role="dialog"`-Element. */
+  'data-testid'?: string;
+  /** Blendet den Standard-Dialogkopf aus, wenn das Blatt einen eigenen Header rendert. */
+  hideHeader?: boolean;
+  /** Verhindert Scroll-Sprünge beim Fokussieren (z. B. verankerte Blätter). */
+  preventScroll?: boolean;
+  /** Sperrt `document.body.style.overflow` während der Dialog offen ist (Standard: `true`). */
+  lockBodyScroll?: boolean;
+  /** Explizites Rücksprungziel für den Fokus, falls der Auslöser beim Öffnen aus- und wieder eingehängt wird. */
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
+  /** Optionales Ref auf das `role="dialog"`-Panel-Element. */
+  panelRef?: React.RefObject<HTMLDivElement | null>;
   showClose?: boolean;
   closeOnBackdrop?: boolean;
 }
@@ -27,112 +117,240 @@ interface AccessibleDialogProps {
 const FOCUSABLE = [
   'a[href]',
   'button:not([disabled])',
-  'input:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
   'select:not([disabled])',
   'textarea:not([disabled])',
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+function isFocusableVisible(element: HTMLElement, boundary: HTMLElement): boolean {
+  if (element.closest('[inert], [hidden], [aria-hidden="true"]')) return false;
+  if ('disabled' in element && Boolean((element as HTMLButtonElement).disabled)) return false;
+
+  if (typeof element.checkVisibility === 'function') {
+    return element.checkVisibility({ checkVisibilityCSS: true });
+  }
+
+  let current: HTMLElement | null = element;
+  while (current) {
+    const style = window.getComputedStyle(current);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    if (current === boundary) break;
+    current = current.parentElement;
+  }
+  return true;
+}
+
+function getFocusableElements(panel: HTMLElement): HTMLElement[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((element) =>
+    isFocusableVisible(element, panel)
+  );
+}
+
 /**
- * Kleiner, dependency-freier Dialog mit Fokusfalle, Escape-Schließen und
- * Fokus-Rückgabe. Für Planner-Overlays, die keine fachliche Logik enthalten.
+ * Kleiner, dependency-freier Dialog mit Fokusfalle, Hintergrund-`inert`,
+ * Escape-Schließen und Fokus-Rückgabe. Für zentrierte Modale und verankerte
+ * Planner-Blätter (WCAG 2.2 SC 2.4.3 / SC 4.1.2).
  */
 export function AccessibleDialog({
   open,
   onClose,
   title,
+  ariaLabel,
   description,
   children,
   className,
+  unstyledPanel = false,
+  backdropClassName,
+  backdropButtonClassName,
+  backdropLabel,
+  portalContainer,
+  dialogId,
+  'data-testid': dialogTestId,
+  hideHeader = false,
+  preventScroll = false,
+  lockBodyScroll = true,
+  returnFocusRef: explicitReturnFocusRef,
+  panelRef: externalPanelRef,
   showClose = true,
   closeOnBackdrop = true,
 }: AccessibleDialogProps) {
   const titleId = useId();
   const descriptionId = useId();
   const dialogKey = useId();
-  const panelRef = useRef<HTMLDivElement>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const internalPanelRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const backdropButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const explicitReturnFocusRefLatest = useRef(explicitReturnFocusRef);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    explicitReturnFocusRefLatest.current = explicitReturnFocusRef;
+  }, [explicitReturnFocusRef]);
+
+  const setPanelNode = useCallback(
+    (node: HTMLDivElement | null) => {
+      internalPanelRef.current = node;
+      if (externalPanelRef) {
+        externalPanelRef.current = node;
+      }
+    },
+    [externalPanelRef]
+  );
 
   useEffect(() => {
     if (!open) return;
-    openDialogStack.push(dialogKey);
-    const isTopmost = () => openDialogStack.at(-1) === dialogKey;
-    returnFocusRef.current = document.activeElement as HTMLElement | null;
-    const panel = panelRef.current;
-    const first = panel?.querySelector<HTMLElement>(FOCUSABLE);
-    window.requestAnimationFrame(() => (first || panel)?.focus());
+
+    const getRoots = () => {
+      if (wrapperRef.current) return [wrapperRef.current];
+      const roots: HTMLElement[] = [];
+      if (backdropButtonRef.current) roots.push(backdropButtonRef.current);
+      if (internalPanelRef.current) roots.push(internalPanelRef.current);
+      return roots;
+    };
+
+    openDialogStack.push({ key: dialogKey, getRoots });
+    syncInertBackground();
+
+    const isTopmost = () => openDialogStack.at(-1)?.key === dialogKey;
+    const previousElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previousFocusRef.current = previousElement;
+    const previousTestId = previousElement?.getAttribute('data-testid') ?? null;
+
+    const rafId = window.requestAnimationFrame(() => {
+      const panel = internalPanelRef.current;
+      if (!panel) return;
+      const first = getFocusableElements(panel).at(0);
+      (first ?? panel).focus({ preventScroll });
+    });
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isTopmost()) return;
       if (event.key === 'Escape') {
+        if (event.defaultPrevented) return;
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
-      if (event.key !== 'Tab' || !panel) return;
-      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (event.key !== 'Tab') return;
+      const panel = internalPanelRef.current;
+      if (!panel) return;
+
+      const focusable = getFocusableElements(panel);
       if (focusable.length === 0) {
         event.preventDefault();
-        panel.focus();
+        panel.focus({ preventScroll });
         return;
       }
+
       const firstElement = focusable.at(0);
       const lastElement = focusable.at(-1);
       if (!firstElement || !lastElement) return;
-      if (event.shiftKey && document.activeElement === firstElement) {
+
+      const active = document.activeElement;
+      const inside = active instanceof Node && panel.contains(active);
+
+      if (event.shiftKey) {
+        if (!inside || active === panel || active === firstElement) {
+          event.preventDefault();
+          lastElement.focus({ preventScroll });
+        }
+      } else if (!inside || active === panel || active === lastElement) {
         event.preventDefault();
-        lastElement.focus();
-      } else if (!event.shiftKey && document.activeElement === lastElement) {
-        event.preventDefault();
-        firstElement.focus();
+        firstElement.focus({ preventScroll });
       }
     };
 
     document.addEventListener('keydown', onKeyDown);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const previousOverflow = lockBodyScroll ? document.body.style.overflow : null;
+    if (lockBodyScroll) {
+      document.body.style.overflow = 'hidden';
+    }
+
     return () => {
+      window.cancelAnimationFrame(rafId);
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-      const index = openDialogStack.indexOf(dialogKey);
+      if (previousOverflow !== null) {
+        document.body.style.overflow = previousOverflow;
+      }
+
+      const index = openDialogStack.findIndex((entry) => entry.key === dialogKey);
       if (index >= 0) openDialogStack.splice(index, 1);
-      returnFocusRef.current?.focus?.();
+      syncInertBackground();
+
+      const previous = previousFocusRef.current;
+      const fallback = explicitReturnFocusRefLatest.current?.current ?? null;
+      const tryRestoreFocus = (): boolean => {
+        if (
+          previous &&
+          document.body.contains(previous) &&
+          previous !== document.body &&
+          isFocusableVisible(previous, document.body)
+        ) {
+          previous.focus({ preventScroll });
+          return true;
+        }
+        if (fallback && document.body.contains(fallback) && isFocusableVisible(fallback, document.body)) {
+          fallback.focus({ preventScroll });
+          return true;
+        }
+        if (previousTestId) {
+          const escaped =
+            typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+              ? CSS.escape(previousTestId)
+              : previousTestId.replaceAll('"', '\\"');
+          const remounted = document.querySelector<HTMLElement>(`[data-testid="${escaped}"]`);
+          if (remounted && isFocusableVisible(remounted, document.body)) {
+            remounted.focus({ preventScroll });
+            return true;
+          }
+        }
+        return false;
+      };
+
+      if (!tryRestoreFocus()) {
+        window.requestAnimationFrame(() => {
+          if (openDialogStack.length > 0) return;
+          tryRestoreFocus();
+        });
+      }
     };
-  }, [open, onClose, dialogKey]);
+  }, [open, dialogKey, preventScroll, lockBodyScroll]);
 
   if (!open) return null;
 
-  // Portal an `document.body` (Nachtest 2026-10-16: „Datei → Stückliste“
-  // aus dem Details-Tab öffnete unsichtbar): Die Stückliste hängt im
-  // Canvas-Baum (`isolate` = eigener Stapelkontext) und lag damit unter
-  // den Handy-Blättern (Seitenleiste/Details, z-40), obwohl der Dialog
-  // selbst z-200 trägt. Am Body hängt kein fremder Stapelkontext dazwischen —
-  // der Dialog liegt immer über der Anwendung, aus jedem Tab heraus.
-  return createPortal(
-    // Backdrop-Klick ist nur ein Zeiger-Shortcut; der tastaturzugängliche Weg
-    // ist Escape (onKeyDown) plus Focus-Trap — das Dialog-Pattern (WAI-APG).
-    // Das a11y-Gate darüber liegt bei axe (tests/e2e/a11y.spec.ts).
+  const hasVisibleTitle = !hideHeader && Boolean(title);
+  const resolvedAriaLabel = hasVisibleTitle ? undefined : (ariaLabel ?? title);
+
+  const panelNode = (
     <div
-      className="planner-dialog-backdrop fixed inset-0 z-sheet flex items-center justify-center bg-scrim p-4"
-      onMouseDown={(event) => {
-        if (closeOnBackdrop && event.target === event.currentTarget) onClose();
-      }}
+      ref={setPanelNode}
+      id={dialogId}
+      data-testid={dialogTestId}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={hasVisibleTitle ? titleId : undefined}
+      aria-label={resolvedAriaLabel}
+      aria-describedby={hasVisibleTitle && description ? descriptionId : undefined}
+      tabIndex={-1}
+      className={
+        unstyledPanel
+          ? cn(className)
+          : cn(
+              // Ein Scrollbereich pro Blatt: Kopf und Fußleiste bleiben stehen,
+              // nur der Inhalt scrollt (Designkonzept 2026-10, Planer-Regel 5).
+              // Radius 4 px wie alles andere; die Höhe folgt dem Fenster.
+              'planner-dialog relative flex max-h-[min(100dvh-1rem,90dvh)] w-full max-w-lg flex-col overflow-hidden rounded border border-border bg-card text-foreground shadow-2xl focus:outline-none',
+              className
+            )
+      }
     >
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={description ? descriptionId : undefined}
-        tabIndex={-1}
-        className={cn(
-          // Ein Scrollbereich pro Blatt: Kopf und Fußleiste bleiben stehen,
-          // nur der Inhalt scrollt (Designkonzept 2026-10, Planer-Regel 5).
-          // Radius 4 px wie alles andere; die Höhe folgt dem Fenster.
-          'planner-dialog relative flex max-h-[min(100dvh-1rem,90dvh)] w-full max-w-lg flex-col overflow-hidden rounded border border-border bg-card text-foreground shadow-2xl focus:outline-none',
-          className
-        )}
-      >
+      {!hideHeader && (
         <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div className="min-w-0 flex-1">
             {/* Blatt- und Dialogtitel: 16 px, 600, Satzschreibung — nicht mono,
@@ -164,9 +382,67 @@ export function AccessibleDialog({
             </button>
           )}
         </div>
-        {children}
-      </div>
-    </div>,
-    document.body
+      )}
+      {children}
+    </div>
   );
+
+  const content = backdropButtonClassName ? (
+    backdropClassName ? (
+      <div ref={wrapperRef} className={backdropClassName}>
+        <button
+          ref={backdropButtonRef}
+          type="button"
+          tabIndex={-1}
+          className={backdropButtonClassName}
+          aria-label={backdropLabel ?? 'Dialog schließen'}
+          onClick={() => {
+            if (closeOnBackdrop) onClose();
+          }}
+        />
+        {panelNode}
+      </div>
+    ) : (
+      <>
+        <button
+          ref={backdropButtonRef}
+          type="button"
+          tabIndex={-1}
+          className={backdropButtonClassName}
+          aria-label={backdropLabel ?? 'Dialog schließen'}
+          onClick={() => {
+            if (closeOnBackdrop) onClose();
+          }}
+        />
+        {panelNode}
+      </>
+    )
+  ) : (
+    // Backdrop-Klick ist nur ein Zeiger-Shortcut; der tastaturzugängliche Weg
+    // ist Escape (onKeyDown) plus Focus-Trap — das Dialog-Pattern (WAI-APG).
+    // Das a11y-Gate darüber liegt bei axe (tests/e2e/a11y.spec.ts).
+    <div
+      ref={wrapperRef}
+      className={
+        backdropClassName ??
+        'planner-dialog-backdrop fixed inset-0 z-sheet flex items-center justify-center bg-scrim p-4'
+      }
+      onMouseDown={(event) => {
+        if (closeOnBackdrop && event.target === event.currentTarget) onClose();
+      }}
+    >
+      {panelNode}
+    </div>
+  );
+
+  if (portalContainer === null) {
+    return content;
+  }
+
+  const target = portalContainer ?? (typeof document !== 'undefined' ? document.body : null);
+  if (!target) return null;
+
+  // Portal an `document.body` (Standard) oder an das explizit angegebene Ziel
+  // (z. B. `.planner-shell` für verankerte Blätter mit Shell-CSS-Regeln).
+  return createPortal(content, target);
 }

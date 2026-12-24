@@ -998,7 +998,7 @@ describe('useLiveValidation — AUD-001 Bank-Verschaltung', () => {
  * ist der Zustand aber erreichbar — dann muss er KRITISCH gemeldet werden,
  * nicht still getragen (Regel M: kein stiller Fallback).
  */
-describe('useLiveValidation — AUD-011 Serienbank nicht bewertet', () => {
+describe('useLiveValidation — Serien- und Reihe-Parallel-Bänke werden unterstützt', () => {
   const houseBattery = (id: string, data: Record<string, unknown> = {}): Node => ({
     id,
     type: 'battery',
@@ -1006,34 +1006,55 @@ describe('useLiveValidation — AUD-011 Serienbank nicht bewertet', () => {
     data: { label: id, capacity: 100, chemistry: 'LiFePO4', role: 'house', ...data },
   });
 
-  it('meldet eine deklarierte Reihenschaltung als kritisch', () => {
+  it('meldet für eine gültige Reihenschaltung kein BANK-SERIES-UNSUPPORTED', () => {
     act(() => clearCableRoutes());
     const nodes = [
-      houseBattery('bat1', { bankId: '24V', bankTopology: 'series' }),
-      houseBattery('bat2', { bankId: '24V', bankTopology: 'series' }),
+      houseBattery('bat1', { nominalVoltage: 12, bankId: '24V', bankTopology: 'series' }),
+      houseBattery('bat2', { nominalVoltage: 12, bankId: '24V', bankTopology: 'series' }),
     ];
     const { result } = renderHook(() => useLiveValidation(nodes, []));
 
-    const warning = plannerWarnings(result.current).find(
-      (entry) => entry.ruleId === 'BANK-SERIES-UNSUPPORTED'
+    expect(plannerWarnings(result.current).some((entry) => entry.ruleId === 'BANK-SERIES-UNSUPPORTED')).toBe(
+      false
     );
-    expect(warning).toBeDefined();
-    expect(warning?.type).toBe('critical');
-    expect(warning?.message).toContain('24 V');
     act(() => clearCableRoutes());
   });
 
-  it('meldet auch eine Reihe-Parallel-Schaltung', () => {
+  it('meldet für eine gültige 2S2P-Reihe-Parallel-Schaltung kein BANK-SERIES-UNSUPPORTED', () => {
     act(() => clearCableRoutes());
     const nodes = [
-      houseBattery('b1', { bankId: 'sp', bankTopology: 'series-parallel', bankSeries: 2, bankParallel: 2 }),
-      houseBattery('b2', { bankId: 'sp', bankTopology: 'series-parallel', bankSeries: 2, bankParallel: 2 }),
-      houseBattery('b3', { bankId: 'sp', bankTopology: 'series-parallel', bankSeries: 2, bankParallel: 2 }),
-      houseBattery('b4', { bankId: 'sp', bankTopology: 'series-parallel', bankSeries: 2, bankParallel: 2 }),
+      houseBattery('b1', {
+        nominalVoltage: 12,
+        bankId: 'sp',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      houseBattery('b2', {
+        nominalVoltage: 12,
+        bankId: 'sp',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      houseBattery('b3', {
+        nominalVoltage: 12,
+        bankId: 'sp',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      houseBattery('b4', {
+        nominalVoltage: 12,
+        bankId: 'sp',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
     ];
     const { result } = renderHook(() => useLiveValidation(nodes, []));
     expect(plannerWarnings(result.current).some((entry) => entry.ruleId === 'BANK-SERIES-UNSUPPORTED')).toBe(
-      true
+      false
     );
     act(() => clearCableRoutes());
   });
@@ -1049,5 +1070,107 @@ describe('useLiveValidation — AUD-011 Serienbank nicht bewertet', () => {
       false
     );
     act(() => clearCableRoutes());
+  });
+});
+
+describe('Wechselrichter-Anlaufspitze (ELE-011)', () => {
+  it('warnt am Wechselrichter, wenn die Anlaufspitze surgePower überschreitet', () => {
+    const nodes: Node[] = [
+      {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '1600W Inverter',
+          continuousPower: 1600,
+          surgePower: 2000,
+          concurrentDevices: ['fridge', 'coffee'],
+        },
+      },
+      {
+        id: 'fridge',
+        type: 'consumer230v',
+        position: { x: 300, y: 0 },
+        data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+      },
+      {
+        id: 'coffee',
+        type: 'consumer230v',
+        position: { x: 300, y: 120 },
+        data: { label: 'Kaffeemaschine', watts: 500, loadCategory: 'resistive' },
+      },
+    ];
+
+    // Dauer: 850 W; Anlaufspitze: 350 * 5 + 500 = 2250 W > 2000 W
+    const { result } = renderHook(() => useLiveValidation(nodes, []));
+    const surgeWarning = result.current.find((w) => w.ruleId === 'ELE-011-inverter-surge');
+    expect(surgeWarning).toBeDefined();
+    expect(surgeWarning?.type).toBe('warning');
+    expect(surgeWarning?.focusId).toBe('inv-1');
+    expect(surgeWarning?.focusType).toBe('node');
+    expect(surgeWarning?.measuredValue).toBe('2250 W');
+    expect(surgeWarning?.expectedValue).toBe('max. 2000 W');
+  });
+
+  it('gibt keine falsche Warnung aus, wenn surgePower ausreicht', () => {
+    const nodes: Node[] = [
+      {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '1600W Inverter',
+          continuousPower: 1600,
+          surgePower: 3200,
+          concurrentDevices: ['fridge', 'coffee'],
+        },
+      },
+      {
+        id: 'fridge',
+        type: 'consumer230v',
+        position: { x: 300, y: 0 },
+        data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+      },
+      {
+        id: 'coffee',
+        type: 'consumer230v',
+        position: { x: 300, y: 120 },
+        data: { label: 'Kaffeemaschine', watts: 500, loadCategory: 'resistive' },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, []));
+    expect(result.current.some((w) => w.ruleId === 'ELE-011-inverter-surge')).toBe(false);
+    expect(result.current.some((w) => w.ruleId === 'ELE-011-inverter-surge-unknown')).toBe(false);
+  });
+
+  it('meldet fehlende surgePower bei gewählten gleichzeitigen Geräten explizit als ungeprüft', () => {
+    const nodes: Node[] = [
+      {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Altplan-Inverter',
+          continuousPower: 1600,
+          concurrentDevices: ['pump'],
+        },
+      },
+      {
+        id: 'pump',
+        type: 'consumer230v',
+        position: { x: 300, y: 0 },
+        data: { label: 'Wasserpumpe', watts: 300, loadCategory: 'pump' },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, []));
+    const unknown = result.current.find((w) => w.ruleId === 'ELE-011-inverter-surge-unknown');
+    expect(unknown).toBeDefined();
+    expect(unknown?.type).toBe('info');
+    expect(unknown?.unverified).toBe(true);
+    expect(unknown?.status).toBe('incomplete');
+    expect(unknown?.focusId).toBe('inv-1');
+    expect(result.current.some((w) => w.ruleId === 'ELE-011-inverter-surge')).toBe(false);
   });
 });

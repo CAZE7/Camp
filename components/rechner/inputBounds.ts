@@ -32,6 +32,12 @@ export const VOLTAGE_DROP_BOUNDS = {
   lengthM: { min: 0.1, max: 100 },
 } as const satisfies Record<string, InputBounds>;
 
+/** Feldgrenzen des Wechselrichter-Rechners (Leistung und Anlauffaktor). */
+export const INVERTER_BOUNDS = {
+  watts: { min: 1, max: 10_000 },
+  surgeMultiplier: { min: 1, max: 10 },
+} as const satisfies Record<string, InputBounds>;
+
 /**
  * `/tools/heizung/` — dieselben Grenzen, die dort an Feld und Regler stehen.
  *

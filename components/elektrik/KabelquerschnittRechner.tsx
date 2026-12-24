@@ -4,7 +4,10 @@ import { useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
-import { type CableSizing, sizeCable } from '@/lib/cableSizing';
+import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
+import { type CableSizing, SYSTEM_VOLTAGES, sizeCable } from '@/lib/cableSizing';
+import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
+import { useAppStore } from '@/lib/store';
 
 /**
  * Kabelquerschnitt-Rechner für 12-V-Leitungen.
@@ -49,12 +52,16 @@ const CRITERION_LABEL: Record<CableSizing['criterion'], string> = {
   standardMinimum: 'Mindestquerschnitt',
 };
 
+const ERROR_ID = 'rechner-fehler';
+
 export function KabelquerschnittRechner() {
   const [currentRaw, setCurrentRaw] = useState('');
   const [lengthRaw, setLengthRaw] = useState('');
+  const [voltage, setVoltage] = useState('12');
 
   const current = parseInput(currentRaw);
   const length = parseInput(lengthRaw);
+  const systemVoltageV = Number(voltage);
 
   let state: SizingState;
   if (currentRaw.trim() === '' || lengthRaw.trim() === '') {
@@ -64,8 +71,12 @@ export function KabelquerschnittRechner() {
   } else if (current <= 0 || length <= 0) {
     state = { kind: 'invalid', message: 'Strom und Länge müssen größer als null sein.' };
   } else {
-    state = { kind: 'result', sizing: sizeCable(current, length) };
+    state = { kind: 'result', sizing: sizeCable(current, length, systemVoltageV) };
   }
+
+  const isInvalid = state.kind === 'invalid';
+  const currentInvalid = isInvalid && (current === null || current <= 0);
+  const lengthInvalid = isInvalid && (length === null || length <= 0);
 
   return (
     <div className="grid gap-6 border border-rule bg-bone p-5 md:grid-cols-2 md:p-6">
@@ -82,7 +93,8 @@ export function KabelquerschnittRechner() {
             autoComplete="off"
             value={currentRaw}
             onChange={(event) => setCurrentRaw(event.target.value)}
-            aria-describedby="rechner-strom-hinweis"
+            aria-invalid={currentInvalid || undefined}
+            aria-describedby={currentInvalid ? `rechner-strom-hinweis ${ERROR_ID}` : 'rechner-strom-hinweis'}
             placeholder="z. B. 8"
           />
           <p id="rechner-strom-hinweis" className="caption-xs text-ink-soft">
@@ -102,13 +114,30 @@ export function KabelquerschnittRechner() {
             autoComplete="off"
             value={lengthRaw}
             onChange={(event) => setLengthRaw(event.target.value)}
-            aria-describedby="rechner-laenge-hinweis"
+            aria-invalid={lengthInvalid || undefined}
+            aria-describedby={lengthInvalid ? `rechner-laenge-hinweis ${ERROR_ID}` : 'rechner-laenge-hinweis'}
             placeholder="z. B. 5"
           />
           <p id="rechner-laenge-hinweis" className="caption-xs text-ink-soft">
             Weg von der Batterie bis zum Verbraucher. Hin- und Rückleitung stecken bereits im Faktor 2 der
             Formel.
           </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="rechner-spannung">Systemspannung</Label>
+          <select
+            id="rechner-spannung"
+            value={voltage}
+            onChange={(event) => setVoltage(event.target.value)}
+            className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+          >
+            {SYSTEM_VOLTAGES.map((v) => (
+              <option key={v} value={String(v)}>
+                {v} V
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -124,15 +153,29 @@ export function KabelquerschnittRechner() {
           </p>
         )}
 
-        {state.kind === 'invalid' && <p className="text-md text-signal">{state.message}</p>}
+        {state.kind === 'invalid' && (
+          <p id={ERROR_ID} className="text-md text-signal">
+            {state.message}
+          </p>
+        )}
 
-        {state.kind === 'result' && <SizingResult sizing={state.sizing} />}
+        {state.kind === 'result' && (
+          <SizingResult sizing={state.sizing} currentA={current!} lengthM={length!} />
+        )}
       </div>
     </div>
   );
 }
 
-function SizingResult({ sizing }: { sizing: CableSizing }) {
+function SizingResult({
+  sizing,
+  currentA,
+  lengthM,
+}: {
+  sizing: CableSizing;
+  currentA: number;
+  lengthM: number;
+}) {
   // Wenn der Spannungsfall selbst über die Normreihe hinausgeht, ist die
   // konkrete Forderung (z. B. 191,6 mm²) die nützlichere Aussage. Die
   // Modellgrenze der Belastbarkeitstabelle gilt nur, wenn der Querschnitt
@@ -163,9 +206,10 @@ function SizingResult({ sizing }: { sizing: CableSizing }) {
           Reihe endet bei 70 mm².
         </p>
         <p className="text-base text-ink-soft">
-          Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen oder das System auf 24 V umstellen.
-          Mit dem größten verfügbaren Querschnitt bleibt der Spannungsfall bei{' '}
-          {formatNumber(sizing.voltageDropPercent, 1)} %.
+          Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen oder das System auf eine höhere
+          Spannungsebene umstellen. Mit dem größten verfügbaren Querschnitt bleibt der Spannungsfall bei{' '}
+          {formatNumber(sizing.voltageDropPercent, 1)} % ({formatNumber(sizing.systemVoltageV, 0)} V ·
+          Planungsgrenze {formatNumber(sizing.allowedVoltageDropV, 2)} V).
         </p>
       </div>
     );
@@ -197,10 +241,32 @@ function SizingResult({ sizing }: { sizing: CableSizing }) {
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
+          <dt className="text-ink-soft">Planungsgrenze ({formatNumber(sizing.systemVoltageV, 0)} V)</dt>
+          <dd className="font-mono text-ink">
+            {formatNumber(sizing.allowedVoltageDropV, 2)} V · {VOLTAGE_DROP_PCT_PLAN_LIMIT} %
+          </dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
           <dt className="text-ink-soft">Maßgebend</dt>
           <dd className="font-mono text-ink">{CRITERION_LABEL[sizing.criterion]}</dd>
         </div>
       </dl>
+
+      <SizingHandoffFooter
+        summary={`Merkt ${formatNumber(sizing.crossSectionMm2, 1)} mm²${sizing.fuseA !== null ? ` · ${formatNumber(sizing.fuseA, 0)} A Sicherung` : ''} für den Schaltplan vor.`}
+        onTransfer={() => {
+          useAppStore.getState().setSizingHandoff('cable', {
+            currentA,
+            lengthM,
+            crossSectionMm2: sizing.crossSectionMm2,
+            fuseA: sizing.fuseA,
+            maxFuseA: sizing.maxFuseA,
+            voltageDropPercent: sizing.voltageDropPercent,
+            criterion: sizing.criterion,
+            updatedAt: Date.now(),
+          });
+        }}
+      />
     </div>
   );
 }

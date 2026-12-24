@@ -1,0 +1,381 @@
+'use client';
+
+import { useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+
+import { DecimalInput } from '@/components/ui/DecimalInput';
+import { Label } from '@/components/ui/label';
+import { buttonVariants } from '@/components/ui/button';
+import { INVERTER_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
+import {
+  effectiveSurgeMultiplier,
+  INVERTER_LOAD_CATEGORIES,
+  LOAD_CATEGORY_LABELS,
+  LOAD_CATEGORY_SURGE_MULTIPLIERS,
+  sizeInverter,
+  type InverterLoadCategory,
+  type InverterLoadInput,
+  type InverterSizingResult,
+} from '@/lib/inverterSizing';
+
+/**
+ * components/rechner/WechselrichterRechner.tsx — Wechselrichter-Größe aus
+ * gleichzeitigen 230-V-Verbrauchern, Lastkategorien (1× bis 5× Anlaufstrom)
+ * und Systemspannung (12 V / 24 V / 48 V).
+ *
+ * Nutzt dieselbe reine Rechenfunktion `sizeInverter` wie der 12V-Planer.
+ */
+
+interface ApplianceRow {
+  id: number;
+  name: string;
+  wattsRaw: string;
+  loadCategory: InverterLoadCategory;
+  customMultiplierRaw: string;
+}
+
+const INITIAL_APPLIANCES: readonly ApplianceRow[] = [
+  {
+    id: 1,
+    name: 'Kompressor-Kühlschrank',
+    wattsRaw: '120',
+    loadCategory: 'compressor',
+    customMultiplierRaw: '',
+  },
+  {
+    id: 2,
+    name: 'Laptop-Netzteil',
+    wattsRaw: '100',
+    loadCategory: 'electronics',
+    customMultiplierRaw: '',
+  },
+];
+
+const PRESET_APPLIANCES: readonly {
+  label: string;
+  name: string;
+  watts: string;
+  loadCategory: InverterLoadCategory;
+}[] = [
+  {
+    label: '+ Kaffeemaschine (1.000 W, 1×)',
+    name: 'Kaffeemaschine',
+    watts: '1000',
+    loadCategory: 'resistive',
+  },
+  { label: '+ Wasserpumpe (250 W, 4×)', name: 'Wasserpumpe', watts: '250', loadCategory: 'pump' },
+  { label: '+ Elektrowerkzeug (600 W, 3×)', name: 'Elektrowerkzeug', watts: '600', loadCategory: 'motor' },
+];
+
+type State =
+  { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: InverterSizingResult };
+
+function parseInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const value = Number(trimmed.replace(',', '.'));
+  return Number.isFinite(value) ? value : null;
+}
+
+const format = (value: number, digits: number): string =>
+  value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+export function WechselrichterRechner() {
+  const [voltage, setVoltage] = useState('12');
+  const [appliances, setAppliances] = useState<ApplianceRow[]>([...INITIAL_APPLIANCES]);
+  const [nextId, setNextId] = useState(INITIAL_APPLIANCES.length + 1);
+
+  const systemVoltageV = Number(voltage);
+
+  const updateAppliance = (id: number, patch: Partial<Omit<ApplianceRow, 'id'>>) => {
+    setAppliances((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  };
+
+  const addAppliance = (preset?: { name: string; watts: string; loadCategory: InverterLoadCategory }) => {
+    setAppliances((prev) => [
+      ...prev,
+      {
+        id: nextId,
+        name: preset?.name ?? '',
+        wattsRaw: preset?.watts ?? '',
+        loadCategory: preset?.loadCategory ?? 'resistive',
+        customMultiplierRaw: '',
+      },
+    ]);
+    setNextId((prev) => prev + 1);
+  };
+
+  const removeAppliance = (id: number) => {
+    setAppliances((prev) => prev.filter((row) => row.id !== id));
+  };
+
+  let state: State;
+  const parsedLoads: InverterLoadInput[] = [];
+  let validationError: string | null = null;
+
+  for (const row of appliances) {
+    if (row.wattsRaw.trim() === '') continue;
+    const watts = parseInput(row.wattsRaw);
+    if (watts === null) {
+      validationError = 'Bitte für alle 230-V-Verbraucher eine gültige Leistung in Watt eingeben.';
+      break;
+    }
+    if (!isWithinBounds(watts, INVERTER_BOUNDS.watts)) {
+      validationError = rangeMessage('Die Verbraucherleistung', INVERTER_BOUNDS.watts, 'W');
+      break;
+    }
+
+    let surgeMultiplier: number | undefined;
+    if (row.customMultiplierRaw.trim() !== '') {
+      const parsedMultiplier = parseInput(row.customMultiplierRaw);
+      if (parsedMultiplier === null) {
+        validationError = 'Bitte als Anlauffaktor-Überschreibung eine Zahl eingeben.';
+        break;
+      }
+      if (!isWithinBounds(parsedMultiplier, INVERTER_BOUNDS.surgeMultiplier)) {
+        validationError = rangeMessage('Der Anlauffaktor', INVERTER_BOUNDS.surgeMultiplier);
+        break;
+      }
+      surgeMultiplier = parsedMultiplier;
+    }
+
+    parsedLoads.push({
+      watts,
+      loadCategory: row.loadCategory,
+      surgeMultiplier,
+    });
+  }
+
+  if (validationError !== null) {
+    state = { kind: 'invalid', message: validationError };
+  } else if (parsedLoads.length === 0) {
+    state = { kind: 'empty' };
+  } else {
+    state = {
+      kind: 'result',
+      result: sizeInverter({
+        loads: parsedLoads,
+        systemVoltageV,
+      }),
+    };
+  }
+
+  return (
+    <div className="grid gap-6 border border-rule bg-bone p-5 md:grid-cols-2 md:p-6">
+      <div className="space-y-5">
+        <div className="space-y-2">
+          <Label htmlFor="wechselrichter-spannung">Systemspannung</Label>
+          <select
+            id="wechselrichter-spannung"
+            value={voltage}
+            onChange={(event) => setVoltage(event.target.value)}
+            className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+          >
+            {SYSTEM_VOLTAGES.map((v) => (
+              <option key={v} value={String(v)}>
+                {v} V
+              </option>
+            ))}
+          </select>
+          <p className="caption-xs text-ink-soft">
+            Bestimmt den geschätzten DC-Eingangsstrom bei Entladeschlussspannung und 85 % Wirkungsgrad.
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium text-ink">Gleichzeitige 230-V-Verbraucher</span>
+            <button
+              type="button"
+              id="wechselrichter-geraet-hinzufuegen"
+              onClick={() => addAppliance()}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              <Plus className="mr-1 h-4 w-4" aria-hidden="true" />
+              Gerät hinzufügen
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {PRESET_APPLIANCES.map((preset) => (
+              <button
+                key={preset.name}
+                type="button"
+                onClick={() => addAppliance(preset)}
+                className="border border-rule bg-surface-raised px-2.5 py-1 text-xs text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-3">
+            {appliances.map((row, index) => {
+              const catFactor = LOAD_CATEGORY_SURGE_MULTIPLIERS[row.loadCategory];
+              const activeMultiplier = effectiveSurgeMultiplier({
+                loadCategory: row.loadCategory,
+                surgeMultiplier: parseInput(row.customMultiplierRaw) ?? undefined,
+              });
+              return (
+                <fieldset key={row.id} className="space-y-3 border border-rule bg-surface-raised p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <legend className="text-xs font-medium text-ink-soft">
+                      Verbraucher {index + 1} · Faktor{' '}
+                      {format(activeMultiplier, activeMultiplier % 1 === 0 ? 0 : 2)}×
+                    </legend>
+                    {appliances.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeAppliance(row.id)}
+                        aria-label={`Verbraucher ${index + 1} entfernen`}
+                        className="inline-flex items-center gap-1 text-xs text-ink-soft hover:text-signal"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Entfernen
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label htmlFor={`wechselrichter-name-${row.id}`}>Bezeichnung (optional)</Label>
+                      <input
+                        id={`wechselrichter-name-${row.id}`}
+                        type="text"
+                        value={row.name}
+                        onChange={(event) => updateAppliance(row.id, { name: event.target.value })}
+                        placeholder="z. B. Kühlschrank"
+                        className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor={`wechselrichter-leistung-${row.id}`}>Leistung in Watt</Label>
+                      <DecimalInput
+                        id={`wechselrichter-leistung-${row.id}`}
+                        inputMode="decimal"
+                        min={INVERTER_BOUNDS.watts.min}
+                        max={INVERTER_BOUNDS.watts.max}
+                        step="10"
+                        autoComplete="off"
+                        value={row.wattsRaw}
+                        onChange={(event) => updateAppliance(row.id, { wattsRaw: event.target.value })}
+                        placeholder="z. B. 120"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label htmlFor={`wechselrichter-kategorie-${row.id}`}>Lastkategorie</Label>
+                      <select
+                        id={`wechselrichter-kategorie-${row.id}`}
+                        value={row.loadCategory}
+                        onChange={(event) =>
+                          updateAppliance(row.id, {
+                            loadCategory: event.target.value as InverterLoadCategory,
+                          })
+                        }
+                        className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+                      >
+                        {INVERTER_LOAD_CATEGORIES.map((category) => (
+                          <option key={category} value={category}>
+                            {LOAD_CATEGORY_LABELS[category]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor={`wechselrichter-faktor-${row.id}`}>Eigener Faktor (optional)</Label>
+                      <DecimalInput
+                        id={`wechselrichter-faktor-${row.id}`}
+                        inputMode="decimal"
+                        min={INVERTER_BOUNDS.surgeMultiplier.min}
+                        max={INVERTER_BOUNDS.surgeMultiplier.max}
+                        step="0.25"
+                        autoComplete="off"
+                        value={row.customMultiplierRaw}
+                        onChange={(event) =>
+                          updateAppliance(row.id, { customMultiplierRaw: event.target.value })
+                        }
+                        placeholder={`Standard: ${format(catFactor, catFactor % 1 === 0 ? 0 : 2)}`}
+                      />
+                    </div>
+                  </div>
+                </fieldset>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-64 flex-col justify-center border border-rule bg-surface-raised p-5 md:sticky md:top-20 md:self-start"
+      >
+        {state.kind === 'empty' && (
+          <p className="text-md text-ink-soft">
+            Mindestens einen 230-V-Verbraucher mit Leistung in Watt eintragen — der Rechner nennt die nötige
+            Dauerleistung, die Anlaufspitze (Peak Surge) und den geschätzten DC-Eingangsstrom.
+          </p>
+        )}
+
+        {state.kind === 'invalid' && <p className="text-md text-signal">{state.message}</p>}
+
+        {state.kind === 'result' && (
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="panel-title">Erforderliche Dauerleistung</p>
+                <p className="font-mono text-2xl font-semibold text-ink">
+                  {format(state.result.continuousWatts, 0)} W
+                </p>
+              </div>
+              <div>
+                <p className="panel-title">Erforderliche Spitzenleistung</p>
+                <p className="font-mono text-2xl font-semibold text-ink">
+                  {format(state.result.peakSurgeWatts, 0)} W
+                </p>
+              </div>
+            </div>
+
+            <dl className="space-y-2 text-base">
+              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
+                <dt className="text-ink-soft">Geschätzter DC-Dauerstrom</dt>
+                <dd className="font-mono text-ink">{format(state.result.dcInputAmps, 1)} A</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
+                <dt className="text-ink-soft">DC-Spitzenstrom beim Anlauf</dt>
+                <dd className="font-mono text-ink">{format(state.result.peakDcInputAmps, 1)} A</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
+                <dt className="text-ink-soft">Systemspannung · U_min</dt>
+                <dd className="font-mono text-ink">
+                  {format(systemVoltageV, 0)} V · {format(state.result.floorVoltageV, 2)} V
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
+                <dt className="text-ink-soft">Wirkungsgrad (Modellwert)</dt>
+                <dd className="font-mono text-ink">{format(state.result.efficiency * 100, 0)} %</dd>
+              </div>
+            </dl>
+
+            {state.result.dcInputAmps > 100 && (
+              <p className="text-base text-signal">
+                Über 100 A DC-Dauerstrom: Eine einzelne Leitung bis 70 mm² reicht im Standardmodell nicht aus
+                — prüfe ein 24-V- oder 48-V-Bordnetz oder eine fachlich geplante Parallelführung.
+              </p>
+            )}
+
+            <p className="caption-xs text-ink-soft">
+              Die Anlaufspitze nimmt an, dass das Gerät mit dem größten Anlauf-Zusatzbedarf startet, während
+              alle übrigen Geräte bereits laufen. Kabelquerschnitt und Sicherung richten sich nach dem
+              DC-Dauerstrom.
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

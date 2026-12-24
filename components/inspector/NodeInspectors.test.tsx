@@ -422,4 +422,69 @@ describe('InverterInspector — AUD-005 Gleichzeitigkeit ist eine Überlast-Prü
     expect(readout.textContent).toContain('1000 W');
     expect(readout.textContent).not.toContain('2000 W');
   });
+
+  it('berechnet und zeigt die Anlaufspitze der gleichzeitig gewählten 230-V-Verbraucher live an', () => {
+    const { rerender } = render(
+      <InverterInspector
+        node={inverter({ continuousPower: 1600, surgePower: 2000, concurrentDevices: ['fridge', 'cooker'] })}
+        nodes={[
+          {
+            id: 'fridge',
+            type: 'consumer230v' as const,
+            position: { x: 0, y: 0 },
+            data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+          },
+          acConsumer('cooker', 500),
+        ]}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    // Dauerlast: 350 + 500 = 850 W; Anlaufspitze: 350 * 5 + 500 = 2250 W > 2000 W surgePower
+    const surgeReadout = screen.getByTestId('inverter-concurrent-surge');
+    expect(surgeReadout.textContent).toContain('2250 W');
+    expect(surgeReadout.textContent).toContain('2000 W');
+    expect(screen.getByText(/überschreitet die Spitzenleistung/i)).toBeInTheDocument();
+
+    // Ohne surgePower wird ungeprüft ausgewiesen
+    rerender(
+      <InverterInspector
+        node={inverter({ continuousPower: 1600, concurrentDevices: ['fridge'] })}
+        nodes={[
+          {
+            id: 'fridge',
+            type: 'consumer230v' as const,
+            position: { x: 0, y: 0 },
+            data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+          },
+        ]}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('inverter-concurrent-surge').textContent).toContain('1750 W');
+    expect(screen.getByTestId('inverter-concurrent-surge').textContent).toContain('ungeprüft');
+  });
+});
+
+describe('Consumer230VInspector — Lastkategorie und Anlauffaktor', () => {
+  it('speichert loadCategory und eine optionale surgeMultiplier-Überschreibung', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(
+      <Consumer230VInspector
+        node={{
+          id: 'consumer-1',
+          type: 'consumer230v',
+          position: { x: 0, y: 0 },
+          data: { watts: 200, hours: 2 },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/Lastkategorie/i), { target: { value: 'compressor' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('consumer-1', { loadCategory: 'compressor' });
+
+    fireEvent.change(screen.getByLabelText(/Anlauffaktor-Überschreibung/i), { target: { value: '4.5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('consumer-1', { surgeMultiplier: 4.5 });
+  });
 });

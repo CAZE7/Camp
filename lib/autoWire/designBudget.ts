@@ -33,6 +33,7 @@
  */
 
 import { deriveBatteryBanks, primaryHouseBank } from '../electricalGraph/batteryBank';
+import { getBaseBatteryVoltage } from '../vde-standards';
 import {
   computeCurrentBudget,
   evaluateLoadFeasibility,
@@ -119,7 +120,7 @@ export function evaluateDesignBudget(
   houseBatteryId?: string
 ): DesignBudgetVerdict {
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
-  const bankModel = deriveBatteryBanks(nodes, sysVoltage);
+  const bankModel = deriveBatteryBanks(nodes, getBaseBatteryVoltage(nodes, houseBatteryId));
   const bank =
     (houseBatteryId
       ? bankModel.banks.find(

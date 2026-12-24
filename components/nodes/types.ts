@@ -1,4 +1,5 @@
 import { type ResizeDragEvent, type Node, type NodeProps } from '@xyflow/react';
+import type { InverterLoadCategory } from '../../lib/inverterSizing';
 
 /**
  * Typmodell der Planer-Nodes (AGENTS.md M6-3).
@@ -51,6 +52,12 @@ export interface CommonNodeData {
    */
   starterAutoLayoutX?: number;
   starterAutoLayoutY?: number;
+  /** Optionale Kennung eines Hardware-Presets aus dem Bauteilkatalog. */
+  presetId?: string;
+  /** Herstellername bei vorbelegten Hardware-Modellen (z. B. Victron Energy). */
+  manufacturer?: string;
+  /** Modellbezeichnung bei vorbelegten Hardware-Modellen (z. B. SmartSolar MPPT 100/30). */
+  model?: string;
   [key: string]: unknown;
 }
 
@@ -94,6 +101,10 @@ export interface ConsumerNodeData extends CommonNodeData {
 
 export interface Consumer230VNodeData extends CommonNodeData {
   hours?: number;
+  /** Optionale Lastkategorie für die Wechselrichter-Anlaufstrom-Prüfung (1× bis 5×). */
+  loadCategory?: InverterLoadCategory;
+  /** Optionale benutzerdefinierte Überschreibung des Anlauffaktors (1…10). */
+  surgeMultiplier?: number;
   /**
    * V2-AC-Modell (`lib/electricalGraph/acSystem.ts`): ID der speisenden
    * 230-V-Quelle. Pflicht, sobald der Plan mehrere Quellen hat — vorher
@@ -169,6 +180,8 @@ export type GroundNodeData = CommonNodeData;
 export interface InverterNodeData extends CommonNodeData {
   /** Dauerleistung in W (Basis der DC-Eingangsstrom-Berechnung, ELE-006). */
   continuousPower?: number;
+  /** Kurzzeitige Spitzenleistung (Anlaufstrom/Surge) des Wechselrichters in W. */
+  surgePower?: number;
   /** Eigenverbrauch / Leerlaufaufnahme des Wechselrichters im Betrieb in W (M3). */
   idleWatts?: number;
   /** Tägliche Einschaltdauer des Wechselrichters in h/Tag (Standard: aktive 230-V-Zeit bzw. 24 h). */

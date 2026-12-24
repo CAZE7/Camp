@@ -1,7 +1,11 @@
 import { nodesWithUniqueDesignators } from '../components/nodes/designatorModel';
 import { STARTER_TEMPLATE_ID, TEMPLATES_DICT } from '../components/planner/templates';
 import { useAppStore } from '../lib/store';
-import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY } from '../lib/storageKeys';
+import {
+  LEGACY_PLANNER_STORAGE_KEY,
+  PLANNER_STORAGE_KEY,
+  PROJECT_LIBRARY_MANIFEST_KEY,
+} from '../lib/storageKeys';
 import { usePlannerStore } from './usePlannerStore';
 
 /**
@@ -58,7 +62,8 @@ export function plannerStorageState(): PlannerStorageState {
   if (typeof window === 'undefined') return 'error';
   try {
     return window.localStorage.getItem(PLANNER_STORAGE_KEY) !== null ||
-      window.localStorage.getItem(LEGACY_PLANNER_STORAGE_KEY) !== null
+      window.localStorage.getItem(LEGACY_PLANNER_STORAGE_KEY) !== null ||
+      window.localStorage.getItem(PROJECT_LIBRARY_MANIFEST_KEY) !== null
       ? 'present'
       : 'empty';
   } catch {

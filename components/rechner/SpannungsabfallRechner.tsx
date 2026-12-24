@@ -4,9 +4,11 @@ import { useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { VOLTAGE_DROP_BOUNDS, isWithinBounds, rangeMessage } from './inputBounds';
+import { SizingHandoffFooter } from './SizingHandoffFooter';
 import { Label } from '@/components/ui/label';
-import { type VoltageDropResult, voltageDropFor } from '@/lib/cableSizing';
+import { SYSTEM_VOLTAGES, type VoltageDropResult, voltageDropFor } from '@/lib/cableSizing';
 import { VDE_SIZES, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
+import { useAppStore } from '@/lib/store';
 
 /**
  * components/rechner/SpannungsabfallRechner.tsx — bewertet eine vorhandene
@@ -43,14 +45,18 @@ function parseInput(raw: string): number | null {
 const format = (value: number, digits: number): string =>
   value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
+const ERROR_ID = 'spannung-fehler';
+
 export function SpannungsabfallRechner() {
   const [currentRaw, setCurrentRaw] = useState('');
   const [lengthRaw, setLengthRaw] = useState('');
   const [crossSection, setCrossSection] = useState('2.5');
+  const [voltage, setVoltage] = useState('12');
 
   const current = parseInput(currentRaw);
   const length = parseInput(lengthRaw);
   const section = Number(crossSection);
+  const systemVoltageV = Number(voltage);
 
   let state: State;
   if (currentRaw.trim() === '' || lengthRaw.trim() === '') {
@@ -70,8 +76,14 @@ export function SpannungsabfallRechner() {
       message: rangeMessage('Die einfache Leitungslänge', VOLTAGE_DROP_BOUNDS.lengthM, 'm'),
     };
   } else {
-    state = { kind: 'result', result: voltageDropFor(current, length, section) };
+    state = { kind: 'result', result: voltageDropFor(current, length, section, systemVoltageV) };
   }
+
+  const isInvalid = state.kind === 'invalid';
+  const currentInvalid =
+    isInvalid && (current === null || !isWithinBounds(current, VOLTAGE_DROP_BOUNDS.currentA));
+  const lengthInvalid =
+    isInvalid && (length === null || !isWithinBounds(length, VOLTAGE_DROP_BOUNDS.lengthM));
 
   return (
     <div className="grid gap-6 border border-rule bg-bone p-5 md:grid-cols-2 md:p-6">
@@ -87,7 +99,10 @@ export function SpannungsabfallRechner() {
             autoComplete="off"
             value={currentRaw}
             onChange={(event) => setCurrentRaw(event.target.value)}
-            aria-describedby="spannung-strom-hinweis"
+            aria-invalid={currentInvalid || undefined}
+            aria-describedby={
+              currentInvalid ? `spannung-strom-hinweis ${ERROR_ID}` : 'spannung-strom-hinweis'
+            }
             placeholder="z. B. 10"
           />
           <p id="spannung-strom-hinweis" className="caption-xs text-ink-soft">
@@ -106,7 +121,10 @@ export function SpannungsabfallRechner() {
             autoComplete="off"
             value={lengthRaw}
             onChange={(event) => setLengthRaw(event.target.value)}
-            aria-describedby="spannung-laenge-hinweis"
+            aria-invalid={lengthInvalid || undefined}
+            aria-describedby={
+              lengthInvalid ? `spannung-laenge-hinweis ${ERROR_ID}` : 'spannung-laenge-hinweis'
+            }
             placeholder="z. B. 5"
           />
           <p id="spannung-laenge-hinweis" className="caption-xs text-ink-soft">
@@ -114,22 +132,40 @@ export function SpannungsabfallRechner() {
           </p>
         </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="spannung-querschnitt">Vorhandener Querschnitt in mm²</Label>
-          <select
-            id="spannung-querschnitt"
-            value={crossSection}
-            onChange={(event) => setCrossSection(event.target.value)}
-            className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
-          >
-            {VDE_SIZES.map((size) => (
-              <option key={size} value={String(size)}>
-                {format(size, 1)} mm²
-              </option>
-            ))}
-          </select>
-          <p className="caption-xs text-ink-soft">Aus der Normreihe — Zwischengrößen gibt es nicht.</p>
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="spannung-spannung">Systemspannung</Label>
+            <select
+              id="spannung-spannung"
+              value={voltage}
+              onChange={(event) => setVoltage(event.target.value)}
+              className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+            >
+              {SYSTEM_VOLTAGES.map((v) => (
+                <option key={v} value={String(v)}>
+                  {v} V
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="spannung-querschnitt">Vorhandener Querschnitt in mm²</Label>
+            <select
+              id="spannung-querschnitt"
+              value={crossSection}
+              onChange={(event) => setCrossSection(event.target.value)}
+              className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+            >
+              {VDE_SIZES.map((size) => (
+                <option key={size} value={String(size)}>
+                  {format(size, 1)} mm²
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
+        <p className="caption-xs text-ink-soft">Aus der Normreihe — Zwischengrößen gibt es nicht.</p>
       </div>
 
       {/* Feste Mindesthöhe: der Wechsel zwischen Hinweis und Ergebnis verschiebt nichts darunter. */}
@@ -144,7 +180,11 @@ export function SpannungsabfallRechner() {
           </p>
         )}
 
-        {state.kind === 'invalid' && <p className="text-md text-signal">{state.message}</p>}
+        {state.kind === 'invalid' && (
+          <p id={ERROR_ID} className="text-md text-signal">
+            {state.message}
+          </p>
+        )}
 
         {state.kind === 'result' && (
           <div className="space-y-4">
@@ -169,7 +209,10 @@ export function SpannungsabfallRechner() {
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Planungsgrenze</dt>
-                <dd className="font-mono text-ink">0,36 V · {VOLTAGE_DROP_PCT_PLAN_LIMIT} % (12 V)</dd>
+                <dd className="font-mono text-ink">
+                  {format(state.result.allowedDropV, 2)} V · {VOLTAGE_DROP_PCT_PLAN_LIMIT} % (
+                  {format(state.result.systemVoltageV, 0)} V)
+                </dd>
               </div>
             </dl>
 
@@ -180,6 +223,23 @@ export function SpannungsabfallRechner() {
                   : 'Der gewählte Querschnitt liegt über der Planungsgrenze. Nächste Normgröße wählen, Strecke verkürzen oder die Empfehlung oben übernehmen.'}
               </p>
             )}
+
+            <SizingHandoffFooter
+              summary={`Merkt ${format(section, 1)} mm² (${format(state.result.dropPercent, 2)} % ΔU) als Leitungsreferenz für den Schaltplan vor.`}
+              onTransfer={() => {
+                if (current === null || length === null) return;
+                useAppStore.getState().setSizingHandoff('voltageDrop', {
+                  currentA: current,
+                  lengthM: length,
+                  crossSectionMm2: section,
+                  dropV: state.result.dropV,
+                  dropPercent: state.result.dropPercent,
+                  recommendedCrossSectionMm2: state.result.recommendedCrossSectionMm2,
+                  verdict: state.result.verdict,
+                  updatedAt: Date.now(),
+                });
+              }}
+            />
           </div>
         )}
       </div>

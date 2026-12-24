@@ -8,8 +8,16 @@ import type { PlannerError } from '../../lib/planner/plannerError';
 import type { PlannerOverlay, PlannerOverlayId } from '../../components/planner/ui/overlayRoute';
 import type { PlannerMessage } from '../../components/planner/ui/PlannerMessageSlot';
 import type { Domain } from '../../lib/domain/plannerDomains';
+import type { SizingHandoffState, UndersizedMpptFinding } from '../../lib/sizingHandoff';
 
 export type { PlannerFlowNode };
+
+export interface SizingHandoffApplyResult {
+  appliedCount: number;
+  updatedNodeIds: string[];
+  createdNodeIds: string[];
+  undersizedMppt: UndersizedMpptFinding[];
+}
 
 /** Wasserleitung mit ihrer Datenform (Rohrtyp, Länge). */
 export type PlannerWaterEdge = Edge<WaterPipeEdgeData>;
@@ -315,9 +323,31 @@ export interface PlannerState {
     event: Event,
     screenToFlowPosition: (client: { x: number; y: number }) => { x: number; y: number }
   ) => void;
-  addNode: (type: string, label: string, position: { x: number; y: number }, watts?: number) => void;
+  addNode: (
+    type: string,
+    label: string,
+    position: { x: number; y: number },
+    watts?: number,
+    initialData?: NodeDataPatch
+  ) => void;
+  /**
+   * Übernimmt vorgemerkte Rechner-/Dach-Ergebnisse atomar in den Schaltplan
+   * (aktualisiert passende Knoten oder legt fehlende kollisionsfrei an) und
+   * schreibt genau einen Undo-Snapshot in die Historie.
+   */
+  applySizingHandoff: (
+    handoff: SizingHandoffState,
+    fallbackCalculatedSolarWatts?: number
+  ) => SizingHandoffApplyResult;
   /** Lädt eine offizielle Vorlage über den Auto-Wire-Pfad; `false`, wenn sie nicht ersetzt werden durfte. */
   applyTemplate: (templateId: string) => boolean;
+  /**
+   * Erzeugt einen individuellen Plan aus einer synthetisierten Knotenliste über
+   * denselben Auto-Wire- und ELK-Strukturpfad wie Vorlagen (ein Undo-Eintrag).
+   * Gibt `false` zurück, wenn die Liste leer ist oder fixierte Leitungen das
+   * Ersetzen blockieren.
+   */
+  applyCustomPlan: (nodes: PlannerFlowNode[]) => boolean;
   /**
    * Kumulierter Spannungsfall bis zu einem Knoten — in Volt (typsicher).
    * Aufrufer, die weiterhin mit `number` rechnen, funktionieren unverändert,

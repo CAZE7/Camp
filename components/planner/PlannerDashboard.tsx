@@ -6,6 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { track } from '@/components/analytics/Analytics';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectActiveProjectTitle, useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import type { ValidationWarning } from './hooks/useLiveValidation';
 import { WithPlannerValidation, type PlannerValidationState } from './hooks/usePlannerValidation';
 import { usePlannerActions, type PlannerMenuId } from './hooks/usePlannerActions';
@@ -172,8 +173,11 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
     return () => observer.disconnect();
   }, []);
 
-  const criticalCount = warnings.filter((warning) => warning.type === 'critical').length;
-  const projectName = viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan';
+  const activeProjectTitle = useProjectLibraryStore(selectActiveProjectTitle);
+  const openProjectsModal = useProjectLibraryStore((state) => state.openModal);
+
+  const criticalCount = validation.findingCounts.critical;
+  const projectName = activeProjectTitle ?? (viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan');
   const planNodeCount = viewMode === 'water' ? waterNodes.length : nodes.length;
   const planEdgeCount = viewMode === 'water' ? waterEdges.length : edges.length;
   const planRevision = [nodes, edges, waterNodes, waterEdges];
@@ -186,6 +190,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         showMenus={!phoneChrome}
         openMenu={typeof openMenu === 'string' && openMenu !== 'more' ? openMenu : null}
         onOpenMenu={(menu) => setOpenMenu(menu)}
+        onOpenProjects={openProjectsModal}
         status={
           <span className="hidden items-center gap-2 sm:flex">
             {/* B-12 (QA-Bericht): Die Kopfzeile zählt die Ansicht, die offen ist —
@@ -220,7 +225,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         overflow={actions.overflow}
         openMenu={openMenu}
         onOpenMenu={setOpenMenu}
-        leading={<PlannerPhoneMenu menus={actions.menus} />}
+        leading={<PlannerPhoneMenu menus={actions.menus} onOpenProjects={openProjectsModal} />}
         statusArea={
           /*
             Statuschips rechts in der Werkzeugleiste — festgenagelt, nie

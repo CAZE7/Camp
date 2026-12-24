@@ -5,7 +5,11 @@ import { useState } from 'react';
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
 import { SOLAR_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
+import { SYSTEM_VOLTAGES, allowedVoltageDropFor } from '@/lib/cableSizing';
+import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, type SolarSizingResult, sizeSolarArray } from '@/lib/solarSizing';
+import { useAppStore } from '@/lib/store';
 
 /**
  * components/rechner/SolaranlageRechner.tsx — Modulleistung aus Tagesbedarf,
@@ -41,9 +45,12 @@ function panelCountLabel(count: number): string {
   return count === 1 ? `${n} Panel à` : `${n} Panels à`;
 }
 
+const ERROR_ID = 'solar-fehler';
+
 export function SolaranlageRechner() {
   const [energyRaw, setEnergyRaw] = useState('');
   const [yieldRaw, setYieldRaw] = useState(String(DEFAULT_YIELD_KWH_PER_KWP_DAY).replace('.', ','));
+  const [voltage, setVoltage] = useState('12');
   const [panelRaw, setPanelRaw] = useState('100');
   const [derateRaw, setDerateRaw] = useState('0');
   const [winter, setWinter] = useState(false);
@@ -52,6 +59,8 @@ export function SolaranlageRechner() {
   const yieldPerKwp = parseInput(yieldRaw);
   const panelWatts = parseInput(panelRaw);
   const derate = parseInput(derateRaw) ?? 0;
+  const systemVoltageV = Number(voltage);
+  const planningDropLimitV = allowedVoltageDropFor(systemVoltageV);
 
   let state: State;
   if (energyRaw.trim() === '') {
@@ -75,13 +84,21 @@ export function SolaranlageRechner() {
       result: sizeSolarArray({
         dailyEnergyWh: energy,
         yieldKwhPerKwpDay: yieldPerKwp,
-        systemVoltageV: 12,
+        systemVoltageV,
         panelWatts,
         winterDesign: winter,
         deratePercent: derate,
       }),
     };
   }
+
+  const isInvalid = state.kind === 'invalid';
+  const energyInvalid = isInvalid && (energy === null || !isWithinBounds(energy, SOLAR_BOUNDS.energyWh));
+  const yieldInvalid =
+    isInvalid && (yieldPerKwp === null || !isWithinBounds(yieldPerKwp, SOLAR_BOUNDS.yieldKwhPerKwpDay));
+  const panelInvalid =
+    isInvalid && (panelWatts === null || !isWithinBounds(panelWatts, SOLAR_BOUNDS.panelWatts));
+  const derateInvalid = isInvalid && !isWithinBounds(derate, SOLAR_BOUNDS.deratePercent);
 
   return (
     <div className="grid gap-6 border border-rule bg-bone p-5 md:grid-cols-2 md:p-6">
@@ -97,7 +114,8 @@ export function SolaranlageRechner() {
             autoComplete="off"
             value={energyRaw}
             onChange={(event) => setEnergyRaw(event.target.value)}
-            aria-describedby="solar-energie-hinweis"
+            aria-invalid={energyInvalid || undefined}
+            aria-describedby={energyInvalid ? `solar-energie-hinweis ${ERROR_ID}` : 'solar-energie-hinweis'}
             placeholder="z. B. 1000"
           />
           <p id="solar-energie-hinweis" className="caption-xs text-ink-soft">
@@ -116,12 +134,29 @@ export function SolaranlageRechner() {
             autoComplete="off"
             value={yieldRaw}
             onChange={(event) => setYieldRaw(event.target.value)}
-            aria-describedby="solar-ertrag-hinweis"
+            aria-invalid={yieldInvalid || undefined}
+            aria-describedby={yieldInvalid ? `solar-ertrag-hinweis ${ERROR_ID}` : 'solar-ertrag-hinweis'}
           />
           <p id="solar-ertrag-hinweis" className="caption-xs text-ink-soft">
             Standard {format(DEFAULT_YIELD_KWH_PER_KWP_DAY, 1)} (rund 1 100 kWh/kWp im Jahr). Flache Montage,
             Ost-West oder Verschattung: Wert senken.
           </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="solar-spannung">Systemspannung</Label>
+          <select
+            id="solar-spannung"
+            value={voltage}
+            onChange={(event) => setVoltage(event.target.value)}
+            className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
+          >
+            {SYSTEM_VOLTAGES.map((v) => (
+              <option key={v} value={String(v)}>
+                {v} V
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="grid grid-cols-2 gap-4">
@@ -136,6 +171,8 @@ export function SolaranlageRechner() {
               autoComplete="off"
               value={panelRaw}
               onChange={(event) => setPanelRaw(event.target.value)}
+              aria-invalid={panelInvalid || undefined}
+              aria-describedby={panelInvalid ? ERROR_ID : undefined}
             />
           </div>
 
@@ -150,6 +187,8 @@ export function SolaranlageRechner() {
               autoComplete="off"
               value={derateRaw}
               onChange={(event) => setDerateRaw(event.target.value)}
+              aria-invalid={derateInvalid || undefined}
+              aria-describedby={derateInvalid ? ERROR_ID : undefined}
             />
           </div>
         </div>
@@ -179,7 +218,11 @@ export function SolaranlageRechner() {
           </p>
         )}
 
-        {state.kind === 'invalid' && <p className="text-md text-signal">{state.message}</p>}
+        {state.kind === 'invalid' && (
+          <p id={ERROR_ID} className="text-md text-signal">
+            {state.message}
+          </p>
+        )}
 
         {state.kind === 'result' && (
           <div className="space-y-4">
@@ -210,8 +253,17 @@ export function SolaranlageRechner() {
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-                <dt className="text-ink-soft">Erwarteter Ladestrom (MPP 18 V)</dt>
+                <dt className="text-ink-soft">
+                  Erwarteter Ladestrom (MPP {format(state.result.effectiveMppVoltageV, 0)} V)
+                </dt>
                 <dd className="font-mono text-ink">{format(state.result.expectedChargeCurrentA, 1)} A</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
+                <dt className="text-ink-soft">Systemspannung · Planungsgrenze</dt>
+                <dd className="font-mono text-ink">
+                  {format(state.result.systemVoltageV, 0)} V · {format(planningDropLimitV, 2)} V (
+                  {VOLTAGE_DROP_PCT_PLAN_LIMIT} %)
+                </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Deckung des Tagesbedarfs</dt>
@@ -222,6 +274,24 @@ export function SolaranlageRechner() {
             <p className="caption-xs text-ink-soft">
               Keine Standortprognose: Neigung, Ausrichtung und Schattenwurf sind über den Abschlag einzugeben.
             </p>
+
+            <SizingHandoffFooter
+              summary={`Übergibt ${format(state.result.recommendedPeakWatts, 0)} Wp (${panelCountLabel(state.result.panelCount)} ${format(state.result.panelWatts, 0)} Wp) an den Schaltplan oder Dach-Planer.`}
+              onTransfer={() => {
+                useAppStore.getState().setSizingHandoff('solar', {
+                  recommendedPeakWatts: state.result.recommendedPeakWatts,
+                  panelWatts: state.result.panelWatts,
+                  panelCount: state.result.panelCount,
+                  expectedChargeCurrentA: state.result.expectedChargeCurrentA,
+                  winterDesign: winter,
+                  updatedAt: Date.now(),
+                });
+              }}
+              secondaryAction={{
+                label: 'Auf dem Dach planen',
+                href: '/tools/dach/',
+              }}
+            />
           </div>
         )}
       </div>
