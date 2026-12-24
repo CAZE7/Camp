@@ -49,6 +49,7 @@ import {
   scriptSources,
   titleOf,
 } from './checks';
+import { DATA_FILE_NAMES, validateExportedDatasets } from '../data/datasets';
 import { analyzeInternalLinkGraph } from './linkGraph';
 
 /** Seiten, die in den Index gehören — erklärt im Inventar, geprüft im Export. */
@@ -481,6 +482,12 @@ function main(): void {
       findings.push(...checkLlmsArtifact(target.file, actual, target.expected, requiredLlmsUrls));
     }
   }
+
+  const dataFindings = validateExportedDatasets(OUT);
+  findings.push(...dataFindings);
+  process.stdout.write(
+    `data: ${DATA_FILE_NAMES.length} JSON-Referenzdatensätze geprüft, ${dataFindings.length} Befunde.\n`
+  );
 
   if (!existsSync(join(OUT, '.nojekyll'))) {
     findings.push({

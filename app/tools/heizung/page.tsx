@@ -33,78 +33,13 @@ import { formatNumberDe } from '@/components/nodes/formatNumber';
 import { fieldIssue, HEIZUNG_BOUNDS, parseDecimal } from '@/components/rechner/inputBounds';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { assessHeizlast, type HeizlastReason } from '@/lib/heizlast';
+import { DEFAULT_HEATER, HEATER_CATALOG, type HeaterModel } from '@/lib/heaterCatalog';
 import { useAppStore } from '@/lib/store';
+
+export { DEFAULT_HEATER, HEATER_CATALOG, type HeaterModel };
 
 // Outfit wird lokal über @fontsource-variable/outfit gebündelt (offline-fähiger Build).
 const outfit = { className: 'font-outfit' };
-
-export interface HeaterModel {
-  id: string;
-  name: string;
-  type: 'Diesel' | 'Gas' | 'Elektro';
-  minPower: number; // Watt
-  maxPower: number; // Watt
-  description: string;
-}
-
-export const HEATER_CATALOG: HeaterModel[] = [
-  {
-    id: 'autoterm-2d',
-    name: 'Autoterm Air 2D (Diesel)',
-    type: 'Diesel',
-    minPower: 800,
-    maxPower: 2000,
-    description: 'Der bewährte Klassiker für kompakte bis mittlere Vans. Zuverlässig und sehr sparsam.',
-  },
-  {
-    id: 'autoterm-4d',
-    name: 'Autoterm Air 4D (Diesel)',
-    type: 'Diesel',
-    minPower: 1000,
-    maxPower: 4000,
-    description:
-      'Leistungsstarke Heizung für große Transporter und LKW. Neigt bei Unterforderung zum Verrußen.',
-  },
-  {
-    id: 'truma-combi-4',
-    name: 'Truma Combi 4 (Gas)',
-    type: 'Gas',
-    minPower: 2000,
-    maxPower: 4000,
-    description: 'Kombinierte Gasheizung mit integriertem Warmwasserboiler.',
-  },
-  {
-    id: 'truma-combi-6',
-    name: 'Truma Combi 6 (Gas)',
-    type: 'Gas',
-    minPower: 2000,
-    maxPower: 6000,
-    description: 'Maximale Gasleistung für größte Liner und extreme Winterbedingungen.',
-  },
-  {
-    id: 'china-2kw',
-    name: 'Standard 2kW Air Heater',
-    type: 'Diesel',
-    minPower: 900,
-    maxPower: 2000,
-    description: 'Preisgünstiger 2 kW-Standardheizer.',
-  },
-  {
-    id: 'china-5kw',
-    name: 'Standard 5kW Air Heater',
-    type: 'Diesel',
-    minPower: 1500,
-    maxPower: 5000,
-    description: 'Sehr hohe Leistung, benötigt viel Raumvolumen, um Tot-Taktung zu vermeiden.',
-  },
-];
-
-/** Vorrang-Heizgerät — Listenerstes Element, einmal bewiesen (noUncheckedIndexedAccess). */
-export const DEFAULT_HEATER: HeaterModel = (() => {
-  const first = HEATER_CATALOG[0];
-  if (!first) throw new Error('HEATER_CATALOG ist leer — Default-Heizung ungültig');
-  return first;
-})();
 
 // --- Berechnung ---
 //
