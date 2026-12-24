@@ -25,6 +25,7 @@ import { LIFEPO4_CONTENT } from './lifepo4';
 import { MPPT_CONTENT } from './mppt';
 import { CAMPER_ELEKTRIK_PILLAR } from './pillar';
 import { RECHNER_HUB_CONTENT } from './rechner-hub';
+import { RECHNER_WECHSELRICHTER_CONTENT } from './rechner-wechselrichter';
 import { SCHALTPLAN_CONTENT } from './schaltplan';
 import { SCHALTPLAN_PROGRAMME_CONTENT } from './schaltplan-programme';
 import { SICHERUNGEN_CONTENT } from './sicherungen';
@@ -61,6 +62,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   SPANNUNGSABFALL_12V_CONTENT,
   BATTERIEKAPAZITAET_CONTENT,
   SOLARANLAGE_CONTENT,
+  RECHNER_WECHSELRICHTER_CONTENT,
   STROMVERBRAUCH_CONTENT,
   ELEKTRIK_FEHLER_CONTENT,
   LADEN_CONTENT,

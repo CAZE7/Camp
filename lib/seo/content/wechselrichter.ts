@@ -65,7 +65,7 @@ export const WECHSELRICHTER_CONTENT: SeoPageContent = {
       ],
       callout: {
         tone: 'info',
-        text: 'Für Dauerlast gilt der Nennstrom; Anlaufströme von Motoren und Kompressoren liegen darüber. Das Modell rechnet mit dem stationären Strom und weist auf den Anlauf hin, statt ihn zu schätzen.',
+        text: 'Für Kabelquerschnitt und Sicherung gilt der Dauerstrom; Anlaufströme von Motoren, Pumpen und Kompressoren prüfst du im [Wechselrichter-Rechner](/rechner/wechselrichter/) oder direkt im Planer gegen die Spitzenleistung des Wechselrichters.',
       },
     },
     {

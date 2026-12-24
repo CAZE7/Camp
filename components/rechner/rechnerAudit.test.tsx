@@ -5,6 +5,7 @@ import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittR
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
 import { SolaranlageRechner } from './SolaranlageRechner';
 import { SpannungsabfallRechner } from './SpannungsabfallRechner';
+import { WechselrichterRechner } from './WechselrichterRechner';
 import {
   BATTERY_BOUNDS,
   HEIZUNG_BOUNDS,
@@ -274,5 +275,30 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect(status().textContent).toContain('MPP 72 V');
     expect(status().textContent).toContain('48 V');
     expect(status().textContent).toContain('1,44 V');
+  });
+
+  it('WechselrichterRechner berechnet Dauerleistung, Anlaufspitze und DC-Strom für 12 V / 24 V / 48 V', () => {
+    render(<WechselrichterRechner />);
+    const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
+
+    // Default: Kompressor-Kühlschrank 120 W (5x) + Laptop 100 W (1.25x)
+    // Dauer: 220 W; Anlaufspitze: 120 * 5 + 100 = 700 W; DC bei 12 V: 220 / (11.25 * 0.85) = 23,0 A
+    expect(status().textContent).toContain('220 W');
+    expect(status().textContent).toContain('700 W');
+    expect(status().textContent).toContain('23,0 A');
+
+    // Bei 24 V halbiert sich der DC-Strom auf 11,5 A
+    fireEvent.change(select, { target: { value: '24' } });
+    expect(status().textContent).toContain('11,5 A');
+
+    // Bei 48 V viertelt sich der DC-Strom auf 5,8 A
+    fireEvent.change(select, { target: { value: '48' } });
+    expect(status().textContent).toContain('5,8 A');
+
+    // Ungültige Leistung oberhalb der Obergrenze wird mit Bereichsmeldung abgewiesen
+    const wattsInputs = screen.getAllByLabelText('Leistung in Watt');
+    fireEvent.change(wattsInputs[0]!, { target: { value: '50000' } });
+    expect(status().textContent).toContain('Die Verbraucherleistung liegt zwischen 1 und 10.000 W.');
   });
 });

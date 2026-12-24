@@ -109,13 +109,13 @@ export const STROMVERBRAUCH_CONTENT: SeoPageContent = {
       id: 'spitze',
       heading: 'Spitzenstrom und Dauerstrom unterscheiden',
       body: [
-        'Einige Verbraucher ziehen kurzzeitig mehr Strom als im Dauerbetrieb. Eine Kompressor-Kühlbox hat einen Anlaufstrom, der für Sekunden höher liegt als der Nennstrom. Ein Wechselrichter für 230-V-Geräte kann kurz das Mehrfache seiner Dauerleistung ziehen.',
-        'Für den Kabelquerschnitt zählt der Dauerstrom. Für die Sicherung zählt ebenfalls der Dauerstrom — die Sicherung muss im Normalbetrieb nicht auslösen, bei Kurzschluss aber sicher abschalten.',
-        'Anlaufströme sind keine Planungsgröße im 12V-Planer. Wer einen Wechselrichter mit 1 000 W betreiben will, rechnet mit dem Dauerstrom des Wechselrichters, nicht mit dem Anlauf des angeschlossenen Geräts.',
+        'Einige Verbraucher ziehen kurzzeitig mehr Strom als im Dauerbetrieb. Eine Kompressor-Kühlbox oder Wasserpumpe hat einen Anlaufstrom, der für Sekunden das Drei- bis Fünffache der Nennleistung erreichen kann. Ein Wechselrichter für 230-V-Geräte muss diese kurzzeitige Anlaufspitze über seine Spitzenleistung (Surge Rating) abdecken.',
+        'Für den Kabelquerschnitt zählt weiterhin der Dauerstrom. Für die Sicherung zählt ebenfalls der Dauerstrom — die Sicherung muss im Normalbetrieb nicht auslösen, bei Kurzschluss aber sicher abschalten.',
+        'Für die Wechselrichter-Dimensionierung modelliert der 12V-Planer Anlaufspitzen inzwischen über Lastkategorien (1× bis 5×) und prüft sie gegen die eingetragene Spitzenleistung des Wechselrichters; Kabelquerschnitt und Sicherung bleiben davon unberührt beim Dauerstrom.',
       ],
       callout: {
         tone: 'warning',
-        text: 'Der Anlaufstrom eines Kompressors oder Wechselrichters steht nicht im Datenblatt jedes Geräts. Ohne belegtem Wert rechnet das Modell nicht mit Anlauf — [PRÜFEN: Anlaufstrom im Datenblatt des konkreten Geräts nachsehen].',
+        text: 'Ohne eingetragene Spitzenleistung am Wechselrichter bleibt die Anlaufstrom-Prüfung im Planer ausdrücklich ungeprüft — trage den Datenblattwert ein oder prüfe deine Geräte vorab im [Wechselrichter-Rechner](/rechner/wechselrichter/).',
       },
     },
     {

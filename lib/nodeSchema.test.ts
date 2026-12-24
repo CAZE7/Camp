@@ -154,4 +154,27 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     });
     expect(invalid.removedFields.sort()).toEqual(['manufacturer', 'model', 'presetId', 'surgePower']);
   });
+
+  it('validiert loadCategory und surgeMultiplier an 230-V-Verbrauchern', () => {
+    const valid = sanitizeNodeDataBySchema('consumer230v', {
+      label: 'Kompressor-Kühlschrank',
+      watts: 120,
+      loadCategory: 'compressor',
+      surgeMultiplier: 4.5,
+    });
+    expect(valid.removedFields).toEqual([]);
+    expect(valid.data.loadCategory).toBe('compressor');
+    expect(valid.data.surgeMultiplier).toBe(4.5);
+
+    const invalidEnum = sanitizeNodeDataBySchema('consumer230v', {
+      loadCategory: 'inductive',
+      surgeMultiplier: 0.5,
+    });
+    expect(invalidEnum.removedFields.sort()).toEqual(['loadCategory', 'surgeMultiplier']);
+
+    const tooHigh = sanitizeNodeDataBySchema('consumer230v', {
+      surgeMultiplier: 12,
+    });
+    expect(tooHigh.removedFields).toEqual(['surgeMultiplier']);
+  });
 });
