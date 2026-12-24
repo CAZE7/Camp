@@ -1,16 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import {
-  buildElectricalGraph,
-  computeCurrentBudget,
-  deriveBatteryBanks,
-  edgeIntentOf,
-  electricalGraphHash,
-  mayOverride,
-  resolveComponentConstraints,
-  systemVoltageOf,
-  type EdgeIntent,
-} from './index';
+import { deriveBatteryBanks } from './batteryBank';
+import { resolveComponentConstraints } from './constraints';
+import { computeCurrentBudget } from './currentBudget';
+import { buildElectricalGraph, electricalGraphHash, systemVoltageOf } from './graph';
+import { edgeIntentOf, mayOverride, type EdgeIntent } from './intent';
 import type { Edge, Node } from '../domain/graph';
 import { amps, volts } from '../units';
 

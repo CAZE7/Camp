@@ -281,7 +281,7 @@ export function usePlannerActions({
     } else if (outcome.reason === 'error') {
       onFeedback({
         type: 'error',
-        message: 'Layout fehlgeschlagen — ELK und Dagre-Fallback konnten den Plan nicht anordnen.',
+        message: 'Automatische Anordnung fehlgeschlagen — der Plan konnte nicht neu geordnet werden.',
       });
     }
     setBusy(null);
@@ -726,7 +726,7 @@ export function usePlannerActions({
             {
               label: 'Am Raster ausrichten',
               icon: LayoutGrid,
-              hint: 'grobe Ordnung ohne ELK',
+              hint: 'einfache Raster-Ordnung',
               testId: 'action-layout',
               run: onLayout,
             },

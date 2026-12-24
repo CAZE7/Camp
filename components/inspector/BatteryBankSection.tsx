@@ -104,7 +104,7 @@ export function BatteryBankSection({
   if (isStarterNode(node)) {
     return (
       <InspectorSection title="Batteriebank">
-        <p className="text-xs leading-relaxed text-muted-foreground">
+        <p className="insp-field__help">
           Diese Batterie ist als Starterbatterie geführt und damit nicht Teil der Aufbaubank. Sie wird über
           den Ladebooster vom Aufbaukreis getrennt geladen.
         </p>
@@ -187,17 +187,14 @@ export function BatteryBankSection({
         )}
 
         <div className="flex flex-col">
-          <label
-            className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-            htmlFor={`${node.id}-bankTopology`}
-          >
+          <label className="insp-field__label" htmlFor={`${node.id}-bankTopology`}>
             Verschaltung
           </label>
           <select
             id={`${node.id}-bankTopology`}
             value={topology ?? ''}
             onChange={(event) => setTopology(event.target.value)}
-            className="min-h-11 rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+            className="insp-field__input min-h-11"
           >
             <option value="">— noch nicht erklärt —</option>
             {SELECTABLE_TOPOLOGIES.map((option) => (
@@ -206,7 +203,7 @@ export function BatteryBankSection({
               </option>
             ))}
           </select>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          <p className="insp-field__help">
             Parallel erhöht die Kapazität bei gleicher Spannung, Reihe addiert die Spannung (z. B. 2 × 12 V =
             24 V) und Reihe-Parallel kombiniert beide (NsMp).
           </p>
@@ -215,10 +212,7 @@ export function BatteryBankSection({
         {topology === 'series-parallel' && (
           <div className="grid grid-cols-2 gap-3" data-testid="battery-bank-matrix-inputs">
             <div className="flex flex-col">
-              <label
-                className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                htmlFor={`${node.id}-bankSeries`}
-              >
+              <label className="insp-field__label" htmlFor={`${node.id}-bankSeries`}>
                 In Reihe (S)
               </label>
               <input
@@ -232,14 +226,11 @@ export function BatteryBankSection({
                 onChange={(event) =>
                   onUpdateNodeData?.(node.id, { bankSeries: parsePositiveIntInput(event.target.value) })
                 }
-                className="min-h-11 rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                className="insp-field__input min-h-11"
               />
             </div>
             <div className="flex flex-col">
-              <label
-                className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                htmlFor={`${node.id}-bankParallel`}
-              >
+              <label className="insp-field__label" htmlFor={`${node.id}-bankParallel`}>
                 Parallel (P)
               </label>
               <input
@@ -253,7 +244,7 @@ export function BatteryBankSection({
                 onChange={(event) =>
                   onUpdateNodeData?.(node.id, { bankParallel: parsePositiveIntInput(event.target.value) })
                 }
-                className="min-h-11 rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+                className="insp-field__input min-h-11"
               />
             </div>
           </div>
@@ -261,10 +252,7 @@ export function BatteryBankSection({
 
         {isBankTopology && (
           <div className="flex flex-col">
-            <label
-              className="mb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              htmlFor={`${node.id}-bankId`}
-            >
+            <label className="insp-field__label" htmlFor={`${node.id}-bankId`}>
               Bank (gemeinsamer Name)
             </label>
             <input
@@ -274,14 +262,14 @@ export function BatteryBankSection({
               value={declaredBankId}
               placeholder="z. B. Aufbau"
               onChange={(event) => onUpdateNodeData?.(node.id, { bankId: event.target.value })}
-              className="min-h-11 rounded border border-border px-3 py-2 text-sm transition-shadow focus:border-transparent focus:ring-2 focus:ring-ring focus:outline-none"
+              className="insp-field__input min-h-11"
             />
             <datalist id={bankIdListId}>
               {existingBankIds.map((id) => (
                 <option key={id} value={id} />
               ))}
             </datalist>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="insp-field__help">
               Alle Batterien derselben Bank tragen denselben Namen. Nur so weiß der Planer, welche Akkus
               zusammengehören.
             </p>
