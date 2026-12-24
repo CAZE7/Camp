@@ -46,9 +46,16 @@ export type StructuredDataType =
   | 'WebApplication'
   | 'SoftwareApplication'
   | 'Article'
+  | 'TechArticle'
   | 'HowTo'
   | 'CollectionPage'
   | 'ItemList';
+
+/** Maschinenlesbare Fähigkeitsangaben einer WebApplication (`featureList`, `browserRequirements`). */
+export type WebApplicationCapabilities = {
+  features: readonly string[];
+  browserRequirements: string;
+};
 
 /**
  * Fließtext mit optionalen internen Verweisen in der Schreibweise
@@ -226,4 +233,6 @@ export type PageEntry = {
   ogImage?: { path: string; width: number; height: number; alt: string };
   /** Eingebaute interaktive Rechner, die die Seite tatsächlich rendert. */
   calculators?: readonly CalculatorId[];
+  /** Fähigkeitsangaben für `WebApplication`-Seiten (`featureList`, `browserRequirements`). */
+  webApplication?: WebApplicationCapabilities;
 };

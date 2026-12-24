@@ -68,6 +68,10 @@ const STEPS = [
 export default function HolzausbauGuide() {
   if (!PAGE) throw new Error('SEO-Inventar: /guides/holzausbau/ fehlt.');
   const crumbs = breadcrumbsFor(PAGE);
+  const howToSteps = STEPS.map((step) => ({
+    name: `${step.n} ${step.de}`,
+    text: step.body,
+  }));
 
   return (
     <PageShell
@@ -75,7 +79,7 @@ export default function HolzausbauGuide() {
       breadcrumbs={crumbs}
       mainClassName="container-page w-full px-4 pb-12 md:px-5"
     >
-      <PageStructuredData path="/guides/holzausbau/" breadcrumbItems={crumbs} />
+      <PageStructuredData path="/guides/holzausbau/" breadcrumbItems={crumbs} howToSteps={howToSteps} />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10">
         <header className="border-b border-rule pb-6">
           <p className="kicker">LEITFADEN // MÖBELBAU</p>

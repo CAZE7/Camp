@@ -59,6 +59,9 @@ function siteDescriptionJsonLd() {
         '@id': siteNodeId('website'),
         url: siteUrl('/'),
         name: SITE_NAME,
+        alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
+        description:
+          'Kostenlose Planungs- und Rechenwerkzeuge für den Camper-Ausbau: 12-V-Schaltplan, Kabelquerschnitt, Batterie, Solar, Dachbelegung und Heizlast.',
         inLanguage: 'de-DE',
         publisher: { '@id': siteNodeId('organization') },
       },
@@ -68,8 +71,25 @@ function siteDescriptionJsonLd() {
         name: SITE_NAME,
         // Frühere Bezeichnung und Adresse (Namensbrücke für Suchmaschinen).
         alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
+        description:
+          'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-Schaltplan nach DIN-VDE-Modellen, Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
         url: siteUrl('/'),
-        inLanguage: 'de-DE',
+        knowsLanguage: 'de',
+        knowsAbout: [
+          'Camper-Elektrik 12 V und 230 V',
+          'DIN VDE 0100-721',
+          'DIN VDE 0298-4',
+          'Kabelquerschnitt- und Spannungsfallberechnung',
+          'LiFePO4- und AGM-Batterieauslegung',
+          'Solaranlagen und MPPT-Laderegler für Wohnmobile',
+          'Camper-Heizlast und Dämmung',
+          'Wohnmobil-Dachplanung und Selbstausbau',
+        ],
+        areaServed: [
+          { '@type': 'Country', name: 'Deutschland' },
+          { '@type': 'Country', name: 'Österreich' },
+          { '@type': 'Country', name: 'Schweiz' },
+        ],
         sameAs: ['https://github.com/CAZE7/Camp', 'https://www.reddit.com/user/12V-Planer/'],
         logo: {
           '@type': 'ImageObject',
