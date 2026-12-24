@@ -4,7 +4,7 @@ import { getLayoutedElements } from '../../components/planner/utils/layout';
 import { collidingNodeIds, findNearestFreePosition } from '../../components/planner/utils/collision';
 import { PLANNER_SNAP_GRID } from '../../components/planner/grid';
 import { isPresentationOnlyNode } from '../../components/edges/utils/routableNodes';
-import { stripNodeMeasurement } from './persistence';
+import { normalizeLegacyChargerEdges, stripNodeMeasurement } from './persistence';
 import { applyAdvancedLayout } from '../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
 import {
   clearStarterAutoLayoutAnchor,
@@ -2149,7 +2149,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     set((state) =>
       withHistory(state, {
         nodes: nodesWithUniqueDesignators(plan.nodes),
-        edges: plan.edges,
+        edges: normalizeLegacyChargerEdges(plan.nodes, plan.edges),
         electricalRevision: state.electricalRevision + 1,
         waterNodes: nodesWithUniqueDesignators(plan.waterNodes),
         waterEdges: plan.waterEdges,

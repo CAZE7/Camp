@@ -26,13 +26,19 @@ describe('designatorMapFor (Nachtest: keine doppelten Kürzel)', () => {
     expect(map.get('c3')).toBe('E1.3');
   });
 
-  it('zählt Ladegeräte-Arten (MPPT, Booster …) in einer G2-Reihe', () => {
+  it('vergibt eigene Basis-Kürzel für MPPT, Booster, AC-Ladegerät und Alt-Ladegerät', () => {
     const map = designatorMapFor([
       { id: 'm1', type: 'mpptController' },
+      { id: 'm2', type: 'mpptController' },
       { id: 'd1', type: 'dcdcCharger' },
+      { id: 'a1', type: 'acBatteryCharger' },
+      { id: 'c1', type: 'charger' },
     ]);
-    expect(map.get('m1')).toBe('G2');
-    expect(map.get('d1')).toBe('G2.2');
+    expect(map.get('m1')).toBe('G4');
+    expect(map.get('m2')).toBe('G4.2');
+    expect(map.get('d1')).toBe('G5');
+    expect(map.get('a1')).toBe('G6');
+    expect(map.get('c1')).toBe('G2');
   });
 
   it('ignoriert unbekannte Typen statt zu raten', () => {
@@ -56,7 +62,7 @@ describe('designatorMapFor (Nachtest: keine doppelten Kürzel)', () => {
       { id: 'booster', type: 'dcdcCharger', data: { label: 'Ladebooster' } },
     ]);
     const labels = stamped.map((node) => (node.data as { designator: string }).designator);
-    expect(labels).toEqual(['G1', 'G1.2', 'G2', 'G2.2']);
+    expect(labels).toEqual(['G1', 'G1.2', 'G4', 'G5']);
     expect(new Set(labels).size).toBe(labels.length);
   });
 

@@ -151,6 +151,32 @@ function sanitizeEdgeData<T extends Edge>(edge: T): T {
 }
 
 /**
+ * Normalisiert Altplan-Kanten auf das 230-V-Ladegerät: Vor der Aufspaltung der
+ * Ladegerät-Handles zielte die Landstrom-Zuleitung auf `targetHandle: 'plus'`.
+ * Beim Laden wird sie auf den neuen AC-Eingang `ac_in` umgehängt, damit
+ * gespeicherte Pläne sauber andocken.
+ */
+export function normalizeLegacyChargerEdges<T extends Edge>(
+  nodes: readonly Node[] | undefined,
+  edges: readonly T[]
+): T[] {
+  if (!nodes || nodes.length === 0 || edges.length === 0) return edges as T[];
+  const acChargerIds = new Set(
+    nodes.filter((node) => node.type === 'acBatteryCharger').map((node) => node.id)
+  );
+  if (acChargerIds.size === 0) return edges as T[];
+  let changed = false;
+  const next = edges.map((edge) => {
+    if (acChargerIds.has(edge.target) && edge.targetHandle === 'plus') {
+      changed = true;
+      return { ...edge, targetHandle: 'ac_in' };
+    }
+    return edge;
+  });
+  return changed ? next : (edges as T[]);
+}
+
+/**
  * Defensive Migration für den Planner-Store. Alte localStorage-Stände können
  * Felder in anderem Shape oder teilkorrupte Knoten/Kanten enthalten. Diese
  * Funktion normalisiert, bevor Zustand den Stand merged — so lösen veraltete
@@ -177,7 +203,8 @@ export function migratePlannerPersisted(persisted: unknown, version: number): Pa
     safe.nodes = nodesWithUniqueDesignators(
       p.nodes.filter(isNodeShape).map(sanitizeNodeData).map(stripNodeMeasurement)
     );
-  if (Array.isArray(p.edges)) safe.edges = p.edges.filter(isEdgeShape).map(sanitizeEdgeData);
+  if (Array.isArray(p.edges))
+    safe.edges = normalizeLegacyChargerEdges(safe.nodes, p.edges.filter(isEdgeShape).map(sanitizeEdgeData));
   if (Array.isArray(p.waterNodes))
     safe.waterNodes = nodesWithUniqueDesignators(
       p.waterNodes.filter(isNodeShape).map(sanitizeNodeData).map(stripNodeMeasurement)

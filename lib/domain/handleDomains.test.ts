@@ -89,9 +89,11 @@ describe('Domänen: eine Autorität, drei Verbraucher (AUDIT ELE-007)', () => {
   });
 
   it('Mischdomäne acBatteryCharger: Landstrom hinein AC, Ladung hinaus DC', () => {
+    expect(getHandleDomain('acBatteryCharger', 'ac_in', 'target')).toBe('AC_230V');
     expect(getHandleDomain('acBatteryCharger', 'plus', 'target')).toBe('AC_230V');
     expect(getHandleDomain('acBatteryCharger', 'plus', 'source')).toBe('DC_12V');
     expect(getHandleDomain('acBatteryCharger', 'minus', 'source')).toBe('DC_12V');
+    expect(getEdgeDomain('shorePower', 'acBatteryCharger', 'plus', 'ac_in')).toBe('AC_230V');
     expect(getEdgeDomain('shorePower', 'acBatteryCharger', 'plus', 'plus')).toBe('AC_230V');
     expect(getEdgeDomain('acBatteryCharger', 'battery', 'plus', 'plus')).toBe('DC_12V');
   });
@@ -113,11 +115,12 @@ describe('Domänen: eine Autorität, drei Verbraucher (AUDIT ELE-007)', () => {
         }
       }
     }
-    // Die Kante eines Panels zum Laderegler bleibt 'Solar' — die Brücke ins
-    // DC-Netz entscheidet die Fachregel (lib/connectionRules.ts), nicht die
-    // Domänen-Tabelle.
+    // Die PV-Eingänge (target) des MPPT sind 'Solar', die Batterie-Ausgänge (source) 'DC_12V'.
     expect(getEdgeDomain('solar', 'mpptController', 'plus', 'plus')).toBe('Solar');
-    expect(getHandleDomain('mpptController', 'plus', 'target')).toBe('DC_12V');
+    expect(getHandleDomain('mpptController', 'plus', 'target')).toBe('Solar');
+    expect(getHandleDomain('mpptController', 'minus', 'target')).toBe('Solar');
+    expect(getHandleDomain('mpptController', 'plus', 'source')).toBe('DC_12V');
+    expect(getHandleDomain('mpptController', 'minus', 'source')).toBe('DC_12V');
   });
 });
 
