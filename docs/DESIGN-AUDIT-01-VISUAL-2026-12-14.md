@@ -10,15 +10,15 @@
 
 ## 1. Seiteninventar
 
-| Familie | Routen | Shell / Template | Kopf- und H1-Behandlung |
-|---|---|---|---|
-| A · Marketing & Editorial | `/`, `/camper-ausbau`, `/camper-elektrik` + 16 Slugs, `/beispiele` + 3 Slugs, `/heizung-daemmung` + `/diesel-standheizung`, `/wohnmobilzulassung` | `PageShell variant="article"`; 13 Seiten über `SeoPage` (H1 aus dem Inventar), `/` und `/camper-ausbau` mit eigenem Markup | `h1.h1` (26 px → 32 px ab 768 px), Kicker darüber, Einleitung in `prose-measure` mit Trennlinie |
-| B · Guides | `/guides`, `/guides/ausbau-fahrplan`, `/guides/camper-ausbauguide`, `/guides/holzausbau` | `PageShell variant="article"`, kein `SeoPage` — je eigene Seitenarchitektur | `.h1` auf Hub, Fahrplan und Holzausbau; Ausbauguide setzt `.h1` **innerhalb** einer Papier-Karte |
-| C · Rechner & Werkzeuge | `/rechner` + `/batteriekapazitaet`, `/solaranlage`, `/spannungsabfall-12v`; `/elektrik-planung`; `/tools/dach`, `/tools/heizung` | Rechner-Hub und drei Rechner über `SeoPage`; `/elektrik-planung` als Artikel mit eingebettetem Widget; Dach und Heizung als `variant="tool"` mit React-Flow-Canvas | Rechner: `.h1` plus `RechnerLeiste` direkt unter der Einleitung. Werkzeuge: eigene Sub-Header-Leiste, teils `text-xl`/`text-2xl` statt `.h1` |
-| D · Recht & Vertrauen | `/impressum`, `/datenschutz`, `/ueber-12v-planer` | `variant="article"` mit `container-page prose-measure`; Impressum und Datenschutz ohne `SeoPage` | `h1.font-display text-2xl` (32 px flach, **nicht** `.h1`), `h2.text-base font-semibold` (14 px) |
-| E · Legacy-Adressen | `/ueber-elektroplaner`, `/ueber-werft` | Meta-Refresh plus sichtbarer Link, Canonical auf `/ueber-12v-planer/`; nicht im Sitemap-Index | H1 „Weiterleitung: …“, bewusst kein eigener Inhalt |
-| F · App & intern | `/planer`, `/ki-assistent`, `/design-system` | `/planer`: `variant="app"`, `h-dvh`, **kein** Site-Header/-Footer; `/ki-assistent`: `variant="tool"` mit Chat-Fallback; `/design-system`: interne Referenzansicht | `/planer` und `/ki-assistent` mit sr-only-H1; `/design-system` mit H1 „DARK ENGINEERING DESIGN SYSTEM“ |
-| Fehler | `not-found.tsx` | `variant="article" center"` | `.h1` plus Kicker „Fehler 404“, vertikal zentriert |
+| Familie                   | Routen                                                                                                                                            | Shell / Template                                                                                                                                                   | Kopf- und H1-Behandlung                                                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| A · Marketing & Editorial | `/`, `/camper-ausbau`, `/camper-elektrik` + 16 Slugs, `/beispiele` + 3 Slugs, `/heizung-daemmung` + `/diesel-standheizung`, `/wohnmobilzulassung` | `PageShell variant="article"`; 13 Seiten über `SeoPage` (H1 aus dem Inventar), `/` und `/camper-ausbau` mit eigenem Markup                                         | `h1.h1` (26 px → 32 px ab 768 px), Kicker darüber, Einleitung in `prose-measure` mit Trennlinie                                              |
+| B · Guides                | `/guides`, `/guides/ausbau-fahrplan`, `/guides/camper-ausbauguide`, `/guides/holzausbau`                                                          | `PageShell variant="article"`, kein `SeoPage` — je eigene Seitenarchitektur                                                                                        | `.h1` auf Hub, Fahrplan und Holzausbau; Ausbauguide setzt `.h1` **innerhalb** einer Papier-Karte                                             |
+| C · Rechner & Werkzeuge   | `/rechner` + `/batteriekapazitaet`, `/solaranlage`, `/spannungsabfall-12v`; `/elektrik-planung`; `/tools/dach`, `/tools/heizung`                  | Rechner-Hub und drei Rechner über `SeoPage`; `/elektrik-planung` als Artikel mit eingebettetem Widget; Dach und Heizung als `variant="tool"` mit React-Flow-Canvas | Rechner: `.h1` plus `RechnerLeiste` direkt unter der Einleitung. Werkzeuge: eigene Sub-Header-Leiste, teils `text-xl`/`text-2xl` statt `.h1` |
+| D · Recht & Vertrauen     | `/impressum`, `/datenschutz`, `/ueber-12v-planer`                                                                                                 | `variant="article"` mit `container-page prose-measure`; Impressum und Datenschutz ohne `SeoPage`                                                                   | `h1.font-display text-2xl` (32 px flach, **nicht** `.h1`), `h2.text-base font-semibold` (14 px)                                              |
+| E · Legacy-Adressen       | `/ueber-elektroplaner`, `/ueber-werft`                                                                                                            | Meta-Refresh plus sichtbarer Link, Canonical auf `/ueber-12v-planer/`; nicht im Sitemap-Index                                                                      | H1 „Weiterleitung: …“, bewusst kein eigener Inhalt                                                                                           |
+| F · App & intern          | `/planer`, `/ki-assistent`, `/design-system`                                                                                                      | `/planer`: `variant="app"`, `h-dvh`, **kein** Site-Header/-Footer; `/ki-assistent`: `variant="tool"` mit Chat-Fallback; `/design-system`: interne Referenzansicht  | `/planer` und `/ki-assistent` mit sr-only-H1; `/design-system` mit H1 „DARK ENGINEERING DESIGN SYSTEM“                                       |
+| Fehler                    | `not-found.tsx`                                                                                                                                   | `variant="article" center"`                                                                                                                                        | `.h1` plus Kicker „Fehler 404“, vertikal zentriert                                                                                           |
 
 ## 2. Familienbildung
 
@@ -34,7 +34,7 @@
 
 ## 3. Konkrete Inkonsistenzen
 
-**V1 · Zwei Kicker-Grammatiken — `//` auf vier Routen.** Auf `/` (5 Vorkommen), `/guides` (4), `/guides/holzausbau` (3) und `/guides/ausbau-fahrplan` (1) stehen Kicker als „TECHNISCHE PRAXIS // CAMPER-AUSBAU“, „RATGEBER // ÜBERSICHT“, „SECHS SCHRITTE // 01—06“. Die 13 `SeoPage`-Seiten rendern denselben Kicker (`components/seo/SeoPage.tsx:135`) mit schlichtem Topic-Label ohne Separator. Je nach Familie entsteht also ein anderes Kicker-Vokabular. Die Bindungsrichtung listet „Dekorative `//`-Kicker in Versalien“ ausdrücklich als Anti-Referenz (§3, Zeile 95). *Einordnung:* Das Konzept ist mit Stand 2026-11-02 als „Konzept, keine Code-Änderung“ deklariert — dies ist eine dokumentierte, noch nicht übernommene Regel, kein Einzelfehler.
+**V1 · Zwei Kicker-Grammatiken — `//` auf vier Routen.** Auf `/` (5 Vorkommen), `/guides` (4), `/guides/holzausbau` (3) und `/guides/ausbau-fahrplan` (1) stehen Kicker als „TECHNISCHE PRAXIS // CAMPER-AUSBAU“, „RATGEBER // ÜBERSICHT“, „SECHS SCHRITTE // 01—06“. Die 13 `SeoPage`-Seiten rendern denselben Kicker (`components/seo/SeoPage.tsx:135`) mit schlichtem Topic-Label ohne Separator. Je nach Familie entsteht also ein anderes Kicker-Vokabular. Die Bindungsrichtung listet „Dekorative `//`-Kicker in Versalien“ ausdrücklich als Anti-Referenz (§3, Zeile 95). _Einordnung:_ Das Konzept ist mit Stand 2026-11-02 als „Konzept, keine Code-Änderung“ deklariert — dies ist eine dokumentierte, noch nicht übernommene Regel, kein Einzelfehler.
 
 **V2 · Hierarchie-Inversion auf der Ausbauguide.** `app/guides/camper-ausbauguide/page.tsx:55` setzt die H1 auf `.h1` (26 px mobil), die H2s auf `text-2xl` (32 px, Zeilen 61, 78, 143 …) und die H3s auf `text-xl md:text-2xl` (24 px → 32 px, Zeile 86). Folge: Auf schmalen Viewports sind Abschnittsüberschriften **größer als die Seitentitelzeile**; ab 768 px sind H1, H2 und H3 gleich groß (je 32 px). Derselbe Fehler ist auf `/guides`, `/guides/ausbau-fahrplan` (H1 `.h1`, H2 `.h2` = 20 px) und `/guides/holzausbau` (`h2.font-display text-lg` = 20 px) nicht vorhanden.
 
@@ -82,16 +82,19 @@
 ## 6. Priorisierte Verbesserungen
 
 **P0 — Bindungskonflikt, geringer Aufwand**
+
 - `//` aus den vier Routen entfernen oder als bewusste Ausnahme im Konzept dokumentieren (V1). Rein textlich, keine Layoutänderung.
 - Ausbauguide: H2 auf `.h2` (20 px) bzw. `text-xl` setzen, H3 unter 24 px halten (V2). Einzeilige Änderung in zehn JSX-Stellen.
 
 **P1 — Hierarchie und Lesbarkeit**
+
 - Ausbau-Fahrplan: `kicker` aus `h3` entfernen, stattdessen eigene `h3`-Variante mit 16–20 px; `text-moss` durch Oxid ersetzen (V3).
 - Ladebooster: Skala auf mindestens 12 px normalisieren, `clamp()` durch eine Skalenstufe ersetzen oder begründen (V8).
 - Planer: 10 px in `VerificationSeal` und 11 px in `WarningCenter` auf 12 px anheben (V9).
 - Rechtsseiten und Werkzeuge auf `.h1`-Maß ziehen (V4), H2 auf `.h2` (V5).
 
 **P2 — Konsistenz und Nachhaltigkeit**
+
 - Schatten-Regel schriftlich festlegen (nur Overlays und Popovers, keine Schatten auf statischen Karten) und den CTA-Block entschärfen (V10).
 - Scroll-Animation entweder als dokumentierte Ausnahme führen oder auf den einmaligen Auftritt reduzieren (V11).
 - `text-copper`/`text-oxide` sowie `--copper`/`--oak` auf einen Namen zusammenführen (V13).
