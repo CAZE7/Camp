@@ -445,7 +445,9 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
 
     let trigger = page.getByRole('button', { name: /Planungsprüfung öffnen/ });
     if (!(await trigger.isVisible().catch(() => false))) {
-      await addComponent(page, 'battery');
+      // Ein einzelner, nicht verbundener Ladebooster erzeugt zuverlässig den
+      // Prüfbefund „Ladebooster nicht komplett“ (eine Batterie allein hat 0 Befunde).
+      await addComponent(page, 'dcdcCharger');
       trigger = page.getByRole('button', { name: /Planungsprüfung öffnen/ });
     }
     await expect(trigger).toBeVisible();
