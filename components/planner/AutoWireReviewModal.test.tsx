@@ -117,6 +117,7 @@ describe('AutoWireReviewModal — Verlegebedingungen', () => {
       /eigene I_z aus Temperatur, Bündelung oder Datenblatt/i
     );
     expect(screen.getByTestId('autowire-condition-note')).toHaveTextContent(/keine normgeprüfte Auslegung/i);
+    expect(document.body.textContent).not.toContain('docs/KABEL-VERLEGEBEDINGUNGEN.md');
   });
 
   it('schweigt bei Referenzplänen (kein neuer Hinweis ohne Anlass)', () => {

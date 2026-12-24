@@ -1,0 +1,531 @@
+import React from 'react';
+import { render, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Edge, Node, NodeProps, NodeTypes } from '@xyflow/react';
+import { FlowCanvas } from './FlowCanvas';
+import { ERROR_EDGE_Z_INDEX } from './utils/errorEdges';
+import type { PlannerState } from '../../store/usePlannerStore';
+import type { AppState } from '../../lib/store';
+
+const metrics = vi.hoisted(() => ({
+  flowCanvasRenderCount: 0,
+  nodeRenderCounts: new Map<string, number>(),
+  observedDesignatorMaps: new Set<ReadonlyMap<string, string>>(),
+  lastDesignatorMap: null as ReadonlyMap<string, string> | null,
+  lastEdgesProp: [] as Edge[],
+  calculatePathVoltageDropCalls: 0,
+}));
+
+// Reactive zoom store to simulate React Flow's useStore((s) => s.transform[2])
+let currentZoom = 1;
+const zoomListeners = new Set<() => void>();
+function setMockZoom(zoom: number) {
+  currentZoom = zoom;
+  zoomListeners.forEach((listener) => listener());
+}
+
+let mockCoarsePointer = true;
+
+// Reactive planner store
+let plannerState: PlannerState;
+const plannerListeners = new Set<() => void>();
+function updatePlannerState(patch: Partial<PlannerState>) {
+  plannerState = { ...plannerState, ...patch };
+  plannerListeners.forEach((listener) => listener());
+}
+
+vi.mock('next/dynamic', () => ({
+  default: () => () => null,
+}));
+
+vi.mock('./constants', async () => {
+  const ReactMod = await import('react');
+  const { DesignatorContext: Ctx, resolvedDesignator: resolve } = await import('../nodes/designators');
+  const actual = await vi.importActual<typeof import('./constants')>('./constants');
+
+  // Mirrors electrical node components (e.g. BatteryNode): React.memo + useContext(DesignatorContext)
+  const TrackedElectricalNode = ReactMod.memo(function TrackedElectricalNode({ id, data }: NodeProps) {
+    const designators = ReactMod.useContext(Ctx);
+    metrics.observedDesignatorMaps.add(designators);
+    metrics.lastDesignatorMap = designators;
+    metrics.nodeRenderCounts.set(id, (metrics.nodeRenderCounts.get(id) ?? 0) + 1);
+    const code = resolve(designators, id, data as { designator?: unknown });
+    return (
+      <div data-testid={`node-${id}`} data-designator={code ?? ''}>
+        {String((data as { label?: string })?.label ?? id)}
+      </div>
+    );
+  });
+
+  return {
+    ...actual,
+    NODE_TYPES: {
+      ...actual.NODE_TYPES,
+      battery: TrackedElectricalNode,
+      consumer: TrackedElectricalNode,
+      fuse: TrackedElectricalNode,
+      solar: TrackedElectricalNode,
+    },
+  };
+});
+
+vi.mock('./hooks/useMediaCapabilities', () => ({
+  useCoarsePointer: () => mockCoarsePointer,
+  useMediaQuery: () => false,
+}));
+
+vi.mock('./hooks/usePlannerDragDrop', () => ({
+  usePlannerDragDrop: () => {
+    metrics.flowCanvasRenderCount += 1;
+    return { onDragOver: vi.fn(), onDrop: vi.fn() };
+  },
+}));
+
+vi.mock('./hooks/useDashboardMetrics', () => ({
+  useDashboardMetrics: () => ({
+    dailyConsumptionAh: 0,
+    autarkyStr: '—',
+    solarNodesCount: 0,
+    totalSolarVoltage: 0,
+    totalSolarAmps: 0,
+    hasDirectBatteryToConsumer: false,
+  }),
+}));
+
+vi.mock('../edges/utils/cableRouteStore', () => {
+  const emptyRoutes = new Map();
+  return {
+    CableRouteSync: () => null,
+    useCableRoute: () => undefined,
+    useCableRoutes: () => emptyRoutes,
+    publishCableRoutes: vi.fn(),
+    getCableRoute: () => undefined,
+  };
+});
+
+vi.mock('../../store/usePlannerStore', () => {
+  const usePlannerStore = <T,>(selector: (state: PlannerState) => T): T => {
+    const snap = React.useSyncExternalStore(
+      (cb) => {
+        plannerListeners.add(cb);
+        return () => plannerListeners.delete(cb);
+      },
+      () => plannerState,
+      () => plannerState
+    );
+    return selector(snap);
+  };
+  Object.assign(usePlannerStore, {
+    getState: () => plannerState,
+  });
+  return { usePlannerStore };
+});
+
+vi.mock('../../lib/store', () => ({
+  useAppStore: <T,>(selector: (state: AppState) => T): T =>
+    selector({ calculatedSolarWatts: 0 } as unknown as AppState),
+}));
+
+vi.mock('@xyflow/react', async () => {
+  const actual = await vi.importActual<typeof import('@xyflow/react')>('@xyflow/react');
+  return {
+    ...actual,
+    useReactFlow: () => ({
+      fitView: vi.fn(),
+      screenToFlowPosition: vi.fn((pos: { x: number; y: number }) => pos),
+      getViewport: () => ({ x: 0, y: 0, zoom: currentZoom }),
+      setViewport: vi.fn(),
+      zoomTo: vi.fn(),
+      getNode: vi.fn(),
+      setCenter: vi.fn(),
+    }),
+    useStore: <T,>(selector: (state: { transform: [number, number, number] }) => T): T => {
+      const z = React.useSyncExternalStore(
+        (cb) => {
+          zoomListeners.add(cb);
+          return () => zoomListeners.delete(cb);
+        },
+        () => currentZoom,
+        () => currentZoom
+      );
+      return selector({ transform: [0, 0, z] });
+    },
+    Background: () => null,
+    Controls: () => null,
+    MiniMap: () => null,
+    Panel: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+    ReactFlow: ({
+      children,
+      nodes = [],
+      edges = [],
+      nodeTypes = {},
+      className,
+      style,
+    }: {
+      children?: React.ReactNode;
+      nodes?: Node[];
+      edges?: Edge[];
+      nodeTypes?: NodeTypes;
+      className?: string;
+      style?: React.CSSProperties;
+    }) => {
+      metrics.lastEdgesProp = edges;
+      return (
+        <div data-testid="react-flow-mock" className={`react-flow ${className ?? ''}`} style={style}>
+          {nodes.map((node) => {
+            const Comp = node.type ? nodeTypes[node.type] : undefined;
+            if (!Comp) return null;
+            return (
+              <Comp
+                key={node.id}
+                id={node.id}
+                type={node.type ?? 'default'}
+                data={node.data}
+                selected={Boolean(node.selected)}
+                dragging={Boolean(node.dragging)}
+                draggable
+                selectable
+                deletable
+                isConnectable
+                zIndex={0}
+                positionAbsoluteX={node.position.x}
+                positionAbsoluteY={node.position.y}
+              />
+            );
+          })}
+          {children}
+        </div>
+      );
+    },
+  };
+});
+
+function buildPlan25Nodes(): Node[] {
+  const types = ['battery', 'consumer', 'fuse', 'solar'] as const;
+  return Array.from({ length: 25 }, (_, i) => ({
+    id: `node-${i}`,
+    type: types[i % types.length],
+    position: { x: (i % 5) * 240, y: Math.floor(i / 5) * 180 },
+    data: { label: `Component ${i}`, nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4', watts: 60 },
+  }));
+}
+
+function createInitialPlannerState(nodes: Node[], edges?: Edge[]): PlannerState {
+  return {
+    viewMode: 'electric',
+    nodes,
+    edges: edges ?? [
+      {
+        id: 'e-0-1',
+        source: 'node-0',
+        target: 'node-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5, length: 5 },
+      },
+    ],
+    waterNodes: [],
+    waterEdges: [],
+    waterWarning: '',
+    season: 'summer',
+    onNodesChange: vi.fn(),
+    onEdgesChange: vi.fn(),
+    onWaterNodesChange: vi.fn(),
+    onWaterEdgesChange: vi.fn(),
+    onConnect: vi.fn(),
+    isValidConnection: vi.fn(() => true),
+    onSelectionChange: vi.fn(),
+    onDrop: vi.fn(),
+    onCustomDrop: vi.fn(),
+    setFirstTappedHandle: vi.fn(),
+    addNode: vi.fn(),
+    highlightedNodeId: null,
+    highlightedEdgeId: null,
+    setHighlightedNodeId: vi.fn(),
+    setHighlightedEdgeId: vi.fn(),
+    trunkMode: false,
+    setTrunkMode: vi.fn(),
+    activeDomains: ['DC_12V', 'AC_230V', 'Solar'],
+    toggleDomain: vi.fn(),
+    backboneGrouping: false,
+    setBackboneGrouping: vi.fn(),
+    detailLevel: 'detail',
+    setDetailLevel: vi.fn(),
+    plannerMode: 'planung',
+    setPlannerMode: vi.fn(),
+    plannerErrors: [],
+    isLayoutPending: false,
+    autoStructurePending: false,
+    templateStructurePending: false,
+    structureAutoWiring: vi.fn(async () => {}),
+    selectedNodes: [],
+    selectedEdges: [],
+    setSelectedNodes: vi.fn(),
+    setSelectedEdges: vi.fn(),
+    calculatePathVoltageDrop: vi.fn(() => {
+      metrics.calculatePathVoltageDropCalls += 1;
+      return 0;
+    }),
+  } as unknown as PlannerState;
+}
+
+describe('FlowCanvas render-count and isolation regressions', () => {
+  beforeEach(() => {
+    metrics.flowCanvasRenderCount = 0;
+    metrics.nodeRenderCounts.clear();
+    metrics.observedDesignatorMaps.clear();
+    metrics.lastDesignatorMap = null;
+    metrics.lastEdgesProp = [];
+    metrics.calculatePathVoltageDropCalls = 0;
+    currentZoom = 1;
+    mockCoarsePointer = true;
+    plannerState = createInitialPlannerState(buildPlan25Nodes());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps DesignatorContext referentially equal and causes zero unrelated node re-renders during a 30-frame drag', () => {
+    const { container } = render(<FlowCanvas />);
+
+    // Both withNodePresentations and withNodeDragHandles wrappers are active (coarsePointer = true)
+    expect(container.querySelectorAll('.node-presentation-shell')).toHaveLength(25);
+    expect(container.querySelectorAll('.node-drag-shell')).toHaveLength(25);
+    expect(container.querySelector('[data-node-kind="battery"]')).toBeInTheDocument();
+
+    const initialDesignatorMap = metrics.lastDesignatorMap;
+    expect(initialDesignatorMap).toBeInstanceOf(Map);
+
+    // Reset counters after initial mount
+    metrics.nodeRenderCounts.clear();
+    metrics.observedDesignatorMaps.clear();
+
+    // 30-frame drag of node-0
+    for (let frame = 1; frame <= 30; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'node-0' ? { ...node, position: { x: frame * 10, y: frame * 5 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes });
+      });
+    }
+
+    // Dragged node updates on every frame; all 24 unrelated electrical nodes stay untouched
+    expect(metrics.nodeRenderCounts.get('node-0')).toBe(30);
+    for (let i = 1; i < 25; i += 1) {
+      expect(metrics.nodeRenderCounts.get(`node-${i}`) ?? 0).toBe(0);
+    }
+
+    // DesignatorContext kept the exact same Map instance across all 30 frames
+    expect(metrics.observedDesignatorMaps.size).toBe(1);
+    expect(metrics.lastDesignatorMap).toBe(initialDesignatorMap);
+  });
+
+  it('recomputes designators immediately when nodes are added, removed, reordered, or change type, but not on data edits', () => {
+    plannerState = createInitialPlannerState([
+      { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Bat 1' } },
+      { id: 'b2', type: 'battery', position: { x: 240, y: 0 }, data: { label: 'Bat 2' } },
+    ]);
+
+    const { getByTestId } = render(<FlowCanvas />);
+    expect(getByTestId('node-b1')).toHaveAttribute('data-designator', 'G1');
+    expect(getByTestId('node-b2')).toHaveAttribute('data-designator', 'G1.2');
+    const initialMap = metrics.lastDesignatorMap;
+
+    // Pure data edit preserves DesignatorContext identity
+    act(() => {
+      updatePlannerState({
+        nodes: plannerState.nodes.map((n) =>
+          n.id === 'b1' ? { ...n, data: { label: 'Bat 1 Renamed' } } : n
+        ),
+      });
+    });
+    expect(metrics.lastDesignatorMap).toBe(initialMap);
+
+    // Adding a node recomputes immediately
+    act(() => {
+      updatePlannerState({
+        nodes: [
+          ...plannerState.nodes,
+          { id: 'b3', type: 'battery', position: { x: 480, y: 0 }, data: { label: 'Bat 3' } },
+        ],
+      });
+    });
+    const afterAddMap = metrics.lastDesignatorMap;
+    expect(afterAddMap).not.toBe(initialMap);
+    expect(getByTestId('node-b3')).toHaveAttribute('data-designator', 'G1.3');
+
+    // Reordering nodes recomputes immediately
+    act(() => {
+      updatePlannerState({
+        nodes: [plannerState.nodes[2]!, plannerState.nodes[0]!, plannerState.nodes[1]!],
+      });
+    });
+    const afterReorderMap = metrics.lastDesignatorMap;
+    expect(afterReorderMap).not.toBe(afterAddMap);
+    expect(getByTestId('node-b3')).toHaveAttribute('data-designator', 'G1');
+    expect(getByTestId('node-b1')).toHaveAttribute('data-designator', 'G1.2');
+
+    // Changing a node's type recomputes immediately
+    act(() => {
+      updatePlannerState({
+        nodes: plannerState.nodes.map((n) => (n.id === 'b3' ? { ...n, type: 'consumer' } : n)),
+      });
+    });
+    const afterTypeChangeMap = metrics.lastDesignatorMap;
+    expect(afterTypeChangeMap).not.toBe(afterReorderMap);
+    expect(getByTestId('node-b3')).toHaveAttribute('data-designator', 'E1');
+    expect(getByTestId('node-b1')).toHaveAttribute('data-designator', 'G1');
+
+    // Removing a node recomputes immediately
+    act(() => {
+      updatePlannerState({
+        nodes: plannerState.nodes.filter((n) => n.id !== 'b1'),
+      });
+    });
+    expect(metrics.lastDesignatorMap).not.toBe(afterTypeChangeMap);
+    expect(getByTestId('node-b2')).toHaveAttribute('data-designator', 'G1');
+  });
+
+  it('updates --planner-viewport-zoom and handle hit-target offsets across 30 zoom frames without re-rendering FlowCanvas', () => {
+    // Run requestAnimationFrame callbacks synchronously so updateHandleHitTargetOffsets executes deterministically
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    const { container } = render(<FlowCanvas />);
+    const wrapper = container.querySelector<HTMLElement>('.de-canvas');
+    const canvas = container.querySelector<HTMLElement>('.planner-canvas');
+    expect(wrapper).not.toBeNull();
+    expect(canvas).not.toBeNull();
+
+    // Add two closely spaced connectable handles on the right side of node-0
+    const handlePlus = document.createElement('div');
+    handlePlus.className = 'react-flow__handle react-flow__handle-right connectable source';
+    handlePlus.dataset.nodeid = 'node-0';
+    handlePlus.dataset.handleid = 'plus';
+    const handleMinus = document.createElement('div');
+    handleMinus.className = 'react-flow__handle react-flow__handle-right connectable source';
+    handleMinus.dataset.nodeid = 'node-0';
+    handleMinus.dataset.handleid = 'minus';
+    canvas!.appendChild(handlePlus);
+    canvas!.appendChild(handleMinus);
+
+    // Centers are only 10 px apart (< 44 px screen target), so zoom changes must update --planner-hit-offset-y
+    vi.spyOn(handlePlus, 'getBoundingClientRect').mockReturnValue({
+      top: 100,
+      bottom: 108,
+      left: 200,
+      right: 208,
+      width: 8,
+      height: 8,
+      x: 200,
+      y: 100,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(handleMinus, 'getBoundingClientRect').mockReturnValue({
+      top: 110,
+      bottom: 118,
+      left: 200,
+      right: 208,
+      width: 8,
+      height: 8,
+      x: 200,
+      y: 110,
+      toJSON: () => ({}),
+    });
+
+    // Reset render counters after mount
+    metrics.flowCanvasRenderCount = 0;
+    metrics.nodeRenderCounts.clear();
+
+    // 30-frame zoom sequence
+    for (let frame = 1; frame <= 30; frame += 1) {
+      const nextZoom = Number((0.25 + frame * 0.05).toFixed(2));
+      act(() => {
+        setMockZoom(nextZoom);
+      });
+    }
+
+    // FlowCanvas and all 25 electrical nodes did NOT re-render during zoom
+    expect(metrics.flowCanvasRenderCount).toBe(0);
+    expect(metrics.nodeRenderCounts.size).toBe(0);
+
+    // Final zoom (0.25 + 30 * 0.05 = 1.75) is written directly to DOM CSS custom properties
+    expect(wrapper!.style.getPropertyValue('--planner-viewport-zoom')).toBe('1.75');
+    expect(canvas!.style.getPropertyValue('--planner-viewport-zoom')).toBe('1.75');
+
+    // Handle hit-target offsets were updated using the latest zoom
+    const plusOffsetAt175 = handlePlus.style.getPropertyValue('--planner-hit-offset-y');
+    const minusOffsetAt175 = handleMinus.style.getPropertyValue('--planner-hit-offset-y');
+    expect(plusOffsetAt175).not.toBe('');
+    expect(minusOffsetAt175).not.toBe('');
+
+    // Zooming out to 0.5 scales the CSS offset inversely (still without re-rendering FlowCanvas)
+    act(() => {
+      setMockZoom(0.5);
+    });
+    expect(metrics.flowCanvasRenderCount).toBe(0);
+    expect(wrapper!.style.getPropertyValue('--planner-viewport-zoom')).toBe('0.5');
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe(plusOffsetAt175);
+  });
+
+  it('does not re-run markErrorEdgesZIndex on node/edge hover while preserving error edge zIndex', () => {
+    // High load + long thin cable triggers voltage drop > 3 % -> ERROR_EDGE_Z_INDEX
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-error',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 1.5, length: 10 },
+      },
+    ];
+    plannerState = createInitialPlannerState(nodes, edges);
+
+    render(<FlowCanvas />);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+    const callsAfterMount = metrics.calculatePathVoltageDropCalls;
+    expect(callsAfterMount).toBeGreaterThan(0);
+
+    // Hover node, leave, hover edge, leave
+    act(() => {
+      updatePlannerState({ highlightedNodeId: 'battery-1' });
+    });
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+
+    act(() => {
+      updatePlannerState({ highlightedNodeId: null });
+    });
+    act(() => {
+      updatePlannerState({ highlightedEdgeId: 'cable-error' });
+    });
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+
+    act(() => {
+      updatePlannerState({ highlightedEdgeId: null });
+    });
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+
+    // Voltage drop calculation was NOT re-run on any hover transition
+    expect(metrics.calculatePathVoltageDropCalls).toBe(callsAfterMount);
+  });
+});
