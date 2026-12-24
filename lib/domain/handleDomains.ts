@@ -40,7 +40,13 @@ export type HandleDomainValue = 'DC_12V' | 'AC_230V' | 'Solar';
 export type HandleType = 'source' | 'target';
 
 /** 230-V-Knoten: jedes Handle ist AC. */
-export const AC_NODE_TYPES: readonly string[] = ['shorePower', 'consumer230v'];
+export const AC_NODE_TYPES: readonly string[] = ['shorePower', 'consumer230v', 'transferSwitch'];
+
+/** Netzvorrangschaltung (ATS): AC-Eingänge (Landstrom & Wechselrichter). */
+export const TRANSFER_SWITCH_AC_TARGET_HANDLES: readonly string[] = ['ac_shore_in', 'ac_inv_in'];
+
+/** Netzvorrangschaltung (ATS): gemeinsamer AC-Ausgang. */
+export const TRANSFER_SWITCH_AC_SOURCE_HANDLES: readonly string[] = ['ac_out'];
 
 /** Solar-Knoten: Domäne 'Solar' (eigene Kategorie, s. getEdgeDomain). */
 export const SOLAR_NODE_TYPES: readonly string[] = ['solar', 'roofSolar'];

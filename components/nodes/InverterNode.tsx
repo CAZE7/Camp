@@ -35,6 +35,18 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
     };
   }, [nodes, data.concurrentDevices, data.continuousPower]);
 
+  const chargerAmps =
+    typeof data.chargerAmps === 'number' && Number.isFinite(data.chargerAmps) && data.chargerAmps > 0
+      ? data.chargerAmps
+      : 0;
+  const transferSwitchAmps =
+    typeof data.transferSwitchAmps === 'number' &&
+    Number.isFinite(data.transferSwitchAmps) &&
+    data.transferSwitchAmps > 0
+      ? data.transferSwitchAmps
+      : 0;
+  const isCombi = chargerAmps > 0 || data.hasTransferSwitch === true;
+
   return (
     <div
       data-selected={selected || undefined}
@@ -57,6 +69,20 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
           title={data.label || 'Wechselrichter'}
         >
           {data.label || 'Wechselrichter'}
+        </div>
+      )}
+      {isCombi && (
+        <div
+          data-testid="inverter-combi-badge"
+          className="mb-2 rounded border border-border bg-secondary px-1.5 py-0.5 text-center text-[11px] font-semibold text-foreground"
+        >
+          Kombi
+          {chargerAmps > 0 ? ` · ${formatNumberDe(chargerAmps)} A Lader` : ''}
+          {data.hasTransferSwitch
+            ? transferSwitchAmps > 0
+              ? ` · ${formatNumberDe(transferSwitchAmps)} A ATS`
+              : ' · ATS'
+            : ''}
         </div>
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">

@@ -34,6 +34,7 @@ export const NODE_SIZE_BY_TYPE: Record<string, { width: number; height: number }
   solar: { width: 192, height: 166 },
   inverter: { width: 192, height: 202 },
   shorePower: { width: 192, height: 146 },
+  transferSwitch: { width: 192, height: 146 },
   consumer: { width: 192, height: 166 },
   consumer230v: { width: 192, height: 146 },
   ground: { width: 192, height: 134 },
@@ -87,6 +88,7 @@ export const LAYOUT_TYPE_ORDER: Record<string, number> = {
   accumulator: 26,
 
   inverter: 30,
+  transferSwitch: 32,
 
   consumer230v: 40,
   consumer: 41,

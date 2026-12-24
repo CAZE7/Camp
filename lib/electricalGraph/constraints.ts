@@ -131,6 +131,7 @@ export const CONSTRAINT_FIELD_MAP: Readonly<Record<string, readonly FieldSpec[]>
     { key: 'rating', target: 'continuousCurrent' },
     { key: 'acCurrentA', target: 'continuousCurrent' },
   ],
+  transferSwitch: [{ key: 'transferSwitchAmps', target: 'continuousCurrent' }],
   solar: [{ key: 'isc', target: 'maxCurrent' }],
   roofSolar: [{ key: 'isc', target: 'maxCurrent' }],
 };
@@ -155,6 +156,7 @@ export const COMPONENT_CONSTRAINT_DEFAULTS: Readonly<
   consumer230v: { allowedDomains: ['AC_230V'], requiredProtection: 'rcd' },
   inverter: { allowedDomains: ['DC_12V', 'AC_230V'], requiredProtection: 'fuse' },
   shorePower: { allowedDomains: ['AC_230V'], requiredProtection: 'rcd' },
+  transferSwitch: { allowedDomains: ['AC_230V'], requiredProtection: 'rcd' },
   acBatteryCharger: { allowedDomains: ['AC_230V', 'DC_12V'], requiredProtection: 'fuse' },
   charger: { allowedDomains: ['DC_12V', 'Solar'], requiredProtection: 'fuse' },
   mpptController: { allowedDomains: ['DC_12V', 'Solar'], requiredProtection: 'fuse' },

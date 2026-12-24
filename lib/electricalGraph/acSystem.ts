@@ -42,11 +42,13 @@ import {
   AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
   INVERTER_AC_SOURCE_HANDLES,
   INVERTER_AC_TARGET_HANDLES,
+  TRANSFER_SWITCH_AC_SOURCE_HANDLES,
+  TRANSFER_SWITCH_AC_TARGET_HANDLES,
   handleDomain,
 } from '../domain/handleDomains';
 
 /** Art einer 230-V-Quelle. */
-export type AcSourceKind = 'shore' | 'inverter';
+export type AcSourceKind = 'shore' | 'inverter' | 'transfer-switch';
 
 export interface AcSource {
   id: string;
@@ -117,7 +119,28 @@ export function acEndpointRole(
       ? 'consume'
       : 'pass';
   }
+  if (nodeType === 'transferSwitch') {
+    if (handleType === 'target' && TRANSFER_SWITCH_AC_TARGET_HANDLES.includes(handleId ?? '')) {
+      return 'consume';
+    }
+    if (handleType === 'source' && TRANSFER_SWITCH_AC_SOURCE_HANDLES.includes(handleId ?? '')) {
+      return 'emit';
+    }
+    return 'pass';
+  }
   return 'pass';
+}
+
+/** Ist der Knoten eine verriegelte Netzvorrangschaltung (ATS)? */
+export function isInterlockedTransferSwitch(node: Node | undefined): boolean {
+  if (!node || node.type !== 'transferSwitch') return false;
+  return (node.data as { interlocked?: unknown } | undefined)?.interlocked !== false;
+}
+
+/** Ist der Knoten ein Kombi-Wechselrichter mit integriertem Transferschalter? */
+export function isCombiTransferInverter(node: Node | undefined): boolean {
+  if (!node || node.type !== 'inverter') return false;
+  return (node.data as { hasTransferSwitch?: unknown } | undefined)?.hasTransferSwitch === true;
 }
 
 /** Führt diese Kante 230 V? Gespeicherte Domäne schlägt die Rekonstruktion. */
@@ -144,9 +167,17 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
 
   const sources: AcSource[] = [];
   const loads: AcLoad[] = [];
+  const changeoverBoundaryIds = new Set<string>();
   for (const node of sortedNodes) {
     if (node.type === 'shorePower') sources.push({ id: node.id, kind: 'shore', label: labelOfNode(node) });
-    if (node.type === 'inverter') sources.push({ id: node.id, kind: 'inverter', label: labelOfNode(node) });
+    if (node.type === 'inverter') {
+      sources.push({ id: node.id, kind: 'inverter', label: labelOfNode(node) });
+      if (isCombiTransferInverter(node)) changeoverBoundaryIds.add(node.id);
+    }
+    if (isInterlockedTransferSwitch(node)) {
+      sources.push({ id: node.id, kind: 'transfer-switch', label: labelOfNode(node) });
+      changeoverBoundaryIds.add(node.id);
+    }
     if (node.type === 'consumer230v' || node.type === 'acBatteryCharger') {
       loads.push({ id: node.id, label: labelOfNode(node), type: node.type });
     }
@@ -209,6 +240,13 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
           // Hinter einem Verbraucher endet der Kreis. Ein Wechselrichter
           // leitet seinen Eingang NICHT an seinen Ausgang weiter — sein
           // Ausgang ist eine eigene Quelle mit eigenem Kreis.
+          continue;
+        }
+        if (changeoverBoundaryIds.has(nextId)) {
+          // Eine verriegelte Netzvorrangschaltung (ATS) trennt die speisenden
+          // Quellen (Landstrom / WR) vom gemeinsamen Ausgangskreis. Sie ist
+          // selbst eine eigene Quelle für die nachgelagerten 230-V-Lasten.
+          members.distribution.add(nextId);
           continue;
         }
         members.distribution.add(nextId);

@@ -179,22 +179,65 @@ const GROUPS: readonly {
   },
 ]);
 
+const MODELED_TRANSFER_SCOPE_OVERRIDES: Readonly<Record<'changeover' | 'backfeed', AcScopeItem>> =
+  Object.freeze({
+    changeover: {
+      id: 'changeover',
+      group: 'switching',
+      assessment: 'assumption-based',
+      title: 'Umschaltung Landstrom ↔ Wechselrichter inkl. Verriegelung',
+      basis:
+        'Eine Netzvorrangschaltung (ATS) bzw. ein Kombi-Wechselrichter mit Transferschalter ist im Graphen modelliert. Die Bewertung beruht auf deklarierten Bauteilfeldern (`hasTransferSwitch`/`interlocked`); reale Schaltzeiten und mechanische/elektrische Verriegelung sind nicht messbar.',
+      remedy:
+        'Umschalteinrichtung, Verriegelung und Verschaltung vor Ort durch qualifiziertes Personal abnehmen lassen.',
+    },
+    backfeed: {
+      id: 'backfeed',
+      group: 'switching',
+      assessment: 'assumption-based',
+      title: 'Verhinderung der Rückspeisung / parallelen Einspeisung',
+      basis:
+        'Die verriegelte Umschalteinrichtung trennt Landstrom und Wechselrichter im Graphen als einzelne Umschaltgrenze; ohne reale Prüfung bleibt der Rückspeiseschutz eine Modellannahme.',
+      remedy:
+        'Rückspeiseschutz und Quellenverriegelung am realen Aufbau durch qualifiziertes Personal nachweisen.',
+    },
+  });
+
+/** Erkennt, ob der Plan eine modellierte verriegelte Umschalteinrichtung enthält. */
+export function hasModeledTransferDevice(nodes: PassContext['nodes']): boolean {
+  return nodes.some((node) => {
+    const data = node.data as Record<string, unknown> | undefined;
+    if (node.type === 'transferSwitch') return data?.interlocked !== false;
+    if (node.type === 'inverter') return data?.hasTransferSwitch === true;
+    return false;
+  });
+}
+
 /**
  * NET-003: Für jeden 230-V-Kreis wird je Gruppe EIN UNVERIFIABLE-Befund
  * erzeugt. Ohne 230-V-Kante ist die Regel „nicht anwendbar" (0 Entitäten) —
  * ein reiner 12-V-Plan bekommt dadurch keine künstlichen Warnungen.
  *
- * `details.acScopeItems` trägt die einzelnen Gegenstände maschinenlesbar,
- * damit Inspektor und Bericht sie nicht aus einem Fließtext rekonstruieren
- * müssen.
+ * Enthält der Plan eine modellierte Netzvorrangschaltung (`transferSwitch` mit
+ * `interlocked !== false`) oder einen Kombi-Wechselrichter (`hasTransferSwitch`),
+ * werden `changeover` und `backfeed` in `details.acScopeItems` als
+ * `assumption-based` ausgewiesen; ohne Umschaltgerät bleiben sie `unverifiable`.
+ * Der Fachpersonal-Hinweis bleibt in jedem Fall bestehen.
  */
 export function checkAcModelScope(context: PassContext): CheckResult {
   const ruleId = 'NET-003-ac-model-scope' as const;
   const acCables = sortedCables(context.graph).filter((cable) => cable.domain === 'AC_LV');
   if (acCables.length === 0) return passedCheck(ruleId, 0);
 
+  const hasTransfer = hasModeledTransferDevice(context.nodes);
+
   const events: AuditEvent[] = GROUPS.map((group) => {
-    const items = AC_230V_SCOPE_ITEMS.filter((item) => item.group === group.id);
+    const items = AC_230V_SCOPE_ITEMS.filter((item) => item.group === group.id).map((item) => {
+      if (hasTransfer && (item.id === 'changeover' || item.id === 'backfeed')) {
+        return MODELED_TRANSFER_SCOPE_OVERRIDES[item.id];
+      }
+      return item;
+    });
     return auditEvent({
       ruleId,
       entity: { kind: 'system' as const, id: `ac-230v-${group.id}` },

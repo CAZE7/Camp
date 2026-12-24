@@ -72,6 +72,7 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
       'ground',
       'inverter',
       'shorePower',
+      'transferSwitch',
       'shunt',
       'solar',
       'roofSolar',
