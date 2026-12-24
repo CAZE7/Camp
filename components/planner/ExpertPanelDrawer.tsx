@@ -435,6 +435,7 @@ export interface ExpertAutoWireSummary {
 export interface ExpertPanelDrawerProps {
   dialogId: string;
   fabRef: RefObject<HTMLButtonElement | null>;
+  returnFocusTestId?: string | null;
   onClose: () => void;
   autoWireSummary: ExpertAutoWireSummary | null;
   onDismissAutoWireSummary: () => void;
@@ -443,6 +444,7 @@ export interface ExpertPanelDrawerProps {
 export function ExpertPanelDrawer({
   dialogId,
   fabRef,
+  returnFocusTestId,
   onClose,
   autoWireSummary,
   onDismissAutoWireSummary,
@@ -513,6 +515,7 @@ export function ExpertPanelDrawer({
       backdropButtonClassName="planner-sheet-backdrop pointer-events-auto"
       backdropLabel="Fachwissen zuklappen"
       returnFocusRef={fabRef}
+      returnFocusTestId={returnFocusTestId}
       // Nachtest Bug 18: 28 rem zwangen den Fachwissen-Text in einen
       // schmalen Schlitz mit Dauer-Scrollen. Auf Desktop darf das
       // Panel deutlich höher wachsen (36 rem), begrenzt bleibt die

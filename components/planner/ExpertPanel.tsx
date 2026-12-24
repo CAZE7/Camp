@@ -36,6 +36,7 @@ function graphTopologyFingerprint(
 
 export function ExpertPanel() {
   const [isOpen, setIsOpen] = useState(false);
+  const [returnFocusTestId, setReturnFocusTestId] = useState<string | null>(null);
   const [autoWireSummary, setAutoWireSummary] = useState<ExpertAutoWireSummary | null>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
   const dialogId = useId();
@@ -69,7 +70,11 @@ export function ExpertPanel() {
   }, []);
 
   useEffect(() => {
-    const openExpertPanel = () => setIsOpen(true);
+    const openExpertPanel = () => {
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setReturnFocusTestId(active?.getAttribute('data-testid') ?? null);
+      setIsOpen(true);
+    };
     window.addEventListener('planner-open-expert-panel', openExpertPanel);
     return () => window.removeEventListener('planner-open-expert-panel', openExpertPanel);
   }, []);
@@ -107,6 +112,7 @@ export function ExpertPanel() {
         <DynamicExpertPanelDrawer
           dialogId={dialogId}
           fabRef={fabRef}
+          returnFocusTestId={returnFocusTestId}
           onClose={closePanel}
           autoWireSummary={autoWireSummary}
           onDismissAutoWireSummary={dismissAutoWireSummary}
@@ -118,7 +124,10 @@ export function ExpertPanel() {
         <button
           ref={fabRef}
           type="button"
-          onClick={() => setIsOpen(true)}
+          onClick={() => {
+            setReturnFocusTestId(null);
+            setIsOpen(true);
+          }}
           aria-haspopup="dialog"
           aria-expanded={isOpen}
           aria-controls={dialogId}

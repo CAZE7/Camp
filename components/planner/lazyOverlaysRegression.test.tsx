@@ -11,6 +11,7 @@ import { SharePlanModal } from './ui/SharePlanModal';
 import { ProjectImportDialogHost } from '../ui/ProjectImportDialog';
 import { getPendingProjectImport, requestProjectImportChoice } from '../ui/projectImportEvents';
 import { ShortcutOverlay } from './ui/ShortcutOverlay';
+import { AccessibleDialog } from '../ui/AccessibleDialog';
 
 const ROOT = resolve(process.cwd());
 
@@ -140,5 +141,33 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
 
     unmount();
     trigger.remove();
+  });
+
+  it('restores focus via returnFocusTestId when trigger unmounted before a lazy dialog mounted', async () => {
+    // Simulate trigger already unmounted (activeElement === document.body) when lazy dialog mounts
+    document.body.focus();
+    const { rerender, unmount } = render(
+      <AccessibleDialog open onClose={() => {}} title="Fachwissen" returnFocusTestId="action-help">
+        <button type="button">Inhalt</button>
+      </AccessibleDialog>
+    );
+
+    // Remount the trigger element before/as the dialog closes
+    const remountedTrigger = document.createElement('button');
+    remountedTrigger.setAttribute('data-testid', 'action-help');
+    document.body.appendChild(remountedTrigger);
+
+    rerender(
+      <AccessibleDialog open={false} onClose={() => {}} title="Fachwissen" returnFocusTestId="action-help">
+        <button type="button">Inhalt</button>
+      </AccessibleDialog>
+    );
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(remountedTrigger);
+    });
+
+    unmount();
+    remountedTrigger.remove();
   });
 });

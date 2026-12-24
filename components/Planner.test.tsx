@@ -12,7 +12,14 @@ vi.mock('next/navigation', () => ({
 
 // Mock next/dynamic to return PlannerInner directly in test environment
 vi.mock('next/dynamic', () => ({
-  default: () => PlannerInner,
+  default: (loader: () => Promise<unknown>) => {
+    if (loader.toString().includes('PlannerInner')) {
+      return function DynamicPlannerInnerStub() {
+        return <PlannerInner />;
+      };
+    }
+    return () => null;
+  },
 }));
 
 // Mock the child components to simplify testing
