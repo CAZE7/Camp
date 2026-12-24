@@ -44,7 +44,6 @@ const FOOTER_COLUMNS = [
       { href: '/rechner/', label: 'Alle Rechner' },
       { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität' },
       { href: '/rechner/solaranlage/', label: 'Solaranlage' },
-      { href: '/rechner/wechselrichter/', label: 'Wechselrichter' },
       { href: '/rechner/spannungsabfall-12v/', label: 'Spannungsabfall' },
     ],
   },
