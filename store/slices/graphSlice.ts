@@ -13,7 +13,9 @@ import { designatorMapFor, nodesWithUniqueDesignators } from '../../components/n
 import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
 import { isConnectionAllowed } from '../../lib/connectionRules'; // ARCH-002
+import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
+import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
@@ -1391,9 +1393,22 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const type = event.dataTransfer.getData('application/reactflow');
     const label = event.dataTransfer.getData('application/reactflow-label');
     const wattsStr = event.dataTransfer.getData('application/reactflow-watts');
+    const dataStr = event.dataTransfer.getData('application/reactflow-data');
 
     if (typeof type === 'undefined' || !type) {
       return;
+    }
+
+    let parsedData: NodeDataPatch | undefined;
+    if (dataStr) {
+      try {
+        const raw: unknown = JSON.parse(dataStr);
+        if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+          parsedData = raw as NodeDataPatch;
+        }
+      } catch {
+        // Ignoriere ungültiges JSON aus externem Drag-Transfer.
+      }
     }
 
     const position = screenToFlowPosition({
@@ -1401,12 +1416,13 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       y: event.clientY,
     });
 
-    get().addNode(
-      type,
-      label,
-      freePositionFor(get(), type, position),
-      wattsStr ? Number(wattsStr) : undefined
-    );
+    const watts = wattsStr ? Number(wattsStr) : undefined;
+    const freePos = freePositionFor(get(), type, position);
+    if (parsedData) {
+      get().addNode(type, label, freePos, watts, parsedData);
+    } else {
+      get().addNode(type, label, freePos, watts);
+    }
   },
   onCustomDrop: (event, screenToFlowPosition) => {
     // AUDIT T1: `event as CustomEvent` ist `CustomEvent<any>` — damit liefen
@@ -1415,7 +1431,15 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // wird die Detail-Form hier geprüft statt vorausgesetzt. Ein Drop ohne
     // verwertbaren Typ legt keinen Knoten an (wie `onDrop` oben).
     const detail = (event as CustomEvent<unknown>).detail as
-      { clientX?: unknown; clientY?: unknown; type?: unknown; label?: unknown; watts?: unknown } | undefined;
+      | {
+          clientX?: unknown;
+          clientY?: unknown;
+          type?: unknown;
+          label?: unknown;
+          watts?: unknown;
+          data?: unknown;
+        }
+      | undefined;
     const clientX = Number(detail?.clientX);
     const clientY = Number(detail?.clientY);
     const type = typeof detail?.type === 'string' ? detail.type : '';
@@ -1423,15 +1447,24 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const label = typeof detail?.label === 'string' && detail.label !== '' ? detail.label : type;
     const watts =
       typeof detail?.watts === 'number' && Number.isFinite(detail.watts) ? detail.watts : undefined;
+    const initialData =
+      typeof detail?.data === 'object' && detail.data !== null && !Array.isArray(detail.data)
+        ? (detail.data as NodeDataPatch)
+        : undefined;
 
     const position = screenToFlowPosition({
       x: clientX,
       y: clientY,
     });
 
-    get().addNode(type, label, freePositionFor(get(), type, position), watts);
+    const freePos = freePositionFor(get(), type, position);
+    if (initialData) {
+      get().addNode(type, label, freePos, watts, initialData);
+    } else {
+      get().addNode(type, label, freePos, watts);
+    }
   },
-  addNode: (type, label, position, watts?: number) => {
+  addNode: (type, label, position, watts?: number, initialData?: NodeDataPatch) => {
     // Nachtest 2026-10-16: „Überlappung neuer Teile“ — der freie Drop legte
     // das Bauteil exakt auf ein vorhandenes; nur der Tipp-Zusatz über die
     // Canvas-Mitte wich Kollisionen aus. Jetzt gilt dieselbe Regel für
@@ -1444,11 +1477,19 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         ? position
         : findNearestFreePosition(candidate, domainNodes as Node[]);
 
+    const sanitizedInitial = initialData
+      ? sanitizeNodeDataBySchema(type, initialData as Record<string, unknown>).data
+      : undefined;
+
     const newNode: Node = {
       id: `${type}-${newEntityId()}`,
       type,
       position: freePosition,
-      data: { label, ...(watts !== undefined ? { watts } : {}) },
+      data: {
+        ...sanitizedInitial,
+        label,
+        ...(watts !== undefined ? { watts } : {}),
+      },
     };
 
     if (type === 'battery') {

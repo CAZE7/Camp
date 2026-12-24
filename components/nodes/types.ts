@@ -51,6 +51,12 @@ export interface CommonNodeData {
    */
   starterAutoLayoutX?: number;
   starterAutoLayoutY?: number;
+  /** Optionale Kennung eines Hardware-Presets aus dem Bauteilkatalog. */
+  presetId?: string;
+  /** Herstellername bei vorbelegten Hardware-Modellen (z. B. Victron Energy). */
+  manufacturer?: string;
+  /** Modellbezeichnung bei vorbelegten Hardware-Modellen (z. B. SmartSolar MPPT 100/30). */
+  model?: string;
   [key: string]: unknown;
 }
 
@@ -169,6 +175,8 @@ export type GroundNodeData = CommonNodeData;
 export interface InverterNodeData extends CommonNodeData {
   /** Dauerleistung in W (Basis der DC-Eingangsstrom-Berechnung, ELE-006). */
   continuousPower?: number;
+  /** Kurzzeitige Spitzenleistung (Anlaufstrom/Surge) des Wechselrichters in W. */
+  surgePower?: number;
   /** Eigenverbrauch / Leerlaufaufnahme des Wechselrichters im Betrieb in W (M3). */
   idleWatts?: number;
   /** Tägliche Einschaltdauer des Wechselrichters in h/Tag (Standard: aktive 230-V-Zeit bzw. 24 h). */

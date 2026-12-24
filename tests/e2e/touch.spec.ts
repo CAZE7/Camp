@@ -15,25 +15,41 @@ import {
  * manchmal außerhalb des Bildschirms; reale Finger treffen den sichtbaren
  * Teil. Der Helper tippt deshalb in die sichtbare Schnittmenge statt Playwrights
  * Standard-Mittelpunkt zu verwenden, der die Zeichenfläche erst wegschwenkt.
+ *
+ * Nach `addComponent` läuft `requestAutoFit()` asynchron und verkleinert den
+ * Zoom (z. B. Handle 110×110 px → 53×53 px). Eine einmal vorab berechnete
+ * `position` läge dann außerhalb des verkleinerten Handles, wodurch
+ * `locator.tap` bis zum 60-s-Test-Timeout wartet. `toPass()` berechnet die
+ * sichtbare Schnittmenge innerhalb der Zeichenfläche neu, falls der erste
+ * Versuch während des Einpassens ins Leere läuft.
  */
 async function tapVisibleHandle(page: Page, handle: Locator) {
-  const box = await handle.boundingBox();
-  expect(box).not.toBeNull();
-  const bounds = box!;
-  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-  const left = Math.max(0, bounds.x);
-  const right = Math.min(viewport.width, bounds.x + bounds.width);
-  const top = Math.max(0, bounds.y);
-  const bottom = Math.min(viewport.height, bounds.y + bounds.height);
+  await expect(async () => {
+    const box = await handle.boundingBox();
+    expect(box).not.toBeNull();
+    const bounds = box!;
+    const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    const canvas = await page.getByTestId('planner-canvas-column').boundingBox();
+    const clipLeft = Math.max(0, canvas?.x ?? 0);
+    const clipRight = Math.min(viewport.width, canvas ? canvas.x + canvas.width : viewport.width);
+    const clipTop = Math.max(0, canvas?.y ?? 0);
+    const clipBottom = Math.min(viewport.height, canvas ? canvas.y + canvas.height : viewport.height);
 
-  expect(right).toBeGreaterThan(left);
-  expect(bottom).toBeGreaterThan(top);
-  await handle.tap({
-    position: {
-      x: (left + right) / 2 - bounds.x,
-      y: (top + bottom) / 2 - bounds.y,
-    },
-  });
+    const left = Math.max(clipLeft, bounds.x);
+    const right = Math.min(clipRight, bounds.x + bounds.width);
+    const top = Math.max(clipTop, bounds.y);
+    const bottom = Math.min(clipBottom, bounds.y + bounds.height);
+
+    expect(right).toBeGreaterThan(left);
+    expect(bottom).toBeGreaterThan(top);
+    await handle.tap({
+      position: {
+        x: (left + right) / 2 - bounds.x,
+        y: (top + bottom) / 2 - bounds.y,
+      },
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: 15_000 });
 }
 
 /**
