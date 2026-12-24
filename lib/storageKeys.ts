@@ -37,6 +37,22 @@ export const PLANNER_STORAGE_KEY = 'elektroplaner-planner-v1';
 export const LEGACY_PLANNER_STORAGE_KEY = 'werft-planner-v1';
 
 /**
+ * Projektbibliothek-Manifest (leichtgewichtiger Index aller gespeicherten Projekte:
+ * IDs, Titel, Zeitstempel, Bauteil-/Leitungszahlen, aktives Projekt). Die eigentlichen
+ * Plan-Snapshots liegen in IndexedDB (`PROJECT_LIBRARY_DB_NAME`).
+ */
+export const PROJECT_LIBRARY_MANIFEST_KEY = 'elektroplaner-project-library-v1';
+
+/** IndexedDB-Datenbankname für vollständige Projekt-Snapshots. */
+export const PROJECT_LIBRARY_DB_NAME = 'elektroplaner-project-library-db';
+
+/** IndexedDB-Schema-Version der Projektbibliothek. */
+export const PROJECT_LIBRARY_DB_VERSION = 1;
+
+/** Object-Store-Name für Projekt-Snapshots in IndexedDB. */
+export const PROJECT_LIBRARY_STORE_NAME = 'projects';
+
+/**
  * Wiederherstellung (AP-3): Ungeschriebene oder verworfene Planstände (Lesefehler,
  * Schreibfehler, Konflikt). Liegt im Session-Speicher, damit sie einen Reload der
  * Seite überleben, ohne den dauerhaften Plan zu überschreiben.
