@@ -812,7 +812,7 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
+      data: { length: 4, crossSection: 25, fuseSize: 50, fuseType: 'classT' },
     },
     {
       id: 'e-dcdc-busbar',
@@ -1061,7 +1061,7 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
+      data: { length: 4, crossSection: 50, fuseSize: 80, fuseType: 'classT' },
     },
     {
       id: 'e-dcdc-busbar',
