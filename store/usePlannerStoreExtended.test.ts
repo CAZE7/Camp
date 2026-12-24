@@ -616,6 +616,7 @@ const ALLOWED_DATA_GAP_RULES = new Set([
   // ── Planer-Regeln (useLiveValidation) ────────────────────────────────
   'DOM-001-descriptor-assumed', // kein LS-Datenblatt → konservative C-Annahme (AUDIT ELE-004)
   'ELE-007-voc-window-unknown', // kein maxPvVoltage → Eingangsfenster unbewertet (ELE-008)
+  'ELE-007-isc-limit-unknown', // kein maxPvIsc → PV-Kurzschlussstrom unbewertet (Regel M)
   'ELE-008-voltage-unknown', // keine Batterie-Nennspannung → Mischspannung unbewertet
   'ELE-007-voc-missing-data', // Panel-Voc fehlt
   // Folge der konservativen Annahme oben: Ohne Datenblatt wird mit C

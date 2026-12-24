@@ -131,10 +131,9 @@ export function edgeDropInputs(
   const recommendedCrossSection = selection.recommendedCrossSection;
   const undersized = selection.undersized;
 
-  // AUDIT ELE-007 (Restpunkt): Panel-Zuleitungen (Panel → Laderegler) werden
-  // an der MPP-Betriebsspannung bemessen (18 V), nicht an der 12,8-V-
-  // Systemreferenz — sonst erscheint jeder Drop ~40 % zu groß (konservativ,
-  // aber fachlich falsch bemessen; Quelle: lib/solar.ts).
+  // AUDIT ELE-007 / NsMp: Panel-Zuleitungen (Panel → Laderegler) werden an
+  // der aufgelösten String-Vmp bemessen (z. B. ~38,8 V bei 2s statt pauschal
+  // 18 V oder 12,8-V-Systemreferenz; Quelle: lib/solar.ts).
   if (solarPanelEndOf(sourceNode, targetNode)) {
     return {
       isAC: false,
@@ -143,7 +142,7 @@ export function edgeDropInputs(
       crossSection,
       recommendedCrossSection,
       undersized,
-      sysVoltage: solarDropBasisVoltageOf(),
+      sysVoltage: solarDropBasisVoltageOf({ nodes, edges, edge }),
     };
   }
 

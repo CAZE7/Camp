@@ -136,6 +136,51 @@ describe('useDashboardMetrics', () => {
       // Winter reduction: 10 * 0.35 = 3.5
       expect(result.current.totalSolarAmps).toBe(3.5);
     });
+
+    it('should calculate 2s2p solar array voltage (2s) and current (2p) accurately', () => {
+      const panel175 = (id: string): Node => ({
+        id,
+        type: 'solar',
+        data: { watts: 175, vmp: 19.4, voltage: 19.4, amps: 9.03, voc: 23.7, isc: 9.89 },
+        position: { x: 0, y: 0 },
+      });
+      const nodes: Node[] = [panel175('p1'), panel175('p2'), panel175('p3'), panel175('p4')];
+      const edges: Edge[] = [
+        { id: 's1', source: 'p1', target: 'p2', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 's2', source: 'p3', target: 'p4', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 'par-p', source: 'p2', target: 'p4', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'par-m', source: 'p1', target: 'p3', sourceHandle: 'minus', targetHandle: 'minus' },
+      ];
+      const { result } = renderHook(() => useDashboardMetrics(nodes, edges, 'summer', 0));
+      expect(result.current.totalSolarVoltage).toBeCloseTo(38.8, 2);
+      expect(result.current.totalSolarAmps).toBeCloseTo(18.06, 2);
+    });
+
+    it('should calculate 3s2p solar array voltage (3s) and current (2p) accurately', () => {
+      const panel175 = (id: string): Node => ({
+        id,
+        type: 'solar',
+        data: { watts: 175, vmp: 19.4, amps: 9.03 },
+        position: { x: 0, y: 0 },
+      });
+      const nodes: Node[] = [
+        panel175('p1'),
+        panel175('p2'),
+        panel175('p3'),
+        panel175('p4'),
+        panel175('p5'),
+        panel175('p6'),
+      ];
+      const edges: Edge[] = [
+        { id: 's1a', source: 'p1', target: 'p2', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 's1b', source: 'p2', target: 'p3', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 's2a', source: 'p4', target: 'p5', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 's2b', source: 'p5', target: 'p6', sourceHandle: 'plus', targetHandle: 'minus' },
+      ];
+      const { result } = renderHook(() => useDashboardMetrics(nodes, edges, 'summer', 0));
+      expect(result.current.totalSolarVoltage).toBeCloseTo(58.2, 2);
+      expect(result.current.totalSolarAmps).toBeCloseTo(18.06, 2);
+    });
   });
 
   it('should calculate charging time correctly', () => {

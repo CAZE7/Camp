@@ -41,13 +41,31 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     expect(good.data.hasRcd).toBe(true);
   });
 
-  it('Solar-Felder (ELE-007): voc/isc/tempCoefficient sind Zahlen-Felder', () => {
-    const { removedFields } = sanitizeNodeDataBySchema('solar', {
+  it('Solar-Felder (ELE-007): vmp/voc/isc/tempCoefficient sind Zahlen-Felder', () => {
+    const { removedFields, data } = sanitizeNodeDataBySchema('solar', {
+      vmp: 19.4,
       voc: '22 V',
       isc: 11.4,
       tempCoefficient: -0.35,
     });
     expect(removedFields).toEqual(['voc']);
+    expect(data.vmp).toBe(19.4);
+
+    const mppt = sanitizeNodeDataBySchema('mpptController', {
+      amps: 50,
+      maxPvVoltage: 100,
+      maxPvIsc: 60,
+      startupVoltageOffset: 5,
+    });
+    expect(mppt.removedFields).toEqual([]);
+    expect(mppt.data.maxPvIsc).toBe(60);
+    expect(mppt.data.startupVoltageOffset).toBe(5);
+
+    const badMppt = sanitizeNodeDataBySchema('mpptController', {
+      maxPvIsc: -10,
+      startupVoltageOffset: '5 V',
+    });
+    expect(badMppt.removedFields.sort()).toEqual(['maxPvIsc', 'startupVoltageOffset']);
   });
 
   it('unbekannter Bauteiltyp bleibt unangetastet (kein Spec = keine Prüfung)', () => {

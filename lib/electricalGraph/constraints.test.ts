@@ -80,10 +80,12 @@ describe('V2-CONSTRAINTS — Bauteilgrenzen als Tabelle statt verstreuter type-V
   it('Zahlen als Text (Komma-Dezimal) werden wie im Inspector gelesen', () => {
     const constraints = resolveComponentConstraints({
       type: 'mpptController',
-      data: { amps: '30,5', maxPvVoltage: '150' },
+      data: { amps: '30,5', maxPvVoltage: '150', maxPvIsc: '35', startupVoltageOffset: '5' },
     });
     expect(constraints.continuousCurrent).toBe(amps(30.5));
     expect(constraints.maxVoltage).toBe(volts(150));
+    expect(constraints.maxPvIsc).toBe(amps(35));
+    expect(constraints.startupVoltageOffset).toBe(volts(5));
   });
 
   it('Wechselrichter: watts ist Rückfall für continuousPower, überschreibt sie aber nie', () => {

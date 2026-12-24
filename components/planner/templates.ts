@@ -159,7 +159,7 @@ export const TEMPLATE_ALLROUNDER = {
       id: 'charger-1',
       type: 'mpptController',
       position: { x: 380, y: 60 },
-      data: { label: 'MPPT Solarregler', amps: 30, maxPvVoltage: 75 },
+      data: { label: 'MPPT Solarregler', amps: 30, maxPvVoltage: 75, maxPvIsc: 35 },
     },
     {
       id: 'charger-2',
@@ -377,7 +377,7 @@ export const TEMPLATE_AUTARK = {
       id: 'charger-1',
       type: 'mpptController',
       position: { x: 380, y: 60 },
-      data: { label: 'MPPT Solarregler', amps: 35, maxPvVoltage: 75 },
+      data: { label: 'MPPT Solarregler', amps: 35, maxPvVoltage: 75, maxPvIsc: 40 },
     },
     {
       id: 'charger-2',

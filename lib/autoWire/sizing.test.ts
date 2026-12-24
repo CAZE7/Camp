@@ -57,6 +57,36 @@ describe('AUDIT ELE-007 — Solar-Dimensionierung auf MPP-Basis', () => {
     // reiner Panel-Plan setzt das Flag zurück statt es zu missbrauchen.
     expect(edges[0]!.data?.dropWarning).toBe(false);
   });
+
+  it('2s-Solarstring (2 × 19,4 V = 38,8 V) dimensioniert deutlich schlanker als auf 18-V-Basis', () => {
+    const nodes = [
+      n('s1', 'solar', { watts: 175, vmp: 19.4, isc: 9.89 }),
+      n('s2', 'solar', { watts: 175, vmp: 19.4, isc: 9.89 }),
+      n('m1', 'mpptController', { amps: 50, maxPvVoltage: 100, maxPvIsc: 60 }),
+    ];
+    const seriesEdge: CableEdge = {
+      id: 'e-series',
+      source: 's1',
+      target: 's2',
+      sourceHandle: 'plus',
+      targetHandle: 'minus',
+      data: { length: 1, edgeDomain: 'Solar' },
+    };
+    const mpptEdge: CableEdge = {
+      id: 'e-mppt',
+      source: 's2',
+      target: 'm1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 8, edgeDomain: 'Solar' },
+    };
+    const edges = [seriesEdge, mpptEdge];
+    // Designstrom = 1,25 × 9,89 A = 12,3625 A; 2 % × 38,8 V = 0,776 V.
+    // A = 12,3625 × 16 m / (58 × 0,776 V) ≈ 4,39 mm² → 6 mm² (auf 18-V-Basis wären es 10 mm²).
+    sizeDcEdges(edges, nodes, edges, volts(25.6));
+    expect(mpptEdge.data?.crossSection).toBe(6);
+    expect(mpptEdge.data?.dropWarning).toBe(false);
+  });
 });
 
 describe('AUDIT DOM-002 — applyFuseTypes: Bauform nach Abschaltvermögen', () => {

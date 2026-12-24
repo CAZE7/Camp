@@ -59,18 +59,54 @@ export const SOLAR_DESIGN_MIN_TEMPERATURE_C = -20;
 /** STC-Referenztemperatur der Datenblattwerte. */
 export const SOLAR_STC_TEMPERATURE_C = 25;
 
+/** Standard-Spannungsabstand über Vbat zum MPPT-Ladestart (Victron: Vpv ≥ Vbat + 5 V). */
+export const SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET: Volts = volts(5);
+
+/** Relativer Vmp-Toleranzwert für parallele Strings am selben MPPT (5 %, mind. 1 V). */
+export const SOLAR_PARALLEL_VMP_MISMATCH_RATIO = 0.05;
+
 const isSolarType = (type: string | undefined): boolean => type === 'solar' || type === 'roofSolar';
+
+const isMpptOrChargerType = (type: string | undefined): boolean =>
+  type === 'mpptController' || type === 'charger';
+
+const isPvPassthroughType = (type: string | undefined): boolean =>
+  isSolarType(type) || type === 'fuse' || type === 'conduit';
 
 const dataOf = (node: Node | undefined): Record<string, unknown> | undefined => node?.data;
 
 /** Alle Solar-Panels (solar/roofSolar) eines Plans. */
-export function solarPanelsOf(nodes: Node[]): Node[] {
+export function solarPanelsOf(nodes: readonly Node[]): Node[] {
   return nodes.filter((n) => isSolarType(n.type));
 }
 
 /** Panel-Nennleistung in W (ungültige Angaben → 0 W). */
 export function solarWattsOf(node: Node | undefined): Watts {
   return quantityOr(dataOf(node)?.watts, watts, watts(0));
+}
+
+/**
+ * MPP-Betriebsspannung Vmp eines Panels:
+ * Datenblatt `vmp` > Legacy `voltage` > `VDE_SOLAR_VMP_VOLTAGE` (18 V).
+ */
+export function solarVmpOf(node: Node | undefined): Volts {
+  const data = dataOf(node);
+  const vmp = quantityOr(data?.vmp, volts, volts(0));
+  if (vmp > 0) return vmp;
+  const voltage = quantityOr(data?.voltage, volts, volts(0));
+  if (voltage > 0) return voltage;
+  return VDE_SOLAR_VMP_VOLTAGE;
+}
+
+/**
+ * Betriebsstrom Imp eines Panels für NsMp-Topologie und Dashboard:
+ * Datenblatt `amps` wenn > 0, sonst `watts / solarVmpOf(panel)`.
+ */
+export function solarOperatingImpOf(node: Node | undefined): Amps {
+  const explicit = quantityOr(dataOf(node)?.amps, amps, amps(0));
+  if (explicit > 0) return explicit;
+  const vmp = solarVmpOf(node);
+  return vmp > 0 ? amps(solarWattsOf(node) / vmp) : amps(0);
 }
 
 /**
@@ -164,27 +200,148 @@ export function solarColdVocOf(
   return volts(voc * factor);
 }
 
-/**
- * Series-Strings erkennen: Verbundkomponenten über Solar↔Solar-Kanten
- * (die einzige „Series-Exception" im Planer). Panels, die einzeln am
- * Regler hängen, bilden Einelement-Strings.
- */
-export function solarStringsOf(nodes: Node[], edges: Edge[]): Node[][] {
-  const panels = solarPanelsOf(nodes);
+/** Solar↔Solar-Kante ohne eindeutige Polaritäts-Handles (plus/minus). */
+export interface SolarAmbiguousEdge {
+  edgeId: string;
+  sourceId: string;
+  targetId: string;
+  sourceHandle: string | null;
+  targetHandle: string | null;
+}
+
+/** Aufgelöster Serien-String (Ns Panels in Reihe). */
+export interface SolarStringTopology {
+  id: string;
+  panels: Node[];
+  /** Anzahl seriell verschalteter Module (Ns). */
+  seriesCount: number;
+  /** Betriebsspannung des Strings (Σ Vmp). */
+  vmp: Volts;
+  /** MPP-Strom des Strings (Minimum der Panel-Imp im Serienstrang). */
+  imp: Amps;
+  /** Kurzschlussstrom des Strings (konservatives Maximum der Panel-Isc im Strang). */
+  isc: Amps;
+  /** Nennleistung des Strings (Σ W). */
+  watts: Watts;
+  /** Kalte Leerlaufspannung des Strings bei T_min (Σ Voc_kalt). */
+  coldVoc: Volts;
+  missingVoc: boolean;
+  uncomputableVoc: boolean;
+}
+
+/** Aufgelöste NsMp-Topologie für einen konkreten MPPT-/Solar-Laderegler. */
+export interface MpptSolarArrayTopology {
+  controllerId: string;
+  strings: SolarStringTopology[];
+  /** Anzahl paralleler Strings (Mp). */
+  parallelCount: number;
+  /** Serienlängen je parallelem String (z. B. [2, 2] für 2s2p). */
+  seriesCounts: number[];
+  /** Lesbare Notation (z. B. '2s2p', '2s+1s', '0s0p'). */
+  notation: string;
+  /** Maximale Kalt-Voc über alle parallelen Strings dieses Reglers. */
+  maxColdVoc: Volts;
+  /** Wirksame Betriebsspannung am MPPT-Eingang (min String-Vmp bei Parallelschaltung). */
+  operatingVmp: Volts;
+  /** Höchste String-Vmp dieses Reglers. */
+  maxVmp: Volts;
+  /** Kombinierter MPP-Strom aller parallelen Strings (Σ String-Imp). */
+  combinedImp: Amps;
+  /** Kombinierter Kurzschlussstrom aller parallelen Strings (Σ String-Isc). */
+  combinedIsc: Amps;
+  /** Angeschlossene Solar-Gesamtleistung dieses Reglers (Σ String-W). */
+  totalWatts: Watts;
+  missingVoc: boolean;
+  uncomputableVoc: boolean;
+  ambiguousEdges: SolarAmbiguousEdge[];
+  /** True wenn ≥ 2 parallele Strings ungleiche Serienlängen oder Spannungen haben. */
+  hasParallelMismatch: boolean;
+}
+
+/** Vollständige polaritätsbewusste NsMp-Topologie eines Plans. */
+export interface SolarArrayTopology {
+  strings: SolarStringTopology[];
+  stringByPanelId: ReadonlyMap<string, SolarStringTopology>;
+  byMpptId: ReadonlyMap<string, MpptSolarArrayTopology>;
+  ambiguousEdges: SolarAmbiguousEdge[];
+  parallelCount: number;
+  arrayVmp: Volts;
+  arrayImp: Amps;
+  arrayIsc: Amps;
+  maxColdVoc: Volts;
+  totalWatts: Watts;
+  missingVoc: boolean;
+  uncomputableVoc: boolean;
+}
+
+function handlePolarityOf(handleId: string | null | undefined): 'plus' | 'minus' | null {
+  if (typeof handleId !== 'string' || handleId.trim() === '') return null;
+  const lower = handleId.toLowerCase();
+  if (lower === 'plus' || lower.includes('plus')) return 'plus';
+  if (lower === 'minus' || lower.includes('minus')) return 'minus';
+  return null;
+}
+
+function formatTopologyNotation(seriesCounts: readonly number[]): string {
+  if (seriesCounts.length === 0) return '0s0p';
+  const first = seriesCounts[0]!;
+  if (seriesCounts.every((n) => n === first)) {
+    return `${first}s${seriesCounts.length}p`;
+  }
+  return seriesCounts.map((n) => `${n}s`).join('+');
+}
+
+function buildSolarStrings(
+  panels: readonly Node[],
+  edges: readonly Edge[],
+  minTempC?: number
+): { strings: SolarStringTopology[]; ambiguousEdges: SolarAmbiguousEdge[] } {
   const byId = new Map(panels.map((p) => [p.id, p]));
-  const adj = new Map<string, string[]>();
-  for (const p of panels) adj.set(p.id, []);
+  const seriesAdj = new Map<string, string[]>();
+  for (const p of panels) seriesAdj.set(p.id, []);
+
+  const ambiguousEdges: SolarAmbiguousEdge[] = [];
+  const seenAmbiguous = new Set<string>();
+
   for (const edge of edges) {
     const s = byId.get(edge.source);
     const t = byId.get(edge.target);
-    if (s && t) {
-      adj.get(s.id)!.push(t.id);
-      adj.get(t.id)!.push(s.id);
+    if (!s || !t || s.id === t.id) continue;
+
+    const pS = handlePolarityOf(edge.sourceHandle);
+    const pT = handlePolarityOf(edge.targetHandle);
+
+    if (pS === null || pT === null) {
+      // Regel M: fehlende Polaritäts-Handles explizit melden statt still zu raten.
+      // Für die Kalt-Voc-Sicherheit konservativ als Serie gewertet (höhere Voc).
+      if (!seenAmbiguous.has(edge.id)) {
+        seenAmbiguous.add(edge.id);
+        ambiguousEdges.push({
+          edgeId: edge.id,
+          sourceId: edge.source,
+          targetId: edge.target,
+          sourceHandle: edge.sourceHandle ?? null,
+          targetHandle: edge.targetHandle ?? null,
+        });
+      }
+      seriesAdj.get(s.id)!.push(t.id);
+      seriesAdj.get(t.id)!.push(s.id);
+      continue;
     }
+
+    if (pS !== pT) {
+      // plus ↔ minus ⇒ Reihenschaltung (Serie)
+      seriesAdj.get(s.id)!.push(t.id);
+      seriesAdj.get(t.id)!.push(s.id);
+    }
+    // plus ↔ plus oder minus ↔ minus ⇒ Parallelschaltung (Strings bleiben getrennt)
   }
+
   const visited = new Set<string>();
-  const strings: Node[][] = [];
-  for (const p of panels) {
+  const strings: SolarStringTopology[] = [];
+  const sortedPanels = [...panels].sort((a, b) => a.id.localeCompare(b.id));
+
+  for (const p of sortedPanels) {
     if (visited.has(p.id)) continue;
     const chain: Node[] = [];
     const queue = [p.id];
@@ -192,16 +349,210 @@ export function solarStringsOf(nodes: Node[], edges: Edge[]): Node[][] {
     while (queue.length > 0) {
       const id = queue.shift()!;
       chain.push(byId.get(id)!);
-      for (const next of adj.get(id) ?? []) {
+      const neighbors = [...(seriesAdj.get(id) ?? [])].sort((a, b) => a.localeCompare(b));
+      for (const next of neighbors) {
         if (!visited.has(next)) {
           visited.add(next);
           queue.push(next);
         }
       }
     }
-    strings.push(chain);
+    chain.sort((a, b) => a.id.localeCompare(b.id));
+
+    let vmpSum = 0;
+    let minImp = Infinity;
+    let maxIsc = 0;
+    let wattsSum = 0;
+    let coldVocSum = 0;
+    let missingVoc = false;
+    let uncomputableVoc = false;
+
+    for (const panel of chain) {
+      const panelVmp = solarVmpOf(panel);
+      const panelImp = solarOperatingImpOf(panel);
+      const panelIsc = solarIscOf(panel);
+      const explicitWatts = solarWattsOf(panel);
+      const panelWatts = explicitWatts > 0 ? explicitWatts : watts(panelVmp * panelImp);
+
+      vmpSum += panelVmp;
+      if (panelImp < minImp) minImp = panelImp;
+      if (panelIsc > maxIsc) maxIsc = panelIsc;
+      wattsSum += panelWatts;
+
+      const coldVoc = solarColdVocOf(panel, minTempC);
+      if (coldVoc === null) {
+        if (solarHasDatasheetVoc(panel)) uncomputableVoc = true;
+        else missingVoc = true;
+      } else {
+        coldVocSum += coldVoc;
+      }
+    }
+
+    strings.push({
+      id: chain.map((n) => n.id).join('+'),
+      panels: chain,
+      seriesCount: chain.length,
+      vmp: volts(vmpSum),
+      imp: amps(minImp === Infinity ? 0 : minImp),
+      isc: amps(maxIsc),
+      watts: watts(wattsSum),
+      coldVoc: volts(coldVocSum),
+      missingVoc,
+      uncomputableVoc,
+    });
   }
-  return strings;
+
+  return { strings, ambiguousEdges };
+}
+
+function pvSideReachablePanelIds(
+  controllerId: string,
+  nodeById: ReadonlyMap<string, Node>,
+  edges: readonly Edge[]
+): Set<string> {
+  const adj = new Map<string, string[]>();
+  for (const edge of edges) {
+    const s = adj.get(edge.source);
+    if (s) s.push(edge.target);
+    else adj.set(edge.source, [edge.target]);
+    const t = adj.get(edge.target);
+    if (t) t.push(edge.source);
+    else adj.set(edge.target, [edge.source]);
+  }
+
+  const visited = new Set<string>([controllerId]);
+  const panelIds = new Set<string>();
+  const queue = [controllerId];
+
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    for (const next of adj.get(id) ?? []) {
+      if (visited.has(next)) continue;
+      const nextNode = nodeById.get(next);
+      if (!nextNode) continue;
+      if (isSolarType(nextNode.type)) {
+        visited.add(next);
+        panelIds.add(next);
+        queue.push(next);
+      } else if (isPvPassthroughType(nextNode.type)) {
+        visited.add(next);
+        queue.push(next);
+      }
+    }
+  }
+
+  return panelIds;
+}
+
+function hasParallelStringMismatch(strings: readonly SolarStringTopology[]): boolean {
+  if (strings.length <= 1) return false;
+  const firstCount = strings[0]!.seriesCount;
+  if (strings.some((s) => s.seriesCount !== firstCount)) return true;
+  let minVmp = Infinity;
+  let maxVmp = 0;
+  for (const s of strings) {
+    if (s.vmp < minVmp) minVmp = s.vmp;
+    if (s.vmp > maxVmp) maxVmp = s.vmp;
+  }
+  const tolerance = Math.max(1, maxVmp * SOLAR_PARALLEL_VMP_MISMATCH_RATIO);
+  return maxVmp - minVmp > tolerance;
+}
+
+/**
+ * Polaritätsbewusster NsMp-Topologie-Solver (reine Domänenlogik ohne React/Store).
+ *
+ * Trennt serielle Kanten (`plus`↔`minus`) von parallelen Zweigen
+ * (`plus`↔`plus`, `minus`↔`minus` oder mehrere Strings am selben MPPT) und
+ * berechnet je String sowie je MPPT-Laderegler `Ns`, `Mp`, Kalt-`Voc`,
+ * Betriebs-`Vmp`, kombinierten `Isc` und parallele Mismatches.
+ */
+export function solarArrayTopologyOf(
+  nodes: readonly Node[],
+  edges: readonly Edge[],
+  minTempC?: number
+): SolarArrayTopology {
+  const panels = solarPanelsOf(nodes);
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const { strings, ambiguousEdges } = buildSolarStrings(panels, edges, minTempC);
+
+  const stringByPanelId = new Map<string, SolarStringTopology>();
+  for (const s of strings) {
+    for (const p of s.panels) {
+      stringByPanelId.set(p.id, s);
+    }
+  }
+
+  const byMpptId = new Map<string, MpptSolarArrayTopology>();
+  for (const node of nodes) {
+    if (!isMpptOrChargerType(node.type)) continue;
+    const reachableIds = pvSideReachablePanelIds(node.id, nodeById, edges);
+    const connectedStrings = strings.filter((s) => s.panels.some((p) => reachableIds.has(p.id)));
+    const connectedPanelIds = new Set<string>();
+    for (const s of connectedStrings) {
+      for (const p of s.panels) connectedPanelIds.add(p.id);
+    }
+    const mpptAmbiguous = ambiguousEdges.filter(
+      (a) => connectedPanelIds.has(a.sourceId) && connectedPanelIds.has(a.targetId)
+    );
+    const seriesCounts = connectedStrings.map((s) => s.seriesCount);
+    const maxColdVoc =
+      connectedStrings.length > 0 ? volts(Math.max(...connectedStrings.map((s) => s.coldVoc))) : volts(0);
+    const operatingVmp =
+      connectedStrings.length > 0 ? volts(Math.min(...connectedStrings.map((s) => s.vmp))) : volts(0);
+    const maxVmp =
+      connectedStrings.length > 0 ? volts(Math.max(...connectedStrings.map((s) => s.vmp))) : volts(0);
+    const combinedImp = amps(connectedStrings.reduce((sum, s) => sum + s.imp, 0));
+    const combinedIsc = amps(connectedStrings.reduce((sum, s) => sum + s.isc, 0));
+    const totalWatts = watts(connectedStrings.reduce((sum, s) => sum + s.watts, 0));
+
+    byMpptId.set(node.id, {
+      controllerId: node.id,
+      strings: connectedStrings,
+      parallelCount: connectedStrings.length,
+      seriesCounts,
+      notation: formatTopologyNotation(seriesCounts),
+      maxColdVoc,
+      operatingVmp,
+      maxVmp,
+      combinedImp,
+      combinedIsc,
+      totalWatts,
+      missingVoc: connectedStrings.some((s) => s.missingVoc),
+      uncomputableVoc: connectedStrings.some((s) => s.uncomputableVoc),
+      ambiguousEdges: mpptAmbiguous,
+      hasParallelMismatch: hasParallelStringMismatch(connectedStrings),
+    });
+  }
+
+  const arrayVmp = strings.length > 0 ? volts(Math.max(...strings.map((s) => s.vmp))) : volts(0);
+  const arrayImp = amps(strings.reduce((sum, s) => sum + s.imp, 0));
+  const arrayIsc = amps(strings.reduce((sum, s) => sum + s.isc, 0));
+  const maxColdVoc = strings.length > 0 ? volts(Math.max(...strings.map((s) => s.coldVoc))) : volts(0);
+  const totalWatts = watts(strings.reduce((sum, s) => sum + s.watts, 0));
+
+  return {
+    strings,
+    stringByPanelId,
+    byMpptId,
+    ambiguousEdges,
+    parallelCount: strings.length,
+    arrayVmp,
+    arrayImp,
+    arrayIsc,
+    maxColdVoc,
+    totalWatts,
+    missingVoc: strings.some((s) => s.missingVoc),
+    uncomputableVoc: strings.some((s) => s.uncomputableVoc),
+  };
+}
+
+/**
+ * Series-Strings erkennen: polaritätsbewusste Verbundkomponenten über
+ * serielle Solar↔Solar-Kanten (`plus`↔`minus`). Parallele Kanten
+ * (`plus`↔`plus`, `minus`↔`minus`) halten Strings getrennt.
+ */
+export function solarStringsOf(nodes: readonly Node[], edges: readonly Edge[]): Node[][] {
+  return solarArrayTopologyOf(nodes, edges).strings.map((s) => s.panels);
 }
 
 /** Liegt ein Datenblatt-Voc vor? Trennt „Wert fehlt" von „Wert nicht auswertbar". */
@@ -211,35 +562,19 @@ export function solarHasDatasheetVoc(node: Node | undefined): boolean {
 
 /**
  * Maximale KALT-Voc je String: Summe der Kalt-Voc der Panels im String.
- *
- * Panels, deren Kalt-Voc nicht ermittelt werden kann, zahlen 0 ein und heben
- * ein Flag — statt die Stringspannung still zu unterschätzen. Zwei Flags,
- * weil zwei Ursachen (AUDIT S1): `missingVoc` = kein Datenblatt-Voc
- * eingetragen, `uncomputableVoc` = Voc ist da, aber der Temperaturfaktor ist
- * nicht positiv (unsinniger Koeffizient oder Auslegungstemperatur so hoch,
- * dass das Modell außerhalb seines Geltungsbereichs wäre). Beides in einem
- * Flag zu melden hieße, dem Nutzer „Wert fehlt" zu sagen, wenn er einen
- * eingetragen hat.
+ * Delegiert an `solarArrayTopologyOf` (polaritätsbewusst).
  */
 export function stringColdVocOf(
-  nodes: Node[],
-  edges: Edge[],
+  nodes: readonly Node[],
+  edges: readonly Edge[],
   minTempC?: number
 ): { stringVoc: Volts[]; missingVoc: boolean; uncomputableVoc: boolean } {
-  let missingVoc = false;
-  let uncomputableVoc = false;
-  const stringVoc = solarStringsOf(nodes, edges).map((chain) =>
-    chain.reduce((sum, panel) => {
-      const voc = solarColdVocOf(panel, minTempC);
-      if (voc === null) {
-        if (solarHasDatasheetVoc(panel)) uncomputableVoc = true;
-        else missingVoc = true;
-        return sum;
-      }
-      return volts(sum + voc);
-    }, volts(0))
-  );
-  return { stringVoc, missingVoc, uncomputableVoc };
+  const topology = solarArrayTopologyOf(nodes, edges, minTempC);
+  return {
+    stringVoc: topology.strings.map((s) => s.coldVoc),
+    missingVoc: topology.missingVoc,
+    uncomputableVoc: topology.uncomputableVoc,
+  };
 }
 
 /** Das Panel-Endpunkt einer Kante, falls eines existiert (sonst undefined). */
@@ -249,24 +584,45 @@ export function solarPanelEndOf(source: Node | undefined, target: Node | undefin
   return undefined;
 }
 
+/** Kontext für die aufgelöste PV-Spannungsfall-Referenzspannung. */
+export interface SolarDropBasisContext {
+  nodes: readonly Node[];
+  edges: readonly Edge[];
+  edge?: Pick<Edge, 'source' | 'target'>;
+  /** Optionale vorkalkulierte Topologie (vermeidet Neuberechnung in Schleifen). */
+  topology?: SolarArrayTopology;
+}
+
 /**
  * Referenzspannung (Basis) des Spannungsfalls auf der Panel-Zuleitung
- * (Panel → Laderegler) — AUDIT ELE-007 Restpunkt, nachgezogen 2026-09-08.
+ * (Panel → Laderegler):
  *
- * Bis dahin wurde der prozentuale Spannungsfall auch auf Solar-Kanten gegen
- * die 12,8-V-Systemreferenz gerechnet: ein Fall von 0,5 V erschien als 3,9 %
- * statt als 2,8 % — konservativ, aber fachlich falsch bemessen (das Budget
- * greift so schon deutlich vor dem 3-%-Ziel an der MPP-Spannung).
- *
- * Basis ist die Betriebsspannung MPP des Modells (`VDE_SOLAR_VMP_VOLTAGE`,
- * 18 V: typische Vmp-Lage von „12-V"-Modulen, 36 Zellen, Vmp ≈ 17–18,5 V).
- * Bewusst NICHT panelindividuell: ein Datenblatt-Vmp-Feld existiert im
- * Modell nicht (das Feld data.voltage ist ein Legacy-Nennspannungsfeld ohne
- * Vmp-Semantik — 12-V-Nennlage ≠ 18-V-Betriebspunkt). Erweiterungspunkt:
- * echtes Datenblatt-Vmp anlegen und hier bevorzugen.
+ * Mit Graph-Kontext liefert die Funktion die aufgelöste String-Betriebsspannung
+ * `Vmp` (z. B. ~38,8 V bei 2s von 19,4-V-Modulen statt pauschal 18 V).
+ * Ohne Kontext oder ohne aufgelöste Panel-/String-Vmp bleibt der konservative
+ * Fallback `VDE_SOLAR_VMP_VOLTAGE` (18 V).
  */
-export function solarDropBasisVoltageOf(): Volts {
-  return VDE_SOLAR_VMP_VOLTAGE;
+export function solarDropBasisVoltageOf(context?: SolarDropBasisContext): Volts {
+  if (!context) return VDE_SOLAR_VMP_VOLTAGE;
+  const topology = context.topology ?? solarArrayTopologyOf(context.nodes, context.edges);
+  if (context.edge) {
+    const byId = new Map(context.nodes.map((n) => [n.id, n]));
+    const sourceNode = byId.get(context.edge.source);
+    const targetNode = byId.get(context.edge.target);
+    const panel = solarPanelEndOf(sourceNode, targetNode);
+    if (panel) {
+      const str = topology.stringByPanelId.get(panel.id);
+      if (str && str.vmp > 0) return str.vmp;
+      return solarVmpOf(panel);
+    }
+    for (const end of [sourceNode, targetNode]) {
+      if (end && isMpptOrChargerType(end.type)) {
+        const mppt = topology.byMpptId.get(end.id);
+        if (mppt && mppt.operatingVmp > 0) return mppt.operatingVmp;
+      }
+    }
+  }
+  return topology.arrayVmp > 0 ? topology.arrayVmp : VDE_SOLAR_VMP_VOLTAGE;
 }
 
 /**

@@ -118,7 +118,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 16,
+          "crossSection": 10,
           "dropWarning": false,
           "edgeDomain": "Solar",
           "fuseWarning": false,
@@ -478,6 +478,7 @@
           "amps": 35,
           "designator": "G2",
           "label": "MPPT Solarregler",
+          "maxPvIsc": 40,
           "maxPvVoltage": 75
         },
         "id": "charger-1",
@@ -931,6 +932,7 @@
           "amps": 35,
           "designator": "G2",
           "label": "MPPT Solarregler",
+          "maxPvIsc": 40,
           "maxPvVoltage": 75
         },
         "id": "charger-1",

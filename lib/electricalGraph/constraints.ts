@@ -50,6 +50,10 @@ export interface ComponentConstraints {
   maxChargeCurrent?: Amps;
   /** Höchster Entladestrom (A) — BMS/Bauteilgrenze. */
   maxDischargeCurrent?: Amps;
+  /** Maximal zulässiger PV-Kurzschlussstrom (A) am MPPT-Eingang. */
+  maxPvIsc?: Amps;
+  /** Mindest-Spannungsabstand über Vbat zum MPPT-Ladestart (V, Standard 5 V). */
+  startupVoltageOffset?: Volts;
   /** Dauerleistung (W) — z. B. Wechselrichter. */
   continuousPower?: Watts;
   /** Domänen, in denen das Bauteil überhaupt betrieben werden darf. */
@@ -81,7 +85,9 @@ export type ConstraintNode = {
 type NumericTarget =
   | 'minVoltage'
   | 'maxVoltage'
+  | 'startupVoltageOffset'
   | 'maxCurrent'
+  | 'maxPvIsc'
   | 'continuousCurrent'
   | 'maxChargeCurrent'
   | 'maxDischargeCurrent'
@@ -115,6 +121,8 @@ export const CONSTRAINT_FIELD_MAP: Readonly<Record<string, readonly FieldSpec[]>
   mpptController: [
     { key: 'amps', target: 'continuousCurrent' },
     { key: 'maxPvVoltage', target: 'maxVoltage' },
+    { key: 'maxPvIsc', target: 'maxPvIsc' },
+    { key: 'startupVoltageOffset', target: 'startupVoltageOffset' },
   ],
   dcdcCharger: [{ key: 'amps', target: 'continuousCurrent' }],
   acBatteryCharger: [{ key: 'amps', target: 'continuousCurrent' }],
@@ -211,7 +219,8 @@ function assignNumeric(out: ComponentConstraints, target: NumericTarget, raw: un
 
   switch (target) {
     case 'minVoltage':
-    case 'maxVoltage': {
+    case 'maxVoltage':
+    case 'startupVoltageOffset': {
       const value = parseQuantity(raw, volts);
       if (value !== null && value > 0) out[target] = value;
       else record(rejectionReasonOf(raw));

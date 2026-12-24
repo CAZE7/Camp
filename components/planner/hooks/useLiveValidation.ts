@@ -1,10 +1,13 @@
 import { useMemo } from 'react';
 import { type Node, type Edge } from '@xyflow/react';
 import { type CableEdgeData } from '../../edges/CableEdge';
-import { SOLAR_DESIGN_MIN_TEMPERATURE_C, stringColdVocOf } from '../../../lib/solar'; // ELE-007
+import {
+  SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
+  SOLAR_DESIGN_MIN_TEMPERATURE_C,
+  solarArrayTopologyOf,
+} from '../../../lib/solar'; // ELE-007
 import { chemistriesParallelSafe } from '../../../lib/autoWire/primitives'; // AUTO-003
 import { isHouseBattery, reachesHouseBattery } from '../../../lib/autoWire/validation'; // TOPO-002
-import { reachableNodeIds } from '../../../lib/domain/graph';
 import type { VerificationReport } from '../../../lib/verify';
 
 import { getSystemVoltage } from '../utils/voltage';
@@ -524,20 +527,40 @@ export function useLiveValidation(
       });
     });
 
-    // --- Rule A6: MPPT-Voc-Fenster bei Kälte (AUDIT ELE-007) ---
-    // Der Regler muss die KALT-Leerlaufspannung des Strings verkraften:
-    // Voc(T_min) = Voc_STC · (1 + |TK| · (25 °C − T_min)), Modell-T_min = −20 °C.
-    // Geprüft wird, sobald der Regler ein maxPvVoltage-Eintrag hat; fehlen
-    // Panel-Voc-Datenblattwerte, fordert eine Hinweis-Warnung sie an (still
-    // überschätzen wäre die alte, unsichere Variante).
+    // --- Rule A6: MPPT-Hüllkurve (NsMp-Topologie, Kalt-Voc, max. PV-Isc, Startspannung, Parallel-Mismatch) ---
+    // Polaritätsbewusste NsMp-Topologie einmal pro Planlauf bestimmen.
+    const solarTopology = solarArrayTopologyOf(nodes, edges);
+
+    // Kanten zwischen Solarmodulen ohne explizite Polaritäts-Handles (plus/minus)
+    // explizit als Schätz-Hinweis melden statt still Serie oder Parallel zu raten.
+    for (const amb of solarTopology.ambiguousEdges) {
+      warnings.push({
+        id: `solar-topology-ambiguous-${amb.edgeId}`,
+        category: 'estimation',
+        type: 'warning',
+        title: 'Solar-Verschaltung nicht eindeutig (Polarität fehlt)',
+        focusId: amb.edgeId,
+        focusType: 'edge',
+        ruleId: 'ELE-007-solar-topology-ambiguous',
+        measuredValue: 'Handle-IDs fehlen',
+        expectedValue: 'plus→minus (Serie) oder plus→plus / minus→minus (Parallel)',
+        unit: '',
+        source:
+          'Regel M: fehlende Handle-IDs ⇒ Topologie unklar; für die Kalt-Voc-Prüfung konservativ als Serie gerechnet',
+        message: `Hinweis: Eine Verbindung zwischen zwei Solarmodulen trägt keine eindeutigen Polaritäts-Anschlüsse (plus/minus). Serie (Ns) und Parallel (Mp) können nicht sicher unterschieden werden; für die Kalt-Voc-Prüfung wird konservativ eine Reihenschaltung angenommen. Verbindung über die Plus-/Minus-Anschlüsse neu ziehen.`,
+      });
+    }
+
     nodes.forEach((mppt) => {
       if (mppt.type !== 'mpptController') return;
-      const maxPvVoltage = Number((mppt.data as Record<string, unknown> | undefined)?.maxPvVoltage || 0);
+      const mpptData = mppt.data as Record<string, unknown> | undefined;
+      const mpptArray = solarTopology.byMpptId.get(mppt.id);
+      const hasConnectedStrings = (mpptArray?.strings.length ?? 0) > 0;
+
+      // 1) Kalt-Voc gegen maxPvVoltage
+      const maxPvVoltage = Number(mpptData?.maxPvVoltage || 0);
       if (maxPvVoltage <= 0) {
-        // AUDIT ELE-008: Vorher `return` — der „Voc fehlt“-Hinweis unten stand
-        // im else-Zweig hinter dieser Zeile und war damit für genau den Fall
-        // unerreichbar, für den er geschrieben war: Ein MPPT-String ohne
-        // Eingangsfenster blieb komplett stumm (UNKNOWN sah aus wie „ok“).
+        // AUDIT ELE-008: fehlende maxPvVoltage immer explizit melden (UNKNOWN ≠ ok).
         warnings.push({
           id: `solar-voc-window-unknown-${mppt.id}`,
           category: 'estimation',
@@ -552,72 +575,161 @@ export function useLiveValidation(
           source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Voc(T_min) gegen maxPvVoltage',
           message: `Hinweis: Am Laderegler ist die maximale PV-Eingangsspannung nicht eingetragen. Die Kalt-Voc-Prüfung (Strings können bei ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C über die Leerlaufspannung hinausgehen) ist damit unbewertet. Wert im Regler-Inspektor eintragen — erst dann prüft das Modell das Eingangsfenster.`,
         });
-        return;
+      } else if (mpptArray && hasConnectedStrings) {
+        const worst = mpptArray.maxColdVoc;
+        if (worst > maxPvVoltage) {
+          warnings.push({
+            id: `solar-voc-window-${mppt.id}`,
+            category: 'safety',
+            type: 'critical',
+            title: 'MPPT-Eingangsspannung zu klein für Kalt-Voc',
+            focusId: mppt.id,
+            focusType: 'node',
+            ruleId: 'ELE-007-voc-window',
+            measuredValue: `Voc kalt ≈ ${Math.round(worst)} V (bei ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C)`,
+            expectedValue: `max. ${maxPvVoltage} V`,
+            unit: 'V',
+            source: 'Modellannahme: Voc(T_min) = Voc_STC · (1 + |TK|·ΔT); TK-Default −0,35 %/K (c-Si)',
+            message: `Kritisch: Die Leerlaufspannung des Solar-Strings (${mpptArray.notation}) steigt in der Kälte auf ≈ ${Math.round(
+              worst
+            )} V (Auslegungstemperatur ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C) — der Laderegler „${nodeLabel(
+              mppt,
+              'MPPT'
+            )}“ erlaubt aber max. ${maxPvVoltage} V. Überspannung zerstört den Regler. Strings kürzen (weniger Panels in Serie) oder Regler mit höherem PV-Eingangsbereich wählen.`,
+          });
+        } else if (mpptArray.missingVoc) {
+          warnings.push({
+            id: `solar-voc-missing-${mppt.id}`,
+            category: 'estimation',
+            type: 'info',
+            title: 'Solar-Voc-Datenblattwerte fehlen',
+            focusId: mppt.id,
+            focusType: 'node',
+            ruleId: 'ELE-007-voc-missing-data',
+            measuredValue: 'Voc nicht angegeben',
+            expectedValue: 'Voc (STC) je Panel',
+            unit: '',
+            source: 'Modell: Voc-Fensterprüfung nur mit Datenblattwert (schätzen wäre unehrlich)',
+            message: ` Hinweis: Für die Kalt-Voc-Prüfung des Ladereglers fehlt bei mindestens einem Panel der Datenblattwert „Leerlaufspannung Voc“. Trage ihn im Panel-Inspektor ein, damit das Eingangsfenster geprüft werden kann.`,
+          });
+        }
+        // AUDIT S1: Voc ist eingetragen, aber die Kalt-Voc ist nicht auswertbar.
+        if (mpptArray.uncomputableVoc) {
+          warnings.push({
+            id: `solar-voc-uncomputable-${mppt.id}`,
+            category: 'estimation',
+            type: 'warning',
+            title: 'Kalt-Voc nicht auswertbar — Temperaturkoeffizient prüfen',
+            focusId: mppt.id,
+            focusType: 'node',
+            ruleId: 'ELE-007-voc-uncomputable',
+            measuredValue: 'Voc vorhanden, Temperaturfaktor ≤ 0',
+            expectedValue: 'TK im Bereich −0,20…−0,50 %/K (c-Si)',
+            unit: '',
+            source: 'Modell: Voc(T) = Voc_STC · (1 + |TK|·(25 °C − T)); Faktor muss positiv sein',
+            message: `Warnung: Bei mindestens einem Panel ist die kalte Leerlaufspannung nicht berechenbar — der eingetragene Temperaturkoeffizient Voc liegt außerhalb des Modellbereichs (üblich sind −0,20 bis −0,50 %/K für c-Si). Die Voc-Fensterprüfung des Ladereglers ist damit AUSGEFALLEN, nicht bestanden. Wert im Panel-Inspektor korrigieren.`,
+          });
+        }
       }
-      // Erreichbare Panels ab dem Regler — undirektional über alle Kanten.
-      // Die Breitensuche stand hier als dritte Kopie derselben Logik im Baum;
-      // sie liegt jetzt in `reachableNodeIds` (lib/domain/graph.ts), das auch
-      // die Pfadprüfung des Ladeboosters (TOPO-002) benutzt.
-      const visited = reachableNodeIds(mppt.id, edges);
-      const connectedNodes = nodes.filter((n) => visited.has(n.id));
-      const { stringVoc, missingVoc, uncomputableVoc } = stringColdVocOf(connectedNodes, edges);
-      const worst = stringVoc.length > 0 ? Math.max(...stringVoc) : 0;
-      if (worst > maxPvVoltage) {
+
+      if (!mpptArray || !hasConnectedStrings) return;
+
+      // 2) Kombinierter PV-Kurzschlussstrom (Σ Isc paralleler Strings) gegen maxPvIsc
+      const maxPvIsc = Number(mpptData?.maxPvIsc || 0);
+      if (maxPvIsc <= 0) {
         warnings.push({
-          id: `solar-voc-window-${mppt.id}`,
-          category: 'safety',
-          type: 'critical',
-          title: 'MPPT-Eingangsspannung zu klein für Kalt-Voc',
-          focusId: mppt.id,
-          focusType: 'node',
-          ruleId: 'ELE-007-voc-window',
-          measuredValue: `Voc kalt ≈ ${Math.round(worst)} V (bei ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C)`,
-          expectedValue: `max. ${maxPvVoltage} V`,
-          unit: 'V',
-          source: 'Modellannahme: Voc(T_min) = Voc_STC · (1 + |TK|·ΔT); TK-Default −0,35 %/K (c-Si)',
-          message: `Kritisch: Die Leerlaufspannung des Solar-Strings steigt in der Kälte auf ≈ ${Math.round(
-            worst
-          )} V (Auslegungstemperatur ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C) — der Laderegler „${nodeLabel(
-            mppt,
-            'MPPT'
-          )}“ erlaubt aber max. ${maxPvVoltage} V. Überspannung zerstört den Regler. Strings kürzen (weniger Panels in Serie) oder Regler mit höherem PV-Eingangsbereich wählen.`,
-        });
-      } else if (missingVoc) {
-        warnings.push({
-          id: `solar-voc-missing-${mppt.id}`,
-          category: 'estimation',
-          type: 'info',
-          title: 'Solar-Voc-Datenblattwerte fehlen',
-          focusId: mppt.id,
-          focusType: 'node',
-          ruleId: 'ELE-007-voc-missing-data',
-          measuredValue: 'Voc nicht angegeben',
-          expectedValue: 'Voc (STC) je Panel',
-          unit: '',
-          source: 'Modell: Voc-Fensterprüfung nur mit Datenblattwert (schätzen wäre unehrlich)',
-          message: ` Hinweis: Für die Kalt-Voc-Prüfung des Ladereglers fehlt bei mindestens einem Panel der Datenblattwert „Leerlaufspannung Voc“. Trage ihn im Panel-Inspektor ein, damit das Eingangsfenster geprüft werden kann.`,
-        });
-      }
-      // AUDIT S1: Voc ist eingetragen, aber die Kalt-Voc ist nicht auswertbar —
-      // der Temperaturfaktor (1 + |TK|·ΔT) ist nicht positiv. Früher flog hier
-      // ein uncaught RangeError aus lib/units.ts (volts() lehnt negative Werte
-      // ab), jetzt liefert das Modell null. Die Prüfung fällt damit aus und
-      // muss das SELBST sagen: ein still unterschätztes Voc-Fenster (das Panel
-      // zahlt 0 V ein) wäre die gefährlichere Variante.
-      if (uncomputableVoc) {
-        warnings.push({
-          id: `solar-voc-uncomputable-${mppt.id}`,
+          id: `solar-isc-limit-unknown-${mppt.id}`,
           category: 'estimation',
           type: 'warning',
-          title: 'Kalt-Voc nicht auswertbar — Temperaturkoeffizient prüfen',
+          title: 'MPPT-Kurzschlussstrom (max. PV Isc) nicht angegeben — unbewertet',
           focusId: mppt.id,
           focusType: 'node',
-          ruleId: 'ELE-007-voc-uncomputable',
-          measuredValue: 'Voc vorhanden, Temperaturfaktor ≤ 0',
-          expectedValue: 'TK im Bereich −0,20…−0,50 %/K (c-Si)',
+          ruleId: 'ELE-007-isc-limit-unknown',
+          measuredValue: 'maxPvIsc fehlt',
+          expectedValue: 'max. PV-Kurzschlussstrom Isc laut Datenblatt',
           unit: '',
-          source: 'Modell: Voc(T) = Voc_STC · (1 + |TK|·(25 °C − T)); Faktor muss positiv sein',
-          message: `Warnung: Bei mindestens einem Panel ist die kalte Leerlaufspannung nicht berechenbar — der eingetragene Temperaturkoeffizient Voc liegt außerhalb des Modellbereichs (üblich sind −0,20 bis −0,50 %/K für c-Si). Die Voc-Fensterprüfung des Ladereglers ist damit AUSGEFALLEN, nicht bestanden. Wert im Panel-Inspektor korrigieren.`,
+          source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Σ Isc paralleler Strings gegen maxPvIsc',
+          message: `Hinweis: Am Laderegler „${nodeLabel(
+            mppt,
+            'MPPT'
+          )}“ ist der maximal zulässige PV-Kurzschlussstrom (maxPvIsc) nicht eingetragen. Die Kurzschlussstrom-Prüfung (${mpptArray.notation}, Isc ≈ ${mpptArray.combinedIsc.toFixed(
+            1
+          )} A) ist damit unbewertet. Datenblattwert im Regler-Inspektor ergänzen.`,
+        });
+      } else if (mpptArray.combinedIsc > maxPvIsc) {
+        warnings.push({
+          id: `solar-isc-limit-${mppt.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'MPPT-PV-Kurzschlussstrom (Isc) überschritten',
+          focusId: mppt.id,
+          focusType: 'node',
+          ruleId: 'ELE-007-isc-limit',
+          measuredValue: `Isc gesamt ≈ ${mpptArray.combinedIsc.toFixed(1)} A (${mpptArray.notation})`,
+          expectedValue: `max. ${maxPvIsc} A`,
+          unit: 'A',
+          source:
+            'Hersteller-Datenblattgrenze: Σ Isc paralleler Strings ≤ maxPvIsc (Victron MPPT-Dimensionierung)',
+          message: `Kritisch: Die parallelen Solar-Strings (${mpptArray.notation}) liefern zusammen ≈ ${mpptArray.combinedIsc.toFixed(
+            1
+          )} A Kurzschlussstrom — der Laderegler „${nodeLabel(
+            mppt,
+            'MPPT'
+          )}“ erlaubt aber maximal ${maxPvIsc} A PV-Isc. Zu hoher Kurzschlussstrom kann die Eingangs-Schutzschaltung (Verpolschutz) beschädigen. Weniger Strings parallel schalten (z. B. 2s2p statt 1s4p) oder einen Regler mit höherem max. PV-Isc wählen.`,
+        });
+      }
+
+      // 3) Mindest-Startspannung: Vmp >= Vbat + startupVoltageOffset (Standard 5 V)
+      const rawOffset = mpptData?.startupVoltageOffset;
+      const startupOffset =
+        typeof rawOffset === 'number' && Number.isFinite(rawOffset) && rawOffset >= 0
+          ? rawOffset
+          : Number(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET);
+      const requiredStartupV = sysVoltage + startupOffset;
+      if (mpptArray.operatingVmp < requiredStartupV) {
+        warnings.push({
+          id: `solar-startup-voltage-${mppt.id}`,
+          category: 'topology',
+          type: 'warning',
+          title: 'Solarspannung reicht nicht für MPPT-Ladestart',
+          focusId: mppt.id,
+          focusType: 'node',
+          ruleId: 'ELE-007-startup-voltage',
+          measuredValue: `Vmp ≈ ${mpptArray.operatingVmp.toFixed(1)} V (${mpptArray.notation})`,
+          expectedValue: `≥ ${requiredStartupV.toFixed(1)} V (Vbat + ${startupOffset} V)`,
+          unit: 'V',
+          source: `MPPT-Startbedingung: Vmp ≥ Vbat + ${startupOffset} V (Victron MPPT-Dimensionierung)`,
+          message: `Warnung: Die String-Betriebsspannung am Laderegler „${nodeLabel(
+            mppt,
+            'MPPT'
+          )}“ liegt bei ≈ ${mpptArray.operatingVmp.toFixed(
+            1
+          )} V (${mpptArray.notation}), für die ${sysVoltage.toFixed(
+            1
+          )}-V-Batteriebank werden zum Ladestart aber mindestens ${requiredStartupV.toFixed(
+            1
+          )} V (Vbat + ${startupOffset} V) benötigt. Der MPPT kann nicht laden — Solarmodule in Serie schalten (z. B. 2s für 24 V oder 3s für 48 V).`,
+        });
+      }
+
+      // 4) Parallele Strings mit ungleicher Serienlänge oder Spannung
+      if (mpptArray.hasParallelMismatch) {
+        warnings.push({
+          id: `solar-parallel-mismatch-${mppt.id}`,
+          category: 'topology',
+          type: 'warning',
+          title: 'Parallele Solar-Strings mit unterschiedlicher Spannung',
+          focusId: mppt.id,
+          focusType: 'node',
+          ruleId: 'ELE-007-parallel-mismatch',
+          measuredValue: `${mpptArray.notation} (${mpptArray.strings.map((s) => `${s.vmp.toFixed(1)} V`).join(' ‖ ')})`,
+          expectedValue: 'gleiche String-Länge und Spannung je Parallelstrang',
+          unit: '',
+          source: 'PV-Topologie: parallele Strings am selben MPPT müssen gleiche Spannung (Ns) aufweisen',
+          message: `Warnung: Am Laderegler „${nodeLabel(
+            mppt,
+            'MPPT'
+          )}“ hängen parallele Solar-Strings mit unterschiedlicher Serienlänge bzw. Betriebsspannung (${mpptArray.notation}). Der kürzere Strang zieht die Gesamtspannung herunter und verursacht Ertragsverluste sowie Rückströme. Alle parallelen Strings auf dieselbe Modulzahl (Ns) bringen oder getrennte MPPT-Regler verwenden.`,
         });
       }
     });
@@ -658,22 +770,54 @@ export function useLiveValidation(
       }
     });
 
-    // --- Rule B: Overloaded Solar Regulator ---
+    // --- Rule B: Overloaded Solar Regulator (je angeschlossenem MPPT, sonst globaler Fallback) ---
     if (solarNodes.length > 0 && chargers.length > 0) {
-      const totalSolarWatts = solarNodes.reduce((acc, node) => acc + (Number(node.data.watts) || 0), 0);
-      const mpptCapacity =
-        chargers.reduce((acc, node) => acc + (Number(node.data.amps) || 0), 0) * sysVoltage;
+      let checkedAnyConnectedCharger = false;
+      for (const charger of chargers) {
+        const chargerArray = solarTopology.byMpptId.get(charger.id);
+        if (!chargerArray || chargerArray.strings.length === 0) continue;
+        checkedAnyConnectedCharger = true;
+        const connectedWatts = Number(chargerArray.totalWatts);
+        const chargerCapacity = (Number(charger.data.amps) || 0) * sysVoltage;
+        if (connectedWatts > chargerCapacity) {
+          warnings.push({
+            id: chargers.length === 1 ? 'solar-overload' : `solar-overload-${charger.id}`,
+            category: 'estimation',
+            type: 'warning',
+            title: 'Solarregler zu klein',
+            focusId: charger.id,
+            focusType: 'node',
+            ruleId: 'ELE-007-mppt-power-overload',
+            measuredValue: `~${Math.round(connectedWatts)} W (${chargerArray.notation})`,
+            expectedValue: `max. ~${Math.round(chargerCapacity)} W`,
+            unit: 'W',
+            source: 'Auslegung: angeschlossene Solarleistung ≤ Regler-Nennstrom × Systemspannung',
+            message: `Hinweis: Solarregler „${nodeLabel(
+              charger,
+              'MPPT'
+            )}“ unterdimensioniert (angeschlossenes Solarfeld ${chargerArray.notation}: ~${Math.round(
+              connectedWatts
+            )}W, MPPT max: ~${Math.round(chargerCapacity)}W).`,
+          });
+        }
+      }
 
-      if (totalSolarWatts > mpptCapacity) {
-        warnings.push({
-          id: 'solar-overload',
-          category: 'estimation',
-          type: 'warning',
-          title: 'Solarregler zu klein',
-          focusId: chargers[0]?.id,
-          focusType: 'node',
-          message: `Hinweis: Solarregler unterdimensioniert (Solar: ~${totalSolarWatts}W, MPPT max: ~${Math.round(mpptCapacity)}W).`,
-        });
+      if (!checkedAnyConnectedCharger) {
+        const totalSolarWatts = solarNodes.reduce((acc, node) => acc + (Number(node.data.watts) || 0), 0);
+        const mpptCapacity =
+          chargers.reduce((acc, node) => acc + (Number(node.data.amps) || 0), 0) * sysVoltage;
+
+        if (totalSolarWatts > mpptCapacity) {
+          warnings.push({
+            id: 'solar-overload',
+            category: 'estimation',
+            type: 'warning',
+            title: 'Solarregler zu klein',
+            focusId: chargers[0]?.id,
+            focusType: 'node',
+            message: `Hinweis: Solarregler unterdimensioniert (Solar: ~${totalSolarWatts}W, MPPT max: ~${Math.round(mpptCapacity)}W).`,
+          });
+        }
       }
     }
 

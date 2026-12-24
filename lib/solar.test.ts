@@ -1,18 +1,23 @@
 import { describe, it, expect } from 'vitest';
 import {
   SOLAR_CABLE_ISC_FACTOR,
+  SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
   SOLAR_DESIGN_MIN_TEMPERATURE_C,
   SOLAR_FUSE_ISC_FACTOR,
   SOLAR_ISC_IMPFALLBACK_FACTOR,
   SOLAR_STC_TEMPERATURE_C,
   SOLAR_VOC_TEMP_COEFF_PER_KELVIN,
+  solarArrayTopologyOf,
   solarColdVocOf,
+  solarDropBasisVoltageOf,
   solarTempCoefficientPerKelvin,
   solarDesignCurrentOf,
   solarFuseFloorOf,
   solarImpOf,
   solarIscOf,
+  solarOperatingImpOf,
   solarStringsOf,
+  solarVmpOf,
   solarWattsOf,
   stringColdVocOf,
 } from './solar';
@@ -160,5 +165,192 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
   it('solarWattsOf toleriert ungültige Angaben mit 0 W', () => {
     expect(solarWattsOf(panel('p', { watts: 'viel' }))).toBe(0);
     expect(solarWattsOf(undefined)).toBe(0);
+  });
+
+  describe('NsMp-Topologie & solarDropBasisVoltageOf', () => {
+    const panel175 = (id: string): Node =>
+      panel(id, {
+        watts: 175,
+        vmp: 19.4,
+        voltage: 19.4,
+        amps: 9.03,
+        voc: 23.7,
+        isc: 9.89,
+        tempCoefficient: -0.0035,
+      });
+
+    const mpptNode = (id: string, data: Record<string, unknown> = {}): Node => ({
+      id,
+      type: 'mpptController',
+      position: { x: 200, y: 0 },
+      data: { amps: 50, maxPvVoltage: 100, maxPvIsc: 60, ...data },
+    });
+
+    const wiredEdge = (
+      id: string,
+      source: string,
+      sourceHandle: string | undefined,
+      target: string,
+      targetHandle: string | undefined
+    ): Edge => ({
+      id,
+      source,
+      target,
+      ...(sourceHandle ? { sourceHandle } : {}),
+      ...(targetHandle ? { targetHandle } : {}),
+    });
+
+    it('solarVmpOf bevorzugt vmp > voltage > 18 V Default', () => {
+      expect(solarVmpOf(panel('a', { vmp: 19.4, voltage: 12 }))).toBe(19.4);
+      expect(solarVmpOf(panel('b', { voltage: 20.4 }))).toBe(20.4);
+      expect(solarVmpOf(panel('c', { watts: 100 }))).toBe(18);
+      expect(solarOperatingImpOf(panel175('d'))).toBeCloseTo(9.03, 6);
+      expect(solarOperatingImpOf(panel('e', { watts: 175, vmp: 19.4 }))).toBeCloseTo(175 / 19.4, 6);
+      expect(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET).toBe(5);
+    });
+
+    it('erkennt 1s1p korrekt', () => {
+      const nodes = [panel175('p1'), mpptNode('m1')];
+      const edges = [wiredEdge('e1', 'p1', 'plus', 'm1', 'plus')];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      const mppt = topo.byMpptId.get('m1')!;
+      expect(mppt.notation).toBe('1s1p');
+      expect(mppt.parallelCount).toBe(1);
+      expect(mppt.seriesCounts).toEqual([1]);
+      expect(mppt.operatingVmp).toBeCloseTo(19.4, 4);
+      expect(mppt.combinedImp).toBeCloseTo(9.03, 4);
+      expect(mppt.combinedIsc).toBeCloseTo(9.89, 4);
+      expect(mppt.hasParallelMismatch).toBe(false);
+    });
+
+    it('erkennt 2s1p (plus→minus) korrekt', () => {
+      const nodes = [panel175('p1'), panel175('p2'), mpptNode('m1')];
+      const edges = [
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('e1', 'p2', 'plus', 'm1', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      const mppt = topo.byMpptId.get('m1')!;
+      expect(mppt.notation).toBe('2s1p');
+      expect(mppt.parallelCount).toBe(1);
+      expect(mppt.seriesCounts).toEqual([2]);
+      expect(mppt.operatingVmp).toBeCloseTo(38.8, 4);
+      expect(mppt.combinedImp).toBeCloseTo(9.03, 4);
+      expect(mppt.combinedIsc).toBeCloseTo(9.89, 4);
+      expect(mppt.maxColdVoc).toBeCloseTo(2 * 23.7 * 1.1575, 4);
+    });
+
+    it('erkennt 1s2p (plus→plus / minus→minus) als zwei parallele 1s-Strings', () => {
+      const nodes = [panel175('p1'), panel175('p2'), mpptNode('m1')];
+      const edges = [
+        wiredEdge('par-p', 'p1', 'plus', 'p2', 'plus'),
+        wiredEdge('par-m', 'p1', 'minus', 'p2', 'minus'),
+        wiredEdge('e1', 'p2', 'plus', 'm1', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      const mppt = topo.byMpptId.get('m1')!;
+      expect(mppt.notation).toBe('1s2p');
+      expect(mppt.parallelCount).toBe(2);
+      expect(mppt.seriesCounts).toEqual([1, 1]);
+      expect(mppt.operatingVmp).toBeCloseTo(19.4, 4);
+      expect(mppt.combinedImp).toBeCloseTo(18.06, 4);
+      expect(mppt.combinedIsc).toBeCloseTo(19.78, 4);
+      expect(mppt.maxColdVoc).toBeCloseTo(23.7 * 1.1575, 4);
+    });
+
+    it('erkennt 2s2p (vier 175-W-Module an SmartSolar 100/50) mit exakten Kennwerten', () => {
+      const nodes = [panel175('p1'), panel175('p2'), panel175('p3'), panel175('p4'), mpptNode('m1')];
+      const edges = [
+        // String 1: p1 -> p2 (Serie)
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        // String 2: p3 -> p4 (Serie)
+        wiredEdge('s2', 'p3', 'plus', 'p4', 'minus'),
+        // Parallelverbindung der beiden Strings zum MPPT
+        wiredEdge('par-p', 'p2', 'plus', 'p4', 'plus'),
+        wiredEdge('par-m', 'p1', 'minus', 'p3', 'minus'),
+        wiredEdge('m-p', 'p4', 'plus', 'm1', 'plus'),
+        wiredEdge('m-m', 'p3', 'minus', 'm1', 'minus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      const mppt = topo.byMpptId.get('m1')!;
+      expect(mppt.notation).toBe('2s2p');
+      expect(mppt.parallelCount).toBe(2);
+      expect(mppt.seriesCounts).toEqual([2, 2]);
+      expect(mppt.operatingVmp).toBeCloseTo(38.8, 2);
+      expect(mppt.combinedImp).toBeCloseTo(18.06, 2);
+      expect(mppt.combinedIsc).toBeCloseTo(19.78, 2);
+      expect(mppt.maxColdVoc).toBeCloseTo(54.8655, 2);
+      expect(mppt.totalWatts).toBe(700);
+      expect(mppt.hasParallelMismatch).toBe(false);
+      expect(topo.ambiguousEdges).toEqual([]);
+
+      // solarDropBasisVoltageOf liefert ~38,8 V für Kanten des 2s-Strings
+      expect(solarDropBasisVoltageOf({ nodes, edges, edge: edges[4]!, topology: topo })).toBeCloseTo(38.8, 2);
+      expect(solarDropBasisVoltageOf()).toBe(18);
+    });
+
+    it('erkennt 3s2p korrekt (6 Module in zwei 3er-Seriensträngen)', () => {
+      const nodes = [
+        panel175('p1'),
+        panel175('p2'),
+        panel175('p3'),
+        panel175('p4'),
+        panel175('p5'),
+        panel175('p6'),
+        mpptNode('m1'),
+      ];
+      const edges = [
+        wiredEdge('s1a', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('s1b', 'p2', 'plus', 'p3', 'minus'),
+        wiredEdge('s2a', 'p4', 'plus', 'p5', 'minus'),
+        wiredEdge('s2b', 'p5', 'plus', 'p6', 'minus'),
+        wiredEdge('m1p', 'p3', 'plus', 'm1', 'plus'),
+        wiredEdge('m2p', 'p6', 'plus', 'm1', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      const mppt = topo.byMpptId.get('m1')!;
+      expect(mppt.notation).toBe('3s2p');
+      expect(mppt.parallelCount).toBe(2);
+      expect(mppt.seriesCounts).toEqual([3, 3]);
+      expect(mppt.operatingVmp).toBeCloseTo(58.2, 2);
+      expect(mppt.combinedImp).toBeCloseTo(18.06, 2);
+      expect(mppt.combinedIsc).toBeCloseTo(19.78, 2);
+      expect(mppt.maxColdVoc).toBeCloseTo(3 * 23.7 * 1.1575, 2);
+    });
+
+    it('meldet parallelen Mismatch bei 2s parallel zu 1s', () => {
+      const nodes = [panel175('p1'), panel175('p2'), panel175('p3'), mpptNode('m1')];
+      const edges = [
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('m1p', 'p2', 'plus', 'm1', 'plus'),
+        wiredEdge('m2p', 'p3', 'plus', 'm1', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      const mppt = topo.byMpptId.get('m1')!;
+      expect(mppt.notation).toBe('2s+1s');
+      expect(mppt.hasParallelMismatch).toBe(true);
+    });
+
+    it('meldet fehlende Handle-IDs zwischen Solarmodulen als ambiguousEdges', () => {
+      const nodes = [panel175('p1'), panel175('p2'), mpptNode('m1')];
+      const edges = [edge('p1', 'p2'), wiredEdge('m1p', 'p2', 'plus', 'm1', 'plus')];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      expect(topo.ambiguousEdges).toHaveLength(1);
+      expect(topo.ambiguousEdges[0]?.edgeId).toBe('p1-p2');
+    });
+
+    it('trennt zwei MPPT-Regler an derselben DC-Sammelschiene sauber voneinander', () => {
+      const busbar: Node = { id: 'bus', type: 'busbar', position: { x: 400, y: 0 }, data: {} };
+      const nodes = [panel175('p1'), panel175('p2'), mpptNode('m1'), mpptNode('m2'), busbar];
+      const edges = [
+        wiredEdge('e1', 'p1', 'plus', 'm1', 'plus'),
+        wiredEdge('e2', 'p2', 'plus', 'm2', 'plus'),
+        wiredEdge('b1', 'm1', 'plus', 'bus', 'plus'),
+        wiredEdge('b2', 'm2', 'plus', 'bus', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      expect(topo.byMpptId.get('m1')?.totalWatts).toBe(175);
+      expect(topo.byMpptId.get('m2')?.totalWatts).toBe(175);
+    });
   });
 });

@@ -221,6 +221,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 15,
       maxPvVoltage: 75,
+      maxPvIsc: 15,
+      startupVoltageOffset: 5,
       efficiency: 98,
     },
   }),
@@ -237,6 +239,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 20,
       maxPvVoltage: 100,
+      maxPvIsc: 20,
+      startupVoltageOffset: 5,
       efficiency: 98,
     },
   }),
@@ -253,6 +257,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 30,
       maxPvVoltage: 100,
+      maxPvIsc: 35,
+      startupVoltageOffset: 5,
       efficiency: 98,
     },
   }),
@@ -269,6 +275,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 50,
       maxPvVoltage: 100,
+      maxPvIsc: 60,
+      startupVoltageOffset: 5,
       efficiency: 98,
     },
   }),
@@ -285,6 +293,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 40,
       maxPvVoltage: 100,
+      maxPvIsc: 40,
+      startupVoltageOffset: 5,
       efficiency: 98,
     },
   }),
@@ -301,6 +311,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 20,
       maxPvVoltage: 100,
+      maxPvIsc: 20,
+      startupVoltageOffset: 5,
       efficiency: 98,
     },
   }),
@@ -424,6 +436,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       watts: 115,
       voltage: 19.0,
+      vmp: 19.0,
       amps: 6.04,
       voc: 23.32,
       isc: 6.61,
@@ -443,6 +456,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       watts: 175,
       voltage: 19.4,
+      vmp: 19.4,
       amps: 9.03,
       voc: 23.7,
       isc: 9.89,
@@ -462,6 +476,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       watts: 100,
       voltage: 20.4,
+      vmp: 20.4,
       amps: 4.91,
       voc: 24.3,
       isc: 5.21,
@@ -481,6 +496,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       watts: 200,
       voltage: 19.2,
+      vmp: 19.2,
       amps: 10.42,
       voc: 23.0,
       isc: 11.05,
@@ -500,6 +516,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       watts: 120,
       voltage: 19.8,
+      vmp: 19.8,
       amps: 6.06,
       voc: 23.7,
       isc: 6.45,

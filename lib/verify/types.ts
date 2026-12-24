@@ -421,8 +421,10 @@ export interface CableModel {
   to: PortRef;
   domain: DomainClass;
   sourceDomain: HandleDomainValue;
-  /** Träger der Leitung — 'solar' rechnet gegen MPP-Spannung. */
+  /** Träger der Leitung — 'solar' rechnet gegen aufgelöste String-Vmp (Fallback 18 V). */
   carrier: 'dc' | 'ac' | 'solar' | 'water';
+  /** Aufgelöste String-Vmp für Solar-Kabel (V); fehlt bei nicht-Solar-Kabeln. */
+  solarBasisVoltageV?: number;
   /** Länge in Metern; `null` = nicht angegeben (nicht 0!). */
   lengthM: number | null;
   lengthIsAssumption: boolean;

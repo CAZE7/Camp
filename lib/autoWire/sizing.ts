@@ -31,7 +31,13 @@ import {
 } from './primitives';
 import { isVoltageDropStopType } from './validation';
 import { cableSizingFor } from '../cableConditions';
-import { solarDesignCurrentOf, solarDropBasisVoltageOf, solarFuseFloorOf, solarPanelEndOf } from '../solar'; // ELE-007
+import {
+  solarArrayTopologyOf,
+  solarDesignCurrentOf,
+  solarDropBasisVoltageOf,
+  solarFuseFloorOf,
+  solarPanelEndOf,
+} from '../solar'; // ELE-007
 import { breakingCapacityAOf, isFuseType, shortCircuitAtFuseA, type FuseType } from '../shortCircuit'; // DOM-002
 
 // lib/autoWire/sizing.ts — Spannungsfall, Querschnitt- und Sicherungsdimensionierung (M6-6).
@@ -224,12 +230,16 @@ export function sizeDcEdges(
   };
   const dropLimit = scaleVolts(sysVoltage, VDE_MAX_DC_DROP_FRACTION);
   const perEdgeCap = scaleVolts(sysVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION);
-  // AUDIT ELE-007 (Restpunkt, nachgezogen 2026-09-08): Panel-Zuleitungen
-  // bekommen ihr Drop-Budget an der MPP-Basis (18 V × Anteil ≈ 0,54 V)
-  // statt an der 12,8-V-Systemreferenz — vorher ~40 % zu früh (konservativ,
-  // aber falsch bemessen; Anzeige in voltageDrop.ts nutzt dieselbe Basis).
-  const solarDropLimit = scaleVolts(solarDropBasisVoltageOf(), VDE_MAX_DC_DROP_FRACTION);
-  const solarPerEdgeCap = scaleVolts(solarDropBasisVoltageOf(), VDE_MAX_DC_DROP_PER_EDGE_FRACTION);
+  // AUDIT ELE-007 / NsMp: Panel-Zuleitungen bekommen ihr Drop-Budget an der
+  // aufgelösten String-Vmp (z. B. ~38,8 V bei 2s statt pauschal 18 V).
+  const solarTopology = solarArrayTopologyOf(nodes, allEdges);
+  const solarDropBudgetOf = (edge: CableEdge): { limit: Volts; edgeCap: Volts } => {
+    const basis = solarDropBasisVoltageOf({ nodes, edges: allEdges, edge, topology: solarTopology });
+    return {
+      limit: scaleVolts(basis, VDE_MAX_DC_DROP_FRACTION),
+      edgeCap: scaleVolts(basis, VDE_MAX_DC_DROP_PER_EDGE_FRACTION),
+    };
+  };
 
   const sizeEdge = (edge: CableEdge, allowedOwn: Volts): Mm2 => {
     const sourceNode = nodeMap.get(edge.source);
@@ -271,9 +281,10 @@ export function sizeDcEdges(
   // veralten.
   for (const edge of dcEdges) {
     if (!edge.data) edge.data = {};
-    // ELE-007: Panel-Kanten an der MPP-Basis (18 V), Rest an der Systembasis.
+    // ELE-007: Panel-Kanten an der aufgelösten String-Vmp, Rest an der Systembasis.
     const panel = solarPanelEndOf(nodeMap.get(edge.source), nodeMap.get(edge.target));
-    edge.data.crossSection = sizeEdge(edge, panel ? solarPerEdgeCap : perEdgeCap);
+    const initialCap = panel ? solarDropBudgetOf(edge).edgeCap : perEdgeCap;
+    edge.data.crossSection = sizeEdge(edge, initialCap);
     edge.data.dropWarning = false;
   }
 
@@ -287,10 +298,11 @@ export function sizeDcEdges(
       const cumAtSource = dropAt(edge.source);
       const ownDrop = edgeVoltageDrop(I, planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH, currentCs);
 
-      // ELE-007: Budget der Panel-Kante an der MPP-Basis bemessen.
+      // ELE-007: Budget der Panel-Kante an der aufgelösten String-Vmp bemessen.
       const panel = solarPanelEndOf(sourceNode, targetNode);
-      const limit = panel ? solarDropLimit : dropLimit;
-      const edgeCap = panel ? solarPerEdgeCap : perEdgeCap;
+      const solarBudget = panel ? solarDropBudgetOf(edge) : undefined;
+      const limit = solarBudget ? solarBudget.limit : dropLimit;
+      const edgeCap = solarBudget ? solarBudget.edgeCap : perEdgeCap;
       if (addVolts(cumAtSource, ownDrop) <= limit) continue;
 
       const remaining = cumAtSource >= limit ? ZERO_VOLTS : subtractVolts(limit, cumAtSource);

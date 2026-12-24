@@ -123,6 +123,12 @@ export interface Consumer230VNodeData extends CommonNodeData {
 
 export interface SolarNodeData extends CommonNodeData {
   voltage?: number;
+  /**
+   * MPP-Betriebsspannung Vmp bei STC (25 °C) laut Datenblatt.
+   * Fehlt der Wert, fällt das Modell auf `voltage` und anschließend auf
+   * `VDE_SOLAR_VMP_VOLTAGE` (18 V) zurück.
+   */
+  vmp?: number;
   amps?: number;
   /**
    * Leerlaufspannung Voc bei STC (25 °C) laut Datenblatt — Basis der
@@ -161,6 +167,16 @@ export type MpptControllerNodeData = ChargerNodeData & {
    * Kalt-Voc-Fensterprüfung (ELE-007). Ohne Wert keine Prüfung.
    */
   maxPvVoltage?: number;
+  /**
+   * Maximal zulässiger PV-Kurzschlussstrom (Isc,max) am MPPT-Eingang in A.
+   * Ohne Wert bleibt die PV-Isc-Prüfung unbewertet (Regel M).
+   */
+  maxPvIsc?: number;
+  /**
+   * Mindest-Spannungsabstand über der Batteriespannung zum Ladestart in V
+   * (Standard: 5 V, z. B. Victron MPPT: Vpv ≥ Vbat + 5 V).
+   */
+  startupVoltageOffset?: number;
 };
 export type DcdcChargerNodeData = ChargerNodeData;
 export type AcBatteryChargerNodeData = ChargerNodeData & {

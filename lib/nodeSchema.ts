@@ -144,6 +144,8 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     amps: { type: 'number', allowZero: true, min: 0, max: 10_000 },
     efficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
     maxPvVoltage: { type: 'number', allowZero: true, min: 0, max: 1_500 },
+    maxPvIsc: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    startupVoltageOffset: { type: 'number', allowZero: true, min: 0, max: 100 },
   },
   dcdcCharger: {
     ...COMMON_FIELDS,
@@ -198,6 +200,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   solar: {
     ...COMMON_FIELDS,
     voltage: { type: 'number', allowZero: true, min: 0, max: 1_500 },
+    vmp: { type: 'number', allowZero: true, min: 0, max: 1_500 },
     amps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     voc: { type: 'number', allowZero: true, min: 0, max: 1_500 },
     isc: { type: 'number', allowZero: true, min: 0, max: 1_000 },
@@ -206,6 +209,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   },
   roofSolar: {
     ...ROOF_NODE_FIELDS,
+    vmp: { type: 'number', allowZero: true, min: 0, max: 1_500 },
     voc: { type: 'number', allowZero: true, min: 0, max: 1_500 },
     isc: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     tempCoefficient: { type: 'number', min: -2, max: 0 },
