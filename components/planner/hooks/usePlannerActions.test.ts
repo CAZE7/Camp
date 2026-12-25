@@ -463,6 +463,75 @@ describe('usePlannerActions — Bearbeiten-Menü und Tastaturkürzel für Dupliz
     });
     expect(onFeedback).toHaveBeenLastCalledWith({ type: 'info', message: 'Änderung wiederholt.' });
   });
+
+  it('deaktiviert Auswahl löschen ohne Auswahl und nutzt dieselbe Rückfrage wie Entf', async () => {
+    vi.clearAllMocks();
+    requestConfirm.mockResolvedValue(false);
+
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    const findDeleteItem = () =>
+      result.current.menus.bearbeiten
+        .flatMap((group) => group.items)
+        .find((item) => item.label === 'Auswahl löschen');
+
+    // Ohne Auswahl deaktiviert
+    expect(findDeleteItem()?.disabled).toBe(true);
+
+    // Mit ausgewählter Leitung aktiviert
+    const edge = {
+      id: 'edge-1',
+      source: 'bat-1',
+      target: 'load-1',
+      data: { length: 2 },
+    };
+    act(() => {
+      usePlannerStore.setState({
+        nodes: [
+          { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+          { id: 'load-1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Lampe' } },
+        ],
+        edges: [edge],
+        selectedNodes: [],
+        selectedEdges: [edge],
+      });
+    });
+
+    expect(findDeleteItem()?.disabled).toBe(false);
+
+    // Abgebrochene Rückfrage lässt die Auswahl unverändert
+    act(() => {
+      findDeleteItem()?.run();
+    });
+    await waitFor(() => expect(requestConfirm).toHaveBeenCalledTimes(1));
+    expect(requestConfirm).toHaveBeenLastCalledWith(
+      '1 ausgewähltes Element wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
+    );
+    expect(usePlannerStore.getState().edges).toHaveLength(1);
+
+    // Mehrfachauswahl nennt die Gesamtanzahl und löscht erst nach Bestätigung
+    act(() => {
+      const state = usePlannerStore.getState();
+      usePlannerStore.setState({
+        selectedNodes: [state.nodes[0]!],
+        selectedEdges: [edge],
+      });
+    });
+
+    requestConfirm.mockResolvedValueOnce(true);
+    act(() => {
+      findDeleteItem()?.run();
+    });
+    await waitFor(() => expect(requestConfirm).toHaveBeenCalledTimes(2));
+    expect(requestConfirm).toHaveBeenLastCalledWith(
+      '2 ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
+    );
+    await waitFor(() => expect(usePlannerStore.getState().nodes).toHaveLength(1));
+    expect(usePlannerStore.getState().edges).toHaveLength(0);
+    expect(findDeleteItem()?.disabled).toBe(true);
+  });
 });
 
 describe('usePlannerActions — Datei-Menü SVG-Export', () => {

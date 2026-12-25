@@ -166,6 +166,108 @@ describe('Inspector Component', () => {
       expect(rückfrage.mock.calls[0]?.[0]).toMatch(/wirklich löschen\?/);
       expect(onDeleteNode).not.toHaveBeenCalled();
     });
+
+    it('renders the multi-selection delete action as an outlined error button', () => {
+      render(
+        <Inspector
+          selectedNode={knoten}
+          selectedEdge={leitung}
+          selectedNodesCount={2}
+          selectedEdgesCount={1}
+          onDelete={vi.fn()}
+        />
+      );
+      loeschKnopfErwarten(screen.getByRole('button', { name: /3 Elemente löschen/ }));
+    });
+  });
+
+  describe('Multi-Selection Summary', () => {
+    const knoten = {
+      id: 'bat-1',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: { label: 'Aufbaubatterie' },
+    };
+
+    const leitung: Edge<CableEdgeData> = {
+      id: 'e-1',
+      source: 'bat-1',
+      target: 'load-1',
+      type: 'cable',
+      data: { length: 4.2 },
+    };
+
+    it('renders multi-selection summary instead of single-node editor when multiple nodes are selected', () => {
+      render(
+        <Inspector selectedNode={knoten} selectedNodesCount={3} selectedEdgesCount={0} onDelete={vi.fn()} />
+      );
+
+      expect(screen.getByTestId('inspector-multi-selection')).toBeInTheDocument();
+      expect(screen.getByText('3 Elemente ausgewählt')).toBeInTheDocument();
+      expect(screen.getByTestId('multi-selection-nodes-count')).toHaveTextContent('3');
+      expect(screen.getByTestId('multi-selection-edges-count')).toHaveTextContent('0');
+      expect(screen.queryByLabelText('Bezeichnung')).not.toBeInTheDocument();
+    });
+
+    it('treats mixed selection of one node and one edge as multi-selection so the edge is never hidden', () => {
+      render(<Inspector selectedNode={knoten} selectedEdge={leitung} onDelete={vi.fn()} />);
+
+      expect(screen.getByTestId('inspector-multi-selection')).toBeInTheDocument();
+      expect(screen.getByText('2 Elemente ausgewählt')).toBeInTheDocument();
+      expect(screen.getByTestId('multi-selection-nodes-count')).toHaveTextContent('1');
+      expect(screen.getByTestId('multi-selection-edges-count')).toHaveTextContent('1');
+      expect(screen.getByText('Bauteil')).toBeInTheDocument();
+      expect(screen.getByText('Leitung')).toBeInTheDocument();
+    });
+
+    it('uses water pipe wording in water viewMode', () => {
+      render(<Inspector selectedNodesCount={1} selectedEdgesCount={2} viewMode="water" onDelete={vi.fn()} />);
+
+      expect(screen.getByText('3 Elemente ausgewählt')).toBeInTheDocument();
+      expect(screen.getByText('Rohre')).toBeInTheDocument();
+    });
+
+    it('prompts with total selected count and calls onDelete only when confirmed', async () => {
+      const onDelete = vi.fn();
+      rückfrage.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+      render(
+        <Inspector
+          selectedNode={knoten}
+          selectedEdge={leitung}
+          selectedNodesCount={2}
+          selectedEdgesCount={3}
+          onDelete={onDelete}
+        />
+      );
+
+      const deleteButton = screen.getByRole('button', { name: /5 Elemente löschen/ });
+      fireEvent.click(deleteButton);
+
+      await waitFor(() => expect(rückfrage).toHaveBeenCalledTimes(1));
+      expect(rückfrage).toHaveBeenLastCalledWith(
+        '5 ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
+      );
+      expect(onDelete).not.toHaveBeenCalled();
+
+      fireEvent.click(deleteButton);
+      await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1));
+    });
+
+    it('hides the delete button in readOnly mode', () => {
+      render(
+        <Inspector
+          selectedNode={knoten}
+          selectedNodesCount={2}
+          selectedEdgesCount={1}
+          onDelete={vi.fn()}
+          readOnly
+        />
+      );
+
+      expect(screen.getByTestId('inspector-multi-selection')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /löschen/i })).not.toBeInTheDocument();
+    });
   });
 
   describe('AC-Quellenzuordnung über Inspector-Container', () => {

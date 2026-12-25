@@ -43,7 +43,7 @@ import type { LayoutV2Outcome, PlannerFlowNode, PlannerWaterEdge } from '../../.
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
-import { executePlannerEditCommand } from '../utils/editCommands';
+import { confirmDeleteSelection, executePlannerEditCommand } from '../utils/editCommands';
 import { requestBomModalOpen, requestShareModalOpen } from '../utils/modalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import { requestProjectImportChoice } from '../../ui/projectImportEvents';
@@ -189,6 +189,7 @@ export function usePlannerActions({
     canUndo,
     canRedo,
     hasSelectedNodes,
+    hasSelection,
     canPaste,
     autoWireSystem,
     onLayout,
@@ -219,6 +220,7 @@ export function usePlannerActions({
       const hasSelectedNodes = domainNodes.some(
         (node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node)
       );
+      const hasSelection = (state.selectedNodes?.length ?? 0) > 0 || (state.selectedEdges?.length ?? 0) > 0;
       const canPaste =
         (state.clipboardNodes?.length ?? 0) > 0 &&
         (state.clipboardDomain === null ||
@@ -228,6 +230,7 @@ export function usePlannerActions({
         canUndo: state.canUndo,
         canRedo: state.canRedo,
         hasSelectedNodes,
+        hasSelection,
         canPaste,
         autoWireSystem: state.autoWireSystem,
         onLayout: state.onLayout,
@@ -711,8 +714,10 @@ export function usePlannerActions({
               hint: 'Entf',
               icon: Trash2,
               danger: true,
-              disabled: !capabilities.canMutatePlan,
-              run: () => usePlannerStore.getState().deleteSelected(),
+              disabled: !capabilities.canMutatePlan || !hasSelection,
+              run: () => {
+                void confirmDeleteSelection();
+              },
             },
             {
               // Es gibt keinen separaten Speichern-Knopf: Der Plan liegt laufend
@@ -986,6 +991,7 @@ export function usePlannerActions({
       openProject,
       focusMode,
       hasSelectedNodes,
+      hasSelection,
       isInspectorOpen,
       isSidebarOpen,
       onFeedback,

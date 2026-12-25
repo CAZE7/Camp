@@ -112,6 +112,8 @@ export function PlannerInspector() {
           <Inspector
             selectedEdge={selectedEdge}
             selectedNode={selectedNode}
+            selectedNodesCount={selectedNodes.length}
+            selectedEdgesCount={selectedEdges.length}
             onChangeLength={handleChangeLength}
             onChangeFuseSize={handleChangeFuseSize}
             onChangeFuseOffset={handleChangeFuseOffset}
