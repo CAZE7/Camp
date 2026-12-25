@@ -4,7 +4,7 @@
 
 Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 70 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
 
-Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt)
+Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · RSS-Feed: [rss.xml](https://12v-planer.de/rss.xml)
 
 ## Maschinenlesbare Datensätze (JSON)
 - [Rechner-Spezifikationen & Übersicht (capabilities.json)](https://12v-planer.de/data/capabilities.json): Alle Rechner, Eingabeparameter, Einheiten, gültige Bereiche, Formeln, Modellgrenzen, Sicherheitshinweise und Links zu allen JSON-Datensätzen.
