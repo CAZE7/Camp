@@ -205,9 +205,17 @@ export type AcBatteryChargerNodeData = ChargerNodeData & {
 };
 
 export interface BusbarNodeData extends CommonNodeData {
-  role?: 'positive' | 'negative';
+  role?: 'positive' | 'negative' | 'dual';
   /** Nennstrom der Schiene in A. */
   rating?: number;
+  /** Integrierte Abgangssicherungen (z. B. Lynx Distributor / Sicherungsverteiler). */
+  fused?: boolean;
+  /** Anzahl der integrierten Sicherungsplätze (z. B. 4 beim Lynx Distributor). */
+  fuseSlots?: number;
+  /** Standard-Nennstrom der integrierten Abgangssicherungen in A. */
+  branchFuseRating?: number;
+  /** Bauform der integrierten Abgangssicherungen (z. B. mega, midi, ato). */
+  fuseType?: FuseType;
 }
 
 export interface FuseNodeData extends CommonNodeData {
@@ -228,7 +236,10 @@ export interface MainSwitchNodeData extends CommonNodeData {
 
 // Batteriemonitor/Massepunkt führen keine über die Basis hinaus deklarierten
 // Felder; eigene Aliase halten die Registry explizit.
-export type ShuntNodeData = CommonNodeData;
+export interface ShuntNodeData extends CommonNodeData {
+  /** Zulässiger Dauerstrom des Messshunts in A (z. B. 500 A). */
+  rating?: number;
+}
 export type GroundNodeData = CommonNodeData;
 
 /** AUDIT AC-001: Wechselrichter-Daten — FI am AC-Ausgang ist pflegbar. */

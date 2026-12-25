@@ -386,8 +386,18 @@ export const TEMPLATE_AUTARK = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',

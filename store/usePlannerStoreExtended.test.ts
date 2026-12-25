@@ -701,6 +701,8 @@ const ALLOWED_DATA_GAP_RULES = new Set([
   'RCD-005-loop-impedance', // Wechselrichter-Insel: Abschaltbedingung nur über Herstellerdaten belegbar
   'NET-003-ac-model-scope', // 230-V-Modellgrenzen: bewusst ausgewiesene, nicht behebbare Grenzen
   'ALT-001-alternator-missing', // Lichtmaschinen-Nennstrom der Starterbatterie ist eine Fahrzeugangabe des Nutzers
+  'AMP-010-busbar-ampacity', // Sammelschienen-Dauerstrom ist eine Herstellerangabe, die AutoWire nicht erfindet
+  'AMP-011-shunt-ampacity', // Shunt-Nennstrom ist eine Herstellerangabe, die AutoWire nicht erfindet
 ]);
 
 function assertZeroWarnings(nodes: Node[], edges: Edge<CableEdgeData>[]) {

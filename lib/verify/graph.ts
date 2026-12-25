@@ -447,6 +447,40 @@ export function edgeAcDevices(data: CableEdgeData | undefined): ProtectionDevice
   return devices;
 }
 
+/**
+ * Integrierte Abgangssicherung einer abgesicherten Sammelschiene (`busbar` mit `fused: true`).
+ *
+ * Wirkt am positiven DC-Ausgang der Schiene (`positionFromSourceM: 0`), sofern die
+ * angeschlossene Leitung kein eigenes `edge.data.fuseSize` definiert. Fehlt
+ * `branchFuseRating`, bleibt `ratedCurrentA = 0` → AMP-001/AMP-010 melden UNVERIFIABLE.
+ */
+function busbarBranchFusePlacement(
+  sourceNode: Node,
+  from: PortRef,
+  isAc: boolean
+): ProtectionPlacement | null {
+  if (isAc || sourceNode.type !== 'busbar' || from.polarity !== 'positive') return null;
+  const sourceData = sourceNode.data as Record<string, unknown> | undefined;
+  if (sourceData?.fused !== true) return null;
+  const rating = numberField(sourceData, 'branchFuseRating');
+  const variant = sourceData.fuseType;
+  const repoVariant: FuseType | null = isFuseType(variant) ? variant : null;
+  return {
+    device: {
+      type: 'fuse',
+      productClass: repoVariant ? productClassOfFuseType(repoVariant) : null,
+      variant: repoVariant,
+      ratedCurrentA: rating !== null && rating > 0 ? rating : 0,
+      i2A: null,
+      breakingCapacityA: null,
+    },
+    host: 'node',
+    hostId: sourceNode.id,
+    positionFromSourceM: 0,
+    assumedAtSource: true,
+  };
+}
+
 /** Alle Schutzorgane einer Leitung mit Einbauort. */
 export function protectionsOf(
   data: CableEdgeData | undefined,
@@ -619,6 +653,10 @@ export function buildConductionGraph(
           )
         : undefined;
 
+    const edgeProtections = protectionsOf(data, edge.id, isAc);
+    const branchFuse = busbarBranchFusePlacement(sourceNode, from, isAc);
+    const protections = branchFuse && edgeProtections.length === 0 ? [branchFuse] : edgeProtections;
+
     const cable: CableModel = {
       edgeId: edge.id,
       from,
@@ -634,7 +672,7 @@ export function buildConductionGraph(
       currentA,
       currentSource,
       currentExplanation: explanation,
-      protections: protectionsOf(data, edge.id, isAc),
+      protections,
     };
     cables.push(cable);
 

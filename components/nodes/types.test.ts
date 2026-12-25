@@ -130,7 +130,11 @@ describe('components/nodes/types', () => {
 
   it('BusbarNodeData should extend CommonNodeData with expected properties', () => {
     type ExpectedBusbarNodeData = CommonNodeData & {
-      role?: 'positive' | 'negative';
+      role?: 'positive' | 'negative' | 'dual';
+      fused?: boolean;
+      fuseSlots?: number;
+      branchFuseRating?: number;
+      fuseType?: import('../../lib/shortCircuit').FuseType;
     };
     expectTypeOf<BusbarNodeData>().toMatchTypeOf<ExpectedBusbarNodeData>();
     expectTypeOf<ExpectedBusbarNodeData>().toMatchTypeOf<BusbarNodeData>();

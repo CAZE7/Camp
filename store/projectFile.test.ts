@@ -285,4 +285,65 @@ describe('Projektdatei — Bereinigung bekannter Felder', () => {
     expect(result.plan.nodes[1]?.data).not.toHaveProperty('watts');
     expect(result.warnings.join(' ')).toMatch(/watts/);
   });
+
+  it('lässt customPresets beim Export weg, wenn keine vorhanden sind, und bereinigt sie beim Import', () => {
+    const withoutPresets = serializePlannerProject({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: [],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+    });
+    const parsedWithout = JSON.parse(withoutPresets) as { plan: Record<string, unknown> };
+    expect(parsedWithout.plan).not.toHaveProperty('customPresets');
+
+    const withPresets = serializePlannerProject({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: [],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+      customPresets: [
+        {
+          id: 'custom:lynx-1',
+          type: 'busbar',
+          mode: 'electric',
+          label: 'Mein Lynx',
+          manufacturer: 'Victron Energy',
+          model: 'Lynx Custom',
+          specsSummary: 'Zweipolig (+/-) · 1000 A',
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            fuseSlots: 4,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+          },
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+    const parsedValid = parsePlannerProject(withPresets);
+    expect(parsedValid.ok).toBe(true);
+    if (parsedValid.ok) {
+      expect(parsedValid.plan.customPresets).toHaveLength(1);
+      expect(parsedValid.plan.customPresets?.[0]?.id).toBe('custom:lynx-1');
+    }
+
+    const parsedWithBadEntry = parsePlannerProject(
+      docWith((doc) => {
+        (doc.plan as Record<string, unknown>).customPresets = [
+          { id: 'bad', type: 'warpDrive', label: 'Ungültig', data: {} },
+        ];
+      })
+    );
+    expect(parsedWithBadEntry.ok).toBe(true);
+    if (parsedWithBadEntry.ok) {
+      expect(parsedWithBadEntry.plan.customPresets).toBeUndefined();
+      expect(parsedWithBadEntry.warnings.join(' ')).toMatch(/eigenes Modell/i);
+    }
+  });
 });

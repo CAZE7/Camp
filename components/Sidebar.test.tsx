@@ -310,5 +310,58 @@ describe('Sidebar Component', () => {
       expect(badges.length).toBeGreaterThan(0);
       expect(badges[0]).toHaveTextContent('12 V');
     });
+
+    it('zeigt Eigene Modelle an und erlaubt Umbenennen und Löschen ohne verschachtelte Buttons', () => {
+      window.localStorage.setItem(
+        'camp-custom-hardware-presets-v1',
+        JSON.stringify([
+          {
+            id: 'custom:mein-lynx',
+            type: 'busbar',
+            mode: 'electric',
+            label: 'Mein Lynx Custom',
+            manufacturer: 'Victron Energy',
+            model: 'Lynx Custom',
+            specsSummary: 'Zweipolig (+/-) · 1000 A',
+            data: {
+              role: 'dual',
+              rating: 1000,
+              fused: true,
+              fuseSlots: 4,
+              branchFuseRating: 100,
+              fuseType: 'mega',
+            },
+            createdAt: '2026-01-01T00:00:00.000Z',
+          },
+        ])
+      );
+      try {
+        render(<Sidebar />);
+        expect(screen.getByRole('button', { name: /Eigene Modelle/i })).toBeInTheDocument();
+        expect(screen.getByText('Mein Lynx Custom')).toBeInTheDocument();
+
+        // Rename custom preset
+        fireEvent.click(screen.getByTestId('custom-preset-rename'));
+        const renameInput = screen.getByLabelText(/Neuer Name für Mein Lynx Custom/i);
+        fireEvent.change(renameInput, { target: { value: 'Mein Lynx 1000A' } });
+        fireEvent.click(screen.getByTestId('custom-preset-rename-confirm'));
+        expect(screen.getByText('Mein Lynx 1000A')).toBeInTheDocument();
+
+        // Delete custom preset
+        fireEvent.click(screen.getByTestId('custom-preset-delete'));
+        expect(screen.queryByText('Mein Lynx 1000A')).not.toBeInTheDocument();
+      } finally {
+        window.localStorage.removeItem('camp-custom-hardware-presets-v1');
+      }
+    });
+
+    it('zeigt DACH- und Verteilungs-Markenfilter wie Blue Sea, Votronic und Liontron an', () => {
+      render(<Sidebar />);
+      const brandGroup = screen.getByTestId('sidebar-brand-filters');
+      expect(brandGroup).toHaveTextContent('Victron');
+      expect(brandGroup).toHaveTextContent('Votronic');
+      expect(brandGroup).toHaveTextContent('Blue Sea');
+      expect(brandGroup).toHaveTextContent('Liontron');
+    });
   });
 });

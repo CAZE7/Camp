@@ -202,7 +202,10 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
     if (sourceNode.type === 'busbar' && targetNode.type === 'busbar') {
       const sourceRole = busbarRoleOf(sourceNode.data);
       const targetRole = busbarRoleOf(targetNode.data);
-      if (sourceRole !== 'unknown' && targetRole !== 'unknown' && sourceRole !== targetRole) {
+      if (
+        (sourceRole === 'positive' && targetRole === 'negative') ||
+        (sourceRole === 'negative' && targetRole === 'positive')
+      ) {
         return { allowed: false, reason: 'busbar-short-circuit' };
       }
     }

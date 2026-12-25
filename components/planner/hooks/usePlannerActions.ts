@@ -51,6 +51,11 @@ import { requestConfirm } from '../../ui/ConfirmDialog';
 import { requestProjectImportChoice } from '../../ui/projectImportEvents';
 import { useOptimizeRoutingCommand } from '../ui/optimizeRoutingCommand';
 import { downloadTextFile, pickTextFile } from '../utils/fileIO';
+import {
+  extractUsedCustomPresets,
+  loadCustomPresets,
+  mergeImportedCustomPresets,
+} from '../../../lib/domain/customPresets';
 import { parsePlannerProject, projectFileName, serializePlannerProject } from '../../../store/projectFile';
 import { deriveImportProjectTitle } from '../../../store/projectLibraryDb';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
@@ -500,6 +505,10 @@ export function usePlannerActions({
    */
   const saveProject = useCallback(() => {
     const state = usePlannerStore.getState();
+    const usedCustomPresets = extractUsedCustomPresets(
+      [...state.nodes, ...state.waterNodes],
+      loadCustomPresets()
+    );
     const text = serializePlannerProject({
       viewMode: state.viewMode,
       season: state.season,
@@ -507,6 +516,7 @@ export function usePlannerActions({
       edges: state.edges,
       waterNodes: state.waterNodes,
       waterEdges: state.waterEdges,
+      ...(usedCustomPresets.length > 0 ? { customPresets: usedCustomPresets } : {}),
     });
     downloadTextFile(projectFileName(), text, 'application/json');
     onFeedback({ type: 'success', message: 'Projektdatei gespeichert.' });
@@ -537,6 +547,9 @@ export function usePlannerActions({
         message: `Projektdatei „${picked.name}“ nicht geöffnet: ${result.errors.join(' ')} Der aktuelle Plan bleibt unverändert.`,
       });
       return;
+    }
+    if (result.plan.customPresets && result.plan.customPresets.length > 0) {
+      mergeImportedCustomPresets(result.plan.customPresets);
     }
     const state = usePlannerStore.getState();
     const hasContent = state.nodes.length + state.waterNodes.length > 0;

@@ -461,6 +461,46 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     limitation:
       'Modelliert den stationären Landstrom-Eingangsstrom als Summe aus 230-V-Durchleitungslast und Lade-Eingangsstrom; dynamische PowerAssist-Unterstützung aus der Batterie wird nicht simuliert.',
   },
+  {
+    id: 'AMP-010-busbar-ampacity',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit der Sammelschiene',
+    requirement:
+      'Der maximale Dauerbetriebsstrom über eine Sammelschiene (ein- oder zweipolig, inkl. integrierter Sicherungsabgänge) darf deren Nennstrom (I_n,Schiene) und Sicherungsplätze nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Sammelschiene / Verteilerblock)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_b,Schiene ≤ I_n,Schiene ∧ (abgesichert ⇒ Abgänge ≤ Sicherungsplätze)',
+    abortCriterion:
+      '∃ Sammelschiene mit I_b > I_n oder belegte Abgänge > Sicherungsplätze → FAIL (CODE_VIOLATION); fehlender Nennstrom, fehlende Abgangssicherung oder unbestimmbarer Strom → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der stationäre Dauerbetriebsstrom aus dem Topologie-Strommodell je Pol (bei zweipoligen Schienen der größere von Plus- und Minus-Sammelschiene); kurzzeitige Einschaltspitzen und Temperatur-Derating des Verteilerblocks werden nicht gesondert modelliert.',
+  },
+  {
+    id: 'AMP-011-shunt-ampacity',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit des Batteriemonitors (Shunt)',
+    requirement:
+      'Der maximale Dauerbetriebsstrom über den Messshunt darf dessen zulässigen Nennstrom (I_n,Shunt) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Messshunt / Batteriemonitor)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_b,Shunt ≤ I_n,Shunt',
+    abortCriterion:
+      '∃ Shunt mit I_b > I_n → FAIL (CODE_VIOLATION); fehlender Nennstrom oder unbestimmbarer Betriebsstrom → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der stationäre Dauerbetriebsstrom aus dem Topologie-Strommodell gegen die eingetragene Shunt-Belastbarkeit; kurzzeitige Spitzenströme und Hersteller-Dauerlastfaktoren (z. B. 80 % Dauerbetrieb) werden nicht gesondert angesetzt.',
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 4 — Spannungsfall & Energiebilanz

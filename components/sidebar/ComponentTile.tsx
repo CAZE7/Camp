@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
+import { Check, Pencil, Trash2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { addAtVisibleCenter, handlePointerDown } from './drag';
 import type { Comp } from './catalog';
@@ -12,6 +13,9 @@ interface ComponentTileProps {
   onSelect?: () => void;
   /** Zeilen-Navigation der Palette (Pfeiltasten) — siehe `Sidebar`. */
   onNavigate?: (direction: 1 | -1) => void;
+  /** Aktionen für lokal gespeicherte eigene Modelle (Eigene Modelle). */
+  onRenameCustomPreset?: (presetId: string, nextLabel: string) => void;
+  onDeleteCustomPreset?: (presetId: string) => void;
 }
 
 /**
@@ -33,6 +37,8 @@ export function ComponentTile({
   selected = false,
   onSelect,
   onNavigate,
+  onRenameCustomPreset,
+  onDeleteCustomPreset,
 }: ComponentTileProps) {
   const Icon = comp.icon;
   const meta =
@@ -46,8 +52,65 @@ export function ComponentTile({
   const pressPoint = useRef<{ x: number; y: number } | null>(null);
   const keyboardAddHandled = useRef(false);
   const rowRef = useRef<HTMLButtonElement>(null);
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [draftLabel, setDraftLabel] = useState(comp.label);
 
-  return (
+  const hasCustomActions =
+    Boolean(comp.isCustomPreset && comp.presetId) && Boolean(onRenameCustomPreset || onDeleteCustomPreset);
+
+  if (hasCustomActions && isRenaming && comp.presetId) {
+    return (
+      <form
+        data-testid="custom-preset-rename-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const trimmed = draftLabel.trim();
+          if (trimmed && comp.presetId) {
+            onRenameCustomPreset?.(comp.presetId, trimmed);
+          }
+          setIsRenaming(false);
+        }}
+        className="flex items-center gap-1 px-2 py-1"
+      >
+        <input
+          autoFocus
+          type="text"
+          aria-label={`Neuer Name für ${comp.label}`}
+          value={draftLabel}
+          onChange={(event) => setDraftLabel(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              setIsRenaming(false);
+              setDraftLabel(comp.label);
+            }
+          }}
+          className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+        />
+        <button
+          type="submit"
+          aria-label="Umbenennen speichern"
+          data-testid="custom-preset-rename-confirm"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-surface-raised text-foreground hover:bg-accent"
+        >
+          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Umbenennen abbrechen"
+          onClick={() => {
+            setIsRenaming(false);
+            setDraftLabel(comp.label);
+          }}
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-surface-raised text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </form>
+    );
+  }
+
+  const tileButton = (
     <button
       ref={rowRef}
       type="button"
@@ -63,6 +126,7 @@ export function ComponentTile({
       aria-selected={selected}
       className={cn(
         'cad-item touch-manipulation',
+        hasCustomActions && 'min-w-0 flex-1',
         accent === 'device' ? 'text-foreground' : 'text-foreground',
         comp.voltageMismatch && 'opacity-75',
         'lg:cursor-grab'
@@ -130,5 +194,44 @@ export function ComponentTile({
         </span>
       )}
     </button>
+  );
+
+  if (!hasCustomActions || !comp.presetId) {
+    return tileButton;
+  }
+
+  const presetId = comp.presetId;
+
+  return (
+    <div className="flex items-center gap-0.5 pr-1">
+      {tileButton}
+      {onRenameCustomPreset && (
+        <button
+          type="button"
+          data-testid="custom-preset-rename"
+          aria-label={`Eigenes Modell umbenennen: ${comp.label}`}
+          title="Umbenennen"
+          onClick={() => {
+            setDraftLabel(comp.label);
+            setIsRenaming(true);
+          }}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
+      {onDeleteCustomPreset && (
+        <button
+          type="button"
+          data-testid="custom-preset-delete"
+          aria-label={`Eigenes Modell löschen: ${comp.label}`}
+          title="Löschen"
+          onClick={() => onDeleteCustomPreset(presetId)}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </div>
   );
 }

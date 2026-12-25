@@ -132,9 +132,39 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
     expect(pumps.length).toBeGreaterThan(0);
 
     const electricPresets = listHardwarePresets('electric');
-    expect(electricPresets.length).toBeGreaterThanOrEqual(30);
+    expect(electricPresets.length).toBeGreaterThanOrEqual(45);
     for (const preset of electricPresets) {
-      expect(preset.supportedVoltages, `${preset.id}: supportedVoltages fehlt`).toEqual([12]);
+      expect(
+        preset.supportedVoltages && preset.supportedVoltages.length > 0,
+        `${preset.id}: supportedVoltages fehlt`
+      ).toBe(true);
+      expect(preset.supportedVoltages, `${preset.id}: muss 12 V einschließen`).toContain(12);
+    }
+
+    const lynx = HARDWARE_PRESETS.find((p) => p.id === 'victron-lynx-distributor-1000');
+    expect(lynx?.data).toMatchObject({
+      role: 'dual',
+      rating: 1000,
+      fused: true,
+      fuseSlots: 4,
+      fuseType: 'mega',
+    });
+    expect(lynx?.supportedVoltages).toEqual([12, 24, 48]);
+
+    const smartShunt = HARDWARE_PRESETS.find((p) => p.id === 'victron-smartshunt-500');
+    expect(smartShunt?.data).toMatchObject({ rating: 500 });
+    expect(smartShunt?.supportedVoltages).toEqual([12, 24, 48]);
+
+    const brands = new Set(electricPresets.map((p) => p.manufacturer));
+    for (const requiredBrand of [
+      'Victron Energy',
+      'Votronic',
+      'Büttner',
+      'Liontron',
+      'Supervolt',
+      'Blue Sea Systems',
+    ]) {
+      expect(brands.has(requiredBrand), `Hersteller fehlt: ${requiredBrand}`).toBe(true);
     }
   });
 });

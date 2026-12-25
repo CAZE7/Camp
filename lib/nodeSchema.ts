@@ -130,8 +130,12 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   },
   busbar: {
     ...COMMON_FIELDS,
-    role: { type: 'string', enumValues: ['positive', 'negative'] },
+    role: { type: 'string', enumValues: ['positive', 'negative', 'dual'] },
     rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
+    fused: { type: 'boolean' },
+    fuseSlots: { type: 'number', min: 1, max: 24 },
+    branchFuseRating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
+    fuseType: { type: 'string', enumValues: FUSE_TYPES },
   },
   fuse: {
     ...COMMON_FIELDS,
@@ -239,7 +243,10 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   },
   roofWindow: { ...ROOF_NODE_FIELDS },
   roofBackground: { ...ROOF_NODE_FIELDS },
-  shunt: { ...COMMON_FIELDS },
+  shunt: {
+    ...COMMON_FIELDS,
+    rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
+  },
   ground: { ...COMMON_FIELDS },
   conduit: { ...COMMON_FIELDS, conduitType: { type: 'string' }, assignedEdges: { type: 'stringArray' } },
   freshWaterTank: { ...WATER_NODE_FIELDS },

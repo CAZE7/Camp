@@ -233,8 +233,8 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
     return (
       <div className="space-y-3">
         <p className="insp-note">
-          Die Sammelschiene verteilt Plus oder Minus auf mehrere Leitungen. Ihr Nennstrom muss mindestens dem
-          maximalen Gesamtstrom entsprechen.
+          Die Sammelschiene verteilt Plus, Minus oder beide Pole (z. B. Lynx Distributor) auf mehrere
+          Leitungen. Ihr Nennstrom muss mindestens dem maximalen Gesamtstrom entsprechen.
         </p>
         <InspectorSection title="Elektrisch" defaultOpen>
           <div className="flex flex-col gap-3">
@@ -259,11 +259,15 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
               <select
                 id={`${node.id}-role`}
                 value={
-                  busbar.data?.role === 'positive' || busbar.data?.role === 'negative' ? busbar.data.role : ''
+                  busbar.data?.role === 'positive' ||
+                  busbar.data?.role === 'negative' ||
+                  busbar.data?.role === 'dual'
+                    ? busbar.data.role
+                    : ''
                 }
                 onChange={(event) => {
                   const value = event.target.value;
-                  const nextRole = value === '' ? undefined : (value as 'positive' | 'negative');
+                  const nextRole = value === '' ? undefined : (value as 'positive' | 'negative' | 'dual');
                   const nextPole =
                     nextRole === 'positive' ? 'plus' : nextRole === 'negative' ? 'minus' : null;
                   const willDetach = incompatibleCountForPole(nextPole);
@@ -282,10 +286,11 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
                 <option value="">— nicht angegeben —</option>
                 <option value="positive">Plus (+)</option>
                 <option value="negative">Minus (−)</option>
+                <option value="dual">Zweipolig (+/-)</option>
               </select>
               <p className="insp-field__help">
-                Legt fest, ob die Sammelschiene den Plus- oder Minus-Verteiler im DC-Kreis führt. Beim Wechsel
-                werden nicht passende Leitungen getrennt.
+                Legt fest, ob die Sammelschiene Plus, Minus oder beide Pole (z. B. Lynx Distributor /
+                Sicherungsblock) im DC-Kreis führt. Beim Wechsel werden nicht passende Leitungen getrennt.
               </p>
               {currentIncompatibleCount > 0 && (
                 <p role="alert" className="insp-note mt-2 text-xs font-medium text-destructive">
@@ -301,6 +306,95 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
                 </p>
               )}
             </div>
+            <div className="flex flex-col gap-1 border-t border-border/60 pt-3">
+              <label
+                className="flex cursor-pointer items-center gap-2 text-sm text-foreground"
+                htmlFor={`${node.id}-fused`}
+              >
+                <input
+                  id={`${node.id}-fused`}
+                  type="checkbox"
+                  checked={busbar.data?.fused === true}
+                  onChange={(e) => onUpdateNodeData?.(node.id, { fused: e.target.checked })}
+                  className="h-4 w-4 rounded border-border"
+                />
+                <span>Integrierte Sicherungen</span>
+              </label>
+              <p className="insp-field__help">
+                Für abgesicherte Stromverteiler (z. B. Victron Lynx Distributor, Blue Sea ST Blade): jeder
+                Plus-Abgang wird direkt an der Sammelschiene abgesichert.
+              </p>
+            </div>
+            {busbar.data?.fused === true && (
+              <div className="flex flex-col gap-3 rounded border border-border/70 bg-muted/30 p-2.5">
+                <div className="flex flex-col">
+                  <label htmlFor={`${node.id}-fuseSlots`} className="insp-field__label">
+                    Sicherungsplätze
+                  </label>
+                  <ValidatingInput
+                    id={`${node.id}-fuseSlots`}
+                    min="1"
+                    max="24"
+                    allowEmpty
+                    value={busbar.data?.fuseSlots ?? ''}
+                    placeholder="z. B. 4 oder 6"
+                    rules={[
+                      {
+                        validate: (v: number) => Number.isInteger(v) && v >= 1 && v <= 24,
+                        message: 'Sicherungsplätze müssen zwischen 1 und 24 liegen.',
+                      },
+                    ]}
+                    onValidChange={(value) => onUpdateNodeData?.(node.id, { fuseSlots: value })}
+                    onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseSlots: undefined })}
+                    className="insp-field__input min-h-11"
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <label htmlFor={`${node.id}-branchFuseRating`} className="insp-field__label">
+                    Abgangssicherung (A)
+                  </label>
+                  <ValidatingInput
+                    isFloat
+                    id={`${node.id}-branchFuseRating`}
+                    min="1"
+                    allowEmpty
+                    value={busbar.data?.branchFuseRating ?? ''}
+                    placeholder="z. B. 100 (Standard je Abgang)"
+                    rules={[COMMON_RULES.strictlyPositive]}
+                    onValidChange={(value) => onUpdateNodeData?.(node.id, { branchFuseRating: value })}
+                    onEmptyChange={() => onUpdateNodeData?.(node.id, { branchFuseRating: undefined })}
+                    className="insp-field__input min-h-11"
+                  />
+                  <p className="insp-field__help">
+                    Gilt für Plus-Abgänge ohne eigene Leitungssicherung. Ein individueller Sicherungswert an
+                    der Leitung überschreibt diesen Wert.
+                  </p>
+                </div>
+                <div className="flex flex-col">
+                  <label htmlFor={`${node.id}-fuseType`} className="insp-field__label">
+                    Sicherungs-Bauform
+                  </label>
+                  <select
+                    id={`${node.id}-fuseType`}
+                    value={isFuseType(busbar.data?.fuseType) ? busbar.data.fuseType : ''}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      onUpdateNodeData?.(node.id, {
+                        fuseType: val === '' ? undefined : (val as FuseType),
+                      });
+                    }}
+                    className="insp-field__input min-h-11"
+                  >
+                    <option value="">— nicht angegeben —</option>
+                    {FUSE_TYPES.map((ft) => (
+                      <option key={ft} value={ft}>
+                        {FUSE_TYPE_LABELS[ft]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
         </InspectorSection>
       </div>
@@ -1145,6 +1239,48 @@ export function MainSwitchInspector({
             <p className="insp-field__help">
               Zulässiger Dauerstrom des Trennschalters laut Datenblatt (z. B. 250 A oder 275 A). Muss
               mindestens dem nachgelagerten geschalteten Betriebsstrom entsprechen.
+            </p>
+          </div>
+        </div>
+      </InspectorSection>
+    </div>
+  );
+}
+
+export function ShuntInspector({
+  node,
+  onUpdateNodeData,
+}: {
+  node: InspectorNode<'shunt'>;
+  onUpdateNodeData?: InspectorUpdate;
+}) {
+  return (
+    <div className="space-y-3">
+      <p className="insp-note">
+        Der Batteriemonitor mit Shunt wird in die Minusleitung eingebaut und misst alle ein- und ausgehenden
+        Ströme. Sein Nennstrom muss mindestens dem maximalen Summenstrom entsprechen.
+      </p>
+      <InspectorSection title="Elektrisch" defaultOpen>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-rating`}>
+              Nennstrom (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-rating`}
+              min="1"
+              allowEmpty
+              value={node.data?.rating ?? ''}
+              placeholder="z. B. 500 (Datenblatt)"
+              rules={[COMMON_RULES.strictlyPositive]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { rating: undefined })}
+              className="insp-field__input min-h-11"
+            />
+            <p className="insp-field__help">
+              Zulässiger Dauerstrom des Mess-Shunts laut Datenblatt (z. B. 200 A, 500 A oder 1.000 A). Ohne
+              Angabe bleibt die Belastungsprüfung offen.
             </p>
           </div>
         </div>

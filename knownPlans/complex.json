@@ -435,6 +435,7 @@
         "data": {
           "designator": "W1.2",
           "label": "Minus Busbar",
+          "rating": 250,
           "role": "negative"
         },
         "id": "busbar-minus",
@@ -448,6 +449,7 @@
         "data": {
           "designator": "W1",
           "label": "Plus Busbar",
+          "rating": 250,
           "role": "positive"
         },
         "id": "busbar-plus",
@@ -890,7 +892,8 @@
       {
         "data": {
           "designator": "W1.2",
-          "label": "Minus Busbar"
+          "label": "Minus Busbar",
+          "rating": 250
         },
         "id": "busbar-minus",
         "position": {
@@ -902,7 +905,8 @@
       {
         "data": {
           "designator": "W1",
-          "label": "Plus Busbar"
+          "label": "Plus Busbar",
+          "rating": 250
         },
         "id": "busbar-plus",
         "position": {

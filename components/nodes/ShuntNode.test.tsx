@@ -67,4 +67,12 @@ describe('ShuntNode Component', () => {
     expect(sourceHandles.find((h) => h.getAttribute('id') === 'minus')).toBeInTheDocument();
     expect(sourceHandles.find((h) => h.getAttribute('id') === 'plus')).toBeUndefined();
   });
+
+  it('displays configured shunt current rating or open placeholder', () => {
+    const { rerender } = render(<ShuntNode id="1" data={{}} />);
+    expect(screen.getByTestId('shunt-rating')).toHaveTextContent('Nennstrom: offen');
+
+    rerender(<ShuntNode id="1" data={{ rating: 500 }} />);
+    expect(screen.getByTestId('shunt-rating')).toHaveTextContent('Nennstrom: 500 A');
+  });
 });
