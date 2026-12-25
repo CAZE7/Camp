@@ -169,6 +169,7 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 - [Spannungsabfall bei 12 V](https://12v-planer.de/camper-elektrik/spannungsabfall/)
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
+- [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [Solar auslegen](https://12v-planer.de/camper-elektrik/solar/)
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/)
 - [Ausbau dokumentieren](https://12v-planer.de/camper-ausbau/)
@@ -920,6 +921,7 @@ Die entnehmbare Kapazität sinkt, wenn schnell entladen wird. Bei einer 100-Ah-A
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/)
 - [AGM und Gel im Camper](https://12v-planer.de/camper-elektrik/agm/)
+- [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [Solar im Camper auslegen](https://12v-planer.de/camper-elektrik/solar/)
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/)
@@ -1462,6 +1464,7 @@ Geräte mit Motor oder Elektronik (Kühlschrank-Kompressor, Ladegeräte, Pumpen)
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [230-V-Anlage im Camper](https://12v-planer.de/camper-elektrik/230v/)
+- [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
@@ -1586,10 +1589,183 @@ Ja, ein FI mit 30 mA Auslösestrom ist die zentrale Schutzmaßnahme im Fahrzeug 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [Wechselrichter auslegen](https://12v-planer.de/camper-elektrik/wechselrichter/)
+- [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
 - [Über 12V-Planer: Grenzen des Modells](https://12v-planer.de/ueber-12v-planer/)
+
+---
+
+## Powerstation oder 12-V-Festverbau im Camper?
+
+- **URL:** https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/
+- **Titel:** Powerstation oder 12-V-Festverbau im Camper: Vergleich
+- **Beschreibung:** Powerstation oder 12-V-Festverbau im Camper: nutzbare Wh, Kosten, Laden über Lichtmaschine und Solar sowie 230-V-Schutzgrenzen nach DIN VDE 0100-721.
+- **Thema:** Powerstation oder Festverbau
+- **Stand:** 2026-12
+
+Eine tragbare Powerstation vereint LiFePO4-Akku, Solarladeregler und 230-V-Wechselrichter in einem Gehäuse — ohne Kabelbau. Ab wann sie eine fest verbaute 12-V-Anlage ersetzt, wo ihre elektrischen Grenzen beim Laden und bei 230 V liegen und wie du sauber entscheidest, zeigt dieser Vergleich.
+
+### Powerstation und 12-V-Festverbau im direkten Vergleich
+
+Beide Systeme lösen dieselbe Aufgabe — elektrische Energie speichern und für 12-V- oder 230-V-Verbraucher bereitstellen —, gehen aber technisch völlig verschiedene Wege. Die Powerstation kapselt Speicher, BMS, MPPT-Laderegler und Wechselrichter als geschlossenes Gerät; der Festverbau verteilt einzelne Komponenten im Fahrzeug und verbindet sie über eigene Leitungen und Sicherungen.
+
+Für eine faire Gegenüberstellung zählt nicht die Marketing-Kapazität, sondern die tatsächlich nutzbare Energie am Verbraucher sowie der Aufwand für Laden, Erweiterung und Absicherung.
+
+*Systemvergleich: Tragbare Powerstation vs. 12-V-Festverbau (Beispielspannen, keine Markenbewertung)*
+
+| Kriterium | Tragbare Powerstation (1–2 kWh Klasse) | 12-V-Festverbau (LiFePO4 + Komponenten) |
+| --- | --- | --- |
+| Nutzbare Energie (Wh) | ca. 800–1 800 Wh (abzüglich Eigenverbrauch und Wechselrichterverlust) | frei skalierbar: ab 95 Ah (~1 000 Wh) bis 190 Ah (~2 000 Wh) und mehr |
+| 230-V-Ausgangsleistung | oft 1 000–2 400 W dauerhaft direkt am Gehäuse (intern oft höhere Zellspannung) | frei wählbar; ab 1 800–2 000 W bei 12 V sehr hohe DC-Ströme (> 170 A) oder Wechsel auf 24 V nötig |
+| 12-V-Bordnetz-Integration | begrenzt (meist ein 12-V-Ausgang mit 10–30 A); feste Verbraucher brauchen extra Verteilung | vollständig integriert: Sicherungskasten, Hauptschalter, Licht, Wasserpumpe, Standheizung und Kühlbox |
+| Erweiterbarkeit & Reparatur | Zusatzakkus herstellergebunden; Defekt an Einzelteil betrifft meist das gesamte Gerät | modular: Batterie, Ladebooster, MPPT und Wechselrichter einzeln tausch- und erweiterbar |
+| Gewicht & Platzbedarf | ca. 12–25 kg als kompakter Block; tragbar, aber im Fahrzeug formschlüssig zu sichern | ca. 15–35 kg verteilt auf Stauraum (z. B. Sitzkonsole oder Radkasten) |
+| Einbauaufwand | sehr gering (sofort einsatzbereit; fester Ladeanschluss optional) | mittel bis hoch (Schaltplan, Kabelkonfektion, Sicherungen, Verlegung und Dokumentation) |
+| Typische Kostenspanne (Beispiel) | ca. 600–1 800 € je nach Kapazität (1–2 kWh) ohne externes Zubehör | ca. 900–2 400 € komplett inkl. LiFePO4, Ladebooster, MPPT, Sicherungen, Kabel und Wechselrichter |
+
+Hinweis zur Tabelle: Die Kostenspannen sind grobe Beispielbereiche für den Vergleich ohne Markenempfehlung; reale Preise schwanken je nach Ausstattung, Ladetechnik und gewünschter Wechselrichterleistung.
+
+### Nutzbare Energie, Kosten pro Wh und der 12-V-Hochstrom-Effekt
+
+Im Festverbau entscheidet die Batteriechemie über die nutzbare Energie: Das Modell rechnet mit 90 % Entladetiefe bei LiFePO4 und 50 % bei AGM. Für 1 000 Wh nutzbaren Tagesbedarf ohne Reserve erfordert ein 12-V-System rechnerisch 92,6 Ah (empfohlen 95 Ah) in LiFePO4 — für 2 000 Wh entsprechend 185,2 Ah (empfohlen 190 Ah).
+
+Bei kleinen Kapazitäten um 1 kWh liegen Powerstation und kompletter Festverbau preislich oft erstaunlich nah beieinander, weil im Festverbau Grundkosten für Ladebooster, MPPT-Regler, Sicherungsverteiler, Kabelschuhe und Werkzeug anfallen. Ab etwa 2 kWh oder mehreren autarken Tagen sinken die Kosten pro nutzbarer Wattstunde im Festverbau deutlich, weil zusätzlicher LiFePO4-Speicher günstiger skaliert als herstellergebundene Zusatzakkus.
+
+*Modellrechnung Festverbau bei 12 V (1 Autarkietag, ohne Reservezuschlag — identisch zum Batterierechner)*
+
+| Tagesbedarf & Chemie | Entladetiefe (DoD) | Nennkapazität rechnerisch | Empfohlene Baugröße | Nötiger Ladestrom |
+| --- | --- | --- | --- | --- |
+| 1 000 Wh (LiFePO4) | 90 % | 92,6 Ah | 95 Ah | 19,2 A (in 5 h) |
+| 1 000 Wh (AGM) | 50 % | 166,7 Ah | 170 Ah | 19,2 A (in 5 h) |
+| 2 000 Wh (LiFePO4) | 90 % | 185,2 Ah | 190 Ah | 38,3 A (in 5 h) |
+| 2 000 Wh (AGM) | 50 % | 333,3 Ah | 335 Ah | 38,3 A (in 5 h) |
+
+Hinweis zur Tabelle: Berechnet mit demselben Modell wie der [Batteriekapazitäts-Rechner](https://12v-planer.de/rechner/batteriekapazitaet/). Alterung und Kälte sind nicht enthalten und gehören im Rechner in den sichtbaren Reservezuschlag.
+
+#### Warum 1 800 W an 230 V im 12-V-Festverbau anspruchsvoller sind als in einer Powerstation
+
+Tragbare Powerstations liefern oft 1 800 W oder mehr aus einer kompakten Box, weil der interne Akku häufig mit höherer Spannung (z. B. 48 V) arbeitet und die Leitungen zum internen Wechselrichter nur wenige Zentimeter lang sind. Im 12-V-Festverbau dagegen fließt bei 0,85 Wirkungsgrad und 12,0 V Entladeschlussspannung schon bei 1 000 W ein DC-Strom von rund 98 A — bei 1 800 W sind es rund 176 A.
+
+Die folgende Tabelle aus dem Leitungsmodell zeigt, warum ein großer 230-V-Verbraucher (Kaffeemaschine, Föhn, Induktion) im 12-V-Festverbau kurze Wege, massive Querschnitte oder den Wechsel auf ein 24-V-Bordnetz verlangt.
+
+- [Batteriekapazität für den eigenen Bedarf berechnen](https://12v-planer.de/rechner/batteriekapazitaet/): Tagesbedarf, Autarkietage und Chemie direkt durchrechnen.
+- [Wechselrichter im Camper auslegen](https://12v-planer.de/camper-elektrik/wechselrichter/): Eingangsstrom, Zuleitung, Absicherung und Leerlaufverbrauch.
+
+### Rechenvergleich: DC-Zuleitung eines 12-V-Wechselrichters (1,5 m)
+
+Wer eine Powerstation der 1 800-W-Klasse durch einen festen 12-V-Wechselrichter ersetzen möchte, sollte den DC-Eingangsstrom nicht unterschätzen. Schon ab 1 800 W verlässt die Zuleitung im 12-V-Modell die genormte Tabellenreihe bis 70 mm².
+
+*Modellrechnung: DC-Zuleitung am 12-V-Festverbau über 1,5 m einfache Länge (Wirkungsgrad 0,85; U_min 12,0 V)*
+
+| 230-V-Dauerleistung | DC-Eingangsstrom | Querschnitt (1,5 m) | Sicherung | Spannungsfall |
+| --- | --- | --- | --- | --- |
+| 500 W | 49 A | 25,0 mm² | 50 A | 0,85 % |
+| 1.000 W | 98 A | 70,0 mm² | 100 A | 0,60 % |
+| 1.800 W | 176 A | außerhalb der Normreihe (> 70 mm²) | — | — |
+| 2.000 W | 196 A | außerhalb der Normreihe (> 70 mm²) | — | — |
+
+Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 70 mm² ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
+
+### Powerstation im Fahrzeug sicher laden: vier Wege im Vergleich
+
+In der Praxis scheitern Powerstations im Camper selten an der Speicherkapazität, sondern am Nachladen. Eine leere 1 000-Wh- oder 2 000-Wh-Einheit über die serienmäßige 12-V-Steckdose zu füllen, dauert viele Fahrstunden — und belastet dünne Fahrzeugleitungen samt Steckkontakt dauerhaft nahe ihrer Grenze.
+
+Für einen sicheren Betrieb im Fahrzeug kommen vier Ladetopologien infrage. Die Querschnitte in der Tabelle gelten für eine typische 4-m-Leitung im 12-V-Bordnetz nach dem Leitungsmodell:
+
+*Ladetopologien im Fahrzeug mit Modell-Leitungsbemessung (4 m einfache Länge bei 12 V)*
+
+| Ladeweg | Typischer Ladestrom | Leitung / Sicherung (4 m) | Praxiseinordnung |
+| --- | --- | --- | --- |
+| 12-V-Kfz-Steckdose (Zigarettenanzünder) | ca. 8–10 A (~100 W) | 4,0 mm² / 10 A | Sehr langsam (1 000 Wh dauern > 10 h); Steckkontakt wird bei Dauerlast oft warm. |
+| DC-DC-Lichtmaschinenlader / Ladebooster (30 A) | 30 A (~360–400 W) | 16,0 mm² / 30 A | Geregelter Ladestrom während der Fahrt; schützt Euro-6-Lichtmaschine und Zuleitung. |
+| Starker DC-DC-Lader / Ladebooster (50 A) | 50 A (~600–700 W) | 25,0 mm² / 50 A | Schnelles Nachladen großer Speicher; erfordert dicke, sauber abgesicherte Hauptleitung. |
+| Eigenes Dach- oder Falt-Solarmodul (MPPT) | direkt am Solareingang | nach Modulstrom und Herstellervorgabe | Keine doppelten Wandlungsverluste; maximale Eingangsspannung (Voc bei Kälte) strikt prüfen. |
+| Laden über vorhandene 12-V-Aufbaubatterie | 8–10 A (12 V) oder DC-DC | wie 12-V-Steckdose bzw. DC-DC | Doppelter Speicher- und Wandlungsverlust; nur als Übergangslösung sinnvoll. |
+
+Hinweis zur Tabelle: Jede fest verlegte Ladeleitung ab Starter- oder Aufbaubatterie wird unmittelbar am Batteriepol gegen Kurzschluss abgesichert. Details zur Absicherung stehen auf [Laden im Camper](https://12v-planer.de/camper-elektrik/laden/).
+
+#### Eigenes Solarmodul oder Laden aus der Aufbaubatterie?
+
+Wenn bereits eine 12-V-Aufbaubatterie mit Dachsolar vorhanden ist, wirkt das Nachladen der Powerstation aus der Bordbatterie zunächst bequem. Elektrisch entstehen dabei aber mehrfache Verluste (Solar → MPPT → Bordbatterie → DC-DC/Steckdose → Powerstation → 230-V-Wechselrichter), und die 12-V-Steckdose drosselt die Leistung stark.
+
+Ein direkt an den Solareingang der Powerstation angeschlossenes Falt- oder Dachmodul umgeht diesen Umweg und nutzt den internen MPPT-Regler unmittelbar. Dabei müssen Leerlaufspannung (Voc bei Kälte) und maximaler Eingangsstrom strikt im Datenblatt-Fenster der Powerstation bleiben.
+
+- [Laden im Camper planen](https://12v-planer.de/camper-elektrik/laden/): Lichtmaschine, Ladebooster, Landstrom und Absicherung im Überblick.
+- [Camper-Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/): Entladetiefe, Peukert-Effekt und Autarkie für den Festverbau.
+
+### 230-V-Sicherheit: IT-Netz, fehlender Schutzleiter (PE) und Normgrenzen
+
+Ein häufiger Irrtum in Camper-Foren betrifft die 230-V-Steckdosen einer Powerstation: Obwohl Schuko-Steckdosen verbaut sind, liefern tragbare Powerstations im Inselbetrieb in der Regel ein isoliertes Netz (IT-Netz / Schutztrennung) ohne geerdeten Neutralleiter und ohne Verbindung zur Fahrzeugmasse.
+
+Für ein einzelnes Gerät der Schutzklasse II (Eurostecker, schutzisoliertes Kunststoffgehäuse wie Laptop-Netzteil oder Ladegerät) ist die Schutztrennung vorgesehen. Problematisch wird es, sobald mehrere Geräte über Mehrfachsteckdosen oder Geräte der Schutzklasse I mit Metallgehäuse (z. B. Kaffeemaschine, Wasserkocher, Induktionsplatte) betrieben werden: Ohne definierten Schutzleiter-Potentialausgleich und ohne geerdeten Sternpunkt löst ein nachgeschalteter FI-Schutzschalter (RCD) bei einem ersten Körperschluss nicht wie am öffentlichen Netz aus.
+
+Noch kritischer ist der Versuch, eine Powerstation über Adapter oder Eigenbau-Kabel in fest verlegte Fahrzeug-Steckdosen einzuspeisen. Sobald 230 V fest im Fahrzeug verteilt oder mit Landstrom kombiniert werden, greifen die Anforderungen für elektrische Anlagen in Caravans und Motorcaravans.
+
+> **Warnung:** Fest verlegte 230-V-Anlagen, Einspeisungen, Umschaltungen zwischen Landstrom und Wechselrichter sowie die Prüfung der Schutzmaßnahmen (Schutzleiter, FI/RCD, Abschaltbedingung) gehören nach DIN VDE 0100-721 zwingend in die Hände einer Elektrofachkraft. Keine Powerstation über Eigenbau-Adapter („Selbstmordkabel“) in das Fahrzeug-230-V-Netz einspeisen.
+
+- [230-V-Anlage im Camper verstehen](https://12v-planer.de/camper-elektrik/230v/): CEE-Einspeisung, FI-Schutz, Schutzleiterquerschnitt und Abnahme nach DIN VDE 0100-721.
+
+### Entscheidungshilfe: Wann passt welches System?
+
+Die Entscheidung hängt weniger vom Budget ab als vom Fahrzeugkonzept und den dauerhaft betriebenen Verbrauchern. Die folgende Checkliste trennt beide Anwendungsfälle sauber:
+
+- Powerstation sinnvoll: Wochenend- oder Mietfahrzeug, herausnehmbarer Ausbau, keine fest installierte Diesel-Standheizung oder 12-V-Beleuchtung, gelegentliche 230-V-Nutzung direkt am Gerät und Wunsch nach minimalem Einbauaufwand.
+- Powerstation sinnvoll: Das Gerät soll auch außerhalb des Fahrzeugs genutzt werden (Garten, Werkstatt, Notstrom zu Hause) und wird unterwegs über Falt-Solar oder einen dedizierten DC-DC-Lader nachgeladen.
+- 12-V-Festverbau sinnvoll: Fest verbaute Verbraucher wie Kompressor-Kühlbox, Diesel-Standheizung, Druckwasserpumpe, Dachlüfter und fest verdrahtete Beleuchtung mit zentralem Sicherungskasten.
+- 12-V-Festverbau sinnvoll: Tagesbedarf über 1 000–1 500 Wh oder mehrtägige Autarkie, fester Dachsolar-Ausbau, schneller Ladebooster (30–50 A) und gewünschte Reparierbarkeit bzw. spätere Erweiterung.
+- 24-V-Festverbau prüfen: Wenn dauerhaft hohe 230-V-Leistungen ab ca. 1 800–2 000 W im Festverbau laufen sollen, weil die DC-Ströme bei 12 V über die Standard-Normreihe hinauswachsen.
+
+> **Hinweis:** Unsicher, wie groß dein Tagesbedarf wirklich ist? Ermittle zuerst die benötigte Kapazität im [Batteriekapazitäts-Rechner](https://12v-planer.de/rechner/batteriekapazitaet/) und plane einen Festverbau anschließend direkt mit automatischer Kabel- und Sicherungsprüfung im [12V-Planer](https://12v-planer.de/planer/).
+
+- [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/): Tagesbedarf in Wh und Autarkietage in konkrete Ah umrechnen.
+- [12V-Planer öffnen](https://12v-planer.de/planer/): Festverbau mit Kabelquerschnitten, Sicherungen und Stückliste planen.
+
+### Häufige Fragen
+
+#### Kann eine Powerstation eine feste 12-V-Anlage im Camper vollständig ersetzen?
+
+Für einfache Wochenend- oder modulare Ausbauten mit wenigen Verbrauchern ja — vor allem, wenn Kühlbox und Ladegeräte direkt an der Powerstation hängen. Sobald fest verlegte 12-V-Verbraucher wie Diesel-Standheizung, Wasserpumpe, mehrere Lichtkreise und Dachsolar dauerhaft und sicher über einen zentralen Verteiler laufen sollen, ist ein 12-V-Festverbau sauberer, leichter erweiterbar und pro Wattstunde oft günstiger.
+
+#### Wie lade ich eine Powerstation im Camper während der Fahrt am schnellsten und sichersten?
+
+Die serienmäßige 12-V-Kfz-Steckdose liefert meist nur rund 8–10 A (~100 W) und braucht für 1 000 Wh über zehn Stunden. Schneller und sicherer ist ein dedizierter DC-DC-Lichtmaschinenlader bzw. Ladebooster mit 30 A oder 50 A über eine direkt an der Starterbatterie abgesicherte Leitung. Nach dem Leitungsmodell erfordert eine 4-m-Leitung bei 30 A bereits 16,0 mm² und bei 50 A 25,0 mm² bei 12 V.
+
+#### Soll ich eine Powerstation über ein eigenes Solarmodul oder über die 12-V-Aufbaubatterie laden?
+
+Ein direkt an den Solareingang der Powerstation angeschlossenes Modul ist elektrisch deutlich effizienter, weil der interne MPPT-Regler ohne Umweg über die Aufbaubatterie arbeitet. Das Laden aus einer vorhandenen 12-V-Aufbaubatterie verursacht doppelte Wandlungsverluste und ist über den 12-V-Eingang stark leistungsbegrenzt.
+
+#### Warum fehlt bei einer Powerstation oft der klassische Schutzleiter (PE) an der 230-V-Steckdose?
+
+Tragbare Powerstations erzeugen im Inselbetrieb typischerweise ein ungeerdetes IT-Netz (Schutztrennung). Ein einzelnes schutzisoliertes Gerät der Schutzklasse II lässt sich so betreiben. Bei Geräten der Schutzklasse I mit Metallgehäuse, Mehrfachsteckdosen oder einer festen Einspeisung ins Fahrzeug-230-V-Netz greifen jedoch die Schutzanforderungen nach DIN VDE 0100-721 — Auslegung, Errichtung und Prüfung gehören dann in die Hände einer Elektrofachkraft.
+
+#### Ab welcher Kapazität ist ein 12-V-Festverbau günstiger als eine Powerstation?
+
+Bei rund 1 000 Wh liegen beide Konzepte häufig in einer ähnlichen Gesamtspanne, weil im Festverbau Grundkosten für Ladebooster, Solarregler, Verteiler, Sicherungen und Verkabelung anfallen. Ab etwa 2 000 Wh nutzbarer Energie (im 12-V-LiFePO4-Modell rund 190 Ah empfohlene Baugröße) skaliert der Festverbau in der Regel günstiger pro nutzbarer Wattstunde und bleibt bei Einzeldefekten modular reparierbar.
+
+### Modellannahmen
+- Alle Kapazitäts- und Leitungszahlen für den Festverbau gelten für ein 12-V-System ohne zusätzlichen Reservezuschlag; der Reservezuschlag ist im Batterierechner frei wählbar.
+- Die genannten Kostenspannen (600–1 800 € bzw. 900–2 400 €) sind orientierende Beispielbereiche ohne Markenbindung; tatsächliche Marktpreise, Werkzeug- und Montagekosten weichen je nach Projekt ab.
+- Die 4-m-Ladeleitungen in der Ladetabelle sind typische Fahrzeugstrecken (einfache Länge); längere Wege erhöhen den erforderlichen Querschnitt.
+
+### Grenzen
+- Diese Seite ersetzt keine produktbezogene Prüfung einzelner Powerstation-Modelle (z. B. zulässige Solar-Leerlaufspannung, interne Zellspannung, zulässiger Dauerstrom am 12-V-Ausgang oder Herstellerfreigabe für Erdungsadapter).
+- Aufbau, Änderung und Erstprüfung fester 230-V-Anlagen im Fahrzeug sowie die Bewertung von Schutzmaßnahmen im IT- oder TN-Netz sind ausschließlich Aufgabe einer Elektrofachkraft nach DIN VDE 0100-721.
+- Mechanische Ladungssicherung schwerer Powerstations und Fahrzeugzulassung sind nicht Bestandteil dieser elektrischen Auslegung.
+
+### Quellen
+- **Batterie- und Leitungsmodell im 12V-Planer:** Entladetiefen (LiFePO4 90 %, AGM 50 %), Wechselrichter-Wirkungsgrad 0,85, Entladeschlussspannung 12,0 V sowie Normreihe DIN VDE 0298-4 (B2, Derating 0,7) und 3-%-Spannungsfallgrenze.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Anforderungen an 230-V-Anlagen, Schutzmaßnahmen, Einspeisung und Prüfung durch eine Elektrofachkraft.
+
+### Weiterführende Seiten
+- [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
+- [Camper-Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
+- [Wechselrichter im Camper auslegen](https://12v-planer.de/camper-elektrik/wechselrichter/)
+- [Laden im Camper: Ladebooster und Landstrom](https://12v-planer.de/camper-elektrik/laden/)
+- [230-V-Anlage und Schutzmaßnahmen](https://12v-planer.de/camper-elektrik/230v/)
+- [Batteriekapazitäts-Rechner](https://12v-planer.de/rechner/batteriekapazitaet/)
+- [12V-Planer öffnen](https://12v-planer.de/planer/)
 
 ---
 
@@ -2368,6 +2544,7 @@ Nein. Die Empfehlung deckt genau den eingegebenen Tagesbedarf über die angegebe
 
 ### Weiterführende Seiten
 - [Camper-Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
+- [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/)
 - [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/)
 - [AGM und Gel im Camper](https://12v-planer.de/camper-elektrik/agm/)
@@ -2966,6 +3143,7 @@ Nein. Die 230-V-Anlage (Landstrom-Einspeisung, FI-Schutz, Steckdosen) errichtet,
 - [Ladebooster: Größe, Anschluss, Absicherung](https://12v-planer.de/camper-elektrik/ladebooster/)
 - [230-V-Anlage und Landstrom](https://12v-planer.de/camper-elektrik/230v/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
+- [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
 
 ---

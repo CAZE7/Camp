@@ -22,6 +22,7 @@
     "routing:audit": "tsx scripts/routing/audit.ts",
     "seo:llms": "tsx scripts/seo/generateLlms.ts",
     "seo:audit": "tsx scripts/seo/auditExport.ts",
+    "pinterest:publish": "tsx scripts/pinterest/publish.ts",
     "perf:lighthouse": "tsx scripts/ci/lighthouseGate.ts",
     "routing:conflict-probe": "tsx scripts/routing/conflictProbe.ts",
     "routing:domain-probe": "tsx scripts/routing/domainProbe.ts",
