@@ -10,23 +10,27 @@ Workflow-Test (`scripts/ci/workflows.test.ts`) prüft die 1:1-Übereinstimmung b
 
 ## 1. Aufbau
 
-Drei Workflows, eine einzige Quelle für die Qualitätsprüfung:
+Vier Kern-Workflows, eine einzige Quelle für die Qualitätsprüfung:
 
-| Datei                           | Auslöser                                          | Zweck                                                                  |
-| ------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------- |
-| `.github/workflows/quality.yml` | `workflow_call`                                   | **Einzige** Definition von Install, Lint, Tests, Typecheck, Build, E2E |
-| `.github/workflows/ci.yml`      | Pull Request (alle Branches), `workflow_dispatch` | Pflicht-Check für PRs (ohne redundante Doppelläufe bei Pushes)         |
-| `.github/workflows/deploy.yml`  | Push auf den GitHub-Default-Branch, manuell       | Pages-Build + Deploy + Smoke-Check, **nach** dem Quality Gate          |
+| Datei                           | Auslöser                                                         | Zweck                                                                              |
+| ------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `.github/workflows/quality.yml` | `workflow_call`                                                  | **Einzige** Definition von Install, Lint, Workflow-/Shell-Lint, Tests, Build, E2E  |
+| `.github/workflows/ci.yml`      | Pull Request (alle Branches), `workflow_dispatch`                | Pflicht-Check für PRs (ohne redundante Doppelläufe bei Pushes)                     |
+| `.github/workflows/deploy.yml`  | Push auf den GitHub-Default-Branch, manuell                      | Pages-Build + Deploy + Smoke-Check, **nach** dem Quality Gate                      |
+| `.github/workflows/codeql.yml`  | Pull Request, Push auf `main`, wöchentlicher `schedule`, manuell | Statische Sicherheitsanalyse (CodeQL SAST) für `javascript-typescript` & `actions` |
 
 ```
 pull_request ─► ci.yml ─────► quality.yml
                                 ├─► quality (npm ci → lint → format → typecheck → test:coverage → perf:edge-routing → build)
+                                ├─► workflow-lint (actionlint mit shellcheck + shellcheck auf Repo-Skripten)
                                 ├─► requirements-matrix-check
                                 ├─► e2e-build (./out einmalig bauen) ─► e2e-shard (4× parallel, --shard=1..4/4) ─► e2e (Aggregator)
                                 └─► visual (Pixel-Baselines & Lighthouse)
+             └─► codeql.yml ─► analyze (Matrix: javascript-typescript, actions)
 
 push (default) ─► deploy.yml ─► quality.yml (run-visual: false)
                                └─► build (Pages, basePath) ─► deploy ─► smoke-check (HTTP 200)
+               └─► codeql.yml ─► analyze (Matrix: javascript-typescript, actions)
 ```
 
 Weil `deploy.yml` denselben wiederverwendbaren Workflow aufruft wie `ci.yml`,
@@ -50,6 +54,21 @@ Einzelnen CI-Shard lokal ausführen (nach einmaligem `npm run e2e:install`):
 ```bash
 npm run build
 npx playwright test --grep-invert "hält die Baseline" --shard=1/4
+```
+
+### 1.2 CodeQL SAST & Workflow-/Shell-Lint (`actionlint` + `shellcheck`)
+
+- **CodeQL (`.github/workflows/codeql.yml`)**: Analysiert Anwendungscode (`javascript-typescript`) und Workflow-Dateien (`actions`) auf `pull_request`, `push` nach `main`, wöchentlichem `schedule` sowie `workflow_dispatch` (`build-mode: none`, `timeout-minutes: 30`, alle Actions per 40-Zeichen Commit-SHA gepinnt). Berechtigungsmodell: Top-Level `contents: read`; `security-events: write` und `actions: read` ausschließlich auf dem `analyze`-Job (kein anderer Workflow erhält `security-events: write`).
+- **Workflow- & Shell-Lint (`workflow-lint` in `.github/workflows/quality.yml`)**: Läuft parallel und blockierend sowohl auf PRs (`ci.yml`) als auch vor jedem Deploy (`deploy.yml`). Führt `actionlint` (SHA-gepinnt, mit aktivierter `shellcheck`-Integration für eingebettete `run:`-Blöcke) über `.github/workflows/*.yml` sowie `shellcheck` über die Repository-Shell-Skripte aus.
+
+Lokale Prüfung (identisch zu CI):
+
+```bash
+actionlint .github/workflows/*.yml
+shellcheck \
+  scripts/git-hooks/pre-commit \
+  scripts/git-hooks/pre-push \
+  scripts/maintenance/cleanup-merged-branches.sh
 ```
 
 ## 2. Härtungen gegenüber dem Vorgängerstand
@@ -103,6 +122,8 @@ bewussten Wechsel auf `main` müssen Default-Branch, Pages-Quelle,
 - `run-visual`-Input steht in `quality.yml` auf `default: true`, wird in `ci.yml` nicht deaktiviert und in `deploy.yml` auf `false` gesetzt
 - Trigger-Entkoppelung (kein redundanter Push-Trigger in `ci.yml`)
 - Smoke-Check im Deploy-Job vorhanden
+- `quality.yml` enthält den blockierenden `workflow-lint`-Job (`actionlint` mit `shellcheck` + `shellcheck` für alle Repository-Shell-Skripte)
+- `codeql.yml` scannt `javascript-typescript` und `actions`, setzt `timeout-minutes > 0` und beschränkt `security-events: write` strikt auf den `analyze`-Job
 - Minimale Berechtigungen und SHA-Pins auf allen Actions
 
 ### 3.2 Kaputtes Lockfile scheitert reproduzierbar

@@ -3,8 +3,9 @@
  *
  * `app/datenschutz/page.tsx` ist öffentlich. Ein offener Aufbewahrungsplatzhalter
  * oder eine Teil-/Fehlkonfiguration der GA4-Freigabe darf nicht ausgeliefert
- * werden. Die Prüfung läuft im Deploy-Workflow mit `PRIVACY_NOTICE_GATE=block`;
- * lokal und in PRs meldet der Default `warn`.
+ * werden. Die Prüfung läuft im Quality-Gate (`quality.yml`) und im
+ * Deploy-Workflow (`deploy.yml`) mit `PRIVACY_NOTICE_GATE=block`; lokal meldet
+ * der Default `warn`.
  *
  * Drei explizite Zustände:
  * - `released`: Aufbewahrungsfrist (positive Ganzzahl) + rechtliche Freigabe
