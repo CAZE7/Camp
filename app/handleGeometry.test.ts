@@ -66,6 +66,7 @@ describe('React-Flow-Handles (S-1 / RF 12)', () => {
     let targetHeight: string | undefined;
     let targetPointerEvents: string | undefined;
     let handlePointerEvents: string | undefined;
+    let nonConnectablePointerEvents: string | undefined;
 
     ast.walkRules(/^\.react-flow__handle$/, (rule) => {
       rule.walkDecls('width', (decl) => {
@@ -99,6 +100,11 @@ describe('React-Flow-Handles (S-1 / RF 12)', () => {
         handlePointerEvents = decl.value;
       });
     });
+    ast.walkRules(/^\.planner-shell \.react-flow__handle:not\(\.connectable\)$/, (rule) => {
+      rule.walkDecls('pointer-events', (decl) => {
+        nonConnectablePointerEvents = decl.value;
+      });
+    });
 
     expect(width).toBe('var(--planner-handle-hit-size)');
     expect(height).toBe('var(--planner-handle-hit-size)');
@@ -110,6 +116,7 @@ describe('React-Flow-Handles (S-1 / RF 12)', () => {
     );
     expect(targetPointerEvents).toBe('auto');
     expect(handlePointerEvents).toBe('none');
+    expect(nonConnectablePointerEvents).toBe('none');
   });
 
   it('hält auch den transparenten SVG-Kanten-Trefferstrich bei jedem Zoom 44 px breit', () => {

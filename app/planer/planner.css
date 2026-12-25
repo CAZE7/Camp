@@ -358,6 +358,9 @@
   .planner-shell .react-flow__handle.connectable {
     pointer-events: none !important;
   }
+  .planner-shell .react-flow__handle:not(.connectable) {
+    pointer-events: none !important;
+  }
   .planner-shell .react-flow__handle.connectable::before {
     position: absolute;
     z-index: 2;

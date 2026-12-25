@@ -366,10 +366,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     domains: ['DC_12V'],
     icon: Cable,
     node: ConduitNode,
-    handles: [
-      { id: 'in', type: 'target', domain: 'DC_12V' },
-      { id: 'out', type: 'source', domain: 'DC_12V' },
-    ],
+    handles: [],
     defaults: BUILTIN_COMPONENT_DEFAULTS.conduit,
   },
 

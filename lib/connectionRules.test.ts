@@ -28,6 +28,7 @@ const nodes = new Map<string, ConnectionNode>(
     node('pump', 'pump'),
     // AUDIT V1: Typen, die der Planer nicht (oder nicht hier) kennt.
     node('roofwin', 'roofWindow'),
+    node('conduit', 'conduit'),
     node('unknown', 'dachluke'),
     node('lifelife', 'battery', { chemistry: 'LiFePO4' }),
     node('agm', 'battery', { chemistry: 'AGM' }),
@@ -140,6 +141,25 @@ describe('V1 — Verbindungsregeln sind deny-by-default', () => {
   it('lehnt nicht-elektrische Bauteile im Stromplan ab (Dachfenster → Batterie)', () => {
     expect(check(conn('roofwin', 'bat', 'plus', 'plus'))).toBe(false);
     expect(check(conn('bat', 'roofwin', 'plus', 'plus'))).toBe(false);
+  });
+
+  it('lehnt Leerrohre als Endpunkt mit non-connectable-node ab', () => {
+    expect(
+      evaluateConnection({
+        connection: conn('bat', 'conduit', 'plus', 'in'),
+        getNode: (id) => nodes.get(id),
+        viewMode: 'electric',
+        activeEdges: [],
+      })
+    ).toEqual({ allowed: false, reason: 'non-connectable-node' });
+    expect(
+      evaluateConnection({
+        connection: conn('conduit', 'con', 'out', 'plus'),
+        getNode: (id) => nodes.get(id),
+        viewMode: 'electric',
+        activeEdges: [],
+      })
+    ).toEqual({ allowed: false, reason: 'non-connectable-node' });
   });
 
   it('lehnt fehlende Endpunkte ab', () => {

@@ -43,6 +43,7 @@ describe('Layout-Ports (Finding 2026-09-27)', () => {
     expect(battery.find((port) => port.role === 'target' && port.handle === 'plus')?.index).toBe(0);
     expect(battery.find((port) => port.role === 'target' && port.handle === 'minus')?.index).toBe(1);
     expect(portSpecsForKind('roofWindow')).toEqual([]);
+    expect(portSpecsForKind('conduit')).toEqual([]);
     expect(portSpecsForKind('unbekannt')).toEqual([]);
     expect(portSpecsForKind(undefined)).toEqual([]);
   });
@@ -65,6 +66,8 @@ describe('Layout-Ports (Finding 2026-09-27)', () => {
     expect(layoutPortForHandle('n1', 'battery', 'source', 'gibtsNicht')).toBeUndefined();
     expect(layoutPortForHandle('n1', 'battery', 'source', null)).toBeUndefined();
     expect(layoutPortForHandle('n1', 'roofWindow', 'target', 'plus')).toBeUndefined();
+    expect(layoutPortForHandle('n1', 'conduit', 'target', 'in')).toBeUndefined();
+    expect(layoutPortForHandle('n1', 'conduit', 'source', 'out')).toBeUndefined();
   });
 
   /**

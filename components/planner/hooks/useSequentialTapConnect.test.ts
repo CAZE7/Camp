@@ -78,7 +78,7 @@ describe('useSequentialTapConnect', () => {
     renderHook(() => useSequentialTapConnect());
 
     const handle = document.createElement('div');
-    handle.classList.add('react-flow__handle');
+    handle.classList.add('react-flow__handle', 'connectable');
     // Intentionally omit data-nodeid and data-handleid
     document.body.appendChild(handle);
 
@@ -89,11 +89,53 @@ describe('useSequentialTapConnect', () => {
     expect(mockSetFirstTappedHandle).not.toHaveBeenCalled();
   });
 
+  it('should ignore clicks on .react-flow__handle elements without .connectable', () => {
+    const onFeedback = vi.fn();
+    renderHook(() => useSequentialTapConnect(onFeedback));
+
+    const nonConnectableHandle = document.createElement('div');
+    nonConnectableHandle.classList.add('react-flow__handle', 'source');
+    nonConnectableHandle.setAttribute('data-nodeid', 'conduit-1');
+    nonConnectableHandle.setAttribute('data-handleid', 'out');
+    document.body.appendChild(nonConnectableHandle);
+
+    nonConnectableHandle.click();
+
+    expect(mockSetFirstTappedHandle).not.toHaveBeenCalled();
+    expect(currentFirstTappedHandle).toBeNull();
+    expect(mockEvaluateConnection).not.toHaveBeenCalled();
+    expect(mockOnConnect).not.toHaveBeenCalled();
+    expect(onFeedback).not.toHaveBeenCalled();
+
+    // Also verify tapping a non-connectable handle as a second tap does not connect.
+    const validSource = document.createElement('div');
+    validSource.classList.add('react-flow__handle', 'connectable', 'source');
+    validSource.setAttribute('data-nodeid', 'battery-1');
+    validSource.setAttribute('data-handleid', 'plus');
+    document.body.appendChild(validSource);
+    validSource.click();
+
+    const nonConnectableTarget = document.createElement('div');
+    nonConnectableTarget.classList.add('react-flow__handle', 'target');
+    nonConnectableTarget.setAttribute('data-nodeid', 'conduit-1');
+    nonConnectableTarget.setAttribute('data-handleid', 'in');
+    document.body.appendChild(nonConnectableTarget);
+    nonConnectableTarget.click();
+
+    expect(mockEvaluateConnection).not.toHaveBeenCalled();
+    expect(mockOnConnect).not.toHaveBeenCalled();
+    expect(currentFirstTappedHandle).toEqual({
+      nodeId: 'battery-1',
+      handleId: 'plus',
+      handleType: 'source',
+    });
+  });
+
   it('should register first tapped handle', () => {
     renderHook(() => useSequentialTapConnect());
 
     const handle = document.createElement('div');
-    handle.classList.add('react-flow__handle', 'source');
+    handle.classList.add('react-flow__handle', 'connectable', 'source');
     handle.setAttribute('data-nodeid', 'node-1');
     handle.setAttribute('data-handleid', 'handle-1');
     document.body.appendChild(handle);
@@ -112,7 +154,7 @@ describe('useSequentialTapConnect', () => {
     renderHook(() => useSequentialTapConnect());
 
     const handle = document.createElement('div');
-    handle.classList.add('react-flow__handle', 'source');
+    handle.classList.add('react-flow__handle', 'connectable', 'source');
     handle.setAttribute('data-nodeid', 'node-1');
     handle.setAttribute('data-handleid', 'handle-1');
     document.body.appendChild(handle);
@@ -134,7 +176,7 @@ describe('useSequentialTapConnect', () => {
 
     // First tap
     const handle1 = document.createElement('div');
-    handle1.classList.add('react-flow__handle', 'source');
+    handle1.classList.add('react-flow__handle', 'connectable', 'source');
     handle1.setAttribute('data-nodeid', 'node-1');
     handle1.setAttribute('data-handleid', 'source-1');
     document.body.appendChild(handle1);
@@ -148,7 +190,7 @@ describe('useSequentialTapConnect', () => {
 
     // Second tap
     const handle2 = document.createElement('div');
-    handle2.classList.add('react-flow__handle', 'target'); // target is implied if not source
+    handle2.classList.add('react-flow__handle', 'connectable', 'target'); // target is implied if not source
     handle2.setAttribute('data-nodeid', 'node-2');
     handle2.setAttribute('data-handleid', 'target-2');
     document.body.appendChild(handle2);
@@ -182,7 +224,7 @@ describe('useSequentialTapConnect', () => {
 
     // First tap
     const handle1 = document.createElement('div');
-    handle1.classList.add('react-flow__handle', 'source');
+    handle1.classList.add('react-flow__handle', 'connectable', 'source');
     handle1.setAttribute('data-nodeid', 'solar-1');
     handle1.setAttribute('data-handleid', 'plus');
     document.body.appendChild(handle1);
@@ -191,7 +233,7 @@ describe('useSequentialTapConnect', () => {
 
     // Invalid second tap (e.g. battery directly)
     const handle2 = document.createElement('div');
-    handle2.classList.add('react-flow__handle', 'target');
+    handle2.classList.add('react-flow__handle', 'connectable', 'target');
     handle2.setAttribute('data-nodeid', 'battery-1');
     handle2.setAttribute('data-handleid', 'plus');
     document.body.appendChild(handle2);
@@ -215,7 +257,7 @@ describe('useSequentialTapConnect', () => {
 
     // Follow-up valid second tap (MPPT) completes the wire without re-selecting the first handle.
     const handle3 = document.createElement('div');
-    handle3.classList.add('react-flow__handle', 'target');
+    handle3.classList.add('react-flow__handle', 'connectable', 'target');
     handle3.setAttribute('data-nodeid', 'mppt-1');
     handle3.setAttribute('data-handleid', 'plus');
     document.body.appendChild(handle3);
