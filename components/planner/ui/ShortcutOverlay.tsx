@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { X } from 'lucide-react';
-import { PLANNER_SHORTCUTS } from '../hooks/usePlannerActions';
+import { isShortcutOverlayToggleEvent, PLANNER_SHORTCUTS } from '../hooks/usePlannerActions';
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -14,7 +14,7 @@ export interface ShortcutOverlayProps {
 }
 
 /**
- * D-6: Shortcut-Overlay per `?` (Shift+/).
+ * D-6: Shortcut-Overlay per `Strg + /` bzw. `Cmd + /` (erlaubt auch `?` mit Modifier).
  *
  * Verwendet dieselbe Bedienung per Tastatur wie der Canvas: Tab bleibt im
  * Dialog, Escape schließt ihn und der Fokus kehrt zur Auslöser-Taste zurück.
@@ -60,7 +60,7 @@ export function ShortcutOverlay({
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         target?.isContentEditable;
-      if (event.key !== '?' || typing) return;
+      if (!isShortcutOverlayToggleEvent(event) || typing) return;
       event.preventDefault();
       if (openRef.current) {
         setUncontrolledOpen(false);

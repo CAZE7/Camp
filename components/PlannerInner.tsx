@@ -11,6 +11,7 @@ import { PlannerDashboard } from './planner/PlannerDashboard';
 import { FlowCanvas } from './planner/FlowCanvas';
 import { PlannerStatusBar } from './planner/ui/PlannerStatusBar';
 import { usePlannerEntryPlan } from './planner/hooks/usePlannerEntryPlan';
+import { isShortcutOverlayToggleEvent } from './planner/hooks/usePlannerActions';
 import {
   PlannerPhoneHeader,
   PlannerPhoneLayer,
@@ -138,7 +139,7 @@ function SharePlanModalShell() {
   return mounted ? <DynamicSharePlanModal /> : null;
 }
 
-function ShortcutOverlayShell() {
+export function ShortcutOverlayShell() {
   const [open, setOpen] = useState(false);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const openRef = useRef(open);
@@ -163,7 +164,7 @@ function ShortcutOverlayShell() {
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         target?.isContentEditable;
-      if (event.key !== '?' || typing) return;
+      if (!isShortcutOverlayToggleEvent(event) || typing) return;
       event.preventDefault();
       if (openRef.current) {
         setOpen(false);
