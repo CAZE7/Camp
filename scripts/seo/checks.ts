@@ -22,6 +22,7 @@ import { JSDOM } from 'jsdom';
 
 import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
 import type { CalculatorId } from '../../lib/seo/types';
+import { DEPRECATED_SITE_HOSTS, SITE_HOST } from '../../lib/site';
 
 /** Kleinste und größte übliche Länge einer Beschreibung in Ergebnislisten. */
 export const DESCRIPTION_MIN = 50;
@@ -593,10 +594,88 @@ export function checkStructuredData(
     }
 
     for (const [key, value] of Object.entries(nodes[index]!)) {
-      // sameAs nennt fremde Profile (GitHub, Reddit). Das sind Identitäten,
-      // keine Seiten, die diese Auslieferung beansprucht. Jede andere URL
-      // bleibt an die eigene Origin gebunden.
-      if (key === 'sameAs' && types.includes('Organization')) continue;
+      // sameAs nennt fremde Profile (GitHub, Reddit, Pinterest). Das sind
+      // Identitäten, keine Seiten, die diese Auslieferung beansprucht.
+      // Sie werden explizit auf Format, Eindeutigkeit und zulässige Hosts
+      // geprüft; jede andere URL bleibt an die eigene Origin gebunden.
+      if (key === 'sameAs' && types.includes('Organization')) {
+        if (!Array.isArray(value) || value.length === 0) {
+          add(
+            'fehler',
+            'json-ld-sameas',
+            'Organization.sameAs muss ein nicht-leeres Array aus HTTPS-URLs sein.'
+          );
+          continue;
+        }
+        const seen = new Set<string>();
+        let originHostname = '';
+        try {
+          originHostname = new URL(options.origin).hostname.toLowerCase();
+        } catch {
+          // Ungültige options.origin bleibt leer; SITE_HOST wird weiterhin geprüft.
+        }
+        const matchesHost = (hostname: string, target: string): boolean => {
+          const normalizedTarget = target.toLowerCase();
+          return hostname === normalizedTarget || hostname.endsWith(`.${normalizedTarget}`);
+        };
+        for (const [entryIndex, entry] of value.entries()) {
+          if (typeof entry !== 'string' || entry.trim().length === 0 || entry !== entry.trim()) {
+            add(
+              'fehler',
+              'json-ld-sameas',
+              `Organization.sameAs[${entryIndex}] muss eine getrimmte, nicht-leere URL-Zeichenkette sein.`
+            );
+            continue;
+          }
+          let parsed: URL;
+          try {
+            parsed = new URL(entry);
+          } catch {
+            add(
+              'fehler',
+              'json-ld-sameas',
+              `Organization.sameAs[${entryIndex}] ist keine gültige URL: ${entry}`
+            );
+            continue;
+          }
+          if (parsed.protocol !== 'https:') {
+            add(
+              'fehler',
+              'json-ld-sameas',
+              `Organization.sameAs[${entryIndex}] muss HTTPS verwenden: ${entry}`
+            );
+            continue;
+          }
+          const normalizedHref = parsed.href;
+          if (seen.has(normalizedHref)) {
+            add('fehler', 'json-ld-sameas', `Organization.sameAs enthält eine doppelte URL: ${entry}`);
+            continue;
+          }
+          seen.add(normalizedHref);
+
+          const hostname = parsed.hostname.toLowerCase();
+          if (
+            parsed.origin === options.origin ||
+            (originHostname !== '' && matchesHost(hostname, originHostname)) ||
+            matchesHost(hostname, SITE_HOST)
+          ) {
+            add(
+              'fehler',
+              'json-ld-sameas',
+              `Organization.sameAs darf nicht auf die eigene Domain zeigen: ${entry}`
+            );
+            continue;
+          }
+          if (DEPRECATED_SITE_HOSTS.some((host) => matchesHost(hostname, host))) {
+            add(
+              'fehler',
+              'json-ld-sameas',
+              `Organization.sameAs darf nicht auf die veraltete Domain zeigen: ${entry}`
+            );
+          }
+        }
+        continue;
+      }
       const visit = (item: unknown): void => {
         if (typeof item === 'string' && /^https?:\/\//i.test(item)) {
           try {
