@@ -661,6 +661,17 @@ export const TEMPLATE_KASTENWAGEN = {
   ] as Edge<CableEdgeData>[],
 };
 
+// AUDIT ELE-001 / VDE-Selektivität (24 V):
+// 1. Der 20-A-Ladebooster (12 V → 25,6 V) zieht auf der 12-V-Eingangsseite
+//    I_b = (20 × 25,6 / 12,0) / 0,9 = 47,41 A. Die Zuleitung `e-starter-dcdc`
+//    ist deshalb mit 35 mm² (I_z = 77,7 A) und 63 A Class-T (I_n = 63 A ≥ I_b,
+//    ≤ I_z, 4 m ΔU ≤ 1,96 % bei 70 °C) ausgelegt.
+// 2. Die Modellgrenze liegt bei 70 mm² / max. 100 A am Batterie-Hauptstrang.
+//    Mit Selektivitätsverhältnis ≥ 1,6:1 (AMP-005) bleibt die größte zulässige
+//    Busbar-Abgangssicherung 60 A (100 / 60 = 1,67 ≥ 1,6). Ein 1200-W-WR
+//    zieht bei 24,0 V Entladeschlussspannung I_b = 58,82 A ≤ 60 A; der
+//    Gesamtentladestrom (WR + DC-Lasten = 64,65 A) bleibt innerhalb des
+//    100-A-BMS.
 export const TEMPLATE_AUTARK_24V = {
   nodes: [
     {
@@ -679,6 +690,7 @@ export const TEMPLATE_AUTARK_24V = {
         capacity: 90,
         chemistry: 'AGM',
         nominalVoltage: 12,
+        alternatorAmps: 150,
       },
     },
     {
@@ -732,7 +744,7 @@ export const TEMPLATE_AUTARK_24V = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 480 },
-      data: { label: '1500W Inverter', watts: 1500, continuousPower: 1500, idleWatts: 15, hasRcd: true },
+      data: { label: '1200W Inverter', watts: 1200, continuousPower: 1200, idleWatts: 15, hasRcd: true },
     },
     {
       id: 'cons-fridge',
@@ -756,7 +768,7 @@ export const TEMPLATE_AUTARK_24V = {
       id: 'cons-induct',
       type: 'consumer230v',
       position: { x: 980, y: 540 },
-      data: { label: 'Induktionskochfeld / 230 V', watts: 1200, hours: 0.5 },
+      data: { label: 'Induktionskochfeld / 230 V', watts: 1000, hours: 0.5 },
     },
   ] as Node[],
   edges: [
@@ -812,7 +824,7 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
+      data: { length: 4, crossSection: 35, fuseSize: 63, fuseType: 'classT' },
     },
     {
       id: 'e-dcdc-busbar',
@@ -866,7 +878,7 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'inverter-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 50, fuseSize: 80, fuseType: 'classT' },
+      data: { length: 1, crossSection: 25, fuseSize: 60, fuseType: 'classT' },
     },
     {
       id: 'e-busbar-inv-minus',
@@ -875,7 +887,7 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'inverter-1',
       targetHandle: 'minus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 50 },
+      data: { length: 1, crossSection: 25 },
     },
     {
       id: 'e-inv-induct',
@@ -910,6 +922,17 @@ export const TEMPLATE_AUTARK_24V = {
   ] as Edge<CableEdgeData>[],
 };
 
+// AUDIT ELE-001 / VDE-Selektivität (48 V):
+// 1. Der 15-A-Ladebooster (12 V → 51,2 V) zieht auf der 12-V-Eingangsseite
+//    I_b = (15 × 51,2 / 12,0) / 0,9 = 71,11 A. Die Zuleitung `e-starter-dcdc`
+//    ist deshalb mit 50 mm² (I_z = 95,2 A) und 80 A Class-T (I_n = 80 A ≥ I_b,
+//    ≤ I_z, 4 m ΔU ≤ 2,06 % bei 70 °C) ausgelegt.
+// 2. Die Modellgrenze liegt bei 70 mm² / max. 100 A am Batterie-Hauptstrang.
+//    Mit Selektivitätsverhältnis ≥ 1,6:1 (AMP-005) bleibt die größte zulässige
+//    Busbar-Abgangssicherung 60 A (100 / 60 = 1,67 ≥ 1,6; nach AutoWire
+//    80 A / 50 A = 1,60). Ein 2000-W-WR zieht bei 48,0 V Entladeschlussspannung
+//    I_b = 49,02 A ≤ 60 A; der Gesamtentladestrom (WR + DC-Lasten = 51,94 A)
+//    bleibt innerhalb des 100-A-BMS.
 export const TEMPLATE_AUTARK_48V = {
   nodes: [
     {
@@ -928,6 +951,7 @@ export const TEMPLATE_AUTARK_48V = {
         capacity: 90,
         chemistry: 'AGM',
         nominalVoltage: 12,
+        alternatorAmps: 150,
       },
     },
     {
@@ -981,7 +1005,7 @@ export const TEMPLATE_AUTARK_48V = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 480 },
-      data: { label: '2500W Inverter', watts: 2500, continuousPower: 2500, idleWatts: 20, hasRcd: true },
+      data: { label: '2000W Inverter', watts: 2000, continuousPower: 2000, idleWatts: 20, hasRcd: true },
     },
     {
       id: 'cons-fridge',
@@ -1005,7 +1029,7 @@ export const TEMPLATE_AUTARK_48V = {
       id: 'cons-induct',
       type: 'consumer230v',
       position: { x: 980, y: 540 },
-      data: { label: 'Induktionskochfeld / 230 V', watts: 2000, hours: 0.5 },
+      data: { label: 'Induktionskochfeld / 230 V', watts: 1800, hours: 0.5 },
     },
   ] as Node[],
   edges: [
@@ -1061,7 +1085,7 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
+      data: { length: 4, crossSection: 50, fuseSize: 80, fuseType: 'classT' },
     },
     {
       id: 'e-dcdc-busbar',
@@ -1115,7 +1139,7 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'inverter-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 35, fuseSize: 63, fuseType: 'classT' },
+      data: { length: 1, crossSection: 25, fuseSize: 60, fuseType: 'classT' },
     },
     {
       id: 'e-busbar-inv-minus',
@@ -1124,7 +1148,7 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'inverter-1',
       targetHandle: 'minus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 35 },
+      data: { length: 1, crossSection: 25 },
     },
     {
       id: 'e-inv-induct',
@@ -1240,7 +1264,7 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
     id: 'autark-24v',
     label: '24V Autark-Setup',
     description:
-      '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1500 W Wechselrichter.',
+      '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1200 W Wechselrichter.',
     aliases: ['24v', '24v-autark'],
     href: '/planer/?template=autark-24v',
   },
@@ -1248,7 +1272,7 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
     id: 'autark-48v',
     label: '48V Hochleistungs-Setup',
     description:
-      '48-V-Bordnetz für maximale Leistung bei dünneren Kabeln: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2500 W Wechselrichter.',
+      '48-V-Bordnetz für maximale Leistung bei dünneren Kabeln: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2000 W Wechselrichter.',
     aliases: ['48v', '48v-autark'],
     href: '/planer/?template=autark-48v',
   },
