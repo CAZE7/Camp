@@ -26,6 +26,7 @@
 
 import { acSourceKindOf, evaluateAcEdgeProtection } from '../acProtection';
 import type { AcProtectionDescriptor } from '../acProtection';
+import { findAcBackfeedFindings } from '../electricalGraph/acSystem';
 import { isOvercurrentProtection, type OvercurrentProtectionDevice } from './deviceClasses';
 
 import type { PassContext } from './context';
@@ -1131,6 +1132,55 @@ function islandHasRcd(context: PassContext, portGraph: PortGraph, ports: readonl
 }
 
 // ============================================================================
+// NET-004 — Keine parallele 230-V-Einspeisung (Rückspeisungsgefahr)
+// ============================================================================
+
+/**
+ * NET-004: Prüft, ob ein 230-V-Verbraucher, ein nicht verriegelter Verteiler
+ * (inkl. nicht verriegelter ATS) oder eine AC-Quelle gleichzeitig von zwei
+ * oder mehr nicht verriegelten AC-Quellen gespeist wird.
+ *
+ * Ohne 230-V-Kanten ist die Regel nicht anwendbar (0 Entitäten), sodass reine
+ * 12-V-Pläne unberührt bleiben.
+ */
+export function checkAcBackfeed(context: PassContext): CheckResult {
+  const ruleId = 'NET-004-ac-backfeed' as const;
+  const acCables = sortedCables(context.graph).filter((cable) => cable.domain === 'AC_LV');
+  if (acCables.length === 0) return passedCheck(ruleId, 0);
+
+  const findings = findAcBackfeedFindings(context.nodes, context.edges);
+  const events: AuditEvent[] = findings.map((finding) => {
+    const sourceLabels = finding.sourceIds.map((id) => labelOfNode(context.graph, id));
+    const roleText =
+      finding.kind === 'load'
+        ? '230-V-Verbraucher'
+        : finding.kind === 'distribution'
+          ? '230-V-Verteilerknoten'
+          : '230-V-Quelle';
+    return auditEvent({
+      ruleId,
+      entity: { kind: 'node', id: finding.nodeId },
+      kind: 'VIOLATION',
+      severity: 'CRITICAL_SAFETY',
+      calculatedValue: finding.sourceIds.length,
+      allowedLimit: 1,
+      unit: 'Quellen',
+      equation: '|{s ∈ S_AC : s ⇝ v}| ≤ 1',
+      message: `${roleText} „${finding.nodeLabel}“ wird parallel von ${finding.sourceIds.length} nicht verriegelten 230-V-Quellen gespeist (${sourceLabels.join(', ')}) — akute Rückspeisungs- und Kurzschlussgefahr.`,
+      autoFixRemedy:
+        'Verriegelte Netzvorrangschaltung (ATS, `interlocked: true`) oder Kombi-Wechselrichter (`hasTransferSwitch: true`) in Reihe schalten ODER die 230-V-Stromkreise physisch trennen.',
+      counterexample: [...finding.sourceIds, finding.nodeId],
+      details: {
+        ...(finding.kind === 'load' ? { consumerId: finding.nodeId } : {}),
+        path: [...finding.sourceIds, finding.nodeId],
+      },
+    });
+  });
+
+  return checkOrNotApplicable(ruleId, events, Math.max(acCables.length, findings.length));
+}
+
+// ============================================================================
 // PASS 5
 // ============================================================================
 
@@ -1147,5 +1197,6 @@ export function runPass5(context: PassContext): CheckResult[] {
     checkPenForbidden(context),
     checkIslandFaultLoop(context),
     checkAcModelScope(context),
+    checkAcBackfeed(context),
   ];
 }

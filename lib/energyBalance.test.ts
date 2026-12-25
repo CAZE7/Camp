@@ -381,4 +381,129 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(withShoreNodeOnly.recharge.shoreAcAh).toBe(0);
     expect(withShoreNodeOnly.assumptions.shoreHours).toBe(0);
   });
+
+  it('nutzt deriveBatteryBanks für 2s-, 4s- und 2s2p-Bänke inkl. Peukert-Strangstrom', () => {
+    const mkBat = (id: string, extra: Record<string, unknown>): Node => ({
+      id,
+      type: 'battery',
+      position: pos,
+      data: {
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        ...extra,
+      },
+    });
+
+    // 4s 48V-Bank (vier 100-Ah-LiFePO4-Blöcke): 100 Ah Nennkapazität, 90 Ah nutzbar
+    // Bei 50 Ah/Tag Verbrauch (2560 Wh @ 51,2 V) → 90 / 50 = 1,80 Autarkietage
+    const nodes4s: Node[] = [
+      mkBat('b1', { bankId: 'bank-48v', bankTopology: 'series' }),
+      mkBat('b2', { bankId: 'bank-48v', bankTopology: 'series' }),
+      mkBat('b3', { bankId: 'bank-48v', bankTopology: 'series' }),
+      mkBat('b4', { bankId: 'bank-48v', bankTopology: 'series' }),
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 256, hours: 10 } },
+    ];
+    const res4s = calculateEnergyBalance({
+      nodes: nodes4s,
+      edges: emptyEdges,
+      systemVoltage: 51.2,
+      scenario: { solarPresetId: 'winter_flat_roof' },
+    });
+    expect(res4s.nominalCapacityAh).toBe(100);
+    expect(res4s.usableCapacityAh).toBeCloseTo(90, 2);
+    expect(res4s.netAutonomyDays).toBeCloseTo(1.8, 2);
+    expect(res4s.batterySummary).toBe('100 Ah LiFePO4');
+
+    // 2s 24V-Bank (zwei 100-Ah-AGM-Blöcke): 100 Ah Nennkapazität, 1 paralleler Strang
+    // 240 Ah/Tag (10 A Dauerstrom > C20 = 5 A → voller Strangstrom 10 A für Peukert)
+    const nodes2sAgm: Node[] = [
+      mkBat('b1', { chemistry: 'AGM', nominalVoltage: 12, bankId: 'bank-24v', bankTopology: 'series' }),
+      mkBat('b2', { chemistry: 'AGM', nominalVoltage: 12, bankId: 'bank-24v', bankTopology: 'series' }),
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 240, hours: 24 } }, // 240 Ah @ 24 V → 10 A
+    ];
+    const res2s = calculateEnergyBalance({
+      nodes: nodes2sAgm,
+      edges: emptyEdges,
+      systemVoltage: 24,
+      scenario: { solarPresetId: 'winter_flat_roof' },
+    });
+    expect(res2s.nominalCapacityAh).toBe(100);
+    // Peukert AGM (k=1.12): 100 * 0.5 * (5 / 10)^0.12 ≈ 46.008 Ah
+    expect(res2s.usableCapacityAh).toBeCloseTo(50 * Math.pow(0.5, 0.12), 2);
+
+    // 2s2p 24V-Bank (vier 100-Ah-AGM-Blöcke): 200 Ah Nennkapazität, 2 parallele Stränge
+    // Bei 240 Ah/Tag (10 A gesamt → 5 A pro 100-Ah-Strang = C20 → kein Peukert-Abzug)
+    const spExtra = {
+      chemistry: 'AGM',
+      nominalVoltage: 12,
+      bankId: 'bank-2s2p',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const nodes2s2p: Node[] = [
+      mkBat('b1', spExtra),
+      mkBat('b2', spExtra),
+      mkBat('b3', spExtra),
+      mkBat('b4', spExtra),
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 240, hours: 24 } },
+    ];
+    const res2s2p = calculateEnergyBalance({
+      nodes: nodes2s2p,
+      edges: emptyEdges,
+      systemVoltage: 24,
+      scenario: { solarPresetId: 'winter_flat_roof' },
+    });
+    expect(res2s2p.nominalCapacityAh).toBe(200);
+    expect(res2s2p.usableCapacityAh).toBeCloseTo(100, 2);
+    expect(res2s2p.batterySummary).toBe('200 Ah AGM');
+  });
+
+  it('normalisiert MPPT-Wirkungsgrade sowohl als Dezimalzahl (0, 1] als auch als Prozentwert (1, 100]', () => {
+    const baseNodes = (efficiency: number): Node[] => [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 's1', type: 'solar', position: pos, data: { watts: 400, voltage: 20, amps: 20 } },
+      { id: 'mppt', type: 'mpptController', position: pos, data: { amps: 30, efficiency } },
+    ];
+
+    const decimalRes = calculateEnergyBalance({
+      nodes: baseNodes(0.95),
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+    const percentRes = calculateEnergyBalance({
+      nodes: baseNodes(95),
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+
+    // 400 Wp * 4.2 kWh/kWp/Tag * 0.95 = 1596 Wh
+    expect(decimalRes.assumptions.mpptEfficiency).toBeCloseTo(0.95, 6);
+    expect(decimalRes.recharge.solarWh).toBeCloseTo(1596, 2);
+    expect(percentRes.assumptions.mpptEfficiency).toBeCloseTo(0.95, 6);
+    expect(percentRes.recharge.solarWh).toBeCloseTo(1596, 2);
+  });
+
+  it('schließt Legacy-Solar-charger-Knoten aus shoreAcAh und hasShoreCharger aus', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 'legacy-solar-ch', type: 'charger', position: pos, data: { amps: 25, hours: 4 } },
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 50, hours: 10 } },
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof', shoreChargingEnabled: true },
+    });
+
+    expect(result.assumptions.hasShoreCharger).toBe(false);
+    expect(result.assumptions.shoreHours).toBe(0);
+    expect(result.recharge.shoreAcAh).toBe(0);
+  });
 });

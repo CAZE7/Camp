@@ -220,7 +220,8 @@ export type RuleId =
   | 'RCD-006-rcd-selectivity'
   | 'NET-001-pen-forbidden'
   | 'NET-002-island-fault-loop'
-  | 'NET-003-ac-model-scope';
+  | 'NET-003-ac-model-scope'
+  | 'NET-004-ac-backfeed';
 
 // ============================================================================
 // 3. ENTITÄTEN (GEGENSTAND EINES BEFUNDS)

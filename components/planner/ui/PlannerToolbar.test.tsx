@@ -201,6 +201,20 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
       }
     }
 
+    for (const testId of ['viewmode-electric', 'viewmode-water'] as const) {
+      const button = screen.getByTestId(testId);
+      const name = button.getAttribute('aria-label') ?? '';
+      const labels = Array.from(button.querySelectorAll('span')).map((span) => span.textContent ?? '');
+
+      expect(name).not.toBe('');
+      expect(labels.length).toBeGreaterThan(0);
+      for (const label of labels) {
+        expect(label).not.toBe('');
+        const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        expect(name).toMatch(new RegExp(`(^|[\\s:–-])${escaped}($|[\\s:–-])`));
+      }
+    }
+
     expect(screen.getByTestId('action-share')).toHaveAttribute(
       'aria-label',
       'Teilen: Link zum Plan kopieren'
@@ -238,5 +252,24 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
     expect(icon).not.toBeNull();
     expect(icon?.getAttribute('class')).toContain('animate-spin');
     expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
+  });
+});
+
+describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
+  it('koppelt die Trenner neben der Ausgabe-Gruppe an deren Sichtbarkeitsklasse', () => {
+    renderToolbar();
+    const toolbar = screen.getByTestId('planner-toolbar');
+    const desktopGroup = toolbar.querySelector('.cad-toolbar__desktop-group');
+    expect(desktopGroup).not.toBeNull();
+    expect(desktopGroup?.previousElementSibling).toHaveClass('cad-toolbar__desktop-group-sep');
+    expect(desktopGroup?.nextElementSibling).toHaveClass('cad-toolbar__desktop-group-sep');
+  });
+
+  it('blendet Elektrik- und Wasser-Beschriftungen ab lg (1024 px) ein und hält sie im DOM', () => {
+    renderToolbar();
+    const electricLabel = screen.getByText('Elektrik');
+    const waterLabel = screen.getByText('Wasser');
+    expect(electricLabel).toHaveClass('hidden', 'lg:inline');
+    expect(waterLabel).toHaveClass('hidden', 'lg:inline');
   });
 });
