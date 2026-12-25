@@ -392,7 +392,7 @@ describe('checkStructuredData', () => {
     );
   });
 
-  it('prüft TechArticle-Knoten auf Pflichtfelder und Übereinstimmung mit H1, Beschreibung und Canonical', () => {
+  it('prüft TechArticle-Knoten auf Pflichtfelder (inkl. author), dateModified und Übereinstimmung mit H1, Beschreibung und Canonical', () => {
     const validArticle = graph([
       {
         '@type': 'TechArticle',
@@ -401,8 +401,10 @@ describe('checkStructuredData', () => {
         headline: 'Artikel-H1',
         description: 'Artikel-Beschreibung.',
         inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#organization` },
         publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
         mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+        dateModified: '2026-11-01',
       },
     ]);
     expect(
@@ -413,6 +415,7 @@ describe('checkStructuredData', () => {
         expectedCanonical: `${ORIGIN}${BASE}/artikel/`,
         expectedH1: 'Artikel-H1',
         expectedDescription: 'Artikel-Beschreibung.',
+        expectedDateModified: '2026-11-01',
       })
     ).toEqual([]);
 
@@ -430,13 +433,20 @@ describe('checkStructuredData', () => {
       expectedCanonical: `${ORIGIN}${BASE}/artikel/`,
       expectedH1: 'Artikel-H1',
       expectedDescription: 'Artikel-Beschreibung.',
+      expectedDateModified: '2026-11-01',
     }).map((f) => f.rule);
     expect(rules).toEqual(
-      expect.arrayContaining(['json-ld-pflichtfeld', 'json-ld-url', 'json-ld-h1', 'json-ld-beschreibung'])
+      expect.arrayContaining([
+        'json-ld-pflichtfeld',
+        'json-ld-date-modified',
+        'json-ld-url',
+        'json-ld-h1',
+        'json-ld-beschreibung',
+      ])
     );
   });
 
-  it('prüft HowTo-Knoten auf Pflichtfelder und gültige HowToStep-Einträge', () => {
+  it('prüft HowTo-Knoten auf Pflichtfelder (inkl. author), dateModified und gültige HowToStep-Einträge', () => {
     const validHowTo = graph([
       {
         '@type': 'HowTo',
@@ -445,6 +455,8 @@ describe('checkStructuredData', () => {
         name: 'Leitfaden-H1',
         description: 'Leitfaden-Beschreibung.',
         inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#organization` },
+        dateModified: '2026-12-01',
         step: [{ '@type': 'HowToStep', position: 1, name: '1. Planung', text: 'Grundriss zeichnen.' }],
       },
     ]);
@@ -455,6 +467,7 @@ describe('checkStructuredData', () => {
         expectedTypes: ['HowTo'],
         expectedH1: 'Leitfaden-H1',
         expectedDescription: 'Leitfaden-Beschreibung.',
+        expectedDateModified: '2026-12-01',
       })
     ).toEqual([]);
 
@@ -471,8 +484,11 @@ describe('checkStructuredData', () => {
       origin: ORIGIN,
       basePath: BASE,
       expectedH1: 'Leitfaden-H1',
+      expectedDateModified: '2026-12-01',
     }).map((f) => f.rule);
-    expect(rules).toEqual(expect.arrayContaining(['json-ld-howto', 'json-ld-h1']));
+    expect(rules).toEqual(
+      expect.arrayContaining(['json-ld-pflichtfeld', 'json-ld-date-modified', 'json-ld-howto', 'json-ld-h1'])
+    );
   });
 
   it('prüft erwartetes und verbotenes dateModified auf WebPage- und CollectionPage-Knoten', () => {

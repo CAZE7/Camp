@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import { SYSTEM_VOLTAGES } from '../cableSizing';
 import { isValidContentRevision } from './contentRevision';
 import { coverageMatrix, coverageSummary, openGaps, undeclaredTargets } from './coverage';
-import { indexablePages, nonIndexablePages, PAGES, pageByPath, SITEMAP_ROUTES } from './inventory';
+import {
+  indexablePages,
+  nonIndexablePages,
+  PAGES,
+  pageByPath,
+  SITEMAP_ROUTES,
+  webApplicationForCalculator,
+} from './inventory';
 import { OPPORTUNITIES } from './opportunities';
 import { childTopics, topicOf, TOPICS, topicTrail } from './topics';
 import { DESCRIPTION_MAX, TITLE_MAX } from '../../scripts/seo/checks';
@@ -110,6 +118,33 @@ describe('Seiteninventar', () => {
         `browserRequirements leer: ${page.path}`
       ).not.toBe('');
     }
+  });
+
+  it('spiegelt SYSTEM_VOLTAGES (12 V, 24 V, 48 V) und Kombi-Wechselrichter/ATS in Rechner- und Planer-Fähigkeiten wider', () => {
+    for (const calcId of [
+      'kabelquerschnitt',
+      'spannungsabfall',
+      'batteriekapazitaet',
+      'wechselrichter',
+    ] as const) {
+      const joined = webApplicationForCalculator(calcId).features.join(' ');
+      for (const voltage of SYSTEM_VOLTAGES) {
+        expect(joined, `${calcId} vermisst ${voltage} V`).toContain(String(voltage));
+      }
+    }
+
+    for (const routePath of ['/elektrik-planung/', '/planer/'] as const) {
+      const joined = pageByPath(routePath)?.webApplication?.features.join(' ') ?? '';
+      for (const voltage of [...SYSTEM_VOLTAGES, 230]) {
+        expect(joined, `${routePath} vermisst ${voltage} V`).toContain(String(voltage));
+      }
+      expect(joined, `${routePath} vermisst Kombi-Wechselrichter/Ladegerät`).toContain(
+        'Kombi-Wechselrichter/Ladegerät'
+      );
+      expect(joined, `${routePath} vermisst ATS`).toContain('ATS');
+    }
+
+    expect(pageByPath('/guides/')?.structuredData).toEqual(['CollectionPage', 'BreadcrumbList', 'ItemList']);
   });
 });
 

@@ -20,7 +20,7 @@ describe('lib/sizingHandoff', () => {
       expect(sanitizeSizingHandoff([])).toEqual({});
     });
 
-    it('keeps valid payloads for all six calculators and strips invalid ones', () => {
+    it('keeps valid payloads for all seven calculators and strips invalid ones', () => {
       const valid: SizingHandoffState = {
         battery: {
           recommendedNominalAh: 200,
@@ -54,6 +54,13 @@ describe('lib/sizingHandoff', () => {
           electricWatts: 40,
           updatedAt: 4000,
         },
+        inverter: {
+          continuousWatts: 220,
+          peakSurgeWatts: 700,
+          dcInputAmps: 23,
+          systemVoltageV: 12,
+          updatedAt: 4500,
+        },
         voltageDrop: {
           currentA: 10,
           lengthM: 5,
@@ -83,10 +90,38 @@ describe('lib/sizingHandoff', () => {
         solar: { recommendedPeakWatts: 'abc' },
         roofSolar: { totalWatts: 0, panelCount: 1, updatedAt: 1 },
         heater: { heaterName: '', heaterClassKw: 2, fuelType: 'Nuclear' },
+        inverter: {
+          continuousWatts: 0,
+          peakSurgeWatts: 700,
+          dcInputAmps: 23,
+          systemVoltageV: 12,
+          updatedAt: 100,
+        },
         voltageDrop: { currentA: 10, verdict: 'invalid' },
         cable: { currentA: 10, criterion: 'bogus' },
       };
       expect(sanitizeSizingHandoff(malformed)).toEqual({});
+    });
+
+    it('rejects non-positive, non-finite, and malformed inverter payloads', () => {
+      const base = {
+        continuousWatts: 1200,
+        peakSurgeWatts: 2400,
+        dcInputAmps: 125.5,
+        systemVoltageV: 12,
+        updatedAt: 1000,
+      };
+      expect(sanitizeSizingHandoff({ inverter: 'bad' })).toEqual({});
+      expect(sanitizeSizingHandoff({ inverter: { ...base, continuousWatts: 0 } })).toEqual({});
+      expect(sanitizeSizingHandoff({ inverter: { ...base, continuousWatts: -100 } })).toEqual({});
+      expect(sanitizeSizingHandoff({ inverter: { ...base, continuousWatts: Number.NaN } })).toEqual({});
+      expect(sanitizeSizingHandoff({ inverter: { ...base, peakSurgeWatts: 0 } })).toEqual({});
+      expect(
+        sanitizeSizingHandoff({ inverter: { ...base, peakSurgeWatts: Number.POSITIVE_INFINITY } })
+      ).toEqual({});
+      expect(sanitizeSizingHandoff({ inverter: { ...base, dcInputAmps: 0 } })).toEqual({});
+      expect(sanitizeSizingHandoff({ inverter: { ...base, systemVoltageV: -12 } })).toEqual({});
+      expect(sanitizeSizingHandoff({ inverter: { ...base, updatedAt: -1 } })).toEqual({});
     });
 
     it('allows null recommendedCrossSectionMm2 and null fuses', () => {
@@ -148,8 +183,15 @@ describe('lib/sizingHandoff', () => {
             electricWatts: 40,
             updatedAt: 4,
           },
+          inverter: {
+            continuousWatts: 220,
+            peakSurgeWatts: 700,
+            dcInputAmps: 23,
+            systemVoltageV: 12,
+            updatedAt: 5,
+          },
         })
-      ).toBe(3);
+      ).toBe(4);
     });
 
     it('prefers newer solar source between roofSolar and solar, with legacy fallback', () => {

@@ -56,7 +56,7 @@ function siteDescriptionJsonLd() {
         name: SITE_NAME,
         alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
         description:
-          'Kostenlose Planungs- und Rechenwerkzeuge für den Camper-Ausbau: 12-V-Schaltplan, Kabelquerschnitt, Batterie, Solar, Dachbelegung und Heizlast.',
+          'Kostenlose Planungs- und Rechenwerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan mit Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie, Solar, Dachbelegung und Heizlast.',
         inLanguage: 'de-DE',
         publisher: { '@id': siteNodeId('organization') },
       },
@@ -67,11 +67,12 @@ function siteDescriptionJsonLd() {
         // Frühere Bezeichnung und Adresse (Namensbrücke für Suchmaschinen).
         alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
         description:
-          'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-Schaltplan nach DIN-VDE-Modellen, Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
+          'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan nach DIN-VDE-Modellen inkl. Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
         url: siteUrl('/'),
         knowsLanguage: 'de',
         knowsAbout: [
-          'Camper-Elektrik 12 V und 230 V',
+          'Camper-Elektrik 12 V, 24 V, 48 V und 230 V',
+          'Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatische Netzvorrangschaltung (ATS)',
           'DIN VDE 0100-721',
           'DIN VDE 0298-4',
           'Kabelquerschnitt- und Spannungsfallberechnung',

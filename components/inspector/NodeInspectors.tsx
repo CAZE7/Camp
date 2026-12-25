@@ -29,6 +29,7 @@ import type { LoadClass } from '../../lib/verify/types';
 import {
   getSystemVoltage,
   isStarterBatteryLabel,
+  VDE_CONDUIT_INNER_DIAMETERS,
   VDE_DISCHARGE_VOLTAGE_FACTOR,
   VDE_INVERTER_EFFICIENCY,
 } from '../../lib/vde-standards'; // AUTO-003 + H2/M7
@@ -2166,6 +2167,12 @@ export function ConduitInspector({
   onUpdateNodeData?: InspectorUpdate;
   edges?: Edge[];
 }) {
+  const storedConduitType = typeof node.data?.conduitType === 'string' ? node.data.conduitType : '';
+  const hasKnownConduitType = Object.prototype.hasOwnProperty.call(
+    VDE_CONDUIT_INNER_DIAMETERS,
+    storedConduitType
+  );
+
   return (
     <>
       <InspectorSection title="Allgemein" defaultOpen>
@@ -2176,14 +2183,22 @@ export function ConduitInspector({
             </label>
             <select
               id="conduit-type-select"
-              value={node.data?.conduitType || 'EN 20'}
+              value={storedConduitType}
               onChange={(e) => onUpdateNodeData?.(node.id, { conduitType: e.target.value })}
               className="insp-field__input"
             >
-              <option value="EN 20">EN 20 (16.9 mm Innen-Ø)</option>
-              <option value="EN 25">EN 25 (21.4 mm Innen-Ø)</option>
-              <option value="EN 32">EN 32 (28.1 mm Innen-Ø)</option>
-              <option value="EN 40">EN 40 (37.7 mm Innen-Ø)</option>
+              {!hasKnownConduitType && (
+                <option value={storedConduitType} disabled>
+                  {storedConduitType.trim() !== ''
+                    ? `— Unbekannter Typ (${storedConduitType}) —`
+                    : '— nicht angegeben —'}
+                </option>
+              )}
+              {Object.entries(VDE_CONDUIT_INNER_DIAMETERS).map(([conduitType, innerDiameterMm]) => (
+                <option key={conduitType} value={conduitType}>
+                  {conduitType} ({innerDiameterMm} mm Innen-Ø)
+                </option>
+              ))}
             </select>
           </div>
         </div>

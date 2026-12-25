@@ -20,7 +20,6 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
-import { CONTENT_PAGES } from '../../lib/seo/content';
 import { normalizeContentRevision } from '../../lib/seo/contentRevision';
 import { generateLlmsFullTxt, generateLlmsTxt } from '../../lib/seo/llms';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
@@ -215,9 +214,6 @@ function main(): void {
   const expectedLlmsHref = `${SITE_BASE_PATH}/llms.txt`;
   const expectedDataHref = `${SITE_BASE_PATH}/data/capabilities.json`;
   const expectedDatasetUrls = DATA_FILE_NAMES.map((fileName) => siteUrl(`/data/${fileName}`));
-  const contentRevisionByPath = new Map(
-    CONTENT_PAGES.map((content) => [content.path, content.contentRevision])
-  );
 
   for (const page of pages) {
     const html = readFileSync(page, 'utf8');
@@ -286,9 +282,8 @@ function main(): void {
         ...(entry && !isCanonical ? { forbidDateModified: true } : {}),
       })
     );
-    const expectedContentRevision = contentRevisionByPath.get(path);
-    if (expectedContentRevision) {
-      findings.push(...checkContentRevisionTime(page, html, expectedContentRevision));
+    if (isCanonical && entry.contentRevision) {
+      findings.push(...checkContentRevisionTime(page, html, entry.contentRevision));
     }
     const resolveChunk = (source: string) => {
       const withoutOrigin = source.replace(/^https?:\/\/[^/]+/i, '');
