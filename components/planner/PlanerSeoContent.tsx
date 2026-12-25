@@ -6,7 +6,13 @@ import { RechnerLeiste } from '@/components/seo/RechnerLeiste';
 import { RichText } from '@/components/seo/RichText';
 import { pageByPath } from '@/lib/seo/inventory';
 
-import { PLANER_FAQ, PLANER_FUNKTIONEN, PLANER_PRUEFUNG, PLANER_SCHRITTE } from './planerSeoTexte';
+import {
+  PLANER_FAQ,
+  PLANER_FUNKTIONEN,
+  PLANER_PRUEFUNG,
+  PLANER_SCHRITTE,
+  PLANER_WISSENSLINKS,
+} from './planerSeoTexte';
 import { PLANNER_TEMPLATES } from './templates';
 
 /**
@@ -20,34 +26,6 @@ if (!PLANER_SEITE) throw new Error('Route "/planer/" fehlt im SEO-Inventar.');
 
 /** Name der aktuellen Seite in der sichtbaren Brotkrume. */
 const PLANER_BROTKRUME = PLANER_SEITE.h1;
-
-/**
- * Die vier Wissensseiten, die zu den Fragen unter der Zeichenfläche passen.
- * Jeder Eintrag nennt die Frage als Ankertext; das Ziel steht als Pfad aus
- * derselben Ordnung wie das Seiteninventar (`/camper-elektrik/…`).
- */
-const PLANER_WISSENSLINKS: readonly { href: string; label: string; description?: string }[] = [
-  {
-    href: '/camper-elektrik/kabelquerschnitt/',
-    label: 'Kabelquerschnitt im Camper richtig wählen',
-    description: 'warum Strom und Länge gemeinsam den Querschnitt bestimmen.',
-  },
-  {
-    href: '/camper-elektrik/sicherungen/',
-    label: 'Sicherungen und Schutzorgane im 12-V-Kreis',
-    description: 'welche Sicherung zu welcher Leitung gehört — und wo sie sitzt.',
-  },
-  {
-    href: '/camper-elektrik/ladebooster/',
-    label: 'Ladebooster im Camper auslegen',
-    description: 'Ladung aus der Lichtmaschine: Trennrelais oder DC-DC, 30 A oder 50 A.',
-  },
-  {
-    href: '/camper-elektrik/schaltplan/',
-    label: 'Camper-Schaltplan aufbauen und prüfen',
-    description: 'die Reihenfolge vom Batteriepol bis zum Verbraucher.',
-  },
-];
 
 /**
  * Statischer Inhalt unterhalb des Planers auf `/planer/` (siehe

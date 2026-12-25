@@ -150,6 +150,52 @@ describe('generateLlmsFullTxt', () => {
     }
   });
 
+  it('exportiert vollständige Inhalte, Normen, Funktionen, Schritte und FAQs der fünf Flaggschiff-Statikseiten', () => {
+    // /elektrik-planung/
+    expect(full).toContain('### Leitungsquerschnitt über den Spannungsfall');
+    expect(full).toContain('### Strombelastbarkeit der Normquerschnitte');
+    expect(full).toContain('### Absicherung und Normen');
+    expect(full).toContain('**DIN VDE 0298-4:**');
+    expect(full).toContain('**DIN VDE 0100-430:**');
+    expect(full).toContain('**DIN VDE 0100-520:**');
+    expect(full).toContain('**DIN VDE 0100-721:**');
+    expect(full).toContain('**ISO 13297:2020 Clause 12.1 / ABYC E-11:**');
+    expect(full).toContain('#### Wie hoch darf der Spannungsabfall in einem 12-V-Kreis sein?');
+    expect(full).toContain('#### Wo muss die Sicherung in der 12-V-Anlage sitzen?');
+
+    // /planer/
+    expect(full).toContain('### Camper-Schaltplan online zeichnen — so funktioniert der 12V-Planer');
+    expect(full).toContain('### 12 V und 230 V im Plan: Unterlagen für den Prüfer');
+    expect(full).toContain('### Was der Planer berechnet und zeichnet');
+    expect(full).toContain(
+      'Ladebooster statt Trennrelais: geregelte Ladung der Bordbatterie während der Fahrt'
+    );
+    expect(full).toContain('#### Gibt es ein kostenloses Programm für den Camper-Schaltplan?');
+    expect(full).toContain('#### Bleibt mein Schaltplan privat, und was kostet der Planer?');
+
+    // /guides/ausbau-fahrplan/
+    expect(full).toContain('### 1. Planung');
+    expect(full).toContain('### 4. Elektrik-Vorbereitung');
+    expect(full).toContain('### 9. Küche & Kühlschrank');
+    expect(full).toContain('#### Vergleich: Dämmstoffe');
+
+    // /guides/camper-ausbauguide/
+    expect(full).toContain('### Worum es in diesem Guide geht');
+    expect(full).toContain('### 1. Bauablauf und Reihenfolge');
+    expect(full).toContain('### 5. Elektrik');
+    expect(full).toContain('### 8. Zulassung & Sicherheit');
+    expect(full).toContain('https://12v-planer.de/camper-elektrik/kabelquerschnitt/');
+
+    // /guides/holzausbau/
+    expect(full).toContain('### 01 Trennwand entfernen, Rost behandeln');
+    expect(full).toContain('### 06 Wandverkleidung und Möbelbau');
+
+    // Basis-Pfad wird auch in Flaggschiff-Links aufgelöst
+    const withBase = generateLlmsFullTxt('/Camp');
+    expect(withBase).toContain('https://12v-planer.de/Camp/camper-elektrik/sicherungen/');
+    expect(withBase).toContain('https://12v-planer.de/Camp/guides/ausbau-fahrplan/');
+  });
+
   it('löst alle internen Markdown-Links auf und enthält keine rohen HTML-Tags', () => {
     expect(full).not.toMatch(/\]\(\/[^)]*\)/);
     expect(full).not.toMatch(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/);
