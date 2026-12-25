@@ -1318,3 +1318,52 @@ describe('FlowCanvas — Stromkreise-Ansicht Desktop-Chrome', () => {
     mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
   });
 });
+
+describe('FlowCanvas — Schreibgeschützte Ansicht (readOnlyShare)', () => {
+  it('blendet SizingHandoffBar aus, behält pending handoff bei und entfernt mutierende EmptyState-CTAs', () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const mockAppStore = vi.mocked(useAppStore);
+    const clearSizingHandoff = vi.fn();
+
+    const readOnlyState = {
+      ...defaultPlannerStoreState,
+      readOnlyShare: true,
+      viewMode: 'electric',
+      nodes: [],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+    } as unknown as PlannerState;
+
+    const appStateWithHandoff = {
+      calculatedSolarWatts: 400,
+      sizingHandoff: {
+        solarWatts: 400,
+        batteryCapacityAh: 200,
+        inverterWatts: null,
+        cableCrossSectionMm2: null,
+      },
+      clearSizingHandoff,
+    } as unknown as AppState;
+
+    mockStore.mockImplementation((selector) => selector(readOnlyState));
+    const origGetState = usePlannerStore.getState;
+    usePlannerStore.getState = () => readOnlyState;
+    const origAppImpl = mockAppStore.getMockImplementation();
+    mockAppStore.mockImplementation((selector) => selector(appStateWithHandoff));
+
+    try {
+      render(<FlowCanvas />);
+      expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Batterie hinzufügen' })).not.toBeInTheDocument();
+      expect(screen.getByText('Keine Bauteile im geteilten Plan')).toBeInTheDocument();
+      expect(clearSizingHandoff).not.toHaveBeenCalled();
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+      if (origAppImpl) {
+        mockAppStore.mockImplementation(origAppImpl);
+      }
+    }
+  });
+});
