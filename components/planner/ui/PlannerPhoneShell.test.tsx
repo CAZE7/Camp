@@ -434,6 +434,16 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
 
     fireEvent.click(screen.getByTestId('action-check'));
     expect(actionSpies.runCheck).toHaveBeenCalledTimes(1);
+
+    // Automatik und Vorlagen stehen vor Bearbeiten, damit zentrale Aktionen
+    // (Automatisch verbinden, Vorlagen) auch auf kompakten Viewports direkt im Bild liegen.
+    const sections = Array.from(document.querySelectorAll('section[aria-label]')).map((el) =>
+      el.getAttribute('aria-label')
+    );
+    expect(sections.indexOf('Automatik')).toBeGreaterThan(-1);
+    expect(sections.indexOf('Vorlagen')).toBeGreaterThan(sections.indexOf('Automatik'));
+    expect(sections.indexOf('Bearbeiten')).toBeGreaterThan(sections.indexOf('Vorlagen'));
+    expect(sections.indexOf('Ausgabe')).toBeGreaterThan(sections.indexOf('Bearbeiten'));
   });
 
   it('Mehr: Energiebilanz öffnet das mobile Sheet im Elektrikmodus mit Presets und Reglern', () => {

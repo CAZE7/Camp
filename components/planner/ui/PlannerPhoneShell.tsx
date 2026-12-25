@@ -752,35 +752,6 @@ function PhoneMoreView({
           </section>
         )}
 
-        {!readOnlyShare && (
-          <section aria-label="Bearbeiten">
-            <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">
-              Bearbeiten
-            </p>
-            {row(
-              'Kopieren',
-              'Ausgewählte Bauteile in die Zwischenablage kopieren',
-              actions.copySelected,
-              'action-copy',
-              actions.copyDisabled
-            )}
-            {row(
-              'Einfügen',
-              'Bauteile aus der Zwischenablage einfügen',
-              actions.pasteClipboard,
-              'action-paste',
-              actions.pasteDisabled
-            )}
-            {row(
-              'Duplizieren',
-              'Ausgewählte Bauteile direkt verdoppeln',
-              actions.duplicateSelected,
-              'action-duplicate',
-              actions.duplicateDisabled
-            )}
-          </section>
-        )}
-
         <section aria-label="Automatik">
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Automatik</p>
           {!readOnlyShare &&
@@ -838,6 +809,35 @@ function PhoneMoreView({
                 </button>
               ))}
             </div>
+          </section>
+        )}
+
+        {!readOnlyShare && (
+          <section aria-label="Bearbeiten">
+            <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">
+              Bearbeiten
+            </p>
+            {row(
+              'Kopieren',
+              'Ausgewählte Bauteile in die Zwischenablage kopieren',
+              actions.copySelected,
+              'action-copy',
+              actions.copyDisabled
+            )}
+            {row(
+              'Einfügen',
+              'Bauteile aus der Zwischenablage einfügen',
+              actions.pasteClipboard,
+              'action-paste',
+              actions.pasteDisabled
+            )}
+            {row(
+              'Duplizieren',
+              'Ausgewählte Bauteile direkt verdoppeln',
+              actions.duplicateSelected,
+              'action-duplicate',
+              actions.duplicateDisabled
+            )}
           </section>
         )}
 
