@@ -18,6 +18,8 @@ import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/l
  * über dieselben Kennungen (`siteNodeId`) darauf, statt eigene Knoten mit
  * abweichenden Adressen anzulegen.
  */
+const pinterestDomainVerify = process.env.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY?.trim();
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_ORIGIN),
   title: {
@@ -27,6 +29,7 @@ export const metadata: Metadata = {
   applicationName: SITE_NAME,
   referrer: 'strict-origin-when-cross-origin',
   formatDetection: { telephone: false, address: false, email: false },
+  ...(pinterestDomainVerify ? { other: { 'p:domain_verify': pinterestDomainVerify } } : {}),
 };
 
 /**
@@ -86,7 +89,11 @@ function siteDescriptionJsonLd() {
           { '@type': 'Country', name: 'Österreich' },
           { '@type': 'Country', name: 'Schweiz' },
         ],
-        sameAs: ['https://github.com/CAZE7/Camp', 'https://www.reddit.com/user/12V-Planer/'],
+        sameAs: [
+          'https://github.com/CAZE7/Camp',
+          'https://www.reddit.com/user/12V-Planer/',
+          'https://www.pinterest.com/elektroplanercamper/',
+        ],
         logo: {
           '@type': 'ImageObject',
           url: siteUrl('/og/12v-planer-mark.png'),

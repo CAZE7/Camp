@@ -43,6 +43,7 @@ import { subscribePlannerStorageCleared } from '../store/storage';
 import { PlannerValidationProvider } from './planner/hooks/usePlannerValidation';
 import { track } from './analytics/Analytics';
 import { isStarterPlan } from './planner/templates';
+import { executePlannerEditCommand } from './planner/utils/editCommands';
 import {
   currentUserViewportGeneration,
   hasPendingAutoFit,
@@ -520,12 +521,11 @@ function PlannerShell() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         if (usePlannerStore.getState().readOnlyShare) return;
         event.preventDefault();
-        if (event.shiftKey) usePlannerStore.getState().redo();
-        else usePlannerStore.getState().undo();
+        executePlannerEditCommand(event.shiftKey ? 'redo' : 'undo');
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
         if (usePlannerStore.getState().readOnlyShare) return;
         event.preventDefault();
-        usePlannerStore.getState().redo();
+        executePlannerEditCommand('redo');
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         // Der Plan wird ohnehin laufend lokal gespeichert; Ctrl+S bestätigt das
         // nur sichtbar, statt den Browser-Speichern-Dialog zu öffnen.
@@ -535,18 +535,18 @@ function PlannerShell() {
         if (usePlannerStore.getState().readOnlyShare) return;
         if (document.querySelector('[role="dialog"]')) return;
         event.preventDefault();
-        usePlannerStore.getState().duplicateSelected();
+        executePlannerEditCommand('duplicate');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
         if (usePlannerStore.getState().readOnlyShare) return;
         if (document.querySelector('[role="dialog"]')) return;
         if (window.getSelection()?.toString()) return;
         event.preventDefault();
-        usePlannerStore.getState().copySelected();
+        executePlannerEditCommand('copy');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
         if (usePlannerStore.getState().readOnlyShare) return;
         if (document.querySelector('[role="dialog"]')) return;
         event.preventDefault();
-        usePlannerStore.getState().pasteClipboard();
+        executePlannerEditCommand('paste');
       } else if (event.key === 'Escape') {
         // Ein offener Dialog (Stückliste, Reset-Rückfrage, Onboarding) hat
         // Vorrang — sonst würden zwei Ebenen gleichzeitig schließen.

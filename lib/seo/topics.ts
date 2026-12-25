@@ -185,6 +185,15 @@ export const TOPICS: readonly Topic[] = [
       'Elektroblock ab Werk (Schaudt EBL, CBE DS300, Nordelettronica) mit LiFePO4, Ladebooster, MPPT und Shunt erweitern.',
   },
   {
+    id: 'powerstation-oder-festverbau',
+    label: 'Powerstation oder Festverbau',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/powerstation-oder-festverbau/',
+    role: 'cluster',
+    summary:
+      'Tragbare Powerstation oder 12-V-Festverbau im Camper: nutzbare Energie, Laden im Fahrzeug und 230-V-Schutzgrenzen.',
+  },
+  {
     id: 'beispiele',
     label: 'Schaltplan-Beispiele',
     path: '/beispiele/',

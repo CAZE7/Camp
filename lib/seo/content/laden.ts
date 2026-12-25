@@ -172,6 +172,7 @@ export const LADEN_CONTENT: SeoPageContent = {
       label: 'EBL-Nachrüstung im 12V-Planer öffnen',
       description: 'Fertige Vorlage für Serienfahrzeuge mit mehreren Ladequellen.',
     },
+    { href: '/camper-elektrik/powerstation-oder-festverbau/', label: 'Powerstation oder 12-V-Festverbau' },
     { href: '/planer/', label: '12V-Planer öffnen' },
   ],
   sources: [

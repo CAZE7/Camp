@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 
+import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
 import { CalculatorRenderer } from '@/components/rechner/CalculatorRenderer';
 import { PageShell } from '@/components/brand/PageShell';
@@ -57,6 +58,8 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
   // bitidentisch zum vorherigen Stand — kein Bild wird erfunden.
   const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
   const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
+  const articleImage =
+    bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
 
   return jsonLdGraph([
     webPageNode({
@@ -84,7 +87,9 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
             path: page.path,
             headline: page.h1,
             description: page.description,
+            datePublished: page.contentRevision,
             dateModified: page.contentRevision,
+            image: articleImage,
             about: topicLabel,
             pageId,
           }),
@@ -309,19 +314,24 @@ function Section({ section }: { section: ContentSection }) {
         </dl>
       )}
 
-      {section.list && (
-        <ol
-          className={`prose-measure mt-3 space-y-2 pl-5 text-md text-ink-soft ${
-            section.list.ordered ? 'list-decimal' : 'list-disc'
-          }`}
-        >
-          {(section.list.items ?? []).map((item, index) => (
-            <li key={index}>
-              <RichText text={item} />
-            </li>
-          ))}
-        </ol>
-      )}
+      {section.list &&
+        (section.list.ordered ? (
+          <ol className="prose-measure mt-3 list-decimal space-y-2 pl-5 text-md text-ink-soft">
+            {(section.list.items ?? []).map((item, index) => (
+              <li key={index}>
+                <RichText text={item} />
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <ul className="prose-measure mt-3 list-disc space-y-2 pl-5 text-md text-ink-soft">
+            {(section.list.items ?? []).map((item, index) => (
+              <li key={index}>
+                <RichText text={item} />
+              </li>
+            ))}
+          </ul>
+        ))}
 
       {section.anchors && section.anchors.length > 0 && (
         <nav aria-label="Ströme" className="mt-4 flex max-w-3xl flex-wrap gap-x-3 gap-y-1 text-sm">

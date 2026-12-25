@@ -58,10 +58,23 @@ describe('SharePlanModal', () => {
     expect(urlInput.value).toContain('&view=ro');
     expect(screen.getByTestId('share-mode-ro')).toHaveAttribute('aria-checked', 'true');
 
+    const copyStatus = screen.getByTestId('share-copy-status');
+    expect(copyStatus).toHaveAttribute('role', 'status');
+    expect(copyStatus).toHaveAttribute('aria-live', 'polite');
+    expect(copyStatus).toHaveAttribute('aria-atomic', 'true');
+    expect(copyStatus.textContent).toBe('');
+
+    // Warten bis AccessibleDialog seinen initialen Fokus gesetzt hat
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dialog schließen' })).toHaveFocus());
+
     // Link kopieren (Nur-Lese)
-    fireEvent.click(screen.getByTestId('share-copy-url'));
+    const copyUrlBtn = screen.getByTestId('share-copy-url');
+    copyUrlBtn.focus();
+    fireEvent.click(copyUrlBtn);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(String(writeText.mock.calls[0]?.[0])).toContain('&view=ro');
+    expect(copyStatus.textContent).toBe('Freigabe-Link in die Zwischenablage kopiert.');
+    expect(document.activeElement).toBe(copyUrlBtn);
 
     // Wechsel auf bearbeitbaren Link
     fireEvent.click(screen.getByTestId('share-mode-edit'));
@@ -74,9 +87,13 @@ describe('SharePlanModal', () => {
     expect(preview.textContent).toContain('### Camper-Elektrikplan');
     expect(preview.textContent).toContain('&view=ro');
 
-    fireEvent.click(screen.getByTestId('share-copy-markdown'));
+    const copyMarkdownBtn = screen.getByTestId('share-copy-markdown');
+    copyMarkdownBtn.focus();
+    fireEvent.click(copyMarkdownBtn);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(String(writeText.mock.calls[1]?.[0])).toContain('**Bauteile:**');
     expect(String(writeText.mock.calls[1]?.[0])).toContain('&view=ro');
+    expect(copyStatus.textContent).toBe('Forum-Zusammenfassung in die Zwischenablage kopiert.');
+    expect(document.activeElement).toBe(copyMarkdownBtn);
   });
 });
