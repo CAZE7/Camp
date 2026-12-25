@@ -144,6 +144,9 @@ jobs:
           # Projekt-Repos `/Camp` — die Adresse, die Google zuvor als
           # Canonical bekam und die eigene Domain aus dem Index warf.
           NEXT_PUBLIC_BASE_PATH: ''
+          # Optionales Pinterest-Domain-Verifizierungstoken (Repository-Variable).
+          # Bleibt die Variable leer, wird kein p:domain_verify-Meta-Tag ausgegeben.
+          NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY: ${{ vars.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY }}
         run: npm run build
 
       - name: Sitemap-URLs für IndexNow
