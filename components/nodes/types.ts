@@ -235,6 +235,8 @@ export type GroundNodeData = CommonNodeData;
 export interface InverterNodeData extends CommonNodeData {
   /** Dauerleistung in W (Basis der DC-Eingangsstrom-Berechnung, ELE-006). */
   continuousPower?: number;
+  /** Optionaler Wechselrichter-Wirkungsgrad in Prozent (wenn konfiguriert). */
+  efficiency?: number;
   /** Kurzzeitige Spitzenleistung (Anlaufstrom/Surge) des Wechselrichters in W. */
   surgePower?: number;
   /** Eigenverbrauch / Leerlaufaufnahme des Wechselrichters im Betrieb in W (M3). */
