@@ -513,3 +513,67 @@ describe('bomToForumMarkdown', () => {
     expect(md48).not.toContain('12-V-Gerät');
   });
 });
+
+describe('buildBom — Durchmesser-gruppierte Wasserleitungen, Schellen & Fittings', () => {
+  it('gruppiert fresh/hot/gray nach Innendurchmesser, zählt Schellen/Fittings und exportiert nach JSON & CSV', () => {
+    const waterNodes: Node[] = [
+      {
+        id: 'fw',
+        type: 'freshWaterTank',
+        position: { x: 0, y: 0 },
+        data: { label: 'Frischwasser', capacityLiters: 100 },
+      },
+      { id: 'p1', type: 'pump', position: { x: 100, y: 0 }, data: { label: 'Pumpe' } },
+      { id: 'b1', type: 'boiler', position: { x: 200, y: 0 }, data: { label: 'Boiler' } },
+      { id: 's1', type: 'sink', position: { x: 300, y: 0 }, data: { label: 'Spüle' } },
+      { id: 'gw', type: 'grayWaterTank', position: { x: 400, y: 0 }, data: { label: 'Grauwasser' } },
+    ];
+    const waterEdges: Edge[] = [
+      {
+        id: 'we1',
+        source: 'fw',
+        target: 'p1',
+        data: { pipeType: 'fresh', innerDiameterMm: 12, length: 1.5 },
+      },
+      {
+        id: 'we2',
+        source: 'p1',
+        target: 'b1',
+        data: { pipeType: 'fresh', innerDiameterMm: 12, length: 2.0 },
+      },
+      { id: 'we3', source: 'b1', target: 's1', data: { pipeType: 'hot', innerDiameterMm: 12, length: 2.5 } },
+      { id: 'we4', source: 's1', target: 'gw', data: { pipeType: 'gray', innerDiameterMm: 25, length: 3.0 } },
+    ];
+
+    const bom = buildBom({ nodes: [], edges: [], waterNodes, waterEdges }, noRoute);
+    expect(bom.pipeLengths).toEqual({ fresh: 3.5, hot: 2.5, gray: 3.0 });
+    expect(bom.waterPipes).toEqual([
+      expect.objectContaining({ pipeType: 'fresh', innerDiameterMm: 12, meters: 3.5, segmentCount: 2 }),
+      expect.objectContaining({ pipeType: 'hot', innerDiameterMm: 12, meters: 2.5, segmentCount: 1 }),
+      expect.objectContaining({ pipeType: 'gray', innerDiameterMm: 25, meters: 3.0, segmentCount: 1 }),
+    ]);
+    // 3 Strecken à Ø 12 mm → 6 Schellen, 6 Fittings; 1 Strecke à Ø 25 mm → 2 Schellen, 2 Fittings
+    expect(bom.waterFittings).toEqual([
+      expect.objectContaining({ innerDiameterMm: 12, clampCount: 6, fittingCount: 6 }),
+      expect.objectContaining({ innerDiameterMm: 25, clampCount: 2, fittingCount: 2 }),
+    ]);
+
+    const json = JSON.parse(bomToJson(bom)) as {
+      waterPipes: Array<{ pipeType: string; innerDiameterMm: number; length: number }>;
+      waterFittings: Array<{ innerDiameterMm: number; clampCount: number; fittingCount: number }>;
+    };
+    expect(json.waterPipes).toHaveLength(3);
+    expect(json.waterFittings).toHaveLength(2);
+
+    const csv = bomToCsv(bom, { planFingerprint: 'water-fp', documentStatus: 'Geprüft' });
+    const lines = csv
+      .replace(/^\uFEFF/, '')
+      .trimEnd()
+      .split('\r\n');
+    expect(lines.some((l) => l.includes('Warmwasserschlauch') && l.includes('12 mm'))).toBe(true);
+    expect(lines.some((l) => l.includes('Wasserzubehoer') && l.includes('Schlauchschellen'))).toBe(true);
+    for (const line of lines) {
+      expect(line.split(';')).toHaveLength(BOM_CSV_HEADER.length);
+    }
+  });
+});

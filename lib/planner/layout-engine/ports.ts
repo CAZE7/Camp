@@ -122,6 +122,10 @@ const PORTS_BY_KIND: Readonly<Record<string, readonly LayoutPortSpec[]>> = {
   pump: waterPassThrough,
   accumulator: waterPassThrough,
   preFilter: waterPassThrough,
+  boiler: waterPassThrough,
+  mixingValve: waterPassThrough,
+  drinkingFilter: waterPassThrough,
+  frostDrain: waterPassThrough,
   sink: waterPassThrough,
   shower: waterPassThrough,
 };

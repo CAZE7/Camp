@@ -30,8 +30,9 @@ const DOMAIN_LABELS: Record<NonNullable<CableEdgeData['edgeDomain']>, string> = 
   Solar: 'Solar',
 };
 
-const PIPE_TYPE_LABELS: Record<'fresh' | 'gray', string> = {
+const PIPE_TYPE_LABELS: Record<'fresh' | 'hot' | 'gray', string> = {
   fresh: 'Frischwasser',
+  hot: 'Warmwasser',
   gray: 'Grauwasser',
 };
 

@@ -17,6 +17,10 @@ import {
   Filter,
   ShowerHead,
   CircleGauge,
+  Flame,
+  SlidersHorizontal,
+  ShieldCheck,
+  Snowflake,
 } from 'lucide-react';
 
 import BatteryNode from '../nodes/BatteryNode';
@@ -410,6 +414,38 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     'Hält Schmutz vor der Pumpe zurück.',
     'Schützt die Pumpe vor Schmutz.',
     Filter
+  ),
+  waterSpec(
+    'boiler',
+    'Boiler',
+    'Fördern & filtern',
+    'Erwärmt Frischwasser per Strom, Gas, Diesel oder Motorwärme.',
+    'Bereitet Warmwasser mit definierter Druckgrenze auf.',
+    Flame
+  ),
+  waterSpec(
+    'mixingValve',
+    'Mischventil',
+    'Fördern & filtern',
+    'Mischt heißes Boiler-Wasser mit Kaltwasser als Verbrühschutz.',
+    'Begrenzt die Warmwasser-Auslauftemperatur sicher.',
+    SlidersHorizontal
+  ),
+  waterSpec(
+    'frostDrain',
+    'Frostschutzventil',
+    'Schutz',
+    'Entleert Boiler und Leitungen bei Frostgefahr automatisch oder manuell.',
+    'Schützt den Wasserkreislauf vor Frostschäden.',
+    Snowflake
+  ),
+  waterSpec(
+    'drinkingFilter',
+    'Trinkwasserfilter',
+    'Schutz',
+    'Aktivkohle- oder Membranfilter vor der Trinkwasser-Entnahme.',
+    'Filtert Geschmack, Schwebstoffe und Keime.',
+    ShieldCheck
   ),
   waterSpec(
     'sink',

@@ -19,6 +19,12 @@ import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukert
 import { safeText } from './safeText';
 import { solarVmpOf } from './solar';
 import {
+  isElectricBoilerHeatSource,
+  isLikelyElectricBoilerConsumer,
+  isLikelyWaterPumpConsumer,
+  syncedWaterNodeDailyAh,
+} from './water';
+import {
   isStarterBatteryNode,
   VDE_BATTERY_DOD,
   VDE_CHARGE_DERATING_FACTOR,
@@ -115,10 +121,19 @@ export interface EnergyBalanceScenario {
 export interface EnergyBalanceInput {
   nodes: readonly Node[];
   edges: readonly Edge[];
+  /** Optionale Wasser-Knoten für gekoppelte Pumpen- und E-Boiler-Lasten. */
+  waterNodes?: readonly Node[];
   systemVoltage: number;
   /** Fallback-Solarleistung in Wp aus dem Dachplaner, wenn keine Solar-Nodes im Plan liegen. */
   calculatedSolarWatts?: number;
   scenario: EnergyBalanceScenario;
+}
+
+export interface DuplicateWaterLoadNotice {
+  waterNodeId: string;
+  waterNodeType: 'pump' | 'boiler';
+  waterNodeLabel: string;
+  matchingElectricNodeIds: readonly string[];
 }
 
 export interface DailyConsumptionBreakdown {
@@ -128,6 +143,10 @@ export interface DailyConsumptionBreakdown {
   acConsumersWh: number;
   inverterIdleAh: number;
   inverterIdleWh: number;
+  /** Gekoppelte Wasserpumpen- und E-Boiler-Lasten aus dem Wasserplan (Ah/Tag). */
+  waterLoadsAh: number;
+  /** Gekoppelte Wasserpumpen- und E-Boiler-Lasten aus dem Wasserplan (Wh/Tag). */
+  waterLoadsWh: number;
   totalAh: number;
   totalWh: number;
 }
@@ -199,6 +218,8 @@ export interface EnergyBalanceResult {
   fiveDaySoc: readonly [DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint];
   /** Erster Tag (1–5), an dem die DoD-Grenze erreicht/unterschritten wird, oder null. */
   firstDodBreachDay: number | null;
+  /** Hinweise auf mögliche Doppelzählung gekoppelter Wasserlasten mit manuellen E-Verbrauchern. */
+  duplicateWaterLoads: readonly DuplicateWaterLoadNotice[];
   /** Transparente Modellannahmen (Regel M). */
   assumptions: EnergyBalanceAssumptions;
 }
@@ -224,19 +245,33 @@ function isHeaterConsumer(node: Node): boolean {
 
 function computeConsumption(
   nodes: readonly Node[],
+  waterNodes: readonly Node[],
   sysVoltage: number,
   isWinter: boolean
-): { breakdown: DailyConsumptionBreakdown; winterHeaterFactorApplied: boolean } {
+): {
+  breakdown: DailyConsumptionBreakdown;
+  winterHeaterFactorApplied: boolean;
+  duplicateWaterLoads: DuplicateWaterLoadNotice[];
+} {
   let dcConsumersAh = 0;
   let acConsumersAh = 0;
   let inverterIdleAh = 0;
+  let waterLoadsAh = 0;
   let maxAcHours = 0;
   let winterHeaterFactorApplied = false;
 
   const inverters: Node[] = [];
+  const manualPumpConsumerIds: string[] = [];
+  const manualBoilerConsumerIds: string[] = [];
 
   for (const node of nodes) {
     const data = node.data as Record<string, unknown> | undefined;
+    if (isLikelyWaterPumpConsumer(node)) {
+      manualPumpConsumerIds.push(node.id);
+    }
+    if (isLikelyElectricBoilerConsumer(node)) {
+      manualBoilerConsumerIds.push(node.id);
+    }
     if (node.type === 'consumer') {
       const watts = readNonNegativeNumber(data?.watts);
       const hours = readNonNegativeNumber(data?.hours);
@@ -268,7 +303,37 @@ function computeConsumption(
     inverterIdleAh += (idleWatts * activeHours) / sysVoltage;
   }
 
-  const totalAh = dcConsumersAh + acConsumersAh + inverterIdleAh;
+  const duplicateWaterLoads: DuplicateWaterLoadNotice[] = [];
+  for (const wNode of waterNodes) {
+    const wData = wNode.data as Record<string, unknown> | undefined;
+    if (wData?.syncToEnergyBalance !== true) continue;
+    const ah = syncedWaterNodeDailyAh(wNode, sysVoltage);
+    if (ah > 0) {
+      waterLoadsAh += ah;
+    }
+    const label = safeText(wData.label) || (wNode.type === 'boiler' ? 'Boiler' : 'Wasserpumpe');
+    if (wNode.type === 'pump' && manualPumpConsumerIds.length > 0) {
+      duplicateWaterLoads.push({
+        waterNodeId: wNode.id,
+        waterNodeType: 'pump',
+        waterNodeLabel: label,
+        matchingElectricNodeIds: [...manualPumpConsumerIds],
+      });
+    } else if (
+      wNode.type === 'boiler' &&
+      isElectricBoilerHeatSource(wData.boilerHeatSource) &&
+      manualBoilerConsumerIds.length > 0
+    ) {
+      duplicateWaterLoads.push({
+        waterNodeId: wNode.id,
+        waterNodeType: 'boiler',
+        waterNodeLabel: label,
+        matchingElectricNodeIds: [...manualBoilerConsumerIds],
+      });
+    }
+  }
+
+  const totalAh = dcConsumersAh + acConsumersAh + inverterIdleAh + waterLoadsAh;
 
   return {
     breakdown: {
@@ -278,10 +343,13 @@ function computeConsumption(
       acConsumersWh: acConsumersAh * sysVoltage,
       inverterIdleAh,
       inverterIdleWh: inverterIdleAh * sysVoltage,
+      waterLoadsAh,
+      waterLoadsWh: waterLoadsAh * sysVoltage,
       totalAh,
       totalWh: totalAh * sysVoltage,
     },
     winterHeaterFactorApplied,
+    duplicateWaterLoads,
   };
 }
 
@@ -403,11 +471,11 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
   const isManualYield = manualYield !== undefined;
   const effectiveYieldKwhPerKwpDay = isManualYield ? manualYield : preset.yieldKwhPerKwpDay;
 
-  const { breakdown: consumption, winterHeaterFactorApplied } = computeConsumption(
-    input.nodes,
-    sysVoltage,
-    preset.isWinter
-  );
+  const {
+    breakdown: consumption,
+    winterHeaterFactorApplied,
+    duplicateWaterLoads,
+  } = computeConsumption(input.nodes, input.waterNodes ?? [], sysVoltage, preset.isWinter);
 
   const battery = computeBatteryStats(input.nodes, consumption.totalAh);
   const dodLimitPercent = Math.round(battery.effectiveDod * 100);
@@ -547,6 +615,7 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
     batterySummary: battery.batterySummary,
     fiveDaySoc: socPoints,
     firstDodBreachDay,
+    duplicateWaterLoads,
     assumptions: {
       presetId: preset.id,
       presetLabel: isManualYield ? 'Manueller Ertrag' : preset.label,

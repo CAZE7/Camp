@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
@@ -8,6 +8,7 @@ import { PLANNER_SNAP_GRID } from '../constants';
 import { usePlannerFindingCounts } from '../hooks/usePlannerValidation';
 import { getSystemVoltage } from '../utils/voltage';
 import { classifySystemVoltage } from '../../../lib/electricalGraph/powerSystem';
+import { verifyWaterPlan } from '../../../lib/water';
 
 export interface PlannerStatusBarProps {
   /** Optionaler Canvas-Zoomfaktor (1 = 100 %) für isolierte Tests; ohne Angabe live aus React Flow. */
@@ -35,18 +36,32 @@ function LiveZoomReadout() {
 export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
   const coordsRef = useRef<HTMLSpanElement>(null);
   const { screenToFlowPosition } = useReactFlow();
-  const { nodeCount, edgeCount, viewMode, dcLabel } = usePlannerStore(
-    useShallow((state) => {
-      const vClass = classifySystemVoltage(getSystemVoltage(state.nodes));
-      const resolvedDcLabel = vClass === '24V' ? '24 V' : vClass === '48V' ? '48 V' : '12 V';
-      return {
-        nodeCount: state.viewMode === 'water' ? state.waterNodes.length : state.nodes.length,
-        edgeCount: state.viewMode === 'water' ? state.waterEdges.length : state.edges.length,
-        viewMode: state.viewMode,
-        dcLabel: `${resolvedDcLabel} / 230 V`,
-      };
-    })
+  const { nodes, edges, waterNodes, waterEdges, viewMode } = usePlannerStore(
+    useShallow((state) => ({
+      nodes: state.nodes,
+      edges: state.edges,
+      waterNodes: state.waterNodes,
+      waterEdges: state.waterEdges,
+      viewMode: state.viewMode,
+    }))
   );
+  const nodeCount = viewMode === 'water' ? waterNodes.length : nodes.length;
+  const edgeCount = viewMode === 'water' ? waterEdges.length : edges.length;
+  const sysVoltage = useMemo(() => getSystemVoltage(nodes), [nodes]);
+  const dcLabel = useMemo(() => {
+    const vClass = classifySystemVoltage(sysVoltage);
+    const resolvedDcLabel = vClass === '24V' ? '24 V' : vClass === '48V' ? '48 V' : '12 V';
+    return `${resolvedDcLabel} / 230 V`;
+  }, [sysVoltage]);
+  const waterSummary = useMemo(() => {
+    if (viewMode !== 'water') return null;
+    return verifyWaterPlan({
+      waterNodes: waterNodes ?? [],
+      waterEdges: waterEdges ?? [],
+      electricNodes: nodes ?? [],
+      systemVoltage: sysVoltage,
+    }).summary;
+  }, [viewMode, waterNodes, waterEdges, nodes, sysVoltage]);
   const {
     critical: criticalCount,
     warning: warningCount,
@@ -120,18 +135,43 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
       <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--facts" />
       <span className="cad-statusbar__opt cad-statusbar__opt--facts">Snap aktiv</span>
       <span className="cad-statusbar__sep" />
-      {/* AUD-019: Im Wassermodus zeigte die Leiste „Keine Fehler" — aus den
-          ELEKTRIK-Warnungen. Das ist eine positive Sicherheitsaussage über
-          einen Bereich, den die Engine nicht prüft (nur TOPO-005, die
-          Brücke zwischen Elektrik und Fluidik). Der Wasserplan ist eine
-          reine Zeichenfläche; die Leiste sagt das jetzt statt zu beruhigen. */}
       {viewMode === 'water' ? (
-        <span
-          className="cad-statusbar__opt"
-          data-testid="statusbar-water-no-check"
-          title="Der Wasserplan wird nicht fachlich geprüft. Druck, Durchfluss und Querschnitte musst du selbst auslegen; die Prüfregeln gelten für die Elektrik."
-        >
-          Wasser: keine Prüfung
+        <span className="inline-flex items-center gap-1.5" data-testid="statusbar-water-summary">
+          {waterSummary?.tankRatioPercent !== null && waterSummary?.tankRatioPercent !== undefined && (
+            <span className={waterSummary.tankRatioOk ? 'cad-statusbar__ok' : 'text-warning'}>
+              Tankverhältnis {waterSummary.tankRatioPercent} % ({waterSummary.tankRatioOk ? 'OK' : '< 70 %'})
+            </span>
+          )}
+          {waterSummary?.frostDrainRequired && (
+            <span className={waterSummary.hasFrostDrain ? 'cad-statusbar__ok' : 'text-warning'}>
+              · {waterSummary.hasFrostDrain ? 'Frostschutzventil OK' : 'Frostschutz fehlt'}
+            </span>
+          )}
+          {waterSummary?.boilerPressureMismatch && (
+            <span className="cad-statusbar__signal">
+              · {waterSummary.boilerPressureMismatch.pumpBar.toFixed(1).replace('.', ',')} bar &gt; Boiler{' '}
+              {waterSummary.boilerPressureMismatch.boilerMaxBar.toFixed(1).replace('.', ',')} bar
+            </span>
+          )}
+          {!waterSummary?.boilerPressureMismatch &&
+            (criticalCount > 0 ? (
+              <span className="cad-statusbar__signal">· {criticalCount} kritisch</span>
+            ) : warningCount > 0 ? (
+              <span className="text-warning">
+                · {warningCount} {warningCount === 1 ? 'Warnung' : 'Warnungen'}
+              </span>
+            ) : hintCount > 0 ? (
+              <span className="text-ink-soft">
+                · {hintCount} {hintCount === 1 ? 'Hinweis' : 'Hinweise'}
+              </span>
+            ) : (
+              <span className="cad-statusbar__ok">· Hydraulik OK</span>
+            ))}
+          {waterSummary && waterSummary.syncedLoadAhPerDay > 0 && (
+            <span className="hidden font-mono text-ink-soft xl:inline" data-testid="statusbar-water-sync">
+              · +{waterSummary.syncedLoadAhPerDay.toFixed(1).replace('.', ',')} Ah/Tag
+            </span>
+          )}
         </span>
       ) : criticalCount > 0 ? (
         <span className="cad-statusbar__signal">
