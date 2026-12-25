@@ -7,16 +7,18 @@
  * Suchdaten der Search Console gehalten (siehe docs/seo/SEARCH-CONSOLE.md).
  *
  * WICHTIG — Ehrlichkeit der Daten: Die hier hinterlegten Query-Formulierungen
- * sind MODELLANNAHMEN (Fachsprache, Branchenbegriffe, Support-Fragen), keine
- * Messwerte. Erst ein Eintrag mit `source: 'search-console'` ist belegt. Die
- * Prüfung verlangt deshalb, dass jede abgedeckte Query auf eine ausgelieferte
- * Seite zeigt — sie behauptet nicht, dass eine Query ein Suchvolumen hat.
+ * sind überwiegend MODELLANNAHMEN (`source: 'annahme'`, Fachsprache,
+ * Branchenbegriffe, Support-Fragen). Einträge mit `source: 'forum-research'`
+ * sind durch systematische Auswertung deutschsprachiger Camper-Foren belegt;
+ * erst `source: 'search-console'` sind echte Suchdaten. Die Prüfung verlangt
+ * deshalb, dass jede abgedeckte Query auf eine ausgelieferte Seite zeigt — sie
+ * behauptet nicht, dass eine angenommene Query ein Suchvolumen hat.
  */
 
 import type { PriorityTier } from './types';
 
-/** Woher die Query stammt — Annahme oder echte Search-Console-Daten. */
-export type OpportunitySource = 'annahme' | 'search-console';
+/** Woher die Query stammt — Annahme, Forenauswertung oder echte Search-Console-Daten. */
+export type OpportunitySource = 'annahme' | 'forum-research' | 'search-console';
 
 /** Suchintention, nicht Keyword-Klasse (§5). */
 export type IntentType = 'rechner' | 'ratgeber' | 'vergleich' | 'planung' | 'vertrauen';
@@ -391,17 +393,39 @@ export const OPPORTUNITIES: readonly Opportunity[] = [
     source: 'annahme',
   },
 
-  // ── Offene Lücken (bewusst als Lücke geführt) ────────────────────────────
+  // ── Fahrzeugspezifische Elektrik (Forenauswertung DACH) ──────────────────
   {
-    id: 'fahrzeug-spezifisch',
-    query: 'elektrik vw t6 ausbau',
+    id: 'fiat-ducato-elektrik',
+    query: 'fiat ducato elektrik batterie sitzkonsole',
+    intent: 'planung',
+    page: '/camper-elektrik/fiat-ducato/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'forum-research',
+  },
+  {
+    id: 'vw-t6-elektrik',
+    query: 'elektrik vw t6 ausbau zweitbatterie',
+    intent: 'planung',
+    page: '/camper-elektrik/vw-t6/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'forum-research',
+  },
+  {
+    id: 'mercedes-sprinter-elektrik',
+    query: 'mercedes sprinter camper elektrik ausbau',
     intent: 'planung',
     page: null,
     coverage: 'luecke',
-    gap: 'Fahrzeugspezifische Seiten fehlen. Sie lohnen erst mit echtem, fahrzeugspezifischem Inhalt (Maße, Anschlusspunkte, Besonderheiten) — sonst entstehen austauschbare Textseiten.',
-    priority: 'P3',
+    gap: 'Fahrzeugspezifischer Leitfaden für Mercedes Sprinter (906/907) fehlt noch (Sitzkasten, EK1-Klemmleiste, PSM/D+ und Leitungslängen L1–L4).',
+    priority: 'P2',
     action: 'neue-seite',
-    source: 'annahme',
+    source: 'forum-research',
   },
   {
     id: 'lichtmaschine-booster',

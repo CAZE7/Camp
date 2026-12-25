@@ -182,15 +182,15 @@ function createBackgroundNode(vehicle: VehicleTemplate, onNodeResize: OnNodeResi
     position: { x: 0, y: 0 },
     draggable: false,
     selectable: false,
-    width: vehicle.roofWidth * 200, // m to px (100cm/m * 2px/cm)
-    height: vehicle.roofLength * 200,
+    width: Math.round(vehicle.roofWidth * 200), // m to px (100cm/m * 2px/cm)
+    height: Math.round(vehicle.roofLength * 200),
     style: {
-      width: vehicle.roofWidth * 200,
-      height: vehicle.roofLength * 200,
+      width: Math.round(vehicle.roofWidth * 200),
+      height: Math.round(vehicle.roofLength * 200),
     },
     data: {
-      width: vehicle.roofWidth * 100, // m to cm
-      height: vehicle.roofLength * 100,
+      width: Math.round(vehicle.roofWidth * 100), // m to cm
+      height: Math.round(vehicle.roofLength * 100),
       safeMargins: SAFE_MARGINS,
       onNodeResize,
     },

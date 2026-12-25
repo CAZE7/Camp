@@ -102,8 +102,8 @@ function DachPlanerInner() {
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const nextNodeSeqRef = useRef(0);
 
-  const roofWidthCm = selectedVehicle.roofWidth * 100;
-  const roofHeightCm = selectedVehicle.roofLength * 100;
+  const roofWidthCm = Math.round(selectedVehicle.roofWidth * 100);
+  const roofHeightCm = Math.round(selectedVehicle.roofLength * 100);
 
   const invalidNodes = useMemo(
     () => nodes.filter((n) => n.data?.isInvalid && (n.type === 'roofSolar' || n.type === 'roofWindow')),
