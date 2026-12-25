@@ -87,10 +87,11 @@ describe('cableLoopContributionOhm — Phase hin, PE zurück', () => {
 });
 
 describe('acSourceKindOf', () => {
-  it('Wechselrichter ist elektronisch begrenzt, Landstrom ist TN-Referenz', () => {
+  it('Wechselrichter ist elektronisch begrenzt, Landstrom und Netzvorrangschaltung sind TN-Referenz', () => {
     expect(acSourceKindOf('inverter')).toBe('inverter');
     expect(acSourceKindOf('shorePower')).toBe('shore');
     expect(acSourceKindOf('acdcCharger')).toBe('shore');
+    expect(acSourceKindOf('transferSwitch')).toBe('shore');
     expect(acSourceKindOf('busbar')).toBe('unknown');
     expect(acSourceKindOf(undefined)).toBe('unknown');
   });
