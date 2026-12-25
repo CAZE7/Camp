@@ -112,6 +112,17 @@ jobs:
           EXPECTED_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: npm run ci:verify-deploy-trigger
 
+      - name: GA4-Datenschutz-Gate?
+        # Schnelles Fail-Fast bereits im PR: Platzhalter in
+        # `app/datenschutz/page.tsx` oder Teil-/Fehlkonfigurationen in
+        # `lib/sitePrivacy.ts` scheitern hier sofort statt erst Minuten später
+        # im Pages-Build-Job von `deploy.yml`. Solange GA4 explizit deaktiviert
+        # (`null`/`false`, keine Platzhalter) bleibt, läuft der Schritt mit
+        # Warn-Annotation und Exit 0 durch.
+        env:
+          PRIVACY_NOTICE_GATE: block
+        run: npm run ci:verify-privacy-notice
+
       - name: Lint
         # Muss im Gate stehen (nicht nur lokal): Ein ungenutzter Import ist
         # auf die Base gemergt worden, weil nur typecheck/test geprüft wurden.
