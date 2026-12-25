@@ -331,11 +331,23 @@ describe('usePlannerActions — Bearbeiten-Menü und Tastaturkürzel für Dupliz
     usePlannerStore.setState({ clipboardNodes: [], clipboardDomain: null });
   });
 
-  it('listet Strg + D, Strg + C und Strg + V in PLANNER_SHORTCUTS', () => {
+  it('listet Strg + D, Strg + C, Strg + V und Strg + / in PLANNER_SHORTCUTS', () => {
     const keys = PLANNER_SHORTCUTS.map((entry) => entry.keys);
     expect(keys).toContain('Strg + D');
     expect(keys).toContain('Strg + C');
     expect(keys).toContain('Strg + V');
+    expect(keys).toContain('Strg + /');
+    expect(keys).not.toContain('?');
+  });
+
+  it('zeigt im Hilfe-Menü Strg + / als Tastaturkürzel-Hinweis', () => {
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+    const shortcutsItem = result.current.menus.hilfe
+      .flatMap((g) => g.items)
+      .find((item) => item.testId === 'action-shortcuts');
+    expect(shortcutsItem?.hint).toBe('Strg + /');
   });
 
   it('steuert Aktivierung und Ausführung von Duplizieren, Kopieren und Einfügen im Bearbeiten-Menü', () => {
