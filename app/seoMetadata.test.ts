@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { CONTENT_PAGES } from '@/lib/seo/content';
+import { isNormalizedContentRevision, normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { indexablePages, nonIndexablePages, PAGES } from '@/lib/seo/inventory';
-import { siteUrl } from '@/lib/site';
+import { SITE_NAME, siteUrl } from '@/lib/site';
 
 import { metadataFor, metadataForPage } from './seoMetadata';
 
@@ -65,12 +66,31 @@ describe('SEO-Metadaten und Inventar', () => {
     let articleCount = 0;
     for (const page of PAGES) {
       const metadata = metadataForPage(page.path);
-      const actualType = (metadata.openGraph as { type?: string } | undefined)?.type;
+      const openGraph = metadata.openGraph as
+        | {
+            type?: string;
+            publishedTime?: string;
+            modifiedTime?: string;
+            authors?: string[];
+          }
+        | undefined;
       const expectsArticle =
         page.structuredData.includes('TechArticle') || page.structuredData.includes('HowTo');
-      expect(actualType, page.path).toBe(expectsArticle ? 'article' : 'website');
-      if (expectsArticle) articleCount += 1;
+      expect(openGraph?.type, page.path).toBe(expectsArticle ? 'article' : 'website');
+      if (expectsArticle) {
+        articleCount += 1;
+        expect(page.contentRevision, page.path).toBeDefined();
+        const expectedDate = normalizeContentRevision(page.contentRevision!);
+        expect(isNormalizedContentRevision(openGraph?.publishedTime ?? ''), page.path).toBe(true);
+        expect(openGraph?.publishedTime, page.path).toBe(expectedDate);
+        expect(openGraph?.modifiedTime, page.path).toBe(expectedDate);
+        expect(openGraph?.authors, page.path).toEqual([SITE_NAME]);
+      } else {
+        expect('publishedTime' in (openGraph ?? {}), page.path).toBe(false);
+        expect('modifiedTime' in (openGraph ?? {}), page.path).toBe(false);
+        expect('authors' in (openGraph ?? {}), page.path).toBe(false);
+      }
     }
-    expect(articleCount).toBe(33);
+    expect(articleCount).toBe(37);
   });
 });

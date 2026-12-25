@@ -17,6 +17,7 @@ import { BATTERIE_CONTENT } from './batterie';
 import { BATTERIEKAPAZITAET_CONTENT } from './batteriekapazitaet';
 import { DIESEL_STANDHEIZUNG_CONTENT } from './diesel-standheizung';
 import { ELEKTRIK_FEHLER_CONTENT } from './elektrik-fehler';
+import { FIAT_DUCATO_CONTENT } from './fiat-ducato';
 import { HEIZUNG_CONTENT } from './heizung';
 import { KABELQUERSCHNITT_CONTENT } from './kabelquerschnitt';
 import { LADEN_CONTENT } from './laden';
@@ -24,6 +25,7 @@ import { LADEBOOSTER_CONTENT } from './ladebooster';
 import { LIFEPO4_CONTENT } from './lifepo4';
 import { MPPT_CONTENT } from './mppt';
 import { CAMPER_ELEKTRIK_PILLAR } from './pillar';
+import { POWERSTATION_ODER_FESTVERBAU_CONTENT } from './powerstation-oder-festverbau';
 import { RECHNER_HUB_CONTENT } from './rechner-hub';
 import { RECHNER_WECHSELRICHTER_CONTENT } from './rechner-wechselrichter';
 import { SCHALTPLAN_CONTENT } from './schaltplan';
@@ -33,8 +35,10 @@ import { SOLARANLAGE_CONTENT } from './solaranlage';
 import { SOLAR_CONTENT } from './solar';
 import { SPANNUNGSABFALL_CONTENT } from './spannungsabfall';
 import { SPANNUNGSABFALL_12V_CONTENT } from './spannungsabfall-12v';
+import { STANDBY_CHARGER_CONTENT } from './standby-charger';
 import { STROMVERBRAUCH_CONTENT } from './stromverbrauch';
 import { UEBER_12V_PLANER_CONTENT } from './ueber-12v-planer';
+import { VW_T6_CONTENT } from './vw-t6';
 import { WECHSELRICHTER_CONTENT } from './wechselrichter';
 import { WOHNMOBILZULASSUNG_CONTENT } from './wohnmobilzulassung';
 import type { SeoPageContent } from '../types';
@@ -52,6 +56,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   MPPT_CONTENT,
   WECHSELRICHTER_CONTENT,
   AC_230V_CONTENT,
+  POWERSTATION_ODER_FESTVERBAU_CONTENT,
   SCHALTPLAN_CONTENT,
   SCHALTPLAN_PROGRAMME_CONTENT,
   BEISPIELE_HUB,
@@ -67,6 +72,9 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   ELEKTRIK_FEHLER_CONTENT,
   LADEN_CONTENT,
   LADEBOOSTER_CONTENT,
+  STANDBY_CHARGER_CONTENT,
+  FIAT_DUCATO_CONTENT,
+  VW_T6_CONTENT,
   UEBER_12V_PLANER_CONTENT,
   HEIZUNG_CONTENT,
   DIESEL_STANDHEIZUNG_CONTENT,

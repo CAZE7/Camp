@@ -41,6 +41,17 @@ describe('RoofSolarNode Component', () => {
     expect(screen.getByText(/200.*100.*cm/i)).toBeInTheDocument();
   });
 
+  it('renders configured vmp on the roof solar card when present', () => {
+    render(
+      <RoofSolarNode
+        id="1"
+        data={{ label: '24V Roof Panel', watts: 250, vmp: 36, width: 200, height: 100 }}
+        selected={false}
+      />
+    );
+    expect(screen.getByText('250 W · 36 V')).toBeInTheDocument();
+  });
+
   it('applies selected styling and passes isVisible=true to NodeResizer when selected is true', () => {
     const { container } = render(<RoofSolarNode id="1" data={{}} selected={true} />);
     const resizer = screen.getByTestId('node-resizer');

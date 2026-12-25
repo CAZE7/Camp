@@ -664,7 +664,7 @@
       "e-fuse-fridge": 5,
       "e-fuse-heat": 3.33,
       "e-inv-induct": 2.17,
-      "e-shore-inv": 0,
+      "e-shore-inv": 2.17,
       "e-solar-charger": 0,
       "e-starter-dcdc": 23.7
     },

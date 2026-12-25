@@ -240,7 +240,10 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
     busy: false,
     modalOpen: false,
 
-    openModal: () => set({ modalOpen: true }),
+    openModal: () => {
+      if (usePlannerStore.getState().readOnlyShare) return;
+      set({ modalOpen: true });
+    },
     closeModal: () => set({ modalOpen: false }),
 
     initialize: async () => {
@@ -429,6 +432,7 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
     },
 
     createProject: async (title) => {
+      if (usePlannerStore.getState().readOnlyShare) return null;
       const state = get();
       if (state.storageMode !== 'indexeddb' || state.busy) return null;
       set({ busy: true });
@@ -469,6 +473,7 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
     },
 
     duplicateProject: async (sourceId, title) => {
+      if (usePlannerStore.getState().readOnlyShare) return null;
       const state = get();
       if (state.storageMode !== 'indexeddb' || state.busy) return null;
       const sourceEntry = state.projects.find((entry) => entry.id === sourceId);
@@ -529,6 +534,7 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
     },
 
     renameProject: (id, title) => {
+      if (usePlannerStore.getState().readOnlyShare) return false;
       const trimmed = title.trim();
       if (!trimmed) return false;
       const normalized = normalizeProjectTitle(trimmed);
@@ -549,6 +555,7 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
     },
 
     switchProject: async (targetId) => {
+      if (usePlannerStore.getState().readOnlyShare) return false;
       const state = get();
       if (state.storageMode !== 'indexeddb' || state.busy) return false;
       if (targetId === state.activeProjectId) return true;
@@ -581,6 +588,7 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
     },
 
     deleteProject: async (targetId) => {
+      if (usePlannerStore.getState().readOnlyShare) return false;
       const state = get();
       if (state.storageMode !== 'indexeddb' || state.busy) return false;
       if (!state.projects.some((entry) => entry.id === targetId)) return false;

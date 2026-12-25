@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 
+import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
 import { CalculatorRenderer } from '@/components/rechner/CalculatorRenderer';
 import { PageShell } from '@/components/brand/PageShell';
@@ -20,10 +21,12 @@ import {
 import { pageByPath, webApplicationForCalculator } from '@/lib/seo/inventory';
 import { siteUrl } from '@/lib/site';
 import { freigegebeneBilder, bildZuSchemaKnoten } from '@/lib/seo/bildSitemap';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { topicOf } from '@/lib/seo/topics';
 import type { ContentSection, SeoPageContent } from '@/lib/seo/types';
 
 import { breadcrumbsFor } from './Breadcrumbs';
+import { PinPreviewSection } from './PinPreviewSection';
 import { RichText } from './RichText';
 
 /**
@@ -57,6 +60,8 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
   // bitidentisch zum vorherigen Stand — kein Bild wird erfunden.
   const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
   const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
+  const articleImage =
+    bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
 
   return jsonLdGraph([
     webPageNode({
@@ -84,6 +89,9 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
             path: page.path,
             headline: page.h1,
             description: page.description,
+            datePublished: page.contentRevision,
+            dateModified: page.contentRevision,
+            image: articleImage,
             about: topicLabel,
             pageId,
           }),
@@ -145,6 +153,7 @@ export function SeoPage({
 }) {
   const breadcrumb = breadcrumbsFor(page);
   const topic = topicOf(page.topicId);
+  const pinCards = pinCardsForPath(page.path);
 
   // Jede inhaltsgetriebene Seite teilt das Gerüst (PageShell): Kopf,
   // Brotkrumen unter dem Kopf, Lesespalte an derselben Kante, Fuß.
@@ -185,6 +194,8 @@ export function SeoPage({
             </div>
           </section>
         )}
+
+        {pinCards.length > 0 && <PinPreviewSection pins={pinCards} />}
 
         <TrustBlock page={page} />
 
@@ -308,19 +319,24 @@ function Section({ section }: { section: ContentSection }) {
         </dl>
       )}
 
-      {section.list && (
-        <ol
-          className={`prose-measure mt-3 space-y-2 pl-5 text-md text-ink-soft ${
-            section.list.ordered ? 'list-decimal' : 'list-disc'
-          }`}
-        >
-          {(section.list.items ?? []).map((item, index) => (
-            <li key={index}>
-              <RichText text={item} />
-            </li>
-          ))}
-        </ol>
-      )}
+      {section.list &&
+        (section.list.ordered ? (
+          <ol className="prose-measure mt-3 list-decimal space-y-2 pl-5 text-md text-ink-soft">
+            {(section.list.items ?? []).map((item, index) => (
+              <li key={index}>
+                <RichText text={item} />
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <ul className="prose-measure mt-3 list-disc space-y-2 pl-5 text-md text-ink-soft">
+            {(section.list.items ?? []).map((item, index) => (
+              <li key={index}>
+                <RichText text={item} />
+              </li>
+            ))}
+          </ul>
+        ))}
 
       {section.anchors && section.anchors.length > 0 && (
         <nav aria-label="Ströme" className="mt-4 flex max-w-3xl flex-wrap gap-x-3 gap-y-1 text-sm">

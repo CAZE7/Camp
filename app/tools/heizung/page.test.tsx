@@ -302,7 +302,9 @@ describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 
       'Lüftungswärmeverlust',
     ];
 
-    const summaries = Array.from(document.querySelectorAll('details > summary'));
+    const summaries = Array.from(document.querySelectorAll('details > summary')).filter(
+      (el) => !el.closest('[aria-labelledby="heizung-faq-titel"]')
+    );
     expect(summaries).toHaveLength(expectedTitles.length);
 
     const names = summaries.map((el) => el.getAttribute('aria-label'));

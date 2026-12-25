@@ -11,6 +11,7 @@ import { SharePlanModal } from './ui/SharePlanModal';
 import { ProjectImportDialogHost } from '../ui/ProjectImportDialog';
 import { getPendingProjectImport, requestProjectImportChoice } from '../ui/projectImportEvents';
 import { ShortcutOverlay } from './ui/ShortcutOverlay';
+import { ShortcutOverlayShell } from '../PlannerInner';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 
 const ROOT = resolve(process.cwd());
@@ -141,6 +142,25 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
 
     unmount();
     trigger.remove();
+  });
+
+  it('ShortcutOverlayShell ignores bare ? and toggles the dialog on Ctrl + /', async () => {
+    const { unmount } = render(<ShortcutOverlayShell />);
+
+    fireEvent.keyDown(window, { key: '?' });
+    expect(screen.queryByRole('dialog', { name: 'Tastaturkürzel' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: '/', ctrlKey: true });
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: 'Tastaturkürzel' })).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, { key: '/', ctrlKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Tastaturkürzel' })).not.toBeInTheDocument();
+    });
+
+    unmount();
   });
 
   it('restores focus via returnFocusTestId when trigger unmounted before a lazy dialog mounted', async () => {

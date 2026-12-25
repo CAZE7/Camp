@@ -1,0 +1,79 @@
+/**
+ * lib/domain/componentDefaults.ts
+ *
+ * Gemeinsame Startwerte für alle eingebauten Elektrik-Bauteile.
+ *
+ * Warum ein eigenes Modul in `lib/domain/` (ADR 0008 / ARCH-001):
+ * Sowohl die Komponenten-Registry (`components/registry/builtinComponents.ts`)
+ * als auch der Store (`store/slices/graphSlice.ts`) benötigen dieselben
+ * Anfangswerte beim Platzieren neuer Bauteile. Ein Import der Registry aus dem
+ * Store würde React-/Icon-Komponenten in die Store-Schicht ziehen; diese Datei
+ * hält reine Daten ohne UI-Abhängigkeiten, damit Registry und `addNode` nicht
+ * auseinanderdriften.
+ */
+
+/** Übliche MPP-Betriebsspannung (V) zur Ableitung des Solar-Arbeitsstroms. */
+export const DEFAULT_SOLAR_VOLTAGE = 18;
+
+/** Berechnet den Solar-Arbeitsstrom (A) gerundet auf 0,1 A. */
+export function solarAmpsForWatts(watts: number, voltage = DEFAULT_SOLAR_VOLTAGE): number {
+  return Math.round((watts / voltage) * 10) / 10;
+}
+
+const DEFAULT_SOLAR_WATTS = 200;
+
+/**
+ * Reine Default-Werte für alle eingebauten Elektrik-Bauteiltypen mit
+ * Startwerten (inkl. Alt-Typ `charger` sowie Platzierungsfeldern wie `hours`,
+ * `hasRcd` und `continuousPower`).
+ */
+export const BUILTIN_COMPONENT_DEFAULTS = {
+  battery: { capacity: 100, chemistry: 'LiFePO4' },
+  busbar: { role: 'positive', rating: 250 },
+  consumer: { watts: 50, hours: 2 },
+  mpptController: { amps: 30 },
+  dcdcCharger: { amps: 30 },
+  acBatteryCharger: { amps: 20 },
+  charger: { amps: 10 },
+  solar: {
+    watts: DEFAULT_SOLAR_WATTS,
+    vmp: DEFAULT_SOLAR_VOLTAGE,
+    amps: solarAmpsForWatts(DEFAULT_SOLAR_WATTS),
+  },
+  inverter: { watts: 1000, continuousPower: 1000 },
+  consumer230v: { watts: 500, hours: 0.5 },
+  fuse: { rating: 100 },
+  mainSwitch: { rating: 250 },
+  shorePower: { hasRcd: false },
+  transferSwitch: { transferSwitchAmps: 16, interlocked: true },
+  conduit: { conduitType: 'EN 20' },
+} as const satisfies Record<string, Readonly<Record<string, unknown>>>;
+
+export type DefaultedComponentType = keyof typeof BUILTIN_COMPONENT_DEFAULTS;
+
+/**
+ * Liefert die initialen `node.data`-Defaults für einen Bauteiltyp.
+ *
+ * Für `solar` wird bei explizit übergebener Leistung (`wattsOverride`) der
+ * Arbeitsstrom `amps` konsistent aus `DEFAULT_SOLAR_VOLTAGE` (18 V) abgeleitet,
+ * statt den 200-W-Standardstrom stehen zu lassen.
+ */
+export function getComponentDefaults(
+  type: string,
+  wattsOverride?: number
+): Readonly<Record<string, unknown>> | undefined {
+  if (!Object.prototype.hasOwnProperty.call(BUILTIN_COMPONENT_DEFAULTS, type)) {
+    return undefined;
+  }
+
+  if (type === 'solar') {
+    const panelWatts = wattsOverride ?? BUILTIN_COMPONENT_DEFAULTS.solar.watts;
+    return {
+      vmp: DEFAULT_SOLAR_VOLTAGE,
+      amps: solarAmpsForWatts(panelWatts),
+      watts: panelWatts,
+    };
+  }
+
+  return BUILTIN_COMPONENT_DEFAULTS[type as DefaultedComponentType];
+}

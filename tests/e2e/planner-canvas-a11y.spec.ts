@@ -116,6 +116,39 @@ test.describe('Planer-Canvas: Barrierefreiheit', () => {
     await expect(ziel!).not.toHaveAttribute('aria-selected');
   });
 
+  test('genau ein Tastatur-Tab-Stopp pro Leitung, deutsch benannt auf dem Wrapper', async ({ page }) => {
+    await openExampleCanvas(page);
+    const kanten = page.locator('.react-flow__edge');
+    const anzahl = await kanten.count();
+    expect(anzahl, 'das Beispiel muss Leitungen auf der Zeichenfläche haben').toBeGreaterThan(0);
+
+    for (let index = 0; index < anzahl; index += 1) {
+      const wrapper = kanten.nth(index);
+      await expect(wrapper, `Leitung ${index} ohne Tab-Stopp`).toHaveAttribute('tabindex', '0');
+      await expect(wrapper, `Leitung ${index} ohne lokale Rollenbeschreibung`).toHaveAttribute(
+        'aria-roledescription',
+        'Leitung'
+      );
+      const name = await wrapper.getAttribute('aria-label');
+      expect((name ?? '').trim(), `Leitung ${index} ohne Accessible Name`).not.toBe('');
+      expect(name ?? '', `Leitung ${index} trägt englisches Standard-Label`).not.toMatch(/^Edge from /);
+
+      const descriptionId = await wrapper.getAttribute('aria-describedby');
+      expect(descriptionId, `Leitung ${index} ohne aria-describedby`).toBeTruthy();
+
+      // Kein zweiter Tab-Stopp innerhalb der Leitung (Trefferpfad ist rein für Zeiger).
+      expect(
+        await wrapper.locator('[tabindex="0"], [role="button"]').count(),
+        `Leitung ${index} hat doppelten inneren Tab-Stopp`
+      ).toBe(0);
+    }
+
+    const ersteKante = kanten.first();
+    await ersteKante.focus();
+    await page.keyboard.press('Enter');
+    await expect(ersteKante).toHaveAttribute('aria-label', /ausgewählt/);
+  });
+
   test('nicht verbindbare interne Handles sind keine Tastatur- oder Screenreader-Stopps', async ({
     page,
   }) => {

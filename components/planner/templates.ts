@@ -1212,6 +1212,7 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   '24v': TEMPLATE_AUTARK_24V,
   '24v-autark': TEMPLATE_AUTARK_24V,
   '48v': TEMPLATE_AUTARK_48V,
+  'expedition-48v': TEMPLATE_AUTARK_48V,
   '48v-autark': TEMPLATE_AUTARK_48V,
 };
 
@@ -1262,7 +1263,7 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
   },
   {
     id: 'autark-24v',
-    label: '24V Autark-Setup',
+    label: 'Autark 24 V',
     description:
       '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1200 W Wechselrichter.',
     aliases: ['24v', '24v-autark'],
@@ -1270,10 +1271,10 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
   },
   {
     id: 'autark-48v',
-    label: '48V Hochleistungs-Setup',
+    label: 'Expedition 48 V',
     description:
       '48-V-Bordnetz für maximale Leistung bei dünneren Kabeln: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2000 W Wechselrichter.',
-    aliases: ['48v', '48v-autark'],
+    aliases: ['48v', 'expedition-48v', '48v-autark'],
     href: '/planer/?template=autark-48v',
   },
 ];

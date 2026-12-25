@@ -5,6 +5,7 @@ import { fontVariables } from './fonts';
 
 import { Analytics } from '@/components/analytics/Analytics';
 import { SystemThemeSync } from '@/components/theme/SystemThemeSync';
+import { dataCatalogNode } from '@/lib/seo/jsonLd';
 import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/lib/site';
 
 /**
@@ -17,6 +18,8 @@ import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/l
  * über dieselben Kennungen (`siteNodeId`) darauf, statt eigene Knoten mit
  * abweichenden Adressen anzulegen.
  */
+const pinterestDomainVerify = process.env.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY?.trim();
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_ORIGIN),
   title: {
@@ -26,6 +29,7 @@ export const metadata: Metadata = {
   applicationName: SITE_NAME,
   referrer: 'strict-origin-when-cross-origin',
   formatDetection: { telephone: false, address: false, email: false },
+  ...(pinterestDomainVerify ? { other: { 'p:domain_verify': pinterestDomainVerify } } : {}),
 };
 
 /**
@@ -55,7 +59,7 @@ function siteDescriptionJsonLd() {
         name: SITE_NAME,
         alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
         description:
-          'Kostenlose Planungs- und Rechenwerkzeuge für den Camper-Ausbau: 12-V-Schaltplan, Kabelquerschnitt, Batterie, Solar, Dachbelegung und Heizlast.',
+          'Kostenlose Planungs- und Rechenwerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan mit Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie, Solar, Dachbelegung und Heizlast.',
         inLanguage: 'de-DE',
         publisher: { '@id': siteNodeId('organization') },
       },
@@ -66,11 +70,12 @@ function siteDescriptionJsonLd() {
         // Frühere Bezeichnung und Adresse (Namensbrücke für Suchmaschinen).
         alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
         description:
-          'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-Schaltplan nach DIN-VDE-Modellen, Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
+          'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan nach DIN-VDE-Modellen inkl. Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
         url: siteUrl('/'),
         knowsLanguage: 'de',
         knowsAbout: [
-          'Camper-Elektrik 12 V und 230 V',
+          'Camper-Elektrik 12 V, 24 V, 48 V und 230 V',
+          'Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatische Netzvorrangschaltung (ATS)',
           'DIN VDE 0100-721',
           'DIN VDE 0298-4',
           'Kabelquerschnitt- und Spannungsfallberechnung',
@@ -84,7 +89,11 @@ function siteDescriptionJsonLd() {
           { '@type': 'Country', name: 'Österreich' },
           { '@type': 'Country', name: 'Schweiz' },
         ],
-        sameAs: ['https://github.com/CAZE7/Camp', 'https://www.reddit.com/user/12V-Planer/'],
+        sameAs: [
+          'https://github.com/CAZE7/Camp',
+          'https://www.reddit.com/user/12V-Planer/',
+          'https://www.pinterest.com/elektroplanercamper/',
+        ],
         logo: {
           '@type': 'ImageObject',
           url: siteUrl('/og/12v-planer-mark.png'),
@@ -92,6 +101,7 @@ function siteDescriptionJsonLd() {
           height: 512,
         },
       },
+      dataCatalogNode(),
     ],
   };
 
@@ -131,6 +141,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteDescriptionJsonLd() }} />
         <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms.txt`} title="LLMs Index" />
+        <link
+          rel="alternate"
+          type="application/json"
+          href={`${SITE_BASE_PATH}/data/capabilities.json`}
+          title="Maschinenlesbare Referenzdatensätze (JSON)"
+        />
       </head>
       <body className="min-h-dvh font-sans">
         <SystemThemeSync />

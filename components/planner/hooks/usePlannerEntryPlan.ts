@@ -262,7 +262,9 @@ export function usePlannerEntryPlan(): {
      * Plan stehen und die Meldung nennt den Grund, statt still nichts zu tun.
      */
     const applyTemplateOrNotify = (templateId: string): boolean => {
-      const applied = usePlannerStore.getState().applyTemplate(templateId);
+      const store = usePlannerStore.getState();
+      if (store.readOnlyShare) return false;
+      const applied = store.applyTemplate(templateId);
       if (!applied) {
         setNotice({
           type: 'error',
@@ -319,7 +321,9 @@ export function usePlannerEntryPlan(): {
       // darf er den Plan nicht mehr anfassen — sonst importiert der
       // abgebrochene Durchlauf einen zweiten Plan über den neuen.
       if (!alive) return true;
-      const applied = usePlannerStore.getState().importProject({
+      const latestStore = usePlannerStore.getState();
+      if (latestStore.readOnlyShare) return true;
+      const applied = latestStore.importProject({
         viewMode: result.plan.viewMode,
         season: result.plan.season,
         nodes: result.plan.nodes as PlannerFlowNode[],

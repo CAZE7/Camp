@@ -15,10 +15,21 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlanView } from '../../../store/slices/types';
+import { MOBILE_QUERY, useMediaQuery } from '../hooks/useMediaCapabilities';
 import { buildCircuitTableCsv, getMemoizedCircuitTable, type CircuitTableRow } from '../utils/circuitTable';
+import { normalizeDisplayVoltage } from '../utils/systemVoltageLabel';
 
 type SortKey = 'consumer' | 'fuse' | 'crossSection' | 'length' | 'dailyAh' | 'status';
 type SortDir = 'asc' | 'desc';
+
+const SORT_OPTIONS: readonly { key: SortKey; label: string }[] = [
+  { key: 'consumer', label: 'Verbraucher' },
+  { key: 'fuse', label: 'Sicherung' },
+  { key: 'crossSection', label: 'Querschnitt' },
+  { key: 'length', label: 'Länge / Adern' },
+  { key: 'dailyAh', label: 'Tagesbedarf' },
+  { key: 'status', label: 'Status' },
+];
 
 const STATUS_RANK: Record<CircuitTableRow['status'], number> = {
   error: 0,
@@ -60,11 +71,12 @@ function compareRows(a: CircuitTableRow, b: CircuitTableRow, key: SortKey, dir: 
 type CircuitTableViewProps = {
   /** Zielansicht für „Im Plan zeigen“ (Detailplan oder Einlinien). */
   returnCanvasView?: Exclude<PlanView, 'circuits'>;
-  /** Optionaler Desktop-Header-Slot (PlanViewSwitch + PlannerModeSwitch). */
+  /** Optionaler Desktop-Header-Slot (PlanViewSwitch). */
   headerControls?: React.ReactNode;
 };
 
 export function CircuitTableView({ returnCanvasView = 'detail', headerControls }: CircuitTableViewProps) {
+  const isMobile = useMediaQuery(MOBILE_QUERY);
   const {
     electricalRevision,
     season,
@@ -147,7 +159,7 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
   };
 
   const handleExportCsv = () => {
-    const csv = buildCircuitTableCsv(sortedRows, tableData.totals);
+    const csv = buildCircuitTableCsv(sortedRows, tableData.totals, tableData.systemVoltageV);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -173,6 +185,46 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
     return sortDir === 'asc' ? 'ascending' : 'descending';
   };
 
+  const renderStatusBadge = (row: CircuitTableRow, compact = false) => {
+    const labelMaxWidth = compact ? 'max-w-[9rem]' : 'max-w-[14rem]';
+    if (row.status === 'error') {
+      return (
+        <span
+          className={`inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-destructive ${
+            compact ? 'bg-warn-critical-bg px-2 py-0.5 font-semibold' : ''
+          }`}
+          title={row.statusMessage}
+        >
+          <AlertCircle size={14} aria-hidden="true" className="shrink-0" />
+          <span className={`${labelMaxWidth} truncate`}>{row.statusMessage}</span>
+        </span>
+      );
+    }
+    if (row.status === 'warning') {
+      return (
+        <span
+          className={`inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-warn-warning ${
+            compact ? 'bg-warn-warning-bg px-2 py-0.5 font-semibold' : ''
+          }`}
+          title={row.statusMessage}
+        >
+          <AlertTriangle size={14} aria-hidden="true" className="shrink-0" />
+          <span className={`${labelMaxWidth} truncate`}>{row.statusMessage}</span>
+        </span>
+      );
+    }
+    return (
+      <span
+        className={`text-ok inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium ${
+          compact ? 'border border-rule bg-surface-panel px-2 py-0.5 font-semibold' : ''
+        }`}
+      >
+        <CheckCircle2 size={14} aria-hidden="true" className="shrink-0" />
+        <span>OK</span>
+      </span>
+    );
+  };
+
   return (
     <section
       data-testid="circuit-table-view"
@@ -185,8 +237,8 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
         </div>
       )}
 
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule bg-surface-panel px-4 py-2.5 md:px-8">
-        <div className="min-w-0">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule bg-surface-panel px-3 py-2.5 md:px-8 xl:pr-14">
+        <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold text-foreground">Stromkreise</h2>
           <p className="font-mono text-xs text-ink-soft tabular-nums">
             {tableData.totals.circuitCount}{' '}
@@ -218,8 +270,188 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
             alle Stromkreise, Kabelquerschnitte und Tagesverbräuche zu prüfen.
           </p>
         </div>
+      ) : isMobile ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:hidden">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+            <div className="flex items-center gap-2 rounded border border-rule bg-surface-panel px-2.5 py-1.5">
+              <label htmlFor="circuit-mobile-sort-key" className="shrink-0 text-xs text-ink-soft">
+                Sortierung:
+              </label>
+              <select
+                id="circuit-mobile-sort-key"
+                data-testid="circuit-mobile-sort-key"
+                value={sortKey}
+                onChange={(event) => setSortKey(event.target.value as SortKey)}
+                className="min-h-11 min-w-0 flex-1 rounded border border-control-border bg-background px-2 text-xs font-medium text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+              >
+                {SORT_OPTIONS.map((option) => (
+                  <option key={option.key} value={option.key}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                data-testid="circuit-mobile-sort-dir"
+                onClick={() => setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                aria-label={
+                  sortDir === 'asc'
+                    ? 'Sortierrichtung: aufsteigend, auf absteigend umstellen'
+                    : 'Sortierrichtung: absteigend, auf aufsteigend umstellen'
+                }
+                className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+              >
+                {sortDir === 'asc' ? (
+                  <ArrowUp size={16} aria-hidden="true" className="text-copper" />
+                ) : (
+                  <ArrowDown size={16} aria-hidden="true" className="text-copper" />
+                )}
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {sortedRows.map((row) => {
+                const isSelected =
+                  selectedNodeIds.has(row.consumerNodeId) ||
+                  (row.primaryEdgeId !== null && selectedEdgeIds.has(row.primaryEdgeId));
+
+                return (
+                  <article
+                    key={row.id}
+                    data-testid={`circuit-row-${row.id}`}
+                    data-selected={isSelected ? 'true' : 'false'}
+                    tabIndex={0}
+                    onClick={() => selectCircuitRow(row)}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        selectCircuitRow(row);
+                      }
+                    }}
+                    className={`cursor-pointer space-y-2.5 rounded border p-3 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
+                      isSelected ? 'border-copper bg-copper/10' : 'border-rule bg-surface-panel'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-start gap-2">
+                        {row.designator && (
+                          <span className="mt-0.5 shrink-0 rounded border border-rule bg-background px-1.5 py-0.5 font-mono text-xs font-semibold text-ink-soft">
+                            {row.designator}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <h3 className="truncate text-sm font-semibold text-foreground">
+                            {row.consumerLabel}
+                          </h3>
+                          <p className="font-mono text-xs text-ink-soft tabular-nums">
+                            {row.domain === 'AC_230V'
+                              ? '230 V AC'
+                              : `${normalizeDisplayVoltage(tableData.systemVoltageV)} V DC`}{' '}
+                            · {formatDe(row.watts, 0)} W
+                            {row.hoursPerDay > 0 ? ` · ${formatDe(row.hoursPerDay, 1)} h/Tag` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      {renderStatusBadge(row, true)}
+                    </div>
+
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-rule pt-2">
+                      <div className="min-w-0">
+                        <dt className="text-xs text-ink-soft">Sicherung</dt>
+                        <dd className="mt-0.5 truncate font-mono text-xs font-semibold text-foreground tabular-nums">
+                          {row.fuseLabel}
+                        </dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-xs text-ink-soft">Querschnitt</dt>
+                        <dd className="mt-0.5 truncate font-mono text-xs font-semibold text-foreground tabular-nums">
+                          {row.crossSectionMm2 !== null ? `${formatDe(row.crossSectionMm2, 1)} mm²` : '—'}
+                        </dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-xs text-ink-soft">Länge / Adern</dt>
+                        <dd className="mt-0.5 truncate font-mono text-xs font-semibold text-foreground tabular-nums">
+                          {row.lengthM !== null ? `${formatDe(row.lengthM, 1)} m` : '—'} ·{' '}
+                          {row.conductorCount}×
+                        </dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-xs text-ink-soft">Tagesbedarf</dt>
+                        <dd className="mt-0.5 truncate font-mono text-xs font-semibold text-foreground tabular-nums">
+                          {formatDe(row.dailyAh, 1)} Ah/Tag
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <div className="flex justify-end pt-0.5">
+                      <button
+                        type="button"
+                        data-testid={`circuit-jump-${row.id}`}
+                        onClick={(event) => handleJumpToCanvas(event, row)}
+                        aria-label={`${row.consumerLabel} im Plan zeigen`}
+                        className="cad-btn cad-btn--line min-h-11 gap-1.5 px-3 text-xs"
+                      >
+                        <LocateFixed size={14} aria-hidden="true" className="text-copper" />
+                        <span>Im Plan</span>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+
+          <div
+            data-testid="circuit-table-totals"
+            className="shrink-0 border-t border-rule-strong bg-surface-panel px-3 py-2 font-mono text-xs font-medium text-foreground tabular-nums"
+          >
+            <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-center">
+              <span className="font-semibold">
+                Summe ({tableData.totals.circuitCount}{' '}
+                {tableData.totals.circuitCount === 1 ? 'Kreis' : 'Kreise'})
+              </span>
+              <span aria-hidden="true" className="text-ink-soft">
+                ·
+              </span>
+              <span>{formatDe(tableData.totals.totalWatts, 0)} W</span>
+              <span aria-hidden="true" className="text-ink-soft">
+                ·
+              </span>
+              <span>{formatDe(tableData.totals.totalLengthM, 1)} m</span>
+              <span aria-hidden="true" className="text-ink-soft">
+                ·
+              </span>
+              <span className="font-semibold text-copper">
+                {formatDe(tableData.totals.totalDailyAh, 1)} Ah/Tag
+              </span>
+              <span aria-hidden="true" className="text-ink-soft">
+                ·
+              </span>
+              <span className="text-ok font-semibold">{tableData.totals.okCount} OK</span>
+              {tableData.totals.warningCount > 0 && (
+                <>
+                  <span aria-hidden="true" className="text-ink-soft">
+                    ·
+                  </span>
+                  <span className="font-semibold text-warn-warning">
+                    {tableData.totals.warningCount} Warn.
+                  </span>
+                </>
+              )}
+              {tableData.totals.errorCount > 0 && (
+                <>
+                  <span aria-hidden="true" className="text-ink-soft">
+                    ·
+                  </span>
+                  <span className="font-semibold text-destructive">{tableData.totals.errorCount} Fehler</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto md:px-6">
+        <div className="hidden min-h-0 flex-1 overflow-auto md:block md:px-6 xl:pr-14">
           <table className="w-full min-w-[680px] border-collapse text-left text-xs sm:text-sm">
             <thead className="sticky top-0 z-10 border-b border-rule-strong bg-surface-panel text-xs text-ink-soft">
               <tr>
@@ -321,7 +553,10 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
                         <div className="min-w-0">
                           <div className="font-medium text-foreground">{row.consumerLabel}</div>
                           <div className="font-mono text-xs text-ink-soft tabular-nums">
-                            {row.domain === 'AC_230V' ? '230 V AC' : '12 V DC'} · {formatDe(row.watts, 0)} W
+                            {row.domain === 'AC_230V'
+                              ? '230 V AC'
+                              : `${normalizeDisplayVoltage(tableData.systemVoltageV)} V DC`}{' '}
+                            · {formatDe(row.watts, 0)} W
                             {row.hoursPerDay > 0 ? ` · ${formatDe(row.hoursPerDay, 1)} h/Tag` : ''}
                           </div>
                         </div>
@@ -337,30 +572,7 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
                     <td className="px-3 py-2 font-mono font-medium text-foreground tabular-nums">
                       {formatDe(row.dailyAh, 1)} Ah/Tag
                     </td>
-                    <td className="px-3 py-2">
-                      {row.status === 'error' ? (
-                        <span
-                          className="inline-flex items-center gap-1 text-xs font-medium text-destructive"
-                          title={row.statusMessage}
-                        >
-                          <AlertCircle size={14} aria-hidden="true" className="shrink-0" />
-                          <span className="max-w-[14rem] truncate">{row.statusMessage}</span>
-                        </span>
-                      ) : row.status === 'warning' ? (
-                        <span
-                          className="inline-flex items-center gap-1 text-xs font-medium text-warn-warning"
-                          title={row.statusMessage}
-                        >
-                          <AlertTriangle size={14} aria-hidden="true" className="shrink-0" />
-                          <span className="max-w-[14rem] truncate">{row.statusMessage}</span>
-                        </span>
-                      ) : (
-                        <span className="text-ok inline-flex items-center gap-1 text-xs font-medium">
-                          <CheckCircle2 size={14} aria-hidden="true" className="shrink-0" />
-                          <span>OK</span>
-                        </span>
-                      )}
-                    </td>
+                    <td className="px-3 py-2">{renderStatusBadge(row)}</td>
                     <td className="px-3 py-1 text-right">
                       <button
                         type="button"

@@ -176,6 +176,41 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Wie lädt die Bordbatterie — Lichtmaschine, Landstrom, Solar und Ladebooster im Vergleich.',
   },
   {
+    id: 'standby-charger',
+    label: 'Standby-Charger',
+    parent: 'laden',
+    path: '/camper-elektrik/standby-charger/',
+    role: 'cluster',
+    summary:
+      'Erhaltungsladung der Starterbatterie aus der Bordbatterie: Verkabelung, Absicherung, LiFePO4-Spannungsfalle sowie EBL und CB516.',
+  },
+  {
+    id: 'powerstation-oder-festverbau',
+    label: 'Powerstation oder Festverbau',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/powerstation-oder-festverbau/',
+    role: 'cluster',
+    summary:
+      'Tragbare Powerstation oder 12-V-Festverbau im Camper: nutzbare Energie, Laden im Fahrzeug und 230-V-Schutzgrenzen.',
+  },
+  {
+    id: 'fiat-ducato',
+    label: 'Fiat Ducato Elektrik',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/fiat-ducato/',
+    role: 'cluster',
+    summary: 'Ducato, Boxer und Jumper: Sitzkonsole, Leitungslängen L1–L4, Euro-6-Lichtmaschine, D+ und EBL.',
+  },
+  {
+    id: 'vw-t6',
+    label: 'VW T6 & T6.1 Elektrik',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/vw-t6/',
+    role: 'cluster',
+    summary:
+      'T6 und T6.1 (KR/LR): Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung, SmartShunt und Booster.',
+  },
+  {
     id: 'beispiele',
     label: 'Schaltplan-Beispiele',
     path: '/beispiele/',

@@ -24,6 +24,8 @@ export interface PlannerMenubarProps {
   onOpenMenu: (menu: PlannerMenuId | null) => void;
   /** Öffnet das „Projekte“-Modal (Projektbibliothek / Wechsler). */
   onOpenProjects?: () => void;
+  /** Deaktiviert den „Projekte“-Einstieg (z. B. im schreibgeschützten Teilen-Modus). */
+  projectsDisabled?: boolean;
   /** Rechts: Speicherzustand als Text (kein Farb-Badge). */
   status: React.ReactNode;
   /**
@@ -159,9 +161,11 @@ function MenuDropdown({
 export function PlannerPhoneMenu({
   menus,
   onOpenProjects,
+  projectsDisabled = false,
 }: {
   menus: PlannerMenus;
   onOpenProjects?: () => void;
+  projectsDisabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<PlannerMenuId | null>(null);
@@ -233,8 +237,11 @@ export function PlannerPhoneMenu({
                 type="button"
                 data-testid="phone-menu-projects"
                 aria-haspopup="dialog"
+                disabled={projectsDisabled}
+                aria-disabled={projectsDisabled || undefined}
                 className="planner-phone-menu-sheet__section"
                 onClick={() => {
+                  if (projectsDisabled) return;
                   close();
                   onOpenProjects();
                 }}
@@ -276,6 +283,7 @@ export function PlannerMenubar({
   openMenu,
   onOpenMenu,
   onOpenProjects,
+  projectsDisabled = false,
   status,
   showMenus = true,
 }: PlannerMenubarProps) {
@@ -343,8 +351,11 @@ export function PlannerMenubar({
               type="button"
               role="menuitem"
               aria-haspopup="dialog"
+              disabled={projectsDisabled}
+              aria-disabled={projectsDisabled || undefined}
               data-testid="menubar-projekte"
               onClick={() => {
+                if (projectsDisabled) return;
                 onOpenMenu(null);
                 onOpenProjects();
               }}

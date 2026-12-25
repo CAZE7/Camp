@@ -23,13 +23,7 @@ export const PAGE_LEAD =
   'Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V- und 230-V-Anlage mit Stückliste.';
 
 /** Merkmalsliste der Anwendung (maschinenlesbare Beschreibung, `WebApplication`). */
-export const APPLICATION_FEATURES: readonly string[] = [
-  'Leitungsquerschnitt nach Spannungsfall und Strombelastbarkeit berechnen',
-  'Schaltplan für 12-V- und 230-V-Kreise zeichnen und automatisch verdrahten',
-  'Leitungen automatisch absichern und gegen Überlast prüfen',
-  'Stückliste mit Kabelquerschnitten, Sicherungen und Längen erzeugen',
-  'Batterie- und Verbraucherbilanz für autarke Standzeiten abschätzen',
-];
+export const APPLICATION_FEATURES: readonly string[] = PLANER_PAGE.webApplication?.features ?? [];
 
 export type FaqEntry = {
   question: string;

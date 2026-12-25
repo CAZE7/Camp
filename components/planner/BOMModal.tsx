@@ -39,6 +39,7 @@ import {
 } from './utils/printReport';
 import { planCaptureIdentity } from './utils/planCaptureIdentity';
 import { subscribeToBomModalOpen } from './utils/bomModalEvents';
+import { formatLiveRegionMessage } from './utils/editCommands';
 
 function fmtMeters(value: number | undefined): string {
   if (value === undefined) return '–';
@@ -80,6 +81,7 @@ export function BOMModal() {
   const bomData = snapshot?.bom ?? EMPTY_BOM;
   // AUDIT T1 (react-hooks/immutability): Zustände stehen über dem Effekt.
   const [copiedMode, setCopiedMode] = useState<'markdown' | 'json' | null>(null);
+  const [copyStatusMessage, setCopyStatusMessage] = useState('');
   // M6-4: Fehlerursache sichtbar machen statt stillem catch.
   const [copyError, setCopyError] = useState<string | null>(null);
   const [copyFallbackText, setCopyFallbackText] = useState<string>('');
@@ -136,6 +138,7 @@ export function BOMModal() {
         viewMode,
       });
       setCopiedMode(null);
+      setCopyStatusMessage('');
       setCopyError(null);
       setCopyFallbackText('');
       setReportError(null);
@@ -306,9 +309,13 @@ export function BOMModal() {
       setCopiedMode('markdown');
       setCopyError(null);
       setCopyFallbackText('');
+      setCopyStatusMessage((previous) =>
+        formatLiveRegionMessage('Forum-Zusammenfassung in die Zwischenablage kopiert.', previous)
+      );
       window.setTimeout(() => setCopiedMode((curr) => (curr === 'markdown' ? null : curr)), 2500);
     } catch (error) {
       setCopiedMode(null);
+      setCopyStatusMessage('');
       setCopyFallbackText(forumMarkdown);
       setCopyError(
         'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.'
@@ -328,9 +335,13 @@ export function BOMModal() {
       setCopiedMode('json');
       setCopyError(null);
       setCopyFallbackText('');
+      setCopyStatusMessage((previous) =>
+        formatLiveRegionMessage('Stückliste als JSON in die Zwischenablage kopiert.', previous)
+      );
       window.setTimeout(() => setCopiedMode((curr) => (curr === 'json' ? null : curr)), 2500);
     } catch (error) {
       setCopiedMode(null);
+      setCopyStatusMessage('');
       setCopyFallbackText(`Stückliste aus dem Schaltplan:\n${bomJson}`);
       setCopyError(
         'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.'
@@ -349,7 +360,10 @@ export function BOMModal() {
     >
       <div
         data-testid="bom-scroll-body"
-        className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-4 py-3 sm:px-5 sm:py-3"
+        tabIndex={0}
+        role="region"
+        aria-label="Inhalt der Stückliste"
+        className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-4 py-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:px-5 sm:py-3"
       >
         {assessment && (
           <section
@@ -467,8 +481,8 @@ export function BOMModal() {
                   <p className="mt-2 text-xs text-muted-foreground">
                     Hinweis zur Karosseriemasse: {bomData.chassisGroundReturnCount}{' '}
                     {bomData.chassisGroundReturnCount === 1
-                      ? 'einpolig gezeichneter 12-V-Verbraucher führt'
-                      : 'einpolig gezeichnete 12-V-Verbraucher führen'}{' '}
+                      ? `einpolig gezeichneter ${snapshot?.metrics.systemVoltage ?? 12}-V-Verbraucher führt`
+                      : `einpolig gezeichnete ${snapshot?.metrics.systemVoltage ?? 12}-V-Verbraucher führen`}{' '}
                     den Rückstrom über die Fahrzeugmasse — plane je Gerät eine kurze Masseleitung mit
                     Ringkabelschuh zum nächsten Massepunkt ein (nicht pauschal die doppelte Pluslänge).
                   </p>
@@ -591,6 +605,15 @@ export function BOMModal() {
         </p>
       </div>
       <div className="flex flex-col gap-2 border-t border-border px-4 py-3 sm:px-5">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="bom-copy-status"
+          className="sr-only"
+        >
+          {copyStatusMessage}
+        </div>
         {reportError && (
           <div
             role="alert"

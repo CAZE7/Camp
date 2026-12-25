@@ -4,6 +4,7 @@ import {
   calculatorBundlesLoaded,
   checkCalculatorBundles,
   checkContentRevisionTime,
+  checkDataAlternateLink,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
@@ -391,7 +392,7 @@ describe('checkStructuredData', () => {
     );
   });
 
-  it('prüft TechArticle-Knoten auf Pflichtfelder und Übereinstimmung mit H1, Beschreibung und Canonical', () => {
+  it('prüft TechArticle-Knoten auf Pflichtfelder (inkl. author), dateModified und Übereinstimmung mit H1, Beschreibung und Canonical', () => {
     const validArticle = graph([
       {
         '@type': 'TechArticle',
@@ -400,8 +401,10 @@ describe('checkStructuredData', () => {
         headline: 'Artikel-H1',
         description: 'Artikel-Beschreibung.',
         inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#organization` },
         publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
         mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+        dateModified: '2026-11-01',
       },
     ]);
     expect(
@@ -412,6 +415,7 @@ describe('checkStructuredData', () => {
         expectedCanonical: `${ORIGIN}${BASE}/artikel/`,
         expectedH1: 'Artikel-H1',
         expectedDescription: 'Artikel-Beschreibung.',
+        expectedDateModified: '2026-11-01',
       })
     ).toEqual([]);
 
@@ -429,13 +433,20 @@ describe('checkStructuredData', () => {
       expectedCanonical: `${ORIGIN}${BASE}/artikel/`,
       expectedH1: 'Artikel-H1',
       expectedDescription: 'Artikel-Beschreibung.',
+      expectedDateModified: '2026-11-01',
     }).map((f) => f.rule);
     expect(rules).toEqual(
-      expect.arrayContaining(['json-ld-pflichtfeld', 'json-ld-url', 'json-ld-h1', 'json-ld-beschreibung'])
+      expect.arrayContaining([
+        'json-ld-pflichtfeld',
+        'json-ld-date-modified',
+        'json-ld-url',
+        'json-ld-h1',
+        'json-ld-beschreibung',
+      ])
     );
   });
 
-  it('prüft HowTo-Knoten auf Pflichtfelder und gültige HowToStep-Einträge', () => {
+  it('prüft HowTo-Knoten auf Pflichtfelder (inkl. author), dateModified und gültige HowToStep-Einträge', () => {
     const validHowTo = graph([
       {
         '@type': 'HowTo',
@@ -444,6 +455,8 @@ describe('checkStructuredData', () => {
         name: 'Leitfaden-H1',
         description: 'Leitfaden-Beschreibung.',
         inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#organization` },
+        dateModified: '2026-12-01',
         step: [{ '@type': 'HowToStep', position: 1, name: '1. Planung', text: 'Grundriss zeichnen.' }],
       },
     ]);
@@ -454,6 +467,7 @@ describe('checkStructuredData', () => {
         expectedTypes: ['HowTo'],
         expectedH1: 'Leitfaden-H1',
         expectedDescription: 'Leitfaden-Beschreibung.',
+        expectedDateModified: '2026-12-01',
       })
     ).toEqual([]);
 
@@ -470,8 +484,11 @@ describe('checkStructuredData', () => {
       origin: ORIGIN,
       basePath: BASE,
       expectedH1: 'Leitfaden-H1',
+      expectedDateModified: '2026-12-01',
     }).map((f) => f.rule);
-    expect(rules).toEqual(expect.arrayContaining(['json-ld-howto', 'json-ld-h1']));
+    expect(rules).toEqual(
+      expect.arrayContaining(['json-ld-pflichtfeld', 'json-ld-date-modified', 'json-ld-howto', 'json-ld-h1'])
+    );
   });
 
   it('prüft erwartetes und verbotenes dateModified auf WebPage- und CollectionPage-Knoten', () => {
@@ -508,6 +525,69 @@ describe('checkStructuredData', () => {
         forbidDateModified: true,
       }).map((finding) => finding.rule)
     ).toContain('json-ld-date-modified-verboten');
+  });
+
+  it('akzeptiert DataCatalog als sharedSiteType und prüft Pflichtfelder sowie verschachtelte Datasets', () => {
+    const datasetUrl = `${ORIGIN}${BASE}/data/capabilities.json`;
+    const validCatalog = graph([
+      {
+        '@type': 'DataCatalog',
+        '@id': `${ORIGIN}${BASE}/#datacatalog`,
+        name: '12V-Planer Referenzdatensätze (JSON)',
+        description: 'Maschinenlesbare JSON-Referenzdatensätze.',
+        url: datasetUrl,
+        inLanguage: 'de-DE',
+        dataset: [
+          {
+            '@type': 'Dataset',
+            name: 'capabilities.json',
+            description: 'Übersicht aller Rechner und Werkzeuge.',
+            url: datasetUrl,
+            distribution: {
+              '@type': 'DataDownload',
+              encodingFormat: 'application/json',
+              contentUrl: datasetUrl,
+            },
+          },
+        ],
+      },
+      {
+        '@type': 'WebPage',
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Überschrift',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+      },
+    ]);
+
+    expect(
+      checkStructuredData('f', validCatalog, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedTypes: ['WebPage'],
+        expectedDatasetUrls: [datasetUrl],
+      })
+    ).toEqual([]);
+
+    expect(
+      checkStructuredData('f', validCatalog, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedTypes: ['WebPage'],
+        expectedDatasetUrls: [datasetUrl, `${ORIGIN}${BASE}/data/templates.json`],
+      }).map((f) => f.rule)
+    ).toContain('json-ld-datacatalog');
+
+    const brokenCatalog = graph([
+      {
+        '@type': 'DataCatalog',
+        name: 'Kaputt',
+        dataset: [{ '@type': 'Dataset', name: 'Ohne Distribution' }],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', brokenCatalog, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-datacatalog');
   });
 });
 
@@ -799,6 +879,37 @@ describe('checkLlmsAlternateLink', () => {
     expect(checkLlmsAlternateLink('out/index.html', duplicate, '/llms.txt').map((f) => f.rule)).toContain(
       'llms-alternate-link'
     );
+  });
+});
+
+describe('checkDataAlternateLink', () => {
+  it('akzeptiert einen eindeutigen application/json alternate-Verweis im <head>', () => {
+    const html =
+      '<!doctype html><html><head><link rel="alternate" type="application/json" href="/data/capabilities.json" title="Datensätze"/></head><body></body></html>';
+    expect(checkDataAlternateLink('out/index.html', html, '/data/capabilities.json')).toEqual([]);
+  });
+
+  it('unterstützt einen gesetzten Basis-Pfad und meldet fehlende oder doppelte Verweise', () => {
+    const withBase =
+      '<!doctype html><html><head><link rel="alternate" type="application/json" href="/Camp/data/capabilities.json"/></head><body></body></html>';
+    expect(checkDataAlternateLink('out/index.html', withBase, '/Camp/data/capabilities.json')).toEqual([]);
+    expect(
+      checkDataAlternateLink('out/index.html', withBase, '/data/capabilities.json').map((f) => f.rule)
+    ).toContain('data-alternate-link');
+
+    const missing = '<!doctype html><html><head><title>x</title></head><body></body></html>';
+    expect(
+      checkDataAlternateLink('out/index.html', missing, '/data/capabilities.json').map((f) => f.rule)
+    ).toContain('data-alternate-link');
+
+    const duplicate =
+      '<!doctype html><html><head>' +
+      '<link rel="alternate" type="application/json" href="/data/capabilities.json"/>' +
+      '<link rel="alternate" type="application/json" href="/data/capabilities.json"/>' +
+      '</head><body></body></html>';
+    expect(
+      checkDataAlternateLink('out/index.html', duplicate, '/data/capabilities.json').map((f) => f.rule)
+    ).toContain('data-alternate-link');
   });
 });
 

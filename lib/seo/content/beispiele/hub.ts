@@ -35,13 +35,13 @@ export const BEISPIELE_HUB: SeoPageContent = {
         {
           heading: 'Wochenend-Camper',
           body: [
-            'Minicamper und Bulli ohne 230 V: 100 Ah AGM, Sicherungskasten, LED-Licht, USB und Kühlbox. [Zur Detailseite](/beispiele/wochenend-camper/). [Im Planer öffnen](/planer/?template=wochenende).',
+            'Minicamper und Bulli ohne 230 V: 100 Ah AGM, Sicherungskasten, LED-Licht, USB und Kühlbox. [Zur Detailseite](/beispiele/wochenend-camper/). [Im Planer öffnen](/planer/?template=wochenende). Fahrzeugdetails: [VW T6 & T6.1 Elektrik planen](/camper-elektrik/vw-t6/).',
           ],
         },
         {
           heading: 'Autarker Kastenwagen',
           body: [
-            'Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](/beispiele/autarker-kastenwagen/). [Im Planer öffnen](/planer/?template=kastenwagen).',
+            'Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](/beispiele/autarker-kastenwagen/). [Im Planer öffnen](/planer/?template=kastenwagen). Fahrzeugdetails: [Fiat Ducato Elektrik planen](/camper-elektrik/fiat-ducato/).',
           ],
         },
         {
@@ -51,13 +51,13 @@ export const BEISPIELE_HUB: SeoPageContent = {
           ],
         },
         {
-          heading: '24V Autark-Setup',
+          heading: 'Autark 24 V',
           body: [
             '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20-A-Ladebooster, Landstrom und 1200-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-24v).',
           ],
         },
         {
-          heading: '48V Hochleistungs-Setup',
+          heading: 'Expedition 48 V',
           body: [
             '48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-48v).',
           ],
@@ -85,6 +85,8 @@ export const BEISPIELE_HUB: SeoPageContent = {
   ],
   related: [
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen' },
+    { href: '/camper-elektrik/fiat-ducato/', label: 'Fiat Ducato Elektrik planen' },
+    { href: '/camper-elektrik/vw-t6/', label: 'VW T6 & T6.1 Elektrik planen' },
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan für den Camper aufbauen' },
     { href: '/camper-elektrik/schaltplan-programme/', label: 'Schaltplan-Programme im Vergleich' },
     { href: '/planer/', label: '12V-Planer öffnen' },

@@ -493,36 +493,51 @@ function buildPlanIndex(nodes: readonly Node[], edges: readonly Edge<CableEdgeDa
   };
 }
 
-/** AC-Insel-Last (W) eines Wechselrichters (BFS über AC-Kanten, wie bisher). */
-function buildAcIslandWatts(index: PlanIndex): (inverterId: string) => number {
-  const acAdjacency = new Map<string, string[]>();
+interface AcOutputLoad {
+  watts: number;
+  hasUnknownLoad: boolean;
+}
+
+/**
+ * AC-Ausgangslast (W) eines Wechselrichters (BFS über AC-Kanten ab der
+ * Ausgangsseite — `ac_in` und `shorePower` werden nicht überschritten, damit
+ * direkte Landstrom-Verbraucher nicht dem Wechselrichter zugeschlagen werden).
+ */
+function buildAcIslandWatts(index: PlanIndex): (inverterId: string) => AcOutputLoad {
+  const acAdjacency = new Map<string, Array<{ other: string; isTargetAcIn: boolean }>>();
   for (const edge of index.validEdges) {
     if (index.edgeDomain.get(edge.id) !== 'AC_230V') continue;
     const a = acAdjacency.get(edge.source) ?? [];
-    a.push(edge.target);
+    a.push({ other: edge.target, isTargetAcIn: false });
     acAdjacency.set(edge.source, a);
     const b = acAdjacency.get(edge.target) ?? [];
-    b.push(edge.source);
+    b.push({ other: edge.source, isTargetAcIn: edge.targetHandle === 'ac_in' });
     acAdjacency.set(edge.target, b);
   }
-  return (inverterId: string): number => {
+  return (inverterId: string): AcOutputLoad => {
     const visited = new Set<string>([inverterId]);
     const queue = [inverterId];
     let total = 0;
+    let hasUnknownLoad = false;
     while (queue.length > 0) {
       const current = queue.shift();
       if (current === undefined) break;
-      for (const next of acAdjacency.get(current) ?? []) {
+      for (const step of acAdjacency.get(current) ?? []) {
+        if (current === inverterId && step.isTargetAcIn) continue;
+        const next = step.other;
         if (visited.has(next)) continue;
         visited.add(next);
         const node = index.nodeById.get(next);
+        if (node?.type === 'shorePower') continue;
         if (node?.type === 'consumer230v') {
-          total += numberField(node.data as Record<string, unknown>, 'watts') ?? 0;
+          const w = numberField(node.data as Record<string, unknown>, 'watts');
+          if (w === null) hasUnknownLoad = true;
+          else total += w;
         }
         queue.push(next);
       }
     }
-    return total;
+    return { watts: total, hasUnknownLoad };
   };
 }
 
@@ -710,21 +725,44 @@ function buildFlowNet(
   index: PlanIndex,
   kind: NetKind,
   systemVoltageV: number,
-  acIslandWattsOf: (inverterId: string) => number,
+  acIslandWattsOf: (inverterId: string) => AcOutputLoad,
   solarGraph: SolarGraph
 ): FlowNet {
   const floor = systemVoltageV * 0.9375; // Entladeschlussspannung (AUDIT ELE-005)
   const etaDefault = toNumber(VDE_INVERTER_EFFICIENCY);
 
+  const inverterChargerAmpsOf = (node: Node): number | null => {
+    const amps = numberField(node.data as Record<string, unknown>, 'chargerAmps');
+    return amps !== null && amps > 0 ? amps : null;
+  };
   const inverterDcDemandOf = (node: Node): number | null => {
     const data = node.data as Record<string, unknown>;
     const own = numberField(data, 'continuousPower') ?? numberField(data, 'watts');
-    const island = acIslandWattsOf(node.id);
+    const island = acIslandWattsOf(node.id).watts;
     const loadW = Math.max(own ?? 0, island);
     if (loadW <= 0) return null;
     const efficiency = numberField(data, 'efficiency');
     const eta = normalizeEfficiency(efficiency, etaDefault);
     return loadW / floor / eta;
+  };
+  const hasAcInConnection = (nodeId: string): boolean =>
+    index.validEdges.some(
+      (edge) =>
+        index.edgeDomain.get(edge.id) === 'AC_230V' && edge.target === nodeId && edge.targetHandle === 'ac_in'
+    );
+  const inverterAcInputDemandOf = (node: Node): number | null => {
+    const data = node.data as Record<string, unknown>;
+    const output = acIslandWattsOf(node.id);
+    if (output.hasUnknownLoad) return null;
+    const passThroughA = output.watts > 0 ? output.watts / AC_VOLTAGE_V : 0;
+    const chargerA = inverterChargerAmpsOf(node);
+    let chargerAcA = 0;
+    if (chargerA !== null) {
+      const effRaw = numberField(data, 'chargerEfficiency');
+      const eta = normalizeEfficiency(effRaw, DEFAULT_DCDC_EFFICIENCY);
+      chargerAcA = roundCurrent((chargerA * systemVoltageV) / AC_VOLTAGE_V / eta);
+    }
+    return passThroughA + chargerAcA;
   };
   const consumerDemandOf = (node: Node): number | null => {
     const data = node.data as Record<string, unknown>;
@@ -796,7 +834,7 @@ function buildFlowNet(
   const inverterAcSupplyOf = (node: Node): number | null => {
     const data = node.data as Record<string, unknown>;
     const own = numberField(data, 'continuousPower') ?? numberField(data, 'watts');
-    const island = acIslandWattsOf(node.id);
+    const island = acIslandWattsOf(node.id).watts;
     const loadW = Math.max(own ?? 0, island);
     if (loadW <= 0) return null;
     return loadW / AC_VOLTAGE_V;
@@ -844,26 +882,31 @@ function buildFlowNet(
           loadDemand: kind === 'ac' ? acLoadDemandOf(node) : null,
           supply: null,
         };
-      case 'inverter':
-        return kind === 'ac'
-          ? {
-              ...base,
-              nodeId: node.id,
-              isFlexibleSource: false,
-              isFixedSource: true,
-              isSink: false,
-              loadDemand: null,
-              supply: inverterAcSupplyOf(node),
-            }
-          : {
-              ...base,
-              nodeId: node.id,
-              isFlexibleSource: false,
-              isFixedSource: false,
-              isSink: true,
-              loadDemand: inverterDcDemandOf(node),
-              supply: null,
-            };
+      case 'inverter': {
+        if (kind === 'ac') {
+          const acIn = hasAcInConnection(node.id);
+          return {
+            ...base,
+            nodeId: node.id,
+            isFlexibleSource: false,
+            isFixedSource: true,
+            isSink: acIn,
+            loadDemand: acIn ? inverterAcInputDemandOf(node) : null,
+            supply: inverterAcSupplyOf(node),
+          };
+        }
+        const invertingA = inverterDcDemandOf(node);
+        const chargerA = inverterChargerAmpsOf(node);
+        return {
+          ...base,
+          nodeId: node.id,
+          isFlexibleSource: false,
+          isFixedSource: chargerA !== null,
+          isSink: invertingA !== null || chargerA === null,
+          loadDemand: invertingA,
+          supply: chargerA,
+        };
+      }
       case 'mpptController':
       case 'charger':
       case 'dcdcCharger':
@@ -1103,6 +1146,8 @@ function enumeratePaths(
 interface CableFlowState {
   loadFlow: number;
   chargeFlow: number;
+  /** Alternativer AC-Betriebsmodus (z. B. Wechselrichter-Betrieb hinter ATS, nie gleichzeitig mit Landstrom). */
+  altLoadFlow: number;
   contributions: CurrentContribution[];
   sources: Set<string>;
   loads: Set<string>;
@@ -1119,6 +1164,7 @@ interface CableFlowState {
 const newCableFlowState = (): CableFlowState => ({
   loadFlow: 0,
   chargeFlow: 0,
+  altLoadFlow: 0,
   contributions: [],
   sources: new Set(),
   loads: new Set(),
@@ -1348,7 +1394,7 @@ function applyFlow(
   componentId: string,
   componentLabel: string,
   componentRole: 'load' | 'source',
-  flowClass: 'load' | 'charge',
+  flowClass: 'load' | 'charge' | 'alt-load',
   splitInfo: Map<string, EdgeSplitInfo>,
   dataFor: (edgeId: string) => CableConductance
 ): void {
@@ -1418,6 +1464,10 @@ function applyFlow(
         flowState.loadFlow += share;
         if (flowState.loadDirection === null) flowState.loadDirection = direction;
         if (flowState.loadPath === null) flowState.loadPath = trimmedPath;
+      } else if (flowClass === 'alt-load') {
+        flowState.altLoadFlow += share;
+        if (flowState.loadDirection === null) flowState.loadDirection = direction;
+        if (flowState.loadPath === null) flowState.loadPath = trimmedPath;
       } else {
         flowState.chargeFlow += share;
         if (flowState.chargeDirection === null) flowState.chargeDirection = direction;
@@ -1478,6 +1528,9 @@ function restrictToConverterSide(
 ): { paths: PathResult[]; note: string | null } {
   if (paths.length === 0) return { paths: [], note: null };
   if (!DIRECTED_CONVERTER_TYPES.has(member.nodeType)) return { paths: [...paths], note: null };
+  // DC-Klemmen eines Kombi-Wechselrichters sind bidirektional auf denselben
+  // Anschlüssen (`plus`/`minus`), keine getrennten Ein-/Ausgangsklemmen.
+  if (member.nodeType === 'inverter' && net.kind !== 'ac') return { paths: [...paths], note: null };
   const nodeId = member.node;
   const matchesSide = (path: PathResult): boolean => {
     const first = path.edges[0];
@@ -1646,31 +1699,48 @@ function runNetFlows(
       }
       if (!handled) {
         // (a2): eigener Output = min(eigene Versorgung, Pro-Rata-Anteil an der
-        // Netznachfrage); auf die erreichbaren Lasten anteilig nach Nachfrage.
+        // erreichbaren Netznachfrage); auf die erreichbaren Lasten anteilig nach Nachfrage.
         const weight = totalSupply > 0 ? supply / totalSupply : 1;
-        const output = Math.min(supply, weight * totalDemand);
-        if (output <= 1e-9) continue;
         let reachableDemand = 0;
         const reachable: Array<{ sinkId: string; demand: number; paths: PathResult[] }> = [];
         for (const sinkId of sinks) {
+          if (sinkId === sourceId) continue;
           const sinkMember = net.members.get(sinkId);
           const demand = sinkMember?.loadDemand ?? null;
           if (demand === null || !(demand > 0)) continue;
-          const paths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
-          if (paths.length === 0) continue;
-          reachable.push({ sinkId, demand, paths });
+          const rawPaths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
+          const restricted =
+            net.kind === 'ac' && member.isSink
+              ? restrictToConverterSide(net, member, rawPaths, 'source')
+              : { paths: rawPaths, note: null };
+          if (restricted.paths.length === 0) continue;
+          reachable.push({ sinkId, demand, paths: restricted.paths });
           reachableDemand += demand;
         }
+        const output = Math.min(supply, weight * Math.min(totalDemand, reachableDemand));
+        if (output <= 1e-9) continue;
         if (reachable.length === 0) {
           notes.push(
             `Quelle „${member.label}“ (${sourceId}) speist weder Batterie noch Last (kein Pfad) — ihr Strom wird nicht eingeordnet.`
           );
           continue;
         }
-        for (const { demand, paths } of reachable) {
+        for (const { sinkId, demand, paths } of reachable) {
           const amount = output * (reachableDemand > 0 ? demand / reachableDemand : 1);
           if (!(amount > 1e-9)) continue;
-          applyFlow(net, flows, paths, amount, sourceId, member.label, 'source', 'load', splitInfo, dataFor);
+          const isAltAcMode = net.kind === 'ac' && flexibleSources.length > 0 && hasBypass(sinkId, sourceId);
+          applyFlow(
+            net,
+            flows,
+            paths,
+            amount,
+            sourceId,
+            member.label,
+            'source',
+            isAltAcMode ? 'alt-load' : 'load',
+            splitInfo,
+            dataFor
+          );
         }
       }
     }
@@ -1803,6 +1873,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
           state: {
             loadFlow,
             chargeFlow,
+            altLoadFlow: 0,
             contributions,
             sources,
             loads,
@@ -1921,7 +1992,8 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     const flow = flows.get(edge.id);
     const loadFlow = flow?.loadFlow ?? 0;
     const chargeFlow = flow?.chargeFlow ?? 0;
-    const known = Math.max(loadFlow, chargeFlow);
+    const altLoadFlow = flow?.altLoadFlow ?? 0;
+    const known = Math.max(loadFlow, chargeFlow, altLoadFlow);
 
     const netOfCable = netContaining(plusNet, minusNet, acNet, edge.id);
     const undetermined = netOfCable ? undeterminedEdge(netOfCable, edge.id) : true;
@@ -2018,7 +2090,7 @@ function netContaining(
 
 function directionOf(flow: CableFlowState | undefined, domain: Domain): FlowDirection {
   if (domain === 'Solar') return 'forward';
-  const hasLoad = (flow?.loadFlow ?? 0) > 1e-9;
+  const hasLoad = Math.max(flow?.loadFlow ?? 0, flow?.altLoadFlow ?? 0) > 1e-9;
   const hasCharge = (flow?.chargeFlow ?? 0) > 1e-9;
   if (hasLoad && hasCharge) return 'bidirectional';
   if (!hasLoad && !hasCharge) return 'unknown';
@@ -2070,7 +2142,7 @@ interface ExplanationContext {
  */
 function flowPathOf(flow: CableFlowState | undefined): readonly string[] {
   if (!flow) return [];
-  if (flow.loadFlow >= flow.chargeFlow && flow.loadPath) return flow.loadPath;
+  if (Math.max(flow.loadFlow, flow.altLoadFlow) >= flow.chargeFlow && flow.loadPath) return flow.loadPath;
   if (flow.chargePath) return flow.chargePath;
   return [];
 }
@@ -2177,7 +2249,7 @@ function classifyDualRoles(
     const sources = [...new Set(summary.sourceNets)].filter((entry) => entry !== ('flexible' as NetKind));
     if (sinks.length === 0 || sources.length === 0) continue;
     const sameNet = sinks.some((kind) => sources.includes(kind));
-    if (sameNet && node?.type === 'inverter' && sinks.includes('ac') && sources.includes('ac')) {
+    if (sameNet && node?.type === 'inverter') {
       topology.set(nodeId, 'bidirectional-converter');
       continue;
     }

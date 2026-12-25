@@ -1,0 +1,39 @@
+import { render } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
+import { normalizeContentRevision } from '@/lib/seo/contentRevision';
+import { pageByPath } from '@/lib/seo/inventory';
+import { siteNodeId, siteUrl } from '@/lib/site';
+
+import { PageStructuredData } from './PageStructuredData';
+
+describe('PageStructuredData', () => {
+  it('gibt TechArticle mit normiertem datePublished, dateModified und same-origin image aus', () => {
+    const page = pageByPath('/guides/camper-ausbauguide/')!;
+    const { container } = render(
+      <PageStructuredData
+        path="/guides/camper-ausbauguide/"
+        breadcrumbItems={[
+          { name: 'Startseite', path: '/' },
+          { name: 'Guides', path: '/guides/' },
+          { name: page.h1, path: page.path },
+        ]}
+      />
+    );
+
+    const script = container.querySelector('script[type="application/ld+json"]');
+    expect(script).not.toBeNull();
+    const graph = JSON.parse(script!.textContent ?? '{}') as {
+      '@graph': Array<Record<string, unknown>>;
+    };
+    const article = graph['@graph'].find((node) => node['@type'] === 'TechArticle');
+    expect(article).toBeDefined();
+
+    const expectedDate = normalizeContentRevision(page.contentRevision!);
+    expect(article?.['datePublished']).toBe(expectedDate);
+    expect(article?.['dateModified']).toBe(expectedDate);
+    expect(article?.['image']).toBe(siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path));
+    expect(article?.['author']).toEqual({ '@id': siteNodeId('organization') });
+  });
+});

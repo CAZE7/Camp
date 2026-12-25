@@ -41,6 +41,8 @@ describe('robots', () => {
     expect(robotsAllows('/_next/static/chunks/app.js')).toBe(true);
     expect(robotsAllows('/_next/static/chunks/app.css')).toBe(true);
     expect(robotsAllows('/og/12v-planer.png')).toBe(true);
+    expect(robotsAllows('/data/capabilities.json')).toBe(true);
+    expect(robotsAllows('/data/templates.json')).toBe(true);
     expect(robotsAllows('/index.txt')).toBe(false);
     expect(robotsAllows('/camper-elektrik/kabelquerschnitt/index.txt')).toBe(false);
     expect(robotsAllows('/__next._tree.txt')).toBe(false);
@@ -59,8 +61,19 @@ describe('robots', () => {
         INDEXNOW_KEY_PATH,
         '/sitemap.xml',
         '/index.html',
+        '/data/capabilities.json',
+        '/data/templates.json',
         '/_next/static/chunks/main.js',
       ])
     ).toEqual([]);
+  });
+
+  it('meldet eine Verletzung, wenn /data/*.json durch eine Regel gesperrt wäre', () => {
+    const violations = robotsExportViolations(
+      ['/data/capabilities.json', '/data/templates.json'],
+      [{ kind: 'disallow', pattern: '/data/' }]
+    );
+    expect(violations.some((v) => v.path === '/data/capabilities.json')).toBe(true);
+    expect(violations.some((v) => v.path === '/data/templates.json')).toBe(true);
   });
 });
