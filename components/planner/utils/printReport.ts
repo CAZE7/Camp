@@ -101,12 +101,23 @@ function blockersBlock(assessment: ReleaseAssessment): string {
 }
 
 function bomBlock(bom: BomData): string {
-  const components = Object.entries(bom.counts)
-    .map(
-      ([type, count]) =>
-        `<tr><td>${escapeHtml(componentTypeInfo(type).label)}</td><td class="num">${count}</td><td>Stk</td></tr>`
-    )
-    .join('');
+  const components =
+    bom.componentItems && bom.componentItems.length > 0
+      ? bom.componentItems
+          .map((item) => {
+            const meta =
+              item.manufacturer || item.model
+                ? `<br><span class="meta">${escapeHtml([item.manufacturer, item.model].filter(Boolean).join(' · '))}</span>`
+                : '';
+            return `<tr><td>${escapeHtml(item.label)}${meta}</td><td class="num">${item.count}</td><td>Stk</td></tr>`;
+          })
+          .join('')
+      : Object.entries(bom.counts)
+          .map(
+            ([type, count]) =>
+              `<tr><td>${escapeHtml(componentTypeInfo(type).label)}</td><td class="num">${count}</td><td>Stk</td></tr>`
+          )
+          .join('');
   const fuses = (bom.fuses ?? [])
     .map(
       (fuse) => `<tr><td>${escapeHtml(fuse.label)}</td><td class="num">${fuse.count}</td><td>Stk</td></tr>`
@@ -160,6 +171,76 @@ function bomBlock(bom: BomData): string {
     <h2>Stückliste</h2>
     ${rows ? `<table><thead><tr><th>Position</th><th class="num">Menge</th><th>Einheit</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>Keine Bauteile oder Leitungen im Plan.</p>'}
     ${assumptions ? `<h3>Längenhinweise</h3><ul>${assumptions}</ul>` : ''}
+  </section>`;
+}
+
+function cableScheduleBlock(bom: BomData): string {
+  const schedule = bom.cableSchedule ?? [];
+  if (schedule.length === 0) return '';
+  const rows = schedule
+    .map((row) => {
+      const domainLabel =
+        row.domain === 'AC_230V' ? '230 V AC' : row.domain === 'Solar' ? 'Solar' : '12 V DC';
+      const dropText = `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %${row.hasDropError ? ' (!)' : ''}`;
+      return `<tr>
+        <td class="mono"><strong>${escapeHtml(row.wireId)}</strong></td>
+        <td>${escapeHtml(row.fromLabel)}</td>
+        <td>${escapeHtml(row.toLabel)}</td>
+        <td>${escapeHtml(domainLabel)}</td>
+        <td class="num mono">${escapeHtml(num(row.currentA))} A</td>
+        <td class="num mono">${escapeHtml(num(row.lengthM))} m</td>
+        <td class="num mono">${escapeHtml(formatCrossSectionDe(row.crossSectionMm2))} mm²</td>
+        <td class="num mono">${escapeHtml(dropText)}</td>
+        <td class="mono">${escapeHtml(row.fuseLabel)}</td>
+        <td>${escapeHtml(row.terminationSummary)}</td>
+      </tr>`;
+    })
+    .join('');
+  return `<section class="cable-schedule-sheet">
+    <h2>Kabelplan (Punkt-zu-Punkt)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Kabel-ID</th>
+          <th>Von</th>
+          <th>Nach</th>
+          <th>Domäne</th>
+          <th class="num">Strom</th>
+          <th class="num">Länge</th>
+          <th class="num">Querschnitt</th>
+          <th class="num">ΔU</th>
+          <th>Sicherung</th>
+          <th>Anschlüsse (Von / Nach)</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </section>`;
+}
+
+function cableMarkersBlock(bom: BomData): string {
+  const schedule = bom.cableSchedule ?? [];
+  if (schedule.length === 0) return '';
+  const cards = schedule
+    .map((row) => {
+      const cs = `${formatCrossSectionDe(row.crossSectionMm2)} mm²`;
+      const endA = `<div class="marker-strip">
+        <div class="marker-id">${escapeHtml(row.wireId)} · Ende A</div>
+        <div class="marker-route">${escapeHtml(row.fromLabel)} → ${escapeHtml(row.toLabel)}</div>
+        <div class="marker-meta">${escapeHtml(cs)} · ${escapeHtml(row.fromTermination)}</div>
+      </div>`;
+      const endB = `<div class="marker-strip">
+        <div class="marker-id">${escapeHtml(row.wireId)} · Ende B</div>
+        <div class="marker-route">${escapeHtml(row.toLabel)} ← ${escapeHtml(row.fromLabel)}</div>
+        <div class="marker-meta">${escapeHtml(cs)} · ${escapeHtml(row.toTermination)}</div>
+      </div>`;
+      return `<div class="marker-pair">${endA}${endB}</div>`;
+    })
+    .join('');
+  return `<section class="markers-sheet">
+    <h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>
+    <p class="meta">Jede Leitung erhält zwei Markierungsstreifen (Ende A am Abgang, Ende B am Ziel) für die eindeutige Zuordnung bei Montage und Wartung.</p>
+    <div class="marker-grid">${cards}</div>
   </section>`;
 }
 
@@ -252,6 +333,8 @@ export function buildPrintReportHtml(input: PrintReportInput): string {
         // dann die Materialliste. Bei gesperrtem Plan kein Bild (wie keine BOM).
         planImageBlock(input.planImage, input.planImageError, input.planViewMode),
     blocked ? '' : bomBlock(bom),
+    blocked ? '' : cableScheduleBlock(bom),
+    blocked ? '' : cableMarkersBlock(bom),
     verificationBlock(summary),
   ].join('\n');
 
@@ -274,6 +357,7 @@ export function buildPrintReportHtml(input: PrintReportInput): string {
   th, td { border: 1px solid gray; padding: 3pt 5pt; text-align: left; vertical-align: top; }
   th { background: whitesmoke; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.5pt; }
   .meta { color: dimgray; font-size: 9pt; }
   .status { border: 1px solid black; padding: 6pt 8pt; margin-top: 8pt; }
   .status-blocked { border: 4px double black; }
@@ -293,6 +377,14 @@ export function buildPrintReportHtml(input: PrintReportInput): string {
      wird — ein unvollständiger Plan ist schlechter als ein kleinerer. */
   .plan-sheet { break-before: page; }
   .plan-image { display: block; width: 100%; height: auto; object-fit: contain; border: 1px solid gray; }
+  .cable-schedule-sheet table { font-size: 9pt; }
+  .markers-sheet { break-before: page; }
+  .marker-grid { display: grid; grid-template-columns: 1fr; gap: 6pt; margin-top: 6pt; }
+  .marker-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6pt; break-inside: avoid-page; }
+  .marker-strip { border: 1px dashed black; padding: 4pt 6pt; }
+  .marker-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 10pt; }
+  .marker-route { font-size: 8.5pt; margin-top: 1pt; }
+  .marker-meta { font-size: 8pt; color: dimgray; margin-top: 1pt; }
   @media print { .print-actions { display: none; } }
 </style>
 </head>
