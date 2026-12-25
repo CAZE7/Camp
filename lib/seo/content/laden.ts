@@ -162,6 +162,7 @@ export const LADEN_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/ladebooster/', label: 'Ladebooster: Größe, Anschluss, Absicherung' },
     { href: '/camper-elektrik/230v/', label: '230-V-Anlage und Landstrom' },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
+    { href: '/camper-elektrik/powerstation-oder-festverbau/', label: 'Powerstation oder 12-V-Festverbau' },
     { href: '/planer/', label: '12V-Planer öffnen' },
   ],
   sources: [

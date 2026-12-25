@@ -241,9 +241,9 @@ export function webApplicationNode(input: {
 
 /**
  * Technischer Fachbeitrag als `TechArticle`. Als Autor wird die Organisation
- * über `@id` referenziert (keine erfundenen Einzelpersonen); `dateModified`
- * spiegelt den normierten redaktionellen Stand, `datePublished` bleibt bewusst
- * weg.
+ * über `@id` referenziert (keine erfundenen Einzelpersonen); `datePublished`
+ * und `dateModified` spiegeln den normierten redaktionellen Stand, `image`
+ * verweist auf freigegebene Seitenbilder oder das Vorschaubild derselben Origin.
  */
 export function techArticleNode(input: {
   path: string;
@@ -251,10 +251,20 @@ export function techArticleNode(input: {
   description: string;
   about?: string;
   pageId?: string;
+  /** Redaktioneller Erst-/Veröffentlichungsstand (`YYYY-MM` oder `YYYY-MM-DD`), normiert auf `YYYY-MM-DD`. */
+  datePublished?: string;
   /** Redaktioneller Stand (`YYYY-MM` oder `YYYY-MM-DD`), normiert auf `YYYY-MM-DD`. */
   dateModified?: string;
+  /** Seitenbild(er) als absolute URL derselben Origin oder als `ImageObject`-Knoten. */
+  image?: string | readonly JsonLdNode[];
 }): JsonLdNode {
   const url = siteUrl(input.path);
+  const image =
+    typeof input.image === 'string'
+      ? input.image.trim() || undefined
+      : input.image && input.image.length > 0
+        ? [...input.image]
+        : undefined;
   return {
     '@type': 'TechArticle',
     '@id': pageNodeId(input.path, 'article'),
@@ -267,7 +277,9 @@ export function techArticleNode(input: {
     isPartOf: websiteRef(),
     author: publisherRef(),
     publisher: publisherRef(),
+    ...(input.datePublished ? { datePublished: normalizeContentRevision(input.datePublished) } : {}),
     ...(input.dateModified ? { dateModified: normalizeContentRevision(input.dateModified) } : {}),
+    ...(image ? { image } : {}),
     ...(input.about ? { about: input.about } : {}),
   };
 }

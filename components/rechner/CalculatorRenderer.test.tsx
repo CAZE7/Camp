@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { CalculatorRenderer } from './CalculatorRenderer';
+import { CalculatorRenderer, CalculatorSummaryFallback } from './CalculatorRenderer';
 
 describe('CalculatorRenderer', () => {
   it('rendert den ausgewählten Rechner, ohne die anderen Formulare einzublenden', async () => {
@@ -18,5 +18,15 @@ describe('CalculatorRenderer', () => {
 
     expect(await screen.findByLabelText('Systemspannung')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Gerät hinzufügen/i })).toBeInTheDocument();
+  });
+
+  it('zeigt im SSR-Fallback Standardeingaben, Formel und Referenzergebnisse statt nur Ladehinweis', () => {
+    render(<CalculatorSummaryFallback calculator="kabelquerschnitt" />);
+
+    expect(screen.getByText('Standard-Referenzrechnung')).toBeInTheDocument();
+    expect(screen.getByText(/Kabelquerschnitt-Rechner/i)).toBeInTheDocument();
+    expect(screen.getByText(/A = \(2 · L · I\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Empfohlener Querschnitt/)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/Interaktiver Rechner wird geladen/);
   });
 });
