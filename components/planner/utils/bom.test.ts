@@ -457,4 +457,59 @@ describe('bomToForumMarkdown', () => {
     expect(md).toContain('**Entwurf:**');
     expect(md).toContain('[KRITISCH] Fehlende Hauptsicherung');
   });
+
+  it('erkennt 25,6 V (24 V) und 51,2 V (48 V) LiFePO4-Systeme über getSystemVoltage und rechnet exakte Ah/Tag', () => {
+    const nodes24 = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '24V LiFePO4', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 25.6 },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Kühlschrank', watts: 64, hours: 10 },
+      },
+    ];
+    const metrics24 = computeForumMetrics(nodes24);
+    expect(metrics24.systemVoltage).toBe(24);
+    expect(metrics24.nominalVoltage).toBeCloseTo(25.6, 5);
+    expect(metrics24.dailyConsumptionWh).toBe(640);
+
+    const bom24 = buildBom({ nodes: nodes24, edges: [], waterNodes: [], waterEdges: [] }, noRoute);
+    const md24 = bomToForumMarkdown(bom24, { metrics: metrics24 });
+    expect(md24).toContain('Systemspannung: **24 V DC**');
+    // 640 Wh / 25.6 V = 25 Ah/Tag (not 640 / 12 = 53 Ah/Tag)
+    expect(md24).toContain('(~25 Ah/Tag)');
+    expect(md24).not.toContain('12 V DC');
+    expect(md24).not.toContain('12-V-Gerät');
+
+    const nodes48 = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '48V LiFePO4', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 51.2 },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Kühlschrank', watts: 64, hours: 10 },
+      },
+    ];
+    const metrics48 = computeForumMetrics(nodes48);
+    expect(metrics48.systemVoltage).toBe(48);
+    expect(metrics48.nominalVoltage).toBeCloseTo(51.2, 5);
+
+    const bom48 = buildBom({ nodes: nodes48, edges: [], waterNodes: [], waterEdges: [] }, noRoute);
+    const md48 = bomToForumMarkdown(bom48, { metrics: metrics48 });
+    expect(md48).toContain('Systemspannung: **48 V DC**');
+    // 640 Wh / 51.2 V = 12.5 -> ~13 Ah/Tag
+    expect(md48).toContain('(~13 Ah/Tag)');
+    expect(md48).not.toContain('12 V DC');
+    expect(md48).not.toContain('12-V-Gerät');
+  });
 });

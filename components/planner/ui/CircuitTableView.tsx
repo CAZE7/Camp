@@ -16,6 +16,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlanView } from '../../../store/slices/types';
 import { buildCircuitTableCsv, getMemoizedCircuitTable, type CircuitTableRow } from '../utils/circuitTable';
+import { normalizeDisplayVoltage } from '../utils/systemVoltageLabel';
 
 type SortKey = 'consumer' | 'fuse' | 'crossSection' | 'length' | 'dailyAh' | 'status';
 type SortDir = 'asc' | 'desc';
@@ -147,7 +148,7 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
   };
 
   const handleExportCsv = () => {
-    const csv = buildCircuitTableCsv(sortedRows, tableData.totals);
+    const csv = buildCircuitTableCsv(sortedRows, tableData.totals, tableData.systemVoltageV);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -321,7 +322,10 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
                         <div className="min-w-0">
                           <div className="font-medium text-foreground">{row.consumerLabel}</div>
                           <div className="font-mono text-xs text-ink-soft tabular-nums">
-                            {row.domain === 'AC_230V' ? '230 V AC' : '12 V DC'} · {formatDe(row.watts, 0)} W
+                            {row.domain === 'AC_230V'
+                              ? '230 V AC'
+                              : `${normalizeDisplayVoltage(tableData.systemVoltageV)} V DC`}{' '}
+                            · {formatDe(row.watts, 0)} W
                             {row.hoursPerDay > 0 ? ` · ${formatDe(row.hoursPerDay, 1)} h/Tag` : ''}
                           </div>
                         </div>
