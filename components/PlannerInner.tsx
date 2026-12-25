@@ -9,6 +9,7 @@ import { PlannerSidebar } from './planner/PlannerSidebar';
 import { PlannerInspector } from './planner/PlannerInspector';
 import { PlannerDashboard } from './planner/PlannerDashboard';
 import { FlowCanvas } from './planner/FlowCanvas';
+import { KabelplanDrawer } from './planner/ui/KabelplanDrawer';
 import { PlannerStatusBar } from './planner/ui/PlannerStatusBar';
 import { usePlannerEntryPlan } from './planner/hooks/usePlannerEntryPlan';
 import { isShortcutOverlayToggleEvent } from './planner/hooks/usePlannerActions';
@@ -344,6 +345,7 @@ function PlannerShell() {
   const hasOnboarded = useAppStore((state) => state.hasOnboarded);
   const isInspectorOpen = usePlannerStore((state) => state.isInspectorOpen);
   const setInspectorOpen = usePlannerStore((state) => state.setInspectorOpen);
+  const isKabelplanOpen = usePlannerStore((state) => state.isKabelplanOpen);
   const focusMode = usePlannerStore((state) => state.focusMode);
   const setFocusMode = usePlannerStore((state) => state.setFocusMode);
   // Die zwei Stufen der Strukturierung: Vorlage lädt/verbindet
@@ -896,6 +898,9 @@ function PlannerShell() {
               />
             )}
           </div>
+
+          {/* Synchronisierter Kabelplan-Drawer unterhalb der Zeichenfläche */}
+          {!phoneChrome && isKabelplanOpen && viewMode === 'electric' && <KabelplanDrawer />}
 
           {/* Statuszeile unter der Zeichenfläche: Cursor, Zoom, Raster,
               Prüfstatus — wie in Konstruktionswerkzeugen üblich. In der
