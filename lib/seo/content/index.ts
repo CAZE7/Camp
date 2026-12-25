@@ -34,6 +34,7 @@ import { SCHALTPLAN_CONTENT } from './schaltplan';
 import { SCHALTPLAN_PROGRAMME_CONTENT } from './schaltplan-programme';
 import { SICHERUNGEN_CONTENT } from './sicherungen';
 import { SOLARANLAGE_CONTENT } from './solaranlage';
+import { SOLARTASCHE_UND_VERSCHALTUNG_CONTENT } from './solartasche-und-verschaltung';
 import { SOLAR_CONTENT } from './solar';
 import { SPANNUNGSABFALL_CONTENT } from './spannungsabfall';
 import { SPANNUNGSABFALL_12V_CONTENT } from './spannungsabfall-12v';
@@ -57,6 +58,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   AGM_CONTENT,
   SOLAR_CONTENT,
   MPPT_CONTENT,
+  SOLARTASCHE_UND_VERSCHALTUNG_CONTENT,
   WECHSELRICHTER_CONTENT,
   AC_230V_CONTENT,
   POWERSTATION_ODER_FESTVERBAU_CONTENT,

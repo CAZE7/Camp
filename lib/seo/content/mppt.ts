@@ -114,6 +114,10 @@ export const MPPT_CONTENT: SeoPageContent = {
       links: [
         { href: '/rechner/solaranlage/', label: 'Solaranlage und Ladestrom berechnen' },
         { href: '/camper-elektrik/solar/', label: 'Solar im Camper auslegen' },
+        {
+          href: '/camper-elektrik/solartasche-und-verschaltung/',
+          label: 'Solartasche anschließen & Module verschalten',
+        },
         { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
       ],
     },
@@ -151,6 +155,10 @@ export const MPPT_CONTENT: SeoPageContent = {
   related: [
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
     { href: '/camper-elektrik/solar/', label: 'Solar im Camper auslegen' },
+    {
+      href: '/camper-elektrik/solartasche-und-verschaltung/',
+      label: 'Solartasche & Verschaltung (2s1p vs. 1s2p)',
+    },
     {
       href: '/camper-elektrik/ebl-integration/',
       label: 'MPPT-Regler an Schaudt EBL & Shunt anschließen',
