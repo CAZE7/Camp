@@ -24,7 +24,9 @@
  * Schichten: Diese Datei importiert ausschließlich `lib/`-Typen (ADR 0008).
  */
 
+import type { Node } from '../domain/graph';
 import type { HandleDomainValue } from '../domain/handleDomains';
+import type { BatteryBankModel } from '../electricalGraph/batteryBank';
 import type { CableCurrentExplanation } from '../electricalGraph/currentFlow';
 import type { RootCause } from './rootCauses';
 
@@ -485,6 +487,10 @@ export interface ConductionGraph {
   /** Kanten mit unbekanntem Handle (Kanten-ID → Handle). */
   unknownPorts: ReadonlyArray<{ edgeId: string; nodeId: string; handleId: string | null }>;
   shunts: readonly ShuntModel[];
+  /** Abgeleitetes Batteriebank-Modell (eine Bank-Autorität für Pass 2 und Pass 3). */
+  batteryBanks: BatteryBankModel;
+  /** Batterieknoten nach ID (für Serien-Verbindungsprüfung `canConnectBatteriesInSeries`). */
+  batteryNodes: ReadonlyMap<string, Node>;
   /** Systemspannung der DC-Auslegung in V (aus `getSystemVoltage`). */
   systemVoltageV: number;
 }
