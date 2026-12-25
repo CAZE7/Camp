@@ -170,7 +170,7 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Serienverschaltung zweier Solarmodule ist die einzige zulässige Ausnahme — sie wird explizit aufgeführt.',
+      'Serienverschaltung zweier Solarmodule sowie deklarierter Reihen- oder Reihe-Parallel-Batteriebänke (gleiche Bank, Chemie und Nennspannung) sind die einzigen zulässigen Ausnahmen — sie werden explizit geprüft.',
   },
   {
     id: 'DOM-002-positive-to-reference',

@@ -71,13 +71,150 @@ describe('DOM-002 — Kurzschlussstrom Ik', () => {
     );
   });
 
-  it('Parallelschaltung addiert Ströme (Bank-Äquivalent-Ri halbiert sich bei 2 Blocken)', () => {
+  it('Parallelschaltung addiert Ströme (Bank-Äquivalent-Ri halbiert sich bei 2 Blöcken, 1S2P)', () => {
     const bank = [
-      battery('b1', { capacity: 100, chemistry: 'LiFePO4' }),
-      battery('b2', { capacity: 100, chemistry: 'LiFePO4' }),
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'house',
+        bankTopology: 'parallel',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'house',
+        bankTopology: 'parallel',
+      }),
     ];
     expect(bankEquivalentRiMilliOhm(bank)).toBeCloseTo(1.5, 10);
     expect(bankShortCircuitCurrentA(bank)).toBeCloseTo(8533.33, 1);
+  });
+
+  it('2S1P-Serienbank (2×12,8 V 100 Ah, 4 mΩ/Block): Ri = 8 mΩ, Ik = 3200 A und 3006 A an der Sicherung', () => {
+    const bank = [
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'house-24v',
+        bankTopology: 'series',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'house-24v',
+        bankTopology: 'series',
+      }),
+    ];
+    expect(bankEquivalentRiMilliOhm(bank)).toBeCloseTo(8, 10);
+    expect(bankShortCircuitCurrentA(bank, 25.6)).toBeCloseTo(3200, 6);
+    // 0,15 m @ 10 mm²: R_loop = 2*0,15/(58*10) ≈ 0,0005172 Ω → 25,6 / 0,0085172 ≈ 3005,7 A
+    expect(shortCircuitAtFuseA(bank, 0.15, 10, 25.6)).toBeCloseTo(3005.67, 0);
+  });
+
+  it('2S2P-Reihe-Parallel-Bank (4×12,8 V 100 Ah, 4 mΩ/Block): Ri = 4 mΩ, Ik = 6400 A', () => {
+    const shared = {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      internalResistance: 4,
+      bankId: 'house-2s2p',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const bank = [battery('b1', shared), battery('b2', shared), battery('b3', shared), battery('b4', shared)];
+    expect(bankEquivalentRiMilliOhm(bank)).toBeCloseTo(4, 10);
+    expect(bankShortCircuitCurrentA(bank, 25.6)).toBeCloseTo(6400, 6);
+  });
+
+  it('4S1P-Serienbank (4×12,8 V 100 Ah, 4 mΩ/Block): Ri = 16 mΩ, Ik = 3200 A @ 51,2 V', () => {
+    const shared = {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      internalResistance: 4,
+      bankId: 'house-48v',
+      bankTopology: 'series',
+    };
+    const bank = [battery('b1', shared), battery('b2', shared), battery('b3', shared), battery('b4', shared)];
+    expect(bankEquivalentRiMilliOhm(bank)).toBeCloseTo(16, 10);
+    expect(bankShortCircuitCurrentA(bank, 51.2)).toBeCloseTo(3200, 6);
+  });
+
+  it('undeklarierte Mehrbatterie-Hausbank (unassigned) liefert null statt still parallel zu rechnen', () => {
+    const undeclared = [
+      battery('b1', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8, internalResistance: 4 }),
+      battery('b2', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8, internalResistance: 4 }),
+    ];
+    expect(bankEquivalentRiMilliOhm(undeclared)).toBeNull();
+    expect(bankShortCircuitCurrentA(undeclared)).toBeNull();
+    expect(shortCircuitAtFuseA(undeclared, 0.15, 16)).toBeNull();
+
+    // Auch bei series-parallel ohne Strangzahlen (wird in deriveBatteryBanks zu unassigned):
+    const missingCounts = [
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'broken',
+        bankTopology: 'series-parallel',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'broken',
+        bankTopology: 'series-parallel',
+      }),
+    ];
+    expect(bankEquivalentRiMilliOhm(missingCounts)).toBeNull();
+    expect(bankShortCircuitCurrentA(missingCounts)).toBeNull();
+  });
+
+  it('fehlender Innenwiderstand an einem Block einer Mehrbatterie-Bank liefert null (Regel M)', () => {
+    const bank = [
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'house-24v',
+        bankTopology: 'series',
+      }),
+      battery('b2', {
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'house-24v',
+        bankTopology: 'series',
+      }),
+    ];
+    expect(bankEquivalentRiMilliOhm(bank)).toBeNull();
+    expect(bankShortCircuitCurrentA(bank, 25.6)).toBeNull();
+  });
+
+  it('uneinheitlicher Block-Ri in einer series-parallel-Bank liefert null (Regel M)', () => {
+    const base = {
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      bankId: 'house-2s2p',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const bank = [
+      battery('b1', { ...base, capacity: 100, internalResistance: 4 }),
+      battery('b2', { ...base, capacity: 100, internalResistance: 4 }),
+      battery('b3', { ...base, capacity: 200, internalResistance: 2 }),
+      battery('b4', { ...base, capacity: 200, internalResistance: 2 }),
+    ];
+    expect(bankEquivalentRiMilliOhm(bank)).toBeNull();
+    expect(bankShortCircuitCurrentA(bank, 25.6)).toBeNull();
   });
 
   it('Starterbatterien (Rolle/Label) fließen in den Bank-Ik nicht ein', () => {
@@ -168,8 +305,18 @@ describe('DOM-002 — Regelanker begründet die Bauformwahl', () => {
     // 2 × 100 Ah LiFePO4 ≈ 8,5 kA am Pol — doppelt so starke Bank (4 × 200 Ah
     // ≈ 34 kA) läge über der Tabelle und ist bewusst Modellgrenze.
     const bank = [
-      battery('b1', { capacity: 100, chemistry: 'LiFePO4' }),
-      battery('b2', { capacity: 100, chemistry: 'LiFePO4' }),
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'house',
+        bankTopology: 'parallel',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'house',
+        bankTopology: 'parallel',
+      }),
     ];
     expect(bankShortCircuitCurrentA(bank)!).toBeLessThan(FUSE_BREAKING_CAPACITY_A.classT);
     // … aber über dem ATO-Deckel → genau der Fall, den der Warncheck anzeigt.

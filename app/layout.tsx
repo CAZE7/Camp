@@ -156,6 +156,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms-full.txt`} title="LLMs Full" />
         <link
           rel="alternate"
+          type="application/rss+xml"
+          href={`${SITE_BASE_PATH}/rss.xml`}
+          title={`${SITE_NAME} — Guides & Rechner (RSS)`}
+        />
+        <link
+          rel="alternate"
           type="application/json"
           href={`${SITE_BASE_PATH}/data/capabilities.json`}
           title="Maschinenlesbare Referenzdatensätze (JSON)"
