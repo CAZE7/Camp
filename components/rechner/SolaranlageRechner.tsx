@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
@@ -11,6 +11,7 @@ import {
   parseCalculatorInput,
   rangeMessage,
 } from '@/components/rechner/inputBounds';
+import { parseSolarSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { SYSTEM_VOLTAGES, allowedVoltageDropFor } from '@/lib/cableSizing';
 import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
@@ -39,12 +40,23 @@ function panelCountLabel(count: number): string {
 const ERROR_ID = 'solar-fehler';
 
 export function SolaranlageRechner() {
-  const [energyRaw, setEnergyRaw] = useState('');
-  const [yieldRaw, setYieldRaw] = useState(String(DEFAULT_YIELD_KWH_PER_KWP_DAY).replace('.', ','));
-  const [voltage, setVoltage] = useState('12');
-  const [panelRaw, setPanelRaw] = useState('100');
-  const [derateRaw, setDerateRaw] = useState('0');
-  const [winter, setWinter] = useState(false);
+  const search = useLocationSearch();
+  const hydrated = useMemo(() => parseSolarSizingQuery(search, SYSTEM_VOLTAGES), [search]);
+
+  const [energyOverride, setEnergyRaw] = useState<string | undefined>(undefined);
+  const [yieldOverride, setYieldRaw] = useState<string | undefined>(undefined);
+  const [voltageOverride, setVoltage] = useState<string | undefined>(undefined);
+  const [panelOverride, setPanelRaw] = useState<string | undefined>(undefined);
+  const [derateOverride, setDerateRaw] = useState<string | undefined>(undefined);
+  const [winterOverride, setWinter] = useState<boolean | undefined>(undefined);
+
+  const energyRaw = energyOverride ?? hydrated.energyRaw ?? '';
+  const yieldRaw =
+    yieldOverride ?? hydrated.yieldRaw ?? String(DEFAULT_YIELD_KWH_PER_KWP_DAY).replace('.', ',');
+  const voltage = voltageOverride ?? hydrated.voltage ?? '12';
+  const panelRaw = panelOverride ?? hydrated.panelRaw ?? '100';
+  const derateRaw = derateOverride ?? hydrated.derateRaw ?? '0';
+  const winter = winterOverride ?? hydrated.winter ?? false;
 
   const energy = parseCalculatorInput(energyRaw);
   const yieldPerKwp = parseCalculatorInput(yieldRaw);

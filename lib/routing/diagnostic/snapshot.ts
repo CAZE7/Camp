@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 /**
  * Routing-Diagnostic: Snapshot-Erfassung.
  *
@@ -251,9 +250,7 @@ export function countBendsInWaypoints(waypoints: readonly Point[]): number {
     const curr = waypoints[i]!;
     const next = waypoints[i + 1]!;
     const dx1 = curr.x - prev.x;
-    const dy1 = curr.y - prev.y;
     const dx2 = next.x - curr.x;
-    const dy2 = next.y - curr.y;
     // Richtungswechsel: eine Achse wechselt von 0 auf !=0 oder umgekehrt
     const horiz1 = Math.abs(dx1) > 1e-6;
     const horiz2 = Math.abs(dx2) > 1e-6;

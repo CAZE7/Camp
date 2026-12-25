@@ -23,7 +23,13 @@ import { INDEXNOW_KEY_PATH } from './indexnow';
  * Länger als `/*.txt$`, damit diese Dateien die Sperre schlagen.
  * `/robots.txt` steht dabei: Die Regeln selbst müssen abrufbar bleiben.
  */
-export const ROBOTS_ALLOW = [INDEXNOW_KEY_PATH, '/llms.txt', '/llms-full.txt', '/robots.txt'] as const;
+export const ROBOTS_ALLOW = [
+  INDEXNOW_KEY_PATH,
+  '/llms.txt',
+  '/llms-full.txt',
+  '/.well-known/llms.txt',
+  '/robots.txt',
+] as const;
 
 /**
  * `/*.txt$` und `/*.rsc$` treffen die Export-Nutzlast. `/*?_rsc` und `/*&_rsc`
@@ -119,10 +125,12 @@ export function robotsExportViolations(
     const ext = extensionOf(path);
     if (
       path === '/sitemap.xml' ||
+      path === '/rss.xml' ||
       path === '/robots.txt' ||
       path === INDEXNOW_KEY_PATH ||
       path === '/llms.txt' ||
-      path === '/llms-full.txt'
+      path === '/llms-full.txt' ||
+      path === '/.well-known/llms.txt'
     ) {
       consider(path, true, 'erlaubte Datei');
       continue;
@@ -135,6 +143,10 @@ export function robotsExportViolations(
       consider(path, true, path.startsWith('/data/') ? 'JSON-Referenzdatensatz' : 'JSON-Datei');
       continue;
     }
+    if (ext === '.md') {
+      consider(path, true, 'Markdown-Seite');
+      continue;
+    }
     if (RENDER_EXTENSIONS.has(ext) || ext === '.html' || ext === '.xml') {
       consider(path, true, 'Seite oder Render-Asset');
     }
@@ -144,6 +156,9 @@ export function robotsExportViolations(
     consider(query, false, 'RSC-Query');
   }
   consider('/camper-elektrik/kabelquerschnitt/', true, 'Inhaltsseite');
+  consider('/camper-elektrik/kabelquerschnitt.md', true, 'Markdown-Seite');
+  consider('/.well-known/llms.txt', true, 'LLMs-Index (.well-known)');
+  consider('/rss.xml', true, 'RSS-Feed');
   consider('/data/capabilities.json', true, 'JSON-Referenzdatensatz');
   consider('/_next/static/chunks/app.js', true, 'JavaScript');
   consider('/_next/static/chunks/app.css', true, 'Stylesheet');

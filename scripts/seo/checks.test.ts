@@ -5,6 +5,7 @@ import {
   checkCalculatorBundles,
   checkContentRevisionTime,
   checkDataAlternateLink,
+  checkEditorialMarkers,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
@@ -241,6 +242,52 @@ describe('checkStructuredData', () => {
     expect(
       checkStructuredData('f', foreignUrl, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
     ).toContain('json-ld-adresse');
+  });
+
+  it('validiert Organization.sameAs auf gültige, eindeutige externe HTTPS-URLs', () => {
+    const baseOrg = {
+      '@type': 'Organization',
+      name: '12V-Planer',
+      url: `${ORIGIN}${BASE}/`,
+      knowsLanguage: 'de',
+      description: 'Werkstatt für den Camper-Ausbau.',
+      knowsAbout: ['Camper-Elektrik'],
+      areaServed: [{ '@type': 'Country', name: 'Deutschland' }],
+    };
+
+    const valid = graph([
+      {
+        ...baseOrg,
+        sameAs: [
+          'https://github.com/CAZE7/Camp',
+          'https://www.reddit.com/user/12V-Planer/',
+          'https://www.pinterest.com/elektroplanercamper/',
+        ],
+      },
+    ]);
+    expect(checkStructuredData('f', valid, { origin: ORIGIN, basePath: BASE })).toEqual([]);
+
+    const invalidCases: Array<{ label: string; sameAs: unknown }> = [
+      { label: 'leeres Array', sameAs: [] },
+      { label: 'kein Array', sameAs: 'https://github.com/CAZE7/Camp' },
+      { label: 'ungültige URL', sameAs: ['kein-url-format'] },
+      { label: 'HTTP statt HTTPS', sameAs: ['http://github.com/CAZE7/Camp'] },
+      {
+        label: 'doppelte URL',
+        sameAs: ['https://github.com/CAZE7/Camp', 'https://GITHUB.COM/CAZE7/Camp'],
+      },
+      { label: 'eigene Test-Origin', sameAs: [`${ORIGIN}/profil/`] },
+      { label: 'eigene Produktiv-Domain', sameAs: ['https://12v-planer.de/'] },
+      { label: 'Subdomain der eigenen Domain', sameAs: ['https://www.12v-planer.de/'] },
+      { label: 'veraltete Domain', sameAs: ['https://elektroplaner-camper.de/'] },
+      { label: 'Subdomain der veralteten Domain', sameAs: ['https://www.elektroplaner-camper.de/'] },
+    ];
+
+    for (const testCase of invalidCases) {
+      const html = graph([{ ...baseOrg, sameAs: testCase.sameAs }]);
+      const rules = checkStructuredData('f', html, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule);
+      expect(rules, `Fall "${testCase.label}" muss json-ld-sameas auslösen`).toContain('json-ld-sameas');
+    }
   });
 
   it('lässt eine vollständige Beschreibung durch', () => {
@@ -589,6 +636,133 @@ describe('checkStructuredData', () => {
       checkStructuredData('f', brokenCatalog, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
     ).toContain('json-ld-datacatalog');
   });
+
+  it('akzeptiert Person als sharedSiteType und lehnt inLanguage auf Person ab', () => {
+    const validPerson = graph([
+      {
+        '@type': 'Person',
+        '@id': `${ORIGIN}${BASE}/#author`,
+        name: 'Jonas Rieckhoff',
+        url: `${ORIGIN}${BASE}/ueber-12v-planer/#autor`,
+        worksFor: { '@id': `${ORIGIN}${BASE}/#organization` },
+      },
+      {
+        '@type': 'WebPage',
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Überschrift',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', validPerson, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedTypes: ['WebPage'],
+      })
+    ).toEqual([]);
+
+    const personWithInLanguage = graph([
+      {
+        '@type': 'Person',
+        '@id': `${ORIGIN}${BASE}/#author`,
+        name: 'Jonas Rieckhoff',
+        url: `${ORIGIN}${BASE}/ueber-12v-planer/#autor`,
+        inLanguage: 'de-DE',
+      },
+    ]);
+    expect(
+      checkStructuredData('f', personWithInLanguage, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-inlanguage-ungueltig');
+  });
+
+  it('lässt kuratierte Norm-Verlagsadressen nur auf TechArticle.citation zu', () => {
+    const validCitation = graph([
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/artikel/#article`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        headline: 'Artikel-H1',
+        description: 'Artikel-Beschreibung.',
+        inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+        citation: [
+          {
+            '@type': 'CreativeWork',
+            name: 'DIN VDE 0298-4',
+            url: 'https://www.vde-verlag.de/normen/0200308/din-vde-0298-4-vde-0298-4-2023-06.html',
+            publisher: { '@type': 'Organization', name: 'VDE Verlag' },
+          },
+        ],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', validCitation, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).not.toContain('json-ld-adresse');
+
+    const unknownCitationOrigin = graph([
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/artikel/#article`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        headline: 'Artikel-H1',
+        description: 'Artikel-Beschreibung.',
+        inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+        citation: [
+          {
+            '@type': 'CreativeWork',
+            name: 'Unbekannt',
+            url: 'https://fremde-domain.test/norm',
+          },
+        ],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', unknownCitationOrigin, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-adresse');
+
+    const normOriginOutsideCitation = graph([
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/artikel/#article`,
+        url: 'https://www.vde-verlag.de/normen/0200308/din-vde-0298-4-vde-0298-4-2023-06.html',
+        headline: 'Artikel-H1',
+        description: 'Artikel-Beschreibung.',
+        inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', normOriginOutsideCitation, { origin: ORIGIN, basePath: BASE }).map(
+        (f) => f.rule
+      )
+    ).toContain('json-ld-adresse');
+  });
+});
+
+describe('checkEditorialMarkers', () => {
+  it('meldet eine saubere HTML-Datei nicht', () => {
+    expect(checkEditorialMarkers('out/seite/index.html', SAUBERE_SEITE)).toEqual([]);
+  });
+
+  it('erkennt [Erfahrung] im Seiteninhalt und [PRÜFEN] in Meta-Tags unabhängig von Groß-/Kleinschreibung', () => {
+    const withErfahrung = SAUBERE_SEITE.replace('</h1>', '</h1><p>[Erfahrung] Praxistipp.</p>');
+    const findingsA = checkEditorialMarkers('out/seite/index.html', withErfahrung);
+    expect(findingsA.map((f) => f.rule)).toEqual(['redaktionsmarker']);
+    expect(findingsA[0]?.message).toContain('[Erfahrung]');
+
+    const withPruefen = SAUBERE_SEITE.replace('content="Titel"', 'content="Titel [prüfen]"');
+    const findingsB = checkEditorialMarkers('out/seite/index.html', withPruefen);
+    expect(findingsB.map((f) => f.rule)).toEqual(['redaktionsmarker']);
+    expect(findingsB[0]?.message).toContain('[PRÜFEN]');
+  });
 });
 
 describe('checkSitemap', () => {
@@ -863,6 +1037,24 @@ describe('checkLlmsAlternateLink', () => {
     expect(checkLlmsAlternateLink('out/index.html', html, '/llms.txt').map((f) => f.rule)).toContain(
       'llms-alternate-link'
     );
+  });
+
+  it('akzeptiert Seiten mit beiden alternate-Verweisen auf /llms.txt und /llms-full.txt', () => {
+    const html =
+      '<!doctype html><html><head>' +
+      '<link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs Index"/>' +
+      '<link rel="alternate" type="text/plain" href="/llms-full.txt" title="LLMs Full"/>' +
+      '</head><body></body></html>';
+    expect(checkLlmsAlternateLink('out/index.html', html, '/llms.txt')).toEqual([]);
+    expect(checkLlmsAlternateLink('out/index.html', html, '/llms-full.txt')).toEqual([]);
+
+    const onlyIndex =
+      '<!doctype html><html><head>' +
+      '<link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs Index"/>' +
+      '</head><body></body></html>';
+    expect(
+      checkLlmsAlternateLink('out/index.html', onlyIndex, '/llms-full.txt').map((f) => f.rule)
+    ).toContain('llms-alternate-link');
   });
 
   it('meldet fehlende oder doppelte alternate-Verweise', () => {

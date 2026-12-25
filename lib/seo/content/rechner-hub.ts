@@ -146,7 +146,8 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
     {
       label: 'Modell der Auslieferung',
       detail:
-        'Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung, Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge.',
+        'Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung (DIN VDE 0298-4, Derating 0,7), Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge.',
+      normId: 'din-vde-0298-4',
     },
   ],
   assumptions: ['Jeder Rechner nennt seine Annahmen auf seiner Seite; die Übersicht wiederholt sie nicht.'],

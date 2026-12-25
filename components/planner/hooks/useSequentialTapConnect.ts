@@ -15,6 +15,7 @@ export function useSequentialTapConnect(onFeedback?: (message: string, timeout?:
       const target = event.target as HTMLElement;
       const handleElement = target.closest<HTMLElement>('.react-flow__handle');
       if (handleElement) {
+        if (!handleElement.classList.contains('connectable')) return;
         const nodeId = handleElement.getAttribute('data-nodeid');
         const handleId = handleElement.getAttribute('data-handleid');
         const handleType = handleElement.classList.contains('source') ? 'source' : 'target';

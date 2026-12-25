@@ -1,7 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { executePlannerEditCommand, formatLiveRegionMessage } from './editCommands';
+import {
+  confirmDeleteSelection,
+  executePlannerEditCommand,
+  formatDeleteSelectionConfirmMessage,
+  formatLiveRegionMessage,
+} from './editCommands';
 import type { PlannerFlowNode } from '../../../store/slices/types';
+
+const { requestConfirmMock } = vi.hoisted(() => ({
+  requestConfirmMock: vi.fn((_message: string) => Promise.resolve(false)),
+}));
+
+vi.mock('../../ui/ConfirmDialog', () => ({
+  requestConfirm: (message: string) => requestConfirmMock(message),
+}));
 
 function makeBattery(id: string, x = 0): PlannerFlowNode {
   return {
@@ -14,6 +27,8 @@ function makeBattery(id: string, x = 0): PlannerFlowNode {
 
 describe('editCommands', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+    requestConfirmMock.mockResolvedValue(false);
     usePlannerStore.setState({
       readOnlyShare: false,
       viewMode: 'electric',
@@ -175,5 +190,59 @@ describe('editCommands', () => {
     expect(formatLiveRegionMessage('Kopiert.', '')).toBe('Kopiert.');
     expect(formatLiveRegionMessage('Kopiert.', 'Kopiert.')).toBe('Kopiert.\u00A0');
     expect(formatLiveRegionMessage('Kopiert.', 'Kopiert.\u00A0')).toBe('Kopiert.');
+  });
+
+  it('formats singular and plural delete selection confirmation messages', () => {
+    expect(formatDeleteSelectionConfirmMessage(1)).toBe(
+      '1 ausgewähltes Element wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
+    );
+    expect(formatDeleteSelectionConfirmMessage(4)).toBe(
+      '4 ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
+    );
+  });
+
+  it('confirmDeleteSelection skips dialog on empty selection or readOnlyShare', async () => {
+    expect(await confirmDeleteSelection()).toBe(false);
+    expect(requestConfirmMock).not.toHaveBeenCalled();
+
+    const bat = makeBattery('b1');
+    usePlannerStore.setState({
+      readOnlyShare: true,
+      nodes: [bat],
+      selectedNodes: [bat],
+    });
+    expect(await confirmDeleteSelection()).toBe(false);
+    expect(requestConfirmMock).not.toHaveBeenCalled();
+  });
+
+  it('confirmDeleteSelection deletes selected items only when confirmed and still selected', async () => {
+    const b1 = makeBattery('b1', 0);
+    const b2 = makeBattery('b2', 200);
+    usePlannerStore.setState({
+      nodes: [b1, b2],
+      selectedNodes: [b1, b2],
+    });
+
+    // Cancelled confirmation
+    requestConfirmMock.mockResolvedValueOnce(false);
+    expect(await confirmDeleteSelection()).toBe(false);
+    expect(requestConfirmMock).toHaveBeenLastCalledWith(
+      '2 ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
+    );
+    expect(usePlannerStore.getState().nodes).toHaveLength(2);
+
+    // Selection cleared while confirmation dialog is open -> no-op
+    requestConfirmMock.mockImplementationOnce(() => {
+      usePlannerStore.setState({ selectedNodes: [], selectedEdges: [] });
+      return Promise.resolve(true);
+    });
+    expect(await confirmDeleteSelection()).toBe(false);
+    expect(usePlannerStore.getState().nodes).toHaveLength(2);
+
+    // Confirmed with active selection -> deletes
+    usePlannerStore.setState({ selectedNodes: [b1, b2] });
+    requestConfirmMock.mockResolvedValueOnce(true);
+    expect(await confirmDeleteSelection()).toBe(true);
+    expect(usePlannerStore.getState().nodes).toHaveLength(0);
   });
 });

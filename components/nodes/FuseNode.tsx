@@ -1,10 +1,11 @@
 'use client';
 import React, { useContext } from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Position } from '@xyflow/react';
 import { type FuseNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
+import { ElectricTerminal } from './ElectricTerminal';
 
 /** 0 und negative Angaben sind fehlende Nennströme, keine Sicherung „0 A“. */
 function shownFuseRating(rating: unknown): number | null {
@@ -66,60 +67,22 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
           </div>
         )}
       </div>
-      <Handle
+      <ElectricTerminal
+        nodeType="fuse"
         type="target"
         position={Position.Left}
         id="plus"
+        top="50%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="fuse"
         type="source"
         position={Position.Right}
         id="plus"
+        top="50%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
     </div>
   );
 };

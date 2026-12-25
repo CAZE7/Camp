@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { formatFixedDe } from '@/components/nodes/formatNumber';
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { VOLTAGE_DROP_BOUNDS, isWithinBounds, parseCalculatorInput, rangeMessage } from './inputBounds';
+import { parseVoltageDropQuery, useLocationSearch } from './queryParams';
 import { SizingHandoffFooter } from './SizingHandoffFooter';
 import { Label } from '@/components/ui/label';
 import { SYSTEM_VOLTAGES, type VoltageDropResult, voltageDropFor } from '@/lib/cableSizing';
@@ -35,10 +36,18 @@ type State =
 const ERROR_ID = 'spannung-fehler';
 
 export function SpannungsabfallRechner() {
-  const [currentRaw, setCurrentRaw] = useState('');
-  const [lengthRaw, setLengthRaw] = useState('');
-  const [crossSection, setCrossSection] = useState('2.5');
-  const [voltage, setVoltage] = useState('12');
+  const search = useLocationSearch();
+  const hydrated = useMemo(() => parseVoltageDropQuery(search, SYSTEM_VOLTAGES, VDE_SIZES), [search]);
+
+  const [currentOverride, setCurrentRaw] = useState<string | undefined>(undefined);
+  const [lengthOverride, setLengthRaw] = useState<string | undefined>(undefined);
+  const [crossSectionOverride, setCrossSection] = useState<string | undefined>(undefined);
+  const [voltageOverride, setVoltage] = useState<string | undefined>(undefined);
+
+  const currentRaw = currentOverride ?? hydrated.currentRaw ?? '';
+  const lengthRaw = lengthOverride ?? hydrated.lengthRaw ?? '';
+  const crossSection = crossSectionOverride ?? hydrated.crossSection ?? '2.5';
+  const voltage = voltageOverride ?? hydrated.voltage ?? '12';
 
   const current = parseCalculatorInput(currentRaw);
   const length = parseCalculatorInput(lengthRaw);

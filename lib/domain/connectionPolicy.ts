@@ -56,7 +56,6 @@ export const ELECTRIC_NODE_TYPES: readonly string[] = [
   'fuse',
   'mainSwitch',
   'ground',
-  'conduit',
   ...SOLAR_NODE_TYPES.filter((type) => type !== 'solar'), // 'roofSolar'
 ];
 
@@ -73,10 +72,11 @@ export const WATER_NODE_TYPES: readonly string[] = [
 
 /**
  * Bekannte, aber bewusst NICHT verbindbare Typen: Dachelemente ohne
- * Anschluss. Ein Dachfenster hat keine elektrische Funktion — dass es
- *verbindbar war, ist Befund V1/1.
+ * Anschluss sowie Leerrohre (reine Kabelbündel-Container über
+ * `data.assignedEdges`). Ein Dachfenster hat keine elektrische Funktion —
+ * dass es verbindbar war, ist Befund V1/1.
  */
-export const NON_CONNECTABLE_NODE_TYPES: readonly string[] = ['roofWindow', 'roofBackground'];
+export const NON_CONNECTABLE_NODE_TYPES: readonly string[] = ['roofWindow', 'roofBackground', 'conduit'];
 
 /**
  * Polarität eines Handles — Rolle statt Namensvergleich (AUDIT V1).

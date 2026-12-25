@@ -28,22 +28,25 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
 import { ExpertPanel } from './planner/ExpertPanel';
 import type { OnboardingOutcome } from './planner/OnboardingWizard';
-import { ConfirmDialogHost, requestConfirm } from './ui/ConfirmDialog';
+import { CanvasSearchBar } from './planner/ui/CanvasSearchBar';
+import { OPEN_CANVAS_SEARCH_EVENT } from './planner/utils/canvasSearch';
+import { ConfirmDialogHost } from './ui/ConfirmDialog';
 import { getPendingProjectImport, subscribeProjectImport } from './ui/projectImportEvents';
 import { ReadOnlyShareBanner } from './planner/ui/ReadOnlyShareBanner';
-import { ensureShareModalOpenPending, hasPendingShareModalOpen } from './planner/utils/shareModalEvents';
+import { ensureShareModalOpenPending, hasPendingShareModalOpen } from './planner/utils/modalEvents';
 import { isReadOnlyShareHash } from '../store/sharePlan';
 import { CanvasSkeleton } from './ui/Skeleton';
-import { Minimize2, X } from 'lucide-react';
+import { Lock, Minimize2, X } from 'lucide-react';
 import { useAppStore } from '../lib/store';
 import { usePlannerStore } from '../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../store/plannerCapabilities';
 import { selectActiveProjectTitle, useProjectLibraryStore } from '../store/useProjectLibraryStore';
 import { forgetAuxiliaryBrowserStorage, plannerStorageState, restoreFirstVisit } from '../store/freshVisit';
 import { subscribePlannerStorageCleared } from '../store/storage';
 import { PlannerValidationProvider } from './planner/hooks/usePlannerValidation';
 import { track } from './analytics/Analytics';
 import { isStarterPlan } from './planner/templates';
-import { executePlannerEditCommand } from './planner/utils/editCommands';
+import { confirmDeleteSelection, executePlannerEditCommand } from './planner/utils/editCommands';
 import {
   currentUserViewportGeneration,
   hasPendingAutoFit,
@@ -166,6 +169,7 @@ export function ShortcutOverlayShell() {
         target instanceof HTMLSelectElement ||
         target?.isContentEditable;
       if (!isShortcutOverlayToggleEvent(event) || typing) return;
+      if (!openRef.current && document.querySelector('[role="dialog"]')) return;
       event.preventDefault();
       if (openRef.current) {
         setOpen(false);
@@ -222,6 +226,7 @@ function PlannerShell() {
    */
   const [phoneView, setPhoneView] = useState<PhoneView>('bauteile');
   const [phoneChrome, setPhoneChrome] = useState(false);
+  const [isOverlayInspector, setIsOverlayInspector] = useState(false);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const query = window.matchMedia(PHONE_CHROME_QUERY);
@@ -230,8 +235,16 @@ function PlannerShell() {
     query.addEventListener('change', apply);
     return () => query.removeEventListener('change', apply);
   }, []);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(max-width: 1279px)');
+    const apply = () => setIsOverlayInspector(query.matches);
+    apply();
+    query.addEventListener('change', apply);
+    return () => query.removeEventListener('change', apply);
+  }, []);
   const viewMode = usePlannerStore((state) => state.viewMode);
-  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
 
   // Eigene Pläne starten beim ersten echten Graph-Edit — auf Desktop UND Handy
   // (in der Handy-Hülle ist `PlannerDashboard` nicht montiert). `track`
@@ -398,6 +411,7 @@ function PlannerShell() {
       setPlannerMessage({ type: detail.type ?? 'info', message: detail.message });
     };
     const onSave = () => {
+      if (!selectPlannerCapabilities(usePlannerStore.getState()).canSaveLocally) return;
       void useProjectLibraryStore.getState().flushActiveProject();
       setPlannerMessage({ type: 'success', message: 'Plan gespeichert (lokal in diesem Browser).' });
     };
@@ -514,6 +528,12 @@ function PlannerShell() {
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+        if (document.querySelector('[role="dialog"]')) return;
+        event.preventDefault();
+        window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+        return;
+      }
       // `event.target` kann auch das Document sein (kein fokussiertes Element)
       // — dann gibt es kein `matches`, und der Handler darf trotzdem nicht werfen.
       const target = event.target as HTMLElement | null;
@@ -530,6 +550,7 @@ function PlannerShell() {
         // Der Plan wird ohnehin laufend lokal gespeichert; Ctrl+S bestätigt das
         // nur sichtbar, statt den Browser-Speichern-Dialog zu öffnen.
         event.preventDefault();
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canSaveLocally) return;
         window.dispatchEvent(new CustomEvent('planner-save'));
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'd') {
         if (usePlannerStore.getState().readOnlyShare) return;
@@ -564,15 +585,12 @@ function PlannerShell() {
         state.setSelectedEdges([]);
         state.setInspectorOpen(false);
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (document.querySelector('[role="dialog"]')) return;
         const state = usePlannerStore.getState();
         if (state.readOnlyShare) return;
         if (state.selectedNodes.length > 0 || state.selectedEdges.length > 0) {
           event.preventDefault();
-          void requestConfirm(
-            'Ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
-          ).then((ok) => {
-            if (ok) usePlannerStore.getState().deleteSelected();
-          });
+          void confirmDeleteSelection();
         }
       }
     };
@@ -613,7 +631,7 @@ function PlannerShell() {
    * (Spec §6.1, Schritt 1–3 übernimmt der bestehende Auswahl-Effekt).
    */
   const openPhoneCatalog = () => {
-    if (usePlannerStore.getState().readOnlyShare) return;
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     setActiveTab('sidebar');
     usePlannerStore.getState().setSidebarOpen(true);
     window.requestAnimationFrame(() => document.getElementById('component-search')?.focus());
@@ -634,7 +652,7 @@ function PlannerShell() {
    */
   useEffect(() => {
     const openCatalog = () => {
-      if (usePlannerStore.getState().readOnlyShare) return;
+      if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
       setActiveTab('sidebar');
       usePlannerStore.getState().setSidebarOpen(true);
       window.requestAnimationFrame(() => {
@@ -742,7 +760,9 @@ function PlannerShell() {
       {...{ [PHONE_SHELL_ATTRIBUTE]: phoneChrome ? 'true' : 'false' }}
       className={`planner-shell relative flex h-dvh min-h-0 w-full shrink-0 flex-col overflow-hidden bg-background font-sans ${focusMode ? 'planner-shell--focus' : ''} ${isDarkPlanner ? 'dark' : ''}`.trimEnd()}
     >
-      {!hasOnboarded && !readOnlyShare && <DynamicOnboardingWizard onComplete={handleOnboardingComplete} />}
+      {!hasOnboarded && capabilities.canOpenOnboarding && (
+        <DynamicOnboardingWizard onComplete={handleOnboardingComplete} />
+      )}
       <ConfirmDialogHost />
       <ProjectImportDialogShell />
       <ProjectLibraryModalShell />
@@ -853,6 +873,7 @@ function PlannerShell() {
                 </ErrorBoundary>
               </React.Suspense>
             </div>
+            <CanvasSearchBar />
             {/*
               Handy-Ansichten über der FLÄCHE (Spec §5, §7) — nicht über der
               ganzen Shell: Der Bezug ist dieser relative Block, also bleiben
@@ -906,8 +927,19 @@ function PlannerShell() {
           {/* Kopfzeile des Overlays — auf dem Handy (Blatt) und am Tablet
               (Slide-over) derselbe Weg nach draußen. Am Desktop gehört sie zur
               Spalte und entfällt (`xl:hidden`). */}
-          <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2 xl:hidden">
-            <span className="panel-title">Eigenschaften</span>
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 xl:hidden">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="panel-title">Eigenschaften</span>
+              {isOverlayInspector && capabilities.isReadOnly && (
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                  data-testid="inspector-readonly-badge"
+                >
+                  <Lock className="h-3 w-3" aria-hidden="true" />
+                  Schreibgeschützt
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -920,7 +952,7 @@ function PlannerShell() {
               <X size={16} aria-hidden="true" />
             </button>
           </div>
-          <PlannerInspector />
+          <PlannerInspector hideHeader={isOverlayInspector} />
         </aside>
       </div>
 

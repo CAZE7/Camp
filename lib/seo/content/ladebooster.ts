@@ -368,6 +368,16 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
     },
     { href: '/camper-elektrik/batterie/', label: 'Batteriekapazität bestimmen' },
     {
+      href: '/camper-elektrik/ebl-integration/',
+      label: 'EBL im Wohnmobil mit Ladebooster und LiFePO4 erweitern',
+      description: 'Bypass-Verdrahtung, Shunt-Platzierung und Vorlage für Schaudt EBL, CBE & Co.',
+    },
+    {
+      href: '/planer/?template=ebl-retrofit',
+      label: 'EBL-Nachrüstung im 12V-Planer öffnen',
+      description: 'Vorkonfigurierte Vorlage mit Ladebooster, MPPT, Sammelschiene und EBL-Verteilung.',
+    },
+    {
       href: '/camper-elektrik/fiat-ducato/',
       label: 'Fiat Ducato Elektrik planen',
       description: 'Sitzkonsole, D+-Signal, EBL und Leitungslängen L1–L4.',
@@ -393,21 +403,25 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
       label: 'DIN VDE 0298-4',
       detail:
         'Strombelastbarkeit der Leitungen — die Tabelle dieser Seite rechnet mit dem Modellwert der Auslieferung (Verlegeart B2, Derating für Bündelung und Umgebung).',
+      normId: 'din-vde-0298-4',
     },
     {
       label: 'DIN VDE 0100-430',
       detail:
         'Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit.',
+      normId: 'din-vde-0100-430',
     },
     {
       label: 'ISO 13297:2020 Clause 12.1',
       detail:
         'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.',
+      normId: 'iso-13297-2020',
     },
     {
       label: 'DIN VDE 0100-721',
       detail:
         'Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für Absicherung und Leitungsschutz in dieser Auslieferung.',
+      normId: 'din-vde-0100-721',
     },
   ],
   assumptions: [
@@ -418,6 +432,6 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
   limits: [
     'Der Rechenteil nennt keine Produkte; der Vergleichsabschnitt nennt Geräte, Preise und Forenstimmen als redaktionelle Einordnung. Er ersetzt keine Messung am Fahrzeug.',
     'Wirkungsgrad, Temperaturregelung und Kennlinien konkreter Geräte sind Datenblattangaben und nicht im Modell.',
-    'Fahrzeugspezifische Anschlüsse (D+-Signal, Klemmenbelegung, Absicherung ab Werk) stehen hier nicht.',
+    'Fahrzeugspezifische Anschlüsse (D+-Signal, Klemmenbelegung, Absicherung ab Werk) stehen hier nicht; für den Umbau bestehender Serienfahrzeuge mit Elektroblock siehe den Leitfaden zur [EBL-Integration im Wohnmobil](/camper-elektrik/ebl-integration/) und die [Vorlage „EBL-Nachrüstung“ im Planer](/planer/?template=ebl-retrofit).',
   ],
 };

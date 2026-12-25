@@ -47,7 +47,15 @@ import {
 import { COPPER_CONDUCTIVITY_MS_PER_MM2, COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
 import { pageByPath } from '../../lib/seo/inventory';
-import { LLMS_CALCULATION_DISCLAIMER } from '../../lib/seo/llms';
+import {
+  ATTRIBUTE,
+  EINSATZFAELLE,
+  GERAETE,
+  KLASSEN,
+  PREISSTAND,
+  PREIS_MAX_ALTER_TAGE,
+} from '../../lib/seo/ladeboosterGeraete';
+import { CALCULATOR_DEEP_LINKS, LLMS_CALCULATION_DISCLAIMER } from '../../lib/seo/llms';
 import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, KWP_REFERENCE_WATTS } from '../../lib/solarSizing';
 import {
@@ -78,6 +86,7 @@ export const DATA_FILE_NAMES = [
   'cable-sizing-tables.json',
   'battery-solar-constants.json',
   'heater-catalog.json',
+  'ladebooster-catalog.json',
   'templates.json',
 ] as const;
 
@@ -138,6 +147,16 @@ function datasetEntry(fileName: DataFileName, description: string) {
 
 export function buildCapabilitiesDataset(buildId: string) {
   const maxDesignCurrentA = roundTo(MAX_MODELED_AMPACITY_A * DERATE_FACTOR, 2);
+  const deepLinkById = new Map(CALCULATOR_DEEP_LINKS.map((spec) => [spec.id, spec]));
+  const deepLinkFor = (id: (typeof CALCULATOR_DEEP_LINKS)[number]['id']) => {
+    const spec = deepLinkById.get(id)!;
+    const basePageUrl = siteUrl(spec.pagePath);
+    return {
+      template: `${basePageUrl}${spec.queryTemplate}`,
+      exampleUrl: `${basePageUrl}${spec.exampleQuery}`,
+      queryParams: [...spec.queryParams],
+    };
+  };
 
   return {
     schemaVersion: DATA_SCHEMA_VERSION,
@@ -169,6 +188,10 @@ export function buildCapabilitiesDataset(buildId: string) {
         'Standheizungs-Katalog, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur, thermodynamische Konstanten und Heizlast-Formeln.'
       ),
       datasetEntry(
+        'ladebooster-catalog.json',
+        'Ladebooster-Katalog mit neun verglichenen Modellen (30–120 A), Leistungsklassen, Attributen, Einsatzfällen, Preisstand und Hersteller-/Handbuch-Links.'
+      ),
+      datasetEntry(
         'templates.json',
         'Kanonische Schaltplan-Vorlagen mit Metadaten, Deep-Links und vereinfachten Knoten- und Leitungszusammenfassungen.'
       ),
@@ -179,6 +202,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Kabelquerschnitt- & Sicherungsrechner',
         pagePath: '/camper-elektrik/kabelquerschnitt/',
         pageUrl: siteUrl('/camper-elektrik/kabelquerschnitt/'),
+        deepLink: deepLinkFor('cable-sizing'),
         datasetPath: '/data/cable-sizing-tables.json',
         datasetUrl: siteUrl('/data/cable-sizing-tables.json'),
         inputs: [
@@ -237,6 +261,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Spannungsabfall-Rechner',
         pagePath: '/rechner/spannungsabfall-12v/',
         pageUrl: siteUrl('/rechner/spannungsabfall-12v/'),
+        deepLink: deepLinkFor('voltage-drop'),
         datasetPath: '/data/cable-sizing-tables.json',
         datasetUrl: siteUrl('/data/cable-sizing-tables.json'),
         inputs: [
@@ -296,6 +321,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Batteriekapazitäts-Rechner',
         pagePath: '/rechner/batteriekapazitaet/',
         pageUrl: siteUrl('/rechner/batteriekapazitaet/'),
+        deepLink: deepLinkFor('battery-sizing'),
         datasetPath: '/data/battery-solar-constants.json',
         datasetUrl: siteUrl('/data/battery-solar-constants.json'),
         inputs: [
@@ -377,6 +403,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Solaranlagen-Rechner',
         pagePath: '/rechner/solaranlage/',
         pageUrl: siteUrl('/rechner/solaranlage/'),
+        deepLink: deepLinkFor('solar-sizing'),
         datasetPath: '/data/battery-solar-constants.json',
         datasetUrl: siteUrl('/data/battery-solar-constants.json'),
         inputs: [
@@ -457,6 +484,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Wechselrichter-Rechner',
         pagePath: '/rechner/wechselrichter/',
         pageUrl: siteUrl('/rechner/wechselrichter/'),
+        deepLink: deepLinkFor('inverter-sizing'),
         datasetPath: '/data/battery-solar-constants.json',
         datasetUrl: siteUrl('/data/battery-solar-constants.json'),
         inputs: [
@@ -882,6 +910,35 @@ export function buildHeaterCatalogDataset(buildId: string) {
   };
 }
 
+export function buildLadeboosterCatalogDataset(buildId: string) {
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'ladebooster-catalog',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      `Beobachtete Straßenpreise sind redaktionelle Momentaufnahmen (Stand ${PREISSTAND}, inkl. MwSt.) und keine Live-Preise oder Kaufangebote.`,
+      `Preisbeobachtungen gelten nach ${PREIS_MAX_ALTER_TAGE} Tagen als veraltet.`,
+      'Nicht belegte Herstellerangaben sind bewusst als null gespeichert und werden nicht geschätzt.',
+      'Der Gerätevergleich ersetzt keine Prüfung von Lichtmaschinenleistung, D+-Signal, BMS-Grenzen und Leitungsquerschnitt am konkreten Fahrzeug.',
+    ],
+    pagePath: '/camper-elektrik/ladebooster/',
+    pageUrl: siteUrl('/camper-elektrik/ladebooster/'),
+    PREISSTAND,
+    PREIS_MAX_ALTER_TAGE,
+    KLASSEN: KLASSEN.map((klasse) => ({ ...klasse })),
+    ATTRIBUTE: ATTRIBUTE.map((attribut) => ({ ...attribut })),
+    EINSATZFAELLE: EINSATZFAELLE.map((einsatzfall) => ({ ...einsatzfall })),
+    GERAETE: GERAETE.map((geraet) => ({
+      ...geraet,
+      specs: { ...geraet.specs },
+      links: geraet.links.map((link) => ({ ...link })),
+    })),
+  };
+}
+
 function summarizeNodeData(data: Record<string, unknown> | undefined) {
   const summary: Record<string, string | number | boolean> = {};
   if (!data) return summary;
@@ -1043,6 +1100,7 @@ export function buildAllDatasets(buildId: string): Record<DataFileName, unknown>
     'cable-sizing-tables.json': buildCableSizingTablesDataset(buildId),
     'battery-solar-constants.json': buildBatterySolarConstantsDataset(buildId),
     'heater-catalog.json': buildHeaterCatalogDataset(buildId),
+    'ladebooster-catalog.json': buildLadeboosterCatalogDataset(buildId),
     'templates.json': buildTemplatesDataset(buildId),
   };
 }

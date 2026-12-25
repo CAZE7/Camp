@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { verifyPlan } from '../../lib/verify';
+import { buildAcSystem } from '../../lib/electricalGraph/acSystem';
 import { classifySystemVoltage } from '../../lib/electricalGraph/powerSystem';
 import { volts } from '../../lib/units';
 import { parsePlannerProject, serializePlannerProject } from '../../store/projectFile';
@@ -20,7 +21,9 @@ import {
   TEMPLATE_ALLROUNDER,
   TEMPLATE_AUTARK_24V,
   TEMPLATE_AUTARK_48V,
+  TEMPLATE_EBL_RETROFIT,
   TEMPLATE_KASTENWAGEN,
+  TEMPLATE_NVS_230V,
   templateIdFromSearch,
   TEMPLATES_DICT,
 } from './templates';
@@ -33,6 +36,8 @@ describe('PLANNER_TEMPLATES', () => {
       'autark',
       'autark-24v',
       'autark-48v',
+      'nvs-230v',
+      'ebl-retrofit',
     ]);
     for (const template of PLANNER_TEMPLATES) {
       expect(TEMPLATES_DICT[template.id], `Vorlage fehlt: ${template.id}`).toBeDefined();
@@ -94,6 +99,14 @@ describe('resolvePlannerTemplateId', () => {
     expect(resolvePlannerTemplateId('allrounder')).toBe('kastenwagen');
     expect(resolvePlannerTemplateId('24v')).toBe('autark-24v');
     expect(resolvePlannerTemplateId('48v')).toBe('autark-48v');
+    expect(resolvePlannerTemplateId('nvs-230v')).toBe('nvs-230v');
+    expect(resolvePlannerTemplateId('nvs')).toBe('nvs-230v');
+    expect(resolvePlannerTemplateId('Netzvorrangschaltung')).toBe('nvs-230v');
+    expect(resolvePlannerTemplateId('ebl-retrofit')).toBe('ebl-retrofit');
+    expect(resolvePlannerTemplateId('ebl')).toBe('ebl-retrofit');
+    expect(resolvePlannerTemplateId('schaudt-ebl')).toBe('ebl-retrofit');
+    expect(templateIdFromSearch('?template=ebl-retrofit')).toBe('ebl-retrofit');
+    expect(templateIdFromSearch('?template=ebl')).toBe('ebl-retrofit');
   });
 
   it('lehnt unbekannte Werte ausdrücklich ab statt still eine Vorlage zu laden', () => {
@@ -397,7 +410,7 @@ describe('Starter-Erkennung — Schutz gegen manuelle Positionsänderungen (Regr
  * Aliasse im Dict zeigen auf dieselben Graphen und werden nicht doppelt geprüft.
  */
 describe('Vorlagen tragen vollständige Startwerte (Nachtest)', () => {
-  const entries = (['minimalist', 'kastenwagen', 'autark'] as const).map((name) => {
+  const entries = (['minimalist', 'kastenwagen', 'autark', 'ebl-retrofit'] as const).map((name) => {
     const template = TEMPLATES_DICT[name];
     if (!template) throw new Error(`Vorlage fehlt: ${name}`);
     return [name, template] as const;
@@ -575,5 +588,76 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
       expect(wiredReport.verdict, `${templateId} wired verdict`).not.toBe('NON_COMPLIANT');
       expect(wiredReport.coverage.failed, `${templateId} wired failed rules`).toBe(0);
     }
+  });
+
+  it('NVS-Vorlage (nvs-230v) trennt Landstrom, Ladegerät und Wechselrichter ohne AC-Quellenkonflikt und ohne VDE-Verstöße', () => {
+    const acModel = buildAcSystem(TEMPLATE_NVS_230V.nodes, TEMPLATE_NVS_230V.edges);
+    expect(acModel.conflicts).toEqual([]);
+    expect(acModel.sourceOfLoad.get('ac-charger-1')).toBe('shore-1');
+    expect(acModel.sourceOfLoad.get('cons-230v')).toBe('ats-1');
+
+    const rawReport = verifyPlan({
+      nodes: TEMPLATE_NVS_230V.nodes,
+      edges: TEMPLATE_NVS_230V.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(rawReport.events.filter((event) => event.kind === 'VIOLATION')).toHaveLength(0);
+    expect(rawReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(rawReport.coverage.failed).toBe(0);
+
+    usePlannerStore.getState().clearPlan();
+    expect(usePlannerStore.getState().applyTemplate('nvs-230v')).toBe(true);
+    const state = usePlannerStore.getState();
+    expect(state.autoWireReport?.questions ?? []).toHaveLength(0);
+
+    const wiredAc = buildAcSystem(state.nodes, state.edges);
+    expect(wiredAc.conflicts).toEqual([]);
+    expect(state.edges.some((e) => e.source === 'ats-1' && e.sourceHandle === 'plus')).toBe(false);
+    expect(state.edges.some((e) => e.source === 'shore-1' && e.target === 'inverter-1')).toBe(false);
+
+    const wiredReport = verifyPlan({
+      nodes: state.nodes,
+      edges: state.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(wiredReport.events.filter((event) => event.kind === 'VIOLATION')).toHaveLength(0);
+    expect(wiredReport.events.filter((event) => event.ruleId === 'SYN-003-unknown-port')).toHaveLength(0);
+    expect(wiredReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(wiredReport.coverage.failed).toBe(0);
+  });
+
+  it('EBL-Nachrüstung (ebl-retrofit) besteht verifyPlan ohne Verstöße und lädt über applyTemplate sauber', () => {
+    const eblFuse = TEMPLATE_EBL_RETROFIT.nodes.find((node) => node.id === 'fusebox-1');
+    expect(eblFuse?.type).toBe('fuse');
+    expect((eblFuse?.data as { label?: string }).label).toContain('EBL');
+
+    const rawReport = verifyPlan({
+      nodes: TEMPLATE_EBL_RETROFIT.nodes,
+      edges: TEMPLATE_EBL_RETROFIT.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      rawReport.events.filter((event) => event.kind === 'VIOLATION'),
+      'ebl-retrofit raw VDE violations'
+    ).toHaveLength(0);
+    expect(rawReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(rawReport.coverage.failed).toBe(0);
+
+    usePlannerStore.getState().clearPlan();
+    expect(usePlannerStore.getState().applyTemplate('ebl-retrofit')).toBe(true);
+    const state = usePlannerStore.getState();
+    expect(state.autoWireReport?.questions ?? []).toHaveLength(0);
+
+    const wiredReport = verifyPlan({
+      nodes: state.nodes,
+      edges: state.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      wiredReport.events.filter((event) => event.kind === 'VIOLATION'),
+      'ebl-retrofit wired VDE violations'
+    ).toHaveLength(0);
+    expect(wiredReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(wiredReport.coverage.failed).toBe(0);
   });
 });

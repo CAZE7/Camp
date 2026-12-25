@@ -1,10 +1,12 @@
 'use client';
 import React, { useContext } from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Position } from '@xyflow/react';
 import { type ShorePowerNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
+import { formatNumberDe } from './formatNumber';
+import { ElectricTerminal } from './ElectricTerminal';
 
 const ShorePowerNode = function ({
   id,
@@ -15,6 +17,10 @@ const ShorePowerNode = function ({
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
+  const hasRcd = data.hasRcd === true;
+  const rcdStatus = hasRcd ? 'ok' : 'missing';
+  const rating =
+    typeof data.rating === 'number' && Number.isFinite(data.rating) && data.rating > 0 ? data.rating : null;
 
   return (
     <div
@@ -42,35 +48,28 @@ const ShorePowerNode = function ({
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         <div>230V Eingang</div>
-        <div>RCD (30mA): {data.hasRcd ? 'Ja' : 'Nein'}</div>
+        {rating !== null && <div>Absicherung: {formatNumberDe(rating)} A</div>}
+        {data.systemForm && <div>Netzform: {data.systemForm}</div>}
+        <div
+          data-testid="shore-rcd-badge"
+          data-rcd-status={rcdStatus}
+          className={
+            hasRcd
+              ? 'mt-0.5 inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-success'
+              : 'mt-0.5 inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-[11px] font-semibold text-warn-critical'
+          }
+        >
+          RCD (30mA): {hasRcd ? 'Ja' : 'Nein'}
+        </div>
       </div>
-      <Handle
+      <ElectricTerminal
+        nodeType="shorePower"
         type="source"
         position={Position.Right}
         id="plus"
+        top="50%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
     </div>
   );
 };

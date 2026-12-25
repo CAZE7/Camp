@@ -17,7 +17,7 @@ const cleanSource = '<p>Speicherdauer: 14 Monate.</p>';
 const placeholderSource = '<p>Sie wird vor dem Livegang hier ergänzt.</p>';
 
 describe('checkPrivacyNotice', () => {
-  it('akzeptiert eine echte Frist, Rechtsprüfung und platzhalterfreien Text als released', () => {
+  it('klassifiziert eine echte Frist, Rechtsprüfung und platzhalterfreien Text als released', () => {
     const result = checkPrivacyNotice(released, cleanSource);
     expect(result.status).toBe('released');
     expect(result.ok).toBe(true);
@@ -97,17 +97,45 @@ describe('privacyGateModeFromEnv', () => {
 describe('decidePrivacyNoticeGate', () => {
   const releasedResult = checkPrivacyNotice(released, cleanSource);
   const disabledResult = checkPrivacyNotice(disabled, cleanSource);
-  const partialRetentionOnly = checkPrivacyNotice(
-    { retentionMonths: 14, legallyReviewed: false },
-    cleanSource
-  );
-  const partialReviewedOnly = checkPrivacyNotice(
-    { retentionMonths: null, legallyReviewed: true },
-    cleanSource
-  );
-  const invalidRetention = checkPrivacyNotice({ retentionMonths: 0, legallyReviewed: false }, cleanSource);
-  const placeholderOnDisabled = checkPrivacyNotice(disabled, placeholderSource);
-  const placeholderOnReleased = checkPrivacyNotice(released, placeholderSource);
+  const blockedCases: Array<[string, ReturnType<typeof checkPrivacyNotice>]> = [
+    [
+      'Teilkonfiguration (nur Frist)',
+      checkPrivacyNotice({ retentionMonths: 14, legallyReviewed: false }, cleanSource),
+    ],
+    [
+      'Teilkonfiguration (nur Rechtsprüfung)',
+      checkPrivacyNotice({ retentionMonths: null, legallyReviewed: true }, cleanSource),
+    ],
+    [
+      'ungültige Aufbewahrungsfrist (0)',
+      checkPrivacyNotice({ retentionMonths: 0, legallyReviewed: false }, cleanSource),
+    ],
+    [
+      'ungültige Aufbewahrungsfrist (-1)',
+      checkPrivacyNotice({ retentionMonths: -1, legallyReviewed: false }, cleanSource),
+    ],
+    [
+      'ungültige Aufbewahrungsfrist (1.5)',
+      checkPrivacyNotice({ retentionMonths: 1.5, legallyReviewed: false }, cleanSource),
+    ],
+    [
+      'ungültige Aufbewahrungsfrist (NaN)',
+      checkPrivacyNotice({ retentionMonths: Number.NaN, legallyReviewed: false }, cleanSource),
+    ],
+    [
+      'Platzhalter "TODO" bei deaktiviertem GA4',
+      checkPrivacyNotice(disabled, '<p>TODO: Datenschutztext prüfen</p>'),
+    ],
+    [
+      'Platzhalter "vor dem Livegang" bei deaktiviertem GA4',
+      checkPrivacyNotice(disabled, '<p>vor dem Livegang</p>'),
+    ],
+    [
+      'Platzhalter "wird vor dem Livegang hier ergänzt" bei deaktiviertem GA4',
+      checkPrivacyNotice(disabled, placeholderSource),
+    ],
+    ['Platzhalter bei freigegebenem GA4', checkPrivacyNotice(released, placeholderSource)],
+  ];
 
   it('released läuft unter warn und block ohne Warnung durch', () => {
     for (const mode of ['warn', 'block'] as const) {
@@ -129,28 +157,23 @@ describe('decidePrivacyNoticeGate', () => {
     }
   });
 
-  it.each([
-    ['Teilkonfiguration (nur Frist)', partialRetentionOnly],
-    ['Teilkonfiguration (nur Rechtsprüfung)', partialReviewedOnly],
-    ['ungültige Aufbewahrungsfrist', invalidRetention],
-    ['Platzhalter bei deaktiviertem GA4', placeholderOnDisabled],
-    ['Platzhalter bei freigegebenem GA4', placeholderOnReleased],
-  ])('block stoppt den Deploy bei %s mit Exit 1', (_label, result) => {
+  it.each(blockedCases)('block stoppt den Deploy bei %s mit Exit 1', (_label, result) => {
     const decision = decidePrivacyNoticeGate({ result, mode: 'block' });
     expect(decision.exitCode).toBe(1);
     expect(decision.annotation).toMatch(/^::error /);
     expect(decision.summary).toContain('Deploy gestoppt');
   });
 
-  it('warn meldet blockierte Zustände als Warnung ohne Exit 1', () => {
-    const decision = decidePrivacyNoticeGate({ result: placeholderOnDisabled, mode: 'warn' });
+  it.each(blockedCases)('warn meldet %s mit Exit 0 und Warn-Annotation', (_label, result) => {
+    const decision = decidePrivacyNoticeGate({ result, mode: 'warn' });
     expect(decision.exitCode).toBe(0);
     expect(decision.annotation).toMatch(/^::warning /);
+    expect(decision.summary).toContain('PRIVACY_NOTICE_GATE=warn');
   });
 });
 
-describe('Deploy-Workflow', () => {
-  it('verankert den Wächter mit block vor dem Build', () => {
+describe('Workflow-Verankerung', () => {
+  it('verankert den Wächter mit block vor dem Build in deploy.yml', () => {
     const deploy = load(readFileSync(join(process.cwd(), '.github/workflows/deploy.yml'), 'utf8')) as {
       jobs: Record<string, { steps?: Array<{ name?: string; env?: Record<string, string>; run?: string }> }>;
     };
@@ -160,6 +183,22 @@ describe('Deploy-Workflow', () => {
     expect(gate?.env?.PRIVACY_NOTICE_GATE).toBe('block');
     const build = steps.find((step) => step.run?.includes('npm run build'));
     expect(build).toBeDefined();
+    expect(steps.indexOf(gate!)).toBeLessThan(steps.indexOf(build!));
+  });
+
+  it('verankert den Wächter mit block früh vor Lint und Build in quality.yml', () => {
+    const quality = load(readFileSync(join(process.cwd(), '.github/workflows/quality.yml'), 'utf8')) as {
+      jobs: Record<string, { steps?: Array<{ name?: string; env?: Record<string, string>; run?: string }> }>;
+    };
+    const steps = quality.jobs.quality?.steps ?? [];
+    const gate = steps.find((step) => step.run?.includes('ci:verify-privacy-notice'));
+    expect(gate).toBeDefined();
+    expect(gate?.env?.PRIVACY_NOTICE_GATE).toBe('block');
+    const lint = steps.find((step) => step.run?.includes('npm run lint'));
+    const build = steps.find((step) => step.run?.includes('npm run build'));
+    expect(lint).toBeDefined();
+    expect(build).toBeDefined();
+    expect(steps.indexOf(gate!)).toBeLessThan(steps.indexOf(lint!));
     expect(steps.indexOf(gate!)).toBeLessThan(steps.indexOf(build!));
   });
 });

@@ -755,4 +755,92 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       selectionSpy.mockRestore();
     }
   });
+
+  it('öffnet die Canvas-Suche per Ctrl+F, ignoriert sie bei offenem Dialog und schließt per Escape ohne Auswahlverlust', async () => {
+    const previousSetFocusMode = plannerState.setFocusMode;
+    const setFocusMode = vi.fn();
+    plannerState.focusMode = true;
+    plannerState.setFocusMode = setFocusMode;
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+
+    try {
+      render(<PlannerInner />);
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+
+      // Bei offenem Dialog bleibt Ctrl+F unberührt (native Dialogsuche).
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      document.body.appendChild(dialog);
+      try {
+        const blockedFind = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(blockedFind);
+        expect(blockedFind.defaultPrevented).toBe(false);
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      } finally {
+        dialog.remove();
+      }
+
+      // Ohne Dialog öffnet Ctrl+F die schwebende Canvas-Suche.
+      const openFind = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+      act(() => {
+        document.dispatchEvent(openFind);
+      });
+      expect(openFind.defaultPrevented).toBe(true);
+      const searchInput = await screen.findByTestId('canvas-search-input');
+
+      // Escape in der Suchleiste schließt nur die Suche, ohne Fokusmodus oder Auswahl anzufassen.
+      fireEvent.keyDown(searchInput, { key: 'Escape' });
+      await waitFor(() => {
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      });
+      expect(setFocusMode).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      expect(setSelectedEdges).not.toHaveBeenCalled();
+    } finally {
+      plannerState.focusMode = false;
+      plannerState.setFocusMode = previousSetFocusMode;
+    }
+  });
+
+  it('ignoriert Delete und Backspace, wenn ein Dialog ([role="dialog"]) offen ist', () => {
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    render(<PlannerInner />);
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+    try {
+      const delEvent = new KeyboardEvent('keydown', { key: 'Delete', cancelable: true });
+      document.dispatchEvent(delEvent);
+      expect(delEvent.defaultPrevented).toBe(false);
+
+      const bsEvent = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true });
+      document.dispatchEvent(bsEvent);
+      expect(bsEvent.defaultPrevented).toBe(false);
+
+      expect(screen.queryByRole('dialog', { name: /löschen/i })).not.toBeInTheDocument();
+      expect(plannerState.deleteSelected).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+      plannerState.selectedNodes = [];
+    }
+  });
+
+  it('unterdrückt Ctrl+S und planner-save im schreibgeschützten Modus ohne Speicher-Toast', () => {
+    plannerState.readOnlyShare = true;
+    try {
+      render(<PlannerInner />);
+      (plannerState.setPlannerMessage as ReturnType<typeof vi.fn>).mockClear();
+
+      const saveEvent = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(saveEvent);
+      expect(saveEvent.defaultPrevented).toBe(true);
+
+      window.dispatchEvent(new CustomEvent('planner-save'));
+      expect(plannerState.setPlannerMessage).not.toHaveBeenCalled();
+    } finally {
+      plannerState.readOnlyShare = false;
+    }
+  });
 });

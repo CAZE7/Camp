@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { buildPlanExportSnapshot, type PlanExportStateInput } from './planExportSnapshot';
+import { verificationReportFor, verificationSummary } from './verificationWarnings';
+
+function makeBaseState(overrides: Partial<PlanExportStateInput> = {}): PlanExportStateInput {
+  return {
+    nodes: [],
+    edges: [],
+    waterNodes: [],
+    waterEdges: [],
+    viewMode: 'electric',
+    season: 'summer',
+    lockedMutationErrors: [],
+    waterWarning: null,
+    ...overrides,
+  };
+}
+
+describe('buildPlanExportSnapshot', () => {
+  it('handles an empty plan consistently', () => {
+    const snapshot = buildPlanExportSnapshot(makeBaseState(), null);
+
+    expect(snapshot.empty).toBe(true);
+    expect(snapshot.componentCount).toBe(0);
+    expect(snapshot.summary).toBeNull();
+    expect(snapshot.viewMode).toBe('electric');
+    expect(snapshot.hasCriticalFindings).toBe(false);
+    expect(snapshot.planFingerprint).toBe('kein-planstand');
+    expect(snapshot.bom.counts).toEqual({});
+    expect(snapshot.warnings).toEqual([]);
+  });
+
+  it('computes BOM, metrics, verification summary, release assessment, and critical findings for a populated plan', () => {
+    const state = makeBaseState({
+      nodes: [
+        {
+          id: 'bat',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie', capacity: 200 },
+        },
+        {
+          id: 'inv',
+          type: 'inverter',
+          position: { x: 200, y: 0 },
+          data: { label: 'Wechselrichter', watts: 2000 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-crit',
+          source: 'bat',
+          target: 'inv',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 2, crossSection: 1.5 },
+        },
+      ],
+    });
+
+    const snapshot = buildPlanExportSnapshot(state, null);
+
+    expect(snapshot.empty).toBe(false);
+    expect(snapshot.componentCount).toBe(2);
+    expect(snapshot.summary).not.toBeNull();
+    expect(snapshot.planFingerprint).toBe(snapshot.assessment.planFingerprintHash);
+    expect(snapshot.planFingerprint).not.toBe('kein-planstand');
+    expect(snapshot.assessment.canExportDocument).toBe(false);
+    expect(snapshot.hasCriticalFindings).toBe(true);
+    expect(snapshot.warnings.length).toBeGreaterThan(0);
+    expect(snapshot.bom.counts).toMatchObject({ battery: 1, inverter: 1 });
+    expect(snapshot.metrics.batteryCapacityAh).toBe(200);
+  });
+
+  it('reuses sharedValidation domainWarnings when in electric mode and fingerprint matches', () => {
+    const state = makeBaseState({
+      nodes: [
+        {
+          id: 'bat',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie', capacity: 100 },
+        },
+      ],
+    });
+    const summary = verificationSummary(verificationReportFor(state.nodes, state.edges));
+    const sharedWarning = {
+      id: 'shared-custom',
+      category: 'safety' as const,
+      type: 'warning' as const,
+      severity: 'warning' as const,
+      message: 'Gemeinsame Warnung aus Provider',
+    };
+
+    const snapshot = buildPlanExportSnapshot(state, {
+      verificationSummary: summary,
+      domainWarnings: [sharedWarning],
+    });
+
+    expect(snapshot.warnings).toEqual([{ severity: 'warning', message: 'Gemeinsame Warnung aus Provider' }]);
+  });
+
+  it('falls back to buildDomainWarnings when shared fingerprint mismatches or viewMode is water', () => {
+    const state = makeBaseState({
+      viewMode: 'water',
+      nodes: [
+        {
+          id: 'bat',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie', capacity: 100 },
+        },
+      ],
+    });
+    const summary = verificationSummary(verificationReportFor(state.nodes, state.edges));
+    const sharedWarning = {
+      id: 'shared-stale',
+      category: 'safety' as const,
+      type: 'critical' as const,
+      severity: 'critical' as const,
+      message: 'Veraltete Warnung',
+    };
+
+    const waterSnapshot = buildPlanExportSnapshot(state, {
+      verificationSummary: summary,
+      domainWarnings: [sharedWarning],
+    });
+    expect(waterSnapshot.viewMode).toBe('water');
+    expect(waterSnapshot.warnings.map((w) => w.message)).not.toContain('Veraltete Warnung');
+
+    const staleElectricSnapshot = buildPlanExportSnapshot(
+      { ...state, viewMode: 'electric' },
+      {
+        verificationSummary: { ...summary, planFingerprintHash: 'other-hash' },
+        domainWarnings: [sharedWarning],
+      }
+    );
+    expect(staleElectricSnapshot.warnings.map((w) => w.message)).not.toContain('Veraltete Warnung');
+  });
+});

@@ -226,6 +226,62 @@
       "pinDescription": "Expedition 48 V Camper-Schaltplan: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2000 W Wechselrichter — kostenlos im 12V-Planer."
     },
     {
+      "id": "blueprint-nvs-230v",
+      "filename": "blueprint-nvs-230v.png",
+      "layout": "blueprint",
+      "templateId": "nvs-230v",
+      "route": "/camper-elektrik/netzvorrangschaltung/",
+      "eyebrow": "SCHALTPLAN-VORLAGE · 230 V NVS",
+      "title": "230 V mit Netzvorrangschaltung",
+      "subtitle": "Landstrom und Wechselrichter sauber umschalten, Ladegerät vor der NVS abzweigen und FI-Fehler vermeiden.",
+      "badge": "230 V AC · NVS + FI/LS",
+      "specs": [
+        ["Landstrom", "16 A TN-S + 30 mA FI · 20-A-Ladegerät vor NVS"],
+        ["Umschaltung", "16 A Netzvorrangschaltung (verriegelt)"],
+        ["Wechselrichter", "600 W · FI/LS Typ B am AC-Ausgang"],
+        ["Bordbatterie", "200 Ah LiFePO4 (12,8 V · BMS 150 A)"],
+        ["230-V-Abgang", "500 W Verbraucher · 2,5 mm² · 2-pol. LS"]
+      ],
+      "bullets": [
+        "Landstrom-Ladegerät bzw. EBL immer vor der NVS abzweigen (keine Selbstladung)",
+        "Verriegelte NVS verhindert Parallelbetrieb von Landstrom und Wechselrichter",
+        "230-V-Errichtung und Prüfung nach DIN VDE 0100-721/-600 durch Elektrofachkraft"
+      ],
+      "flow": ["Landstrom 16 A", "NVS (verriegelt)", "Wechselrichter 600 W", "230-V-Steckdosen"],
+      "ctaLabel": "Im Planer öffnen: 12v-planer.de/planer/?template=nvs-230v",
+      "alt": "Schaltplan-Vorlage 230 V mit Netzvorrangschaltung (NVS): 16 A Landstrom, Ladegerät vor der NVS, 600 W Wechselrichter mit FI/LS Typ B und 200 Ah LiFePO4",
+      "caption": "Schaltplan-Steckbrief für 230 V mit verriegelter Netzvorrangschaltung (Vorlage nvs-230v).",
+      "pinDescription": "Netzvorrangschaltung (NVS) im Camper richtig verkabeln: Landstrom 16 A, Ladegerät vor der NVS, 600-W-Wechselrichter mit FI/LS Typ B — kostenlose Vorlage auf 12v-planer.de."
+    },
+    {
+      "id": "blueprint-ebl-retrofit",
+      "filename": "blueprint-ebl-retrofit.png",
+      "layout": "blueprint",
+      "templateId": "ebl-retrofit",
+      "route": "/camper-elektrik/ebl-integration/",
+      "eyebrow": "SCHALTPLAN-VORLAGE · EBL-UMBAU",
+      "title": "EBL-Retrofit (Serienfahrzeug)",
+      "subtitle": "Elektroblock (Schaudt EBL, CBE DS300) als 12-V-Verteiler behalten und mit LiFePO4, Booster, MPPT und Shunt erweitern.",
+      "badge": "12 V DC · EBL-BYPASS",
+      "specs": [
+        ["Bordbatterie", "200 Ah LiFePO4 (12,8 V) + Smart Shunt"],
+        ["Ladebooster", "30 A DC-DC (Bypass am EBL vorbei)"],
+        ["Solaranlage", "200 Wp Modul + 20 A MPPT-Regler"],
+        ["Landstrom", "CEE 230 V (FI/LS B16) + 20 A Ladegerät"],
+        ["Bestands-EBL", "EBL-Verteilung (40 A MIDI) an Sammelschiene"]
+      ],
+      "bullets": [
+        "Alle Minus-Pfade laufen über einen einzigen Smart Shunt am LiFePO4-Minuspol",
+        "Ladebooster, MPPT und 230-V-Lader speisen direkt die Haupt-Sammelschiene",
+        "230-V-Landstrom, FI/LS und Wechselrichter nur durch Elektrofachkraft (VDE 0100-721)"
+      ],
+      "flow": ["200 Ah LiFePO4", "Smart Shunt", "Sammelschiene", "EBL-Verteilung"],
+      "ctaLabel": "Im Planer öffnen: 12v-planer.de/planer/?template=ebl-retrofit",
+      "alt": "Schaltplan-Vorlage EBL-Retrofit (12 V): 200 Ah LiFePO4 mit Smart Shunt, 30 A Ladebooster im EBL-Bypass, 200 W Solar mit MPPT, Landstrom und Bestands-EBL-Verteilung",
+      "caption": "Schaltplan-Steckbrief für den EBL-Umbau im Serien-Kastenwagen oder Wohnmobil.",
+      "pinDescription": "EBL-Retrofit Schaltplan für Schaudt EBL & CBE DS300: 200 Ah LiFePO4, Smart Shunt, 30 A Ladebooster im Bypass, 200 W Solar mit MPPT und Bestands-EBL-Verteilung — 12v-planer.de."
+    },
+    {
       "id": "rechner-spannungsabfall",
       "filename": "rechner-spannungsabfall.png",
       "layout": "calculator",

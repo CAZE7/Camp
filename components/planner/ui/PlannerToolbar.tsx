@@ -9,7 +9,6 @@ import {
   Loader2,
   Minimize2,
   MoreHorizontal,
-  Network,
   Package,
   Redo2,
   ScanSearch,
@@ -46,6 +45,8 @@ export interface PlannerToolbarProps {
   onCheck: () => void;
   onBom: () => void;
   onExport: () => void;
+  /** Plan enthält keine Bauteile in der aktiven Ansicht — sperrt den Bildexport. */
+  isEmpty?: boolean;
   /** Kopiert den teilbaren Plan-Link in die Zwischenablage. */
   onShare?: () => void;
   /** Lädt eine Vorlage aus `PLANNER_TEMPLATES`. */
@@ -70,6 +71,7 @@ function ToolButton({
   label,
   hint,
   icon: Icon,
+  iconClassName,
   onClick,
   disabled,
   testId,
@@ -81,6 +83,7 @@ function ToolButton({
   label: string;
   hint?: string;
   icon: React.ComponentType<{ className?: string }>;
+  iconClassName?: string;
   onClick: () => void;
   disabled?: boolean;
   testId?: string;
@@ -101,7 +104,10 @@ function ToolButton({
       title={hint ? `${label} (${hint})` : label}
       className={`cad-btn tool-btn ${active ? 'cad-btn--active' : ''} ${showLabel ? 'tool-btn--labeled' : ''} ${className}`}
     >
-      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <Icon
+        className={iconClassName ? `h-4 w-4 shrink-0 ${iconClassName}` : 'h-4 w-4 shrink-0'}
+        aria-hidden="true"
+      />
       {showLabel && <span className="tool-btn__label">{visibleLabel ?? label}</span>}
     </button>
   );
@@ -375,6 +381,7 @@ export function PlannerToolbar({
   onCheck,
   onBom,
   onExport,
+  isEmpty = false,
   onShare,
   onLoadTemplate,
   readOnly = false,
@@ -504,7 +511,10 @@ export function PlannerToolbar({
             visibleLabel="Export"
             showLabel
             icon={busy === 'export' ? Loader2 : Camera}
+            iconClassName={busy === 'export' ? 'animate-spin motion-reduce:animate-none' : undefined}
+            disabled={busy === 'export' || isEmpty}
             onClick={onExport}
+            testId="action-export"
           />
         </div>
 
@@ -588,6 +598,3 @@ export function PlannerToolbar({
     </div>
   );
 }
-
-/** Netz-/Querschnitts-Symbol für den Überlauf (bewusst funktional, kein Dekor). */
-export { Network };

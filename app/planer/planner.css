@@ -285,8 +285,8 @@
     --node-symbol-bg: color-mix(in srgb, var(--text-low) 8%, var(--surface-raised));
   }
   .node-symbol--measure {
-    --node-symbol-color: var(--wire-ac);
-    --node-symbol-bg: color-mix(in srgb, var(--wire-ac) 6%, var(--surface-raised));
+    --node-symbol-color: var(--node-measure);
+    --node-symbol-bg: color-mix(in srgb, var(--node-measure) 8%, var(--surface-raised));
   }
   .node-drag-handle:active {
     cursor: grabbing;
@@ -356,6 +356,9 @@
      canvas scale, while the target starts at the node edge and extends out.
      This avoids placing a 176-plan-px box over neighboring components at z=.25. */
   .planner-shell .react-flow__handle.connectable {
+    pointer-events: none !important;
+  }
+  .planner-shell .react-flow__handle:not(.connectable) {
     pointer-events: none !important;
   }
   .planner-shell .react-flow__handle.connectable::before {
@@ -518,9 +521,47 @@
     border-radius: 2px !important;
   }
 
-  .react-flow__handle[data-handleid*='ac'] > div {
+  .react-flow__handle[data-handleid*='ac'] > div,
+  .react-flow__handle[data-handle-domain='AC_230V'] > div {
     border-radius: 2px !important;
     transform: rotate(45deg);
+  }
+
+  /* Compact non-interactive pin markings beside every electric terminal dot.
+     Rendered as a <span> (not <div>) so .react-flow__handle > div rules remain
+     scoped to the port dot, and positioned outside the card above the wire stub
+     so node titles never collide and 192px cards never overflow. */
+  .electric-terminal__pin {
+    position: absolute;
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.6875rem;
+    line-height: 1;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    padding: 1px 4px;
+    border-radius: 2px;
+    color: var(--text-high);
+    background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+    border: 1px solid var(--rule-strong);
+  }
+  .react-flow__handle-left .electric-terminal__pin {
+    right: 8px;
+    bottom: calc(50% + 7px);
+  }
+  .react-flow__handle-right .electric-terminal__pin {
+    left: 8px;
+    bottom: calc(50% + 7px);
+  }
+  .react-flow__handle-top .electric-terminal__pin {
+    left: calc(50% + 9px);
+    bottom: 8px;
+  }
+  .react-flow__handle-bottom .electric-terminal__pin {
+    left: calc(50% + 9px);
+    top: 8px;
   }
 
   /* M8-1: keine Zoom-Stufen mehr. Der Wrapper nimmt keinen Platz weg. */
@@ -2211,7 +2252,8 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   line-height: 1;
 }
 
-.planner-shell .react-flow__handle[data-handleid*='ac'] > div::after {
+.planner-shell .react-flow__handle[data-handleid*='ac'] > div::after,
+.planner-shell .react-flow__handle[data-handle-domain='AC_230V'] > div::after {
   color: var(--on-signal);
   content: '~';
   font-family: var(--font-mono), ui-monospace, monospace;
@@ -4609,6 +4651,11 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
     max-height: 3rem;
   }
 
+  .planner-phone-toolbar-wrap {
+    max-width: 100%;
+    min-width: 0;
+  }
+
   .planner-phone-toolbar {
     /* Spec §6.2: Im flachen Querformat ist die Werkzeugzone EINE Zeile,
        waagerecht scrollbar. Gestapelt (drei Zeilen à 48/57/9 px) fraß sie bei
@@ -4617,6 +4664,11 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
     flex-direction: row;
     align-items: center;
     max-height: none;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
   }
 
   /* Die Zeilen behalten ihre Knopfhöhe. Ohne `flex-shrink: 0` verteilt der

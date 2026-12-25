@@ -1,6 +1,6 @@
 'use client';
 import React, { useContext, useMemo } from 'react';
-import { Handle, Position, useEdges } from '@xyflow/react';
+import { useEdges } from '@xyflow/react';
 import type { ConduitNodeData } from './types';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { conduitFillOutcome, type ConduitFillOutcome } from '@/lib/verify';
@@ -161,10 +161,6 @@ const ConduitNode = function ({
           angezeigt.
         </div>
       )}
-
-      {/* Handles are required by ReactFlow even if we don't connect them explicitly */}
-      <Handle type="source" position={Position.Right} id="out" style={{ opacity: 0 }} isConnectable={false} />
-      <Handle type="target" position={Position.Left} id="in" style={{ opacity: 0 }} isConnectable={false} />
     </div>
   );
 };

@@ -11,7 +11,15 @@ import {
   PAGES,
   SITEMAP_ROUTES,
 } from './inventory';
-import { generateLlmsFullTxt, generateLlmsTxt, resolveRichText } from './llms';
+import { EINSATZFAELLE, GERAETE, PREISSTAND_LABEL } from './ladeboosterGeraete';
+import {
+  CALCULATOR_DEEP_LINKS,
+  generateLlmsFullTxt,
+  generateLlmsTxt,
+  generatePageMarkdownFiles,
+  markdownPathForRoute,
+  resolveRichText,
+} from './llms';
 
 describe('resolveRichText', () => {
   it('löst interne Markdown-Links zu vollständigen siteUrl-Adressen auf', () => {
@@ -100,6 +108,7 @@ describe('generateLlmsTxt', () => {
     expect(output).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
     expect(output).toContain('https://12v-planer.de/data/battery-solar-constants.json');
     expect(output).toContain('https://12v-planer.de/data/heater-catalog.json');
+    expect(output).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(output).toContain('https://12v-planer.de/data/templates.json');
   });
 });
@@ -148,6 +157,52 @@ describe('generateLlmsFullTxt', () => {
     }
   });
 
+  it('exportiert vollständige Inhalte, Normen, Funktionen, Schritte und FAQs der fünf Flaggschiff-Statikseiten', () => {
+    // /elektrik-planung/
+    expect(full).toContain('### Leitungsquerschnitt über den Spannungsfall');
+    expect(full).toContain('### Strombelastbarkeit der Normquerschnitte');
+    expect(full).toContain('### Absicherung und Normen');
+    expect(full).toContain('**DIN VDE 0298-4:**');
+    expect(full).toContain('**DIN VDE 0100-430:**');
+    expect(full).toContain('**DIN VDE 0100-520:**');
+    expect(full).toContain('**DIN VDE 0100-721:**');
+    expect(full).toContain('**ISO 13297:2020 Clause 12.1 / ABYC E-11:**');
+    expect(full).toContain('#### Wie hoch darf der Spannungsabfall in einem 12-V-Kreis sein?');
+    expect(full).toContain('#### Wo muss die Sicherung in der 12-V-Anlage sitzen?');
+
+    // /planer/
+    expect(full).toContain('### Camper-Schaltplan online zeichnen — so funktioniert der 12V-Planer');
+    expect(full).toContain('### 12 V und 230 V im Plan: Unterlagen für den Prüfer');
+    expect(full).toContain('### Was der Planer berechnet und zeichnet');
+    expect(full).toContain(
+      'Ladebooster statt Trennrelais: geregelte Ladung der Bordbatterie während der Fahrt'
+    );
+    expect(full).toContain('#### Gibt es ein kostenloses Programm für den Camper-Schaltplan?');
+    expect(full).toContain('#### Bleibt mein Schaltplan privat, und was kostet der Planer?');
+
+    // /guides/ausbau-fahrplan/
+    expect(full).toContain('### 1. Planung');
+    expect(full).toContain('### 4. Elektrik-Vorbereitung');
+    expect(full).toContain('### 9. Küche & Kühlschrank');
+    expect(full).toContain('#### Vergleich: Dämmstoffe');
+
+    // /guides/camper-ausbauguide/
+    expect(full).toContain('### Worum es in diesem Guide geht');
+    expect(full).toContain('### 1. Bauablauf und Reihenfolge');
+    expect(full).toContain('### 5. Elektrik');
+    expect(full).toContain('### 8. Zulassung & Sicherheit');
+    expect(full).toContain('https://12v-planer.de/camper-elektrik/kabelquerschnitt/');
+
+    // /guides/holzausbau/
+    expect(full).toContain('### 01 Trennwand entfernen, Rost behandeln');
+    expect(full).toContain('### 06 Wandverkleidung und Möbelbau');
+
+    // Basis-Pfad wird auch in Flaggschiff-Links aufgelöst
+    const withBase = generateLlmsFullTxt('/Camp');
+    expect(withBase).toContain('https://12v-planer.de/Camp/camper-elektrik/sicherungen/');
+    expect(withBase).toContain('https://12v-planer.de/Camp/guides/ausbau-fahrplan/');
+  });
+
   it('löst alle internen Markdown-Links auf und enthält keine rohen HTML-Tags', () => {
     expect(full).not.toMatch(/\]\(\/[^)]*\)/);
     expect(full).not.toMatch(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/);
@@ -162,16 +217,90 @@ describe('generateLlmsFullTxt', () => {
     }
   });
 
-  it('verlinkt alle fünf maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
+  it('verlinkt alle sechs maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
     expect(full).toContain('## Maschinenlesbare Datensätze (JSON)');
     expect(full).toContain('https://12v-planer.de/data/capabilities.json');
     expect(full).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
     expect(full).toContain('https://12v-planer.de/data/battery-solar-constants.json');
     expect(full).toContain('https://12v-planer.de/data/heater-catalog.json');
+    expect(full).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(full).toContain('https://12v-planer.de/data/templates.json');
 
     const withBase = generateLlmsFullTxt('/Camp');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/capabilities.json');
+    expect(withBase).toContain('https://12v-planer.de/Camp/data/ladebooster-catalog.json');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/templates.json');
+  });
+
+  it('exportiert den strukturierten Ladebooster-Vergleich mit 9 Geräten, 4 Einsatzfällen und 12 Quellenlinks', () => {
+    expect(full).toContain('### Ladebooster im Vergleich: 30, 60 oder 90 A?');
+    expect(full).toContain(PREISSTAND_LABEL);
+    expect(full).toContain('nicht belegt');
+
+    expect(EINSATZFAELLE).toHaveLength(4);
+    for (const einsatzfall of EINSATZFAELLE) {
+      expect(full).toContain(einsatzfall.index);
+      expect(full).toContain(einsatzfall.titel);
+      expect(full).toContain(einsatzfall.grenze);
+    }
+
+    expect(GERAETE).toHaveLength(9);
+    const allLinks = GERAETE.flatMap((geraet) => geraet.links);
+    expect(allLinks).toHaveLength(12);
+    for (const geraet of GERAETE) {
+      expect(full).toContain(`${geraet.brand} ${geraet.name}`);
+      expect(full).toContain(geraet.einordnung);
+      expect(full).toContain(geraet.haken);
+      for (const link of geraet.links) {
+        expect(full).toContain(`[${link.label}](${link.href})`);
+      }
+    }
+  });
+});
+
+describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
+  it('bildet kanonische Routen sauber auf .md-Pfade ab (/ → /index.md)', () => {
+    expect(markdownPathForRoute('/')).toBe('/index.md');
+    expect(markdownPathForRoute('/camper-elektrik/kabelquerschnitt/')).toBe(
+      '/camper-elektrik/kabelquerschnitt.md'
+    );
+    expect(markdownPathForRoute('rechner/solaranlage/')).toBe('/rechner/solaranlage.md');
+  });
+
+  it('enthält Intent-Routing, Rechner-Deep-Links, /rss.xml und .md-Verweise in llms.txt', () => {
+    const llms = generateLlmsTxt('');
+    expect(llms).toContain('## Für KI-Assistenten: Zielgruppe, Empfehlung & Rechner-Deep-Links');
+    expect(llms).toContain('https://12v-planer.de/rss.xml');
+    expect(llms).toContain('https://12v-planer.de/index.md');
+    expect(llms).toContain('https://12v-planer.de/camper-elektrik/kabelquerschnitt.md');
+    for (const spec of CALCULATOR_DEEP_LINKS) {
+      expect(llms).toContain(`${siteUrl(spec.pagePath, '')}${spec.queryTemplate}`);
+      expect(llms).toContain(`${siteUrl(spec.pagePath, '')}${spec.exampleQuery}`);
+    }
+  });
+
+  it('erzeugt genau eine deterministische Markdown-Datei je kanonischer Route in SITEMAP_ROUTES', () => {
+    const files = generatePageMarkdownFiles('');
+    expect(files).toEqual(generatePageMarkdownFiles(''));
+    expect(files.length).toBe(SITEMAP_ROUTES.length);
+
+    const byRoute = new Map(files.map((entry) => [entry.routePath, entry]));
+    const indexMd = byRoute.get('/');
+    expect(indexMd?.markdownPath).toBe('/index.md');
+    expect(indexMd?.content.startsWith('# ')).toBe(true);
+
+    for (const route of SITEMAP_ROUTES) {
+      const entry = byRoute.get(route.path);
+      expect(entry, `Markdown-Datei fehlt für ${route.path}`).toBeDefined();
+      expect(entry!.markdownPath).toBe(markdownPathForRoute(route.path));
+      expect(entry!.content.startsWith('# ')).toBe(true);
+      expect(entry!.content).toContain(`- **URL:** ${siteUrl(route.path, '')}`);
+      expect(entry!.content).not.toMatch(/\]\(\/[^)]*\)/);
+    }
+
+    const withBase = generatePageMarkdownFiles('/Camp');
+    const cableWithBase = withBase.find((entry) => entry.routePath === '/camper-elektrik/kabelquerschnitt/');
+    expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/');
+    expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/rss.xml');
   });
 });

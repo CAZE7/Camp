@@ -1,11 +1,12 @@
 'use client';
 
 import { requestConfirm } from './ui/ConfirmDialog';
+import { formatDeleteSelectionConfirmMessage } from './planner/utils/editCommands';
 import type React from 'react';
 import { useState } from 'react';
 import { type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
-import { Lock, MousePointerClick, Trash2 } from 'lucide-react';
+import { Layers, Lock, MousePointerClick, Trash2 } from 'lucide-react';
 import { type CableEdgeData } from './edges/CableEdge';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
@@ -46,6 +47,8 @@ function typedAs<K extends PlannerNodeType>(node: PlannerFlowNode, _type: K): Ty
 interface InspectorProps {
   selectedNode?: PlannerFlowNode | null;
   selectedEdge?: Edge<CableEdgeData> | null;
+  selectedNodesCount?: number;
+  selectedEdgesCount?: number;
   // old names kept for backward-compat
   onDeleteNode?: (nodeId: string) => void;
   onUpdateNode?: (nodeId: string, data: NodeDataPatch) => void;
@@ -75,6 +78,7 @@ interface InspectorProps {
   calculatedSolarWatts?: number;
   viewMode?: PlannerViewMode;
   readOnly?: boolean;
+  hideHeader?: boolean;
 }
 
 type PlannerViewMode = 'electric' | 'water';
@@ -156,6 +160,80 @@ const EmptySelection = ({ viewMode }: { viewMode: PlannerViewMode }) => (
     </div>
   </div>
 );
+
+const MultiSelectionSummary = ({
+  nodesCount,
+  edgesCount,
+  viewMode,
+  readOnly,
+  onDelete,
+}: {
+  nodesCount: number;
+  edgesCount: number;
+  viewMode: PlannerViewMode;
+  readOnly: boolean;
+  onDelete?: () => void;
+}) => {
+  const totalCount = nodesCount + edgesCount;
+  const edgeSingular = viewMode === 'water' ? 'Rohr' : 'Leitung';
+  const edgePlural = viewMode === 'water' ? 'Rohre' : 'Leitungen';
+
+  return (
+    <div
+      className="panel-section de-inspector__section flex flex-col gap-4"
+      data-testid="inspector-multi-selection"
+    >
+      <div className="flex items-start gap-3">
+        <span className="cad-empty-selection__icon shrink-0" aria-hidden="true">
+          <Layers className="h-5 w-5" />
+        </span>
+        <div>
+          <p className="font-semibold text-foreground">{totalCount} Elemente ausgewählt</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Einzelnes Element auswählen, um dessen Einstellungen zu bearbeiten.
+          </p>
+        </div>
+      </div>
+
+      <dl className="grid grid-cols-2 gap-2 rounded border border-border bg-muted/40 p-3 text-xs">
+        <div>
+          <dt className="text-muted-foreground">{nodesCount === 1 ? 'Bauteil' : 'Bauteile'}</dt>
+          <dd
+            className="mt-0.5 font-mono text-sm font-semibold text-foreground"
+            data-testid="multi-selection-nodes-count"
+          >
+            {nodesCount}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">{edgesCount === 1 ? edgeSingular : edgePlural}</dt>
+          <dd
+            className="mt-0.5 font-mono text-sm font-semibold text-foreground"
+            data-testid="multi-selection-edges-count"
+          >
+            {edgesCount}
+          </dd>
+        </div>
+      </dl>
+
+      {!readOnly && onDelete && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            void requestConfirm(formatDeleteSelectionConfirmMessage(totalCount)).then((ok) => {
+              if (ok) onDelete();
+            });
+          }}
+          className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+        >
+          <Trash2 size={16} />
+          {totalCount} Elemente löschen
+        </Button>
+      )}
+    </div>
+  );
+};
 
 function TypeSpecificInspector({
   node,
@@ -349,6 +427,8 @@ const NodeInspector = ({
 export default function Inspector({
   selectedNode,
   selectedEdge,
+  selectedNodesCount,
+  selectedEdgesCount,
   onDeleteNode,
   onUpdateNode,
   onDelete,
@@ -367,29 +447,44 @@ export default function Inspector({
   calculatedSolarWatts,
   viewMode = 'electric',
   readOnly = false,
+  hideHeader = false,
 }: InspectorProps) {
-  const hasSelection = selectedNode || selectedEdge;
+  const resolvedNodesCount = selectedNodesCount ?? (selectedNode ? 1 : 0);
+  const resolvedEdgesCount = selectedEdgesCount ?? (selectedEdge ? 1 : 0);
+  const totalSelectedCount = resolvedNodesCount + resolvedEdgesCount;
+  const isMultiSelection = totalSelectedCount > 1;
+  const hasSelection = isMultiSelection || Boolean(selectedNode || selectedEdge);
 
   return (
     <div
       tabIndex={0}
       className="panel de-inspector relative flex h-full w-full flex-col overflow-y-auto text-foreground"
     >
-      <div className="panel-header de-inspector__header sticky top-0 z-10 flex items-center justify-between gap-2">
-        <h2 className="panel-title de-label-eyebrow">Details</h2>
-        {readOnly && (
-          <span
-            className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
-            data-testid="inspector-readonly-badge"
-          >
-            <Lock className="h-3 w-3" aria-hidden="true" />
-            Schreibgeschützt
-          </span>
-        )}
-      </div>
+      {!hideHeader && (
+        <div className="panel-header de-inspector__header sticky top-0 z-10 flex items-center justify-between gap-2">
+          <h2 className="panel-title de-label-eyebrow">Details</h2>
+          {readOnly && (
+            <span
+              className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+              data-testid="inspector-readonly-badge"
+            >
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              Schreibgeschützt
+            </span>
+          )}
+        </div>
+      )}
 
       {!hasSelection ? (
         <EmptySelection viewMode={viewMode} />
+      ) : isMultiSelection ? (
+        <MultiSelectionSummary
+          nodesCount={resolvedNodesCount}
+          edgesCount={resolvedEdgesCount}
+          viewMode={viewMode}
+          readOnly={readOnly}
+          onDelete={onDelete ? () => onDelete() : undefined}
+        />
       ) : selectedNode ? (
         <NodeInspector
           node={selectedNode}

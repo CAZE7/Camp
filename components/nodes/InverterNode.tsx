@@ -1,6 +1,6 @@
 'use client';
 import React, { useContext, useMemo } from 'react';
-import { Handle, Position, useNodes, type Node } from '@xyflow/react';
+import { Position, useNodes, type Node } from '@xyflow/react';
 import { type InverterNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { type CommonNodeData } from './types';
@@ -8,6 +8,7 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
+import { ElectricTerminal } from './ElectricTerminal';
 
 const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<InverterNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
@@ -48,6 +49,17 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       ? data.transferSwitchAmps
       : 0;
   const isCombi = chargerAmps > 0 || data.hasTransferSwitch === true;
+  const configuredEfficiency =
+    typeof data.efficiency === 'number' && Number.isFinite(data.efficiency) && data.efficiency > 0
+      ? data.efficiency
+      : null;
+  const hasRcd = data.hasRcd === true;
+  const rcdStatus = hasRcd ? 'ok' : 'missing';
+  const rcdLabel = hasRcd
+    ? data.rcdType
+      ? `RCD (30mA): Typ ${data.rcdType}`
+      : 'RCD (30mA): Ja'
+    : 'RCD (30mA): Fehlt';
 
   return (
     <div
@@ -90,10 +102,21 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         <div>{dcInputVoltage} V Eingang / 230 V Ausgang</div>
         <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>
-        <div>Effizienz: 85%</div>
+        {configuredEfficiency !== null && <div>Effizienz: {formatNumberDe(configuredEfficiency)}%</div>}
         {overloadStats.continuousPower > 0 && (
           <div>Leistung: {formatNumberDe(overloadStats.continuousPower)} W</div>
         )}
+        <div
+          data-testid="inverter-rcd-badge"
+          data-rcd-status={rcdStatus}
+          className={
+            hasRcd
+              ? 'mt-0.5 inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-success'
+              : 'mt-0.5 inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-[11px] font-semibold text-warn-critical'
+          }
+        >
+          {rcdLabel}
+        </div>
       </div>
 
       {overloadStats.isOverloaded && (
@@ -108,113 +131,37 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       )}
 
-      <Handle
+      <ElectricTerminal
+        nodeType="inverter"
         type="target"
         position={Position.Top}
         id="ac_in"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-ac)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="inverter"
         type="target"
         position={Position.Left}
         id="plus"
+        top="30%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="inverter"
         type="target"
         position={Position.Left}
         id="minus"
+        top="70%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="inverter"
         type="source"
         position={Position.Right}
         id="plus"
+        top="50%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
     </div>
   );
 };

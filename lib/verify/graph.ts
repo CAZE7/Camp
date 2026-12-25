@@ -98,7 +98,7 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   consumer: ['plus', 'minus'],
   fuse: ['plus'],
   mainSwitch: ['plus'],
-  conduit: ['in', 'out'],
+  conduit: [],
   inverter: ['ac_in', 'plus', 'minus'],
   shorePower: ['plus'],
   transferSwitch: ['ac_shore_in', 'ac_inv_in', 'ac_out'],

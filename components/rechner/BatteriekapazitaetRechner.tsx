@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
@@ -11,6 +11,7 @@ import {
   parseCalculatorInput,
   rangeMessage,
 } from '@/components/rechner/inputBounds';
+import { parseBatterySizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import {
   BATTERY_CHEMISTRIES,
@@ -45,11 +46,23 @@ type State =
 const ERROR_ID = 'batterie-fehler';
 
 export function BatteriekapazitaetRechner() {
-  const [energyRaw, setEnergyRaw] = useState('');
-  const [daysRaw, setDaysRaw] = useState('1');
-  const [voltage, setVoltage] = useState('12');
-  const [chemistry, setChemistry] = useState<BatteryChemistry>('LiFePO4');
-  const [reserveRaw, setReserveRaw] = useState('0');
+  const search = useLocationSearch();
+  const hydrated = useMemo(
+    () => parseBatterySizingQuery(search, SYSTEM_VOLTAGES, BATTERY_CHEMISTRIES),
+    [search]
+  );
+
+  const [energyOverride, setEnergyRaw] = useState<string | undefined>(undefined);
+  const [daysOverride, setDaysRaw] = useState<string | undefined>(undefined);
+  const [voltageOverride, setVoltage] = useState<string | undefined>(undefined);
+  const [chemistryOverride, setChemistry] = useState<BatteryChemistry | undefined>(undefined);
+  const [reserveOverride, setReserveRaw] = useState<string | undefined>(undefined);
+
+  const energyRaw = energyOverride ?? hydrated.energyRaw ?? '';
+  const daysRaw = daysOverride ?? hydrated.daysRaw ?? '1';
+  const voltage = voltageOverride ?? hydrated.voltage ?? '12';
+  const chemistry = chemistryOverride ?? hydrated.chemistry ?? 'LiFePO4';
+  const reserveRaw = reserveOverride ?? hydrated.reserveRaw ?? '0';
 
   const energy = parseCalculatorInput(energyRaw);
   const days = parseCalculatorInput(daysRaw);

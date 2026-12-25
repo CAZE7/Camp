@@ -239,6 +239,12 @@ export const SCHALTPLAN_PROGRAMME_CONTENT: SeoPageContent = {
       detail:
         'Funktionen der eigenen Auslieferung: [Planer](/planer/) und [Über 12V-Planer](/ueber-12v-planer/).',
     },
+    {
+      label: 'Normbezüge der Modellprüfung',
+      detail:
+        'Strombelastbarkeit (DIN VDE 0298-4, Derating 0,7), 230-V-Anlagen in Caravans (DIN VDE 0100-721) und Batteriepol-Sicherungsorientierung (ISO 13297:2020 Clause 12.1).',
+      normId: ['din-vde-0298-4', 'din-vde-0100-721', 'iso-13297-2020'],
+    },
   ],
   assumptions: [
     'Fremd-Tool-Angaben geben wieder, was die verlinkten Seiten im November 2026 selbst geschrieben haben. Sie sind keine Messung und kein Test der Programme in dieser Auslieferung.',

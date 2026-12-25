@@ -23,7 +23,7 @@ import type { LayoutPort, LayoutPortSide } from './contract';
  *  - Innerhalb einer Seite: `plus` 0, `minus` 1 (im Markup 30 %/70 %) — die
  *    Reihenfolge ist der `index` in `FIXED_ORDER`.
  *  - Wechselrichter: `ac_in` oben (NORTH) — die dokumentierte Ausnahme.
- *  - Wasser und Leerrohr: `in` links, `out` rechts, je Index 0.
+ *  - Wasser: `in` links, `out` rechts, je Index 0.
  *
  * Konvention (vertikale Lage im Markup, `top`-Werte der `<Handle>`):
  *  - DC-Paare: `plus` 30 %, `minus` 70 % — so bleiben Plus/Minus-Paare achsen-
@@ -33,7 +33,7 @@ import type { LayoutPort, LayoutPortSide } from './contract';
  *    werden dürfen: ShorePower (Quelle `plus` @ 50 %, AC-Ausgang),
  *    Consumer230V (Ziel `plus` @ 50 %, AC-Eingang), Inverter (`ac_in` oben,
  *    DC links, AC-Ausgang als Quelle `plus` @ 50 %), Ground (nur `minus` @ 50 %),
- *    Water (`in`/`out` @ 50 %), Conduit (Dummy-Handles ohne Verbindungsfunktion).
+ *    Water (`in`/`out` @ 50 %). Leerrohre (`conduit`) besitzen keine Handles.
  *    Die Handle-IDs sind Teil des Auto-Wire-/`getHandleDomain`-Vertrags und
  *    dürfen sich nicht ändern.
  *
@@ -116,7 +116,6 @@ const PORTS_BY_KIND: Readonly<Record<string, readonly LayoutPortSpec[]>> = {
   consumer230v: [spec('target', 'plus', 'WEST', 0)],
   ground: [spec('target', 'minus', 'WEST', 0), spec('source', 'minus', 'EAST', 0)],
   mainSwitch: [spec('target', 'plus', 'WEST', 0), spec('source', 'plus', 'EAST', 0)],
-  conduit: [spec('target', 'in', 'WEST', 0), spec('source', 'out', 'EAST', 0)],
   // Wasser
   freshWaterTank: waterPassThrough,
   grayWaterTank: waterPassThrough,

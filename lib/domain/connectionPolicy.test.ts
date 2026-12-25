@@ -32,10 +32,18 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     for (const spec of BUILTIN_COMPONENT_SPECS) {
       const inElectric = ELECTRIC_NODE_TYPES.includes(spec.id);
       const inWater = WATER_NODE_TYPES.includes(spec.id);
-      const expectedElectric = spec.mode === 'electric';
-      if (inElectric !== expectedElectric || inWater === expectedElectric) {
+      const inNonConnectable = NON_CONNECTABLE_NODE_TYPES.includes(spec.id);
+      const hasHandles = spec.handles.length > 0;
+      const expectedElectric = hasHandles && spec.mode === 'electric';
+      const expectedWater = hasHandles && spec.mode === 'water';
+      const expectedNonConnectable = !hasHandles;
+      if (
+        inElectric !== expectedElectric ||
+        inWater !== expectedWater ||
+        inNonConnectable !== expectedNonConnectable
+      ) {
         mismatches.push(
-          `${spec.id}: Registry mode=${spec.mode}, Lib electric=${inElectric} water=${inWater}`
+          `${spec.id}: Registry mode=${spec.mode} handles=${spec.handles.length}, Lib electric=${inElectric} water=${inWater} nonConnectable=${inNonConnectable}`
         );
       }
     }
@@ -98,6 +106,8 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     }
     expect(isConnectableNodeType('roofWindow', 'electric')).toBe(false);
     expect(isConnectableNodeType('roofBackground', 'electric')).toBe(false);
+    expect(isConnectableNodeType('conduit', 'electric')).toBe(false);
+    expect(isConnectableNodeType('conduit', 'water')).toBe(false);
     // Modus-Trennung:
     expect(isConnectableNodeType('pump', 'water')).toBe(true);
     expect(isConnectableNodeType('pump', 'electric')).toBe(false);

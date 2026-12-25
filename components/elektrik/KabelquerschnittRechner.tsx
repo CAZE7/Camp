@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
 import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { parseCalculatorInput } from '@/components/rechner/inputBounds';
+import { parseCableSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { type CableSizing, SYSTEM_VOLTAGES, sizeCable } from '@/lib/cableSizing';
 import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
@@ -41,9 +42,16 @@ const CRITERION_LABEL: Record<CableSizing['criterion'], string> = {
 const ERROR_ID = 'rechner-fehler';
 
 export function KabelquerschnittRechner() {
-  const [currentRaw, setCurrentRaw] = useState('');
-  const [lengthRaw, setLengthRaw] = useState('');
-  const [voltage, setVoltage] = useState('12');
+  const search = useLocationSearch();
+  const hydrated = useMemo(() => parseCableSizingQuery(search, SYSTEM_VOLTAGES), [search]);
+
+  const [currentOverride, setCurrentRaw] = useState<string | undefined>(undefined);
+  const [lengthOverride, setLengthRaw] = useState<string | undefined>(undefined);
+  const [voltageOverride, setVoltage] = useState<string | undefined>(undefined);
+
+  const currentRaw = currentOverride ?? hydrated.currentRaw ?? '';
+  const lengthRaw = lengthOverride ?? hydrated.lengthRaw ?? '';
+  const voltage = voltageOverride ?? hydrated.voltage ?? '12';
 
   const current = parseCalculatorInput(currentRaw);
   const length = parseCalculatorInput(lengthRaw);

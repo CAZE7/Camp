@@ -204,7 +204,13 @@ export type AcSourceKind = 'shore' | 'inverter' | 'unknown';
  */
 export function acSourceKindOf(sourceNodeType: string | undefined): AcSourceKind {
   if (sourceNodeType === 'inverter') return 'inverter';
-  if (sourceNodeType === 'shorePower' || sourceNodeType === 'acdcCharger') return 'shore';
+  if (
+    sourceNodeType === 'shorePower' ||
+    sourceNodeType === 'acdcCharger' ||
+    sourceNodeType === 'transferSwitch'
+  ) {
+    return 'shore';
+  }
   return 'unknown';
 }
 

@@ -5,7 +5,9 @@ import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
 import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittRechner';
 import {
   APPLICATION_FEATURES,
+  DOD_LABEL,
   ELEKTRIK_FAQ,
+  NORMEN,
   PAGE_H1,
   PAGE_LEAD,
 } from '@/components/elektrik/electricContent';
@@ -42,36 +44,6 @@ import { VDE_BATTERY_DOD } from '@/lib/vde-standards';
  * `article` für die in sich abgeschlossenen Beiträge; Unterthemen sind `h3`.
  * `aria-labelledby` bindet jeden Abschnitt an seine Überschrift.
  */
-
-const DOD_LABEL: Record<string, string> = {
-  LiFePO4: 'LiFePO4',
-  AGM: 'AGM',
-  Gel: 'Gel',
-  Blei: 'Nassblei',
-};
-
-const NORMEN: readonly { norm: string; bereich: string }[] = [
-  {
-    norm: 'DIN VDE 0298-4',
-    bereich: 'Strombelastbarkeit von Leitungen (Verlegeart B2, 30 °C, 2 belastete Adern)',
-  },
-  {
-    norm: 'DIN VDE 0100-430',
-    bereich: 'Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit',
-  },
-  {
-    norm: 'DIN VDE 0100-520',
-    bereich: 'Auswahl und Errichtung elektrischer Betriebsmittel, Spannungsfall',
-  },
-  {
-    norm: 'DIN VDE 0100-721',
-    bereich: 'Elektrische Anlagen in Caravans und Motorcaravans — 12 V und 230 V im Fahrzeug',
-  },
-  {
-    norm: 'ISO 13297:2020 Clause 12.1 / ABYC E-11',
-    bereich: 'Schutzorgan am Quellpunkt bei Kleinspannungs-Gleichstromanlagen',
-  },
-];
 
 export const metadata: Metadata = metadataForPage('/elektrik-planung/');
 

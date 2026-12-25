@@ -34,6 +34,7 @@ describe('PageStructuredData', () => {
     expect(article?.['datePublished']).toBe(expectedDate);
     expect(article?.['dateModified']).toBe(expectedDate);
     expect(article?.['image']).toBe(siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path));
-    expect(article?.['author']).toEqual({ '@id': siteNodeId('organization') });
+    expect(article?.['author']).toEqual({ '@id': siteNodeId('author') });
+    expect(article?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
   });
 });

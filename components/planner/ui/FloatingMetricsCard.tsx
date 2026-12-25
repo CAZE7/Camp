@@ -520,7 +520,7 @@ export function EnergyBalanceView({
   );
 }
 
-export function FloatingMetricsCard() {
+export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {}) {
   const [expanded, setExpanded] = useState(false);
   const state = useEnergyBalanceState();
   const { nodes, season, viewMode, balance, isConsumptionZero } = state;
@@ -544,16 +544,25 @@ export function FloatingMetricsCard() {
       // Keine Glass-Fläche: Die Kennzahlen liegen auf einer deckenden Fläche,
       // die Kante trennt sie vom Raster — dahinter durchscheinende Leitungen
       // würden die Zahlen lesen lassen wie ein HUD aus einem Spiel.
-      className="de-hud-card de-hud-card--compact pointer-events-auto relative z-overlay hidden overflow-visible rounded border border-[var(--de-rule-strong)] bg-surface-panel transition-colors duration-150 sm:block"
+      data-testid={mobile ? 'phone-floating-metrics-card' : undefined}
+      className={
+        mobile
+          ? 'de-hud-card de-hud-card--compact relative block w-full overflow-visible rounded border border-[var(--de-rule-strong)] bg-surface-panel transition-colors duration-150'
+          : 'de-hud-card de-hud-card--compact pointer-events-auto relative z-overlay hidden overflow-visible rounded border border-[var(--de-rule-strong)] bg-surface-panel transition-colors duration-150 sm:block'
+      }
       aria-label="Aktuelle Kennzahlen des Elektrikplans"
     >
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
-        className="flex min-h-10 items-center gap-1.5 rounded px-2.5 text-left text-xs font-semibold whitespace-nowrap text-ink transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className={
+          mobile
+            ? 'flex min-h-11 w-full items-center justify-between gap-1.5 rounded px-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+            : 'flex min-h-10 items-center gap-1.5 rounded px-2.5 text-left text-xs font-semibold whitespace-nowrap text-ink transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+        }
       >
-        <span className="flex items-center gap-1.5">
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="text-ink">Energiebilanz</span>
           <span aria-hidden="true" className="text-ink-soft">
             ·
@@ -577,9 +586,13 @@ export function FloatingMetricsCard() {
       {expanded && (
         <section
           aria-label="Energiebilanz"
-          className="absolute top-full right-0 z-popover mt-1.5 flex max-h-[max(14rem,calc(100dvh-29.5rem))] w-[356px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-[var(--de-rule-strong)] bg-surface-panel p-3 shadow-[var(--cad-shadow-overlay)] xl:right-12 2xl:right-0 2xl:max-h-[max(14rem,calc(100dvh-26.5rem))]"
+          className={
+            mobile
+              ? 'flex flex-col gap-2 border-t border-border bg-surface-panel p-3'
+              : 'absolute top-full right-0 z-popover mt-1.5 flex max-h-[max(14rem,calc(100dvh-29.5rem))] w-[356px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-[var(--de-rule-strong)] bg-surface-panel p-3 shadow-[var(--cad-shadow-overlay)] xl:right-12 2xl:right-0 2xl:max-h-[max(14rem,calc(100dvh-26.5rem))]'
+          }
         >
-          <EnergyBalanceView state={state} />
+          <EnergyBalanceView state={state} showHeading={!mobile} />
         </section>
       )}
     </aside>

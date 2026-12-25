@@ -112,6 +112,17 @@ jobs:
           EXPECTED_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: npm run ci:verify-deploy-trigger
 
+      - name: GA4-Datenschutz-Gate?
+        # Schnelles Fail-Fast bereits im PR: Platzhalter in
+        # `app/datenschutz/page.tsx` oder Teil-/Fehlkonfigurationen in
+        # `lib/sitePrivacy.ts` scheitern hier sofort statt erst Minuten später
+        # im Pages-Build-Job von `deploy.yml`. Solange GA4 explizit deaktiviert
+        # (`null`/`false`, keine Platzhalter) bleibt, läuft der Schritt mit
+        # Warn-Annotation und Exit 0 durch.
+        env:
+          PRIVACY_NOTICE_GATE: block
+        run: npm run ci:verify-privacy-notice
+
       - name: Lint
         # Muss im Gate stehen (nicht nur lokal): Ein ungenutzter Import ist
         # auf die Base gemergt worden, weil nur typecheck/test geprüft wurden.
@@ -185,6 +196,12 @@ jobs:
       - name: Build (Static Export)
         run: npm run build
 
+      - name: LLMs-Artefakte unverändert?
+        # `npm run build` erzeugt `public/llms.txt` und `public/llms-full.txt`
+        # neu. Weichen die eingecheckten Dateien vom Generator ab, ist der
+        # Build nicht synchron — bitte lokal `npm run seo:llms` ausführen.
+        run: git diff --exit-code -- public/llms.txt public/llms-full.txt
+
       - name: Static Export vorhanden?
         run: |
           test -f ./out/index.html || {
@@ -231,6 +248,37 @@ jobs:
           name: static-export
           path: ./out
           retention-days: 7
+
+  # ── Workflow- & Shell-Lint (actionlint + shellcheck) ────────────────────────
+  # Prüft alle Workflow-Dateien (Ausdrücke, Action-Schemas, eingebettete
+  # run:-Skripte über shellcheck) sowie alle Shell-Skripte im Repository.
+  # Blockierend auf PRs (`ci.yml`) und Main-Deploys (`deploy.yml`).
+  workflow-lint:
+    name: Workflow & Shell Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: GitHub-Actions-Workflows prüfen (actionlint + shellcheck)
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+        with:
+          shellcheck: true
+          pyflakes: false
+          fail-on-error: true
+          files: .github/workflows/*.yml
+
+      - name: Shell-Skripte prüfen (shellcheck)
+        run: |
+          shellcheck \
+            scripts/git-hooks/pre-commit \
+            scripts/git-hooks/pre-push \
+            scripts/maintenance/cleanup-merged-branches.sh
 
   # ── Requirements-Matrix Konsistenzcheck ─────────────────────────────────────
   # Prueft die vollstaendige Traceability-Kette (Requirement -> Basis -> Implementierung -> Test -> Ergebnis -> Claim -> Risk)

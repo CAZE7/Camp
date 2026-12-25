@@ -21,7 +21,13 @@ import { join, relative, sep } from 'node:path';
 
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
 import { normalizeContentRevision } from '../../lib/seo/contentRevision';
-import { generateLlmsFullTxt, generateLlmsTxt } from '../../lib/seo/llms';
+import {
+  generateLlmsFullTxt,
+  generateLlmsTxt,
+  generatePageMarkdownFiles,
+  markdownPathForRoute,
+} from '../../lib/seo/llms';
+import { generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
@@ -40,13 +46,16 @@ import {
   checkCalculatorBundles,
   checkContentRevisionTime,
   checkDataAlternateLink,
+  checkEditorialMarkers,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
   checkLlmsArtifact,
+  checkMarkdownAlternateLink,
   checkPage,
+  checkRssAlternateLink,
   checkSitemap,
   checkStructuredData,
   exportFileCandidates,
@@ -212,6 +221,8 @@ function main(): void {
   const descriptions = new Map<string, string>();
 
   const expectedLlmsHref = `${SITE_BASE_PATH}/llms.txt`;
+  const expectedLlmsFullHref = `${SITE_BASE_PATH}/llms-full.txt`;
+  const expectedRssHref = `${SITE_BASE_PATH}/rss.xml`;
   const expectedDataHref = `${SITE_BASE_PATH}/data/capabilities.json`;
   const expectedDatasetUrls = DATA_FILE_NAMES.map((fileName) => siteUrl(`/data/${fileName}`));
 
@@ -222,7 +233,10 @@ function main(): void {
     const technisch = TECHNISCHE_SEITEN.includes(path);
 
     findings.push(...checkLlmsAlternateLink(page, html, expectedLlmsHref));
+    findings.push(...checkLlmsAlternateLink(page, html, expectedLlmsFullHref));
+    findings.push(...checkRssAlternateLink(page, html, expectedRssHref));
     findings.push(...checkDataAlternateLink(page, html, expectedDataHref));
+    findings.push(...checkEditorialMarkers(page, html));
     findings.push(...checkFontPreloads(page, html, technisch ? null : 4));
 
     const entry = pageByPath(path);
@@ -255,6 +269,9 @@ function main(): void {
       })
     );
     const isCanonical = entry?.indexability === 'index' && !entry.canonicalPath;
+    if (isCanonical) {
+      findings.push(...checkMarkdownAlternateLink(page, html, siteUrl(markdownPathForRoute(path))));
+    }
     if (isCanonical && !entry.contentRevision) {
       findings.push({
         severity: 'fehler',
@@ -486,7 +503,7 @@ function main(): void {
       `robots: ${textFiles.length} Textdateien im Export, ${robotViolations.length} Regelverstöße.\n`
     );
     const disallowTxtIndex = robots.indexOf('Disallow: /*.txt$');
-    for (const allowedPath of ['/llms.txt', '/llms-full.txt']) {
+    for (const allowedPath of ['/llms.txt', '/llms-full.txt', '/.well-known/llms.txt']) {
       const allowIndex = robots.indexOf(`Allow: ${allowedPath}`);
       if (allowIndex === -1 || (disallowTxtIndex !== -1 && allowIndex > disallowTxtIndex)) {
         findings.push({
@@ -499,9 +516,11 @@ function main(): void {
     }
   }
 
+  const expectedLlmsTxt = generateLlmsTxt(SITE_BASE_PATH);
   const requiredLlmsUrls = SITEMAP_ROUTES.map((route) => siteUrl(route.path));
   const llmsTargets: readonly { file: string; expected: string }[] = [
-    { file: join(OUT, 'llms.txt'), expected: generateLlmsTxt(SITE_BASE_PATH) },
+    { file: join(OUT, 'llms.txt'), expected: expectedLlmsTxt },
+    { file: join(OUT, '.well-known', 'llms.txt'), expected: expectedLlmsTxt },
     { file: join(OUT, 'llms-full.txt'), expected: generateLlmsFullTxt(SITE_BASE_PATH) },
   ];
   for (const target of llmsTargets) {
@@ -515,6 +534,51 @@ function main(): void {
     } else {
       const actual = readFileSync(target.file, 'utf8');
       findings.push(...checkLlmsArtifact(target.file, actual, target.expected, requiredLlmsUrls));
+    }
+  }
+
+  const expectedMarkdownFiles = generatePageMarkdownFiles(SITE_BASE_PATH);
+  for (const entry of expectedMarkdownFiles) {
+    const file = join(OUT, entry.markdownPath.replace(/^\/+/, ''));
+    if (!existsSync(file)) {
+      findings.push({
+        severity: 'fehler',
+        file,
+        rule: 'markdown-fehlt',
+        message: `Statische Markdown-Datei ${entry.markdownPath} für ${entry.routePath} fehlt im Export.`,
+      });
+    } else {
+      const actual = readFileSync(file, 'utf8');
+      if (Buffer.compare(Buffer.from(actual, 'utf8'), Buffer.from(entry.content, 'utf8')) !== 0) {
+        findings.push({
+          severity: 'fehler',
+          file,
+          rule: 'markdown-drift',
+          message: `${file} weicht vom deterministischen Generator-Stand ab. Mit "npm run seo:llms" neu erzeugen.`,
+        });
+      }
+    }
+  }
+  process.stdout.write(`markdown: ${expectedMarkdownFiles.length} kanonische .md-Dateien geprüft.\n`);
+
+  const rssFile = join(OUT, 'rss.xml');
+  const expectedRssXml = generateRssXml(SITE_BASE_PATH);
+  if (!existsSync(rssFile)) {
+    findings.push({
+      severity: 'fehler',
+      file: rssFile,
+      rule: 'rss-fehlt',
+      message: `${rssFile} fehlt im Export.`,
+    });
+  } else {
+    const actualRss = readFileSync(rssFile, 'utf8');
+    if (Buffer.compare(Buffer.from(actualRss, 'utf8'), Buffer.from(expectedRssXml, 'utf8')) !== 0) {
+      findings.push({
+        severity: 'fehler',
+        file: rssFile,
+        rule: 'rss-drift',
+        message: `${rssFile} weicht vom deterministischen RSS-Generator ab. Mit "npm run seo:llms" neu erzeugen.`,
+      });
     }
   }
 

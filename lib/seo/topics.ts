@@ -87,6 +87,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Lithium-Eisenphosphat im Camper: Entladetiefe, BMS, Temperaturen und Ladegrenzen.',
   },
   {
+    id: 'lifepo4-umruesten',
+    label: 'LiFePO4 umrüsten',
+    parent: 'lifepo4',
+    path: '/camper-elektrik/lifepo4-umruesten/',
+    role: 'cluster',
+    summary:
+      'Von AGM auf LiFePO4 umrüsten: Checkliste für EBL, Ladebooster und Sicherung, BMS-Diagnose (OVP/UVP) und SmartShunt.',
+  },
+  {
     id: 'agm',
     label: 'AGM',
     parent: 'batterie',
@@ -120,6 +129,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Laderegler auslegen: Spannungsfenster, Kalt-Leerlaufspannung, Ströme und Sicherungen.',
   },
   {
+    id: 'solartasche-und-verschaltung',
+    label: 'Solartasche & Verschaltung',
+    parent: 'solar',
+    path: '/camper-elektrik/solartasche-und-verschaltung/',
+    role: 'cluster',
+    summary:
+      'Solartasche außen anschließen, 2s1p vs. 1s2p verschalten, Dual-MPPT abstimmen und Dachkabel führen.',
+  },
+  {
     id: 'wechselrichter',
     label: 'Wechselrichter',
     parent: 'camper-elektrik',
@@ -134,6 +152,15 @@ export const TOPICS: readonly Topic[] = [
     path: '/camper-elektrik/230v/',
     role: 'cluster',
     summary: 'Landstrom im Fahrzeug: Einspeisung, FI-Schutz, Absicherung und Abnahme.',
+  },
+  {
+    id: 'netzvorrangschaltung',
+    label: 'Netzvorrangschaltung (NVS)',
+    parent: '230v',
+    path: '/camper-elektrik/netzvorrangschaltung/',
+    role: 'cluster',
+    summary:
+      'Landstrom und Wechselrichter sicher trennen: NVS vs. Kombi-Gerät, Ladegerät-Abzweig, IT-/TN-Netz und FI-Diagnose.',
   },
   {
     id: 'schaltplan',
@@ -174,6 +201,24 @@ export const TOPICS: readonly Topic[] = [
     path: '/camper-elektrik/laden/',
     role: 'cluster',
     summary: 'Wie lädt die Bordbatterie — Lichtmaschine, Landstrom, Solar und Ladebooster im Vergleich.',
+  },
+  {
+    id: 'ebl-integration',
+    label: 'EBL-Integration',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/ebl-integration/',
+    role: 'cluster',
+    summary:
+      'Elektroblock ab Werk (Schaudt EBL, CBE DS300, Nordelettronica) mit LiFePO4, Ladebooster, MPPT und Shunt erweitern.',
+  },
+  {
+    id: 'standby-charger',
+    label: 'Standby-Charger',
+    parent: 'laden',
+    path: '/camper-elektrik/standby-charger/',
+    role: 'cluster',
+    summary:
+      'Erhaltungsladung der Starterbatterie aus der Bordbatterie: Verkabelung, Absicherung, LiFePO4-Spannungsfalle sowie EBL und CB516.',
   },
   {
     id: 'powerstation-oder-festverbau',

@@ -6,6 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { track } from '@/components/analytics/Analytics';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { selectActiveProjectTitle, useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import type { ValidationWarning } from './hooks/useLiveValidation';
 import { WithPlannerValidation, type PlannerValidationState } from './hooks/usePlannerValidation';
@@ -18,10 +19,10 @@ import { PlannerMessageSlot, type PlannerMessage } from './ui/PlannerMessageSlot
 import { PHONE_CHROME_QUERY } from './ui/breakpoints';
 import { canOpenOverlay } from './ui/overlayRoute';
 import { VerificationSeal } from './ui/VerificationSeal';
-import { buildDomainWarnings, warningDedupeKey, warningToPlannerError } from './utils/domainWarnings';
+import { warningDedupeKey } from './utils/domainWarnings';
 import { isStarterPlan } from './templates';
 
-export { buildDomainWarnings, warningDedupeKey, warningToPlannerError };
+export { warningDedupeKey };
 
 /**
  * Chrome-Leiste des Planers: Menüleiste + Werkzeugleiste + geführte Schrittleiste.
@@ -95,7 +96,6 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
     clearPlan,
     focusMode,
     setFocusMode,
-    readOnlyShare,
   } = usePlannerStore(
     useShallow((state) => ({
       viewMode: state.viewMode,
@@ -111,7 +111,6 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
       clearPlan: state.clearPlan,
       focusMode: state.focusMode,
       setFocusMode: state.setFocusMode,
-      readOnlyShare: state.readOnlyShare,
     }))
   );
 
@@ -151,10 +150,11 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
     warnings,
     onFeedback: (next) => setFeedback(next),
     onRequestReset: () => {
-      if (usePlannerStore.getState().readOnlyShare) return;
+      if (!selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) return;
       setResetOpen(true);
     },
   });
+  const capabilities = actions.capabilities;
 
   useEffect(() => {
     if (!feedback || feedback.persistent) return;
@@ -197,7 +197,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         openMenu={typeof openMenu === 'string' && openMenu !== 'more' ? openMenu : null}
         onOpenMenu={(menu) => setOpenMenu(menu)}
         onOpenProjects={openProjectsModal}
-        projectsDisabled={readOnlyShare}
+        projectsDisabled={!capabilities.canSwitchProject}
         status={
           <span className="hidden items-center gap-2 sm:flex">
             {/* B-12 (QA-Bericht): Die Kopfzeile zählt die Ansicht, die offen ist —
@@ -223,9 +223,10 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         onCheck={actions.runCheck}
         onBom={actions.openBom}
         onExport={() => void actions.exportImage()}
+        isEmpty={planNodeCount === 0}
         onShare={() => void actions.sharePlan()}
         onLoadTemplate={actions.loadTemplate}
-        readOnly={readOnlyShare}
+        readOnly={!capabilities.canMutatePlan}
         viewMode={viewMode}
         onSelectViewMode={setViewMode}
         focusMode={focusMode}
@@ -237,7 +238,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
           <PlannerPhoneMenu
             menus={actions.menus}
             onOpenProjects={openProjectsModal}
-            projectsDisabled={readOnlyShare}
+            projectsDisabled={!capabilities.canSwitchProject}
           />
         }
         statusArea={
@@ -275,7 +276,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
                                    Satz steht im `aria-label`.
           */
           <>
-            <SaveIndicator revision={planRevision} />
+            <SaveIndicator revision={planRevision} readOnly={!capabilities.canSaveLocally} />
             {viewMode === 'electric' && nodes.length > 0 && (
               <span className="inline-flex" data-testid="verification-seal-mobile-access">
                 <VerificationSeal summary={verification} nextStep={nextStep} />
@@ -303,7 +304,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
       />
 
       <AccessibleDialog
-        open={resetOpen}
+        open={resetOpen && capabilities.canResetPlan}
         onClose={() => setResetOpen(false)}
         title="Neuen leeren Plan starten?"
         description="Alle Komponenten und Leitungen werden entfernt. Du kannst die Aktion mit Strg+Z oder dem Rückgängig-Button rückgängig machen."
@@ -320,14 +321,18 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
           <button
             type="button"
             onClick={() => {
-              if (usePlannerStore.getState().readOnlyShare) {
+              if (!selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) {
                 setResetOpen(false);
                 return;
               }
               clearPlan?.();
               setResetOpen(false);
               const after = usePlannerStore.getState();
-              if (!after.readOnlyShare && after.nodes.length === 0 && after.waterNodes.length === 0) {
+              if (
+                selectPlannerCapabilities(after).canResetPlan &&
+                after.nodes.length === 0 &&
+                after.waterNodes.length === 0
+              ) {
                 setFeedback({
                   type: 'success',
                   message: 'Leerer Plan gestartet.',
