@@ -150,7 +150,7 @@ describe('WaterPipeEdge', () => {
     expect(baseEdge).toHaveStyle({ stroke: 'var(--pipe-selected)' }); // --pipe-selected = #c2410c
   });
 
-  it('renders a 44-px screen-space interaction path', () => {
+  it('renders a 44-px screen-space interaction path without duplicate inner tab stop', () => {
     const { container } = renderEdge(<WaterPipeEdge {...defaultProps} />);
 
     const interactionPath = container.querySelector('#e1-2_interaction');
@@ -160,5 +160,8 @@ describe('WaterPipeEdge', () => {
     expect(interactionPath).toHaveAttribute('d', 'smooth-step-path');
     expect(interactionPath).toHaveAttribute('stroke-width', '44');
     expect(interactionPath).toHaveStyle({ cursor: 'pointer', pointerEvents: 'stroke' });
+    expect(interactionPath).not.toHaveAttribute('tabindex');
+    expect(interactionPath).not.toHaveAttribute('role');
+    expect(interactionPath).not.toHaveAttribute('aria-label');
   });
 });
