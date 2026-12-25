@@ -467,8 +467,8 @@ export function BOMModal() {
                   <p className="mt-2 text-xs text-muted-foreground">
                     Hinweis zur Karosseriemasse: {bomData.chassisGroundReturnCount}{' '}
                     {bomData.chassisGroundReturnCount === 1
-                      ? 'einpolig gezeichneter 12-V-Verbraucher führt'
-                      : 'einpolig gezeichnete 12-V-Verbraucher führen'}{' '}
+                      ? `einpolig gezeichneter ${snapshot?.metrics.systemVoltage ?? 12}-V-Verbraucher führt`
+                      : `einpolig gezeichnete ${snapshot?.metrics.systemVoltage ?? 12}-V-Verbraucher führen`}{' '}
                     den Rückstrom über die Fahrzeugmasse — plane je Gerät eine kurze Masseleitung mit
                     Ringkabelschuh zum nächsten Massepunkt ein (nicht pauschal die doppelte Pluslänge).
                   </p>

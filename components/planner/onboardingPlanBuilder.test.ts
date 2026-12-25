@@ -169,4 +169,27 @@ describe('buildOnboardingPlan', () => {
       }
     }
   });
+
+  it('hält bei 12V-, 24V- und 48V-Wechselrichter-Plänen auch ohne Fahrzeugvorlage die Selektivität (AMP-005) ein', () => {
+    for (const voltage of [12, 24, 48] as OnboardingSystemVoltage[]) {
+      const { nodes, seededEdges } = buildOnboardingPlan({
+        systemVoltage: voltage,
+        includeInverter: true,
+        sources: { solar: true, booster: true, landstrom: true },
+        consumers: { kuehlschrank: true, licht: true, heizung: true },
+      });
+      const wired = performAutoWiring(nodesWithUniqueDesignators(nodes), seededEdges);
+      expect(wired).not.toBeNull();
+
+      const report = verifyPlan({
+        nodes: wired!.nodes,
+        edges: wired!.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const selectivityViolations = report.events.filter(
+        (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-005-selectivity'
+      );
+      expect(selectivityViolations, `${voltage}V selectivity violations`).toHaveLength(0);
+    }
+  });
 });

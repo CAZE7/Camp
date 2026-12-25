@@ -218,4 +218,37 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     fireEvent.change(screen.getByLabelText('Landstrom'), { target: { value: '4' } });
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
   });
+
+  it('zeigt 24V Verbraucher bzw. 48V Verbraucher entsprechend der Systemspannung an', () => {
+    mockDashboardMetrics.mockReturnValue({
+      autarkyStr: '2 Tage',
+      dailyConsumptionAh: 18,
+      chargingTimeStr: '4 h',
+      solarNodesCount: 1,
+      totalSolarVoltage: 40,
+      totalSolarAmps: 5,
+      hasDirectBatteryToConsumer: false,
+      systemVoltage: 25.6,
+    });
+    const { rerender } = render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+    expect(screen.getByText('25,6 V System')).toBeInTheDocument();
+    expect(screen.getByText('24V Verbraucher')).toBeInTheDocument();
+    expect(screen.queryByText('12V Verbraucher')).not.toBeInTheDocument();
+
+    mockDashboardMetrics.mockReturnValue({
+      autarkyStr: '2 Tage',
+      dailyConsumptionAh: 9,
+      chargingTimeStr: '4 h',
+      solarNodesCount: 1,
+      totalSolarVoltage: 80,
+      totalSolarAmps: 5,
+      hasDirectBatteryToConsumer: false,
+      systemVoltage: 51.2,
+    });
+    rerender(<FloatingMetricsCard />);
+    expect(screen.getByText('51,2 V System')).toBeInTheDocument();
+    expect(screen.getByText('48V Verbraucher')).toBeInTheDocument();
+    expect(screen.queryByText('12V Verbraucher')).not.toBeInTheDocument();
+  });
 });

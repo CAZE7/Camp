@@ -735,11 +735,33 @@ export function checkStructuredData(
 
   const techArticles = nodes.filter((node) => node['@type'] === 'TechArticle');
   for (const node of techArticles) {
-    for (const field of ['headline', 'description', 'url', 'inLanguage', 'publisher', 'mainEntityOfPage']) {
+    for (const field of [
+      'headline',
+      'description',
+      'url',
+      'inLanguage',
+      'author',
+      'publisher',
+      'mainEntityOfPage',
+    ]) {
       const value = node[field];
       const missing =
         value === undefined || value === null || (typeof value === 'string' && value.trim().length === 0);
       if (missing) add('fehler', 'json-ld-pflichtfeld', `TechArticle ohne ${field}.`);
+    }
+    if (options.expectedDateModified) {
+      const actual = node['dateModified'];
+      if (
+        typeof actual !== 'string' ||
+        !isNormalizedContentRevision(actual) ||
+        actual !== options.expectedDateModified
+      ) {
+        add(
+          'fehler',
+          'json-ld-date-modified',
+          `TechArticle.dateModified ist "${typeof actual === 'string' ? actual : ''}" (erwartet: "${options.expectedDateModified}").`
+        );
+      }
     }
     if (options.expectedCanonical && node['url'] !== options.expectedCanonical)
       add(
@@ -763,6 +785,24 @@ export function checkStructuredData(
       const value = node[field];
       if (typeof value !== 'string' || value.trim().length === 0)
         add('fehler', 'json-ld-pflichtfeld', `HowTo ohne ${field}.`);
+    }
+    const author = node['author'];
+    const authorMissing =
+      author === undefined || author === null || (typeof author === 'string' && author.trim().length === 0);
+    if (authorMissing) add('fehler', 'json-ld-pflichtfeld', 'HowTo ohne author.');
+    if (options.expectedDateModified) {
+      const actual = node['dateModified'];
+      if (
+        typeof actual !== 'string' ||
+        !isNormalizedContentRevision(actual) ||
+        actual !== options.expectedDateModified
+      ) {
+        add(
+          'fehler',
+          'json-ld-date-modified',
+          `HowTo.dateModified ist "${typeof actual === 'string' ? actual : ''}" (erwartet: "${options.expectedDateModified}").`
+        );
+      }
     }
     const steps = Array.isArray(node['step']) ? (node['step'] as Array<Record<string, unknown>>) : [];
     if (steps.length === 0) {

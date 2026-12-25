@@ -1,10 +1,12 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Sidebar } from './Sidebar';
+import { usePlannerStore } from '../store/usePlannerStore';
 
 describe('Sidebar Component', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    usePlannerStore.setState({ nodes: [], edges: [] });
   });
 
   describe('Rendering', () => {
@@ -213,6 +215,43 @@ describe('Sidebar Component', () => {
         maxPvVoltage: 100,
         efficiency: 98,
       });
+    });
+
+    it('blendet 12-V-Presets im 24-V- und 48-V-Plan standardmäßig aus und zeigt beim Einblenden ein 12-V-Abzeichen', () => {
+      // 12V default: no mismatch notice
+      const { unmount } = render(<Sidebar />);
+      expect(screen.queryByTestId('sidebar-voltage-preset-notice')).not.toBeInTheDocument();
+      unmount();
+
+      // 24V plan (25.6V LiFePO4): 12V-only presets hidden by default
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'bat-24',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: '24V LiFePO4', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 25.6 },
+          },
+        ] as never,
+      });
+
+      render(<Sidebar />);
+      expect(screen.getByTestId('sidebar-voltage-preset-notice')).toHaveTextContent(
+        '12-V-Modelle für 24-V-Plan ausgeblendet'
+      );
+      expect(screen.queryByRole('button', { name: /Modelle: Batterien/ })).not.toBeInTheDocument();
+
+      // Toggle visible -> presets appear with 12 V mismatch badge
+      const toggleBtn = screen.getByTestId('sidebar-toggle-12v-presets');
+      expect(toggleBtn).toHaveTextContent('12-V-Modelle einblenden');
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveTextContent('12-V-Modelle ausblenden');
+
+      fireEvent.click(screen.getByRole('button', { name: /Modelle: Batterien/ }));
+      expect(screen.getByText('Victron LiFePO4 12,8V 100Ah Smart')).toBeInTheDocument();
+      const badges = screen.getAllByTestId('preset-voltage-mismatch-badge');
+      expect(badges.length).toBeGreaterThan(0);
+      expect(badges[0]).toHaveTextContent('12 V');
     });
   });
 });

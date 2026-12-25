@@ -5,6 +5,7 @@ import { useDashboardMetrics } from '../hooks/useDashboardMetrics';
 import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown } from 'lucide-react';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
+import { normalizeDisplayVoltage } from '../utils/systemVoltageLabel';
 import {
   calculateEnergyBalance,
   defaultPresetForSeason,
@@ -144,6 +145,8 @@ export function EnergyBalanceView({
     displayedConsumptionWh,
     isConsumptionZero,
   } = state;
+
+  const dcVoltageLabel = normalizeDisplayVoltage(balance.assumptions.systemVoltage);
 
   const barMaxHeightPx = 34;
   const dodLineBottomPx = Math.round(16 + (balance.assumptions.dodFloorPercent / 100) * barMaxHeightPx);
@@ -313,7 +316,7 @@ export function EnergyBalanceView({
           </div>
           <div className="flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-[11px] text-ink-soft">
             <div className="flex justify-between gap-1">
-              <span>12V Verbraucher</span>
+              <span>{dcVoltageLabel}V Verbraucher</span>
               <span className="font-mono text-ink tabular-nums">
                 {formatDe(balance.consumption.dcConsumersAh, 1)}
               </span>

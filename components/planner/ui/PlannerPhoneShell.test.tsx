@@ -251,7 +251,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(within(list).getByTestId('phone-part-busbar-1')).toHaveTextContent('Sammelschiene');
     expect(within(list).getByTestId('phone-part-fuse-1')).toHaveTextContent('Sicherungskasten');
     expect(within(list).getByTestId('phone-part-inverter-1')).toHaveTextContent('Wechselrichter');
-    expect(within(list).getByTestId('phone-part-consumer-1')).toHaveTextContent('12-V-Gerät');
+    expect(within(list).getByTestId('phone-part-consumer-1')).toHaveTextContent('DC-Gerät');
 
     for (const rawKey of [
       'solar',
