@@ -802,4 +802,21 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       plannerState.setFocusMode = previousSetFocusMode;
     }
   });
+
+  it('unterdrückt Ctrl+S und planner-save im schreibgeschützten Modus ohne Speicher-Toast', () => {
+    plannerState.readOnlyShare = true;
+    try {
+      render(<PlannerInner />);
+      (plannerState.setPlannerMessage as ReturnType<typeof vi.fn>).mockClear();
+
+      const saveEvent = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(saveEvent);
+      expect(saveEvent.defaultPrevented).toBe(true);
+
+      window.dispatchEvent(new CustomEvent('planner-save'));
+      expect(plannerState.setPlannerMessage).not.toHaveBeenCalled();
+    } finally {
+      plannerState.readOnlyShare = false;
+    }
+  });
 });
