@@ -6,6 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown } from 'lucide-react';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
 import { normalizeDisplayVoltage } from '../utils/systemVoltageLabel';
+import { formatFixedComma } from '../../nodes/formatNumber';
 import {
   calculateEnergyBalance,
   defaultPresetForSeason,
@@ -13,10 +14,6 @@ import {
   type EnergyBalanceResult,
   type SolarYieldPresetId,
 } from '../../../lib/energyBalance';
-
-function formatDe(value: number, decimals = 1): string {
-  return value.toFixed(decimals).replace('.', ',');
-}
 
 export function useEnergyBalanceState() {
   const [selectedPresetId, setSelectedPresetId] = useState<SolarYieldPresetId | null>(null);
@@ -164,7 +161,7 @@ export function EnergyBalanceView({
             </span>
           )}
           <span className="font-mono text-xs text-ink-soft tabular-nums">
-            {formatDe(balance.assumptions.systemVoltage, 1)} V System
+            {formatFixedComma(balance.assumptions.systemVoltage, 1)} V System
           </span>
         </div>
 
@@ -201,7 +198,7 @@ export function EnergyBalanceView({
             className="min-w-0 flex-1 font-mono text-[11px] leading-snug break-words text-ink-soft tabular-nums"
             data-testid="eb-yield-caption"
           >
-            {formatDe(balance.assumptions.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag ·{' '}
+            {formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag ·{' '}
             {balance.assumptions.presetCaption}
           </span>
           <button
@@ -226,7 +223,7 @@ export function EnergyBalanceView({
               max="10"
               step="0.1"
               value={manualYieldInput}
-              placeholder={formatDe(balance.assumptions.yieldKwhPerKwpDay, 1)}
+              placeholder={formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 1)}
               onChange={(event) => setManualYieldInput(event.target.value)}
               className="w-20 rounded border border-control-border bg-surface-panel px-2 py-0.5 text-right font-mono text-xs text-ink tabular-nums focus:ring-2 focus:ring-ring focus:outline-none"
             />
@@ -242,7 +239,7 @@ export function EnergyBalanceView({
               Fahrzeit (Ladebooster)
             </label>
             <span className="font-mono text-xs font-semibold text-ink tabular-nums">
-              {formatDe(displayDrivingHours, 1)} h/Tag
+              {formatFixedComma(displayDrivingHours, 1)} h/Tag
             </span>
           </div>
           <input
@@ -282,7 +279,7 @@ export function EnergyBalanceView({
               </button>
             </div>
             <span className="font-mono text-xs font-semibold text-ink tabular-nums">
-              {formatDe(displayShoreHours, 0)} h/Tag
+              {formatFixedComma(displayShoreHours, 0)} h/Tag
             </span>
           </div>
           <input
@@ -309,7 +306,7 @@ export function EnergyBalanceView({
             Tagesverbrauch
           </div>
           <div className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
-            {formatDe(displayedConsumptionAh, 1)} Ah
+            {formatFixedComma(displayedConsumptionAh, 1)} Ah
           </div>
           <div className="mb-1.5 font-mono text-[11px] text-ink-soft tabular-nums">
             ({Math.round(displayedConsumptionWh)} Wh)
@@ -318,19 +315,19 @@ export function EnergyBalanceView({
             <div className="flex justify-between gap-1">
               <span>{dcVoltageLabel}V Verbraucher</span>
               <span className="font-mono text-ink tabular-nums">
-                {formatDe(balance.consumption.dcConsumersAh, 1)}
+                {formatFixedComma(balance.consumption.dcConsumersAh, 1)}
               </span>
             </div>
             <div className="flex justify-between gap-1">
               <span>230V WR</span>
               <span className="font-mono text-ink tabular-nums">
-                {formatDe(balance.consumption.acConsumersAh, 1)}
+                {formatFixedComma(balance.consumption.acConsumersAh, 1)}
               </span>
             </div>
             <div className="flex justify-between gap-1">
               <span>Leerlauf</span>
               <span className="font-mono text-ink tabular-nums">
-                {formatDe(balance.consumption.inverterIdleAh, 1)}
+                {formatFixedComma(balance.consumption.inverterIdleAh, 1)}
               </span>
             </div>
           </div>
@@ -339,7 +336,7 @@ export function EnergyBalanceView({
         <div className="rounded border border-rule/50 bg-accent/50 p-2">
           <div className="text-[10px] font-semibold tracking-wider text-ink-soft uppercase">Tagesladung</div>
           <div className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
-            {formatDe(balance.recharge.totalAh, 1)} Ah
+            {formatFixedComma(balance.recharge.totalAh, 1)} Ah
           </div>
           <div className="mb-1.5 font-mono text-[11px] text-ink-soft tabular-nums">
             ({Math.round(balance.recharge.totalWh)} Wh)
@@ -348,20 +345,20 @@ export function EnergyBalanceView({
             <div className="flex justify-between gap-1">
               <span>Solar</span>
               <span className="font-mono text-ink tabular-nums">
-                {formatDe(balance.recharge.solarAh, 1)} Ah
+                {formatFixedComma(balance.recharge.solarAh, 1)} Ah
               </span>
             </div>
             <div className="flex justify-between gap-1">
               <span>Fahrt B2B</span>
               <span className="font-mono text-ink tabular-nums">
-                {formatDe(balance.recharge.b2bDrivingAh, 1)} Ah
+                {formatFixedComma(balance.recharge.b2bDrivingAh, 1)} Ah
               </span>
             </div>
             {(balance.recharge.shoreAcAh > 0 || balance.assumptions.hasShoreCharger) && (
               <div className="flex justify-between gap-1">
                 <span>Landstrom</span>
                 <span className="font-mono text-ink tabular-nums">
-                  {formatDe(balance.recharge.shoreAcAh, 1)} Ah
+                  {formatFixedComma(balance.recharge.shoreAcAh, 1)} Ah
                 </span>
               </div>
             )}
@@ -388,7 +385,7 @@ export function EnergyBalanceView({
               Netto-Bilanz
             </div>
             <div className="font-mono text-sm font-semibold text-moss tabular-nums">
-              +{formatDe(balance.netBalanceAh, 1)} Ah / Tag
+              +{formatFixedComma(balance.netBalanceAh, 1)} Ah / Tag
             </div>
           </div>
           <span className="rounded bg-moss/15 px-2 py-0.5 text-xs font-semibold text-moss">
@@ -405,11 +402,11 @@ export function EnergyBalanceView({
               Netto-Bilanz
             </div>
             <div className="font-mono text-sm font-semibold text-signal tabular-nums">
-              −{formatDe(Math.abs(balance.netBalanceAh), 1)} Ah / Tag
+              −{formatFixedComma(Math.abs(balance.netBalanceAh), 1)} Ah / Tag
             </div>
           </div>
           <span className="rounded bg-signal/15 px-2 py-0.5 font-mono text-xs font-semibold text-signal tabular-nums">
-            Autarkie: {formatDe(balance.netAutonomyDays ?? 0, 1)} Tage
+            Autarkie: {formatFixedComma(balance.netAutonomyDays ?? 0, 1)} Tage
           </span>
         </div>
       )}
@@ -511,11 +508,11 @@ export function EnergyBalanceView({
         data-testid="eb-assumptions"
         className="text-muted-ink rounded bg-accent/60 p-1.5 font-mono text-[10px] leading-snug"
       >
-        Annahmen: {formatDe(balance.assumptions.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag · Fahrt{' '}
-        {formatDe(balance.assumptions.drivingHours, 1)} h/Tag · Landstrom{' '}
-        {formatDe(balance.assumptions.shoreHours, 0)} h/Tag · DoD-Grenze {balance.assumptions.dodFloorPercent}{' '}
-        % SoC ({balance.assumptions.dodLimitPercent} % nutzbar) · Derating{' '}
-        {formatDe(balance.assumptions.chargeDeratingFactor, 2)} · MPPT{' '}
+        Annahmen: {formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag · Fahrt{' '}
+        {formatFixedComma(balance.assumptions.drivingHours, 1)} h/Tag · Landstrom{' '}
+        {formatFixedComma(balance.assumptions.shoreHours, 0)} h/Tag · DoD-Grenze{' '}
+        {balance.assumptions.dodFloorPercent} % SoC ({balance.assumptions.dodLimitPercent} % nutzbar) ·
+        Derating {formatFixedComma(balance.assumptions.chargeDeratingFactor, 2)} · MPPT{' '}
         {Math.round(balance.assumptions.mpptEfficiency * 100)} % · WR{' '}
         {Math.round(balance.assumptions.inverterEfficiency * 100)} %
       </p>
@@ -535,7 +532,7 @@ export function FloatingMetricsCard() {
     ? 'Ohne Verbrauch'
     : balance.status === 'self_sustaining'
       ? 'Selbsttragend'
-      : `${formatDe(balance.netAutonomyDays ?? 0, 1)} Tage`;
+      : `${formatFixedComma(balance.netAutonomyDays ?? 0, 1)} Tage`;
   const autarkyToneClass = isConsumptionZero
     ? 'text-ink-soft'
     : balance.status === 'self_sustaining'

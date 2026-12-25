@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 
+import { formatFixedDe } from '@/components/nodes/formatNumber';
 import { DecimalInput } from '@/components/ui/DecimalInput';
-import { VOLTAGE_DROP_BOUNDS, isWithinBounds, rangeMessage } from './inputBounds';
+import { VOLTAGE_DROP_BOUNDS, isWithinBounds, parseCalculatorInput, rangeMessage } from './inputBounds';
 import { SizingHandoffFooter } from './SizingHandoffFooter';
 import { Label } from '@/components/ui/label';
 import { SYSTEM_VOLTAGES, type VoltageDropResult, voltageDropFor } from '@/lib/cableSizing';
@@ -31,20 +32,6 @@ const VERDICT_LABEL: Record<VoltageDropResult['verdict'], string> = {
 type State =
   { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: VoltageDropResult };
 
-function parseInput(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === '') return null;
-  const value = Number(trimmed.replace(',', '.'));
-  return Number.isFinite(value) ? value : null;
-}
-
-/**
- * Deutsche Schreibweise mit Tausendergruppen, wie die anderen Rechner-Felder
- * und der Rest der Seite es schon immer gemacht haben.
- */
-const format = (value: number, digits: number): string =>
-  value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-
 const ERROR_ID = 'spannung-fehler';
 
 export function SpannungsabfallRechner() {
@@ -53,8 +40,8 @@ export function SpannungsabfallRechner() {
   const [crossSection, setCrossSection] = useState('2.5');
   const [voltage, setVoltage] = useState('12');
 
-  const current = parseInput(currentRaw);
-  const length = parseInput(lengthRaw);
+  const current = parseCalculatorInput(currentRaw);
+  const length = parseCalculatorInput(lengthRaw);
   const section = Number(crossSection);
   const systemVoltageV = Number(voltage);
 
@@ -159,7 +146,7 @@ export function SpannungsabfallRechner() {
             >
               {VDE_SIZES.map((size) => (
                 <option key={size} value={String(size)}>
-                  {format(size, 1)} mm²
+                  {formatFixedDe(size, 1)} mm²
                 </option>
               ))}
             </select>
@@ -191,7 +178,7 @@ export function SpannungsabfallRechner() {
             <div>
               <p className="panel-title">Spannungsfall der Leitung</p>
               <p className="font-mono text-2xl font-semibold text-ink">
-                {format(state.result.dropV, 2)} V · {format(state.result.dropPercent, 2)} %
+                {formatFixedDe(state.result.dropV, 2)} V · {formatFixedDe(state.result.dropPercent, 2)} %
               </p>
               <p className="mt-1 text-base text-ink-soft">{VERDICT_LABEL[state.result.verdict]}</p>
             </div>
@@ -204,14 +191,14 @@ export function SpannungsabfallRechner() {
                     ? state.result.voltageDropRequiresBeyondStandard
                       ? 'außerhalb der Normreihe'
                       : 'außerhalb der Belastbarkeitstabelle'
-                    : `${format(state.result.recommendedCrossSectionMm2, 1)} mm²`}
+                    : `${formatFixedDe(state.result.recommendedCrossSectionMm2, 1)} mm²`}
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Planungsgrenze</dt>
                 <dd className="font-mono text-ink">
-                  {format(state.result.allowedDropV, 2)} V · {VOLTAGE_DROP_PCT_PLAN_LIMIT} % (
-                  {format(state.result.systemVoltageV, 0)} V)
+                  {formatFixedDe(state.result.allowedDropV, 2)} V · {VOLTAGE_DROP_PCT_PLAN_LIMIT} % (
+                  {formatFixedDe(state.result.systemVoltageV, 0)} V)
                 </dd>
               </div>
             </dl>
@@ -225,7 +212,7 @@ export function SpannungsabfallRechner() {
             )}
 
             <SizingHandoffFooter
-              summary={`Merkt ${format(section, 1)} mm² (${format(state.result.dropPercent, 2)} % ΔU) als Leitungsreferenz für den Schaltplan vor.`}
+              summary={`Merkt ${formatFixedDe(section, 1)} mm² (${formatFixedDe(state.result.dropPercent, 2)} % ΔU) als Leitungsreferenz für den Schaltplan vor.`}
               onTransfer={() => {
                 if (current === null || length === null) return;
                 useAppStore.getState().setSizingHandoff('voltageDrop', {

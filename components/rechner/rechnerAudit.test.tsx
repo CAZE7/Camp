@@ -15,6 +15,7 @@ import {
   VOLTAGE_DROP_BOUNDS,
   fieldIssue,
   isWithinBounds,
+  parseCalculatorInput,
   parseDecimal,
   rangeMessage,
 } from './inputBounds';
@@ -203,6 +204,22 @@ describe('inputBounds-Helfer', () => {
     expect(leer).toBe('Die Fensterfläche braucht eine Zahl zwischen 0 und 5 m².');
     // 0 ist innerhalb der Grenze und damit ausdrücklich kein Problem.
     expect(fieldIssue('0', 'Die Fensterfläche', HEIZUNG_BOUNDS.windowAreaM2, 'm²')).toBeNull();
+  });
+
+  it('parseCalculatorInput akzeptiert Komma- und Punkt-Dezimalzahlen und trennt 0 von null', () => {
+    expect(parseCalculatorInput('3,5')).toBe(3.5);
+    expect(parseCalculatorInput(' 12,25 ')).toBe(12.25);
+    expect(parseCalculatorInput('3.5')).toBe(3.5);
+    expect(parseCalculatorInput('0')).toBe(0);
+    expect(parseCalculatorInput('0,0')).toBe(0);
+    expect(parseCalculatorInput('')).toBeNull();
+    expect(parseCalculatorInput('   ')).toBeNull();
+    expect(parseCalculatorInput('abc')).toBeNull();
+    expect(parseCalculatorInput('Infinity')).toBeNull();
+    expect(parseCalculatorInput('NaN')).toBeNull();
+    expect(parseCalculatorInput('1,2,3')).toBeNull();
+    // parseDecimal bleibt unverändert ohne Komma-Ersetzung.
+    expect(parseDecimal('3,5')).toBeNull();
   });
 });
 
