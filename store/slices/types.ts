@@ -38,7 +38,7 @@ export type GraphSnapshot = {
  */
 export type LayoutV2Outcome =
   | { applied: true; engine: 'elk' | 'dagre' }
-  | { applied: false; reason: 'empty' | 'stale' | 'error' | 'locked-edge' };
+  | { applied: false; reason: 'empty' | 'stale' | 'error' | 'locked-edge' | 'read-only' };
 
 /**
  * Detailgrad der Bauteilkarten im Canvas (UX-Reset 2026-09, RECHERCHE C1).
@@ -150,6 +150,14 @@ export interface PlannerState {
 
   season: 'summer' | 'winter';
   setSeason: (season: 'summer' | 'winter') => void;
+
+  /**
+   * Optionales Fahrzeugprofil aus `lib/vehicleTemplates.ts` (z. B. `'sprinter-l3'`).
+   * Wird im Onboarding gewählt, im Plan mitgespeichert und von Auto-Wire sowie
+   * Dach-/Heizlast-Werkzeugen für realistische Leitungslängen genutzt.
+   */
+  vehicleTemplateId: string | null;
+  setVehicleTemplateId: (vehicleTemplateId: string | null) => void;
 
   waterWarning: string | null;
   setWaterWarning: (warning: string | null) => void;
@@ -379,7 +387,7 @@ export interface PlannerState {
    * Gibt `false` zurück, wenn die Liste leer ist oder fixierte Leitungen das
    * Ersetzen blockieren.
    */
-  applyCustomPlan: (nodes: PlannerFlowNode[], seededEdges?: Edge<CableEdgeData>[]) => boolean;
+  applyCustomPlan: (nodes: PlannerFlowNode[], options?: { vehicleTemplateId?: string | null }) => boolean;
   /**
    * Kumulierter Spannungsfall bis zu einem Knoten — in Volt (typsicher).
    * Aufrufer, die weiterhin mit `number` rechnen, funktionieren unverändert,

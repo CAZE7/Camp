@@ -1,19 +1,23 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SearchX, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { listPresetManufacturers } from './registry';
+import { listHardwarePresets, listPresetManufacturers } from './registry';
+import { formatLiveRegionMessage } from './planner/utils/editCommands';
 import {
   DEFAULT_OPEN_CATEGORY,
   deviceAssistant,
   groupByCategory,
+  isPresetCompatibleWithVoltage,
   matchesCatalogSearch,
   useComponentCatalog,
   useHardwarePresetCatalog,
 } from './sidebar/catalog';
 import { CategorySection } from './sidebar/CategorySection';
 import { SidebarSearch } from './sidebar/SidebarSearch';
+import { usePlannerStore } from '../store/usePlannerStore';
+import { getDisplaySystemVoltage } from './planner/utils/systemVoltageLabel';
 
 interface SidebarProps {
   mode?: 'electric' | 'water';
@@ -42,18 +46,43 @@ interface SidebarProps {
 export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: SidebarProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
+  const [filterStatusMessage, setFilterStatusMessage] = useState('');
+  const [showIncompatiblePresets, setShowIncompatiblePresets] = useState(false);
   const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
   // Die Kategorien sind einzelne listbox-Gruppen, teilen sich aber genau eine
   // aktive Katalogoption. So bleibt die zuletzt fokussierte/aktivierte Zeile
   // auch nach dem Hinzufügen sichtbar ausgewählt.
   const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const searchAnnounceTimerRef = useRef<number | null>(null);
+  const planNodes = usePlannerStore((state) => state.nodes ?? []);
+  const systemVoltage = useMemo(
+    () => (mode === 'electric' ? getDisplaySystemVoltage(planNodes) : 12),
+    [mode, planNodes]
+  );
+  const incompatiblePresetCount = useMemo(() => {
+    if (mode !== 'electric') return 0;
+    return listHardwarePresets(mode).filter(
+      (preset) => !isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage)
+    ).length;
+  }, [mode, systemVoltage]);
   const activeComponents = useComponentCatalog(mode);
-  const hardwarePresets = useHardwarePresetCatalog(mode);
+  const hardwarePresets = useHardwarePresetCatalog(mode, {
+    systemVoltage,
+    includeIncompatible: showIncompatiblePresets,
+  });
   const manufacturers = useMemo(() => listPresetManufacturers(mode), [mode]);
   const effectiveBrand = selectedBrand && manufacturers.includes(selectedBrand) ? selectedBrand : null;
   const isSearching = searchTerm.trim().length > 0;
   const isBrandFiltered = effectiveBrand !== null;
+
+  useEffect(() => {
+    return () => {
+      if (searchAnnounceTimerRef.current !== null) {
+        window.clearTimeout(searchAnnounceTimerRef.current);
+      }
+    };
+  }, []);
 
   const filteredComponents = isBrandFiltered
     ? []
@@ -91,6 +120,83 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   const resultCount = filteredComponents.length + filteredDevices.length + filteredPresets.length;
   const totalCatalogCount =
     activeComponents.length + (mode === 'electric' ? deviceAssistant.length : 0) + hardwarePresets.length;
+
+  const countMatchesFor = useCallback(
+    (nextBrand: string | null, nextSearch: string): number => {
+      const brandActive = nextBrand !== null;
+      const componentsCount = brandActive
+        ? 0
+        : activeComponents.filter((item) => matchesCatalogSearch(item, nextSearch)).length;
+      const devicesCount =
+        mode === 'electric' && !brandActive
+          ? deviceAssistant.filter((item) => matchesCatalogSearch(item, nextSearch)).length
+          : 0;
+      const presetsCount = hardwarePresets.filter((item) => {
+        if (nextBrand && item.manufacturer !== nextBrand) return false;
+        return matchesCatalogSearch(item, nextSearch);
+      }).length;
+      return componentsCount + devicesCount + presetsCount;
+    },
+    [activeComponents, hardwarePresets, mode]
+  );
+
+  const brandDisplayName = (brand: string) => (brand === 'Victron Energy' ? 'Victron' : brand);
+
+  const cancelPendingSearchAnnouncement = useCallback(() => {
+    if (searchAnnounceTimerRef.current !== null) {
+      window.clearTimeout(searchAnnounceTimerRef.current);
+      searchAnnounceTimerRef.current = null;
+    }
+  }, []);
+
+  const handleBrandSelect = useCallback(
+    (nextBrand: string | null) => {
+      if (nextBrand === effectiveBrand) return;
+      cancelPendingSearchAnnouncement();
+      setSelectedBrand(nextBrand);
+      const nextCount = countMatchesFor(nextBrand, searchTerm);
+      const trimmedSearch = searchTerm.trim();
+      const baseMessage =
+        nextBrand !== null
+          ? `Filter ${brandDisplayName(nextBrand)}: ${nextCount} Treffer.`
+          : trimmedSearch.length > 0
+            ? `Alle Hersteller: ${nextCount} Treffer.`
+            : `Alle Hersteller: ${totalCatalogCount} im Katalog.`;
+      setFilterStatusMessage((previous) => formatLiveRegionMessage(baseMessage, previous));
+    },
+    [cancelPendingSearchAnnouncement, countMatchesFor, effectiveBrand, searchTerm, totalCatalogCount]
+  );
+
+  const handleSearchChange = useCallback(
+    (nextSearch: string) => {
+      cancelPendingSearchAnnouncement();
+      setSearchTerm(nextSearch);
+      const trimmed = nextSearch.trim();
+      const nextCount = countMatchesFor(effectiveBrand, nextSearch);
+      const baseMessage =
+        trimmed.length > 0
+          ? effectiveBrand !== null
+            ? `Suche „${trimmed}“ (${brandDisplayName(effectiveBrand)}): ${nextCount} Treffer.`
+            : `Suche „${trimmed}“: ${nextCount} Treffer.`
+          : effectiveBrand !== null
+            ? `Filter ${brandDisplayName(effectiveBrand)}: ${nextCount} Treffer.`
+            : `Suche geleert: ${totalCatalogCount} im Katalog.`;
+      searchAnnounceTimerRef.current = window.setTimeout(() => {
+        searchAnnounceTimerRef.current = null;
+        setFilterStatusMessage((previous) => formatLiveRegionMessage(baseMessage, previous));
+      }, 300);
+    },
+    [cancelPendingSearchAnnouncement, countMatchesFor, effectiveBrand, totalCatalogCount]
+  );
+
+  const handleResetFilters = useCallback(() => {
+    cancelPendingSearchAnnouncement();
+    setSearchTerm('');
+    setSelectedBrand(null);
+    setFilterStatusMessage((previous) =>
+      formatLiveRegionMessage(`Filter zurückgesetzt: ${totalCatalogCount} im Katalog.`, previous)
+    );
+  }, [cancelPendingSearchAnnouncement, totalCatalogCount]);
 
   /**
    * Pfeiltasten laufen durch die Zeilen quer über die Gruppen hinweg (wie in
@@ -143,7 +249,16 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
       </div>
 
       <div className="border-b border-border p-2">
-        <SidebarSearch value={searchTerm} onChange={setSearchTerm} onEnter={focusFirstRow} />
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="sidebar-filter-status"
+          className="sr-only"
+        >
+          {filterStatusMessage}
+        </div>
+        <SidebarSearch value={searchTerm} onChange={handleSearchChange} onEnter={focusFirstRow} />
         {manufacturers.length > 0 && (
           <div
             role="group"
@@ -154,7 +269,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
             <button
               type="button"
               aria-pressed={!isBrandFiltered}
-              onClick={() => setSelectedBrand(null)}
+              onClick={() => handleBrandSelect(null)}
               className={cn(
                 'rounded border px-2 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                 !isBrandFiltered
@@ -171,7 +286,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                   key={brand}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setSelectedBrand(active ? null : brand)}
+                  onClick={() => handleBrandSelect(active ? null : brand)}
                   className={cn(
                     'rounded border px-2 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                     active
@@ -225,6 +340,27 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 onNavigate={navigateRows}
               />
             )}
+            {mode === 'electric' && incompatiblePresetCount > 0 && (
+              <div
+                data-testid="sidebar-voltage-preset-notice"
+                className="mx-2 my-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
+              >
+                <p className="leading-snug">
+                  {showIncompatiblePresets
+                    ? `12-V-Modelle für ${systemVoltage}-V-Plan eingeblendet`
+                    : `12-V-Modelle für ${systemVoltage}-V-Plan ausgeblendet`}
+                </p>
+                <button
+                  type="button"
+                  data-testid="sidebar-toggle-12v-presets"
+                  aria-pressed={showIncompatiblePresets}
+                  onClick={() => setShowIncompatiblePresets((previous) => !previous)}
+                  className="mt-1 font-semibold text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  {showIncompatiblePresets ? '12-V-Modelle ausblenden' : '12-V-Modelle einblenden'}
+                </button>
+              </div>
+            )}
             {presetCategories.map((category) => (
               <CategorySection
                 key={`preset:${category}`}
@@ -242,15 +378,29 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
           </>
         ) : (
           <div className="cad-empty">
+            {mode === 'electric' && incompatiblePresetCount > 0 && !showIncompatiblePresets && (
+              <div
+                data-testid="sidebar-voltage-preset-notice"
+                className="mb-2 w-full rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-left text-xs text-foreground"
+              >
+                <p className="leading-snug">12-V-Modelle für {systemVoltage}-V-Plan ausgeblendet</p>
+                <button
+                  type="button"
+                  data-testid="sidebar-toggle-12v-presets"
+                  aria-pressed={false}
+                  onClick={() => setShowIncompatiblePresets(true)}
+                  className="mt-1 font-semibold text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  12-V-Modelle einblenden
+                </button>
+              </div>
+            )}
             <SearchX className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <p className="cad-empty__title">Keine Treffer für „{searchTerm}“</p>
             <p>Prüfe die Schreibweise oder setze den Filter zurück.</p>
             <button
               type="button"
-              onClick={() => {
-                setSearchTerm('');
-                setSelectedBrand(null);
-              }}
+              onClick={handleResetFilters}
               className="cad-btn cad-btn--line mt-1 min-h-11 self-start"
             >
               Filter zurücksetzen

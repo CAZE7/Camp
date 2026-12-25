@@ -178,13 +178,15 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
       .poll(() => removableBusbar.evaluate((element) => element.style.transform))
       .not.toBe(positionBefore);
 
-    // The ? help opens as a real keyboard dialog: focus moves inside, Tab is
-    // trapped, and Escape returns focus to the selected canvas object.
+    // Bare `?` must not open the shortcut overlay (WCAG 2.2 SC 2.1.4).
+    // `Strg + /` (`Control+/`) opens the help as a real keyboard dialog: focus
+    // moves inside, Tab is trapped, and Escape returns focus to the selected
+    // canvas object.
     const focusBeforeHelp = await page.evaluateHandle(() => document.activeElement);
-    // The browser API accepts the resulting key value directly; this is the
-    // `?` keystroke produced by Shift+/ on a physical keyboard.
-    await page.keyboard.press('?');
     const help = page.getByRole('dialog', { name: 'Tastaturkürzel' });
+    await page.keyboard.press('?');
+    await expect(help).toBeHidden();
+    await page.keyboard.press('Control+/');
     await expect(help).toBeVisible();
     const closeHelp = help.getByRole('button', { name: 'Tastaturkürzel schließen' });
     await expect(closeHelp).toBeFocused();

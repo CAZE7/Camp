@@ -4,6 +4,7 @@ import {
   BatteryInspector,
   ChargerInspector,
   ComponentInfoInspector,
+  ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
   FuseInspector,
@@ -24,6 +25,8 @@ import { buildConductionGraph, componentBehavior, loadClassOf } from '../../lib/
 import { islandPlan } from '../../lib/verify/planFixtures';
 import { checkIslandFaultLoop } from '../../lib/verify/protection';
 import { voltageDropBudgetPercent } from '../../lib/verify/physics';
+import { VDE_CONDUIT_INNER_DIAMETERS } from '../../lib/vde-standards';
+import { HARDWARE_PRESETS } from '../registry/hardwarePresets';
 
 /**
  * AUDIT S1 — die Naht zwischen Anzeige und Modell.
@@ -131,6 +134,25 @@ describe('SolarInspector — Temperaturkoeffizient Voc (AUDIT S1)', () => {
 
     expect(onUpdateNodeData).not.toHaveBeenCalled();
     expect(screen.getByText(/zwischen −1 und 0 %\/K/)).toBeInTheDocument();
+  });
+
+  it('liest Arbeitsspannung aus vmp mit Legacy-Fallback auf voltage und schreibt kanonisches vmp', () => {
+    const { rerender } = render(
+      <SolarInspector node={solarNode({ watts: 200, voltage: 20 })} onUpdateNodeData={onUpdateNodeData} />
+    );
+    const input = screen.getByLabelText(/Arbeitsspannung \(V\)/i) as HTMLInputElement;
+    expect(input.value).toBe('20');
+
+    fireEvent.change(input, { target: { value: '36.5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('solar-1', { vmp: 36.5, voltage: undefined });
+
+    rerender(
+      <SolarInspector
+        node={solarNode({ watts: 175, vmp: 19.4, voltage: 18 })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect((screen.getByLabelText(/Arbeitsspannung \(V\)/i) as HTMLInputElement).value).toBe('19.4');
   });
 
   it('akzeptiert Dezimalkomma und Dezimaltastatur für die Ladeleistung', () => {
@@ -834,7 +856,7 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
       data: stored,
     };
 
-    render(
+    const { rerender } = render(
       <RoofSolarInspector
         node={roofSolarNode}
         onUpdateNodeData={(_id, patch) => {
@@ -843,13 +865,26 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
       />
     );
 
+    fireEvent.change(screen.getByLabelText(/Arbeitsspannung Vmp \(V\)/i), { target: { value: '36' } });
     fireEvent.change(screen.getByLabelText(/Kurzschlussstrom Isc/i), { target: { value: '10.8' } });
     fireEvent.change(screen.getByLabelText(/Leerlaufspannung Voc/i), { target: { value: '24' } });
     fireEvent.change(screen.getByLabelText(/Temp\.-Koeffizient Voc/i), { target: { value: '0.35' } });
 
+    expect(stored.vmp).toBe(36);
     expect(stored.isc).toBe(10.8);
     expect(stored.voc).toBe(24);
     expect(stored.tempCoefficient).toBeCloseTo(-0.0035, 12);
+
+    rerender(
+      <RoofSolarInspector
+        node={{ ...roofSolarNode, data: { ...stored } }}
+        onUpdateNodeData={(_id, patch) => {
+          Object.assign(stored, patch);
+        }}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Arbeitsspannung Vmp \(V\)/i), { target: { value: '' } });
+    expect(stored.vmp).toBeUndefined();
 
     const coldVoc = solarColdVocOf({ ...roofSolarNode, data: stored });
     expect(coldVoc).not.toBeNull();
@@ -1000,6 +1035,115 @@ describe('ChargerInspector & SolarInspector — optionale Datenblattfelder (maxP
     expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvVoltage: undefined });
   });
 
+  it('rendert maxPvIsc und startupVoltageOffset am MPPT, validiert Grenzen [0, 1000] / [0, 100] und löscht auf undefined', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const mppt = (data: Record<string, unknown>): InspectorNode<'mpptController'> => ({
+      id: 'mppt-1',
+      type: 'mpptController',
+      position: { x: 0, y: 0 },
+      data: { amps: 30, ...data },
+    });
+
+    const { rerender } = render(<ChargerInspector node={mppt({})} onUpdateNodeData={onUpdateNodeData} />);
+
+    const iscInput = screen.getByLabelText(/Max\. PV-Kurzschlussstrom \(A\)/i) as HTMLInputElement;
+    const offsetInput = screen.getByLabelText(/Startspannungs-Offset \(V\)/i) as HTMLInputElement;
+
+    expect(iscInput.value).toBe('');
+    expect(offsetInput.value).toBe('');
+    expect(offsetInput.placeholder).toContain('5 V');
+    expect(screen.getByText(/Standard von 5 V/i)).toBeInTheDocument();
+
+    // Gültige Werte inkl. Dezimalkomma und Grenzen 0 / 1000 / 100
+    fireEvent.change(iscInput, { target: { value: '20,5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvIsc: 20.5 });
+
+    fireEvent.change(iscInput, { target: { value: '0' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvIsc: 0 });
+
+    fireEvent.change(iscInput, { target: { value: '1000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvIsc: 1000 });
+
+    fireEvent.change(offsetInput, { target: { value: '3,5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { startupVoltageOffset: 3.5 });
+
+    fireEvent.change(offsetInput, { target: { value: '0' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { startupVoltageOffset: 0 });
+
+    fireEvent.change(offsetInput, { target: { value: '100' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { startupVoltageOffset: 100 });
+
+    // Grenzen überschritten oder negativ → Fehler anzeigen, kein Update
+    onUpdateNodeData.mockClear();
+    fireEvent.change(iscInput, { target: { value: '1001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByText(/zwischen 0 und 1\.000 A/i)).toBeInTheDocument();
+
+    fireEvent.change(iscInput, { target: { value: '-1' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    fireEvent.change(offsetInput, { target: { value: '101' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByText(/zwischen 0 und 100 V/i)).toBeInTheDocument();
+
+    fireEvent.change(offsetInput, { target: { value: '-0.5' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    // Leeren setzt beide Felder auf undefined zurück
+    rerender(
+      <ChargerInspector
+        node={mppt({ maxPvIsc: 35, startupVoltageOffset: 5 })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Max\. PV-Kurzschlussstrom \(A\)/i), { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvIsc: undefined });
+
+    fireEvent.change(screen.getByLabelText(/Startspannungs-Offset \(V\)/i), { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { startupVoltageOffset: undefined });
+  });
+
+  it('zeigt vorkonfigurierte maxPvIsc- und startupVoltageOffset-Werte für alle 6 MPPT-Presets', () => {
+    const mpptPresets = HARDWARE_PRESETS.filter((preset) => preset.type === 'mpptController');
+    expect(mpptPresets).toHaveLength(6);
+
+    for (const preset of mpptPresets) {
+      const { unmount } = render(
+        <ChargerInspector
+          node={{
+            id: preset.id,
+            type: 'mpptController',
+            position: { x: 0, y: 0 },
+            data: { ...preset.data },
+          }}
+        />
+      );
+
+      expect((screen.getByLabelText(/Max\. PV-Kurzschlussstrom \(A\)/i) as HTMLInputElement).value).toBe(
+        String(preset.data.maxPvIsc)
+      );
+      expect((screen.getByLabelText(/Startspannungs-Offset \(V\)/i) as HTMLInputElement).value).toBe(
+        String(preset.data.startupVoltageOffset)
+      );
+      unmount();
+    }
+  });
+
+  it('zeigt maxPvIsc und startupVoltageOffset NICHT für charger, dcdcCharger oder acBatteryCharger', () => {
+    const nonMpptVariants: Array<InspectorNode<'charger' | 'dcdcCharger' | 'acBatteryCharger'>> = [
+      { id: 'chg-1', type: 'charger', position: { x: 0, y: 0 }, data: { amps: 20 } },
+      { id: 'dcdc-1', type: 'dcdcCharger', position: { x: 0, y: 0 }, data: { amps: 30 } },
+      { id: 'ac-1', type: 'acBatteryCharger', position: { x: 0, y: 0 }, data: { amps: 15 } },
+    ];
+
+    for (const variant of nonMpptVariants) {
+      const { unmount } = render(<ChargerInspector node={variant} />);
+      expect(screen.queryByLabelText(/Max\. PV-Kurzschlussstrom/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/Startspannungs-Offset/i)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it('isc und voc am Solarmodul sind ohne Angabe leer und lassen sich auf undefined zurücksetzen', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
     const { rerender } = render(
@@ -1024,6 +1168,167 @@ describe('ChargerInspector & SolarInspector — optionale Datenblattfelder (maxP
   });
 });
 
+describe('ConduitInspector — VDE-Rohrgrößen und ungesetzter Typ', () => {
+  const conduitNode = (data: Record<string, unknown>): InspectorNode<'conduit'> => ({
+    id: 'conduit-1',
+    type: 'conduit',
+    position: { x: 0, y: 0 },
+    data,
+  });
+
+  it('rendert alle VDE-Leerrohrgrößen (EN 20 bis EN 50) mit Innendurchmesser aus VDE_CONDUIT_INNER_DIAMETERS', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(
+      <ConduitInspector node={conduitNode({ conduitType: 'EN 20' })} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const select = screen.getByLabelText(/Rohrtyp/i) as HTMLSelectElement;
+    const options = Array.from(select.options);
+
+    expect(select.value).toBe('EN 20');
+    expect(options.map((opt) => opt.value)).toEqual(Object.keys(VDE_CONDUIT_INNER_DIAMETERS));
+    for (const [conduitType, innerDiameterMm] of Object.entries(VDE_CONDUIT_INNER_DIAMETERS)) {
+      const option = options.find((opt) => opt.value === conduitType);
+      expect(option).toBeDefined();
+      expect(option?.textContent).toBe(`${conduitType} (${innerDiameterMm} mm Innen-Ø)`);
+    }
+
+    fireEvent.change(select, { target: { value: 'EN 50' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { conduitType: 'EN 50' });
+  });
+
+  it('zeigt bei fehlendem oder leerem conduitType einen deaktivierten Platzhalter statt EN 20 und meldet Auswahl von EN 20', () => {
+    for (const data of [{}, { conduitType: '' }]) {
+      const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+      const { unmount } = render(
+        <ConduitInspector node={conduitNode(data)} onUpdateNodeData={onUpdateNodeData} />
+      );
+
+      const select = screen.getByLabelText(/Rohrtyp/i) as HTMLSelectElement;
+      expect(select.value).toBe('');
+      const placeholder = select.options[0]!;
+      expect(placeholder.value).toBe('');
+      expect(placeholder.disabled).toBe(true);
+      expect(placeholder.textContent).toMatch(/nicht angegeben/i);
+
+      fireEvent.change(select, { target: { value: 'EN 20' } });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { conduitType: 'EN 20' });
+      unmount();
+    }
+  });
+
+  it('zeigt bei unbekanntem gespeichertem conduitType einen deaktivierten Hinweis statt EN 20', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(
+      <ConduitInspector node={conduitNode({ conduitType: 'M20' })} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const select = screen.getByLabelText(/Rohrtyp/i) as HTMLSelectElement;
+    expect(select.value).toBe('M20');
+    const placeholder = select.options[0]!;
+    expect(placeholder.value).toBe('M20');
+    expect(placeholder.disabled).toBe(true);
+    expect(placeholder.textContent).toContain('M20');
+
+    fireEvent.change(select, { target: { value: 'EN 50' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { conduitType: 'EN 50' });
+  });
+});
+
+describe('BatteryInspector & ChargerInspector — Lichtmaschine, Euro 6 D+ & Ein-/Ausgangsstrom', () => {
+  it('zeigt Lichtmaschinen-Felder im BatteryInspector nur bei Rolle starter', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const houseBattery = {
+      id: 'bat-house',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: { label: 'Aufbaubatterie', role: 'house' as const, capacity: 200, chemistry: 'LiFePO4' },
+    };
+    const starterBattery = {
+      id: 'bat-starter',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Starterbatterie',
+        role: 'starter' as const,
+        capacity: 90,
+        chemistry: 'AGM',
+        alternatorAmps: 150,
+        smartAlternator: false,
+      },
+    };
+
+    const { rerender } = render(<BatteryInspector node={houseBattery} onUpdateNodeData={onUpdateNodeData} />);
+    expect(screen.queryByLabelText(/Lichtmaschine Nennstrom/i)).toBeNull();
+    expect(screen.queryByLabelText(/Intelligente Lichtmaschine/i)).toBeNull();
+
+    rerender(<BatteryInspector node={starterBattery} onUpdateNodeData={onUpdateNodeData} />);
+    const altInput = screen.getByLabelText(/Lichtmaschine Nennstrom/i) as HTMLInputElement;
+    expect(altInput.value).toBe('150');
+    fireEvent.change(altInput, { target: { value: '180' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-starter', { alternatorAmps: 180 });
+
+    const smartCheckbox = screen.getByLabelText(/Intelligente Lichtmaschine/i) as HTMLInputElement;
+    expect(smartCheckbox.checked).toBe(false);
+    fireEvent.click(smartCheckbox);
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-starter', { smartAlternator: true });
+  });
+
+  it('zeigt Steuersignal, dplusRequirement und getrennte Ein-/Ausgangsströme im ChargerInspector (dcdcCharger)', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const starterNode = {
+      id: 'starter-1',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: { role: 'starter' as const, chemistry: 'AGM', nominalVoltage: 12 },
+    };
+    const houseNode = {
+      id: 'house-1',
+      type: 'battery' as const,
+      position: { x: 200, y: 0 },
+      data: { role: 'house' as const, chemistry: 'LiFePO4', nominalVoltage: 24 },
+    };
+    const boosterNode = {
+      id: 'dcdc-1',
+      type: 'dcdcCharger' as const,
+      position: { x: 100, y: 0 },
+      data: {
+        label: 'Orion-Tr 30A',
+        amps: 30,
+        efficiency: 87,
+        controlSignal: 'voltage' as const,
+        dplusRequirement: 'IGN (Klemme 15) bei Euro 6 erforderlich',
+      },
+    };
+    const edges = [
+      { id: 'e-in', source: 'starter-1', target: 'dcdc-1', data: { edgeDomain: 'DC_12V' } },
+      { id: 'e-out', source: 'dcdc-1', target: 'house-1', data: { edgeDomain: 'DC_12V' } },
+    ];
+
+    render(
+      <ChargerInspector
+        node={boosterNode}
+        nodes={[starterNode, boosterNode, houseNode]}
+        edges={edges}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const signalSelect = screen.getByLabelText(/Steuersignal/i) as HTMLSelectElement;
+    expect(signalSelect.value).toBe('voltage');
+    expect(screen.getByText(/IGN \(Klemme 15\) bei Euro 6 erforderlich/i)).toBeTruthy();
+
+    fireEvent.change(signalSelect, { target: { value: 'dplus' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('dcdc-1', { controlSignal: 'dplus' });
+
+    const readout = screen.getByTestId('dcdc-current-readout');
+    expect(readout.textContent).toContain('69,0');
+    expect(readout.textContent).toContain('80 A');
+    expect(readout.textContent).toContain('30,0');
+    expect(readout.textContent).toContain('30 A');
+  });
+});
+
 describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
   it('pflegt hasTransferSwitch, chargerAmps, transferSwitchAmps und acInputLimitAmps am Wechselrichter', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
@@ -1044,11 +1349,31 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
     fireEvent.change(screen.getByLabelText(/Integrierter Ladestrom/i), { target: { value: '70' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerAmps: 70 });
 
+    fireEvent.change(screen.getByLabelText(/Lade-Wirkungsgrad/i), { target: { value: '90' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerEfficiency: 90 });
+
     fireEvent.change(screen.getByLabelText(/Transferschalter-Nennstrom/i), { target: { value: '16' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { transferSwitchAmps: 16 });
 
     fireEvent.change(screen.getByLabelText(/AC-Eingangslimit/i), { target: { value: '16' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { acInputLimitAmps: 16 });
+  });
+
+  it('zeigt chargerEfficiency aus Kombi-Preset und setzt es beim Leeren auf undefined zurück', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const inv: InspectorNode<'inverter'> = {
+      id: 'inv-preset',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { continuousPower: 1300, chargerAmps: 70, chargerEfficiency: 90 },
+    };
+    render(<InverterInspector node={inv} onUpdateNodeData={onUpdateNodeData} />);
+    fireEvent.click(screen.getByRole('button', { name: /Kombi: Ladegerät & Netzvorrang/i }));
+
+    const effInput = screen.getByLabelText(/Lade-Wirkungsgrad/i) as HTMLInputElement;
+    expect(effInput.value).toBe('90');
+    fireEvent.change(effInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-preset', { chargerEfficiency: undefined });
   });
 
   it('pflegt transferSwitchAmps und interlocked im TransferSwitchInspector', () => {

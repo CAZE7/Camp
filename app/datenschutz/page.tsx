@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { metadataForPage } from '@/app/seoMetadata';
+import { STATIC_CONTENT_REVISIONS } from '@/lib/seo/staticRevisions';
 import { ga4RetentionText, isGa4ReleaseConfigured } from '@/lib/sitePrivacy';
 import { SITE_HOST } from '@/lib/site';
 
@@ -12,6 +13,7 @@ export const metadata: Metadata = metadataForPage('/datenschutz/');
 
 export default function DatenschutzPage() {
   const ga4Released = isGa4ReleaseConfigured();
+  const contentRevision = STATIC_CONTENT_REVISIONS['/datenschutz/'];
 
   return (
     <>
@@ -19,7 +21,8 @@ export default function DatenschutzPage() {
       <PageShell variant="article" mainClassName="container-page prose-measure">
         <h1 className="font-display text-2xl font-semibold tracking-tight">Datenschutz</h1>
         <p className="caption-sm mt-2 text-ink-soft">
-          {`Stand: 2026-11. Diese Erklärung beschreibt die Datenverarbeitung beim Besuch von ${SITE_HOST}.`}
+          Stand: <time dateTime={contentRevision}>{contentRevision}</time>.{' '}
+          {`Diese Erklärung beschreibt die Datenverarbeitung beim Besuch von ${SITE_HOST}.`}
         </p>
 
         <section className="mt-8 space-y-2 text-sm text-ink-soft">
@@ -93,8 +96,12 @@ export default function DatenschutzPage() {
               <p>
                 Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO und § 25 Abs. 1 TDDDG).
                 Ohne Einwilligung wird Google Analytics nicht geladen und es werden keine Nutzungsdaten an
-                Google gesendet. Du kannst deine Einwilligung jederzeit über „Cookie-Einstellungen“ im
-                Fußbereich widerrufen.
+                Google gesendet. Kampagnenparameter aus der Einstiegs-URL (<code>utm_source</code>,{' '}
+                <code>utm_medium</code>, <code>utm_campaign</code>, <code>utm_content</code>,{' '}
+                <code>utm_term</code>) können ohne personenbezogene Daten für die Dauer des Browser-Tabs im{' '}
+                <code>sessionStorage</code> vorgehalten werden, damit eine spätere Einwilligung im selben
+                Besuch korrekt zugeordnet werden kann; bei Ablehnung oder Widerruf werden sie sofort gelöscht.
+                Du kannst deine Einwilligung jederzeit über „Cookie-Einstellungen“ im Fußbereich widerrufen.
               </p>
             </>
           ) : (

@@ -226,6 +226,17 @@ describe('nextStep — der Lösungshinweis muss zum Befund passen', () => {
     expect(exceeded).toContain('Anzahl der Panels');
   });
 
+  it('MPPT-Isc-Lücke und Startspannung nennen die sichtbaren Inspektor-Felder ohne starre 5-V-Regel', () => {
+    const iscUnknown = nextStep(warning({ id: 'solar-isc-limit-unknown-mppt-1' }));
+    expect(iscUnknown).toContain('Max. PV-Kurzschlussstrom (A)');
+    expect(iscUnknown).not.toContain('maxPvIsc');
+
+    const startup = nextStep(warning({ id: 'solar-startup-voltage-mppt-1' }));
+    expect(startup).toContain('Startspannungs-Offset (V)');
+    expect(startup).toContain('Inspektor des Ladereglers');
+    expect(startup).not.toContain('mindestens 5 V');
+  });
+
   it('thermische Überlast → nennt keine Normstufe über 70 mm²', () => {
     const text = nextStep(warning({ id: 'thermal-overload-e-1' }));
 

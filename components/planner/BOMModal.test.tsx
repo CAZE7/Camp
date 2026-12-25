@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BOMModal } from './BOMModal';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { PX_PER_METER } from '../../lib/units';
-import { requestBomModalOpen } from './utils/bomModalEvents';
+import { requestBomModalOpen } from './utils/modalEvents';
 
 /**
  * AUDIT L1 — die Stückliste nennt Längen und muss ihre Quelle kennen.
@@ -292,5 +292,98 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     fireEvent.click(copyJsonBtn);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(String(writeText.mock.calls[1]?.[0])).toContain('```json');
+  });
+
+  it('rendert eine persistente role="status"-Region im Dialog, kündigt Kopier-Erfolge ohne Fokusverlust an und behält role="alert" für Fehler', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    const status = await screen.findByTestId('bom-copy-status');
+    expect(status).toHaveAttribute('role', 'status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).toHaveAttribute('aria-atomic', 'true');
+    expect(status.textContent).toBe('');
+
+    // Warten bis AccessibleDialog seinen initialen Fokus gesetzt hat
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dialog schließen' })).toHaveFocus());
+
+    const copyMdBtn = screen.getByTestId('bom-copy-markdown');
+    copyMdBtn.focus();
+    fireEvent.click(copyMdBtn);
+    await waitFor(() =>
+      expect(status.textContent).toBe('Forum-Zusammenfassung in die Zwischenablage kopiert.')
+    );
+    expect(document.activeElement).toBe(copyMdBtn);
+
+    // Wiederholtes Kopieren ändert den DOM-Text, damit Screenreader erneut vorlesen
+    fireEvent.click(copyMdBtn);
+    await waitFor(() =>
+      expect(status.textContent).toBe('Forum-Zusammenfassung in die Zwischenablage kopiert.\u00A0')
+    );
+
+    const copyJsonBtn = screen.getByTestId('bom-copy-json');
+    copyJsonBtn.focus();
+    fireEvent.click(copyJsonBtn);
+    await waitFor(() =>
+      expect(status.textContent).toBe('Stückliste als JSON in die Zwischenablage kopiert.')
+    );
+    expect(document.activeElement).toBe(copyJsonBtn);
+
+    // Fehlerfall nutzt weiterhin role="alert" und leert die Erfolgs-Statusregion
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fireEvent.click(copyJsonBtn);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Kopieren nicht möglich/));
+    expect(status.textContent).toBe('');
+    warnSpy.mockRestore();
+  });
+
+  it('zeigt im Karosseriemasse-Hinweis die aktive Systemspannung (24 V) statt festem 12 V', async () => {
+    act(() => {
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'bat',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: '24V LiFePO4', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 25.6 },
+          },
+          {
+            id: 'c1',
+            type: 'consumer',
+            position: { x: 200, y: 0 },
+            data: { label: 'Kühlschrank', watts: 45, hours: 8 },
+          },
+          {
+            id: 'gnd',
+            type: 'ground',
+            position: { x: 0, y: 100 },
+            data: { label: 'Karosseriemasse' },
+          },
+        ],
+        edges: [
+          {
+            id: 'e1',
+            source: 'bat',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { length: 2, crossSection: 2.5, fuseSize: 10 },
+          },
+        ],
+      });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    expect(await screen.findByText(/einpolig gezeichneter 24-V-Verbraucher führt/)).toBeInTheDocument();
+    expect(screen.queryByText(/12-V-Verbraucher/)).not.toBeInTheDocument();
   });
 });

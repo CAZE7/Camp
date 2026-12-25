@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { voltageDropFor } from '@/lib/cableSizing';
+import { sizeBattery } from '@/lib/batterySizing';
+import { sizeCable, voltageDropFor } from '@/lib/cableSizing';
 
 import { KABELQUERSCHNITT_CONTENT } from './kabelquerschnitt';
+import { POWERSTATION_ODER_FESTVERBAU_CONTENT } from './powerstation-oder-festverbau';
 import { SICHERUNGEN_CONTENT } from './sicherungen';
 import { STROMVERBRAUCH_CONTENT } from './stromverbrauch';
 
@@ -64,5 +66,36 @@ describe('geprüfte Modellbeispiele in SEO-Inhalten', () => {
       ['Sommer, ohne Heizung und ohne Laptop', '794 − 260', '534', '44,5'],
     ]);
     expect(table?.note).toContain('keine Messwerte');
+  });
+
+  it('hält Powerstation-vs-Festverbau-Tabellen an sizeBattery und sizeCable fest', () => {
+    const batteryTable = POWERSTATION_ODER_FESTVERBAU_CONTENT.sections.find(
+      (section) => section.id === 'energie-und-kosten'
+    )?.table;
+    const lfp1000 = sizeBattery({
+      dailyEnergyWh: 1000,
+      autonomyDays: 1,
+      systemVoltageV: 12,
+      chemistry: 'LiFePO4',
+    });
+    expect(batteryTable?.rows[0]?.[3]).toBe(`${lfp1000.recommendedNominalAh} Ah`);
+
+    const inverterTable = POWERSTATION_ODER_FESTVERBAU_CONTENT.sections.find(
+      (section) => section.id === 'wechselrichter-stroeme'
+    )?.table;
+    expect(inverterTable?.rows.find((row) => row[0] === '1.800 W')?.[2]).toContain('außerhalb der Normreihe');
+
+    const chargingTable = POWERSTATION_ODER_FESTVERBAU_CONTENT.sections.find(
+      (section) => section.id === 'laden-im-fahrzeug'
+    )?.table;
+    const booster30 = sizeCable(30, 4, 12);
+    expect(chargingTable?.rows[1]?.[2]).toContain(
+      `${booster30.crossSectionMm2.toFixed(1).replace('.', ',')} mm²`
+    );
+
+    expect(POWERSTATION_ODER_FESTVERBAU_CONTENT.faq?.length).toBeGreaterThanOrEqual(4);
+    expect(POWERSTATION_ODER_FESTVERBAU_CONTENT.related.map((link) => link.href)).toEqual(
+      expect.arrayContaining(['/camper-elektrik/', '/rechner/batteriekapazitaet/', '/planer/'])
+    );
   });
 });

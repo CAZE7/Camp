@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -11,6 +11,7 @@ import {
   MoreHorizontal,
   ScanSearch,
   Workflow,
+  X,
 } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
@@ -37,6 +38,8 @@ import { requestConfirm } from '../../ui/ConfirmDialog';
 import { toPlainGerman } from '../utils/plainGerman';
 import { useRoutingStatusView } from './routingStatusView';
 import { RoutingStatusSummary } from './RoutingStatusSummary';
+import { labelOfType } from '../../registry';
+import { EnergyBalanceView, useEnergyBalanceState } from './FloatingMetricsCard';
 
 /**
  * Handy-Hülle des Planers — vier Ansichten, ein Meldungsplatz, eine Fußleiste.
@@ -303,6 +306,7 @@ function usePhoneActions(warnings: ValidationWarning[]): PlannerActions {
     warnings,
     onFeedback: setPlannerMessage,
     onRequestReset: () => {
+      if (usePlannerStore.getState().readOnlyShare) return;
       void requestConfirm(
         'Neuen leeren Plan starten? Alle Komponenten und Leitungen werden entfernt. Du kannst die Aktion mit Strg+Z oder dem Rückgängig-Button rückgängig machen.'
       ).then((ok) => {
@@ -363,6 +367,7 @@ function PhonePartsList({
   const selectedNodes = usePlannerStore((state) => state.selectedNodes);
   const setSelectedNodes = usePlannerStore((state) => state.setSelectedNodes);
   const setSelectedEdges = usePlannerStore((state) => state.setSelectedEdges);
+  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
 
   const list = viewMode === 'water' ? waterNodes : nodes;
   const wires = viewMode === 'water' ? waterEdges : edges;
@@ -370,19 +375,24 @@ function PhonePartsList({
   if (list.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <h2 className="text-base font-semibold text-foreground">Fang mit deiner Batterie an</h2>
+        <h2 className="text-base font-semibold text-foreground">
+          {readOnlyShare ? 'Keine Bauteile im geteilten Plan' : 'Fang mit deiner Batterie an'}
+        </h2>
         <p className="max-w-xs text-sm text-ink-soft">
-          Ein Plan entsteht von der Quelle zu den Verbrauchern. Setze zuerst eine Batterie — alles Weitere
-          baut darauf auf.
+          {readOnlyShare
+            ? 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile in dieser Ansicht.'
+            : 'Ein Plan entsteht von der Quelle zu den Verbrauchern. Setze zuerst eine Batterie — alles Weitere baut darauf auf.'}
         </p>
-        <button
-          type="button"
-          data-testid="phone-add-battery"
-          onClick={onOpenCatalog}
-          className="cad-btn cad-btn--primary min-h-11"
-        >
-          Batterie hinzufügen
-        </button>
+        {!readOnlyShare && (
+          <button
+            type="button"
+            data-testid="phone-add-battery"
+            onClick={onOpenCatalog}
+            className="cad-btn cad-btn--primary min-h-11"
+          >
+            Batterie hinzufügen
+          </button>
+        )}
       </div>
     );
   }
@@ -395,14 +405,16 @@ function PhonePartsList({
           {list.length === 1 ? 'Bauteil' : 'Bauteile'} · {wires.length}{' '}
           {wires.length === 1 ? 'Leitung' : 'Leitungen'}
         </h2>
-        <button
-          type="button"
-          onClick={onOpenCatalog}
-          className="cad-btn cad-btn--line min-h-11"
-          data-testid="phone-add"
-        >
-          Hinzufügen
-        </button>
+        {!readOnlyShare && (
+          <button
+            type="button"
+            onClick={onOpenCatalog}
+            className="cad-btn cad-btn--line min-h-11"
+            data-testid="phone-add"
+          >
+            Hinzufügen
+          </button>
+        )}
       </div>
       <ul
         data-testid="phone-parts-list"
@@ -410,7 +422,8 @@ function PhonePartsList({
       >
         {list.map((node) => {
           const selected = selectedNodes.some((entry) => entry.id === node.id);
-          const label = String((node.data as { label?: string } | undefined)?.label ?? node.type ?? node.id);
+          const typeLabel = labelOfType(node.type, 'Bauteil');
+          const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
           return (
             <li key={node.id}>
               <button
@@ -428,7 +441,7 @@ function PhonePartsList({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
-                  <span className="block truncate text-xs text-ink-soft">{node.type ?? 'Bauteil'}</span>
+                  <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
                 </span>
                 <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
               </button>
@@ -562,6 +575,59 @@ function PhoneCheckView({
   );
 }
 
+function PhoneEnergyBalanceSheet({ onClose }: { onClose: () => void }) {
+  const state = useEnergyBalanceState();
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div
+      data-testid="phone-energy-balance-sheet"
+      role="region"
+      aria-label="Energiebilanz"
+      className="flex min-h-0 flex-1 flex-col bg-surface-panel"
+    >
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-foreground">Energiebilanz</h2>
+          <p className="text-xs text-ink-soft">Tagesbilanz & 5-Tage-Batterieverlauf</p>
+        </div>
+        <button
+          type="button"
+          data-testid="phone-energy-balance-close"
+          onClick={onClose}
+          aria-label="Energiebilanz schließen"
+          className="cad-btn min-h-11 min-w-11 justify-center"
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-3 pb-6">
+        {state.nodes.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
+            <p className="text-sm font-semibold text-foreground">Noch keine Bauteile im Plan.</p>
+            <p className="max-w-xs text-xs text-ink-soft">
+              Füge zuerst eine Batterie und Verbraucher hinzu, um Tagesverbrauch, Solarertrag und 5-Tage-SoC
+              zu berechnen.
+            </p>
+          </div>
+        ) : (
+          <EnergyBalanceView state={state} showHeading={false} />
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Ansicht **Mehr** — die einzige Stelle für Plan-Aktionen (Spec §6.4).
  *
@@ -575,12 +641,19 @@ function PhoneMoreView({
   actions: PlannerActions;
   onSelectView: (view: PhoneView) => void;
 }) {
+  const viewMode = usePlannerStore((state) => state.viewMode);
   const detailLevel = usePlannerStore((state) => state.detailLevel);
   const setDetailLevel = usePlannerStore((state) => state.setDetailLevel);
   const season = usePlannerStore((state) => state.season);
   const setSeason = usePlannerStore((state) => state.setSeason);
+  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
+  const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
+
+  if (viewMode === 'electric' && energyBalanceOpen) {
+    return <PhoneEnergyBalanceSheet onClose={() => setEnergyBalanceOpen(false)} />;
+  }
 
   const row = (
     label: string,
@@ -612,27 +685,42 @@ function PhoneMoreView({
         <p className="text-xs text-ink-soft">Aktionen und Einstellungen — alles an einem Ort.</p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
+        {viewMode === 'electric' && (
+          <section aria-label="Energie">
+            <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Energie</p>
+            {row(
+              'Energiebilanz',
+              'Tagesverbrauch, Solarertrag & 5-Tage-SoC',
+              () => setEnergyBalanceOpen(true),
+              'phone-energy-balance'
+            )}
+          </section>
+        )}
+
         <section aria-label="Automatik">
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Automatik</p>
-          {row(
-            'Automatisch verbinden',
-            'Vorschlag berechnen und erst nach Bestätigung übernehmen',
-            actions.runAutoWire,
-            'action-autowire'
-          )}
-          {row(
-            'Anordnung anpassen',
-            'Leitungen bleiben, wie sie sind',
-            () => void actions.runLayoutV2(),
-            'action-layout-v2-menu'
-          )}
-          {row(
-            'Kabelwege optimieren',
-            'Geräte bleiben stehen',
-            actions.runOptimizeRouting,
-            'action-optimize-routing',
-            actions.optimizeRoutingDisabled
-          )}
+          {!readOnlyShare &&
+            row(
+              'Automatisch verbinden',
+              'Vorschlag berechnen und erst nach Bestätigung übernehmen',
+              actions.runAutoWire,
+              'action-autowire'
+            )}
+          {!readOnlyShare &&
+            row(
+              'Anordnung anpassen',
+              'Leitungen bleiben, wie sie sind',
+              () => void actions.runLayoutV2(),
+              'action-layout-v2-menu'
+            )}
+          {!readOnlyShare &&
+            row(
+              'Kabelwege optimieren',
+              'Geräte bleiben stehen',
+              actions.runOptimizeRouting,
+              'action-optimize-routing',
+              actions.optimizeRoutingDisabled
+            )}
           {row(
             'Prüfung',
             'Befunde und Empfehlungen',
@@ -642,29 +730,32 @@ function PhoneMoreView({
             },
             'action-check'
           )}
-          {row('Am Raster ausrichten', 'einfache Raster-Ordnung', actions.runGridLayout, 'action-layout')}
+          {!readOnlyShare &&
+            row('Am Raster ausrichten', 'einfache Raster-Ordnung', actions.runGridLayout, 'action-layout')}
         </section>
 
-        <section aria-label="Vorlagen">
-          <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Vorlagen</p>
-          <div className="px-3 py-2">
-            {PLANNER_TEMPLATES.map((template) => (
-              <button
-                key={template.id}
-                type="button"
-                data-testid={`action-template-${template.id}`}
-                onClick={() => actions.loadTemplate(template.id)}
-                className="mb-2 flex w-full items-start gap-2 border border-border bg-surface-panel px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              >
-                <LayoutTemplate size={16} className="mt-0.5 shrink-0 text-oxide" aria-hidden="true" />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-semibold">{template.label}</span>
-                  <span className="block text-xs text-ink-soft">{template.description}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
+        {!readOnlyShare && (
+          <section aria-label="Vorlagen">
+            <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Vorlagen</p>
+            <div className="px-3 py-2">
+              {PLANNER_TEMPLATES.map((template) => (
+                <button
+                  key={template.id}
+                  type="button"
+                  data-testid={`action-template-${template.id}`}
+                  onClick={() => actions.loadTemplate(template.id)}
+                  className="mb-2 flex w-full items-start gap-2 border border-border bg-surface-panel px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <LayoutTemplate size={16} className="mt-0.5 shrink-0 text-oxide" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">{template.label}</span>
+                    <span className="block text-xs text-ink-soft">{template.description}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section aria-label="Ausgabe">
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Ausgabe</p>
@@ -676,13 +767,20 @@ function PhoneMoreView({
             'action-export-image'
           )}
           {row(
-            'Link zum Plan kopieren',
-            'Enthält den ganzen Plan',
+            'Plan als Vektorgrafik exportieren (SVG)',
+            'Skalierbarer Schaltplan für Druck & Doku',
+            () => void actions.exportSvg(),
+            'action-export-svg'
+          )}
+          {row(
+            'Teilen & Forum-Export…',
+            'Nur-Lese-Link & Forum-Markdown',
             () => void actions.sharePlan(),
             'action-share-plan'
           )}
           {row('Projekt speichern (.json)', '', actions.saveProject, 'action-project-save')}
-          {row('Projekt öffnen (.json)', '', () => void actions.openProject(), 'action-project-open')}
+          {!readOnlyShare &&
+            row('Projekt öffnen (.json)', '', () => void actions.openProject(), 'action-project-open')}
           {/* Kein zweiter Katalog-Einstieg: „Hinzufügen“ steht genau einmal in
               der Ansicht **Bauteile** (Spec §6.1, AC-K1). */}
         </section>
@@ -727,54 +825,63 @@ function PhoneMoreView({
           {row('Einführung erneut öffnen', '', () => setHasOnboarded(false), 'phone-onboarding')}
         </section>
 
-        <section aria-label="Plan">
-          <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Plan</p>
-          {row(
-            'Projekte',
-            'Gespeicherte Pläne wechseln, duplizieren oder neu anlegen',
-            () => useProjectLibraryStore.getState().openModal(),
-            'action-projects'
-          )}
-          {row(
-            'Neuen leeren Plan starten',
-            'Fragt vor dem Ersetzen',
-            () => setResetOpen(true),
-            'action-reset'
-          )}
-          {resetOpen && (
-            <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface-raised px-3 py-2">
-              <span className="min-w-0 flex-1 text-xs text-ink-soft">Neuen leeren Plan starten?</span>
-              <button
-                type="button"
-                onClick={() => setResetOpen(false)}
-                className="cad-btn cad-btn--line min-h-11"
-              >
-                Abbrechen
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const store = usePlannerStore.getState();
-                  store.clearPlan?.();
-                  setResetOpen(false);
-                  // Dieselbe Rückmeldung wie am Desktop (`PlannerDashboard`):
-                  // Ohne sie bleibt die Einstiegsmeldung stehen, obwohl der
-                  // Plan leer ist (im Handy-Lauf gemessen). Der Meldungsplatz
-                  // liegt in der Hülle und zeigt sie sofort.
-                  store.setPlannerMessage?.({
-                    type: 'success',
-                    message: 'Leerer Plan gestartet.',
-                    actionLabel: 'Rückgängig',
-                    onAction: store.undo,
-                  });
-                }}
-                className="cad-btn cad-btn--line min-h-11 border-destructive text-destructive"
-              >
-                Plan leeren
-              </button>
-            </div>
-          )}
-        </section>
+        {!readOnlyShare && (
+          <section aria-label="Plan">
+            <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Plan</p>
+            {row(
+              'Projekte',
+              'Gespeicherte Pläne wechseln, duplizieren oder neu anlegen',
+              () => useProjectLibraryStore.getState().openModal(),
+              'action-projects'
+            )}
+            {row(
+              'Neuen leeren Plan starten',
+              'Fragt vor dem Ersetzen',
+              () => setResetOpen(true),
+              'action-reset'
+            )}
+            {resetOpen && (
+              <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface-raised px-3 py-2">
+                <span className="min-w-0 flex-1 text-xs text-ink-soft">Neuen leeren Plan starten?</span>
+                <button
+                  type="button"
+                  onClick={() => setResetOpen(false)}
+                  className="cad-btn cad-btn--line min-h-11"
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const store = usePlannerStore.getState();
+                    if (store.readOnlyShare) {
+                      setResetOpen(false);
+                      return;
+                    }
+                    store.clearPlan?.();
+                    setResetOpen(false);
+                    const after = usePlannerStore.getState();
+                    if (!after.readOnlyShare && after.nodes.length === 0 && after.waterNodes.length === 0) {
+                      // Dieselbe Rückmeldung wie am Desktop (`PlannerDashboard`):
+                      // Ohne sie bleibt die Einstiegsmeldung stehen, obwohl der
+                      // Plan leer ist (im Handy-Lauf gemessen). Der Meldungsplatz
+                      // liegt in der Hülle und zeigt sie sofort.
+                      store.setPlannerMessage?.({
+                        type: 'success',
+                        message: 'Leerer Plan gestartet.',
+                        actionLabel: 'Rückgängig',
+                        onAction: store.undo,
+                      });
+                    }
+                  }}
+                  className="cad-btn cad-btn--line min-h-11 border-destructive text-destructive"
+                >
+                  Plan leeren
+                </button>
+              </div>
+            )}
+          </section>
+        )}
 
         <section aria-label="Am Desktop verfügbar" className="px-3 py-3">
           <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">Am Desktop verfügbar</p>

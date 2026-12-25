@@ -2,6 +2,7 @@
 import { useCallback, useState } from 'react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { parseDecimalString } from '../../../lib/units';
+import type { NodeDataPatch } from '../types';
 
 /**
  * Gemeinsames Inline-Editing für Planer-Nodes (AGENTS.md M6-2).
@@ -31,7 +32,7 @@ const DEFAULT_MAX_VALUES: Readonly<Record<string, number>> = {
   hours: 24,
 };
 
-export interface InlineNodeEditingOptions {
+export interface InlineNodeEditingOptions<K extends string = string> {
   /** Feldnamen, die als Freitext behandelt werden. Standard: label. */
   textFields?: readonly string[];
   /** Feldnamen, bei denen 0 erlaubt ist. Standard: hours. */
@@ -40,6 +41,8 @@ export interface InlineNodeEditingOptions {
   enumFields?: Readonly<Record<string, readonly string[]>>;
   /** Obere Schranken (inklusive) je Zahlenfeld. Standard: { hours: 24 }. */
   maxValues?: Readonly<Record<string, number>>;
+  /** Optionaler Patch-Builder zum Überschreiben von `{ [field]: value }` beim Commit. */
+  buildPatch?: (field: K, value: string | number) => NodeDataPatch;
 }
 
 export interface InlineNodeEditing<K extends string = string> {
@@ -66,7 +69,7 @@ function dispatchInputError(message: string): void {
 
 export function useInlineNodeEditing<K extends string = string>(
   id: string,
-  options: InlineNodeEditingOptions = {}
+  options: InlineNodeEditingOptions<K> = {}
 ): InlineNodeEditing<K> {
   const updateNodeData = usePlannerStore((state) => state.updateNodeData);
   const [editingField, setEditingField] = useState<K | null>(null);
@@ -117,7 +120,8 @@ export function useInlineNodeEditing<K extends string = string>(
       }
       finalValue = parsed;
     }
-    updateNodeData(id, { [field]: finalValue });
+    const patch = options.buildPatch ? options.buildPatch(editingField, finalValue) : { [field]: finalValue };
+    updateNodeData(id, patch);
     setEditingField(null);
     // textFields/zeroAllowedFields/enumFields/maxValues sind stabil (Modul-Konstanten
     // oder Moduleigene Objekte der aufrufenden Komponente); ein Re-Memoing pro

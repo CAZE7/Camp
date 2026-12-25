@@ -1,5 +1,8 @@
+import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
+import { bildZuSchemaKnoten, freigegebeneBilder } from '@/lib/seo/bildSitemap';
 import {
   breadcrumbNode,
+  collectionItemListNode,
   faqNode,
   howToNode,
   jsonLdGraph,
@@ -14,34 +17,40 @@ import {
 import { pageByPath } from '@/lib/seo/inventory';
 import { topicOf } from '@/lib/seo/topics';
 import type { FaqEntry } from '@/lib/seo/types';
+import { siteUrl } from '@/lib/site';
 
 /**
- * Strukturierte WebPage-/WebApplication-/TechArticle-/HowTo-Knoten für
- * bestehende statische Seiten.
+ * Strukturierte WebPage-/CollectionPage-/WebApplication-/TechArticle-/HowTo-Knoten
+ * für bestehende statische Seiten.
  *
  * Die sichtbare H1, die Beschreibung, der Pfad und die erwarteten Schema-Typen
  * kommen aus dem SEO-Inventar. Kein `WebApplication` wird auf Seiten ergänzt,
  * die nicht als Anwendung inventarisiert sind.
  *
- * FAQ, Brotkrumen und HowTo-Schritte sind opt-in pro Aufruf und nur dann
- * ehrlich, wenn das Inventar sie ankündigt UND die Seite sie sichtbar zeigt:
- * Die Texte übergibt der Aufrufer aus derselben Quelle wie die sichtbare
- * Darstellung (eine Zeichenkette für Anzeige und Schema).
+ * FAQ, Brotkrumen, Sammlungslisten und HowTo-Schritte sind opt-in pro Aufruf
+ * und nur dann ehrlich, wenn das Inventar sie ankündigt UND die Seite sie
+ * sichtbar zeigt: Die Texte übergibt der Aufrufer aus derselben Quelle wie die
+ * sichtbare Darstellung (eine Zeichenkette für Anzeige und Schema).
  */
 export function PageStructuredData({
   path,
   faqEntries,
   breadcrumbItems,
   howToSteps,
+  collectionItems,
 }: {
   path: string;
   faqEntries?: readonly FaqEntry[];
   breadcrumbItems?: readonly BreadcrumbItem[];
   howToSteps?: readonly HowToStep[];
+  collectionItems?: readonly { name: string; path: string }[];
 }) {
   const page = pageByPath(path);
   if (!page) throw new Error(`Strukturierte Daten: Route "${path}" fehlt im SEO-Inventar.`);
-  if (page.indexability !== 'index' || !page.structuredData.includes('WebPage')) return null;
+  const isCollectionPage = page.structuredData.includes('CollectionPage');
+  if (page.indexability !== 'index' || (!page.structuredData.includes('WebPage') && !isCollectionPage)) {
+    return null;
+  }
 
   const pageId = pageNodeId(page.path, 'webpage');
   const topicLabel = topicOf(page.topicId).label;
@@ -53,26 +62,36 @@ export function PageStructuredData({
   const howToId = hasHowTo ? pageNodeId(page.path, 'howto') : undefined;
   const hasFaq = page.structuredData.includes('FAQPage') && faqEntries !== undefined && faqEntries.length > 0;
   const faqId = hasFaq ? pageNodeId(page.path, 'faq') : undefined;
+  const hasCollectionItems =
+    page.structuredData.includes('ItemList') && collectionItems !== undefined && collectionItems.length > 0;
+  const collectionId = hasCollectionItems ? pageNodeId(page.path, 'itemlist') : undefined;
   const hasBreadcrumb =
     page.structuredData.includes('BreadcrumbList') &&
     breadcrumbItems !== undefined &&
     breadcrumbItems.length > 0;
   const breadcrumbId = hasBreadcrumb ? pageNodeId(page.path, 'breadcrumb') : undefined;
 
-  const mainEntityId = applicationId ?? howToId ?? articleId;
+  const mainEntityId = collectionId ?? applicationId ?? howToId ?? articleId;
   const hasPartIds = [
     ...(applicationId ? [applicationId] : []),
     ...(articleId ? [articleId] : []),
     ...(howToId ? [howToId] : []),
     ...(faqId ? [faqId] : []),
+    ...(collectionId ? [collectionId] : []),
     ...(breadcrumbId ? [breadcrumbId] : []),
   ];
+
+  const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
+  const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
+  const articleImage =
+    bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
 
   const nodes = [
     webPageNode({
       path: page.path,
       name: page.h1,
       description: page.description,
+      type: isCollectionPage ? 'CollectionPage' : 'WebPage',
       ...(page.contentRevision ? { dateModified: page.contentRevision } : {}),
       ...(mainEntityId ? { mainEntityId } : {}),
       ...(hasPartIds.length > 0 ? { hasPartIds } : {}),
@@ -100,6 +119,10 @@ export function PageStructuredData({
             path: page.path,
             headline: page.h1,
             description: page.description,
+            ...(page.contentRevision
+              ? { datePublished: page.contentRevision, dateModified: page.contentRevision }
+              : {}),
+            image: articleImage,
             about: topicLabel,
             pageId,
           }),
@@ -111,12 +134,16 @@ export function PageStructuredData({
             path: page.path,
             name: page.h1,
             description: page.description,
+            ...(page.contentRevision ? { dateModified: page.contentRevision } : {}),
             steps: howToSteps,
             pageId,
           }),
         ]
       : []),
     ...(hasFaq ? [faqNode({ path: page.path, entries: faqEntries, pageId })] : []),
+    ...(hasCollectionItems
+      ? [collectionItemListNode({ path: page.path, name: page.h1, items: collectionItems })]
+      : []),
     ...(hasBreadcrumb ? [breadcrumbNode({ path: page.path, items: breadcrumbItems })] : []),
   ];
 

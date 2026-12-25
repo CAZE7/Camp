@@ -15,9 +15,21 @@ describe('ShortcutOverlay', () => {
     expect(screen.getByRole('dialog', { name: 'Tastaturkürzel' })).toBeInTheDocument();
   });
 
-  it('opens with ? and closes with Escape', () => {
+  it('ignores bare ? and toggles with Ctrl + / or Cmd + /, closing with Escape', () => {
     render(<ShortcutOverlay />);
     fireEvent.keyDown(window, { key: '?' });
+    expect(screen.queryByRole('dialog', { name: 'Tastaturkürzel' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: '/', ctrlKey: true, altKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Tastaturkürzel' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: '/', ctrlKey: true });
+    expect(screen.getByRole('dialog', { name: 'Tastaturkürzel' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: '?', ctrlKey: true, shiftKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Tastaturkürzel' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: '/', metaKey: true });
     expect(screen.getByRole('dialog', { name: 'Tastaturkürzel' })).toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: 'Escape' });

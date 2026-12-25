@@ -42,6 +42,54 @@ export interface ContentImageProps {
 
 const DEFAULT_SIZES = '(max-width: 768px) 100vw, 42rem';
 
+export interface PinImageProps {
+  /** Vollständiger öffentlicher Pfad der generierten Pin-PNG-Datei, z. B. `/pins/kabelquerschnitt-12v.png`. */
+  src: string;
+  /** Beschreibender deutscher Alt-Text. */
+  alt: string;
+  /** Intrinsische Breite in px (1000 für 2:3-Pinterest-Pins). */
+  width: number;
+  /** Intrinsische Höhe in px (1500 für 2:3-Pinterest-Pins). */
+  height: number;
+  /** Sichtbare Bildunterschrift. */
+  caption: React.ReactNode;
+  /** Beschreibung für Pinterest-Browser-Erweiterungen (`data-pin-description`). */
+  pinDescription: string;
+  className?: string;
+  imageClassName?: string;
+}
+
+/**
+ * Einzelne generierte PNG-Merkkarte (`public/pins/*.png`) — ohne AVIF-Srcset,
+ * aber mit denselben Pflichtfeldern gegen Layout-Shift und für Barrierefreiheit.
+ */
+export function PinImage({
+  src,
+  alt,
+  width,
+  height,
+  caption,
+  pinDescription,
+  className,
+  imageClassName,
+}: PinImageProps) {
+  return (
+    <figure className={cn('node-card flex flex-col gap-3 p-3', className)}>
+      <img
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        loading="lazy"
+        decoding="async"
+        data-pin-description={pinDescription}
+        className={cn('aspect-[2/3] h-auto w-full border border-rule bg-bone', imageClassName)}
+      />
+      <figcaption className="caption-xs leading-relaxed text-ink-soft">{caption}</figcaption>
+    </figure>
+  );
+}
+
 export function ContentImage({
   name,
   alt,

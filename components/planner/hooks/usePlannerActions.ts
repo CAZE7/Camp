@@ -43,9 +43,9 @@ import type { LayoutV2Outcome, PlannerFlowNode, PlannerWaterEdge } from '../../.
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
-import { requestBomModalOpen } from '../utils/bomModalEvents';
 import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
-import { requestShareModalOpen } from '../utils/shareModalEvents';
+import { executePlannerEditCommand } from '../utils/editCommands';
+import { requestBomModalOpen, requestShareModalOpen } from '../utils/modalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import { requestProjectImportChoice } from '../../ui/projectImportEvents';
 import { useOptimizeRoutingCommand } from '../ui/optimizeRoutingCommand';
@@ -150,8 +150,20 @@ export const PLANNER_SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> =
   { keys: 'Shift + Pfeiltasten', label: 'Bauteil in größeren Schritten verschieben' },
   { keys: 'Entf', label: 'Löschbestätigung öffnen' },
   { keys: 'Esc', label: 'Auswahl aufheben / Dialog schließen' },
-  { keys: '?', label: 'Tastaturkürzel-Übersicht' },
+  { keys: 'Strg + /', label: 'Tastaturkürzel-Übersicht' },
 ];
+
+/**
+ * Prüft, ob ein Tastaturereignis die Tastaturkürzel-Übersicht umschalten soll.
+ * Verlangt Strg oder Cmd (ohne Alt) zusammen mit `/` oder `?`, damit
+ * Einzelzeichen-Kürzel nicht gegen WCAG 2.2 SC 2.1.4 verstoßen und sowohl
+ * QWERTZ (`Strg + Shift + 7` -> `/`) als auch macOS (`Cmd + /`) zuverlässig funktionieren.
+ */
+export function isShortcutOverlayToggleEvent(
+  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>
+): boolean {
+  return (event.ctrlKey || event.metaKey) && !event.altKey && (event.key === '/' || event.key === '?');
+}
 
 /**
  * Öffnet Ereignisse, die nur der Canvas beantworten kann (Fit, Katalogfokus)
@@ -174,13 +186,8 @@ export function usePlannerActions({
 }: UsePlannerActionsOptions): PlannerActions {
   const [busy, setBusy] = useState<PlannerBusy>(null);
   const {
-    undo,
-    redo,
     canUndo,
     canRedo,
-    duplicateSelected,
-    copySelected,
-    pasteClipboard,
     hasSelectedNodes,
     canPaste,
     autoWireSystem,
@@ -219,13 +226,8 @@ export function usePlannerActions({
           state.clipboardDomain === undefined ||
           state.clipboardDomain === state.viewMode);
       return {
-        undo: state.undo,
-        redo: state.redo,
         canUndo: state.canUndo,
         canRedo: state.canRedo,
-        duplicateSelected: state.duplicateSelected,
-        copySelected: state.copySelected,
-        pasteClipboard: state.pasteClipboard,
         hasSelectedNodes,
         canPaste,
         autoWireSystem: state.autoWireSystem,
@@ -280,6 +282,7 @@ export function usePlannerActions({
   }, []);
 
   const runAutoWire = useCallback(() => {
+    if (usePlannerStore.getState().readOnlyShare) return;
     // N1 (Nachtest): Im Wasserplan erklärt die Aktion sich, statt einen
     // Elektro-Vorschlag zu öffnen. Der Store-Guard in `previewAutoWire`
     // bleibt die harte Grenze; hier kommt nur die sichtbare Rückmeldung.
@@ -296,6 +299,7 @@ export function usePlannerActions({
   }, [autoWireSystem, flashBusy, onFeedback]);
 
   const runLayoutV2 = useCallback(async () => {
+    if (usePlannerStore.getState().readOnlyShare) return;
     setBusy('layoutV2');
     let outcome: LayoutV2Outcome;
     try {
@@ -389,6 +393,7 @@ export function usePlannerActions({
   const loadTemplateAsync = useCallback(
     async (templateId: string) => {
       const current = usePlannerStore.getState();
+      if (current.readOnlyShare) return;
       const template = PLANNER_TEMPLATES.find((entry) => entry.id === templateId);
       const hasOwnPlan =
         current.waterNodes.length > 0 ||
@@ -407,7 +412,9 @@ export function usePlannerActions({
       // weiterbearbeitet worden sein. `current` wäre ein Stand von vorher.
       // `applyTemplate` verdrahtet und strukturiert die Vorlage selbst
       // (siehe Graph-Slice) — kein Review-Dialog, keine zweite Automatik.
-      const applied = usePlannerStore.getState().applyTemplate(templateId);
+      const latest = usePlannerStore.getState();
+      if (latest.readOnlyShare) return;
+      const applied = latest.applyTemplate(templateId);
       setHasOnboarded(true);
       if (!applied) {
         onFeedback({
@@ -467,6 +474,7 @@ export function usePlannerActions({
    * genannt. Der Import ist über Rückgängig zurücknehmbar.
    */
   const openProject = useCallback(async () => {
+    if (usePlannerStore.getState().readOnlyShare) return;
     let picked: { name: string; text: string } | null;
     try {
       picked = await pickTextFile('.json,application/json');
@@ -529,7 +537,9 @@ export function usePlannerActions({
       return;
     }
 
-    const applied = usePlannerStore.getState().importProject({
+    const latest = usePlannerStore.getState();
+    if (latest.readOnlyShare) return;
+    const applied = latest.importProject({
       viewMode: result.plan.viewMode,
       season: result.plan.season,
       nodes: result.plan.nodes as PlannerFlowNode[],
@@ -630,14 +640,18 @@ export function usePlannerActions({
               label: 'Rückgängig',
               hint: 'Strg + Z',
               icon: Undo2,
-              run: undo,
+              run: () => {
+                executePlannerEditCommand('undo', { onFeedback });
+              },
               disabled: readOnlyShare || !canUndo,
             },
             {
               label: 'Wiederholen',
               hint: 'Strg + Y',
               icon: Redo2,
-              run: redo,
+              run: () => {
+                executePlannerEditCommand('redo', { onFeedback });
+              },
               disabled: readOnlyShare || !canRedo,
             },
           ],
@@ -648,21 +662,27 @@ export function usePlannerActions({
               label: 'Duplizieren',
               hint: 'Strg + D',
               icon: CopyPlus,
-              run: duplicateSelected,
+              run: () => {
+                executePlannerEditCommand('duplicate', { onFeedback });
+              },
               disabled: readOnlyShare || !hasSelectedNodes,
             },
             {
               label: 'Kopieren',
               hint: 'Strg + C',
               icon: Copy,
-              run: copySelected,
+              run: () => {
+                executePlannerEditCommand('copy', { onFeedback });
+              },
               disabled: readOnlyShare || !hasSelectedNodes,
             },
             {
               label: 'Einfügen',
               hint: 'Strg + V',
               icon: ClipboardPaste,
-              run: pasteClipboard,
+              run: () => {
+                executePlannerEditCommand('paste', { onFeedback });
+              },
               disabled: readOnlyShare || !canPaste,
             },
           ],
@@ -752,7 +772,8 @@ export function usePlannerActions({
             {
               label: 'Komponentenpalette',
               icon: PanelRight,
-              checked: isSidebarOpen,
+              checked: !readOnlyShare && isSidebarOpen,
+              disabled: readOnlyShare,
               run: () => setSidebarOpen(!isSidebarOpen),
             },
             {
@@ -878,7 +899,7 @@ export function usePlannerActions({
             },
             {
               label: 'Tastaturkürzel',
-              hint: '?',
+              hint: 'Strg + /',
               icon: Keyboard,
               testId: 'action-shortcuts',
               run: openShortcuts,
@@ -936,9 +957,7 @@ export function usePlannerActions({
       canPaste,
       canRedo,
       canUndo,
-      copySelected,
       detailLevel,
-      duplicateSelected,
       exportImage,
       exportSvg,
       sharePlan,
@@ -949,6 +968,7 @@ export function usePlannerActions({
       hasSelectedNodes,
       isInspectorOpen,
       isSidebarOpen,
+      onFeedback,
       onLayout,
       onRequestReset,
       openBom,
@@ -956,9 +976,7 @@ export function usePlannerActions({
       openShortcuts,
       openWarnings,
       optimizeRoutingDisabled,
-      pasteClipboard,
       readOnlyShare,
-      redo,
       runAutoWire,
       runCheck,
       runLayoutV2,
@@ -974,7 +992,6 @@ export function usePlannerActions({
       setTrunkMode,
       setViewMode,
       trunkMode,
-      undo,
       viewMode,
     ]
   );
@@ -1083,6 +1100,3 @@ export function usePlannerActions({
     runGridLayout: onLayout,
   };
 }
-
-/** Wiederverwendbarer Kopier-Befehl für die Zwischenablage (Menü „Bearbeiten"). */
-export const COPY_ICON = Copy;

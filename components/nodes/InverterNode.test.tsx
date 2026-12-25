@@ -117,4 +117,31 @@ describe('InverterNode Component', () => {
     expect(handles[3]).toHaveAttribute('type', 'source');
     expect(handles[3]).toHaveAttribute('id', 'plus');
   });
+
+  it('zeigt die dynamische Systemspannung (12 V, 24 V, 48 V) als Eingangsspannung an', () => {
+    const { rerender } = render(<InverterNode id="1" data={{}} />);
+    expect(screen.getByText('12 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+
+    vi.mocked(useNodes).mockReturnValue([
+      {
+        id: 'b1',
+        type: 'battery',
+        data: { label: '24V LiFePO4', nominalVoltage: 25.6, chemistry: 'LiFePO4' },
+        position: { x: 0, y: 0 },
+      },
+    ]);
+    rerender(<InverterNode id="1" data={{}} />);
+    expect(screen.getByText('24 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+
+    vi.mocked(useNodes).mockReturnValue([
+      {
+        id: 'b1',
+        type: 'battery',
+        data: { label: '48V LiFePO4', nominalVoltage: 51.2, chemistry: 'LiFePO4' },
+        position: { x: 0, y: 0 },
+      },
+    ]);
+    rerender(<InverterNode id="1" data={{}} />);
+    expect(screen.getByText('48 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+  });
 });

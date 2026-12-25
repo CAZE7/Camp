@@ -9,8 +9,8 @@ import {
 } from './vehicleCableLengths';
 
 describe('vehicleCableLengths', () => {
-  it('berechnet positive, deterministische Leitungslängen für alle 10 Fahrzeug-Vorlagen', () => {
-    expect(vehicleTemplates).toHaveLength(10);
+  it('berechnet positive, deterministische Leitungslängen für alle 12 Fahrzeug-Vorlagen', () => {
+    expect(vehicleTemplates).toHaveLength(12);
     for (const vehicle of vehicleTemplates) {
       const lengths = estimateVehicleCableLengths(vehicle);
       expect(lengths.batteryToMainSwitch).toBe(0.2);
@@ -35,11 +35,20 @@ describe('vehicleCableLengths', () => {
     expect(l3.starterToBooster).toBeLessThan(l4.starterToBooster);
     expect(l3.mainRunEstimate).toBe(4.2);
     expect(formatVehicleShortLabel(sprinterL3)).toBe('Sprinter L3');
+
+    const t6Kr = findVehicleTemplate('vw-t6-kr')!;
+    const t6Lr = findVehicleTemplate('vw-t6-lr')!;
+    const krLengths = estimateVehicleCableLengths(t6Kr);
+    const lrLengths = estimateVehicleCableLengths(t6Lr);
+    expect(krLengths.starterToBooster).toBeLessThan(lrLengths.starterToBooster);
+    expect(krLengths.solarToMppt).toBeLessThan(lrLengths.solarToMppt);
+    expect(formatVehicleShortLabel(t6Kr)).toBe('T6/T6.1 KR');
+    expect(formatVehicleShortLabel(t6Lr)).toBe('T6/T6.1 LR');
   });
 
   it('gruppiert Fahrzeugvorlagen nach Hersteller ohne Verlust', () => {
     const groups = groupVehicleTemplatesByBrand();
-    expect(groups.map((g) => g.brand)).toEqual(['Fiat/PSA', 'Mercedes-Benz', 'Ford']);
+    expect(groups.map((g) => g.brand)).toEqual(['Fiat/PSA', 'Mercedes-Benz', 'Ford', 'VW']);
     const total = groups.reduce((sum, group) => sum + group.vehicles.length, 0);
     expect(total).toBe(vehicleTemplates.length);
   });

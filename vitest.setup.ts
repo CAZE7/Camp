@@ -58,3 +58,15 @@ vi.mock('next/font/google', () => ({
   Geist: () => ({ className: 'geist-mock', variable: '--geist-mock' }),
   Outfit: () => ({ className: 'outfit-mock', variable: '--outfit-mock' }),
 }));
+
+// Mock next/font/local
+vi.mock('next/font/local', () => ({
+  default: (options?: { variable?: string }) => {
+    const base = options?.variable ? options.variable.replace(/^--/, '') : 'local-font';
+    return {
+      className: `${base}-mock`,
+      variable: `${base}-variable-mock`,
+      style: { fontFamily: `${base}-mock` },
+    };
+  },
+}));

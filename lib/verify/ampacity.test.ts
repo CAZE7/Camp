@@ -9,6 +9,8 @@ import {
   checkIbInIz,
   checkI2VsIz,
   checkMainSwitchAmpacity,
+  checkTransferSwitchAmpacity,
+  checkAcInputLimitAmpacity,
   checkSelectivity,
   checkSourceProtectionPosition,
   conduitFillOutcome,
@@ -59,9 +61,16 @@ describe('lib/verify/ampacity — der gesunde Plan besteht alle sechs Prüfungen
       'AMP-005-selectivity',
       'AMP-006-conduit-fill',
       'AMP-007-main-switch-ampacity',
+      'AMP-008-transfer-switch-ampacity',
+      'AMP-009-ac-input-limit',
     ]);
     for (const check of checks) {
-      if (check.ruleId === 'AMP-006-conduit-fill' || check.ruleId === 'AMP-007-main-switch-ampacity')
+      if (
+        check.ruleId === 'AMP-006-conduit-fill' ||
+        check.ruleId === 'AMP-007-main-switch-ampacity' ||
+        check.ruleId === 'AMP-008-transfer-switch-ampacity' ||
+        check.ruleId === 'AMP-009-ac-input-limit'
+      )
         continue;
       expect(check.status, check.ruleId).toBe('PASS');
       expect(check.events, check.ruleId).toEqual([]);
@@ -69,6 +78,8 @@ describe('lib/verify/ampacity — der gesunde Plan besteht alle sechs Prüfungen
     }
     expect(byRule(checks, 'AMP-006-conduit-fill').evaluatedEntities).toBe(0);
     expect(byRule(checks, 'AMP-007-main-switch-ampacity').evaluatedEntities).toBe(0);
+    expect(byRule(checks, 'AMP-008-transfer-switch-ampacity').evaluatedEntities).toBe(0);
+    expect(byRule(checks, 'AMP-009-ac-input-limit').evaluatedEntities).toBe(0);
   });
 });
 
@@ -409,7 +420,7 @@ describe('lib/verify/ampacity — AMP-006 (Leerrohr-Füllgrad)', () => {
 describe('lib/verify/ampacity — Robustheit', () => {
   it('läuft auch auf einem leeren Plan ohne Befund', () => {
     const checks = runPass3(contextOf({ nodes: [], edges: [] }));
-    expect(checks).toHaveLength(7);
+    expect(checks).toHaveLength(9);
     for (const check of checks) {
       expect(check.events, check.ruleId).toEqual([]);
       expect(check.evaluatedEntities, check.ruleId).toBe(0);
@@ -924,5 +935,120 @@ describe('lib/verify/ampacity — AMP-007 (Dauerstrom Batterie-Hauptschalter)', 
     expect(check.status).toBe('UNPROVABLE');
     expect(check.events).toHaveLength(1);
     expect(check.events[0]!.kind).toBe('UNVERIFIABLE');
+  });
+});
+
+describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Kombi AC-Eingangslimit)', () => {
+  const standaloneAtsPlan = (transferSwitchAmps: unknown, watts: number | undefined): FixturePlan => ({
+    nodes: [
+      fixtureNode('shore', 'shorePower', { label: 'Landstrom', rating: 32, hasRcd: true }),
+      fixtureNode('inv', 'inverter', { label: 'WR', continuousPower: 4000, watts: 4000 }),
+      fixtureNode('ats', 'transferSwitch', {
+        label: 'Netzvorrangschaltung',
+        transferSwitchAmps,
+        interlocked: true,
+      }),
+      fixtureNode('load', 'consumer230v', {
+        label: 'Verbraucher',
+        ...(watts !== undefined ? { watts } : {}),
+      }),
+    ],
+    edges: [
+      fixtureEdge('e-shore', 'shore', 'plus', 'ats', 'ac_shore_in', { edgeDomain: 'AC_230V', length: 2 }),
+      fixtureEdge('e-inv', 'inv', 'plus', 'ats', 'ac_inv_in', { edgeDomain: 'AC_230V', length: 2 }),
+      fixtureEdge('e-out', 'ats', 'ac_out', 'load', 'plus', { edgeDomain: 'AC_230V', length: 2 }),
+    ],
+  });
+
+  const combiPlan = (overrides: Record<string, unknown>, loadWatts: number | undefined): FixturePlan => ({
+    nodes: [
+      fixtureNode('bat', 'battery', {
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        role: 'house',
+      }),
+      fixtureNode('shore', 'shorePower', { label: 'Landstrom', rating: 32, hasRcd: true }),
+      fixtureNode('mp', 'inverter', {
+        label: 'Victron MultiPlus 12/1600/70',
+        continuousPower: 1300,
+        watts: 1300,
+        chargerAmps: 70,
+        chargerEfficiency: 90,
+        hasTransferSwitch: true,
+        transferSwitchAmps: 16,
+        acInputLimitAmps: 16,
+        ...overrides,
+      }),
+      fixtureNode('load', 'consumer230v', {
+        label: '230V Last',
+        ...(loadWatts !== undefined ? { watts: loadWatts } : {}),
+      }),
+    ],
+    edges: [
+      fixtureEdge('e-dc', 'bat', 'plus', 'mp', 'plus', { length: 1, crossSection: 50 }),
+      fixtureEdge('e-ac-in', 'shore', 'plus', 'mp', 'ac_in', { edgeDomain: 'AC_230V', length: 2 }),
+      fixtureEdge('e-ac-out', 'mp', 'plus', 'load', 'plus', { edgeDomain: 'AC_230V', length: 2 }),
+    ],
+  });
+
+  it('AMP-008: besteht bei separater Netzvorrangschaltung innerhalb des Nennstroms (16 A)', () => {
+    const check = checkTransferSwitchAmpacity(contextOf(standaloneAtsPlan(16, 2000)));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+    expect(check.evaluatedEntities).toBe(1);
+  });
+
+  it('AMP-008: meldet FAIL bei separater Netzvorrangschaltung > 16 A', () => {
+    // 4000 W / 230 V = 17,39 A > 16 A
+    const check = checkTransferSwitchAmpacity(contextOf(standaloneAtsPlan(16, 4000)));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]!.ruleId).toBe('AMP-008-transfer-switch-ampacity');
+    expect(check.events[0]!.entity).toEqual({ kind: 'node', id: 'ats' });
+    expect(check.events[0]!.allowedLimit).toBe(16);
+    expect(check.events[0]!.calculatedValue).toBeGreaterThan(16);
+  });
+
+  it('AMP-008: meldet UNPROVABLE bei fehlendem/ungültigem transferSwitchAmps oder fehlender Lastleistung', () => {
+    const missingRating = checkTransferSwitchAmpacity(contextOf(standaloneAtsPlan(undefined, 2000)));
+    expect(missingRating.status).toBe('UNPROVABLE');
+    expect(missingRating.events[0]!.kind).toBe('UNVERIFIABLE');
+
+    const invalidRating = checkTransferSwitchAmpacity(contextOf(standaloneAtsPlan('16 A', 2000)));
+    expect(invalidRating.status).toBe('UNPROVABLE');
+    expect(invalidRating.events[0]!.kind).toBe('UNVERIFIABLE');
+
+    const missingLoad = checkTransferSwitchAmpacity(contextOf(standaloneAtsPlan(16, undefined)));
+    expect(missingLoad.status).toBe('UNPROVABLE');
+    expect(missingLoad.events[0]!.kind).toBe('UNVERIFIABLE');
+  });
+
+  it('AMP-008 & AMP-009: melden FAIL am Kombi-Wechselrichter, wenn Durchleitung + Lader > 16 A', () => {
+    // 3000 W / 230 V = 13,04 A + 4,33 A Lader = 17,37 A > 16 A
+    const ctx = contextOf(combiPlan({}, 3000));
+    const atsCheck = checkTransferSwitchAmpacity(ctx);
+    expect(atsCheck.status).toBe('FAIL');
+    expect(atsCheck.events[0]!.entity).toEqual({ kind: 'node', id: 'mp' });
+    expect(atsCheck.events[0]!.calculatedValue).toBeGreaterThan(16);
+
+    const inputCheck = checkAcInputLimitAmpacity(ctx);
+    expect(inputCheck.status).toBe('FAIL');
+    expect(inputCheck.events[0]!.ruleId).toBe('AMP-009-ac-input-limit');
+    expect(inputCheck.events[0]!.entity).toEqual({ kind: 'node', id: 'mp' });
+    expect(inputCheck.events[0]!.calculatedValue).toBeGreaterThan(16);
+  });
+
+  it('AMP-008 & AMP-009: bestehen am Kombi-Wechselrichter innerhalb von 16 A und melden UNPROVABLE bei fehlendem Limit', () => {
+    // 2000 W / 230 V = 8,70 A + 4,33 A Lader = 13,03 A ≤ 16 A
+    const okCtx = contextOf(combiPlan({}, 2000));
+    expect(checkTransferSwitchAmpacity(okCtx).status).toBe('PASS');
+    expect(checkAcInputLimitAmpacity(okCtx).status).toBe('PASS');
+
+    const missingCtx = contextOf(
+      combiPlan({ transferSwitchAmps: undefined, acInputLimitAmps: undefined }, 2000)
+    );
+    expect(checkTransferSwitchAmpacity(missingCtx).status).toBe('UNPROVABLE');
+    expect(checkAcInputLimitAmpacity(missingCtx).status).toBe('UNPROVABLE');
   });
 });

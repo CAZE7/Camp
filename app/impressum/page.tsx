@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import { PageShell } from '@/components/brand/PageShell';
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 // AUDIT „Impressum-Placeholder": Die Angaben stehen in `lib/siteLegal.ts` —
 // eine Stelle zum Ausfüllen, eine maschinell prüfbare Vollständigkeit
@@ -68,6 +69,8 @@ export default function ImpressumPage() {
             Errichtung folgt DIN VDE 0100-721, die Erstprüfung DIN VDE 0100-600.
           </p>
         </section>
+
+        <ContentRevisionStamp path="/impressum/" className="mt-8 border-t border-rule pt-4" />
       </PageShell>
     </>
   );

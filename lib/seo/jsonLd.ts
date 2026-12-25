@@ -22,9 +22,10 @@
  *     Maschinenfassung etwas anderes als die Seite.
  */
 
-import { siteNodeId, siteUrl } from '@/lib/site';
+import { SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
 
 import { normalizeContentRevision } from './contentRevision';
+import { LLMS_DATA_DATASETS } from './llms';
 import type { FaqEntry, StructuredDataType } from './types';
 
 export type JsonLdNode = Record<string, unknown>;
@@ -239,9 +240,10 @@ export function webApplicationNode(input: {
 }
 
 /**
- * Technischer Fachbeitrag als `TechArticle`. Keine erfundenen Autoren und
- * keine Zeitstempel (`datePublished`/`dateModified` gehören in einen eigenen
- * Aktualitäts-Workflow).
+ * Technischer Fachbeitrag als `TechArticle`. Als Autor wird die Organisation
+ * über `@id` referenziert (keine erfundenen Einzelpersonen); `datePublished`
+ * und `dateModified` spiegeln den normierten redaktionellen Stand, `image`
+ * verweist auf freigegebene Seitenbilder oder das Vorschaubild derselben Origin.
  */
 export function techArticleNode(input: {
   path: string;
@@ -249,8 +251,20 @@ export function techArticleNode(input: {
   description: string;
   about?: string;
   pageId?: string;
+  /** Redaktioneller Erst-/Veröffentlichungsstand (`YYYY-MM` oder `YYYY-MM-DD`), normiert auf `YYYY-MM-DD`. */
+  datePublished?: string;
+  /** Redaktioneller Stand (`YYYY-MM` oder `YYYY-MM-DD`), normiert auf `YYYY-MM-DD`. */
+  dateModified?: string;
+  /** Seitenbild(er) als absolute URL derselben Origin oder als `ImageObject`-Knoten. */
+  image?: string | readonly JsonLdNode[];
 }): JsonLdNode {
   const url = siteUrl(input.path);
+  const image =
+    typeof input.image === 'string'
+      ? input.image.trim() || undefined
+      : input.image && input.image.length > 0
+        ? [...input.image]
+        : undefined;
   return {
     '@type': 'TechArticle',
     '@id': pageNodeId(input.path, 'article'),
@@ -261,7 +275,11 @@ export function techArticleNode(input: {
     inLanguage: 'de-DE',
     mainEntityOfPage: { '@id': input.pageId ?? pageNodeId(input.path, 'webpage') },
     isPartOf: websiteRef(),
+    author: publisherRef(),
     publisher: publisherRef(),
+    ...(input.datePublished ? { datePublished: normalizeContentRevision(input.datePublished) } : {}),
+    ...(input.dateModified ? { dateModified: normalizeContentRevision(input.dateModified) } : {}),
+    ...(image ? { image } : {}),
     ...(input.about ? { about: input.about } : {}),
   };
 }
@@ -283,6 +301,8 @@ export function howToNode(input: {
   description: string;
   steps: readonly HowToStep[];
   pageId?: string;
+  /** Redaktioneller Stand (`YYYY-MM` oder `YYYY-MM-DD`), normiert auf `YYYY-MM-DD`. */
+  dateModified?: string;
 }): JsonLdNode {
   const url = siteUrl(input.path);
   return {
@@ -293,7 +313,9 @@ export function howToNode(input: {
     description: input.description,
     inLanguage: 'de-DE',
     mainEntityOfPage: { '@id': input.pageId ?? pageNodeId(input.path, 'webpage') },
+    author: publisherRef(),
     publisher: publisherRef(),
+    ...(input.dateModified ? { dateModified: normalizeContentRevision(input.dateModified) } : {}),
     step: input.steps.map((step, index) => ({
       '@type': 'HowToStep',
       position: index + 1,
@@ -301,6 +323,60 @@ export function howToNode(input: {
       text: step.text,
       ...(step.url ? { url: step.url } : {}),
     })),
+  };
+}
+
+/** Ein Eintrag für den maschinenlesbaren Datenkatalog (`DataCatalog`). */
+export type DataCatalogDatasetEntry = {
+  file: string;
+  label: string;
+  description: string;
+};
+
+/**
+ * Maschinenlesbarer Datenkatalog als ein einzelner Top-Level-`DataCatalog`-Knoten
+ * mit verschachtelten `Dataset`- und `DataDownload`-Einträgen.
+ *
+ * Bewusst EIN `DataCatalog`-Knoten statt fünf Top-Level-`Dataset`-Knoten:
+ * Das Gate `json-ld-inventar` bleibt bei einem Knoten pro Typ, und alle
+ * Adressen liegen auf `SITE_ORIGIN` (`json-ld-adresse`).
+ */
+export function dataCatalogNode(input?: {
+  datasets?: readonly DataCatalogDatasetEntry[];
+  basePath?: string;
+}): JsonLdNode {
+  const datasets = input?.datasets ?? LLMS_DATA_DATASETS;
+  const basePath = input?.basePath;
+
+  return {
+    '@type': 'DataCatalog',
+    '@id': siteNodeId('datacatalog', basePath),
+    name: `${SITE_NAME} Referenzdatensätze (JSON)`,
+    description:
+      'Maschinenlesbare JSON-Referenzdatensätze für Camper-Elektrik (DIN VDE 0298-4), Batterie-, Solar-, Wechselrichter- und Heizlast-Konstanten sowie kanonische Schaltplan-Vorlagen.',
+    url: siteUrl('/data/capabilities.json', basePath),
+    inLanguage: 'de-DE',
+    isPartOf: { '@id': siteNodeId('website', basePath) },
+    publisher: { '@id': siteNodeId('organization', basePath) },
+    dataset: datasets.map((entry) => {
+      const id = entry.file.replace(/\.json$/i, '');
+      const url = siteUrl(`/data/${entry.file}`, basePath);
+      return {
+        '@type': 'Dataset',
+        '@id': siteNodeId(`dataset-${id}`, basePath),
+        name: entry.label,
+        description: entry.description,
+        url,
+        inLanguage: 'de-DE',
+        isAccessibleForFree: true,
+        creator: { '@id': siteNodeId('organization', basePath) },
+        distribution: {
+          '@type': 'DataDownload',
+          encodingFormat: 'application/json',
+          contentUrl: url,
+        },
+      };
+    }),
   };
 }
 

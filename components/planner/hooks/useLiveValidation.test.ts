@@ -480,6 +480,35 @@ describe('useLiveValidation', () => {
       expect(overloads).toHaveLength(1);
       expect(overloads[0]?.focusId).toBe('m1');
     });
+
+    it('wertet roofSolar mit vmp=36 V für 24-V-MPPT-Startspannung statt 18-V-Fallback aus', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b24',
+          type: 'battery',
+          data: { label: '24V Bank', capacity: 100, nominalVoltage: 24, chemistry: 'LiFePO4' },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'rs1',
+          type: 'roofSolar',
+          data: { label: 'Dachpanel 36V', watts: 360, vmp: 36, voc: 43, isc: 10.5 },
+          position: { x: 0, y: 100 },
+        },
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'MPPT 100/30', amps: 30, maxPvVoltage: 100, maxPvIsc: 35, startupVoltageOffset: 5 },
+          position: { x: 200, y: 100 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'rs1', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e2', source: 'm1', target: 'b24', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
+    });
   });
 
   describe('Quellschutz (0,2-m-Regel) — Engine-Regel AMP-003 statt Planer-Regel', () => {
@@ -1409,6 +1438,117 @@ describe('Wechselrichter-Anlaufspitze (ELE-011)', () => {
   });
 });
 
+describe('Lichtmaschine & Euro-6-Steuerung (ALT-001 / ALT-002)', () => {
+  const makeBoosterPlan = (
+    starterData: Record<string, unknown>,
+    boosterData: Record<string, unknown>,
+    houseData: Record<string, unknown> = { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 12 }
+  ) => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Starterbatterie',
+          role: 'starter',
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          ...starterData,
+        },
+      },
+      {
+        id: 'booster',
+        type: 'dcdcCharger',
+        position: { x: 200, y: 0 },
+        data: { label: 'Ladebooster', ...boosterData },
+      },
+      {
+        id: 'house',
+        type: 'battery',
+        position: { x: 400, y: 0 },
+        data: { label: 'Aufbaubatterie', ...houseData },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-in',
+        source: 'starter',
+        target: 'booster',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 35, length: 2 },
+      },
+      {
+        id: 'e-out',
+        source: 'booster',
+        target: 'house',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 35, length: 2 },
+      },
+    ];
+    return { nodes, edges };
+  };
+
+  it('meldet kritische Überlast (> 100 %) mit Ist- und Soll-Ampere bei 90-A-Lichtmaschine und 90-A-Booster + 20-A-Grundlast', () => {
+    const { nodes, edges } = makeBoosterPlan(
+      { alternatorAmps: 90, vehicleBaseLoadAmps: 20 },
+      { amps: 90, efficiency: 90 }
+    );
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const overload = result.current.find((w) => w.ruleId === 'ALT-001-alternator-overload');
+    expect(overload).toBeDefined();
+    expect(overload?.type).toBe('critical');
+    expect(overload?.measuredValue).toContain('120 A');
+    expect(overload?.expectedValue).toContain('90 A');
+  });
+
+  it('meldet Warnung bei > 80 % bis 100 % Lichtmaschinen-Auslastung', () => {
+    // 70 A / 0.9 = 77.78 A + 20 A = 97.78 A / 115 A = 85 % → warning
+    const { nodes, edges } = makeBoosterPlan({ alternatorAmps: 115 }, { amps: 70, efficiency: 90 });
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const highLoad = result.current.find((w) => w.ruleId === 'ALT-001-alternator-high-load');
+    expect(highLoad).toBeDefined();
+    expect(highLoad?.type).toBe('warning');
+    expect(result.current.some((w) => w.ruleId === 'ALT-001-alternator-overload')).toBe(false);
+  });
+
+  it('meldet bei fehlendem alternatorAmps nur einen Info-Hinweis und keine falsche Überlast', () => {
+    const { nodes, edges } = makeBoosterPlan({}, { amps: 90, efficiency: 90 });
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const missing = result.current.find((w) => w.ruleId === 'ALT-001-alternator-missing');
+    expect(missing).toBeDefined();
+    expect(missing?.type).toBe('info');
+    expect(result.current.some((w) => w.ruleId === 'ALT-001-alternator-overload')).toBe(false);
+    expect(result.current.some((w) => w.ruleId === 'ALT-001-alternator-high-load')).toBe(false);
+  });
+
+  it('warnt bei Euro-6-Lichtmaschine, wenn der Booster Spannungserkennung oder kein Steuersignal nutzt', () => {
+    for (const controlSignal of ['voltage', 'none', undefined] as const) {
+      const { nodes, edges } = makeBoosterPlan(
+        { alternatorAmps: 150, smartAlternator: true },
+        { amps: 30, efficiency: 87, controlSignal }
+      );
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const dplusWarn = result.current.find((w) => w.ruleId === 'ALT-002-euro6-dplus-missing');
+      expect(dplusWarn, `controlSignal=${String(controlSignal)}`).toBeDefined();
+      expect(dplusWarn?.type).toBe('warning');
+    }
+  });
+
+  it('warnt NICHT bei Euro-6-Lichtmaschine, wenn D+ oder IGN konfiguriert ist', () => {
+    for (const controlSignal of ['dplus', 'ign'] as const) {
+      const { nodes, edges } = makeBoosterPlan(
+        { alternatorAmps: 150, smartAlternator: true },
+        { amps: 30, efficiency: 87, controlSignal }
+      );
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.some((w) => w.ruleId === 'ALT-002-euro6-dplus-missing')).toBe(false);
+    }
+  });
+});
+
 describe('ELE-012: Einpolige Anschlüsse und Altplan-Kompatibilität', () => {
   it('meldet Minus-Kante am Sicherungskasten, Plus-Kante am Shunt und falschen Pol an typisierter Sammelschiene', () => {
     const nodes: Node[] = [
@@ -1500,5 +1640,143 @@ describe('ELE-012: Einpolige Anschlüsse und Altplan-Kompatibilität', () => {
 
     const { result } = renderHook(() => useLiveValidation(nodes, edges));
     expect(result.current.filter((w) => w.ruleId === 'ELE-012-single-pole-mismatch')).toHaveLength(0);
+  });
+});
+
+describe('Netzvorrangschaltung (ATS) & Kombi-Wechselrichter AC-Grenzen im Live-Report', () => {
+  it('meldet eine Warnung für überlastete separate Netzvorrangschaltung (> 16 A)', () => {
+    const nodes: Node[] = [
+      {
+        id: 'shore',
+        type: 'shorePower',
+        position: { x: 0, y: 0 },
+        data: { label: 'Landstrom', rating: 32, hasRcd: true },
+      },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 0, y: 120 },
+        data: { label: 'WR', continuousPower: 4000, watts: 4000 },
+      },
+      {
+        id: 'ats',
+        type: 'transferSwitch',
+        position: { x: 200, y: 60 },
+        data: { label: 'ATS 16A', transferSwitchAmps: 16, interlocked: true },
+      },
+      {
+        id: 'load',
+        type: 'consumer230v',
+        position: { x: 400, y: 60 },
+        data: { label: 'Heizlüfter', watts: 4000 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-shore',
+        source: 'shore',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_shore_in',
+        data: { edgeDomain: 'AC_230V', length: 2 },
+      },
+      {
+        id: 'e-inv',
+        source: 'inv',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_inv_in',
+        data: { edgeDomain: 'AC_230V', length: 2 },
+      },
+      {
+        id: 'e-out',
+        source: 'ats',
+        target: 'load',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const atsWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ats'
+    );
+    expect(atsWarnings).toHaveLength(1);
+    expect(atsWarnings[0]?.type).not.toBe('info');
+  });
+
+  it('meldet Warnungen für überlasteten Kombi-Wechselrichter (Durchleitung + Ladegerät > 16 A)', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8, role: 'house' },
+      },
+      {
+        id: 'shore',
+        type: 'shorePower',
+        position: { x: 0, y: 160 },
+        data: { label: 'Landstrom', rating: 32, hasRcd: true },
+      },
+      {
+        id: 'mp',
+        type: 'inverter',
+        position: { x: 240, y: 80 },
+        data: {
+          label: 'Victron MultiPlus 12/1600/70',
+          continuousPower: 1300,
+          watts: 1300,
+          chargerAmps: 70,
+          chargerEfficiency: 90,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 16,
+          acInputLimitAmps: 16,
+        },
+      },
+      {
+        id: 'load',
+        type: 'consumer230v',
+        position: { x: 480, y: 80 },
+        data: { label: 'Induktion', watts: 3000 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-dc',
+        source: 'bat',
+        target: 'mp',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 50 },
+      },
+      {
+        id: 'e-in',
+        source: 'shore',
+        target: 'mp',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 2 },
+      },
+      {
+        id: 'e-out',
+        source: 'mp',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const atsWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'mp'
+    );
+    const inputWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-009-ac-input-limit' && w.focusId === 'mp'
+    );
+    expect(atsWarnings).toHaveLength(1);
+    expect(inputWarnings).toHaveLength(1);
   });
 });

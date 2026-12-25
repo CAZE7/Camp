@@ -276,16 +276,43 @@ describe('M7 — Struktur der Planer-Oberfläche', () => {
     expect(plannerCss).toMatch(/\.node-card--selected\s*\{[^}]*box-shadow:[^;]*var\(--oxide\) 25%/);
   });
 
-  it('bindet Inter als UI-Schrift und Outfit als Display-Schrift ein (D-2/M7-2)', () => {
+  it('bindet Inter als UI-Schrift und Outfit als Display-Schrift über next/font/local ein (D-2/M7-2)', () => {
     const layout = read('app/layout.tsx');
-    expect(layout).toContain("@fontsource-variable/inter'");
-    expect(layout).toContain("@fontsource-variable/outfit'");
+    const fonts = read('app/fonts.ts');
+    const darkEngineeringCss = read('app/dark-engineering.css');
+
+    // next/font/local lädt nur die 5 benötigten WOFF2-Subsets.
+    expect(fonts).toContain("from 'next/font/local'");
+    expect(fonts).toContain('inter-latin-wght-normal.woff2');
+    expect(fonts).toContain('inter-greek-wght-normal.woff2');
+    expect(fonts).toContain('outfit-latin-wght-normal.woff2');
+    expect(fonts).toContain('ibm-plex-mono-latin-400-normal.woff2');
+    expect(fonts).toContain('ibm-plex-mono-latin-500-normal.woff2');
+    // Griechisches Subset wird nicht vorgeladen und per unicode-range begrenzt.
+    expect(fonts).toMatch(/interGreek\s*=\s*localFont\(\{[\s\S]*?preload:\s*false[\s\S]*?unicode-range/);
+    // Größenangepasste Fallbacks für Inter und Outfit (CLS-Schutz).
+    expect(fonts).toMatch(/inter\s*=\s*localFont\(\{[\s\S]*?adjustFontFallback:\s*'Arial'/);
+    expect(fonts).toMatch(/outfit\s*=\s*localFont\(\{[\s\S]*?adjustFontFallback:\s*'Arial'/);
+
+    // Layout bindet die CSS-Variablen-Klassen an <html> ohne @fontsource-CSS oder manuelle Preloads.
+    expect(layout).toContain("from './fonts'");
+    expect(layout).toContain('className={fontVariables}');
+    expect(layout).not.toContain('@fontsource');
+    expect(layout).not.toContain('as="font"');
     // Fraunces/Source Sans 3 sind im Relaunch entfernt — nur Inter/Outfit/Plex.
     expect(layout).not.toContain('fraunces');
     expect(layout).not.toContain('source-sans');
-    // Inter seitenweit (:root), Outfit nur als Display-Schrift.
-    expect(css).toMatch(/:root\s*\{[^}]*--font-sans:\s*'Inter Variable'/);
-    expect(css).toMatch(/:root\s*\{[^}]*--font-display:\s*'Outfit Variable'/);
+
+    // Inter seitenweit (:root), Outfit nur als Display-Schrift, IBM Plex Mono für Werte.
+    expect(css).toMatch(/:root\s*\{[^}]*--font-sans:\s*var\(--font-inter-greek\),\s*var\(--font-inter\)/);
+    expect(css).toMatch(
+      /:root\s*\{[^}]*--font-display:\s*var\(--font-outfit\),\s*var\(--font-inter-greek\),\s*var\(--font-inter\)/
+    );
+    expect(css).toMatch(/:root\s*\{[^}]*--font-mono:\s*var\(--font-ibm-plex-mono\)/);
+    expect(plannerCss).toMatch(/\.planner-shell\s*\{[^}]*--font-display:\s*var\(--font-sans\)/);
+    expect(darkEngineeringCss).toMatch(/--de-font-sans:\s*var\(--font-sans\)/);
+    expect(darkEngineeringCss).toMatch(/--de-font-mono:\s*var\(--font-mono\)/);
+    expect(darkEngineeringCss).toMatch(/--de-font-display:\s*var\(--font-display\)/);
   });
 
   it('setzt tabular-nums für Mono-Werte und rechtsbündige Inspector-Zahlen (M7-2/M7-4)', () => {

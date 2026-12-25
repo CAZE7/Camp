@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { siteUrl } from '@/lib/site';
+import { SITE_NAME, siteUrl } from '@/lib/site';
 
 import { DEFAULT_PREVIEW_IMAGE, pageMetadata } from './siteMetadata';
 
@@ -84,6 +84,43 @@ describe('pageMetadata', () => {
       path: '/guides/ausbau-fahrplan/',
       ogType: 'article',
     });
-    expect((article.openGraph as { type?: string } | undefined)?.type).toBe('article');
+    expect(article.openGraph).toMatchObject({
+      type: 'article',
+      authors: [SITE_NAME],
+    });
+    expect('publishedTime' in (article.openGraph ?? {})).toBe(false);
+    expect('modifiedTime' in (article.openGraph ?? {})).toBe(false);
+  });
+
+  it('gibt publishedTime, modifiedTime und authors nur bei ogType="article" aus', () => {
+    const article = pageMetadata({
+      title: 'Sicherungen im Camper',
+      description: 'Leitungsabsicherung nach DIN VDE 0298-4.',
+      path: '/camper-elektrik/sicherungen/',
+      ogType: 'article',
+      publishedTime: '2026-10-01',
+      modifiedTime: '2026-11-15',
+      authors: ['Redaktion 12V-Planer'],
+    });
+    expect(article.openGraph).toMatchObject({
+      type: 'article',
+      publishedTime: '2026-10-01',
+      modifiedTime: '2026-11-15',
+      authors: ['Redaktion 12V-Planer'],
+    });
+
+    const website = pageMetadata({
+      title: 'Dach-Planer',
+      description: 'Beschreibung der Seite.',
+      path: '/tools/dach/',
+      ogType: 'website',
+      publishedTime: '2026-10-01',
+      modifiedTime: '2026-11-15',
+      authors: ['Redaktion 12V-Planer'],
+    });
+    expect((website.openGraph as { type?: string } | undefined)?.type).toBe('website');
+    expect('publishedTime' in (website.openGraph ?? {})).toBe(false);
+    expect('modifiedTime' in (website.openGraph ?? {})).toBe(false);
+    expect('authors' in (website.openGraph ?? {})).toBe(false);
   });
 });

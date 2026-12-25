@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { performAutoWiring } from '../../lib/autoWire';
-import { estimateVehicleCableLengths, findVehicleTemplate } from '../../lib/vehicleCableLengths';
 import { verifyPlan } from '../../lib/verify';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
 import {
   buildOnboardingPlan,
-  DEFAULT_INVERTER_WATTS,
-  NOMINAL_LIFEPO4_VOLTAGE,
+  estimateVehicleCableRuns,
+  findVehicleTemplate,
+  getVoltageOption,
   STROMQUELLEN,
   VERBRAUCHER,
-  type OnboardingSystemVoltage,
+  type SystemVoltage,
 } from './onboardingPlanBuilder';
 
 describe('buildOnboardingPlan', () => {
@@ -116,12 +116,13 @@ describe('buildOnboardingPlan', () => {
 
   it('erzeugt normkonforme 12V-, 24V- und 48V-Pläne mit Wechselrichter und Fahrzeug-Leitungslängen ohne kritische VDE-Befunde', () => {
     const sprinterL3 = findVehicleTemplate('sprinter-l3')!;
-    const expectedLengths = estimateVehicleCableLengths(sprinterL3);
+    const expectedRuns = estimateVehicleCableRuns(sprinterL3);
 
-    for (const voltage of [12, 24, 48] as OnboardingSystemVoltage[]) {
-      const { nodes, seededEdges, summary } = buildOnboardingPlan({
+    for (const voltage of [12, 24, 48] as SystemVoltage[]) {
+      const voltageOption = getVoltageOption(voltage);
+      const { nodes, cableRuns } = buildOnboardingPlan({
         systemVoltage: voltage,
-        includeInverter: true,
+        inverter: true,
         vehicleTemplateId: sprinterL3.id,
         sources: { solar: true, booster: true },
         consumers: { kuehlschrank: true, licht: true, heizung: true },
@@ -131,25 +132,26 @@ describe('buildOnboardingPlan', () => {
       const inverter = nodes.find((node) => node.id === 'inverter-1');
       expect(battery?.data).toMatchObject({
         chemistry: 'LiFePO4',
-        nominalVoltage: NOMINAL_LIFEPO4_VOLTAGE[voltage],
+        nominalVoltage: voltageOption.nominalBatteryVoltage,
       });
       expect(inverter?.data).toMatchObject({
-        watts: DEFAULT_INVERTER_WATTS[voltage],
-        continuousPower: DEFAULT_INVERTER_WATTS[voltage],
+        watts: voltageOption.defaultInverterW,
+        continuousPower: voltageOption.defaultInverterW,
       });
-      expect(summary.estimatedMainCableLengthM).toBe(expectedLengths.mainRunEstimate);
-      expect(seededEdges.length).toBeGreaterThan(0);
+      expect(cableRuns).toEqual(expectedRuns);
 
-      const wired = performAutoWiring(nodesWithUniqueDesignators(nodes), seededEdges);
+      const wired = performAutoWiring(nodesWithUniqueDesignators(nodes), [], {
+        vehicleTemplateId: sprinterL3.id,
+      });
       expect(wired).not.toBeNull();
 
       const boosterEdge = wired!.edges.find(
         (edge) => edge.source === 'starter-1' && edge.target === 'dcdc-1'
       );
-      expect(boosterEdge?.data?.length, `${voltage}V booster length`).toBe(expectedLengths.starterToBooster);
+      expect(boosterEdge?.data?.length, `${voltage}V booster length`).toBe(expectedRuns.starterToHouseM);
 
       const solarEdge = wired!.edges.find((edge) => edge.source === 'solar-1' && edge.target === 'mppt-1');
-      expect(solarEdge?.data?.length, `${voltage}V solar length`).toBe(expectedLengths.solarToMppt);
+      expect(solarEdge?.data?.length, `${voltage}V solar length`).toBe(expectedRuns.roofToMpptM);
 
       const report = verifyPlan({
         nodes: wired!.nodes,
@@ -160,6 +162,36 @@ describe('buildOnboardingPlan', () => {
         (event) => event.kind === 'VIOLATION' && event.severity === 'CRITICAL_SAFETY'
       );
       expect(criticalViolations, `${voltage}V critical VDE violations`).toHaveLength(0);
+      const selectivityViolations = report.events.filter(
+        (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-005-selectivity'
+      );
+      expect(selectivityViolations, `${voltage}V selectivity violations`).toHaveLength(0);
+      if (voltage !== 12) {
+        expect(report.verdict, `${voltage}V verdict`).not.toBe('NON_COMPLIANT');
+      }
+    }
+  });
+
+  it('hält bei 12V-, 24V- und 48V-Wechselrichter-Plänen auch ohne Fahrzeugvorlage die Selektivität (AMP-005) ein', () => {
+    for (const voltage of [12, 24, 48] as SystemVoltage[]) {
+      const { nodes } = buildOnboardingPlan({
+        systemVoltage: voltage,
+        inverter: true,
+        sources: { solar: true, booster: true, landstrom: true },
+        consumers: { kuehlschrank: true, licht: true, heizung: true },
+      });
+      const wired = performAutoWiring(nodesWithUniqueDesignators(nodes), []);
+      expect(wired).not.toBeNull();
+
+      const report = verifyPlan({
+        nodes: wired!.nodes,
+        edges: wired!.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const selectivityViolations = report.events.filter(
+        (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-005-selectivity'
+      );
+      expect(selectivityViolations, `${voltage}V selectivity violations`).toHaveLength(0);
     }
   });
 });

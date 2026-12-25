@@ -100,10 +100,13 @@ export type RobotsExportViolation = { path: string; message: string };
  * Prüft Export-Pfade und die bekannten RSC-Query-Varianten gegen die Regeln.
  * `path` ist der URL-Pfad ab der Wurzel (`/index.txt`, `/_next/static/a.js`).
  */
-export function robotsExportViolations(paths: readonly string[]): RobotsExportViolation[] {
+export function robotsExportViolations(
+  paths: readonly string[],
+  rules: readonly RobotsRule[] = RULES
+): RobotsExportViolation[] {
   const violations: RobotsExportViolation[] = [];
   const consider = (path: string, mustAllow: boolean, reason: string) => {
-    const allowed = robotsAllows(path);
+    const allowed = robotsAllows(path, rules);
     if (allowed !== mustAllow) {
       violations.push({
         path,
@@ -128,6 +131,10 @@ export function robotsExportViolations(paths: readonly string[]): RobotsExportVi
       consider(path, false, 'Next-Nutzlast');
       continue;
     }
+    if (ext === '.json') {
+      consider(path, true, path.startsWith('/data/') ? 'JSON-Referenzdatensatz' : 'JSON-Datei');
+      continue;
+    }
     if (RENDER_EXTENSIONS.has(ext) || ext === '.html' || ext === '.xml') {
       consider(path, true, 'Seite oder Render-Asset');
     }
@@ -137,6 +144,7 @@ export function robotsExportViolations(paths: readonly string[]): RobotsExportVi
     consider(query, false, 'RSC-Query');
   }
   consider('/camper-elektrik/kabelquerschnitt/', true, 'Inhaltsseite');
+  consider('/data/capabilities.json', true, 'JSON-Referenzdatensatz');
   consider('/_next/static/chunks/app.js', true, 'JavaScript');
   consider('/_next/static/chunks/app.css', true, 'Stylesheet');
 

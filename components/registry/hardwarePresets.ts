@@ -40,6 +40,8 @@ export interface HardwarePreset {
   description: string;
   /** Kompakte technische Eckdaten für die Katalogzeile und die Suche. */
   specsSummary: string;
+  /** Unterstützte Systemspannungen für Elektrik-Presets (z. B. `[12]` für 12-V-Modelle). */
+  supportedVoltages?: readonly (12 | 24 | 48)[];
   /** Vorbelegte `node.data`-Felder inkl. Preset-Metadaten. */
   data: Readonly<NodeDataPatch>;
 }
@@ -48,6 +50,7 @@ const makePreset = (
   preset: Omit<HardwarePreset, 'data'> & { data: Readonly<NodeDataPatch> }
 ): HardwarePreset => ({
   ...preset,
+  ...(preset.mode === 'electric' ? { supportedVoltages: preset.supportedVoltages ?? ([12] as const) } : {}),
   data: {
     presetId: preset.id,
     manufacturer: preset.manufacturer,
@@ -329,6 +332,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 30,
       efficiency: 87,
+      controlSignal: 'voltage',
+      dplusRequirement: 'Spannungserkennung ab Werk; bei Euro 6 Remote-Eingang (D+ / IGN) empfohlen',
     },
   }),
   makePreset({
@@ -344,6 +349,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 50,
       efficiency: 98.5,
+      controlSignal: 'voltage',
+      dplusRequirement: 'Spannungserkennung ab Werk; bei Euro 6 Remote-Eingang (D+ / IGN) empfohlen',
     },
   }),
   makePreset({
@@ -359,6 +366,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 40,
       efficiency: 94,
+      controlSignal: 'ign',
+      dplusRequirement: 'IGN-Signalleitung (Klemme 15) bei intelligenten Euro-6-Lichtmaschinen erforderlich',
     },
   }),
   makePreset({
@@ -374,6 +383,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 30,
       efficiency: 92,
+      controlSignal: 'dplus',
+      dplusRequirement: 'D+-Signal (8–16 V) für den Betrieb erforderlich',
     },
   }),
   makePreset({
@@ -435,7 +446,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '115 W · Vmp 19,0 V · Voc 23,3 V · Isc 6,6 A',
     data: {
       watts: 115,
-      voltage: 19.0,
       vmp: 19.0,
       amps: 6.04,
       voc: 23.32,
@@ -455,7 +465,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '175 W · Vmp 19,4 V · Voc 23,7 V · Isc 9,9 A',
     data: {
       watts: 175,
-      voltage: 19.4,
       vmp: 19.4,
       amps: 9.03,
       voc: 23.7,
@@ -475,7 +484,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '100 W · Vmp 20,4 V · Voc 24,3 V · Isc 5,2 A',
     data: {
       watts: 100,
-      voltage: 20.4,
       vmp: 20.4,
       amps: 4.91,
       voc: 24.3,
@@ -495,7 +503,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '200 W · Vmp 19,2 V · Voc 23,0 V · Isc 11,1 A',
     data: {
       watts: 200,
-      voltage: 19.2,
       vmp: 19.2,
       amps: 10.42,
       voc: 23.0,
@@ -515,7 +522,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '120 W · Vmp 19,8 V · Voc 23,7 V · Isc 6,5 A',
     data: {
       watts: 120,
-      voltage: 19.8,
       vmp: 19.8,
       amps: 6.06,
       voc: 23.7,

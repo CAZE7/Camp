@@ -1,4 +1,5 @@
 import { type ResizeDragEvent, type Node, type NodeProps } from '@xyflow/react';
+import type { DcdcControlSignal } from '../../lib/alternator';
 import type { InverterLoadCategory } from '../../lib/inverterSizing';
 import type { FuseType } from '../../lib/shortCircuit';
 import type { LoadClass } from '../../lib/verify/types';
@@ -94,6 +95,12 @@ export interface BatteryNodeData extends CommonNodeData {
   bankSeries?: number;
   /** Parallele Stränge (nur `series-parallel`). */
   bankParallel?: number;
+  /** Nennstrom der Lichtmaschine in A (nur bei Starterbatterie relevant). */
+  alternatorAmps?: number;
+  /** Fahrzeug-Grundlast in A (Default 20 A, falls nicht eingetragen). */
+  vehicleBaseLoadAmps?: number;
+  /** Intelligente Euro-6-Lichtmaschine (erfordert D+ oder IGN am Ladebooster). */
+  smartAlternator?: boolean;
 }
 
 export interface ConsumerNodeData extends CommonNodeData {
@@ -122,11 +129,15 @@ export interface Consumer230VNodeData extends CommonNodeData {
 }
 
 export interface SolarNodeData extends CommonNodeData {
+  /**
+   * @deprecated Legacy-Feld für gespeicherte Altpläne. Kanonisch ist `vmp`;
+   * neue Edits schreiben `vmp` und löschen `voltage`.
+   */
   voltage?: number;
   /**
-   * MPP-Betriebsspannung Vmp bei STC (25 °C) laut Datenblatt.
-   * Fehlt der Wert, fällt das Modell auf `voltage` und anschließend auf
-   * `VDE_SOLAR_VMP_VOLTAGE` (18 V) zurück.
+   * Kanonische MPP-Betriebsspannung Vmp bei STC (25 °C) laut Datenblatt.
+   * Fehlt der Wert, fällt `solarVmpOf` auf Legacy `voltage` und anschließend
+   * auf `VDE_SOLAR_VMP_VOLTAGE` (18 V) zurück.
    */
   vmp?: number;
   amps?: number;
@@ -181,6 +192,10 @@ export type MpptControllerNodeData = ChargerNodeData & {
 export type DcdcChargerNodeData = ChargerNodeData & {
   /** Tägliche Fahr-/Betriebsdauer des Ladeboosters in h/Tag (Standard: 0). */
   hours?: number;
+  /** Steuersignal zur Motorlauferkennung ('dplus' | 'ign' | 'voltage' | 'none'). */
+  controlSignal?: DcdcControlSignal;
+  /** Hersteller-/Preset-Hinweis zur D+- bzw. IGN-Anforderung. */
+  dplusRequirement?: string;
 };
 export type AcBatteryChargerNodeData = ChargerNodeData & {
   /** Speisende 230-V-Quelle (s. `Consumer230VNodeData.acSourceId`). */
@@ -329,6 +344,8 @@ export interface RoofNodeData extends CommonNodeData {
 }
 
 export interface RoofSolarNodeData extends RoofNodeData {
+  /** Kanonische MPP-Betriebsspannung Vmp bei STC (25 °C) laut Datenblatt (ELE-007). */
+  vmp?: number;
   /** Leerlaufspannung Voc bei STC (25 °C) laut Datenblatt (ELE-007). */
   voc?: number;
   /** Kurzschlussstrom Isc laut Datenblatt (ELE-007). */

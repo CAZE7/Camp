@@ -21,6 +21,7 @@ import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
+import { solarVmpOf } from '../../lib/solar';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
 import { createPlannerError } from '../../lib/planner/plannerError';
@@ -30,6 +31,7 @@ import {
   isHeaterConsumerNode,
 } from '../../lib/sizingHandoff';
 import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEdgeData';
+import { getComponentDefaults } from '../../lib/domain/componentDefaults';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
 import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
 import {
@@ -1300,7 +1302,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       edges as unknown as Parameters<typeof recordInitialState>[1]
     );
 
-    const result = performAutoWiring(nodes, edges);
+    const result = performAutoWiring(nodes, edges, {
+      vehicleTemplateId: get().vehicleTemplateId,
+    });
     if (!result) {
       get().addPlannerError(
         createPlannerError({
@@ -1613,12 +1617,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // würde den Plan trotzdem verschieben.
     return true;
   },
-  applyCustomPlan: (nodes, seededEdges = []): boolean => {
+  applyCustomPlan: (nodes, options): boolean => {
     if (get().readOnlyShare) return false;
     if (nodes.length === 0) return false;
     const current = get();
     const planNodes = nodesWithUniqueDesignators(nodes);
-    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, seededEdges);
+    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, []);
     if (lockedMutations.length > 0) {
       for (const mutation of lockedMutations) {
         reportLockedMutation(current, mutation.edge, 'replace-plan', mutation.nodeId);
@@ -1626,13 +1630,19 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return false;
     }
 
-    const wired = performAutoWiring(planNodes, seededEdges);
+    const nextVehicleTemplateId =
+      options && 'vehicleTemplateId' in options
+        ? (options.vehicleTemplateId ?? null)
+        : current.vehicleTemplateId;
+
+    const wired = performAutoWiring(planNodes, [], { vehicleTemplateId: nextVehicleTemplateId });
     ++layoutV2Seq;
     set((state) =>
       withHistory(state, {
         isLayoutPending: false,
         nodes: wired ? wired.nodes : planNodes,
         edges: wired ? wired.edges : [],
+        vehicleTemplateId: nextVehicleTemplateId,
         electricalRevision: state.electricalRevision + 1,
         ...(wired ? { autoWireReport: wired.report } : {}),
         selectedNodes: [],
@@ -1760,44 +1770,28 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       },
     };
 
-    if (type === 'battery') {
-      newNode.data = { capacity: 100, chemistry: 'LiFePO4', ...newNode.data };
-    } else if (type === 'consumer') {
-      newNode.data = { watts: 50, hours: 2, ...newNode.data };
-    } else if (
-      type === 'charger' ||
-      type === 'mpptController' ||
-      type === 'dcdcCharger' ||
-      type === 'acBatteryCharger'
-    ) {
-      newNode.data = { amps: 10, ...newNode.data };
-    } else if (type === 'fuse') {
-      newNode.data = { rating: 30, ...newNode.data };
-    } else if (type === 'shorePower') {
-      newNode.data = { hasRcd: false, ...newNode.data };
-    } else if (type === 'consumer230v') {
-      newNode.data = { watts: 1000, hours: 0.5, ...newNode.data };
-    } else if (type === 'solar') {
-      // Geräte-Vorlagen bringen nur die Leistung mit („Solarmodul 200 W“).
-      // Der Arbeitsstrom folgt aus der üblichen Modulspannung, statt mit
-      // den 5 A des 90-W-Defaults eine falsche Kombination (200 W bei
-      // 18 V/5 A) in den Plan zu schreiben (Nachtest: Solar 0 V / 0 A).
-      const panelWatts = watts ?? 90;
-      newNode.data = {
-        voltage: 18,
-        amps: Math.round((panelWatts / 18) * 10) / 10,
-        watts: panelWatts,
-        ...newNode.data,
-      };
-    } else if (type === 'inverter') {
-      newNode.data = { watts: 1000, continuousPower: 1000, ...newNode.data };
-    } else if (type === 'busbar') {
-      const inferredRole = busbarRoleOf({ ...newNode.data, label });
-      newNode.data = {
-        role: inferredRole === 'unknown' ? 'positive' : inferredRole,
-        rating: 250,
-        ...newNode.data,
-      };
+    const resolvedWatts =
+      watts ?? (typeof sanitizedInitial?.watts === 'number' ? sanitizedInitial.watts : undefined);
+    const defaults = getComponentDefaults(type, resolvedWatts);
+    if (defaults) {
+      if (type === 'busbar') {
+        const inferredRole = busbarRoleOf({ ...newNode.data, label });
+        newNode.data = {
+          ...defaults,
+          ...(inferredRole !== 'unknown' ? { role: inferredRole } : {}),
+          ...newNode.data,
+        };
+      } else if (
+        type === 'solar' &&
+        sanitizedInitial?.vmp === undefined &&
+        typeof sanitizedInitial?.voltage === 'number' &&
+        sanitizedInitial.voltage > 0
+      ) {
+        const { vmp: _defaultVmp, ...restDefaults } = defaults;
+        newNode.data = { ...restDefaults, ...newNode.data };
+      } else {
+        newNode.data = { ...defaults, ...newNode.data };
+      }
     }
 
     const peers = get().viewMode === 'water' ? get().waterNodes : get().nodes;
@@ -1911,13 +1905,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     if (solarTarget) {
       const existingSolar = nextNodes.find((n) => n.type === 'solar');
       if (existingSolar) {
-        const voltage =
-          typeof existingSolar.data?.voltage === 'number' &&
-          Number.isFinite(existingSolar.data.voltage) &&
-          existingSolar.data.voltage > 0
-            ? existingSolar.data.voltage
-            : 18;
-        const amps = Math.round((solarTarget.watts / voltage) * 10) / 10;
+        const vmp = Number(solarVmpOf(existingSolar));
+        const amps = Math.round((solarTarget.watts / vmp) * 10) / 10;
         nextNodes = nextNodes.map((n) =>
           n.id === existingSolar.id
             ? {
@@ -1925,7 +1914,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                 data: {
                   ...n.data,
                   watts: solarTarget.watts,
-                  voltage,
+                  vmp,
+                  voltage: undefined,
                   amps,
                 },
               }
@@ -1939,7 +1929,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           { x: 100, y: 40 },
           {
             watts: solarTarget.watts,
-            voltage: 18,
+            vmp: 18,
             amps: Math.round((solarTarget.watts / 18) * 10) / 10,
           }
         );
@@ -1973,6 +1963,47 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           {
             watts: handoff.heater.electricWatts,
             hours: 4,
+          }
+        );
+        nextNodes = nextNodes.concat(created);
+        createdNodeIds.push(created.id);
+      }
+    }
+
+    if (handoff.inverter) {
+      const { continuousWatts, peakSurgeWatts } = handoff.inverter;
+      const existingInverter = nextNodes.find((n) => n.type === 'inverter');
+      if (existingInverter) {
+        const currentLabel =
+          typeof existingInverter.data?.label === 'string' ? existingInverter.data.label.trim() : '';
+        const autoLabelMatch = currentLabel.match(/^(\d+(?:[.,]\d+)?)\s*W\s+(Inverter|Wechselrichter)$/i);
+        const nextLabel = autoLabelMatch?.[2]
+          ? `${Math.round(continuousWatts)}W ${autoLabelMatch[2]}`
+          : existingInverter.data?.label;
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingInverter.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  ...(nextLabel !== undefined ? { label: nextLabel } : {}),
+                  continuousPower: continuousWatts,
+                  watts: continuousWatts,
+                  surgePower: peakSurgeWatts,
+                },
+              }
+            : n
+        );
+        updatedNodeIds.push(existingInverter.id);
+      } else {
+        const created = buildElectricNode(
+          'inverter',
+          `${Math.round(continuousWatts)}W Wechselrichter`,
+          { x: 680, y: 440 },
+          {
+            continuousPower: continuousWatts,
+            watts: continuousWatts,
+            surgePower: peakSurgeWatts,
           }
         );
         nextNodes = nextNodes.concat(created);
@@ -2019,7 +2050,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   // ELK-`routes`/`junctions` werden nicht konsumiert (ADR 0014: die
   // Geometrie gehört exklusiv dem A*-Pass).
   onLayoutV2: async (): Promise<LayoutV2Outcome> => {
-    if (get().readOnlyShare) return { applied: false, reason: 'empty' };
+    if (get().readOnlyShare) return { applied: false, reason: 'read-only' };
     // Letzte Anfrage gewinnt: Jeder Aufruf überholt einen laufenden Auftrag.
     const mySeq = ++layoutV2Seq;
     // Nutzer-Generation beim Start (AP-2): ein Zoom während des Layouts gewinnt.
@@ -2197,6 +2228,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,
+        vehicleTemplateId: null,
         // Eine offene ELK-Strukturierung gehört zum gelöschten Plan.
         autoStructurePending: false,
         templateStructurePending: false,

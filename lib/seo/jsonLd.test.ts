@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { siteNodeId, siteUrl } from '@/lib/site';
 
-import { breadcrumbNode, howToNode, pageNodeId, techArticleNode, webPageNode } from './jsonLd';
+import {
+  breadcrumbNode,
+  dataCatalogNode,
+  howToNode,
+  pageNodeId,
+  techArticleNode,
+  webPageNode,
+} from './jsonLd';
+import { LLMS_DATA_DATASETS } from './llms';
 
 describe('breadcrumbNode', () => {
   it('names the BreadcrumbList from the same visible trail without invalid inLanguage', () => {
@@ -29,7 +37,7 @@ describe('breadcrumbNode', () => {
 });
 
 describe('techArticleNode', () => {
-  it('builds a TechArticle referencing WebPage, WebSite, and Organization without dates', () => {
+  it('builds a TechArticle referencing WebPage, WebSite, and Organization as author and publisher without datePublished', () => {
     const node = techArticleNode({
       path: '/camper-elektrik/sicherungen/',
       headline: 'Sicherungen im Camper berechnen',
@@ -47,20 +55,97 @@ describe('techArticleNode', () => {
       inLanguage: 'de-DE',
       mainEntityOfPage: { '@id': pageNodeId('/camper-elektrik/sicherungen/', 'webpage') },
       isPartOf: { '@id': siteNodeId('website') },
+      author: { '@id': siteNodeId('organization') },
       publisher: { '@id': siteNodeId('organization') },
       about: 'Camper-Elektrik',
     });
     expect('datePublished' in node).toBe(false);
     expect('dateModified' in node).toBe(false);
   });
+
+  it('normalizes dateModified from ISO month and ISO date and rejects invalid values', () => {
+    const fromMonth = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      dateModified: '2026-10',
+    });
+    expect(fromMonth['dateModified']).toBe('2026-10-01');
+    expect(fromMonth['author']).toEqual({ '@id': siteNodeId('organization') });
+    expect('datePublished' in fromMonth).toBe(false);
+
+    const fromDate = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      dateModified: '2026-11-18',
+    });
+    expect(fromDate['dateModified']).toBe('2026-11-18');
+
+    expect(() =>
+      techArticleNode({
+        path: '/camper-elektrik/sicherungen/',
+        headline: 'Sicherungen im Camper berechnen',
+        description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+        dateModified: '2026-13',
+      })
+    ).toThrow(RangeError);
+  });
+
+  it('normalizes datePublished, rejects invalid values, and emits image URL or ImageObject list', () => {
+    const withUrlImage = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      datePublished: '2026-10',
+      dateModified: '2026-11-18',
+      image: siteUrl('/og/12v-planer.png'),
+    });
+    expect(withUrlImage['datePublished']).toBe('2026-10-01');
+    expect(withUrlImage['dateModified']).toBe('2026-11-18');
+    expect(withUrlImage['image']).toBe(siteUrl('/og/12v-planer.png'));
+
+    const imageObject = {
+      '@type': 'ImageObject',
+      url: siteUrl('/bilder/sicherung-1200.avif'),
+      contentUrl: siteUrl('/bilder/sicherung-1200.avif'),
+    };
+    const withImageNodes = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      datePublished: '2026-11-18',
+      image: [imageObject],
+    });
+    expect(withImageNodes['datePublished']).toBe('2026-11-18');
+    expect(withImageNodes['image']).toEqual([imageObject]);
+
+    const withEmptyImage = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      image: [],
+    });
+    expect('image' in withEmptyImage).toBe(false);
+
+    expect(() =>
+      techArticleNode({
+        path: '/camper-elektrik/sicherungen/',
+        headline: 'Sicherungen im Camper berechnen',
+        description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+        datePublished: '2026-02-30',
+      })
+    ).toThrow(RangeError);
+  });
 });
 
 describe('howToNode', () => {
-  it('builds a HowTo with numbered HowToStep items from visible step data', () => {
+  it('builds a HowTo with numbered HowToStep items, organization author, and normalized dateModified', () => {
     const node = howToNode({
       path: '/guides/holzausbau/',
       name: 'Holzausbau im Camper: sechs Schritte',
       description: 'Möbelbau im Camper in sechs Schritten.',
+      dateModified: '2026-10',
       steps: [
         { name: '01 Trennwand entfernen', text: 'Innenraum entkernen und Rost behandeln.' },
         {
@@ -79,7 +164,9 @@ describe('howToNode', () => {
       description: 'Möbelbau im Camper in sechs Schritten.',
       inLanguage: 'de-DE',
       mainEntityOfPage: { '@id': pageNodeId('/guides/holzausbau/', 'webpage') },
+      author: { '@id': siteNodeId('organization') },
       publisher: { '@id': siteNodeId('organization') },
+      dateModified: '2026-10-01',
       step: [
         {
           '@type': 'HowToStep',
@@ -96,6 +183,16 @@ describe('howToNode', () => {
         },
       ],
     });
+    expect('datePublished' in node).toBe(false);
+
+    const withoutDate = howToNode({
+      path: '/guides/holzausbau/',
+      name: 'Holzausbau im Camper: sechs Schritte',
+      description: 'Möbelbau im Camper in sechs Schritten.',
+      steps: [{ name: '01 Schritt', text: 'Text.' }],
+    });
+    expect('dateModified' in withoutDate).toBe(false);
+    expect(withoutDate['author']).toEqual({ '@id': siteNodeId('organization') });
   });
 });
 
@@ -134,5 +231,43 @@ describe('webPageNode', () => {
         dateModified: '2026-13',
       })
     ).toThrow(RangeError);
+  });
+});
+
+describe('dataCatalogNode', () => {
+  it('builds a single DataCatalog node with all five nested Dataset and DataDownload entries', () => {
+    const node = dataCatalogNode({ basePath: '' });
+    expect(node['@type']).toBe('DataCatalog');
+    expect(node['@id']).toBe(siteNodeId('datacatalog', ''));
+    expect(node['url']).toBe(siteUrl('/data/capabilities.json', ''));
+    expect(node['inLanguage']).toBe('de-DE');
+    expect(node['isPartOf']).toEqual({ '@id': siteNodeId('website', '') });
+    expect(node['publisher']).toEqual({ '@id': siteNodeId('organization', '') });
+
+    const datasets = node['dataset'] as Array<Record<string, unknown>>;
+    expect(datasets).toHaveLength(LLMS_DATA_DATASETS.length);
+    for (const [index, entry] of LLMS_DATA_DATASETS.entries()) {
+      const ds = datasets[index]!;
+      const expectedUrl = siteUrl(`/data/${entry.file}`, '');
+      expect(ds['@type']).toBe('Dataset');
+      expect(ds['name']).toBe(entry.label);
+      expect(ds['description']).toBe(entry.description);
+      expect(ds['url']).toBe(expectedUrl);
+      expect(ds['isAccessibleForFree']).toBe(true);
+      expect(ds['distribution']).toEqual({
+        '@type': 'DataDownload',
+        encodingFormat: 'application/json',
+        contentUrl: expectedUrl,
+      });
+    }
+  });
+
+  it('berücksichtigt einen gesetzten Basis-Pfad für Katalog- und Datensatz-URLs', () => {
+    const node = dataCatalogNode({ basePath: '/Camp' });
+    expect(node['url']).toBe('https://12v-planer.de/Camp/data/capabilities.json');
+    const datasets = node['dataset'] as Array<Record<string, unknown>>;
+    expect((datasets[0]!['distribution'] as Record<string, unknown>)['contentUrl']).toBe(
+      'https://12v-planer.de/Camp/data/capabilities.json'
+    );
   });
 });

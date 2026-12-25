@@ -607,6 +607,7 @@
       },
       {
         "data": {
+          "alternatorAmps": 150,
           "capacity": 90,
           "chemistry": "AGM",
           "designator": "G1",
@@ -651,7 +652,7 @@
       "e-auto-6": 0,
       "e-auto-7": 32.89,
       "e-auto-8": 20,
-      "e-auto-9": 22.22,
+      "e-auto-9": 23.7,
       "e-batt-minus": 70.49,
       "e-batt-plus": 70.49,
       "e-busbar-fuse": 11.67,
@@ -663,9 +664,9 @@
       "e-fuse-fridge": 5,
       "e-fuse-heat": 3.33,
       "e-inv-induct": 2.17,
-      "e-shore-inv": 0,
+      "e-shore-inv": 2.17,
       "e-solar-charger": 0,
-      "e-starter-dcdc": 22.22
+      "e-starter-dcdc": 23.7
     },
     "systemVoltage": 12.8
   },
@@ -1060,6 +1061,7 @@
       },
       {
         "data": {
+          "alternatorAmps": 150,
           "capacity": 90,
           "chemistry": "AGM",
           "designator": "G1",

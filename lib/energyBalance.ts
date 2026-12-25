@@ -17,6 +17,7 @@
 import type { Edge, Node } from './domain/graph';
 import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukertAh } from './peukert';
 import { safeText } from './safeText';
+import { solarVmpOf } from './solar';
 import {
   isStarterBatteryNode,
   VDE_BATTERY_DOD,
@@ -370,12 +371,12 @@ function computeInstalledSolarWp(nodes: readonly Node[], calculatedSolarWatts: n
   let hasSolarNodes = false;
 
   for (const node of nodes) {
-    if (node.type !== 'solar') continue;
+    if (node.type !== 'solar' && node.type !== 'roofSolar') continue;
     hasSolarNodes = true;
     const data = node.data as Record<string, unknown> | undefined;
     const w = readNonNegativeNumber(data?.watts);
-    const v = readNonNegativeNumber(data?.voltage);
     const a = readNonNegativeNumber(data?.amps);
+    const v = a > 0 ? Number(solarVmpOf(node)) : 0;
     solarNodesWp += w > 0 ? w : v * a;
   }
 
@@ -447,6 +448,17 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
       if (shoreEnabled) {
         const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeHours;
         shoreAcAh += (amps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
+      }
+    } else if (node.type === 'inverter') {
+      const chargerAmps = readNonNegativeNumber(data?.chargerAmps);
+      if (chargerAmps > 0) {
+        hasShoreCharger = true;
+        const nodeHours = readOptionalHours(data?.hours) ?? 0;
+        if (nodeHours > maxNodeShoreHours) maxNodeShoreHours = nodeHours;
+        if (shoreEnabled) {
+          const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeHours;
+          shoreAcAh += (chargerAmps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
+        }
       }
     }
   }

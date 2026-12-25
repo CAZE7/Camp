@@ -18,6 +18,8 @@ import {
   shouldLoadStarterPlan,
   STARTER_TEMPLATE_ID,
   TEMPLATE_ALLROUNDER,
+  TEMPLATE_AUTARK_24V,
+  TEMPLATE_AUTARK_48V,
   TEMPLATE_KASTENWAGEN,
   templateIdFromSearch,
   TEMPLATES_DICT,
@@ -38,7 +40,26 @@ describe('PLANNER_TEMPLATES', () => {
     }
   });
 
-  it('beschreibt das Kastenwagen-Setup mit den Werten, die im Graphen stehen', () => {
+  it('enthält VDE-konforme 24-V- und 48-V-Vorlagen ohne kritische Verstöße', () => {
+    for (const [id, template, expectedVoltage] of [
+      ['autark-24v', TEMPLATE_AUTARK_24V, 25.6],
+      ['autark-48v', TEMPLATE_AUTARK_48V, 51.2],
+    ] as const) {
+      const battery = template.nodes.find((node) => node.id === 'battery-1');
+      expect(battery?.data?.nominalVoltage, id).toBe(expectedVoltage);
+      expect(template.edges.length, id).toBeGreaterThan(8);
+
+      const report = verifyPlan({
+        nodes: template.nodes,
+        edges: template.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      expect(report.verdict, id).not.toBe('NON_COMPLIANT');
+      expect(report.coverage.failed, id).toBe(0);
+    }
+  });
+
+  it('beschreibt die Vorlagen mit den Werten, die im Graphen stehen', () => {
     const battery = TEMPLATE_KASTENWAGEN.nodes.find((node) => node.id === 'battery-1');
     const solar = TEMPLATE_KASTENWAGEN.nodes.find((node) => node.id === 'solar-1');
     const booster = TEMPLATE_KASTENWAGEN.nodes.find((node) => node.id === 'charger-2');
@@ -47,6 +68,20 @@ describe('PLANNER_TEMPLATES', () => {
     expect(solar?.data).toMatchObject({ watts: 200 });
     expect(booster?.data).toMatchObject({ amps: 30 });
     expect(TEMPLATE_KASTENWAGEN.edges.length).toBeGreaterThan(10);
+
+    const autark24v = TEMPLATES_DICT['autark-24v']!;
+    const autark48v = TEMPLATES_DICT['autark-48v']!;
+    expect(autark24v.nodes.find((node) => node.id === 'inverter-1')?.data).toMatchObject({ watts: 1200 });
+    expect(autark24v.nodes.find((node) => node.id === 'charger-2')?.data).toMatchObject({ amps: 20 });
+    expect(PLANNER_TEMPLATES.find((t) => t.id === 'autark-24v')?.description).toContain(
+      '1200 W Wechselrichter'
+    );
+
+    expect(autark48v.nodes.find((node) => node.id === 'inverter-1')?.data).toMatchObject({ watts: 2000 });
+    expect(autark48v.nodes.find((node) => node.id === 'charger-2')?.data).toMatchObject({ amps: 15 });
+    expect(PLANNER_TEMPLATES.find((t) => t.id === 'autark-48v')?.description).toContain(
+      '2000 W Wechselrichter'
+    );
   });
 });
 
@@ -57,6 +92,8 @@ describe('resolvePlannerTemplateId', () => {
     expect(resolvePlannerTemplateId('wochenende')).toBe('minimalist');
     expect(resolvePlannerTemplateId('winter-autark')).toBe('autark');
     expect(resolvePlannerTemplateId('allrounder')).toBe('kastenwagen');
+    expect(resolvePlannerTemplateId('24v')).toBe('autark-24v');
+    expect(resolvePlannerTemplateId('48v')).toBe('autark-48v');
   });
 
   it('lehnt unbekannte Werte ausdrücklich ab statt still eine Vorlage zu laden', () => {
@@ -515,11 +552,11 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
         options: { profile: 'PRACTICE', context: 'VEHICLE' },
       });
       expect(
-        rawReport.events.filter(
-          (event) => event.kind === 'VIOLATION' && event.severity === 'CRITICAL_SAFETY'
-        ),
-        `${templateId} raw critical VDE violations`
+        rawReport.events.filter((event) => event.kind === 'VIOLATION'),
+        `${templateId} raw VDE violations`
       ).toHaveLength(0);
+      expect(rawReport.verdict, `${templateId} raw verdict`).not.toBe('NON_COMPLIANT');
+      expect(rawReport.coverage.failed, `${templateId} raw failed rules`).toBe(0);
 
       usePlannerStore.getState().clearPlan();
       expect(usePlannerStore.getState().applyTemplate(templateId)).toBe(true);
@@ -532,11 +569,11 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
         options: { profile: 'PRACTICE', context: 'VEHICLE' },
       });
       expect(
-        wiredReport.events.filter(
-          (event) => event.kind === 'VIOLATION' && event.severity === 'CRITICAL_SAFETY'
-        ),
-        `${templateId} wired critical VDE violations`
+        wiredReport.events.filter((event) => event.kind === 'VIOLATION'),
+        `${templateId} wired VDE violations`
       ).toHaveLength(0);
+      expect(wiredReport.verdict, `${templateId} wired verdict`).not.toBe('NON_COMPLIANT');
+      expect(wiredReport.coverage.failed, `${templateId} wired failed rules`).toBe(0);
     }
   });
 });

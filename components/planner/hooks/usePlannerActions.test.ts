@@ -331,11 +331,23 @@ describe('usePlannerActions — Bearbeiten-Menü und Tastaturkürzel für Dupliz
     usePlannerStore.setState({ clipboardNodes: [], clipboardDomain: null });
   });
 
-  it('listet Strg + D, Strg + C und Strg + V in PLANNER_SHORTCUTS', () => {
+  it('listet Strg + D, Strg + C, Strg + V und Strg + / in PLANNER_SHORTCUTS', () => {
     const keys = PLANNER_SHORTCUTS.map((entry) => entry.keys);
     expect(keys).toContain('Strg + D');
     expect(keys).toContain('Strg + C');
     expect(keys).toContain('Strg + V');
+    expect(keys).toContain('Strg + /');
+    expect(keys).not.toContain('?');
+  });
+
+  it('zeigt im Hilfe-Menü Strg + / als Tastaturkürzel-Hinweis', () => {
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+    const shortcutsItem = result.current.menus.hilfe
+      .flatMap((g) => g.items)
+      .find((item) => item.testId === 'action-shortcuts');
+    expect(shortcutsItem?.hint).toBe('Strg + /');
   });
 
   it('steuert Aktivierung und Ausführung von Duplizieren, Kopieren und Einfügen im Bearbeiten-Menü', () => {
@@ -378,6 +390,79 @@ describe('usePlannerActions — Bearbeiten-Menü und Tastaturkürzel für Dupliz
     });
     expect(usePlannerStore.getState().nodes).toHaveLength(3);
   });
+
+  it('sendet bei Bearbeiten-Befehlen dieselben höflichen Statusmeldungen wie Tastaturkürzel und schweigt bei No-Ops', () => {
+    const onFeedback = vi.fn();
+    usePlannerStore.setState({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie' },
+        },
+      ],
+      selectedNodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie' },
+        },
+      ],
+      clipboardNodes: [],
+      clipboardDomain: null,
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+      plannerMessage: null,
+    });
+
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    const findItem = (label: string) =>
+      result.current.menus.bearbeiten.flatMap((group) => group.items).find((item) => item.label === label);
+
+    // No-op: leere Historie erzeugt keine Falschmeldung
+    act(() => {
+      findItem('Rückgängig')?.run();
+      findItem('Wiederholen')?.run();
+    });
+    expect(onFeedback).not.toHaveBeenCalled();
+
+    act(() => {
+      findItem('Kopieren')?.run();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith({ type: 'info', message: '1 Bauteil kopiert.' });
+
+    act(() => {
+      findItem('Einfügen')?.run();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith({ type: 'info', message: '1 Bauteil eingefügt.' });
+
+    act(() => {
+      findItem('Duplizieren')?.run();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith({ type: 'info', message: '1 Bauteil dupliziert.' });
+
+    act(() => {
+      findItem('Rückgängig')?.run();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith({
+      type: 'info',
+      message: 'Letzte Änderung rückgängig gemacht.',
+    });
+
+    act(() => {
+      findItem('Wiederholen')?.run();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith({ type: 'info', message: 'Änderung wiederholt.' });
+  });
 });
 
 describe('usePlannerActions — Datei-Menü SVG-Export', () => {
@@ -414,5 +499,60 @@ describe('usePlannerActions — Datei-Menü SVG-Export', () => {
         message: 'Vektorgrafik (SVG) exportiert.',
       })
     );
+  });
+});
+
+describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePlannerStore.getState().exitReadOnlyShare();
+    usePlannerStore.getState().clearPlan();
+  });
+
+  it('unterdrückt irreführende Leerplan-, Sperr- oder Reset-Meldungen bei programmatischen Aufrufen in readOnlyShare', async () => {
+    const onFeedback = vi.fn();
+    usePlannerStore.getState().enterReadOnlyShare({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: [
+        {
+          id: 'shared-bat',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Geteilte Batterie' },
+        },
+      ],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+    });
+
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    const layoutOutcome = await usePlannerStore.getState().onLayoutV2();
+    expect(layoutOutcome).toEqual({ applied: false, reason: 'read-only' });
+    usePlannerStore.getState().clearPlan();
+    expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['shared-bat']);
+
+    await act(async () => {
+      await result.current.runLayoutV2();
+      result.current.runAutoWire();
+      result.current.loadTemplate('kastenwagen');
+      await result.current.openProject();
+    });
+
+    expect(onFeedback).not.toHaveBeenCalled();
+    expect(requestConfirm).not.toHaveBeenCalled();
+    expect(pickTextFile).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['shared-bat']);
+
+    const paletteItem = result.current.menus.ansicht
+      .flatMap((group) => group.items)
+      .find((item) => item.label === 'Komponentenpalette');
+    expect(paletteItem?.disabled).toBe(true);
+
+    usePlannerStore.getState().exitReadOnlyShare();
   });
 });

@@ -523,6 +523,7 @@ export function checkStructuredData(
     expectedDescription?: string;
     expectedDateModified?: string;
     forbidDateModified?: boolean;
+    expectedDatasetUrls?: readonly string[];
   }
 ): Finding[] {
   const findings: Finding[] = [];
@@ -574,7 +575,7 @@ export function checkStructuredData(
         ? [value]
         : [];
   });
-  const sharedSiteTypes = new Set(['WebSite', 'Organization']);
+  const sharedSiteTypes = new Set(['WebSite', 'Organization', 'DataCatalog']);
   const actualPageTypes = new Set(nodeTypes.flat().filter((type) => !sharedSiteTypes.has(type)));
   for (const [index, types] of nodeTypes.entries()) {
     if (types.length === 0) add('fehler', 'json-ld', `Knoten ${index + 1} ohne @type.`);
@@ -702,6 +703,88 @@ export function checkStructuredData(
       add('fehler', 'json-ld-organisation', 'Organization ohne areaServed.');
   }
 
+  const dataCatalogs = nodes.filter((node) => node['@type'] === 'DataCatalog');
+  if (options.expectedDatasetUrls && options.expectedDatasetUrls.length > 0 && dataCatalogs.length === 0) {
+    add('fehler', 'json-ld-datacatalog', 'Kein DataCatalog-Knoten im JSON-LD gefunden.');
+  }
+  for (const node of dataCatalogs) {
+    const isNonEmptyString = (val: unknown): val is string =>
+      typeof val === 'string' && val.trim().length > 0;
+    for (const field of ['name', 'description', 'url', 'inLanguage']) {
+      if (!isNonEmptyString(node[field])) {
+        add('fehler', 'json-ld-datacatalog', `DataCatalog ohne ${field}.`);
+      }
+    }
+    const datasets = Array.isArray(node['dataset']) ? node['dataset'] : [];
+    if (datasets.length === 0) {
+      add('fehler', 'json-ld-datacatalog', 'DataCatalog ohne dataset-Einträge.');
+      continue;
+    }
+    const foundContentUrls = new Set<string>();
+    for (const [index, entry] of datasets.entries()) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        add('fehler', 'json-ld-datacatalog', `DataCatalog.dataset[${index}] ist kein Objekt.`);
+        continue;
+      }
+      const dataset = entry as Record<string, unknown>;
+      if (dataset['@type'] !== 'Dataset') {
+        add('fehler', 'json-ld-datacatalog', `DataCatalog.dataset[${index}] hat nicht @type="Dataset".`);
+      }
+      for (const field of ['name', 'description', 'url']) {
+        if (!isNonEmptyString(dataset[field])) {
+          add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne ${field}.`);
+        }
+      }
+      const rawDistribution = dataset['distribution'];
+      const distributions = Array.isArray(rawDistribution)
+        ? rawDistribution
+        : rawDistribution && typeof rawDistribution === 'object'
+          ? [rawDistribution]
+          : [];
+      if (distributions.length === 0) {
+        add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne DataDownload-distribution.`);
+        continue;
+      }
+      for (const distEntry of distributions) {
+        if (!distEntry || typeof distEntry !== 'object' || Array.isArray(distEntry)) {
+          add('fehler', 'json-ld-datacatalog', `Dataset[${index}].distribution ist kein Objekt.`);
+          continue;
+        }
+        const dist = distEntry as Record<string, unknown>;
+        if (dist['@type'] !== 'DataDownload') {
+          add(
+            'fehler',
+            'json-ld-datacatalog',
+            `Dataset[${index}].distribution hat nicht @type="DataDownload".`
+          );
+        }
+        if (dist['encodingFormat'] !== 'application/json') {
+          add(
+            'fehler',
+            'json-ld-datacatalog',
+            `Dataset[${index}].distribution ohne encodingFormat="application/json".`
+          );
+        }
+        if (!isNonEmptyString(dist['contentUrl'])) {
+          add('fehler', 'json-ld-datacatalog', `Dataset[${index}].distribution ohne contentUrl.`);
+        } else {
+          foundContentUrls.add(dist['contentUrl']);
+        }
+      }
+    }
+    if (options.expectedDatasetUrls) {
+      for (const expectedUrl of options.expectedDatasetUrls) {
+        if (!foundContentUrls.has(expectedUrl)) {
+          add(
+            'fehler',
+            'json-ld-datacatalog',
+            `DataCatalog enthält keine DataDownload-Distribution für ${expectedUrl}.`
+          );
+        }
+      }
+    }
+  }
+
   const applications = nodes.filter((node) => node['@type'] === 'WebApplication');
   for (const node of applications) {
     for (const field of ['name', 'applicationCategory', 'operatingSystem', 'url']) {
@@ -735,11 +818,33 @@ export function checkStructuredData(
 
   const techArticles = nodes.filter((node) => node['@type'] === 'TechArticle');
   for (const node of techArticles) {
-    for (const field of ['headline', 'description', 'url', 'inLanguage', 'publisher', 'mainEntityOfPage']) {
+    for (const field of [
+      'headline',
+      'description',
+      'url',
+      'inLanguage',
+      'author',
+      'publisher',
+      'mainEntityOfPage',
+    ]) {
       const value = node[field];
       const missing =
         value === undefined || value === null || (typeof value === 'string' && value.trim().length === 0);
       if (missing) add('fehler', 'json-ld-pflichtfeld', `TechArticle ohne ${field}.`);
+    }
+    if (options.expectedDateModified) {
+      const actual = node['dateModified'];
+      if (
+        typeof actual !== 'string' ||
+        !isNormalizedContentRevision(actual) ||
+        actual !== options.expectedDateModified
+      ) {
+        add(
+          'fehler',
+          'json-ld-date-modified',
+          `TechArticle.dateModified ist "${typeof actual === 'string' ? actual : ''}" (erwartet: "${options.expectedDateModified}").`
+        );
+      }
     }
     if (options.expectedCanonical && node['url'] !== options.expectedCanonical)
       add(
@@ -763,6 +868,24 @@ export function checkStructuredData(
       const value = node[field];
       if (typeof value !== 'string' || value.trim().length === 0)
         add('fehler', 'json-ld-pflichtfeld', `HowTo ohne ${field}.`);
+    }
+    const author = node['author'];
+    const authorMissing =
+      author === undefined || author === null || (typeof author === 'string' && author.trim().length === 0);
+    if (authorMissing) add('fehler', 'json-ld-pflichtfeld', 'HowTo ohne author.');
+    if (options.expectedDateModified) {
+      const actual = node['dateModified'];
+      if (
+        typeof actual !== 'string' ||
+        !isNormalizedContentRevision(actual) ||
+        actual !== options.expectedDateModified
+      ) {
+        add(
+          'fehler',
+          'json-ld-date-modified',
+          `HowTo.dateModified ist "${typeof actual === 'string' ? actual : ''}" (erwartet: "${options.expectedDateModified}").`
+        );
+      }
     }
     const steps = Array.isArray(node['step']) ? (node['step'] as Array<Record<string, unknown>>) : [];
     if (steps.length === 0) {
@@ -1085,6 +1208,35 @@ export function checkLlmsAlternateLink(file: string, html: string, expectedHref:
 }
 
 /**
+ * Prüft, ob `<head>` den alternativen JSON-Verweis auf `data/capabilities.json`
+ * (`<link rel="alternate" type="application/json" href="...">`) trägt.
+ */
+export function checkDataAlternateLink(file: string, html: string, expectedHref: string): Finding[] {
+  const headEnd = html.toLowerCase().indexOf('</head>');
+  const head = html.slice(0, headEnd === -1 ? html.length : headEnd);
+  const matchingLinks = [...head.matchAll(/<link\b[^>]*>/gi)].filter((match) => {
+    const tag = match[0];
+    const rel = (tagAttribute(tag, 'rel') ?? '').toLocaleLowerCase('en-US').split(/\s+/);
+    const type = (tagAttribute(tag, 'type') ?? '').toLocaleLowerCase('en-US').trim();
+    const href = tagAttribute(tag, 'href');
+    return rel.includes('alternate') && type === 'application/json' && href === expectedHref;
+  });
+
+  if (matchingLinks.length === 1) return [];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'data-alternate-link',
+      message:
+        matchingLinks.length === 0
+          ? `Alternativer Verweis <link rel="alternate" type="application/json" href="${expectedHref}"> fehlt im <head>.`
+          : `${matchingLinks.length}× <link rel="alternate" type="application/json" href="${expectedHref}"> (erwartet: genau 1).`,
+    },
+  ];
+}
+
+/**
  * Prüft ein exportiertes KI-Index-Artefakt (`out/llms.txt` oder `out/llms-full.txt`):
  * byte-identischer Abgleich gegen den Generator sowie Abdeckung aller Sitemap-URLs.
  */
@@ -1112,6 +1264,83 @@ export function checkLlmsArtifact(
         message: `Kanonische Route ${url} fehlt in ${file}.`,
       });
     }
+  }
+  return findings;
+}
+
+/** Alle `<link rel="preload" as="font" href="...">`-Adressen einer HTML-Seite. */
+export function fontPreloadHrefs(html: string): string[] {
+  return [...html.matchAll(/<link\b[^>]*>/gi)]
+    .filter((match) => {
+      const tag = match[0];
+      const rel = (tagAttribute(tag, 'rel') ?? '').toLocaleLowerCase('en-US').split(/\s+/);
+      const asAttr = (tagAttribute(tag, 'as') ?? '').toLocaleLowerCase('en-US').trim();
+      return rel.includes('preload') && asAttr === 'font';
+    })
+    .map((match) => tagAttribute(match[0], 'href'))
+    .filter((href): href is string => href !== null);
+}
+
+/**
+ * Prüft, dass jede gebaute HTML-Seite genau die erwartete Anzahl eindeutiger
+ * Schrift-Preloads (Standard: 4 lateinische WOFF2-Schnitte) ohne Duplikate trägt.
+ */
+export function checkFontPreloads(file: string, html: string, expectedCount: number | null = 4): Finding[] {
+  const findings: Finding[] = [];
+  const hrefs = fontPreloadHrefs(html);
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const href of hrefs) {
+    if (seen.has(href)) duplicates.add(href);
+    else seen.add(href);
+  }
+  if (duplicates.size > 0) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'font-preload-doppelt',
+      message: `Doppelte Schrift-Preloads im HTML: ${[...duplicates].join(', ')}.`,
+    });
+  }
+  if (expectedCount !== null && hrefs.length !== expectedCount) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'font-preload-anzahl',
+      message: `${hrefs.length} Schrift-Preloads gefunden (erwartet: genau ${expectedCount}).`,
+    });
+  }
+  return findings;
+}
+
+/**
+ * Prüft die exportierten Schriftdateien unter `out/_next/static/media/`:
+ * keine Legacy-`.woff`-Dateien und genau die erwartete Anzahl `.woff2`-Subsets.
+ */
+export function checkFontAssets(
+  outDir: string,
+  exportPaths: readonly string[],
+  expectedWoff2Count = 5
+): Finding[] {
+  const findings: Finding[] = [];
+  const mediaPaths = exportPaths.filter((p) => p.startsWith('/_next/static/media/'));
+  const legacyWoff = mediaPaths.filter((p) => p.toLowerCase().endsWith('.woff'));
+  if (legacyWoff.length > 0) {
+    findings.push({
+      severity: 'fehler',
+      file: outDir,
+      rule: 'font-legacy-woff',
+      message: `Legacy-.woff-Dateien im Export gefunden (${legacyWoff.length}): ${legacyWoff.join(', ')}.`,
+    });
+  }
+  const woff2Files = mediaPaths.filter((p) => p.toLowerCase().endsWith('.woff2'));
+  if (woff2Files.length !== expectedWoff2Count) {
+    findings.push({
+      severity: 'fehler',
+      file: outDir,
+      rule: 'font-woff2-anzahl',
+      message: `${woff2Files.length} .woff2-Schriftdateien in _next/static/media/ gefunden (erwartet: genau ${expectedWoff2Count}).`,
+    });
   }
   return findings;
 }

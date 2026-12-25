@@ -45,7 +45,14 @@ import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY, withLegacyTakeover } f
  * der Nutzerstand bleibt. Ausschließlich persistierte Felder; Auswahl, Overlay und Meldungen sind
  * nicht gespeichert und zählen nie.
  */
-export const PLAN_FIELDS = ['nodes', 'edges', 'waterNodes', 'waterEdges', 'season'] as const;
+export const PLAN_FIELDS = [
+  'nodes',
+  'edges',
+  'waterNodes',
+  'waterEdges',
+  'season',
+  'vehicleTemplateId',
+] as const;
 /**
  * Persistierte Darstellungsfelder. Eine Änderung hier löst KEINE Sicherung aus. Der gespeicherte
  * Wert gilt, außer der Nutzer hat genau dieses Feld während der Recovery geändert.
@@ -84,6 +91,7 @@ function pickPersistedReferences(state: PlannerState): Partial<PlannerState> {
   return {
     viewMode: state.viewMode,
     season: state.season,
+    vehicleTemplateId: state.vehicleTemplateId,
     nodes: state.nodes,
     edges: state.edges,
     waterNodes: state.waterNodes,
@@ -362,6 +370,5 @@ export function restorePlannerRecoverySnapshot(entry: PlannerRecoveryEntry): Res
   return 'restored';
 }
 
-export type { PlannerState, GraphSnapshot } from './slices/types';
+export type { PlannerState } from './slices/types';
 export { getDerivedSystemState, plannerGraphSignature } from './slices/graphInternals';
-export { PLANNER_STORAGE_VERSION, migratePlannerPersisted } from './slices/persistence';

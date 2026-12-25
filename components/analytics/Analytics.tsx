@@ -9,6 +9,7 @@ import {
   readAnalyticsConsent,
   saveAnalyticsConsent,
 } from './consent';
+import { buildGa4ConfigParams, captureUtmParams, clearStoredUtmParams, readStoredUtmParams } from './utm';
 
 const GA_ID = 'G-Q7E3XL4T34';
 
@@ -48,7 +49,13 @@ function loadGtag(): void {
   gtag('js', new Date());
   // GA4 verarbeitet die IP-Adresse nicht als gespeichertes Nutzungsmerkmal;
   // `anonymize_ip` ist für GA4 wirkungslos und wird daher nicht gesetzt.
-  gtag('config', GA_ID);
+  captureUtmParams();
+  const configParams = buildGa4ConfigParams(readStoredUtmParams(), window.location.href);
+  if (Object.keys(configParams).length > 0) {
+    gtag('config', GA_ID, configParams);
+  } else {
+    gtag('config', GA_ID);
+  }
 }
 
 export type AnalyticsEvent = 'planner_start' | 'pdf_export' | 'calc_used';
@@ -86,6 +93,8 @@ const CALC_BY_ID_PREFIX: ReadonlyArray<readonly [string, string]> = [
   ['temp-', 'heizlast'],
   ['window-area', 'heizlast'],
   ['insulation-coverage', 'heizlast'],
+  ['wechselrichter-', 'wechselrichter'],
+  ['dach-', 'dach'],
 ];
 
 function calcNameFor(element: Element | null): string | null {
@@ -102,6 +111,11 @@ export function Analytics() {
 
     let active = true;
     const choice = readAnalyticsConsent();
+    if (choice === 'denied') {
+      clearStoredUtmParams();
+    } else {
+      captureUtmParams();
+    }
     if (choice === 'granted') loadGtag();
     else if (choice !== 'denied') {
       // Defer the first UI state update past the effect's synchronous phase;
@@ -135,6 +149,7 @@ export function Analytics() {
     setAsk(false);
     setStorageError(false);
     if (granted) loadGtag();
+    else clearStoredUtmParams();
   };
 
   return (
@@ -186,6 +201,7 @@ export function CookieSettingsLink() {
     // Die GA-Cookies werden nach dem Widerruf nicht mehr gelesen; beim Neuladen
     // bleibt das Google-Tag wegen fehlender Einwilligung ungeladen.
     clearAnalyticsConsent();
+    clearStoredUtmParams();
     window.location.reload();
   };
 

@@ -18,10 +18,10 @@ import { PlannerMessageSlot, type PlannerMessage } from './ui/PlannerMessageSlot
 import { PHONE_CHROME_QUERY } from './ui/breakpoints';
 import { canOpenOverlay } from './ui/overlayRoute';
 import { VerificationSeal } from './ui/VerificationSeal';
-import { buildDomainWarnings, warningDedupeKey, warningToPlannerError } from './utils/domainWarnings';
+import { warningDedupeKey } from './utils/domainWarnings';
 import { isStarterPlan } from './templates';
 
-export { buildDomainWarnings, warningDedupeKey, warningToPlannerError };
+export { warningDedupeKey };
 
 /**
  * Chrome-Leiste des Planers: Menüleiste + Werkzeugleiste + geführte Schrittleiste.
@@ -150,7 +150,10 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
   const actions = usePlannerActions({
     warnings,
     onFeedback: (next) => setFeedback(next),
-    onRequestReset: () => setResetOpen(true),
+    onRequestReset: () => {
+      if (usePlannerStore.getState().readOnlyShare) return;
+      setResetOpen(true);
+    },
   });
 
   useEffect(() => {
@@ -194,6 +197,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         openMenu={typeof openMenu === 'string' && openMenu !== 'more' ? openMenu : null}
         onOpenMenu={(menu) => setOpenMenu(menu)}
         onOpenProjects={openProjectsModal}
+        projectsDisabled={readOnlyShare}
         status={
           <span className="hidden items-center gap-2 sm:flex">
             {/* B-12 (QA-Bericht): Die Kopfzeile zählt die Ansicht, die offen ist —
@@ -229,7 +233,13 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         overflow={actions.overflow}
         openMenu={openMenu}
         onOpenMenu={setOpenMenu}
-        leading={<PlannerPhoneMenu menus={actions.menus} onOpenProjects={openProjectsModal} />}
+        leading={
+          <PlannerPhoneMenu
+            menus={actions.menus}
+            onOpenProjects={openProjectsModal}
+            projectsDisabled={readOnlyShare}
+          />
+        }
         statusArea={
           /*
             Statuschips rechts in der Werkzeugleiste — festgenagelt, nie
@@ -310,14 +320,21 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
           <button
             type="button"
             onClick={() => {
+              if (usePlannerStore.getState().readOnlyShare) {
+                setResetOpen(false);
+                return;
+              }
               clearPlan?.();
               setResetOpen(false);
-              setFeedback({
-                type: 'success',
-                message: 'Leerer Plan gestartet.',
-                actionLabel: 'Rückgängig',
-                onAction: undo,
-              });
+              const after = usePlannerStore.getState();
+              if (!after.readOnlyShare && after.nodes.length === 0 && after.waterNodes.length === 0) {
+                setFeedback({
+                  type: 'success',
+                  message: 'Leerer Plan gestartet.',
+                  actionLabel: 'Rückgängig',
+                  onAction: undo,
+                });
+              }
             }}
             className="cad-btn cad-btn--line min-h-11 border-destructive text-destructive"
           >

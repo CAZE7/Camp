@@ -14,10 +14,11 @@ import type { Edge, Node } from '@xyflow/react';
 import { calculateCrossSection } from '../../../lib/electrical';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { PX_PER_METER } from '../../../lib/units';
-import { isStarterBatteryNode } from '../../../lib/vde-standards';
+import { getSystemVoltage, isStarterBatteryNode } from '../../../lib/vde-standards';
 import type { CableEdgeData } from '../../edges/CableEdge';
 import { getCableRoute } from '../../edges/utils/cableRouteStore';
 import { getComponentSpec } from '../../registry';
+import { normalizeDisplayVoltage } from './systemVoltageLabel';
 
 /** Woher eine Stücklisten-Länge kommt (AUDIT L1). */
 export type LengthSource = 'stored' | 'assumed' | 'routed' | 'fallback';
@@ -606,6 +607,8 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
 
 export interface ForumMarkdownMetrics {
   systemVoltage?: number;
+  /** Exakte Nennspannung (z. B. 12,8 / 25,6 / 51,2 V) für die Ah/Tag-Rechnung. */
+  nominalVoltage?: number;
   batteryCapacityAh?: number;
   solarWatts?: number;
   inverterWatts?: number;
@@ -639,7 +642,8 @@ export function computeForumMetrics(
   nodes: readonly Node[],
   season: 'summer' | 'winter' = 'summer'
 ): ForumMarkdownMetrics {
-  let systemVoltage = 12;
+  const nominalVoltage = Number(getSystemVoltage(nodes as Node[]));
+  const systemVoltage = normalizeDisplayVoltage(nominalVoltage);
   let batteryCapacityAh = 0;
   let solarWatts = 0;
   let inverterWatts = 0;
@@ -650,8 +654,6 @@ export function computeForumMetrics(
     if (node.type === 'battery' && !isStarterBatteryNode(node)) {
       const cap = Number(data.capacity);
       if (Number.isFinite(cap) && cap > 0) batteryCapacityAh += cap;
-      const v = Number(data.nominalVoltage ?? data.voltage);
-      if (v === 24 || v === 48) systemVoltage = v;
     } else if (node.type === 'solar' || node.type === 'roofSolar') {
       const w = Number(data.watts);
       if (Number.isFinite(w) && w > 0) solarWatts += w;
@@ -669,6 +671,7 @@ export function computeForumMetrics(
 
   return {
     systemVoltage,
+    nominalVoltage,
     batteryCapacityAh: batteryCapacityAh > 0 ? Math.round(batteryCapacityAh) : undefined,
     solarWatts: solarWatts > 0 ? Math.round(solarWatts) : undefined,
     inverterWatts: inverterWatts > 0 ? Math.round(inverterWatts) : undefined,
@@ -708,10 +711,10 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
   if (metrics?.solarWatts) metricParts.push(`Solar: **${metrics.solarWatts} Wp**`);
   if (metrics?.inverterWatts) metricParts.push(`Wechselrichter: **${metrics.inverterWatts} W**`);
   if (metrics?.dailyConsumptionWh) {
+    const ahVoltage =
+      metrics.nominalVoltage && metrics.nominalVoltage > 0 ? metrics.nominalVoltage : metrics.systemVoltage;
     const ah =
-      metrics.systemVoltage && metrics.systemVoltage > 0
-        ? ` (~${Math.round(metrics.dailyConsumptionWh / metrics.systemVoltage)} Ah/Tag)`
-        : '';
+      ahVoltage && ahVoltage > 0 ? ` (~${Math.round(metrics.dailyConsumptionWh / ahVoltage)} Ah/Tag)` : '';
     metricParts.push(`Tagesverbrauch: **${metrics.dailyConsumptionWh} Wh/Tag**${ah}`);
   }
   if (metricParts.length > 0) {

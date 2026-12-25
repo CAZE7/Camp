@@ -156,9 +156,11 @@ describe('components/nodes/types', () => {
 
   it('NodeDataRegistry maps roofSolar to RoofSolarNodeData and exposes new electrical fields', () => {
     expectTypeOf<NodeDataRegistry['roofSolar']>().toEqualTypeOf<RoofSolarNodeData>();
+    expectTypeOf<RoofSolarNodeData['vmp']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<RoofSolarNodeData['voc']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<RoofSolarNodeData['isc']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<RoofSolarNodeData['tempCoefficient']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<SolarNodeData['vmp']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<InverterNodeData['neutralEarthBond']>().toEqualTypeOf<
       'always' | 'dynamic' | 'never' | undefined
     >();

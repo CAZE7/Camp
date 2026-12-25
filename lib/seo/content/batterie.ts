@@ -142,6 +142,7 @@ export const BATTERIE_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
     { href: '/camper-elektrik/lifepo4/', label: 'LiFePO4 im Camper' },
     { href: '/camper-elektrik/agm/', label: 'AGM und Gel im Camper' },
+    { href: '/camper-elektrik/powerstation-oder-festverbau/', label: 'Powerstation oder 12-V-Festverbau' },
     { href: '/camper-elektrik/solar/', label: 'Solar im Camper auslegen' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },

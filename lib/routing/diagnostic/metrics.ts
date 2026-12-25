@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 /**
  * Routing-Diagnostic: Metrik-Evaluator.
  *
@@ -10,14 +9,7 @@
  */
 
 import type { Point, Segment } from '../geometry/types';
-import type {
-  DiagnosticStateSnapshot,
-  DiagnosticStateId,
-  RoutingMetrics,
-  DiagnosticConfig,
-  DEFAULT_DIAGNOSTIC_CONFIG,
-} from './types';
-import { computePolylineLength, countBendsInWaypoints } from './snapshot';
+import type { DiagnosticStateSnapshot, RoutingMetrics, DiagnosticConfig } from './types';
 
 // ── Konstanten ──────────────────────────────────────────────────────────────
 
@@ -31,7 +23,7 @@ const EPS = 1e-6;
 
 export function evaluateRoutingSnapshot(
   snapshot: DiagnosticStateSnapshot,
-  config: Pick<DiagnosticConfig, 'shortSegmentThresholds' | 'geometryTolerance'>
+  _config: Pick<DiagnosticConfig, 'shortSegmentThresholds' | 'geometryTolerance'>
 ): RoutingMetrics {
   const start = performanceNow();
   const notMeasurable: string[] = [];

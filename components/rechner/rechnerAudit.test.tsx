@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittRechner';
 import { LadeboosterVergleich } from '@/components/seo/LadeboosterVergleich';
+import { useAppStore } from '@/lib/store';
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
 import { SolaranlageRechner } from './SolaranlageRechner';
 import { SpannungsabfallRechner } from './SpannungsabfallRechner';
@@ -523,5 +524,28 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));
     const group3 = screen.getByRole('group', { name: /Verbraucher 3/ });
     expect(group3.firstElementChild?.tagName).toBe('LEGEND');
+  });
+
+  it('WechselrichterRechner übergibt Dauerleistung, Spitze und Systemspannung an den Schaltplan-Store', () => {
+    useAppStore.getState().clearSizingHandoff();
+    render(<WechselrichterRechner />);
+
+    expect(
+      screen.getByText('Übergibt 220 W Dauerleistung (700 W Spitze, 12 V) an den Schaltplan.')
+    ).toBeInTheDocument();
+
+    const transferLink = screen.getByRole('link', { name: /In den Schaltplan übernehmen/i });
+    expect(transferLink.getAttribute('href')).toMatch(/^\/planer\/?$/);
+    fireEvent.click(transferLink);
+
+    const handoff = useAppStore.getState().sizingHandoff.inverter;
+    expect(handoff).toBeDefined();
+    expect(handoff?.continuousWatts).toBe(220);
+    expect(handoff?.peakSurgeWatts).toBe(700);
+    expect(handoff?.systemVoltageV).toBe(12);
+    expect(handoff?.dcInputAmps).toBeGreaterThan(20);
+    expect(handoff?.updatedAt).toBeGreaterThan(0);
+
+    useAppStore.getState().clearSizingHandoff();
   });
 });

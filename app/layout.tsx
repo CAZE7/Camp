@@ -1,16 +1,11 @@
 import './globals.css';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/outfit';
-import '@fontsource/ibm-plex-mono/400.css';
-import '@fontsource/ibm-plex-mono/500.css';
-import interLatinUrl from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2';
-import outfitLatinUrl from '@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2';
-import mono400LatinUrl from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2';
-import mono500LatinUrl from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2';
 import type { Metadata, Viewport } from 'next';
+
+import { fontVariables } from './fonts';
 
 import { Analytics } from '@/components/analytics/Analytics';
 import { SystemThemeSync } from '@/components/theme/SystemThemeSync';
+import { dataCatalogNode } from '@/lib/seo/jsonLd';
 import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/lib/site';
 
 /**
@@ -23,6 +18,8 @@ import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/l
  * über dieselben Kennungen (`siteNodeId`) darauf, statt eigene Knoten mit
  * abweichenden Adressen anzulegen.
  */
+const pinterestDomainVerify = process.env.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY?.trim();
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_ORIGIN),
   title: {
@@ -32,6 +29,7 @@ export const metadata: Metadata = {
   applicationName: SITE_NAME,
   referrer: 'strict-origin-when-cross-origin',
   formatDetection: { telephone: false, address: false, email: false },
+  ...(pinterestDomainVerify ? { other: { 'p:domain_verify': pinterestDomainVerify } } : {}),
 };
 
 /**
@@ -61,7 +59,7 @@ function siteDescriptionJsonLd() {
         name: SITE_NAME,
         alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
         description:
-          'Kostenlose Planungs- und Rechenwerkzeuge für den Camper-Ausbau: 12-V-Schaltplan, Kabelquerschnitt, Batterie, Solar, Dachbelegung und Heizlast.',
+          'Kostenlose Planungs- und Rechenwerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan mit Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie, Solar, Dachbelegung und Heizlast.',
         inLanguage: 'de-DE',
         publisher: { '@id': siteNodeId('organization') },
       },
@@ -72,11 +70,12 @@ function siteDescriptionJsonLd() {
         // Frühere Bezeichnung und Adresse (Namensbrücke für Suchmaschinen).
         alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
         description:
-          'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-Schaltplan nach DIN-VDE-Modellen, Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
+          'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan nach DIN-VDE-Modellen inkl. Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
         url: siteUrl('/'),
         knowsLanguage: 'de',
         knowsAbout: [
-          'Camper-Elektrik 12 V und 230 V',
+          'Camper-Elektrik 12 V, 24 V, 48 V und 230 V',
+          'Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatische Netzvorrangschaltung (ATS)',
           'DIN VDE 0100-721',
           'DIN VDE 0298-4',
           'Kabelquerschnitt- und Spannungsfallberechnung',
@@ -90,7 +89,11 @@ function siteDescriptionJsonLd() {
           { '@type': 'Country', name: 'Österreich' },
           { '@type': 'Country', name: 'Schweiz' },
         ],
-        sameAs: ['https://github.com/CAZE7/Camp', 'https://www.reddit.com/user/12V-Planer/'],
+        sameAs: [
+          'https://github.com/CAZE7/Camp',
+          'https://www.reddit.com/user/12V-Planer/',
+          'https://www.pinterest.com/elektroplanercamper/',
+        ],
         logo: {
           '@type': 'ImageObject',
           url: siteUrl('/og/12v-planer-mark.png'),
@@ -98,6 +101,7 @@ function siteDescriptionJsonLd() {
           height: 512,
         },
       },
+      dataCatalogNode(),
     ],
   };
 
@@ -106,7 +110,7 @@ function siteDescriptionJsonLd() {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="de" suppressHydrationWarning>
+    <html lang="de" className={fontVariables} suppressHydrationWarning>
       <head>
         {/* M11-7 / N11: Content-Security-Policy auf Dokumentebene für Static
             Hosting (GitHub Pages liefert keine benutzerdefinierten HTTP-Header;
@@ -137,14 +141,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteDescriptionJsonLd() }} />
         <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms.txt`} title="LLMs Index" />
-        {/* Vorladen der lateinischen Schnitte der selbst gehosteten Schriften
-            (Inter, Outfit, IBM Plex Mono): ohne Preload beginnt ihr Download
-            erst nach dem CSS-Parsen, was beim Austausch der Ersatzschrift CLS
-            auslöst (insb. auf der Startseite und bei 375 px in visual-de.spec.ts). */}
-        <link rel="preload" as="font" type="font/woff2" href={interLatinUrl} crossOrigin="anonymous" />
-        <link rel="preload" as="font" type="font/woff2" href={outfitLatinUrl} crossOrigin="anonymous" />
-        <link rel="preload" as="font" type="font/woff2" href={mono400LatinUrl} crossOrigin="anonymous" />
-        <link rel="preload" as="font" type="font/woff2" href={mono500LatinUrl} crossOrigin="anonymous" />
+        <link
+          rel="alternate"
+          type="application/json"
+          href={`${SITE_BASE_PATH}/data/capabilities.json`}
+          title="Maschinenlesbare Referenzdatensätze (JSON)"
+        />
       </head>
       <body className="min-h-dvh font-sans">
         <SystemThemeSync />
