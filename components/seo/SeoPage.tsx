@@ -309,19 +309,24 @@ function Section({ section }: { section: ContentSection }) {
         </dl>
       )}
 
-      {section.list && (
-        <ol
-          className={`prose-measure mt-3 space-y-2 pl-5 text-md text-ink-soft ${
-            section.list.ordered ? 'list-decimal' : 'list-disc'
-          }`}
-        >
-          {(section.list.items ?? []).map((item, index) => (
-            <li key={index}>
-              <RichText text={item} />
-            </li>
-          ))}
-        </ol>
-      )}
+      {section.list &&
+        (section.list.ordered ? (
+          <ol className="prose-measure mt-3 list-decimal space-y-2 pl-5 text-md text-ink-soft">
+            {(section.list.items ?? []).map((item, index) => (
+              <li key={index}>
+                <RichText text={item} />
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <ul className="prose-measure mt-3 list-disc space-y-2 pl-5 text-md text-ink-soft">
+            {(section.list.items ?? []).map((item, index) => (
+              <li key={index}>
+                <RichText text={item} />
+              </li>
+            ))}
+          </ul>
+        ))}
 
       {section.anchors && section.anchors.length > 0 && (
         <nav aria-label="Ströme" className="mt-4 flex max-w-3xl flex-wrap gap-x-3 gap-y-1 text-sm">
