@@ -4218,3 +4218,46 @@ Abschwächungen; keine Skips, keine angehobenen Budgets, keine neu erfassten
 Golden Fixtures. Lokal geprüft werden Lint, Format, beide Typechecks,
 Coverage-Suite, Build, Audit, Routing-Audit, Golden Master und die
 Workflow-Gates; Ergebnisse stehen im PR.
+
+---
+
+## 2026-12-25 — Deploy-Blocker behoben: 24V-/48V-Vorlagen, Onboarding-WR & GA4-Datenschutz-Gate
+
+1. **24V-/48V-Vorlagen (`components/planner/templates.ts`, `lib/seo/content/beispiele/hub.ts`):**
+   Zwei echte elektrische Ursachen blockierten `Deploy to GitHub Pages` in
+   `components/planner/templates.test.ts`:
+   - **12-V-Ladebooster-Zuleitung (`AMP-001-ib-in-iz`, `CRITICAL_SAFETY`):**
+     Ein 24-V-Booster mit 20 A (bzw. 48-V-Booster mit 15 A) zieht bei 90 %
+     Wirkungsgrad `I_b = 47,41 A` (bzw. `71,11 A`) aus der 12-V-Starterbatterie.
+     Die bisherige `16-mm²-/40-A`-Leitung `e-starter-dcdc` überlastete die
+     40-A-Sicherung (und bei 48 V zusätzlich `I_z = 48,3 A`). Korrigiert auf
+     `35 mm² / 63 A Class-T` (`I_z = 77,7 A`, 4 m ΔU ≤ 1,96 % bei 70 °C) in
+     `autark-24v` sowie `50 mm² / 80 A Class-T` (`I_z = 95,2 A`, 4 m ΔU ≤ 2,06 %
+     bei 70 °C) in `autark-48v`; `alternatorAmps: 150` an `starter-1` ergänzt.
+   - **Selektivitätsgrenze am Batterie-Hauptstrang (`AMP-005-selectivity`,
+     `CODE_VIOLATION`):** Bei maximal `70 mm²` liegt die höchste zulässige
+     Hauptsicherung bei `100 A` (`FUSE_MAP[70]`). Mit dem Selektivitätsfaktor
+     `1,6:1` (`AMP-005`) darf eine nachgelagerte Busbar-Sicherung höchstens
+     `60 A` betragen (`100 / 60 = 1,67 ≥ 1,6`). Die bisherigen 1500 W (24 V,
+     `I_b = 73,53 A` → 80 A) und 2500 W (48 V, `I_b = 61,27 A` → 63 A) machten
+     `AMP-005` mathematisch unerfüllbar. Angepasst auf `1200 W` (`I_b = 58,82 A`,
+     `25 mm² / 60 A`, Kochfeld 1000 W) in `autark-24v` und `2000 W`
+     (`I_b = 49,02 A`, `25 mm² / 60 A`, Kochfeld 1800 W) in `autark-48v`; Texte
+     in `PLANNER_TEMPLATES` und `hub.ts` nachgezogen.
+2. **Onboarding-Wechselrichter (`components/planner/onboardingPlanBuilder.ts`):**
+   `DEFAULT_INVERTER_WATTS` von `{12: 600, 24: 1500, 48: 2500}` auf
+   `{12: 600, 24: 1200, 48: 2000}` angepasst, damit 24-V- und 48-V-Pläne mit
+   Wechselrichter nach `performAutoWiring` ebenfalls ohne `NON_COMPLIANT` und
+   ohne `AMP-005-selectivity`-Befund starten. Regressionstests in
+   `templates.test.ts` und `onboardingPlanBuilder.test.ts` verschärft.
+3. **GA4-Datenschutz-Deploy-Gate (`scripts/ci/verifyPrivacyNotice.ts`,
+   `.github/workflows/deploy.yml`, `docs/ci/workflows/deploy.yml`, `lib/sitePrivacy.ts`):**
+   `PRIVACY_NOTICE_GATE=block` stoppte seit dem 16.12.2026 jeden Deploy-Lauf im
+   `Pages-Build`, obwohl `GA4_PRIVACY_CONFIG` bewusst
+   `{ retentionMonths: null, legallyReviewed: false }` (GA4 vollständig deaktiviert) und
+   `app/datenschutz/page.tsx` platzhalterfrei ist. Der Wächter unterscheidet nun
+   explizit `released` (Exit 0), `disabled` (`null`/`false` ohne Platzhalter →
+   Exit 0 mit `::warning`, GA4 bleibt zur Laufzeit inaktiv) und `blocked`
+   (Launch-Platzhalter oder Teil-/Fehlkonfiguration → weiter hart Exit 1 unter
+   `PRIVACY_NOTICE_GATE=block`). `GA4_PRIVACY_CONFIG` bleibt unverändert deaktiviert;
+   Regressionstests in `verifyPrivacyNotice.test.ts` verschärft.

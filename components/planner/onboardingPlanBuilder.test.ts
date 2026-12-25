@@ -160,6 +160,13 @@ describe('buildOnboardingPlan', () => {
         (event) => event.kind === 'VIOLATION' && event.severity === 'CRITICAL_SAFETY'
       );
       expect(criticalViolations, `${voltage}V critical VDE violations`).toHaveLength(0);
+      const selectivityViolations = report.events.filter(
+        (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-005-selectivity'
+      );
+      expect(selectivityViolations, `${voltage}V selectivity violations`).toHaveLength(0);
+      if (voltage !== 12) {
+        expect(report.verdict, `${voltage}V verdict`).not.toBe('NON_COMPLIANT');
+      }
     }
   });
 });
