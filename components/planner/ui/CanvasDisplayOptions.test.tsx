@@ -49,23 +49,23 @@ describe('CanvasDisplayOptions', () => {
 
     const trigger = await screen.findByTestId('canvas-display-options');
     expect(trigger).toHaveClass('min-h-11');
+    expect(trigger).toHaveTextContent('Darstellung');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
-    // Die Schalter hinter dem Auslöser müssen wirklich verdrahtet sein. Diese
-    // Trassen-Assertion stand bis 2026-11-06 in einem Test, der den compact-
-    // Pfad über `guidedMode` erzwang. Das Flag steuert keine Oberfläche mehr;
-    // der Pfad selbst lebt über die Breite weiter und behält seine Prüfung.
+    // Mehrere Umschalter lassen sich in einer Popover-Sitzung schalten, ohne
+    // dass das Panel nach jedem Klick zufällt.
     fireEvent.click(screen.getByRole('button', { name: 'Trassen' }));
     expect(handlers.onToggleTrunkMode).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
-    fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('button', { name: '12V' }));
     expect(handlers.onToggleDomain).toHaveBeenCalledWith('DC_12V');
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
-    // B-22: Die Auswahl hat das Popover bereits geschlossen.
+    fireEvent.click(screen.getByRole('button', { name: 'Ansichtsoptionen schließen' }));
     expect(screen.queryByRole('button', { name: 'Ansichtsoptionen schließen' })).not.toBeInTheDocument();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     matchMediaSpy.mockRestore();
@@ -88,12 +88,8 @@ describe('CanvasDisplayOptions', () => {
   });
 });
 
-/**
- * QA B-22: Eine Auswahl im Ansicht-Popover schließt es. Vorher blieb es offen
- * über dem Umschalter stehen und verdeckte die Planfläche.
- */
-describe('CanvasDisplayOptions · Popover schließt nach Auswahl (B-22)', () => {
-  it('schließt das Popover, sobald eine Anzeige gewählt wurde', () => {
+describe('CanvasDisplayOptions · Mehrfach-Umschalter und Schließen', () => {
+  it('hält das Popover über mehrere Filter-Klicks offen und schließt per Escape oder Klick außerhalb', () => {
     const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
       (query: string) =>
         ({
@@ -109,11 +105,23 @@ describe('CanvasDisplayOptions · Popover schließt nach Auswahl (B-22)', () => 
     render(<CanvasDisplayOptions {...handlers} />);
 
     const trigger = screen.getByTestId('canvas-display-options');
+    expect(trigger).toHaveTextContent('Darstellung');
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: '12V' }));
-    expect(handlers.onToggleDomain).toHaveBeenCalledWith('DC_12V');
+    fireEvent.click(screen.getByRole('button', { name: '230V' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hauptstromkreis' }));
+    expect(handlers.onToggleDomain).toHaveBeenCalledTimes(2);
+    expect(handlers.onToggleBackboneGrouping).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.pointerDown(document.body);
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     matchMediaSpy.mockRestore();
   });

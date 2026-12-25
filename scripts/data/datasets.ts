@@ -55,7 +55,7 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
-import { LLMS_CALCULATION_DISCLAIMER } from '../../lib/seo/llms';
+import { CALCULATOR_DEEP_LINKS, LLMS_CALCULATION_DISCLAIMER } from '../../lib/seo/llms';
 import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, KWP_REFERENCE_WATTS } from '../../lib/solarSizing';
 import {
@@ -147,6 +147,16 @@ function datasetEntry(fileName: DataFileName, description: string) {
 
 export function buildCapabilitiesDataset(buildId: string) {
   const maxDesignCurrentA = roundTo(MAX_MODELED_AMPACITY_A * DERATE_FACTOR, 2);
+  const deepLinkById = new Map(CALCULATOR_DEEP_LINKS.map((spec) => [spec.id, spec]));
+  const deepLinkFor = (id: (typeof CALCULATOR_DEEP_LINKS)[number]['id']) => {
+    const spec = deepLinkById.get(id)!;
+    const basePageUrl = siteUrl(spec.pagePath);
+    return {
+      template: `${basePageUrl}${spec.queryTemplate}`,
+      exampleUrl: `${basePageUrl}${spec.exampleQuery}`,
+      queryParams: [...spec.queryParams],
+    };
+  };
 
   return {
     schemaVersion: DATA_SCHEMA_VERSION,
@@ -192,6 +202,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Kabelquerschnitt- & Sicherungsrechner',
         pagePath: '/camper-elektrik/kabelquerschnitt/',
         pageUrl: siteUrl('/camper-elektrik/kabelquerschnitt/'),
+        deepLink: deepLinkFor('cable-sizing'),
         datasetPath: '/data/cable-sizing-tables.json',
         datasetUrl: siteUrl('/data/cable-sizing-tables.json'),
         inputs: [
@@ -250,6 +261,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Spannungsabfall-Rechner',
         pagePath: '/rechner/spannungsabfall-12v/',
         pageUrl: siteUrl('/rechner/spannungsabfall-12v/'),
+        deepLink: deepLinkFor('voltage-drop'),
         datasetPath: '/data/cable-sizing-tables.json',
         datasetUrl: siteUrl('/data/cable-sizing-tables.json'),
         inputs: [
@@ -309,6 +321,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Batteriekapazitäts-Rechner',
         pagePath: '/rechner/batteriekapazitaet/',
         pageUrl: siteUrl('/rechner/batteriekapazitaet/'),
+        deepLink: deepLinkFor('battery-sizing'),
         datasetPath: '/data/battery-solar-constants.json',
         datasetUrl: siteUrl('/data/battery-solar-constants.json'),
         inputs: [
@@ -390,6 +403,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Solaranlagen-Rechner',
         pagePath: '/rechner/solaranlage/',
         pageUrl: siteUrl('/rechner/solaranlage/'),
+        deepLink: deepLinkFor('solar-sizing'),
         datasetPath: '/data/battery-solar-constants.json',
         datasetUrl: siteUrl('/data/battery-solar-constants.json'),
         inputs: [
@@ -470,6 +484,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Wechselrichter-Rechner',
         pagePath: '/rechner/wechselrichter/',
         pageUrl: siteUrl('/rechner/wechselrichter/'),
+        deepLink: deepLinkFor('inverter-sizing'),
         datasetPath: '/data/battery-solar-constants.json',
         datasetUrl: siteUrl('/data/battery-solar-constants.json'),
         inputs: [

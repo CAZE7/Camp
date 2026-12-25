@@ -250,7 +250,7 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
         className="cad-btn cad-btn--line min-h-11 gap-2 px-3 text-sm"
       >
         <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-        Ansicht
+        Darstellung
       </button>
 
       {open && (
@@ -258,13 +258,6 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
           id="canvas-display-options-panel"
           role="group"
           aria-label="Anzeige und Filter"
-          // B-22: Eine Auswahl schließt das Popover.
-          onClick={(event) => {
-            const target = event.target as HTMLElement;
-            if (target.closest('button') && !target.closest('[aria-label="Ansichtsoptionen schließen"]')) {
-              setOpen(false);
-            }
-          }}
           // Nachtest Handy-Audit: Im Querformat (375 px hoch) lief das
           // Popover bis y=552 aus dem Bild — als Dropdown unter dem Knopf
           // ist nach unten schlicht kein Platz. Unterhalb von lg hängt es

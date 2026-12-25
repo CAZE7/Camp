@@ -14,11 +14,13 @@
  *   100/Kapazität — typische Größenordnung gängiger 12-V-Blöcke,
  *   UNVERIFIED im Einzelprodukt (Anker: Herstellerangaben typischer
  *   LiFePO4-Drop-ins ≈ 2–5 mΩ gesamt, AGM-Starterbatterien ≈ 3–8 mΩ).
- * - Die Bank wird als reine PARALLELSchaltung modelliert (Ri parallel,
- *   Ik addiert sich). Serien-Strings sind nicht modelliert — wie die
- *   Serien-Grenze in ELE-003 dokumentiert ist; pro Batterie einzeln wäre
- *   Ik dort ohnehin ähnlich, die Parallelschätzung ist konservativ
- *   (größerer Ik → strengere Forderung ans Abschaltvermögen).
+ * - Die Bank wird nach ihrer deklarierten Topologie (`deriveBatteryBanks`)
+ *   modelliert: `single` (Ri = Ri_block, U = U_block), `parallel`
+ *   (Ri = 1 / Σ(1/Ri_i), U = U_block), `series` (Ri = Σ Ri_i, U = Ns · U_block)
+ *   und `series-parallel` (bei einheitlichem Block-Ri: Ri = (Ns/Np) · Ri_block,
+ *   U = Ns · U_block). Ist eine Mehrbatterie-Hausbank `unassigned`, gemischt-
+ *   spannig oder fehlen Innenwiderstände, liefert das Modell ehrlich `null`
+ *   (Regel M — kein stiller Rückgriff auf Parallelschaltung).
  * - Ik am Sicherungseinbauort: Ik = U_nom / (Ri_bank + R_Leitung(Pol→Sicherung))
  *   mit R_Leitung = 2·L/(58·A) (Kupfer, Hin+Rück). fuseOffset fehlt → 0 m
  *   (Sicherung direkt am Pol = ungünstigster Fall). Spannungsbasis ist die
@@ -52,6 +54,7 @@
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
 
 import type { Node } from './domain/graph';
+import { deriveBatteryBanks, type BatteryBank, type BatteryBankModel } from './electricalGraph/batteryBank';
 import { DEFAULT_SYSTEM_VOLTAGE } from './vde-standards';
 import { normalizeBatteryChemistry } from './peukert';
 
@@ -159,37 +162,92 @@ export function batteryShortCircuitCurrentA(node: Node | undefined): number | nu
   return nominalVoltageOf(node) / (ri / 1000);
 }
 
+const RI_UNIFORM_EPSILON = 1e-6;
+const VOLTAGE_UNIFORM_EPSILON = 0.01;
+
+interface ResolvedHouseBank {
+  bank: BatteryBank & { topology: Exclude<BatteryBank['topology'], 'unassigned'> };
+  members: readonly Node[];
+}
+
 /**
- * Ersatz-Innenwiderstand (mΩ) der reinen Parallelschaltung aller Blöcke
- * (Haus-Bank; Starterbatterien gehören fachlich nicht in den Haus-Kreis).
- * null, wenn kein Block schätzbar ist.
+ * Löst die eindeutige, deklarierte (bzw. Einzel-)Hausbank aus `deriveBatteryBanks`
+ * auf. Gibt `null` zurück, sobald keine Hausbank existiert, mehrere getrennte
+ * Hausbänke vorliegen oder die Topologie `unassigned` ist (Regel M: kein
+ * stiller Fallback auf Parallelschaltung).
  */
-export function bankEquivalentRiMilliOhm(batteries: readonly Node[]): number | null {
-  const house = batteries.filter((b) => {
-    const role = dataOf(b)?.role;
-    return role !== 'starter';
-  });
-  let conductance = 0;
-  for (const b of house) {
-    const ri = internalResistanceMilliOhmOf(b);
-    if (ri !== null && ri > 0) conductance += 1 / ri;
+function resolveHouseBank(
+  batteries: readonly Node[],
+  bankModel?: BatteryBankModel
+): ResolvedHouseBank | null {
+  const batteryNodes = batteries.filter((node) => node.type === 'battery');
+  if (batteryNodes.length === 0) return null;
+
+  const model = bankModel ?? deriveBatteryBanks(batteryNodes, DEFAULT_SYSTEM_VOLTAGE);
+  const houseBanks = model.banks.filter((bank) => bank.role === 'house');
+  if (houseBanks.length !== 1) return null;
+
+  const bank = houseBanks[0]!;
+  if (bank.topology === 'unassigned') return null;
+
+  const byId = new Map(batteryNodes.map((node) => [node.id, node]));
+  const members = bank.batteryIds
+    .map((id) => byId.get(id))
+    .filter((node): node is Node => node !== undefined);
+  if (members.length !== bank.batteryIds.length || members.length === 0) return null;
+
+  return { bank: { ...bank, topology: bank.topology }, members };
+}
+
+function equivalentRiFromResolved({ bank, members }: ResolvedHouseBank): number | null {
+  const ris: number[] = [];
+  for (const member of members) {
+    const ri = internalResistanceMilliOhmOf(member);
+    if (ri === null || !(ri > 0)) return null;
+    ris.push(ri);
   }
-  return conductance > 0 ? 1 / conductance : null;
+
+  switch (bank.topology) {
+    case 'single':
+      return ris[0]!;
+    case 'parallel': {
+      let conductance = 0;
+      for (const ri of ris) conductance += 1 / ri;
+      return 1 / conductance;
+    }
+    case 'series':
+      return ris.reduce((sum, ri) => sum + ri, 0);
+    case 'series-parallel': {
+      const reference = ris[0]!;
+      const uniform = ris.every((ri) => Math.abs(ri - reference) <= RI_UNIFORM_EPSILON);
+      if (!uniform) return null;
+      return (bank.seriesCount / bank.parallelCount) * reference;
+    }
+  }
+}
+
+/**
+ * Ersatz-Innenwiderstand (mΩ) der Haus-Batteriebank gemäß deklarierter
+ * Banktopologie (`single`, `parallel`, `series`, `series-parallel`).
+ * Starterbatterien gehören fachlich nicht in den Haus-Kreis.
+ * `null`, wenn die Hausbank `unassigned` ist, mehrere getrennte Hausbänke
+ * vorliegen, ein Block keinen schätzbaren Ri besitzt oder eine
+ * `series-parallel`-Bank uneinheitliche Block-Innenwiderstände hat.
+ */
+export function bankEquivalentRiMilliOhm(
+  batteries: readonly Node[],
+  bankModel?: BatteryBankModel
+): number | null {
+  const resolved = resolveHouseBank(batteries, bankModel);
+  return resolved ? equivalentRiFromResolved(resolved) : null;
 }
 
 /**
  * Systemspannung der Bank fürs Ik-Modell — `null`, wenn die Haus-Bank keine
- * EINHEITLICHE Nennspannung hat (BEFUND K-3, Reparatur 2026-11-06).
+ * EINHEITLICHE Nennspannung hat (BEFUND K-3, Reparatur 2026-11-06) oder ihre
+ * Topologie `unassigned` ist.
  *
- * Vorher nahm diese Funktion `house[0]`. Damit hing der Bank-Kurzschlussstrom
- * von der Knotenreihenfolge ab: eine Bank aus 12,8-V- und 12,0-V-Blöcken
- * lieferte 6 826,67 A oder 6 400,00 A, je nachdem, welcher Block zuerst stand —
- * und `AMP-004` (Abschaltvermögen, `CRITICAL_SAFETY`) hängt daran. Ein Urteil,
- * das sich durch Umsortieren der Bauteile ändert, ist kein Urteil.
- *
- * Warum `null` und kein Mittelwert: eine gemischtspannige Bank ist fachlich
- * keine Parallelbank. Ein Mittelwert wäre eine erfundene Zahl; `null` heißt
- * „nicht bewertbar", und genau das muss der Aufrufer melden.
+ * Für `series` und `series-parallel` gilt `U_bank = Ns * U_block`.
  *
  * Die Toleranz (10 mV) fängt nur die Gleitkommarepräsentation derselben
  * Nennspannung ab — sie ist keine fachliche Bandbreite. Fehlt `nominalVoltage`
@@ -197,16 +255,16 @@ export function bankEquivalentRiMilliOhm(batteries: readonly Node[]): number | n
  * deklarierter Block ist nicht „gemischt", sondern undeklariert, und dafür
  * bleibt das bisherige Verhalten erhalten (Golden-Master-neutral).
  */
-function bankVoltage(
-  batteries: readonly Node[],
-  systemVoltage: number = DEFAULT_SYSTEM_VOLTAGE
-): number | null {
-  const house = batteries.filter((b) => dataOf(b)?.role !== 'starter');
-  if (house.length === 0) return systemVoltage;
-  const voltages = house.map(nominalVoltageOf);
+function bankVoltage({ bank, members }: ResolvedHouseBank): number | null {
+  const voltages = members.map(nominalVoltageOf);
   const reference = voltages[0]!;
-  const uniform = voltages.every((voltage) => Math.abs(voltage - reference) <= 0.01);
-  return uniform ? reference : null;
+  const uniform = voltages.every((voltage) => Math.abs(voltage - reference) <= VOLTAGE_UNIFORM_EPSILON);
+  if (!uniform) return null;
+
+  if (bank.topology === 'series' || bank.topology === 'series-parallel') {
+    return bank.seriesCount * reference;
+  }
+  return reference;
 }
 
 /**
@@ -215,12 +273,15 @@ function bankVoltage(
  */
 export function bankShortCircuitCurrentA(
   batteries: readonly Node[],
-  systemVoltage: number = DEFAULT_SYSTEM_VOLTAGE
+  _systemVoltage: number = DEFAULT_SYSTEM_VOLTAGE,
+  bankModel?: BatteryBankModel
 ): number | null {
-  const ri = bankEquivalentRiMilliOhm(batteries);
+  const resolved = resolveHouseBank(batteries, bankModel);
+  if (!resolved) return null;
+  const ri = equivalentRiFromResolved(resolved);
   if (ri === null) return null;
-  const voltage = bankVoltage(batteries, systemVoltage);
-  // Gemischtspannige Bank: kein I_k. Nicht raten, nicht mitteln.
+  const voltage = bankVoltage(resolved);
+  // Gemischtspannige oder unentschiedene Bank: kein I_k. Nicht raten, nicht mitteln.
   if (voltage === null) return null;
   return voltage / (ri / 1000);
 }
@@ -240,9 +301,12 @@ export function shortCircuitAtFuseA(
   batteries: readonly Node[],
   fuseOffsetM: number | undefined,
   crossSectionMm2: number | undefined,
-  systemVoltage: number = DEFAULT_SYSTEM_VOLTAGE
+  _systemVoltage: number = DEFAULT_SYSTEM_VOLTAGE,
+  bankModel?: BatteryBankModel
 ): number | null {
-  const ri = bankEquivalentRiMilliOhm(batteries);
+  const resolved = resolveHouseBank(batteries, bankModel);
+  if (!resolved) return null;
+  const ri = equivalentRiFromResolved(resolved);
   if (ri === null) return null;
   const length =
     typeof fuseOffsetM === 'number' && Number.isFinite(fuseOffsetM) && fuseOffsetM > 0 ? fuseOffsetM : 0;
@@ -251,7 +315,7 @@ export function shortCircuitAtFuseA(
       ? crossSectionMm2
       : 16;
   const rTotal = ri / 1000 + cableLoopResistanceOhm(length, cs);
-  const voltage = bankVoltage(batteries, systemVoltage);
+  const voltage = bankVoltage(resolved);
   if (voltage === null) return null;
   return voltage / rTotal;
 }

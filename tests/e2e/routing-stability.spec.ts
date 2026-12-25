@@ -127,9 +127,11 @@ async function verifyPresentationInteractions(page: Page): Promise<void> {
     )
   ).toBe(true);
 
-  // B-22: Eine Auswahl im Popover schließt es. Vor dem erneuten Klick deshalb
-  // den Auslöser wieder öffnen, falls die Anzeigeoptionen kompakt sind.
-  if (hasCompactDisplayOptions) await displayOptions.click();
+  // Das Ansichts-Popover bleibt über mehrere Umschalter offen; nur öffnen,
+  // falls es zwischenzeitlich geschlossen wurde.
+  if (hasCompactDisplayOptions && (await displayOptions.getAttribute('aria-expanded')) !== 'true') {
+    await displayOptions.click();
+  }
   await backboneToggle.click();
   await expect(page.locator('.react-flow__node[data-id="__planner-backbone-group"]')).toHaveCount(1);
   await waitForRoutingTraceToSettle(page);
