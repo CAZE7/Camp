@@ -22,13 +22,14 @@ export const NOMINAL_LIFEPO4_VOLTAGE: Readonly<Record<OnboardingSystemVoltage, n
 
 /**
  * Spannungsangepasste Standardleistung des 230-V-Wechselrichters, sodass der
- * Batterie-Hauptstrang innerhalb der 100-A-Sammelschienengrenze bleibt
+ * Batterie-Hauptstrang innerhalb der 100-A-Sammelschienengrenze bleibt und
+ * die Selektivität ≥ 1,6:1 (AMP-005) am Busbar eingehalten wird
  * (siehe `components/planner/templates.ts`).
  */
 export const DEFAULT_INVERTER_WATTS: Readonly<Record<OnboardingSystemVoltage, number>> = {
   12: 600,
-  24: 1500,
-  48: 2500,
+  24: 1200,
+  48: 2000,
 };
 
 const INVERTER_IDLE_WATTS: Readonly<Record<OnboardingSystemVoltage, number>> = {
