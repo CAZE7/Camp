@@ -29,7 +29,7 @@ describe('breadcrumbNode', () => {
 });
 
 describe('techArticleNode', () => {
-  it('builds a TechArticle referencing WebPage, WebSite, and Organization without dates', () => {
+  it('builds a TechArticle referencing WebPage, WebSite, and Organization as author and publisher without datePublished', () => {
     const node = techArticleNode({
       path: '/camper-elektrik/sicherungen/',
       headline: 'Sicherungen im Camper berechnen',
@@ -47,20 +47,51 @@ describe('techArticleNode', () => {
       inLanguage: 'de-DE',
       mainEntityOfPage: { '@id': pageNodeId('/camper-elektrik/sicherungen/', 'webpage') },
       isPartOf: { '@id': siteNodeId('website') },
+      author: { '@id': siteNodeId('organization') },
       publisher: { '@id': siteNodeId('organization') },
       about: 'Camper-Elektrik',
     });
     expect('datePublished' in node).toBe(false);
     expect('dateModified' in node).toBe(false);
   });
+
+  it('normalizes dateModified from ISO month and ISO date and rejects invalid values', () => {
+    const fromMonth = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      dateModified: '2026-10',
+    });
+    expect(fromMonth['dateModified']).toBe('2026-10-01');
+    expect(fromMonth['author']).toEqual({ '@id': siteNodeId('organization') });
+    expect('datePublished' in fromMonth).toBe(false);
+
+    const fromDate = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      dateModified: '2026-11-18',
+    });
+    expect(fromDate['dateModified']).toBe('2026-11-18');
+
+    expect(() =>
+      techArticleNode({
+        path: '/camper-elektrik/sicherungen/',
+        headline: 'Sicherungen im Camper berechnen',
+        description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+        dateModified: '2026-13',
+      })
+    ).toThrow(RangeError);
+  });
 });
 
 describe('howToNode', () => {
-  it('builds a HowTo with numbered HowToStep items from visible step data', () => {
+  it('builds a HowTo with numbered HowToStep items, organization author, and normalized dateModified', () => {
     const node = howToNode({
       path: '/guides/holzausbau/',
       name: 'Holzausbau im Camper: sechs Schritte',
       description: 'Möbelbau im Camper in sechs Schritten.',
+      dateModified: '2026-10',
       steps: [
         { name: '01 Trennwand entfernen', text: 'Innenraum entkernen und Rost behandeln.' },
         {
@@ -79,7 +110,9 @@ describe('howToNode', () => {
       description: 'Möbelbau im Camper in sechs Schritten.',
       inLanguage: 'de-DE',
       mainEntityOfPage: { '@id': pageNodeId('/guides/holzausbau/', 'webpage') },
+      author: { '@id': siteNodeId('organization') },
       publisher: { '@id': siteNodeId('organization') },
+      dateModified: '2026-10-01',
       step: [
         {
           '@type': 'HowToStep',
@@ -96,6 +129,16 @@ describe('howToNode', () => {
         },
       ],
     });
+    expect('datePublished' in node).toBe(false);
+
+    const withoutDate = howToNode({
+      path: '/guides/holzausbau/',
+      name: 'Holzausbau im Camper: sechs Schritte',
+      description: 'Möbelbau im Camper in sechs Schritten.',
+      steps: [{ name: '01 Schritt', text: 'Text.' }],
+    });
+    expect('dateModified' in withoutDate).toBe(false);
+    expect(withoutDate['author']).toEqual({ '@id': siteNodeId('organization') });
   });
 });
 

@@ -4,6 +4,7 @@ import { ArrowRight, Ruler } from 'lucide-react';
 
 import { metadataForPage } from '@/app/seoMetadata';
 import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { PageShell } from '@/components/brand/PageShell';
 import { buttonVariants } from '@/components/ui/button';
@@ -137,6 +138,8 @@ export default function HolzausbauGuide() {
             </Link>
           </div>
         </section>
+
+        <ContentRevisionStamp path="/guides/holzausbau/" className="border-t border-rule pt-4" />
       </div>
     </PageShell>
   );

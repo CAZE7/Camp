@@ -94,7 +94,11 @@ export default function GuidesOverview() {
       breadcrumbs={crumbs}
       mainClassName="container-page w-full px-4 pt-4 pb-12 md:px-5 md:pt-8"
     >
-      <PageStructuredData path="/guides/" breadcrumbItems={crumbs} />
+      <PageStructuredData
+        path="/guides/"
+        breadcrumbItems={crumbs}
+        collectionItems={GUIDES.map((guide) => ({ name: guide.title, path: guide.href }))}
+      />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">
         <header className="border-b border-rule pb-6">
           <p className="kicker">RATGEBER // ÜBERSICHT</p>
@@ -229,6 +233,11 @@ export default function GuidesOverview() {
             <Hammer className="h-4 w-4" aria-hidden="true" />
             Für den Selbstausbau
           </span>
+          {PAGE.contentRevision && (
+            <span>
+              Inhaltlicher Stand: <time dateTime={PAGE.contentRevision}>{PAGE.contentRevision}</time>
+            </span>
+          )}
         </p>
       </div>
     </PageShell>
