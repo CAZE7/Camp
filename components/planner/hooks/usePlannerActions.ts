@@ -37,6 +37,7 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { track } from '@/components/analytics/Analytics';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { selectPlannerCapabilities, type PlannerCapabilities } from '../../../store/plannerCapabilities';
 import { useAppStore } from '../../../lib/store';
 import type { LayoutV2Outcome, PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
 import type { Edge } from '@xyflow/react';
@@ -100,6 +101,8 @@ export interface PlannerMenus {
 export type PlannerBusy = 'export' | 'wire' | 'layout' | 'layoutV2' | 'check' | null;
 
 export interface PlannerActions {
+  /** Zentraler Fähigkeitsvertrag für Desktop- und Mobil-Oberflächen. */
+  capabilities: PlannerCapabilities;
   menus: PlannerMenus;
   /** Sekundäre Aktionen für den `⋯`-Überlauf der Werkzeugleiste (gleiche Quelle). */
   overflow: PlannerMenuGroup[];
@@ -206,7 +209,6 @@ export function usePlannerActions({
     setInspectorOpen,
     focusMode,
     setFocusMode,
-    readOnlyShare,
   } = usePlannerStore(
     // `useShallow`: Der Selektor baut hier ein Objekt aus vielen Feldern. Ohne
     // Vergleich wäre jeder Render ein „neuer" Schnappschuss und React drehte in
@@ -246,10 +248,10 @@ export function usePlannerActions({
         setInspectorOpen: state.setInspectorOpen,
         focusMode: state.focusMode,
         setFocusMode: state.setFocusMode,
-        readOnlyShare: state.readOnlyShare,
       };
     })
   );
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
 
@@ -279,7 +281,7 @@ export function usePlannerActions({
   }, []);
 
   const runAutoWire = useCallback(() => {
-    if (usePlannerStore.getState().readOnlyShare) return;
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     // N1 (Nachtest): Im Wasserplan erklärt die Aktion sich, statt einen
     // Elektro-Vorschlag zu öffnen. Der Store-Guard in `previewAutoWire`
     // bleibt die harte Grenze; hier kommt nur die sichtbare Rückmeldung.
@@ -296,7 +298,7 @@ export function usePlannerActions({
   }, [autoWireSystem, flashBusy, onFeedback]);
 
   const runLayoutV2 = useCallback(async () => {
-    if (usePlannerStore.getState().readOnlyShare) return;
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     setBusy('layoutV2');
     let outcome: LayoutV2Outcome;
     try {
@@ -347,7 +349,22 @@ export function usePlannerActions({
   const openBom = useCallback(() => requestBomModalOpen(), []);
   const openWarnings = runCheck;
   const openShortcuts = useCallback(() => dispatchPlannerEvent('open-shortcut-overlay'), []);
-  const openCatalog = useCallback(() => dispatchPlannerEvent('planner-open-catalog'), []);
+  const openCatalog = useCallback(() => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+    dispatchPlannerEvent('planner-open-catalog');
+  }, []);
+  const requestReset = useCallback(() => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) return;
+    onRequestReset();
+  }, [onRequestReset]);
+  const openOnboarding = useCallback(() => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canOpenOnboarding) return;
+    setHasOnboarded(false);
+  }, [setHasOnboarded]);
+  const confirmLocalSave = useCallback(() => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canSaveLocally) return;
+    dispatchPlannerEvent('planner-save');
+  }, []);
 
   const exportImage = useCallback(async () => {
     setBusy('export');
@@ -390,7 +407,7 @@ export function usePlannerActions({
   const loadTemplateAsync = useCallback(
     async (templateId: string) => {
       const current = usePlannerStore.getState();
-      if (current.readOnlyShare) return;
+      if (!selectPlannerCapabilities(current).canMutatePlan) return;
       const template = PLANNER_TEMPLATES.find((entry) => entry.id === templateId);
       const hasOwnPlan =
         current.waterNodes.length > 0 ||
@@ -410,7 +427,7 @@ export function usePlannerActions({
       // `applyTemplate` verdrahtet und strukturiert die Vorlage selbst
       // (siehe Graph-Slice) — kein Review-Dialog, keine zweite Automatik.
       const latest = usePlannerStore.getState();
-      if (latest.readOnlyShare) return;
+      if (!selectPlannerCapabilities(latest).canMutatePlan) return;
       const applied = latest.applyTemplate(templateId);
       setHasOnboarded(true);
       if (!applied) {
@@ -471,7 +488,7 @@ export function usePlannerActions({
    * genannt. Der Import ist über Rückgängig zurücknehmbar.
    */
   const openProject = useCallback(async () => {
-    if (usePlannerStore.getState().readOnlyShare) return;
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     let picked: { name: string; text: string } | null;
     try {
       picked = await pickTextFile('.json,application/json');
@@ -535,7 +552,7 @@ export function usePlannerActions({
     }
 
     const latest = usePlannerStore.getState();
-    if (latest.readOnlyShare) return;
+    if (!selectPlannerCapabilities(latest).canMutatePlan) return;
     const applied = latest.importProject({
       viewMode: result.plan.viewMode,
       season: result.plan.season,
@@ -605,15 +622,18 @@ export function usePlannerActions({
               label: 'Projekt öffnen (.json)',
               icon: FolderOpen,
               testId: 'action-project-open',
-              disabled: readOnlyShare,
+              disabled: !capabilities.canMutatePlan,
               run: () => void openProject(),
             },
             {
               label: 'Projekte verwalten…',
               icon: ListTree,
               testId: 'action-project-library',
-              disabled: readOnlyShare,
-              run: () => useProjectLibraryStore.getState().openModal(),
+              disabled: !capabilities.canSwitchProject,
+              run: () => {
+                if (!selectPlannerCapabilities(usePlannerStore.getState()).canSwitchProject) return;
+                useProjectLibraryStore.getState().openModal();
+              },
             },
           ],
         },
@@ -624,8 +644,8 @@ export function usePlannerActions({
               label: 'Neuen leeren Plan starten',
               icon: Trash2,
               danger: true,
-              disabled: readOnlyShare,
-              run: onRequestReset,
+              disabled: !capabilities.canResetPlan,
+              run: requestReset,
             },
           ],
         },
@@ -640,7 +660,7 @@ export function usePlannerActions({
               run: () => {
                 executePlannerEditCommand('undo', { onFeedback });
               },
-              disabled: readOnlyShare || !canUndo,
+              disabled: !capabilities.canMutatePlan || !canUndo,
             },
             {
               label: 'Wiederholen',
@@ -649,7 +669,7 @@ export function usePlannerActions({
               run: () => {
                 executePlannerEditCommand('redo', { onFeedback });
               },
-              disabled: readOnlyShare || !canRedo,
+              disabled: !capabilities.canMutatePlan || !canRedo,
             },
           ],
         },
@@ -662,7 +682,7 @@ export function usePlannerActions({
               run: () => {
                 executePlannerEditCommand('duplicate', { onFeedback });
               },
-              disabled: readOnlyShare || !hasSelectedNodes,
+              disabled: !capabilities.canMutatePlan || !hasSelectedNodes,
             },
             {
               label: 'Kopieren',
@@ -671,7 +691,7 @@ export function usePlannerActions({
               run: () => {
                 executePlannerEditCommand('copy', { onFeedback });
               },
-              disabled: readOnlyShare || !hasSelectedNodes,
+              disabled: !capabilities.canMutatePlan || !hasSelectedNodes,
             },
             {
               label: 'Einfügen',
@@ -680,7 +700,7 @@ export function usePlannerActions({
               run: () => {
                 executePlannerEditCommand('paste', { onFeedback });
               },
-              disabled: readOnlyShare || !canPaste,
+              disabled: !capabilities.canMutatePlan || !canPaste,
             },
           ],
         },
@@ -691,7 +711,7 @@ export function usePlannerActions({
               hint: 'Entf',
               icon: Trash2,
               danger: true,
-              disabled: readOnlyShare,
+              disabled: !capabilities.canMutatePlan,
               run: () => usePlannerStore.getState().deleteSelected(),
             },
             {
@@ -700,7 +720,8 @@ export function usePlannerActions({
               label: 'Speichern bestätigen',
               hint: 'Strg + S',
               icon: Check,
-              run: () => dispatchPlannerEvent('planner-save'),
+              disabled: !capabilities.canSaveLocally,
+              run: confirmLocalSave,
             },
           ],
         },
@@ -763,8 +784,8 @@ export function usePlannerActions({
             {
               label: 'Komponentenpalette',
               icon: PanelRight,
-              checked: !readOnlyShare && isSidebarOpen,
-              disabled: readOnlyShare,
+              checked: capabilities.canMutatePlan && isSidebarOpen,
+              disabled: !capabilities.canMutatePlan,
               run: () => setSidebarOpen(!isSidebarOpen),
             },
             {
@@ -793,7 +814,7 @@ export function usePlannerActions({
               icon: Wand2,
               hint: 'Übernahme erst nach Bestätigung',
               testId: 'action-autowire-menu',
-              disabled: readOnlyShare,
+              disabled: !capabilities.canMutatePlan,
               run: runAutoWire,
             },
             {
@@ -801,7 +822,7 @@ export function usePlannerActions({
               icon: Network,
               hint: 'Leitungen bleiben, wie sie sind',
               testId: 'action-layout-v2-menu',
-              disabled: readOnlyShare,
+              disabled: !capabilities.canMutatePlan,
               run: () => void runLayoutV2(),
             },
             {
@@ -809,7 +830,7 @@ export function usePlannerActions({
               icon: Route,
               hint: 'Geräte bleiben stehen',
               testId: 'action-optimize-routing',
-              disabled: readOnlyShare || optimizeRoutingDisabled,
+              disabled: !capabilities.canMutatePlan || optimizeRoutingDisabled,
               run: runOptimizeRouting,
             },
           ],
@@ -822,7 +843,7 @@ export function usePlannerActions({
               icon: LayoutGrid,
               hint: 'einfache Raster-Ordnung',
               testId: 'action-layout',
-              disabled: readOnlyShare,
+              disabled: !capabilities.canMutatePlan,
               run: onLayout,
             },
           ],
@@ -849,7 +870,12 @@ export function usePlannerActions({
         {
           items: [
             { label: 'Prüfung öffnen', icon: Info, run: openWarnings },
-            { label: 'Bauteil hinzufügen …', icon: Plus, disabled: readOnlyShare, run: openCatalog },
+            {
+              label: 'Bauteil hinzufügen …',
+              icon: Plus,
+              disabled: !capabilities.canMutatePlan,
+              run: openCatalog,
+            },
           ],
         },
         {
@@ -858,7 +884,7 @@ export function usePlannerActions({
             label: template.label,
             icon: LayoutTemplate,
             testId: `action-template-${template.id}`,
-            disabled: readOnlyShare,
+            disabled: !capabilities.canMutatePlan,
             run: () => loadTemplate(template.id),
           })),
         },
@@ -906,7 +932,8 @@ export function usePlannerActions({
             {
               label: 'Einführung erneut öffnen',
               icon: Info,
-              run: () => setHasOnboarded(false),
+              disabled: !capabilities.canOpenOnboarding,
+              run: openOnboarding,
             },
             {
               label: 'Anleitung & FAQ unter dem Plan',
@@ -945,9 +972,11 @@ export function usePlannerActions({
     }),
     [
       backboneGrouping,
+      capabilities,
       canPaste,
       canRedo,
       canUndo,
+      confirmLocalSave,
       detailLevel,
       exportImage,
       exportSvg,
@@ -961,13 +990,13 @@ export function usePlannerActions({
       isSidebarOpen,
       onFeedback,
       onLayout,
-      onRequestReset,
       openBom,
       openCatalog,
+      openOnboarding,
       openShortcuts,
       openWarnings,
       optimizeRoutingDisabled,
-      readOnlyShare,
+      requestReset,
       runAutoWire,
       runCheck,
       runLayoutV2,
@@ -976,7 +1005,6 @@ export function usePlannerActions({
       setBackboneGrouping,
       setDetailLevel,
       setFocusMode,
-      setHasOnboarded,
       setInspectorOpen,
       setSeason,
       setSidebarOpen,
@@ -1052,21 +1080,28 @@ export function usePlannerActions({
             checked: detailLevel === 'detail',
             run: () => setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail'),
           },
-          { label: 'Einführung erneut öffnen', icon: Info, run: () => setHasOnboarded(false) },
+          {
+            label: 'Einführung erneut öffnen',
+            icon: Info,
+            disabled: !capabilities.canOpenOnboarding,
+            run: openOnboarding,
+          },
           {
             label: 'Neuen leeren Plan starten',
             icon: Trash2,
             danger: true,
             testId: 'action-reset',
-            run: onRequestReset,
+            disabled: !capabilities.canResetPlan,
+            run: requestReset,
           },
         ],
       },
     ],
-    [detailLevel, menus, onRequestReset, season, setDetailLevel, setHasOnboarded, setSeason]
+    [capabilities, detailLevel, menus, openOnboarding, requestReset, season, setDetailLevel, setSeason]
   );
 
   return {
+    capabilities,
     menus,
     overflow,
     busy,
@@ -1085,7 +1120,7 @@ export function usePlannerActions({
     openWarnings,
     openShortcuts,
     openCatalog,
-    requestReset: onRequestReset,
+    requestReset,
     runOptimizeRouting,
     optimizeRoutingDisabled,
     runGridLayout: onLayout,
