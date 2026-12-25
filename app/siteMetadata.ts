@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 
+import { markdownPathForRoute } from '@/lib/seo/llms';
 import { SITE_NAME, siteUrl } from '@/lib/site';
 
 /**
@@ -114,10 +115,26 @@ export function pageMetadata({
           type: 'website',
         };
 
+  const isCanonical = index && canonicalPath === undefined;
+
   return {
     title: absoluteTitle ? { absolute: title } : title,
     description,
-    alternates: { canonical: url },
+    alternates: {
+      canonical: url,
+      ...(isCanonical
+        ? {
+            types: {
+              'text/markdown': [
+                {
+                  url: siteUrl(markdownPathForRoute(path)),
+                  title: `${title} (Markdown)`,
+                },
+              ],
+            },
+          }
+        : {}),
+    },
     robots: index ? INDEXABLE_ROBOTS : NOINDEX_ROBOTS,
     openGraph,
     twitter: {
