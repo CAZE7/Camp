@@ -3,7 +3,6 @@ import fc from 'fast-check';
 import type { Node, Edge } from '@xyflow/react';
 import {
   performAutoWiring,
-  createConflictCollector,
   isStarterBatteryLabel,
   cumulativeDropAt,
   sizeDcEdges,
@@ -17,6 +16,7 @@ import {
 import { volts } from './units';
 import type { CableEdgeData } from '../components/edges/CableEdge';
 import { FUSE_MAP, VDE_SIZES } from './electrical';
+import { createConflictCollector } from './autoWire/conflicts';
 import { isStarterBattery } from './autoWire/validation';
 import { connectionKey } from './autoWire/primitives';
 import { safeText } from './safeText'; // AUDIT T1
