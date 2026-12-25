@@ -16,6 +16,7 @@ import { AUSAUS_DOKUMENTATION_CONTENT } from './ausbau-dokumentation';
 import { BATTERIE_CONTENT } from './batterie';
 import { BATTERIEKAPAZITAET_CONTENT } from './batteriekapazitaet';
 import { DIESEL_STANDHEIZUNG_CONTENT } from './diesel-standheizung';
+import { EBL_INTEGRATION_CONTENT } from './ebl-integration';
 import { ELEKTRIK_FEHLER_CONTENT } from './elektrik-fehler';
 import { FIAT_DUCATO_CONTENT } from './fiat-ducato';
 import { HEIZUNG_CONTENT } from './heizung';
@@ -74,6 +75,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   ELEKTRIK_FEHLER_CONTENT,
   LADEN_CONTENT,
   LADEBOOSTER_CONTENT,
+  EBL_INTEGRATION_CONTENT,
   STANDBY_CHARGER_CONTENT,
   FIAT_DUCATO_CONTENT,
   VW_T6_CONTENT,

@@ -35,6 +35,7 @@ import {
   NODE_TOUCH_MARGIN,
 } from './constants';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { useAppStore } from '../../lib/store';
 import { countPendingHandoffs, EMPTY_SIZING_HANDOFF } from '../../lib/sizingHandoff';
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
@@ -457,7 +458,8 @@ export function FlowCanvas() {
         : { top: '128px' as const, right: '24px' as const, bottom: '84px' as const, left: '24px' as const },
     [phoneChrome]
   );
-  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const readOnlyShare = capabilities.isReadOnly;
   const interaction = useMemo(
     () => getFlowInteractionProps(pointerModeFromCoarse(coarsePointer), { readOnly: readOnlyShare }),
     [coarsePointer, readOnlyShare]
@@ -866,6 +868,7 @@ export function FlowCanvas() {
 
   const handleApplySizingHandoff = React.useCallback(() => {
     const planner = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(planner).canApplySizingHandoff) return;
     const result = planner.applySizingHandoff?.(sizingHandoff, handoffDismissed ? 0 : calculatedSolarWatts);
     useAppStore.getState().clearSizingHandoff?.();
     setHandoffDismissed(true);
@@ -893,6 +896,7 @@ export function FlowCanvas() {
   }, [calculatedSolarWatts, handoffDismissed, sizingHandoff]);
 
   const handleDismissSizingHandoff = React.useCallback(() => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canApplySizingHandoff) return;
     useAppStore.getState().clearSizingHandoff?.();
     setHandoffDismissed(true);
   }, []);
@@ -1373,28 +1377,52 @@ export function FlowCanvas() {
       {viewMode === 'electric' && nodes.length === 0 && (
         <EmptyState
           className="pb-44 sm:pb-28 lg:pb-0"
-          title="Fang mit deiner Batterie an"
-          description="Jede Anlage startet mit der Aufbaubatterie. Danach führt dich der Planer Schritt für Schritt weiter."
-          actionLabel="Batterie hinzufügen"
-          onAction={() => {
-            addNode('battery', 'Batterie', { x: 0, y: 0 });
-            requestAutoFit();
-          }}
+          title={
+            capabilities.canMutatePlan ? 'Fang mit deiner Batterie an' : 'Keine Bauteile im geteilten Plan'
+          }
+          description={
+            capabilities.canMutatePlan
+              ? 'Jede Anlage startet mit der Aufbaubatterie. Danach führt dich der Planer Schritt für Schritt weiter.'
+              : 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile in dieser Ansicht.'
+          }
+          actionLabel={capabilities.canMutatePlan ? 'Batterie hinzufügen' : undefined}
+          onAction={
+            capabilities.canMutatePlan
+              ? () => {
+                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+                  addNode('battery', 'Batterie', { x: 0, y: 0 });
+                  requestAutoFit();
+                }
+              : undefined
+          }
         />
       )}
       {viewMode === 'water' && waterNodes.length === 0 && (
         <EmptyState
           className="pb-44 sm:pb-28 lg:pb-0"
-          title="Starte mit dem Frischwassertank"
+          title={
+            capabilities.canMutatePlan
+              ? 'Starte mit dem Frischwassertank'
+              : 'Keine Bauteile im geteilten Wasserplan'
+          }
           // AUD-019: Der Wassermodus ist eine Zeichenfläche ohne Fachprüfung.
           // Das muss hier stehen, nicht nur im Prüfbericht — sonst wirkt er
           // wie der geprüfte Elektrik-Teil.
-          description="Dein Wassersystem beginnt beim Frischwassertank. Danach folgen Pumpe, Filter und Entnahmestellen. Der Wasserplan wird nicht fachlich geprüft: Druck, Durchfluss und Schlauchquerschnitte legst du selbst aus. Die Prüfregeln des Planers gelten für die Elektrik."
-          actionLabel="Frischwassertank hinzufügen"
-          onAction={() => {
-            addNode('freshWaterTank', 'Frischwassertank', { x: 0, y: 0 });
-            requestAutoFit();
-          }}
+          description={
+            capabilities.canMutatePlan
+              ? 'Dein Wassersystem beginnt beim Frischwassertank. Danach folgen Pumpe, Filter und Entnahmestellen. Der Wasserplan wird nicht fachlich geprüft: Druck, Durchfluss und Schlauchquerschnitte legst du selbst aus. Die Prüfregeln des Planers gelten für die Elektrik.'
+              : 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile im Wasserplan.'
+          }
+          actionLabel={capabilities.canMutatePlan ? 'Frischwassertank hinzufügen' : undefined}
+          onAction={
+            capabilities.canMutatePlan
+              ? () => {
+                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+                  addNode('freshWaterTank', 'Frischwassertank', { x: 0, y: 0 });
+                  requestAutoFit();
+                }
+              : undefined
+          }
         />
       )}
 
@@ -1634,7 +1662,7 @@ export function FlowCanvas() {
                 </Panel>
               )}
 
-              {viewMode === 'electric' && hasPendingHandoff && (
+              {viewMode === 'electric' && capabilities.canApplySizingHandoff && hasPendingHandoff && (
                 <Panel position="bottom-center" className="mb-4 w-[min(36rem,calc(100vw-2rem))]">
                   <SizingHandoffBar
                     handoff={sizingHandoff}
