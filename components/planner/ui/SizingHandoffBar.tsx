@@ -90,6 +90,31 @@ export function SizingHandoffBar({
       });
     }
 
+    if (handoff.inverter) {
+      const existingInverter = nodes.find((n) => n.type === 'inverter');
+      const currentWatts =
+        typeof existingInverter?.data?.continuousPower === 'number' &&
+        Number.isFinite(existingInverter.data.continuousPower) &&
+        existingInverter.data.continuousPower > 0
+          ? existingInverter.data.continuousPower
+          : typeof existingInverter?.data?.watts === 'number' &&
+              Number.isFinite(existingInverter.data.watts) &&
+              existingInverter.data.watts > 0
+            ? existingInverter.data.watts
+            : null;
+      const nextText = `${formatDe(handoff.inverter.continuousWatts, 0)} W (${formatDe(handoff.inverter.peakSurgeWatts, 0)} W Spitze)`;
+      items.push({
+        key: 'inverter',
+        label: 'Wechselrichter',
+        detail: existingInverter
+          ? currentWatts !== null
+            ? `${formatDe(currentWatts, 0)} W → ${nextText}`
+            : `aktualisieren → ${nextText}`
+          : `neu: ${nextText}`,
+        appliesToNode: true,
+      });
+    }
+
     if (handoff.cable) {
       items.push({
         key: 'cable',

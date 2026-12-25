@@ -1957,6 +1957,47 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
     }
 
+    if (handoff.inverter) {
+      const { continuousWatts, peakSurgeWatts } = handoff.inverter;
+      const existingInverter = nextNodes.find((n) => n.type === 'inverter');
+      if (existingInverter) {
+        const currentLabel =
+          typeof existingInverter.data?.label === 'string' ? existingInverter.data.label.trim() : '';
+        const autoLabelMatch = currentLabel.match(/^(\d+(?:[.,]\d+)?)\s*W\s+(Inverter|Wechselrichter)$/i);
+        const nextLabel = autoLabelMatch?.[2]
+          ? `${Math.round(continuousWatts)}W ${autoLabelMatch[2]}`
+          : existingInverter.data?.label;
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingInverter.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  ...(nextLabel !== undefined ? { label: nextLabel } : {}),
+                  continuousPower: continuousWatts,
+                  watts: continuousWatts,
+                  surgePower: peakSurgeWatts,
+                },
+              }
+            : n
+        );
+        updatedNodeIds.push(existingInverter.id);
+      } else {
+        const created = buildElectricNode(
+          'inverter',
+          `${Math.round(continuousWatts)}W Wechselrichter`,
+          { x: 680, y: 440 },
+          {
+            continuousPower: continuousWatts,
+            watts: continuousWatts,
+            surgePower: peakSurgeWatts,
+          }
+        );
+        nextNodes = nextNodes.concat(created);
+        createdNodeIds.push(created.id);
+      }
+    }
+
     set((state) => withHistoryIfChanged(state, withElectricalRevisionIfChanged(state, { nodes: nextNodes })));
 
     const undersizedMppt = solarTarget
