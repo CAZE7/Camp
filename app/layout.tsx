@@ -6,7 +6,14 @@ import { fontVariables } from './fonts';
 import { Analytics } from '@/components/analytics/Analytics';
 import { SystemThemeSync } from '@/components/theme/SystemThemeSync';
 import { dataCatalogNode } from '@/lib/seo/jsonLd';
-import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/lib/site';
+import {
+  ORGANIZATION_SAME_AS,
+  SITE_BASE_PATH,
+  SITE_NAME,
+  SITE_ORIGIN,
+  siteNodeId,
+  siteUrl,
+} from '@/lib/site';
 
 /**
  * Kopfdaten der gesamten Auslieferung.
@@ -89,11 +96,7 @@ function siteDescriptionJsonLd() {
           { '@type': 'Country', name: 'Österreich' },
           { '@type': 'Country', name: 'Schweiz' },
         ],
-        sameAs: [
-          'https://github.com/CAZE7/Camp',
-          'https://www.reddit.com/user/12V-Planer/',
-          'https://www.pinterest.com/elektroplanercamper/',
-        ],
+        sameAs: [...ORGANIZATION_SAME_AS],
         logo: {
           '@type': 'ImageObject',
           url: siteUrl('/og/12v-planer-mark.png'),
