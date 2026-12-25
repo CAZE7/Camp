@@ -3,8 +3,10 @@ import {
   applyFuseSizes,
   applyFuseTypes,
   cumulativeDropAt,
+  markInfeasibleSizing,
   modelCurrentOf,
   relevantCumulativeDrop,
+  sizeAcEdges,
   sizeDcEdges,
 } from './sizing';
 import { edgeCrossSection, edgeVoltageDrop, type CableEdge } from './primitives';
@@ -397,5 +399,87 @@ describe('Indexierte DC-Dimensionierung — Diamanten, Zyklen, Selektivität & S
       dropWarning: e.data?.dropWarning,
     }));
     expect(snapshot2).toEqual(snapshot);
+  });
+});
+
+describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-Schutz', () => {
+  it('sizeAcEdges dimensioniert 16-A-Landstrom im Motorraum (60 °C) auf 6 mm² statt 2,5 mm²', () => {
+    const nodes: Node[] = [
+      n('shore', 'shorePower', { rating: 16 }),
+      n('load', 'consumer230v', { watts: 1000 }),
+    ];
+    const edge: CableEdge = {
+      id: 'ac-engine',
+      source: 'shore',
+      target: 'load',
+      sourceHandle: 'ac',
+      targetHandle: 'ac',
+      data: { edgeDomain: 'AC_230V', length: 2, crossSection: 1.5, installationCondition: 'engine-bay' },
+    };
+
+    sizeAcEdges([edge], nodes);
+
+    // 2,5 mm² hat bei 60 °C / PVC nur I_z = 11,5 A (maxFuse 10 A), 4 mm² nur 15 A (maxFuse 15 A);
+    // erst 6 mm² (I_z = 19 A, maxFuse 16 A) trägt den 16-A-Landstromschutzschalter.
+    expect(edge.data?.crossSection).toBe(6);
+    expect(edge.data?.fuseSize).toBe(16);
+    expect(edge.data?.fuseWarning).toBe(false);
+  });
+
+  it('markInfeasibleSizing erhält Solar-1,56×Isc-fuseWarning auf Plus-Leitungen', () => {
+    const nodes: Node[] = [
+      n('s1', 'solar', { watts: 200, isc: 10 }), // 1,56 × 10 A = 15,6 A > maxFuse(1,5 mm²) = 10 A
+      n('m1', 'mpptController', { amps: 30 }),
+    ];
+    const edge: CableEdge = {
+      id: 'solar-plus',
+      source: 's1',
+      target: 'm1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'Solar', length: 2, crossSection: 1.5 },
+    };
+
+    markInfeasibleSizing([edge], nodes, volts(12.8), [edge]);
+
+    expect(edge.data?.fuseWarning).toBe(true);
+  });
+
+  it('markInfeasibleSizing crasht nicht mit RangeError bei importierten 95-mm²-Leitungen', () => {
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('load', 'consumer', { watts: 600 }), // ~50 A
+    ];
+    const plus95 = dcEdge('e-plus-95', 'bat', 'load', 1, {
+      crossSection: 95,
+      installationCondition: 'engine-bay',
+    });
+    const minus95 = minusEdge('e-minus-95', 'load', 'bat', 1, {
+      crossSection: 95,
+      installationCondition: 'engine-bay',
+    });
+    const edges = [plus95, minus95];
+
+    expect(() => markInfeasibleSizing(edges, nodes, volts(12.8), edges)).not.toThrow();
+    expect(plus95.data?.fuseWarning).toBe(false);
+    expect(minus95.data?.fuseWarning).toBe(false);
+  });
+
+  it('markInfeasibleSizing setzt fuseWarning = true, wenn I_z < 5 A (maxFuse = 0)', () => {
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('load', 'consumer', { watts: 24 }), // ~2 A
+    ];
+    const harsh = dcEdge('e-harsh', 'bat', 'load', 1, {
+      crossSection: 1.5,
+      installationCondition: 'custom',
+      ambientC: 65,
+      bundledCircuits: 4,
+      cableInsulation: 'FLRY-B',
+    });
+
+    markInfeasibleSizing([harsh], nodes, volts(12.8), [harsh]);
+
+    expect(harsh.data?.fuseWarning).toBe(true);
   });
 });

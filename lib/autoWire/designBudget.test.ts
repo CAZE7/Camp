@@ -149,6 +149,25 @@ describe('evaluateDesignBudget — vier getrennte Aussagen', () => {
     expect(verdict.notAssessable).toEqual([]);
   });
 
+  it('95-mm²-Importkabel unter Motorraum-Bedingungen wirft keinen RangeError und nutzt 70-mm²-Modellgrenze', () => {
+    const { nodes, edges } = plan({ watts: 720, bms: 150, crossSection: 95, fuseSize: 80 });
+    const hot95Edges = edges.map((edge) =>
+      edge.id === 'e-plus'
+        ? {
+            ...edge,
+            data: { ...edge.data, installationCondition: 'engine-bay' },
+          }
+        : edge
+    ) as CableEdge[];
+
+    expect(() => evaluateDesignBudget(nodes, hot95Edges, SYS_VOLTAGE, 'bat')).not.toThrow();
+    const verdict = evaluateDesignBudget(nodes, hot95Edges, SYS_VOLTAGE, 'bat');
+    // 70 mm² bei 60 °C / PVC: 172 A × 0,5 = 86 A (konservative Modellgrenze)
+    expect(verdict.cableLimit).toBeCloseTo(86, 1);
+    expect(verdict.cableCanCarry).toBe(true);
+    expect(verdict.notAssessable).toEqual([]);
+  });
+
   it('Grenzen fehlen ⇒ kein erfundener Ersatzwert', () => {
     const { nodes, edges } = plan();
     const bareEdges = edges.map((edge) => ({

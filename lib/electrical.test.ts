@@ -192,6 +192,26 @@ describe('electrical safety refactoring tests', () => {
     expect(isFuseFeasible(17, 1.5)).toBe(false);
     expect(isFuseFeasible(0, 1.5)).toBe(true);
   });
+
+  it('wählt 7,5-A-Normsicherung für Ströme in (5, 7.5] A statt Math.ceil auf 10 A zu runden', () => {
+    expect(selectFuseSize(7.2, 1.5)).toBe(7.5);
+    expect(selectFuseSize(7.5, 1.5)).toBe(7.5);
+    expect(selectFuseSize(7.51, 1.5)).toBe(10);
+    expect(selectFuseSize(0, 1.5)).toBe(5);
+    expect(isFuseFeasible(7.2, 1.5)).toBe(true);
+    expect(crossSectionForFuse(7.2)).toBe(1.5);
+  });
+
+  it('lehnt nicht-endliche oder negative Eingaben in calculateCrossSection und selectFuseSize mit RangeError ab', () => {
+    expect(() => calculateCrossSection(10, Number.NaN)).toThrow(RangeError);
+    expect(() => calculateCrossSection(Number.NaN, 2)).toThrow(RangeError);
+    expect(() => calculateCrossSection(-1, 2)).toThrow(RangeError);
+    expect(() => calculateCrossSection(10, -1)).toThrow(RangeError);
+    expect(() => calculateCrossSection(10, Number.POSITIVE_INFINITY)).toThrow(RangeError);
+    expect(() => selectFuseSize(Number.NaN, 1.5)).toThrow(RangeError);
+    expect(() => selectFuseSize(-1, 1.5)).toThrow(RangeError);
+    expect(() => selectFuseSize(Number.POSITIVE_INFINITY, 1.5)).toThrow(RangeError);
+  });
 });
 
 describe('M11-1: maxFuseForDisplay — Anzeige-Klemmung statt Render-Crash', () => {
