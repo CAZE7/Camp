@@ -90,6 +90,14 @@ export interface AcSystemModel {
   sourceOfLoad: ReadonlyMap<string, string | null>;
 }
 
+export interface AcBackfeedFinding {
+  nodeId: string;
+  nodeLabel: string;
+  kind: 'load' | 'distribution' | 'source';
+  /** IDs der nicht verriegelten AC-Quellen, die diesen Knoten speisen (sortiert). */
+  sourceIds: readonly string[];
+}
+
 /** Rolle eines Kantenendes im 230-V-Kreis. */
 type AcRole = 'emit' | 'consume' | 'pass';
 
@@ -134,7 +142,7 @@ export function acEndpointRole(
 /** Ist der Knoten eine verriegelte Netzvorrangschaltung (ATS)? */
 export function isInterlockedTransferSwitch(node: Node | undefined): boolean {
   if (!node || node.type !== 'transferSwitch') return false;
-  return (node.data as { interlocked?: unknown } | undefined)?.interlocked !== false;
+  return (node.data as { interlocked?: unknown } | undefined)?.interlocked === true;
 }
 
 /** Ist der Knoten ein Kombi-Wechselrichter mit integriertem Transferschalter? */
@@ -264,9 +272,23 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
     if (sourceIds.has(load.id) && load.type !== 'inverter') continue;
     const node = byId.get(load.id);
     const declared = safeText((node?.data as { acSourceId?: unknown } | undefined)?.acSourceId).trim();
+    const reached = [...(reachedBy.get(load.id) ?? new Set<string>())].sort(compareIds);
+    const hasPhysicalDualFeed = reached.length > 1;
+
+    // Physische Paralleleinspeisung aus ≥ 2 nicht verriegelten AC-Quellen darf
+    // nicht durch eine logische `acSourceId`-Auswahl überdeckt werden.
+    if (hasPhysicalDualFeed) {
+      conflicts.push({
+        kind: 'multiple-sources',
+        loadId: load.id,
+        sourceIds: reached,
+        message: `„${load.label}" wird physisch von ${reached.length} nicht verriegelten 230-V-Quellen parallel gespeist (Rückspeisungsgefahr). Eine verriegelte Netzvorrangschaltung (ATS) oder getrennte Stromkreise sind erforderlich.`,
+      });
+    }
+
     if (declared !== '') {
       if (sourceIds.has(declared) && declared !== load.id) {
-        sourceOfLoad.set(load.id, declared);
+        sourceOfLoad.set(load.id, hasPhysicalDualFeed ? null : declared);
         continue;
       }
       conflicts.push({
@@ -279,32 +301,25 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
       continue;
     }
 
-    const reached = [...(reachedBy.get(load.id) ?? new Set<string>())].sort(compareIds);
+    if (hasPhysicalDualFeed) {
+      sourceOfLoad.set(load.id, null);
+      continue;
+    }
     if (reached.length === 1) {
       sourceOfLoad.set(load.id, reached[0]!);
       continue;
     }
-    if (reached.length === 0) {
-      // Ein Wechselrichter ohne Landstrom-Einspeisung ist der Normalfall —
-      // das ist kein Konflikt, sondern „kein Netzeingang".
-      if (load.type !== 'inverter') {
-        sourceOfLoad.set(load.id, null);
-        conflicts.push({
-          kind: 'no-source',
-          loadId: load.id,
-          sourceIds: [],
-          message: `„${load.label}" ist mit keiner 230-V-Quelle verbunden.`,
-        });
-      }
-      continue;
+    // Ein Wechselrichter ohne Landstrom-Einspeisung ist der Normalfall —
+    // das ist kein Konflikt, sondern „kein Netzeingang".
+    if (load.type !== 'inverter') {
+      sourceOfLoad.set(load.id, null);
+      conflicts.push({
+        kind: 'no-source',
+        loadId: load.id,
+        sourceIds: [],
+        message: `„${load.label}" ist mit keiner 230-V-Quelle verbunden.`,
+      });
     }
-    sourceOfLoad.set(load.id, null);
-    conflicts.push({
-      kind: 'multiple-sources',
-      loadId: load.id,
-      sourceIds: reached,
-      message: `„${load.label}" wird von ${reached.length} Quellen gespeist. Bitte den Stromkreis einer Quelle zuordnen (Feld „acSourceId").`,
-    });
   }
 
   const circuits: AcCircuit[] = sources
@@ -341,4 +356,90 @@ export function resolveAcSourceForLoad(loadId: string, model: AcSystemModel): st
   );
   if (blocking) return undefined;
   return model.sources.length === 1 ? model.sources[0]!.id : undefined;
+}
+
+/**
+ * Findet alle 230-V-Verbraucher, nicht verriegelten Verteilerknoten oder
+ * direkt gekoppelten AC-Quellen, die von zwei oder mehr nicht verriegelten
+ * 230-V-Quellen gespeist werden (Rückspeisungs-/Paralleleinspeisungsgefahr).
+ *
+ * Eine verriegelte Netzvorrangschaltung (`transferSwitch` mit `interlocked === true`)
+ * trennt ihre Eingänge vom Ausgangskreis und wird nicht als Konfliktknoten gemeldet.
+ */
+export function findAcBackfeedFindings(nodes: readonly Node[], edges: readonly Edge[]): AcBackfeedFinding[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const model = buildAcSystem(nodes, edges);
+  const changeoverBoundaryIds = new Set<string>();
+  for (const node of nodes) {
+    if (isInterlockedTransferSwitch(node) || isCombiTransferInverter(node)) {
+      changeoverBoundaryIds.add(node.id);
+    }
+  }
+
+  const loadSources = new Map<string, Set<string>>();
+  const distributionSources = new Map<string, Set<string>>();
+  const directSourceFeed = new Map<string, Set<string>>();
+
+  for (const circuit of model.circuits) {
+    for (const loadId of circuit.loadIds) {
+      const set = loadSources.get(loadId) ?? new Set<string>();
+      set.add(circuit.sourceId);
+      loadSources.set(loadId, set);
+    }
+    for (const distId of circuit.distributionIds) {
+      if (changeoverBoundaryIds.has(distId)) continue;
+      const distNode = byId.get(distId);
+      if (distNode?.type === 'shorePower') {
+        const set = directSourceFeed.get(distId) ?? new Set<string>();
+        set.add(distId);
+        set.add(circuit.sourceId);
+        directSourceFeed.set(distId, set);
+        continue;
+      }
+      const set = distributionSources.get(distId) ?? new Set<string>();
+      set.add(circuit.sourceId);
+      distributionSources.set(distId, set);
+    }
+  }
+
+  // Direkte AC-Quelle ↔ AC-Quelle Kopplung (zwei `emit`-Endpunkte direkt verbunden).
+  const sortedEdges = [...edges].sort((left, right) => compareIds(left.id, right.id));
+  for (const edge of sortedEdges) {
+    if (!isAcConnection(edge, byId)) continue;
+    const sourceRole = acEndpointRole(byId.get(edge.source)?.type, edge.sourceHandle, 'source');
+    const targetRole = acEndpointRole(byId.get(edge.target)?.type, edge.targetHandle, 'target');
+    if (sourceRole === 'emit' && targetRole === 'emit' && edge.source !== edge.target) {
+      const set = directSourceFeed.get(edge.target) ?? new Set<string>();
+      set.add(edge.source);
+      set.add(edge.target);
+      directSourceFeed.set(edge.target, set);
+    }
+  }
+
+  const findingsByNode = new Map<string, AcBackfeedFinding>();
+  const record = (nodeId: string, kind: AcBackfeedFinding['kind'], sources: ReadonlySet<string>): void => {
+    if (sources.size < 2) return;
+    const existing = findingsByNode.get(nodeId);
+    const mergedSources = new Set<string>(existing?.sourceIds ?? []);
+    for (const id of sources) mergedSources.add(id);
+    const node = byId.get(nodeId);
+    findingsByNode.set(nodeId, {
+      nodeId,
+      nodeLabel: node ? labelOfNode(node) : nodeId,
+      kind: existing?.kind ?? kind,
+      sourceIds: [...mergedSources].sort(compareIds),
+    });
+  };
+
+  for (const [loadId, sources] of loadSources.entries()) {
+    record(loadId, 'load', sources);
+  }
+  for (const [distId, sources] of distributionSources.entries()) {
+    record(distId, 'distribution', sources);
+  }
+  for (const [sourceNodeId, sources] of directSourceFeed.entries()) {
+    record(sourceNodeId, 'source', sources);
+  }
+
+  return [...findingsByNode.values()].sort((left, right) => compareIds(left.nodeId, right.nodeId));
 }

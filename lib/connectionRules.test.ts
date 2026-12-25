@@ -517,4 +517,95 @@ describe('evaluateConnection — strukturierte Ablehnungsgründe', () => {
     expect(checkSp(conn('bat', 'legacyRail', 'plus', 'plus'))).toEqual({ allowed: true });
     expect(checkSp(conn('bat', 'legacyRail', 'minus', 'minus'))).toEqual({ allowed: true });
   });
+
+  describe('230-V-Rückspeiseschutz (ac-dual-source-backfeed)', () => {
+    const acNodes = new Map<string, ConnectionNode>([
+      ['shore', node('shore', 'shorePower')],
+      ['inv', node('inv', 'inverter')],
+      ['combi', node('combi', 'inverter', { hasTransferSwitch: true })],
+      ['atsOk', node('atsOk', 'transferSwitch', { interlocked: true, transferSwitchAmps: 16 })],
+      ['atsOpen', node('atsOpen', 'transferSwitch', { interlocked: false, transferSwitchAmps: 16 })],
+      ['atsOmitted', node('atsOmitted', 'transferSwitch', { transferSwitchAmps: 16 })],
+      ['acCharger', node('acCharger', 'acBatteryCharger')],
+      ['tv', node('tv', 'consumer230v')],
+      ['tv2', node('tv2', 'consumer230v')],
+    ]);
+
+    const evalAc = (
+      c: ReturnType<typeof conn>,
+      activeEdges: Array<{
+        source: string;
+        target: string;
+        sourceHandle?: string | null;
+        targetHandle?: string | null;
+      }> = []
+    ) =>
+      evaluateConnection({
+        connection: c,
+        getNode: (id) => acNodes.get(id),
+        viewMode: 'electric',
+        activeEdges,
+      });
+
+    it('blockiert shorePower + inverter direkt am selben consumer230v als ac-dual-source-backfeed', () => {
+      const existing = [{ source: 'shore', target: 'tv', sourceHandle: 'plus', targetHandle: 'plus' }];
+      expect(evalAc(conn('inv', 'tv', 'plus', 'plus'), existing)).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+    });
+
+    it('blockiert shorePower + inverter am selben acBatteryCharger und direkte AC-Quellen-Kopplung', () => {
+      const existing = [
+        { source: 'shore', target: 'acCharger', sourceHandle: 'plus', targetHandle: 'ac_in' },
+      ];
+      expect(evalAc(conn('inv', 'acCharger', 'plus', 'ac_in'), existing)).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+      // Direkte Kopplung Wechselrichter-Ausgang → Landstrom
+      expect(evalAc(conn('inv', 'shore', 'plus', 'plus'), [])).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+    });
+
+    it('blockiert zweite AC-Quelle an nicht verriegelter oder unkonfigurierter transferSwitch', () => {
+      expect(
+        evalAc(conn('inv', 'atsOpen', 'plus', 'ac_inv_in'), [
+          { source: 'shore', target: 'atsOpen', sourceHandle: 'plus', targetHandle: 'ac_shore_in' },
+        ])
+      ).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+
+      expect(
+        evalAc(conn('inv', 'atsOmitted', 'plus', 'ac_inv_in'), [
+          { source: 'shore', target: 'atsOmitted', sourceHandle: 'plus', targetHandle: 'ac_shore_in' },
+        ])
+      ).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+    });
+
+    it('erlaubt verriegelte transferSwitch (interlocked: true) zwischen shorePower, inverter und consumer230v', () => {
+      const e1 = { source: 'shore', target: 'atsOk', sourceHandle: 'plus', targetHandle: 'ac_shore_in' };
+      const e2 = { source: 'inv', target: 'atsOk', sourceHandle: 'plus', targetHandle: 'ac_inv_in' };
+      expect(evalAc(conn('inv', 'atsOk', 'plus', 'ac_inv_in'), [e1])).toEqual({ allowed: true });
+      expect(evalAc(conn('atsOk', 'tv', 'ac_out', 'plus'), [e1, e2])).toEqual({ allowed: true });
+    });
+
+    it('erlaubt Kombi-Wechselrichter mit Landstrom am ac_in und 230-V-Verbraucher am Ausgang', () => {
+      const e1 = { source: 'shore', target: 'combi', sourceHandle: 'plus', targetHandle: 'ac_in' };
+      expect(evalAc(conn('shore', 'combi', 'plus', 'ac_in'), [])).toEqual({ allowed: true });
+      expect(evalAc(conn('combi', 'tv', 'plus', 'plus'), [e1])).toEqual({ allowed: true });
+    });
+
+    it('erlaubt getrennte 230-V-Stromkreise (shorePower → tv, inverter → tv2)', () => {
+      const existing = [{ source: 'shore', target: 'tv', sourceHandle: 'plus', targetHandle: 'plus' }];
+      expect(evalAc(conn('inv', 'tv2', 'plus', 'plus'), existing)).toEqual({ allowed: true });
+    });
+  });
 });

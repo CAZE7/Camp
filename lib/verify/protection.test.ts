@@ -5,6 +5,7 @@ import { buildConductionGraph } from './graph';
 import {
   CHASSIS_BOND_MIN_MM2,
   MAX_RCD_RESIDUAL_CURRENT_A,
+  checkAcBackfeed,
   checkChassisBond,
   checkIslandFaultLoop,
   checkLoopImpedance,
@@ -16,6 +17,7 @@ import {
   checkTwoPoleSwitching,
   runPass5,
 } from './protection';
+import { verifyPlan } from './pipeline';
 import {
   fixtureEdge,
   fixtureNode,
@@ -112,7 +114,7 @@ function addRcd(
 }
 
 describe('lib/verify/protection — Pass 5 auf dem gesunden 12-V-Plan', () => {
-  it('führt alle zehn Regeln und lässt nur GND-001 mit einer Entität laufen', () => {
+  it('führt alle elf Regeln und lässt nur GND-001 mit einer Entität laufen', () => {
     const checks = runPass5(contextOf(healthyDcPlan()));
     expect(checks.map((check) => check.ruleId)).toEqual([
       'GND-001-chassis-bond-cross-section',
@@ -125,6 +127,7 @@ describe('lib/verify/protection — Pass 5 auf dem gesunden 12-V-Plan', () => {
       'NET-001-pen-forbidden',
       'NET-002-island-fault-loop',
       'NET-003-ac-model-scope',
+      'NET-004-ac-backfeed',
     ]);
     for (const check of checks) {
       expect(check.status, check.ruleId).toBe('PASS');
@@ -603,5 +606,134 @@ describe('lib/verify/protection — Datenlücken und Randfälle', () => {
     const tooLong = checkLoopImpedance(contextOf(atsPlan(200)));
     expect(tooLong.status).toBe('FAIL');
     expect(tooLong.events.some((event) => event.entity.id === 'e-ats-load')).toBe(true);
+  });
+});
+
+describe('NET-004-ac-backfeed — Rückspeiseschutz bei parallelen 230-V-Quellen', () => {
+  it('meldet CRITICAL_SAFETY VIOLATION und NON_COMPLIANT bei paralleler Einspeisung von shorePower und inverter auf einen consumer230v', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose Küche', watts: 1000, acSourceId: 'inv1' }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e2', 'inv1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+
+    const check = checkAcBackfeed(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.ruleId).toBe('NET-004-ac-backfeed');
+    expect(check.events[0]?.kind).toBe('VIOLATION');
+    expect(check.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(check.events[0]?.entity).toEqual({ kind: 'node', id: 'load1' });
+
+    const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges, options: { profile: 'PRACTICE' } });
+    expect(report.verdict).toBe('NON_COMPLIANT');
+    expect(
+      report.events.some(
+        (event) =>
+          event.ruleId === 'NET-004-ac-backfeed' &&
+          event.kind === 'VIOLATION' &&
+          event.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+  });
+
+  it('meldet CRITICAL_SAFETY VIOLATION bei paralleler Einspeisung auf einen gemeinsamen 230-V-Verteiler', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+        fixtureNode('bus1', 'busbar', { label: 'AC-Verteiler' }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e2', 'inv1', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+
+    const check = checkAcBackfeed(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(
+      check.events.some((event) => event.entity.id === 'bus1' && event.severity === 'CRITICAL_SAFETY')
+    ).toBe(true);
+  });
+
+  it('besteht ohne Befund bei verriegelter transferSwitch und bei Kombi-Wechselrichter (hasTransferSwitch: true)', () => {
+    const atsPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e2', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e3', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const atsCheck = checkAcBackfeed(contextOf(atsPlan));
+    expect(atsCheck.status).toBe('PASS');
+    expect(atsCheck.events).toEqual([]);
+
+    const combiPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('mp1', 'inverter', {
+          label: 'MultiPlus',
+          continuousPower: 1300,
+          hasTransferSwitch: true,
+        }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'mp1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e2', 'mp1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const combiCheck = checkAcBackfeed(contextOf(combiPlan));
+    expect(combiCheck.status).toBe('PASS');
+    expect(combiCheck.events).toEqual([]);
   });
 });

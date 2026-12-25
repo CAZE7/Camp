@@ -408,6 +408,40 @@ describe('lib/verify/topology — Serien- und Reihe-Parallel-Batteriebänke', ()
     expect(topo.events[0]?.severity).toBe('CRITICAL_SAFETY');
   });
 
+  it('lehnt eine Serienbrücke mit gemischter Zellchemie (LiFePO4 ↔ AGM) als CRITICAL_SAFETY ab', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1', { chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+        seriesBattery('b2', { chemistry: 'AGM', nominalVoltage: 12.8 }),
+      ],
+      edges: [fixtureEdge('e-mixed-chem', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 })],
+    };
+    const { pass2 } = runPlan(plan);
+    const dom1 = checkFor(pass2, 'DOM-001-polarity-cross');
+    const dom2 = checkFor(pass2, 'DOM-002-positive-to-reference');
+    const topo1 = checkFor(pass2, 'TOPO-001-short-path');
+    expect(dom1.status).toBe('FAIL');
+    expect(dom1.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(dom2.status).toBe('FAIL');
+    expect(dom2.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(topo1.status).toBe('FAIL');
+    expect(topo1.events[0]?.severity).toBe('CRITICAL_SAFETY');
+  });
+
+  it('lehnt eine Serienbrücke mit ungleicher Blockspannung als CRITICAL_SAFETY ab', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1', { chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+        seriesBattery('b2', { chemistry: 'LiFePO4', nominalVoltage: 25.6 }),
+      ],
+      edges: [fixtureEdge('e-unequal-v', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 })],
+    };
+    const { pass2 } = runPlan(plan);
+    expect(checkFor(pass2, 'DOM-001-polarity-cross').status).toBe('FAIL');
+    expect(checkFor(pass2, 'DOM-002-positive-to-reference').status).toBe('FAIL');
+    expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('FAIL');
+  });
+
   it('nimmt eine Leitung von Batterie-Plus auf Masse (REFERENCE) niemals aus', () => {
     const plan: FixturePlan = {
       nodes: [

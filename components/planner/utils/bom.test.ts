@@ -10,6 +10,7 @@ import {
   computeForumMetrics,
   csvCell,
   edgeLengthOf,
+  getMemoizedCableSchedule,
   lengthsDiverge,
   FALLBACK_CABLE_METERS,
 } from './bom';
@@ -511,5 +512,120 @@ describe('bomToForumMarkdown', () => {
     expect(md48).toContain('(~13 Ah/Tag)');
     expect(md48).not.toContain('12 V DC');
     expect(md48).not.toContain('12-V-Gerät');
+  });
+});
+
+describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisierung', () => {
+  it('gruppiert Hardware-Presets nach Hersteller/Modell und erzeugt Kabelplan mit Anschlüssen', () => {
+    const victronBat1: Node = {
+      id: 'b1',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Victron LiFePO4 100Ah #1',
+        capacity: 100,
+        presetId: 'victron-lifepo4-12-100-smart',
+        manufacturer: 'Victron Energy',
+        model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+      },
+    };
+    const victronBat2: Node = {
+      ...victronBat1,
+      id: 'b2',
+      data: { ...victronBat1.data, label: 'Victron LiFePO4 100Ah #2' },
+    };
+    const mppt: Node = {
+      id: 'm1',
+      type: 'mpptController',
+      position: { x: 250, y: 0 },
+      data: {
+        label: 'SmartSolar MPPT 100/30',
+        presetId: 'victron-smartsolar-100-30',
+        manufacturer: 'Victron Energy',
+        model: 'SmartSolar MPPT 100/30',
+      },
+    };
+    const bom = buildBom(
+      {
+        nodes: [victronBat1, victronBat2, mppt, consumer],
+        edges: [
+          cable('e-bat-mppt', { length: 1.5, crossSection: 10, fuseSize: 40, fuseType: 'midi' }),
+          {
+            ...cable('e-mppt-c', { length: 3.0, crossSection: 4, fuseSize: 15, fuseType: 'ato' }),
+            source: 'm1',
+            target: 'c1',
+          },
+        ],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    expect(bom.componentItems).toBeDefined();
+    const batItem = bom.componentItems?.find((item) => item.presetId === 'victron-lifepo4-12-100-smart');
+    expect(batItem).toMatchObject({
+      count: 2,
+      manufacturer: 'Victron Energy',
+      model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+    });
+
+    expect(bom.cableSchedule).toHaveLength(2);
+    expect(bom.cableSchedule?.[0]).toMatchObject({
+      wireId: '-W01',
+      edgeId: 'e-bat-mppt',
+      crossSectionMm2: 10,
+      fuseLabel: '40 A MIDI',
+    });
+    expect(bom.cableSchedule?.[0]?.fromTermination).toContain('Rohrkabelschuh');
+    expect(bom.cableSchedule?.[1]?.toTermination).toContain('Aderendhülse');
+
+    const json = JSON.parse(bomToJson(bom)) as {
+      componentItems?: Array<{ manufacturer?: string; model?: string; count: number }>;
+      cableSchedule?: Array<{ wireId: string; fromTermination: string; toTermination: string }>;
+    };
+    expect(json.componentItems?.some((item) => item.manufacturer === 'Victron Energy')).toBe(true);
+    expect(json.cableSchedule?.[0]?.wireId).toBe('-W01');
+
+    const csv = bomToCsv(bom, { planFingerprint: 'fp-model', documentStatus: 'Entwurf' });
+    expect(csv).toContain('Victron Energy LiFePO4 Battery 12,8V/100Ah Smart');
+    expect(csv).toContain('Kabelplan;');
+    expect(csv).toContain('-W01');
+    const lines = csv
+      .replace(/^\uFEFF/, '')
+      .trimEnd()
+      .split('\r\n');
+    for (const line of lines) {
+      expect(line.split(';')).toHaveLength(BOM_CSV_HEADER.length);
+    }
+  });
+
+  it('memoisiert den Kabelplan über electricalRevision (kein Neuberechnen bei Drag mit 30+ Kanten)', () => {
+    const nodes: Node[] = [battery];
+    const edges: Edge<CableEdgeData>[] = [];
+    for (let i = 1; i <= 32; i++) {
+      nodes.push({
+        id: `c-${i}`,
+        type: 'consumer',
+        position: { x: 200 + i * 10, y: i * 15 },
+        data: { label: `Verbraucher ${i}`, watts: 24 },
+      });
+      edges.push({
+        ...cable(`e-${i}`, { length: 2, crossSection: 2.5, fuseSize: 10, fuseType: 'ato' }),
+        target: `c-${i}`,
+      });
+    }
+
+    const first = getMemoizedCableSchedule(nodes, edges, 101, []);
+    expect(first).toHaveLength(32);
+    // Simuliere Positions-Drag (neue Node-Referenzen, aber unveränderte electricalRevision)
+    const draggedNodes = nodes.map((n) => ({ ...n, position: { x: n.position.x + 50, y: n.position.y } }));
+    const duringDrag = getMemoizedCableSchedule(draggedNodes, edges, 101, []);
+    expect(duringDrag).toBe(first);
+
+    // Nach echter elektrischer Änderung (electricalRevision + 1) wird neu berechnet
+    const afterEdit = getMemoizedCableSchedule(draggedNodes, edges, 102, []);
+    expect(afterEdit).not.toBe(first);
+    expect(afterEdit).toHaveLength(32);
   });
 });
