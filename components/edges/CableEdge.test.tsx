@@ -1083,3 +1083,186 @@ describe('ELE-004 — 20-cm-Hauptsicherungsregel als Planungsvorgabe', () => {
     });
   });
 });
+
+describe('collectEdgeErrors — AC-Grenzen, Derating und ungültige Verlegebedingungen', () => {
+  it('230V AC 10A, 25m, 1,5 mm² mit 2,5 % Drop löst drop-exceeded gegen 2 % Limit aus', () => {
+    const errors = collectEdgeErrors({
+      edgeDomain: 'AC_230V',
+      data: { length: 25, crossSection: 1.5, edgeDomain: 'AC_230V' },
+      I: 10,
+      maxFuse: 10,
+      crossSection: 1.5,
+      isPlus: true,
+      sourceNodeType: 'shorePower',
+      targetNodeType: 'consumer230v',
+      length: 25,
+      totalDropPercentage: 2.5,
+    });
+    const dropErr = errors.find((e) => e.ruleId === 'drop-exceeded');
+    expect(dropErr).toBeDefined();
+    expect(dropErr!.severity).toBe('critical');
+    expect(dropErr!.expectedValue).toBe(2);
+    expect(dropErr!.message).toContain('> 2%');
+  });
+
+  it('1,5 mm² AC-Leitung bei 16A löst thermal-overload gegen 11,55A Belastbarkeit aus', () => {
+    const errors = collectEdgeErrors({
+      edgeDomain: 'AC_230V',
+      data: { length: 5, crossSection: 1.5, edgeDomain: 'AC_230V' },
+      I: 16,
+      maxFuse: 10,
+      crossSection: 1.5,
+      isPlus: true,
+      sourceNodeType: 'shorePower',
+      targetNodeType: 'consumer230v',
+      length: 5,
+      totalDropPercentage: 0.8,
+    });
+    const thermal = errors.find((e) => e.ruleId === 'thermal-overload');
+    expect(thermal).toBeDefined();
+    expect(thermal!.severity).toBe('critical');
+    expect(thermal!.measuredValue).toBe(16);
+    expect(thermal!.expectedValue).toBe(12); // Math.round(11.55)
+  });
+
+  it('16 mm² engine-bay bei 40A mit 40A Sicherung löst thermal-overload (34,5A) und fuse-too-large (32A) aus', () => {
+    const data: CableEdgeData = {
+      length: 2,
+      crossSection: 16,
+      fuseSize: 40,
+      fuseOffset: 0.1,
+      edgeDomain: 'DC_12V',
+      installationCondition: 'engine-bay',
+    };
+    const limit = fuseLimitForInstalledCrossSection(16, data);
+    const errors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data,
+      I: 40,
+      maxFuse: limit.status === 'modelCapped' ? limit.maxFuse : 0,
+      conservativeMaxFuse: limit.conservativeMaxFuse,
+      crossSection: 16,
+      isPlus: true,
+      sourceNodeType: 'battery',
+      targetNodeType: 'consumer',
+      length: 2,
+      totalDropPercentage: 1,
+    });
+
+    const thermal = errors.find((e) => e.ruleId === 'thermal-overload');
+    expect(thermal).toBeDefined();
+    expect(thermal!.severity).toBe('critical');
+    expect(thermal!.measuredValue).toBe(40);
+    expect(thermal!.expectedValue).toBe(35); // Math.round(34.5)
+
+    const fuseErr = errors.find((e) => e.ruleId === 'fuse-too-large');
+    expect(fuseErr).toBeDefined();
+    expect(fuseErr!.severity).toBe('critical');
+    expect(fuseErr!.measuredValue).toBe(40);
+    expect(fuseErr!.expectedValue).toBe(32);
+  });
+
+  it('ungültige Verlegebedingungen erzeugen invalid-cable-conditions statt stillem Referenz-Fallback', () => {
+    const errors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: {
+        length: 2,
+        crossSection: 16,
+        fuseSize: 40,
+        fuseOffset: 0.1,
+        edgeDomain: 'DC_12V',
+        installationCondition: 'custom',
+        ambientC: 80,
+        cableInsulation: 'FLRY-B',
+      },
+      I: 40,
+      maxFuse: 40,
+      crossSection: 16,
+      isPlus: true,
+      sourceNodeType: 'battery',
+      targetNodeType: 'consumer',
+      length: 2,
+      totalDropPercentage: 1,
+    });
+
+    const invalid = errors.find((e) => e.ruleId === 'invalid-cable-conditions');
+    expect(invalid).toBeDefined();
+    expect(invalid!.severity).toBe('critical');
+    expect(errors.some((e) => e.ruleId === 'thermal-overload')).toBe(false);
+    expect(errors.some((e) => e.ruleId === 'fuse-too-large')).toBe(false);
+  });
+});
+
+describe('CableEdge — 2s Solar-String und 48V ohne falsche Fehler', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    act(() => {
+      clearCableRoutes();
+      usePlannerStore.setState({ nodes: [], edges: [] });
+    });
+  });
+
+  afterEach(() => {
+    act(() => {
+      clearCableRoutes();
+      usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [], waterEdges: [] });
+    });
+  });
+
+  it('rendert eine 2s-Solar-Kante (10A, 5m, 4mm² bei 38,8V) ohne Spannungsfall- oder Querschnittsfehler', () => {
+    const nodes: Node[] = [
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 90, vmp: 19.4 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 80 }, data: { watts: 90, vmp: 19.4 } },
+      { id: 'm1', type: 'mpptController', position: { x: 250, y: 0 }, data: {} },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-series',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' },
+      },
+      {
+        id: 'e-mppt',
+        source: 's2',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 5, crossSection: 4, fuseSize: 20, edgeDomain: 'Solar' },
+      },
+    ];
+    act(() => {
+      usePlannerStore.setState({ nodes, edges });
+    });
+    mockReactFlow({
+      getNode: vi.fn((id: string) => nodes.find((n) => n.id === id) ?? null),
+      getNodes: vi.fn().mockReturnValue(nodes),
+    });
+
+    const { getByTestId, queryByText } = renderEdge(
+      <CableEdge
+        id="e-mppt"
+        source="s2"
+        target="m1"
+        sourceX={0}
+        sourceY={80}
+        targetX={250}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="plus"
+        targetHandle="plus"
+        selected={true}
+        data={{ length: 5, crossSection: 4, fuseSize: 20, edgeDomain: 'Solar' }}
+      />
+    );
+
+    const baseEdge = getByTestId('base-edge');
+    // Kein Fehler-Dash (8 6), sondern normales Solar-Muster (3 5)
+    expect(baseEdge.style.strokeDasharray).toBe('3 5');
+    expect(queryByText(/Gesamt-Drop/)).toBeNull();
+    expect(queryByText(/Querschnitt zu klein/)).toBeNull();
+  });
+});

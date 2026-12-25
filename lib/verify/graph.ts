@@ -767,6 +767,7 @@ export function buildConductionGraph(
     batteryBanks,
     batteryNodes,
     systemVoltageV,
+    context: options.context ?? 'VEHICLE',
   };
 }
 

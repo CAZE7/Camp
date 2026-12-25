@@ -91,7 +91,7 @@ export const CABLE_INSTALLATION_CONDITIONS: Readonly<
     id: 'reference',
     label: 'Referenzmodell (wie bisher)',
     description: 'Verlegeart B2, 30 °C, ein Stromkreis, PVC — unveränderte Auslieferungsannahme.',
-    ambientC: REFERENCE_AMBIENT_C,
+    ambientC: 30, // = REFERENCE_AMBIENT_C (Literal, um TDZ bei zyklischem Import aus lib/electrical.ts auszuschließen)
     bundledCircuits: 1,
     insulation: 'PVC',
     basis: [

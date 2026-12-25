@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '@/components/analytics/Analytics';
+import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
@@ -33,7 +34,7 @@ import { useClipboardCopy } from './hooks/useClipboardCopy';
 
 function fmtMeters(value: number | undefined): string {
   if (value === undefined) return '–';
-  return value.toFixed(1).replace('.', ',');
+  return formatFixedComma(value);
 }
 
 /**
@@ -126,6 +127,8 @@ export function BOMModal() {
   }, [resetCopyState]);
 
   const componentEntries = useMemo(() => Object.entries(bomData.counts), [bomData.counts]);
+  const componentItems = useMemo(() => bomData.componentItems ?? [], [bomData.componentItems]);
+  const cableSchedule = useMemo(() => bomData.cableSchedule ?? [], [bomData.cableSchedule]);
   const cableEntries = useMemo(() => sortedCableEntries(bomData.cableLengths), [bomData.cableLengths]);
   const acCableEntries = useMemo(
     () => (bomData.acCableLengths ? sortedCableEntries(bomData.acCableLengths) : []),
@@ -331,24 +334,39 @@ export function BOMModal() {
           </div>
         ) : (
           <>
-            {componentEntries.length > 0 && (
+            {(componentItems.length > 0 || componentEntries.length > 0) && (
               <section aria-labelledby="bom-components">
                 <h3 id="bom-components" className="mb-1.5 text-sm font-semibold">
                   Bauteile
                 </h3>
                 <ul className="divide-y divide-border rounded-lg border border-border">
-                  {componentEntries.map(([type, count]) => {
-                    const info = componentTypeInfo(type);
-                    return (
-                      <li key={type} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
-                        <span className="min-w-9 shrink-0 font-mono text-sm font-bold">{count} ×</span>
-                        <span className="min-w-0 break-words">
-                          <strong className="text-sm">{info.label}</strong>
-                          <span className="block text-xs text-muted-foreground">{info.purpose}</span>
-                        </span>
-                      </li>
-                    );
-                  })}
+                  {componentItems.length > 0
+                    ? componentItems.map((item) => (
+                        <li key={item.key} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
+                          <span className="min-w-9 shrink-0 font-mono text-sm font-bold">{item.count} ×</span>
+                          <span className="min-w-0 break-words">
+                            <strong className="text-sm">{item.label}</strong>
+                            {(item.manufacturer || item.model) && (
+                              <span className="block font-mono text-xs text-muted-foreground">
+                                {[item.manufacturer, item.model].filter(Boolean).join(' · ')}
+                              </span>
+                            )}
+                            <span className="block text-xs text-muted-foreground">{item.purpose}</span>
+                          </span>
+                        </li>
+                      ))
+                    : componentEntries.map(([type, count]) => {
+                        const info = componentTypeInfo(type);
+                        return (
+                          <li key={type} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
+                            <span className="min-w-9 shrink-0 font-mono text-sm font-bold">{count} ×</span>
+                            <span className="min-w-0 break-words">
+                              <strong className="text-sm">{info.label}</strong>
+                              <span className="block text-xs text-muted-foreground">{info.purpose}</span>
+                            </span>
+                          </li>
+                        );
+                      })}
                 </ul>
               </section>
             )}
@@ -419,6 +437,61 @@ export function BOMModal() {
                     Ringkabelschuh zum nächsten Massepunkt ein (nicht pauschal die doppelte Pluslänge).
                   </p>
                 )}
+              </section>
+            )}
+
+            {cableSchedule.length > 0 && (
+              <section aria-labelledby="bom-cable-schedule" data-testid="bom-cable-schedule">
+                <h3 id="bom-cable-schedule" className="mb-2 font-semibold">
+                  Kabelplan &amp; Anschlüsse
+                </h3>
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Kabelplan und Anschlüsse"
+                  className="overflow-x-auto rounded-lg border border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                >
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead className="border-b border-border bg-accent/50">
+                      <tr>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          ID
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          Strecke
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 text-right font-semibold">
+                          Länge / Querschnitt
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          Sicherung
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          Anschluss (Von / Nach)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {cableSchedule.map((row) => (
+                        <tr key={row.edgeId}>
+                          <td className="px-2.5 py-1.5 font-mono font-semibold whitespace-nowrap tabular-nums">
+                            {row.wireId}
+                          </td>
+                          <td className="px-2.5 py-1.5 break-words">
+                            {row.fromLabel} → {row.toLabel}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap tabular-nums">
+                            {fmtMeters(row.lengthM)} m · {formatCrossSectionDe(row.crossSectionMm2)} mm²
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono whitespace-nowrap tabular-nums">
+                            {row.fuseLabel}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-muted-foreground">{row.terminationSummary}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </section>
             )}
 

@@ -50,9 +50,9 @@ interface PlanSnapshot {
 const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   simple: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: '005988ee1a295f1b',
-    decisionRatio: 0.7142857142857143,
-    coverage: { passed: 14, failed: 1, unprovable: 6, notApplicable: 15 },
+    certificateHash: '2481cba1ebd843ba',
+    decisionRatio: 0.7272727272727273,
+    coverage: { passed: 15, failed: 1, unprovable: 6, notApplicable: 15 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 2,
@@ -65,9 +65,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   camper: {
     verdict: 'INCOMPLETE',
-    certificateHash: 'b1aac80c637d7e37',
-    decisionRatio: 0.8695652173913043,
-    coverage: { passed: 20, failed: 0, unprovable: 3, notApplicable: 13 },
+    certificateHash: '826d5758e31adb3d',
+    decisionRatio: 0.875,
+    coverage: { passed: 21, failed: 0, unprovable: 3, notApplicable: 13 },
     eventCounts: {
       'AMP-005-selectivity|UNVERIFIABLE': 1,
       'AMP-010-busbar-ampacity|UNVERIFIABLE': 2,
@@ -76,9 +76,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   solar: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: '32559ba4e7764e2d',
-    decisionRatio: 0.7142857142857143,
-    coverage: { passed: 14, failed: 1, unprovable: 6, notApplicable: 15 },
+    certificateHash: '32e9342d214bfc56',
+    decisionRatio: 0.7272727272727273,
+    coverage: { passed: 15, failed: 1, unprovable: 6, notApplicable: 15 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
@@ -91,9 +91,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   inverter: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'd7ad981e2a4def43',
-    decisionRatio: 0.72,
-    coverage: { passed: 16, failed: 2, unprovable: 7, notApplicable: 11 },
+    certificateHash: '67eaf19fe66141a8',
+    decisionRatio: 0.7307692307692307,
+    coverage: { passed: 17, failed: 2, unprovable: 7, notApplicable: 11 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
@@ -109,9 +109,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   acdc: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'b2405953f45c7052',
-    decisionRatio: 0.6428571428571429,
-    coverage: { passed: 14, failed: 4, unprovable: 10, notApplicable: 8 },
+    certificateHash: 'd58614138cb59948',
+    decisionRatio: 0.6551724137931034,
+    coverage: { passed: 15, failed: 4, unprovable: 10, notApplicable: 8 },
     eventCounts: {
       'AMP-001-ib-in-iz|VIOLATION': 9,
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
@@ -132,9 +132,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   complex: {
     verdict: 'INCOMPLETE',
-    certificateHash: 'c57f18377684fbf4',
-    decisionRatio: 0.8620689655172413,
-    coverage: { passed: 25, failed: 0, unprovable: 4, notApplicable: 7 },
+    certificateHash: '2ba2643a86b4f30b',
+    decisionRatio: 0.8666666666666667,
+    coverage: { passed: 26, failed: 0, unprovable: 4, notApplicable: 7 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 2,
       'AMP-011-shunt-ampacity|UNVERIFIABLE': 1,

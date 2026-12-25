@@ -1,4 +1,4 @@
-import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BOMModal } from './BOMModal';
 import { usePlannerStore } from '../../store/usePlannerStore';
@@ -476,5 +476,56 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     } finally {
       buildSpy.mockRestore();
     }
+  });
+
+  it('zeigt hersteller-/modellgruppierte Komponenten und den Kabelplan mit Anschlüssen', async () => {
+    act(() => {
+      usePlannerStore.getState().setNodes([
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Aufbaubatterie',
+            manufacturer: 'Victron Energy',
+            model: 'LiFePO4 12,8V 200Ah',
+          },
+        },
+        {
+          id: 'inv1',
+          type: 'inverter',
+          position: { x: 400, y: 0 },
+          data: {
+            label: 'Wechselrichter',
+            manufacturer: 'Victron Energy',
+            model: 'MultiPlus 12/1600',
+          },
+        },
+      ]);
+      usePlannerStore.getState().setEdges([
+        {
+          id: 'e1',
+          source: 'b1',
+          target: 'inv1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: { length: 2.5, crossSection: 16, edgeDomain: 'DC_12V', fuseSize: 100 },
+        },
+      ]);
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    expect(await screen.findByText('Victron Energy · LiFePO4 12,8V 200Ah')).toBeInTheDocument();
+    expect(screen.getByText('Victron Energy · MultiPlus 12/1600')).toBeInTheDocument();
+
+    const scheduleSection = screen.getByTestId('bom-cable-schedule');
+    expect(scheduleSection).toHaveTextContent('-W01');
+    expect(scheduleSection).toHaveTextContent('Rohrkabelschuh 16 mm² M8');
+    expect(scheduleSection).toHaveTextContent('100 A');
+    const scrollRegion = within(scheduleSection).getByRole('region', { name: 'Kabelplan und Anschlüsse' });
+    expect(scrollRegion).toHaveAttribute('tabindex', '0');
   });
 });

@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
+import { formatFixedComma } from '@/components/nodes/formatNumber';
+import { parseCalculatorInput } from '@/components/rechner/inputBounds';
 import { parseCableSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { type CableSizing, SYSTEM_VOLTAGES, sizeCable } from '@/lib/cableSizing';
@@ -31,22 +33,6 @@ import { useAppStore } from '@/lib/store';
 type SizingState =
   { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; sizing: CableSizing };
 
-/** Zahl mit deutschem Dezimalkomma — ohne `Intl`, damit Server- und Client-Ausgabe identisch sind. */
-function formatNumber(value: number, digits: number): string {
-  return value.toFixed(digits).replace('.', ',');
-}
-
-/**
- * Liest eine Zahl aus einem Eingabefeld. Das Feld liefert bei ungültiger
- * Eingabe einen leeren Wert; `null` heißt hier „keine verwertbare Zahl".
- */
-function parseInput(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === '') return null;
-  const value = Number(trimmed.replace(',', '.'));
-  return Number.isFinite(value) ? value : null;
-}
-
 const CRITERION_LABEL: Record<CableSizing['criterion'], string> = {
   voltageDrop: 'Spannungsfall',
   ampacity: 'Strombelastbarkeit',
@@ -67,8 +53,8 @@ export function KabelquerschnittRechner() {
   const lengthRaw = lengthOverride ?? hydrated.lengthRaw ?? '';
   const voltage = voltageOverride ?? hydrated.voltage ?? '12';
 
-  const current = parseInput(currentRaw);
-  const length = parseInput(lengthRaw);
+  const current = parseCalculatorInput(currentRaw);
+  const length = parseCalculatorInput(lengthRaw);
   const systemVoltageV = Number(voltage);
 
   let state: SizingState;
@@ -194,7 +180,7 @@ function SizingResult({
         <p className="panel-title text-signal">Außerhalb der Belastbarkeitstabelle</p>
         <p className="text-md text-ink">
           Für diesen Strom liegt keine hinterlegte Belastbarkeitstabelle vor. Die größte Modellstufe (70 mm²)
-          trägt im Modell {formatNumber(sizing.maximumModeledCurrentA, 1)} A.
+          trägt im Modell {formatFixedComma(sizing.maximumModeledCurrentA, 1)} A.
         </p>
         <p className="text-base text-ink-soft">
           Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen, den Strom senken oder das System
@@ -210,14 +196,14 @@ function SizingResult({
       <div className="space-y-3">
         <p className="panel-title text-signal">Außerhalb der Normreihe</p>
         <p className="text-md text-ink">
-          Für diese Strecke fordert die Berechnung {formatNumber(sizing.requiredCrossSectionMm2, 1)} mm² — die
-          Reihe endet bei 70 mm².
+          Für diese Strecke fordert die Berechnung {formatFixedComma(sizing.requiredCrossSectionMm2, 1)} mm² —
+          die Reihe endet bei 70 mm².
         </p>
         <p className="text-base text-ink-soft">
           Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen oder das System auf eine höhere
           Spannungsebene umstellen. Mit dem größten verfügbaren Querschnitt bleibt der Spannungsfall bei{' '}
-          {formatNumber(sizing.voltageDropPercent, 1)} % ({formatNumber(sizing.systemVoltageV, 0)} V ·
-          Planungsgrenze {formatNumber(sizing.allowedVoltageDropV, 2)} V).
+          {formatFixedComma(sizing.voltageDropPercent, 1)} % ({formatFixedComma(sizing.systemVoltageV, 0)} V ·
+          Planungsgrenze {formatFixedComma(sizing.allowedVoltageDropV, 2)} V).
         </p>
       </div>
     );
@@ -228,7 +214,7 @@ function SizingResult({
       <div>
         <p className="panel-title">Empfohlener Querschnitt</p>
         <p className="font-mono text-2xl font-semibold text-ink">
-          {formatNumber(sizing.crossSectionMm2, 1)} mm²
+          {formatFixedComma(sizing.crossSectionMm2, 1)} mm²
         </p>
       </div>
 
@@ -236,22 +222,22 @@ function SizingResult({
         <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
           <dt className="text-ink-soft">Spannungsfall ΔU</dt>
           <dd className="font-mono text-ink">
-            {formatNumber(sizing.voltageDropV, 2)} V · {formatNumber(sizing.voltageDropPercent, 1)} %
+            {formatFixedComma(sizing.voltageDropV, 2)} V · {formatFixedComma(sizing.voltageDropPercent, 1)} %
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
           <dt className="text-ink-soft">Sicherung am Batteriepol</dt>
           <dd className="font-mono text-ink">
-            {sizing.fuseA !== null ? `${formatNumber(sizing.fuseA, 0)} A` : '—'}
+            {sizing.fuseA !== null ? `${formatFixedComma(sizing.fuseA, 0)} A` : '—'}
             {sizing.maxFuseA !== null && (
-              <span className="text-ink-soft"> (max. {formatNumber(sizing.maxFuseA, 0)} A)</span>
+              <span className="text-ink-soft"> (max. {formatFixedComma(sizing.maxFuseA, 0)} A)</span>
             )}
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-          <dt className="text-ink-soft">Planungsgrenze ({formatNumber(sizing.systemVoltageV, 0)} V)</dt>
+          <dt className="text-ink-soft">Planungsgrenze ({formatFixedComma(sizing.systemVoltageV, 0)} V)</dt>
           <dd className="font-mono text-ink">
-            {formatNumber(sizing.allowedVoltageDropV, 2)} V · {VOLTAGE_DROP_PCT_PLAN_LIMIT} %
+            {formatFixedComma(sizing.allowedVoltageDropV, 2)} V · {VOLTAGE_DROP_PCT_PLAN_LIMIT} %
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
@@ -261,7 +247,7 @@ function SizingResult({
       </dl>
 
       <SizingHandoffFooter
-        summary={`Merkt ${formatNumber(sizing.crossSectionMm2, 1)} mm²${sizing.fuseA !== null ? ` · ${formatNumber(sizing.fuseA, 0)} A Sicherung` : ''} für den Schaltplan vor.`}
+        summary={`Merkt ${formatFixedComma(sizing.crossSectionMm2, 1)} mm²${sizing.fuseA !== null ? ` · ${formatFixedComma(sizing.fuseA, 0)} A Sicherung` : ''} für den Schaltplan vor.`}
         onTransfer={() => {
           useAppStore.getState().setSizingHandoff('cable', {
             currentA,
