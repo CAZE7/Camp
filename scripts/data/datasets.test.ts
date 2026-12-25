@@ -18,6 +18,14 @@ import { HEATER_CATALOG } from '../../lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
+import {
+  ATTRIBUTE,
+  EINSATZFAELLE,
+  GERAETE,
+  KLASSEN,
+  PREISSTAND,
+  PREIS_MAX_ALTER_TAGE,
+} from '../../lib/seo/ladeboosterGeraete';
 import { SITE_ORIGIN } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY } from '../../lib/solarSizing';
 import {
@@ -37,6 +45,7 @@ import {
   buildCableSizingTablesDataset,
   buildCapabilitiesDataset,
   buildHeaterCatalogDataset,
+  buildLadeboosterCatalogDataset,
   buildTemplatesDataset,
   validateExportedDatasets,
 } from './datasets';
@@ -69,7 +78,7 @@ afterEach(() => {
 });
 
 describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
-  it('erzeugt alle fünf Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
+  it('erzeugt alle sechs Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
     const datasets = buildAllDatasets('abc1234');
     expect(Object.keys(datasets).sort()).toEqual([...DATA_FILE_NAMES].sort());
 
@@ -149,6 +158,24 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.thermodynamicConstants).toEqual(HEIZLAST_CONSTANTS);
   });
 
+  it('ladebooster-catalog.json stimmt exakt mit lib/seo/ladeboosterGeraete.ts überein und erhält null-Werte', () => {
+    const dataset = buildLadeboosterCatalogDataset('abc1234');
+    expect(dataset.dataset).toBe('ladebooster-catalog');
+    expect(dataset.PREISSTAND).toBe(PREISSTAND);
+    expect(dataset.PREIS_MAX_ALTER_TAGE).toBe(PREIS_MAX_ALTER_TAGE);
+    expect(dataset.KLASSEN).toEqual([...KLASSEN]);
+    expect(dataset.ATTRIBUTE).toEqual([...ATTRIBUTE]);
+    expect(dataset.EINSATZFAELLE).toEqual([...EINSATZFAELLE]);
+    expect(dataset.GERAETE).toEqual([...GERAETE]);
+    expect(dataset.GERAETE).toHaveLength(9);
+    expect(dataset.EINSATZFAELLE).toHaveLength(4);
+    expect(dataset.GERAETE.flatMap((g) => g.links)).toHaveLength(12);
+    // null-Werte bleiben im JSON erhalten (werden nicht durch „nicht belegt“ ersetzt).
+    const importGeraet = dataset.GERAETE.find((g) => g.id === 'import-120');
+    expect(importGeraet?.stromA).toBeNull();
+    expect(importGeraet?.specs.kapazitaet).toBeNull();
+  });
+
   it('templates.json enthält alle kanonischen PLANNER_TEMPLATES mit vollständigen Elektro- und Schutzfeldern', () => {
     const dataset = buildTemplatesDataset('abc1234');
     expect(dataset.templates.map((t) => t.id)).toEqual(PLANNER_TEMPLATES.map((t) => t.id));
@@ -196,7 +223,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(edgesWithAcProtection).toBeGreaterThanOrEqual(3);
   });
 
-  it('public/llms.txt und public/llms-full.txt verlinken alle fünf JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
+  it('public/llms.txt und public/llms-full.txt verlinken alle sechs JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
     expect(llms).toContain(PLANNING_AID_DISCLAIMER);
