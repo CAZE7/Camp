@@ -70,4 +70,21 @@ describe('CircuitTableView', () => {
       clickSpy.mockRestore();
     }
   });
+
+  it('zeigt 24 V DC statt 12 V DC für einen 25,6-V-LiFePO4-Plan an', () => {
+    const nodes24 = TEMPLATE_KASTENWAGEN.nodes.map((node) =>
+      node.type === 'battery' ? { ...node, data: { ...node.data, nominalVoltage: 25.6 } } : node
+    );
+    act(() => {
+      usePlannerStore.setState({
+        nodes: nodes24 as PlannerFlowNode[],
+        electricalRevision: 2,
+      });
+    });
+
+    render(<CircuitTableView />);
+    const fridgeRow = screen.getByTestId('circuit-row-cons-fridge');
+    expect(fridgeRow).toHaveTextContent('24 V DC');
+    expect(fridgeRow).not.toHaveTextContent('12 V DC');
+  });
 });

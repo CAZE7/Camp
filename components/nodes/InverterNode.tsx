@@ -7,6 +7,7 @@ import { type CommonNodeData } from './types';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
+import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 
 const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<InverterNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
@@ -15,6 +16,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
 
   // v12: `useNodes` ist über den NODE-Typ generisch, nicht über die Datenform.
   const nodes = useNodes<Node<CommonNodeData>>();
+  const dcInputVoltage = useMemo(() => getDisplaySystemVoltage(nodes), [nodes]);
 
   const overloadStats = useMemo(() => {
     const concurrentDevices = data.concurrentDevices || [];
@@ -86,7 +88,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
-        <div>12 V Eingang / 230 V Ausgang</div>
+        <div>{dcInputVoltage} V Eingang / 230 V Ausgang</div>
         <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>
         <div>Effizienz: 85%</div>
         {overloadStats.continuousPower > 0 && (

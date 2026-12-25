@@ -8,6 +8,7 @@ import { nodeLabelOf, safeText } from '../../../lib/safeText';
 import { compareIds } from '../../../lib/sortOrder';
 import { designatorMapFor } from '../../nodes/designators';
 import { traceCircuit } from './circuitTrace';
+import { normalizeDisplayVoltage } from './systemVoltageLabel';
 
 export type CircuitValidationStatus = 'ok' | 'warning' | 'error';
 
@@ -341,7 +342,12 @@ function formatDeNumber(value: number | null, decimals = 1): string {
  * Erzeugt eine gültige UTF-8-CSV-Datei (mit BOM für Excel-Kompatibilität)
  * inklusive aller sichtbaren Stromkreiszeilen und Summenfuß.
  */
-export function buildCircuitTableCsv(rows: readonly CircuitTableRow[], totals: CircuitTableTotals): string {
+export function buildCircuitTableCsv(
+  rows: readonly CircuitTableRow[],
+  totals: CircuitTableTotals,
+  systemVoltageV = 12
+): string {
+  const dcDomainLabel = `${normalizeDisplayVoltage(systemVoltageV)} V DC`;
   const header = [
     'Kennung',
     'Verbraucher',
@@ -362,7 +368,7 @@ export function buildCircuitTableCsv(rows: readonly CircuitTableRow[], totals: C
       [
         row.designator,
         row.consumerLabel,
-        row.domain === 'AC_230V' ? '230 V AC' : row.domain === 'Solar' ? 'Solar' : '12 V DC',
+        row.domain === 'AC_230V' ? '230 V AC' : row.domain === 'Solar' ? 'Solar' : dcDomainLabel,
         row.fuseLabel,
         formatDeNumber(row.crossSectionMm2, 1),
         formatDeNumber(row.lengthM, 1),

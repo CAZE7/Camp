@@ -29,7 +29,7 @@ import { DIALOG_SELECTOR } from './overlayRoute';
  */
 
 export type PlannerMessage = {
-  type: 'success' | 'error' | 'info';
+  type: 'success' | 'warning' | 'error' | 'info';
   message: string;
   actionLabel?: string;
   onAction?: () => void;
@@ -54,6 +54,10 @@ const TONE = {
   success: {
     border: 'border-l-success',
     icon: <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />,
+  },
+  warning: {
+    border: 'border-l-warn-warning',
+    icon: <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn-warning" aria-hidden="true" />,
   },
   error: {
     border: 'border-l-destructive',
