@@ -190,6 +190,11 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
           label: 'MPPT-Laderegler auslegen',
           description: 'Spannungsfenster, Kalt-Leerlaufspannung, Ströme.',
         },
+        {
+          href: '/camper-elektrik/ebl-integration/',
+          label: 'Elektroblock (EBL) im Serien-Camper erweitern',
+          description: 'Schaudt EBL, CBE DS300 und Nordelettronica mit LiFePO4, Booster und MPPT.',
+        },
       ],
     },
     {

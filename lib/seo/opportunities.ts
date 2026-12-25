@@ -502,6 +502,41 @@ export const OPPORTUNITIES: readonly Opportunity[] = [
     action: 'keine',
     source: 'annahme',
   },
+
+  // ── Elektroblock (EBL) und Serienfahrzeug-Nachrüstung ────────────────────
+  {
+    id: 'ebl-lifepo4-ladebooster',
+    query: 'schaudt ebl lifepo4 ladebooster anschliessen',
+    intent: 'planung',
+    page: '/camper-elektrik/ebl-integration/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'annahme',
+  },
+  {
+    id: 'ebl-mppt-shunt',
+    query: 'mppt solarregler an ebl 227 shunt anschliessen',
+    intent: 'planung',
+    page: '/camper-elektrik/ebl-integration/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'annahme',
+  },
+  {
+    id: 'cbe-ds300-nordelettronica-nachruestung',
+    query: 'cbe ds300 nordelettronica ladebooster solar nachruesten',
+    intent: 'ratgeber',
+    page: '/camper-elektrik/ebl-integration/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'annahme',
+  },
 ];
 
 /** Queries zu einer Seite — Eingabe für das Inventar. */

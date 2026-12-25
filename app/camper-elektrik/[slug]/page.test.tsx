@@ -13,6 +13,7 @@ describe('Themenseite /camper-elektrik/[slug]/', () => {
     const slugs = generateStaticParams().map((entry) => entry.slug);
     expect(slugs).not.toContain('ladebooster');
     expect(slugs).toContain('kabelquerschnitt');
-    expect(slugs.length).toBe(15);
+    expect(slugs).toContain('ebl-integration');
+    expect(slugs.length).toBe(16);
   });
 });

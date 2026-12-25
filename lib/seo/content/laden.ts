@@ -160,8 +160,18 @@ export const LADEN_CONTENT: SeoPageContent = {
   related: [
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
     { href: '/camper-elektrik/ladebooster/', label: 'Ladebooster: Größe, Anschluss, Absicherung' },
+    {
+      href: '/camper-elektrik/ebl-integration/',
+      label: 'Elektroblock (EBL) im Serienfahrzeug integrieren',
+      description: 'Zusammenspiel von EBL-Ladegerät, Ladebooster, Solar und zentralem Shunt.',
+    },
     { href: '/camper-elektrik/230v/', label: '230-V-Anlage und Landstrom' },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
+    {
+      href: '/planer/?template=ebl-retrofit',
+      label: 'EBL-Nachrüstung im 12V-Planer öffnen',
+      description: 'Fertige Vorlage für Serienfahrzeuge mit mehreren Ladequellen.',
+    },
     { href: '/planer/', label: '12V-Planer öffnen' },
   ],
   sources: [

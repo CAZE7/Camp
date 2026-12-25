@@ -176,6 +176,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Wie lädt die Bordbatterie — Lichtmaschine, Landstrom, Solar und Ladebooster im Vergleich.',
   },
   {
+    id: 'ebl-integration',
+    label: 'EBL-Integration',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/ebl-integration/',
+    role: 'cluster',
+    summary:
+      'Elektroblock ab Werk (Schaudt EBL, CBE DS300, Nordelettronica) mit LiFePO4, Ladebooster, MPPT und Shunt erweitern.',
+  },
+  {
     id: 'beispiele',
     label: 'Schaltplan-Beispiele',
     path: '/beispiele/',

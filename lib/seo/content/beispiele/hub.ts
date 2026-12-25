@@ -62,6 +62,12 @@ export const BEISPIELE_HUB: SeoPageContent = {
             '48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-48v).',
           ],
         },
+        {
+          heading: 'EBL-Nachrüstung (Serien-Wohnmobil)',
+          body: [
+            'Nachrüstung am bestehenden Elektroblock (Schaudt EBL, CBE DS300, Nordelettronica): 200 Ah LiFePO4 mit zentralem Smart Shunt, 30-A-Ladebooster, 200 W Solar mit MPPT, 230-V-Landstrom-Ladegerät und vorhandene EBL-Verteilung an der Sammelschiene. [Zum EBL-Leitfaden](/camper-elektrik/ebl-integration/). [Im Planer öffnen](/planer/?template=ebl-retrofit).',
+          ],
+        },
       ],
     },
     {
