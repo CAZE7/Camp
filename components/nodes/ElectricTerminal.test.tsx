@@ -56,13 +56,31 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
         ).toBeDefined();
 
         if (!match) continue;
+        const expectedPin = getTerminalPinLabel(nodeType, expectedHandle.id, expectedHandle.type);
+        const expectedLabel = getTerminalAccessibleLabel(nodeType, expectedHandle.id, expectedHandle.type);
         const pin = match.querySelector<HTMLElement>('.electric-terminal__pin');
         expect(pin, `Missing visible pin marking on ${nodeType} ${expectedHandle.id}`).not.toBeNull();
-        expect(pin?.textContent).toBe(getTerminalPinLabel(nodeType, expectedHandle.id, expectedHandle.type));
+        expect(pin?.textContent).toBe(expectedPin);
         expect(match.getAttribute('data-handle-domain')).toBe(expectedHandle.domain);
-        expect(match.getAttribute('data-handle-label')).toBe(
-          getTerminalAccessibleLabel(nodeType, expectedHandle.id, expectedHandle.type)
-        );
+        expect(match.getAttribute('data-handle-label')).toBe(expectedLabel);
+        // WCAG 2.5.3 (axe-core label-content-name-mismatch): axe strips parentheticals
+        // and checks that visible alphanumeric word tokens appear as whole tokens in the accessible name.
+        const toAxeTokens = (text: string) =>
+          text
+            .replace(/\([^()]*\)/g, ' ')
+            .toLowerCase()
+            .split(/[^a-z0-9]+/)
+            .filter(Boolean);
+        const visibleTokens = toAxeTokens(expectedPin);
+        if (visibleTokens.length > 0) {
+          const nameTokens = toAxeTokens(expectedLabel);
+          for (const token of visibleTokens) {
+            expect(
+              nameTokens,
+              `WCAG 2.5.3: visible pin token "${token}" from "${expectedPin}" must appear as a non-parenthetical word token in "${expectedLabel}" on ${nodeType}:${expectedHandle.id}`
+            ).toContain(token);
+          }
+        }
 
         const dot = match.querySelector<HTMLElement>(':scope > div');
         expect(dot?.style.background).toBe(
@@ -72,7 +90,7 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
     }
   );
 
-  it('styles all 8 AC 230V handles with var(--wire-ac) and announces 230 Volt', () => {
+  it('styles all 8 AC 230V handles with var(--wire-ac) and announces 230V', () => {
     const acHandles: Array<{
       nodeType: string;
       id: string;
@@ -85,56 +103,56 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
         id: 'ac_in',
         type: 'target',
         expectedPin: '230V',
-        expectedLabel: '230 Volt Landstrom',
+        expectedLabel: '230V Landstrom',
       },
       {
         nodeType: 'inverter',
         id: 'plus',
         type: 'source',
         expectedPin: '230V',
-        expectedLabel: '230 Volt',
+        expectedLabel: '230V',
       },
       {
         nodeType: 'shorePower',
         id: 'plus',
         type: 'source',
         expectedPin: '230V',
-        expectedLabel: '230 Volt',
+        expectedLabel: '230V',
       },
       {
         nodeType: 'consumer230v',
         id: 'plus',
         type: 'target',
         expectedPin: '230V',
-        expectedLabel: '230 Volt',
+        expectedLabel: '230V',
       },
       {
         nodeType: 'acBatteryCharger',
         id: 'ac_in',
         type: 'target',
         expectedPin: '230V',
-        expectedLabel: '230 Volt',
+        expectedLabel: '230V',
       },
       {
         nodeType: 'transferSwitch',
         id: 'ac_shore_in',
         type: 'target',
         expectedPin: 'Land',
-        expectedLabel: 'Landstrom 230 Volt',
+        expectedLabel: 'Land – Landstrom 230V',
       },
       {
         nodeType: 'transferSwitch',
         id: 'ac_inv_in',
         type: 'target',
         expectedPin: 'WR',
-        expectedLabel: 'Wechselrichter 230 Volt',
+        expectedLabel: 'WR – Wechselrichter 230V',
       },
       {
         nodeType: 'transferSwitch',
         id: 'ac_out',
         type: 'source',
         expectedPin: '230V',
-        expectedLabel: '230 Volt',
+        expectedLabel: '230V',
       },
     ];
 
@@ -143,7 +161,7 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
       expect(getTerminalDotColor(item.nodeType, item.id, item.type)).toBe('var(--wire-ac)');
       expect(getTerminalPinLabel(item.nodeType, item.id, item.type)).toBe(item.expectedPin);
       expect(getTerminalAccessibleLabel(item.nodeType, item.id, item.type)).toBe(item.expectedLabel);
-      expect(getTerminalAccessibleLabel(item.nodeType, item.id, item.type)).toContain('230 Volt');
+      expect(getTerminalAccessibleLabel(item.nodeType, item.id, item.type)).toContain('230V');
     }
   });
 
@@ -151,8 +169,8 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
     const shoreLabel = getTerminalAccessibleLabel('transferSwitch', 'ac_shore_in', 'target');
     const invLabel = getTerminalAccessibleLabel('transferSwitch', 'ac_inv_in', 'target');
     expect(shoreLabel).not.toBe(invLabel);
-    expect(shoreLabel).toBe('Landstrom 230 Volt');
-    expect(invLabel).toBe('Wechselrichter 230 Volt');
+    expect(shoreLabel).toBe('Land – Landstrom 230V');
+    expect(invLabel).toBe('WR – Wechselrichter 230V');
 
     expect(getTerminalPinLabel('transferSwitch', 'ac_shore_in', 'target')).toBe('Land');
     expect(getTerminalPinLabel('transferSwitch', 'ac_inv_in', 'target')).toBe('WR');
@@ -164,8 +182,8 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
     const explicitHandle = document.createElement('div');
     explicitHandle.className = 'react-flow__handle source';
     explicitHandle.dataset.handleid = 'plus';
-    explicitHandle.dataset.handleLabel = '230 Volt';
-    expect(resolveHandleAccessibleName(explicitHandle)).toBe('230 Volt');
+    explicitHandle.dataset.handleLabel = '230V';
+    expect(resolveHandleAccessibleName(explicitHandle)).toBe('230V');
 
     // 2. Fallback via enclosing node class + handleDomain (even without data-handle-label)
     const inverterWrapper = document.createElement('div');
@@ -174,7 +192,7 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
     invOutHandle.className = 'react-flow__handle source';
     invOutHandle.dataset.handleid = 'plus';
     inverterWrapper.appendChild(invOutHandle);
-    expect(resolveHandleAccessibleName(invOutHandle)).toBe('230 Volt');
+    expect(resolveHandleAccessibleName(invOutHandle)).toBe('230V');
 
     const shoreWrapper = document.createElement('div');
     shoreWrapper.className = 'react-flow__node react-flow__node-shorePower';
@@ -182,7 +200,7 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
     shoreHandle.className = 'react-flow__handle source';
     shoreHandle.dataset.handleid = 'plus';
     shoreWrapper.appendChild(shoreHandle);
-    expect(resolveHandleAccessibleName(shoreHandle)).toBe('230 Volt');
+    expect(resolveHandleAccessibleName(shoreHandle)).toBe('230V');
 
     const consumerAcWrapper = document.createElement('div');
     consumerAcWrapper.className = 'react-flow__node react-flow__node-consumer230v';
@@ -190,7 +208,7 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
     consumerAcHandle.className = 'react-flow__handle target';
     consumerAcHandle.dataset.handleid = 'plus';
     consumerAcWrapper.appendChild(consumerAcHandle);
-    expect(resolveHandleAccessibleName(consumerAcHandle)).toBe('230 Volt');
+    expect(resolveHandleAccessibleName(consumerAcHandle)).toBe('230V');
 
     const atsWrapper = document.createElement('div');
     atsWrapper.className = 'react-flow__node react-flow__node-transferSwitch';
@@ -201,8 +219,8 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
     atsInv.className = 'react-flow__handle target';
     atsInv.dataset.handleid = 'ac_inv_in';
     atsWrapper.append(atsShore, atsInv);
-    expect(resolveHandleAccessibleName(atsShore)).toBe('Landstrom 230 Volt');
-    expect(resolveHandleAccessibleName(atsInv)).toBe('Wechselrichter 230 Volt');
+    expect(resolveHandleAccessibleName(atsShore)).toBe('Land – Landstrom 230V');
+    expect(resolveHandleAccessibleName(atsInv)).toBe('WR – Wechselrichter 230V');
   });
 
   it('does not reuse var(--wire-ac) in .node-symbol--measure', () => {

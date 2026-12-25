@@ -62,7 +62,7 @@ describe('ShorePowerNode Component', () => {
     expect(handle).toHaveAttribute('type', 'source');
     expect(handle).toHaveAttribute('id', 'plus');
     expect(handle).toHaveAttribute('data-handle-domain', 'AC_230V');
-    expect(handle).toHaveAttribute('data-handle-label', '230 Volt');
+    expect(handle).toHaveAttribute('data-handle-label', '230V');
   });
 
   it('displays rating, systemForm, and high-visibility warning styling when hasRcd is false', () => {

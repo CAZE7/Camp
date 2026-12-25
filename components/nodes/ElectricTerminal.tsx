@@ -55,21 +55,21 @@ export function getTerminalAccessibleLabel(
   handleType: HandleType
 ): string {
   if (nodeType === 'transferSwitch') {
-    if (handleId === 'ac_shore_in') return 'Landstrom 230 Volt';
-    if (handleId === 'ac_inv_in') return 'Wechselrichter 230 Volt';
-    if (handleId === 'ac_out') return '230 Volt';
+    if (handleId === 'ac_shore_in') return 'Land – Landstrom 230V';
+    if (handleId === 'ac_inv_in') return 'WR – Wechselrichter 230V';
+    if (handleId === 'ac_out') return '230V';
   }
   const domain = handleDomain(nodeType, handleId, handleType);
   if (domain === 'AC_230V') {
     if (nodeType === 'inverter' && handleId === 'ac_in' && handleType === 'target') {
-      return '230 Volt Landstrom';
+      return '230V Landstrom';
     }
-    return '230 Volt';
+    return '230V';
   }
   if (domain === 'Solar') {
-    return handleId === 'minus' ? 'Solar Minus' : 'Solar Plus';
+    return handleId === 'minus' ? 'PV− Solar Minus' : 'PV+ Solar Plus';
   }
-  if (nodeType === 'ground') return 'Masse (PE)';
+  if (nodeType === 'ground') return 'PE Masse';
   return handleId === 'minus' ? 'Minus' : 'Plus';
 }
 

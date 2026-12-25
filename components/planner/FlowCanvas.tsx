@@ -257,21 +257,21 @@ export function resolveHandleAccessibleName(handle: HTMLElement): string {
 
   if (nodeType) {
     if (nodeType === 'transferSwitch') {
-      if (id === 'ac_shore_in') return 'Landstrom 230 Volt';
-      if (id === 'ac_inv_in') return 'Wechselrichter 230 Volt';
-      if (id === 'ac_out') return '230 Volt';
+      if (id === 'ac_shore_in') return 'Land – Landstrom 230V';
+      if (id === 'ac_inv_in') return 'WR – Wechselrichter 230V';
+      if (id === 'ac_out') return '230V';
     }
     const domain = handleDomain(nodeType, id, handleType);
     if (domain === 'AC_230V') {
       if (nodeType === 'inverter' && id === 'ac_in' && handleType === 'target') {
-        return '230 Volt Landstrom';
+        return '230V Landstrom';
       }
-      return '230 Volt';
+      return '230V';
     }
     if (domain === 'Solar') {
-      return id.includes('minus') ? 'Solar Minus' : 'Solar Plus';
+      return id.includes('minus') ? 'PV− Solar Minus' : 'PV+ Solar Plus';
     }
-    if (nodeType === 'ground') return 'Masse (PE)';
+    if (nodeType === 'ground') return 'PE Masse';
   }
 
   return id.includes('plus')
@@ -279,7 +279,7 @@ export function resolveHandleAccessibleName(handle: HTMLElement): string {
     : id.includes('minus')
       ? 'Minus'
       : id.includes('ac')
-        ? '230 Volt'
+        ? '230V'
         : id === 'in'
           ? 'Wassereingang'
           : id === 'out'
