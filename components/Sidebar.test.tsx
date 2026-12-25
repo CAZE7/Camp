@@ -310,5 +310,40 @@ describe('Sidebar Component', () => {
       expect(badges.length).toBeGreaterThan(0);
       expect(badges[0]).toHaveTextContent('12 V');
     });
+
+    it('hält die Hersteller-Filterleiste über Roving-Tabindex bei genau einem Tab-Stopp und navigiert per Pfeiltasten', () => {
+      render(<Sidebar />);
+      const group = screen.getByTestId('sidebar-brand-filters');
+      const buttons = Array.from(group.querySelectorAll('button'));
+      expect(buttons.length).toBeGreaterThan(2);
+
+      // Standardmäßig ist nur „Alle“ im Tab-Fokusfluss
+      expect(buttons[0]).toHaveAttribute('tabindex', '0');
+      for (const btn of buttons.slice(1)) {
+        expect(btn).toHaveAttribute('tabindex', '-1');
+      }
+
+      // Pfeiltasten + Home/End verschieben den Fokus zyklisch
+      buttons[0]!.focus();
+      fireEvent.keyDown(group, { key: 'ArrowRight' });
+      expect(document.activeElement).toBe(buttons[1]);
+
+      fireEvent.keyDown(group, { key: 'ArrowLeft' });
+      expect(document.activeElement).toBe(buttons[0]);
+
+      fireEvent.keyDown(group, { key: 'ArrowLeft' });
+      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+
+      fireEvent.keyDown(group, { key: 'Home' });
+      expect(document.activeElement).toBe(buttons[0]);
+
+      fireEvent.keyDown(group, { key: 'End' });
+      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+
+      // Aktiver Hersteller übernimmt den einzelnen Tab-Stopp
+      fireEvent.click(buttons[1]!);
+      expect(buttons[0]).toHaveAttribute('tabindex', '-1');
+      expect(buttons[1]).toHaveAttribute('tabindex', '0');
+    });
   });
 });

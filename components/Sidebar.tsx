@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, SearchX, SlidersHorizontal, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { listHardwarePresets, listPresetManufacturers } from './registry';
@@ -59,6 +59,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
   const [presetManagerOpen, setPresetManagerOpen] = useState(false);
   const managePresetsBtnRef = useRef<HTMLButtonElement>(null);
+  const brandFiltersRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchAnnounceTimerRef = useRef<number | null>(null);
   const planNodes = usePlannerStore((state) => state.nodes ?? []);
@@ -265,6 +266,36 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     listRef.current?.querySelector<HTMLButtonElement>('[data-testid="sidebar-item"]')?.focus();
   }, []);
 
+  /**
+   * Roving-Tabindex für die Hersteller-Filterleiste: Die gesamte Leiste bildet
+   * genau einen Tab-Stopp (auf dem aktiven Filter), während Pfeiltasten sowie
+   * Pos1/Ende zwischen den Herstellern wechseln. So bleibt der Rückweg per
+   * Shift+Tab von den Bauteilzeilen zur Suche unabhängig von der Anzahl der
+   * Hersteller kurz und konstant.
+   */
+  const handleBrandFilterKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    const buttons = Array.from(brandFiltersRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
+    if (buttons.length === 0) return;
+    const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (currentIndex < 0) return;
+
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1) % buttons.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (currentIndex - 1 + buttons.length) % buttons.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = buttons.length - 1;
+    }
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      buttons[nextIndex]?.focus();
+    }
+  }, []);
+
   return (
     <aside
       data-testid="sidebar"
@@ -310,13 +341,16 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
         <SidebarSearch value={searchTerm} onChange={handleSearchChange} onEnter={focusFirstRow} />
         {manufacturers.length > 0 && (
           <div
+            ref={brandFiltersRef}
             role="group"
             aria-label="Hersteller filtern"
             className="mt-2 flex flex-wrap gap-1"
             data-testid="sidebar-brand-filters"
+            onKeyDown={handleBrandFilterKeyDown}
           >
             <button
               type="button"
+              tabIndex={!isBrandFiltered ? 0 : -1}
               aria-pressed={!isBrandFiltered}
               onClick={() => handleBrandSelect(null)}
               className={cn(
@@ -334,6 +368,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 <button
                   key={brand}
                   type="button"
+                  tabIndex={active ? 0 : -1}
                   aria-pressed={active}
                   onClick={() => handleBrandSelect(active ? null : brand)}
                   className={cn(
