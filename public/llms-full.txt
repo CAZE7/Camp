@@ -134,6 +134,13 @@ Die folgende Liste hat sich als Prüfschritt vor dem ersten Schnitt bewährt. We
 
 > **Hinweis:** Der 12V-Planer prüft diese Punkte automatisch mit: Er rechnet Spannungsfall je Kabel, prüft die Absicherung, warnt vor dem Schutzorgan weit weg vom Batteriepol und erzeugt die Stückliste. Hier kannst du einen [kostenlosen Camper-Schaltplan erstellen](https://12v-planer.de/planer/).
 
+### Fahrzeugspezifische Leitfäden: Maße, Sitzkonsole und Kabelwege
+
+Die Rechenregeln gelten für jedes Fahrzeug — aber Batterieplatz, Kabeldurchführung, D+-Signal und Leitungslängen hängen direkt am Basisfahrzeug. Für die beiden häufigsten Ausbaubasen bündeln eigene Leitfäden Maße, Leitungslängen aus den Fahrzeugvorlagen und typische Einbau-Besonderheiten:
+
+- [Fiat Ducato Elektrik planen (auch Boxer & Jumper)](https://12v-planer.de/camper-elektrik/fiat-ducato/): Sitzkonsole, Leitungslängen L1H1–L4H2, Euro-6-D+ und Serien-EBL.
+- [VW T6 & T6.1 Elektrik planen (KR & LR)](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung, SmartShunt und Booster.
+
 ### Häufige Fragen
 
 #### Womit fange ich bei der Camper-Elektrik an?
@@ -171,6 +178,8 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [Solar auslegen](https://12v-planer.de/camper-elektrik/solar/)
+- [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/)
+- [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/)
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/)
 - [Ausbau dokumentieren](https://12v-planer.de/camper-ausbau/)
 - [Alle Rechner im Überblick](https://12v-planer.de/rechner/)
@@ -1996,11 +2005,11 @@ Hier findest du drei vollständig verkabelte Camper-Schaltpläne aus dem 12V-Pla
 
 #### Wochenend-Camper
 
-Minicamper und Bulli ohne 230 V: 100 Ah AGM, Sicherungskasten, LED-Licht, USB und Kühlbox. [Zur Detailseite](https://12v-planer.de/beispiele/wochenend-camper/). [Im Planer öffnen](https://12v-planer.de/planer/?template=wochenende).
+Minicamper und Bulli ohne 230 V: 100 Ah AGM, Sicherungskasten, LED-Licht, USB und Kühlbox. [Zur Detailseite](https://12v-planer.de/beispiele/wochenend-camper/). [Im Planer öffnen](https://12v-planer.de/planer/?template=wochenende). Fahrzeugdetails: [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/).
 
 #### Autarker Kastenwagen
 
-Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](https://12v-planer.de/beispiele/autarker-kastenwagen/). [Im Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen).
+Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](https://12v-planer.de/beispiele/autarker-kastenwagen/). [Im Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen). Fahrzeugdetails: [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/).
 
 #### Großes Autark-Setup
 
@@ -2034,6 +2043,8 @@ Lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, 20-A-Booster, Landstr
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
+- [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/)
+- [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/)
 - [Schaltplan für den Camper aufbauen](https://12v-planer.de/camper-elektrik/schaltplan/)
 - [Schaltplan-Programme im Vergleich](https://12v-planer.de/camper-elektrik/schaltplan-programme/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
@@ -3255,6 +3266,9 @@ Die Ausgangsseite ist mit der Bordbatterie verbunden und liegt auch im Stand an 
 - Rückstromsperre: Eine Diode oder ein Relais im Booster verhindert, dass die Bordbatterie über den Ladepfad entladen wird. Bei Trennrelais ohne Sperre entlädt sich die Bordbatterie über die Starterbatterie, wenn die Batterien unterschiedlich gealtert sind.
 - Anordnung: Kurze Wege und getrennte Kabelführung (Plus und Minus nicht als loses Paar durch Blechkanten) sind billiger als der nächste Querschnitt.
 
+- [Ladebooster, D+ und EBL im Fiat Ducato](https://12v-planer.de/camper-elektrik/fiat-ducato/): Aufbaustecker in der B-Säule, Sitzkonsole und Leitungslängen L1–L4.
+- [Ladebooster und Zweitbatterie im VW T6 / T6.1](https://12v-planer.de/camper-elektrik/vw-t6/): Euro-6-Rekuperation, Trennrelais ersetzen und Kabelwege KR/LR.
+
 ### Was nach dem Einbau gemessen wird
 
 Zwei Messungen entscheiden, ob die Anlage das tut, was die Rechnung verspricht — beide mit einem Multimeter und beide im Betrieb, nicht im Stand.
@@ -3331,7 +3345,276 @@ Die Leistung, die in die Bordbatterie fließt, muss die Lichtmaschine liefern �
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Strombelastbarkeit und Spannungsfall als zwei Grenzen.
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/): Schutzorgan am Pol, Sicherungsgröße nach Leitung.
 - [Batteriekapazität bestimmen](https://12v-planer.de/camper-elektrik/batterie/)
+- [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/): Sitzkonsole, D+-Signal, EBL und Leitungslängen L1–L4.
+- [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, SmartShunt und Euro-6-Booster.
 - [kostenlosen Camper-Schaltplan erstellen](https://12v-planer.de/planer/): Booster, Batterie und Leitungen im Zusammenhang zeichnen.
+
+---
+
+## Fiat Ducato Elektrik planen: Sitzkonsole, Kabelwege und Ladebooster
+
+- **URL:** https://12v-planer.de/camper-elektrik/fiat-ducato/
+- **Titel:** Fiat Ducato Elektrik: Sitzkonsole, Kabel & Booster
+- **Beschreibung:** Fiat Ducato, Boxer & Jumper Elektrik planen: Platz unter der Sitzkonsole, Leitungslängen L1–L4, Euro-6-Lichtmaschine, D+-Signal, EBL-Hinweise und Schaltplan.
+- **Thema:** Fiat Ducato Elektrik
+- **Stand:** 2026-12
+
+Fiat Ducato, Peugeot Boxer und Citroën Jumper (Baureihen X250, X290 und Serie 8) teilen dieselbe Karosserie — und dieselben Fragen beim Elektrik-Ausbau: Welche LiFePO4-Batterie passt unter die Beifahrer-Sitzkonsole, wie lang werden die Kabelwege von L1H1 bis L4H2, wo liegt das D+-Signal und wie umgeht man das Serien-EBL beim Ladebooster? Diese Seite fasst die fahrzeugspezifischen Maße, Anschlusspunkte und Rechengrundlagen zusammen.
+
+### Platz unter der Sitzkonsole: eine oder zwei LiFePO4-Batterien
+
+Bei Ducato, Boxer und Jumper ist die Beifahrer-Sitzkonsole der häufigste Einbauort für die Aufbaubatterie, weil die Starterbatterie direkt daneben im Bodenfach des Fahrerfußraums sitzt. Die Standard-Konsole nimmt je nach Sitzgestell und Drehkonsole zwei nebeneinander liegende DIN-H8/L5-Gehäuse (jeweils rund 353 × 175 × 190 mm) oder eine einzelne flache Untersitz-LiFePO4-Batterie mit 200 bis 300 Ah auf.
+
+Entscheidend ist die Bauhöhe: Mit nachgerüsteter Drehkonsole (z. B. Sportscraft oder Aguti) schrumpft die lichte Höhe je nach Ausführung auf rund 190 mm über der Bodenplatte; Batterien mit 210 mm Höhe oder hoch stehenden M8-Polklemmen stoßen dann gegen die Drehmechanik. Vor dem Kauf immer die lichte Höhe unter der eigenen Drehkonsole inklusive Polabdeckung messen.
+
+- Zwei Batterien unter einem Sitz: Möglich mit zwei schmalen DIN-H8-Gehäusen oder zwei 100-Ah-Untersitz-Modulen parallel — symmetrische Anschlussleitungen (gleiche Länge, gleicher Querschnitt) einplanen, damit sich die Ströme gleichmäßig verteilen.
+- Batteriewechsel ohne Sitzausbau: Bei vielen Serien-Kastenwagen (z. B. Pössl, Knaus, Malibu) blockieren die vordere Kunststoffblende oder Querstreben der Konsole den direkten Auszug. Wer den Ausbau selbst plant, lässt die Rückseite der Konsole als Revisionsöffnung frei, um Polklemmen und Hauptsicherung ohne Lösen der vier Sitzschrauben zu erreichen.
+- Polsicherung und Hauptschalter: Die Hauptsicherung sitzt unmittelbar am Pluspol (Planungsvorgabe im 12V-Planer maximal 20 cm ungeschützte Leitung), ein Pol-Sicherungshalter (MRBF) spart in der engen Ducato-Konsole wertvolle Zentimeter gegenüber separaten Mega-Haltern.
+
+- [LiFePO4 im Camper dimensionieren](https://12v-planer.de/camper-elektrik/lifepo4/): Entladetiefe, BMS-Stromgrenzen und Kälteschutz bei Lithium-Batterien.
+- [Sicherungen nahe am Batteriepol auslegen](https://12v-planer.de/camper-elektrik/sicherungen/): Warum Abschaltvermögen (MRBF/Class T) und Polabstand entscheiden.
+
+### Innenmaße, Dachfläche und Leitungslängen (L1H1 bis L4H2)
+
+Die vier gängigen Radstände des Ducato unterscheiden sich nicht nur beim Möbelbau, sondern direkt beim Kupferquerschnitt: Je weiter Technikschrank, Dachdurchführung und Heckverbraucher von der Fahrerkabine entfernt liegen, desto schneller bestimmt der Spannungsfall statt der Strombelastbarkeit den nötigen Querschnitt.
+
+Die folgenden beiden Tabellen stammen unmittelbar aus den Fahrzeugvorlagen und dem Leitungslängen-Modell des 12V-Planers. Für einen Ducato L2H2 (3,12 m Innenlänge) rechnet das Modell beispielsweise mit 3,3 m einfacher Strecke zwischen Starterbatterie und Ladebooster — das ergibt bei 30 A einen Querschnitt von 10,0 mm² und bei 50 A bereits 25,0 mm². Im L3H2 (3,7 m) fordert ein 50-A-Booster 25,0 mm².
+
+*Innen- und nutzbare Dachmaße Fiat Ducato / Boxer / Jumper (Fahrzeugvorlagen)*
+
+| Variante | Innenlänge | Innenbreite | Innenhöhe | Nutzbare Dachfläche |
+| --- | --- | --- | --- | --- |
+| L1H1 | 2,67 m | 1,87 m | 1,66 m | 2,67 × 1,40 m |
+| L2H2 | 3,12 m | 1,87 m | 1,93 m | 3,12 × 1,40 m |
+| L3H2 | 3,70 m | 1,87 m | 1,93 m | 3,70 × 1,40 m |
+| L4H2 | 4,07 m | 1,87 m | 1,93 m | 4,07 × 1,40 m |
+
+Hinweis zur Tabelle: Die nutzbare Dachbreite von 1,40 m berücksichtigt die seitlichen Dachsicken und Befestigungspunkte. Im Dach-Planer lassen sich Solarmodule und Dachluken direkt auf diesen Maßen anordnen.
+
+#### Abgeleitete Planungs-Leitungslängen je Variante
+
+Sitzt die Aufbaubatterie direkt unter dem Beifahrersitz statt im Heckschrank, verkürzt sich die Strecke Starterbatterie → Ladebooster auf rund 1,5 bis 2,0 m — die übrigen Strecken (Solar vom Dach, Landstrom, Verbraucher im Heck) bleiben im Bereich der Modellwerte.
+
+- [Solarpanels auf dem Ducato-Dach planen](https://12v-planer.de/tools/dach/): Ducato L1H1 bis L4H2 direkt im interaktiven Dach-Planer auswählen.
+- [Kastenwagen-Schaltplan im 12V-Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen): 100 Ah LiFePO4, 200 W Solar, 30-A-Booster und Wechselrichter direkt anpassen.
+
+### Leitungslängen und Booster-Querschnitt im Vergleich
+
+Alle Längen sind einfache Strecken in Metern; das Berechnungsmodell berücksichtigt intern Hin- und Rückleitung (Faktor 2) bei 12 V, 3 % zulässigem Spannungsfall und Derating 0,7 nach DIN VDE 0298-4.
+
+*Planungs-Leitungslängen und Booster-Querschnitt (30 A / 50 A bei 12 V) für Ducato L1H1–L4H2*
+
+| Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
+| --- | --- | --- | --- | --- | --- |
+| L1H1 | 3,0 m | 3,3 m | 2,3 m | 2,7 m | 10,0 / 25,0 mm² |
+| L2H2 | 3,3 m | 3,6 m | 2,5 m | 3,0 m | 10,0 / 25,0 mm² |
+| L3H2 | 3,7 m | 4,1 m | 2,8 m | 3,3 m | 16,0 / 25,0 mm² |
+| L4H2 | 4,0 m | 4,4 m | 3,0 m | 3,6 m | 16,0 / 25,0 mm² |
+
+Hinweis zur Tabelle: Gerechnet für die modellierte Haupttrasse (Technik im Aufbau). Bei Montage des Boosters direkt in der Sitzkonsole zählt die tatsächlich gemessene einfache Leitungslänge.
+
+- [Kabelquerschnitt für eigene Längen berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Spannungsfall und Strombelastbarkeit für jede gemessene Strecke prüfen.
+
+### Starterbatterie, Kabeldurchführungen und Massepunkte
+
+Eine Besonderheit des Ducato gegenüber Sprinter oder Bulli: Die Starterbatterie liegt nicht im Motorraum, sondern im geschlossenen Batteriekasten im Fahrerfußraum (unter einer Kunststoffklappe vor dem Fahrersitz). Das verkürzt den Weg zur Fahrer- und Beifahrer-Sitzkonsole erheblich — eine Motorraum-Durchführung ist für die 12-V-Hauptleitung meist gar nicht nötig.
+
+Zwischen Fahrer- und Beifahrersitzkonsole verläuft quer unter dem Kabinenboden ein ab Werk vorhandener Kabelkanal. Wer Leitungen dort hindurchführt, legt sie konsequent in geschlossenes Wellrohr und sichert die Blechkanten der Konsolen-Ausschnitte mit Kantenschutzprofilen gegen Durchscheuern.
+
+- Massepunkt an der Sitzkonsole: Die Konsolen-Befestigungsschrauben bieten nur dann einen niederohmigen Massekontakt, wenn Lackreste an der Kontaktfläche entfernt und korrosionsgeschützt verschraubt werden. Besser ist eine eigene Masse-Sammelschiene in der Konsole mit voll dimensionierter Rückleitung zur Starterbatterie.
+- IBS-Sensor am Starter-Minuspol nicht umgehen: Ab Euro 6 misst ein Batteriesensor (IBS) direkt am Minuspol der Starterbatterie alle Lade- und Entladeströme. Rückleitungen des Aufbaus gehören immer fahrzeugseitig hinter den Sensor (Chassis-Massepunkt), niemals direkt an den Batteriepol vor dem Sensor.
+- Dachdurchführung für Solar: Das Ducato-Dach hat ausgeprägte Längssicken. Eine wasserdichte Dachdurchführung sitzt entweder auf einem ebenen Sickenfüller oder mittig auf einer breiten Sicken-Hochfläche, damit die Klebefläche vollflächig abdichtet.
+
+### Euro-6-Lichtmaschine, D+-Signal und Ladebooster
+
+Modelle ab Euro 6d-Temp (X290 ab ca. 2019 und Ducato Serie 8/9) nutzen eine spannungsgeregelte Lichtmaschine mit Rekuperation. Während konstanter Fahrt sinkt die Bordnetzspannung häufig auf 12,2 bis 12,6 V ab — ein einfaches Trennrelais lädt eine LiFePO4-Aufbaubatterie dann kaum noch oder lässt sogar Strom zurückfließen. Ein DC-DC-Ladebooster hebt die Spannung geregelt auf die passende Ladekennlinie an.
+
+Für die zuverlässige Ansteuerung des Boosters ist ein echtes D+-Signal (Motor läuft) einer reinen Spannungserkennung vorzuziehen. Im Ducato liegt das Aufbaustecker-Interface (Bodybuilder-Stecker) im unteren Bereich der Beifahrer-B-Säule hinter der Kunststoffverkleidung. Da Fiat je nach Baujahr, Ausstattungspaket (Vorbereitung Wohnmobil) und Serie 8 sowohl aktiv-hohes (+12 V) als auch massegeschaltetes D+ (D+ aktiv low) verwendet, muss der passende Pin vor dem Anschluss immer mit dem Multimeter bei laufendem Motor und ausgeschaltetem Motor geprüft werden.
+
+> **Hinweis:** Bei Ducato Serie 8 und neuer meldet das Bordnetzsteuergerät ungewöhnlich hohe Lasten ohne angelernten Verbraucher teils als Fehlermeldung. Den Ladebooster-Eingangsstrom passend zur Lichtmaschine wählen (üblich 30 bis 50 A bei 150–180-A-Lichtmaschine) und im Zweifel einen D+-Simulator oder das vorgesehene Aufbaustecker-Signal nutzen.
+
+- [Ladebooster 30 A, 50 A oder 60 A auslegen und vergleichen](https://12v-planer.de/camper-elektrik/ladebooster/): Entscheidungshilfe zwischen Trennrelais und DC-DC-Booster samt Kabeltabelle.
+
+### Serien-EBL, Werksladebooster und 230-V-Landstrom
+
+In ausgebauten Kastenwagen auf Ducato-Basis sitzen häufig ein Elektroblock (z. B. Schaudt EBL) und bei neueren Baujahren bereits ein ab Werk verbauter Ladebooster (oft 25 bis 45 A) unter dem Fahrer- oder Beifahrersitz. Wer auf eine größere LiFePO4-Bank oder einen stärkeren Booster umrüstet, muss das interne Trennrelais des EBL stilllegen oder den Booster gemäß Hersteller-Schaltbild in die Starter-Zuleitung einschleifen — sonst entsteht eine Parallelschaltung aus Booster und Relais, die den Booster im Kreis laden lässt.
+
+Für 230-V-Landstrom wird im Ducato meist eine CEE-Außensteckdose (blau, 16 A, mindestens IP44) in der Seitenwand hinter der B-Säule oder geschützt im Heckbereich montiert. Dahinter folgen zwingend ein zweipoliger FI-Schutzschalter (30 mA), Leitungsschutzschalter je Stromkreis und der Potentialausgleich zur Fahrzeugkarosserie.
+
+> **Warnung:** Die 230-V-Landstromanlage (CEE-Einspeisung, FI-Schutzschalter 30 mA, Leitungsschutzschalter, Schutzleiter und Erstprüfung nach DIN VDE 0100-600 / 0100-721) darf ausschließlich eine Elektrofachkraft errichten und abnehmen. Vor allen Arbeiten an der 12-V-Fahrzeuganlage Starter- und Aufbaubatterie abklemmen.
+
+- [230-V-Anlage im Camper: FI-Schutz und Abnahme](https://12v-planer.de/camper-elektrik/230v/): Schutzleiterquerschnitte, Abschaltbedingung und Prüfumfang.
+- [Heizlast für deinen Ducato berechnen](https://12v-planer.de/tools/heizung/): Diesel-Standheizung anhand der Innenmaße L1H1 bis L4H2 auslegen.
+
+### Häufige Fragen
+
+#### Passen zwei LiFePO4-Batterien unter den Beifahrersitz im Fiat Ducato?
+
+Ja, in vielen Ducato-, Boxer- und Jumper-Sitzkonsolen (X250/X290) passen zwei schmale DIN-H8-Gehäuse (je ca. 353 × 175 × 190 mm) nebeneinander unter den Beifahrersitz. Entscheidend ist die tatsächliche lichte Höhe unter der verbauten Drehkonsole inklusive Polklemmen und Polabdeckung — diese vor dem Kauf am eigenen Sitz ausmessen.
+
+#### Kann man die Aufbaubatterie im Ducato ohne Sitzausbau tauschen?
+
+Bei vielen Serienausbauten lässt sich die Batterie nach Entfernen der vorderen oder hinteren Konsolenblende herausziehen, wenn keine Querstrebe im Weg sitzt. Bei engen Drehkonsolen oder zwei parallel verbauten Batterien müssen dennoch oft die vier Befestigungsschrauben des Sitzes gelöst werden — eine gute Planung hält deshalb die Rückseite der Konsole als Wartungszugang frei.
+
+#### Wo finde ich das D+-Signal im Fiat Ducato?
+
+Im unteren Bereich der Beifahrer-B-Säule sitzt hinter der Verkleidung der Aufbaustecker (Bodybuilder-Interface), der bei Fahrzeugen mit Wohnmobil-Vorbereitung ein D+-Signal führt. Da die Polung (aktiv +12 V oder aktiv Masse) je nach Baujahr und Serie 8 abweicht, muss der Pin vor dem Anschluss immer mit dem Multimeter geprüft werden.
+
+#### Welcher Kabelquerschnitt passt für einen 30-A- oder 50-A-Ladebooster im Ducato?
+
+Das hängt von der einfachen Leitungslänge ab: Im Ducato L2H2 rechnet das Modell für die Haupttrasse mit 3,3 m einfacher Länge — das ergibt 10,0 mm² bei 30 A und 25,0 mm² bei 50 A. Sitzt der Booster direkt in der Sitzkonsole neben der Starterbatterie (ca. 2 m), genügen rechnerisch kleinere Querschnitte gemäß der Tabelle im Ladebooster-Leitfaden.
+
+### Modellannahmen
+- Die Leitungslängen in der Tabelle sind Planungs-Schätzwerte aus Innenlänge und Innenbreite für einen Technikschrank im Aufbau; kürzere Wege unter der Sitzkonsole sind direkt nachzumessen.
+- Querschnitte sind für 12 V Nennspannung, 3 % zulässigen Spannungsfall und Derating 0,7 gerechnet.
+
+### Grenzen
+- Steckerbelegungen am Ducato-Aufbaustecker (B-Säule) und Werksladebooster-Einbauorte variieren je nach Baujahr (X250, X290, Serie 8/9) und Aufbauhersteller — vor dem Anklemmen immer am Fahrzeug messen.
+- Errichtung und Abnahme jeder 230-V-Anlage gehören in die Hände einer Elektrofachkraft.
+
+### Quellen
+- **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (L1H1 bis L4H2) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen unmittelbar aus demselben Rechenmodell wie der Schaltplan-, Dach- und Heizlast-Planer.
+- **DIN VDE 0298-4 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Schutzanforderungen für Caravans und Motorcaravans.
+- **Praxisfragen aus DACH-Camper-Foren:** Wiederkehrende Einbaufragen aus DigiCamper und DucatoForum zu Doppelbatterien unter der Sitzkonsole, Batterietausch ohne Sitzausbau und Position von Werksladeboostern.
+
+### Weiterführende Seiten
+- [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
+- [Ladebooster im Camper auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): 30 A, 50 A oder 60 A, Euro-6-Steuerung und Kabelbemessung.
+- [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung und SmartShunt.
+- [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/)
+- [Kabelquerschnitt 12 V berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
+- [Kastenwagen-Schaltplan im 12V-Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen)
+- [Dach-Planer für Fiat Ducato](https://12v-planer.de/tools/dach/)
+
+---
+
+## VW T6 und T6.1 Elektrik planen: Zweitbatterie, Kabeleinführung und Landstrom
+
+- **URL:** https://12v-planer.de/camper-elektrik/vw-t6/
+- **Titel:** VW T6 & T6.1 Elektrik: Zweitbatterie, Landstrom & Kabel
+- **Beschreibung:** VW T6 und T6.1 Elektrik planen: Zweitbatterie unter dem Fahrersitz, Landstrom- und CTEK-Kabeleinführung, SmartShunt, Euro-6-Ladebooster und Maße KR/LR.
+- **Thema:** VW T6 & T6.1 Elektrik
+- **Stand:** 2026-12
+
+Im VW T6 und T6.1 entscheidet jeder Zentimeter unter dem Fahrersitz: Welche Zweitbatterie passt trotz Drehkonsole in die Sitzkiste, wie gelangen Landstrom- oder CTEK-Ladekabel sauber vom Motorraum in den Innenraum, wohin gehört ein SmartShunt und warum reicht das Werks-Trennrelais bei Euro-6-Rekuperation für LiFePO4 nicht aus? Dieser Leitfaden bündelt die fahrzeugspezifischen Maße, Kabelwege und Besonderheiten für kurzen (KR) und langen Radstand (LR).
+
+### Zweitbatterie unter dem Fahrersitz: Maße und Einbau
+
+Die Fahrersitzkiste ist im VW T6 und T6.1 der vorgesehene Platz für die Zweitbatterie. Ohne Drehkonsole passt klassischerweise eine Batterie im Format DIN H7/L4 (ca. 315 × 175 × 190 mm) in die originale Halteplatte; bei verbauter Drehkonsole oder tiefer sitzender Sitzschiene schrumpft der nutzbare Raum teils auf DIN H6 (ca. 278 × 175 × 190 mm) oder spezielle Untersitz-LiFePO4-Gehäuse mit 175–190 mm Gesamthöhe.
+
+Entscheidend für den Alltag mit Kompressor-Kühlbox, Standheizung und USB-Dosen: Alle Aufbauverbraucher gehören über einen eigenen Sicherungskasten an die Zweitbatterie — niemals dauerhaft an die Starterbatterie im Motorraum. Die Hauptsicherung sitzt direkt am Pluspol der Zweitbatterie (Planungsvorgabe im 12V-Planer maximal 20 cm ungeschützte Leitung).
+
+- Mechanische Befestigung: Die Zweitbatterie muss über die originale Bodenleiste mit Haltebügel oder ein geprüftes Spannband fest mit der Konsole verschraubt sein — lose eingeklemmte Batterien sind bei einem Unfall ein Sicherheitsrisiko und ein Mangel bei der Hauptuntersuchung.
+- Polabdeckung gegen die Sitzschiene: Zwischen Batteriepolen und der Unterseite der Drehkonsole bleiben oft nur wenige Millimeter. Immer isolierte Polabdeckungen und flach bauende Rohrkabelschuhe oder einen kompakten MRBF-Polsicherungshalter verwenden.
+- Kompressor-Kühlbox richtig anschließen: Eine 12-V-Kühlbox zieht im Anlaufmoment 6 bis 8 A und schaltet bei zu großem Spannungsabfall am Unterspannungsschutz ab. Eine eigene, kurz gehaltene Zuleitung mit 4,0 oder 6,0 mm² ab dem Sicherungskasten unter dem Fahrersitz verhindert Fehlabschaltungen.
+
+- [Wochenend-Camper-Schaltplan im 12V-Planer öffnen](https://12v-planer.de/planer/?template=wochenende): Kompaktes Bulli-Setup mit Zweitbatterie, Sicherungskasten, LED, USB und Kühlbox.
+- [LiFePO4 im Camper auslegen](https://12v-planer.de/camper-elektrik/lifepo4/): Warum eine 100-Ah-LiFePO4 eine deutlich schwerere AGM unter dem Sitz ersetzt.
+
+### Maße und Leitungslängen: Kurzer (KR) vs. Langer Radstand (LR)
+
+Der kurze Radstand (2,57 m Innenlänge) und der lange Radstand (2,97 m Innenlänge) des VW T6/T6.1 unterscheiden sich um genau 40 cm im Laderaum — das wirkt sich sowohl auf die nutzbare Dachfläche für Solarmodule als auch auf die Leitungslängen zu Heckverbrauchern, Dachdurchführung und Ladebooster aus.
+
+Die folgenden Werte werden direkt aus den Fahrzeugvorlagen und dem Leitungslängen-Modell des 12V-Planers abgeleitet. Für die Haupttrasse Starterbatterie → Ladebooster rechnet das Modell mit 2,8 m im KR (10,0 mm² bei 30 A) und 3,1 m im LR (10,0 mm² bei 30 A).
+
+*Innen- und nutzbare Dachmaße VW T6 / T6.1 Normaldach (Fahrzeugvorlagen)*
+
+| Variante | Innenlänge | Innenbreite | Innenhöhe | Nutzbare Dachfläche |
+| --- | --- | --- | --- | --- |
+| KR (Kurzer Radstand) | 2,57 m | 1,70 m | 1,41 m | 2,45 × 1,25 m |
+| LR (Langer Radstand) | 2,97 m | 1,70 m | 1,41 m | 2,85 × 1,25 m |
+
+Hinweis zur Tabelle: Die Innenhöhe von 1,41 m gilt für das Normaldach (Flachdach). Bei Aufstelldach zählen Dachlast und Verlegung der Solarleitung über die hintere Dachkante bzw. Heckklappentülle zusätzlich.
+
+- [Solarbelegung für VW T6/T6.1 im Dach-Planer prüfen](https://12v-planer.de/tools/dach/): KR und LR direkt mit Modulen und Dachluken belegen.
+- [Heizlast für VW T6 KR oder LR berechnen](https://12v-planer.de/tools/heizung/): Passende Standheizungsleistung für das kompakte Innenraumvolumen ermitteln.
+
+### Planungs-Leitungslängen und Booster-Querschnitt im Bulli
+
+Alle Angaben sind einfache Strecken in Metern bei 12 V Systemspannung. Das Modell verdoppelt die Länge intern für Hin- und Rückleitung und prüft 3 % Spannungsfall sowie die Strombelastbarkeit nach DIN VDE 0298-4 (Derating 0,7).
+
+*Planungs-Leitungslängen und Booster-Querschnitt (30 A / 50 A bei 12 V) für VW T6/T6.1*
+
+| Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
+| --- | --- | --- | --- | --- | --- |
+| KR (Kurzer Radstand) | 2,8 m | 3,1 m | 2,1 m | 2,5 m | 10,0 / 25,0 mm² |
+| LR (Langer Radstand) | 3,1 m | 3,4 m | 2,3 m | 2,8 m | 10,0 / 25,0 mm² |
+
+Hinweis zur Tabelle: Sitzt der Ladebooster unmittelbar in der Fahrersitzkiste neben der Zweitbatterie, bleibt die Strecke Starterbatterie (Motorraum) → Fahrersitz meist bei 2,5 bis 3,0 m — exakt im Bereich der Tabelle.
+
+- [Kabelquerschnitt für eigene Bulli-Strecken nachrechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Strom, Länge und Spannungsfall direkt für dein Setup prüfen.
+
+### Kabeleinführung in den Bulli: Landstrom, CTEK und Motorraum
+
+Eine der häufigsten Praxisfragen im TX-Board betrifft den Weg des Stromkabels in den Innenraum — sei es für eine feste 230-V-Landstromeinspeisung oder für ein 230-V-Ladegerät (z. B. CTEK) zur Versorgung von Zweitbatterie und Kühlbox auf dem Campingplatz. Ein einfaches Einklemmen eines Verlängerungskabels in Tür- oder Heckklappendichtungen beschädigt auf Dauer Isolierung und Dichtung und ist für feste Anlagen unzulässig.
+
+Der bewährte Weg vom Motorraum unter den Fahrersitz führt über die werkseitigen Gummitüllen in der Spritzwand unterhalb der Starterbatterie (Zugang nach Ausbau der Starterbatterie und Batteriekonsole). Von dort verläuft die Leitung im Wellrohr unter dem Fahrerfußraum-Teppich direkt in die Fahrersitzkiste.
+
+- Feste 230-V-Einspeisung: Häufig genutzt werden eine kompakte DEFA-MiniPlug-Buchse im Frontgrill bzw. Stoßfänger oder eine CEE-Einspeisung (IP44) im Motorraum bzw. an der Seitenwand. Dahinter folgen zwingend Zugentlastung, geschützte Verlegung in Wellrohr, FI-Schutzschalter (30 mA), Leitungsschutzschalter und Potentialausgleich an die Karosserie.
+- Ladegerät (z. B. CTEK oder Victron Blue Smart) unter dem Sitz: Das Ladegerät sitzt belüftet in der Fahrer- oder Beifahrersitzkiste und lädt die Zweitbatterie mit kurzer, nahe am Pol abgesicherter 12-V-Leitung. Die Kühlbox läuft weiterhin auf 12 V über die Zweitbatterie, während das Ladegerät nachlädt.
+- Keine Scheuerstellen: Jede Durchführung durch die Spritzwand muss mit intakter Gummitülle, Kantenschutz und Kabelbinder-Zugentlastung abgedichtet werden, damit kein Spritzwasser in den Fußraum gelangt.
+
+> **Warnung:** Alle 230-V-Arbeiten — von der Landstrom-Einspeisung über FI-Schutzschalter (30 mA) und Leitungsschutzschalter bis zur Erstprüfung nach DIN VDE 0100-600 und DIN VDE 0100-721 — dürfen ausschließlich durch eine Elektrofachkraft errichtet und abgenommen werden.
+
+- [230-V-Landstrom im Camper richtig absichern](https://12v-planer.de/camper-elektrik/230v/): FI-Schutz, Schutzleiterquerschnitt und Prüfanforderungen im Überblick.
+
+### SmartShunt, Massepunkt und Werks-Zweitbatterie (T6 vs. T6.1)
+
+Um den Ladezustand (SoC) einer Zweitbatterie zuverlässig zu sehen, wird häufig ein Messwiderstand (z. B. Victron SmartShunt) direkt in der Fahrersitzkiste nachgerüstet. Die goldene Regel beim Anschluss: An der Batterieseite („Battery Minus“) des Shunts hängt ausschließlich der Minuspol der Zweitbatterie. Alle Verbraucher, Ladegeräte, der Ladebooster-Ausgang und die Verbindung zum Fahrzeug-Massepunkt unter dem Fahrersitz gehören auf die Lastseite („Load/System Minus“).
+
+Bei einem VW T6.1 mit werkseitiger Zweitbatterie ab Werk greift zusätzlich das Funktionssteuergerät (KFG) in das Energiemanagement ein und überwacht Lade- und Entladeströme über einen eigenen Sensor. Wer hier auf LiFePO4 umrüstet oder einen Ladebooster nachrüstet, prüft vorab, ob das werkseitige Trennrelais (J713 unter dem Fahrersitz) sauber stillgelegt und das KFG-Signal berücksichtigt wird, damit keine Fehlermeldungen oder unbemerkte Entladungen entstehen.
+
+- Massepunkt unter dem Fahrersitz: In der Fahrersitzkiste befindet sich ab Werk ein verschraubter Massebolzen. Die Verbindung von der Lastseite des SmartShunts dorthin muss denselben Querschnitt tragen wie die stärkste Plusleitung.
+- Keine „wilden“ Karosserie-Massen an der Batterie: Schließt man ein Ladegerät oder eine Kühlbox direkt am Batterie-Minuspol vor dem SmartShunt an, zählt der Shunt diesen Strom nicht mit — die Prozentanzeige driftet dann dauerhaft ab.
+
+### Euro-6-Rekuperation, Trennrelais und Ladebooster im T6/T6.1
+
+VW T6 und T6.1 mit BlueMotion-Technologie (Euro 6) regeln die Lichtmaschine stark lastabhängig: Im Schubbetrieb steigt die Spannung zur Rekuperation auf rund 14,8 V, bei gleichmäßiger Autobahnfahrt fällt sie auf etwa 12,2 bis 12,5 V ab. Ein einfaches Trennrelais lädt eine LiFePO4-Zweitbatterie unter diesen Bedingungen kaum zuverlässig — und bei voller LiFePO4-Ruhespannung (~13,3 V) kann während der Fahrt sogar Strom aus der Zweitbatterie zurück Richtung Starterbatterie fließen.
+
+Ein DC-DC-Ladebooster (im Bulli typischerweise 25 bis 30 A für 100-Ah-LiFePO4) ersetzt das Trennrelais in der Fahrersitzkiste. Er begrenzt den Ladestrom sauber, hebt die abgesenkte Euro-6-Spannung auf die passende Kennlinie an und sperrt Rückströme. Beide Seiten der Booster-Leitung — am Pluspol der Starterbatterie im Motorraum und am Pluspol der Zweitbatterie unter dem Fahrersitz — erhalten jeweils eine eigene, polnahe Sicherung passend zum Leitungsquerschnitt.
+
+- [Ladebooster für Euro-6-Fahrzeuge auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): Trennrelais vs. DC-DC-Booster, D+-Steuerung und Kabelquerschnitte.
+- [Vergleich: Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/): Wie sich Kastenwagen-Sitzkonsole und Kabelwege beim Ducato unterscheiden.
+
+### Häufige Fragen
+
+#### Wie groß darf die Zweitbatterie unter dem Fahrersitz im VW T6 / T6.1 sein?
+
+In die originale Fahrersitzkiste ohne Drehkonsole passt üblicherweise eine Batterie im Format DIN H7/L4 (ca. 315 × 175 × 190 mm). Mit nachgerüsteter Drehkonsole verringert sich die nutzbare Länge oder Höhe je nach Hersteller, sodass oft DIN H6 (ca. 278 mm Länge) oder flache Untersitz-LiFePO4-Gehäuse mit maximal 190 mm Höhe inklusive Polabdeckung nötig sind.
+
+#### Wie führe ich ein Landstrom- oder CTEK-Kabel sauber in den VW T6?
+
+Der saubere Weg führt vom Motorraum über die werkseitigen Gummitüllen in der Spritzwand unterhalb der Starterbatterie in den Fahrerfußraum und von dort im Wellrohr unter dem Teppich in die Fahrersitzkiste. Feste 230-V-Einspeisungen (z. B. DEFA oder CEE mit FI 30 mA und Schutzleiter) müssen von einer Elektrofachkraft errichtet und geprüft werden.
+
+#### Wo wird ein SmartShunt im VW T6 angeschlossen?
+
+Der SmartShunt sitzt direkt neben der Zweitbatterie unter dem Fahrersitz. An der Batterieseite des Shunts darf nur der Minuspol der Zweitbatterie angeschlossen sein; alle Verbraucher, Ladegeräte, Booster-Masse und die Leitung zum Fahrzeug-Massepunkt gehören auf die Lastseite des Shunts.
+
+#### Reicht das originale Trennrelais im VW T6/T6.1 für eine LiFePO4-Zweitbatterie?
+
+In der Regel nein: Durch die Euro-6-Lichtmaschinensteuerung mit Rekuperation fällt die Bordnetzspannung während der Fahrt oft unter die Ruhespannung der LiFePO4-Batterie. Ein DC-DC-Ladebooster (z. B. 25 bis 30 A) sorgt für geregelte Ladung, passende Ladeschlussspannung und verhindert Rückströme.
+
+### Modellannahmen
+- Die Innen- und Dachmaße bilden den VW T6/T6.1 Kastenwagen mit Normaldach (KR 2,57 m / LR 2,97 m) ab; bei Hochdach oder Aufstelldach weichen Innenhöhe und Dachbelegung ab.
+- Querschnitte gelten für 12 V Systemspannung, 3 % Planungsgrenze beim Spannungsfall und Derating 0,7.
+
+### Grenzen
+- Belegung von Sicherungsträgern unter dem Fahrersitz und KFG-Varianten (T6 vs. T6.1) unterscheiden sich je nach Ausstattung ab Werk — vor Eingriffen Schaltplan und Sicherungsbelegung des eigenen Fahrzeugs prüfen.
+- Aufbau und Erstprüfung einer 230-V-Landstromanlage gehören ausschließlich in die Hände einer Elektrofachkraft.
+
+### Quellen
+- **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (VW T6/T6.1 KR und LR) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen direkt aus demselben Modell wie der Schaltplan-, Dach- und Heizlast-Planer.
+- **DIN VDE 0298-4 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Anforderungen an Caravans und Motorcaravans.
+- **Praxisfragen aus dem TX-Board:** Auswertung wiederkehrender T6/T6.1-Elektrikfragen (u. a. TX-Board-Threads zu Zweitbatterie, Kühlbox-Versorgung, Landstrom-/CTEK-Einführung und SmartShunt-Einbau unter dem Fahrersitz).
+
+### Weiterführende Seiten
+- [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
+- [Ladebooster im Camper auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): Trennrelais vs. Booster bei Euro 6, 30 A vs. 50 A und Kabeltabelle.
+- [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/): Sitzkonsole, Leitungslängen L1–L4, D+ und EBL beim Kastenwagen.
+- [230-V-Anlage im Camper](https://12v-planer.de/camper-elektrik/230v/)
+- [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/)
+- [Wochenend-Camper im 12V-Planer öffnen](https://12v-planer.de/planer/?template=wochenende)
+- [Dach-Planer für VW T6/T6.1](https://12v-planer.de/tools/dach/)
 
 ---
 

@@ -17,7 +17,7 @@ export const DACH_FAQ: readonly FaqEntry[] = [
   {
     question: 'Welche Fahrzeuge und Dachmaße sind im Werkzeug hinterlegt?',
     answer:
-      'Hinterlegt sind zehn gängige Kastenwagen-Vorlagen: Fiat Ducato / Peugeot Boxer / Citroën Jumper (L1H1 bis L4H2 mit 140 cm nutzbarer Dachbreite), Mercedes-Benz Sprinter 906/907 (L1 bis L4 mit 135 cm Dachbreite) sowie Ford Transit L2H2 und L3H3 (138 cm Dachbreite). Alle Werte bilden die nutzbare, ebene Dachfläche innerhalb der Dachsicken ab.',
+      'Hinterlegt sind zwölf gängige Kastenwagen- und Bus-Vorlagen: Fiat Ducato / Peugeot Boxer / Citroën Jumper (L1H1 bis L4H2 mit 140 cm nutzbarer Dachbreite), Mercedes-Benz Sprinter 906/907 (L1 bis L4 mit 135 cm Dachbreite), Ford Transit L2H2 und L3H3 (138 cm Dachbreite) sowie VW T6/T6.1 KR und LR (125 cm Dachbreite). Alle Werte bilden die nutzbare, ebene Dachfläche innerhalb der Dachsicken ab.',
   },
   {
     question: 'Wie werden Überlappungen und ungültige Platzierungen behandelt?',
