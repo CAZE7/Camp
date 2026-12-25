@@ -120,6 +120,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Laderegler auslegen: Spannungsfenster, Kalt-Leerlaufspannung, Ströme und Sicherungen.',
   },
   {
+    id: 'solartasche-und-verschaltung',
+    label: 'Solartasche & Verschaltung',
+    parent: 'solar',
+    path: '/camper-elektrik/solartasche-und-verschaltung/',
+    role: 'cluster',
+    summary:
+      'Solartasche außen anschließen, 2s1p vs. 1s2p verschalten, Dual-MPPT abstimmen und Dachkabel führen.',
+  },
+  {
     id: 'wechselrichter',
     label: 'Wechselrichter',
     parent: 'camper-elektrik',

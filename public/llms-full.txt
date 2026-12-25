@@ -1206,6 +1206,7 @@ Ein PWM-Regler ist ein Schalter, kein Widerstand: Er zieht das Modul auf Batteri
 Die Auslegung des Reglers ist ein eigenes Thema: Spannungsfenster, Kalt-Leerlaufspannung und Stromgrenzen müssen zu Modul und Batterie passen.
 
 - [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/): Spannungsfenster, Kalt-Leerlaufspannung, Ströme und Sicherungen.
+- [Solartasche anschließen & Solarmodule verschalten](https://12v-planer.de/camper-elektrik/solartasche-und-verschaltung/): 2s1p vs. 1s2p, mobile Solartasche, Dual-MPPT und Dachdurchführung.
 - [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/): Modulleistung, Panelanzahl und Ladestrom für deinen Bedarf.
 
 ### Typische Fehler bei der Solarauslegung
@@ -1256,6 +1257,7 @@ Das lässt sich nicht pauschal sagen: Eine Teilverschattung auf einem Panel wirk
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/)
+- [Solartasche & Verschaltung (2s1p vs. 1s2p)](https://12v-planer.de/camper-elektrik/solartasche-und-verschaltung/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/)
 - [Dach-Planer: Panels auf der Fläche platzieren](https://12v-planer.de/tools/dach/)
@@ -1312,6 +1314,7 @@ Für die Batterie ist der Ladestrom eine Obergrenze: Bleibatterien nehmen dauerh
 
 - [Solaranlage und Ladestrom berechnen](https://12v-planer.de/rechner/solaranlage/)
 - [Solar im Camper auslegen](https://12v-planer.de/camper-elektrik/solar/)
+- [Solartasche anschließen & Module verschalten](https://12v-planer.de/camper-elektrik/solartasche-und-verschaltung/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 
 ### Typische Fehler
@@ -1351,9 +1354,142 @@ Das Modell setzt 1,5625 × Isc an — abgeleitet aus der NEC-Regel (1,25 × Isc 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [Solar im Camper auslegen](https://12v-planer.de/camper-elektrik/solar/)
+- [Solartasche & Verschaltung (2s1p vs. 1s2p)](https://12v-planer.de/camper-elektrik/solartasche-und-verschaltung/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/)
+- [12V-Planer öffnen](https://12v-planer.de/planer/)
+
+---
+
+## Solartasche anschließen & Solarmodule verschalten
+
+- **URL:** https://12v-planer.de/camper-elektrik/solartasche-und-verschaltung/
+- **Titel:** Solartasche anschließen & Solarmodule verschalten
+- **Beschreibung:** Solartasche anschließen (Anderson SB50, SAE), 2s1p vs. 1s2p berechnen, zwei MPPT-Regler abstimmen und Dachkabel wasserdicht verlegen.
+- **Thema:** Solartasche & Verschaltung
+- **Stand:** 2026-12
+
+Ob tragbare Solartasche vor dem Kastenwagen, zwei Dachmodule in Reihe oder parallel oder zwei MPPT-Laderegler an einer Bordbatterie: Die Verschaltung entscheidet über Ertrag bei Teilverschattung, Kabelverluste und sichere Abschaltgrenzen.
+
+### Reihenschaltung (2s1p) vs. Parallelschaltung (1s2p) im Zahlenvergleich
+
+Bei zwei baugleichen 100-Wp-Modulen (Voc 22 V, Vmp 18 V, Imp 5,5 A) bleiben die 200 Wp Gesamtleistung gleich — Spannung, Strom und Verschattungsverhalten ändern sich jedoch grundlegend. In Reihe (2s1p) verdoppelt sich die Spannung auf 36,0 V Vmp, während der Strom bei 5,5 A bleibt. Parallel (1s2p) bleibt die Spannung bei 18,0 V, der Strom verdoppelt sich auf 11,0 A.
+
+Für den Ladestart verlangen viele MPPT-Regler eine PV-Spannung deutlich über der Batteriespannung — im Modell liegt die Startreserve bei +5 V über Vbat (bei 13,2 V also 18,2 V). Eine Reihenschaltung überschreitet diese Schwelle auch morgens, abends oder bei warmen Modulen sicher. Dafür steigt die Kalt-Leerlaufspannung bei -20 °C auf 50,9 V — ein 50-V-Regler wäre damit überschritten, erst ab 75 V oder 100 V besteht Reserve.
+
+Bei Teilverschattung auf dem Camperdach (Dachluke, Markise, Baum) kehrt sich der Vorteil um: In Reihe zieht ein einzelnes verschattetes Modul den gesamten String-Strom herunter, sofern Bypass-Dioden den Strang nicht auf die Restspannung eines Moduls absenken. Parallel liefert das unverschattete Modul unabhängig weiter seinen vollen Strom.
+
+*Modellvergleich für 2 × 100 Wp (Voc 22 V, Vmp 18 V, Imp 5,5 A, T_min -20 °C)*
+
+| Kenngröße | Reihenschaltung (2s1p) | Parallelschaltung (1s2p) |
+| --- | --- | --- |
+| Topologie-Notation | 2s1p | 1s2p |
+| Betriebsspannung Vmp (STC) | 36,0 V | 18,0 V |
+| Kalt-Leerlaufspannung Voc (-20 °C) | 50,9 V | 25,5 V |
+| Kombinierter Betriebsstrom Imp | 5,5 A | 11,0 A |
+| Kombinierter Kurzschlussstrom Isc | 6,94 A | 13,89 A |
+| Stringkabel-Bemessungsstrom (1,25 × Isc) | 8,68 A | 17,36 A |
+| Mindest-Stringsicherung (1,5625 × Isc) | 10,9 A | 21,7 A |
+| Reserve zur MPPT-Startspannung (Vbat + 5 V) | hoch (17,8 V über 18,2 V) | knapp (-0,2 V zu 18,2 V) |
+
+Hinweis zur Tabelle: Berechnet mit dem NsMp-Topologie-Solver des 12V-Planers (Isc-Fallback 1,25 × Imp, Temperaturkoeffizient -0,35 %/K ab 25 °C STC, Stringkabel 1,25 × Isc, Sicherungs-Untergrenze 1,5625 × Isc).
+
+> **Warnung:** Bei 2s1p erreicht die Kalt-Leerlaufspannung bereits 50,9 V — ein 50-V-MPPT wird bei Frost beschädigt. Vor dem Verschalten immer die maximale Eingangsspannung im [MPPT-Ratgeber](https://12v-planer.de/camper-elektrik/mppt/) prüfen.
+
+- [MPPT-Laderegler richtig auslegen](https://12v-planer.de/camper-elektrik/mppt/): Kalt-Leerlaufspannung, Stromgrenzen und Stringsicherungen im Detail.
+- [Solaranlage im Camper dimensionieren](https://12v-planer.de/camper-elektrik/solar/): Tagesbedarf, Sommer- und Winterertrag sowie Verschattungsabschläge.
+
+### Mobile Solartasche außen anschließen — bei geschlossenen Türen
+
+Eine tragbare Solartasche (100 Wp bis 200 Wp) spielt ihre Stärke aus, wenn der Camper im Schatten parkt und das Faltmodul in der Sonne steht. Damit kein Kabel durch Türgummis oder Fenster geklemmt wird, lohnt eine fest verbaute Außen- oder Einstiegssteckdose mit wetterfester Schutzkappe (z. B. im Sitzkasten-Ausschnitt, in einer Außenklappe oder in der Landstrom-Versorgungsbox).
+
+Der MPPT-Laderegler gehört dabei immer fest ins Fahrzeug möglichst nah an die Bordbatterie — niemals nach draußen an die Solartasche. Grund ist der Spannungsfall: Auf der PV-Seite fließen bei 18 V weniger Strom und kleine Verluste stören die Ladeendspannung nicht. Auf der 12-V-Batterieseite würde eine 10-m-Leitung für 200 Wp (rund 14,5 A) nach dem 3-%-Modell bereits 16,0 mm² fordern, während auf der 18-V-PV-Seite 10,0 mm² genügen.
+
+- **Anderson SB50 (50 A):** Verpolungssicherer, geschlechtsloser Hochstromstecker bis 50 A. Robust für häufiges Stecken im Außenbereich, für 4 bis 10 mm² geeignet; außen immer mit passender Staub- und Spritzschutzkappe verbauen.
+- **SAE-Stecker (15–30 A):** Kompakter Zweipol-Stecker, oft ab Werk an Faltmodulen vormontiert. Achtung: Die Polung ist zwischen Herstellern nicht einheitlich — vor dem ersten Anstecken unbedingt Plus und Minus mit dem Multimeter prüfen und bei Bedarf einen SAE-Polwender nutzen.
+- **Sicherung nah an der Batterie:** Zwischen MPPT-Ausgang und Plus-Sammelschiene bzw. Batteriepol sitzt die Leitungssicherung so nah wie möglich am Batteriepol (typisch 15 A bis 25 A, passend zum Leitungsquerschnitt nach I_B ≤ I_n ≤ I_z). Auf der PV-Eingangsseite trennt ein zweipoliger DC-Trennschalter oder eine geeignete Sicherung das Kabel beim Abklemmen.
+
+*Empfohlene Zuleitung für 100-Wp- und 200-Wp-Solartaschen (PV-Seite bei 18 V Vmp, 3-%-Planungsgrenze)*
+
+| Szenario | Strom Imp | Empfohlener Querschnitt | Spannungsfall (empfohlen) | Zum Vergleich: 2,5 mm² |
+| --- | --- | --- | --- | --- |
+| 100 Wp Solartasche, 5 m (PV-Seite, 18 V) | 5,5 A | 2,5 mm² | 0,38 V (2,1 %) | 0,38 V (2,1 %) |
+| 100 Wp Solartasche, 10 m (PV-Seite, 18 V) | 5,5 A | 4,0 mm² | 0,47 V (2,6 %) | 0,76 V (4,2 %) |
+| 200 Wp Solartasche, 5 m (PV-Seite, 18 V) | 11,0 A | 4,0 mm² | 0,47 V (2,6 %) | 0,76 V (4,2 %) |
+| 200 Wp Solartasche, 10 m (PV-Seite, 18 V) | 11,0 A | 10,0 mm² | 0,38 V (2,1 %) | 1,52 V (8,4 %) |
+
+Hinweis zur Tabelle: Berechnet mit dem Leitungsmodell des 12V-Planers (Kupfer κ = 58 m/(Ω·mm²), Hin- und Rückleitung 2 × L, 3-%-Planungsgrenze). Dünne Beipackkabel mit 2,5 mm² verlieren bei 200 Wp auf 10 m spürbar Leistung und erwärmen sich unnötig.
+
+- [Kabelquerschnitt für 12 V und Solar berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Normreihe, Strombelastbarkeit und Spannungsfall-Tabellen.
+- [Sicherungen nah am Batteriepol auslegen](https://12v-planer.de/camper-elektrik/sicherungen/): Schutzorgan, Nennstrom und Absicherung der Ladeleitung.
+
+### Zwei MPPT-Laderegler parallel: Dachmodul plus Solartasche ohne Frühabschaltung
+
+Dachanlage und portable Solartasche gehören fast immer an zwei getrennte MPPT-Laderegler, weil Neigung, Ausrichtung, Modulspannung und Verschattung unterschiedlich sind. Beide Regler dürfen parallel dieselbe Aufbaubatterie laden — vorausgesetzt, ihre Ladekennlinien und Leitungswege sind sauber aufeinander abgestimmt.
+
+Ein typischer Fehler in der Praxis: Ein fest verbauter Dachregler (z. B. ein klassischer MPP-Regler) regelt plötzlich bei 13,1 V oder halbvoller Batterie ab, sobald der mobile MPPT der Solartasche dazugeschaltet wird. Ursache sind fast immer zwei Effekte, die sich addieren: Erstens hebt ein Spannungsfall auf zu dünnen oder langen Batterieleitungen die gemessene Spannung direkt am Reglerausgang künstlich an. Zweitens schiebt der Regler mit der höheren Absorptions- oder Float-Spannung die Busspannung nach oben — der niedriger eingestellte Regler „sieht" eine vermeintlich volle Batterie und schaltet vorzeitig in die Erhaltungsladung oder ab.
+
+1. Beide MPPT-Ausgänge über kurze, ausreichend dicke Leitungen mit eigener Sicherung auf dieselbe Plus- und Minus-Sammelschiene legen (nie über dünne Fahrzeug-Unterverteiler oder lange Umwege schleifen).
+2. An beiden Reglern identische Batteriechemie sowie gleiche Absorptions- und Erhaltungsspannung einstellen (bei LiFePO4 z. B. abgestimmte Ladeschlussspannung laut Batterie-Datenblatt, bei AGM identische Temperaturkompensation).
+3. Die Batterieleitungen beider Regler niederohmig halten (< 1 % Spannungsfall), damit kein Regler seine eigene Klemmenspannung künstlich hochtreibt.
+4. Wenn beide Regler ein gemeinsames Messnetz unterstützen (z. B. gemeinsamer Spannungssensor oder Funk-Synchronisation), diese Funktion aktivieren; bei gemischten Herstellern mindestens Spannungen und Abschaltkriterien manuell angleichen.
+5. Maximalen Gesamt-Ladestrom prüfen: Die Summe aus Dach-MPPT, Solartaschen-MPPT und ggf. Ladebooster darf den zulässigen Ladestrom der Batterie (BMS-Grenze bei LiFePO4 bzw. C/5 bei AGM) nicht überschreiten.
+
+> **Hinweis:** Mischen von zwei verschiedenen Solarmodulen am selben MPPT-Eingang führt fast immer zu Verlusten: Ungleiche Stringspannungen ziehen den Arbeitspunkt herunter. Ein eigener kompakter MPPT für die Solartasche löst das sauber.
+
+- [LiFePO4-Ladegrenzen und BMS-Ströme prüfen](https://12v-planer.de/camper-elektrik/lifepo4/): Ladeschlussspannung, Kälteschutz und maximaler Ladestrom.
+- [Alle Ladequellen im Camper kombinieren](https://12v-planer.de/camper-elektrik/laden/): Zusammenspiel aus Solar, Ladebooster und Landstrom.
+
+### Dachdurchführung und Kabelführung am Kastenwagen und Aufstelldach
+
+Die beste elektrische Rechnung scheitert, wenn Wasser durch die Dachdurchführung kriecht oder das Solarkabel am Scharnier eines Aufstelldachs nach einer Saison durchscheuert. Eine saubere mechanische Verlegung gehört deshalb direkt zur Solarplanung.
+
+- Wasserdichte Dachdurchführung mit passenden PG-/M-Kabelverschraubungen wählen und den Leitungsdurchmesser exakt an die Dichtung anpassen (nicht zwei Leitungen durch eine einzelne Runddichtung quetschen).
+- Kabeldurchführung vollflächig mit UV-beständigem Konstruktionskleber/Dichtstoff (nach Herstellervorgabe gereinigt und geprimert) auf dem Dach abdichten; Schrauben im Blech vermeiden oder zusätzlich dauerelastisch eindichten.
+- Vor dem Eintritt in die Verschraubung eine kleine Tropfschlaufe legen, damit Regenwasser am tiefsten Punkt abtropft statt entlang der Leitung in die Dichtung zu laufen.
+- Im Außenbereich ausschließlich UV- und witterungsbeständige, doppelt isolierte Solarkabel (z. B. H1Z2Z2-K) verlegen und alle Steckverbinder (MC4) hochgebunden sowie nicht in stehendem Wasser auf dem Dachblech lagern.
+- Am Aufstelldach die Leitung im Bereich der hinteren Schere oder Scharniere als flexible Schlaufe mit großzügigem Biegeradius, Wellrohr-/Scheuerschutz und beidseitiger Zugentlastung führen — vor dem endgültigen Fixieren mehrfach komplett öffnen und schließen.
+
+> **Hinweis:** Im [Dach-Planer](https://12v-planer.de/tools/dach/) kannst du Solarpanels und Dachluken maßstabsgetreu auf deinem Fahrzeugdach anordnen, bevor du die Position der Dachdurchführung festlegst.
+
+- [Dach-Planer öffnen](https://12v-planer.de/tools/dach/): Panels und Dachluken auf der Dachfläche platzieren.
+- [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/): Modulleistung und Ladestrom für deinen Tagesbedarf ermitteln.
+- [12V-Planer öffnen](https://12v-planer.de/planer/): Solaranlage, MPPT, Sicherungen und Sammelschienen im Schaltplan prüfen.
+
+### Häufige Fragen
+
+#### Welcher Stecker eignet sich am besten für eine Außensteckdose der Solartasche?
+
+Für eine fest verbaute Außen- oder Einstiegssteckdose ist ein Anderson SB50 mit Wetterschutzkappe am zuverlässigsten: Er ist verpolungssicher, trägt bis 50 A und nimmt problemlos 4 bis 6 mm² Kabel auf. SAE-Stecker sind kompakter und oft vormontiert, erfordern aber zwingend eine Polaritätsprüfung mit dem Multimeter, weil die Belegung je nach Hersteller vertauscht sein kann.
+
+#### Kann ich zwei MPPT-Laderegler parallel an einer Aufbaubatterie betreiben?
+
+Ja, ein Dach-MPPT und ein separater MPPT für die Solartasche dürfen parallel dieselbe Batterie laden. Beide Regler müssen über kurze, dicke Leitungen mit eigener Sicherung an derselben Sammelschiene hängen und auf identische Absorptions- und Erhaltungsspannungen eingestellt sein — sonst erkennt ein Regler durch Spannungsfall oder fremde Ladespannung eine vermeintlich volle Batterie und schaltet zu früh ab.
+
+#### Soll ich zwei Solarmodule auf dem Camper in Reihe (2s1p) oder parallel (1s2p) verschalten?
+
+Bei häufiger Teilverschattung durch Dachluken, Bäume oder Markisen ist die Parallelschaltung (1s2p) meist robuster, weil das unverschattete Modul unabhängig weiterliefert. Die Reihenschaltung (2s1p) punktet bei freier Dachfläche, schwachem Licht und langen Leitungen, weil die doppelte Spannung den MPPT früher startet und den Strom halbiert — solange die Kalt-Leerlaufspannung bei −20 °C sicher unter der Reglergrenze bleibt.
+
+### Modellannahmen
+- Das Vergleichsbeispiel nutzt zwei identische 100-Wp-Module (Voc 22 V, Vmp 18 V, Imp 5,5 A) ohne explizites Datenblatt-Isc.
+- Die Kabeltabelle der Solartasche rechnet mit 18 V MPP-Spannung auf der PV-Seite (MPPT nah an der Batterie verbaut) und 3 % zulässigem Spannungsfall.
+
+### Grenzen
+- Herstellerspezifische Laderegler-Funktionen (VE.Smart, Bluetooth-Sync, Temperaturfühler) und reale Kennlinien einzelner Bypass-Dioden sind im Modell nicht abgebildet.
+- Die Dachdurchführungs-Checkliste ersetzt keine fahrzeug- oder klebstoffspezifische Montageanleitung.
+
+### Quellen
+- **NsMp-Topologie und Solar-Faktoren:** Reihen-/Parallelvergleich aus dem Solar-Modell im 12V-Planer: Kalt-Voc bei -20 °C mit -0,35 %/K ab 25 °C, Isc-Fallback 1,25 × Imp, Stringkabel 1,25 × Isc, Mindest-Sicherung 1,5625 × Isc (NEC 690.8/690.9), MPPT-Startoffset +5 V.
+- **Leitungsbemessung für Solartaschen:** Querschnitte und Spannungsfälle aus dem Leitungsmodell im 12V-Planer bei Kupfer κ = 58 m/(Ω·mm²), 3-%-Planungsgrenze und einfacher Leitungslänge L (Hin- und Rückleitung 2 × L).
+
+### Weiterführende Seiten
+- [Solar im Camper auslegen](https://12v-planer.de/camper-elektrik/solar/)
+- [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/)
+- [12V-Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
+- [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
+- [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/)
+- [Dach-Planer öffnen](https://12v-planer.de/tools/dach/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
 
 ---
