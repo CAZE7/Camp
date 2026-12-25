@@ -20,10 +20,12 @@ import {
 import { pageByPath, webApplicationForCalculator } from '@/lib/seo/inventory';
 import { siteUrl } from '@/lib/site';
 import { freigegebeneBilder, bildZuSchemaKnoten } from '@/lib/seo/bildSitemap';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { topicOf } from '@/lib/seo/topics';
 import type { ContentSection, SeoPageContent } from '@/lib/seo/types';
 
 import { breadcrumbsFor } from './Breadcrumbs';
+import { PinPreviewSection } from './PinPreviewSection';
 import { RichText } from './RichText';
 
 /**
@@ -146,6 +148,7 @@ export function SeoPage({
 }) {
   const breadcrumb = breadcrumbsFor(page);
   const topic = topicOf(page.topicId);
+  const pinCards = pinCardsForPath(page.path);
 
   // Jede inhaltsgetriebene Seite teilt das Gerüst (PageShell): Kopf,
   // Brotkrumen unter dem Kopf, Lesespalte an derselben Kante, Fuß.
@@ -186,6 +189,8 @@ export function SeoPage({
             </div>
           </section>
         )}
+
+        {pinCards.length > 0 && <PinPreviewSection pins={pinCards} />}
 
         <TrustBlock page={page} />
 

@@ -136,4 +136,26 @@ describe('SeoPage', () => {
     expect(article?.['dateModified']).toBe('2026-10-01');
     expect(article?.['author']).toEqual({ '@id': siteNodeId('organization') });
   });
+
+  it('rendert auf zugeordneten Seiten eine 1000×1500-Merkkarte mit lazy-loading und data-pin-description', () => {
+    const mappedPage: SeoPageContent = {
+      ...SEITE,
+      path: '/camper-elektrik/kabelquerschnitt/',
+      slug: 'kabelquerschnitt',
+    };
+    const { container } = render(<SeoPage page={mappedPage} />);
+
+    const img = container.querySelector('img[src$="/pins/kabelquerschnitt-12v.png"]');
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute('width', '1000');
+    expect(img).toHaveAttribute('height', '1500');
+    expect(img).toHaveAttribute('loading', 'lazy');
+    expect(img?.getAttribute('alt')?.length).toBeGreaterThan(20);
+    expect(img?.getAttribute('data-pin-description')?.length).toBeGreaterThan(20);
+  });
+
+  it('rendert auf nicht zugeordneten Seiten keine Pin-Vorschau', () => {
+    const { container } = render(<SeoPage page={SEITE} />);
+    expect(container.querySelector('img[src*="/pins/"]')).toBeNull();
+  });
 });
