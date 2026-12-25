@@ -33,6 +33,7 @@ Vollständige Textausgabe aller Wissensseiten, Tabellen, Formeln und FAQs: [llms
 - [Die 15 häufigsten Elektrik-Fehler im Camper-Selbstausbau](https://12v-planer.de/camper-elektrik/fehler/): Die 15 häufigsten Elektrik-Fehler im Selbstausbau: jeder Fehler mit Folge und Gegenmaßnahme — von der Sicherung am Pol bis zum Kabelquerschnitt.
 - [Laden im Camper: Ladebooster, Landstrom und 230 V](https://12v-planer.de/camper-elektrik/laden/): Wie lädt die Bordbatterie im Camper? Ladebooster, Lichtmaschine, Landstrom und Wechselrichter — mit Vergleich, Absicherung und Rechenweg.
 - [Ladebooster im Camper: Vergleich 30–90 A](https://12v-planer.de/camper-elektrik/ladebooster/): Ladebooster auslegen und vergleichen: 30, 60 oder 90 A, Victron, Votronic, ECTIVE, Schaudt, Renogy und Sterling – mit Preisen, Forenwissen und Rechenweg.
+- [Standby-Charger: Starterbatterie im Camper laden](https://12v-planer.de/camper-elektrik/standby-charger/): Standby-Charger im Camper anschließen: Kabelquerschnitt, Absicherung, LiFePO4-Spannungsfalle sowie EBL- und CB516-Erhaltungsladung für den Winter.
 
 ## Beispiele
 - [Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer](https://12v-planer.de/beispiele/): Drei echte Camper-Schaltplan-Beispiele: Wochenend-Camper, autarker Kastenwagen und großes Autark-Setup – mit Sicherungen, Querschnitten und Planer-Link.
