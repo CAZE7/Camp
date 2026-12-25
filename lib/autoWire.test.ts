@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import type { Node, Edge } from '@xyflow/react';
 import {
   performAutoWiring,
+  createConflictCollector,
   isStarterBatteryLabel,
   cumulativeDropAt,
   sizeDcEdges,
@@ -2308,5 +2309,227 @@ describe('Batterie-Hauptschalter (mainSwitch) und Dauerplus-Verbraucher (unswitc
     expect(kept).toBeDefined();
     expect(kept!.source).toBe('b1');
     expect(kept!.target).toBe('c-always');
+  });
+});
+
+describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
+  it('verdrahtet Landstrom + reinen Wechselrichter über eine eigenständige Netzvorrangschaltung ohne SYN-003', () => {
+    const out = performAutoWiring([
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('inv1', 'inverter', {
+        label: 'Reiner WR',
+        watts: 1500,
+        continuousPower: 1500,
+        hasTransferSwitch: false,
+      }),
+      n('ats1', 'transferSwitch', {
+        label: 'Netzvorrangschaltung',
+        transferSwitchAmps: 16,
+        interlocked: true,
+      }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+    ])!;
+
+    expect(
+      out.edges.some(
+        (ed) =>
+          ed.source === 'sp1' &&
+          ed.target === 'ats1' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'ac_shore_in'
+      )
+    ).toBe(true);
+    expect(
+      out.edges.some(
+        (ed) =>
+          ed.source === 'inv1' &&
+          ed.target === 'ats1' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'ac_inv_in'
+      )
+    ).toBe(true);
+    expect(
+      out.edges.some(
+        (ed) =>
+          ed.source === 'ats1' &&
+          ed.target === 'c230' &&
+          ed.sourceHandle === 'ac_out' &&
+          ed.targetHandle === 'plus'
+      )
+    ).toBe(true);
+    // Reiner Wechselrichter darf NICHT direkt am Landstrom-Eingang `ac_in` hängen.
+    expect(out.edges.some((ed) => ed.source === 'sp1' && ed.target === 'inv1')).toBe(false);
+
+    const verification = verifyPlan({ nodes: out.nodes, edges: out.edges });
+    const unknownPortEvents = verification.events.filter((event) => event.ruleId === 'SYN-003-unknown-port');
+    expect(unknownPortEvents).toEqual([]);
+  });
+
+  it('emittiert sourceHandle ac_out, wenn consumer230v oder acBatteryCharger per acSourceId auf transferSwitch verweisen', () => {
+    const out = performAutoWiring([
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600, acSourceId: 'ats1' }),
+      n('chg1', 'acBatteryCharger', { label: 'AC-Lader', amps: 20, acSourceId: 'ats1' }),
+    ])!;
+
+    const toConsumer = out.edges.find((ed) => ed.source === 'ats1' && ed.target === 'c230');
+    const toCharger = out.edges.find((ed) => ed.source === 'ats1' && ed.target === 'chg1');
+    expect(toConsumer?.sourceHandle).toBe('ac_out');
+    expect(toConsumer?.targetHandle).toBe('plus');
+    expect(toCharger?.sourceHandle).toBe('ac_out');
+    expect(toCharger?.targetHandle).toBe('ac_in');
+
+    const verification = verifyPlan({ nodes: out.nodes, edges: out.edges });
+    const unknownPortEvents = verification.events.filter((event) => event.ruleId === 'SYN-003-unknown-port');
+    expect(unknownPortEvents).toEqual([]);
+  });
+
+  it('versorgt acBatteryCharger standardmäßig weiter über shorePower statt über transferSwitch (kein Rückkopplungskreis)', () => {
+    const out = performAutoWiring([
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('inv1', 'inverter', { label: 'Reiner WR', watts: 1500, hasTransferSwitch: false }),
+      n('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+      n('chg1', 'acBatteryCharger', { label: 'AC-Lader', amps: 25 }),
+    ])!;
+
+    expect(
+      out.edges.some(
+        (ed) =>
+          ed.source === 'sp1' &&
+          ed.target === 'chg1' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'ac_in'
+      )
+    ).toBe(true);
+    expect(out.edges.some((ed) => ed.source === 'ats1' && ed.target === 'chg1')).toBe(false);
+  });
+
+  it('verbindet Kombi-Wechselrichter (hasTransferSwitch: true) weiter direkt mit shorePower → inverter:ac_in', () => {
+    const out = performAutoWiring([
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('inv1', 'inverter', { label: 'MultiPlus', watts: 2000, hasTransferSwitch: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+    ])!;
+
+    expect(
+      out.edges.some(
+        (ed) =>
+          ed.source === 'sp1' &&
+          ed.target === 'inv1' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'ac_in'
+      )
+    ).toBe(true);
+    expect(
+      out.edges.some(
+        (ed) =>
+          ed.source === 'inv1' &&
+          ed.target === 'c230' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'plus'
+      )
+    ).toBe(true);
+  });
+
+  it('verdrahtet bei mehreren transferSwitch-Knoten nicht stillschweigend und meldet AUTO-AC-001', () => {
+    const out = performAutoWiring([
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('inv1', 'inverter', { label: 'Reiner WR', watts: 1500, hasTransferSwitch: false }),
+      n('ats1', 'transferSwitch', { label: 'ATS 1', transferSwitchAmps: 16, interlocked: true }),
+      n('ats2', 'transferSwitch', { label: 'ATS 2', transferSwitchAmps: 16, interlocked: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ])!;
+
+    expect(out.edges.some((ed) => ed.target === 'ats1' || ed.target === 'ats2')).toBe(false);
+    expect(out.edges.some((ed) => ed.target === 'c230')).toBe(false);
+    expect(out.report.conflicts.some((c) => c.ruleId === 'AUTO-AC-001')).toBe(true);
+  });
+
+  it('heilt bzw. entfernt direkte Batterie→transferSwitch-Kanten über healUserEdges mit ELE-AC-DIRECT', () => {
+    const bat = n('b1', 'battery', { label: 'Aufbaubatterie' });
+    const ats = n('ats1', 'transferSwitch', { label: 'ATS', interlocked: true });
+    const inv = n('inv1', 'inverter', { label: 'WR', hasTransferSwitch: false });
+    const c230 = n('c230', 'consumer230v', { label: 'Steckdose', watts: 500 });
+
+    // Ohne Wechselrichter: Batterie → ATS wird verworfen (ELE-AC-DIRECT).
+    const dropEdges = [
+      e({
+        id: 'u-bat-ats-drop',
+        source: 'b1',
+        target: 'ats1',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_shore_in',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+    ];
+    const dropReport = createConflictCollector();
+    const dropped = healUserEdges(dropEdges, {
+      nodeMap: new Map([
+        ['b1', bat],
+        ['ats1', ats],
+      ]),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(dropEdges.map(connectionKey)),
+      report: dropReport,
+    });
+    expect(dropped).toHaveLength(0);
+    expect(dropReport.report().conflicts.some((c) => c.ruleId === 'ELE-AC-DIRECT')).toBe(true);
+
+    // Mit Wechselrichter: Batterie → ATS wird auf inverter:plus → ats:ac_inv_in geheilt.
+    const healAtsEdges = [
+      e({
+        id: 'u-bat-ats-heal',
+        source: 'b1',
+        target: 'ats1',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_shore_in',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+      e({
+        id: 'u-bat-c230-heal',
+        source: 'b1',
+        target: 'c230',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+    ];
+    const healReport = createConflictCollector();
+    const healed = healUserEdges(healAtsEdges, {
+      nodeMap: new Map([
+        ['b1', bat],
+        ['ats1', ats],
+        ['inv1', inv],
+        ['c230', c230],
+      ]),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(healAtsEdges.map(connectionKey)),
+      report: healReport,
+    });
+    const healedAts = healed.find((ed) => ed.id === 'u-bat-ats-heal');
+    expect(healedAts?.source).toBe('inv1');
+    expect(healedAts?.sourceHandle).toBe('plus');
+    expect(healedAts?.targetHandle).toBe('ac_inv_in');
+    expect(healedAts?.data?.edgeDomain).toBe('AC_230V');
+
+    const healedConsumer = healed.find((ed) => ed.id === 'u-bat-c230-heal');
+    expect(healedConsumer?.source).toBe('ats1');
+    expect(healedConsumer?.sourceHandle).toBe('ac_out');
+    expect(healedConsumer?.data?.edgeDomain).toBe('AC_230V');
+    expect(healReport.report().conflicts.filter((c) => c.ruleId === 'ELE-AC-DIRECT')).toHaveLength(2);
   });
 });

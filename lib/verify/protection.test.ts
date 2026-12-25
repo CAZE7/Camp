@@ -519,4 +519,47 @@ describe('lib/verify/protection — Datenlücken und Randfälle', () => {
     expect(check.status).toBe('PASS');
     expect(check.evaluatedEntities).toBe(0);
   });
+
+  it('bewertet Abgänge hinter einer Netzvorrangschaltung (transferSwitch) nach dem konservativen TN-Landstrommodell', () => {
+    const atsPlan = (downstreamLengthM: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('shore1', 'shorePower', {
+          label: 'Landstrom',
+          rating: 16,
+          hasRcd: false,
+          systemForm: 'TN-S',
+        }),
+        fixtureNode('ats1', 'transferSwitch', {
+          label: 'Netzvorrangschaltung',
+          transferSwitchAmps: 16,
+          interlocked: true,
+        }),
+        fixtureNode('load230', 'consumer230v', { label: 'Steckdose', watts: 1000, hours: 1 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'load230', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: downstreamLengthM,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+        }),
+      ],
+    });
+
+    const shortRun = checkLoopImpedance(contextOf(atsPlan(5)));
+    expect(shortRun.status).toBe('PASS');
+    expect(shortRun.evaluatedEntities).toBe(2);
+
+    const tooLong = checkLoopImpedance(contextOf(atsPlan(200)));
+    expect(tooLong.status).toBe('FAIL');
+    expect(tooLong.events.some((event) => event.entity.id === 'e-ats-load')).toBe(true);
+  });
 });
