@@ -31,7 +31,7 @@ import type { OnboardingOutcome } from './planner/OnboardingWizard';
 import { ConfirmDialogHost } from './ui/ConfirmDialog';
 import { getPendingProjectImport, subscribeProjectImport } from './ui/projectImportEvents';
 import { ReadOnlyShareBanner } from './planner/ui/ReadOnlyShareBanner';
-import { ensureShareModalOpenPending, hasPendingShareModalOpen } from './planner/utils/shareModalEvents';
+import { ensureShareModalOpenPending, hasPendingShareModalOpen } from './planner/utils/modalEvents';
 import { isReadOnlyShareHash } from '../store/sharePlan';
 import { CanvasSkeleton } from './ui/Skeleton';
 import { Minimize2, X } from 'lucide-react';

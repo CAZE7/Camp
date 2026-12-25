@@ -11,6 +11,7 @@ import {
   PAGES,
   SITEMAP_ROUTES,
 } from './inventory';
+import { EINSATZFAELLE, GERAETE, PREISSTAND_LABEL } from './ladeboosterGeraete';
 import { generateLlmsFullTxt, generateLlmsTxt, resolveRichText } from './llms';
 
 describe('resolveRichText', () => {
@@ -100,6 +101,7 @@ describe('generateLlmsTxt', () => {
     expect(output).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
     expect(output).toContain('https://12v-planer.de/data/battery-solar-constants.json');
     expect(output).toContain('https://12v-planer.de/data/heater-catalog.json');
+    expect(output).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(output).toContain('https://12v-planer.de/data/templates.json');
   });
 });
@@ -162,16 +164,43 @@ describe('generateLlmsFullTxt', () => {
     }
   });
 
-  it('verlinkt alle fünf maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
+  it('verlinkt alle sechs maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
     expect(full).toContain('## Maschinenlesbare Datensätze (JSON)');
     expect(full).toContain('https://12v-planer.de/data/capabilities.json');
     expect(full).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
     expect(full).toContain('https://12v-planer.de/data/battery-solar-constants.json');
     expect(full).toContain('https://12v-planer.de/data/heater-catalog.json');
+    expect(full).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(full).toContain('https://12v-planer.de/data/templates.json');
 
     const withBase = generateLlmsFullTxt('/Camp');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/capabilities.json');
+    expect(withBase).toContain('https://12v-planer.de/Camp/data/ladebooster-catalog.json');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/templates.json');
+  });
+
+  it('exportiert den strukturierten Ladebooster-Vergleich mit 9 Geräten, 4 Einsatzfällen und 12 Quellenlinks', () => {
+    expect(full).toContain('### Ladebooster im Vergleich: 30, 60 oder 90 A?');
+    expect(full).toContain(PREISSTAND_LABEL);
+    expect(full).toContain('nicht belegt');
+
+    expect(EINSATZFAELLE).toHaveLength(4);
+    for (const einsatzfall of EINSATZFAELLE) {
+      expect(full).toContain(einsatzfall.index);
+      expect(full).toContain(einsatzfall.titel);
+      expect(full).toContain(einsatzfall.grenze);
+    }
+
+    expect(GERAETE).toHaveLength(9);
+    const allLinks = GERAETE.flatMap((geraet) => geraet.links);
+    expect(allLinks).toHaveLength(12);
+    for (const geraet of GERAETE) {
+      expect(full).toContain(`${geraet.brand} ${geraet.name}`);
+      expect(full).toContain(geraet.einordnung);
+      expect(full).toContain(geraet.haken);
+      for (const link of geraet.links) {
+        expect(full).toContain(`[${link.label}](${link.href})`);
+      }
+    }
   });
 });

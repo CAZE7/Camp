@@ -91,7 +91,6 @@ import { safeText } from './safeText';
 import { estimateVehicleCableRuns, findVehicleTemplate } from './onboardingPlan';
 
 export { isStarterBatteryLabel };
-export { AUTO_EDGE_PREFIX, isAutoWiredEdge } from './autoWire/primitives';
 export {
   cumulativeDropAt,
   relevantCumulativeDrop,
@@ -100,15 +99,7 @@ export {
   sizeAcEdges,
 } from './autoWire/sizing';
 export { resolveRails, healUserEdges, pickHouseBattery } from './autoWire/routing';
-export {
-  createConflictCollector,
-  hasCriticalConflict,
-  EMPTY_AUTO_WIRE_REPORT,
-  type AutoWireConflict,
-  type AutoWireConflictKind,
-  type AutoWireConflictSeverity,
-  type AutoWireReport,
-} from './autoWire/conflicts';
+export type { AutoWireReport } from './autoWire/conflicts';
 
 /** Stable identity for one generated cable, including parallel AC/DC domains. */
 function autoEdgeIdentityKey(edge: CableEdge): string {

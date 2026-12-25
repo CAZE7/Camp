@@ -24,10 +24,8 @@
  * weiterhin nicht modelliert (steht im ExpertPanel).
  */
 
-const defaultKeys = ['LiFePO4', 'AGM', 'Gel', 'Blei'] as const;
-
 /** Kanonische Batterie-Chemie — die einzige Schlüsselform für Tabellen. */
-export type BatteryChemistryKey = (typeof defaultKeys)[number];
+export type BatteryChemistryKey = 'LiFePO4' | 'AGM' | 'Gel' | 'Blei';
 
 /**
  * Normalisiert freie Chemie-Angaben aus `node.data`, Importen und der
@@ -116,6 +114,3 @@ export function usableCapacityWithPeukertAh(
   const dod = doDFraction > 0 && doDFraction <= 1 ? doDFraction : 1;
   return capacity20hAh * dod * peukertCapacityFactor(capacity20hAh, averageCurrentA, exponentK);
 }
-
-// Re-Export, damit Aufrufer die Chemie-Keys zentral referenzieren können.
-export const PEUKERT_CHEMISTRY_KEYS = defaultKeys;

@@ -22,6 +22,7 @@ type Step = {
   run?: string;
   with?: Record<string, unknown>;
   env?: Record<string, string>;
+  'continue-on-error'?: boolean;
 };
 
 type Job = {
@@ -34,6 +35,11 @@ type Job = {
   outputs?: Record<string, string>;
   steps?: Step[];
   'runs-on'?: string;
+  'timeout-minutes'?: number;
+  strategy?: {
+    'fail-fast'?: boolean;
+    matrix?: Record<string, unknown>;
+  };
   environment?: unknown;
 };
 
@@ -198,7 +204,7 @@ describe('GitHub-Actions-Workflows', () => {
         'run-visual'
       );
     }
-    for (const jobId of ['quality', 'requirements-matrix-check', 'e2e-build', 'e2e-shard']) {
+    for (const jobId of ['quality', 'workflow-lint', 'requirements-matrix-check', 'e2e-build', 'e2e-shard']) {
       expect(quality.jobs[jobId]?.if, `Job ${jobId} darf kein if-Gate tragen`).toBeUndefined();
     }
 
@@ -468,8 +474,95 @@ describe('GitHub-Actions-Workflows', () => {
     const deploySteps = workflow.jobs.deploy?.steps ?? [];
     const summaryStep = deploySteps.find((step) => step.run?.includes('GITHUB_STEP_SUMMARY'));
     expect(summaryStep, 'Zusammenfassung im deploy-Job fehlt').toBeDefined();
-    expect(summaryStep?.run).toContain('needs.build.outputs.manifest_sha256');
-    expect(summaryStep?.run).toContain('needs.build.outputs.attestation_url');
+    expect(summaryStep?.env?.['MANIFEST_SHA256']).toContain('needs.build.outputs.manifest_sha256');
+    expect(summaryStep?.env?.['ATTESTATION_URL']).toContain('needs.build.outputs.attestation_url');
+    expect(summaryStep?.run).toContain('MANIFEST_SHA256');
+    expect(summaryStep?.run).toContain('ATTESTATION_URL');
+    expect(summaryStep?.run).not.toContain('${{');
+  });
+
+  it('quality.yml prüft Workflows mit actionlint (inkl. shellcheck) und Shell-Skripte mit shellcheck', () => {
+    const quality = readWorkflow('quality.yml');
+    const lintJob = quality.jobs['workflow-lint'];
+    expect(lintJob, 'quality.yml hat keinen workflow-lint-Job').toBeDefined();
+    expect(lintJob?.if).toBeUndefined();
+    expect(lintJob?.permissions).toEqual({ contents: 'read' });
+    expect(lintJob?.['timeout-minutes']).toBeGreaterThan(0);
+
+    const steps = lintJob?.steps ?? [];
+    const actionlintStep = steps.find((step) => step.uses?.includes('actionlint@'));
+    expect(actionlintStep, 'actionlint-Schritt fehlt in quality.yml/workflow-lint').toBeDefined();
+    expect(actionlintStep?.with?.['shellcheck']).toBe(true);
+    expect(actionlintStep?.with?.['fail-on-error']).not.toBe(false);
+    expect(actionlintStep?.['continue-on-error']).not.toBe(true);
+
+    const shellcheckStep = steps.find((step) => step.run?.includes('shellcheck'));
+    expect(shellcheckStep, 'shellcheck-Schritt fehlt in quality.yml/workflow-lint').toBeDefined();
+    expect(shellcheckStep?.run).toContain('scripts/git-hooks/pre-commit');
+    expect(shellcheckStep?.run).toContain('scripts/git-hooks/pre-push');
+    expect(shellcheckStep?.run).toContain('scripts/maintenance/cleanup-merged-branches.sh');
+    expect(shellcheckStep?.['continue-on-error']).not.toBe(true);
+  });
+
+  it('codeql.yml scannt javascript-typescript und actions und beschränkt security-events:write auf analyze', () => {
+    expect(WORKFLOW_FILES).toContain('codeql.yml');
+    const codeql = readWorkflow('codeql.yml');
+
+    expect(codeql.on).toHaveProperty('pull_request');
+    expect(codeql.on).toHaveProperty('schedule');
+    const push = (codeql.on as { push?: { branches?: string[] } }).push;
+    expect(push?.branches).toEqual(['main']);
+    expect(codeql.permissions).toEqual({ contents: 'read' });
+
+    const analyzeJob = codeql.jobs['analyze'];
+    expect(analyzeJob, 'codeql.yml hat keinen analyze-Job').toBeDefined();
+    expect(analyzeJob?.['timeout-minutes']).toBeGreaterThan(0);
+    expect(analyzeJob?.permissions).toEqual({
+      actions: 'read',
+      contents: 'read',
+      'security-events': 'write',
+    });
+
+    const languages = analyzeJob?.strategy?.matrix?.['language'];
+    expect(Array.isArray(languages)).toBe(true);
+    expect(languages).toContain('javascript-typescript');
+    expect(languages).toContain('actions');
+
+    const analyzeSteps = analyzeJob?.steps ?? [];
+    const initStep = analyzeSteps.find((step) => step.uses?.startsWith('github/codeql-action/init@'));
+    const runAnalyzeStep = analyzeSteps.find((step) =>
+      step.uses?.startsWith('github/codeql-action/analyze@')
+    );
+    expect(initStep, 'github/codeql-action/init fehlt in codeql.yml').toBeDefined();
+    expect(runAnalyzeStep, 'github/codeql-action/analyze fehlt in codeql.yml').toBeDefined();
+    for (const step of analyzeSteps) {
+      expect(step['continue-on-error']).not.toBe(true);
+    }
+
+    for (const [jobId, job] of Object.entries(codeql.jobs)) {
+      if (jobId === 'analyze') continue;
+      const perms = typeof job.permissions === 'object' && job.permissions !== null ? job.permissions : {};
+      expect(perms['security-events'], `codeql.yml/${jobId} darf kein security-events:write tragen`).not.toBe(
+        'write'
+      );
+    }
+
+    for (const file of ['quality.yml', 'ci.yml', 'deploy.yml']) {
+      const wf = readWorkflow(file);
+      const topPerms = typeof wf.permissions === 'object' && wf.permissions !== null ? wf.permissions : {};
+      expect(
+        topPerms['security-events'],
+        `${file} darf top-level kein security-events:write tragen`
+      ).not.toBe('write');
+      for (const [jobId, job] of Object.entries(wf.jobs)) {
+        const jobPerms =
+          typeof job.permissions === 'object' && job.permissions !== null ? job.permissions : {};
+        expect(
+          jobPerms['security-events'],
+          `${file}/${jobId} darf kein security-events:write tragen`
+        ).not.toBe('write');
+      }
+    }
   });
 
   it('alle Actions sind per Commit-SHA gepinnt (keine reinen Tag-Referenzen)', () => {
@@ -490,14 +583,11 @@ describe('GitHub-Actions-Workflows', () => {
   });
 
   it('Jobs haben ein Zeitlimit, damit hängende Läufe nicht das Gate blockieren', () => {
-    for (const file of ['quality.yml', 'deploy.yml']) {
+    for (const file of ['quality.yml', 'deploy.yml', 'codeql.yml']) {
       const workflow = readWorkflow(file);
       for (const [jobId, job] of Object.entries(workflow.jobs)) {
         if (job.uses) continue; // Reusable-Workflow-Aufruf erbt sein Limit.
-        expect(
-          (job as unknown as { 'timeout-minutes'?: number })['timeout-minutes'],
-          `${file}/${jobId} ohne timeout-minutes`
-        ).toBeGreaterThan(0);
+        expect(job['timeout-minutes'], `${file}/${jobId} ohne timeout-minutes`).toBeGreaterThan(0);
       }
     }
   });
