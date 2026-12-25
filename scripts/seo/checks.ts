@@ -1327,6 +1327,62 @@ export function checkDataAlternateLink(file: string, html: string, expectedHref:
 }
 
 /**
+ * Prüft, ob `<head>` den alternativen RSS-Verweis (`<link rel="alternate" type="application/rss+xml" href="...">`) trägt.
+ */
+export function checkRssAlternateLink(file: string, html: string, expectedHref: string): Finding[] {
+  const headEnd = html.toLowerCase().indexOf('</head>');
+  const head = html.slice(0, headEnd === -1 ? html.length : headEnd);
+  const matchingLinks = [...head.matchAll(/<link\b[^>]*>/gi)].filter((match) => {
+    const tag = match[0];
+    const rel = (tagAttribute(tag, 'rel') ?? '').toLocaleLowerCase('en-US').split(/\s+/);
+    const type = (tagAttribute(tag, 'type') ?? '').toLocaleLowerCase('en-US').trim();
+    const href = tagAttribute(tag, 'href');
+    return rel.includes('alternate') && type === 'application/rss+xml' && href === expectedHref;
+  });
+
+  if (matchingLinks.length === 1) return [];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'rss-alternate-link',
+      message:
+        matchingLinks.length === 0
+          ? `Alternativer Verweis <link rel="alternate" type="application/rss+xml" href="${expectedHref}"> fehlt im <head>.`
+          : `${matchingLinks.length}× <link rel="alternate" type="application/rss+xml" href="${expectedHref}"> (erwartet: genau 1).`,
+    },
+  ];
+}
+
+/**
+ * Prüft, ob `<head>` den alternativen Markdown-Verweis (`<link rel="alternate" type="text/markdown" href="...">`) trägt.
+ */
+export function checkMarkdownAlternateLink(file: string, html: string, expectedHref: string): Finding[] {
+  const headEnd = html.toLowerCase().indexOf('</head>');
+  const head = html.slice(0, headEnd === -1 ? html.length : headEnd);
+  const matchingLinks = [...head.matchAll(/<link\b[^>]*>/gi)].filter((match) => {
+    const tag = match[0];
+    const rel = (tagAttribute(tag, 'rel') ?? '').toLocaleLowerCase('en-US').split(/\s+/);
+    const type = (tagAttribute(tag, 'type') ?? '').toLocaleLowerCase('en-US').trim();
+    const href = tagAttribute(tag, 'href');
+    return rel.includes('alternate') && type === 'text/markdown' && href === expectedHref;
+  });
+
+  if (matchingLinks.length === 1) return [];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'markdown-alternate-link',
+      message:
+        matchingLinks.length === 0
+          ? `Alternativer Verweis <link rel="alternate" type="text/markdown" href="${expectedHref}"> fehlt im <head>.`
+          : `${matchingLinks.length}× <link rel="alternate" type="text/markdown" href="${expectedHref}"> (erwartet: genau 1).`,
+    },
+  ];
+}
+
+/**
  * Prüft ein exportiertes KI-Index-Artefakt (`out/llms.txt` oder `out/llms-full.txt`):
  * byte-identischer Abgleich gegen den Generator sowie Abdeckung aller Sitemap-URLs.
  */

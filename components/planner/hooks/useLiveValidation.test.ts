@@ -1780,3 +1780,106 @@ describe('Netzvorrangschaltung (ATS) & Kombi-Wechselrichter AC-Grenzen im Live-R
     expect(inputWarnings).toHaveLength(1);
   });
 });
+
+describe('NET-004-ac-backfeed im manuellen Live-Report ohne AutoWireReport', () => {
+  it('zeigt eine kritische Sicherheitswarnung bei paralleler Einspeisung von Landstrom und Wechselrichter auf einen consumer230v', () => {
+    const nodes: Node[] = [
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 0, y: 160 },
+        data: { label: 'Wechselrichter', continuousPower: 1500 },
+      },
+      {
+        id: 'tv',
+        type: 'consumer230v',
+        position: { x: 320, y: 80 },
+        data: { label: 'Steckdose', watts: 800 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-shore-tv',
+        source: 'shore',
+        target: 'tv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+      {
+        id: 'e-inv-tv',
+        source: 'inv',
+        target: 'tv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const backfeedWarnings = result.current.filter((w) => w.ruleId === 'NET-004-ac-backfeed');
+    expect(backfeedWarnings).toHaveLength(1);
+    expect(backfeedWarnings[0]).toMatchObject({
+      type: 'critical',
+      category: 'safety',
+      severity: 'critical',
+      status: 'violated',
+      focusId: 'tv',
+      focusType: 'node',
+    });
+  });
+
+  it('zeigt keine NET-004-ac-backfeed Warnung bei verriegelter Netzvorrangschaltung (interlocked: true)', () => {
+    const nodes: Node[] = [
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 0, y: 160 },
+        data: { label: 'Wechselrichter', continuousPower: 1500 },
+      },
+      {
+        id: 'ats',
+        type: 'transferSwitch',
+        position: { x: 200, y: 80 },
+        data: { label: 'ATS', transferSwitchAmps: 16, interlocked: true },
+      },
+      {
+        id: 'tv',
+        type: 'consumer230v',
+        position: { x: 400, y: 80 },
+        data: { label: 'Steckdose', watts: 800 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'shore',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_shore_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+      {
+        id: 'e2',
+        source: 'inv',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_inv_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+      {
+        id: 'e3',
+        source: 'ats',
+        target: 'tv',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    expect(result.current.filter((w) => w.ruleId === 'NET-004-ac-backfeed')).toEqual([]);
+  });
+});

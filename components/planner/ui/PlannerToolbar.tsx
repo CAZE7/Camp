@@ -503,7 +503,7 @@ export function PlannerToolbar({
           <AutoWireButton busy={busy} viewMode={viewMode} onAutoWire={onAutoWire} disabled={readOnly} />
         </div>
 
-        <span className="cad-toolbar__sep cad-toolbar__desktop-sep" aria-hidden="true" />
+        <span className="cad-toolbar__sep cad-toolbar__desktop-group-sep" aria-hidden="true" />
 
         <div className="cad-toolbar__group cad-toolbar__desktop-group">
           <ToolButton
@@ -535,7 +535,7 @@ export function PlannerToolbar({
           />
         </div>
 
-        <span className="cad-toolbar__sep cad-toolbar__desktop-sep" aria-hidden="true" />
+        <span className="cad-toolbar__sep cad-toolbar__desktop-group-sep" aria-hidden="true" />
       </div>
 
       {/* Rechts festgenagelt: Status und der Zugang zu allen sekundären
@@ -549,35 +549,34 @@ export function PlannerToolbar({
           role="tablist"
           aria-label="Planbereich wählen"
         >
-          {/* Symbole plus Beschriftung ab 1536 px: Die Wörter kosten
-              zusammen 103 px. Deshalb erscheinen sie erst ab 1536 px; die
-              Beschriftung bleibt im DOM, wie der Komponententest
+          {/* Symbole plus Beschriftung ab 1024 px (`lg`): Die Beschriftung
+              bleibt im DOM auf jeder Breite, wie der Komponententest
               (`getByText('Elektrik')`) sie verlangt. */}
           <button
             type="button"
             role="tab"
             aria-selected={viewMode === 'electric'}
-            aria-label="Elektrikplan anzeigen"
+            aria-label="Elektrik: Elektrikplan anzeigen"
             title="Elektrikplan anzeigen"
             data-testid="viewmode-electric"
             onClick={() => onSelectViewMode('electric')}
             className={`cad-btn ${viewMode === 'electric' ? 'cad-btn--active' : ''}`}
           >
             <Zap className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden 2xl:inline">Elektrik</span>
+            <span className="hidden lg:inline">Elektrik</span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={viewMode === 'water'}
-            aria-label="Wasserplan anzeigen"
+            aria-label="Wasser: Wasserplan anzeigen"
             title="Wasserplan anzeigen"
             data-testid="viewmode-water"
             onClick={() => onSelectViewMode('water')}
             className={`cad-btn ${viewMode === 'water' ? 'cad-btn--active' : ''}`}
           >
             <Droplets className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden 2xl:inline">Wasser</span>
+            <span className="hidden lg:inline">Wasser</span>
           </button>
         </div>
         {statusArea}

@@ -170,7 +170,7 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Serienverschaltung zweier Solarmodule ist die einzige zulässige Ausnahme — sie wird explizit aufgeführt.',
+      'Serienverschaltung zweier Solarmodule sowie deklarierter Reihen- oder Reihe-Parallel-Batteriebänke (gleiche Bank, Chemie und Nennspannung) sind die einzigen zulässigen Ausnahmen — sie werden explizit geprüft.',
   },
   {
     id: 'DOM-002-positive-to-reference',
@@ -760,6 +760,27 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     contexts: ALL_CONTEXTS,
     limitation:
       'Bewusst auch im NORM_CORE-Profil aktiv: Gerade der strengste Lauf darf nicht wie eine Abnahme aussehen. Diese Regel prüft keine Normforderung, sondern die Reichweite des eigenen Modells — deshalb provenance UNVERIFIED, clause null und kein Klauselzitat. Datengrundlage: docs/AC-230V-MODELLGRENZEN.md. 230-V-Prüfung und Abnahme nur durch qualifiziertes Personal.',
+  },
+  {
+    id: 'NET-004-ac-backfeed',
+    pass: 5,
+    title: 'Keine parallele 230-V-Einspeisung (Rückspeisungsgefahr)',
+    requirement:
+      'Kein 230-V-Verbraucher oder Verteilerknoten darf gleichzeitig von zwei oder mehr nicht verriegelten AC-Quellen gespeist werden.',
+    standard: 'CAMP-Modell (AC-Quellentrennung) + physikalische Rückspeisungsfreiheit',
+    clause: null,
+    provenance: 'DERIVED',
+    testProvenance: 'DERIVED',
+    formalTest:
+      '∀ v ∈ V_AC∖V_ATS(interlocked=true): |{s ∈ S_AC : s ⇝ v}| ≤ 1 ∧ ¬∃ e=(u,v) mit role(u)=emit ∧ role(v)=emit',
+    abortCriterion:
+      '∃ 230-V-Verbraucher, Verteiler oder Quelle mit ≥ 2 nicht verriegelten speisenden AC-Quellen → FAIL (CRITICAL_SAFETY)',
+    severity: 'CRITICAL_SAFETY',
+    defaultKind: 'VIOLATION',
+    profile: 'NORM_CORE',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Prüft die topologische Trennung im Einleiter-Graphen anhand deklarierter Umschaltgeräte (`interlocked: true` bzw. `hasTransferSwitch: true`). Reale Relais-Verriegelung und Umschaltzeiten bleiben unter NET-003 ausgewiesen und müssen vor Ort durch qualifiziertes Personal geprüft werden.',
   },
 ];
 

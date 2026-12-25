@@ -615,6 +615,8 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         label: 'Netzvorrangschaltung (NVS)',
         designator: 'K1',
         amps: 16,
+        transferSwitchAmps: 16,
+        interlocked: true,
       },
     });
   }

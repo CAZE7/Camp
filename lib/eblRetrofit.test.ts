@@ -75,6 +75,7 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     expect(report.events.filter((f) => f.ruleId === 'SYN-002-unmodeled-component')).toEqual([]);
     expect(report.events.filter((f) => f.ruleId === 'TOPO-006-ebl-trennrelais-loop')).toEqual([]);
     expect(report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-internal-shunt-conflict')).toEqual([]);
+    expect(report.events.filter((f) => f.ruleId === 'NET-004-ac-backfeed')).toEqual([]);
   });
 
   it('meldet TOPO-006 in Checkliste und Pass 2, wenn internes Trennrelais trotz Ladebooster aktiv bleibt', () => {

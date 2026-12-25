@@ -16,6 +16,12 @@
  * Datengrundlage und Abgrenzung: docs/AC-230V-MODELLGRENZEN.md
  */
 
+import {
+  buildAcSystem,
+  findAcBackfeedFindings,
+  isCombiTransferInverter,
+  isInterlockedTransferSwitch,
+} from '../electricalGraph/acSystem';
 import type { PassContext } from './context';
 import { auditEvent, checkOrNotApplicable, passedCheck } from './events';
 import { sortedCables } from './pathSearch';
@@ -203,12 +209,43 @@ const MODELED_TRANSFER_SCOPE_OVERRIDES: Readonly<Record<'changeover' | 'backfeed
     },
   });
 
-/** Erkennt, ob der Plan eine modellierte verriegelte Umschalteinrichtung enthält. */
-export function hasModeledTransferDevice(nodes: PassContext['nodes']): boolean {
+/**
+ * Erkennt, ob der Plan eine aktiv in Reihe verdrahtete, verriegelte
+ * Umschalteinrichtung ohne ungelöste Mehrquellen-/Rückspeisekonflikte enthält.
+ */
+export function hasModeledTransferDevice(
+  nodes: PassContext['nodes'],
+  edges: PassContext['edges'] = []
+): boolean {
+  if (edges.length === 0) return false;
+
+  const acSystem = buildAcSystem(nodes, edges);
+  if (acSystem.conflicts.some((conflict) => conflict.kind === 'multiple-sources')) return false;
+  if (findAcBackfeedFindings(nodes, edges).length > 0) return false;
+
+  const circuitBySource = new Map(acSystem.circuits.map((circuit) => [circuit.sourceId, circuit]));
+
   return nodes.some((node) => {
-    const data = node.data as Record<string, unknown> | undefined;
-    if (node.type === 'transferSwitch') return data?.interlocked !== false;
-    if (node.type === 'inverter') return data?.hasTransferSwitch === true;
+    if (isInterlockedTransferSwitch(node)) {
+      const hasUpstreamFeed = acSystem.circuits.some(
+        (circuit) => circuit.sourceId !== node.id && circuit.distributionIds.includes(node.id)
+      );
+      const outputCircuit = circuitBySource.get(node.id);
+      const hasDownstreamFeed =
+        outputCircuit !== undefined &&
+        (outputCircuit.loadIds.length > 0 || outputCircuit.distributionIds.length > 0);
+      return hasUpstreamFeed && hasDownstreamFeed;
+    }
+    if (isCombiTransferInverter(node)) {
+      const hasUpstreamFeed = acSystem.circuits.some(
+        (circuit) => circuit.sourceId !== node.id && circuit.loadIds.includes(node.id)
+      );
+      const outputCircuit = circuitBySource.get(node.id);
+      const hasDownstreamFeed =
+        outputCircuit !== undefined &&
+        (outputCircuit.loadIds.length > 0 || outputCircuit.distributionIds.length > 0);
+      return hasUpstreamFeed && hasDownstreamFeed;
+    }
     return false;
   });
 }
@@ -218,18 +255,19 @@ export function hasModeledTransferDevice(nodes: PassContext['nodes']): boolean {
  * erzeugt. Ohne 230-V-Kante ist die Regel „nicht anwendbar" (0 Entitäten) —
  * ein reiner 12-V-Plan bekommt dadurch keine künstlichen Warnungen.
  *
- * Enthält der Plan eine modellierte Netzvorrangschaltung (`transferSwitch` mit
- * `interlocked !== false`) oder einen Kombi-Wechselrichter (`hasTransferSwitch`),
- * werden `changeover` und `backfeed` in `details.acScopeItems` als
- * `assumption-based` ausgewiesen; ohne Umschaltgerät bleiben sie `unverifiable`.
- * Der Fachpersonal-Hinweis bleibt in jedem Fall bestehen.
+ * Enthält der Plan eine aktiv in Reihe verdrahtete, verriegelte
+ * Netzvorrangschaltung (`transferSwitch` mit `interlocked === true`) oder einen
+ * aktiv in Reihe verdrahteten Kombi-Wechselrichter (`hasTransferSwitch === true`)
+ * ohne ungelöste Mehrquellen-Konflikte, werden `changeover` und `backfeed` in
+ * `details.acScopeItems` als `assumption-based` ausgewiesen; andernfalls bleiben
+ * sie `unverifiable`. Der Fachpersonal-Hinweis bleibt in jedem Fall bestehen.
  */
 export function checkAcModelScope(context: PassContext): CheckResult {
   const ruleId = 'NET-003-ac-model-scope' as const;
   const acCables = sortedCables(context.graph).filter((cable) => cable.domain === 'AC_LV');
   if (acCables.length === 0) return passedCheck(ruleId, 0);
 
-  const hasTransfer = hasModeledTransferDevice(context.nodes);
+  const hasTransfer = hasModeledTransferDevice(context.nodes, context.edges);
 
   const events: AuditEvent[] = GROUPS.map((group) => {
     const items = AC_230V_SCOPE_ITEMS.filter((item) => item.group === group.id).map((item) => {

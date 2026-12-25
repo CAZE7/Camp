@@ -90,8 +90,8 @@ describe('AUDIT ELE-007 — Solar-Dimensionierung auf MPP-Basis', () => {
 });
 
 describe('AUDIT DOM-002 — applyFuseTypes: Bauform nach Abschaltvermögen', () => {
-  const battery = (data: Record<string, unknown>): Node => ({
-    id: 'b1',
+  const battery = (data: Record<string, unknown>, id = 'b1'): Node => ({
+    id,
     type: 'battery',
     position: { x: 0, y: 0 },
     data: { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4', ...data },
@@ -116,8 +116,14 @@ describe('AUDIT DOM-002 — applyFuseTypes: Bauform nach Abschaltvermögen', () 
   });
 
   it('zwei Blöcke parallel (Ik ≈ 8,5 kA) → MRBF; drei (≈12,8 kA) → Class T', () => {
-    const three = [battery({}), battery({}), battery({}), n('bus1', 'busbar', {})];
-    const two = [battery({}), battery({}), n('bus1', 'busbar', {})];
+    const parallel = { bankId: 'house', bankTopology: 'parallel' };
+    const three = [
+      battery(parallel, 'b1'),
+      battery(parallel, 'b2'),
+      battery(parallel, 'b3'),
+      n('bus1', 'busbar', {}),
+    ];
+    const two = [battery(parallel, 'b1'), battery(parallel, 'b2'), n('bus1', 'busbar', {})];
     const edges = [fusedEdge(150)];
     applyFuseTypes(edges, two, 12.8);
     // ≈8,5 kA > ANL 6 kA → MRBF (10 kA @12 V) ist hier die kleinste tragende.
