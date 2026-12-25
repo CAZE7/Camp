@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SolarNode from './SolarNode';
 import { asDivProps, type MockHandleProps } from '../../test-helpers/reactflowMocks';
+import { usePlannerStore } from '../../store/usePlannerStore';
 
 // Mock reactflow Handle since it might need a context provider
 vi.mock('@xyflow/react', async () => {
@@ -41,6 +42,32 @@ describe('SolarNode Component', () => {
     render(<SolarNode id="1" data={{ voltage: 12, amps: 5.5 }} />);
     expect(screen.getByText('Spannung: 12 V')).toBeInTheDocument();
     expect(screen.getByText('Strom: 5,5 A')).toBeInTheDocument();
+  });
+
+  it('prefers vmp over legacy voltage and commits vmp while clearing voltage on inline edit', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'solar-edit-1',
+          type: 'solar',
+          position: { x: 0, y: 0 },
+          data: { watts: 175, vmp: 19.4, voltage: 18, amps: 9.03 },
+        },
+      ],
+      edges: [],
+    });
+
+    render(<SolarNode id="solar-edit-1" data={{ watts: 175, vmp: 19.4, voltage: 18, amps: 9.03 }} />);
+    const voltageDisplay = screen.getByText('Spannung: 19,4 V');
+    fireEvent.doubleClick(voltageDisplay);
+
+    const input = screen.getByDisplayValue('19.4');
+    fireEvent.change(input, { target: { value: '36' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'solar-edit-1');
+    expect(updated?.data.vmp).toBe(36);
+    expect(updated?.data.voltage).toBeUndefined();
   });
 
   it('applies selected styling when selected is true', () => {

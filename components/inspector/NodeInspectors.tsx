@@ -1898,9 +1898,9 @@ export function SolarInspector({
               min="0"
               step="0.1"
               isFloat={true}
-              value={node.data?.voltage || 0}
+              value={node.data?.vmp ?? node.data?.voltage ?? 0}
               rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { voltage: val })}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val, voltage: undefined })}
               className="insp-field__input"
             />
           </div>
@@ -2090,6 +2090,23 @@ export function RoofSolarInspector({
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
               className="insp-field__input"
+            />
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-roof-vmp`}>
+              Arbeitsspannung Vmp (V)
+            </label>
+            <ValidatingInput
+              id={`${node.id}-roof-vmp`}
+              min="0"
+              step="0.1"
+              isFloat={true}
+              allowEmpty
+              value={node.data?.vmp ?? ''}
+              rules={[COMMON_RULES.strictlyPositive]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { vmp: undefined })}
+              className="insp-field__input min-h-11"
             />
           </div>
         </div>

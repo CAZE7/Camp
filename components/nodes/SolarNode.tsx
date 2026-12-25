@@ -7,10 +7,16 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 
+const SOLAR_INLINE_OPTIONS = {
+  buildPatch: (field: string, value: string | number) =>
+    field === 'vmp' ? { vmp: value, voltage: undefined } : { [field]: value },
+} as const;
+
 const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<SolarNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
-    useInlineNodeEditing(id);
+    useInlineNodeEditing(id, SOLAR_INLINE_OPTIONS);
   const designators = useContext(DesignatorContext);
+  const resolvedVoltage = data.vmp ?? data.voltage ?? 0;
 
   return (
     <div
@@ -40,7 +46,7 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
         {data.watts !== undefined && (
           <div className="font-semibold text-copper">Leistung: {formatNumberDe(data.watts)} W</div>
         )}
-        {editingField === 'voltage' ? (
+        {editingField === 'vmp' ? (
           <div className="flex items-center gap-1">
             <span>Spannung:</span>
             <input
@@ -55,8 +61,8 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
             <span>V</span>
           </div>
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('voltage', data.voltage || 0)}>
-            Spannung: {formatNumberDe(data.voltage ?? 0)} V
+          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('vmp', resolvedVoltage)}>
+            Spannung: {formatNumberDe(resolvedVoltage)} V
           </div>
         )}
         {editingField === 'amps' ? (

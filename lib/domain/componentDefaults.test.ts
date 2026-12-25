@@ -22,7 +22,7 @@ describe('lib/domain/componentDefaults', () => {
     expect(getComponentDefaults('dcdcCharger')).toEqual({ amps: 30 });
     expect(getComponentDefaults('acBatteryCharger')).toEqual({ amps: 20 });
     expect(getComponentDefaults('charger')).toEqual({ amps: 10 });
-    expect(getComponentDefaults('solar')).toEqual({ watts: 200, voltage: 18, amps: 11.1 });
+    expect(getComponentDefaults('solar')).toEqual({ watts: 200, vmp: 18, amps: 11.1 });
     expect(getComponentDefaults('inverter')).toEqual({ watts: 1000, continuousPower: 1000 });
     expect(getComponentDefaults('consumer230v')).toEqual({ watts: 500, hours: 0.5 });
     expect(getComponentDefaults('fuse')).toEqual({ rating: 100 });
@@ -35,12 +35,12 @@ describe('lib/domain/componentDefaults', () => {
   it('recalculates solar amps when wattsOverride is provided', () => {
     expect(getComponentDefaults('solar', 300)).toEqual({
       watts: 300,
-      voltage: 18,
+      vmp: 18,
       amps: 16.7,
     });
     expect(getComponentDefaults('solar', 0)).toEqual({
       watts: 0,
-      voltage: 18,
+      vmp: 18,
       amps: 0,
     });
   });

@@ -21,6 +21,7 @@ import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
+import { solarVmpOf } from '../../lib/solar';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
 import { createPlannerError } from '../../lib/planner/plannerError';
@@ -1772,6 +1773,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           ...(inferredRole !== 'unknown' ? { role: inferredRole } : {}),
           ...newNode.data,
         };
+      } else if (
+        type === 'solar' &&
+        sanitizedInitial?.vmp === undefined &&
+        typeof sanitizedInitial?.voltage === 'number' &&
+        sanitizedInitial.voltage > 0
+      ) {
+        const { vmp: _defaultVmp, ...restDefaults } = defaults;
+        newNode.data = { ...restDefaults, ...newNode.data };
       } else {
         newNode.data = { ...defaults, ...newNode.data };
       }
@@ -1888,13 +1897,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     if (solarTarget) {
       const existingSolar = nextNodes.find((n) => n.type === 'solar');
       if (existingSolar) {
-        const voltage =
-          typeof existingSolar.data?.voltage === 'number' &&
-          Number.isFinite(existingSolar.data.voltage) &&
-          existingSolar.data.voltage > 0
-            ? existingSolar.data.voltage
-            : 18;
-        const amps = Math.round((solarTarget.watts / voltage) * 10) / 10;
+        const vmp = Number(solarVmpOf(existingSolar));
+        const amps = Math.round((solarTarget.watts / vmp) * 10) / 10;
         nextNodes = nextNodes.map((n) =>
           n.id === existingSolar.id
             ? {
@@ -1902,7 +1906,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                 data: {
                   ...n.data,
                   watts: solarTarget.watts,
-                  voltage,
+                  vmp,
+                  voltage: undefined,
                   amps,
                 },
               }
@@ -1916,7 +1921,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           { x: 100, y: 40 },
           {
             watts: solarTarget.watts,
-            voltage: 18,
+            vmp: 18,
             amps: Math.round((solarTarget.watts / 18) * 10) / 10,
           }
         );

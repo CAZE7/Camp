@@ -181,6 +181,37 @@ describe('useDashboardMetrics', () => {
       expect(result.current.totalSolarVoltage).toBeCloseTo(58.2, 2);
       expect(result.current.totalSolarAmps).toBeCloseTo(18.06, 2);
     });
+
+    it('should recalculate solar voltage when vmp is edited on a solar node', () => {
+      const initialNodes: Node[] = [
+        { id: 's1', type: 'solar', data: { watts: 175, vmp: 19.4 }, position: { x: 0, y: 0 } },
+      ];
+      const { result, rerender } = renderHook(
+        ({ nodes }) => useDashboardMetrics(nodes, emptyEdges, 'summer', 0),
+        { initialProps: { nodes: initialNodes } }
+      );
+      expect(result.current.totalSolarVoltage).toBeCloseTo(19.4, 2);
+
+      const updatedNodes: Node[] = [
+        { id: 's1', type: 'solar', data: { watts: 175, vmp: 36 }, position: { x: 0, y: 0 } },
+      ];
+      rerender({ nodes: updatedNodes });
+      act(() => {
+        vi.advanceTimersByTime(350);
+      });
+      expect(result.current.totalSolarVoltage).toBeCloseTo(36, 2);
+      expect(result.current.totalSolarAmps).toBeCloseTo(175 / 36, 2);
+    });
+
+    it('should feed roofSolar vmp into dashboard solar metrics instead of 18 V fallback', () => {
+      const nodes: Node[] = [
+        { id: 'rs1', type: 'roofSolar', data: { watts: 360, vmp: 36 }, position: { x: 0, y: 0 } },
+      ];
+      const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
+      expect(result.current.solarNodesCount).toBe(1);
+      expect(result.current.totalSolarVoltage).toBeCloseTo(36, 2);
+      expect(result.current.totalSolarAmps).toBeCloseTo(10, 2);
+    });
   });
 
   it('should calculate charging time correctly', () => {
