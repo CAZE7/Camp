@@ -940,13 +940,15 @@ function checkFluidBridges(graph: ConductionGraph): CheckResult {
 }
 
 /**
- * TOPO-006: Geschlossener DC-Rückpfad für positiv versorgte Verbraucher/Wandler.
+ * TOPO-006: Geschlossener DC-Rückpfad für positiv versorgte Verbraucher/Wandler
+ * mit modelliertem Minusanschluss.
  *
  * Jeder DC-Verbraucher (`LOAD`) oder DC-Wandler (`CONVERTER`), der positiv von
- * einer DC-Quelle (`battery`) erreicht wird, muss auch einen leitenden Rückpfad
- * zum Minuspol einer DC-Quelle besitzen (über Minusleitung, Shunt, Schiene oder
- * Fahrzeugmasse). Solar-Panels in Reihe sind `SOURCE` und werden bewusst nicht
- * als fehlender Rückpfad gemeldet.
+ * einer DC-Quelle (`battery`) erreicht wird UND mindestens eine DC-Minusleitung
+ * führt, muss über einen leitenden Rückpfad (Minusleitung, Shunt, Schiene oder
+ * Fahrzeugmasse) den Minuspol einer DC-Quelle erreichen. Zweige ohne eigene
+ * Minusleitung folgen dem dokumentierten Einleiter-Modell (`ENGINE_LIMITATIONS`)
+ * und werden nicht als Fehler gemeldet; Solar-Panels in Reihe sind `SOURCE`.
  */
 function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckResult {
   const dcSourceIds = new Set(dcSourceNodeIds(graph));
@@ -1000,6 +1002,11 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
     );
     if (plusPorts.length === 0) continue;
 
+    const minusPorts = component.ports.filter(
+      (port) => port.domain === 'DC_ELV' && port.polarity === 'negative'
+    );
+    if (minusPorts.length === 0) continue;
+
     const positiveSupply = walk(portGraph, plusPorts, isPositiveSource, {
       acceptCable: acceptPositiveCable,
       acceptIntermediate: acceptPositiveIntermediate,
@@ -1007,16 +1014,10 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
     if (!positiveSupply) continue;
 
     evaluated += 1;
-    const minusPorts = component.ports.filter(
-      (port) => port.domain === 'DC_ELV' && port.polarity === 'negative'
-    );
-    const returnPath =
-      minusPorts.length === 0
-        ? null
-        : walk(portGraph, minusPorts, isNegativeSource, {
-            acceptCable: acceptNegativeCable,
-            acceptIntermediate: acceptNegativeIntermediate,
-          });
+    const returnPath = walk(portGraph, minusPorts, isNegativeSource, {
+      acceptCable: acceptNegativeCable,
+      acceptIntermediate: acceptNegativeIntermediate,
+    });
     if (returnPath) continue;
 
     const label = labelOfNode(graph, component.nodeId);
@@ -1026,7 +1027,7 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
         entity: { kind: 'node', id: component.nodeId },
         calculatedValue: null,
         allowedLimit: null,
-        message: `DC-Verbraucher „${label}“ ist positiv versorgt, hat aber keinen geschlossenen Rückpfad zum Minuspol einer DC-Quelle.`,
+        message: `DC-Verbraucher „${label}“ ist positiv versorgt, aber sein Minusanschluss hat keinen geschlossenen Rückpfad zum Minuspol einer DC-Quelle.`,
         autoFixRemedy:
           'Minusanschluss über die Minussammelschiene bzw. die Lastseite (LOAD−) des Shunts oder die Fahrzeugmasse mit dem Minuspol der Batterie verbinden.',
         counterexample: [`${label} [minus] (kein Rückpfad zur DC-Quelle)`],

@@ -948,6 +948,8 @@ export function checkChassisBond(context: PassContext): CheckResult {
       .filter((component) => component.behavior.kind === 'REFERENCE')
       .map((component) => component.nodeId)
   );
+  if (groundNodes.size === 0) return passedCheck(ruleId, 0);
+
   const isCraftOrVehicle = context.options.context === 'VEHICLE' || context.options.context === 'MARINE';
   const acSources = [...context.graph.components.values()]
     .filter(
@@ -965,10 +967,7 @@ export function checkChassisBond(context: PassContext): CheckResult {
   if (bondCables.length === 0) {
     if (!requiresChassisBond) return passedCheck(ruleId, 0);
     const sourceLabels = acSources.map((source) => labelOfNode(context.graph, source.nodeId)).join(', ');
-    const message =
-      groundNodes.size === 0
-        ? `230-V-Anlage (${sourceLabels}) ohne Karosserie-Massepunkt: Es fehlt ein Massepunkt (PE/Potentialausgleich) mit mindestens ${CHASSIS_BOND_MIN_MM2} mm² Anbindung.`
-        : `230-V-Anlage (${sourceLabels}) ohne angeschlossene Masseleitung: Ein Massepunkt ist vorhanden, aber keine Leitung verbindet die Anlage mit der Fahrzeugmasse.`;
+    const message = `230-V-Anlage (${sourceLabels}) ohne angeschlossene Masseleitung: Ein Massepunkt ist vorhanden, aber keine Leitung verbindet die Anlage mit der Fahrzeugmasse.`;
     return checkOrNotApplicable(
       ruleId,
       [
@@ -980,9 +979,9 @@ export function checkChassisBond(context: PassContext): CheckResult {
           allowedLimit: CHASSIS_BOND_MIN_MM2,
           unit: 'mm²',
           message,
-          autoFixRemedy: `Massepunkt-Knoten („ground“) im Plan ergänzen und mit mindestens ${CHASSIS_BOND_MIN_MM2} mm² an den gemeinsamen Minus-/PE-Potentialausgleich anbinden.`,
+          autoFixRemedy: `Massepunkt-Knoten mit mindestens ${CHASSIS_BOND_MIN_MM2} mm² an den gemeinsamen Minus-/PE-Potentialausgleich anbinden.`,
           counterexample: acSources.map(
-            (source) => `${labelOfNode(context.graph, source.nodeId)} (ohne Masseanbindung)`
+            (source) => `${labelOfNode(context.graph, source.nodeId)} (ohne angeschlossene Masseleitung)`
           ),
         }),
       ],

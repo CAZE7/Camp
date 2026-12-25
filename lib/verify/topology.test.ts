@@ -605,7 +605,35 @@ describe('lib/verify/topology — Fluidik-Brücke (TOPO-005)', () => {
 });
 
 describe('lib/verify/topology — DC-Rückpfad (TOPO-006)', () => {
-  it('meldet einen offenen DC-Stromkreis ohne Rückleiter als FAIL', () => {
+  it('meldet einen unterbrochenen DC-Rückleiter (Minus an isolierter Schiene/Masse) als FAIL', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('bus-minus', 'busbar', { label: 'Minusschiene', role: 'negative' }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus-floating', 'load1', 'minus', 'bus-minus', 'minus', {
+          crossSection: 4,
+          length: 2,
+        }),
+      ],
+    };
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
+    expect(check.status).toBe('FAIL');
+    expect(check.evaluatedEntities).toBe(1);
+    expect(check.events[0]?.entity.id).toBe('load1');
+    expect(check.events[0]?.counterexample?.length).toBeGreaterThan(0);
+  });
+
+  it('lässt einleiterige Zweige ohne modellierten Minusanschluss ohne Fehlalarm (Einleiter-Modell)', () => {
     const plan: FixturePlan = {
       nodes: [houseBattery(), fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 })],
       edges: [
@@ -619,10 +647,9 @@ describe('lib/verify/topology — DC-Rückpfad (TOPO-006)', () => {
       ],
     };
     const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
-    expect(check.status).toBe('FAIL');
-    expect(check.evaluatedEntities).toBe(1);
-    expect(check.events[0]?.entity.id).toBe('load1');
-    expect(check.events[0]?.counterexample?.length).toBeGreaterThan(0);
+    expect(check.status).toBe('PASS');
+    expect(check.evaluatedEntities).toBe(0);
+    expect(check.events).toEqual([]);
   });
 
   it('akzeptiert einen geschlossenen DC-Stromkreis über Minusleitung', () => {
@@ -632,7 +659,7 @@ describe('lib/verify/topology — DC-Rückpfad (TOPO-006)', () => {
     expect(check.events).toEqual([]);
   });
 
-  it('akzeptiert einen geschlossenen DC-Stromkreis über Karosseriemasse (Einzel- und Mehrfach-Masse)', () => {
+  it('akzeptiert einen geschlossenen DC-Stromkreis über Karosseriemasse im Fahrzeug und meldet ihn im stationären Kontext als offen', () => {
     const plan: FixturePlan = {
       nodes: [
         houseBattery(),
@@ -652,10 +679,15 @@ describe('lib/verify/topology — DC-Rückpfad (TOPO-006)', () => {
         fixtureEdge('e-load-gnd', 'load1', 'minus', 'gnd2', 'minus', { crossSection: 4, length: 1 }),
       ],
     };
-    const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
-    expect(check.status).toBe('PASS');
-    expect(check.evaluatedEntities).toBe(1);
-    expect(check.events).toEqual([]);
+    const checkVehicle = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
+    expect(checkVehicle.status).toBe('PASS');
+    expect(checkVehicle.evaluatedEntities).toBe(1);
+    expect(checkVehicle.events).toEqual([]);
+
+    const stationaryGraph = buildConductionGraph(plan.nodes, plan.edges, { context: 'STATIONARY' });
+    const checkStationary = checkFor(runPass2(stationaryGraph), 'TOPO-006-dc-return-path');
+    expect(checkStationary.status).toBe('FAIL');
+    expect(checkStationary.events[0]?.entity.id).toBe('load1');
   });
 
   it('meldet bei Solar-Serienstrings keine Fehlalarme für Zwischenpanels', () => {

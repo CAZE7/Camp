@@ -168,34 +168,41 @@ describe('lib/verify/protection — GND-001 (Masseanbindung)', () => {
     expect(check.evaluatedEntities).toBe(0);
   });
 
-  it('meldet FAIL bei 230-V-Landstrom-Fahrzeugplan ohne Massepunkt', () => {
-    const check = checkChassisBond(contextOf(shorePlan()));
-    expect(check.status).toBe('FAIL');
-    expect(check.evaluatedEntities).toBe(1);
-    expect(check.events[0]?.severity).toBe('CODE_VIOLATION');
-    expect(check.events[0]?.message).toContain('Massepunkt');
-  });
-
-  it('meldet FAIL bei 230-V-Wechselrichter-Fahrzeugplan ohne Massepunkt oder ohne angeschlossene Masseleitung', () => {
-    const noGround = checkChassisBond(contextOf(islandPlan()));
-    expect(noGround.status).toBe('FAIL');
-    expect(noGround.events[0]?.severity).toBe('CODE_VIOLATION');
-
-    const floatingGroundPlan: FixturePlan = {
+  it('meldet FAIL bei 230-V-Fahrzeugplan mit platziertem, aber unangeschlossenem Massepunkt', () => {
+    const floatingShorePlan: FixturePlan = {
       nodes: [...shorePlan().nodes, fixtureNode('gnd1', 'ground', { label: 'Massepunkt' })],
       edges: [...shorePlan().edges],
     };
-    const floating = checkChassisBond(contextOf(floatingGroundPlan));
-    expect(floating.status).toBe('FAIL');
-    expect(floating.events[0]?.message).toContain('ohne angeschlossene Masseleitung');
+    const floatingShore = checkChassisBond(contextOf(floatingShorePlan));
+    expect(floatingShore.status).toBe('FAIL');
+    expect(floatingShore.evaluatedEntities).toBe(1);
+    expect(floatingShore.events[0]?.severity).toBe('CODE_VIOLATION');
+    expect(floatingShore.events[0]?.message).toContain('ohne angeschlossene Masseleitung');
+
+    const floatingInverterPlan: FixturePlan = {
+      nodes: [...islandPlan().nodes, fixtureNode('gnd1', 'ground', { label: 'Massepunkt' })],
+      edges: [...islandPlan().edges],
+    };
+    const floatingInverter = checkChassisBond(contextOf(floatingInverterPlan));
+    expect(floatingInverter.status).toBe('FAIL');
+    expect(floatingInverter.events[0]?.severity).toBe('CODE_VIOLATION');
   });
 
-  it('lässt 230-V-Anlagen im stationären Kontext ohne Fahrzeug-Massepunkt unbeanstandet', () => {
-    const plan = shorePlan();
+  it('lässt 230-V-Pläne ohne Massepunkt (Einleiter-Modell, NET-003) und stationäre Pläne unbeanstandet', () => {
+    const noGround = checkChassisBond(contextOf(shorePlan()));
+    expect(noGround.status).toBe('PASS');
+    expect(noGround.evaluatedEntities).toBe(0);
+
+    const floatingStationary: FixturePlan = {
+      nodes: [...shorePlan().nodes, fixtureNode('gnd1', 'ground', { label: 'Massepunkt' })],
+      edges: [...shorePlan().edges],
+    };
     const stationaryContext: PassContext = {
-      nodes: plan.nodes,
-      edges: plan.edges,
-      graph: buildConductionGraph(plan.nodes, plan.edges, { context: 'STATIONARY' }),
+      nodes: floatingStationary.nodes,
+      edges: floatingStationary.edges,
+      graph: buildConductionGraph(floatingStationary.nodes, floatingStationary.edges, {
+        context: 'STATIONARY',
+      }),
       options: verificationOptions({ context: 'STATIONARY' }),
     };
     const check = checkChassisBond(stationaryContext);

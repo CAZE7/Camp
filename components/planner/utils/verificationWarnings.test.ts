@@ -260,10 +260,7 @@ describe('verificationReportFor — der Plan wird geprüft, nicht geglättet', (
     // Single-Line-Modell an 230 V NICHT prüfen kann. Anklickbar ist keiner
     // dieser Hinweise (sie betreffen den Plan, kein Bauteil).
     const warnings = verificationWarnings(plan(shorePlan()));
-    expect(warnings).toHaveLength(5);
-    const groundBond = warnings.filter((w) => w.ruleId === 'GND-001-chassis-bond-cross-section');
-    expect(groundBond).toHaveLength(1);
-    expect(groundBond[0]?.focusId).toBeUndefined();
+    expect(warnings).toHaveLength(4);
     const energy = warnings.filter((w) => w.ruleId === 'PWR-001-energy-balance');
     expect(energy).toHaveLength(1);
     expect(energy[0]?.type).toBe('info');
