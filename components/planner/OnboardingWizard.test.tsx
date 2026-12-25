@@ -270,6 +270,14 @@ describe('recommendedTemplateId', () => {
   });
 });
 
+/**
+ * AUD-002 — die 230-V-Modellgrenze muss vor der Planung sichtbar sein.
+ *
+ * Die Engine weist NET-003 seit 2026-11-04 prüfbar aus. Das Onboarding sprach
+ * aber nicht darüber: Wer „Landstrom" ankreuzt, plant 230 V und erfuhr die
+ * Grenze erst im Warnzentrum. Der Wortlaut kommt aus lib/verify/acScope.ts,
+ * damit Produkt und Engine nicht auseinanderlaufen.
+ */
 describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
   beforeEach(() => {
     useAppStore.setState({ hasOnboarded: false });

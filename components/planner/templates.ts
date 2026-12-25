@@ -3,7 +3,6 @@ import { type CableEdgeData } from '../edges/CableEdge';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
 import { getNodeLayoutSize } from './utils/layout';
 import { performAutoWiring } from '../../lib/autoWire';
-import { buildVehicleOnboardingPlan } from '../../lib/onboardingPlan';
 
 /**
  * Konventioneller Auslösestrom der in den Vorlagen verwendeten 40-A-MIDI-
@@ -662,63 +661,527 @@ export const TEMPLATE_KASTENWAGEN = {
   ] as Edge<CableEdgeData>[],
 };
 
-function buildVoltageStarterTemplate(selection: Parameters<typeof buildVehicleOnboardingPlan>[0]): {
-  nodes: Node[];
-  edges: Edge<CableEdgeData>[];
-} {
-  const built = buildVehicleOnboardingPlan(selection);
-  const rawNodes = nodesWithUniqueDesignators(built.nodes as Node[]);
-  const wired = performAutoWiring(rawNodes, [], {
-    vehicleTemplateId: selection.vehicleTemplateId ?? null,
-  });
-  const nodes = (wired ? wired.nodes : rawNodes) as Node[];
-  const mainSwitchIds = new Set(
-    nodes.filter((n) => n.type === 'switch' || n.type === 'mainSwitch').map((n) => n.id)
-  );
-  const edges = ((wired ? wired.edges : []) as Edge<CableEdgeData>[]).map((edge) => {
-    if (edge.source === 'battery-1' && edge.sourceHandle === 'plus') {
-      return {
-        ...edge,
-        data: {
-          ...edge.data,
-          crossSection: 70,
-          fuseSize: 100,
-          fuseType: 'classT',
-        },
-      };
-    }
-    if (mainSwitchIds.has(edge.source) && edge.target === 'busbar-plus') {
-      const rest = { ...edge.data };
-      delete rest.fuseSize;
-      delete rest.fuseType;
-      return {
-        ...edge,
-        data: {
-          ...rest,
-          crossSection: 70,
-        },
-      };
-    }
-    return edge;
-  });
-  return { nodes, edges };
-}
+// AUDIT ELE-001 / VDE-Selektivität (24 V):
+// 1. Der 20-A-Ladebooster (12 V → 25,6 V) zieht auf der 12-V-Eingangsseite
+//    I_b = (20 × 25,6 / 12,0) / 0,9 = 47,41 A. Die Zuleitung `e-starter-dcdc`
+//    ist deshalb mit 35 mm² (I_z = 77,7 A) und 63 A Class-T (I_n = 63 A ≥ I_b,
+//    ≤ I_z, 4 m ΔU ≤ 1,96 % bei 70 °C) ausgelegt.
+// 2. Die Modellgrenze liegt bei 70 mm² / max. 100 A am Batterie-Hauptstrang.
+//    Mit Selektivitätsverhältnis ≥ 1,6:1 (AMP-005) bleibt die größte zulässige
+//    Busbar-Abgangssicherung 60 A (100 / 60 = 1,67 ≥ 1,6). Ein 1200-W-WR
+//    zieht bei 24,0 V Entladeschlussspannung I_b = 58,82 A ≤ 60 A; der
+//    Gesamtentladestrom (WR + DC-Lasten = 64,65 A) bleibt innerhalb des
+//    100-A-BMS.
+export const TEMPLATE_AUTARK_24V = {
+  nodes: [
+    {
+      id: 'solar-1',
+      type: 'solar',
+      position: { x: 80, y: 60 },
+      data: { label: '400W Solar', watts: 400, voltage: 36, amps: 11.1, voc: 44, isc: 11.8 },
+    },
+    {
+      id: 'starter-1',
+      type: 'battery',
+      position: { x: 80, y: 240 },
+      data: {
+        label: 'Starterbatterie',
+        role: 'starter',
+        capacity: 90,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+        alternatorAmps: 150,
+      },
+    },
+    {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 80, y: 420 },
+      data: { label: 'Landstrom', hasRcd: true, rating: 16, systemForm: 'TN-S', prospectiveIkA: 1500 },
+    },
+    {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 80, y: 600 },
+      data: {
+        label: '200Ah LiFePO4 (24V)',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 25.6,
+        hasInternalBms: true,
+        bmsContinuousDischarge: 100,
+        internalResistance: 20,
+      },
+    },
+    {
+      id: 'shunt-1',
+      type: 'shunt',
+      position: { x: 230, y: 688 },
+      data: { label: 'Smart Shunt' },
+    },
+    {
+      id: 'charger-1',
+      type: 'mpptController',
+      position: { x: 380, y: 60 },
+      data: { label: 'MPPT Solarregler', amps: 30, maxPvVoltage: 100, maxPvIsc: 35 },
+    },
+    {
+      id: 'charger-2',
+      type: 'dcdcCharger',
+      position: { x: 380, y: 240 },
+      data: { label: 'DC-DC Ladebooster 24V', amps: 20 },
+    },
+    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
+    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'fusebox-1',
+      type: 'fuse',
+      position: { x: 680, y: 200 },
+      data: { label: 'Sicherungskasten', rating: 40, fuseType: 'classT' },
+    },
+    {
+      id: 'inverter-1',
+      type: 'inverter',
+      position: { x: 680, y: 480 },
+      data: { label: '1200W Inverter', watts: 1200, continuousPower: 1200, idleWatts: 15, hasRcd: true },
+    },
+    {
+      id: 'cons-fridge',
+      type: 'consumer',
+      position: { x: 980, y: 60 },
+      data: { label: 'Kompressorkühlschrank', watts: 60, hours: 8 },
+    },
+    {
+      id: 'cons-heat',
+      type: 'consumer',
+      position: { x: 980, y: 220 },
+      data: { label: 'Standheizung', watts: 40, hours: 3 },
+    },
+    {
+      id: 'cons-fan',
+      type: 'consumer',
+      position: { x: 980, y: 380 },
+      data: { label: 'MaxxFan', watts: 40, hours: 4 },
+    },
+    {
+      id: 'cons-induct',
+      type: 'consumer230v',
+      position: { x: 980, y: 540 },
+      data: { label: 'Induktionskochfeld / 230 V', watts: 1000, hours: 0.5 },
+    },
+  ] as Node[],
+  edges: [
+    {
+      id: 'e-batt-plus',
+      source: 'battery-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70, fuseSize: 100, fuseType: 'classT' },
+    },
+    {
+      id: 'e-batt-shunt',
+      source: 'battery-1',
+      sourceHandle: 'minus',
+      target: 'shunt-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70 },
+    },
+    {
+      id: 'e-batt-minus',
+      source: 'shunt-1',
+      sourceHandle: 'minus',
+      target: 'busbar-minus',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.5, crossSection: 70 },
+    },
+    {
+      id: 'e-solar-charger',
+      source: 'solar-1',
+      sourceHandle: 'plus',
+      target: 'charger-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 10, fuseSize: 25, fuseType: 'classT', edgeDomain: 'Solar' },
+    },
+    {
+      id: 'e-charger-busbar',
+      source: 'charger-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10, fuseSize: 30, fuseType: 'classT' },
+    },
+    {
+      id: 'e-starter-dcdc',
+      source: 'starter-1',
+      sourceHandle: 'plus',
+      target: 'charger-2',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 35, fuseSize: 63, fuseType: 'classT' },
+    },
+    {
+      id: 'e-dcdc-busbar',
+      source: 'charger-2',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10, fuseSize: 25, fuseType: 'classT' },
+    },
+    {
+      id: 'e-busbar-fuse',
+      source: 'busbar-plus',
+      sourceHandle: 'plus',
+      target: 'fusebox-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
+    },
+    {
+      id: 'e-fuse-fridge',
+      source: 'fusebox-1',
+      sourceHandle: 'plus',
+      target: 'cons-fridge',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+    },
+    {
+      id: 'e-fuse-heat',
+      source: 'fusebox-1',
+      sourceHandle: 'plus',
+      target: 'cons-heat',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+    },
+    {
+      id: 'e-fuse-fan',
+      source: 'fusebox-1',
+      sourceHandle: 'plus',
+      target: 'cons-fan',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+    },
+    {
+      id: 'e-busbar-inv-plus',
+      source: 'busbar-plus',
+      sourceHandle: 'plus',
+      target: 'inverter-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 25, fuseSize: 60, fuseType: 'classT' },
+    },
+    {
+      id: 'e-busbar-inv-minus',
+      source: 'busbar-minus',
+      sourceHandle: 'minus',
+      target: 'inverter-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 25 },
+    },
+    {
+      id: 'e-inv-induct',
+      source: 'inverter-1',
+      sourceHandle: 'plus',
+      target: 'cons-induct',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 10,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    },
+    {
+      id: 'e-shore-inv',
+      source: 'shore-1',
+      sourceHandle: 'plus',
+      target: 'inverter-1',
+      targetHandle: 'ac_in',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 16,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    },
+  ] as Edge<CableEdgeData>[],
+};
 
-export const TEMPLATE_AUTARK_24V = buildVoltageStarterTemplate({
-  systemVoltage: 24,
-  vehicleTemplateId: 'ducato-l3h2',
-  sources: { solar: true, booster: true },
-  consumers: { kuehlschrank: true, licht: true, heizung: true },
-  inverter: 1200,
-});
-
-export const TEMPLATE_AUTARK_48V = buildVoltageStarterTemplate({
-  systemVoltage: 48,
-  vehicleTemplateId: 'sprinter-l3',
-  sources: { solar: true, landstrom: true },
-  consumers: { kuehlschrank: true, licht: true, heizung: true, wasser: true },
-  inverter: 2400,
-});
+// AUDIT ELE-001 / VDE-Selektivität (48 V):
+// 1. Der 15-A-Ladebooster (12 V → 51,2 V) zieht auf der 12-V-Eingangsseite
+//    I_b = (15 × 51,2 / 12,0) / 0,9 = 71,11 A. Die Zuleitung `e-starter-dcdc`
+//    ist deshalb mit 50 mm² (I_z = 95,2 A) und 80 A Class-T (I_n = 80 A ≥ I_b,
+//    ≤ I_z, 4 m ΔU ≤ 2,06 % bei 70 °C) ausgelegt.
+// 2. Die Modellgrenze liegt bei 70 mm² / max. 100 A am Batterie-Hauptstrang.
+//    Mit Selektivitätsverhältnis ≥ 1,6:1 (AMP-005) bleibt die größte zulässige
+//    Busbar-Abgangssicherung 60 A (100 / 60 = 1,67 ≥ 1,6; nach AutoWire
+//    80 A / 50 A = 1,60). Ein 2000-W-WR zieht bei 48,0 V Entladeschlussspannung
+//    I_b = 49,02 A ≤ 60 A; der Gesamtentladestrom (WR + DC-Lasten = 51,94 A)
+//    bleibt innerhalb des 100-A-BMS.
+export const TEMPLATE_AUTARK_48V = {
+  nodes: [
+    {
+      id: 'solar-1',
+      type: 'solar',
+      position: { x: 80, y: 60 },
+      data: { label: '800W Solar', watts: 800, voltage: 72, amps: 11.1, voc: 88, isc: 11.8 },
+    },
+    {
+      id: 'starter-1',
+      type: 'battery',
+      position: { x: 80, y: 240 },
+      data: {
+        label: 'Starterbatterie',
+        role: 'starter',
+        capacity: 90,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+        alternatorAmps: 150,
+      },
+    },
+    {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 80, y: 420 },
+      data: { label: 'Landstrom', hasRcd: true, rating: 16, systemForm: 'TN-S', prospectiveIkA: 1500 },
+    },
+    {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 80, y: 600 },
+      data: {
+        label: '100Ah LiFePO4 (48V)',
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        hasInternalBms: true,
+        bmsContinuousDischarge: 100,
+        internalResistance: 30,
+      },
+    },
+    {
+      id: 'shunt-1',
+      type: 'shunt',
+      position: { x: 230, y: 688 },
+      data: { label: 'Smart Shunt' },
+    },
+    {
+      id: 'charger-1',
+      type: 'mpptController',
+      position: { x: 380, y: 60 },
+      data: { label: 'MPPT Solarregler', amps: 30, maxPvVoltage: 150, maxPvIsc: 35 },
+    },
+    {
+      id: 'charger-2',
+      type: 'dcdcCharger',
+      position: { x: 380, y: 240 },
+      data: { label: 'DC-DC Ladebooster 48V', amps: 15 },
+    },
+    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
+    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'fusebox-1',
+      type: 'fuse',
+      position: { x: 680, y: 200 },
+      data: { label: 'Sicherungskasten', rating: 40, fuseType: 'classT' },
+    },
+    {
+      id: 'inverter-1',
+      type: 'inverter',
+      position: { x: 680, y: 480 },
+      data: { label: '2000W Inverter', watts: 2000, continuousPower: 2000, idleWatts: 20, hasRcd: true },
+    },
+    {
+      id: 'cons-fridge',
+      type: 'consumer',
+      position: { x: 980, y: 60 },
+      data: { label: 'Kompressorkühlschrank', watts: 60, hours: 8 },
+    },
+    {
+      id: 'cons-heat',
+      type: 'consumer',
+      position: { x: 980, y: 220 },
+      data: { label: 'Standheizung', watts: 40, hours: 3 },
+    },
+    {
+      id: 'cons-fan',
+      type: 'consumer',
+      position: { x: 980, y: 380 },
+      data: { label: 'MaxxFan', watts: 40, hours: 4 },
+    },
+    {
+      id: 'cons-induct',
+      type: 'consumer230v',
+      position: { x: 980, y: 540 },
+      data: { label: 'Induktionskochfeld / 230 V', watts: 1800, hours: 0.5 },
+    },
+  ] as Node[],
+  edges: [
+    {
+      id: 'e-batt-plus',
+      source: 'battery-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70, fuseSize: 100, fuseType: 'classT' },
+    },
+    {
+      id: 'e-batt-shunt',
+      source: 'battery-1',
+      sourceHandle: 'minus',
+      target: 'shunt-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70 },
+    },
+    {
+      id: 'e-batt-minus',
+      source: 'shunt-1',
+      sourceHandle: 'minus',
+      target: 'busbar-minus',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.5, crossSection: 70 },
+    },
+    {
+      id: 'e-solar-charger',
+      source: 'solar-1',
+      sourceHandle: 'plus',
+      target: 'charger-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 25, fuseSize: 50, fuseType: 'classT', edgeDomain: 'Solar' },
+    },
+    {
+      id: 'e-charger-busbar',
+      source: 'charger-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10, fuseSize: 30, fuseType: 'classT' },
+    },
+    {
+      id: 'e-starter-dcdc',
+      source: 'starter-1',
+      sourceHandle: 'plus',
+      target: 'charger-2',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 50, fuseSize: 80, fuseType: 'classT' },
+    },
+    {
+      id: 'e-dcdc-busbar',
+      source: 'charger-2',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 6, fuseSize: 20, fuseType: 'classT' },
+    },
+    {
+      id: 'e-busbar-fuse',
+      source: 'busbar-plus',
+      sourceHandle: 'plus',
+      target: 'fusebox-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
+    },
+    {
+      id: 'e-fuse-fridge',
+      source: 'fusebox-1',
+      sourceHandle: 'plus',
+      target: 'cons-fridge',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+    },
+    {
+      id: 'e-fuse-heat',
+      source: 'fusebox-1',
+      sourceHandle: 'plus',
+      target: 'cons-heat',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+    },
+    {
+      id: 'e-fuse-fan',
+      source: 'fusebox-1',
+      sourceHandle: 'plus',
+      target: 'cons-fan',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+    },
+    {
+      id: 'e-busbar-inv-plus',
+      source: 'busbar-plus',
+      sourceHandle: 'plus',
+      target: 'inverter-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 25, fuseSize: 60, fuseType: 'classT' },
+    },
+    {
+      id: 'e-busbar-inv-minus',
+      source: 'busbar-minus',
+      sourceHandle: 'minus',
+      target: 'inverter-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 25 },
+    },
+    {
+      id: 'e-inv-induct',
+      source: 'inverter-1',
+      sourceHandle: 'plus',
+      target: 'cons-induct',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 16,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    },
+    {
+      id: 'e-shore-inv',
+      source: 'shore-1',
+      sourceHandle: 'plus',
+      target: 'inverter-1',
+      targetHandle: 'ac_in',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 16,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    },
+  ] as Edge<CableEdgeData>[],
+};
 
 for (const template of [
   TEMPLATE_MINIMALIST,
@@ -802,7 +1265,7 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
     id: 'autark-24v',
     label: 'Autark 24 V',
     description:
-      '24-V-System für Kastenwagen: 100 Ah 24 V LiFePO4 (2,56 kWh), 400 W Solar mit MPPT, 15 A Ladebooster und 1200 W Wechselrichter bei halbem Strom.',
+      '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1200 W Wechselrichter.',
     aliases: ['24v', '24v-autark'],
     href: '/planer/?template=autark-24v',
   },
@@ -810,7 +1273,7 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
     id: 'autark-48v',
     label: 'Expedition 48 V',
     description:
-      '48-V-Hochleistungsnetz für Induktion & Autarkie: 100 Ah 48 V LiFePO4 (5,12 kWh), 600 W Solar mit MPPT, Landstrom-Ladegerät und 2400 W Wechselrichter.',
+      '48-V-Bordnetz für maximale Leistung bei dünneren Kabeln: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2000 W Wechselrichter.',
     aliases: ['48v', 'expedition-48v', '48v-autark'],
     href: '/planer/?template=autark-48v',
   },
