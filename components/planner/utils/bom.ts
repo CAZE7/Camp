@@ -20,6 +20,7 @@ import type { CableEdgeData } from '../../edges/CableEdge';
 import { getCableRoute } from '../../edges/utils/cableRouteStore';
 import { edgeDropInputs, hasVoltageDropError } from '../../edges/utils/voltageDrop';
 import { designatorMapFor } from '../../nodes/designators';
+import { formatFixedComma } from '../../nodes/formatNumber';
 import { getComponentSpec } from '../../registry';
 import { normalizeDisplayVoltage } from './systemVoltageLabel';
 
@@ -1086,10 +1087,6 @@ export function computeForumMetrics(
   };
 }
 
-function fmtMetersDe(meters: number): string {
-  return meters.toFixed(1).replace('.', ',');
-}
-
 /**
  * Formatiert Stückliste, elektrische Eckdaten, offene Warnungen und den
  * schreibgeschützten Plan-Link als direkt kopierbares deutsches Forum-Markdown.
@@ -1151,15 +1148,15 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
       const totalMeters = meters + returnMeters;
       const suffix = returnMeters > 0 ? ' (inkl. Minus-Rückleitung)' : '';
       lines.push(
-        `- DC ${formatCrossSectionDe(crossSection)} mm²: ca. ${fmtMetersDe(totalMeters)} m${suffix}`
+        `- DC ${formatCrossSectionDe(crossSection)} mm²: ca. ${formatFixedComma(totalMeters)} m${suffix}`
       );
     }
     for (const [crossSection, meters] of acEntries) {
-      lines.push(`- 230 V 3G ${formatCrossSectionDe(crossSection)} mm²: ca. ${fmtMetersDe(meters)} m`);
+      lines.push(`- 230 V 3G ${formatCrossSectionDe(crossSection)} mm²: ca. ${formatFixedComma(meters)} m`);
     }
     for (const [pipeType, meters] of pipeEntries) {
       const label = pipeType === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr';
-      lines.push(`- ${label}: ca. ${fmtMetersDe(meters)} m`);
+      lines.push(`- ${label}: ca. ${formatFixedComma(meters)} m`);
     }
   }
 

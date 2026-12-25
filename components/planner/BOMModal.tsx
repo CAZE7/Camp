@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '@/components/analytics/Analytics';
+import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
@@ -33,7 +34,7 @@ import { useClipboardCopy } from './hooks/useClipboardCopy';
 
 function fmtMeters(value: number | undefined): string {
   if (value === undefined) return '–';
-  return value.toFixed(1).replace('.', ',');
+  return formatFixedComma(value);
 }
 
 /**
