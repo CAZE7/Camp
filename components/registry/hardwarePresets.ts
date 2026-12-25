@@ -18,7 +18,14 @@ import type { PlannerMode } from './componentRegistry';
 
 export type HardwarePresetNodeType = Extract<
   PlannerNodeType,
-  'battery' | 'mpptController' | 'dcdcCharger' | 'acBatteryCharger' | 'solar' | 'inverter' | 'pump'
+  | 'battery'
+  | 'mpptController'
+  | 'dcdcCharger'
+  | 'acBatteryCharger'
+  | 'solar'
+  | 'inverter'
+  | 'electroblock'
+  | 'pump'
 >;
 
 export interface HardwarePreset {
@@ -749,6 +756,140 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       watts: 60,
       kind: 'fresh',
+    },
+  }),
+
+  // ── Elektroblöcke (EBL / Verteilermodule) ─────────────────────────────────
+  makePreset({
+    id: 'schaudt-ebl-99',
+    type: 'electroblock',
+    mode: 'electric',
+    label: 'Schaudt EBL 99',
+    manufacturer: 'Schaudt / Lippert',
+    model: 'EBL 99 (LAS 1218)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'Klassischer Wohnmobil-Elektroblock mit 18-A-Lademodul (Blei/Gel), internem Trennrelais und Mess-Shunt. Pinbelegung laut Herstellerhandbuch prüfen.',
+    specsSummary: '18 A Lader · Internes Trennrelais · Interner Shunt · 12 V',
+    data: {
+      eblModel: 'schaudt-ebl-99',
+      amps: 18,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: true,
+      shuntRouting: 'external',
+    },
+  }),
+  makePreset({
+    id: 'schaudt-ebl-119',
+    type: 'electroblock',
+    mode: 'electric',
+    label: 'Schaudt EBL 119',
+    manufacturer: 'Schaudt / Lippert',
+    model: 'EBL 119 (LAS 1218 Bus)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'Serien-Elektroblock mit 18-A-Lademodul, integriertem Trennrelais und Batteriestrom-Shunt. Pinbelegung laut Herstellerhandbuch prüfen.',
+    specsSummary: '18 A Lader · Internes Trennrelais · Interner Shunt · 12 V',
+    data: {
+      eblModel: 'schaudt-ebl-119',
+      amps: 18,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: true,
+      shuntRouting: 'external',
+    },
+  }),
+  makePreset({
+    id: 'schaudt-ebl-211',
+    type: 'electroblock',
+    mode: 'electric',
+    label: 'Schaudt EBL 211',
+    manufacturer: 'Schaudt / Lippert',
+    model: 'EBL 211 (LAS 1218)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'Kompakter Kastenwagen-Elektroblock mit 18-A-Lademodul und internem Trennrelais (ohne internen Batteriemonitor-Shunt). Pinbelegung laut Herstellerhandbuch prüfen.',
+    specsSummary: '18 A Lader · Internes Trennrelais · Kein interner Shunt · 12 V',
+    data: {
+      eblModel: 'schaudt-ebl-211',
+      amps: 18,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: false,
+      shuntRouting: 'external',
+    },
+  }),
+  makePreset({
+    id: 'schaudt-ebl-227',
+    type: 'electroblock',
+    mode: 'electric',
+    label: 'Schaudt EBL 227',
+    manufacturer: 'Schaudt / Lippert',
+    model: 'EBL 227 (LAS 1218 Bus)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'OVP-fähiger Elektroblock mit 18-A-Lademodul, internem Trennrelais und Mess-Shunt. Pinbelegung laut Herstellerhandbuch prüfen.',
+    specsSummary: '18 A Lader · Internes Trennrelais · Interner Shunt · 12 V',
+    data: {
+      eblModel: 'schaudt-ebl-227',
+      amps: 18,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: true,
+      shuntRouting: 'external',
+    },
+  }),
+  makePreset({
+    id: 'cbe-ds300',
+    type: 'electroblock',
+    mode: 'electric',
+    label: 'CBE DS300 (+ CB516)',
+    manufacturer: 'CBE',
+    model: 'DS300 Verteiler + CB516-3 (16 A)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'Verteilermodul DS300 mit 16-A-Landstromlader und internem Trennrelais (Brücke R37 laut CBE-Handbuch bei Ladebooster beachten).',
+    specsSummary: '16 A Lader · Internes Trennrelais · Kein interner Shunt · 12 V',
+    data: {
+      eblModel: 'cbe-ds300',
+      amps: 16,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: false,
+      shuntRouting: 'external',
+    },
+  }),
+  makePreset({
+    id: 'nordelettronica-ne355',
+    type: 'electroblock',
+    mode: 'electric',
+    label: 'Nordelettronica NE355 (+ NE287)',
+    manufacturer: 'Nordelettronica',
+    model: 'NE355 Verteiler + NE287 (17 A)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'Sicherungs- und Verteilermodul NE355 mit 17-A-Lader, internem Trennrelais und Strommessung. Pinbelegung laut Herstellerhandbuch prüfen.',
+    specsSummary: '17 A Lader · Internes Trennrelais · Interner Shunt · 12 V',
+    data: {
+      eblModel: 'nordelettronica-ne355',
+      amps: 17,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: true,
+      shuntRouting: 'external',
     },
   }),
 ];

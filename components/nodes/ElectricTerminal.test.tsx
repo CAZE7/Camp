@@ -11,9 +11,9 @@ const CONNECTABLE_ELECTRIC_SPECS = BUILTIN_COMPONENT_SPECS.filter(
   (spec) => spec.mode === 'electric' && spec.id !== 'conduit'
 );
 
-describe('ElectricTerminal — unified domain handles across all 16 electric nodes', () => {
-  it('covers all 16 connectable electric components', () => {
-    expect(CONNECTABLE_ELECTRIC_SPECS).toHaveLength(16);
+describe('ElectricTerminal — unified domain handles across all 17 electric nodes', () => {
+  it('covers all 17 connectable electric components', () => {
+    expect(CONNECTABLE_ELECTRIC_SPECS).toHaveLength(17);
   });
 
   it.each(CONNECTABLE_ELECTRIC_SPECS.map((spec) => [spec.id, spec] as const))(

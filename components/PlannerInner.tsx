@@ -102,6 +102,11 @@ const DynamicOnboardingWizard = dynamic(
   { ssr: false, loading: () => null }
 );
 
+const DynamicEblRetrofitWizard = dynamic(
+  () => import('./planner/EblRetrofitWizard').then((mod) => mod.EblRetrofitWizard),
+  { ssr: false, loading: () => null }
+);
+
 const DynamicProjectLibraryModal = dynamic(
   () => import('./planner/ui/ProjectLibraryModal').then((mod) => mod.ProjectLibraryModal),
   { ssr: false, loading: () => null }
@@ -141,6 +146,25 @@ function SharePlanModalShell() {
   }, [mounted]);
 
   return mounted ? <DynamicSharePlanModal /> : null;
+}
+
+function EblRetrofitWizardShell() {
+  const [open, setOpen] = useState(false);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const onOpen = () => {
+      const active = document.activeElement;
+      returnFocusRef.current = active instanceof HTMLElement ? active : null;
+      setOpen(true);
+    };
+    window.addEventListener('open-ebl-wizard', onOpen);
+    return () => window.removeEventListener('open-ebl-wizard', onOpen);
+  }, []);
+
+  return open ? (
+    <DynamicEblRetrofitWizard open={open} onClose={() => setOpen(false)} returnFocusRef={returnFocusRef} />
+  ) : null;
 }
 
 export function ShortcutOverlayShell() {
@@ -767,6 +791,7 @@ function PlannerShell() {
       <ProjectImportDialogShell />
       <ProjectLibraryModalShell />
       <SharePlanModalShell />
+      <EblRetrofitWizardShell />
       <ShortcutOverlayShell />
       {focusMode && (
         <button

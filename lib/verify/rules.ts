@@ -283,6 +283,47 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
   },
+  {
+    id: 'TOPO-006-ebl-trennrelais-loop',
+    pass: 2,
+    title: 'EBL-Trennrelais parallel zum Ladebooster aktiv',
+    requirement:
+      'Bei Einbau eines DC-DC-Ladeboosters an einem Werks-Elektroblock (EBL) muss das interne Trennrelais stillgelegt oder der Booster in die Starter-Zuleitung eingeschleift werden.',
+    standard:
+      'Herstellervorgabe (EBL-/Ladebooster-Einbauanleitung, z. B. Schaudt/CBE/Nordelettronica); physische Steckerbelegung laut Herstellerhandbuch',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'DERIVED',
+    formalTest: '∀ ebl ∈ EBL: (hasInternalTrennrelais(ebl) ∧ ¬trennrelaisDisabled(ebl)) ⇒ ¬∃ booster ∈ DC_DC',
+    abortCriterion:
+      'Aktives internes EBL-Trennrelais bei vorhandenem DC-DC-Ladebooster → FAIL (CRITICAL_SAFETY: Rückstrom-/Parallelschleife)',
+    severity: 'CRITICAL_SAFETY',
+    defaultKind: 'VIOLATION',
+    profile: 'NORM_CORE',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'KEIN Normzitat: Die Regel basiert auf Hersteller-Einbauanleitungen für EBL-Umrüstungen (z. B. Schaudt, CBE, Nordelettronica). Konkrete Stecker-Pinbelegungen und Sicherungsplätze sind ausschließlich dem jeweiligen Herstellerhandbuch zu entnehmen.',
+  },
+  {
+    id: 'TOPO-007-ebl-internal-shunt-conflict',
+    pass: 2,
+    title: 'Konflikt mit internem EBL-Messshunt',
+    requirement:
+      'Bei einem EBL mit internem Messshunt dürfen externe Batteriemonitore, Wechselrichter oder direkte Ladekreise nicht zu widersprüchlicher oder umgangener Strommessung führen.',
+    standard: 'Herstellervorgabe (EBL-Shunt-Messgrenze); physische Steckerbelegung laut Herstellerhandbuch',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'DERIVED',
+    formalTest: '∀ ebl ∈ EBL (hasInternalShunt): shuntRouting = internal ⇒ (shunts = ∅ ∧ inverters = ∅)',
+    abortCriterion:
+      'Interner EBL-Shunt aktiv bei gleichzeitigem externem Shunt oder direktem Wechselrichter/Hochstromkreis → FAIL (CODE_VIOLATION)',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'NORM_CORE',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'KEIN Normzitat: Betrifft die korrekte Ladezustands- und Strommessung bei Werks-EBL-Systemen. Für physische Klemmen und Masseführung gilt das Herstellerhandbuch.',
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 3 — Strombelastbarkeit & Schutzkoordination

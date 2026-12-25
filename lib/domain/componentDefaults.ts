@@ -46,6 +46,16 @@ export const BUILTIN_COMPONENT_DEFAULTS = {
   mainSwitch: { rating: 250 },
   shorePower: { hasRcd: false },
   transferSwitch: { transferSwitchAmps: 16, interlocked: true },
+  electroblock: {
+    eblModel: 'Schaudt EBL 227',
+    amps: 18,
+    efficiency: 88,
+    hasInternalTrennrelais: true,
+    trennrelaisDisabled: false,
+    trennrelaisMode: 'active',
+    hasInternalShunt: true,
+    shuntRouting: 'external',
+  },
   conduit: { conduitType: 'EN 20' },
 } as const satisfies Record<string, Readonly<Record<string, unknown>>>;
 

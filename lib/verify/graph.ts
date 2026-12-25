@@ -36,7 +36,11 @@ import { solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
 import { safeText } from '../safeText';
 import { parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
 import { getHandleDomain, getSystemVoltage, isStarterBatteryNode } from '../vde-standards';
-import { AC_BATTERY_CHARGER_AC_TARGET_HANDLES, type HandleDomainValue } from '../domain/handleDomains';
+import {
+  AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
+  ELECTROBLOCK_AC_TARGET_HANDLES,
+  type HandleDomainValue,
+} from '../domain/handleDomains';
 
 import { productClassOfFuseType } from './deviceClasses';
 import type {
@@ -45,6 +49,7 @@ import type {
   ComponentBehavior,
   ConductionGraph,
   DomainClass,
+  ElectroblockModel,
   InstallationContext,
   LoadClass,
   Polarity,
@@ -92,6 +97,7 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   mpptController: ['plus', 'minus'],
   dcdcCharger: ['plus', 'minus'],
   acBatteryCharger: ['ac_in', 'plus', 'minus'],
+  electroblock: ['ac_in', 'plus', 'minus'],
   solar: ['plus', 'minus'],
   roofSolar: ['plus', 'minus'],
   charger: ['plus', 'minus'],
@@ -202,6 +208,7 @@ export function componentBehavior(node: Node): ComponentBehavior {
       };
     }
     case 'acBatteryCharger':
+    case 'electroblock':
       return {
         kind: 'CONVERTER',
         inputDomain: 'AC_LV',
@@ -332,9 +339,10 @@ export function polarityOfHandle(nodeType: string, handleId: string | null, role
       nodeType === 'shorePower' || nodeType === 'consumer230v' || nodeType === 'transferSwitch';
     const isInverterOutput = nodeType === 'inverter' && role === 'source' && handleId !== 'minus';
     const isAcChargerInput =
-      nodeType === 'acBatteryCharger' &&
-      role === 'target' &&
-      AC_BATTERY_CHARGER_AC_TARGET_HANDLES.includes(handleId);
+      (nodeType === 'acBatteryCharger' &&
+        role === 'target' &&
+        AC_BATTERY_CHARGER_AC_TARGET_HANDLES.includes(handleId)) ||
+      (nodeType === 'electroblock' && role === 'target' && ELECTROBLOCK_AC_TARGET_HANDLES.includes(handleId));
     return isAcSide || isInverterOutput || isAcChargerInput ? 'line' : 'positive';
   }
   if (MINUS_LIKE.has(handleId)) return 'negative';
@@ -706,6 +714,38 @@ export function buildConductionGraph(
       loadSide: shuntSides.get(node.id)?.loadSide ?? null,
     }));
 
+  const electroblocks: ElectroblockModel[] = nodeList
+    .filter((node) => node.type === 'electroblock')
+    .map((node) => {
+      const data = node.data as Record<string, unknown> | undefined;
+      const hasInternalTrennrelais = data?.hasInternalTrennrelais !== false;
+      const rawMode = stringField(data, 'trennrelaisMode');
+      const normalizedMode = rawMode === 'bypassed' ? 'booster-loop' : rawMode;
+      const trennrelaisDisabled =
+        data?.trennrelaisDisabled === true ||
+        normalizedMode === 'disabled' ||
+        normalizedMode === 'booster-loop';
+      const trennrelaisMode: ElectroblockModel['trennrelaisMode'] =
+        normalizedMode === 'disabled' || normalizedMode === 'booster-loop' || normalizedMode === 'active'
+          ? normalizedMode
+          : trennrelaisDisabled
+            ? 'disabled'
+            : 'active';
+      const hasInternalShunt = data?.hasInternalShunt === true;
+      const rawShuntRouting = stringField(data, 'shuntRouting');
+      const shuntRouting: ElectroblockModel['shuntRouting'] =
+        rawShuntRouting === 'internal' || rawShuntRouting === 'ebl_internal' ? 'internal' : 'external';
+      return {
+        nodeId: node.id,
+        eblModel: stringField(data, 'eblModel'),
+        hasInternalTrennrelais,
+        trennrelaisDisabled,
+        trennrelaisMode,
+        hasInternalShunt,
+        shuntRouting,
+      };
+    });
+
   return {
     components,
     cables,
@@ -716,6 +756,7 @@ export function buildConductionGraph(
     unmodeledComponents,
     unknownPorts,
     shunts,
+    electroblocks,
     systemVoltageV,
   };
 }

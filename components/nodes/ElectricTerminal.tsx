@@ -61,7 +61,11 @@ export function getTerminalAccessibleLabel(
   }
   const domain = handleDomain(nodeType, handleId, handleType);
   if (domain === 'AC_230V') {
-    if (nodeType === 'inverter' && handleId === 'ac_in' && handleType === 'target') {
+    if (
+      (nodeType === 'inverter' || nodeType === 'electroblock') &&
+      handleId === 'ac_in' &&
+      handleType === 'target'
+    ) {
       return '230V Landstrom';
     }
     return '230V';

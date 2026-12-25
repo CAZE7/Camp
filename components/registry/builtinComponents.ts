@@ -12,6 +12,7 @@ import {
   Shield,
   Earth,
   Cable,
+  Cpu,
   Droplets,
   Waves,
   Filter,
@@ -29,6 +30,7 @@ import FuseNode from '../nodes/FuseNode';
 import MainSwitchNode from '../nodes/MainSwitchNode';
 import ShorePowerNode from '../nodes/ShorePowerNode';
 import TransferSwitchNode from '../nodes/TransferSwitchNode';
+import ElectroblockNode from '../nodes/ElectroblockNode';
 import Consumer230VNode from '../nodes/Consumer230VNode';
 import InverterNode from '../nodes/InverterNode';
 import SolarNode from '../nodes/SolarNode';
@@ -146,6 +148,25 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     node: BusbarNode,
     handles: dcPassThrough,
     defaults: BUILTIN_COMPONENT_DEFAULTS.busbar,
+  },
+  {
+    id: 'electroblock',
+    label: 'Elektroblock (EBL)',
+    category: 'Strom verteilen',
+    description: 'Werks-Elektroblock (Schaudt, CBE, Nordelettronica) mit 230-V-Lader und 12-V-Verteilung.',
+    purpose: 'Zentrale Werks-Verteilung mit internem 230-V-Ladegerät, Trennrelais und optionalem Shunt.',
+    mode: 'electric',
+    domains: ['DC_12V', 'AC_230V'],
+    icon: Cpu,
+    node: ElectroblockNode,
+    handles: [
+      { id: 'ac_in', type: 'target', domain: 'AC_230V' },
+      { id: 'plus', type: 'target', domain: 'DC_12V' },
+      { id: 'minus', type: 'target', domain: 'DC_12V' },
+      { id: 'plus', type: 'source', domain: 'DC_12V' },
+      { id: 'minus', type: 'source', domain: 'DC_12V' },
+    ],
+    defaults: BUILTIN_COMPONENT_DEFAULTS.electroblock,
   },
 
   // ── Strom laden ───────────────────────────────────────────────────────────

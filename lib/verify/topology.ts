@@ -725,6 +725,110 @@ function checkFluidBridges(graph: ConductionGraph): CheckResult {
   );
 }
 
+/**
+ * TOPO-006: Aktives internes EBL-Trennrelais parallel zum DC-DC-Ladebooster.
+ *
+ * Wenn ein Werks-Elektroblock ein aktives internes Trennrelais besitzt und
+ * gleichzeitig ein Ladebooster im Plan vorhanden ist, entsteht bei laufendem
+ * Motor eine Parallelschleife zwischen Starter- und LiFePO4-Aufbaubatterie
+ * (Rückstrom / Überlastung der EBL-Klemmen).
+ */
+function checkEblTrennrelaisLoop(graph: ConductionGraph): CheckResult {
+  if (graph.electroblocks.length === 0) {
+    return passedCheck('TOPO-006-ebl-trennrelais-loop', 0);
+  }
+  const boosters = [...graph.components.values()]
+    .filter((component) => component.nodeType === 'dcdcCharger')
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+  if (boosters.length === 0) {
+    return passedCheck('TOPO-006-ebl-trennrelais-loop', graph.electroblocks.length);
+  }
+
+  const events: AuditEvent[] = [];
+  for (const ebl of graph.electroblocks) {
+    if (!ebl.hasInternalTrennrelais || ebl.trennrelaisDisabled || ebl.trennrelaisMode !== 'active') {
+      continue;
+    }
+    const boosterLabels = boosters.map((b) => labelOfNode(graph, b.nodeId)).join(', ');
+    events.push(
+      auditEvent({
+        ruleId: 'TOPO-006-ebl-trennrelais-loop',
+        entity: { kind: 'node', id: ebl.nodeId },
+        calculatedValue: null,
+        allowedLimit: null,
+        message: `Internes Trennrelais im Elektroblock „${labelOfNode(graph, ebl.nodeId)}“ ist aktiv, während ein Ladebooster (${boosterLabels}) vorhanden ist. Das erzeugt eine Trennrelais-Parallelschleife mit Rückstrom zwischen Starter- und Aufbaubatterie.`,
+        autoFixRemedy:
+          'Internes Trennrelais laut Herstellerhandbuch stilllegen (oder den Ladebooster direkt in die Starter-Zuleitung einschleifen) und den Status im Inspektor auf „Stillgelegt“ bzw. „Eingeschleift“ setzen.',
+        counterexample: [
+          `${labelOfNode(graph, ebl.nodeId)} (internes Trennrelais aktiv)`,
+          ...boosters.map((b) => `${labelOfNode(graph, b.nodeId)} (Ladebooster parallel)`),
+        ],
+      })
+    );
+  }
+  return checkFromEvents('TOPO-006-ebl-trennrelais-loop', events, graph.electroblocks.length);
+}
+
+/**
+ * TOPO-007: Konflikt mit internem EBL-Messshunt.
+ *
+ * Wenn der interne EBL-Shunt genutzt werden soll (`shuntRouting === 'internal'`),
+ * aber gleichzeitig ein externer Shunt oder ein direkt an der Batterie hängender
+ * Wechselrichter vorhanden ist, entstehen widersprüchliche oder ungemessene
+ * Strompfade am Serien-Bedienpanel.
+ */
+function checkEblInternalShuntConflict(graph: ConductionGraph): CheckResult {
+  const eblsWithShunt = graph.electroblocks.filter((ebl) => ebl.hasInternalShunt);
+  if (eblsWithShunt.length === 0) {
+    return passedCheck('TOPO-007-ebl-internal-shunt-conflict', 0);
+  }
+
+  const hasExternalShunt = graph.shunts.length > 0;
+  const inverters = [...graph.components.values()]
+    .filter((component) => component.nodeType === 'inverter')
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+  const events: AuditEvent[] = [];
+
+  for (const ebl of eblsWithShunt) {
+    if (ebl.shuntRouting !== 'internal') continue;
+    if (hasExternalShunt) {
+      events.push(
+        auditEvent({
+          ruleId: 'TOPO-007-ebl-internal-shunt-conflict',
+          entity: { kind: 'node', id: ebl.nodeId },
+          calculatedValue: null,
+          allowedLimit: null,
+          message: `Im Elektroblock „${labelOfNode(graph, ebl.nodeId)}“ ist der interne EBL-Shunt aktiv, obwohl ein externer Batteriemonitor (Shunt) im Plan verbaut ist. Zwei konkurrierende Shunt-Messgrenzen führen zu falschen Ladezustandsanzeigen.`,
+          autoFixRemedy:
+            'Externen Batteriemonitor als alleinige Messgrenze am Batterie-Minuspol nutzen (EBL-Shunt umgehen) und im EBL-Inspektor „Externer Batteriemonitor“ wählen.',
+          counterexample: [
+            `${labelOfNode(graph, ebl.nodeId)} (interner Shunt aktiv)`,
+            ...graph.shunts.map((s) => `${labelOfNode(graph, s.nodeId)} (externer Shunt)`),
+          ],
+        })
+      );
+    } else if (inverters.length > 0) {
+      const invLabels = inverters.map((inv) => labelOfNode(graph, inv.nodeId)).join(', ');
+      events.push(
+        auditEvent({
+          ruleId: 'TOPO-007-ebl-internal-shunt-conflict',
+          entity: { kind: 'node', id: ebl.nodeId },
+          calculatedValue: null,
+          allowedLimit: null,
+          message: `Der interne Shunt von „${labelOfNode(graph, ebl.nodeId)}“ erfasst den direkt an der Batterie angeschlossenen Wechselrichter (${invLabels}) nicht — der Ladezustand am Serienpanel weicht ab.`,
+          autoFixRemedy:
+            'Für präzise Ladezustandserfassung aller Verbraucher einen externen Batteriemonitor (Shunt) direkt am Minuspol der Aufbaubatterie einsetzen und im EBL-Inspektor „Externer Batteriemonitor“ wählen.',
+          counterexample: [
+            `${labelOfNode(graph, ebl.nodeId)} (interner Shunt)`,
+            ...inverters.map((inv) => `${labelOfNode(graph, inv.nodeId)} (umgeht EBL-Shunt)`),
+          ],
+        })
+      );
+    }
+  }
+  return checkFromEvents('TOPO-007-ebl-internal-shunt-conflict', events, eblsWithShunt.length);
+}
+
 /** Pass 2 vollständig. */
 export function runPass2(graph: ConductionGraph): CheckResult[] {
   const portGraph = buildPortGraph(graph);
@@ -736,6 +840,8 @@ export function runPass2(graph: ConductionGraph): CheckResult[] {
     checkShuntCut(graph, portGraph),
     checkGroundLoops(graph),
     checkFluidBridges(graph),
+    checkEblTrennrelaisLoop(graph),
+    checkEblInternalShuntConflict(graph),
   ];
 }
 

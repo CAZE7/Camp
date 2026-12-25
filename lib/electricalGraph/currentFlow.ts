@@ -236,6 +236,7 @@ const ELECTRICAL_NODE_TYPES = new Set([
   'transferSwitch',
   'inverter',
   'acBatteryCharger',
+  'electroblock',
   'charger',
   'mpptController',
   'dcdcCharger',
@@ -817,7 +818,7 @@ function buildFlowNet(
     // der AC-Eingangsstrom. Vorher wurden 30 A DC als 30 A AC gelesen
     // (30 A × 230 V = 6,9 kVA statt ~0,4 kW) — das AC-Kabel war 16× zu groß
     // und die 16-A-Landstromsicherung galt fälschlich als zu klein.
-    if (node.type === 'acBatteryCharger') {
+    if (node.type === 'acBatteryCharger' || node.type === 'electroblock') {
       const amps = numberField(data, 'amps');
       if (amps !== null && amps > 0) {
         const effRaw = numberField(data, 'efficiency');
@@ -955,6 +956,29 @@ function buildFlowNet(
             supply,
           };
         }
+      case 'electroblock':
+        // AC-Netz: Last (230-V-Eingang des internen Ladegeräts).
+        // DC-Netz: 12-V-Verteilungsblock (Durchleitung zu Aufbau-Verbrauchern).
+        if (kind === 'ac') {
+          return {
+            ...base,
+            nodeId: node.id,
+            isFlexibleSource: false,
+            isFixedSource: false,
+            isSink: true,
+            loadDemand: acLoadDemandOf(node),
+            supply: null,
+          };
+        }
+        return {
+          ...base,
+          nodeId: node.id,
+          isFlexibleSource: false,
+          isFixedSource: false,
+          isSink: false,
+          loadDemand: null,
+          supply: null,
+        };
       case 'acBatteryCharger':
         // AC-Netz: Last (Eingangsseite). DC-Netz: fixe Quelle (Ladestrom).
         if (kind === 'ac') {
