@@ -340,4 +340,47 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     expect(status.textContent).toBe('');
     warnSpy.mockRestore();
   });
+
+  it('zeigt im Karosseriemasse-Hinweis die aktive Systemspannung (24 V) statt festem 12 V', async () => {
+    act(() => {
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'bat',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: '24V LiFePO4', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 25.6 },
+          },
+          {
+            id: 'c1',
+            type: 'consumer',
+            position: { x: 200, y: 0 },
+            data: { label: 'Kühlschrank', watts: 45, hours: 8 },
+          },
+          {
+            id: 'gnd',
+            type: 'ground',
+            position: { x: 0, y: 100 },
+            data: { label: 'Karosseriemasse' },
+          },
+        ],
+        edges: [
+          {
+            id: 'e1',
+            source: 'bat',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { length: 2, crossSection: 2.5, fuseSize: 10 },
+          },
+        ],
+      });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    expect(await screen.findByText(/einpolig gezeichneter 24-V-Verbraucher führt/)).toBeInTheDocument();
+    expect(screen.queryByText(/12-V-Verbraucher/)).not.toBeInTheDocument();
+  });
 });

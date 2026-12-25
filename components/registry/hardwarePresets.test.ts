@@ -129,6 +129,12 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
 
     const pumps = listHardwarePresets('water').filter((p) => p.type === 'pump');
     expect(pumps.length).toBeGreaterThan(0);
+
+    const electricPresets = listHardwarePresets('electric');
+    expect(electricPresets.length).toBeGreaterThanOrEqual(30);
+    for (const preset of electricPresets) {
+      expect(preset.supportedVoltages, `${preset.id}: supportedVoltages fehlt`).toEqual([12]);
+    }
   });
 });
 

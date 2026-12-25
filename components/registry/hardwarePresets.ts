@@ -40,6 +40,8 @@ export interface HardwarePreset {
   description: string;
   /** Kompakte technische Eckdaten für die Katalogzeile und die Suche. */
   specsSummary: string;
+  /** Unterstützte Systemspannungen für Elektrik-Presets (z. B. `[12]` für 12-V-Modelle). */
+  supportedVoltages?: readonly (12 | 24 | 48)[];
   /** Vorbelegte `node.data`-Felder inkl. Preset-Metadaten. */
   data: Readonly<NodeDataPatch>;
 }
@@ -48,6 +50,7 @@ const makePreset = (
   preset: Omit<HardwarePreset, 'data'> & { data: Readonly<NodeDataPatch> }
 ): HardwarePreset => ({
   ...preset,
+  ...(preset.mode === 'electric' ? { supportedVoltages: preset.supportedVoltages ?? ([12] as const) } : {}),
   data: {
     presetId: preset.id,
     manufacturer: preset.manufacturer,

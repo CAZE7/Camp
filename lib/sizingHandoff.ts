@@ -73,11 +73,20 @@ export interface CableHandoff {
   updatedAt: number;
 }
 
+export interface InverterHandoff {
+  continuousWatts: number;
+  peakSurgeWatts: number;
+  dcInputAmps: number;
+  systemVoltageV: number;
+  updatedAt: number;
+}
+
 export interface SizingHandoffState {
   battery?: BatteryHandoff;
   solar?: SolarHandoff;
   roofSolar?: RoofSolarHandoff;
   heater?: HeaterHandoff;
+  inverter?: InverterHandoff;
   voltageDrop?: VoltageDropHandoff;
   cable?: CableHandoff;
 }
@@ -244,6 +253,26 @@ function sanitizeCable(raw: unknown): CableHandoff | undefined {
   };
 }
 
+function sanitizeInverter(raw: unknown): InverterHandoff | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (
+    !isPositiveFinite(raw.continuousWatts) ||
+    !isPositiveFinite(raw.peakSurgeWatts) ||
+    !isPositiveFinite(raw.dcInputAmps) ||
+    !isPositiveFinite(raw.systemVoltageV) ||
+    !isNonNegativeFinite(raw.updatedAt)
+  ) {
+    return undefined;
+  }
+  return {
+    continuousWatts: raw.continuousWatts,
+    peakSurgeWatts: raw.peakSurgeWatts,
+    dcInputAmps: raw.dcInputAmps,
+    systemVoltageV: raw.systemVoltageV,
+    updatedAt: raw.updatedAt,
+  };
+}
+
 /**
  * Validiert ein persistiertes `sizingHandoff`-Objekt defensiv (Rule N).
  * Ungültige Einträge werden entfernt, gültige bleiben unverändert erhalten.
@@ -259,6 +288,8 @@ export function sanitizeSizingHandoff(raw: unknown): SizingHandoffState {
   if (roofSolar) out.roofSolar = roofSolar;
   const heater = sanitizeHeater(raw.heater);
   if (heater) out.heater = heater;
+  const inverter = sanitizeInverter(raw.inverter);
+  if (inverter) out.inverter = inverter;
   const voltageDrop = sanitizeVoltageDrop(raw.voltageDrop);
   if (voltageDrop) out.voltageDrop = voltageDrop;
   const cable = sanitizeCable(raw.cable);
@@ -273,6 +304,7 @@ export function countPendingHandoffs(handoff: SizingHandoffState | undefined): n
   if (handoff.battery) count += 1;
   if (handoff.roofSolar || handoff.solar) count += 1;
   if (handoff.heater) count += 1;
+  if (handoff.inverter) count += 1;
   if (handoff.cable) count += 1;
   if (handoff.voltageDrop) count += 1;
   return count;

@@ -1,10 +1,9 @@
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import type { PlannerMessage } from '../ui/PlannerMessageSlot';
 
 export type PlannerEditCommand = 'undo' | 'redo' | 'duplicate' | 'copy' | 'paste';
 
 export interface ExecutePlannerEditCommandOptions {
-  onFeedback?: (message: PlannerMessage) => void;
+  onFeedback?: (message: { type: 'info'; message: string }) => void;
 }
 
 const REPEAT_MARKER = '\u00A0';
