@@ -14,12 +14,13 @@
  * - Legt alle aktiven Modellannahmen explizit offen (Regel M).
  */
 
+import { normalizeEfficiency } from './alternator';
 import type { Edge, Node } from './domain/graph';
+import { deriveBatteryBanks } from './electricalGraph/batteryBank';
 import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukertAh } from './peukert';
 import { safeText } from './safeText';
 import { solarVmpOf } from './solar';
 import {
-  isStarterBatteryNode,
   VDE_BATTERY_DOD,
   VDE_CHARGE_DERATING_FACTOR,
   VDE_DOD_REFERENCE,
@@ -294,9 +295,11 @@ function computeBatteryStats(
   effectiveDod: number;
   batterySummary: string;
 } {
-  // Starterbatterien strikt ausschließen (K1).
-  const houseBatteries = nodes.filter((n) => n.type === 'battery' && !isStarterBatteryNode(n));
-  if (houseBatteries.length === 0) {
+  // Aufbaubatteriebänke über die gemeinsame Bank-Autorität ableiten
+  // (Starterbatterien sind dort als `role: 'starter'` strikt ausgeschlossen).
+  const bankModel = deriveBatteryBanks(nodes);
+  const houseBanks = bankModel.banks.filter((bank) => bank.role === 'house');
+  if (houseBanks.length === 0) {
     return {
       nominalCapacityAh: 0,
       usableCapacityAh: 0,
@@ -305,25 +308,48 @@ function computeBatteryStats(
     };
   }
 
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const averageSystemCurrentA = dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0;
-  const shareA = averageSystemCurrentA / houseBatteries.length;
+  const totalParallelStrings = houseBanks.reduce((sum, bank) => sum + Math.max(1, bank.parallelCount), 0);
+  const shareA = averageSystemCurrentA / totalParallelStrings;
 
   let nominalCapacityAh = 0;
   let usableCapacityAh = 0;
   let weightedDodSum = 0;
   const chemistries = new Set<string>();
 
-  for (const batteryNode of houseBatteries) {
-    const data = batteryNode.data as Record<string, unknown> | undefined;
-    const capacityAh = readNonNegativeNumber(data?.capacity);
-    const chemistry = normalizeBatteryChemistry(data?.chemistry) ?? 'LiFePO4';
-    const dod = VDE_BATTERY_DOD[chemistry] ?? VDE_DOD_REFERENCE;
+  for (const bank of houseBanks) {
+    const members = bank.batteryIds
+      .map((id) => nodeById.get(id))
+      .filter((node): node is Node => node !== undefined);
+    const bankCapacityAh = bank.capacityAh > 0 ? bank.capacityAh : 0;
+    const parallelCount = Math.max(1, bank.parallelCount);
+    const perStringCapacityAh = bankCapacityAh / parallelCount;
 
-    nominalCapacityAh += capacityAh;
-    weightedDodSum += capacityAh * dod;
-    usableCapacityAh += usableCapacityWithPeukertAh(capacityAh, dod, shareA, peukertExponentOf(data));
-    if (capacityAh > 0) {
-      chemistries.add(chemistry);
+    const memberChemistries = new Set<string>();
+    let minDod = Number.POSITIVE_INFINITY;
+    let maxExponent = 1;
+    for (const member of members) {
+      const data = member.data as Record<string, unknown> | undefined;
+      const memberChemistry = normalizeBatteryChemistry(data?.chemistry) ?? 'LiFePO4';
+      memberChemistries.add(memberChemistry);
+      const memberDod = VDE_BATTERY_DOD[memberChemistry] ?? VDE_DOD_REFERENCE;
+      if (memberDod < minDod) minDod = memberDod;
+      const memberExp = peukertExponentOf(data);
+      if (memberExp > maxExponent) maxExponent = memberExp;
+    }
+    const bankDod = Number.isFinite(minDod) ? minDod : VDE_DOD_REFERENCE;
+    const peukertExponent = maxExponent;
+
+    nominalCapacityAh += bankCapacityAh;
+    weightedDodSum += bankCapacityAh * bankDod;
+    usableCapacityAh +=
+      parallelCount * usableCapacityWithPeukertAh(perStringCapacityAh, bankDod, shareA, peukertExponent);
+
+    if (bankCapacityAh > 0) {
+      for (const chem of memberChemistries) {
+        chemistries.add(chem);
+      }
     }
   }
 
@@ -351,7 +377,7 @@ function computeMpptEfficiency(nodes: readonly Node[]): number {
     if (node.type !== 'mpptController') continue;
     const data = node.data as Record<string, unknown> | undefined;
     const rawEff = readNonNegativeNumber(data?.efficiency);
-    const eff = rawEff > 0 ? Math.min(1, rawEff / 100) : DEFAULT_MPPT_EFFICIENCY;
+    const eff = normalizeEfficiency(rawEff > 0 ? rawEff : undefined, DEFAULT_MPPT_EFFICIENCY);
     const amps = readNonNegativeNumber(data?.amps);
     mpptCount += 1;
     fallbackEffSum += eff;
@@ -419,7 +445,7 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
   const solarWh = installedSolarWp * effectiveYieldKwhPerKwpDay * mpptEfficiency;
   const solarAh = solarWh / sysVoltage;
 
-  // B2B-Fahrtladung (dcdcCharger) & AC-Landstrom (acBatteryCharger / charger)
+  // B2B-Fahrtladung (dcdcCharger) & AC-Landstrom (acBatteryCharger / Kombi-WR)
   const drivingOverride = readOptionalHours(input.scenario.drivingHoursOverride);
   const shoreOverride = readOptionalHours(input.scenario.shoreHoursOverride);
   const shoreEnabled = input.scenario.shoreChargingEnabled !== false;
@@ -440,7 +466,7 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
       if (nodeHours > maxNodeDrivingHours) maxNodeDrivingHours = nodeHours;
       const effectiveHours = drivingOverride !== undefined ? drivingOverride : nodeHours;
       b2bDrivingAh += (amps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
-    } else if (node.type === 'acBatteryCharger' || node.type === 'charger') {
+    } else if (node.type === 'acBatteryCharger') {
       hasShoreCharger = true;
       const amps = readNonNegativeNumber(data?.amps);
       const nodeHours = readOptionalHours(data?.hours) ?? 0;
