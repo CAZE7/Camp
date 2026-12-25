@@ -444,7 +444,12 @@ export function BOMModal() {
                 <h3 id="bom-cable-schedule" className="mb-2 font-semibold">
                   Kabelplan &amp; Anschlüsse
                 </h3>
-                <div className="overflow-x-auto rounded-lg border border-border">
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Kabelplan und Anschlüsse"
+                  className="overflow-x-auto rounded-lg border border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                >
                   <table className="w-full border-collapse text-left text-xs">
                     <thead className="border-b border-border bg-accent/50">
                       <tr>

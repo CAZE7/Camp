@@ -1,4 +1,4 @@
-import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BOMModal } from './BOMModal';
 import { usePlannerStore } from '../../store/usePlannerStore';
@@ -525,5 +525,7 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     expect(scheduleSection).toHaveTextContent('-W01');
     expect(scheduleSection).toHaveTextContent('Rohrkabelschuh 16 mm² M8');
     expect(scheduleSection).toHaveTextContent('100 A');
+    const scrollRegion = within(scheduleSection).getByRole('region', { name: 'Kabelplan und Anschlüsse' });
+    expect(scrollRegion).toHaveAttribute('tabindex', '0');
   });
 });

@@ -2306,12 +2306,12 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
      1620    862               861                   -1 px
      1640    862               881                  +19 px
 
-   Der Fehler bestand schon vor der Umbenennung (mit „Vorschlag prüfen"
-   −58 px bei 1440); der längere Name „Automatisch verbinden" hat ihn
-   verbreitert und für alle sichtbar gemacht. Deshalb:
-     · ab 1440 px die Gruppe als Symbole (733 px rechts — bei 1440 ist der
-       Umschalter bei 764 px, also 31 px Luft),
-     · ab 1640 px mit Text, wo der gemessene Abstand positiv wird.
+   Nachtrag 2026-12-25: Mit dem zusätzlichen Knopf „Kabelplan" in der
+   Ausgabe-Gruppe wächst die rechte Kante mit Text auf ~965 px (als Symbol
+   ~767 px). Bei 1640 px beginnt der Bereichs-Umschalter bei 881 px —
+   Textbeschriftungen überlappen dort „Kabelplan" und „Export". Deshalb:
+     · ab 1440 px die Gruppe als Symbole,
+     · ab 1760 px mit Text, wo der gemessene Abstand wieder positiv ist.
    Die Beschriftung bleibt in jedem Fall im `aria-label` und als Tooltip. */
 @media (min-width: 1440px) {
   .cad-toolbar__desktop-group {
@@ -2319,7 +2319,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   }
 }
 
-@media (min-width: 1640px) {
+@media (min-width: 1760px) {
   .cad-toolbar .tool-btn__label {
     display: inline;
   }
