@@ -2,16 +2,19 @@
  * Deploy-Wächter für die GA4-Datenschutzfreigabe.
  *
  * `app/datenschutz/page.tsx` ist öffentlich. Ein offener Aufbewahrungsplatzhalter
- * oder eine Teil-/Fehlkonfiguration darf nicht ausgeliefert werden.
+ * oder eine Teil-/Fehlkonfiguration der GA4-Freigabe darf nicht ausgeliefert
+ * werden. Die Prüfung läuft im Deploy-Workflow mit `PRIVACY_NOTICE_GATE=block`;
+ * lokal und in PRs meldet der Default `warn`.
  *
  * Drei explizite Zustände:
  * - `released`: Aufbewahrungsfrist (positive Ganzzahl) + rechtliche Freigabe
  *   gesetzt, keine Platzhalter in `app/datenschutz/page.tsx`.
- * - `disabled`: Explizit deaktiviert (`retentionMonths: null`,
+ * - `disabled`: GA4 explizit deaktiviert (`retentionMonths: null`,
  *   `legallyReviewed: false`) und keine Platzhalter in `app/datenschutz/page.tsx`
- *   — GA4 bleibt zur Laufzeit vollständig inaktiv, Deploy läuft mit Warnung durch.
- * - `blocked`: Platzhalter in `app/datenschutz/page.tsx` oder Teil-/Fehlkonfiguration
- *   in `lib/sitePrivacy.ts` — `PRIVACY_NOTICE_GATE=block` stoppt den Deploy.
+ *   — Google Analytics bleibt zur Laufzeit vollständig inaktiv, Deploy läuft
+ *   mit deutlicher Warnung durch.
+ * - `blocked`: Launch-Platzhalter in `app/datenschutz/page.tsx` oder ungültige /
+ *   teilfertige GA4-Konfiguration — `PRIVACY_NOTICE_GATE=block` stoppt den Deploy.
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -65,9 +68,9 @@ export function checkPrivacyNotice(
   config: Ga4PrivacyConfig = GA4_PRIVACY_CONFIG,
   privacyPageSource: string = readPrivacyPageSource()
 ): PrivacyNoticeCheck {
-  const missing: string[] = [];
   const hasPlaceholder = hasUnreleasedPlaceholder(privacyPageSource);
   const validRetention = isValidRetentionMonths(config.retentionMonths);
+  const missing: string[] = [];
 
   if (!validRetention) {
     missing.push(
@@ -93,7 +96,7 @@ export function checkPrivacyNotice(
       ok: true,
       message:
         `GA4-Datenschutz: Google Analytics ist explizit deaktiviert (${missing.join(', ')} offen; keine Platzhalter in ${PRIVACY_PAGE_PATH}).\n` +
-        `Google Analytics bleibt auf der Live-Domain vollständig inaktiv, bis beide Angaben in ${PRIVACY_CONFIG_PATH} eingetragen sind.`,
+        `Google Analytics bleibt auf der Live-Domain vollständig inaktiv, bis beide Angaben in ${PRIVACY_CONFIG_PATH} eingetragen und rechtlich geprüft sind.`,
     };
   }
 
@@ -104,7 +107,7 @@ export function checkPrivacyNotice(
     message:
       `GA4-Datenschutzfreigabe unvollständig oder ungültig: ${missing.join(', ')}.\n` +
       `Angaben und Freigabe gehören in ${PRIVACY_CONFIG_PATH}; sichtbarer Text in ${PRIVACY_PAGE_PATH}.\n` +
-      'Bis zur Korrektur darf dieser Zustand nicht mit aktiviertem oder teilkonfiguriertem GA4 ausgeliefert werden.',
+      'Dieser Zustand darf nicht ausgeliefert werden.',
   };
 }
 
@@ -141,7 +144,7 @@ export function decidePrivacyNoticeGate(params: {
       annotation: `::warning title=GA4 deaktiviert::Google Analytics bleibt auf der Live-Domain inaktiv (${result.missing.join(', ')} offen) — siehe ${PRIVACY_CONFIG_PATH}`,
       summary:
         `### GA4-Datenschutz\n\n` +
-        `⚠️ **GA4 bleibt deaktiviert** — Google Analytics ist zur Laufzeit inaktiv und \`${PRIVACY_PAGE_PATH}\` enthält keine Platzhalter.\n\n` +
+        `⚠️ **GA4 bleibt deaktiviert** — Google Analytics ist zur Laufzeit vollständig inaktiv und \`${PRIVACY_PAGE_PATH}\` enthält keine Platzhalter.\n\n` +
         `Für eine spätere Aktivierung noch offen:\n\n${list}\n\n` +
         `ℹ️ Deploy läuft weiter (\`PRIVACY_NOTICE_GATE=${mode}\`), solange GA4 explizit deaktiviert ist.\n`,
     };
@@ -151,7 +154,7 @@ export function decidePrivacyNoticeGate(params: {
   const consequence =
     mode === 'block'
       ? '🛑 **Deploy gestoppt** (`PRIVACY_NOTICE_GATE=block`): Platzhalter entfernen bzw. Konfiguration in `lib/sitePrivacy.ts` korrigieren und erneut deployen.'
-      : '⚠️ Deploy läuft weiter (`PRIVACY_NOTICE_GATE=warn`) — Zustand vor Livegang korrigieren.';
+      : '⚠️ Deploy läuft weiter (`PRIVACY_NOTICE_GATE=warn`) — blockierten Zustand vor Livegang korrigieren.';
 
   return {
     exitCode: mode === 'block' ? 1 : 0,
