@@ -47,6 +47,7 @@ const spies = vi.hoisted(() => ({
   setDetailLevel: vi.fn(),
   setSeason: vi.fn(),
   setFocusMode: vi.fn(),
+  setViewMode: vi.fn(),
   clearPlan: vi.fn(),
   undo: vi.fn(),
   redo: vi.fn(),
@@ -56,7 +57,6 @@ vi.mock('../../../store/usePlannerStore', () => {
   const state = () => ({
     ...planState,
     ...spies,
-    setViewMode: vi.fn(),
     setPlannerMode: vi.fn(),
     setTrunkMode: vi.fn(),
     setBackboneGrouping: vi.fn(),
@@ -110,6 +110,12 @@ const actionSpies = vi.hoisted(() => ({
   optimizeRoutingDisabled: false,
   runCheck: vi.fn(),
   runGridLayout: vi.fn(),
+  copySelected: vi.fn(),
+  pasteClipboard: vi.fn(),
+  duplicateSelected: vi.fn(),
+  copyDisabled: false,
+  pasteDisabled: false,
+  duplicateDisabled: false,
   openBom: vi.fn(),
   exportImage: vi.fn().mockResolvedValue(undefined),
   exportSvg: vi.fn().mockResolvedValue(undefined),
@@ -157,6 +163,9 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     planState.detailLevel = 'detail';
     planState.season = 'summer';
     planState.focusMode = false;
+    actionSpies.copyDisabled = false;
+    actionSpies.pasteDisabled = false;
+    actionSpies.duplicateDisabled = false;
   });
 
   it('nutzt für CSS und JS dieselbe Gerätegrenze', () => {
@@ -208,7 +217,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(tab).toHaveAccessibleName('Prüfung, 9+ kritisch, genau 12');
   });
 
-  it('Bauteile: leerer Plan zeigt den Einstieg „Fang mit deiner Batterie an“', () => {
+  it('Bauteile: leerer Plan zeigt den Einstieg „Fang mit deiner Batterie an“ und Bereichsumschalter', () => {
     render(
       <PlannerPhoneLayer
         view="bauteile"
@@ -218,7 +227,42 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       />
     );
     expect(screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toBeInTheDocument();
-    expect(screen.getByTestId('phone-add-battery')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-add-battery')).toHaveTextContent('Batterie hinzufügen');
+
+    const switcher = screen.getByTestId('phone-parts-domain-switch');
+    expect(within(switcher).getByTestId('phone-parts-viewmode-electric')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(within(switcher).getByTestId('phone-parts-viewmode-water')).toHaveAttribute(
+      'aria-selected',
+      'false'
+    );
+    fireEvent.click(within(switcher).getByTestId('phone-parts-viewmode-water'));
+    expect(spies.setViewMode).toHaveBeenCalledWith('water');
+  });
+
+  it('Bauteile: leerer Wasserplan zeigt wasser-spezifische Texte statt Batterie-Aufforderung', () => {
+    planState.viewMode = 'water';
+    render(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('heading', { name: 'Fang mit deinem Frischwassertank an' })).toBeInTheDocument();
+    expect(screen.queryByText(/Batterie/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('phone-add-battery')).toHaveTextContent('Wasserquelle hinzufügen');
+
+    const switcher = screen.getByTestId('phone-parts-domain-switch');
+    expect(within(switcher).getByTestId('phone-parts-viewmode-water')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    fireEvent.click(within(switcher).getByTestId('phone-parts-viewmode-electric'));
+    expect(spies.setViewMode).toHaveBeenCalledWith('electric');
   });
 
   it('Bauteile: Zeilen sind die gesetzten Bauteile mit deutschen Typnamen; Antippen setzt die Auswahl und öffnet das Detail', () => {
@@ -313,13 +357,42 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(onSelectView).toHaveBeenCalledWith('schaltplan');
   });
 
-  it('Mehr: jede Aktion genau einmal, mit den Kennungen des Desktops inklusive SVG-Export und Teilen', () => {
+  it('Prüfung: bietet im Elektrikmodus den aufklappbaren Energiebilanz-Einstieg (FloatingMetricsCard)', () => {
+    planState.nodes = [
+      { id: 'b1', type: 'battery', data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 'c1', type: 'consumer', data: { label: 'Kühlbox', watts: 45, hours: 10 } },
+    ];
+    render(
+      <PlannerPhoneLayer
+        view="pruefung"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const card = screen.getByTestId('phone-floating-metrics-card');
+    expect(card).not.toHaveClass('hidden');
+    const toggle = within(card).getByRole('button', { name: /Energiebilanz/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(within(card).getByTestId('eb-five-day-soc')).toBeInTheDocument();
+  });
+
+  it('Mehr: jede Aktion genau einmal, mit den Kennungen des Desktops inklusive SVG-Export, Teilen und Zwischenablage', () => {
+    actionSpies.copyDisabled = false;
+    actionSpies.pasteDisabled = true;
+    actionSpies.duplicateDisabled = false;
     render(
       <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
     );
 
     const expected = [
       'phone-energy-balance',
+      'action-copy',
+      'action-paste',
+      'action-duplicate',
       'action-autowire',
       'action-layout-v2-menu',
       'action-optimize-routing',
@@ -335,6 +408,15 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     for (const testId of expected) {
       expect(screen.getAllByTestId(testId)).toHaveLength(1);
     }
+
+    expect(screen.getByTestId('action-copy')).not.toBeDisabled();
+    expect(screen.getByTestId('action-paste')).toBeDisabled();
+    expect(screen.getByTestId('action-duplicate')).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('action-copy'));
+    expect(actionSpies.copySelected).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('action-duplicate'));
+    expect(actionSpies.duplicateSelected).toHaveBeenCalledTimes(1);
 
     const svgRow = screen.getByTestId('action-export-svg');
     expect(svgRow).toHaveTextContent('Plan als Vektorgrafik exportieren (SVG)');
@@ -463,6 +545,9 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     );
 
     const hiddenTestIds = [
+      'action-copy',
+      'action-paste',
+      'action-duplicate',
       'action-autowire',
       'action-layout-v2-menu',
       'action-optimize-routing',

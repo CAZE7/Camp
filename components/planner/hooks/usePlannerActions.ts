@@ -123,6 +123,12 @@ export interface PlannerActions {
   optimizeRoutingDisabled: boolean;
   /** „Am Raster ausrichten“ (bestehender `onLayout`, ohne ELK). */
   runGridLayout: () => void;
+  copySelected: () => void;
+  pasteClipboard: () => void;
+  duplicateSelected: () => void;
+  copyDisabled: boolean;
+  pasteDisabled: boolean;
+  duplicateDisabled: boolean;
   openShortcuts: () => void;
   openCatalog: () => void;
   requestReset: () => void;
@@ -1090,6 +1096,18 @@ export function usePlannerActions({
     runOptimizeRouting,
     optimizeRoutingDisabled,
     runGridLayout: onLayout,
+    copySelected: () => {
+      executePlannerEditCommand('copy', { onFeedback });
+    },
+    pasteClipboard: () => {
+      executePlannerEditCommand('paste', { onFeedback });
+    },
+    duplicateSelected: () => {
+      executePlannerEditCommand('duplicate', { onFeedback });
+    },
+    copyDisabled: readOnlyShare || !hasSelectedNodes,
+    pasteDisabled: readOnlyShare || !canPaste,
+    duplicateDisabled: readOnlyShare || !hasSelectedNodes,
   };
 }
 

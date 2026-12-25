@@ -228,4 +228,16 @@ describe('Inspector Component', () => {
       expect(onUpdateNode).toHaveBeenCalledWith('inv-1', { acSourceId: 'shore-1' });
     });
   });
+
+  describe('Header visibility (hideHeader)', () => {
+    it('renders the Details header by default and omits it when hideHeader is true', () => {
+      const { rerender } = render(<Inspector selectedEdge={null} readOnly />);
+      expect(screen.getByRole('heading', { name: 'Details' })).toBeInTheDocument();
+      expect(screen.getByTestId('inspector-readonly-badge')).toBeInTheDocument();
+
+      rerender(<Inspector selectedEdge={null} readOnly hideHeader />);
+      expect(screen.queryByRole('heading', { name: 'Details' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-readonly-badge')).not.toBeInTheDocument();
+    });
+  });
 });

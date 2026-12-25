@@ -54,6 +54,7 @@ type InspectorMockProps = {
   nodes?: unknown[];
   edges?: unknown[];
   viewMode?: 'electric' | 'water';
+  hideHeader?: boolean;
 };
 
 // Mock Inspector component
@@ -67,6 +68,7 @@ vi.mock('../Inspector', () => ({
       <span data-testid="prop-nodesLength">{props.nodes?.length || 0}</span>
       <span data-testid="prop-edgesLength">{props.edges?.length || 0}</span>
       <span data-testid="prop-viewMode">{props.viewMode}</span>
+      <span data-testid="prop-hideHeader">{String(Boolean(props.hideHeader))}</span>
     </div>
   ),
 }));
@@ -138,5 +140,13 @@ describe('PlannerInspector', () => {
     // Now selectedNode should be none, and selectedEdge should be edge-1
     expect(screen.getByTestId('prop-selectedNodeId')).toHaveTextContent('none');
     expect(screen.getByTestId('prop-selectedEdgeId')).toHaveTextContent('edge-1');
+  });
+
+  it('forwards hideHeader prop to Inspector (defaults to false)', () => {
+    const { rerender } = render(<PlannerInspector />);
+    expect(screen.getByTestId('prop-hideHeader')).toHaveTextContent('false');
+
+    rerender(<PlannerInspector hideHeader />);
+    expect(screen.getByTestId('prop-hideHeader')).toHaveTextContent('true');
   });
 });

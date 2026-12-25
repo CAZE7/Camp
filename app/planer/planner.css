@@ -4609,6 +4609,11 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
     max-height: 3rem;
   }
 
+  .planner-phone-toolbar-wrap {
+    max-width: 100%;
+    min-width: 0;
+  }
+
   .planner-phone-toolbar {
     /* Spec §6.2: Im flachen Querformat ist die Werkzeugzone EINE Zeile,
        waagerecht scrollbar. Gestapelt (drei Zeilen à 48/57/9 px) fraß sie bei
@@ -4617,6 +4622,11 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
     flex-direction: row;
     align-items: center;
     max-height: none;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
   }
 
   /* Die Zeilen behalten ihre Knopfhöhe. Ohne `flex-shrink: 0` verteilt der

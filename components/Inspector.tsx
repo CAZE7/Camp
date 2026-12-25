@@ -75,6 +75,7 @@ interface InspectorProps {
   calculatedSolarWatts?: number;
   viewMode?: PlannerViewMode;
   readOnly?: boolean;
+  hideHeader?: boolean;
 }
 
 type PlannerViewMode = 'electric' | 'water';
@@ -367,6 +368,7 @@ export default function Inspector({
   calculatedSolarWatts,
   viewMode = 'electric',
   readOnly = false,
+  hideHeader = false,
 }: InspectorProps) {
   const hasSelection = selectedNode || selectedEdge;
 
@@ -375,18 +377,20 @@ export default function Inspector({
       tabIndex={0}
       className="panel de-inspector relative flex h-full w-full flex-col overflow-y-auto text-foreground"
     >
-      <div className="panel-header de-inspector__header sticky top-0 z-10 flex items-center justify-between gap-2">
-        <h2 className="panel-title de-label-eyebrow">Details</h2>
-        {readOnly && (
-          <span
-            className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
-            data-testid="inspector-readonly-badge"
-          >
-            <Lock className="h-3 w-3" aria-hidden="true" />
-            Schreibgeschützt
-          </span>
-        )}
-      </div>
+      {!hideHeader && (
+        <div className="panel-header de-inspector__header sticky top-0 z-10 flex items-center justify-between gap-2">
+          <h2 className="panel-title de-label-eyebrow">Details</h2>
+          {readOnly && (
+            <span
+              className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+              data-testid="inspector-readonly-badge"
+            >
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              Schreibgeschützt
+            </span>
+          )}
+        </div>
+      )}
 
       {!hasSelection ? (
         <EmptySelection viewMode={viewMode} />
