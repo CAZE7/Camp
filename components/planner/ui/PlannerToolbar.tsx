@@ -539,7 +539,7 @@ export function PlannerToolbar({
             type="button"
             role="tab"
             aria-selected={viewMode === 'electric'}
-            aria-label="Elektrikplan anzeigen"
+            aria-label="Elektrik: Elektrikplan anzeigen"
             title="Elektrikplan anzeigen"
             data-testid="viewmode-electric"
             onClick={() => onSelectViewMode('electric')}
@@ -552,7 +552,7 @@ export function PlannerToolbar({
             type="button"
             role="tab"
             aria-selected={viewMode === 'water'}
-            aria-label="Wasserplan anzeigen"
+            aria-label="Wasser: Wasserplan anzeigen"
             title="Wasserplan anzeigen"
             data-testid="viewmode-water"
             onClick={() => onSelectViewMode('water')}

@@ -2607,14 +2607,12 @@ html.planner-root-active body {
   }
 }
 
-/* Am Tablet ist das Statusfeld breiter als in der Messung von 2026-10-14
-   (478 px statt 338 px: „Ungespeichert“ + „Optimieren“). Damit der
-   Bereichswechsel dort sichtbar bleibt, entfällt die redundante Textfläche:
-   Der Speicherzustand trägt seinen Satz weiter im `aria-label`. Der damals
-   zweite Grund — der Chip „Kabel optimieren“ — ist am 2026-10-26 aus der
-   Leiste entfallen (Menügruppe „Automatik“), die Regel bleibt für den
-   Speichertext und gewinnt dadurch 81 px Luft. */
-@media (min-width: 768px) and (max-width: 1279.98px) {
+/* Am Tablet und auf 1024–1439-px-Laptops bleibt der Speicherzustand als
+   kompakter Punkt (der volle Satz steht weiter in `aria-label`), damit
+   Ausgabe-Gruppe (`action-export`) und beschriftete Bereichs-Tabs
+   (`Elektrik`/`Wasser`) auch bei „Ungespeichert“ + Warnchip ohne Überlappung
+   nebeneinander passen. Ab 1440 px klappt der Text wieder auf. */
+@media (min-width: 768px) and (max-width: 1439.98px) {
   .cad-toolbar [data-testid='save-indicator'] .cad-tb-explain {
     display: none;
   }
