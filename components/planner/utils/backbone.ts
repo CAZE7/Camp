@@ -38,16 +38,3 @@ export function isBackboneConnection(sourceType?: string, targetType?: string): 
   if (AC_CORE_TYPES.has(sourceType) && AC_CORE_TYPES.has(targetType)) return true;
   return false;
 }
-
-/**
- * V2: Liste der AC-Kern-Typen zur Abfrage durch den Router/Rendering —
- * die optische Hervorhebung als Trasse (im BackboneGroupNode) soll AC-
- * Kernkanten ebenso behandeln wie die DC-Kernkabel.
- */
-export function isAcBackboneNode(type?: string): boolean {
-  return !!type && AC_CORE_TYPES.has(type);
-}
-
-export function isDcBackboneNode(type?: string): boolean {
-  return !!type && DC_CORE_TYPES.has(type);
-}

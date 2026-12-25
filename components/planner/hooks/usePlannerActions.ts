@@ -1092,6 +1092,3 @@ export function usePlannerActions({
     runGridLayout: onLayout,
   };
 }
-
-/** Wiederverwendbarer Kopier-Befehl für die Zwischenablage (Menü „Bearbeiten"). */
-export const COPY_ICON = Copy;

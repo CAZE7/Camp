@@ -20,12 +20,6 @@ export const PHONE_CHROME_QUERY = '(max-width: 767px), (max-height: 500px)';
  */
 export const TABLET_SLIDE_OVER_QUERY = '(min-width: 768px) and (max-width: 1279px) and (min-height: 501px)';
 
-/** Tailwind-`md`-Grenze in Pixeln — Kataloggrenze, Sidebar-Spalte, Inspector. */
-export const MD_BREAKPOINT = 768;
-
-/** Kurzform für Kommentare und Tests. */
-export const PHONE_BREAKPOINT = { maxWidth: 767, maxHeight: 500 } as const;
-
 /**
  * DOM-Merkmal des offenen Expertenblatts (`ExpertPanel`).
  *

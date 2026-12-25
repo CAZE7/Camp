@@ -564,7 +564,3 @@ export const OPPORTUNITIES: readonly Opportunity[] = [
 /** Queries zu einer Seite — Eingabe für das Inventar. */
 export const queriesForPage = (path: string): readonly string[] =>
   OPPORTUNITIES.filter((entry) => entry.page === path).map((entry) => entry.query);
-
-/** Alle Queries einer Prioritätsstufe. */
-export const opportunitiesOfPriority = (priority: PriorityTier): readonly Opportunity[] =>
-  OPPORTUNITIES.filter((entry) => entry.priority === priority);
