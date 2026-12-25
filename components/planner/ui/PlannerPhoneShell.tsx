@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -11,6 +11,7 @@ import {
   MoreHorizontal,
   ScanSearch,
   Workflow,
+  X,
 } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
@@ -37,6 +38,8 @@ import { requestConfirm } from '../../ui/ConfirmDialog';
 import { toPlainGerman } from '../utils/plainGerman';
 import { useRoutingStatusView } from './routingStatusView';
 import { RoutingStatusSummary } from './RoutingStatusSummary';
+import { labelOfType } from '../../registry';
+import { EnergyBalanceView, useEnergyBalanceState } from './FloatingMetricsCard';
 
 /**
  * Handy-Hülle des Planers — vier Ansichten, ein Meldungsplatz, eine Fußleiste.
@@ -419,7 +422,8 @@ function PhonePartsList({
       >
         {list.map((node) => {
           const selected = selectedNodes.some((entry) => entry.id === node.id);
-          const label = String((node.data as { label?: string } | undefined)?.label ?? node.type ?? node.id);
+          const typeLabel = labelOfType(node.type, 'Bauteil');
+          const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
           return (
             <li key={node.id}>
               <button
@@ -437,7 +441,7 @@ function PhonePartsList({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
-                  <span className="block truncate text-xs text-ink-soft">{node.type ?? 'Bauteil'}</span>
+                  <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
                 </span>
                 <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
               </button>
@@ -571,6 +575,59 @@ function PhoneCheckView({
   );
 }
 
+function PhoneEnergyBalanceSheet({ onClose }: { onClose: () => void }) {
+  const state = useEnergyBalanceState();
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div
+      data-testid="phone-energy-balance-sheet"
+      role="region"
+      aria-label="Energiebilanz"
+      className="flex min-h-0 flex-1 flex-col bg-surface-panel"
+    >
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-foreground">Energiebilanz</h2>
+          <p className="text-xs text-ink-soft">Tagesbilanz & 5-Tage-Batterieverlauf</p>
+        </div>
+        <button
+          type="button"
+          data-testid="phone-energy-balance-close"
+          onClick={onClose}
+          aria-label="Energiebilanz schließen"
+          className="cad-btn min-h-11 min-w-11 justify-center"
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-3 pb-6">
+        {state.nodes.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
+            <p className="text-sm font-semibold text-foreground">Noch keine Bauteile im Plan.</p>
+            <p className="max-w-xs text-xs text-ink-soft">
+              Füge zuerst eine Batterie und Verbraucher hinzu, um Tagesverbrauch, Solarertrag und 5-Tage-SoC
+              zu berechnen.
+            </p>
+          </div>
+        ) : (
+          <EnergyBalanceView state={state} showHeading={false} />
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Ansicht **Mehr** — die einzige Stelle für Plan-Aktionen (Spec §6.4).
  *
@@ -584,6 +641,7 @@ function PhoneMoreView({
   actions: PlannerActions;
   onSelectView: (view: PhoneView) => void;
 }) {
+  const viewMode = usePlannerStore((state) => state.viewMode);
   const detailLevel = usePlannerStore((state) => state.detailLevel);
   const setDetailLevel = usePlannerStore((state) => state.setDetailLevel);
   const season = usePlannerStore((state) => state.season);
@@ -591,6 +649,11 @@ function PhoneMoreView({
   const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
+  const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
+
+  if (viewMode === 'electric' && energyBalanceOpen) {
+    return <PhoneEnergyBalanceSheet onClose={() => setEnergyBalanceOpen(false)} />;
+  }
 
   const row = (
     label: string,
@@ -622,6 +685,18 @@ function PhoneMoreView({
         <p className="text-xs text-ink-soft">Aktionen und Einstellungen — alles an einem Ort.</p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
+        {viewMode === 'electric' && (
+          <section aria-label="Energie">
+            <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Energie</p>
+            {row(
+              'Energiebilanz',
+              'Tagesverbrauch, Solarertrag & 5-Tage-SoC',
+              () => setEnergyBalanceOpen(true),
+              'phone-energy-balance'
+            )}
+          </section>
+        )}
+
         <section aria-label="Automatik">
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Automatik</p>
           {!readOnlyShare &&
@@ -692,8 +767,14 @@ function PhoneMoreView({
             'action-export-image'
           )}
           {row(
-            'Link zum Plan kopieren',
-            'Enthält den ganzen Plan',
+            'Plan als Vektorgrafik exportieren (SVG)',
+            'Skalierbarer Schaltplan für Druck & Doku',
+            () => void actions.exportSvg(),
+            'action-export-svg'
+          )}
+          {row(
+            'Teilen & Forum-Export…',
+            'Nur-Lese-Link & Forum-Markdown',
             () => void actions.sharePlan(),
             'action-share-plan'
           )}

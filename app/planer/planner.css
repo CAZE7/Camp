@@ -4942,18 +4942,13 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   padding: 0.5rem 0.75rem 0.625rem;
 }
 .planner-shell .de-hud-card [aria-expanded] {
-  margin-bottom: 0.375rem;
   border-radius: 2px;
 }
 .planner-shell .de-hud-card [aria-expanded] > span > span:first-child {
-  color: var(--text-low);
-  /* Kapitälchen in der UI-Schrift, wie alle Gruppenlabels: Die Kopfzeile stand
-     in der Maßschrift mit weiter Sperrung und las sich wie ein Messwert —
-     sie ist aber eine Überschrift. */
+  color: var(--text-high);
   font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
 }
 /* Der Autarkie-Wert war eine gefüllte Pille (`rounded-full bg-moss/10`).
    Status ist nie eine Pille (Konzept §2.2) — hier bleibt das Symbol/die
@@ -4962,14 +4957,6 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   padding: 0;
   background: transparent;
   font-variant-numeric: tabular-nums;
-}
-
-/* Wenn der Energiebilanz-Drawer aufgeklappt ist, dürfen der geschlossene
-   Hilfe-FAB und der rechte Inspector-Griff den Drawer nicht überdecken. */
-.planner-shell:has([aria-label='Energiebilanz']) .planner-expert-panel--closed,
-.planner-shell:has([aria-label='Energiebilanz']) .planner-inspector-toggle {
-  visibility: hidden;
-  pointer-events: none;
 }
 
 /* „Hilfe & Fachwissen“: Der FAB war der einzige Knopf mit farbiger Fläche und
