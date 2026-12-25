@@ -26,6 +26,7 @@ import { islandPlan } from '../../lib/verify/planFixtures';
 import { checkIslandFaultLoop } from '../../lib/verify/protection';
 import { voltageDropBudgetPercent } from '../../lib/verify/physics';
 import { VDE_CONDUIT_INNER_DIAMETERS } from '../../lib/vde-standards';
+import { HARDWARE_PRESETS } from '../registry/hardwarePresets';
 
 /**
  * AUDIT S1 — die Naht zwischen Anzeige und Modell.
@@ -1000,6 +1001,115 @@ describe('ChargerInspector & SolarInspector — optionale Datenblattfelder (maxP
     rerender(<ChargerInspector node={mppt({ maxPvVoltage: 100 })} onUpdateNodeData={onUpdateNodeData} />);
     fireEvent.change(screen.getByLabelText(/Max\. PV-Eingangsspannung/i), { target: { value: '' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvVoltage: undefined });
+  });
+
+  it('rendert maxPvIsc und startupVoltageOffset am MPPT, validiert Grenzen [0, 1000] / [0, 100] und löscht auf undefined', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const mppt = (data: Record<string, unknown>): InspectorNode<'mpptController'> => ({
+      id: 'mppt-1',
+      type: 'mpptController',
+      position: { x: 0, y: 0 },
+      data: { amps: 30, ...data },
+    });
+
+    const { rerender } = render(<ChargerInspector node={mppt({})} onUpdateNodeData={onUpdateNodeData} />);
+
+    const iscInput = screen.getByLabelText(/Max\. PV-Kurzschlussstrom \(A\)/i) as HTMLInputElement;
+    const offsetInput = screen.getByLabelText(/Startspannungs-Offset \(V\)/i) as HTMLInputElement;
+
+    expect(iscInput.value).toBe('');
+    expect(offsetInput.value).toBe('');
+    expect(offsetInput.placeholder).toContain('5 V');
+    expect(screen.getByText(/Standard von 5 V/i)).toBeInTheDocument();
+
+    // Gültige Werte inkl. Dezimalkomma und Grenzen 0 / 1000 / 100
+    fireEvent.change(iscInput, { target: { value: '20,5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvIsc: 20.5 });
+
+    fireEvent.change(iscInput, { target: { value: '0' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvIsc: 0 });
+
+    fireEvent.change(iscInput, { target: { value: '1000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvIsc: 1000 });
+
+    fireEvent.change(offsetInput, { target: { value: '3,5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { startupVoltageOffset: 3.5 });
+
+    fireEvent.change(offsetInput, { target: { value: '0' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { startupVoltageOffset: 0 });
+
+    fireEvent.change(offsetInput, { target: { value: '100' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { startupVoltageOffset: 100 });
+
+    // Grenzen überschritten oder negativ → Fehler anzeigen, kein Update
+    onUpdateNodeData.mockClear();
+    fireEvent.change(iscInput, { target: { value: '1001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByText(/zwischen 0 und 1\.000 A/i)).toBeInTheDocument();
+
+    fireEvent.change(iscInput, { target: { value: '-1' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    fireEvent.change(offsetInput, { target: { value: '101' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByText(/zwischen 0 und 100 V/i)).toBeInTheDocument();
+
+    fireEvent.change(offsetInput, { target: { value: '-0.5' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    // Leeren setzt beide Felder auf undefined zurück
+    rerender(
+      <ChargerInspector
+        node={mppt({ maxPvIsc: 35, startupVoltageOffset: 5 })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Max\. PV-Kurzschlussstrom \(A\)/i), { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { maxPvIsc: undefined });
+
+    fireEvent.change(screen.getByLabelText(/Startspannungs-Offset \(V\)/i), { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { startupVoltageOffset: undefined });
+  });
+
+  it('zeigt vorkonfigurierte maxPvIsc- und startupVoltageOffset-Werte für alle 6 MPPT-Presets', () => {
+    const mpptPresets = HARDWARE_PRESETS.filter((preset) => preset.type === 'mpptController');
+    expect(mpptPresets).toHaveLength(6);
+
+    for (const preset of mpptPresets) {
+      const { unmount } = render(
+        <ChargerInspector
+          node={{
+            id: preset.id,
+            type: 'mpptController',
+            position: { x: 0, y: 0 },
+            data: { ...preset.data },
+          }}
+        />
+      );
+
+      expect((screen.getByLabelText(/Max\. PV-Kurzschlussstrom \(A\)/i) as HTMLInputElement).value).toBe(
+        String(preset.data.maxPvIsc)
+      );
+      expect((screen.getByLabelText(/Startspannungs-Offset \(V\)/i) as HTMLInputElement).value).toBe(
+        String(preset.data.startupVoltageOffset)
+      );
+      unmount();
+    }
+  });
+
+  it('zeigt maxPvIsc und startupVoltageOffset NICHT für charger, dcdcCharger oder acBatteryCharger', () => {
+    const nonMpptVariants: Array<InspectorNode<'charger' | 'dcdcCharger' | 'acBatteryCharger'>> = [
+      { id: 'chg-1', type: 'charger', position: { x: 0, y: 0 }, data: { amps: 20 } },
+      { id: 'dcdc-1', type: 'dcdcCharger', position: { x: 0, y: 0 }, data: { amps: 30 } },
+      { id: 'ac-1', type: 'acBatteryCharger', position: { x: 0, y: 0 }, data: { amps: 15 } },
+    ];
+
+    for (const variant of nonMpptVariants) {
+      const { unmount } = render(<ChargerInspector node={variant} />);
+      expect(screen.queryByLabelText(/Max\. PV-Kurzschlussstrom/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/Startspannungs-Offset/i)).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('isc und voc am Solarmodul sind ohne Angabe leer und lassen sich auf undefined zurücksetzen', () => {
