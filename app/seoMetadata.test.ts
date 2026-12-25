@@ -71,6 +71,6 @@ describe('SEO-Metadaten und Inventar', () => {
       expect(actualType, page.path).toBe(expectsArticle ? 'article' : 'website');
       if (expectsArticle) articleCount += 1;
     }
-    expect(articleCount).toBe(33);
+    expect(articleCount).toBe(35);
   });
 });
