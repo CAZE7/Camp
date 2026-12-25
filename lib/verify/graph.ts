@@ -30,12 +30,18 @@
 
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import type { Edge, Node } from '../domain/graph';
+import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
 import { isFuseType, type FuseType } from '../shortCircuit';
 import { solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
 import { safeText } from '../safeText';
 import { parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
-import { getHandleDomain, getSystemVoltage, isStarterBatteryNode } from '../vde-standards';
+import {
+  getBaseBatteryVoltage,
+  getHandleDomain,
+  getSystemVoltage,
+  isStarterBatteryNode,
+} from '../vde-standards';
 import { AC_BATTERY_CHARGER_AC_TARGET_HANDLES, type HandleDomainValue } from '../domain/handleDomains';
 
 import { productClassOfFuseType } from './deviceClasses';
@@ -510,6 +516,10 @@ export function buildConductionGraph(
   const edgeList: PlanEdge[] = [...edges];
   const nodeById = new Map(nodeList.map((node) => [node.id, node]));
   const systemVoltageV = options.systemVoltageV ?? toNumber(getSystemVoltage(nodeList));
+  const batteryBanks = deriveBatteryBanks(nodeList, getBaseBatteryVoltage(nodeList));
+  const batteryNodes = new Map(
+    nodeList.filter((node) => node.type === 'battery').map((node) => [node.id, node])
+  );
 
   // EINE Stromrechnung pro Planlauf (topologieabhängig, gecacht) — alle
   // Kanten-Ströme des Graphen kommen aus diesem Modell.
@@ -716,6 +726,8 @@ export function buildConductionGraph(
     unmodeledComponents,
     unknownPorts,
     shunts,
+    batteryBanks,
+    batteryNodes,
     systemVoltageV,
   };
 }

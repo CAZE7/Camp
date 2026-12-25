@@ -236,6 +236,196 @@ describe('lib/verify/topology — Kurzschlussfreiheit (TOPO-001)', () => {
   });
 });
 
+describe('lib/verify/topology — Serien- und Reihe-Parallel-Batteriebänke', () => {
+  const seriesBattery = (id: string, extra: Record<string, unknown> = {}): ReturnType<typeof fixtureNode> =>
+    fixtureNode(id, 'battery', {
+      label: `Batterie ${id}`,
+      role: 'house',
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      internalResistance: 4,
+      bankId: 'bank-24v',
+      bankTopology: 'series',
+      ...extra,
+    });
+
+  it('akzeptiert eine deklarierte 2S1P-Serienbrücke in DOM-001, DOM-002 und TOPO-001', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1'),
+        seriesBattery('b2'),
+        fixtureNode('load1', 'consumer', { label: '24V-Verbraucher', watts: 100 }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-plus', 'b2', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'b1', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    const { pass2 } = runPlan(plan);
+    expect(checkFor(pass2, 'DOM-001-polarity-cross').events).toEqual([]);
+    expect(checkFor(pass2, 'DOM-002-positive-to-reference').events).toEqual([]);
+    expect(checkFor(pass2, 'TOPO-001-short-path').events).toEqual([]);
+  });
+
+  it('akzeptiert eine deklarierte 2S2P-Reihe-Parallel-Bank und eine 4S1P-48V-Bank', () => {
+    const spProps = {
+      bankId: 'bank-2s2p',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const plan2s2p: FixturePlan = {
+      nodes: [
+        seriesBattery('b1', spProps),
+        seriesBattery('b2', spProps),
+        seriesBattery('b3', spProps),
+        seriesBattery('b4', spProps),
+        fixtureNode('load1', 'consumer', { label: '24V-Last', watts: 120 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-s2', 'b3', 'plus', 'b4', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-p-plus', 'b2', 'plus', 'b4', 'plus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-p-minus', 'b1', 'minus', 'b3', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-load-plus', 'b4', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-minus', 'load1', 'minus', 'b3', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    const res2s2p = runPlan(plan2s2p).pass2;
+    expect(checkFor(res2s2p, 'DOM-001-polarity-cross').events).toEqual([]);
+    expect(checkFor(res2s2p, 'DOM-002-positive-to-reference').events).toEqual([]);
+    expect(checkFor(res2s2p, 'TOPO-001-short-path').events).toEqual([]);
+
+    const plan4s1p: FixturePlan = {
+      nodes: [
+        seriesBattery('b1', { bankId: 'bank-48v' }),
+        seriesBattery('b2', { bankId: 'bank-48v' }),
+        seriesBattery('b3', { bankId: 'bank-48v' }),
+        seriesBattery('b4', { bankId: 'bank-48v' }),
+        fixtureNode('load1', 'consumer', { label: '48V-Last', watts: 200 }),
+      ],
+      edges: [
+        fixtureEdge('e-12', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-23', 'b2', 'plus', 'b3', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-34', 'b3', 'plus', 'b4', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-load-plus', 'b4', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'classT',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-minus', 'load1', 'minus', 'b1', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    const res4s1p = runPlan(plan4s1p).pass2;
+    expect(checkFor(res4s1p, 'DOM-001-polarity-cross').events).toEqual([]);
+    expect(checkFor(res4s1p, 'DOM-002-positive-to-reference').events).toEqual([]);
+    expect(checkFor(res4s1p, 'TOPO-001-short-path').events).toEqual([]);
+  });
+
+  it('lehnt eine undeklarierte Batterie-Serienbrücke mit DOM-001, DOM-002 und TOPO-001 ab', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', { label: 'Bat 1', role: 'house', capacity: 100, chemistry: 'LiFePO4' }),
+        fixtureNode('b2', 'battery', { label: 'Bat 2', role: 'house', capacity: 100, chemistry: 'LiFePO4' }),
+      ],
+      edges: [fixtureEdge('e-undeclared', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 })],
+    };
+    const { pass2 } = runPlan(plan);
+    expect(checkFor(pass2, 'DOM-001-polarity-cross').status).toBe('FAIL');
+    expect(checkFor(pass2, 'DOM-002-positive-to-reference').status).toBe('FAIL');
+    expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('FAIL');
+  });
+
+  it('lehnt eine fehlerhafte series-parallel-Bank (ohne Strangzahlen → unassigned) ab', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1', { bankId: 'bad-sp', bankTopology: 'series-parallel' }),
+        seriesBattery('b2', { bankId: 'bad-sp', bankTopology: 'series-parallel' }),
+      ],
+      edges: [fixtureEdge('e-bad', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 })],
+    };
+    const { pass2 } = runPlan(plan);
+    expect(checkFor(pass2, 'DOM-001-polarity-cross').status).toBe('FAIL');
+    expect(checkFor(pass2, 'DOM-002-positive-to-reference').status).toBe('FAIL');
+    expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('FAIL');
+  });
+
+  it('meldet einen Selbstkurzschluss (B1+ → B1−) auch innerhalb einer deklarierten Serienbank', () => {
+    const plan: FixturePlan = {
+      nodes: [seriesBattery('b1'), seriesBattery('b2')],
+      edges: [fixtureEdge('e-self', 'b1', 'plus', 'b1', 'minus', { crossSection: 35, length: 0.3 })],
+    };
+    const { pass2 } = runPlan(plan);
+    expect(checkFor(pass2, 'DOM-001-polarity-cross').status).toBe('FAIL');
+    expect(checkFor(pass2, 'DOM-002-positive-to-reference').status).toBe('FAIL');
+    expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('FAIL');
+  });
+
+  it('erkennt eine geschlossene 2-Batterien-Reihenschleife (B1+→B2− und B2+→B1−) als CRITICAL_SAFETY', () => {
+    const plan: FixturePlan = {
+      nodes: [seriesBattery('b1'), seriesBattery('b2')],
+      edges: [
+        fixtureEdge('e-12', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-21', 'b2', 'plus', 'b1', 'minus', { crossSection: 35, length: 0.3 }),
+      ],
+    };
+    const { pass2 } = runPlan(plan);
+    const topo = checkFor(pass2, 'TOPO-001-short-path');
+    expect(topo.status).toBe('FAIL');
+    expect(topo.events).toHaveLength(1);
+    expect(topo.events[0]?.severity).toBe('CRITICAL_SAFETY');
+  });
+
+  it('erkennt eine geschlossene 3-Batterien-Reihenschleife (B1→B2→B3→B1) als CRITICAL_SAFETY', () => {
+    const plan: FixturePlan = {
+      nodes: [seriesBattery('b1'), seriesBattery('b2'), seriesBattery('b3')],
+      edges: [
+        fixtureEdge('e-12', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-23', 'b2', 'plus', 'b3', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-31', 'b3', 'plus', 'b1', 'minus', { crossSection: 35, length: 0.3 }),
+      ],
+    };
+    const { pass2 } = runPlan(plan);
+    const topo = checkFor(pass2, 'TOPO-001-short-path');
+    expect(topo.status).toBe('FAIL');
+    expect(topo.events).toHaveLength(1);
+    expect(topo.events[0]?.severity).toBe('CRITICAL_SAFETY');
+  });
+
+  it('nimmt eine Leitung von Batterie-Plus auf Masse (REFERENCE) niemals aus', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1'),
+        seriesBattery('b2'),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-gnd-short', 'b2', 'plus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+      ],
+    };
+    const { pass2 } = runPlan(plan);
+    expect(checkFor(pass2, 'DOM-002-positive-to-reference').status).toBe('FAIL');
+    expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('FAIL');
+  });
+});
+
 describe('lib/verify/topology — Shunt-Invariante (TOPO-002/003)', () => {
   it('TOPO-002: Verbraucher direkt an Batterie-Minus ist eine harte Verletzung', () => {
     const plan = plusEdge(

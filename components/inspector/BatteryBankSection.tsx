@@ -24,14 +24,12 @@ import { getBaseBatteryVoltage, isStarterBatteryLabel } from '../../lib/vde-stan
  * zeigt die daraus abgeleiteten Kennwerte sofort an (Anzeige folgt der
  * Rechnung, nie umgekehrt — AGENTS.md §4).
  *
- * Fachliche Grenze (bewusst, nicht halb): `series` und `series-parallel`
- * werden hier NICHT zur Wahl angeboten. Der Planer hat kein verdrahtbares
- * Serienmodell — `lib/connectionRules.ts` sperrt Batterie×Batterie plus↔minus,
- * AutoWire verdrahtet nur `parallel`, und `getSystemVoltage`/`shortCircuit`
- * rechnen nicht mit einer Serien-Bankspannung. Ein 24-V-/48-V-System wird
- * deshalb als EINE Batterie mit passender `nominalVoltage` erfasst. Aus einer
- * Projektdatei importierte Serien-Deklarationen werden deshalb sichtbar als
- * „nicht unterstützt" ausgewiesen statt stillschweigend falsch gerechnet.
+ * Unterstützte Topologien: `single`, `parallel`, `series` und
+ * `series-parallel`. Für deklarierte Reihen- und Reihe-Parallel-Bänke
+ * erlauben `lib/connectionRules.ts` und Pass 2 (`lib/verify/topology.ts`)
+ * Batterie-Serienbrücken (plus↔minus innerhalb derselben Bank), und
+ * `getSystemVoltage`/`lib/shortCircuit.ts` rechnen mit Serien-Spannung
+ * und Serien-Innenwiderstand.
  */
 
 /** Vom UI angebotene Verschaltungen — alle Topologien des Domänenmodells. */
