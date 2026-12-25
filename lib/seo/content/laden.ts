@@ -86,6 +86,21 @@ export const LADEN_CONTENT: SeoPageContent = {
       ],
     },
     {
+      id: 'starterbatterie',
+      heading: 'Starterbatterie im Stand erhalten (Standby-Charger)',
+      body: [
+        'Während der Fahrt lädt die Lichtmaschine beide Batterien; im Winterlager oder bei langen Standzeiten entlädt der Ruhestrom des Basisfahrzeugs die Starterbatterie jedoch unbemerkt. Werkslösungen wie Schaudt-EBL oder CBE-Verteilungen mit CB516 laden die Starterbatterie meist nur dann mit, wenn 230-V-Landstrom anliegt.',
+        'Ohne Landstrom übernimmt ein Standby-Charger oder ein Dual-Ausgang-MPPT-Regler die Erhaltungsladung aus der Bordbatterie. Bei einer LiFePO4-Bordbatterie ist dabei auf ein Gerät mit geeigneter Spannungsregelung statt einer einfachen Diodenschaltung zu achten, und die Verbindungsleitung wird an beiden Batteriepolen abgesichert.',
+      ],
+      links: [
+        {
+          href: '/camper-elektrik/standby-charger/',
+          label: 'Standby-Charger: Starterbatterie erhalten',
+          description: 'Verkabelung, Querschnitte, LiFePO4-Spannungsfalle sowie EBL und CB516.',
+        },
+      ],
+    },
+    {
       id: 'booster-oder-relais',
       heading: 'Ladebooster oder Trennrelais?',
       body: [
@@ -165,6 +180,7 @@ export const LADEN_CONTENT: SeoPageContent = {
       label: 'Elektroblock (EBL) im Serienfahrzeug integrieren',
       description: 'Zusammenspiel von EBL-Ladegerät, Ladebooster, Solar und zentralem Shunt.',
     },
+    { href: '/camper-elektrik/standby-charger/', label: 'Standby-Charger: Starterbatterie erhalten' },
     { href: '/camper-elektrik/230v/', label: '230-V-Anlage und Landstrom' },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
     {

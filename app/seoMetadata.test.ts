@@ -91,6 +91,6 @@ describe('SEO-Metadaten und Inventar', () => {
         expect('authors' in (openGraph ?? {}), page.path).toBe(false);
       }
     }
-    expect(articleCount).toBe(37);
+    expect(articleCount).toBe(38);
   });
 });
