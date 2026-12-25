@@ -53,11 +53,13 @@ describe('FloatingMetricsCard', () => {
    * UX-Reset 2026-09: Kennzahlen sind tertiär — eingeklappt ist der Default,
    * die Zahlen kosten einen bewussten Klick und keine Canvas-Fläche.
    */
-  it('zeigt die Kennzahlen erst nach dem Aufklappen', () => {
+  it('zeigt die Kennzahlen erst nach dem Aufklappen und nennt Energiebilanz im Auslöser', () => {
     render(<FloatingMetricsCard />);
 
-    const toggle = screen.getByRole('button', { name: /Aktueller Status/ });
+    const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('Energiebilanz');
+    expect(toggle).toHaveTextContent('Sommer');
     expect(screen.queryByText('Autarkie')).not.toBeInTheDocument();
     expect(screen.queryByText('Tagesverbrauch')).not.toBeInTheDocument();
 
@@ -65,6 +67,7 @@ describe('FloatingMetricsCard', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Autarkie')).toBeInTheDocument();
     expect(screen.getByText('Tagesverbrauch')).toBeInTheDocument();
+    expect(screen.getByTestId('eb-yield-caption')).not.toHaveClass('truncate');
   });
 
   it('renders correct solar output when canvas solar nodes exist', () => {
@@ -81,7 +84,7 @@ describe('FloatingMetricsCard', () => {
     render(<FloatingMetricsCard />);
 
     // Expand the card
-    fireEvent.click(screen.getByRole('button', { name: /Aktueller Status/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
 
     expect(screen.getByText('Solarleistung')).toBeInTheDocument();
     // It should render German decimal comma "24 V / 15,5 A" (N1)
@@ -106,7 +109,7 @@ describe('FloatingMetricsCard', () => {
     render(<FloatingMetricsCard />);
 
     // Expand the card
-    fireEvent.click(screen.getByRole('button', { name: /Aktueller Status/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
 
     expect(screen.getByText('Solarleistung')).toBeInTheDocument();
     // It should render "450W" and NOT literal "${calculatedSolarWatts}W"
@@ -127,7 +130,9 @@ describe('FloatingMetricsCard · Autonomie ohne Verbrauch (B-02)', () => {
       hasDirectBatteryToConsumer: false,
     });
     render(<FloatingMetricsCard />);
-    fireEvent.click(screen.getByRole('button', { name: /Aktueller Status/ }));
+    const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
+    expect(toggle).toHaveTextContent('Ohne Verbrauch');
+    fireEvent.click(toggle);
     expect(screen.getByText(/Bei Verbrauchern die Nutzung in h\/Tag eintragen/)).toBeInTheDocument();
     expect(screen.queryByText('Unendlich')).not.toBeInTheDocument();
   });
@@ -174,7 +179,9 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
 
   it('zeigt im Sommer-Preset Selbsttragend + 100% SoC und markiert im Winter-Flachdach-Preset den ersten DoD-Tag', () => {
     render(<FloatingMetricsCard />);
-    fireEvent.click(screen.getByRole('button', { name: /Aktueller Status/ }));
+    const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
+    expect(toggle).toHaveTextContent('Selbsttragend');
+    fireEvent.click(toggle);
 
     expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
@@ -195,7 +202,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
 
   it('unterstützt manuellen kWh/kWp/Tag-Ertrag und Landstrom-Toggle', () => {
     render(<FloatingMetricsCard />);
-    fireEvent.click(screen.getByRole('button', { name: /Aktueller Status/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
 
     // Manuellen Ertrag aktivieren
     fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));

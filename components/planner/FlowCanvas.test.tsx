@@ -788,14 +788,15 @@ describe('FlowCanvas', () => {
     it('displays electric system calculations panel when viewMode is electric', () => {
       render(<FlowCanvas />);
 
-      expect(screen.getByText('Aktueller Status')).toBeInTheDocument();
+      const trigger = screen.getByRole('button', { name: /Energiebilanz/ });
+      expect(trigger).toBeInTheDocument();
       /**
        * UX-Reset 2026-09: Kennzahlen sind tertiär. Eingeklappt ist der Default —
        * die Werte kosten einen Klick und stehen nicht dauerhaft über dem Plan.
        */
       expect(screen.queryByText(/100,5 Ah/)).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByText('Aktueller Status'));
+      fireEvent.click(trigger);
 
       expect(screen.getByText(/100,5 Ah/)).toBeInTheDocument();
       expect(screen.getByText('2 Tage')).toBeInTheDocument();

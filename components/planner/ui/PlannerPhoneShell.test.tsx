@@ -220,10 +220,16 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(screen.getByTestId('phone-add-battery')).toBeInTheDocument();
   });
 
-  it('Bauteile: Zeilen sind die gesetzten Bauteile; Antippen setzt die Auswahl und öffnet das Detail', () => {
+  it('Bauteile: Zeilen sind die gesetzten Bauteile mit deutschen Typnamen; Antippen setzt die Auswahl und öffnet das Detail', () => {
     planState.nodes = [
+      { id: 'solar-1', type: 'solar', data: { label: '200W Solar' } },
       { id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } },
+      { id: 'mppt-1', type: 'mpptController', data: { label: 'MPPT Solarregler' } },
+      { id: 'b2b-1', type: 'dcdcCharger', data: { label: 'DC-DC Ladebooster' } },
+      { id: 'busbar-1', type: 'busbar', data: { label: 'Plus Busbar' } },
       { id: 'fuse-1', type: 'fuse', data: { label: 'Sicherungskasten' } },
+      { id: 'inverter-1', type: 'inverter', data: { label: '500W Inverter' } },
+      { id: 'consumer-1', type: 'consumer', data: { label: 'Kompressorkühlschrank' } },
     ];
     planState.edges = [{ id: 'e1' }];
     const onOpenDetail = vi.fn();
@@ -237,19 +243,41 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     );
 
     const list = screen.getByTestId('phone-parts-list');
-    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(list).getAllByRole('listitem')).toHaveLength(8);
+    expect(within(list).getByTestId('phone-part-solar-1')).toHaveTextContent('Solarmodul');
+    expect(within(list).getByTestId('phone-part-battery-1')).toHaveTextContent('Batterie');
+    expect(within(list).getByTestId('phone-part-mppt-1')).toHaveTextContent('Solar-Laderegler (MPPT)');
+    expect(within(list).getByTestId('phone-part-b2b-1')).toHaveTextContent('Ladebooster (DC-DC)');
+    expect(within(list).getByTestId('phone-part-busbar-1')).toHaveTextContent('Sammelschiene');
+    expect(within(list).getByTestId('phone-part-fuse-1')).toHaveTextContent('Sicherungskasten');
+    expect(within(list).getByTestId('phone-part-inverter-1')).toHaveTextContent('Wechselrichter');
+    expect(within(list).getByTestId('phone-part-consumer-1')).toHaveTextContent('12-V-Gerät');
+
+    for (const rawKey of [
+      'solar',
+      'battery',
+      'mpptController',
+      'dcdcCharger',
+      'busbar',
+      'fuse',
+      'inverter',
+      'consumer',
+    ]) {
+      expect(list.textContent).not.toContain(rawKey);
+    }
+
     fireEvent.click(screen.getByTestId('phone-part-battery-1'));
 
     // EINE Auswahl im Store — die Ansicht führt keine zweite (Spec §6).
-    expect(spies.setSelectedNodes).toHaveBeenCalledWith([planState.nodes[0]]);
+    expect(spies.setSelectedNodes).toHaveBeenCalledWith([planState.nodes[1]]);
     expect(spies.setSelectedEdges).toHaveBeenCalledWith([]);
     expect(onOpenDetail).toHaveBeenCalledTimes(1);
   });
 
-  it('Bauteile: im Wasserplan zeigt die Liste die Wasser-Bauteile', () => {
+  it('Bauteile: im Wasserplan zeigt die Liste die Wasser-Bauteile mit deutschen Typnamen', () => {
     planState.viewMode = 'water';
     planState.nodes = [{ id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } }];
-    planState.waterNodes = [{ id: 'tank-1', type: 'freshWaterTank', data: { label: 'Frischwassertank' } }];
+    planState.waterNodes = [{ id: 'tank-1', type: 'freshWaterTank', data: { label: 'Haupttank 100L' } }];
     render(
       <PlannerPhoneLayer
         view="bauteile"
@@ -258,7 +286,9 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
         onOpenDetail={vi.fn()}
       />
     );
-    expect(screen.getByTestId('phone-part-tank-1')).toBeInTheDocument();
+    const list = screen.getByTestId('phone-parts-list');
+    expect(within(list).getByTestId('phone-part-tank-1')).toHaveTextContent('Frischwassertank');
+    expect(list.textContent).not.toContain('freshWaterTank');
     expect(screen.queryByTestId('phone-part-battery-1')).not.toBeInTheDocument();
   });
 
@@ -282,12 +312,13 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(onSelectView).toHaveBeenCalledWith('schaltplan');
   });
 
-  it('Mehr: jede Aktion genau einmal, mit den Kennungen des Desktops', () => {
+  it('Mehr: jede Aktion genau einmal, mit den Kennungen des Desktops inklusive SVG-Export und Teilen', () => {
     render(
       <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
     );
 
     const expected = [
+      'phone-energy-balance',
       'action-autowire',
       'action-layout-v2-menu',
       'action-optimize-routing',
@@ -295,6 +326,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       'action-layout',
       'action-bom',
       'action-export-image',
+      'action-export-svg',
       'action-share-plan',
       'action-project-save',
       'action-project-open',
@@ -303,11 +335,56 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       expect(screen.getAllByTestId(testId)).toHaveLength(1);
     }
 
+    const svgRow = screen.getByTestId('action-export-svg');
+    expect(svgRow).toHaveTextContent('Plan als Vektorgrafik exportieren (SVG)');
+    fireEvent.click(svgRow);
+    expect(actionSpies.exportSvg).toHaveBeenCalledTimes(1);
+
+    const shareRow = screen.getByTestId('action-share-plan');
+    expect(shareRow).toHaveTextContent('Teilen & Forum-Export…');
+    expect(shareRow).toHaveTextContent('Nur-Lese-Link & Forum-Markdown');
+    fireEvent.click(shareRow);
+    expect(actionSpies.sharePlan).toHaveBeenCalledTimes(1);
+
     fireEvent.click(screen.getByTestId('action-autowire'));
     expect(actionSpies.runAutoWire).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTestId('action-check'));
     expect(actionSpies.runCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('Mehr: Energiebilanz öffnet das mobile Sheet im Elektrikmodus mit Presets und Reglern', () => {
+    planState.nodes = [
+      { id: 'b1', type: 'battery', data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 's1', type: 'solar', data: { watts: 200, voltage: 20, amps: 10 } },
+      { id: 'mppt', type: 'mpptController', data: { amps: 20, efficiency: 98 } },
+      { id: 'c1', type: 'consumer', data: { label: 'Kühlbox', watts: 45, hours: 10 } },
+    ];
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    fireEvent.click(screen.getByTestId('phone-energy-balance'));
+    const sheet = screen.getByTestId('phone-energy-balance-sheet');
+    expect(sheet).toBeInTheDocument();
+    expect(within(sheet).getByTestId('eb-five-day-soc')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Winter Flachdach' })).toBeInTheDocument();
+    expect(within(sheet).getByLabelText('Fahrzeit (Ladebooster)')).toBeInTheDocument();
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Winter Flachdach' }));
+    expect(within(sheet).getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
+
+    fireEvent.click(screen.getByTestId('phone-energy-balance-close'));
+    expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
+    expect(screen.getByTestId('phone-energy-balance')).toBeInTheDocument();
+  });
+
+  it('Mehr: Energiebilanz bleibt im Wassermodus ausgeblendet', () => {
+    planState.viewMode = 'water';
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    expect(screen.queryByTestId('phone-energy-balance')).not.toBeInTheDocument();
   });
 
   it('Mehr: nennt die Desktop-Funktionen, die hier fehlen („Am Desktop verfügbar“)', () => {
