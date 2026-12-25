@@ -147,6 +147,11 @@ export const SOLAR_CONTENT: SeoPageContent = {
           description: 'Spannungsfenster, Kalt-Leerlaufspannung, Ströme und Sicherungen.',
         },
         {
+          href: '/camper-elektrik/solartasche-und-verschaltung/',
+          label: 'Solartasche anschließen & Solarmodule verschalten',
+          description: '2s1p vs. 1s2p, mobile Solartasche, Dual-MPPT und Dachdurchführung.',
+        },
+        {
           href: '/rechner/solaranlage/',
           label: 'Solaranlage berechnen',
           description: 'Modulleistung, Panelanzahl und Ladestrom für deinen Bedarf.',
@@ -215,6 +220,10 @@ export const SOLAR_CONTENT: SeoPageContent = {
   related: [
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
     { href: '/camper-elektrik/mppt/', label: 'MPPT-Laderegler auslegen' },
+    {
+      href: '/camper-elektrik/solartasche-und-verschaltung/',
+      label: 'Solartasche & Verschaltung (2s1p vs. 1s2p)',
+    },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
     { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
     { href: '/tools/dach/', label: 'Dach-Planer: Panels auf der Fläche platzieren' },

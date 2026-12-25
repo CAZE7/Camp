@@ -1004,8 +1004,8 @@ describe('§10 B6 — destruktive Farbe nie als gefüllter Knopf', () => {
 
   it('halten die benannten Löschwege die Fehlerfarbe als Umriss, nicht als Fläche', () => {
     const inspector = readFileSync(resolve(process.cwd(), 'components/Inspector.tsx'), 'utf8');
-    // Zwei Löschaktionen (Bauteil, Leitung) — beide als Umriss.
-    expect(inspector.match(/border-destructive/g)).toHaveLength(2);
+    // Drei Löschaktionen (Bauteil, Leitung, Mehrfachauswahl) — alle als Umriss.
+    expect(inspector.match(/border-destructive/g)).toHaveLength(3);
     // Verboten ist die Fläche; ein Taston (`hover:bg-destructive/10`) ist keine.
     expect(inspector).not.toMatch(/(?:^|[\s"'`])bg-destructive/);
   });

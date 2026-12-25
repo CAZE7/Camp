@@ -30,7 +30,7 @@ import { ExpertPanel } from './planner/ExpertPanel';
 import type { OnboardingOutcome } from './planner/OnboardingWizard';
 import { CanvasSearchBar } from './planner/ui/CanvasSearchBar';
 import { OPEN_CANVAS_SEARCH_EVENT } from './planner/utils/canvasSearch';
-import { ConfirmDialogHost, requestConfirm } from './ui/ConfirmDialog';
+import { ConfirmDialogHost } from './ui/ConfirmDialog';
 import { getPendingProjectImport, subscribeProjectImport } from './ui/projectImportEvents';
 import { ReadOnlyShareBanner } from './planner/ui/ReadOnlyShareBanner';
 import { ensureShareModalOpenPending, hasPendingShareModalOpen } from './planner/utils/modalEvents';
@@ -46,7 +46,7 @@ import { subscribePlannerStorageCleared } from '../store/storage';
 import { PlannerValidationProvider } from './planner/hooks/usePlannerValidation';
 import { track } from './analytics/Analytics';
 import { isStarterPlan } from './planner/templates';
-import { executePlannerEditCommand } from './planner/utils/editCommands';
+import { confirmDeleteSelection, executePlannerEditCommand } from './planner/utils/editCommands';
 import {
   currentUserViewportGeneration,
   hasPendingAutoFit,
@@ -579,11 +579,7 @@ function PlannerShell() {
         if (state.readOnlyShare) return;
         if (state.selectedNodes.length > 0 || state.selectedEdges.length > 0) {
           event.preventDefault();
-          void requestConfirm(
-            'Ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
-          ).then((ok) => {
-            if (ok) usePlannerStore.getState().deleteSelected();
-          });
+          void confirmDeleteSelection();
         }
       }
     };

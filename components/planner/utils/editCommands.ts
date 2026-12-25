@@ -1,4 +1,5 @@
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { requestConfirm } from '../../ui/ConfirmDialog';
 
 export type PlannerEditCommand = 'undo' | 'redo' | 'duplicate' | 'copy' | 'paste';
 
@@ -117,5 +118,35 @@ export function executePlannerEditCommand(
   const message = formatLiveRegionMessage(baseMessage, after.plannerMessage?.message);
   const emit = options?.onFeedback ?? after.setPlannerMessage;
   emit?.({ type: 'info', message });
+  return true;
+}
+
+export function formatDeleteSelectionConfirmMessage(totalCount: number): string {
+  if (totalCount === 1) {
+    return '1 ausgewähltes Element wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.';
+  }
+  return `${totalCount} ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`;
+}
+
+/**
+ * Gemeinsamer Lösch-Helfer für `Bearbeiten -> Auswahl löschen` und die
+ * `Entf`/`Backspace`-Taste. Liest vor und nach dem Dialog frischen Store-State,
+ * damit ein Wechsel in `readOnlyShare` oder eine geleerte Auswahl während der
+ * offenen Rückfrage nicht versehentlich löscht.
+ */
+export async function confirmDeleteSelection(): Promise<boolean> {
+  const current = usePlannerStore.getState();
+  if (current.readOnlyShare) return false;
+  const totalSelected = current.selectedNodes.length + current.selectedEdges.length;
+  if (totalSelected === 0) return false;
+
+  const confirmed = await requestConfirm(formatDeleteSelectionConfirmMessage(totalSelected));
+  if (!confirmed) return false;
+
+  const latest = usePlannerStore.getState();
+  if (latest.readOnlyShare) return false;
+  if (latest.selectedNodes.length === 0 && latest.selectedEdges.length === 0) return false;
+
+  latest.deleteSelected();
   return true;
 }

@@ -243,6 +243,52 @@ describe('checkStructuredData', () => {
     ).toContain('json-ld-adresse');
   });
 
+  it('validiert Organization.sameAs auf gültige, eindeutige externe HTTPS-URLs', () => {
+    const baseOrg = {
+      '@type': 'Organization',
+      name: '12V-Planer',
+      url: `${ORIGIN}${BASE}/`,
+      knowsLanguage: 'de',
+      description: 'Werkstatt für den Camper-Ausbau.',
+      knowsAbout: ['Camper-Elektrik'],
+      areaServed: [{ '@type': 'Country', name: 'Deutschland' }],
+    };
+
+    const valid = graph([
+      {
+        ...baseOrg,
+        sameAs: [
+          'https://github.com/CAZE7/Camp',
+          'https://www.reddit.com/user/12V-Planer/',
+          'https://www.pinterest.com/elektroplanercamper/',
+        ],
+      },
+    ]);
+    expect(checkStructuredData('f', valid, { origin: ORIGIN, basePath: BASE })).toEqual([]);
+
+    const invalidCases: Array<{ label: string; sameAs: unknown }> = [
+      { label: 'leeres Array', sameAs: [] },
+      { label: 'kein Array', sameAs: 'https://github.com/CAZE7/Camp' },
+      { label: 'ungültige URL', sameAs: ['kein-url-format'] },
+      { label: 'HTTP statt HTTPS', sameAs: ['http://github.com/CAZE7/Camp'] },
+      {
+        label: 'doppelte URL',
+        sameAs: ['https://github.com/CAZE7/Camp', 'https://GITHUB.COM/CAZE7/Camp'],
+      },
+      { label: 'eigene Test-Origin', sameAs: [`${ORIGIN}/profil/`] },
+      { label: 'eigene Produktiv-Domain', sameAs: ['https://12v-planer.de/'] },
+      { label: 'Subdomain der eigenen Domain', sameAs: ['https://www.12v-planer.de/'] },
+      { label: 'veraltete Domain', sameAs: ['https://elektroplaner-camper.de/'] },
+      { label: 'Subdomain der veralteten Domain', sameAs: ['https://www.elektroplaner-camper.de/'] },
+    ];
+
+    for (const testCase of invalidCases) {
+      const html = graph([{ ...baseOrg, sameAs: testCase.sameAs }]);
+      const rules = checkStructuredData('f', html, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule);
+      expect(rules, `Fall "${testCase.label}" muss json-ld-sameas auslösen`).toContain('json-ld-sameas');
+    }
+  });
+
   it('lässt eine vollständige Beschreibung durch', () => {
     const html = graph([
       { '@type': 'WebSite', '@id': `${ORIGIN}${BASE}/#website`, url: `${ORIGIN}${BASE}/` },
