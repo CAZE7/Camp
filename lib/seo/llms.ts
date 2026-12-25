@@ -184,6 +184,15 @@ function buildHeaderLines(basePath: string, mode: 'index' | 'full'): string[] {
   ];
 }
 
+/** Serialisiert die maschinenlesbaren JSON-Datensätze als Markdown-Abschnitt. */
+function renderDataDatasetsSection(basePath: string): string[] {
+  const lines: string[] = ['## Maschinenlesbare Datensätze (JSON)'];
+  for (const dataset of LLMS_DATA_DATASETS) {
+    lines.push(`- [${dataset.label}](${siteUrl(`/data/${dataset.file}`, basePath)}): ${dataset.description}`);
+  }
+  return lines;
+}
+
 /**
  * Erzeugt `llms.txt` deterministisch aus `SITEMAP_ROUTES` und `PAGES`.
  * Enthält alle kanonischen, indexierbaren Routen inklusive `/`, gruppiert nach Thema.
@@ -203,12 +212,7 @@ export function generateLlmsTxt(basePath: string = SITE_BASE_PATH): string {
 
   for (const section of SECTION_ORDER) {
     if (section === 'Über das Projekt') {
-      lines.push('', '## Maschinenlesbare Datensätze (JSON)');
-      for (const dataset of LLMS_DATA_DATASETS) {
-        lines.push(
-          `- [${dataset.label}](${siteUrl(`/data/${dataset.file}`, basePath)}): ${dataset.description}`
-        );
-      }
+      lines.push('', ...renderDataDatasetsSection(basePath));
     }
     const entries = grouped.get(section);
     if (!entries || entries.length === 0) continue;
@@ -424,7 +428,7 @@ export function generateLlmsFullTxt(basePath: string = SITE_BASE_PATH): string {
     .map((page) => contentByPath.get(page.path))
     .filter((page): page is SeoPageContent => page !== undefined);
 
-  const lines: string[] = [...buildHeaderLines(basePath, 'full')];
+  const lines: string[] = [...buildHeaderLines(basePath, 'full'), '', ...renderDataDatasetsSection(basePath)];
 
   for (const page of contentRoutes) {
     lines.push('', '---', '', ...renderContentPage(page, basePath));

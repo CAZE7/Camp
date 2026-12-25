@@ -46,6 +46,7 @@ import {
 } from '../../lib/inverterSizing';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2, COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
+import { pageByPath } from '../../lib/seo/inventory';
 import { LLMS_CALCULATION_DISCLAIMER } from '../../lib/seo/llms';
 import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, KWP_REFERENCE_WATTS } from '../../lib/solarSizing';
@@ -69,7 +70,7 @@ import {
 import { type Finding } from '../seo/checks';
 
 /** Version des JSON-Schemas aller veröffentlichten Referenzdatensätze. */
-export const DATA_SCHEMA_VERSION = '1.0.0';
+export const DATA_SCHEMA_VERSION = '1.1.0';
 
 /** Dateinamen aller generierten Datensätze unter `/data/`. */
 export const DATA_FILE_NAMES = [
@@ -623,6 +624,73 @@ export function buildCapabilitiesDataset(buildId: string) {
         disclaimer: PLANNING_AID_DISCLAIMER,
       },
     ],
+    tools: [
+      (() => {
+        const page = pageByPath('/planer/');
+        return {
+          id: 'wiring-planner',
+          name: page?.h1 ?? 'Camper-Schaltplan kostenlos erstellen',
+          pagePath: '/planer/',
+          pageUrl: siteUrl('/planer/'),
+          description:
+            page?.description ??
+            'Interaktiver Schaltplan-Editor für 12-V-, 24-V-, 48-V- und 230-V-Camper-Elektrik mit automatischer Verdrahtung, Querschnitts- und Sicherungsprüfung.',
+          features: page?.webApplication?.features
+            ? [...page.webApplication.features]
+            : [
+                '12-V-, 24-V- und 230-V-Schaltplan interaktiv im Browser zeichnen',
+                'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
+                'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
+                'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
+              ],
+          datasets: [
+            { path: '/data/cable-sizing-tables.json', url: siteUrl('/data/cable-sizing-tables.json') },
+            {
+              path: '/data/battery-solar-constants.json',
+              url: siteUrl('/data/battery-solar-constants.json'),
+            },
+            { path: '/data/templates.json', url: siteUrl('/data/templates.json') },
+          ],
+          modelLimits: [
+            'Läuft vollständig lokal im Browser ohne Konto oder Server-Speicherung.',
+            'Automatische Verdrahtung und Prüfregeln stützen sich auf DIN VDE 0298-4 (Verlegeart B2, 30 °C, 70 % Derating) und ersetzen keine Abnahme durch eine Elektrofachkraft.',
+          ],
+          disclaimer: PLANNING_AID_DISCLAIMER,
+        };
+      })(),
+      (() => {
+        const page = pageByPath('/tools/dach/');
+        return {
+          id: 'roof-planner',
+          name: page?.h1 ?? 'Dach-Planer',
+          pagePath: '/tools/dach/',
+          pageUrl: siteUrl('/tools/dach/'),
+          description:
+            page?.description ??
+            'Solarpanels, Dachluken und Kabeldurchlässe auf der Dachfläche platzieren, Belegung prüfen und die Gesamtleistung in Watt ablesen.',
+          features: page?.webApplication?.features
+            ? [...page.webApplication.features]
+            : [
+                'Fahrzeugvorlagen für gängige Kastenwagen-Dachmaße auswählen',
+                'Solarpanels und Dachluken maßstabsgetreu auf der Dachfläche platzieren',
+                'Randabstände (Safe Zone) und Überschneidungen live prüfen',
+                'Installierte Solar-Gesamtleistung in Watt direkt ablesen',
+              ],
+          datasets: [
+            {
+              path: '/data/battery-solar-constants.json',
+              url: siteUrl('/data/battery-solar-constants.json'),
+            },
+            { path: '/data/heater-catalog.json', url: siteUrl('/data/heater-catalog.json') },
+          ],
+          modelLimits: [
+            'Fahrzeugmaße sind Richtwerte gängiger Kastenwagen-Modelle; reale Dachkonturen, Sicken und Dachlastgrenzen müssen am Fahrzeug geprüft werden.',
+            'Keine statische Traglast- oder Windlastberechnung.',
+          ],
+          disclaimer: PLANNING_AID_DISCLAIMER,
+        };
+      })(),
+    ],
   };
 }
 
@@ -825,10 +893,13 @@ function summarizeNodeData(data: Record<string, unknown> | undefined) {
     'capacity',
     'chemistry',
     'voltage',
+    'nominalVoltage',
     'watts',
     'amps',
     'rating',
     'fuseType',
+    'i2A',
+    'hours',
     'hoursPerDay',
     'vmp',
     'voc',
@@ -836,6 +907,28 @@ function summarizeNodeData(data: Record<string, unknown> | undefined) {
     'maxCurrent',
     'efficiency',
     'loadCategory',
+    'loadClass',
+    'unswitched',
+    'acSourceId',
+    'internalResistance',
+    'hasInternalBms',
+    'bmsContinuousDischarge',
+    'maxPvVoltage',
+    'maxPvIsc',
+    'continuousPower',
+    'surgePower',
+    'idleWatts',
+    'hasRcd',
+    'rcdType',
+    'rcdProofNoSmoothDc',
+    'neutralEarthBond',
+    'systemForm',
+    'prospectiveIkA',
+    'chargerAmps',
+    'chargerEfficiency',
+    'hasTransferSwitch',
+    'transferSwitchAmps',
+    'acInputLimitAmps',
   ] as const;
 
   for (const key of keys) {
@@ -873,6 +966,10 @@ export function buildTemplatesDataset(buildId: string) {
         lengthM?: number;
         crossSectionMm2?: number;
         fuseSizeA?: number;
+        fuseType?: string;
+        i2A?: number;
+        edgeDomain?: string;
+        acProtection?: Record<string, unknown>;
       } = {
         id: edge.id,
         source: edge.source,
@@ -892,6 +989,18 @@ export function buildTemplatesDataset(buildId: string) {
       }
       if (typeof edge.data?.fuseSize === 'number') {
         edgeSummary.fuseSizeA = edge.data.fuseSize;
+      }
+      if (typeof edge.data?.fuseType === 'string' && edge.data.fuseType.length > 0) {
+        edgeSummary.fuseType = edge.data.fuseType;
+      }
+      if (typeof edge.data?.i2A === 'number') {
+        edgeSummary.i2A = edge.data.i2A;
+      }
+      if (typeof edge.data?.edgeDomain === 'string' && edge.data.edgeDomain.length > 0) {
+        edgeSummary.edgeDomain = edge.data.edgeDomain;
+      }
+      if (edge.data?.acProtection && typeof edge.data.acProtection === 'object') {
+        edgeSummary.acProtection = { ...(edge.data.acProtection as Record<string, unknown>) };
       }
       return edgeSummary;
     });
@@ -956,9 +1065,13 @@ function canonicalJson(value: unknown): string {
 
 /**
  * Prüft alle exportierten JSON-Datensätze unter `<outDir>/data/` sowie die
- * Verlinkung in `<outDir>/llms.txt` gegen die Live-Werte aus `lib/`.
+ * Verlinkung in `<outDir>/llms.txt` und `<outDir>/llms-full.txt` gegen die
+ * Live-Werte aus `lib/`.
  */
-export function validateExportedDatasets(outDir: string, options?: { llmsTxtContent?: string }): Finding[] {
+export function validateExportedDatasets(
+  outDir: string,
+  options?: { llmsTxtContent?: string; llmsFullTxtContent?: string }
+): Finding[] {
   const findings: Finding[] = [];
   const dataDir = join(outDir, 'data');
 
@@ -1064,26 +1177,54 @@ export function validateExportedDatasets(outDir: string, options?: { llmsTxtCont
     }
   }
 
-  const llmsFile = join(outDir, 'llms.txt');
-  const llmsContent =
-    options?.llmsTxtContent ?? (existsSync(llmsFile) ? readFileSync(llmsFile, 'utf8') : null);
-  if (llmsContent === null) {
-    findings.push({
-      severity: 'fehler',
-      file: llmsFile,
-      rule: 'llms-txt-fehlt',
-      message: 'llms.txt fehlt im Export.',
-    });
-  } else {
-    for (const fileName of DATA_FILE_NAMES) {
-      const expectedUrl = siteUrl(`/data/${fileName}`);
-      if (!llmsContent.includes(expectedUrl)) {
-        findings.push({
-          severity: 'fehler',
-          file: llmsFile,
-          rule: 'llms-data-link-fehlt',
-          message: `llms.txt verlinkt nicht auf ${expectedUrl}.`,
-        });
+  const llmsChecks: readonly {
+    label: string;
+    file: string;
+    content: string | null;
+    missingFileRule: string;
+    missingLinkRule: string;
+  }[] = [
+    {
+      label: 'llms.txt',
+      file: join(outDir, 'llms.txt'),
+      content:
+        options?.llmsTxtContent ??
+        (existsSync(join(outDir, 'llms.txt')) ? readFileSync(join(outDir, 'llms.txt'), 'utf8') : null),
+      missingFileRule: 'llms-txt-fehlt',
+      missingLinkRule: 'llms-data-link-fehlt',
+    },
+    {
+      label: 'llms-full.txt',
+      file: join(outDir, 'llms-full.txt'),
+      content:
+        options?.llmsFullTxtContent ??
+        (existsSync(join(outDir, 'llms-full.txt'))
+          ? readFileSync(join(outDir, 'llms-full.txt'), 'utf8')
+          : null),
+      missingFileRule: 'llms-full-txt-fehlt',
+      missingLinkRule: 'llms-full-data-link-fehlt',
+    },
+  ];
+
+  for (const check of llmsChecks) {
+    if (check.content === null) {
+      findings.push({
+        severity: 'fehler',
+        file: check.file,
+        rule: check.missingFileRule,
+        message: `${check.label} fehlt im Export.`,
+      });
+    } else {
+      for (const fileName of DATA_FILE_NAMES) {
+        const expectedUrl = siteUrl(`/data/${fileName}`);
+        if (!check.content.includes(expectedUrl)) {
+          findings.push({
+            severity: 'fehler',
+            file: check.file,
+            rule: check.missingLinkRule,
+            message: `${check.label} verlinkt nicht auf ${expectedUrl}.`,
+          });
+        }
       }
     }
   }

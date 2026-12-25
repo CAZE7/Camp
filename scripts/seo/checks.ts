@@ -523,6 +523,7 @@ export function checkStructuredData(
     expectedDescription?: string;
     expectedDateModified?: string;
     forbidDateModified?: boolean;
+    expectedDatasetUrls?: readonly string[];
   }
 ): Finding[] {
   const findings: Finding[] = [];
@@ -574,7 +575,7 @@ export function checkStructuredData(
         ? [value]
         : [];
   });
-  const sharedSiteTypes = new Set(['WebSite', 'Organization']);
+  const sharedSiteTypes = new Set(['WebSite', 'Organization', 'DataCatalog']);
   const actualPageTypes = new Set(nodeTypes.flat().filter((type) => !sharedSiteTypes.has(type)));
   for (const [index, types] of nodeTypes.entries()) {
     if (types.length === 0) add('fehler', 'json-ld', `Knoten ${index + 1} ohne @type.`);
@@ -700,6 +701,88 @@ export function checkStructuredData(
       add('fehler', 'json-ld-organisation', 'Organization ohne nicht-leeres knowsAbout.');
     if (!hasNonEmptyString(node['areaServed']) && !hasNonEmptyList(node['areaServed']))
       add('fehler', 'json-ld-organisation', 'Organization ohne areaServed.');
+  }
+
+  const dataCatalogs = nodes.filter((node) => node['@type'] === 'DataCatalog');
+  if (options.expectedDatasetUrls && options.expectedDatasetUrls.length > 0 && dataCatalogs.length === 0) {
+    add('fehler', 'json-ld-datacatalog', 'Kein DataCatalog-Knoten im JSON-LD gefunden.');
+  }
+  for (const node of dataCatalogs) {
+    const isNonEmptyString = (val: unknown): val is string =>
+      typeof val === 'string' && val.trim().length > 0;
+    for (const field of ['name', 'description', 'url', 'inLanguage']) {
+      if (!isNonEmptyString(node[field])) {
+        add('fehler', 'json-ld-datacatalog', `DataCatalog ohne ${field}.`);
+      }
+    }
+    const datasets = Array.isArray(node['dataset']) ? node['dataset'] : [];
+    if (datasets.length === 0) {
+      add('fehler', 'json-ld-datacatalog', 'DataCatalog ohne dataset-Einträge.');
+      continue;
+    }
+    const foundContentUrls = new Set<string>();
+    for (const [index, entry] of datasets.entries()) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        add('fehler', 'json-ld-datacatalog', `DataCatalog.dataset[${index}] ist kein Objekt.`);
+        continue;
+      }
+      const dataset = entry as Record<string, unknown>;
+      if (dataset['@type'] !== 'Dataset') {
+        add('fehler', 'json-ld-datacatalog', `DataCatalog.dataset[${index}] hat nicht @type="Dataset".`);
+      }
+      for (const field of ['name', 'description', 'url']) {
+        if (!isNonEmptyString(dataset[field])) {
+          add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne ${field}.`);
+        }
+      }
+      const rawDistribution = dataset['distribution'];
+      const distributions = Array.isArray(rawDistribution)
+        ? rawDistribution
+        : rawDistribution && typeof rawDistribution === 'object'
+          ? [rawDistribution]
+          : [];
+      if (distributions.length === 0) {
+        add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne DataDownload-distribution.`);
+        continue;
+      }
+      for (const distEntry of distributions) {
+        if (!distEntry || typeof distEntry !== 'object' || Array.isArray(distEntry)) {
+          add('fehler', 'json-ld-datacatalog', `Dataset[${index}].distribution ist kein Objekt.`);
+          continue;
+        }
+        const dist = distEntry as Record<string, unknown>;
+        if (dist['@type'] !== 'DataDownload') {
+          add(
+            'fehler',
+            'json-ld-datacatalog',
+            `Dataset[${index}].distribution hat nicht @type="DataDownload".`
+          );
+        }
+        if (dist['encodingFormat'] !== 'application/json') {
+          add(
+            'fehler',
+            'json-ld-datacatalog',
+            `Dataset[${index}].distribution ohne encodingFormat="application/json".`
+          );
+        }
+        if (!isNonEmptyString(dist['contentUrl'])) {
+          add('fehler', 'json-ld-datacatalog', `Dataset[${index}].distribution ohne contentUrl.`);
+        } else {
+          foundContentUrls.add(dist['contentUrl']);
+        }
+      }
+    }
+    if (options.expectedDatasetUrls) {
+      for (const expectedUrl of options.expectedDatasetUrls) {
+        if (!foundContentUrls.has(expectedUrl)) {
+          add(
+            'fehler',
+            'json-ld-datacatalog',
+            `DataCatalog enthält keine DataDownload-Distribution für ${expectedUrl}.`
+          );
+        }
+      }
+    }
   }
 
   const applications = nodes.filter((node) => node['@type'] === 'WebApplication');
@@ -1120,6 +1203,35 @@ export function checkLlmsAlternateLink(file: string, html: string, expectedHref:
         matchingLinks.length === 0
           ? `Alternativer Verweis <link rel="alternate" type="text/plain" href="${expectedHref}"> fehlt im <head>.`
           : `${matchingLinks.length}× <link rel="alternate" type="text/plain" href="${expectedHref}"> (erwartet: genau 1).`,
+    },
+  ];
+}
+
+/**
+ * Prüft, ob `<head>` den alternativen JSON-Verweis auf `data/capabilities.json`
+ * (`<link rel="alternate" type="application/json" href="...">`) trägt.
+ */
+export function checkDataAlternateLink(file: string, html: string, expectedHref: string): Finding[] {
+  const headEnd = html.toLowerCase().indexOf('</head>');
+  const head = html.slice(0, headEnd === -1 ? html.length : headEnd);
+  const matchingLinks = [...head.matchAll(/<link\b[^>]*>/gi)].filter((match) => {
+    const tag = match[0];
+    const rel = (tagAttribute(tag, 'rel') ?? '').toLocaleLowerCase('en-US').split(/\s+/);
+    const type = (tagAttribute(tag, 'type') ?? '').toLocaleLowerCase('en-US').trim();
+    const href = tagAttribute(tag, 'href');
+    return rel.includes('alternate') && type === 'application/json' && href === expectedHref;
+  });
+
+  if (matchingLinks.length === 1) return [];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'data-alternate-link',
+      message:
+        matchingLinks.length === 0
+          ? `Alternativer Verweis <link rel="alternate" type="application/json" href="${expectedHref}"> fehlt im <head>.`
+          : `${matchingLinks.length}× <link rel="alternate" type="application/json" href="${expectedHref}"> (erwartet: genau 1).`,
     },
   ];
 }
