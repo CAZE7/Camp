@@ -1,6 +1,5 @@
 import { PageShell } from '@/components/brand/PageShell';
 import { DACH_CRUMBS } from '@/components/seo/toolCrumbs';
-
 import { DachPlanerClient } from './DachPlanerClient';
 import { DachSeoContent } from './DachSeoContent';
 

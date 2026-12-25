@@ -47,8 +47,8 @@ describe('vehicleTemplates', () => {
       expect(template.width).toBeGreaterThan(1.5);
       expect(template.width).toBeLessThan(3);
 
-      // Height is usually between 1.5m and 3.5m
-      expect(template.height).toBeGreaterThan(1.5);
+      // Height is usually between 1.3m (compact vans like VW T6 Normaldach) and 3.5m
+      expect(template.height).toBeGreaterThan(1.3);
       expect(template.height).toBeLessThan(4);
     });
   });

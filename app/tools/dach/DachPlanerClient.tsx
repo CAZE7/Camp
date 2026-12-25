@@ -21,6 +21,7 @@ import RoofWindowNode from '@/components/nodes/RoofWindowNode';
 import { type RoofNodeData } from '@/components/nodes/types';
 import { SAFE_MARGINS } from './validation';
 import { withBauteilAria } from '@/components/planner/utils/bauteilAria';
+import { track } from '@/components/analytics/Analytics';
 import { Plus, AlertTriangle, CheckCircle2, ArrowRight, Info, X as XIcon } from 'lucide-react';
 
 // Outfit wird lokal über @fontsource-variable/outfit gebündelt.
@@ -58,6 +59,11 @@ function describeOverrun(node: Node<RoofNodeData>, roofWidthCm: number, roofHeig
   if (overruns.length === 0) return 'liegt außerhalb der Safe Zone';
   const label = node.data.label || (node.type === 'roofSolar' ? 'Solarpanel' : 'Dachfenster');
   return `${label} ragt ${overruns.join(', ')}.`;
+}
+
+function trackDachUsed(): void {
+  if (typeof window === 'undefined') return;
+  track('calc_used', { calc_name: 'dach', page_path: window.location.pathname });
 }
 
 function resolveInitialVehicleId(): string {
@@ -99,8 +105,8 @@ function DachPlanerInner() {
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const nextNodeSeqRef = useRef(0);
 
-  const roofWidthCm = selectedVehicle.roofWidth * 100;
-  const roofHeightCm = selectedVehicle.roofLength * 100;
+  const roofWidthCm = Math.round(selectedVehicle.roofWidth * 100);
+  const roofHeightCm = Math.round(selectedVehicle.roofLength * 100);
 
   const invalidNodes = useMemo(
     () => nodes.filter((n) => n.data?.isInvalid && (n.type === 'roofSolar' || n.type === 'roofWindow')),
@@ -187,6 +193,7 @@ function DachPlanerInner() {
         },
       };
       setNodes((nds) => validateNodes([...nds, newNode]));
+      trackDachUsed();
     },
     [nodes, onNodeResize, setNodes, validateNodes]
   );
@@ -231,6 +238,7 @@ function DachPlanerInner() {
       };
 
       setNodes((nds) => validateNodes([...nds, newNode]));
+      trackDachUsed();
     },
     [onNodeResize, screenToFlowPosition, setNodes, validateNodes]
   );
@@ -335,7 +343,11 @@ function DachPlanerInner() {
                   `${vehicle.brand} ${vehicle.model} ${vehicle.version}`,
                 ])
               )}
-              onValueChange={(val) => val && setSelectedVehicleId(val)}
+              onValueChange={(val) => {
+                if (!val) return;
+                setSelectedVehicleId(val);
+                trackDachUsed();
+              }}
             >
               <SelectTrigger
                 id="dach-vehicle-select"
