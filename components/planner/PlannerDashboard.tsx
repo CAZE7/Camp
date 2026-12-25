@@ -19,10 +19,10 @@ import { PlannerMessageSlot, type PlannerMessage } from './ui/PlannerMessageSlot
 import { PHONE_CHROME_QUERY } from './ui/breakpoints';
 import { canOpenOverlay } from './ui/overlayRoute';
 import { VerificationSeal } from './ui/VerificationSeal';
-import { buildDomainWarnings, warningDedupeKey, warningToPlannerError } from './utils/domainWarnings';
+import { warningDedupeKey } from './utils/domainWarnings';
 import { isStarterPlan } from './templates';
 
-export { buildDomainWarnings, warningDedupeKey, warningToPlannerError };
+export { warningDedupeKey };
 
 /**
  * Chrome-Leiste des Planers: Menüleiste + Werkzeugleiste + geführte Schrittleiste.

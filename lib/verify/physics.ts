@@ -82,11 +82,6 @@ export function copperResistivityAt(temperatureC: number): number {
   return COPPER_RHO_20 * (1 + COPPER_ALPHA_20 * (temperatureC - REFERENCE_TEMPERATURE_C));
 }
 
-/** Faktor, um den ρ gegenüber 20 °C steigt (1 bei 20 °C, 1,2 bei 70 °C). */
-export function resistivityRiseFactor(temperatureC: number): number {
-  return copperResistivityAt(temperatureC) / COPPER_RHO_20;
-}
-
 /** Anzahl der vom Strom durchflossenen Leiter einer Leitung (Standard: Hin+Rück). */
 export type CurrentPathFactor = 1 | 2;
 

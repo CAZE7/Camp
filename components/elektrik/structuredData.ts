@@ -22,12 +22,11 @@ import {
   webApplicationNode,
   webPageNode,
 } from '@/lib/seo/jsonLd';
-import type { JsonLdGraph, JsonLdNode } from '@/lib/seo/jsonLd';
-import { siteUrl } from '@/lib/site';
+import type { JsonLdGraph } from '@/lib/seo/jsonLd';
 
 import { APPLICATION_FEATURES, ELEKTRIK_FAQ, PAGE_DESCRIPTION, PAGE_H1 } from './electricContent';
 
-export type { JsonLdGraph, JsonLdNode };
+export type { JsonLdGraph };
 export { serializeJsonLd };
 
 /** Pfad der Seite innerhalb der Auslieferung. */
@@ -69,6 +68,3 @@ export function buildElektrikPlanungJsonLd(): JsonLdGraph {
     faqNode({ path: ELEKTRIK_PLANUNG_PATH, entries: ELEKTRIK_FAQ, pageId }),
   ]);
 }
-
-/** Adresse der Seite — bleibt als Re-Export erhalten (Aufrufer von außen). */
-export const ELEKTRIK_PLANUNG_URL = siteUrl(ELEKTRIK_PLANUNG_PATH);

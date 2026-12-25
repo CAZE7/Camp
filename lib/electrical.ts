@@ -1,4 +1,4 @@
-import { COPPER_CONDUCTIVITY_MS_PER_MM2, COPPER_RESISTIVITY_OHM_MM2_PER_M } from './materials';
+import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
 import { edgeDomainOf, handleDomain, type HandleDomainValue } from './domain/handleDomains';
 
 export const VDE_SIZES = [1.5, 2.5, 4.0, 6.0, 10.0, 16.0, 25.0, 35.0, 50.0, 70.0];
@@ -997,9 +997,6 @@ export function classifyVoltageDropPercent(percent: number): VoltageDropBand {
   if (percent <= VOLTAGE_DROP_PCT_CRITICAL) return 'verstoss';
   return 'kritisch';
 }
-
-/** ρ des Modells — für Kurzschluss-/Schleifenimpedanz-Rechnungen. */
-export const COPPER_RESISTIVITY = COPPER_RESISTIVITY_OHM_MM2_PER_M;
 
 export const calculateStrokeWidth = (cs: number): number => {
   if (cs <= 1.5) return 2;

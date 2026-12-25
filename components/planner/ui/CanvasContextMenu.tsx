@@ -1,5 +1,5 @@
 import { requestConfirm } from '../../ui/ConfirmDialog';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -8,7 +8,6 @@ import {
   CopyPlus,
   Crosshair,
   Maximize2,
-  Move,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -26,12 +25,7 @@ export type ContextMenuState = {
 };
 
 const MENU_WIDTH = 232;
-// Node menu: label, arm action, 3 × 44 px nudge grid, three target actions,
-// separator and two canvas actions, plus container spacing. Keep this slightly
-// conservative so the menu remains completely reachable at the viewport edge.
-const NODE_MENU_HEIGHT = 500;
-const EDGE_MENU_HEIGHT = 244;
-const PANE_MENU_HEIGHT = 112;
+const VIEWPORT_MARGIN = 8;
 const NUDGE_STEP = 16;
 const ITEM_CLASS =
   'flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -69,7 +63,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   }, []);
 
   useEffect(() => {
-    const onPointerDown = (event: MouseEvent) => {
+    const onPointerDown = (event: PointerEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node)) closeMenu(false);
     };
     // Capture: React Flow schluckt Escape auf dem Weg nach oben.
@@ -79,13 +73,32 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
       event.stopPropagation();
       closeMenu(true);
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [closeMenu]);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const place = () => {
+      const rect = el.getBoundingClientRect();
+      const width = rect.width || MENU_WIDTH;
+      const height = rect.height;
+      const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
+      const maxTop = Math.max(VIEWPORT_MARGIN, window.innerHeight - height - VIEWPORT_MARGIN);
+      const left = Math.max(VIEWPORT_MARGIN, Math.min(state.x, maxLeft));
+      const top = Math.max(VIEWPORT_MARGIN, Math.min(state.y, maxTop));
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [state.x, state.y, state.targetType, state.targetId, state.label, readOnlyShare]);
 
   useEffect(() => {
     // Fokus in das Menü, damit Pfeiltasten und Escape sofort greifen (Tastatur-Parität).
@@ -172,28 +185,17 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     navigator.vibrate?.(8);
   };
 
-  const menuHeight =
-    state.targetType === 'node'
-      ? NODE_MENU_HEIGHT
-      : state.targetType === 'edge'
-        ? EDGE_MENU_HEIGHT
-        : PANE_MENU_HEIGHT;
-  const clampedLeft = Math.min(
-    state.x,
-    (typeof window !== 'undefined' ? window.innerWidth : 1024) - MENU_WIDTH - 8
-  );
-  const clampedTop = Math.min(
-    state.y,
-    (typeof window !== 'undefined' ? window.innerHeight : 768) - menuHeight - 8
-  );
-
   return (
     <div
       ref={ref}
       role="menu"
       aria-label="Kontextmenü der Arbeitsfläche"
-      className="fixed z-popover rounded border border-rule-strong bg-card p-2 shadow-[var(--cad-shadow-overlay)]"
-      style={{ left: Math.max(8, clampedLeft), top: Math.max(8, clampedTop), width: MENU_WIDTH }}
+      className="fixed z-popover max-h-[calc(100dvh-16px)] overflow-y-auto rounded border border-rule-strong bg-card p-2 shadow-[var(--cad-shadow-overlay)]"
+      style={{
+        left: Math.max(VIEWPORT_MARGIN, state.x),
+        top: Math.max(VIEWPORT_MARGIN, state.y),
+        width: MENU_WIDTH,
+      }}
       onKeyDown={(event) => handleMenuKeyDown(event, closeMenu)}
     >
       {state.label && (
@@ -207,20 +209,6 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
 
       {state.targetType !== 'pane' && (
         <>
-          {!readOnlyShare && state.targetType === 'node' && state.targetId && (
-            <button
-              type="button"
-              role="menuitem"
-              className={ITEM_CLASS}
-              onClick={() => {
-                window.dispatchEvent(new CustomEvent('planner-arm-node', { detail: state.targetId }));
-                closeMenu(true);
-              }}
-            >
-              <Move className="h-4 w-4" aria-hidden="true" />
-              Verschieben aktivieren
-            </button>
-          )}
           {!readOnlyShare && state.targetType === 'node' && state.targetId && (
             <div className="px-3 py-2" role="presentation">
               <p role="presentation" className="mb-1 text-xs font-semibold text-muted-foreground">
