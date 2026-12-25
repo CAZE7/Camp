@@ -39,7 +39,7 @@
  * Entscheidung, keine Nebenwirkung dieser Härtung.
  */
 
-import type { Edge, PlannerConnection } from './domain/graph';
+import type { Edge, Node, PlannerConnection } from './domain/graph';
 import { getHandleDomain } from './electrical';
 import {
   allowedPoleForNode,
@@ -49,6 +49,7 @@ import {
   type ConnectionMode,
 } from './domain/connectionPolicy';
 import { canConnectBatteriesInSeries, chemistriesParallelSafe } from './autoWire/primitives';
+import { findAcBackfeedFindings } from './electricalGraph/acSystem';
 
 /**
  * Schmale Node-Sicht — der Store reicht seine nodesMap-Werte durch.
@@ -82,6 +83,7 @@ export type ConnectionRejectionReason =
   | 'solar-requires-mppt'
   | 'incompatible-battery-chemistry'
   | 'busbar-short-circuit'
+  | 'ac-dual-source-backfeed'
   | 'duplicate-edge';
 
 export type ConnectionEvaluation = { allowed: true } | { allowed: false; reason: ConnectionRejectionReason };
@@ -231,6 +233,18 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
   );
   if (duplicate) return { allowed: false, reason: 'duplicate-edge' };
 
+  // ── 7. 230-V-Rückspeiseschutz: keine parallele Speisung aus ≥ 2 nicht
+  // verriegelten AC-Quellen auf denselben Verbraucher oder Verteiler.
+  if (viewMode !== 'water') {
+    const sourceDomain = getHandleDomain(sourceNode.type, connection.sourceHandle, 'source');
+    const targetDomain = getHandleDomain(targetNode.type, connection.targetHandle, 'target');
+    if (sourceDomain === 'AC_230V' && targetDomain === 'AC_230V') {
+      if (createsAcDualSourceBackfeed(connection, getNode, activeEdges)) {
+        return { allowed: false, reason: 'ac-dual-source-backfeed' };
+      }
+    }
+  }
+
   // Bewusst KEINE generische Zyklusprüfung: Ein funktionierender Stromkreis
   // ist topologisch immer ein Zyklus (Plus-Leitung hin, Minus-Rückleitung
   // zurück). Die Prüfung blockierte den Rückleiter consumer− → battery−,
@@ -238,6 +252,67 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
   // Spannungsfall-Walk (cumulativeDropAt) ist gegen echte Zyklen abgesichert.
 
   return { allowed: true };
+}
+
+/**
+ * Prüft, ob eine neue 230-V-Verbindung einen zusätzlichen ungesicherten
+ * Parallelpfad aus zwei oder mehr nicht verriegelten AC-Quellen erzeugt.
+ */
+function createsAcDualSourceBackfeed(
+  connection: PlannerConnection,
+  getNode: (id: string) => ConnectionNode | undefined,
+  activeEdges: Pick<Edge, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>[]
+): boolean {
+  const sourceId = connection.source;
+  const targetId = connection.target;
+  if (!sourceId || !targetId) return false;
+
+  const nodeIds = new Set<string>([sourceId, targetId]);
+  for (const edge of activeEdges) {
+    nodeIds.add(edge.source);
+    nodeIds.add(edge.target);
+  }
+
+  const graphNodes: Node[] = [];
+  for (const id of nodeIds) {
+    const node = getNode(id);
+    if (!node) continue;
+    graphNodes.push({
+      id: node.id,
+      type: node.type,
+      position: { x: 0, y: 0 },
+      data: node.data ?? {},
+    });
+  }
+
+  const existingEdges: Edge[] = activeEdges.map((edge, index) => ({
+    id: `existing-${index}`,
+    source: edge.source,
+    target: edge.target,
+    sourceHandle: edge.sourceHandle ?? null,
+    targetHandle: edge.targetHandle ?? null,
+  }));
+  const candidateEdge: Edge = {
+    id: 'candidate-ac-edge',
+    source: sourceId,
+    target: targetId,
+    sourceHandle: connection.sourceHandle ?? null,
+    targetHandle: connection.targetHandle ?? null,
+  };
+
+  const before = findAcBackfeedFindings(graphNodes, existingEdges);
+  const after = findAcBackfeedFindings(graphNodes, [...existingEdges, candidateEdge]);
+  if (after.length === 0) return false;
+
+  const beforeByNode = new Map(before.map((finding) => [finding.nodeId, new Set(finding.sourceIds)]));
+  for (const finding of after) {
+    const previousSources = beforeByNode.get(finding.nodeId);
+    if (!previousSources) return true;
+    for (const srcId of finding.sourceIds) {
+      if (!previousSources.has(srcId)) return true;
+    }
+  }
+  return false;
 }
 
 /**
