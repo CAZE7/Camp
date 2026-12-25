@@ -480,6 +480,35 @@ describe('useLiveValidation', () => {
       expect(overloads).toHaveLength(1);
       expect(overloads[0]?.focusId).toBe('m1');
     });
+
+    it('wertet roofSolar mit vmp=36 V für 24-V-MPPT-Startspannung statt 18-V-Fallback aus', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b24',
+          type: 'battery',
+          data: { label: '24V Bank', capacity: 100, nominalVoltage: 24, chemistry: 'LiFePO4' },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'rs1',
+          type: 'roofSolar',
+          data: { label: 'Dachpanel 36V', watts: 360, vmp: 36, voc: 43, isc: 10.5 },
+          position: { x: 0, y: 100 },
+        },
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'MPPT 100/30', amps: 30, maxPvVoltage: 100, maxPvIsc: 35, startupVoltageOffset: 5 },
+          position: { x: 200, y: 100 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'rs1', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e2', source: 'm1', target: 'b24', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
+    });
   });
 
   describe('Quellschutz (0,2-m-Regel) — Engine-Regel AMP-003 statt Planer-Regel', () => {

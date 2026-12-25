@@ -24,7 +24,7 @@ import {
   peukertExponentOf,
   usableCapacityWithPeukertAh,
 } from '../../../lib/peukert'; // DOM-002-Nachpflege
-import { solarArrayTopologyOf } from '../../../lib/solar';
+import { solarArrayTopologyOf, solarVmpOf } from '../../../lib/solar';
 
 import {
   calculateEnergyBalance,
@@ -67,6 +67,7 @@ export function useDashboardMetrics(
           n.data?.peukertExponent !== prev.data?.peukertExponent ||
           n.data?.efficiency !== prev.data?.efficiency ||
           n.data?.voltage !== prev.data?.voltage ||
+          n.data?.vmp !== prev.data?.vmp ||
           n.data?.continuousPower !== prev.data?.continuousPower ||
           n.data?.idleWatts !== prev.data?.idleWatts ||
           n.data?.idleW !== prev.data?.idleW
@@ -219,6 +220,7 @@ function categorizeNodes(nodes: Node[]) {
         }
         break;
       case 'solar':
+      case 'roofSolar':
         result.solarNodes.push(n);
         break;
       case 'charger':
@@ -329,17 +331,10 @@ function calculateSolarMetrics(solarNodes: Node[], edges: Edge[], season: 'summe
       let stringMinA = Infinity;
       for (const s of string.panels) {
         const sData = s.data as SolarNodeData | undefined;
-        const explicitVmp = Math.max(0, Number(sData?.vmp) || 0);
-        const explicitVoltage = Math.max(0, Number(sData?.voltage) || 0);
         const w = Math.max(0, Number(sData?.watts) || 0);
-        const v =
-          explicitVmp > 0
-            ? explicitVmp
-            : explicitVoltage > 0
-              ? explicitVoltage
-              : w > 0
-                ? Number(VDE_SOLAR_VMP_VOLTAGE)
-                : 0;
+        const hasVoltageOrPower =
+          Math.max(0, Number(sData?.vmp) || 0) > 0 || Math.max(0, Number(sData?.voltage) || 0) > 0 || w > 0;
+        const v = hasVoltageOrPower ? Number(solarVmpOf(s)) : 0;
         const explicitAmps = Math.max(0, Number(sData?.amps) || 0);
         const a = explicitAmps > 0 ? explicitAmps : w > 0 && v > 0 ? w / v : 0;
 

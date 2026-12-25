@@ -136,6 +136,25 @@ describe('SolarInspector — Temperaturkoeffizient Voc (AUDIT S1)', () => {
     expect(screen.getByText(/zwischen −1 und 0 %\/K/)).toBeInTheDocument();
   });
 
+  it('liest Arbeitsspannung aus vmp mit Legacy-Fallback auf voltage und schreibt kanonisches vmp', () => {
+    const { rerender } = render(
+      <SolarInspector node={solarNode({ watts: 200, voltage: 20 })} onUpdateNodeData={onUpdateNodeData} />
+    );
+    const input = screen.getByLabelText(/Arbeitsspannung \(V\)/i) as HTMLInputElement;
+    expect(input.value).toBe('20');
+
+    fireEvent.change(input, { target: { value: '36.5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('solar-1', { vmp: 36.5, voltage: undefined });
+
+    rerender(
+      <SolarInspector
+        node={solarNode({ watts: 175, vmp: 19.4, voltage: 18 })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect((screen.getByLabelText(/Arbeitsspannung \(V\)/i) as HTMLInputElement).value).toBe('19.4');
+  });
+
   it('akzeptiert Dezimalkomma und Dezimaltastatur für die Ladeleistung', () => {
     const node: InspectorNode<'acBatteryCharger'> = {
       id: 'charger-1',
@@ -837,7 +856,7 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
       data: stored,
     };
 
-    render(
+    const { rerender } = render(
       <RoofSolarInspector
         node={roofSolarNode}
         onUpdateNodeData={(_id, patch) => {
@@ -846,13 +865,26 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
       />
     );
 
+    fireEvent.change(screen.getByLabelText(/Arbeitsspannung Vmp \(V\)/i), { target: { value: '36' } });
     fireEvent.change(screen.getByLabelText(/Kurzschlussstrom Isc/i), { target: { value: '10.8' } });
     fireEvent.change(screen.getByLabelText(/Leerlaufspannung Voc/i), { target: { value: '24' } });
     fireEvent.change(screen.getByLabelText(/Temp\.-Koeffizient Voc/i), { target: { value: '0.35' } });
 
+    expect(stored.vmp).toBe(36);
     expect(stored.isc).toBe(10.8);
     expect(stored.voc).toBe(24);
     expect(stored.tempCoefficient).toBeCloseTo(-0.0035, 12);
+
+    rerender(
+      <RoofSolarInspector
+        node={{ ...roofSolarNode, data: { ...stored } }}
+        onUpdateNodeData={(_id, patch) => {
+          Object.assign(stored, patch);
+        }}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Arbeitsspannung Vmp \(V\)/i), { target: { value: '' } });
+    expect(stored.vmp).toBeUndefined();
 
     const coldVoc = solarColdVocOf({ ...roofSolarNode, data: stored });
     expect(coldVoc).not.toBeNull();

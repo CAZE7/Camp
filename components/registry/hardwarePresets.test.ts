@@ -87,7 +87,8 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
     expect(panels.length).toBeGreaterThan(0);
     for (const panel of panels) {
       expect(typeof panel.data.watts).toBe('number');
-      expect(typeof panel.data.voltage).toBe('number');
+      expect(typeof panel.data.vmp).toBe('number');
+      expect(panel.data.voltage).toBeUndefined();
       expect(typeof panel.data.amps).toBe('number');
       expect(typeof panel.data.voc).toBe('number');
       expect(typeof panel.data.isc).toBe('number');
@@ -204,7 +205,8 @@ describe('Preset-Platzierung über Store (onCustomDrop & addNode)', () => {
 
     const [placedPanel, placedInverter] = usePlannerStore.getState().nodes;
     expect(placedPanel?.data.watts).toBe(175);
-    expect(placedPanel?.data.voltage).toBe(19.4);
+    expect(placedPanel?.data.vmp).toBe(19.4);
+    expect(placedPanel?.data.voltage).toBeUndefined();
     expect(placedPanel?.data.amps).toBe(9.03);
     expect(placedPanel?.data.voc).toBe(23.7);
     expect(placedPanel?.data.isc).toBe(9.89);

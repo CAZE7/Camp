@@ -102,9 +102,9 @@ describe('addNode weicht Überlappungen aus (Nachtest)', () => {
   it('leitet den Solar-Arbeitsstrom aus der Vorlagen-Leistung ab', () => {
     usePlannerStore.getState().addNode('solar', 'Solarmodul 200 W', { x: 900, y: 0 }, 200);
     const added = (usePlannerStore.getState().nodes as Node[]).at(-1)!;
-    const data = added.data as { voltage: number; amps: number; watts: number };
+    const data = added.data as { vmp: number; amps: number; watts: number };
     expect(data.watts).toBe(200);
-    expect(data.voltage).toBeGreaterThan(0);
-    expect(data.amps).toBeCloseTo(200 / data.voltage, 0);
+    expect(data.vmp).toBeGreaterThan(0);
+    expect(data.amps).toBeCloseTo(200 / data.vmp, 0);
   });
 });

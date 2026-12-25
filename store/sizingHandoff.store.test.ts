@@ -60,6 +60,8 @@ describe('usePlannerStore.applySizingHandoff', () => {
     expect(battery?.data.capacity).toBe(200);
     expect(battery?.data.chemistry).toBe('LiFePO4');
     expect(solar?.data.watts).toBe(400);
+    expect(solar?.data.vmp).toBe(18);
+    expect(solar?.data.voltage).toBeUndefined();
     expect(heater?.data.label).toBe('Standheizung 2 kW');
     expect(heater?.data.watts).toBe(40);
 
@@ -130,6 +132,8 @@ describe('usePlannerStore.applySizingHandoff', () => {
     expect(state.nodes).toHaveLength(4);
     expect(state.nodes.find((n) => n.id === 'bat-1')?.data.capacity).toBe(200);
     expect(state.nodes.find((n) => n.id === 'sol-1')?.data.watts).toBe(300);
+    expect(state.nodes.find((n) => n.id === 'sol-1')?.data.vmp).toBe(18);
+    expect(state.nodes.find((n) => n.id === 'sol-1')?.data.voltage).toBeUndefined();
     expect(state.nodes.find((n) => n.id === 'heat-1')?.data.label).toBe('Standheizung 4 kW');
     expect(state.plannerErrors.some((e) => e.nodeIds.includes('mppt-1'))).toBe(true);
 

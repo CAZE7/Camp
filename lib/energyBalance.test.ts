@@ -250,6 +250,23 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(result.fiveDaySoc[0].endOfDaySocPercent).toBe(0);
   });
 
+  it('berechnet installierte Solar-Wp ohne watts über solarVmpOf (vmp > voltage > 18 V) inkl. roofSolar', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 's1', type: 'solar', position: pos, data: { vmp: 24, amps: 5 } }, // 120 Wp
+      { id: 'rs1', type: 'roofSolar', position: pos, data: { vmp: 36, amps: 5 } }, // 180 Wp
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+
+    expect(result.assumptions.installedSolarWp).toBe(300);
+  });
+
   it('zeigt Mix-Batteriebank bei gemischten Chemien', () => {
     const nodes: Node[] = [
       { id: 'b1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },

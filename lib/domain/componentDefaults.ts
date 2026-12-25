@@ -37,7 +37,7 @@ export const BUILTIN_COMPONENT_DEFAULTS = {
   charger: { amps: 10 },
   solar: {
     watts: DEFAULT_SOLAR_WATTS,
-    voltage: DEFAULT_SOLAR_VOLTAGE,
+    vmp: DEFAULT_SOLAR_VOLTAGE,
     amps: solarAmpsForWatts(DEFAULT_SOLAR_WATTS),
   },
   inverter: { watts: 1000, continuousPower: 1000 },
@@ -69,7 +69,7 @@ export function getComponentDefaults(
   if (type === 'solar') {
     const panelWatts = wattsOverride ?? BUILTIN_COMPONENT_DEFAULTS.solar.watts;
     return {
-      voltage: DEFAULT_SOLAR_VOLTAGE,
+      vmp: DEFAULT_SOLAR_VOLTAGE,
       amps: solarAmpsForWatts(panelWatts),
       watts: panelWatts,
     };

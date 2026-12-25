@@ -446,7 +446,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '115 W · Vmp 19,0 V · Voc 23,3 V · Isc 6,6 A',
     data: {
       watts: 115,
-      voltage: 19.0,
       vmp: 19.0,
       amps: 6.04,
       voc: 23.32,
@@ -466,7 +465,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '175 W · Vmp 19,4 V · Voc 23,7 V · Isc 9,9 A',
     data: {
       watts: 175,
-      voltage: 19.4,
       vmp: 19.4,
       amps: 9.03,
       voc: 23.7,
@@ -486,7 +484,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '100 W · Vmp 20,4 V · Voc 24,3 V · Isc 5,2 A',
     data: {
       watts: 100,
-      voltage: 20.4,
       vmp: 20.4,
       amps: 4.91,
       voc: 24.3,
@@ -506,7 +503,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '200 W · Vmp 19,2 V · Voc 23,0 V · Isc 11,1 A',
     data: {
       watts: 200,
-      voltage: 19.2,
       vmp: 19.2,
       amps: 10.42,
       voc: 23.0,
@@ -526,7 +522,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '120 W · Vmp 19,8 V · Voc 23,7 V · Isc 6,5 A',
     data: {
       watts: 120,
-      voltage: 19.8,
       vmp: 19.8,
       amps: 6.06,
       voc: 23.7,
