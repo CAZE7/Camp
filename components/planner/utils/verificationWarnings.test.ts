@@ -181,8 +181,8 @@ describe('verificationReportFor — der Plan wird geprüft, nicht geglättet', (
     // 29 Bestandsregeln + NET-003 (230-V-Modellgrenzen, bewusst auch im
     // NORM_CORE-Profil aktiv, damit kein Lauf wie eine Abnahme aussieht)
     // + AMP-007-main-switch-ampacity + AMP-008-transfer-switch-ampacity
-    // + AMP-009-ac-input-limit.
-    expect(report.coverage.rulesApplied).toBe(33);
+    // + AMP-009-ac-input-limit + TOPO-006-dc-return-path.
+    expect(report.coverage.rulesApplied).toBe(34);
   });
 
   it('ist deterministisch (gleicher Plan ⇒ gleiches Zertifikat)', () => {
@@ -260,7 +260,10 @@ describe('verificationReportFor — der Plan wird geprüft, nicht geglättet', (
     // Single-Line-Modell an 230 V NICHT prüfen kann. Anklickbar ist keiner
     // dieser Hinweise (sie betreffen den Plan, kein Bauteil).
     const warnings = verificationWarnings(plan(shorePlan()));
-    expect(warnings).toHaveLength(4);
+    expect(warnings).toHaveLength(5);
+    const groundBond = warnings.filter((w) => w.ruleId === 'GND-001-chassis-bond-cross-section');
+    expect(groundBond).toHaveLength(1);
+    expect(groundBond[0]?.focusId).toBeUndefined();
     const energy = warnings.filter((w) => w.ruleId === 'PWR-001-energy-balance');
     expect(energy).toHaveLength(1);
     expect(energy[0]?.type).toBe('info');

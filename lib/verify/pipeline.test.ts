@@ -48,7 +48,11 @@ describe('lib/verify/pipeline — Verdikt und Deckung', () => {
   });
 
   it('macht aus einer Datenlücke INCOMPLETE — nie COMPLIANT', () => {
-    const report = verifyPlan(asInput(shorePlan()));
+    const report = verifyPlan({
+      nodes: shorePlan().nodes,
+      edges: shorePlan().edges,
+      options: { profile: 'PRACTICE', context: 'STATIONARY' },
+    });
     expect(report.verdict).toBe('INCOMPLETE');
     expect(report.coverage.unprovable).toBeGreaterThan(0);
     expect(report.coverage.failed).toBe(0);

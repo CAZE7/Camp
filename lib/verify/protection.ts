@@ -948,12 +948,51 @@ export function checkChassisBond(context: PassContext): CheckResult {
       .filter((component) => component.behavior.kind === 'REFERENCE')
       .map((component) => component.nodeId)
   );
-  if (groundNodes.size === 0) return passedCheck(ruleId, 0);
+  const isCraftOrVehicle = context.options.context === 'VEHICLE' || context.options.context === 'MARINE';
+  const acSources = [...context.graph.components.values()]
+    .filter(
+      (component) =>
+        (component.behavior.kind === 'SOURCE' && component.behavior.carrier === 'ac') ||
+        (component.behavior.kind === 'CONVERTER' && component.behavior.outputDomain === 'AC_LV')
+    )
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+  const requiresChassisBond = isCraftOrVehicle && acSources.length > 0;
+
+  const bondCables = sortedCables(context.graph).filter(
+    (cable) => groundNodes.has(cable.from.nodeId) || groundNodes.has(cable.to.nodeId)
+  );
+
+  if (bondCables.length === 0) {
+    if (!requiresChassisBond) return passedCheck(ruleId, 0);
+    const sourceLabels = acSources.map((source) => labelOfNode(context.graph, source.nodeId)).join(', ');
+    const message =
+      groundNodes.size === 0
+        ? `230-V-Anlage (${sourceLabels}) ohne Karosserie-Massepunkt: Es fehlt ein Massepunkt (PE/Potentialausgleich) mit mindestens ${CHASSIS_BOND_MIN_MM2} mm² Anbindung.`
+        : `230-V-Anlage (${sourceLabels}) ohne angeschlossene Masseleitung: Ein Massepunkt ist vorhanden, aber keine Leitung verbindet die Anlage mit der Fahrzeugmasse.`;
+    return checkOrNotApplicable(
+      ruleId,
+      [
+        auditEvent({
+          ruleId,
+          entity: { kind: 'system', id: 'chassis-bond' },
+          severity: 'CODE_VIOLATION',
+          calculatedValue: 0,
+          allowedLimit: CHASSIS_BOND_MIN_MM2,
+          unit: 'mm²',
+          message,
+          autoFixRemedy: `Massepunkt-Knoten („ground“) im Plan ergänzen und mit mindestens ${CHASSIS_BOND_MIN_MM2} mm² an den gemeinsamen Minus-/PE-Potentialausgleich anbinden.`,
+          counterexample: acSources.map(
+            (source) => `${labelOfNode(context.graph, source.nodeId)} (ohne Masseanbindung)`
+          ),
+        }),
+      ],
+      1
+    );
+  }
 
   const events: AuditEvent[] = [];
   let evaluated = 0;
-  for (const cable of sortedCables(context.graph)) {
-    if (!groundNodes.has(cable.from.nodeId) && !groundNodes.has(cable.to.nodeId)) continue;
+  for (const cable of bondCables) {
     evaluated += 1;
     const entity = { kind: 'edge' as const, id: cable.edgeId };
     const label = `${labelOfNode(context.graph, cable.from.nodeId)} → ${labelOfNode(context.graph, cable.to.nodeId)}`;

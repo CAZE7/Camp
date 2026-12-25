@@ -98,7 +98,7 @@ describe('NET-003 — Verhalten im Prüfbericht', () => {
     const report = verifyPlan({
       nodes: shorePlan().nodes,
       edges: shorePlan().edges,
-      options: { profile: 'PRACTICE' },
+      options: { profile: 'PRACTICE', context: 'STATIONARY' },
     });
     expect(report.verdict).toBe('INCOMPLETE');
     expect(report.coverage.unprovable).toBeGreaterThan(0);

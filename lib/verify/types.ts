@@ -196,6 +196,7 @@ export type RuleId =
   | 'TOPO-003-shunt-cut'
   | 'TOPO-004-ground-loop'
   | 'TOPO-005-fluid-electrical-bridge'
+  | 'TOPO-006-dc-return-path'
   // Pass 3 — Ampazität & Schutz
   | 'AMP-001-ib-in-iz'
   | 'AMP-002-i2-vs-iz'
@@ -493,6 +494,8 @@ export interface ConductionGraph {
   batteryNodes: ReadonlyMap<string, Node>;
   /** Systemspannung der DC-Auslegung in V (aus `getSystemVoltage`). */
   systemVoltageV: number;
+  /** Installationskontext des Plans (Standard: `'VEHICLE'`). */
+  context?: InstallationContext;
 }
 
 // ============================================================================

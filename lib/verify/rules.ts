@@ -283,6 +283,24 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
   },
+  {
+    id: 'TOPO-006-dc-return-path',
+    pass: 2,
+    title: 'DC-Rückleiter fehlt (offener Stromkreis)',
+    requirement:
+      'Jeder positiv versorgte DC-Verbraucher oder DC-Wandler muss über einen geschlossenen Rückpfad (Minusleitung oder Fahrzeugmasse) den Minuspol einer DC-Quelle erreichen.',
+    standard: 'CAMP-Modell (Graph-Invariante) + physikalische Stromkreisschließung',
+    clause: null,
+    provenance: 'DERIVED',
+    testProvenance: 'DERIVED',
+    formalTest: '∀ v ∈ (LOAD ∪ CONVERTER)_DC: (∃ Pfad Quelle⁺ ⇝ v⁺) ⇒ (∃ Pfad v⁻ ⇝ Quelle⁻ im PortGraph)',
+    abortCriterion:
+      '∃ positiv versorgter DC-Verbraucher/Wandler ohne Rückpfad zum DC-Quellen-Minuspol → FAIL (CODE_VIOLATION)',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'NORM_CORE',
+    contexts: ALL_CONTEXTS,
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 3 — Strombelastbarkeit & Schutzkoordination
@@ -530,13 +548,15 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     id: 'GND-001-chassis-bond-cross-section',
     pass: 5,
     title: 'Querschnitt der Masseanbindung',
-    requirement: 'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen.',
+    requirement:
+      'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen; 230-V-Anlagen in Fahrzeugen/Booten erfordern eine angeschlossene Masseanbindung.',
     standard: 'CAMP-Modell (AutoWire-Mindestanbindung) + Fachpraxis Potentialausgleich',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
-    formalTest: '∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²',
-    abortCriterion: '∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
+    formalTest: '(AC-Quelle im Fahrzeug/Boot ⇒ ∃ Massekante) ∧ (∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²)',
+    abortCriterion:
+      'Fehlende Masseanbindung bei 230-V-Anlage im Fahrzeug/Boot oder ∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',

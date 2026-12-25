@@ -42,10 +42,10 @@ import type {
 // 0. HILFSSTRUKTUREN
 // ============================================================================
 
-/** Kante im Port-Graphen: Leitung (Kabel) oder bauteilinterne Durchführung. */
+/** Kante im Port-Graphen: Leitung (Kabel), bauteilinterne Durchführung oder Fahrzeug-Chassis. */
 interface PortEdge {
   to: PortKey;
-  kind: 'cable' | 'series';
+  kind: 'cable' | 'series' | 'chassis';
   cableId: string | null;
 }
 
@@ -78,22 +78,41 @@ export function buildPortGraph(graph: ConductionGraph): PortGraph {
     else adjacency.set(from, [edge]);
   };
 
+  const referenceRepresentatives: PortRef[] = [];
+
   for (const component of [...graph.components.values()].sort((a, b) => a.nodeId.localeCompare(b.nodeId))) {
     const behavior = component.behavior;
     for (const port of component.ports) ports.set(port.key, port);
 
+    if (behavior.kind === 'REFERENCE') {
+      const uniquePorts = [...new Map(component.ports.map((port) => [port.key, port])).values()].sort(
+        (a, b) => a.key.localeCompare(b.key)
+      );
+      for (let i = 0; i < uniquePorts.length; i += 1) {
+        for (let j = i + 1; j < uniquePorts.length; j += 1) {
+          const a = uniquePorts[i];
+          const b = uniquePorts[j];
+          if (!a || !b) continue;
+          link(a.key, { to: b.key, kind: 'series', cableId: null });
+          link(b.key, { to: a.key, kind: 'series', cableId: null });
+        }
+      }
+      if (uniquePorts[0]) referenceRepresentatives.push(uniquePorts[0]);
+      continue;
+    }
+
     if (behavior.kind !== 'PASSIVE' && behavior.kind !== 'PROTECTION' && behavior.kind !== 'MEASUREMENT') {
       continue;
     }
-    const groups = new Map<string, PortRef[]>();
+    const groups = new Map<string, Map<PortKey, PortRef>>();
     for (const port of component.ports) {
       const key = walkPolarity(port);
-      const list = groups.get(key);
-      if (list) list.push(port);
-      else groups.set(key, [port]);
+      const group = groups.get(key);
+      if (group) group.set(port.key, port);
+      else groups.set(key, new Map([[port.key, port]]));
     }
-    for (const list of [...groups.values()]) {
-      const sorted = [...list].sort((a, b) => a.key.localeCompare(b.key));
+    for (const group of [...groups.values()]) {
+      const sorted = [...group.values()].sort((a, b) => a.key.localeCompare(b.key));
       for (let i = 0; i < sorted.length; i += 1) {
         for (let j = i + 1; j < sorted.length; j += 1) {
           const a = sorted[i];
@@ -102,6 +121,20 @@ export function buildPortGraph(graph: ConductionGraph): PortGraph {
           link(a.key, { to: b.key, kind: 'series', cableId: null });
           link(b.key, { to: a.key, kind: 'series', cableId: null });
         }
+      }
+    }
+  }
+
+  // Im Fahrzeugkontext bilden alle Massepunkte (REFERENCE) über die leitende
+  // Karosserie ein gemeinsames Äquipotential.
+  if ((graph.context ?? 'VEHICLE') === 'VEHICLE' && referenceRepresentatives.length > 1) {
+    for (let i = 0; i < referenceRepresentatives.length; i += 1) {
+      for (let j = i + 1; j < referenceRepresentatives.length; j += 1) {
+        const a = referenceRepresentatives[i];
+        const b = referenceRepresentatives[j];
+        if (!a || !b) continue;
+        link(a.key, { to: b.key, kind: 'chassis', cableId: null });
+        link(b.key, { to: a.key, kind: 'chassis', cableId: null });
       }
     }
   }
@@ -906,6 +939,104 @@ function checkFluidBridges(graph: ConductionGraph): CheckResult {
   );
 }
 
+/**
+ * TOPO-006: Geschlossener DC-Rückpfad für positiv versorgte Verbraucher/Wandler.
+ *
+ * Jeder DC-Verbraucher (`LOAD`) oder DC-Wandler (`CONVERTER`), der positiv von
+ * einer DC-Quelle (`battery`) erreicht wird, muss auch einen leitenden Rückpfad
+ * zum Minuspol einer DC-Quelle besitzen (über Minusleitung, Shunt, Schiene oder
+ * Fahrzeugmasse). Solar-Panels in Reihe sind `SOURCE` und werden bewusst nicht
+ * als fehlender Rückpfad gemeldet.
+ */
+function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckResult {
+  const dcSourceIds = new Set(dcSourceNodeIds(graph));
+  if (dcSourceIds.size === 0) {
+    return passedCheck('TOPO-006-dc-return-path', 0);
+  }
+
+  const events: AuditEvent[] = [];
+  let evaluated = 0;
+
+  const isPositiveSource = (port: PortRef): boolean =>
+    dcSourceIds.has(port.nodeId) && port.domain === 'DC_ELV' && port.polarity === 'positive';
+  const isNegativeSource = (port: PortRef): boolean =>
+    dcSourceIds.has(port.nodeId) && port.domain === 'DC_ELV' && port.polarity === 'negative';
+
+  const acceptPositiveCable = (cableId: string | null): boolean => {
+    const cable = cableId === null ? null : graph.cableById.get(cableId);
+    if (!cable) return cableId === null;
+    return (
+      cable.domain === 'DC_ELV' && cable.from.polarity === 'positive' && cable.to.polarity === 'positive'
+    );
+  };
+  const acceptPositiveIntermediate = (port: PortRef): boolean => {
+    if (port.domain !== 'DC_ELV' || port.polarity !== 'positive') return false;
+    const kind = behaviorOf(graph, port.nodeId).kind;
+    return kind === 'PASSIVE' || kind === 'PROTECTION' || kind === 'MEASUREMENT';
+  };
+
+  const acceptNegativeCable = (cableId: string | null): boolean => {
+    const cable = cableId === null ? null : graph.cableById.get(cableId);
+    if (!cable) return cableId === null;
+    return (
+      cable.domain === 'DC_ELV' &&
+      REFERENCE_POLARITIES.has(cable.from.polarity) &&
+      REFERENCE_POLARITIES.has(cable.to.polarity)
+    );
+  };
+  const acceptNegativeIntermediate = (port: PortRef): boolean => {
+    if (!REFERENCE_POLARITIES.has(port.polarity)) return false;
+    const kind = behaviorOf(graph, port.nodeId).kind;
+    return kind === 'PASSIVE' || kind === 'PROTECTION' || kind === 'MEASUREMENT' || kind === 'REFERENCE';
+  };
+
+  const candidates = [...graph.components.values()]
+    .filter((component) => isConsuming(component.behavior))
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+
+  for (const component of candidates) {
+    const plusPorts = component.ports.filter(
+      (port) => port.domain === 'DC_ELV' && port.polarity === 'positive'
+    );
+    if (plusPorts.length === 0) continue;
+
+    const positiveSupply = walk(portGraph, plusPorts, isPositiveSource, {
+      acceptCable: acceptPositiveCable,
+      acceptIntermediate: acceptPositiveIntermediate,
+    });
+    if (!positiveSupply) continue;
+
+    evaluated += 1;
+    const minusPorts = component.ports.filter(
+      (port) => port.domain === 'DC_ELV' && port.polarity === 'negative'
+    );
+    const returnPath =
+      minusPorts.length === 0
+        ? null
+        : walk(portGraph, minusPorts, isNegativeSource, {
+            acceptCable: acceptNegativeCable,
+            acceptIntermediate: acceptNegativeIntermediate,
+          });
+    if (returnPath) continue;
+
+    const label = labelOfNode(graph, component.nodeId);
+    events.push(
+      auditEvent({
+        ruleId: 'TOPO-006-dc-return-path',
+        entity: { kind: 'node', id: component.nodeId },
+        calculatedValue: null,
+        allowedLimit: null,
+        message: `DC-Verbraucher „${label}“ ist positiv versorgt, hat aber keinen geschlossenen Rückpfad zum Minuspol einer DC-Quelle.`,
+        autoFixRemedy:
+          'Minusanschluss über die Minussammelschiene bzw. die Lastseite (LOAD−) des Shunts oder die Fahrzeugmasse mit dem Minuspol der Batterie verbinden.',
+        counterexample: [`${label} [minus] (kein Rückpfad zur DC-Quelle)`],
+      })
+    );
+  }
+
+  return checkOrNotApplicable('TOPO-006-dc-return-path', events, evaluated);
+}
+
 /** Pass 2 vollständig. */
 export function runPass2(graph: ConductionGraph): CheckResult[] {
   const portGraph = buildPortGraph(graph);
@@ -917,6 +1048,7 @@ export function runPass2(graph: ConductionGraph): CheckResult[] {
     checkShuntCut(graph, portGraph),
     checkGroundLoops(graph),
     checkFluidBridges(graph),
+    checkDcReturnPath(graph, portGraph),
   ];
 }
 
