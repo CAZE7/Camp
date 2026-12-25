@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 
 import { pageMetadata } from '@/app/siteMetadata';
+import { normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { expectedOgTypeFor, pageByPath } from '@/lib/seo/inventory';
 import type { SeoPageContent } from '@/lib/seo/types';
+import { SITE_NAME } from '@/lib/site';
 
 /**
  * Brücke zwischen Seiteninventar und Next-Metadaten.
@@ -16,6 +18,10 @@ export function metadataForPage(path: string): Metadata {
   const page = pageByPath(path);
   if (!page) throw new Error(`Route "${path}" fehlt im SEO-Inventar.`);
 
+  const ogType = expectedOgTypeFor(page);
+  const articleDate =
+    ogType === 'article' && page.contentRevision ? normalizeContentRevision(page.contentRevision) : undefined;
+
   return pageMetadata({
     title: page.title,
     description: page.description,
@@ -23,7 +29,14 @@ export function metadataForPage(path: string): Metadata {
     ...(page.canonicalPath ? { canonicalPath: page.canonicalPath } : {}),
     absoluteTitle: page.absoluteTitle ?? false,
     index: page.indexability === 'index',
-    ogType: expectedOgTypeFor(page),
+    ogType,
+    ...(articleDate
+      ? {
+          publishedTime: articleDate,
+          modifiedTime: articleDate,
+        }
+      : {}),
+    ...(ogType === 'article' ? { authors: [SITE_NAME] } : {}),
     ...(page.ogImage ? { image: page.ogImage } : {}),
   });
 }

@@ -25,6 +25,7 @@ import { LIFEPO4_CONTENT } from './lifepo4';
 import { MPPT_CONTENT } from './mppt';
 import { NETZVORRANGSCHALTUNG_CONTENT } from './netzvorrangschaltung';
 import { CAMPER_ELEKTRIK_PILLAR } from './pillar';
+import { POWERSTATION_ODER_FESTVERBAU_CONTENT } from './powerstation-oder-festverbau';
 import { RECHNER_HUB_CONTENT } from './rechner-hub';
 import { RECHNER_WECHSELRICHTER_CONTENT } from './rechner-wechselrichter';
 import { SCHALTPLAN_CONTENT } from './schaltplan';
@@ -54,6 +55,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   WECHSELRICHTER_CONTENT,
   AC_230V_CONTENT,
   NETZVORRANGSCHALTUNG_CONTENT,
+  POWERSTATION_ODER_FESTVERBAU_CONTENT,
   SCHALTPLAN_CONTENT,
   SCHALTPLAN_PROGRAMME_CONTENT,
   BEISPIELE_HUB,
