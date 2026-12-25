@@ -229,8 +229,12 @@ def build_app_icon(fonts: dict[str, pathlib.Path]) -> None:
 
 
 if __name__ == "__main__":
+    from buildPinImages import build_pins
+
     schriften = ensure_fonts()
-    build_og_card(schriften)
-    build_logo(schriften)
-    refresh_topic_cards(schriften)
-    build_app_icon(schriften)
+    if "--pins-only" not in sys.argv:
+        build_og_card(schriften)
+        build_logo(schriften)
+        refresh_topic_cards(schriften)
+        build_app_icon(schriften)
+    build_pins(schriften)
