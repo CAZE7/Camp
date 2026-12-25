@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
+import { NORM_CATALOG } from '@/lib/seo/normCatalog';
 import type { SeoPageContent } from '@/lib/seo/types';
 import { siteNodeId, siteUrl } from '@/lib/site';
 import { buttonVariants } from '@/components/ui/button';
@@ -167,7 +168,8 @@ describe('SeoPage', () => {
     expect(article?.['datePublished']).toBe('2026-10-01');
     expect(article?.['dateModified']).toBe('2026-10-01');
     expect(article?.['image']).toBe(siteUrl(DEFAULT_PREVIEW_IMAGE.path));
-    expect(article?.['author']).toEqual({ '@id': siteNodeId('organization') });
+    expect(article?.['author']).toEqual({ '@id': siteNodeId('author') });
+    expect(article?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
 
     const mitEigenemOgBild: SeoPageContent = {
       ...SEITE,
@@ -203,5 +205,79 @@ describe('SeoPage', () => {
   it('rendert auf nicht zugeordneten Seiten keine Pin-Vorschau', () => {
     const { container } = render(<SeoPage page={SEITE} />);
     expect(container.querySelector('img[src*="/pins/"]')).toBeNull();
+  });
+
+  it('rendert experience-Callouts mit semantischem Praxiserfahrung-Label', () => {
+    const mitErfahrung: SeoPageContent = {
+      ...SEITE,
+      sections: [
+        {
+          id: 'praxis',
+          heading: 'Praxisabschnitt',
+          callout: {
+            tone: 'experience',
+            text: 'Ein Foto je Kabelkanal vor dem Verkleiden spart spätere Suche.',
+          },
+        },
+      ],
+    };
+    render(<SeoPage page={mitErfahrung} />);
+
+    const aside = screen.getByRole('complementary', { name: 'Praxiserfahrung' });
+    expect(aside).toHaveTextContent('Praxiserfahrung');
+    expect(aside).toHaveTextContent('Ein Foto je Kabelkanal vor dem Verkleiden spart spätere Suche.');
+  });
+
+  it('rendert primäre Norm-Links im TrustBlock mit nofollow und gibt citation im TechArticle-JSON-LD aus', () => {
+    const mitNormen: SeoPageContent = {
+      ...SEITE,
+      sources: [
+        {
+          label: 'DIN VDE 0298-4',
+          detail: 'Strombelastbarkeit von Leitungen.',
+          normId: 'din-vde-0298-4',
+        },
+        {
+          label: 'DIN VDE 0100-721 und ISO 13297:2020',
+          detail: 'Caravan- und Gleichstromschutz.',
+          normId: ['din-vde-0100-721', 'iso-13297-2020'],
+        },
+      ],
+    };
+    render(<SeoPage page={mitNormen} />);
+
+    const vdeNorm = NORM_CATALOG['din-vde-0298-4'];
+    const vdeLink = screen.getByRole('link', { name: `${vdeNorm.code} (${vdeNorm.publisher})` });
+    expect(vdeLink).toHaveAttribute('href', vdeNorm.url);
+    expect(vdeLink).toHaveAttribute('rel', 'nofollow noopener noreferrer');
+    expect(vdeLink).toHaveAttribute('target', '_blank');
+
+    const isoNorm = NORM_CATALOG['iso-13297-2020'];
+    const isoLink = screen.getByRole('link', { name: `${isoNorm.code} (${isoNorm.publisher})` });
+    expect(isoLink).toHaveAttribute('href', isoNorm.url);
+    expect(isoLink).toHaveAttribute('rel', 'nofollow noopener noreferrer');
+
+    const graph = jsonLdFor(mitNormen);
+    const article = graph['@graph'].find((node) => node['@type'] === 'TechArticle');
+    expect(article?.['citation']).toEqual([
+      {
+        '@type': 'CreativeWork',
+        name: vdeNorm.code,
+        url: vdeNorm.url,
+        publisher: { '@type': 'Organization', name: vdeNorm.publisher },
+      },
+      {
+        '@type': 'CreativeWork',
+        name: NORM_CATALOG['din-vde-0100-721'].code,
+        url: NORM_CATALOG['din-vde-0100-721'].url,
+        publisher: { '@type': 'Organization', name: NORM_CATALOG['din-vde-0100-721'].publisher },
+      },
+      {
+        '@type': 'CreativeWork',
+        name: isoNorm.code,
+        url: isoNorm.url,
+        publisher: { '@type': 'Organization', name: isoNorm.publisher },
+      },
+    ]);
   });
 });

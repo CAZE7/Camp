@@ -168,6 +168,7 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 ### Quellen
 - **DIN VDE 0298-4:** Strombelastbarkeit der verwendeten Normreihe (Modell: Verlegeart B2, 30 °C, zwei belastete Adern). Der 12V-Planer rechnet mit einem Derating von 0,7 auf die Tabellenwerte — eine dokumentierte, konservative Annahme.
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: verlangt den Überstromschutz nahe der Batterie, nennt für diesen Abstand aber keine Länge.
+- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen.
 - **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
 - **Modellwerte in der Auslieferung:** Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Entladetiefen je Chemie und die Grenzen 1 / 3 / 4 % Spannungsfall sind Modellwerte im 12V-Planer.
 
@@ -192,11 +193,11 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 
 - **URL:** https://12v-planer.de/camper-ausbau/
 - **Titel:** Camper-Ausbau: 12-V-Elektrik dokumentieren
-- **Beschreibung:** Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — eigene Einbau-Entscheidungen mit [Erfahrung]-Abschnitten.
+- **Beschreibung:** Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — mit eigenen Einbau-Entscheidungen und Praxishinweisen.
 - **Thema:** Ausbau
 - **Stand:** 2026-10
 
-Diese Seite dokumentiert den eigenen 12-V-Elektrik-Aufbau im Camper: von der Planung über den Einbau bis zur Abnahme. Jeder Abschnitt enthält [Erfahrung]-Notizen in Ich-Perspektive und technische Fotos.
+Diese Seite dokumentiert den eigenen 12-V-Elektrik-Aufbau im Camper: von der Planung über den Einbau bis zur Abnahme. Jeder Abschnitt enthält eigene Praxiserfahrungen aus dem Ausbau und technische Grundlagen.
 
 ### Warum den Ausbau dokumentieren?
 
@@ -204,7 +205,7 @@ Eine Ausbau-Dokumentation ist mehr als ein Fotoalbum: Sie ist die Grundlage für
 
 Für mich persönlich war die Dokumentation entscheidend, als ich nach sechs Monaten eine zusätzliche Steckdose nachrüsten wollte — ohne Kabelverzeichnis hätte ich nicht gewusst, welche Leitung ich sicher anschließen kann.
 
-> **Hinweis:** [Erfahrung] Ich dokumentiere jeden Einbauschritt mit Datum, Foto und Kabelbezeichnung. Das spart bei Fehlersuche Stunden.
+> **Praxiserfahrung:** Ich dokumentiere jeden Einbauschritt mit Datum, Foto und Kabelbezeichnung. Das spart bei Fehlersuche Stunden.
 
 ### Inhaltlich geprüft
 
@@ -268,7 +269,7 @@ Fehler 2: Keine Fotos vor dem Verschließen von Hohlräumen. Später ist nicht m
 
 Fehler 3: Hauptsicherung nicht dokumentiert. Ohne genaue Position und Auslösespannung kann die Versicherung im Schadensfall prüfen.
 
-[Erfahrung] Ich habe anfangs Kabel ohne Beschriftung verlegt. Beim Nachrüsten einer Steckdose musste ich zwei Innenverkleidungen demontieren, um die richtige Leitung zu finden. Seitdem beschrifte ich jedes Kabel an beiden Enden.
+> **Praxiserfahrung:** Ich habe anfangs Kabel ohne Beschriftung verlegt. Beim Nachrüsten einer Steckdose musste ich zwei Innenverkleidungen demontieren, um die richtige Leitung zu finden. Seitdem beschrifte ich jedes Kabel an beiden Enden.
 
 ### Kosten und Aufwand
 
@@ -317,7 +318,7 @@ Autor: Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de.
 
 Redaktionell überarbeitet: 2026-10.
 
-Jede Zahl in diesem Artikel hat eine Herkunft: eigener 12V-Planer, Herstellerdatenblatt oder gültige Norm. Nicht belegbare Zahlen sind mit [PRÜFEN] gekennzeichnet.
+Jede Zahl in diesem Artikel hat eine Herkunft: eigener 12V-Planer, Herstellerdatenblatt oder gültige Norm. Wo keine eigene Messung vorliegt, ist der Wert ausdrücklich als Annahme oder Modellwert gekennzeichnet.
 
 Die Dokumentation beschreibt den Einbau im eigenen Fahrzeug; Fotos sind nicht Teil dieser Seite.
 
@@ -411,8 +412,6 @@ Die Tabelle unten zeigt die Bemessung über 5 m einfache Leitungslänge bei 12 V
 
 Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, nicht die Wärme. Die hier modellierte Normreihe endet bei 70 mm² — reicht sie nicht, helfen eine kürzere Strecke, eine aufgeteilte Leitung oder ein 24-V-Bordnetz.
 
-[Erfahrung] In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).
-
 *Bemessung über 5 m einfache Leitungslänge bei 12 V (Modellwerte, 3 % Spannungsfall)*
 
 | Strom | Rechnerisch nötig | Gewählt | Spannungsfall | Sicherung |
@@ -424,6 +423,8 @@ Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, n
 | 30 A | 14,4 mm² | 16,0 mm² | 2,7 % | 30 A |
 
 Hinweis zur Tabelle: Die Sicherung folgt der Leitung, nicht dem Verbraucher: Sie darf den Querschnitt schützen, nicht ausreizen. Die Tabellenwerte sind ein gerundeter Modellauszug; das konkrete Normblatt geht vor.
+
+> **Praxiserfahrung:** In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).
 
 ### Die Normreihe mit Belastbarkeit und Sicherungsgrenze
 
@@ -528,6 +529,7 @@ Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 ·
 - **DIN VDE 0298-4:** Strombelastbarkeit der Normreihe (Verlegeart B2, 30 °C, zwei belastete Adern). Der Faktor 0,7 ist eine dokumentierte Modellannahme, kein Normwert.
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Mindestquerschnitt 1,5 mm² für die Leitungen im Fahrzeug; massive Klasse-1-Leiter sind unzulässig; 12-V- und 230-V-Leitungen werden möglichst räumlich getrennt geführt, gemeinsame Verlegung nur mit Trennung oder Isolierung für die höchste Spannung.
 - **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall ohne Temperaturzuschlag.
+- **DIN EN 1648-1/-2 & DIN ISO 6722:** Elektrische 12-V-Anlagen in Freizeitfahrzeugen und einadrige Fahrzeugleitungen.
 - **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.
 
 ### Weiterführende Seiten
@@ -651,6 +653,7 @@ Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,4 %/K; bei betriebswarme
 - **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C und der Temperaturkoeffizient 0,00393 1/K, Modellwerte im 12V-Planer.
 - **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall.
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans.
+- **DIN VDE 0298-4:** Strombelastbarkeit der Normreihe (Verlegeart B2, Derating 0,7 im Modell).
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -814,6 +817,7 @@ Nein. Abgesichert wird jede Leitung einzeln, beginnend mit der Hauptleitung am B
 ### Quellen
 - **DIN VDE 0100-430:** Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit.
 - **DIN VDE 0298-4:** Strombelastbarkeit der Leitungen (Verlegeart B2, Derating 0,7 im Modell).
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Überstromschutz nahe der Stromquelle.
 - **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Der Planer prüft 20 cm; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
 - **Abschaltvermögen in der Auslieferung:** Die Ankerwerte je Bauform sind Modellwerte im 12V-Planer, abgestützt auf Herstellerdatenblätter. Das Datenblatt des konkreten Produkts geht vor.
 
@@ -1185,7 +1189,7 @@ Ein Solarmodul mit 100 Wp liefert nicht 100 W — nur bei Einstrahlung, Zelltemp
 
 Das Modell setzt als Standard 3,0 kWh je kWp und Tag an. Wer eine flache Dachmontage ohne Ausrichtung, Teilverschattung oder einen Ost-West-Standort hat, muss diesen Wert senken.
 
-[Erfahrung] In meinem Fahrzeug habe ich die Panels nicht flach aufs Blech geklebt, sondern mit einem kleinen Abstand montiert, damit Luft zirkulieren kann. Bei 60 °C Zelltemperatur liefert ein Modul je nach Temperaturkoeffizient etwa 12–16 % weniger als bei 25 °C — Hinterlüftung lohnt sich.
+> **Praxiserfahrung:** In meinem Fahrzeug habe ich die Panels nicht flach aufs Blech geklebt, sondern mit einem kleinen Abstand montiert, damit Luft zirkulieren kann. Bei 60 °C Zelltemperatur liefert ein Modul je nach Temperaturkoeffizient etwa 12–16 % weniger als bei 25 °C — Hinterlüftung lohnt sich.
 
 ### Sommer und Winter sind zwei verschiedene Anlagen
 
@@ -1976,6 +1980,7 @@ Ja. Der 12V-Planer hieß früher Elektroplaner Camper. Die alte Adresse leitet d
 - **draw.io:** [drawio.com](https://www.drawio.com/) („Free forever · No sign-up required“, Export SVG/PNG/PDF), [Desktop-App](https://www.drawio.com/docs/security/desktop-secure-diagrams/) (Windows, Linux, macOS), [Sprache umstellen](https://www.drawio.com/docs/manual/editor/editor-language-change/). Stand November 2026.
 - **KiCad:** [kicad.org](https://www.kicad.org/about/kicad/) (EDA, Schaltplan und PCB, Gerber/IPC-2581, Windows/Linux/macOS, GPL v3). Deutsch laut [SourceForge-Projektseite](https://sourceforge.net/projects/kicad/). Stand November 2026.
 - **12V-Planer:** Funktionen der eigenen Auslieferung: [Planer](https://12v-planer.de/planer/) und [Über 12V-Planer](https://12v-planer.de/ueber-12v-planer/).
+- **Normbezüge der Modellprüfung:** Strombelastbarkeit (DIN VDE 0298-4, Derating 0,7), 230-V-Anlagen in Caravans (DIN VDE 0100-721) und Batteriepol-Sicherungsorientierung (ISO 13297:2020 Clause 12.1).
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
@@ -2113,6 +2118,9 @@ Ja. Über „Im Planer öffnen“ lädst du die Vorlage im 12V-Planer, kostenlos
 
 ### Grenzen
 - Die Vorlage hat keine Ladequelle. Solar, Ladebooster und 230 V sind andere Beispiele.
+
+### Quellen
+- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.
 
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
@@ -2261,6 +2269,9 @@ Die Vorlage hält den Batterie-Hauptstrang unter der 100-A-Class-T-Sicherung. Au
 ### Grenzen
 - Die Landstrominstallation muss nach DIN VDE 0100-721 eine Elektrofachkraft errichten und prüfen.
 
+### Quellen
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft.
+
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
 - [Autarker Kastenwagen](https://12v-planer.de/beispiele/autarker-kastenwagen/)
@@ -2343,7 +2354,7 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 - Kein Rechner kennt das konkrete Bauteil: Datenblattwerte des Herstellers gehen den Modellwerten vor.
 
 ### Quellen
-- **Modell der Auslieferung:** Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung, Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge.
+- **Modell der Auslieferung:** Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung (DIN VDE 0298-4, Derating 0,7), Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge.
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
@@ -3003,7 +3014,7 @@ Landstrom-Einspeisung, Wechselrichter mit Steckdosen und FI-Schutz sind keine He
 
 Gegenmaßnahme: Die 230-V-Anlage errichtet, ändert und prüft eine Elektrofachkraft nach DIN VDE 0100-721.
 
-[Erfahrung] Ich habe anfangs versucht, den Wechselrichter mit einer einfachen Steckdose an die 12-V-Anlage zu koppeln. Ein Elektriker hat mich darauf hingewiesen, dass das ohne FI-Schutz und ohne ordnungsgemäße Trennung nicht zulässig ist. Seitdem lasse ich alle 230-V-Arbeiten von einer Fachkraft machen.
+Aus dem eigenen Ausbau: Ich habe anfangs versucht, den Wechselrichter mit einer einfachen Steckdose an die 12-V-Anlage zu koppeln. Ein Elektriker hat mich darauf hingewiesen, dass das ohne FI-Schutz und ohne ordnungsgemäße Trennung nicht zulässig ist. Seitdem lasse ich alle 230-V-Arbeiten von einer Fachkraft machen.
 
 > **Warnung:** Die 230-V-Anlage (Landstrom, Wechselrichter-Ausgang mit Steckdosen) errichtet, ändert und prüft eine Elektrofachkraft nach DIN VDE 0100-721.
 
@@ -3030,7 +3041,7 @@ Nicht bei großen LiFePO4-Bänken. Der Kurzschlussstrom ist dort hoch; die Siche
 - Keine Aussagen zu 230-V-Installationen ohne Fachkraft.
 
 ### Quellen
-- **Normen und Modellwerte:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe · DIN VDE 0298-4 (Strombelastbarkeit, Derating 0,7 als Modellannahme) · 12v-planer.de-Modell (κ = 58, 3 % Spannungsfall).
+- **Normen und Modellwerte:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe · DIN VDE 0298-4 (Strombelastbarkeit, Derating 0,7 als Modellannahme) · DIN VDE 0100-721 (230-V-Anlagen in Caravans) · 12v-planer.de-Modell (κ = 58, 3 % Spannungsfall).
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -3107,7 +3118,7 @@ Der Ladebooster regelt den Strom aktiv und passt sich an Batterie und Lichtmasch
 
 Empfehlung: Bei LiFePO4 oder intelligenter Lichtmaschine ist ein Booster die sichere Wahl. Bei einfachen Anlagen mit AGM kann ein Trennrelais ausreichen.
 
-[Erfahrung] Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
+> **Praxiserfahrung:** Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
 
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Welcher Querschnitt für Booster und Batterie?
 - [Sicherungen richtig wählen](https://12v-planer.de/camper-elektrik/sicherungen/): Wo das Schutzorgan sitzt und welche Kette gilt.
@@ -3156,6 +3167,7 @@ Nein. Die 230-V-Anlage (Landstrom-Einspeisung, FI-Schutz, Steckdosen) errichtet,
 
 ### Quellen
 - **Modellwerte für Laden:** Ladestrom als Faustregel 10 % der Nennkapazität · LiFePO4 mit 90 % Entladetiefe · Ladezeit-Aufschlag 1,15 im 12v-planer.de-Modell.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Landstrom-Ladegeräte und Einspeisung.
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -3843,7 +3855,7 @@ Dasselbe gilt für die Rechnungen: Die Beispiele auf diesen Seiten werden beim B
 
 Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Die Erfahrungswerte auf diesen Seiten stammen aus meinem eigenen Ausbau eines Ducato L2H2 — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.
 
-Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das als Annahme oder [PRÜFEN] daneben.
+Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.
 
 ### Kontakt und Korrekturen
 
@@ -3874,6 +3886,7 @@ Weil ein Datum pro Auslieferung nichts über eine inhaltliche Änderung aussagt.
 ### Quellen
 - **Modellwerte in der Auslieferung:** Modellwerte im 12V-Planer: Kupfer-Kennwerte, Normreihe, Derating und Sicherungsgrenzen, Entladetiefen, Systemspannungen und Solarfaktoren, Abschaltvermögen der Sicherungsbauformen und das 230-V-Modell.
 - **Prüfungen der Auslieferung:** Der gebaute Export wird maschinell auf Kopfdaten, Verlinkung und strukturierte Daten geprüft; die elektrischen Invarianten laufen in der Test-Suite derselben Auslieferung.
+- **Zitierte Normen und Bezugsrahmen:** Primäre Normseiten zu den im Abschnitt „Quellen und Bezugsrahmen“ genannten Regelwerken für 12-V-, Solar- und 230-V-Prüfungen.
 
 ### Weiterführende Seiten
 - [Startseite](https://12v-planer.de/)
@@ -3919,7 +3932,7 @@ Dämmung bestimmt den U-Wert der Fahrzeughülle und damit den Wärmeverlust. Je 
 
 Kondenswasser ist ein zentrales Risiko bei der Dämmung: Wird warme, feuchte Luft an kalte Metallflächen geführt, kann sie im Dämmaufbau kondensieren. Bei offenzelligen Dämmstoffen muss die Feuchteführung deshalb geplant werden; eine Dampfbremse auf der warmen Seite kann sinnvoll sein, muss aber luftdicht ausgeführt werden. Geschlossenzellige Dämmstoffe mit verklebten Stößen wirken selbst als Dampfbremse.
 
-[Erfahrung] Bei der Dämmung meines Fahrzeugs habe ich die Feuchteführung geplant und die Dämmung an den kalten Flächen geschlossen ausgeführt. Offene Fugen und undichte Anschlüsse sind der Punkt, an dem Feuchte in den Aufbau gelangt.
+> **Praxiserfahrung:** Bei der Dämmung meines Fahrzeugs habe ich die Feuchteführung geplant und die Dämmung an den kalten Flächen geschlossen ausgeführt. Offene Fugen und undichte Anschlüsse sind der Punkt, an dem Feuchte in den Aufbau gelangt.
 
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Welcher Querschnitt für welche Heizungsleitung?
 
@@ -3984,6 +3997,7 @@ Ja, für Gebläse, Pumpe und Zündglühen — 2-kW-Geräte typisch 10–29 W, 4-
 ### Quellen
 - **Heizlast-Modell:** Heizlast aus Oberfläche, U-Wert und Temperaturdifferenz — umgesetzt im Heizlast-Rechner `/tools/heizung/`.
 - **Dämmwerte:** λ-Werte und U-Werte je Material sind Herstellerangaben oder Normwerte — als solche gekennzeichnet.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Elektroheizung und Landstrom.
 
 ### Weiterführende Seiten
 - [Heizlast-Rechner öffnen](https://12v-planer.de/tools/heizung/)
@@ -4070,7 +4084,7 @@ Der Vergleich der Systeme (Diesel, Gas, Elektro) steht auf der Pillar-Seite. Die
 
 Im Winter läuft das Gebläse Stunden, die Kühlbox seltener. Der Tagesbedarf verschiebt sich also zwischen den Verbrauchern, statt nur zu steigen. Wer zwei autarke Wintertage planen will, rechnet 280 Wh Gebläsestrom je Heiznacht in die Energiebilanz ein — dann fehlt der Puffer nicht für Licht und Wasser.
 
-[Erfahrung] Die niedrige Stufe über Nacht statt Dauerbetrieb hat bei mir den Tagesbedarf um rund 140 Wh gesenkt — bei knapp bemessener Batterie genau der Unterschied auf einen zusätzlichen autarken Tag.
+> **Praxiserfahrung:** Die niedrige Stufe über Nacht statt Dauerbetrieb hat bei mir den Tagesbedarf um rund 140 Wh gesenkt — bei knapp bemessener Batterie genau der Unterschied auf einen zusätzlichen autarken Tag.
 
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/): Kapazität aus Verbrauch und Autarkietagen.
 - [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/): Verbraucherliste in Ah und Wh umrechnen.
@@ -4183,9 +4197,9 @@ Für die 230-V-Anlage kann die Prüfstelle Schaltplan, Absicherung und Schutzlei
 
 Fehlende Unterlagen können die Eintragung verzögern. Kläre den konkreten Umfang deshalb vor dem Termin mit der Prüfstelle.
 
-[Erfahrung] Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
-
 Der 12V-Planer erzeugt Schaltplan und Stückliste aus dem Plan und liefert die Grundlage für diese Dokumentation.
+
+> **Praxiserfahrung:** Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
 
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/): Vom Aufbau des Plans bis zur Stückliste.
 - [12 V und 230 V im Plan für den Prüfer](https://12v-planer.de/planer/#tuv-plan): Landstrom, Wechselrichter, Stückliste und Druckbericht aus demselben Plan.

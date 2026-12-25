@@ -92,6 +92,14 @@ export const GROSSES_AUTARK_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/230v/', label: '230 V im Camper' },
     { href: '/planer/?template=autark', label: 'Autark-Setup im Planer öffnen' },
   ],
+  sources: [
+    {
+      label: 'DIN VDE 0100-721',
+      detail:
+        'Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft.',
+      normId: 'din-vde-0100-721',
+    },
+  ],
   assumptions: [
     'Nutzungsdauer und der Panel-Arbeitspunkt sind Annahmen für einen sinnvollen Erststart, keine Produktdaten.',
     'Die Ströme 58,8 A, 11,7 A, 70,5 A und 22,2 A sind die Leitungsströme, die der Planer aus den Startwerten dieser Vorlage rechnet, keine Messung an einem Fahrzeug.',
