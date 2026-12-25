@@ -1,11 +1,12 @@
 'use client';
 import React, { useContext, useEffect, useRef } from 'react';
-import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
+import { Position, useUpdateNodeInternals } from '@xyflow/react';
 import { type BusbarNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { busbarRoleOf } from '../../lib/domain/connectionPolicy';
+import { ElectricTerminal } from './ElectricTerminal';
 
 const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BusbarNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
@@ -106,120 +107,44 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
         )}
       </div>
       {showPlus && (
-        <Handle
+        <ElectricTerminal
+          nodeType="busbar"
           type="target"
           position={Position.Left}
           id="plus"
+          top={plusTop}
           isConnectable={isConnectable}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            width: '24px',
-            height: '24px',
-            zIndex: 10,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            top: plusTop,
-          }}
-        >
-          <div
-            style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: 'var(--wire-dc)',
-              pointerEvents: 'none',
-            }}
-          />
-        </Handle>
+        />
       )}
       {showMinus && (
-        <Handle
+        <ElectricTerminal
+          nodeType="busbar"
           type="target"
           position={Position.Left}
           id="minus"
+          top={minusTop}
           isConnectable={isConnectable}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            width: '24px',
-            height: '24px',
-            zIndex: 10,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            top: minusTop,
-          }}
-        >
-          <div
-            style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: 'var(--wire-dc-minus)',
-              pointerEvents: 'none',
-            }}
-          />
-        </Handle>
+        />
       )}
       {showPlus && (
-        <Handle
+        <ElectricTerminal
+          nodeType="busbar"
           type="source"
           position={Position.Right}
           id="plus"
+          top={plusTop}
           isConnectable={isConnectable}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            width: '24px',
-            height: '24px',
-            zIndex: 10,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            top: plusTop,
-          }}
-        >
-          <div
-            style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: 'var(--wire-dc)',
-              pointerEvents: 'none',
-            }}
-          />
-        </Handle>
+        />
       )}
       {showMinus && (
-        <Handle
+        <ElectricTerminal
+          nodeType="busbar"
           type="source"
           position={Position.Right}
           id="minus"
+          top={minusTop}
           isConnectable={isConnectable}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            width: '24px',
-            height: '24px',
-            zIndex: 10,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            top: minusTop,
-          }}
-        >
-          <div
-            style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: 'var(--wire-dc-minus)',
-              pointerEvents: 'none',
-            }}
-          />
-        </Handle>
+        />
       )}
     </div>
   );

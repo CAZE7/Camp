@@ -144,4 +144,26 @@ describe('InverterNode Component', () => {
     rerender(<InverterNode id="1" data={{}} />);
     expect(screen.getByText('48 V Eingang / 230 V Ausgang')).toBeInTheDocument();
   });
+
+  it('omits hardcoded efficiency unless configured and renders dynamic efficiency when set', () => {
+    const { rerender } = render(<InverterNode id="1" data={{}} />);
+    expect(screen.queryByText(/Effizienz:/)).not.toBeInTheDocument();
+
+    rerender(<InverterNode id="1" data={{ efficiency: 92 }} />);
+    expect(screen.getByText('Effizienz: 92%')).toBeInTheDocument();
+  });
+
+  it('renders RCD warning badge when hasRcd is false and RCD type badge when configured', () => {
+    const { rerender } = render(<InverterNode id="1" data={{ hasRcd: false }} />);
+    const missingBadge = screen.getByTestId('inverter-rcd-badge');
+    expect(missingBadge).toHaveTextContent('RCD (30mA): Fehlt');
+    expect(missingBadge).toHaveAttribute('data-rcd-status', 'missing');
+    expect(missingBadge.className).toContain('text-warn-critical');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'B' }} />);
+    const okBadge = screen.getByTestId('inverter-rcd-badge');
+    expect(okBadge).toHaveTextContent('RCD (30mA): Typ B');
+    expect(okBadge).toHaveAttribute('data-rcd-status', 'ok');
+    expect(okBadge.className).toContain('text-success');
+  });
 });

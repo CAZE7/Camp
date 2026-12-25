@@ -276,6 +276,7 @@
     --ok: #1e6b4f;
     --warn: #8a5a0a;
     --error: #b3261e;
+    --node-measure: var(--text-med);
 
     /* 2 · M7-Planer-Ebene (Namen bleiben; Werte aus der Markenskala).
        Das missionsseitige Akzent-Token für die Selektions-Linie heißt
@@ -492,6 +493,7 @@
     --ok: #6fcf97;
     --warn: #e5b45b;
     --error: #ff7a7a;
+    --node-measure: var(--text-med);
 
     /* Designkonzept 2026-11 (P1): in dunkel ist die Bildkante weiß.
        Bewegung ist themenunabhängig, wird aber gespiegelt, damit der

@@ -120,4 +120,18 @@ describe('BatteryNode Component', () => {
     const select = screen.getByRole('combobox', { name: /Chemie/i }) as HTMLSelectElement;
     expect(select.value).toBe('Blei');
   });
+
+  it('renders nominalVoltage and starter/house role badges when configured', () => {
+    const { rerender } = render(<BatteryNode id="bat-3" data={{ nominalVoltage: 25.6, role: 'house' }} />);
+    expect(screen.getByTestId('battery-voltage-badge')).toHaveTextContent('25,6 V');
+    const houseBadge = screen.getByTestId('battery-role-badge');
+    expect(houseBadge).toHaveTextContent('Aufbaubatterie');
+    expect(houseBadge).toHaveAttribute('data-battery-role', 'house');
+
+    rerender(<BatteryNode id="bat-3" data={{ nominalVoltage: 12, role: 'starter' }} />);
+    expect(screen.getByTestId('battery-voltage-badge')).toHaveTextContent('12 V');
+    const starterBadge = screen.getByTestId('battery-role-badge');
+    expect(starterBadge).toHaveTextContent('Starterbatterie');
+    expect(starterBadge).toHaveAttribute('data-battery-role', 'starter');
+  });
 });

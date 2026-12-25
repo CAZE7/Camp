@@ -61,5 +61,17 @@ describe('ShorePowerNode Component', () => {
     expect(handle).toBeInTheDocument();
     expect(handle).toHaveAttribute('type', 'source');
     expect(handle).toHaveAttribute('id', 'plus');
+    expect(handle).toHaveAttribute('data-handle-domain', 'AC_230V');
+    expect(handle).toHaveAttribute('data-handle-label', '230 Volt');
+  });
+
+  it('displays rating, systemForm, and high-visibility warning styling when hasRcd is false', () => {
+    render(<ShorePowerNode id="1" data={{ hasRcd: false, rating: 16, systemForm: 'TN-S' }} />);
+    expect(screen.getByText('Absicherung: 16 A')).toBeInTheDocument();
+    expect(screen.getByText('Netzform: TN-S')).toBeInTheDocument();
+    const rcdBadge = screen.getByTestId('shore-rcd-badge');
+    expect(rcdBadge).toHaveAttribute('data-rcd-status', 'missing');
+    expect(rcdBadge.className).toContain('text-warn-critical');
+    expect(rcdBadge.className).toContain('bg-warn-critical-bg');
   });
 });

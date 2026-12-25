@@ -1,6 +1,6 @@
 'use client';
 import React, { useContext } from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Position } from '@xyflow/react';
 import { type BatteryNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
@@ -8,6 +8,7 @@ import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
 import { normalizeBatteryChemistry } from '../../lib/peukert';
+import { ElectricTerminal } from './ElectricTerminal';
 
 const BATTERY_INLINE_OPTIONS = {
   enumFields: { chemistry: BATTERY_CHEMISTRIES },
@@ -17,6 +18,11 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
     useInlineNodeEditing(id, BATTERY_INLINE_OPTIONS);
   const designators = useContext(DesignatorContext);
+  const nominalVoltage =
+    typeof data.nominalVoltage === 'number' && Number.isFinite(data.nominalVoltage) && data.nominalVoltage > 0
+      ? data.nominalVoltage
+      : null;
+  const batteryRole = data.role === 'starter' || data.role === 'house' ? data.role : null;
 
   return (
     <div
@@ -40,6 +46,27 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
           title={data.label || 'Batterie'}
         >
           {data.label || 'Batterie'}
+        </div>
+      )}
+      {(nominalVoltage !== null || batteryRole !== null) && (
+        <div className="mb-1.5 flex flex-wrap justify-center gap-1">
+          {nominalVoltage !== null && (
+            <span
+              data-testid="battery-voltage-badge"
+              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground"
+            >
+              {formatNumberDe(nominalVoltage)} V
+            </span>
+          )}
+          {batteryRole !== null && (
+            <span
+              data-testid="battery-role-badge"
+              data-battery-role={batteryRole}
+              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground"
+            >
+              {batteryRole === 'starter' ? 'Starterbatterie' : 'Aufbaubatterie'}
+            </span>
+          )}
         </div>
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
@@ -94,114 +121,38 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
           </div>
         )}
       </div>
-      <Handle
+      <ElectricTerminal
+        nodeType="battery"
         type="source"
         position={Position.Right}
         id="plus"
+        top="30%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="battery"
         type="source"
         position={Position.Right}
         id="minus"
+        top="70%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="battery"
         type="target"
         position={Position.Left}
         id="plus"
+        top="30%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="battery"
         type="target"
         position={Position.Left}
         id="minus"
+        top="70%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
     </div>
   );
 };

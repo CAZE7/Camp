@@ -38,6 +38,7 @@ import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { useAppStore } from '../../lib/store';
 import { countPendingHandoffs, EMPTY_SIZING_HANDOFF } from '../../lib/sizingHandoff';
+import { handleDomain, type HandleType } from '../../lib/domain/handleDomains';
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
 import { SizingHandoffBar } from './ui/SizingHandoffBar';
 import { useSequentialTapConnect } from './hooks/useSequentialTapConnect';
@@ -234,6 +235,58 @@ function updateHandleHitTargetOffsets(root: ParentNode, viewportZoom: number) {
   });
 }
 
+/**
+ * Ermittelt den semantischen deutschen Anschlussnamen für Screenreader:
+ * 1. Explizites `data-handle-label` (gesetzt von `ElectricTerminal`).
+ * 2. Fallback über `handleDomain` (liest den Knotentyp vom umschließenden
+ *    `.react-flow__node`-Element), damit Alt- oder Fremd-Handles nie als
+ *    „Plus" angekündigt werden, wenn sie 230 V führen.
+ * 3. Legacy-Fallback nach Handle-ID für Wasser- oder generische Handles.
+ */
+export function resolveHandleAccessibleName(handle: HTMLElement): string {
+  const explicit = handle.dataset.handleLabel?.trim();
+  if (explicit) return explicit;
+
+  const id = handle.dataset.handleid || '';
+  const handleType: HandleType = handle.classList.contains('source') ? 'source' : 'target';
+  const nodeElement = handle.closest<HTMLElement>('.react-flow__node');
+  const nodeTypeClass = nodeElement
+    ? Array.from(nodeElement.classList).find((cls) => cls.startsWith('react-flow__node-'))
+    : undefined;
+  const nodeType = nodeElement?.dataset.nodeType ?? nodeTypeClass?.slice('react-flow__node-'.length);
+
+  if (nodeType) {
+    if (nodeType === 'transferSwitch') {
+      if (id === 'ac_shore_in') return 'Landstrom 230 Volt';
+      if (id === 'ac_inv_in') return 'Wechselrichter 230 Volt';
+      if (id === 'ac_out') return '230 Volt';
+    }
+    const domain = handleDomain(nodeType, id, handleType);
+    if (domain === 'AC_230V') {
+      if (nodeType === 'inverter' && id === 'ac_in' && handleType === 'target') {
+        return '230 Volt Landstrom';
+      }
+      return '230 Volt';
+    }
+    if (domain === 'Solar') {
+      return id.includes('minus') ? 'Solar Minus' : 'Solar Plus';
+    }
+    if (nodeType === 'ground') return 'Masse (PE)';
+  }
+
+  return id.includes('plus')
+    ? 'Plus'
+    : id.includes('minus')
+      ? 'Minus'
+      : id.includes('ac')
+        ? '230 Volt'
+        : id === 'in'
+          ? 'Wassereingang'
+          : id === 'out'
+            ? 'Wasserausgang'
+            : id;
+}
+
 function useAccessibleHandles(viewportZoom: number) {
   const viewportZoomRef = useRef(viewportZoom);
 
@@ -258,19 +311,8 @@ function useAccessibleHandles(viewportZoom: number) {
         handle.removeAttribute('aria-hidden');
         handle.tabIndex = 0;
         handle.setAttribute('role', 'button');
-        const id = handle.dataset.handleid || '';
         const direction = handle.classList.contains('source') ? 'Ausgang' : 'Eingang';
-        const name = id.includes('plus')
-          ? 'Plus'
-          : id.includes('minus')
-            ? 'Minus'
-            : id.includes('ac')
-              ? '230 Volt'
-              : id === 'in'
-                ? 'Wassereingang'
-                : id === 'out'
-                  ? 'Wasserausgang'
-                  : id;
+        const name = resolveHandleAccessibleName(handle);
         handle.setAttribute(
           'aria-label',
           `${direction}: ${name}. Eingabetaste oder Leertaste drücken, um eine Verbindung zu beginnen oder abzuschließen.`

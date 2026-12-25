@@ -1,0 +1,215 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { render } from '@testing-library/react';
+import { ReactFlowProvider } from '@xyflow/react';
+import { describe, expect, it } from 'vitest';
+import { BUILTIN_COMPONENT_SPECS } from '../registry/builtinComponents';
+import { resolveHandleAccessibleName } from '../planner/FlowCanvas';
+import { getTerminalAccessibleLabel, getTerminalDotColor, getTerminalPinLabel } from './ElectricTerminal';
+
+const CONNECTABLE_ELECTRIC_SPECS = BUILTIN_COMPONENT_SPECS.filter(
+  (spec) => spec.mode === 'electric' && spec.id !== 'conduit'
+);
+
+describe('ElectricTerminal — unified domain handles across all 16 electric nodes', () => {
+  it('covers all 16 connectable electric components', () => {
+    expect(CONNECTABLE_ELECTRIC_SPECS).toHaveLength(16);
+  });
+
+  it.each(CONNECTABLE_ELECTRIC_SPECS.map((spec) => [spec.id, spec] as const))(
+    '%s renders visible pin markings, domain metadata, and preserved handle IDs',
+    (nodeType, spec) => {
+      const NodeComponent = spec.node;
+      // Busbar with unknown role renders all 4 handles matching builtinComponents.ts
+      const data = nodeType === 'busbar' ? { rating: 250 } : { ...(spec.defaults ?? {}) };
+      const { container } = render(
+        <ReactFlowProvider>
+          <NodeComponent
+            id={`node-${nodeType}`}
+            type={nodeType}
+            data={data}
+            isConnectable={true}
+            selected={false}
+            dragging={false}
+            draggable={true}
+            selectable={true}
+            deletable={true}
+            zIndex={0}
+            positionAbsoluteX={0}
+            positionAbsoluteY={0}
+          />
+        </ReactFlowProvider>
+      );
+
+      const handles = Array.from(container.querySelectorAll<HTMLElement>('.react-flow__handle'));
+      expect(handles).toHaveLength(spec.handles.length);
+
+      for (const expectedHandle of spec.handles) {
+        const match = handles.find(
+          (el) =>
+            el.getAttribute('data-handleid') === expectedHandle.id &&
+            el.classList.contains(expectedHandle.type)
+        );
+        expect(
+          match,
+          `Missing handle ${expectedHandle.type}:${expectedHandle.id} on ${nodeType}`
+        ).toBeDefined();
+
+        if (!match) continue;
+        const pin = match.querySelector<HTMLElement>('.electric-terminal__pin');
+        expect(pin, `Missing visible pin marking on ${nodeType} ${expectedHandle.id}`).not.toBeNull();
+        expect(pin?.textContent).toBe(getTerminalPinLabel(nodeType, expectedHandle.id, expectedHandle.type));
+        expect(match.getAttribute('data-handle-domain')).toBe(expectedHandle.domain);
+        expect(match.getAttribute('data-handle-label')).toBe(
+          getTerminalAccessibleLabel(nodeType, expectedHandle.id, expectedHandle.type)
+        );
+
+        const dot = match.querySelector<HTMLElement>(':scope > div');
+        expect(dot?.style.background).toBe(
+          getTerminalDotColor(nodeType, expectedHandle.id, expectedHandle.type)
+        );
+      }
+    }
+  );
+
+  it('styles all 8 AC 230V handles with var(--wire-ac) and announces 230 Volt', () => {
+    const acHandles: Array<{
+      nodeType: string;
+      id: string;
+      type: 'source' | 'target';
+      expectedPin: string;
+      expectedLabel: string;
+    }> = [
+      {
+        nodeType: 'inverter',
+        id: 'ac_in',
+        type: 'target',
+        expectedPin: '230V',
+        expectedLabel: '230 Volt Landstrom',
+      },
+      {
+        nodeType: 'inverter',
+        id: 'plus',
+        type: 'source',
+        expectedPin: '230V',
+        expectedLabel: '230 Volt',
+      },
+      {
+        nodeType: 'shorePower',
+        id: 'plus',
+        type: 'source',
+        expectedPin: '230V',
+        expectedLabel: '230 Volt',
+      },
+      {
+        nodeType: 'consumer230v',
+        id: 'plus',
+        type: 'target',
+        expectedPin: '230V',
+        expectedLabel: '230 Volt',
+      },
+      {
+        nodeType: 'acBatteryCharger',
+        id: 'ac_in',
+        type: 'target',
+        expectedPin: '230V',
+        expectedLabel: '230 Volt',
+      },
+      {
+        nodeType: 'transferSwitch',
+        id: 'ac_shore_in',
+        type: 'target',
+        expectedPin: 'Land',
+        expectedLabel: 'Landstrom 230 Volt',
+      },
+      {
+        nodeType: 'transferSwitch',
+        id: 'ac_inv_in',
+        type: 'target',
+        expectedPin: 'WR',
+        expectedLabel: 'Wechselrichter 230 Volt',
+      },
+      {
+        nodeType: 'transferSwitch',
+        id: 'ac_out',
+        type: 'source',
+        expectedPin: '230V',
+        expectedLabel: '230 Volt',
+      },
+    ];
+
+    expect(acHandles).toHaveLength(8);
+    for (const item of acHandles) {
+      expect(getTerminalDotColor(item.nodeType, item.id, item.type)).toBe('var(--wire-ac)');
+      expect(getTerminalPinLabel(item.nodeType, item.id, item.type)).toBe(item.expectedPin);
+      expect(getTerminalAccessibleLabel(item.nodeType, item.id, item.type)).toBe(item.expectedLabel);
+      expect(getTerminalAccessibleLabel(item.nodeType, item.id, item.type)).toContain('230 Volt');
+    }
+  });
+
+  it('gives TransferSwitchNode distinct accessible labels and pin markings for ac_shore_in and ac_inv_in', () => {
+    const shoreLabel = getTerminalAccessibleLabel('transferSwitch', 'ac_shore_in', 'target');
+    const invLabel = getTerminalAccessibleLabel('transferSwitch', 'ac_inv_in', 'target');
+    expect(shoreLabel).not.toBe(invLabel);
+    expect(shoreLabel).toBe('Landstrom 230 Volt');
+    expect(invLabel).toBe('Wechselrichter 230 Volt');
+
+    expect(getTerminalPinLabel('transferSwitch', 'ac_shore_in', 'target')).toBe('Land');
+    expect(getTerminalPinLabel('transferSwitch', 'ac_inv_in', 'target')).toBe('WR');
+    expect(getTerminalPinLabel('transferSwitch', 'ac_out', 'source')).toBe('230V');
+  });
+
+  it('resolveHandleAccessibleName prefers data-handle-label and falls back to handleDomain', () => {
+    // 1. Explicit data-handle-label wins
+    const explicitHandle = document.createElement('div');
+    explicitHandle.className = 'react-flow__handle source';
+    explicitHandle.dataset.handleid = 'plus';
+    explicitHandle.dataset.handleLabel = '230 Volt';
+    expect(resolveHandleAccessibleName(explicitHandle)).toBe('230 Volt');
+
+    // 2. Fallback via enclosing node class + handleDomain (even without data-handle-label)
+    const inverterWrapper = document.createElement('div');
+    inverterWrapper.className = 'react-flow__node react-flow__node-inverter';
+    const invOutHandle = document.createElement('div');
+    invOutHandle.className = 'react-flow__handle source';
+    invOutHandle.dataset.handleid = 'plus';
+    inverterWrapper.appendChild(invOutHandle);
+    expect(resolveHandleAccessibleName(invOutHandle)).toBe('230 Volt');
+
+    const shoreWrapper = document.createElement('div');
+    shoreWrapper.className = 'react-flow__node react-flow__node-shorePower';
+    const shoreHandle = document.createElement('div');
+    shoreHandle.className = 'react-flow__handle source';
+    shoreHandle.dataset.handleid = 'plus';
+    shoreWrapper.appendChild(shoreHandle);
+    expect(resolveHandleAccessibleName(shoreHandle)).toBe('230 Volt');
+
+    const consumerAcWrapper = document.createElement('div');
+    consumerAcWrapper.className = 'react-flow__node react-flow__node-consumer230v';
+    const consumerAcHandle = document.createElement('div');
+    consumerAcHandle.className = 'react-flow__handle target';
+    consumerAcHandle.dataset.handleid = 'plus';
+    consumerAcWrapper.appendChild(consumerAcHandle);
+    expect(resolveHandleAccessibleName(consumerAcHandle)).toBe('230 Volt');
+
+    const atsWrapper = document.createElement('div');
+    atsWrapper.className = 'react-flow__node react-flow__node-transferSwitch';
+    const atsShore = document.createElement('div');
+    atsShore.className = 'react-flow__handle target';
+    atsShore.dataset.handleid = 'ac_shore_in';
+    const atsInv = document.createElement('div');
+    atsInv.className = 'react-flow__handle target';
+    atsInv.dataset.handleid = 'ac_inv_in';
+    atsWrapper.append(atsShore, atsInv);
+    expect(resolveHandleAccessibleName(atsShore)).toBe('Landstrom 230 Volt');
+    expect(resolveHandleAccessibleName(atsInv)).toBe('Wechselrichter 230 Volt');
+  });
+
+  it('does not reuse var(--wire-ac) in .node-symbol--measure', () => {
+    const plannerCss = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
+    const measureBlock = plannerCss.match(/\.node-symbol--measure\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(measureBlock).not.toBe('');
+    expect(measureBlock).not.toContain('--wire-ac');
+    expect(measureBlock).toContain('--node-measure');
+  });
+});
