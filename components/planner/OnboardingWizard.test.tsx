@@ -252,12 +252,12 @@ describe('OnboardingWizard — Systemspannung, Wechselrichter & Fahrzeug', () =>
     fireEvent.click(screen.getByRole('button', { name: '24 V' }));
     expect(screen.getByTestId('onboarding-voltage-badge')).toHaveTextContent('24 V System');
     expect(screen.getByTestId('onboarding-summary')).toHaveTextContent('25,6 V');
-    expect(screen.getByLabelText('230 V Wechselrichter (1500 W)')).toBeInTheDocument();
+    expect(screen.getByLabelText('230 V Wechselrichter (1200 W)')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '48 V' }));
     expect(screen.getByTestId('onboarding-voltage-badge')).toHaveTextContent('48 V System');
     expect(screen.getByTestId('onboarding-summary')).toHaveTextContent('51,2 V');
-    expect(screen.getByLabelText('230 V Wechselrichter (2500 W)')).toBeInTheDocument();
+    expect(screen.getByLabelText('230 V Wechselrichter (2000 W)')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Solar'));
     fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
@@ -272,18 +272,18 @@ describe('OnboardingWizard — Systemspannung, Wechselrichter & Fahrzeug', () =>
     expect(screen.queryByTestId('onboarding-inverter-ac-scope-note')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '24 V' }));
-    fireEvent.click(screen.getByLabelText('230 V Wechselrichter (1500 W)'));
+    fireEvent.click(screen.getByLabelText('230 V Wechselrichter (1200 W)'));
 
     const note = screen.getByTestId('onboarding-inverter-ac-scope-note');
     expect(note).toBeInTheDocument();
     expect(note.textContent).toContain(AC_230V_PRODUCT_SCOPE_NOTE);
-    expect(screen.getByTestId('onboarding-summary')).toHaveTextContent('230 V Wechselrichter (1500 W)');
+    expect(screen.getByTestId('onboarding-summary')).toHaveTextContent('230 V Wechselrichter (1200 W)');
 
     fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
     await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
 
     const inverter = usePlannerStore.getState().nodes.find((node) => node.type === 'inverter');
-    expect(inverter?.data).toMatchObject({ watts: 1500, continuousPower: 1500 });
+    expect(inverter?.data).toMatchObject({ watts: 1200, continuousPower: 1200 });
   });
 
   it('übernimmt Fahrzeug-Innenmaße als Leitungslängen in die automatische Verdrahtung', async () => {
