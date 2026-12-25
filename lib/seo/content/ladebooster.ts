@@ -261,6 +261,18 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
           'Anordnung: Kurze Wege und getrennte Kabelführung (Plus und Minus nicht als loses Paar durch Blechkanten) sind billiger als der nächste Querschnitt.',
         ],
       },
+      links: [
+        {
+          href: '/camper-elektrik/fiat-ducato/',
+          label: 'Ladebooster, D+ und EBL im Fiat Ducato',
+          description: 'Aufbaustecker in der B-Säule, Sitzkonsole und Leitungslängen L1–L4.',
+        },
+        {
+          href: '/camper-elektrik/vw-t6/',
+          label: 'Ladebooster und Zweitbatterie im VW T6 / T6.1',
+          description: 'Euro-6-Rekuperation, Trennrelais ersetzen und Kabelwege KR/LR.',
+        },
+      ],
     },
     {
       id: 'pruefung',
@@ -355,6 +367,16 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
       description: 'Schutzorgan am Pol, Sicherungsgröße nach Leitung.',
     },
     { href: '/camper-elektrik/batterie/', label: 'Batteriekapazität bestimmen' },
+    {
+      href: '/camper-elektrik/fiat-ducato/',
+      label: 'Fiat Ducato Elektrik planen',
+      description: 'Sitzkonsole, D+-Signal, EBL und Leitungslängen L1–L4.',
+    },
+    {
+      href: '/camper-elektrik/vw-t6/',
+      label: 'VW T6 & T6.1 Elektrik planen',
+      description: 'Zweitbatterie unter dem Fahrersitz, SmartShunt und Euro-6-Booster.',
+    },
     {
       href: '/planer/',
       label: 'kostenlosen Camper-Schaltplan erstellen',
