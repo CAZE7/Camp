@@ -349,7 +349,10 @@ export function BOMModal() {
     >
       <div
         data-testid="bom-scroll-body"
-        className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-4 py-3 sm:px-5 sm:py-3"
+        tabIndex={0}
+        role="region"
+        aria-label="Inhalt der Stückliste"
+        className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-4 py-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:px-5 sm:py-3"
       >
         {assessment && (
           <section
@@ -467,8 +470,8 @@ export function BOMModal() {
                   <p className="mt-2 text-xs text-muted-foreground">
                     Hinweis zur Karosseriemasse: {bomData.chassisGroundReturnCount}{' '}
                     {bomData.chassisGroundReturnCount === 1
-                      ? 'einpolig gezeichneter 12-V-Verbraucher führt'
-                      : 'einpolig gezeichnete 12-V-Verbraucher führen'}{' '}
+                      ? `einpolig gezeichneter ${snapshot?.metrics.systemVoltage ?? 12}-V-Verbraucher führt`
+                      : `einpolig gezeichnete ${snapshot?.metrics.systemVoltage ?? 12}-V-Verbraucher führen`}{' '}
                     den Rückstrom über die Fahrzeugmasse — plane je Gerät eine kurze Masseleitung mit
                     Ringkabelschuh zum nächsten Massepunkt ein (nicht pauschal die doppelte Pluslänge).
                   </p>

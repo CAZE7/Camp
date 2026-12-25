@@ -480,6 +480,35 @@ describe('useLiveValidation', () => {
       expect(overloads).toHaveLength(1);
       expect(overloads[0]?.focusId).toBe('m1');
     });
+
+    it('wertet roofSolar mit vmp=36 V für 24-V-MPPT-Startspannung statt 18-V-Fallback aus', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b24',
+          type: 'battery',
+          data: { label: '24V Bank', capacity: 100, nominalVoltage: 24, chemistry: 'LiFePO4' },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'rs1',
+          type: 'roofSolar',
+          data: { label: 'Dachpanel 36V', watts: 360, vmp: 36, voc: 43, isc: 10.5 },
+          position: { x: 0, y: 100 },
+        },
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'MPPT 100/30', amps: 30, maxPvVoltage: 100, maxPvIsc: 35, startupVoltageOffset: 5 },
+          position: { x: 200, y: 100 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'rs1', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e2', source: 'm1', target: 'b24', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
+    });
   });
 
   describe('Quellschutz (0,2-m-Regel) — Engine-Regel AMP-003 statt Planer-Regel', () => {
@@ -1611,5 +1640,143 @@ describe('ELE-012: Einpolige Anschlüsse und Altplan-Kompatibilität', () => {
 
     const { result } = renderHook(() => useLiveValidation(nodes, edges));
     expect(result.current.filter((w) => w.ruleId === 'ELE-012-single-pole-mismatch')).toHaveLength(0);
+  });
+});
+
+describe('Netzvorrangschaltung (ATS) & Kombi-Wechselrichter AC-Grenzen im Live-Report', () => {
+  it('meldet eine Warnung für überlastete separate Netzvorrangschaltung (> 16 A)', () => {
+    const nodes: Node[] = [
+      {
+        id: 'shore',
+        type: 'shorePower',
+        position: { x: 0, y: 0 },
+        data: { label: 'Landstrom', rating: 32, hasRcd: true },
+      },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 0, y: 120 },
+        data: { label: 'WR', continuousPower: 4000, watts: 4000 },
+      },
+      {
+        id: 'ats',
+        type: 'transferSwitch',
+        position: { x: 200, y: 60 },
+        data: { label: 'ATS 16A', transferSwitchAmps: 16, interlocked: true },
+      },
+      {
+        id: 'load',
+        type: 'consumer230v',
+        position: { x: 400, y: 60 },
+        data: { label: 'Heizlüfter', watts: 4000 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-shore',
+        source: 'shore',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_shore_in',
+        data: { edgeDomain: 'AC_230V', length: 2 },
+      },
+      {
+        id: 'e-inv',
+        source: 'inv',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_inv_in',
+        data: { edgeDomain: 'AC_230V', length: 2 },
+      },
+      {
+        id: 'e-out',
+        source: 'ats',
+        target: 'load',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const atsWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ats'
+    );
+    expect(atsWarnings).toHaveLength(1);
+    expect(atsWarnings[0]?.type).not.toBe('info');
+  });
+
+  it('meldet Warnungen für überlasteten Kombi-Wechselrichter (Durchleitung + Ladegerät > 16 A)', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8, role: 'house' },
+      },
+      {
+        id: 'shore',
+        type: 'shorePower',
+        position: { x: 0, y: 160 },
+        data: { label: 'Landstrom', rating: 32, hasRcd: true },
+      },
+      {
+        id: 'mp',
+        type: 'inverter',
+        position: { x: 240, y: 80 },
+        data: {
+          label: 'Victron MultiPlus 12/1600/70',
+          continuousPower: 1300,
+          watts: 1300,
+          chargerAmps: 70,
+          chargerEfficiency: 90,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 16,
+          acInputLimitAmps: 16,
+        },
+      },
+      {
+        id: 'load',
+        type: 'consumer230v',
+        position: { x: 480, y: 80 },
+        data: { label: 'Induktion', watts: 3000 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-dc',
+        source: 'bat',
+        target: 'mp',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 50 },
+      },
+      {
+        id: 'e-in',
+        source: 'shore',
+        target: 'mp',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 2 },
+      },
+      {
+        id: 'e-out',
+        source: 'mp',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const atsWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'mp'
+    );
+    const inputWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-009-ac-input-limit' && w.focusId === 'mp'
+    );
+    expect(atsWarnings).toHaveLength(1);
+    expect(inputWarnings).toHaveLength(1);
   });
 });

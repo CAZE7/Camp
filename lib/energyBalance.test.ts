@@ -250,6 +250,23 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(result.fiveDaySoc[0].endOfDaySocPercent).toBe(0);
   });
 
+  it('berechnet installierte Solar-Wp ohne watts über solarVmpOf (vmp > voltage > 18 V) inkl. roofSolar', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 's1', type: 'solar', position: pos, data: { vmp: 24, amps: 5 } }, // 120 Wp
+      { id: 'rs1', type: 'roofSolar', position: pos, data: { vmp: 36, amps: 5 } }, // 180 Wp
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+
+    expect(result.assumptions.installedSolarWp).toBe(300);
+  });
+
   it('zeigt Mix-Batteriebank bei gemischten Chemien', () => {
     const nodes: Node[] = [
       { id: 'b1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },
@@ -268,5 +285,53 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(result.assumptions.dodLimitPercent).toBe(70); // (0.9 + 0.5) / 2
     // Inverter ohne 230V-Verbraucher und ohne explizite Stunden → 24 h Leerlauf
     expect(result.consumption.inverterIdleWh).toBeCloseTo(240, 2);
+  });
+
+  it('berücksichtigt Kombi-Wechselrichter chargerAmps in shoreAcAh und respektiert shoreChargingEnabled / shoreHoursOverride', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      {
+        id: 'mp',
+        type: 'inverter',
+        position: pos,
+        data: {
+          label: 'Victron MultiPlus 12/1600/70',
+          continuousPower: 1300,
+          chargerAmps: 70,
+          hours: 2,
+          idleWatts: 10,
+        },
+      },
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 64, hours: 10 } },
+    ];
+
+    const enabled = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu', shoreChargingEnabled: true },
+    });
+    expect(enabled.assumptions.hasShoreCharger).toBe(true);
+    expect(enabled.assumptions.shoreHours).toBe(2);
+    expect(enabled.recharge.shoreAcAh).toBeCloseTo((70 * 2) / 1.15, 2);
+
+    const overridden = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu', shoreChargingEnabled: true, shoreHoursOverride: 3 },
+    });
+    expect(overridden.assumptions.shoreHours).toBe(3);
+    expect(overridden.recharge.shoreAcAh).toBeCloseTo((70 * 3) / 1.15, 2);
+
+    const disabled = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu', shoreChargingEnabled: false },
+    });
+    expect(disabled.assumptions.hasShoreCharger).toBe(true);
+    expect(disabled.assumptions.shoreHours).toBe(0);
+    expect(disabled.recharge.shoreAcAh).toBe(0);
   });
 });

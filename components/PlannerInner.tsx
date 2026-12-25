@@ -11,6 +11,7 @@ import { PlannerDashboard } from './planner/PlannerDashboard';
 import { FlowCanvas } from './planner/FlowCanvas';
 import { PlannerStatusBar } from './planner/ui/PlannerStatusBar';
 import { usePlannerEntryPlan } from './planner/hooks/usePlannerEntryPlan';
+import { isShortcutOverlayToggleEvent } from './planner/hooks/usePlannerActions';
 import {
   PlannerPhoneHeader,
   PlannerPhoneLayer,
@@ -138,7 +139,7 @@ function SharePlanModalShell() {
   return mounted ? <DynamicSharePlanModal /> : null;
 }
 
-function ShortcutOverlayShell() {
+export function ShortcutOverlayShell() {
   const [open, setOpen] = useState(false);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const openRef = useRef(open);
@@ -163,7 +164,7 @@ function ShortcutOverlayShell() {
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         target?.isContentEditable;
-      if (event.key !== '?' || typing) return;
+      if (!isShortcutOverlayToggleEvent(event) || typing) return;
       event.preventDefault();
       if (openRef.current) {
         setOpen(false);
@@ -389,7 +390,9 @@ function PlannerShell() {
    */
   useEffect(() => {
     const onActionFeedback = (event: Event) => {
-      const detail = (event as CustomEvent<{ type?: 'success' | 'error' | 'info'; message?: string }>).detail;
+      const detail = (
+        event as CustomEvent<{ type?: 'success' | 'warning' | 'error' | 'info'; message?: string }>
+      ).detail;
       if (!detail?.message) return;
       setPlannerMessage({ type: detail.type ?? 'info', message: detail.message });
     };
@@ -610,6 +613,7 @@ function PlannerShell() {
    * (Spec §6.1, Schritt 1–3 übernimmt der bestehende Auswahl-Effekt).
    */
   const openPhoneCatalog = () => {
+    if (usePlannerStore.getState().readOnlyShare) return;
     setActiveTab('sidebar');
     usePlannerStore.getState().setSidebarOpen(true);
     window.requestAnimationFrame(() => document.getElementById('component-search')?.focus());
@@ -630,6 +634,7 @@ function PlannerShell() {
    */
   useEffect(() => {
     const openCatalog = () => {
+      if (usePlannerStore.getState().readOnlyShare) return;
       setActiveTab('sidebar');
       usePlannerStore.getState().setSidebarOpen(true);
       window.requestAnimationFrame(() => {

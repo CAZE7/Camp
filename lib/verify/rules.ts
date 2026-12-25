@@ -421,6 +421,46 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     limitation:
       'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell; kurzzeitige Einschaltspitzen (z. B. Wechselrichter-Anlaufstrom) werden nicht gesondert gegen das Kurzzeit-Schaltvermögen geprüft.',
   },
+  {
+    id: 'AMP-008-transfer-switch-ampacity',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit der Netzvorrangschaltung (ATS)',
+    requirement:
+      'Der AC-Durchleitungs- bzw. Eingangsstrom einer Netzvorrangschaltung (separat oder im Kombi-Wechselrichter integriert) darf deren Nennstrom (transferSwitchAmps) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Netzvorrangschaltung / Kombi-Wechselrichter)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_AC,ATS ≤ I_n,ATS',
+    abortCriterion:
+      '∃ Netzvorrangschaltung / Kombi-Wechselrichter mit I_AC > transferSwitchAmps → FAIL (CODE_VIOLATION); fehlender Nennstrom oder fehlender AC-Strom → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell (Durchleitung plus integriertes Ladegerät am Landstrom-Eingang); PowerAssist-Boost und kurzzeitige Einschaltspitzen sind nicht Gegenstand dieser Prüfung.',
+  },
+  {
+    id: 'AMP-009-ac-input-limit',
+    pass: 3,
+    title: 'AC-Eingangslimit des Kombi-Wechselrichters',
+    requirement:
+      'Der AC-Landstrom-Eingangsstrom eines Kombi-Wechselrichters (Durchleitung plus Ladegerät) darf das eingestellte AC-Eingangslimit (acInputLimitAmps) nicht überschreiten.',
+    standard: 'Herstellerangabe AC-Eingangsstromgrenze (Kombi-Wechselrichter / Landstrom-Absicherung)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_AC,in ≤ I_limit,AC',
+    abortCriterion:
+      '∃ Kombi-Wechselrichter mit I_AC,in > acInputLimitAmps → FAIL (CODE_VIOLATION); fehlendes Limit oder unbestimmbarer Eingangsstrom bei angeschlossenem ac_in → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Modelliert den stationären Landstrom-Eingangsstrom als Summe aus 230-V-Durchleitungslast und Lade-Eingangsstrom; dynamische PowerAssist-Unterstützung aus der Batterie wird nicht simuliert.',
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 4 — Spannungsfall & Energiebilanz

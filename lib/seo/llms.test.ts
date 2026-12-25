@@ -161,4 +161,17 @@ describe('generateLlmsFullTxt', () => {
       expect(full).not.toContain(prefix);
     }
   });
+
+  it('verlinkt alle fünf maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
+    expect(full).toContain('## Maschinenlesbare Datensätze (JSON)');
+    expect(full).toContain('https://12v-planer.de/data/capabilities.json');
+    expect(full).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
+    expect(full).toContain('https://12v-planer.de/data/battery-solar-constants.json');
+    expect(full).toContain('https://12v-planer.de/data/heater-catalog.json');
+    expect(full).toContain('https://12v-planer.de/data/templates.json');
+
+    const withBase = generateLlmsFullTxt('/Camp');
+    expect(withBase).toContain('https://12v-planer.de/Camp/data/capabilities.json');
+    expect(withBase).toContain('https://12v-planer.de/Camp/data/templates.json');
+  });
 });

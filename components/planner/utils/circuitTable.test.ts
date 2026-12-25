@@ -85,4 +85,19 @@ describe('circuitTable', () => {
     expect(lines[lines.length - 1]).toContain('Summe');
     expect(lines[lines.length - 1]).toContain('4 Stromkreise');
   });
+
+  it('schreibt 24 V DC bzw. 48 V DC in den CSV-Export statt festem 12 V DC', () => {
+    const table = deriveCircuitTable(TEMPLATE_KASTENWAGEN.nodes, TEMPLATE_KASTENWAGEN.edges, {
+      season: 'summer',
+      plannerErrors: [],
+    });
+
+    const csv24 = buildCircuitTableCsv(table.rows, table.totals, 25.6);
+    expect(csv24).toContain(';24 V DC;');
+    expect(csv24).not.toContain(';12 V DC;');
+
+    const csv48 = buildCircuitTableCsv(table.rows, table.totals, 51.2);
+    expect(csv48).toContain(';48 V DC;');
+    expect(csv48).not.toContain(';12 V DC;');
+  });
 });

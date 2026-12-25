@@ -64,6 +64,7 @@ export function ComponentTile({
       className={cn(
         'cad-item touch-manipulation',
         accent === 'device' ? 'text-foreground' : 'text-foreground',
+        comp.voltageMismatch && 'opacity-75',
         'lg:cursor-grab'
       )}
       onFocus={onSelect}
@@ -119,6 +120,15 @@ export function ComponentTile({
       <span className="cad-item__text">
         <span className="cad-item__label">{comp.label}</span> <span className="cad-item__meta">{meta}</span>
       </span>
+      {comp.voltageMismatch && (
+        <span
+          data-testid="preset-voltage-mismatch-badge"
+          className="ml-auto shrink-0 rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warn-warning tabular-nums"
+          title="Dieses Hardware-Modell ist für 12 V ausgelegt und weicht von der aktuellen Systemspannung ab."
+        >
+          {comp.supportedVoltages?.map((v) => `${v} V`).join('/') ?? '12 V'}
+        </span>
+      )}
     </button>
   );
 }

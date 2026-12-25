@@ -105,3 +105,57 @@ describe('PhoneCanvasTools — WCAG 2.5.3 Label in Name', () => {
     }
   });
 });
+
+describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
+  beforeEach(() => {
+    usePlannerStore.setState({
+      selectedNodes: [],
+      selectedEdges: [],
+      plannerMode: 'planung',
+      viewMode: 'electric',
+      planView: 'detail',
+      focusMode: false,
+    });
+  });
+
+  it('blendet Canvas-Steuerelemente in der Stromkreise-Ansicht aus und behält relevante Bedienelemente', () => {
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits' });
+    renderPhoneCanvasTools();
+
+    expect(screen.getByTestId('mobile-undo')).toBeInTheDocument();
+    expect(screen.getByTestId('mobile-redo')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-viewmode-electric')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-viewmode-water')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-open-detail')).toBeInTheDocument();
+    expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
+
+    expect(screen.queryByTestId('phone-zoom-out')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('phone-zoom')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('phone-zoom-in')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('mobile-overview')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('phone-display-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('phone-focus-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('planner-mode-caption')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Arbeitsmodus' })).not.toBeInTheDocument();
+  });
+
+  it('zeigt alle Canvas-Steuerelemente wieder in Detailplan, Einlinien und Wasserplan', () => {
+    for (const state of [
+      { viewMode: 'electric' as const, planView: 'detail' as const },
+      { viewMode: 'electric' as const, planView: 'single-line' as const },
+      { viewMode: 'water' as const, planView: 'circuits' as const },
+    ]) {
+      usePlannerStore.setState(state);
+      const { unmount } = renderPhoneCanvasTools();
+
+      expect(screen.getByTestId('phone-zoom-out')).toBeInTheDocument();
+      expect(screen.getByTestId('phone-zoom')).toBeInTheDocument();
+      expect(screen.getByTestId('phone-zoom-in')).toBeInTheDocument();
+      expect(screen.getByTestId('mobile-overview')).toBeInTheDocument();
+      expect(screen.getByTestId('phone-display-toggle')).toBeInTheDocument();
+      expect(screen.getByTestId('planner-mode-caption')).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Arbeitsmodus' })).toBeInTheDocument();
+      unmount();
+    }
+  });
+});

@@ -129,11 +129,15 @@ export interface Consumer230VNodeData extends CommonNodeData {
 }
 
 export interface SolarNodeData extends CommonNodeData {
+  /**
+   * @deprecated Legacy-Feld für gespeicherte Altpläne. Kanonisch ist `vmp`;
+   * neue Edits schreiben `vmp` und löschen `voltage`.
+   */
   voltage?: number;
   /**
-   * MPP-Betriebsspannung Vmp bei STC (25 °C) laut Datenblatt.
-   * Fehlt der Wert, fällt das Modell auf `voltage` und anschließend auf
-   * `VDE_SOLAR_VMP_VOLTAGE` (18 V) zurück.
+   * Kanonische MPP-Betriebsspannung Vmp bei STC (25 °C) laut Datenblatt.
+   * Fehlt der Wert, fällt `solarVmpOf` auf Legacy `voltage` und anschließend
+   * auf `VDE_SOLAR_VMP_VOLTAGE` (18 V) zurück.
    */
   vmp?: number;
   amps?: number;
@@ -340,6 +344,8 @@ export interface RoofNodeData extends CommonNodeData {
 }
 
 export interface RoofSolarNodeData extends RoofNodeData {
+  /** Kanonische MPP-Betriebsspannung Vmp bei STC (25 °C) laut Datenblatt (ELE-007). */
+  vmp?: number;
   /** Leerlaufspannung Voc bei STC (25 °C) laut Datenblatt (ELE-007). */
   voc?: number;
   /** Kurzschlussstrom Isc laut Datenblatt (ELE-007). */

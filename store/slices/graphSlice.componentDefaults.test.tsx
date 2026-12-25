@@ -62,7 +62,7 @@ describe('graphSlice · addNode component defaults', () => {
       ['dcdcCharger', { amps: 30 }],
       ['acBatteryCharger', { amps: 20 }],
       ['charger', { amps: 10 }],
-      ['solar', { watts: 200, voltage: 18, amps: 11.1 }],
+      ['solar', { watts: 200, vmp: 18, amps: 11.1 }],
       ['inverter', { watts: 1000, continuousPower: 1000 }],
       ['consumer230v', { watts: 500, hours: 0.5 }],
       ['fuse', { rating: 100 }],
@@ -91,7 +91,7 @@ describe('graphSlice · addNode component defaults', () => {
     const added = (usePlannerStore.getState().nodes as Node[]).at(-1)!;
     expect(added.data).toMatchObject({
       watts: 300,
-      voltage: 18,
+      vmp: 18,
       amps: 16.7,
     });
   });

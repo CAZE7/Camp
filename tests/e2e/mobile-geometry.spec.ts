@@ -722,7 +722,7 @@ test.describe('Assistent im kurzen Fenster', () => {
     await page.reload();
     const primaryCta = page
       .getByTestId('onboarding-actions')
-      .getByRole('button', { name: 'Mit Beispielplan starten', exact: true });
+      .getByRole('button', { name: 'Weiter zu Quellen & Geräten', exact: true });
     await expect(primaryCta).toBeVisible({ timeout: 15_000 });
     const box = await boxOf(primaryCta);
     expect(insideViewport(box, { width: 852, height: 393 })).toBe(true);

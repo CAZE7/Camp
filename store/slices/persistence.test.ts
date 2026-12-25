@@ -33,6 +33,7 @@ describe('persistOptions — Speicher-Vertrag', () => {
       ...migratePlannerPersisted({}, PLANNER_STORAGE_VERSION),
       viewMode: 'electric',
       season: 'summer',
+      vehicleTemplateId: 'sprinter-l3',
       nodes: [],
       edges: [],
       waterNodes: [],
@@ -57,14 +58,16 @@ describe('persistOptions — Speicher-Vertrag', () => {
         'isSidebarOpen',
         'nodes',
         'season',
+        'vehicleTemplateId',
         'viewMode',
         'waterEdges',
         'waterNodes',
       ].sort()
     );
-    // Der gewählte Modus (geführt/Experte) überlebt den Reload.
+    // Der gewählte Modus (geführt/Experte) und das Fahrzeugprofil überleben den Reload.
     expect(subset.guidedMode).toBe(false);
     expect(subset.detailLevel).toBe('overview');
+    expect(subset.vehicleTemplateId).toBe('sprinter-l3');
   });
 });
 
@@ -157,6 +160,34 @@ describe('migratePlannerPersisted', () => {
   it('verhält sich für die Alt-Version 0 identisch zu Version 1 (0→1 ist reine Validierung)', () => {
     const persisted = { viewMode: 'electric', nodes: [validNode, { kaputt: true }] };
     expect(migratePlannerPersisted(persisted, 0)).toEqual(migratePlannerPersisted(persisted, 1));
+  });
+
+  it('migriert bestehende v1-Pläne ohne vehicleTemplateId verlustfrei auf v2', () => {
+    const v1Plan = {
+      viewMode: 'electric',
+      season: 'winter',
+      nodes: [validNode],
+      edges: [validEdge],
+    };
+    const migrated = migratePlannerPersisted(v1Plan, 1);
+    expect(migrated).toEqual({
+      viewMode: 'electric',
+      season: 'winter',
+      nodes: [stampedNode],
+      edges: [validEdge],
+    });
+    expect('vehicleTemplateId' in migrated).toBe(false);
+  });
+
+  it('übernimmt vehicleTemplateId nur als gültige Fahrzeug-ID oder null', () => {
+    expect(migratePlannerPersisted({ vehicleTemplateId: 'sprinter-l3' }, 2)).toEqual({
+      vehicleTemplateId: 'sprinter-l3',
+    });
+    expect(migratePlannerPersisted({ vehicleTemplateId: null }, 2)).toEqual({
+      vehicleTemplateId: null,
+    });
+    expect(migratePlannerPersisted({ vehicleTemplateId: 'unbekannt' }, 2)).toEqual({});
+    expect(migratePlannerPersisted({ vehicleTemplateId: 123 }, 2)).toEqual({});
   });
 
   it('persistOptions.migrate delegiert auf migratePlannerPersisted', () => {

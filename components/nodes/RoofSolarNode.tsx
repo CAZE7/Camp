@@ -3,7 +3,7 @@ import React from 'react';
 
 import { NodeResizer } from '@xyflow/react';
 import { cn } from '@/lib/utils';
-import { type RoofNodeData } from './types';
+import { type RoofSolarNodeData } from './types';
 import { formatNumberDe } from './formatNumber';
 
 const RoofSolarNode = function ({
@@ -12,12 +12,14 @@ const RoofSolarNode = function ({
   selected,
 }: {
   id: string;
-  data: RoofNodeData;
+  data: RoofSolarNodeData;
   selected: boolean;
 }) {
   const width = data.width || 100;
   const height = data.height || 60;
   const watts = data.watts || 100;
+  const vmp =
+    typeof data.vmp === 'number' && Number.isFinite(data.vmp) && data.vmp > 0 ? data.vmp : undefined;
   const isInvalid = data.isInvalid || false;
   const isOverlapping = data.isOverlapping || false;
   const state = isInvalid ? 'invalid' : isOverlapping ? 'overlap' : 'ok';
@@ -56,7 +58,9 @@ const RoofSolarNode = function ({
         <div className="bg-scrim-soft z-10 rounded-none px-2 py-1 text-center text-xs font-semibold text-paper">
           {data.label || 'Solarpanel'}
           <br />
-          <span className="measure text-warn">{formatNumberDe(watts, 0)} W</span>
+          <span className="measure text-warn">
+            {formatNumberDe(watts, 0)} W{vmp !== undefined ? ` · ${formatNumberDe(vmp)} V` : ''}
+          </span>
           <br />
           <span className="caption-xs opacity-80">
             {Math.round(width)}x{Math.round(height)}cm

@@ -253,13 +253,23 @@ const jedeBauteilRolle = (roh: string | null) =>
   (JSON.parse(roh ?? '[]') as KnotenAttr[]).every(
     (knoten) => knoten.domAttributes?.['aria-roledescription'] === 'Bauteil' && !!knoten.ariaLabel
   );
+const jedeLeitungRolle = (roh: string | null) =>
+  (JSON.parse(roh ?? '[]') as KnotenAttr[]).every(
+    (kante) => kante.domAttributes?.['aria-roledescription'] === 'Leitung' && !!kante.ariaLabel
+  );
 
-vi.mock('../../store/usePlannerStore', () => ({
+vi.mock('../../store/usePlannerStore', () => {
   // AUDIT T1: Der Selektor war implizit `any` — Rückgabe und Aufruf damit auch.
-  usePlannerStore: vi.fn((selector: (state: PlannerState) => unknown) => {
-    return selector(defaultPlannerStoreState);
-  }),
-}));
+  const usePlannerStore = Object.assign(
+    vi.fn((selector: (state: PlannerState) => unknown) => {
+      return selector(defaultPlannerStoreState);
+    }),
+    {
+      getState: () => defaultPlannerStoreState,
+    }
+  );
+  return { usePlannerStore };
+});
 
 const defaultAppStoreState = {
   calculatedSolarWatts: 0,
@@ -545,7 +555,10 @@ describe('FlowCanvas', () => {
       defaultPlannerStoreState.nodes
     );
     expect(jedeBauteilRolle(reactFlowElement.getAttribute('data-nodes'))).toBe(true);
-    expect(reactFlowElement.getAttribute('data-edges')).toBe(JSON.stringify(defaultPlannerStoreState.edges));
+    expect(ohneBauteilAria(reactFlowElement.getAttribute('data-edges'))).toEqual(
+      defaultPlannerStoreState.edges
+    );
+    expect(jedeLeitungRolle(reactFlowElement.getAttribute('data-edges'))).toBe(true);
   });
 
   it('passes water nodes and edges when viewMode is water', () => {
@@ -566,9 +579,10 @@ describe('FlowCanvas', () => {
       defaultPlannerStoreState.waterNodes
     );
     expect(jedeBauteilRolle(reactFlowElement.getAttribute('data-nodes'))).toBe(true);
-    expect(reactFlowElement.getAttribute('data-edges')).toBe(
-      JSON.stringify(defaultPlannerStoreState.waterEdges)
+    expect(ohneBauteilAria(reactFlowElement.getAttribute('data-edges'))).toEqual(
+      defaultPlannerStoreState.waterEdges
     );
+    expect(jedeLeitungRolle(reactFlowElement.getAttribute('data-edges'))).toBe(true);
   });
 
   describe('User Interactions', () => {
@@ -788,14 +802,15 @@ describe('FlowCanvas', () => {
     it('displays electric system calculations panel when viewMode is electric', () => {
       render(<FlowCanvas />);
 
-      expect(screen.getByText('Aktueller Status')).toBeInTheDocument();
+      const trigger = screen.getByRole('button', { name: /Energiebilanz/ });
+      expect(trigger).toBeInTheDocument();
       /**
        * UX-Reset 2026-09: Kennzahlen sind tertiär. Eingeklappt ist der Default —
        * die Werte kosten einen Klick und stehen nicht dauerhaft über dem Plan.
        */
       expect(screen.queryByText(/100,5 Ah/)).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByText('Aktueller Status'));
+      fireEvent.click(trigger);
 
       expect(screen.getByText(/100,5 Ah/)).toBeInTheDocument();
       expect(screen.getByText('2 Tage')).toBeInTheDocument();
@@ -1250,5 +1265,56 @@ describe('FlowCanvas — gezieltes Verbindungsfeedback bei onConnectEnd', () => 
 
     window.removeEventListener('planner-action-feedback', listener);
     expect(received).toEqual([]);
+  });
+});
+
+describe('FlowCanvas — Stromkreise-Ansicht Desktop-Chrome', () => {
+  it('zeigt PlanViewSwitch und blendet PlannerModeSwitch in der Stromkreise-Ansicht aus', () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const circuitsState = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      planView: 'circuits',
+      plannerMode: 'planung',
+      setPlanView: vi.fn(),
+      setPlannerMode: vi.fn(),
+      focusElement: vi.fn(),
+      electricalRevision: 1,
+      plannerErrors: [],
+    } as unknown as PlannerState;
+
+    mockStore.mockImplementation((selector) => selector(circuitsState));
+    const origGetState = usePlannerStore.getState;
+    usePlannerStore.getState = () => circuitsState;
+    try {
+      render(<FlowCanvas />);
+      expect(screen.getByTestId('circuit-table-view')).toBeInTheDocument();
+      expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Arbeitsmodus' })).not.toBeInTheDocument();
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
+
+  it('behält PlannerModeSwitch in Detailplan und Einlinien bei', () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    for (const planView of ['detail', 'single-line'] as const) {
+      const canvasState = {
+        ...defaultPlannerStoreState,
+        viewMode: 'electric',
+        planView,
+        plannerMode: 'planung',
+        setPlanView: vi.fn(),
+        setPlannerMode: vi.fn(),
+      } as unknown as PlannerState;
+
+      mockStore.mockImplementation((selector) => selector(canvasState));
+      const { unmount } = render(<FlowCanvas />);
+      expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Arbeitsmodus' })).toBeInTheDocument();
+      unmount();
+    }
+    mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
   });
 });

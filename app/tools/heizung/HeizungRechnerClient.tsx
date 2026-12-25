@@ -33,6 +33,7 @@ import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { assessHeizlast, type HeizlastReason } from '@/lib/heizlast';
 import { DEFAULT_HEATER, HEATER_CATALOG, type HeaterModel } from '@/lib/heaterCatalog';
 import { useAppStore } from '@/lib/store';
+import { readSavedVehicleTemplateId } from '@/lib/onboardingPlan';
 
 export { DEFAULT_HEATER, HEATER_CATALOG, type HeaterModel };
 
@@ -866,7 +867,15 @@ function ResultsView({
 
 // --- Main Client Component ---
 export function HeizungRechnerClient() {
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string>(DEFAULT_VEHICLE_TEMPLATE.id);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const param = new URLSearchParams(window.location.search).get('vehicle');
+      if (param && vehicleTemplates.some((v) => v.id === param)) return param;
+    }
+    const saved = readSavedVehicleTemplateId();
+    if (saved) return saved;
+    return DEFAULT_VEHICLE_TEMPLATE.id;
+  });
   const [insulationThickness, setInsulationThickness] = useState<number>(19);
   // Die vier Freitextfelder halten ihren Rohtext, nicht eine geparste Zahl.
   // Grund: `Number('') || 0` machte aus einem leeren oder unsinnigen Feld die 0 —

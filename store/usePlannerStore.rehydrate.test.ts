@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PLANNER_STORAGE_KEY } from '../lib/storageKeys';
+import { PLANNER_STORAGE_VERSION } from './slices/persistence';
 
 const KEY = PLANNER_STORAGE_KEY;
 const stored = JSON.stringify({
@@ -15,7 +16,7 @@ const stored = JSON.stringify({
     waterNodes: [],
     waterEdges: [],
   },
-  version: 1,
+  version: PLANNER_STORAGE_VERSION,
 });
 
 // Original sichern, bevor der Spy installiert wird. Der Aufruf erfolgt später mit `call(target)`.

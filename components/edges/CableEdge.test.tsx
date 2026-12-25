@@ -133,30 +133,35 @@ describe('CableEdge', () => {
     // expect(getByText('5.00 m')).toBeInTheDocument(); // Smart labeling hides this
   });
 
-  it('gibt der transparenten Kabel-Trefferschicht einen 44-px-Zoom-Ausgangswert', () => {
+  it('gibt der transparenten Kabel-Trefferschicht einen 44-px-Zoom-Ausgangswert ohne doppelten Tab-Stopp', () => {
     const { container } = renderEdge(<CableEdge {...defaultProps} />);
     const target = container.querySelector('path.planner-edge-hit-target');
 
     expect(target).toHaveAttribute('stroke', 'transparent');
     expect(target).toHaveAttribute('stroke-width', '44');
     expect(target).toHaveStyle({ pointerEvents: 'stroke' });
+    expect(target).not.toHaveAttribute('tabindex');
+    expect(target).not.toHaveAttribute('role');
+    expect(target).not.toHaveAttribute('aria-label');
   });
 
-  it('erklärt eine enge Bauteil-Reserve konsistent in ARIA und Tooltip', () => {
+  it('erklärt eine enge Bauteil-Reserve im Tooltip ohne inneren Button-Tab-Stopp', () => {
     act(() => {
       publishCableRoutes(new Map([[defaultProps.id, makePublishedRoute({ tightMarginUsed: true })]]));
     });
     const { container } = renderEdge(<CableEdge {...defaultProps} />);
-    const interaction = container.querySelector('path[role="button"]');
+    const hitTarget = container.querySelector('path.planner-edge-hit-target');
     const title = container.querySelector('title')?.textContent ?? '';
 
-    expect(interaction?.getAttribute('aria-label')).toContain('Engstelle: reduzierte Bauteil-Reserve');
+    expect(hitTarget).not.toHaveAttribute('role');
+    expect(hitTarget).not.toHaveAttribute('tabindex');
+    expect(container.querySelector('path[role="button"]')).toBeNull();
     expect(title).toContain('Engstelle: reduzierte Bauteil-Reserve');
     expect(title).toContain('verbindlicher Mindestabstand wird separat geprüft');
     expect(title).not.toContain('minimale Bauteil-Freigabe unterschritten');
   });
 
-  it('kennzeichnet eine Fallback-Route verständlich als Abstandshinweis ohne Router-Fachjargon (N5)', () => {
+  it('kennzeichnet eine Fallback-Route verständlich als Abstandshinweis im Tooltip ohne Router-Fachjargon (N5)', () => {
     act(() => {
       publishCableRoutes(
         new Map([
@@ -165,14 +170,13 @@ describe('CableEdge', () => {
       );
     });
     const { container } = renderEdge(<CableEdge {...defaultProps} />);
-    const interaction = container.querySelector('path[role="button"]');
+    const hitTarget = container.querySelector('path.planner-edge-hit-target');
     const title = container.querySelector('title')?.textContent ?? '';
 
-    expect(interaction?.getAttribute('aria-label')).toContain(
-      'Abstandshinweis: Leitung liegt zu nah an einem Bauteil'
-    );
-    expect(interaction?.getAttribute('aria-label')).not.toContain('Routing-Ausnahme: Fallback');
+    expect(hitTarget).not.toHaveAttribute('role');
+    expect(hitTarget).not.toHaveAttribute('tabindex');
     expect(title).toContain('Abstandshinweis: Leitung liegt zu nah an einem Bauteil');
+    expect(title).not.toContain('Routing-Ausnahme: Fallback');
   });
 
   // Dreißigste Fassung: Eine Planungsannahme darf nicht als „eingetragen"

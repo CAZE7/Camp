@@ -21,6 +21,7 @@ import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
+import { solarVmpOf } from '../../lib/solar';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
 import { createPlannerError } from '../../lib/planner/plannerError';
@@ -1301,7 +1302,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       edges as unknown as Parameters<typeof recordInitialState>[1]
     );
 
-    const result = performAutoWiring(nodes, edges);
+    const result = performAutoWiring(nodes, edges, {
+      vehicleTemplateId: get().vehicleTemplateId,
+    });
     if (!result) {
       get().addPlannerError(
         createPlannerError({
@@ -1614,12 +1617,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // würde den Plan trotzdem verschieben.
     return true;
   },
-  applyCustomPlan: (nodes, seededEdges = []): boolean => {
+  applyCustomPlan: (nodes, options): boolean => {
     if (get().readOnlyShare) return false;
     if (nodes.length === 0) return false;
     const current = get();
     const planNodes = nodesWithUniqueDesignators(nodes);
-    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, seededEdges);
+    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, []);
     if (lockedMutations.length > 0) {
       for (const mutation of lockedMutations) {
         reportLockedMutation(current, mutation.edge, 'replace-plan', mutation.nodeId);
@@ -1627,13 +1630,19 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return false;
     }
 
-    const wired = performAutoWiring(planNodes, seededEdges);
+    const nextVehicleTemplateId =
+      options && 'vehicleTemplateId' in options
+        ? (options.vehicleTemplateId ?? null)
+        : current.vehicleTemplateId;
+
+    const wired = performAutoWiring(planNodes, [], { vehicleTemplateId: nextVehicleTemplateId });
     ++layoutV2Seq;
     set((state) =>
       withHistory(state, {
         isLayoutPending: false,
         nodes: wired ? wired.nodes : planNodes,
         edges: wired ? wired.edges : [],
+        vehicleTemplateId: nextVehicleTemplateId,
         electricalRevision: state.electricalRevision + 1,
         ...(wired ? { autoWireReport: wired.report } : {}),
         selectedNodes: [],
@@ -1772,6 +1781,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           ...(inferredRole !== 'unknown' ? { role: inferredRole } : {}),
           ...newNode.data,
         };
+      } else if (
+        type === 'solar' &&
+        sanitizedInitial?.vmp === undefined &&
+        typeof sanitizedInitial?.voltage === 'number' &&
+        sanitizedInitial.voltage > 0
+      ) {
+        const { vmp: _defaultVmp, ...restDefaults } = defaults;
+        newNode.data = { ...restDefaults, ...newNode.data };
       } else {
         newNode.data = { ...defaults, ...newNode.data };
       }
@@ -1888,13 +1905,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     if (solarTarget) {
       const existingSolar = nextNodes.find((n) => n.type === 'solar');
       if (existingSolar) {
-        const voltage =
-          typeof existingSolar.data?.voltage === 'number' &&
-          Number.isFinite(existingSolar.data.voltage) &&
-          existingSolar.data.voltage > 0
-            ? existingSolar.data.voltage
-            : 18;
-        const amps = Math.round((solarTarget.watts / voltage) * 10) / 10;
+        const vmp = Number(solarVmpOf(existingSolar));
+        const amps = Math.round((solarTarget.watts / vmp) * 10) / 10;
         nextNodes = nextNodes.map((n) =>
           n.id === existingSolar.id
             ? {
@@ -1902,7 +1914,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                 data: {
                   ...n.data,
                   watts: solarTarget.watts,
-                  voltage,
+                  vmp,
+                  voltage: undefined,
                   amps,
                 },
               }
@@ -1916,7 +1929,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           { x: 100, y: 40 },
           {
             watts: solarTarget.watts,
-            voltage: 18,
+            vmp: 18,
             amps: Math.round((solarTarget.watts / 18) * 10) / 10,
           }
         );
@@ -2037,7 +2050,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   // ELK-`routes`/`junctions` werden nicht konsumiert (ADR 0014: die
   // Geometrie gehört exklusiv dem A*-Pass).
   onLayoutV2: async (): Promise<LayoutV2Outcome> => {
-    if (get().readOnlyShare) return { applied: false, reason: 'empty' };
+    if (get().readOnlyShare) return { applied: false, reason: 'read-only' };
     // Letzte Anfrage gewinnt: Jeder Aufruf überholt einen laufenden Auftrag.
     const mySeq = ++layoutV2Seq;
     // Nutzer-Generation beim Start (AP-2): ein Zoom während des Layouts gewinnt.
@@ -2215,6 +2228,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,
+        vehicleTemplateId: null,
         // Eine offene ELK-Strukturierung gehört zum gelöschten Plan.
         autoStructurePending: false,
         templateStructurePending: false,

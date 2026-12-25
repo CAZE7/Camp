@@ -56,6 +56,8 @@ function createExportFixture(buildId = 'test123'): string {
 
   const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
   writeFileSync(join(root, 'llms.txt'), llms, 'utf8');
+  const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
+  writeFileSync(join(root, 'llms-full.txt'), llmsFull, 'utf8');
   return root;
 }
 
@@ -82,7 +84,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     }
   });
 
-  it('capabilities.json verlinkt alle Datensätze und beschreibt alle Rechner', () => {
+  it('capabilities.json verlinkt alle Datensätze und beschreibt alle Rechner sowie interaktive Werkzeuge', () => {
     const cap = buildCapabilitiesDataset('abc1234');
     expect(cap.datasets.map((entry) => entry.file)).toEqual([...DATA_FILE_NAMES]);
     expect(cap.calculators.map((calc) => calc.id)).toEqual(
@@ -95,6 +97,13 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
         'heat-load',
       ])
     );
+    expect(cap.tools.map((tool) => tool.pagePath)).toEqual(['/planer/', '/tools/dach/']);
+    for (const tool of cap.tools) {
+      expect(tool.pageUrl).toContain(tool.pagePath);
+      expect(tool.description.length).toBeGreaterThan(0);
+      expect(tool.features.length).toBeGreaterThan(0);
+      expect(tool.datasets.length).toBeGreaterThan(0);
+    }
   });
 
   it('cable-sizing-tables.json stimmt exakt mit lib/electrical.ts, lib/materials.ts und sizeCable() überein', () => {
@@ -140,22 +149,61 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.thermodynamicConstants).toEqual(HEIZLAST_CONSTANTS);
   });
 
-  it('templates.json enthält alle kanonischen PLANNER_TEMPLATES und deren Knoten-/Kanten-Zusammenfassungen', () => {
+  it('templates.json enthält alle kanonischen PLANNER_TEMPLATES mit vollständigen Elektro- und Schutzfeldern', () => {
     const dataset = buildTemplatesDataset('abc1234');
     expect(dataset.templates.map((t) => t.id)).toEqual(PLANNER_TEMPLATES.map((t) => t.id));
+    let batteryCount = 0;
+    let batteryWithNominalVoltage = 0;
+    let consumerCount = 0;
+    let consumerWithHours = 0;
+    let edgesWithFuseType = 0;
+    let edgesWithI2A = 0;
+    let edgesWithDomain = 0;
+    let edgesWithAcProtection = 0;
+
     for (const template of dataset.templates) {
       const liveGraph = TEMPLATES_DICT[template.id];
       expect(liveGraph).toBeDefined();
       expect(template.nodeCount).toBe(liveGraph?.nodes.length);
       expect(template.edgeCount).toBe(liveGraph?.edges.length);
+
+      for (const node of template.nodes as Array<Record<string, unknown>>) {
+        if (node.type === 'battery') {
+          batteryCount += 1;
+          if (typeof node.nominalVoltage === 'number') batteryWithNominalVoltage += 1;
+        }
+        if (node.type === 'consumer' || node.type === 'consumer230v') {
+          consumerCount += 1;
+          if (typeof node.hours === 'number') consumerWithHours += 1;
+        }
+      }
+
+      for (const edge of template.edges) {
+        if (typeof edge.fuseType === 'string') edgesWithFuseType += 1;
+        if (typeof edge.i2A === 'number') edgesWithI2A += 1;
+        if (typeof edge.edgeDomain === 'string') edgesWithDomain += 1;
+        if (edge.acProtection && typeof edge.acProtection === 'object') edgesWithAcProtection += 1;
+      }
     }
+
+    expect(batteryCount).toBeGreaterThanOrEqual(5);
+    expect(batteryWithNominalVoltage).toBe(batteryCount);
+    expect(consumerCount).toBeGreaterThanOrEqual(11);
+    expect(consumerWithHours).toBe(consumerCount);
+    expect(edgesWithFuseType).toBeGreaterThanOrEqual(24);
+    expect(edgesWithI2A).toBeGreaterThanOrEqual(6);
+    expect(edgesWithDomain).toBeGreaterThanOrEqual(5);
+    expect(edgesWithAcProtection).toBeGreaterThanOrEqual(3);
   });
 
-  it('public/llms.txt verlinkt alle fünf JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
+  it('public/llms.txt und public/llms-full.txt verlinken alle fünf JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
+    const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
     expect(llms).toContain(PLANNING_AID_DISCLAIMER);
+    expect(llmsFull).toContain(PLANNING_AID_DISCLAIMER);
     for (const fileName of DATA_FILE_NAMES) {
       expect(llms).toContain(`https://12v-planer.de/data/${fileName}`);
+      expect(llmsFull).toContain(`https://12v-planer.de/data/${fileName}`);
     }
   });
 });
@@ -195,11 +243,15 @@ describe('validateExportedDatasets — Export-Audit & Drift-Erkennung', () => {
     expect(findings.some((f) => f.severity === 'fehler' && f.rule === 'data-drift')).toBe(true);
   });
 
-  it('meldet einen Fehler, wenn llms.txt einen Datensatz nicht verlinkt', () => {
+  it('meldet einen Fehler, wenn llms.txt oder llms-full.txt einen Datensatz nicht verlinkt', () => {
     const outDir = createExportFixture('deadbee');
     writeFileSync(join(outDir, 'llms.txt'), '# 12V-Planer\nOhne Datensatz-Links.\n', 'utf8');
+    writeFileSync(join(outDir, 'llms-full.txt'), '# 12V-Planer\nOhne Datensatz-Links.\n', 'utf8');
 
     const findings = validateExportedDatasets(outDir);
     expect(findings.filter((f) => f.rule === 'llms-data-link-fehlt').length).toBe(DATA_FILE_NAMES.length);
+    expect(findings.filter((f) => f.rule === 'llms-full-data-link-fehlt').length).toBe(
+      DATA_FILE_NAMES.length
+    );
   });
 });

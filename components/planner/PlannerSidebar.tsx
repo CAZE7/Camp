@@ -21,13 +21,16 @@ interface PlannerSidebarProps {
  * `--planner-sidebar-w` (siehe globals.css), die dieselben Breakpoints kennt.
  */
 export function PlannerSidebar({ onMobileAdd, onCloseMobile }: PlannerSidebarProps) {
-  const { viewMode, isSidebarOpen, toggleSidebar } = usePlannerStore(
+  const { viewMode, isSidebarOpen, toggleSidebar, readOnlyShare } = usePlannerStore(
     useShallow((state) => ({
       viewMode: state.viewMode,
       isSidebarOpen: state.isSidebarOpen,
       toggleSidebar: state.toggleSidebar,
+      readOnlyShare: state.readOnlyShare,
     }))
   );
+
+  if (readOnlyShare) return null;
 
   return (
     <>

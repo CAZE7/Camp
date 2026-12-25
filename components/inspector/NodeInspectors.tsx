@@ -13,7 +13,7 @@ import {
   resolveDcdcSideVoltages,
   type DcdcControlSignal,
 } from '../../lib/alternator';
-import { solarTempCoefficientPerKelvin } from '../../lib/solar'; // AUDIT S1: %/K ↔ 1/K
+import { SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET, solarTempCoefficientPerKelvin } from '../../lib/solar'; // AUDIT S1: %/K ↔ 1/K
 import { UPSTREAM_IMPEDANCE_ASSUMPTION_OHM } from '../../lib/acProtection'; // AUDIT N1: I_k der Einspeisung
 import { QUALIFIED_PERSONNEL_NOTICE } from '../../lib/verify/acScope'; // NET-003: Modellgrenzen
 import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
@@ -331,6 +331,16 @@ const ALTERNATOR_AMPS_RULE: ValidationRule = {
 const VEHICLE_BASE_LOAD_RULE: ValidationRule = {
   validate: (v: number) => v >= 0 && v <= 500,
   message: 'Fahrzeug-Grundlast muss zwischen 0 und 500 A liegen.',
+};
+
+const MAX_PV_ISC_RULE: ValidationRule = {
+  validate: (v: number) => v >= 0 && v <= 1_000,
+  message: 'Max. PV-Kurzschlussstrom muss zwischen 0 und 1.000 A liegen.',
+};
+
+const STARTUP_VOLTAGE_OFFSET_RULE: ValidationRule = {
+  validate: (v: number) => v >= 0 && v <= 100,
+  message: 'Startspannungs-Offset muss zwischen 0 und 100 V liegen.',
 };
 
 const DCDC_CONTROL_SIGNAL_OPTIONS: ReadonlyArray<{ value: DcdcControlSignal; label: string }> = [
@@ -783,29 +793,77 @@ export function ChargerInspector({
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
           {node.type === 'mpptController' && (
-            <div className="flex flex-col">
-              <label className="insp-field__label" htmlFor={`${node.id}-maxPvVoltage`}>
-                Max. PV-Eingangsspannung (V)
-              </label>
-              {/* ELE-007: Basis der Kalt-Voc-Fensterprüfung — 0/leer = Prüfung aus. */}
-              <ValidatingInput
-                id={`${node.id}-maxPvVoltage`}
-                min="0"
-                step="0.1"
-                isFloat={true}
-                allowEmpty
-                value={node.data?.maxPvVoltage ?? ''}
-                placeholder="optional (z. B. 100)"
-                rules={[COMMON_RULES.positive]}
-                onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvVoltage: val })}
-                onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvVoltage: undefined })}
-                className="insp-field__input"
-              />
-              <p className="insp-field__help">
-                Der Regler muss die Kalt-Leerlaufspannung des Strings verkraften — der Planer prüft Voc(−20
-                °C) gegen diesen Wert, sobald die Panels ihr Datenblatt-Voc tragen.
-              </p>
-            </div>
+            <>
+              <div className="flex flex-col">
+                <label className="insp-field__label" htmlFor={`${node.id}-maxPvVoltage`}>
+                  Max. PV-Eingangsspannung (V)
+                </label>
+                {/* ELE-007: Basis der Kalt-Voc-Fensterprüfung — 0/leer = Prüfung aus. */}
+                <ValidatingInput
+                  id={`${node.id}-maxPvVoltage`}
+                  min="0"
+                  step="0.1"
+                  isFloat={true}
+                  allowEmpty
+                  value={node.data?.maxPvVoltage ?? ''}
+                  placeholder="optional (z. B. 100)"
+                  rules={[COMMON_RULES.positive]}
+                  onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvVoltage: val })}
+                  onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvVoltage: undefined })}
+                  className="insp-field__input"
+                />
+                <p className="insp-field__help">
+                  Der Regler muss die Kalt-Leerlaufspannung des Strings verkraften — der Planer prüft Voc(−20
+                  °C) gegen diesen Wert, sobald die Panels ihr Datenblatt-Voc tragen.
+                </p>
+              </div>
+              <div className="flex flex-col">
+                <label className="insp-field__label" htmlFor={`${node.id}-maxPvIsc`}>
+                  Max. PV-Kurzschlussstrom (A)
+                </label>
+                <ValidatingInput
+                  id={`${node.id}-maxPvIsc`}
+                  min="0"
+                  max="1000"
+                  step="0.1"
+                  isFloat={true}
+                  allowEmpty
+                  value={node.data?.maxPvIsc ?? ''}
+                  placeholder="optional (z. B. 35)"
+                  rules={[MAX_PV_ISC_RULE]}
+                  onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvIsc: val })}
+                  onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvIsc: undefined })}
+                  className="insp-field__input"
+                />
+                <p className="insp-field__help">
+                  Maximal zulässiger PV-Kurzschlussstrom am Reglereingang laut Datenblatt — der Planer prüft
+                  die Summe der parallelen String-Isc gegen diesen Wert (leer oder 0 = unbewertet).
+                </p>
+              </div>
+              <div className="flex flex-col">
+                <label className="insp-field__label" htmlFor={`${node.id}-startupVoltageOffset`}>
+                  Startspannungs-Offset (V)
+                </label>
+                <ValidatingInput
+                  id={`${node.id}-startupVoltageOffset`}
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  isFloat={true}
+                  allowEmpty
+                  value={node.data?.startupVoltageOffset ?? ''}
+                  placeholder={`Standard: ${Number(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET)} V`}
+                  rules={[STARTUP_VOLTAGE_OFFSET_RULE]}
+                  onValidChange={(val) => onUpdateNodeData?.(node.id, { startupVoltageOffset: val })}
+                  onEmptyChange={() => onUpdateNodeData?.(node.id, { startupVoltageOffset: undefined })}
+                  className="insp-field__input"
+                />
+                <p className="insp-field__help">
+                  Mindest-Spannungsabstand der String-Vmp über der Batteriespannung zum Ladestart. Ohne Angabe
+                  gilt der Standard von {Number(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET)} V (z. B. Victron MPPT).
+                </p>
+              </div>
+            </>
           )}
           {node.type === 'acBatteryCharger' && (
             <AcSourceSelector
@@ -1529,6 +1587,28 @@ export function InverterInspector({
             </p>
           </div>
           <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-chargerEfficiency`}>
+              Lade-Wirkungsgrad (%)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-chargerEfficiency`}
+              min="1"
+              max="100"
+              allowEmpty
+              value={node.data?.chargerEfficiency ?? ''}
+              placeholder="optional (Standard: 90 %)"
+              rules={[COMMON_RULES.efficiency]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}
+              className="insp-field__input"
+            />
+            <p className="insp-field__help">
+              Wirkungsgrad des integrierten Ladegeräts für die AC-Eingangsstromberechnung (leer = Standardwert
+              90 % wie beim AC-Ladegerät).
+            </p>
+          </div>
+          <div className="flex flex-col">
             <label className="insp-field__label" htmlFor={`${node.id}-transferSwitchAmps`}>
               Transferschalter-Nennstrom (A)
             </label>
@@ -1898,9 +1978,9 @@ export function SolarInspector({
               min="0"
               step="0.1"
               isFloat={true}
-              value={node.data?.voltage || 0}
+              value={node.data?.vmp ?? node.data?.voltage ?? 0}
               rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { voltage: val })}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val, voltage: undefined })}
               className="insp-field__input"
             />
           </div>
@@ -2090,6 +2170,23 @@ export function RoofSolarInspector({
               rules={[COMMON_RULES.strictlyPositive]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
               className="insp-field__input"
+            />
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-roof-vmp`}>
+              Arbeitsspannung Vmp (V)
+            </label>
+            <ValidatingInput
+              id={`${node.id}-roof-vmp`}
+              min="0"
+              step="0.1"
+              isFloat={true}
+              allowEmpty
+              value={node.data?.vmp ?? ''}
+              rules={[COMMON_RULES.strictlyPositive]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { vmp: undefined })}
+              className="insp-field__input min-h-11"
             />
           </div>
         </div>

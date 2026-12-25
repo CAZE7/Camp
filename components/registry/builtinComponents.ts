@@ -283,9 +283,9 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
   // ── Geräte ────────────────────────────────────────────────────────────────
   {
     id: 'consumer',
-    label: '12-V-Gerät',
+    label: 'DC-Gerät',
     category: 'Geräte',
-    description: 'Allgemeines Gerät für das 12-V-Bordnetz.',
+    description: 'Allgemeines Gerät für das Gleichstrom-Bordnetz (12/24/48 V).',
     purpose: 'Verbraucher im Gleichstromnetz.',
     mode: 'electric',
     domains: ['DC_12V'],

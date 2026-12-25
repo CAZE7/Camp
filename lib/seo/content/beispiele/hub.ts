@@ -51,13 +51,13 @@ export const BEISPIELE_HUB: SeoPageContent = {
           ],
         },
         {
-          heading: '24V Autark-Setup',
+          heading: 'Autark 24 V',
           body: [
             '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20-A-Ladebooster, Landstrom und 1200-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-24v).',
           ],
         },
         {
-          heading: '48V Hochleistungs-Setup',
+          heading: 'Expedition 48 V',
           body: [
             '48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-48v).',
           ],
