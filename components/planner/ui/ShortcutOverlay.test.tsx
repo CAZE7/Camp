@@ -53,6 +53,7 @@ describe('ShortcutOverlay', () => {
   it('renders alternative chords including Strg + Shift + Z and Backspace', () => {
     render(<ShortcutOverlay open onClose={vi.fn()} />);
     const dialog = screen.getByRole('dialog', { name: 'Tastaturkürzel' });
+    expect(within(dialog).getByRole('button', { name: 'Tastaturkürzel schließen' })).toBeInTheDocument();
     const kbds = Array.from(dialog.querySelectorAll('kbd')).map((el) => el.textContent);
     expect(kbds).toContain('Shift');
     expect(kbds).toContain('Z');

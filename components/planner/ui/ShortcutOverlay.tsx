@@ -79,6 +79,7 @@ export function ShortcutOverlay({
       open={open}
       onClose={close}
       title="Tastaturkürzel"
+      closeLabel="Tastaturkürzel schließen"
       returnFocusRef={returnFocusRef}
       backdropClassName="shortcut-overlay"
       className="shortcut-overlay__card"
