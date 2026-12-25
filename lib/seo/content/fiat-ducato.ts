@@ -264,6 +264,7 @@ export const FIAT_DUCATO_CONTENT: SeoPageContent = {
       label: 'DIN VDE 0298-4 & DIN VDE 0100-721',
       detail:
         'Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Schutzanforderungen für Caravans und Motorcaravans.',
+      normId: ['din-vde-0298-4', 'din-vde-0100-721'],
     },
     {
       label: 'Praxisfragen aus DACH-Camper-Foren',

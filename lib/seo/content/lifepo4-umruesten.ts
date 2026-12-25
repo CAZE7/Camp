@@ -203,6 +203,7 @@ export const LIFEPO4_UMRUESTEN_CONTENT: SeoPageContent = {
       label: 'Absicherung und Leitungsabstand am Batteriepol',
       detail:
         'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.',
+      normId: 'iso-13297-2020',
     },
     {
       label: 'Smart-Shunt-Topologie im 12V-Planer',

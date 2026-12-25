@@ -154,6 +154,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Landstrom im Fahrzeug: Einspeisung, FI-Schutz, Absicherung und Abnahme.',
   },
   {
+    id: 'netzvorrangschaltung',
+    label: 'Netzvorrangschaltung (NVS)',
+    parent: '230v',
+    path: '/camper-elektrik/netzvorrangschaltung/',
+    role: 'cluster',
+    summary:
+      'Landstrom und Wechselrichter sicher trennen: NVS vs. Kombi-Gerät, Ladegerät-Abzweig, IT-/TN-Netz und FI-Diagnose.',
+  },
+  {
     id: 'schaltplan',
     label: 'Schaltplan',
     parent: 'camper-elektrik',

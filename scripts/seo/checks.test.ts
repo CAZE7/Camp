@@ -5,6 +5,7 @@ import {
   checkCalculatorBundles,
   checkContentRevisionTime,
   checkDataAlternateLink,
+  checkEditorialMarkers,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
@@ -634,6 +635,133 @@ describe('checkStructuredData', () => {
     expect(
       checkStructuredData('f', brokenCatalog, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
     ).toContain('json-ld-datacatalog');
+  });
+
+  it('akzeptiert Person als sharedSiteType und lehnt inLanguage auf Person ab', () => {
+    const validPerson = graph([
+      {
+        '@type': 'Person',
+        '@id': `${ORIGIN}${BASE}/#author`,
+        name: 'Jonas Rieckhoff',
+        url: `${ORIGIN}${BASE}/ueber-12v-planer/#autor`,
+        worksFor: { '@id': `${ORIGIN}${BASE}/#organization` },
+      },
+      {
+        '@type': 'WebPage',
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Überschrift',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', validPerson, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedTypes: ['WebPage'],
+      })
+    ).toEqual([]);
+
+    const personWithInLanguage = graph([
+      {
+        '@type': 'Person',
+        '@id': `${ORIGIN}${BASE}/#author`,
+        name: 'Jonas Rieckhoff',
+        url: `${ORIGIN}${BASE}/ueber-12v-planer/#autor`,
+        inLanguage: 'de-DE',
+      },
+    ]);
+    expect(
+      checkStructuredData('f', personWithInLanguage, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-inlanguage-ungueltig');
+  });
+
+  it('lässt kuratierte Norm-Verlagsadressen nur auf TechArticle.citation zu', () => {
+    const validCitation = graph([
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/artikel/#article`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        headline: 'Artikel-H1',
+        description: 'Artikel-Beschreibung.',
+        inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+        citation: [
+          {
+            '@type': 'CreativeWork',
+            name: 'DIN VDE 0298-4',
+            url: 'https://www.vde-verlag.de/normen/0200308/din-vde-0298-4-vde-0298-4-2023-06.html',
+            publisher: { '@type': 'Organization', name: 'VDE Verlag' },
+          },
+        ],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', validCitation, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).not.toContain('json-ld-adresse');
+
+    const unknownCitationOrigin = graph([
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/artikel/#article`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        headline: 'Artikel-H1',
+        description: 'Artikel-Beschreibung.',
+        inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+        citation: [
+          {
+            '@type': 'CreativeWork',
+            name: 'Unbekannt',
+            url: 'https://fremde-domain.test/norm',
+          },
+        ],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', unknownCitationOrigin, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-adresse');
+
+    const normOriginOutsideCitation = graph([
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/artikel/#article`,
+        url: 'https://www.vde-verlag.de/normen/0200308/din-vde-0298-4-vde-0298-4-2023-06.html',
+        headline: 'Artikel-H1',
+        description: 'Artikel-Beschreibung.',
+        inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', normOriginOutsideCitation, { origin: ORIGIN, basePath: BASE }).map(
+        (f) => f.rule
+      )
+    ).toContain('json-ld-adresse');
+  });
+});
+
+describe('checkEditorialMarkers', () => {
+  it('meldet eine saubere HTML-Datei nicht', () => {
+    expect(checkEditorialMarkers('out/seite/index.html', SAUBERE_SEITE)).toEqual([]);
+  });
+
+  it('erkennt [Erfahrung] im Seiteninhalt und [PRÜFEN] in Meta-Tags unabhängig von Groß-/Kleinschreibung', () => {
+    const withErfahrung = SAUBERE_SEITE.replace('</h1>', '</h1><p>[Erfahrung] Praxistipp.</p>');
+    const findingsA = checkEditorialMarkers('out/seite/index.html', withErfahrung);
+    expect(findingsA.map((f) => f.rule)).toEqual(['redaktionsmarker']);
+    expect(findingsA[0]?.message).toContain('[Erfahrung]');
+
+    const withPruefen = SAUBERE_SEITE.replace('content="Titel"', 'content="Titel [prüfen]"');
+    const findingsB = checkEditorialMarkers('out/seite/index.html', withPruefen);
+    expect(findingsB.map((f) => f.rule)).toEqual(['redaktionsmarker']);
+    expect(findingsB[0]?.message).toContain('[PRÜFEN]');
   });
 });
 

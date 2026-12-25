@@ -7,7 +7,7 @@ import { useAppStore } from '../../lib/store';
 import { useDashboardMetrics } from './hooks/useDashboardMetrics';
 import { getCableRoute } from '../edges/utils/cableRouteStore';
 
-export function PlannerInspector() {
+export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean } = {}) {
   const {
     nodes,
     waterNodes,
@@ -130,6 +130,7 @@ export function PlannerInspector() {
             nodes={nodes}
             viewMode={viewMode}
             readOnly={readOnlyShare}
+            hideHeader={hideHeader}
           />
         </div>
       </div>

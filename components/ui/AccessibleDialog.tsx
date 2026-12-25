@@ -116,6 +116,8 @@ export interface AccessibleDialogProps {
   /** Optionales Ref auf das `role="dialog"`-Panel-Element. */
   panelRef?: React.RefObject<HTMLDivElement | null>;
   showClose?: boolean;
+  /** Zugänglicher Name des Schließen-Knopfes im Dialogkopf (Standard: „Dialog schließen“). */
+  closeLabel?: string;
   closeOnBackdrop?: boolean;
 }
 
@@ -179,6 +181,7 @@ export function AccessibleDialog({
   returnFocusTestId,
   panelRef: externalPanelRef,
   showClose = true,
+  closeLabel = 'Dialog schließen',
   closeOnBackdrop = true,
 }: AccessibleDialogProps) {
   const titleId = useId();
@@ -388,7 +391,7 @@ export function AccessibleDialog({
               type="button"
               onClick={onClose}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              aria-label="Dialog schließen"
+              aria-label={closeLabel}
             >
               <X className="h-5 w-5" />
             </button>

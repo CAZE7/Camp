@@ -378,21 +378,25 @@ export const EBL_INTEGRATION_CONTENT: SeoPageContent = {
       label: 'DIN VDE 0298-4',
       detail:
         'Strombelastbarkeit der Leitungen — alle Tabellenwerte dieser Seite rechnen mit Verlegeart B2 und Derating 0,7 aus dem 12V-Planer-Modell.',
+      normId: 'din-vde-0298-4',
     },
     {
       label: 'DIN VDE 0100-430',
       detail:
         'Schutz bei Überstrom: Abstimmung von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit.',
+      normId: 'din-vde-0100-430',
     },
     {
       label: 'DIN VDE 0100-721',
       detail:
         'Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für 230-V-Landstrom, FI-Schutz, allpolige Trennung und Erstprüfung durch eine Elektrofachkraft.',
+      normId: 'din-vde-0100-721',
     },
     {
       label: 'ISO 13297:2020 Clause 12.1',
       detail:
         'Polnahe Absicherung am Batteriepluspol; die im Modell angesetzten 20 cm sind eine konservative Planungsvorgabe des 12V-Planers.',
+      normId: 'iso-13297-2020',
     },
   ],
   assumptions: [

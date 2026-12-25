@@ -77,9 +77,12 @@ export const WOHNMOBILZULASSUNG_CONTENT: SeoPageContent = {
       body: [
         'Für die 230-V-Anlage kann die Prüfstelle Schaltplan, Absicherung und Schutzleiterkonzept verlangen. Für 12 V gibt es keine allgemeine Dokumentationspflicht; ein Schaltplan und ein Kabelverzeichnis sind trotzdem sinnvoll, weil sie Fehlersuche und spätere Änderungen erleichtern.',
         'Fehlende Unterlagen können die Eintragung verzögern. Kläre den konkreten Umfang deshalb vor dem Termin mit der Prüfstelle.',
-        '[Erfahrung] Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.',
         'Der 12V-Planer erzeugt Schaltplan und Stückliste aus dem Plan und liefert die Grundlage für diese Dokumentation.',
       ],
+      callout: {
+        tone: 'experience',
+        text: 'Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.',
+      },
       links: [
         {
           href: '/camper-elektrik/schaltplan/',
@@ -147,6 +150,7 @@ export const WOHNMOBILZULASSUNG_CONTENT: SeoPageContent = {
       label: 'Zulassungsgrundlagen',
       detail:
         '§ 19 Abs. 2 i. V. m. § 21 StVZO; VdTÜV-Merkblatt Kraftfahrwesen 740 (TÜV-Verband), Ausgabe 2022; TÜV NORD Checkliste für die Wohnmobilzulassung.',
+      normId: 'stvzo',
     },
     {
       label: 'Elektrik-Dokumentation',

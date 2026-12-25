@@ -124,6 +124,7 @@ Zwischen Batterie und Verbraucher liegt mehr als ein Kabel: Verteiler, Sammelsch
 - [Sicherungen im Camper richtig setzen](https://12v-planer.de/camper-elektrik/sicherungen/): Ort, Größe und Schutzziel des Schutzorgans.
 - [Wechselrichter auslegen](https://12v-planer.de/camper-elektrik/wechselrichter/): 230 V aus 12 V: Wirkungsgrad, Leerlaufverbrauch, Kabel.
 - [230-V-Anlage im Camper](https://12v-planer.de/camper-elektrik/230v/): Landstrom, FI-Schutz und Abnahme.
+- [Netzvorrangschaltung (NVS) im Camper](https://12v-planer.de/camper-elektrik/netzvorrangschaltung/): Landstrom und Wechselrichter sauber trennen, Ladegerät abzweigen, FI-Fehler vermeiden.
 
 ### Woran man eine fertige Planung prüft
 
@@ -171,6 +172,7 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 ### Quellen
 - **DIN VDE 0298-4:** Strombelastbarkeit der verwendeten Normreihe (Modell: Verlegeart B2, 30 °C, zwei belastete Adern). Der 12V-Planer rechnet mit einem Derating von 0,7 auf die Tabellenwerte — eine dokumentierte, konservative Annahme.
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: verlangt den Überstromschutz nahe der Batterie, nennt für diesen Abstand aber keine Länge.
+- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen.
 - **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
 - **Modellwerte in der Auslieferung:** Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Entladetiefen je Chemie und die Grenzen 1 / 3 / 4 % Spannungsfall sind Modellwerte im 12V-Planer.
 
@@ -181,6 +183,7 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [Solar auslegen](https://12v-planer.de/camper-elektrik/solar/)
+- [Netzvorrangschaltung (NVS) planen](https://12v-planer.de/camper-elektrik/netzvorrangschaltung/)
 - [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/)
 - [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/)
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/)
@@ -195,11 +198,11 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 
 - **URL:** https://12v-planer.de/camper-ausbau/
 - **Titel:** Camper-Ausbau: 12-V-Elektrik dokumentieren
-- **Beschreibung:** Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — eigene Einbau-Entscheidungen mit [Erfahrung]-Abschnitten.
+- **Beschreibung:** Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — mit eigenen Einbau-Entscheidungen und Praxishinweisen.
 - **Thema:** Ausbau
 - **Stand:** 2026-10
 
-Diese Seite dokumentiert den eigenen 12-V-Elektrik-Aufbau im Camper: von der Planung über den Einbau bis zur Abnahme. Jeder Abschnitt enthält [Erfahrung]-Notizen in Ich-Perspektive und technische Fotos.
+Diese Seite dokumentiert den eigenen 12-V-Elektrik-Aufbau im Camper: von der Planung über den Einbau bis zur Abnahme. Jeder Abschnitt enthält eigene Praxiserfahrungen aus dem Ausbau und technische Grundlagen.
 
 ### Warum den Ausbau dokumentieren?
 
@@ -207,7 +210,7 @@ Eine Ausbau-Dokumentation ist mehr als ein Fotoalbum: Sie ist die Grundlage für
 
 Für mich persönlich war die Dokumentation entscheidend, als ich nach sechs Monaten eine zusätzliche Steckdose nachrüsten wollte — ohne Kabelverzeichnis hätte ich nicht gewusst, welche Leitung ich sicher anschließen kann.
 
-> **Hinweis:** [Erfahrung] Ich dokumentiere jeden Einbauschritt mit Datum, Foto und Kabelbezeichnung. Das spart bei Fehlersuche Stunden.
+> **Praxiserfahrung:** Ich dokumentiere jeden Einbauschritt mit Datum, Foto und Kabelbezeichnung. Das spart bei Fehlersuche Stunden.
 
 ### Inhaltlich geprüft
 
@@ -271,7 +274,7 @@ Fehler 2: Keine Fotos vor dem Verschließen von Hohlräumen. Später ist nicht m
 
 Fehler 3: Hauptsicherung nicht dokumentiert. Ohne genaue Position und Auslösespannung kann die Versicherung im Schadensfall prüfen.
 
-[Erfahrung] Ich habe anfangs Kabel ohne Beschriftung verlegt. Beim Nachrüsten einer Steckdose musste ich zwei Innenverkleidungen demontieren, um die richtige Leitung zu finden. Seitdem beschrifte ich jedes Kabel an beiden Enden.
+> **Praxiserfahrung:** Ich habe anfangs Kabel ohne Beschriftung verlegt. Beim Nachrüsten einer Steckdose musste ich zwei Innenverkleidungen demontieren, um die richtige Leitung zu finden. Seitdem beschrifte ich jedes Kabel an beiden Enden.
 
 ### Kosten und Aufwand
 
@@ -320,7 +323,7 @@ Autor: Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de.
 
 Redaktionell überarbeitet: 2026-10.
 
-Jede Zahl in diesem Artikel hat eine Herkunft: eigener 12V-Planer, Herstellerdatenblatt oder gültige Norm. Nicht belegbare Zahlen sind mit [PRÜFEN] gekennzeichnet.
+Jede Zahl in diesem Artikel hat eine Herkunft: eigener 12V-Planer, Herstellerdatenblatt oder gültige Norm. Wo keine eigene Messung vorliegt, ist der Wert ausdrücklich als Annahme oder Modellwert gekennzeichnet.
 
 Die Dokumentation beschreibt den Einbau im eigenen Fahrzeug; Fotos sind nicht Teil dieser Seite.
 
@@ -414,8 +417,6 @@ Die Tabelle unten zeigt die Bemessung über 5 m einfache Leitungslänge bei 12 V
 
 Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, nicht die Wärme. Die hier modellierte Normreihe endet bei 70 mm² — reicht sie nicht, helfen eine kürzere Strecke, eine aufgeteilte Leitung oder ein 24-V-Bordnetz.
 
-[Erfahrung] In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).
-
 *Bemessung über 5 m einfache Leitungslänge bei 12 V (Modellwerte, 3 % Spannungsfall)*
 
 | Strom | Rechnerisch nötig | Gewählt | Spannungsfall | Sicherung |
@@ -427,6 +428,8 @@ Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, n
 | 30 A | 14,4 mm² | 16,0 mm² | 2,7 % | 30 A |
 
 Hinweis zur Tabelle: Die Sicherung folgt der Leitung, nicht dem Verbraucher: Sie darf den Querschnitt schützen, nicht ausreizen. Die Tabellenwerte sind ein gerundeter Modellauszug; das konkrete Normblatt geht vor.
+
+> **Praxiserfahrung:** In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).
 
 ### Die Normreihe mit Belastbarkeit und Sicherungsgrenze
 
@@ -531,6 +534,7 @@ Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 ·
 - **DIN VDE 0298-4:** Strombelastbarkeit der Normreihe (Verlegeart B2, 30 °C, zwei belastete Adern). Der Faktor 0,7 ist eine dokumentierte Modellannahme, kein Normwert.
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Mindestquerschnitt 1,5 mm² für die Leitungen im Fahrzeug; massive Klasse-1-Leiter sind unzulässig; 12-V- und 230-V-Leitungen werden möglichst räumlich getrennt geführt, gemeinsame Verlegung nur mit Trennung oder Isolierung für die höchste Spannung.
 - **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall ohne Temperaturzuschlag.
+- **DIN EN 1648-1/-2 & DIN ISO 6722:** Elektrische 12-V-Anlagen in Freizeitfahrzeugen und einadrige Fahrzeugleitungen.
 - **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.
 
 ### Weiterführende Seiten
@@ -654,6 +658,7 @@ Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,4 %/K; bei betriebswarme
 - **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C und der Temperaturkoeffizient 0,00393 1/K, Modellwerte im 12V-Planer.
 - **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall.
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans.
+- **DIN VDE 0298-4:** Strombelastbarkeit der Normreihe (Verlegeart B2, Derating 0,7 im Modell).
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -817,6 +822,7 @@ Nein. Abgesichert wird jede Leitung einzeln, beginnend mit der Hauptleitung am B
 ### Quellen
 - **DIN VDE 0100-430:** Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit.
 - **DIN VDE 0298-4:** Strombelastbarkeit der Leitungen (Verlegeart B2, Derating 0,7 im Modell).
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Überstromschutz nahe der Stromquelle.
 - **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Der Planer prüft 20 cm; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
 - **Abschaltvermögen in der Auslieferung:** Die Ankerwerte je Bauform sind Modellwerte im 12V-Planer, abgestützt auf Herstellerdatenblätter. Das Datenblatt des konkreten Produkts geht vor.
 
@@ -1311,7 +1317,7 @@ Ein Solarmodul mit 100 Wp liefert nicht 100 W — nur bei Einstrahlung, Zelltemp
 
 Das Modell setzt als Standard 3,0 kWh je kWp und Tag an. Wer eine flache Dachmontage ohne Ausrichtung, Teilverschattung oder einen Ost-West-Standort hat, muss diesen Wert senken.
 
-[Erfahrung] In meinem Fahrzeug habe ich die Panels nicht flach aufs Blech geklebt, sondern mit einem kleinen Abstand montiert, damit Luft zirkulieren kann. Bei 60 °C Zelltemperatur liefert ein Modul je nach Temperaturkoeffizient etwa 12–16 % weniger als bei 25 °C — Hinterlüftung lohnt sich.
+> **Praxiserfahrung:** In meinem Fahrzeug habe ich die Panels nicht flach aufs Blech geklebt, sondern mit einem kleinen Abstand montiert, damit Luft zirkulieren kann. Bei 60 °C Zelltemperatur liefert ein Modul je nach Temperaturkoeffizient etwa 12–16 % weniger als bei 25 °C — Hinterlüftung lohnt sich.
 
 ### Sommer und Winter sind zwei verschiedene Anlagen
 
@@ -1697,6 +1703,7 @@ Ein Wechselrichterausgang ist ein eigenes Stromversorgungssystem mit 230 V. Ob d
 
 Wechselrichter-Ausgänge sind elektronisch strombegrenzt — sie verhalten sich nicht wie das öffentliche Netz. Was das für Schutzmaßnahmen bedeutet, steht in der Anleitung des Geräts und ist keine Rechenaufgabe dieser Seite.
 
+- [Netzvorrangschaltung (NVS), IT-/TN-Netz und FI hinter dem Wechselrichter](https://12v-planer.de/camper-elektrik/netzvorrangschaltung/)
 - [230-V-Anlage im Camper verstehen](https://12v-planer.de/camper-elektrik/230v/)
 
 ### Typische Fehler
@@ -1737,6 +1744,7 @@ Geräte mit Motor oder Elektronik (Kühlschrank-Kompressor, Ladegeräte, Pumpen)
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [230-V-Anlage im Camper](https://12v-planer.de/camper-elektrik/230v/)
+- [Netzvorrangschaltung (NVS) sicher planen](https://12v-planer.de/camper-elektrik/netzvorrangschaltung/)
 - [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
@@ -1819,6 +1827,7 @@ Leitungsschutzschalter werden im Modell mit einem Bemessungs-Abschaltvermögen v
 
 Ein Wechselrichterausgang ist elektronisch strombegrenzt und verhält sich nicht wie das öffentliche Netz. Die Schleifenimpedanz-Prüfung, die am Landstromanschluss gilt, lässt sich darauf nicht übertragen — hier gilt die Anleitung des Geräts. Wer beides kombiniert (Umschaltung Landstrom/Wechselrichter), braucht eine saubere Trennung der Quellen.
 
+- [Netzvorrangschaltung (NVS), Erdung und FI-Schutz planen](https://12v-planer.de/camper-elektrik/netzvorrangschaltung/): Externe NVS vs. Kombi-Gerät, Ladegerät vor der NVS trennen und IT-/TN-Netz verstehen.
 - [Wechselrichter auslegen](https://12v-planer.de/camper-elektrik/wechselrichter/)
 
 ### Typische Fehler
@@ -1861,12 +1870,145 @@ Ja, ein FI mit 30 mA Auslösestrom ist die zentrale Schutzmaßnahme im Fahrzeug 
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
+- [Netzvorrangschaltung (NVS) und FI-Schutz](https://12v-planer.de/camper-elektrik/netzvorrangschaltung/)
 - [Wechselrichter auslegen](https://12v-planer.de/camper-elektrik/wechselrichter/)
 - [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
 - [Über 12V-Planer: Grenzen des Modells](https://12v-planer.de/ueber-12v-planer/)
+
+---
+
+## Netzvorrangschaltung (NVS) im Camper sicher planen
+
+- **URL:** https://12v-planer.de/camper-elektrik/netzvorrangschaltung/
+- **Titel:** Netzvorrangschaltung im Camper: NVS, FI-Schutz und Erdung
+- **Beschreibung:** Netzvorrangschaltung (NVS) im Camper sicher planen: externe NVS vs. Kombi-Gerät, Ladegerät trennen, IT- vs. TN-Netz, FI-Auslösung prüfen und Planer-Vorlage.
+- **Thema:** Netzvorrangschaltung (NVS)
+- **Stand:** 2026-12
+
+Wer Landstrom und Wechselrichter über dieselben 230-V-Steckdosen im Camper nutzen will, braucht eine verriegelte Netzvorrangschaltung, eine saubere Trennung des Ladegeräts und ein klares Erdungs- und FI-Konzept. Diese Seite erklärt die Topologie, typische Fehlerquellen nach Nachrüstungen und die Grenzen der Eigenleistung.
+
+### Externe Netzvorrangschaltung vs. Kombi-Wechselrichter
+
+Landstrom und Wechselrichter dürfen niemals gleichzeitig auf denselben 230-V-Stromkreis geschaltet werden. Ohne allpolige, gegeneinander verriegelte Umschaltung drohen Rückspeisung in die CEE-Einspeisung, Zerstörung des Wechselrichters und lebensgefährliche Spannung an offenen Steckerkontakten.
+
+Für die automatische Umschaltung gibt es zwei Bauarten: eine externe, mechanisch oder elektrisch verriegelte Netzvorrangschaltung (NVS / ATS) hinter einem reinen Wechselrichter — oder ein Kombi-Gerät aus Wechselrichter, Ladegerät und integriertem Transferrelais (etwa ein Victron MultiPlus). Beide Konzepte erfüllen die Quellentrennung, unterscheiden sich aber deutlich bei Verdrahtung, Erdungsrelais und Fehleranfälligkeit.
+
+*Vergleich: Externe verriegelte NVS gegen Kombi-Wechselrichter mit Transferrelais*
+
+| Kriterium | Externe NVS (transferSwitch) | Kombi-Gerät (hasTransferSwitch) |
+| --- | --- | --- |
+| Quellentrennung | Zwei allpolig schaltende, gegeneinander verriegelte Schütze/Relais (transferSwitch) | Integriertes Transferrelais im Kombi-Gerät (hasTransferSwitch, z. B. Victron MultiPlus) |
+| Ladegerät / EBL | Separat vor der NVS direkt an der Landstromverteilung anschließen | Internes Ladegerät ist ab Werk vom Wechselrichter-Ausgang getrennt; externes EBL weiterhin vor dem Eingang abzweigen |
+| PE-N-Brücke im Inselbetrieb | Muss über Wechselrichter-Datenblatt und Schutzkonzept geklärt werden; viele einfache WR liefern ein IT-Netz | Oft integriertes Erdungsrelais (Ground Relay), das im Inselbetrieb N und PE definiert verbindet |
+| Umschaltzeit & Fehleranfälligkeit | Typisch 20–50 ms; zusätzliche Klemmstellen und Gehäuse im Verteiler | Oft < 20 ms (USV-fähig); weniger externe Verdrahtung, aber höherer Gerätepreis |
+| Geeignet für | Nachrüstung bei vorhandenem reinem Wechselrichter und separatem 230-V-Ladegerät | Neubau oder Komplettumbau mit einheitlichem Schutz- und Erdungskonzept |
+
+Hinweis zur Tabelle: Im 12V-Planer lassen sich beide Varianten abbilden: als eigener Knoten „Netzvorrangschaltung“ (verriegelt) oder als Kombi-Wechselrichter mit aktiviertem Transfer-Schalter.
+
+### Ladegerät und EBL vor der NVS abzweigen — kein Eigenladekreis
+
+Der häufigste Planungsfehler bei Nachrüstungen ist ein 230-V-Ladegerät oder ein serienmäßiger Elektroblock (EBL), der hinter der Netzvorrangschaltung am gemeinsamen Steckdosenkreis hängt. Sobald der Wechselrichter läuft, versorgt er dann das Ladegerät — die Batterie lädt sich über Wechselrichter- und Ladeverluste selbst leer, und ein AES-Kühlschrank schaltet fälschlich auf 230-V-Betrieb.
+
+Die richtige Reihenfolge trennt reine Landstrom-Verbraucher konsequent vor der Umschaltung ab: Von der CEE-Einspeisung über den Eingangs-FI/LS geht ein Zweig direkt zum 230-V-Ladegerät (und zum EBL sowie zu einem 230-V-Kühlschrankzweig) — und erst der zweite Zweig führt auf den Landstrom-Eingang der NVS. Hinter dem NVS-Ausgang sitzen ausschließlich die Steckdosen, die sowohl am Landstrom als auch autark über den Wechselrichter laufen sollen.
+
+Die vollständige Topologie mit Landstrom, vorgelagertem 230-V-Ladegerät, verriegelter 16-A-NVS und Wechselrichter kannst du direkt als Vorlage im Planer öffnen: [NVS-Schaltplan im 12V-Planer öffnen](https://12v-planer.de/planer/?template=nvs-230v).
+
+*Modellwerte für die 12-V-Zuleitung zum Wechselrichter (1,5 m einfach, η = 0,85, U_min = 12,0 V) und AC-Strom bei 230 V*
+
+| Wechselrichter | AC-Strom (230 V) | DC-Eingangsstrom | DC-Querschnitt (1,5 m) | DC-Sicherung |
+| --- | --- | --- | --- | --- |
+| 600 W | 2,6 A | 59 A | 25,0 mm² | 60 A |
+| 1.000 W | 4,3 A | 98 A | 70,0 mm² | 100 A |
+| 1.500 W | 6,5 A | 147 A | außerhalb der Normreihe | — |
+| 2.000 W | 8,7 A | 196 A | außerhalb der Normreihe | — |
+
+Hinweis zur Tabelle: Berechnet mit denselben Funktionen wie im Planer (`sizeCable`, `dischargeFloorVoltage`, `VDE_INVERTER_EFFICIENCY`). Ab 2.000 W überschreitet der 12-V-Eingangsstrom die modellierte Normreihe bis 70 mm² — dann sind ein 24-V-Bordnetz oder eine fachlich ausgelegte Sonderleitung nötig.
+
+- [NVS-Vorlage (Landstrom + Ladegerät + Wechselrichter) im Planer öffnen](https://12v-planer.de/planer/?template=nvs-230v): Vorkonfigurierte 230-V-Topologie mit verriegelter 16-A-NVS und getrenntem Ladegerät.
+
+### IT-Netz vs. TN-Netz, PE-N-Brücke und FI hinter dem Wechselrichter
+
+Am Campingplatz speist die CEE-Säule ein geerdetes Netz (TN-S bzw. TT): Außenleiter (L) und Neutralleiter (N) haben einen definierten Bezug zur Erde (PE). Tritt ein Körperschluss an einem Metallgehäuse der Schutzklasse I auf, fließt ein Fehlerstrom über den Schutzleiter zurück zur Quelle — der 30-mA-FI erkennt die Differenz zwischen L und N und schaltet ab.
+
+Im autarken Wechselrichterbetrieb fehlt diese Erdverbindung zunächst: Ein einfacher, potentialfreier Wechselrichter bildet ein isoliertes IT-Netz. Ein normaler 30-mA-FI hinter einem rein isolierten Ausgang kann beim ersten Erdschluss nicht auslösen, weil kein geschlossener Fehlerstromkreis über PE zurück zur Quelle existiert. Für ein einzelnes Gerät der Schutzklasse I direkt am Wechselrichter ist daher die Schutztrennung ohne nachgeschaltete Mehrfachverteilung üblich; sobald mehrere Steckdosen über eine Verteilung und eine NVS versorgt werden, muss das Schutzkonzept eindeutig festgelegt sein.
+
+Kombi-Geräte mit internem Erdungsrelais oder fachgerecht verschaltete TN-Inselnetze schließen im Inselbetrieb eine definierte PE-N-Brücke vor dem ausgangsseitigen FI, öffnen diese Brücke aber zwangsweise, sobald Landstrom anliegt. Bei halbleitergesteuerten Quellen (Wechselrichter) reicht ein einfacher Typ-AC-FI nicht aus; je nach Herstellerfreigabe und möglichen glatten Gleichfehlerströmen ist ein FI Typ A, Typ F oder allstromsensitiver Typ B erforderlich. Das Modell bewertet AC-Kanten mit Schutzleiter nach IEC 60364-5-54 und LS-Auslösung nach IEC 60898-1 (B = 5× In, C = 10× In, Icn 6/10 kA).
+
+*AC-Schutzorgane, Schutzleiter und zulässiger Schleifenwiderstand (2/3-Regel bei 230 V)*
+
+| Schutzorgan | Leitung & PE (IEC 60364-5-54) | Garantierter Auslösestrom | Max. Zs (2/3-Regel) |
+| --- | --- | --- | --- |
+| 10 A, Charakteristik B | 3G1,5 (PE 1,5 mm²) | 50 A | 3,07 Ω |
+| 10 A, Charakteristik C | 3G1,5 (PE 1,5 mm²) | 100 A | 1,53 Ω |
+| 16 A, Charakteristik B | 3G2,5 (PE 2,5 mm²) | 80 A | 1,92 Ω |
+| 16 A, Charakteristik C | 3G2,5 (PE 2,5 mm²) | 160 A | 0,96 Ω |
+
+Hinweis zur Tabelle: Die Zs-Werte gelten für den Landstrombetrieb (TN-Netz, Modellannahme vorgelagerte Impedanz 0,8 Ω). Im Wechselrichter-Inselbetrieb ist der Kurzschlussstrom elektronisch begrenzt — die magnetische LS-Abschaltung greift dort in der Regel nicht.
+
+> **Warnung:** Eine dauerhafte PE-N-Brücke darf niemals am Landstrom aktiv bleiben. Eine falsch gesetzte Brücke hinter einem FI führt zum sofortigen Auslösen des Schutzschalters — oder gefährdet im Fehlerfall die Schutzfunktion. Erdungsrelais, Potentialausgleich und FI-Typ legt die Elektrofachkraft nach Gerätehandbuch fest.
+
+### Checkliste: Landstrom-FI löst nach NVS-Nachrüstung aus
+
+Löst der FI im Camper oder an der Campingplatzsäule unmittelbar oder wenige Sekunden nach dem Einstecken des Landstroms aus, liegt die Ursache bei NVS-Nachrüstungen fast immer an einer unerlaubten Neutralleiter- oder PE-Verbindung. Die folgende Checkliste strukturiert, was vor Ort durch eine Elektrofachkraft geprüft und gemessen werden muss:
+
+1. Neutralleiter (N) und Schutzleiter (PE) getrennt prüfen: Hinter dem Eingangs-FI darf N nirgends mit PE oder der Fahrzeugmasse verbunden sein (auch nicht über eine fest verdrahtete PE-N-Brücke im Wechselrichter).
+2. N-Schienen von Landstrom- und Wechselrichterkreis trennen: Werden zwei FI-Schalter verbaut, braucht jeder FI seine eigene Neutralleiterschiene. Ein gemeinsamer N-Block lässt den vorgelagerten FI sofort auslösen.
+3. Allpolige Umschaltung (L und N) verifizieren: Die NVS muss sowohl L als auch N zweipolig und mit Zwangspause umschalten; klebende Relaiskontakte oder einpolige Umschaltung erzeugen Fehlerströme.
+4. Position von EBL, Ladegerät und 230-V-Kühlschrank prüfen: Hängen EBL oder Ladegerät fälschlich hinter der NVS statt davor, entstehen beim Umschalten ungewollte Rückspeise- und Fehlerstrompfade.
+5. Ableitströme und Netzfilter messen: Mehrere Schaltnetzteile (Ladegerät, EBL, Wechselrichter-Filter) summieren kapazitive Ableitströme gegen PE. Die Fachkraft misst Isolationswiderstand (R_iso) und Differenzstrom nach DIN VDE 0100-600.
+
+### Normgrenzen: DIN VDE 0100-721 und Erstprüfung nach DIN VDE 0100-600
+
+Für 230-V-Anlagen in Caravans und Motorcaravans gilt DIN VDE 0100-721; die Erstprüfung vor Inbetriebnahme folgt DIN VDE 0100-600. Dazu gehören Durchgängigkeit des Schutzleiters und Potentialausgleichs zur Fahrzeugkarosserie, Isolationsmessung, Prüfung der Abschaltbedingungen sowie reale Auslösezeit- und Auslösestrommessungen an jedem FI-Schutzschalter.
+
+Der 12V-Planer hilft dabei, die Topologie (Landstrom, vorgelagertes Ladegerät, verriegelte NVS, Wechselrichter und Steckdosenkreise) sauber zu strukturieren und Kabelquerschnitte sowie Schutzorgane vorab rechnerisch zu prüfen. Errichtung, Klemmenprüfung, Verifikation der PE-N-Verhältnisse und die messtechnische Abnahme bleiben zwingend Aufgabe einer Elektrofachkraft.
+
+> **Warnung:** 230-V-Installationen, Eingriffe in den Schutzleiter, die Einrichtung einer PE-N-Brücke und die Erstprüfung nach DIN VDE 0100-600 dürfen nur durch eine Elektrofachkraft ausgeführt und dokumentiert werden.
+
+### Häufige Fragen
+
+#### Warum darf das 230-V-Ladegerät oder der EBL nicht hinter der Netzvorrangschaltung hängen?
+
+Hängt das Ladegerät hinter der NVS, versorgt der Wechselrichter im Autarkbetrieb das eigene Ladegerät. Die Batterie entlädt sich im Kreis über Wandlungsverluste, statt nur die gewünschten Steckdosen zu speisen. Deshalb werden Ladegerät, EBL und ggf. ein 230-V-Kühlschrankzweig immer vor der NVS direkt am Landstromzweig abgegriffen.
+
+#### Löst ein normaler 30-mA-FI hinter einem Wechselrichter ohne Erdung aus?
+
+Nein. Bildet der Wechselrichter ein isoliertes IT-Netz ohne Verbindung zwischen Neutralleiter und Schutzleiter, kann beim ersten Körperschluss kein Fehlerstrom über PE zur Quelle zurückfließen — der FI erkennt keine Stromdifferenz und löst nicht aus. Für mehrere Steckdosen hinter dem Wechselrichter braucht es ein abgestimmtes Schutzkonzept nach Gerätehandbuch (etwa ein definiertes TN-Inselnetz mit geschaltetem Erdungsrelais und geeignetem FI-Typ) durch eine Elektrofachkraft.
+
+#### Warum fliegt der Landstrom-FI kurz nach dem Einstecken bei einer nachgerüsteten NVS?
+
+Typische Ursachen sind eine noch aktive PE-N-Brücke hinter dem Eingangs-FI, eine gemeinsam genutzte Neutralleiterschiene zwischen zwei FI-Kreisen, eine nicht allpolig schaltende Umschaltung oder zu hohe summierte Ableitströme aus EBL, Ladegerät und Wechselrichter-Netzfiltern. Eine Elektrofachkraft klärt das per Isolations- und Differenzstrommessung nach DIN VDE 0100-600.
+
+#### Brauche ich hinter dem Wechselrichter einen FI Typ A oder Typ B?
+
+Ein Typ-AC-FI ist für Wechselrichter nicht geeignet. Je nach Schaltungstopologie des Wechselrichters können glatte Gleichfehlerströme entstehen, die einen Typ-A-FI vormagnetisieren („blind“ machen). Deshalb ist für Halbleiterquellen im Planer Typ B die formale Standardanforderung, sofern der Hersteller nicht ausdrücklich einen anderen Typ (z. B. Typ A oder Typ F) für sein Gerät freigibt.
+
+### Modellannahmen
+- Der 12V-Planer arbeitet als Single-Line-Topologiemodell: Er prüft Quellentrennung (`transferSwitch` mit Verriegelung oder Kombi-Wechselrichter), AC-Kabelquerschnitt, Schutzleiterzuordnung und Schutzorgane, simuliert aber keine getrennte Einzelader-Neutralleiterführung.
+- Für die Landstrom-Schleifenimpedanz gilt die Modellannahme 0,8 Ω (CEE-16-A-Näherung); im Betrieb zählt ausschließlich der vor Ort gemessene Wert.
+- Die DC-Zuleitungstabelle rechnet konservativ mit 1,5 m einfacher Länge, Wirkungsgrad 0,85 und 12,0 V Entladeschlussspannung.
+
+### Grenzen
+- Aufbau, Änderung, PE-N-Brücken-Konfiguration und Erstprüfung nach DIN VDE 0100-600 sind ausschließlich Aufgaben einer Elektrofachkraft — dieser Leitfaden und der 12V-Planer ersetzen keine Abnahme.
+- Der Planer simuliert keine getrennte Neutralleiter-Klemmung, keine kapazitiven Ableitströme und keine Vor-Ort-Isolations- oder Schleifenmessungen.
+- Herstellerspezifische Erdungsrelais, interne Schutztrennung und RCD-Freigaben richten sich zwingend nach dem jeweiligen Gerätehandbuch.
+
+### Quellen
+- **DIN VDE 0100-721:** Errichten von Niederspannungsanlagen — Elektrische Anlagen von Caravans und Motorcaravans.
+- **DIN VDE 0100-600:** Prüfungen (Erstprüfung): Durchgängigkeit der Schutzleiter, Isolationswiderstand, Fehlerschutz, RCD-Auslösezeit und 2/3-Regel für den Schleifenwiderstand (Anhang D.6.4.3.7.2).
+- **IEC 60364-5-54, Tabelle 54.2 & IEC 60898-1:** Schutzleiter-Mindestquerschnitt und magnetische Schnellauslösebereiche B (5× In) / C (10× In) mit Abschaltvermögen 6/10 kA.
+- **Modellwerte im 12V-Planer:** Wechselrichter-Wirkungsgrad 0,85, Entladeschlussspannung 12,0 V bei 12.8 V Nennspannung sowie AC-Modellspannung 230 V.
+
+### Weiterführende Seiten
+- [NVS-Schaltplan im 12V-Planer öffnen](https://12v-planer.de/planer/?template=nvs-230v)
+- [230-V-Anlage im Camper: Landstrom und FI](https://12v-planer.de/camper-elektrik/230v/)
+- [Wechselrichter im Camper auslegen](https://12v-planer.de/camper-elektrik/wechselrichter/)
+- [Sicherungen im Camper richtig setzen](https://12v-planer.de/camper-elektrik/sicherungen/)
+- [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
+- [Über 12V-Planer: Rechengrundlagen und Grenzen](https://12v-planer.de/ueber-12v-planer/)
 
 ---
 
@@ -2240,6 +2382,7 @@ Ja. Der 12V-Planer hieß früher Elektroplaner Camper. Die alte Adresse leitet d
 - **draw.io:** [drawio.com](https://www.drawio.com/) („Free forever · No sign-up required“, Export SVG/PNG/PDF), [Desktop-App](https://www.drawio.com/docs/security/desktop-secure-diagrams/) (Windows, Linux, macOS), [Sprache umstellen](https://www.drawio.com/docs/manual/editor/editor-language-change/). Stand November 2026.
 - **KiCad:** [kicad.org](https://www.kicad.org/about/kicad/) (EDA, Schaltplan und PCB, Gerber/IPC-2581, Windows/Linux/macOS, GPL v3). Deutsch laut [SourceForge-Projektseite](https://sourceforge.net/projects/kicad/). Stand November 2026.
 - **12V-Planer:** Funktionen der eigenen Auslieferung: [Planer](https://12v-planer.de/planer/) und [Über 12V-Planer](https://12v-planer.de/ueber-12v-planer/).
+- **Normbezüge der Modellprüfung:** Strombelastbarkeit (DIN VDE 0298-4, Derating 0,7), 230-V-Anlagen in Caravans (DIN VDE 0100-721) und Batteriepol-Sicherungsorientierung (ISO 13297:2020 Clause 12.1).
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
@@ -2286,6 +2429,10 @@ Lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, 20-A-Booster, Landstr
 #### Expedition 48 V
 
 48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Im Planer öffnen](https://12v-planer.de/planer/?template=autark-48v).
+
+#### 230 V mit Netzvorrangschaltung (NVS)
+
+Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät vor der Umschaltung, verriegelte 16-A-Netzvorrangschaltung, 200 Ah LiFePO4 und 600-W-Wechselrichter. [Zum NVS-Ratgeber](https://12v-planer.de/camper-elektrik/netzvorrangschaltung/). [Im Planer öffnen](https://12v-planer.de/planer/?template=nvs-230v).
 
 #### EBL-Nachrüstung (Serien-Wohnmobil)
 
@@ -2381,6 +2528,9 @@ Ja. Über „Im Planer öffnen“ lädst du die Vorlage im 12V-Planer, kostenlos
 
 ### Grenzen
 - Die Vorlage hat keine Ladequelle. Solar, Ladebooster und 230 V sind andere Beispiele.
+
+### Quellen
+- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.
 
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
@@ -2529,6 +2679,9 @@ Die Vorlage hält den Batterie-Hauptstrang unter der 100-A-Class-T-Sicherung. Au
 ### Grenzen
 - Die Landstrominstallation muss nach DIN VDE 0100-721 eine Elektrofachkraft errichten und prüfen.
 
+### Quellen
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft.
+
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
 - [Autarker Kastenwagen](https://12v-planer.de/beispiele/autarker-kastenwagen/)
@@ -2611,7 +2764,7 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 - Kein Rechner kennt das konkrete Bauteil: Datenblattwerte des Herstellers gehen den Modellwerten vor.
 
 ### Quellen
-- **Modell der Auslieferung:** Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung, Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge.
+- **Modell der Auslieferung:** Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung (DIN VDE 0298-4, Derating 0,7), Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge.
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
@@ -3272,7 +3425,7 @@ Landstrom-Einspeisung, Wechselrichter mit Steckdosen und FI-Schutz sind keine He
 
 Gegenmaßnahme: Die 230-V-Anlage errichtet, ändert und prüft eine Elektrofachkraft nach DIN VDE 0100-721.
 
-[Erfahrung] Ich habe anfangs versucht, den Wechselrichter mit einer einfachen Steckdose an die 12-V-Anlage zu koppeln. Ein Elektriker hat mich darauf hingewiesen, dass das ohne FI-Schutz und ohne ordnungsgemäße Trennung nicht zulässig ist. Seitdem lasse ich alle 230-V-Arbeiten von einer Fachkraft machen.
+Aus dem eigenen Ausbau: Ich habe anfangs versucht, den Wechselrichter mit einer einfachen Steckdose an die 12-V-Anlage zu koppeln. Ein Elektriker hat mich darauf hingewiesen, dass das ohne FI-Schutz und ohne ordnungsgemäße Trennung nicht zulässig ist. Seitdem lasse ich alle 230-V-Arbeiten von einer Fachkraft machen.
 
 > **Warnung:** Die 230-V-Anlage (Landstrom, Wechselrichter-Ausgang mit Steckdosen) errichtet, ändert und prüft eine Elektrofachkraft nach DIN VDE 0100-721.
 
@@ -3299,7 +3452,7 @@ Nicht bei großen LiFePO4-Bänken. Der Kurzschlussstrom ist dort hoch; die Siche
 - Keine Aussagen zu 230-V-Installationen ohne Fachkraft.
 
 ### Quellen
-- **Normen und Modellwerte:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe · DIN VDE 0298-4 (Strombelastbarkeit, Derating 0,7 als Modellannahme) · 12v-planer.de-Modell (κ = 58, 3 % Spannungsfall).
+- **Normen und Modellwerte:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe · DIN VDE 0298-4 (Strombelastbarkeit, Derating 0,7 als Modellannahme) · DIN VDE 0100-721 (230-V-Anlagen in Caravans) · 12v-planer.de-Modell (κ = 58, 3 % Spannungsfall).
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -3377,7 +3530,7 @@ Der Ladebooster regelt den Strom aktiv und passt sich an Batterie und Lichtmasch
 
 Empfehlung: Bei LiFePO4 oder intelligenter Lichtmaschine ist ein Booster die sichere Wahl. Bei einfachen Anlagen mit AGM kann ein Trennrelais ausreichen.
 
-[Erfahrung] Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
+> **Praxiserfahrung:** Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
 
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Welcher Querschnitt für Booster und Batterie?
 - [Sicherungen richtig wählen](https://12v-planer.de/camper-elektrik/sicherungen/): Wo das Schutzorgan sitzt und welche Kette gilt.
@@ -3426,6 +3579,7 @@ Nein. Die 230-V-Anlage (Landstrom-Einspeisung, FI-Schutz, Steckdosen) errichtet,
 
 ### Quellen
 - **Modellwerte für Laden:** Ladestrom als Faustregel 10 % der Nennkapazität · LiFePO4 mit 90 % Entladetiefe · Ladezeit-Aufschlag 1,15 im 12v-planer.de-Modell.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Landstrom-Ladegeräte und Einspeisung.
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -4403,7 +4557,7 @@ Dasselbe gilt für die Rechnungen: Die Beispiele auf diesen Seiten werden beim B
 
 Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Die Erfahrungswerte auf diesen Seiten stammen aus meinem eigenen Ausbau eines Ducato L2H2 — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.
 
-Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das als Annahme oder [PRÜFEN] daneben.
+Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.
 
 ### Kontakt und Korrekturen
 
@@ -4434,6 +4588,7 @@ Weil ein Datum pro Auslieferung nichts über eine inhaltliche Änderung aussagt.
 ### Quellen
 - **Modellwerte in der Auslieferung:** Modellwerte im 12V-Planer: Kupfer-Kennwerte, Normreihe, Derating und Sicherungsgrenzen, Entladetiefen, Systemspannungen und Solarfaktoren, Abschaltvermögen der Sicherungsbauformen und das 230-V-Modell.
 - **Prüfungen der Auslieferung:** Der gebaute Export wird maschinell auf Kopfdaten, Verlinkung und strukturierte Daten geprüft; die elektrischen Invarianten laufen in der Test-Suite derselben Auslieferung.
+- **Zitierte Normen und Bezugsrahmen:** Primäre Normseiten zu den im Abschnitt „Quellen und Bezugsrahmen“ genannten Regelwerken für 12-V-, Solar- und 230-V-Prüfungen.
 
 ### Weiterführende Seiten
 - [Startseite](https://12v-planer.de/)
@@ -4479,7 +4634,7 @@ Dämmung bestimmt den U-Wert der Fahrzeughülle und damit den Wärmeverlust. Je 
 
 Kondenswasser ist ein zentrales Risiko bei der Dämmung: Wird warme, feuchte Luft an kalte Metallflächen geführt, kann sie im Dämmaufbau kondensieren. Bei offenzelligen Dämmstoffen muss die Feuchteführung deshalb geplant werden; eine Dampfbremse auf der warmen Seite kann sinnvoll sein, muss aber luftdicht ausgeführt werden. Geschlossenzellige Dämmstoffe mit verklebten Stößen wirken selbst als Dampfbremse.
 
-[Erfahrung] Bei der Dämmung meines Fahrzeugs habe ich die Feuchteführung geplant und die Dämmung an den kalten Flächen geschlossen ausgeführt. Offene Fugen und undichte Anschlüsse sind der Punkt, an dem Feuchte in den Aufbau gelangt.
+> **Praxiserfahrung:** Bei der Dämmung meines Fahrzeugs habe ich die Feuchteführung geplant und die Dämmung an den kalten Flächen geschlossen ausgeführt. Offene Fugen und undichte Anschlüsse sind der Punkt, an dem Feuchte in den Aufbau gelangt.
 
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Welcher Querschnitt für welche Heizungsleitung?
 
@@ -4544,6 +4699,7 @@ Ja, für Gebläse, Pumpe und Zündglühen — 2-kW-Geräte typisch 10–29 W, 4-
 ### Quellen
 - **Heizlast-Modell:** Heizlast aus Oberfläche, U-Wert und Temperaturdifferenz — umgesetzt im Heizlast-Rechner `/tools/heizung/`.
 - **Dämmwerte:** λ-Werte und U-Werte je Material sind Herstellerangaben oder Normwerte — als solche gekennzeichnet.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Elektroheizung und Landstrom.
 
 ### Weiterführende Seiten
 - [Heizlast-Rechner öffnen](https://12v-planer.de/tools/heizung/)
@@ -4630,7 +4786,7 @@ Der Vergleich der Systeme (Diesel, Gas, Elektro) steht auf der Pillar-Seite. Die
 
 Im Winter läuft das Gebläse Stunden, die Kühlbox seltener. Der Tagesbedarf verschiebt sich also zwischen den Verbrauchern, statt nur zu steigen. Wer zwei autarke Wintertage planen will, rechnet 280 Wh Gebläsestrom je Heiznacht in die Energiebilanz ein — dann fehlt der Puffer nicht für Licht und Wasser.
 
-[Erfahrung] Die niedrige Stufe über Nacht statt Dauerbetrieb hat bei mir den Tagesbedarf um rund 140 Wh gesenkt — bei knapp bemessener Batterie genau der Unterschied auf einen zusätzlichen autarken Tag.
+> **Praxiserfahrung:** Die niedrige Stufe über Nacht statt Dauerbetrieb hat bei mir den Tagesbedarf um rund 140 Wh gesenkt — bei knapp bemessener Batterie genau der Unterschied auf einen zusätzlichen autarken Tag.
 
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/): Kapazität aus Verbrauch und Autarkietagen.
 - [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/): Verbraucherliste in Ah und Wh umrechnen.
@@ -4743,9 +4899,9 @@ Für die 230-V-Anlage kann die Prüfstelle Schaltplan, Absicherung und Schutzlei
 
 Fehlende Unterlagen können die Eintragung verzögern. Kläre den konkreten Umfang deshalb vor dem Termin mit der Prüfstelle.
 
-[Erfahrung] Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
-
 Der 12V-Planer erzeugt Schaltplan und Stückliste aus dem Plan und liefert die Grundlage für diese Dokumentation.
+
+> **Praxiserfahrung:** Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
 
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/): Vom Aufbau des Plans bis zur Stückliste.
 - [12 V und 230 V im Plan für den Prüfer](https://12v-planer.de/planer/#tuv-plan): Landstrom, Wechselrichter, Stückliste und Druckbericht aus demselben Plan.

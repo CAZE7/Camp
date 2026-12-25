@@ -258,7 +258,7 @@ async function renderAndDownload(
   nodes: Node[],
   format: PlanExportFormat = 'png'
 ): Promise<ExportResult> {
-  if (format === 'svg' && nodes.length === 0) {
+  if (nodes.length === 0) {
     return {
       type: 'error',
       message: 'Nichts zu exportieren — platziere zuerst Komponenten.',

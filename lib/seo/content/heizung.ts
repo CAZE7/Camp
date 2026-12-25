@@ -62,8 +62,11 @@ export const HEIZUNG_CONTENT: SeoPageContent = {
       body: [
         'Dämmung bestimmt den U-Wert der Fahrzeughülle und damit den Wärmeverlust. Je geringer der U-Wert, desto weniger Heizleistung braucht die Anlage. Die Wahl des Materials (Armaflex, PIR, XPS, Schafwolle) beeinflusst nicht nur den U-Wert, sondern auch Gewicht, Feuchteverhalten und Einbauaufwand.',
         'Kondenswasser ist ein zentrales Risiko bei der Dämmung: Wird warme, feuchte Luft an kalte Metallflächen geführt, kann sie im Dämmaufbau kondensieren. Bei offenzelligen Dämmstoffen muss die Feuchteführung deshalb geplant werden; eine Dampfbremse auf der warmen Seite kann sinnvoll sein, muss aber luftdicht ausgeführt werden. Geschlossenzellige Dämmstoffe mit verklebten Stößen wirken selbst als Dampfbremse.',
-        '[Erfahrung] Bei der Dämmung meines Fahrzeugs habe ich die Feuchteführung geplant und die Dämmung an den kalten Flächen geschlossen ausgeführt. Offene Fugen und undichte Anschlüsse sind der Punkt, an dem Feuchte in den Aufbau gelangt.',
       ],
+      callout: {
+        tone: 'experience',
+        text: 'Bei der Dämmung meines Fahrzeugs habe ich die Feuchteführung geplant und die Dämmung an den kalten Flächen geschlossen ausgeführt. Offene Fugen und undichte Anschlüsse sind der Punkt, an dem Feuchte in den Aufbau gelangt.',
+      },
       links: [
         {
           href: '/camper-elektrik/kabelquerschnitt/',
@@ -171,6 +174,12 @@ export const HEIZUNG_CONTENT: SeoPageContent = {
       label: 'Dämmwerte',
       detail:
         'λ-Werte und U-Werte je Material sind Herstellerangaben oder Normwerte — als solche gekennzeichnet.',
+    },
+    {
+      label: 'DIN VDE 0100-721',
+      detail:
+        'Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Elektroheizung und Landstrom.',
+      normId: 'din-vde-0100-721',
     },
   ],
   assumptions: [

@@ -183,6 +183,7 @@ export const MPPT_CONTENT: SeoPageContent = {
       label: 'NEC 690.8 / 690.9',
       detail:
         'Ableitung des Sicherungsfaktors 1,5625 (1,25 × Isc und davon 125 %). US-Regel, im Modell als unterer Rand recherchierter Bereiche gewählt.',
+      normId: 'nec-690',
     },
   ],
   assumptions: [

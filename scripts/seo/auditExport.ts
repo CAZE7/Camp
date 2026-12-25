@@ -40,6 +40,7 @@ import {
   checkCalculatorBundles,
   checkContentRevisionTime,
   checkDataAlternateLink,
+  checkEditorialMarkers,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
@@ -225,6 +226,7 @@ function main(): void {
     findings.push(...checkLlmsAlternateLink(page, html, expectedLlmsHref));
     findings.push(...checkLlmsAlternateLink(page, html, expectedLlmsFullHref));
     findings.push(...checkDataAlternateLink(page, html, expectedDataHref));
+    findings.push(...checkEditorialMarkers(page, html));
     findings.push(...checkFontPreloads(page, html, technisch ? null : 4));
 
     const entry = pageByPath(path);

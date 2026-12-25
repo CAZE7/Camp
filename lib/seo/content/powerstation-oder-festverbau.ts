@@ -381,11 +381,13 @@ export const POWERSTATION_ODER_FESTVERBAU_CONTENT: SeoPageContent = {
     {
       label: 'Batterie- und Leitungsmodell im 12V-Planer',
       detail: `Entladetiefen (LiFePO4 ${LIFEPO4_DOD_PCT} %, AGM ${AGM_DOD_PCT} %), Wechselrichter-Wirkungsgrad ${VDE_INVERTER_EFFICIENCY.toLocaleString('de-DE')}, Entladeschlussspannung ${formatDe(FLOOR_V, 1)} V sowie Normreihe DIN VDE 0298-4 (B2, Derating 0,7) und 3-%-Spannungsfallgrenze.`,
+      normId: 'din-vde-0298-4',
     },
     {
       label: 'DIN VDE 0100-721',
       detail:
         'Elektrische Anlagen in Caravans und Motorcaravans — Anforderungen an 230-V-Anlagen, Schutzmaßnahmen, Einspeisung und Prüfung durch eine Elektrofachkraft.',
+      normId: 'din-vde-0100-721',
     },
   ],
   assumptions: [

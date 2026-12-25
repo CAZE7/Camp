@@ -203,6 +203,7 @@ export const SPANNUNGSABFALL_12V_CONTENT: SeoPageContent = {
     {
       label: 'DIN VDE 0100-520',
       detail: 'Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen.',
+      normId: 'din-vde-0100-520',
     },
   ],
   assumptions: [

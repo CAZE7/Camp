@@ -57,6 +57,7 @@ import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { isStarterPlan, PLANNER_TEMPLATES } from '../templates';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
 import type { ValidationWarning } from './useLiveValidation';
+import { usePlannerFindingCounts } from './usePlannerValidation';
 import { requestAutoFit, requestFullFit } from '../../../lib/planner/viewportIntent';
 
 /**
@@ -127,6 +128,12 @@ export interface PlannerActions {
   optimizeRoutingDisabled: boolean;
   /** „Am Raster ausrichten“ (bestehender `onLayout`, ohne ELK). */
   runGridLayout: () => void;
+  copySelected: () => void;
+  pasteClipboard: () => void;
+  duplicateSelected: () => void;
+  copyDisabled: boolean;
+  pasteDisabled: boolean;
+  duplicateDisabled: boolean;
   openShortcuts: () => void;
   openCatalog: () => void;
   requestReset: () => void;
@@ -141,7 +148,7 @@ export interface UsePlannerActionsOptions {
 /** Tastaturkürzel des Planers — EINE Liste für Werkzeugleiste, Überlauf und Hilfe. */
 export const PLANNER_SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: 'Strg + Z', label: 'Rückgängig' },
-  { keys: 'Strg + Y', label: 'Wiederholen' },
+  { keys: 'Strg + Y / Strg + Shift + Z', label: 'Wiederholen' },
   { keys: 'Strg + D', label: 'Ausgewähltes Bauteil duplizieren' },
   { keys: 'Strg + C', label: 'Ausgewähltes Bauteil kopieren' },
   { keys: 'Strg + V', label: 'Kopiertes Bauteil einfügen' },
@@ -151,7 +158,7 @@ export const PLANNER_SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> =
   { keys: 'Eingabe am Anschluss', label: 'Verbindung beginnen oder abschließen' },
   { keys: 'Pfeiltasten', label: 'Ausgewähltes Bauteil verschieben' },
   { keys: 'Shift + Pfeiltasten', label: 'Bauteil in größeren Schritten verschieben' },
-  { keys: 'Entf', label: 'Löschbestätigung öffnen' },
+  { keys: 'Entf / Backspace', label: 'Löschbestätigung öffnen' },
   { keys: 'Esc', label: 'Auswahl aufheben / Dialog schließen' },
   { keys: 'Strg + /', label: 'Tastaturkürzel-Übersicht' },
 ];
@@ -260,6 +267,11 @@ export function usePlannerActions({
   const capabilities = usePlannerStore(selectPlannerCapabilities);
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
+  const exportInFlightRef = useRef(false);
+  const findingCounts = usePlannerFindingCounts({
+    warnings,
+    includeRouting: viewMode !== 'water',
+  });
 
   useEffect(
     () => () => {
@@ -345,12 +357,12 @@ export function usePlannerActions({
    */
   const runCheck = useCallback(() => {
     flashBusy('check');
-    if (warnings.length > 0) {
+    if (findingCounts.combinedTotal > 0) {
       dispatchPlannerEvent('open-warning-center');
       return;
     }
     onFeedback({ type: 'success', message: 'Prüfung abgeschlossen: aktuell keine Hinweise.' });
-  }, [warnings.length, flashBusy, onFeedback]);
+  }, [findingCounts.combinedTotal, flashBusy, onFeedback]);
 
   const openBom = useCallback(() => requestBomModalOpen(), []);
   const openWarnings = runCheck;
@@ -373,19 +385,31 @@ export function usePlannerActions({
   }, []);
 
   const exportImage = useCallback(async () => {
+    if (exportInFlightRef.current) return;
+    exportInFlightRef.current = true;
     setBusy('export');
-    const { exportPlanImage } = await import('../utils/exportPlanImage');
-    const result = await exportPlanImage();
-    onFeedback(result);
-    setBusy(null);
+    try {
+      const { exportPlanImage } = await import('../utils/exportPlanImage');
+      const result = await exportPlanImage();
+      onFeedback(result);
+    } finally {
+      exportInFlightRef.current = false;
+      setBusy(null);
+    }
   }, [onFeedback]);
 
   const exportSvg = useCallback(async () => {
+    if (exportInFlightRef.current) return;
+    exportInFlightRef.current = true;
     setBusy('export');
-    const { exportPlanImage } = await import('../utils/exportPlanImage');
-    const result = await exportPlanImage('svg');
-    onFeedback(result);
-    setBusy(null);
+    try {
+      const { exportPlanImage } = await import('../utils/exportPlanImage');
+      const result = await exportPlanImage('svg');
+      onFeedback(result);
+    } finally {
+      exportInFlightRef.current = false;
+      setBusy(null);
+    }
   }, [onFeedback]);
 
   /**
@@ -1139,5 +1163,17 @@ export function usePlannerActions({
     runOptimizeRouting,
     optimizeRoutingDisabled,
     runGridLayout: onLayout,
+    copySelected: () => {
+      executePlannerEditCommand('copy', { onFeedback });
+    },
+    pasteClipboard: () => {
+      executePlannerEditCommand('paste', { onFeedback });
+    },
+    duplicateSelected: () => {
+      executePlannerEditCommand('duplicate', { onFeedback });
+    },
+    copyDisabled: !capabilities.canMutatePlan || !hasSelectedNodes,
+    pasteDisabled: !capabilities.canMutatePlan || !canPaste,
+    duplicateDisabled: !capabilities.canMutatePlan || !hasSelectedNodes,
   };
 }

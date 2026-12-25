@@ -119,7 +119,15 @@ export const AC_230V_CONTENT: SeoPageContent = {
       body: [
         'Ein Wechselrichterausgang ist elektronisch strombegrenzt und verhält sich nicht wie das öffentliche Netz. Die Schleifenimpedanz-Prüfung, die am Landstromanschluss gilt, lässt sich darauf nicht übertragen — hier gilt die Anleitung des Geräts. Wer beides kombiniert (Umschaltung Landstrom/Wechselrichter), braucht eine saubere Trennung der Quellen.',
       ],
-      links: [{ href: '/camper-elektrik/wechselrichter/', label: 'Wechselrichter auslegen' }],
+      links: [
+        {
+          href: '/camper-elektrik/netzvorrangschaltung/',
+          label: 'Netzvorrangschaltung (NVS), Erdung und FI-Schutz planen',
+          description:
+            'Externe NVS vs. Kombi-Gerät, Ladegerät vor der NVS trennen und IT-/TN-Netz verstehen.',
+        },
+        { href: '/camper-elektrik/wechselrichter/', label: 'Wechselrichter auslegen' },
+      ],
     },
     {
       id: 'fehler',
@@ -154,6 +162,7 @@ export const AC_230V_CONTENT: SeoPageContent = {
   ],
   related: [
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
+    { href: '/camper-elektrik/netzvorrangschaltung/', label: 'Netzvorrangschaltung (NVS) und FI-Schutz' },
     { href: '/camper-elektrik/wechselrichter/', label: 'Wechselrichter auslegen' },
     { href: '/camper-elektrik/powerstation-oder-festverbau/', label: 'Powerstation oder 12-V-Festverbau' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
@@ -165,23 +174,28 @@ export const AC_230V_CONTENT: SeoPageContent = {
     {
       label: 'IEC 60364-5-54, Tabelle 54.2',
       detail: 'Schutzleiter-Mindestquerschnitt in Abhängigkeit vom Außenleiterquerschnitt.',
+      normId: 'iec-60364-5-54',
     },
     {
       label: 'IEC 60898-1',
       detail: `Magnetische Schnellauslösebereiche B = 3–5× In und C = 5–10× In, übliche Abschaltvermögen ${MCB_BREAKING_CAPACITY_KA_OPTIONS.join('/')} kA.`,
+      normId: 'iec-60898-1',
     },
     {
       label: 'IEC 60364-4-41 § 411.3.2',
       detail: 'Automatische Abschaltung der Stromversorgung — Grundlage der Zs-Prüfung im Modell.',
+      normId: 'iec-60364-4-41',
     },
     {
       label: 'DIN VDE 0100-600',
       detail:
         '2/3-Regel im informativen Anhang D.6.4.3.7.2 — vereinfachtes Prüfkriterium für die Leitererwärmung; die Messunsicherheit ist separat zu bewerten.',
+      normId: 'din-vde-0100-600',
     },
     {
       label: 'DIN VDE 0100-721',
       detail: 'Elektrische Anlagen in Caravans und Motorcaravans — 230 V im Fahrzeug.',
+      normId: 'din-vde-0100-721',
     },
   ],
   assumptions: [
