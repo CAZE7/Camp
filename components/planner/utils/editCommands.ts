@@ -1,0 +1,121 @@
+import { usePlannerStore } from '../../../store/usePlannerStore';
+
+export type PlannerEditCommand = 'undo' | 'redo' | 'duplicate' | 'copy' | 'paste';
+
+export interface ExecutePlannerEditCommandOptions {
+  onFeedback?: (message: { type: 'info'; message: string }) => void;
+}
+
+const REPEAT_MARKER = '\u00A0';
+
+/**
+ * Garantiert bei direkt aufeinanderfolgenden identischen Meldungen eine echte
+ * DOM-Textänderung, damit Screenreader (NVDA, VoiceOver, JAWS) auch wiederholte
+ * Aktionen wie mehrfaches Strg+Z oder Strg+V erneut vorlesen.
+ */
+export function formatLiveRegionMessage(baseMessage: string, currentMessage?: string | null): string {
+  return currentMessage === baseMessage ? `${baseMessage}${REPEAT_MARKER}` : baseMessage;
+}
+
+function formatComponentCount(count: number): string {
+  return count === 1 ? '1 Bauteil' : `${count} Bauteile`;
+}
+
+function activeDomainNodeCount(state: {
+  viewMode?: 'electric' | 'water';
+  nodes?: readonly unknown[];
+  waterNodes?: readonly unknown[];
+}): number {
+  const list = state.viewMode === 'water' ? state.waterNodes : state.nodes;
+  return Array.isArray(list) ? list.length : 0;
+}
+
+/**
+ * Gemeinsamer Ausführungshelfer für Bearbeitungsbefehle (Tastaturkürzel in
+ * `PlannerInner` und `Bearbeiten`-Menü in `usePlannerActions`).
+ *
+ * Ruft die zugehörige Store-Aktion auf und sendet nur dann eine höfliche
+ * Statusmeldung (`role="status"` / `aria-live="polite"`) an `PlannerMessageSlot`,
+ * wenn der Befehl tatsächlich Zustand verändert hat — No-Ops und durch
+ * gesperrte Leitungen blockierte Aktionen erzeugen keine Falschmeldung.
+ */
+export function executePlannerEditCommand(
+  command: PlannerEditCommand,
+  options?: ExecutePlannerEditCommandOptions
+): boolean {
+  const before = usePlannerStore.getState();
+
+  switch (command) {
+    case 'undo':
+      before.undo();
+      break;
+    case 'redo':
+      before.redo();
+      break;
+    case 'duplicate':
+      before.duplicateSelected();
+      break;
+    case 'copy':
+      before.copySelected();
+      break;
+    case 'paste':
+      before.pasteClipboard();
+      break;
+  }
+
+  const after = usePlannerStore.getState();
+  let baseMessage: string | null = null;
+
+  switch (command) {
+    case 'undo': {
+      const beforePast = Array.isArray(before.historyPast) ? before.historyPast : null;
+      const afterPast = Array.isArray(after.historyPast) ? after.historyPast : null;
+      if (beforePast && afterPast && afterPast !== beforePast && afterPast.length < beforePast.length) {
+        baseMessage = 'Letzte Änderung rückgängig gemacht.';
+      }
+      break;
+    }
+    case 'redo': {
+      const beforeFuture = Array.isArray(before.historyFuture) ? before.historyFuture : null;
+      const afterFuture = Array.isArray(after.historyFuture) ? after.historyFuture : null;
+      if (
+        beforeFuture &&
+        afterFuture &&
+        afterFuture !== beforeFuture &&
+        afterFuture.length < beforeFuture.length
+      ) {
+        baseMessage = 'Änderung wiederholt.';
+      }
+      break;
+    }
+    case 'copy': {
+      const beforeClip = Array.isArray(before.clipboardNodes) ? before.clipboardNodes : null;
+      const afterClip = Array.isArray(after.clipboardNodes) ? after.clipboardNodes : null;
+      if (beforeClip && afterClip && afterClip !== beforeClip && afterClip.length > 0) {
+        baseMessage = `${formatComponentCount(afterClip.length)} kopiert.`;
+      }
+      break;
+    }
+    case 'duplicate': {
+      const added = activeDomainNodeCount(after) - activeDomainNodeCount(before);
+      if (added > 0) {
+        baseMessage = `${formatComponentCount(added)} dupliziert.`;
+      }
+      break;
+    }
+    case 'paste': {
+      const added = activeDomainNodeCount(after) - activeDomainNodeCount(before);
+      if (added > 0) {
+        baseMessage = `${formatComponentCount(added)} eingefügt.`;
+      }
+      break;
+    }
+  }
+
+  if (!baseMessage) return false;
+
+  const message = formatLiveRegionMessage(baseMessage, after.plannerMessage?.message);
+  const emit = options?.onFeedback ?? after.setPlannerMessage;
+  emit?.({ type: 'info', message });
+  return true;
+}

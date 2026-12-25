@@ -23,6 +23,7 @@ import { buildDomainWarnings } from '../utils/domainWarnings';
 import { assessRelease } from '../utils/releaseStatus';
 import { useSharedPlannerValidation } from '../hooks/usePlannerValidation';
 import { subscribeToShareModalOpen } from '../utils/shareModalEvents';
+import { formatLiveRegionMessage } from '../utils/editCommands';
 
 interface ShareSnapshot {
   roUrl: string | null;
@@ -50,6 +51,7 @@ export function SharePlanModal() {
   const [snapshot, setSnapshot] = useState<ShareSnapshot | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
+  const [copyStatusMessage, setCopyStatusMessage] = useState('');
   const [copyError, setCopyError] = useState<string | null>(null);
   const [fallbackText, setFallbackText] = useState<string | null>(null);
 
@@ -131,6 +133,7 @@ export function SharePlanModal() {
       setMode('readonly');
       setCopiedUrl(false);
       setCopiedMarkdown(false);
+      setCopyStatusMessage('');
       setCopyError(null);
       setFallbackText(null);
       setOpen(true);
@@ -165,12 +168,19 @@ export function SharePlanModal() {
       setFallbackText(null);
       if (target === 'url') {
         setCopiedUrl(true);
+        setCopyStatusMessage((previous) =>
+          formatLiveRegionMessage('Freigabe-Link in die Zwischenablage kopiert.', previous)
+        );
         window.setTimeout(() => setCopiedUrl(false), 2500);
       } else {
         setCopiedMarkdown(true);
+        setCopyStatusMessage((previous) =>
+          formatLiveRegionMessage('Forum-Zusammenfassung in die Zwischenablage kopiert.', previous)
+        );
         window.setTimeout(() => setCopiedMarkdown(false), 2500);
       }
     } catch {
+      setCopyStatusMessage('');
       setCopyError('Zwischenablage nicht verfügbar — bitte den Text unten manuell kopieren.');
       setFallbackText(text);
     }
@@ -185,6 +195,15 @@ export function SharePlanModal() {
       className="min-h-0 max-w-2xl min-w-0"
     >
       <div className="flex flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-5">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="share-copy-status"
+          className="sr-only"
+        >
+          {copyStatusMessage}
+        </div>
         {snapshot?.empty ? (
           <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
             Der Plan ist noch leer — füge zuerst Bauteile hinzu, bevor du ihn teilst.

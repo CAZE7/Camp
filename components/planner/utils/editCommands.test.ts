@@ -1,0 +1,179 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { usePlannerStore } from '../../../store/usePlannerStore';
+import { executePlannerEditCommand, formatLiveRegionMessage } from './editCommands';
+import type { PlannerFlowNode } from '../../../store/slices/types';
+
+function makeBattery(id: string, x = 0): PlannerFlowNode {
+  return {
+    id,
+    type: 'battery',
+    position: { x, y: 0 },
+    data: { label: `Batterie ${id}`, capacity: 100 },
+  };
+}
+
+describe('editCommands', () => {
+  beforeEach(() => {
+    usePlannerStore.setState({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      nodes: [],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+      selectedNodes: [],
+      selectedEdges: [],
+      clipboardNodes: [],
+      clipboardDomain: null,
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+      plannerMessage: null,
+      lockedMutationErrors: [],
+    });
+  });
+
+  it('emits polite status messages for copy, paste, duplicate, undo, and redo when state changes', () => {
+    const bat = makeBattery('b1');
+    usePlannerStore.getState().setNodes([bat]);
+    usePlannerStore.getState().setSelectedNodes([bat]);
+
+    expect(executePlannerEditCommand('copy')).toBe(true);
+    expect(usePlannerStore.getState().plannerMessage).toEqual({
+      type: 'info',
+      message: '1 Bauteil kopiert.',
+    });
+
+    expect(executePlannerEditCommand('paste')).toBe(true);
+    expect(usePlannerStore.getState().plannerMessage).toEqual({
+      type: 'info',
+      message: '1 Bauteil eingefügt.',
+    });
+    expect(usePlannerStore.getState().nodes).toHaveLength(2);
+
+    expect(executePlannerEditCommand('duplicate')).toBe(true);
+    expect(usePlannerStore.getState().plannerMessage).toEqual({
+      type: 'info',
+      message: '1 Bauteil dupliziert.',
+    });
+    expect(usePlannerStore.getState().nodes).toHaveLength(3);
+
+    expect(executePlannerEditCommand('undo')).toBe(true);
+    expect(usePlannerStore.getState().plannerMessage).toEqual({
+      type: 'info',
+      message: 'Letzte Änderung rückgängig gemacht.',
+    });
+    expect(usePlannerStore.getState().nodes).toHaveLength(2);
+
+    expect(executePlannerEditCommand('redo')).toBe(true);
+    expect(usePlannerStore.getState().plannerMessage).toEqual({
+      type: 'info',
+      message: 'Änderung wiederholt.',
+    });
+    expect(usePlannerStore.getState().nodes).toHaveLength(3);
+  });
+
+  it('uses plural wording when multiple components are copied, pasted, or duplicated', () => {
+    const b1 = makeBattery('b1', 0);
+    const b2 = makeBattery('b2', 200);
+    usePlannerStore.getState().setNodes([b1, b2]);
+    usePlannerStore.getState().setSelectedNodes([b1, b2]);
+
+    expect(executePlannerEditCommand('copy')).toBe(true);
+    expect(usePlannerStore.getState().plannerMessage?.message).toBe('2 Bauteile kopiert.');
+
+    expect(executePlannerEditCommand('paste')).toBe(true);
+    expect(usePlannerStore.getState().plannerMessage?.message).toBe('2 Bauteile eingefügt.');
+
+    usePlannerStore.getState().setSelectedNodes([b1, b2]);
+    expect(executePlannerEditCommand('duplicate')).toBe(true);
+    expect(usePlannerStore.getState().plannerMessage?.message).toBe('2 Bauteile dupliziert.');
+  });
+
+  it('alternates trailing NBSP so repeated identical commands trigger DOM text changes', () => {
+    const bat = makeBattery('b1');
+    usePlannerStore.getState().setNodes([bat]);
+    usePlannerStore.getState().setSelectedNodes([bat]);
+    expect(executePlannerEditCommand('copy')).toBe(true);
+
+    expect(executePlannerEditCommand('paste')).toBe(true);
+    const firstPaste = usePlannerStore.getState().plannerMessage?.message;
+
+    expect(executePlannerEditCommand('paste')).toBe(true);
+    const secondPaste = usePlannerStore.getState().plannerMessage?.message;
+
+    expect(executePlannerEditCommand('paste')).toBe(true);
+    const thirdPaste = usePlannerStore.getState().plannerMessage?.message;
+
+    expect(firstPaste).toBe('1 Bauteil eingefügt.');
+    expect(secondPaste).toBe('1 Bauteil eingefügt.\u00A0');
+    expect(thirdPaste).toBe('1 Bauteil eingefügt.');
+    expect(secondPaste).not.toBe(firstPaste);
+
+    expect(executePlannerEditCommand('undo')).toBe(true);
+    const firstUndo = usePlannerStore.getState().plannerMessage?.message;
+
+    expect(executePlannerEditCommand('undo')).toBe(true);
+    const secondUndo = usePlannerStore.getState().plannerMessage?.message;
+
+    expect(firstUndo).toBe('Letzte Änderung rückgängig gemacht.');
+    expect(secondUndo).toBe('Letzte Änderung rückgängig gemacht.\u00A0');
+  });
+
+  it('suppresses false announcements for no-op commands (empty history, selection, clipboard, read-only)', () => {
+    const onFeedback = vi.fn();
+
+    expect(executePlannerEditCommand('undo', { onFeedback })).toBe(false);
+    expect(executePlannerEditCommand('redo', { onFeedback })).toBe(false);
+    expect(executePlannerEditCommand('copy', { onFeedback })).toBe(false);
+    expect(executePlannerEditCommand('duplicate', { onFeedback })).toBe(false);
+    expect(executePlannerEditCommand('paste', { onFeedback })).toBe(false);
+
+    expect(onFeedback).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
+  });
+
+  it('suppresses false undo announcement when blocked by a locked edge', () => {
+    const b1 = makeBattery('b1', 0);
+    const c1: PlannerFlowNode = {
+      id: 'c1',
+      type: 'consumer',
+      position: { x: 240, y: 0 },
+      data: { label: 'Kühlbox', watts: 45, hours: 8 },
+    };
+    usePlannerStore.setState({
+      nodes: [b1, c1],
+      edges: [
+        {
+          id: 'e-locked',
+          source: 'b1',
+          target: 'c1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', crossSection: 4, length: 2, locked: true },
+        },
+      ],
+      historyPast: [
+        {
+          nodes: [b1],
+          edges: [],
+          waterNodes: [],
+          waterEdges: [],
+        },
+      ],
+      canUndo: true,
+    });
+
+    const onFeedback = vi.fn();
+    expect(executePlannerEditCommand('undo', { onFeedback })).toBe(false);
+    expect(onFeedback).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
+  });
+
+  it('formatLiveRegionMessage alternates cleanly on identical strings', () => {
+    expect(formatLiveRegionMessage('Kopiert.', '')).toBe('Kopiert.');
+    expect(formatLiveRegionMessage('Kopiert.', 'Kopiert.')).toBe('Kopiert.\u00A0');
+    expect(formatLiveRegionMessage('Kopiert.', 'Kopiert.\u00A0')).toBe('Kopiert.');
+  });
+});
