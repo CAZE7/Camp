@@ -52,6 +52,10 @@ export interface ComponentConstraints {
   maxDischargeCurrent?: Amps;
   /** Maximal zulässiger PV-Kurzschlussstrom (A) am MPPT-Eingang. */
   maxPvIsc?: Amps;
+  /** Zulässiger Dauer-/Schaltstrom des Transferschalters / ATS (A). */
+  transferSwitchCurrent?: Amps;
+  /** Maximaler AC-Landstrom-Eingangsstrom (A, z. B. PowerControl-Limit). */
+  acInputLimitCurrent?: Amps;
   /** Mindest-Spannungsabstand über Vbat zum MPPT-Ladestart (V, Standard 5 V). */
   startupVoltageOffset?: Volts;
   /** Dauerleistung (W) — z. B. Wechselrichter. */
@@ -88,6 +92,8 @@ type NumericTarget =
   | 'startupVoltageOffset'
   | 'maxCurrent'
   | 'maxPvIsc'
+  | 'transferSwitchCurrent'
+  | 'acInputLimitCurrent'
   | 'continuousCurrent'
   | 'maxChargeCurrent'
   | 'maxDischargeCurrent'
@@ -126,7 +132,12 @@ export const CONSTRAINT_FIELD_MAP: Readonly<Record<string, readonly FieldSpec[]>
   ],
   dcdcCharger: [{ key: 'amps', target: 'continuousCurrent' }],
   acBatteryCharger: [{ key: 'amps', target: 'continuousCurrent' }],
-  inverter: [{ key: 'continuousPower', target: 'continuousPower' }],
+  inverter: [
+    { key: 'continuousPower', target: 'continuousPower' },
+    { key: 'chargerAmps', target: 'maxChargeCurrent' },
+    { key: 'transferSwitchAmps', target: 'transferSwitchCurrent' },
+    { key: 'acInputLimitAmps', target: 'acInputLimitCurrent' },
+  ],
   shorePower: [
     { key: 'rating', target: 'continuousCurrent' },
     { key: 'acCurrentA', target: 'continuousCurrent' },

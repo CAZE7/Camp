@@ -35,6 +35,7 @@ import type { AutoWireConflict, AutoWireReport } from '../../../lib/autoWire/con
 // Stelle wie alle anderen Modellwert-Texte — keine zweite Implementierung.
 import { diagnosticText } from '../../../lib/safeText';
 import { allowedPoleForNode, handlePolarity } from '../../../lib/domain/connectionPolicy';
+import { edgeDomainOf } from '../../../lib/domain/handleDomains';
 import { isRouteLocked } from '../../../lib/electricalGraph/intent';
 import { useCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
 
@@ -1151,6 +1152,276 @@ export function useLiveValidation(
             surgePower
           )} W Spitzenleistung. Beim Einschalten von Motoren, Pumpen oder Kompressoren kann der Wechselrichter abschalten.`,
         });
+      }
+    }
+
+    // --- Rule ATS / AC-INPUT: Netzvorrangschaltung & Kombi-Landstrom-Limit ---
+    // Nutzt ausschließlich die Ströme aus `currentModel` (`getCableCurrents`)
+    // und die normalisierten Bauteilgrenzen aus `resolveComponentConstraints`.
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const isAcEdge = (edge: Edge<CableEdgeData>): boolean => {
+      if (edge.data?.edgeDomain === 'AC_230V') return true;
+      const sourceNode = nodeById.get(edge.source);
+      const targetNode = nodeById.get(edge.target);
+      return (
+        edgeDomainOf(sourceNode?.type, targetNode?.type, edge.sourceHandle, edge.targetHandle) === 'AC_230V'
+      );
+    };
+    const isInverterAcInEdge = (edge: Edge<CableEdgeData>, inverterId: string): boolean =>
+      edge.target === inverterId && edge.targetHandle === 'ac_in';
+    const hasRuleWarningForNode = (ruleId: string, nodeId: string): boolean =>
+      warnings.some((warning) => warning.ruleId === ruleId && warning.focusId === nodeId);
+
+    for (const ts of nodes.filter((node) => node.type === 'transferSwitch')) {
+      if (hasRuleWarningForNode('AMP-008-transfer-switch-ampacity', ts.id)) continue;
+      const constraints = resolveComponentConstraints({
+        type: ts.type,
+        data: ts.data as Record<string, unknown>,
+      });
+      const limitA = constraints.continuousCurrent;
+      const rejected = constraints.rejectedInputs?.find((entry) => entry.key === 'transferSwitchAmps');
+      const label = nodeLabel(ts, 'Netzvorrangschaltung');
+
+      if (limitA === undefined) {
+        warnings.push({
+          id: `transfer-switch-rating-unknown-${ts.id}`,
+          category: 'estimation',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+          title: 'Nennstrom der Netzvorrangschaltung nicht prüfbar',
+          focusId: ts.id,
+          focusType: 'node',
+          ruleId: 'AMP-008-transfer-switch-ampacity',
+          measuredValue: rejected ? `ungültige Eingabe (${rejected.raw})` : 'nicht angegeben',
+          expectedValue: 'Dauerstrom (A) eintragen',
+          unit: 'A',
+          source: 'Regel M: fehlender oder ungültiger Transferschalter-Nennstrom ⇒ ungeprüft',
+          remedy:
+            'Zulässigen Dauerstrom (z. B. 16 A oder 32 A) im Inspektor der Netzvorrangschaltung eintragen.',
+          message: `Hinweis: An der Netzvorrangschaltung „${label}“ fehlt ein gültiger Nennstrom (transferSwitchAmps) — die AC-Belastbarkeit ist ungeprüft.`,
+        });
+        continue;
+      }
+
+      const acEdges = edges.filter(
+        (edge) => (edge.source === ts.id || edge.target === ts.id) && isAcEdge(edge)
+      );
+      if (acEdges.length === 0) continue;
+      const outgoing = acEdges.filter((edge) => edge.source === ts.id || edge.sourceHandle === 'ac_out');
+      const relevant = outgoing.length > 0 ? outgoing : acEdges;
+      const currents = relevant.map((edge) => currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null);
+
+      if (currents.some((value) => value === null)) {
+        warnings.push({
+          id: `transfer-switch-current-unknown-${ts.id}`,
+          category: 'estimation',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+          title: 'AC-Strom an der Netzvorrangschaltung nicht bestimmbar',
+          focusId: ts.id,
+          focusType: 'node',
+          ruleId: 'AMP-008-transfer-switch-ampacity',
+          measuredValue: 'unbestimmt',
+          expectedValue: `max. ${limitA} A`,
+          unit: 'A',
+          source: 'Topologie-Strommodell (getCableCurrents)',
+          remedy: 'Leistung (W) aller angeschlossenen 230-V-Verbraucher eintragen.',
+          message: `Hinweis: Der AC-Durchleitungsstrom an „${label}“ ist nicht bestimmbar — Prüfung gegen ${limitA} A nicht möglich.`,
+        });
+        continue;
+      }
+
+      const passThroughA =
+        outgoing.length > 0
+          ? currents.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+          : Math.max(...currents.map((value) => value ?? 0));
+
+      if (passThroughA > limitA + 1e-9) {
+        warnings.push({
+          id: `transfer-switch-overload-${ts.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Netzvorrangschaltung überlastet',
+          focusId: ts.id,
+          focusType: 'node',
+          ruleId: 'AMP-008-transfer-switch-ampacity',
+          measuredValue: `${passThroughA.toFixed(1)} A`,
+          expectedValue: `max. ${limitA} A`,
+          unit: 'A',
+          source: 'Topologie-Strommodell (getCableCurrents) vs. transferSwitchAmps',
+          remedy: `Netzvorrangschaltung mit mindestens ${Math.ceil(passThroughA)} A wählen oder 230-V-Last auf ≤ ${limitA} A begrenzen.`,
+          message: `Kritisch: Die Netzvorrangschaltung „${label}“ führt ${passThroughA.toFixed(1)} A AC-Durchleitungsstrom, erlaubt aber nur ${limitA} A Dauerstrom.`,
+        });
+      }
+    }
+
+    for (const inverter of inverters) {
+      const inverterData = inverter.data as Record<string, unknown> | undefined;
+      const constraints = resolveComponentConstraints({
+        type: inverter.type,
+        data: inverterData,
+      });
+      const label = nodeLabel(inverter, 'Wechselrichter');
+      const acEdges = edges.filter(
+        (edge) => (edge.source === inverter.id || edge.target === inverter.id) && isAcEdge(edge)
+      );
+      const acInEdges = acEdges.filter((edge) => isInverterAcInEdge(edge, inverter.id));
+      const acOutEdges = acEdges.filter((edge) => !isInverterAcInEdge(edge, inverter.id));
+
+      const hasRawAts =
+        inverterData?.transferSwitchAmps !== undefined &&
+        inverterData?.transferSwitchAmps !== null &&
+        inverterData?.transferSwitchAmps !== '';
+      const hasAtsScope = inverterData?.hasTransferSwitch === true || hasRawAts;
+
+      if (hasAtsScope && !hasRuleWarningForNode('AMP-008-transfer-switch-ampacity', inverter.id)) {
+        const atsLimitA = constraints.transferSwitchCurrent;
+        const rejectedAts = constraints.rejectedInputs?.find((entry) => entry.key === 'transferSwitchAmps');
+        if (atsLimitA === undefined) {
+          warnings.push({
+            id: `inverter-ats-rating-unknown-${inverter.id}`,
+            category: 'estimation',
+            type: 'info',
+            status: 'incomplete',
+            unverified: true,
+            title: 'Transferschalter-Nennstrom am Kombi-Wechselrichter nicht prüfbar',
+            focusId: inverter.id,
+            focusType: 'node',
+            ruleId: 'AMP-008-transfer-switch-ampacity',
+            measuredValue: rejectedAts ? `ungültige Eingabe (${rejectedAts.raw})` : 'nicht angegeben',
+            expectedValue: 'Transferschalter-Nennstrom (A) eintragen',
+            unit: 'A',
+            source: 'Regel M: fehlender oder ungültiger Transferschalter-Nennstrom ⇒ ungeprüft',
+            remedy:
+              'Transferschalter-Nennstrom (z. B. 16 A oder 32 A) im Wechselrichter-Inspektor eintragen.',
+            message: `Hinweis: Am Kombi-Wechselrichter „${label}“ fehlt ein gültiger Transferschalter-Nennstrom (transferSwitchAmps) — die ATS-Belastbarkeit ist ungeprüft.`,
+          });
+        } else if (acEdges.length > 0) {
+          const allCurrents = acEdges.map(
+            (edge) => currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null
+          );
+          if (allCurrents.some((value) => value === null)) {
+            warnings.push({
+              id: `inverter-ats-current-unknown-${inverter.id}`,
+              category: 'estimation',
+              type: 'info',
+              status: 'incomplete',
+              unverified: true,
+              title: 'AC-Strom am Kombi-Wechselrichter nicht bestimmbar',
+              focusId: inverter.id,
+              focusType: 'node',
+              ruleId: 'AMP-008-transfer-switch-ampacity',
+              measuredValue: 'unbestimmt',
+              expectedValue: `max. ${atsLimitA} A`,
+              unit: 'A',
+              source: 'Topologie-Strommodell (getCableCurrents)',
+              remedy: 'Leistung (W) aller angeschlossenen 230-V-Verbraucher eintragen.',
+              message: `Hinweis: Der AC-Strom am Kombi-Wechselrichter „${label}“ ist nicht bestimmbar — Prüfung gegen ${atsLimitA} A ATS-Nennstrom nicht möglich.`,
+            });
+          } else {
+            const acInA = acInEdges.reduce(
+              (sum, edge) => sum + (currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? 0),
+              0
+            );
+            const acOutA = acOutEdges.reduce(
+              (sum, edge) => sum + (currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? 0),
+              0
+            );
+            const effectiveA = Math.max(acInA, acOutA);
+            if (effectiveA > atsLimitA + 1e-9) {
+              warnings.push({
+                id: `inverter-ats-overload-${inverter.id}`,
+                category: 'safety',
+                type: 'critical',
+                title: 'Transferschalter im Kombi-Wechselrichter überlastet',
+                focusId: inverter.id,
+                focusType: 'node',
+                ruleId: 'AMP-008-transfer-switch-ampacity',
+                measuredValue: `${effectiveA.toFixed(1)} A`,
+                expectedValue: `max. ${atsLimitA} A`,
+                unit: 'A',
+                source: 'Topologie-Strommodell (getCableCurrents) vs. transferSwitchAmps',
+                remedy: `Kombi-Wechselrichter mit höherem Transferschalter-Nennstrom (mindestens ${Math.ceil(effectiveA)} A) wählen oder 230-V-Last bzw. Ladestrom reduzieren.`,
+                message: `Kritisch: Der integrierte Transferschalter von „${label}“ wird mit ${effectiveA.toFixed(1)} A belastet, erlaubt aber nur ${atsLimitA} A.`,
+              });
+            }
+          }
+        }
+      }
+
+      const hasRawInputLimit =
+        inverterData?.acInputLimitAmps !== undefined &&
+        inverterData?.acInputLimitAmps !== null &&
+        inverterData?.acInputLimitAmps !== '';
+      const isCombi = inverterData?.hasTransferSwitch === true || constraints.maxChargeCurrent !== undefined;
+      const hasInputLimitScope = hasRawInputLimit || (isCombi && acInEdges.length > 0);
+
+      if (hasInputLimitScope && !hasRuleWarningForNode('AMP-009-ac-input-limit', inverter.id)) {
+        const inputLimitA = constraints.acInputLimitCurrent;
+        const rejectedLimit = constraints.rejectedInputs?.find((entry) => entry.key === 'acInputLimitAmps');
+        if (inputLimitA === undefined) {
+          warnings.push({
+            id: `inverter-ac-input-limit-unknown-${inverter.id}`,
+            category: 'estimation',
+            type: 'info',
+            status: 'incomplete',
+            unverified: true,
+            title: 'AC-Eingangslimit am Kombi-Wechselrichter nicht prüfbar',
+            focusId: inverter.id,
+            focusType: 'node',
+            ruleId: 'AMP-009-ac-input-limit',
+            measuredValue: rejectedLimit ? `ungültige Eingabe (${rejectedLimit.raw})` : 'nicht angegeben',
+            expectedValue: 'AC-Eingangslimit (A) eintragen',
+            unit: 'A',
+            source: 'Regel M: fehlendes oder ungültiges AC-Eingangslimit ⇒ ungeprüft',
+            remedy: 'AC-Eingangslimit (z. B. 16 A) im Wechselrichter-Inspektor eintragen.',
+            message: `Hinweis: Am Kombi-Wechselrichter „${label}“ fehlt ein gültiges AC-Eingangslimit (acInputLimitAmps) — der Landstrom-Eingang ist ungeprüft.`,
+          });
+        } else if (acInEdges.length > 0) {
+          const inCurrents = acInEdges.map(
+            (edge) => currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null
+          );
+          if (inCurrents.some((value) => value === null)) {
+            warnings.push({
+              id: `inverter-ac-input-current-unknown-${inverter.id}`,
+              category: 'estimation',
+              type: 'info',
+              status: 'incomplete',
+              unverified: true,
+              title: 'AC-Eingangsstrom am Kombi-Wechselrichter nicht bestimmbar',
+              focusId: inverter.id,
+              focusType: 'node',
+              ruleId: 'AMP-009-ac-input-limit',
+              measuredValue: 'unbestimmt',
+              expectedValue: `max. ${inputLimitA} A`,
+              unit: 'A',
+              source: 'Topologie-Strommodell (getCableCurrents)',
+              remedy: 'Leistung (W) aller nachgelagerten 230-V-Verbraucher eintragen.',
+              message: `Hinweis: Der AC-Eingangsstrom an „${label}“ ist nicht bestimmbar — Prüfung gegen ${inputLimitA} A AC-Eingangslimit nicht möglich.`,
+            });
+          } else {
+            const acInA = inCurrents.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+            if (acInA > inputLimitA + 1e-9) {
+              warnings.push({
+                id: `inverter-ac-input-overload-${inverter.id}`,
+                category: 'safety',
+                type: 'critical',
+                title: 'AC-Eingangslimit überschritten',
+                focusId: inverter.id,
+                focusType: 'node',
+                ruleId: 'AMP-009-ac-input-limit',
+                measuredValue: `${acInA.toFixed(1)} A`,
+                expectedValue: `max. ${inputLimitA} A`,
+                unit: 'A',
+                source: 'Topologie-Strommodell (getCableCurrents) vs. acInputLimitAmps',
+                remedy: `230-V-Durchleitungslast oder integrierten Ladestrom reduzieren, sodass der Landstrom-Eingang ≤ ${inputLimitA} A bleibt.`,
+                message: `Kritisch: Der Landstrom-Eingang von „${label}“ zieht ${acInA.toFixed(1)} A (Durchleitung + Ladegerät) und überschreitet das AC-Eingangslimit von ${inputLimitA} A.`,
+              });
+            }
+          }
+        }
       }
     }
 

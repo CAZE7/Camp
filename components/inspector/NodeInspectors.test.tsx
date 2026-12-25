@@ -1207,11 +1207,31 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
     fireEvent.change(screen.getByLabelText(/Integrierter Ladestrom/i), { target: { value: '70' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerAmps: 70 });
 
+    fireEvent.change(screen.getByLabelText(/Lade-Wirkungsgrad/i), { target: { value: '90' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerEfficiency: 90 });
+
     fireEvent.change(screen.getByLabelText(/Transferschalter-Nennstrom/i), { target: { value: '16' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { transferSwitchAmps: 16 });
 
     fireEvent.change(screen.getByLabelText(/AC-Eingangslimit/i), { target: { value: '16' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { acInputLimitAmps: 16 });
+  });
+
+  it('zeigt chargerEfficiency aus Kombi-Preset und setzt es beim Leeren auf undefined zurück', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const inv: InspectorNode<'inverter'> = {
+      id: 'inv-preset',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { continuousPower: 1300, chargerAmps: 70, chargerEfficiency: 90 },
+    };
+    render(<InverterInspector node={inv} onUpdateNodeData={onUpdateNodeData} />);
+    fireEvent.click(screen.getByRole('button', { name: /Kombi: Ladegerät & Netzvorrang/i }));
+
+    const effInput = screen.getByLabelText(/Lade-Wirkungsgrad/i) as HTMLInputElement;
+    expect(effInput.value).toBe('90');
+    fireEvent.change(effInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-preset', { chargerEfficiency: undefined });
   });
 
   it('pflegt transferSwitchAmps und interlocked im TransferSwitchInspector', () => {

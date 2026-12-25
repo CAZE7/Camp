@@ -180,8 +180,9 @@ describe('verificationReportFor — der Plan wird geprüft, nicht geglättet', (
     );
     // 29 Bestandsregeln + NET-003 (230-V-Modellgrenzen, bewusst auch im
     // NORM_CORE-Profil aktiv, damit kein Lauf wie eine Abnahme aussieht)
-    // + AMP-007-main-switch-ampacity.
-    expect(report.coverage.rulesApplied).toBe(31);
+    // + AMP-007-main-switch-ampacity + AMP-008-transfer-switch-ampacity
+    // + AMP-009-ac-input-limit.
+    expect(report.coverage.rulesApplied).toBe(33);
   });
 
   it('ist deterministisch (gleicher Plan ⇒ gleiches Zertifikat)', () => {

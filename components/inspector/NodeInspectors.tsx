@@ -1529,6 +1529,28 @@ export function InverterInspector({
             </p>
           </div>
           <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-chargerEfficiency`}>
+              Lade-Wirkungsgrad (%)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-chargerEfficiency`}
+              min="1"
+              max="100"
+              allowEmpty
+              value={node.data?.chargerEfficiency ?? ''}
+              placeholder="optional (Standard: 90 %)"
+              rules={[COMMON_RULES.efficiency]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}
+              className="insp-field__input"
+            />
+            <p className="insp-field__help">
+              Wirkungsgrad des integrierten Ladegeräts für die AC-Eingangsstromberechnung (leer = Standardwert
+              90 % wie beim AC-Ladegerät).
+            </p>
+          </div>
+          <div className="flex flex-col">
             <label className="insp-field__label" htmlFor={`${node.id}-transferSwitchAmps`}>
               Transferschalter-Nennstrom (A)
             </label>
