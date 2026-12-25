@@ -756,6 +756,30 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     }
   });
 
+  it('ignoriert Delete und Backspace, wenn ein Dialog ([role="dialog"]) offen ist', () => {
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    render(<PlannerInner />);
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+    try {
+      const delEvent = new KeyboardEvent('keydown', { key: 'Delete', cancelable: true });
+      document.dispatchEvent(delEvent);
+      expect(delEvent.defaultPrevented).toBe(false);
+
+      const bsEvent = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true });
+      document.dispatchEvent(bsEvent);
+      expect(bsEvent.defaultPrevented).toBe(false);
+
+      expect(screen.queryByRole('dialog', { name: /löschen/i })).not.toBeInTheDocument();
+      expect(plannerState.deleteSelected).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+      plannerState.selectedNodes = [];
+    }
+  });
+
   it('unterdrückt Ctrl+S und planner-save im schreibgeschützten Modus ohne Speicher-Toast', () => {
     plannerState.readOnlyShare = true;
     try {

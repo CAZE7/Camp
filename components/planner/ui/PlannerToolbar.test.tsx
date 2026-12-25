@@ -216,3 +216,27 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
     expect(name).toContain('nur im Elektrikplan verfügbar');
   });
 });
+
+describe('Werkzeugleiste — Export-Steuerung', () => {
+  it('sperrt den Export-Knopf bei leerem Plan', () => {
+    const onExport = vi.fn();
+    renderToolbar({ isEmpty: true, onExport });
+
+    const exportBtn = screen.getByTestId('action-export');
+    expect(exportBtn).toBeDisabled();
+    fireEvent.click(exportBtn);
+    expect(onExport).not.toHaveBeenCalled();
+  });
+
+  it('sperrt den Export-Knopf während eines laufenden Exports und animiert das Lade-Symbol', () => {
+    const onExport = vi.fn();
+    renderToolbar({ busy: 'export', onExport });
+
+    const exportBtn = screen.getByTestId('action-export');
+    expect(exportBtn).toBeDisabled();
+    const icon = exportBtn.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute('class')).toContain('animate-spin');
+    expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
+  });
+});

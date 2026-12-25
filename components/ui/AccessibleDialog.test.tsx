@@ -21,6 +21,18 @@ describe('AccessibleDialog', () => {
     expect(screen.getByText('Beschreibung')).toBeInTheDocument();
   });
 
+  it('supports a custom closeLabel for the header close button', () => {
+    const onClose = vi.fn();
+    render(
+      <AccessibleDialog open onClose={onClose} title="Tastaturkürzel" closeLabel="Tastaturkürzel schließen">
+        <p>Inhalt</p>
+      </AccessibleDialog>
+    );
+    const closeButton = screen.getByRole('button', { name: 'Tastaturkürzel schließen' });
+    fireEvent.click(closeButton);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('closes on Escape', () => {
     const onClose = renderDialog();
     fireEvent.keyDown(document, { key: 'Escape' });

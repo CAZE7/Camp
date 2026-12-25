@@ -138,6 +138,38 @@ describe('exportPlanImage — Foren-Export mit Wasserzeichen', () => {
     expect('pixelRatio' in (svgOptions ?? {})).toBe(false);
   });
 
+  it('meldet einen Fehler bei leerem Elektrikplan und startet keinen PNG-Download', async () => {
+    mountCanvasDom();
+    storeState.viewMode = 'electric';
+    storeState.nodes = [];
+    const clicks = spyAnchorDownloads();
+
+    const result = await exportPlanImage();
+
+    expect(result).toEqual({
+      type: 'error',
+      message: 'Nichts zu exportieren — platziere zuerst Komponenten.',
+    });
+    expect(toPngMock).not.toHaveBeenCalled();
+    expect(clicks).toEqual([]);
+  });
+
+  it('meldet einen Fehler bei leerem Wasserplan und startet keinen PNG-Download', async () => {
+    mountCanvasDom();
+    storeState.viewMode = 'water';
+    storeState.waterNodes = [];
+    const clicks = spyAnchorDownloads();
+
+    const result = await exportPlanImage();
+
+    expect(result).toEqual({
+      type: 'error',
+      message: 'Nichts zu exportieren — platziere zuerst Komponenten.',
+    });
+    expect(toPngMock).not.toHaveBeenCalled();
+    expect(clicks).toEqual([]);
+  });
+
   it('meldet einen Fehler bei leerem Elektrikplan und startet keinen SVG-Download', async () => {
     mountCanvasDom();
     storeState.viewMode = 'electric';

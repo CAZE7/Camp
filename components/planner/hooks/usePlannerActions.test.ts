@@ -13,6 +13,8 @@ import {
 } from '../../../store/projectFile';
 import type { ProjectSnapshotStore } from '../../../store/projectLibraryDb';
 import type { MinimalStorage } from '../../../lib/storageKeys';
+import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
+import { validateFinalRouting } from '../../../lib/routing/finalValidation';
 
 const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.resolve(false));
 const requestProjectImportChoice = vi.fn((): Promise<'new' | 'replace' | 'cancel'> => Promise.resolve('new'));
@@ -660,5 +662,118 @@ describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () 
     }
 
     usePlannerStore.getState().exitReadOnlyShare();
+  });
+});
+
+describe('usePlannerActions — Routing-Befunde, Export-Sperre und Tastaturkürzel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearCableRoutes();
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({ viewMode: 'electric' });
+  });
+
+  it('listet Strg + Shift + Z und Backspace in PLANNER_SHORTCUTS', () => {
+    const keys = PLANNER_SHORTCUTS.map((entry) => entry.keys);
+    expect(keys.some((k) => k.includes('Strg + Shift + Z'))).toBe(true);
+    expect(keys.some((k) => k.includes('Backspace'))).toBe(true);
+  });
+
+  it('runCheck öffnet WarningCenter bei aktiven Routing-Befunden im Elektrikplan, ignoriert sie aber im Wasserplan', () => {
+    const report = validateFinalRouting(
+      [
+        {
+          id: 'e1',
+          source: 'a',
+          target: 'b',
+          waypoints: [
+            { x: 0, y: 70 },
+            { x: 300, y: 70 },
+          ],
+        },
+      ],
+      [
+        { id: 'a', x: 0, y: 0, width: 100, height: 100 },
+        { id: 'b', x: 200, y: 0, width: 100, height: 100 },
+        { id: 'obstacle', x: 140, y: 0, width: 100, height: 100 },
+      ]
+    );
+    publishCableRouteFinalValidation(report);
+
+    const openSpy = vi.fn();
+    const onFeedback = vi.fn();
+    window.addEventListener('open-warning-center', openSpy);
+    try {
+      const { result, rerender } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+      );
+
+      act(() => result.current.runCheck());
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(onFeedback).not.toHaveBeenCalled();
+
+      act(() => {
+        usePlannerStore.setState({ viewMode: 'water' });
+      });
+      rerender();
+
+      act(() => result.current.runCheck());
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(onFeedback).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    } finally {
+      window.removeEventListener('open-warning-center', openSpy);
+      clearCableRoutes();
+    }
+  });
+
+  it('verhindert parallele Exporte und setzt busy auch bei Fehlern im finally zurück', async () => {
+    let resolveFirst!: (val: { type: 'success' | 'error' | 'info'; message: string }) => void;
+    exportPlanImageMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        })
+    );
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    let firstPromise!: Promise<void>;
+    act(() => {
+      firstPromise = result.current.exportImage();
+    });
+    expect(result.current.busy).toBe('export');
+
+    // Zweiter Aufruf während der erste läuft wird blockiert.
+    await act(async () => {
+      await result.current.exportSvg();
+    });
+    expect(exportPlanImageMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFirst({ type: 'success', message: 'fertig' });
+      await firstPromise;
+    });
+    expect(result.current.busy).toBeNull();
+    expect(onFeedback).toHaveBeenCalledWith({ type: 'success', message: 'fertig' });
+
+    // Bei Exception setzt finally busy und den In-Flight-Guard zurück.
+    exportPlanImageMock.mockRejectedValueOnce(new Error('boom'));
+    await expect(
+      act(async () => {
+        await result.current.exportImage();
+      })
+    ).rejects.toThrow('boom');
+    expect(result.current.busy).toBeNull();
+
+    // Nach dem Fehler ist der nächste Export wieder möglich.
+    exportPlanImageMock.mockResolvedValueOnce({ type: 'success', message: 'ok2' });
+    await act(async () => {
+      await result.current.exportSvg();
+    });
+    expect(exportPlanImageMock).toHaveBeenCalledTimes(3);
+    expect(result.current.busy).toBeNull();
   });
 });
