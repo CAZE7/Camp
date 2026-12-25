@@ -1,5 +1,6 @@
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
 import { edgeDomainOf, handleDomain, type HandleDomainValue } from './domain/handleDomains';
+import { cableSizingFor, type CableConditionFields } from './cableConditions';
 
 export const VDE_SIZES = [1.5, 2.5, 4.0, 6.0, 10.0, 16.0, 25.0, 35.0, 50.0, 70.0];
 
@@ -212,7 +213,7 @@ export const MIN_TABLED_CROSS_SECTION_MM2: number = Math.min(...Object.keys(FUSE
  * (`belowModel`); die Kante meldet zwingend `cross-section-undersized`
  * (kritisch), weil die Empfehlung nie unter 1,5 mm² liegt.
  */
-export const maxFuseForDisplay = (crossSection: number): number => {
+export const maxFuseForDisplay = (crossSection: number, cableConditions?: CableConditionFields): number => {
   if (!Number.isFinite(crossSection) || crossSection < MIN_TABLED_CROSS_SECTION_MM2) {
     return 0;
   }
@@ -223,6 +224,11 @@ export const maxFuseForDisplay = (crossSection: number): number => {
   for (const size of sizes) {
     if (size <= crossSection) largestAtOrBelow = size;
     else break;
+  }
+  if (cableConditions !== undefined) {
+    const sizing = cableSizingFor(cableConditions);
+    if (!sizing.valid) return 0;
+    if (!sizing.isReference) return sizing.maxFuse(largestAtOrBelow);
   }
   return FUSE_MAP[largestAtOrBelow] ?? 0;
 };
@@ -282,7 +288,10 @@ export type InstalledFuseLimit =
   | { status: 'noModelAbove'; conservativeMaxFuse: number }
   | { status: 'belowModel'; maxFuse: number; conservativeMaxFuse: number };
 
-export function fuseLimitForInstalledCrossSection(installedMm2: number): InstalledFuseLimit {
+export function fuseLimitForInstalledCrossSection(
+  installedMm2: number,
+  cableConditions?: CableConditionFields
+): InstalledFuseLimit {
   // ELE-012: ungültige Eingaben werden EXPLIZIT behandelt — im Produktions-
   // pfad kann dieser Zustand nicht persistieren (das Schema entfernt nicht
   // endliche / ≤ 0 Werte, lib/edgeSchema.ts, DOM-004); der Wurf ist der
@@ -292,7 +301,16 @@ export function fuseLimitForInstalledCrossSection(installedMm2: number): Install
       `fuseLimitForInstalledCrossSection: Querschnitt ${installedMm2} mm² ist ungültig (muss endlich und > 0 sein) — kein stiller Ersatzwert`
     );
   }
-  const row = FUSE_MAP[installedMm2];
+  const sizing = cableConditions !== undefined ? cableSizingFor(cableConditions) : undefined;
+  if (sizing && !sizing.valid) {
+    return { status: 'belowModel', maxFuse: 0, conservativeMaxFuse: 0 };
+  }
+  const limitForStandardSize = (size: number): number | undefined => {
+    const row = FUSE_MAP[size];
+    if (row === undefined) return undefined;
+    return sizing && !sizing.isReference ? sizing.maxFuse(size) : row;
+  };
+  const row = limitForStandardSize(installedMm2);
   if (row !== undefined) {
     return { status: 'modelCapped', maxFuse: row, conservativeMaxFuse: row };
   }
@@ -302,12 +320,16 @@ export function fuseLimitForInstalledCrossSection(installedMm2: number): Install
   if (installedMm2 < MIN_TABLED_CROSS_SECTION_MM2) {
     return { status: 'belowModel', maxFuse: 0, conservativeMaxFuse: 0 };
   }
-  const conservativeMaxFuse = maxFuseForDisplay(installedMm2);
+  const conservativeMaxFuse = maxFuseForDisplay(installedMm2, cableConditions);
   const ceiling = VDE_SIZES.find((size) => size > installedMm2 && size <= VDE_AMPACITY_MAX_MM2);
   if (ceiling === undefined) {
     return { status: 'noModelAbove', conservativeMaxFuse };
   }
-  return { status: 'modelCapped', maxFuse: FUSE_MAP[ceiling] ?? conservativeMaxFuse, conservativeMaxFuse };
+  return {
+    status: 'modelCapped',
+    maxFuse: limitForStandardSize(ceiling) ?? conservativeMaxFuse,
+    conservativeMaxFuse,
+  };
 }
 
 /**
@@ -482,8 +504,13 @@ const DC_NOMINAL_VOLTAGE = 12;
  * gehört zur Domäne: 3 % von 230 V wären 6,9 V und damit dreimal so viel
  * Kupferspielraum wie vorgesehen.
  */
-export function voltageDropBudgetVolts(domain: 'DC_12V' | 'AC_230V'): number {
-  const nominal = domain === 'AC_230V' ? AC_NOMINAL_VOLTAGE : DC_NOMINAL_VOLTAGE;
+export function voltageDropBudgetVolts(domain: 'DC_12V' | 'AC_230V', nominalVoltage?: number): number {
+  if (nominalVoltage !== undefined && (!Number.isFinite(nominalVoltage) || nominalVoltage <= 0)) {
+    throw new RangeError(
+      `voltageDropBudgetVolts: Nennspannung ${nominalVoltage} V ist ungültig (muss endlich und > 0 sein)`
+    );
+  }
+  const nominal = nominalVoltage ?? (domain === 'AC_230V' ? AC_NOMINAL_VOLTAGE : DC_NOMINAL_VOLTAGE);
   return (nominal * voltageDropLimitPercent(domain)) / 100;
 }
 
@@ -516,28 +543,29 @@ export const calculateCrossSection = (
   I: number,
   length: number,
   dataCrossSection?: number,
-  electricalDomain: 'DC_12V' | 'AC_230V' = 'DC_12V'
+  electricalDomain: 'DC_12V' | 'AC_230V' = 'DC_12V',
+  nominalVoltage?: number,
+  cableConditions?: CableConditionFields
 ): number => {
   // Schritt A: Mindestquerschnitt nach Spannungsfall
-  // DC 12V: 3% von 12V = 0.36V — fachüblicher Planungswert für Niederspannungs-
-  //   Gleichstromkreise (KEINE Zitatgröße aus DIN VDE 0298-4; die 0298-4 enthält
-  //   Belastbarkeiten, keine Spannungsfall-Grenzwerte. Grenzwert-Herkunft ist
-  //   Praxis-/Faustregel, z. B. 0100-520-umfeld 3 % Licht / 5 % Sonstiges).
+  // DC: 3 % der Nennspannung (Standard 12 V = 0,36 V; skaliert auf 24 V / 48 V /
+  //   Solar-Vmp wenn `nominalVoltage` übergeben wird).
   // AC 230V: 2 % von 230 V = 4,6 V (konservativer Planungswert).
-  // BEFUND K-2 (2026-11-06): Die Grenze war ein Literal an dieser Stelle, und
-  // `hasVoltageDropError` prüfte dieselbe Leitung gegen 3 %. Damit hat die
-  // Anzeige breitere Leitungen akzeptiert, als die Dimensionierung verlangt.
-  // Jetzt gibt es EINE Quelle: `voltageDropLimitPercent(domain)`.
-  const maxAllowedVoltageDrop = voltageDropBudgetVolts(electricalDomain);
+  const maxAllowedVoltageDrop = voltageDropBudgetVolts(electricalDomain, nominalVoltage);
   const dropArea = (I * (length * 2)) / (COPPER_CONDUCTIVITY_MS_PER_MM2 * maxAllowedVoltageDrop);
 
-  // Schritt B: Mindestquerschnitt nach thermischer Belastbarkeit.
-  // Die Modellgrenze wird EXPLIZIT behandelt (Auftrag Phase 5): Liegt der
-  // Strom über der größten hinterlegten Belastbarkeit, gibt es keine
-  // Tabellenstufe — die Empfehlung bleibt an der Modellgrenze, aber der
-  // Status ist als `outside-model` (bzw. `beyondModeledRange` in
-  // `assessCableSelection`) ausgewiesen statt als „70 mm² genügt“.
-  const thermalBoundary = thermalCrossSectionFor(I);
+  // Schritt B: Mindestquerschnitt nach thermischer Belastbarkeit (inkl. Derating
+  // über `cableSizingFor`, wenn Verlegebedingungen übergeben werden).
+  // Ungültige Verlegebedingungen dürfen niemals still auf das Referenzmodell
+  // zurückfallen (Regel M).
+  const sizing = cableSizingFor(cableConditions);
+  if (!sizing.valid) {
+    throw new RangeError(
+      sizing.error ??
+        'calculateCrossSection: ungültige Verlegebedingungen — kein stiller Rückfall auf das Referenzmodell'
+    );
+  }
+  const thermalBoundary = sizing.thermalCrossSection(I);
   const thermalArea =
     thermalBoundary.status === 'within-model'
       ? thermalBoundary.crossSectionMm2
@@ -586,6 +614,13 @@ export type CableSelection = {
   requiredTableCurrentA: number | null;
   /** Größter hinterlegter Tabellenstrom (A) — die Modellgrenze selbst. */
   maximumModeledCurrentA: number;
+  /**
+   * false = die gespeicherten Verlegebedingungen sind ungültig (kein stiller
+   * Rückfall auf die Referenz-Belastbarkeit, Regel M).
+   */
+  conditionsValid: boolean;
+  /** Fehlermeldung bei ungültigen Verlegebedingungen. */
+  conditionsError?: string;
 };
 
 /** Bewertet gespeicherten gegen den geforderten Querschnitt (AUDIT ELE-001). */
@@ -593,7 +628,9 @@ export const assessCableSelection = (
   I: number,
   length: number,
   storedCrossSection: number | undefined,
-  electricalDomain: 'DC_12V' | 'AC_230V' = 'DC_12V'
+  electricalDomain: 'DC_12V' | 'AC_230V' = 'DC_12V',
+  nominalVoltage?: number,
+  cableConditions?: CableConditionFields
 ): CableSelection => {
   // ELE-012: ungültiger gespeicherter Querschnitt (nicht endlich, ≤ 0) wird
   // EXPLIZIT behandelt — früher fiel die Funktion still auf die Empfehlung
@@ -608,10 +645,39 @@ export const assessCableSelection = (
       `assessCableSelection: gespeicherter Querschnitt ${storedCrossSection} mm² ist ungültig (muss endlich und > 0 sein) — kein stiller Rückfall auf die Empfehlung`
     );
   }
-  const recommendedCrossSection = calculateCrossSection(I, length, undefined, electricalDomain);
-  const thermalBoundary = thermalCrossSectionFor(I);
   const hasStored =
     typeof storedCrossSection === 'number' && Number.isFinite(storedCrossSection) && storedCrossSection > 0;
+  const sizing = cableSizingFor(cableConditions);
+  if (!sizing.valid) {
+    // Regel M: Bei ungültigen Verlegebedingungen niemals still die
+    // Referenz-Belastbarkeit als gültige Empfehlung ausgeben. Spannungsfall-
+    // Bedarf bleibt berechenbar; der ungültige Zustand wird explizit gemeldet.
+    const maxAllowedVoltageDrop = voltageDropBudgetVolts(electricalDomain, nominalVoltage);
+    const dropArea = (I * (length * 2)) / (COPPER_CONDUCTIVITY_MS_PER_MM2 * maxAllowedVoltageDrop);
+    const rawDrop = Math.max(1.5, dropArea);
+    const recommendedCrossSection = VDE_SIZES.find((size) => size >= rawDrop) || 70.0;
+    const installedCrossSection = hasStored ? storedCrossSection : recommendedCrossSection;
+    return {
+      installedCrossSection,
+      recommendedCrossSection,
+      crossSectionIsStored: hasStored,
+      undersized: hasStored && installedCrossSection < recommendedCrossSection - 1e-9,
+      beyondModeledRange: false,
+      requiredTableCurrentA: null,
+      maximumModeledCurrentA: 0,
+      conditionsValid: false,
+      ...(sizing.error !== undefined ? { conditionsError: sizing.error } : {}),
+    };
+  }
+  const recommendedCrossSection = calculateCrossSection(
+    I,
+    length,
+    undefined,
+    electricalDomain,
+    nominalVoltage,
+    cableConditions
+  );
+  const thermalBoundary = sizing.thermalCrossSection(I);
   const installedCrossSection = hasStored ? storedCrossSection : recommendedCrossSection;
   const beyondModeledRange = thermalBoundary.status === 'outside-model';
   return {
@@ -622,7 +688,8 @@ export const assessCableSelection = (
     undersized: hasStored && installedCrossSection < recommendedCrossSection - 1e-9,
     beyondModeledRange,
     requiredTableCurrentA: beyondModeledRange ? I : null,
-    maximumModeledCurrentA: MAX_MODELED_AMPACITY_A * DERATE_FACTOR,
+    maximumModeledCurrentA: thermalBoundary.maximumModeledCurrentA,
+    conditionsValid: true,
   };
 };
 

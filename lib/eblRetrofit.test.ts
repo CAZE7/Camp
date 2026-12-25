@@ -29,7 +29,7 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
   });
 
   for (const model of EBL_MODELS) {
-    it(`Standard-Umrüstung für ${model.label}: null SYN-002 und null TOPO-006/007 Verstöße`, () => {
+    it(`Standard-Umrüstung für ${model.label}: null SYN-002 und null TOPO-007/008 Verstöße`, () => {
       const config: EblRetrofitConfig = {
         ...DEFAULT_EBL_RETROFIT_CONFIG,
         eblModelId: model.id,
@@ -40,13 +40,13 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
 
       const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
       const syn002 = report.events.filter((f) => f.ruleId === 'SYN-002-unmodeled-component');
-      const topo006 = report.events.filter((f) => f.ruleId === 'TOPO-006-ebl-trennrelais-loop');
-      const topo007 = report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-internal-shunt-conflict');
+      const topo007 = report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-trennrelais-loop');
+      const topo008 = report.events.filter((f) => f.ruleId === 'TOPO-008-ebl-internal-shunt-conflict');
       const critical = report.events.filter((f) => f.severity === 'CRITICAL_SAFETY');
 
       expect(syn002, `SYN-002 für ${model.id}`).toEqual([]);
-      expect(topo006, `TOPO-006 für ${model.id}`).toEqual([]);
       expect(topo007, `TOPO-007 für ${model.id}`).toEqual([]);
+      expect(topo008, `TOPO-008 für ${model.id}`).toEqual([]);
       expect(critical, `CRITICAL_SAFETY für ${model.id}`).toEqual([]);
 
       // Stromfluss-Solver muss ohne Fehler laufen und Ströme liefern
@@ -73,12 +73,12 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
 
     const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
     expect(report.events.filter((f) => f.ruleId === 'SYN-002-unmodeled-component')).toEqual([]);
-    expect(report.events.filter((f) => f.ruleId === 'TOPO-006-ebl-trennrelais-loop')).toEqual([]);
-    expect(report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-internal-shunt-conflict')).toEqual([]);
+    expect(report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-trennrelais-loop')).toEqual([]);
+    expect(report.events.filter((f) => f.ruleId === 'TOPO-008-ebl-internal-shunt-conflict')).toEqual([]);
     expect(report.events.filter((f) => f.ruleId === 'NET-004-ac-backfeed')).toEqual([]);
   });
 
-  it('meldet TOPO-006 in Checkliste und Pass 2, wenn internes Trennrelais trotz Ladebooster aktiv bleibt', () => {
+  it('meldet TOPO-007 in Checkliste und Pass 2, wenn internes Trennrelais trotz Ladebooster aktiv bleibt', () => {
     const unsafeConfig: EblRetrofitConfig = {
       ...DEFAULT_EBL_RETROFIT_CONFIG,
       eblModelId: 'schaudt-ebl-99',
@@ -92,13 +92,13 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     expect(plan.summary.hasBlockingWarning).toBe(true);
 
     const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
-    const topo006 = report.events.filter((f) => f.ruleId === 'TOPO-006-ebl-trennrelais-loop');
-    expect(topo006).toHaveLength(1);
-    expect(topo006[0]?.severity).toBe('CRITICAL_SAFETY');
-    expect(topo006[0]?.clause).toBeNull();
+    const topo007 = report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-trennrelais-loop');
+    expect(topo007).toHaveLength(1);
+    expect(topo007[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(topo007[0]?.clause).toBeNull();
   });
 
-  it('meldet TOPO-007 in Pass 2 bei internem EBL-Shunt + externem Shunt im Konflikt', () => {
+  it('meldet TOPO-008 in Pass 2 bei internem EBL-Shunt + externem Shunt im Konflikt', () => {
     const plan = buildEblRetrofitPlan({
       ...DEFAULT_EBL_RETROFIT_CONFIG,
       eblModelId: 'schaudt-ebl-99',
@@ -109,9 +109,9 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
       node.type === 'electroblock' ? { ...node, data: { ...node.data, shuntRouting: 'ebl_internal' } } : node
     );
     const report = verifyPlan({ nodes: misconfiguredNodes, edges: plan.edges });
-    const topo007 = report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-internal-shunt-conflict');
-    expect(topo007).toHaveLength(1);
-    expect(topo007[0]?.severity).toBe('CODE_VIOLATION');
-    expect(topo007[0]?.clause).toBeNull();
+    const topo008 = report.events.filter((f) => f.ruleId === 'TOPO-008-ebl-internal-shunt-conflict');
+    expect(topo008).toHaveLength(1);
+    expect(topo008[0]?.severity).toBe('CODE_VIOLATION');
+    expect(topo008[0]?.clause).toBeNull();
   });
 });

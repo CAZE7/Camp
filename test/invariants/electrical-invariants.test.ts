@@ -624,7 +624,17 @@ describe('I-E-08 — die Verdikt-Ordnung FAIL > UNPROVABLE > PASS', () => {
     // (Betriebsstrom unbekannt ⇒ UNVERIFIABLE, nicht VIOLATION).
     const report = verifyPlan({
       nodes: [node('bat', 'battery', { capacity: 100, chemistry: 'LiFePO4' }), node('load', 'consumer', {})],
-      edges: [edge('e1', 'bat', 'load', { length: 0, crossSection: 2.5 })] as never,
+      edges: [
+        edge('e1', 'bat', 'load', { length: 0, crossSection: 2.5 }),
+        {
+          id: 'e2',
+          source: 'load',
+          target: 'bat',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 0, crossSection: 2.5 },
+        },
+      ] as never,
       options: { profile: 'PRACTICE', context: 'VEHICLE' },
     });
     expect(report.events.every((event) => event.kind !== 'VIOLATION')).toBe(true);
@@ -990,7 +1000,7 @@ describe('I-E-12 — jeder Befund trägt Einheit, Gleichung und Herkunft', () =>
 
     expect(report.events.length).toBeGreaterThan(0);
     for (const event of report.events) {
-      expect(event.ruleId, 'Regel-ID').toMatch(/^[A-Z]{3}-\d{3}/);
+      expect(event.ruleId, 'Regel-ID').toMatch(/^[A-Z]{3,4}-\d{3}/);
       // Einheit ist Pflicht, sobald ein Zahlenwert im Befund steht. Ein
       // UNVERIFIABLE-Ereignis ohne Messgröße (I₂ fehlt, Energiebilanz
       // unbestimmbar) trägt bewusst keine Einheit — eine erfundene wäre
@@ -1066,6 +1076,14 @@ describe('I-E-12 — jeder Befund trägt Einheit, Gleichung und Herkunft', () =>
           target: 'load',
           sourceHandle: 'plus',
           targetHandle: 'plus',
+          data: { length: 20, crossSection: 1.5 },
+        },
+        {
+          id: 'e2',
+          source: 'load',
+          target: 'bat',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
           data: { length: 20, crossSection: 1.5 },
         },
       ] as never,

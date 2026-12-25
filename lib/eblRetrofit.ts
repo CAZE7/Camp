@@ -190,7 +190,7 @@ export function evaluateEblChecklist(config: EblRetrofitConfig): readonly EblChe
     trennrelais = {
       id: 'trennrelais',
       status: 'error',
-      title: 'Trennrelais-Schleife (TOPO-006)',
+      title: 'Trennrelais-Schleife (TOPO-007)',
       detail: `${model.shortName}: Internes Trennrelais aktiv trotz ${config.boosterAmps}-A-Ladebooster. Zwingend deaktivieren oder im Bypass umgehen (Herstellerhandbuch beachten).`,
     };
   } else if (config.boosterAmps > 0 && config.trennrelaisMode === 'bypassed') {
@@ -231,7 +231,7 @@ export function evaluateEblChecklist(config: EblRetrofitConfig): readonly EblChe
     shunt = {
       id: 'shunt',
       status: 'warning',
-      title: 'Interner EBL-Shunt (TOPO-007 beachten)',
+      title: 'Interner EBL-Shunt (TOPO-008 beachten)',
       detail: `${model.shortName} misst nur Ströme über den EBL. Direkt an der Batterie angeschlossene Hochstromgeräte (Booster/Wechselrichter) umgehen die Messung.`,
     };
   } else {

@@ -99,6 +99,7 @@ export type GraphSlice = Pick<
   | 'pasteClipboard'
   | 'updateNodeData'
   | 'handleChangeLength'
+  | 'handleChangeCrossSection'
   | 'handleChangeFuseSize'
   | 'handleChangeFuseOffset'
   | 'handleChangeFuseType'
@@ -891,6 +892,18 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
               }),
             }),
             `edge-length:${id}`
+          )
+    ),
+  handleChangeCrossSection: (id, crossSection) =>
+    set((state) =>
+      state.readOnlyShare || !Number.isFinite(crossSection) || crossSection <= 0
+        ? state
+        : withHistoryIfChanged(
+            state,
+            withElectricalRevisionIfChanged(state, {
+              edges: state.edges.map((e) => (e.id === id ? { ...e, data: { ...e.data!, crossSection } } : e)),
+            }),
+            `edge-cross-section:${id}`
           )
     ),
   handleChangeFuseSize: (id, fuseSize) =>

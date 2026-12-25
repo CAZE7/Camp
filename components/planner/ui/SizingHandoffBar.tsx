@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { AlertTriangle, Check, X } from 'lucide-react';
+import { formatFixedDe } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
 import {
   effectiveSolarHandoff,
@@ -32,9 +33,6 @@ export interface SizingHandoffBarProps {
   onDismiss: () => void;
 }
 
-const formatDe = (value: number, digits: number): string =>
-  value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-
 export function SizingHandoffBar({
   handoff,
   calculatedSolarWatts,
@@ -56,11 +54,11 @@ export function SizingHandoffBar({
         nodes.find((n) => n.type === 'battery');
       const currentAh =
         typeof existingBattery?.data?.capacity === 'number' ? existingBattery.data.capacity : null;
-      const nextText = `${formatDe(handoff.battery.recommendedNominalAh, 0)} Ah ${handoff.battery.chemistry}`;
+      const nextText = `${formatFixedDe(handoff.battery.recommendedNominalAh, 0)} Ah ${handoff.battery.chemistry}`;
       items.push({
         key: 'battery',
         label: 'Batterie',
-        detail: currentAh !== null ? `${formatDe(currentAh, 0)} Ah → ${nextText}` : `neu: ${nextText}`,
+        detail: currentAh !== null ? `${formatFixedDe(currentAh, 0)} Ah → ${nextText}` : `neu: ${nextText}`,
         appliesToNode: true,
       });
     }
@@ -73,8 +71,8 @@ export function SizingHandoffBar({
         label: `Solar (${sourceLabel})`,
         detail:
           currentSolar !== null
-            ? `${formatDe(currentSolar, 0)} W → ${formatDe(solarTarget.watts, 0)} W`
-            : `neu: ${formatDe(solarTarget.watts, 0)} W`,
+            ? `${formatFixedDe(currentSolar, 0)} W → ${formatFixedDe(solarTarget.watts, 0)} W`
+            : `neu: ${formatFixedDe(solarTarget.watts, 0)} W`,
         appliesToNode: true,
       });
     }
@@ -102,13 +100,13 @@ export function SizingHandoffBar({
               existingInverter.data.watts > 0
             ? existingInverter.data.watts
             : null;
-      const nextText = `${formatDe(handoff.inverter.continuousWatts, 0)} W (${formatDe(handoff.inverter.peakSurgeWatts, 0)} W Spitze)`;
+      const nextText = `${formatFixedDe(handoff.inverter.continuousWatts, 0)} W (${formatFixedDe(handoff.inverter.peakSurgeWatts, 0)} W Spitze)`;
       items.push({
         key: 'inverter',
         label: 'Wechselrichter',
         detail: existingInverter
           ? currentWatts !== null
-            ? `${formatDe(currentWatts, 0)} W → ${nextText}`
+            ? `${formatFixedDe(currentWatts, 0)} W → ${nextText}`
             : `aktualisieren → ${nextText}`
           : `neu: ${nextText}`,
         appliesToNode: true,
@@ -119,7 +117,7 @@ export function SizingHandoffBar({
       items.push({
         key: 'cable',
         label: 'Kabelquerschnitt',
-        detail: `${formatDe(handoff.cable.crossSectionMm2, 1)} mm²${handoff.cable.fuseA !== null ? ` · ${formatDe(handoff.cable.fuseA, 0)} A Sicherung` : ''}`,
+        detail: `${formatFixedDe(handoff.cable.crossSectionMm2, 1)} mm²${handoff.cable.fuseA !== null ? ` · ${formatFixedDe(handoff.cable.fuseA, 0)} A Sicherung` : ''}`,
         appliesToNode: false,
       });
     }
@@ -129,7 +127,7 @@ export function SizingHandoffBar({
       items.push({
         key: 'voltageDrop',
         label: 'Spannungsfall',
-        detail: `${formatDe(handoff.voltageDrop.crossSectionMm2, 1)} mm² (${formatDe(handoff.voltageDrop.dropPercent, 1)} %)${rec !== null ? ` · empf. ${formatDe(rec, 1)} mm²` : ''}`,
+        detail: `${formatFixedDe(handoff.voltageDrop.crossSectionMm2, 1)} mm² (${formatFixedDe(handoff.voltageDrop.dropPercent, 1)} %)${rec !== null ? ` · empf. ${formatFixedDe(rec, 1)} mm²` : ''}`,
         appliesToNode: false,
       });
     }
@@ -181,7 +179,7 @@ export function SizingHandoffBar({
                 {undersizedMppt
                   .map(
                     (m) =>
-                      `${m.label} (${m.ratedAmps} A) ist für ${solarTarget!.watts} W zu klein (mind. ${formatDe(m.requiredAmps, 1)} A)`
+                      `${m.label} (${m.ratedAmps} A) ist für ${solarTarget!.watts} W zu klein (mind. ${formatFixedDe(m.requiredAmps, 1)} A)`
                   )
                   .join(' · ')}
               </span>

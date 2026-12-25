@@ -170,6 +170,48 @@ describe('lib/verify/protection — GND-001 (Masseanbindung)', () => {
     expect(check.status).toBe('PASS');
     expect(check.evaluatedEntities).toBe(0);
   });
+
+  it('meldet FAIL bei 230-V-Fahrzeugplan mit platziertem, aber unangeschlossenem Massepunkt', () => {
+    const floatingShorePlan: FixturePlan = {
+      nodes: [...shorePlan().nodes, fixtureNode('gnd1', 'ground', { label: 'Massepunkt' })],
+      edges: [...shorePlan().edges],
+    };
+    const floatingShore = checkChassisBond(contextOf(floatingShorePlan));
+    expect(floatingShore.status).toBe('FAIL');
+    expect(floatingShore.evaluatedEntities).toBe(1);
+    expect(floatingShore.events[0]?.severity).toBe('CODE_VIOLATION');
+    expect(floatingShore.events[0]?.message).toContain('ohne angeschlossene Masseleitung');
+
+    const floatingInverterPlan: FixturePlan = {
+      nodes: [...islandPlan().nodes, fixtureNode('gnd1', 'ground', { label: 'Massepunkt' })],
+      edges: [...islandPlan().edges],
+    };
+    const floatingInverter = checkChassisBond(contextOf(floatingInverterPlan));
+    expect(floatingInverter.status).toBe('FAIL');
+    expect(floatingInverter.events[0]?.severity).toBe('CODE_VIOLATION');
+  });
+
+  it('lässt 230-V-Pläne ohne Massepunkt (Einleiter-Modell, NET-003) und stationäre Pläne unbeanstandet', () => {
+    const noGround = checkChassisBond(contextOf(shorePlan()));
+    expect(noGround.status).toBe('PASS');
+    expect(noGround.evaluatedEntities).toBe(0);
+
+    const floatingStationary: FixturePlan = {
+      nodes: [...shorePlan().nodes, fixtureNode('gnd1', 'ground', { label: 'Massepunkt' })],
+      edges: [...shorePlan().edges],
+    };
+    const stationaryContext: PassContext = {
+      nodes: floatingStationary.nodes,
+      edges: floatingStationary.edges,
+      graph: buildConductionGraph(floatingStationary.nodes, floatingStationary.edges, {
+        context: 'STATIONARY',
+      }),
+      options: verificationOptions({ context: 'STATIONARY' }),
+    };
+    const check = checkChassisBond(stationaryContext);
+    expect(check.status).toBe('PASS');
+    expect(check.evaluatedEntities).toBe(0);
+  });
 });
 
 describe('lib/verify/protection — RCD-001 (Fehlerstromschutz je 230-V-Stromkreis)', () => {

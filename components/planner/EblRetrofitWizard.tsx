@@ -818,7 +818,7 @@ export function EblRetrofitWizard({
                         },
                         {
                           value: 'active',
-                          title: 'Aktiv belassen (nur zu Prüfzwecken — erzeugt TOPO-006)',
+                          title: 'Aktiv belassen (nur zu Prüfzwecken — erzeugt TOPO-007)',
                           desc: 'Warnung: Bei laufendem Motor schließt das Trennrelais parallel zum Ladebooster.',
                         },
                       ] as const
