@@ -251,4 +251,17 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(screen.getByText('48V Verbraucher')).toBeInTheDocument();
     expect(screen.queryByText('12V Verbraucher')).not.toBeInTheDocument();
   });
+
+  it('entfernt das hidden sm:block-Gate im mobilen Modus und klappt die Energiebilanz inline auf', () => {
+    render(<FloatingMetricsCard mobile />);
+    const card = screen.getByTestId('phone-floating-metrics-card');
+    expect(card).toHaveClass('block');
+    expect(card).not.toHaveClass('hidden');
+
+    const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+  });
 });

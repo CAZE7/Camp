@@ -34,7 +34,7 @@ import { ReadOnlyShareBanner } from './planner/ui/ReadOnlyShareBanner';
 import { ensureShareModalOpenPending, hasPendingShareModalOpen } from './planner/utils/modalEvents';
 import { isReadOnlyShareHash } from '../store/sharePlan';
 import { CanvasSkeleton } from './ui/Skeleton';
-import { Minimize2, X } from 'lucide-react';
+import { Lock, Minimize2, X } from 'lucide-react';
 import { useAppStore } from '../lib/store';
 import { usePlannerStore } from '../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../store/plannerCapabilities';
@@ -223,10 +223,19 @@ function PlannerShell() {
    */
   const [phoneView, setPhoneView] = useState<PhoneView>('bauteile');
   const [phoneChrome, setPhoneChrome] = useState(false);
+  const [isOverlayInspector, setIsOverlayInspector] = useState(false);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const query = window.matchMedia(PHONE_CHROME_QUERY);
     const apply = () => setPhoneChrome(query.matches);
+    apply();
+    query.addEventListener('change', apply);
+    return () => query.removeEventListener('change', apply);
+  }, []);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(max-width: 1279px)');
+    const apply = () => setIsOverlayInspector(query.matches);
     apply();
     query.addEventListener('change', apply);
     return () => query.removeEventListener('change', apply);
@@ -907,8 +916,19 @@ function PlannerShell() {
           {/* Kopfzeile des Overlays — auf dem Handy (Blatt) und am Tablet
               (Slide-over) derselbe Weg nach draußen. Am Desktop gehört sie zur
               Spalte und entfällt (`xl:hidden`). */}
-          <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2 xl:hidden">
-            <span className="panel-title">Eigenschaften</span>
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 xl:hidden">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="panel-title">Eigenschaften</span>
+              {isOverlayInspector && capabilities.isReadOnly && (
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                  data-testid="inspector-readonly-badge"
+                >
+                  <Lock className="h-3 w-3" aria-hidden="true" />
+                  Schreibgeschützt
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -921,7 +941,7 @@ function PlannerShell() {
               <X size={16} aria-hidden="true" />
             </button>
           </div>
-          <PlannerInspector />
+          <PlannerInspector hideHeader={isOverlayInspector} />
         </aside>
       </div>
 
