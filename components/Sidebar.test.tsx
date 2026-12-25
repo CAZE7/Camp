@@ -1,6 +1,7 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Sidebar } from './Sidebar';
+import { usePlannerStore } from '../store/usePlannerStore';
 
 describe('Sidebar Component', () => {
   beforeEach(() => {
@@ -213,6 +214,63 @@ describe('Sidebar Component', () => {
         maxPvVoltage: 100,
         efficiency: 98,
       });
+    });
+
+    it('kündigt Markenfilter sofort über eine persistente role="status"-Region an, ohne Fokus oder PlannerMessageSlot zu verändern', () => {
+      usePlannerStore.setState({ plannerMessage: null });
+      render(<Sidebar />);
+
+      const status = screen.getByTestId('sidebar-filter-status');
+      expect(status).toHaveAttribute('role', 'status');
+      expect(status).toHaveAttribute('aria-live', 'polite');
+      expect(status).toHaveAttribute('aria-atomic', 'true');
+      expect(status.textContent).toBe('');
+
+      const victronBtn = screen.getByRole('button', { name: 'Victron' });
+      victronBtn.focus();
+      fireEvent.click(victronBtn);
+
+      expect(victronBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(document.activeElement).toBe(victronBtn);
+      expect(status.textContent).toMatch(/^Filter Victron: \d+ Treffer\.$/);
+      expect(usePlannerStore.getState().plannerMessage).toBeNull();
+
+      const allBtn = screen.getByRole('button', { name: 'Alle' });
+      allBtn.focus();
+      fireEvent.click(allBtn);
+
+      expect(allBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(document.activeElement).toBe(allBtn);
+      expect(status.textContent).toMatch(/^Alle Hersteller: \d+ im Katalog\.$/);
+      expect(usePlannerStore.getState().plannerMessage).toBeNull();
+    });
+
+    it('entprellt Suchergebnis-Ankündigungen um 300 ms', () => {
+      vi.useFakeTimers();
+      try {
+        render(<Sidebar />);
+        const status = screen.getByTestId('sidebar-filter-status');
+        const searchInput = screen.getByPlaceholderText('Komponente suchen…');
+
+        fireEvent.change(searchInput, { target: { value: 'Sol' } });
+        act(() => {
+          vi.advanceTimersByTime(150);
+        });
+        expect(status.textContent).toBe('');
+
+        fireEvent.change(searchInput, { target: { value: 'Solar' } });
+        act(() => {
+          vi.advanceTimersByTime(299);
+        });
+        expect(status.textContent).toBe('');
+
+        act(() => {
+          vi.advanceTimersByTime(1);
+        });
+        expect(status.textContent).toMatch(/^Suche „Solar“: \d+ Treffer\.$/);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

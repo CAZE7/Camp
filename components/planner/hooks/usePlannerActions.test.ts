@@ -378,6 +378,79 @@ describe('usePlannerActions — Bearbeiten-Menü und Tastaturkürzel für Dupliz
     });
     expect(usePlannerStore.getState().nodes).toHaveLength(3);
   });
+
+  it('sendet bei Bearbeiten-Befehlen dieselben höflichen Statusmeldungen wie Tastaturkürzel und schweigt bei No-Ops', () => {
+    const onFeedback = vi.fn();
+    usePlannerStore.setState({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie' },
+        },
+      ],
+      selectedNodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie' },
+        },
+      ],
+      clipboardNodes: [],
+      clipboardDomain: null,
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+      plannerMessage: null,
+    });
+
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    const findItem = (label: string) =>
+      result.current.menus.bearbeiten.flatMap((group) => group.items).find((item) => item.label === label);
+
+    // No-op: leere Historie erzeugt keine Falschmeldung
+    act(() => {
+      findItem('Rückgängig')?.run();
+      findItem('Wiederholen')?.run();
+    });
+    expect(onFeedback).not.toHaveBeenCalled();
+
+    act(() => {
+      findItem('Kopieren')?.run();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith({ type: 'info', message: '1 Bauteil kopiert.' });
+
+    act(() => {
+      findItem('Einfügen')?.run();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith({ type: 'info', message: '1 Bauteil eingefügt.' });
+
+    act(() => {
+      findItem('Duplizieren')?.run();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith({ type: 'info', message: '1 Bauteil dupliziert.' });
+
+    act(() => {
+      findItem('Rückgängig')?.run();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith({
+      type: 'info',
+      message: 'Letzte Änderung rückgängig gemacht.',
+    });
+
+    act(() => {
+      findItem('Wiederholen')?.run();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith({ type: 'info', message: 'Änderung wiederholt.' });
+  });
 });
 
 describe('usePlannerActions — Datei-Menü SVG-Export', () => {

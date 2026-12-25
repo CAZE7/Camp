@@ -42,6 +42,7 @@ import type { LayoutV2Outcome, PlannerFlowNode, PlannerWaterEdge } from '../../.
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
+import { executePlannerEditCommand } from '../utils/editCommands';
 import { requestBomModalOpen } from '../utils/bomModalEvents';
 import { requestShareModalOpen } from '../utils/shareModalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
@@ -171,13 +172,8 @@ export function usePlannerActions({
 }: UsePlannerActionsOptions): PlannerActions {
   const [busy, setBusy] = useState<PlannerBusy>(null);
   const {
-    undo,
-    redo,
     canUndo,
     canRedo,
-    duplicateSelected,
-    copySelected,
-    pasteClipboard,
     hasSelectedNodes,
     canPaste,
     autoWireSystem,
@@ -216,13 +212,8 @@ export function usePlannerActions({
           state.clipboardDomain === undefined ||
           state.clipboardDomain === state.viewMode);
       return {
-        undo: state.undo,
-        redo: state.redo,
         canUndo: state.canUndo,
         canRedo: state.canRedo,
-        duplicateSelected: state.duplicateSelected,
-        copySelected: state.copySelected,
-        pasteClipboard: state.pasteClipboard,
         hasSelectedNodes,
         canPaste,
         autoWireSystem: state.autoWireSystem,
@@ -627,14 +618,18 @@ export function usePlannerActions({
               label: 'Rückgängig',
               hint: 'Strg + Z',
               icon: Undo2,
-              run: undo,
+              run: () => {
+                executePlannerEditCommand('undo', { onFeedback });
+              },
               disabled: readOnlyShare || !canUndo,
             },
             {
               label: 'Wiederholen',
               hint: 'Strg + Y',
               icon: Redo2,
-              run: redo,
+              run: () => {
+                executePlannerEditCommand('redo', { onFeedback });
+              },
               disabled: readOnlyShare || !canRedo,
             },
           ],
@@ -645,21 +640,27 @@ export function usePlannerActions({
               label: 'Duplizieren',
               hint: 'Strg + D',
               icon: CopyPlus,
-              run: duplicateSelected,
+              run: () => {
+                executePlannerEditCommand('duplicate', { onFeedback });
+              },
               disabled: readOnlyShare || !hasSelectedNodes,
             },
             {
               label: 'Kopieren',
               hint: 'Strg + C',
               icon: Copy,
-              run: copySelected,
+              run: () => {
+                executePlannerEditCommand('copy', { onFeedback });
+              },
               disabled: readOnlyShare || !hasSelectedNodes,
             },
             {
               label: 'Einfügen',
               hint: 'Strg + V',
               icon: ClipboardPaste,
-              run: pasteClipboard,
+              run: () => {
+                executePlannerEditCommand('paste', { onFeedback });
+              },
               disabled: readOnlyShare || !canPaste,
             },
           ],
@@ -927,9 +928,7 @@ export function usePlannerActions({
       canPaste,
       canRedo,
       canUndo,
-      copySelected,
       detailLevel,
-      duplicateSelected,
       exportImage,
       exportSvg,
       sharePlan,
@@ -940,6 +939,7 @@ export function usePlannerActions({
       hasSelectedNodes,
       isInspectorOpen,
       isSidebarOpen,
+      onFeedback,
       onLayout,
       onRequestReset,
       openBom,
@@ -947,9 +947,7 @@ export function usePlannerActions({
       openShortcuts,
       openWarnings,
       optimizeRoutingDisabled,
-      pasteClipboard,
       readOnlyShare,
-      redo,
       runAutoWire,
       runCheck,
       runLayoutV2,
@@ -965,7 +963,6 @@ export function usePlannerActions({
       setTrunkMode,
       setViewMode,
       trunkMode,
-      undo,
       viewMode,
     ]
   );

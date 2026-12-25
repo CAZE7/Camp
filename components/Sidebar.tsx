@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SearchX, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { listPresetManufacturers } from './registry';
+import { formatLiveRegionMessage } from './planner/utils/editCommands';
 import {
   DEFAULT_OPEN_CATEGORY,
   deviceAssistant,
@@ -42,18 +43,28 @@ interface SidebarProps {
 export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: SidebarProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
+  const [filterStatusMessage, setFilterStatusMessage] = useState('');
   const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
   // Die Kategorien sind einzelne listbox-Gruppen, teilen sich aber genau eine
   // aktive Katalogoption. So bleibt die zuletzt fokussierte/aktivierte Zeile
   // auch nach dem Hinzufügen sichtbar ausgewählt.
   const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const searchAnnounceTimerRef = useRef<number | null>(null);
   const activeComponents = useComponentCatalog(mode);
   const hardwarePresets = useHardwarePresetCatalog(mode);
   const manufacturers = useMemo(() => listPresetManufacturers(mode), [mode]);
   const effectiveBrand = selectedBrand && manufacturers.includes(selectedBrand) ? selectedBrand : null;
   const isSearching = searchTerm.trim().length > 0;
   const isBrandFiltered = effectiveBrand !== null;
+
+  useEffect(() => {
+    return () => {
+      if (searchAnnounceTimerRef.current !== null) {
+        window.clearTimeout(searchAnnounceTimerRef.current);
+      }
+    };
+  }, []);
 
   const filteredComponents = isBrandFiltered
     ? []
@@ -91,6 +102,83 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   const resultCount = filteredComponents.length + filteredDevices.length + filteredPresets.length;
   const totalCatalogCount =
     activeComponents.length + (mode === 'electric' ? deviceAssistant.length : 0) + hardwarePresets.length;
+
+  const countMatchesFor = useCallback(
+    (nextBrand: string | null, nextSearch: string): number => {
+      const brandActive = nextBrand !== null;
+      const componentsCount = brandActive
+        ? 0
+        : activeComponents.filter((item) => matchesCatalogSearch(item, nextSearch)).length;
+      const devicesCount =
+        mode === 'electric' && !brandActive
+          ? deviceAssistant.filter((item) => matchesCatalogSearch(item, nextSearch)).length
+          : 0;
+      const presetsCount = hardwarePresets.filter((item) => {
+        if (nextBrand && item.manufacturer !== nextBrand) return false;
+        return matchesCatalogSearch(item, nextSearch);
+      }).length;
+      return componentsCount + devicesCount + presetsCount;
+    },
+    [activeComponents, hardwarePresets, mode]
+  );
+
+  const brandDisplayName = (brand: string) => (brand === 'Victron Energy' ? 'Victron' : brand);
+
+  const cancelPendingSearchAnnouncement = useCallback(() => {
+    if (searchAnnounceTimerRef.current !== null) {
+      window.clearTimeout(searchAnnounceTimerRef.current);
+      searchAnnounceTimerRef.current = null;
+    }
+  }, []);
+
+  const handleBrandSelect = useCallback(
+    (nextBrand: string | null) => {
+      if (nextBrand === effectiveBrand) return;
+      cancelPendingSearchAnnouncement();
+      setSelectedBrand(nextBrand);
+      const nextCount = countMatchesFor(nextBrand, searchTerm);
+      const trimmedSearch = searchTerm.trim();
+      const baseMessage =
+        nextBrand !== null
+          ? `Filter ${brandDisplayName(nextBrand)}: ${nextCount} Treffer.`
+          : trimmedSearch.length > 0
+            ? `Alle Hersteller: ${nextCount} Treffer.`
+            : `Alle Hersteller: ${totalCatalogCount} im Katalog.`;
+      setFilterStatusMessage((previous) => formatLiveRegionMessage(baseMessage, previous));
+    },
+    [cancelPendingSearchAnnouncement, countMatchesFor, effectiveBrand, searchTerm, totalCatalogCount]
+  );
+
+  const handleSearchChange = useCallback(
+    (nextSearch: string) => {
+      cancelPendingSearchAnnouncement();
+      setSearchTerm(nextSearch);
+      const trimmed = nextSearch.trim();
+      const nextCount = countMatchesFor(effectiveBrand, nextSearch);
+      const baseMessage =
+        trimmed.length > 0
+          ? effectiveBrand !== null
+            ? `Suche „${trimmed}“ (${brandDisplayName(effectiveBrand)}): ${nextCount} Treffer.`
+            : `Suche „${trimmed}“: ${nextCount} Treffer.`
+          : effectiveBrand !== null
+            ? `Filter ${brandDisplayName(effectiveBrand)}: ${nextCount} Treffer.`
+            : `Suche geleert: ${totalCatalogCount} im Katalog.`;
+      searchAnnounceTimerRef.current = window.setTimeout(() => {
+        searchAnnounceTimerRef.current = null;
+        setFilterStatusMessage((previous) => formatLiveRegionMessage(baseMessage, previous));
+      }, 300);
+    },
+    [cancelPendingSearchAnnouncement, countMatchesFor, effectiveBrand, totalCatalogCount]
+  );
+
+  const handleResetFilters = useCallback(() => {
+    cancelPendingSearchAnnouncement();
+    setSearchTerm('');
+    setSelectedBrand(null);
+    setFilterStatusMessage((previous) =>
+      formatLiveRegionMessage(`Filter zurückgesetzt: ${totalCatalogCount} im Katalog.`, previous)
+    );
+  }, [cancelPendingSearchAnnouncement, totalCatalogCount]);
 
   /**
    * Pfeiltasten laufen durch die Zeilen quer über die Gruppen hinweg (wie in
@@ -143,7 +231,16 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
       </div>
 
       <div className="border-b border-border p-2">
-        <SidebarSearch value={searchTerm} onChange={setSearchTerm} onEnter={focusFirstRow} />
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="sidebar-filter-status"
+          className="sr-only"
+        >
+          {filterStatusMessage}
+        </div>
+        <SidebarSearch value={searchTerm} onChange={handleSearchChange} onEnter={focusFirstRow} />
         {manufacturers.length > 0 && (
           <div
             role="group"
@@ -154,7 +251,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
             <button
               type="button"
               aria-pressed={!isBrandFiltered}
-              onClick={() => setSelectedBrand(null)}
+              onClick={() => handleBrandSelect(null)}
               className={cn(
                 'rounded border px-2 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                 !isBrandFiltered
@@ -171,7 +268,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                   key={brand}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setSelectedBrand(active ? null : brand)}
+                  onClick={() => handleBrandSelect(active ? null : brand)}
                   className={cn(
                     'rounded border px-2 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                     active
@@ -247,10 +344,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
             <p>Prüfe die Schreibweise oder setze den Filter zurück.</p>
             <button
               type="button"
-              onClick={() => {
-                setSearchTerm('');
-                setSelectedBrand(null);
-              }}
+              onClick={handleResetFilters}
               className="cad-btn cad-btn--line mt-1 min-h-11 self-start"
             >
               Filter zurücksetzen

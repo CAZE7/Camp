@@ -39,6 +39,7 @@ import {
 } from './utils/printReport';
 import { planCaptureIdentity } from './utils/planCaptureIdentity';
 import { subscribeToBomModalOpen } from './utils/bomModalEvents';
+import { formatLiveRegionMessage } from './utils/editCommands';
 
 function fmtMeters(value: number | undefined): string {
   if (value === undefined) return '–';
@@ -80,6 +81,7 @@ export function BOMModal() {
   const bomData = snapshot?.bom ?? EMPTY_BOM;
   // AUDIT T1 (react-hooks/immutability): Zustände stehen über dem Effekt.
   const [copiedMode, setCopiedMode] = useState<'markdown' | 'json' | null>(null);
+  const [copyStatusMessage, setCopyStatusMessage] = useState('');
   // M6-4: Fehlerursache sichtbar machen statt stillem catch.
   const [copyError, setCopyError] = useState<string | null>(null);
   const [copyFallbackText, setCopyFallbackText] = useState<string>('');
@@ -136,6 +138,7 @@ export function BOMModal() {
         viewMode,
       });
       setCopiedMode(null);
+      setCopyStatusMessage('');
       setCopyError(null);
       setCopyFallbackText('');
       setReportError(null);
@@ -306,9 +309,13 @@ export function BOMModal() {
       setCopiedMode('markdown');
       setCopyError(null);
       setCopyFallbackText('');
+      setCopyStatusMessage((previous) =>
+        formatLiveRegionMessage('Forum-Zusammenfassung in die Zwischenablage kopiert.', previous)
+      );
       window.setTimeout(() => setCopiedMode((curr) => (curr === 'markdown' ? null : curr)), 2500);
     } catch (error) {
       setCopiedMode(null);
+      setCopyStatusMessage('');
       setCopyFallbackText(forumMarkdown);
       setCopyError(
         'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.'
@@ -328,9 +335,13 @@ export function BOMModal() {
       setCopiedMode('json');
       setCopyError(null);
       setCopyFallbackText('');
+      setCopyStatusMessage((previous) =>
+        formatLiveRegionMessage('Stückliste als JSON in die Zwischenablage kopiert.', previous)
+      );
       window.setTimeout(() => setCopiedMode((curr) => (curr === 'json' ? null : curr)), 2500);
     } catch (error) {
       setCopiedMode(null);
+      setCopyStatusMessage('');
       setCopyFallbackText(`Stückliste aus dem Schaltplan:\n${bomJson}`);
       setCopyError(
         'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.'
@@ -591,6 +602,15 @@ export function BOMModal() {
         </p>
       </div>
       <div className="flex flex-col gap-2 border-t border-border px-4 py-3 sm:px-5">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="bom-copy-status"
+          className="sr-only"
+        >
+          {copyStatusMessage}
+        </div>
         {reportError && (
           <div
             role="alert"

@@ -293,4 +293,51 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(String(writeText.mock.calls[1]?.[0])).toContain('```json');
   });
+
+  it('rendert eine persistente role="status"-Region im Dialog, kündigt Kopier-Erfolge ohne Fokusverlust an und behält role="alert" für Fehler', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    const status = await screen.findByTestId('bom-copy-status');
+    expect(status).toHaveAttribute('role', 'status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).toHaveAttribute('aria-atomic', 'true');
+    expect(status.textContent).toBe('');
+
+    const copyMdBtn = screen.getByTestId('bom-copy-markdown');
+    copyMdBtn.focus();
+    fireEvent.click(copyMdBtn);
+    await waitFor(() =>
+      expect(status.textContent).toBe('Forum-Zusammenfassung in die Zwischenablage kopiert.')
+    );
+    expect(document.activeElement).toBe(copyMdBtn);
+
+    // Wiederholtes Kopieren ändert den DOM-Text, damit Screenreader erneut vorlesen
+    fireEvent.click(copyMdBtn);
+    await waitFor(() =>
+      expect(status.textContent).toBe('Forum-Zusammenfassung in die Zwischenablage kopiert.\u00A0')
+    );
+
+    const copyJsonBtn = screen.getByTestId('bom-copy-json');
+    copyJsonBtn.focus();
+    fireEvent.click(copyJsonBtn);
+    await waitFor(() =>
+      expect(status.textContent).toBe('Stückliste als JSON in die Zwischenablage kopiert.')
+    );
+    expect(document.activeElement).toBe(copyJsonBtn);
+
+    // Fehlerfall nutzt weiterhin role="alert" und leert die Erfolgs-Statusregion
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fireEvent.click(copyJsonBtn);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Kopieren nicht möglich/));
+    expect(status.textContent).toBe('');
+    warnSpy.mockRestore();
+  });
 });
