@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge } from '@xyflow/react';
 import { PhoneCanvasTools } from './PhoneCanvasTools';
@@ -157,6 +157,22 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
       expect(screen.getByRole('group', { name: 'Arbeitsmodus' })).toBeInTheDocument();
       unmount();
     }
+  });
+
+  it('setzt explizite Overflow-Attribute und blendet Scroll-Hinweis ein, wenn die Leiste waagerecht überläuft', () => {
+    renderPhoneCanvasTools();
+    const toolbar = screen.getByTestId('phone-canvas-toolbar');
+    expect(toolbar).toHaveAttribute('data-overflow-left', 'false');
+    expect(toolbar).toHaveAttribute('data-overflow-right', 'false');
+    expect(screen.queryByTestId('phone-toolbar-scroll-right')).not.toBeInTheDocument();
+
+    Object.defineProperty(toolbar, 'clientWidth', { value: 400, configurable: true });
+    Object.defineProperty(toolbar, 'scrollWidth', { value: 900, configurable: true });
+    Object.defineProperty(toolbar, 'scrollLeft', { value: 0, writable: true, configurable: true });
+
+    fireEvent(window, new Event('resize'));
+    expect(toolbar).toHaveAttribute('data-overflow-right', 'true');
+    expect(screen.getByTestId('phone-toolbar-scroll-right')).toBeInTheDocument();
   });
 
   it('deaktiviert Rückgängig und Wiederholen im schreibgeschützten Modus trotz Historie', () => {

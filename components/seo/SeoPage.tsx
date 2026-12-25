@@ -21,6 +21,7 @@ import {
 import { pageByPath, webApplicationForCalculator } from '@/lib/seo/inventory';
 import { siteUrl } from '@/lib/site';
 import { freigegebeneBilder, bildZuSchemaKnoten } from '@/lib/seo/bildSitemap';
+import { collectPageNormCitations, resolveNormCitations } from '@/lib/seo/normCatalog';
 import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { topicOf } from '@/lib/seo/topics';
 import type { ContentSection, SeoPageContent } from '@/lib/seo/types';
@@ -62,6 +63,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
   const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
   const articleImage =
     bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
+  const articleCitations = collectPageNormCitations(page.sources);
 
   return jsonLdGraph([
     webPageNode({
@@ -94,6 +96,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
             image: articleImage,
             about: topicLabel,
             pageId,
+            ...(articleCitations.length > 0 ? { citations: articleCitations } : {}),
           }),
         ]
       : []),
@@ -426,15 +429,26 @@ function Section({ section }: { section: ContentSection }) {
         </figure>
       )}
 
-      {section.callout && (
-        <div
-          className={`mt-4 max-w-3xl ${section.callout.tone === 'warning' ? 'warn-card warn-card-warning' : 'warn-card warn-card-info'}`}
-        >
-          <p className="text-md">
-            <RichText text={section.callout.text} />
-          </p>
-        </div>
-      )}
+      {section.callout &&
+        (section.callout.tone === 'experience' ? (
+          <aside
+            aria-label="Praxiserfahrung"
+            className="warn-card warn-card-info mt-4 max-w-3xl flex-col gap-1 border-l-2 border-l-oxide"
+          >
+            <p className="kicker">Praxiserfahrung</p>
+            <p className="text-md text-ink-soft">
+              <RichText text={section.callout.text} />
+            </p>
+          </aside>
+        ) : (
+          <div
+            className={`mt-4 max-w-3xl ${section.callout.tone === 'warning' ? 'warn-card warn-card-warning' : 'warn-card warn-card-info'}`}
+          >
+            <p className="text-md">
+              <RichText text={section.callout.text} />
+            </p>
+          </div>
+        ))}
 
       {section.subsections?.map((subsection) => (
         <div key={subsection.heading} className="prose-measure mt-6">
@@ -494,14 +508,32 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
           <div>
             <h3 className="panel-title">Quellen</h3>
             <dl className="mt-2 space-y-3 text-base">
-              {page.sources!.map((source) => (
-                <div key={source.label} className="border-t border-rule pt-2">
-                  <dt className="font-medium text-ink">{source.label}</dt>
-                  <dd className="text-ink-soft">
-                    <RichText text={source.detail} />
-                  </dd>
-                </div>
-              ))}
+              {page.sources!.map((source) => {
+                const norms = resolveNormCitations(source.normId);
+                return (
+                  <div key={source.label} className="border-t border-rule pt-2">
+                    <dt className="font-medium text-ink">{source.label}</dt>
+                    <dd className="text-ink-soft">
+                      <RichText text={source.detail} />
+                      {norms.length > 0 && (
+                        <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                          {norms.map((norm) => (
+                            <a
+                              key={norm.id}
+                              href={norm.url}
+                              rel="nofollow noopener noreferrer"
+                              target="_blank"
+                              className="underline underline-offset-2 hover:text-ink"
+                            >
+                              {norm.code} ({norm.publisher})
+                            </a>
+                          ))}
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                );
+              })}
             </dl>
           </div>
         )}

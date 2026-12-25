@@ -238,15 +238,18 @@ export const NETZVORRANGSCHALTUNG_CONTENT: SeoPageContent = {
     {
       label: 'DIN VDE 0100-721',
       detail: 'Errichten von Niederspannungsanlagen — Elektrische Anlagen von Caravans und Motorcaravans.',
+      normId: 'din-vde-0100-721',
     },
     {
       label: 'DIN VDE 0100-600',
       detail:
         'Prüfungen (Erstprüfung): Durchgängigkeit der Schutzleiter, Isolationswiderstand, Fehlerschutz, RCD-Auslösezeit und 2/3-Regel für den Schleifenwiderstand (Anhang D.6.4.3.7.2).',
+      normId: 'din-vde-0100-600',
     },
     {
       label: 'IEC 60364-5-54, Tabelle 54.2 & IEC 60898-1',
       detail: `Schutzleiter-Mindestquerschnitt und magnetische Schnellauslösebereiche B (${MCB_INSTANT_TRIP_MAX_MULTIPLE.B}× In) / C (${MCB_INSTANT_TRIP_MAX_MULTIPLE.C}× In) mit Abschaltvermögen ${MCB_BREAKING_CAPACITY_KA_OPTIONS.join('/')} kA.`,
+      normId: ['iec-60364-5-54', 'iec-60898-1'],
     },
     {
       label: 'Modellwerte im 12V-Planer',

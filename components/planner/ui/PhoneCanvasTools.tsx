@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore as useFlowStore } from '@xyflow/react';
-import { Droplets, Frame, Minimize2, Redo2, Undo2, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Droplets, Frame, Minimize2, Redo2, Undo2, Zap } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
@@ -71,9 +71,46 @@ export function PhoneCanvasTools({
   const detailLevel = usePlannerStore((state) => state.detailLevel);
   const setDetailLevel = usePlannerStore((state) => state.setDetailLevel);
   const [displayOpen, setDisplayOpen] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
   const selectionCount = usePlannerStore((state) => state.selectedNodes.length + state.selectedEdges.length);
 
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+
+  const updateScrollCues = useCallback(() => {
+    const el = toolbarRef.current;
+    if (!el) return;
+    const maxScrollLeft = el.scrollWidth - el.clientWidth;
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(maxScrollLeft > 2 && el.scrollLeft < maxScrollLeft - 2);
+  }, []);
+
+  useEffect(() => {
+    const el = toolbarRef.current;
+    if (!el) return;
+    updateScrollCues();
+    el.addEventListener('scroll', updateScrollCues, { passive: true });
+    window.addEventListener('resize', updateScrollCues);
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => updateScrollCues()) : null;
+    observer?.observe(el);
+    return () => {
+      el.removeEventListener('scroll', updateScrollCues);
+      window.removeEventListener('resize', updateScrollCues);
+      observer?.disconnect();
+    };
+  }, [updateScrollCues, viewMode, planView, displayOpen]);
+
+  const scrollToolbarBy = useCallback((delta: number) => {
+    const el = toolbarRef.current;
+    if (!el) return;
+    if (typeof el.scrollBy === 'function') {
+      el.scrollBy({ left: delta, behavior: 'smooth' });
+    } else {
+      el.scrollLeft += delta;
+    }
+  }, []);
 
   const caption =
     plannerMode === 'physisch'
@@ -134,17 +171,32 @@ export function PhoneCanvasTools({
   );
 
   return (
-    <div
-      data-testid="phone-canvas-toolbar"
-      // Die Zone liegt IM Fluss und darf die Fläche nicht auffressen. Im
-      // flachen Querformat (393 px hoch) schob der aufgeklappte Bereich
-      // „Darstellung“ die Zeichenfläche auf 0 px und lief unter die Fußleiste
-      // (gemessen 852×393). Deshalb scrollt die Zone ab einer Höhengrenze in
-      // sich (`overscroll-behavior: contain`) — der Deckel setzt CSS, weil er
-      // von der Fensterhöhe abhängt (33dvh, nie bis zur Fußleiste).
-      className="planner-phone-toolbar flex shrink-0 flex-col overflow-y-auto overscroll-contain border-b border-border bg-surface-panel"
-    >
-      {/*
+    <div className="planner-phone-toolbar-wrap relative flex min-w-0 shrink-0 items-stretch border-b border-border bg-surface-panel">
+      {canScrollLeft && (
+        <button
+          type="button"
+          data-testid="phone-toolbar-scroll-left"
+          aria-label="Werkzeugleiste nach links scrollen"
+          onClick={() => scrollToolbarBy(-220)}
+          className="planner-phone-toolbar-cue flex min-w-11 shrink-0 items-center justify-center border-r border-border bg-surface-panel text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <ChevronLeft size={18} aria-hidden="true" />
+        </button>
+      )}
+      <div
+        ref={toolbarRef}
+        data-testid="phone-canvas-toolbar"
+        data-overflow-left={canScrollLeft ? 'true' : 'false'}
+        data-overflow-right={canScrollRight ? 'true' : 'false'}
+        // Die Zone liegt IM Fluss und darf die Fläche nicht auffressen. Im
+        // flachen Querformat (393 px hoch) schob der aufgeklappte Bereich
+        // „Darstellung“ die Zeichenfläche auf 0 px und lief unter die Fußleiste
+        // (gemessen 852×393). Deshalb scrollt die Zone ab einer Höhengrenze in
+        // sich (`overscroll-behavior: contain`) — der Deckel setzt CSS, weil er
+        // von der Fensterhöhe abhängt (33dvh, nie bis zur Fußleiste).
+        className="planner-phone-toolbar flex min-w-0 flex-1 flex-col overflow-x-auto overflow-y-auto overscroll-contain bg-surface-panel"
+      >
+        {/*
         Hochformat: Die Zeile BRICHT UM, statt seitlich zu scrollen (Spec §6.2
         sieht Scrollen nur im flachen Querformat vor). Bei 320 px passen neun
         Knöpfe à 44 px nicht in eine Zeile; „Übersicht“ und „Darstellung“
@@ -152,75 +204,75 @@ export function PhoneCanvasTools({
         im 320-px-Fenster) und waren damit unerreichbar. Im Querformat bleibt
         es bei EINER Zeile, dort scrollt sie waagerecht.
       */}
-      <div className="flex flex-wrap items-center gap-1 overflow-x-auto overscroll-x-contain px-2 py-1">
-        <button
-          type="button"
-          data-testid="mobile-undo"
-          onClick={undo}
-          disabled={!capabilities.canMutatePlan || !canUndo}
-          aria-label="Rückgängig"
-          className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-        >
-          <Undo2 size={18} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          data-testid="mobile-redo"
-          onClick={redo}
-          disabled={!capabilities.canMutatePlan || !canRedo}
-          aria-label="Wiederholen"
-          className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-        >
-          <Redo2 size={18} aria-hidden="true" />
-        </button>
-        <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
-        {isCircuitsView ? (
-          <>
-            {areaTabs}
-            {detailButton}
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              data-testid="phone-zoom-out"
-              aria-label="Verkleinern"
-              onClick={zoomOut}
-              className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-            >
-              −
-            </button>
-            {zoomPercent !== undefined ? (
-              <span
-                className="min-w-10 shrink-0 text-center text-xs text-ink-soft tabular-nums"
-                data-testid="phone-zoom"
+        <div className="flex flex-wrap items-center gap-1 overflow-x-auto overscroll-x-contain px-2 py-1">
+          <button
+            type="button"
+            data-testid="mobile-undo"
+            onClick={undo}
+            disabled={!capabilities.canMutatePlan || !canUndo}
+            aria-label="Rückgängig"
+            className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+          >
+            <Undo2 size={18} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            data-testid="mobile-redo"
+            onClick={redo}
+            disabled={!capabilities.canMutatePlan || !canRedo}
+            aria-label="Wiederholen"
+            className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+          >
+            <Redo2 size={18} aria-hidden="true" />
+          </button>
+          <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
+          {isCircuitsView ? (
+            <>
+              {areaTabs}
+              {detailButton}
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                data-testid="phone-zoom-out"
+                aria-label="Verkleinern"
+                onClick={zoomOut}
+                className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
               >
-                {Math.round(zoomPercent)} %
-              </span>
-            ) : (
-              <LivePhoneZoomReadout />
-            )}
-            <button
-              type="button"
-              data-testid="phone-zoom-in"
-              aria-label="Vergrößern"
-              onClick={zoomIn}
-              className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-            >
-              +
-            </button>
-            <button
-              type="button"
-              // Alte Kennung bewusst beibehalten: Die E2E-Suite misst „Übersicht“
-              // seit der ersten Handy-Runde unter `mobile-overview`; die Aktion
-              // ist dieselbe (`planner-fit-view`, volle Ansicht).
-              data-testid="mobile-overview"
-              onClick={onFitView}
-              className="cad-btn cad-btn--line min-h-11 shrink-0"
-            >
-              Übersicht
-            </button>
-            {/*
+                −
+              </button>
+              {zoomPercent !== undefined ? (
+                <span
+                  className="min-w-10 shrink-0 text-center text-xs text-ink-soft tabular-nums"
+                  data-testid="phone-zoom"
+                >
+                  {Math.round(zoomPercent)} %
+                </span>
+              ) : (
+                <LivePhoneZoomReadout />
+              )}
+              <button
+                type="button"
+                data-testid="phone-zoom-in"
+                aria-label="Vergrößern"
+                onClick={zoomIn}
+                className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                // Alte Kennung bewusst beibehalten: Die E2E-Suite misst „Übersicht“
+                // seit der ersten Handy-Runde unter `mobile-overview`; die Aktion
+                // ist dieselbe (`planner-fit-view`, volle Ansicht).
+                data-testid="mobile-overview"
+                onClick={onFitView}
+                className="cad-btn cad-btn--line min-h-11 shrink-0"
+              >
+                Übersicht
+              </button>
+              {/*
               Eigenschaften der Auswahl. Im Handy-Entwurf öffnete ein ZWEITES
               Antippen auf dem Schaltplan das Detail (Spec §7); auf einer
               Zeichenfläche mit Pan- und Verbindungsgesten ist ein Doppeltipp
@@ -228,80 +280,92 @@ export function PhoneCanvasTools({
               unterscheiden. Der Weg ist deshalb ein sichtbarer Knopf — dieselbe
               Ebene, dieselbe Store-Auswahl, nur ohne Gestenrisiko.
             */}
-            {detailButton}
-            <button
-              type="button"
-              data-testid="phone-display-toggle"
-              aria-expanded={displayOpen}
-              aria-controls="phone-display-options"
-              onClick={() => setDisplayOpen((open) => !open)}
-              className="cad-btn cad-btn--line min-h-11 shrink-0"
-            >
-              Darstellung
-            </button>
-            <button
-              type="button"
-              data-testid="phone-focus-toggle"
-              aria-pressed={focusMode}
-              aria-label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
-              onClick={() => setFocusMode(!focusMode)}
-              className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-            >
-              {focusMode ? (
-                <Minimize2 size={18} aria-hidden="true" />
-              ) : (
-                <Frame size={18} aria-hidden="true" />
-              )}
-            </button>
-          </>
+              {detailButton}
+              <button
+                type="button"
+                data-testid="phone-display-toggle"
+                aria-expanded={displayOpen}
+                aria-controls="phone-display-options"
+                onClick={() => setDisplayOpen((open) => !open)}
+                className="cad-btn cad-btn--line min-h-11 shrink-0"
+              >
+                Darstellung
+              </button>
+              <button
+                type="button"
+                data-testid="phone-focus-toggle"
+                aria-pressed={focusMode}
+                aria-label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
+                onClick={() => setFocusMode(!focusMode)}
+                className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+              >
+                {focusMode ? (
+                  <Minimize2 size={18} aria-hidden="true" />
+                ) : (
+                  <Frame size={18} aria-hidden="true" />
+                )}
+              </button>
+            </>
+          )}
+        </div>
+
+        {!isCircuitsView && (
+          <div className="flex items-center gap-1 border-t border-rule px-2 py-1">
+            {areaTabs}
+            <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
+            <div className="min-w-0 shrink-0">
+              <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+            </div>
+          </div>
+        )}
+
+        {viewMode === 'electric' && (
+          <div className="flex items-center border-t border-rule px-2 py-1">
+            <PlanViewSwitch view={planView} onSelect={setPlanView} />
+          </div>
+        )}
+
+        {!isCircuitsView && (
+          <p
+            data-testid="planner-mode-caption"
+            title={caption}
+            aria-label={caption}
+            className="truncate border-t border-rule px-2 py-1 text-xs text-ink-soft"
+          >
+            {caption}
+          </p>
+        )}
+
+        {!isCircuitsView && displayOpen && (
+          <div
+            id="phone-display-options"
+            data-testid="phone-display-options"
+            className="border-t border-border p-2"
+          >
+            <CanvasDisplayOptions
+              variant="flow"
+              activeDomains={activeDomains}
+              onToggleDomain={onToggleDomain}
+              trunkMode={trunkMode}
+              onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
+              backboneGrouping={backboneGrouping}
+              onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
+              detailLevel={detailLevel}
+              onSelectDetailLevel={setDetailLevel}
+            />
+          </div>
         )}
       </div>
-
-      {!isCircuitsView && (
-        <div className="flex items-center gap-1 border-t border-rule px-2 py-1">
-          {areaTabs}
-          <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
-          <div className="min-w-0 shrink-0">
-            <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
-          </div>
-        </div>
-      )}
-
-      {viewMode === 'electric' && (
-        <div className="flex items-center border-t border-rule px-2 py-1">
-          <PlanViewSwitch view={planView} onSelect={setPlanView} />
-        </div>
-      )}
-
-      {!isCircuitsView && (
-        <p
-          data-testid="planner-mode-caption"
-          title={caption}
-          aria-label={caption}
-          className="truncate border-t border-rule px-2 py-1 text-xs text-ink-soft"
+      {canScrollRight && (
+        <button
+          type="button"
+          data-testid="phone-toolbar-scroll-right"
+          aria-label="Werkzeugleiste nach rechts scrollen"
+          onClick={() => scrollToolbarBy(220)}
+          className="planner-phone-toolbar-cue flex min-w-11 shrink-0 items-center justify-center border-l border-border bg-surface-panel text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
-          {caption}
-        </p>
-      )}
-
-      {!isCircuitsView && displayOpen && (
-        <div
-          id="phone-display-options"
-          data-testid="phone-display-options"
-          className="border-t border-border p-2"
-        >
-          <CanvasDisplayOptions
-            variant="flow"
-            activeDomains={activeDomains}
-            onToggleDomain={onToggleDomain}
-            trunkMode={trunkMode}
-            onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
-            backboneGrouping={backboneGrouping}
-            onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
-            detailLevel={detailLevel}
-            onSelectDetailLevel={setDetailLevel}
-          />
-        </div>
+          <ChevronRight size={18} aria-hidden="true" />
+        </button>
       )}
     </div>
   );

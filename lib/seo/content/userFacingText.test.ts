@@ -37,4 +37,11 @@ describe('sichtbare Texte', () => {
     expect(text).toContain('planerinterne Planungsvorgabe');
     expect(text).not.toMatch(/ISO 13297:2020 § ?8\.1/);
   });
+
+  it('enthält keine internen Redaktionsmarker wie [Erfahrung] oder [PRÜFEN]', () => {
+    for (const text of SICHTBAR) {
+      expect(text).not.toMatch(/\[Erfahrung\]/i);
+      expect(text).not.toMatch(/\[PRÜFEN\]/i);
+    }
+  });
 });

@@ -191,10 +191,17 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
     {
       label: 'DIN VDE 0100-520',
       detail: 'Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall.',
+      normId: 'din-vde-0100-520',
     },
     {
       label: 'DIN VDE 0100-721',
       detail: 'Elektrische Anlagen in Caravans und Motorcaravans.',
+      normId: 'din-vde-0100-721',
+    },
+    {
+      label: 'DIN VDE 0298-4',
+      detail: 'Strombelastbarkeit der Normreihe (Verlegeart B2, Derating 0,7 im Modell).',
+      normId: 'din-vde-0298-4',
     },
   ],
   assumptions: [

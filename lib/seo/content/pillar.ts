@@ -313,16 +313,24 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
       label: 'DIN VDE 0298-4',
       detail:
         'Strombelastbarkeit der verwendeten Normreihe (Modell: Verlegeart B2, 30 °C, zwei belastete Adern). Der 12V-Planer rechnet mit einem Derating von 0,7 auf die Tabellenwerte — eine dokumentierte, konservative Annahme.',
+      normId: 'din-vde-0298-4',
     },
     {
       label: 'DIN VDE 0100-721',
       detail:
         'Elektrische Anlagen in Caravans und Motorcaravans: verlangt den Überstromschutz nahe der Batterie, nennt für diesen Abstand aber keine Länge.',
+      normId: 'din-vde-0100-721',
+    },
+    {
+      label: 'DIN VDE 0100-520',
+      detail: 'Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen.',
+      normId: 'din-vde-0100-520',
     },
     {
       label: 'ISO 13297:2020 Clause 12.1',
       detail:
         'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.',
+      normId: 'iso-13297-2020',
     },
     {
       label: 'Modellwerte in der Auslieferung',

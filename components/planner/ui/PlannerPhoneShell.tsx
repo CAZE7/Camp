@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
+  Droplets,
   Home,
   Layers,
   LayoutTemplate,
@@ -12,6 +13,7 @@ import {
   ScanSearch,
   Workflow,
   X,
+  Zap,
 } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
@@ -40,7 +42,7 @@ import { toPlainGerman } from '../utils/plainGerman';
 import { useRoutingStatusView } from './routingStatusView';
 import { RoutingStatusSummary } from './RoutingStatusSummary';
 import { labelOfType } from '../../registry';
-import { EnergyBalanceView, useEnergyBalanceState } from './FloatingMetricsCard';
+import { EnergyBalanceView, FloatingMetricsCard, useEnergyBalanceState } from './FloatingMetricsCard';
 
 /**
  * Handy-Hülle des Planers — vier Ansichten, ein Meldungsplatz, eine Fußleiste.
@@ -368,6 +370,7 @@ function PhonePartsList({
   const edges = usePlannerStore((state) => state.edges);
   const waterEdges = usePlannerStore((state) => state.waterEdges);
   const viewMode = usePlannerStore((state) => state.viewMode);
+  const setViewMode = usePlannerStore((state) => state.setViewMode);
   const selectedNodes = usePlannerStore((state) => state.selectedNodes);
   const setSelectedNodes = usePlannerStore((state) => state.setSelectedNodes);
   const setSelectedEdges = usePlannerStore((state) => state.setSelectedEdges);
@@ -375,34 +378,81 @@ function PhonePartsList({
 
   const list = viewMode === 'water' ? waterNodes : nodes;
   const wires = viewMode === 'water' ? waterEdges : edges;
+  const isWater = viewMode === 'water';
+
+  const domainSwitcher = (
+    <div
+      role="tablist"
+      aria-label="Planbereich"
+      data-testid="phone-parts-domain-switch"
+      className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-1.5"
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={!isWater}
+        data-testid="phone-parts-viewmode-electric"
+        onClick={() => setViewMode('electric')}
+        className={`cad-btn min-h-11 flex-1 justify-center gap-1.5 ${
+          !isWater ? 'cad-btn--active' : 'cad-btn--line'
+        }`}
+      >
+        <Zap size={16} aria-hidden="true" />
+        <span>Elektrik</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={isWater}
+        data-testid="phone-parts-viewmode-water"
+        onClick={() => setViewMode('water')}
+        className={`cad-btn min-h-11 flex-1 justify-center gap-1.5 ${
+          isWater ? 'cad-btn--active' : 'cad-btn--line'
+        }`}
+      >
+        <Droplets size={16} aria-hidden="true" />
+        <span>Wasser</span>
+      </button>
+    </div>
+  );
 
   if (list.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <h2 className="text-base font-semibold text-foreground">
-          {capabilities.canMutatePlan ? 'Fang mit deiner Batterie an' : 'Keine Bauteile im geteilten Plan'}
-        </h2>
-        <p className="max-w-xs text-sm text-ink-soft">
-          {capabilities.canMutatePlan
-            ? 'Ein Plan entsteht von der Quelle zu den Verbrauchern. Setze zuerst eine Batterie — alles Weitere baut darauf auf.'
-            : 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile in dieser Ansicht.'}
-        </p>
-        {capabilities.canMutatePlan && (
-          <button
-            type="button"
-            data-testid="phone-add-battery"
-            onClick={onOpenCatalog}
-            className="cad-btn cad-btn--primary min-h-11"
-          >
-            Batterie hinzufügen
-          </button>
-        )}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {domainSwitcher}
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <h2 className="text-base font-semibold text-foreground">
+            {!capabilities.canMutatePlan
+              ? 'Keine Bauteile im geteilten Plan'
+              : isWater
+                ? 'Fang mit deinem Frischwassertank an'
+                : 'Fang mit deiner Batterie an'}
+          </h2>
+          <p className="max-w-xs text-sm text-ink-soft">
+            {!capabilities.canMutatePlan
+              ? 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile in dieser Ansicht.'
+              : isWater
+                ? 'Ein Wasserplan entsteht von der Quelle zu den Entnahmestellen. Setze zuerst einen Frischwassertank oder eine Wasserpumpe — alles Weitere baut darauf auf.'
+                : 'Ein Plan entsteht von der Quelle zu den Verbrauchern. Setze zuerst eine Batterie — alles Weitere baut darauf auf.'}
+          </p>
+          {capabilities.canMutatePlan && (
+            <button
+              type="button"
+              data-testid="phone-add-battery"
+              onClick={onOpenCatalog}
+              className="cad-btn cad-btn--primary min-h-11"
+            >
+              {isWater ? 'Wasserquelle hinzufügen' : 'Batterie hinzufügen'}
+            </button>
+          )}
+        </div>
       </div>
     );
   }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {domainSwitcher}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
         <h2 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
           {viewMode === 'water' ? 'Wasser' : 'Elektrik'} · {list.length}{' '}
@@ -514,6 +564,11 @@ function PhoneCheckView({
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+        {viewMode === 'electric' && (
+          <div className="shrink-0 border-b border-border px-3 py-2">
+            <FloatingMetricsCard mobile />
+          </div>
+        )}
         {routing && (
           <div className="shrink-0 border-b border-border px-3 py-2">
             <RoutingStatusSummary view={routing} />
@@ -759,6 +814,35 @@ function PhoneMoreView({
                 </button>
               ))}
             </div>
+          </section>
+        )}
+
+        {capabilities.canMutatePlan && (
+          <section aria-label="Bearbeiten">
+            <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">
+              Bearbeiten
+            </p>
+            {row(
+              'Kopieren',
+              'Ausgewählte Bauteile in die Zwischenablage kopieren',
+              actions.copySelected,
+              'action-copy',
+              actions.copyDisabled
+            )}
+            {row(
+              'Einfügen',
+              'Bauteile aus der Zwischenablage einfügen',
+              actions.pasteClipboard,
+              'action-paste',
+              actions.pasteDisabled
+            )}
+            {row(
+              'Duplizieren',
+              'Ausgewählte Bauteile direkt verdoppeln',
+              actions.duplicateSelected,
+              'action-duplicate',
+              actions.duplicateDisabled
+            )}
           </section>
         )}
 

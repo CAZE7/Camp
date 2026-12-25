@@ -601,12 +601,12 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
     return () => window.removeEventListener('open-warning-center', openPanel);
   }, []);
 
-  // AUDIT T1 (react-hooks/set-state-in-effect): „Keine Warnungen -> Popover zu“
+  // AUDIT T1 (react-hooks/set-state-in-effect): „Keine Befunde -> Popover zu“
   // zur Render-Zeit statt in einem zweiten Commit.
-  const [syncedWarningCount, setSyncedWarningCount] = useState(warnings.length);
-  if (syncedWarningCount !== warnings.length) {
-    setSyncedWarningCount(warnings.length);
-    if (warnings.length === 0) setOpen(false);
+  const [syncedFindingCount, setSyncedFindingCount] = useState(totalFindings);
+  if (syncedFindingCount !== totalFindings) {
+    setSyncedFindingCount(totalFindings);
+    if (warnings.length === 0 && !hasRoutingFinding) setOpen(false);
   }
 
   // A6 (Screenreader): Die Live-Region steht VOR den Verzweigungen. Vorher

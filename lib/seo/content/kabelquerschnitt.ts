@@ -184,8 +184,11 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
       body: [
         'Die Tabelle unten zeigt die Bemessung über 5 m einfache Leitungslänge bei 12 V, berechnet mit dem eigenen 12V-Planer. Alle Werte folgen der Formel und werden auf verfügbare Normgrößen aufgerundet.',
         'Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, nicht die Wärme. Die hier modellierte Normreihe endet bei 70 mm² — reicht sie nicht, helfen eine kürzere Strecke, eine aufgeteilte Leitung oder ein 24-V-Bordnetz.',
-        '[Erfahrung] In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).',
       ],
+      callout: {
+        tone: 'experience',
+        text: 'In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).',
+      },
       table: {
         caption: 'Bemessung über 5 m einfache Leitungslänge bei 12 V (Modellwerte, 3 % Spannungsfall)',
         head: ['Strom', 'Rechnerisch nötig', 'Gewählt', 'Spannungsfall', 'Sicherung'],
@@ -325,15 +328,23 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
       label: 'DIN VDE 0298-4',
       detail:
         'Strombelastbarkeit der Normreihe (Verlegeart B2, 30 °C, zwei belastete Adern). Der Faktor 0,7 ist eine dokumentierte Modellannahme, kein Normwert.',
+      normId: 'din-vde-0298-4',
     },
     {
       label: 'DIN VDE 0100-721',
       detail:
         'Elektrische Anlagen in Caravans und Motorcaravans: Mindestquerschnitt 1,5 mm² für die Leitungen im Fahrzeug; massive Klasse-1-Leiter sind unzulässig; 12-V- und 230-V-Leitungen werden möglichst räumlich getrennt geführt, gemeinsame Verlegung nur mit Trennung oder Isolierung für die höchste Spannung.',
+      normId: 'din-vde-0100-721',
     },
     {
       label: 'DIN VDE 0100-520',
       detail: 'Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall ohne Temperaturzuschlag.',
+      normId: 'din-vde-0100-520',
+    },
+    {
+      label: 'DIN EN 1648-1/-2 & DIN ISO 6722',
+      detail: 'Elektrische 12-V-Anlagen in Freizeitfahrzeugen und einadrige Fahrzeugleitungen.',
+      normId: ['din-en-1648', 'din-iso-6722'],
     },
     {
       label: 'Kupfer-Kennwerte in der Auslieferung',

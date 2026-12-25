@@ -114,6 +114,10 @@ export const MPPT_CONTENT: SeoPageContent = {
       links: [
         { href: '/rechner/solaranlage/', label: 'Solaranlage und Ladestrom berechnen' },
         { href: '/camper-elektrik/solar/', label: 'Solar im Camper auslegen' },
+        {
+          href: '/camper-elektrik/solartasche-und-verschaltung/',
+          label: 'Solartasche anschließen & Module verschalten',
+        },
         { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
       ],
     },
@@ -152,6 +156,10 @@ export const MPPT_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
     { href: '/camper-elektrik/solar/', label: 'Solar im Camper auslegen' },
     {
+      href: '/camper-elektrik/solartasche-und-verschaltung/',
+      label: 'Solartasche & Verschaltung (2s1p vs. 1s2p)',
+    },
+    {
       href: '/camper-elektrik/ebl-integration/',
       label: 'MPPT-Regler an Schaudt EBL & Shunt anschließen',
       description: 'Parallelladung mit Ladebooster und saubere Messung über einen zentralen Shunt.',
@@ -175,6 +183,7 @@ export const MPPT_CONTENT: SeoPageContent = {
       label: 'NEC 690.8 / 690.9',
       detail:
         'Ableitung des Sicherungsfaktors 1,5625 (1,25 × Isc und davon 125 %). US-Regel, im Modell als unterer Rand recherchierter Bereiche gewählt.',
+      normId: 'nec-690',
     },
   ],
   assumptions: [

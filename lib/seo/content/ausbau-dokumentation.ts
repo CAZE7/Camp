@@ -16,9 +16,9 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
   title: 'Camper-Ausbau: 12-V-Elektrik dokumentieren',
   absoluteTitle: true,
   description:
-    'Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — eigene Einbau-Entscheidungen mit [Erfahrung]-Abschnitten.',
+    'Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — mit eigenen Einbau-Entscheidungen und Praxishinweisen.',
   h1: 'Camper-Ausbau dokumentieren',
-  lead: 'Diese Seite dokumentiert den eigenen 12-V-Elektrik-Aufbau im Camper: von der Planung über den Einbau bis zur Abnahme. Jeder Abschnitt enthält [Erfahrung]-Notizen in Ich-Perspektive und technische Fotos.',
+  lead: 'Diese Seite dokumentiert den eigenen 12-V-Elektrik-Aufbau im Camper: von der Planung über den Einbau bis zur Abnahme. Jeder Abschnitt enthält eigene Praxiserfahrungen aus dem Ausbau und technische Grundlagen.',
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.6,
@@ -32,8 +32,8 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
         'Für mich persönlich war die Dokumentation entscheidend, als ich nach sechs Monaten eine zusätzliche Steckdose nachrüsten wollte — ohne Kabelverzeichnis hätte ich nicht gewusst, welche Leitung ich sicher anschließen kann.',
       ],
       callout: {
-        tone: 'info',
-        text: '[Erfahrung] Ich dokumentiere jeden Einbauschritt mit Datum, Foto und Kabelbezeichnung. Das spart bei Fehlersuche Stunden.',
+        tone: 'experience',
+        text: 'Ich dokumentiere jeden Einbauschritt mit Datum, Foto und Kabelbezeichnung. Das spart bei Fehlersuche Stunden.',
       },
     },
     {
@@ -123,8 +123,11 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
         'Fehler 1: Keine Kabelbezeichnung. Ohne beschriftete Kabel weiß man bei Fehlersuche nicht, welche Leitung wohin führt.',
         'Fehler 2: Keine Fotos vor dem Verschließen von Hohlräumen. Später ist nicht mehr nachvollziehbar, wo Kabel verlegt wurden.',
         'Fehler 3: Hauptsicherung nicht dokumentiert. Ohne genaue Position und Auslösespannung kann die Versicherung im Schadensfall prüfen.',
-        '[Erfahrung] Ich habe anfangs Kabel ohne Beschriftung verlegt. Beim Nachrüsten einer Steckdose musste ich zwei Innenverkleidungen demontieren, um die richtige Leitung zu finden. Seitdem beschrifte ich jedes Kabel an beiden Enden.',
       ],
+      callout: {
+        tone: 'experience',
+        text: 'Ich habe anfangs Kabel ohne Beschriftung verlegt. Beim Nachrüsten einer Steckdose musste ich zwei Innenverkleidungen demontieren, um die richtige Leitung zu finden. Seitdem beschrifte ich jedes Kabel an beiden Enden.',
+      },
     },
     {
       id: 'kosten-aufwand',
@@ -195,7 +198,7 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
       body: [
         'Autor: Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de.',
         'Redaktionell überarbeitet: 2026-10.',
-        'Jede Zahl in diesem Artikel hat eine Herkunft: eigener 12V-Planer, Herstellerdatenblatt oder gültige Norm. Nicht belegbare Zahlen sind mit [PRÜFEN] gekennzeichnet.',
+        'Jede Zahl in diesem Artikel hat eine Herkunft: eigener 12V-Planer, Herstellerdatenblatt oder gültige Norm. Wo keine eigene Messung vorliegt, ist der Wert ausdrücklich als Annahme oder Modellwert gekennzeichnet.',
         'Die Dokumentation beschreibt den Einbau im eigenen Fahrzeug; Fotos sind nicht Teil dieser Seite.',
       ],
     },
@@ -223,19 +226,23 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
       label: 'DIN EN 1648-1/-2',
       detail:
         'Elektrische Anlagen für DC 12 V in Caravans und Motorcaravans — Grundlage für die 12-V-Anlage.',
+      normId: 'din-en-1648',
     },
     {
       label: 'ISO 13297:2020 Clause 12.1',
       detail:
         'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans keine nachgewiesene Pflichtangabe.',
+      normId: 'iso-13297-2020',
     },
     {
       label: 'DIN VDE 0100-721',
       detail: 'Elektrische Anlagen in Caravans/Motorcaravans — für den 230-V-Teil der Dokumentation.',
+      normId: 'din-vde-0100-721',
     },
     {
       label: 'DIN ISO 6722 & VDE 0295',
       detail: 'Fahrzeugleitungen und Kupferlitzen — für die Kabelauswahl und Beschriftung.',
+      normId: ['din-iso-6722', 'vde-0295'],
     },
   ],
   assumptions: [

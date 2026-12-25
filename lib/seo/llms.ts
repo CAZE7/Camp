@@ -323,7 +323,12 @@ function renderSection(section: ContentSection, basePath: string): string[] {
   }
 
   if (section.callout) {
-    const label = section.callout.tone === 'warning' ? 'Warnung' : 'Hinweis';
+    const label =
+      section.callout.tone === 'warning'
+        ? 'Warnung'
+        : section.callout.tone === 'experience'
+          ? 'Praxiserfahrung'
+          : 'Hinweis';
     blocks.push('', `> **${label}:** ${resolveRichText(section.callout.text, basePath)}`);
   }
 

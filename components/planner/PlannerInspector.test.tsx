@@ -49,11 +49,14 @@ vi.mock('./hooks/useDashboardMetrics', () => ({
 type InspectorMockProps = {
   selectedNode?: { id: string } | null;
   selectedEdge?: { id: string } | null;
+  selectedNodesCount?: number;
+  selectedEdgesCount?: number;
   chargingTimeStr?: string;
   calculatedSolarWatts?: number;
   nodes?: unknown[];
   edges?: unknown[];
   viewMode?: 'electric' | 'water';
+  hideHeader?: boolean;
 };
 
 // Mock Inspector component
@@ -62,11 +65,14 @@ vi.mock('../Inspector', () => ({
     <div data-testid="inspector-mock">
       <span data-testid="prop-selectedNodeId">{props.selectedNode?.id || 'none'}</span>
       <span data-testid="prop-selectedEdgeId">{props.selectedEdge?.id || 'none'}</span>
+      <span data-testid="prop-selectedNodesCount">{props.selectedNodesCount ?? 0}</span>
+      <span data-testid="prop-selectedEdgesCount">{props.selectedEdgesCount ?? 0}</span>
       <span data-testid="prop-chargingTimeStr">{props.chargingTimeStr}</span>
       <span data-testid="prop-calculatedSolarWatts">{props.calculatedSolarWatts}</span>
       <span data-testid="prop-nodesLength">{props.nodes?.length || 0}</span>
       <span data-testid="prop-edgesLength">{props.edges?.length || 0}</span>
       <span data-testid="prop-viewMode">{props.viewMode}</span>
+      <span data-testid="prop-hideHeader">{String(Boolean(props.hideHeader))}</span>
     </div>
   ),
 }));
@@ -109,6 +115,8 @@ describe('PlannerInspector', () => {
     // and no selectedEdges.
     expect(screen.getByTestId('prop-selectedNodeId')).toHaveTextContent('node-1');
     expect(screen.getByTestId('prop-selectedEdgeId')).toHaveTextContent('none');
+    expect(screen.getByTestId('prop-selectedNodesCount')).toHaveTextContent('1');
+    expect(screen.getByTestId('prop-selectedEdgesCount')).toHaveTextContent('0');
 
     // We defined mockAppStoreState with calculatedSolarWatts: 500
     expect(screen.getByTestId('prop-calculatedSolarWatts')).toHaveTextContent('500');
@@ -138,5 +146,33 @@ describe('PlannerInspector', () => {
     // Now selectedNode should be none, and selectedEdge should be edge-1
     expect(screen.getByTestId('prop-selectedNodeId')).toHaveTextContent('none');
     expect(screen.getByTestId('prop-selectedEdgeId')).toHaveTextContent('edge-1');
+    expect(screen.getByTestId('prop-selectedNodesCount')).toHaveTextContent('0');
+    expect(screen.getByTestId('prop-selectedEdgesCount')).toHaveTextContent('1');
+  });
+
+  it('passes multi-selection counts to Inspector when multiple nodes and edges are selected', async () => {
+    const { usePlannerStore } = await import('../../store/usePlannerStore');
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...mockPlannerStoreState,
+        selectedNodes: [{ id: 'node-1' }, { id: 'node-2' }],
+        selectedEdges: [{ id: 'edge-1' }],
+      }) as typeof usePlannerStore
+    );
+
+    render(<PlannerInspector />);
+
+    expect(screen.getByTestId('prop-selectedNodeId')).toHaveTextContent('node-1');
+    expect(screen.getByTestId('prop-selectedEdgeId')).toHaveTextContent('edge-1');
+    expect(screen.getByTestId('prop-selectedNodesCount')).toHaveTextContent('2');
+    expect(screen.getByTestId('prop-selectedEdgesCount')).toHaveTextContent('1');
+  });
+
+  it('forwards hideHeader prop to Inspector (defaults to false)', () => {
+    const { rerender } = render(<PlannerInspector />);
+    expect(screen.getByTestId('prop-hideHeader')).toHaveTextContent('false');
+
+    rerender(<PlannerInspector hideHeader />);
+    expect(screen.getByTestId('prop-hideHeader')).toHaveTextContent('true');
   });
 });
