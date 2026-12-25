@@ -11,8 +11,23 @@ import {
 } from './primitives';
 import { isStarterBattery, looksLikeMinusBusbar, looksLikePlusBusbar } from './validation';
 import { isIntentPinned } from '../electricalGraph/intent';
+import { isInterlockedTransferSwitch } from '../electricalGraph/acSystem';
+import { handleDomain } from '../domain/handleDomains';
+import { portSpecsForKind } from '../planner/layout-engine/ports';
 import { compareIds } from '../sortOrder';
 import type { ConflictCollector } from './conflicts';
+
+/**
+ * Leitet das kanonische 230-V-Quell-Handle eines Bauteiltyps aus dem
+ * Port-Register (`portSpecsForKind`) ab (z. B. `ac_out` für `transferSwitch`,
+ * `plus` für `shorePower` und `inverter`).
+ */
+export function acSourceHandleFor(nodeType: string | undefined): string {
+  const match = portSpecsForKind(nodeType).find(
+    (spec) => spec.role === 'source' && handleDomain(nodeType, spec.handle, 'source') === 'AC_230V'
+  );
+  return match?.handle ?? 'plus';
+}
 
 // lib/autoWire/routing.ts — Rails, Node-/Edge-Erzeugung, Nutzerkanten-Heilung (M6-6).
 
@@ -275,13 +290,15 @@ export function findOrCreate(
 
 export function retargetEdge(
   edge: CableEdge,
-  next: { source?: string; target?: string },
+  next: { source?: string; target?: string; sourceHandle?: string; targetHandle?: string },
   existingConnections: Set<string>
 ): 'ok' | 'drop' {
   const oldKey = connectionKey(edge);
   const newSource = next.source ?? edge.source;
   const newTarget = next.target ?? edge.target;
-  const newKey = `${newSource}|${newTarget}|${edge.sourceHandle || ''}|${edge.targetHandle || ''}`;
+  const newSourceHandle = next.sourceHandle ?? edge.sourceHandle;
+  const newTargetHandle = next.targetHandle ?? edge.targetHandle;
+  const newKey = `${newSource}|${newTarget}|${newSourceHandle || ''}|${newTargetHandle || ''}`;
   if (newKey === oldKey) return 'ok';
   if (existingConnections.has(newKey)) {
     existingConnections.delete(oldKey);
@@ -290,6 +307,8 @@ export function retargetEdge(
   existingConnections.delete(oldKey);
   edge.source = newSource;
   edge.target = newTarget;
+  if (next.sourceHandle !== undefined) edge.sourceHandle = next.sourceHandle;
+  if (next.targetHandle !== undefined) edge.targetHandle = next.targetHandle;
   existingConnections.add(newKey);
   return 'ok';
 }
@@ -360,7 +379,7 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
       ruleId: string,
       what: string,
       severityWhenPinned: 'warning' | 'critical',
-      action: 'drop' | { source?: string; target?: string }
+      action: 'drop' | { source?: string; target?: string; sourceHandle?: string; targetHandle?: string }
     ): void => {
       if (pinned) {
         report?.add({
@@ -568,8 +587,16 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
       if (
         targetNode?.type === 'consumer230v' ||
         targetNode?.type === 'shorePower' ||
-        targetNode?.type === 'acBatteryCharger'
+        targetNode?.type === 'acBatteryCharger' ||
+        targetNode?.type === 'transferSwitch'
       ) {
+        const transferSwitches = [...nodeMap.values()]
+          .filter((nd) => nd.type === 'transferSwitch')
+          .sort((left, right) => compareIds(left.id, right.id));
+        const singleInterlockedAts =
+          transferSwitches.length === 1 && isInterlockedTransferSwitch(transferSwitches[0])
+            ? transferSwitches[0]
+            : undefined;
         // V2-AUTO-002: `find()` nahm den ERSTEN Wechselrichter im Array —
         // bei zwei Geräten entschied die Einfügereihenfolge. Jetzt gilt die
         // kleinste ID (stabil), und bei Mehrdeutigkeit wird gefragt.
@@ -577,6 +604,23 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
           .filter((nd) => nd.type === 'inverter')
           .sort((left, right) => compareIds(left.id, right.id));
         const inverter = inverters[0];
+
+        if (targetNode.type === 'consumer230v' && singleInterlockedAts) {
+          heal(
+            'ELE-AC-DIRECT',
+            '230-V-Gerät direkt an der 12-V-Batterie — die Verbindung gehört an den Ausgang der Netzvorrangschaltung.',
+            'critical',
+            {
+              source: singleInterlockedAts.id,
+              sourceHandle: acSourceHandleFor(singleInterlockedAts.type),
+            }
+          );
+          if (!pinned && !dropIds.has(edge.id)) {
+            edge.data = { ...edge.data, edgeDomain: 'AC_230V' };
+          }
+          continue;
+        }
+
         if (inverters.length > 1) {
           report?.add({
             kind: 'ambiguous-ac-source',
@@ -593,8 +637,15 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
             'ELE-AC-DIRECT',
             '230-V-Gerät direkt an der 12-V-Batterie — die Verbindung gehört an den Wechselrichter-Ausgang.',
             'critical',
-            { source: inverter.id }
+            {
+              source: inverter.id,
+              sourceHandle: acSourceHandleFor(inverter.type),
+              ...(targetNode.type === 'transferSwitch' ? { targetHandle: 'ac_inv_in' } : {}),
+            }
           );
+          if (!pinned && !dropIds.has(edge.id)) {
+            edge.data = { ...edge.data, edgeDomain: 'AC_230V' };
+          }
         } else {
           heal(
             'ELE-AC-DIRECT',

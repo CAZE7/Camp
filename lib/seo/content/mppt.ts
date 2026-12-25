@@ -159,9 +159,18 @@ export const MPPT_CONTENT: SeoPageContent = {
       href: '/camper-elektrik/solartasche-und-verschaltung/',
       label: 'Solartasche & Verschaltung (2s1p vs. 1s2p)',
     },
+    {
+      href: '/camper-elektrik/ebl-integration/',
+      label: 'MPPT-Regler an Schaudt EBL & Shunt anschließen',
+      description: 'Parallelladung mit Ladebooster und saubere Messung über einen zentralen Shunt.',
+    },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
+    {
+      href: '/planer/?template=ebl-retrofit',
+      label: 'EBL-Nachrüstung mit MPPT im 12V-Planer öffnen',
+    },
     { href: '/planer/', label: '12V-Planer öffnen' },
   ],
   sources: [

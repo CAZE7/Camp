@@ -368,6 +368,16 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
     },
     { href: '/camper-elektrik/batterie/', label: 'Batteriekapazität bestimmen' },
     {
+      href: '/camper-elektrik/ebl-integration/',
+      label: 'EBL im Wohnmobil mit Ladebooster und LiFePO4 erweitern',
+      description: 'Bypass-Verdrahtung, Shunt-Platzierung und Vorlage für Schaudt EBL, CBE & Co.',
+    },
+    {
+      href: '/planer/?template=ebl-retrofit',
+      label: 'EBL-Nachrüstung im 12V-Planer öffnen',
+      description: 'Vorkonfigurierte Vorlage mit Ladebooster, MPPT, Sammelschiene und EBL-Verteilung.',
+    },
+    {
       href: '/camper-elektrik/fiat-ducato/',
       label: 'Fiat Ducato Elektrik planen',
       description: 'Sitzkonsole, D+-Signal, EBL und Leitungslängen L1–L4.',
@@ -418,6 +428,6 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
   limits: [
     'Der Rechenteil nennt keine Produkte; der Vergleichsabschnitt nennt Geräte, Preise und Forenstimmen als redaktionelle Einordnung. Er ersetzt keine Messung am Fahrzeug.',
     'Wirkungsgrad, Temperaturregelung und Kennlinien konkreter Geräte sind Datenblattangaben und nicht im Modell.',
-    'Fahrzeugspezifische Anschlüsse (D+-Signal, Klemmenbelegung, Absicherung ab Werk) stehen hier nicht.',
+    'Fahrzeugspezifische Anschlüsse (D+-Signal, Klemmenbelegung, Absicherung ab Werk) stehen hier nicht; für den Umbau bestehender Serienfahrzeuge mit Elektroblock siehe den Leitfaden zur [EBL-Integration im Wohnmobil](/camper-elektrik/ebl-integration/) und die [Vorlage „EBL-Nachrüstung“ im Planer](/planer/?template=ebl-retrofit).',
   ],
 };

@@ -51,9 +51,6 @@ export const TRANSFER_SWITCH_AC_SOURCE_HANDLES: readonly string[] = ['ac_out'];
 /** Solar-Knoten: Domäne 'Solar' (eigene Kategorie, s. getEdgeDomain). */
 export const SOLAR_NODE_TYPES: readonly string[] = ['solar', 'roofSolar'];
 
-/** Wechselrichter-Zielhandles der Batterieseite (12 V). */
-export const INVERTER_DC_TARGET_HANDLES: readonly string[] = ['plus', 'minus'];
-
 /** Wechselrichter-Quellhandles der 230-V-Seite. */
 export const INVERTER_AC_SOURCE_HANDLES: readonly string[] = ['plus', 'ac_out', 'L', 'ac', 'output'];
 

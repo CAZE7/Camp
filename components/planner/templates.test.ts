@@ -20,6 +20,7 @@ import {
   TEMPLATE_ALLROUNDER,
   TEMPLATE_AUTARK_24V,
   TEMPLATE_AUTARK_48V,
+  TEMPLATE_EBL_RETROFIT,
   TEMPLATE_KASTENWAGEN,
   templateIdFromSearch,
   TEMPLATES_DICT,
@@ -33,6 +34,7 @@ describe('PLANNER_TEMPLATES', () => {
       'autark',
       'autark-24v',
       'autark-48v',
+      'ebl-retrofit',
     ]);
     for (const template of PLANNER_TEMPLATES) {
       expect(TEMPLATES_DICT[template.id], `Vorlage fehlt: ${template.id}`).toBeDefined();
@@ -94,6 +96,11 @@ describe('resolvePlannerTemplateId', () => {
     expect(resolvePlannerTemplateId('allrounder')).toBe('kastenwagen');
     expect(resolvePlannerTemplateId('24v')).toBe('autark-24v');
     expect(resolvePlannerTemplateId('48v')).toBe('autark-48v');
+    expect(resolvePlannerTemplateId('ebl-retrofit')).toBe('ebl-retrofit');
+    expect(resolvePlannerTemplateId('ebl')).toBe('ebl-retrofit');
+    expect(resolvePlannerTemplateId('schaudt-ebl')).toBe('ebl-retrofit');
+    expect(templateIdFromSearch('?template=ebl-retrofit')).toBe('ebl-retrofit');
+    expect(templateIdFromSearch('?template=ebl')).toBe('ebl-retrofit');
   });
 
   it('lehnt unbekannte Werte ausdrücklich ab statt still eine Vorlage zu laden', () => {
@@ -397,7 +404,7 @@ describe('Starter-Erkennung — Schutz gegen manuelle Positionsänderungen (Regr
  * Aliasse im Dict zeigen auf dieselben Graphen und werden nicht doppelt geprüft.
  */
 describe('Vorlagen tragen vollständige Startwerte (Nachtest)', () => {
-  const entries = (['minimalist', 'kastenwagen', 'autark'] as const).map((name) => {
+  const entries = (['minimalist', 'kastenwagen', 'autark', 'ebl-retrofit'] as const).map((name) => {
     const template = TEMPLATES_DICT[name];
     if (!template) throw new Error(`Vorlage fehlt: ${name}`);
     return [name, template] as const;
@@ -575,5 +582,40 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
       expect(wiredReport.verdict, `${templateId} wired verdict`).not.toBe('NON_COMPLIANT');
       expect(wiredReport.coverage.failed, `${templateId} wired failed rules`).toBe(0);
     }
+  });
+
+  it('EBL-Nachrüstung (ebl-retrofit) besteht verifyPlan ohne Verstöße und lädt über applyTemplate sauber', () => {
+    const eblFuse = TEMPLATE_EBL_RETROFIT.nodes.find((node) => node.id === 'fusebox-1');
+    expect(eblFuse?.type).toBe('fuse');
+    expect((eblFuse?.data as { label?: string }).label).toContain('EBL');
+
+    const rawReport = verifyPlan({
+      nodes: TEMPLATE_EBL_RETROFIT.nodes,
+      edges: TEMPLATE_EBL_RETROFIT.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      rawReport.events.filter((event) => event.kind === 'VIOLATION'),
+      'ebl-retrofit raw VDE violations'
+    ).toHaveLength(0);
+    expect(rawReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(rawReport.coverage.failed).toBe(0);
+
+    usePlannerStore.getState().clearPlan();
+    expect(usePlannerStore.getState().applyTemplate('ebl-retrofit')).toBe(true);
+    const state = usePlannerStore.getState();
+    expect(state.autoWireReport?.questions ?? []).toHaveLength(0);
+
+    const wiredReport = verifyPlan({
+      nodes: state.nodes,
+      edges: state.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      wiredReport.events.filter((event) => event.kind === 'VIOLATION'),
+      'ebl-retrofit wired VDE violations'
+    ).toHaveLength(0);
+    expect(wiredReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(wiredReport.coverage.failed).toBe(0);
   });
 });

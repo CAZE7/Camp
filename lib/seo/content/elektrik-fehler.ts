@@ -163,6 +163,11 @@ export const ELEKTRIK_FEHLER_CONTENT: SeoPageContent = {
           label: 'Ladebooster: Größe, Anschluss, Absicherung',
           description: 'Hauptseite zum Laden über die Lichtmaschine.',
         },
+        {
+          href: '/camper-elektrik/lifepo4-umruesten/',
+          label: 'Auf LiFePO4 umrüsten: Checkliste, BMS und SmartShunt',
+          description: 'EBL-Ladekennlinie, Booster, BMS-OVP und korrekte Shunt-Einbindung.',
+        },
       ],
     },
     {
@@ -209,6 +214,7 @@ export const ELEKTRIK_FEHLER_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt berechnen' },
     { href: '/camper-elektrik/lifepo4/', label: 'LiFePO4 im Camper' },
+    { href: '/camper-elektrik/lifepo4-umruesten/', label: 'Auf LiFePO4 umrüsten: BMS & SmartShunt' },
     { href: '/planer/', label: '12V-Planer öffnen' },
   ],
   sources: [
