@@ -11,9 +11,15 @@ import { type RoofNodeData } from '@/components/nodes/types';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
 import { readPersistedSchematicSolarWatts } from '@/lib/sizingHandoff';
+import { track } from '@/components/analytics/Analytics';
 import { Sun, Home, Check, ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 
 const NUDGE_STEP_CM = 5;
+
+function trackDachUsed(): void {
+  if (typeof window === 'undefined') return;
+  track('calc_used', { calc_name: 'dach', page_path: window.location.pathname });
+}
 
 export function DachPanel({
   selectedNode,
@@ -144,17 +150,18 @@ export function DachPanel({
           <CardContent className="space-y-3">
             {isSolar && (
               <div className="space-y-1.5">
-                <Label htmlFor="watts-input" className="text-xs font-semibold text-ink-soft">
+                <Label htmlFor="dach-watts-input" className="text-xs font-semibold text-ink-soft">
                   Leistung (Wp)
                 </Label>
                 <div className="relative">
                   <DecimalInput
-                    id="watts-input"
+                    id="dach-watts-input"
                     value={selectedNode.data.watts ?? 0}
                     onChange={(e) => {
                       const raw = e.target.value;
                       if (raw === '') return; // beim Editieren nicht auf 0 zwingen
                       updateSelectedNodeWatts(Number(raw));
+                      trackDachUsed();
                     }}
                     className="h-11 pr-8"
                     min={0}
@@ -172,17 +179,18 @@ export function DachPanel({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="width-input" className="text-xs font-semibold text-ink-soft">
+                <Label htmlFor="dach-width-input" className="text-xs font-semibold text-ink-soft">
                   Breite (cm)
                 </Label>
                 <div className="relative">
                   <DecimalInput
-                    id="width-input"
+                    id="dach-width-input"
                     value={Math.round(selectedNode.data.width || (isSolar ? 100 : 40))}
                     onChange={(e) => {
                       const raw = e.target.value;
                       if (raw === '') return;
                       updateSelectedNodeWidth(Number(raw));
+                      trackDachUsed();
                     }}
                     className="h-11 pr-9"
                     min={10}
@@ -198,17 +206,18 @@ export function DachPanel({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="height-input" className="text-xs font-semibold text-ink-soft">
+                <Label htmlFor="dach-height-input" className="text-xs font-semibold text-ink-soft">
                   Länge (cm)
                 </Label>
                 <div className="relative">
                   <DecimalInput
-                    id="height-input"
+                    id="dach-height-input"
                     value={Math.round(selectedNode.data.height || (isSolar ? 60 : 40))}
                     onChange={(e) => {
                       const raw = e.target.value;
                       if (raw === '') return;
                       updateSelectedNodeHeight(Number(raw));
+                      trackDachUsed();
                     }}
                     className="h-11 pr-9"
                     min={10}
@@ -226,12 +235,12 @@ export function DachPanel({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="pos-x-input" className="text-xs font-semibold text-ink-soft">
+                <Label htmlFor="dach-pos-x-input" className="text-xs font-semibold text-ink-soft">
                   Position X (cm)
                 </Label>
                 <div className="relative">
                   <DecimalInput
-                    id="pos-x-input"
+                    id="dach-pos-x-input"
                     value={Math.round(selectedNode.position.x / 2)}
                     onChange={(e) => {
                       const raw = e.target.value.trim();
@@ -239,6 +248,7 @@ export function DachPanel({
                       const parsed = Number(raw);
                       if (!Number.isFinite(parsed)) return;
                       updateSelectedNodePosition('x', parsed);
+                      trackDachUsed();
                     }}
                     className="h-11 pr-9"
                     aria-describedby="pos-x-unit"
@@ -253,12 +263,12 @@ export function DachPanel({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="pos-y-input" className="text-xs font-semibold text-ink-soft">
+                <Label htmlFor="dach-pos-y-input" className="text-xs font-semibold text-ink-soft">
                   Position Y (cm)
                 </Label>
                 <div className="relative">
                   <DecimalInput
-                    id="pos-y-input"
+                    id="dach-pos-y-input"
                     value={Math.round(selectedNode.position.y / 2)}
                     onChange={(e) => {
                       const raw = e.target.value.trim();
@@ -266,6 +276,7 @@ export function DachPanel({
                       const parsed = Number(raw);
                       if (!Number.isFinite(parsed)) return;
                       updateSelectedNodePosition('y', parsed);
+                      trackDachUsed();
                     }}
                     className="h-11 pr-9"
                     aria-describedby="pos-y-unit"
@@ -291,7 +302,10 @@ export function DachPanel({
                   type="button"
                   variant="outline"
                   size="icon"
-                  onClick={() => nudgeSelectedNode(-NUDGE_STEP_CM, 0)}
+                  onClick={() => {
+                    nudgeSelectedNode(-NUDGE_STEP_CM, 0);
+                    trackDachUsed();
+                  }}
                   aria-label={`${NUDGE_STEP_CM} cm nach links verschieben`}
                 >
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -300,7 +314,10 @@ export function DachPanel({
                   type="button"
                   variant="outline"
                   size="icon"
-                  onClick={() => nudgeSelectedNode(0, -NUDGE_STEP_CM)}
+                  onClick={() => {
+                    nudgeSelectedNode(0, -NUDGE_STEP_CM);
+                    trackDachUsed();
+                  }}
                   aria-label={`${NUDGE_STEP_CM} cm nach oben verschieben`}
                 >
                   <ArrowUp className="h-4 w-4" aria-hidden="true" />
@@ -309,7 +326,10 @@ export function DachPanel({
                   type="button"
                   variant="outline"
                   size="icon"
-                  onClick={() => nudgeSelectedNode(0, NUDGE_STEP_CM)}
+                  onClick={() => {
+                    nudgeSelectedNode(0, NUDGE_STEP_CM);
+                    trackDachUsed();
+                  }}
                   aria-label={`${NUDGE_STEP_CM} cm nach unten verschieben`}
                 >
                   <ArrowDown className="h-4 w-4" aria-hidden="true" />
@@ -318,7 +338,10 @@ export function DachPanel({
                   type="button"
                   variant="outline"
                   size="icon"
-                  onClick={() => nudgeSelectedNode(NUDGE_STEP_CM, 0)}
+                  onClick={() => {
+                    nudgeSelectedNode(NUDGE_STEP_CM, 0);
+                    trackDachUsed();
+                  }}
                   aria-label={`${NUDGE_STEP_CM} cm nach rechts verschieben`}
                 >
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />

@@ -236,6 +236,25 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
         text: 'Der 12V-Planer prüft diese Punkte automatisch mit: Er rechnet Spannungsfall je Kabel, prüft die Absicherung, warnt vor dem Schutzorgan weit weg vom Batteriepol und erzeugt die Stückliste. Hier kannst du einen [kostenlosen Camper-Schaltplan erstellen](/planer/).',
       },
     },
+    {
+      id: 'fahrzeug-leitfaeden',
+      heading: 'Fahrzeugspezifische Leitfäden: Maße, Sitzkonsole und Kabelwege',
+      body: [
+        'Die Rechenregeln gelten für jedes Fahrzeug — aber Batterieplatz, Kabeldurchführung, D+-Signal und Leitungslängen hängen direkt am Basisfahrzeug. Für die beiden häufigsten Ausbaubasen bündeln eigene Leitfäden Maße, Leitungslängen aus den Fahrzeugvorlagen und typische Einbau-Besonderheiten:',
+      ],
+      links: [
+        {
+          href: '/camper-elektrik/fiat-ducato/',
+          label: 'Fiat Ducato Elektrik planen (auch Boxer & Jumper)',
+          description: 'Sitzkonsole, Leitungslängen L1H1–L4H2, Euro-6-D+ und Serien-EBL.',
+        },
+        {
+          href: '/camper-elektrik/vw-t6/',
+          label: 'VW T6 & T6.1 Elektrik planen (KR & LR)',
+          description: 'Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung, SmartShunt und Booster.',
+        },
+      ],
+    },
   ],
   faq: [
     {
@@ -261,6 +280,8 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
     { href: '/camper-elektrik/powerstation-oder-festverbau/', label: 'Powerstation oder 12-V-Festverbau' },
     { href: '/camper-elektrik/solar/', label: 'Solar auslegen' },
+    { href: '/camper-elektrik/fiat-ducato/', label: 'Fiat Ducato Elektrik planen' },
+    { href: '/camper-elektrik/vw-t6/', label: 'VW T6 & T6.1 Elektrik planen' },
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan zeichnen' },
     { href: '/camper-ausbau/', label: 'Ausbau dokumentieren' },
     { href: '/rechner/', label: 'Alle Rechner im Überblick' },

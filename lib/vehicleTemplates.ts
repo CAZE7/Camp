@@ -126,6 +126,30 @@ export const vehicleTemplates: VehicleTemplate[] = [
     roofLength: 3.2,
     roofWidth: 1.38,
   },
+
+  // --- VW T6 / T6.1 ---
+  {
+    id: 'vw-t6-kr',
+    brand: 'VW',
+    model: 'T6/T6.1',
+    version: 'KR (Kurzer Radstand)',
+    length: 2.57,
+    width: 1.7,
+    height: 1.41,
+    roofLength: 2.45,
+    roofWidth: 1.25,
+  },
+  {
+    id: 'vw-t6-lr',
+    brand: 'VW',
+    model: 'T6/T6.1',
+    version: 'LR (Langer Radstand)',
+    length: 2.97,
+    width: 1.7,
+    height: 1.41,
+    roofLength: 2.85,
+    roofWidth: 1.25,
+  },
 ];
 
 /** Vorrang-Fahrzeug ('ducato-l1h1'); das Literal oben beginnt damit — hier

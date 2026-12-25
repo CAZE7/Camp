@@ -134,13 +134,14 @@ export function DachSeoContent() {
             Fahrzeug-Dachmaße im Überblick
           </h2>
           <p className="prose-measure mt-3 text-md leading-relaxed text-ink-soft">
-            Alle zehn hinterlegten Kastenwagen-Vorlagen mit nutzbarer Dachlänge, Dachbreite, resultierender
-            Safe Zone (nach Abzug von {SAFE_MARGINS.front} cm vorne, {SAFE_MARGINS.rear} cm hinten sowie
-            jeweils {SAFE_MARGINS.left} cm links und rechts) und Dachfläche.
+            Alle zwölf hinterlegten Fahrzeug-Vorlagen mit nutzbarer Dachlänge, Dachbreite, resultierender Safe
+            Zone (nach Abzug von {SAFE_MARGINS.front} cm vorne, {SAFE_MARGINS.rear} cm hinten sowie jeweils{' '}
+            {SAFE_MARGINS.left} cm links und rechts) und Dachfläche.
           </p>
           <figure className="mt-4">
             <figcaption className="caption-xs mb-2 text-ink-soft">
-              Referenzmaße aus dem Fahrzeugkatalog (Fiat Ducato / PSA, Mercedes-Benz Sprinter, Ford Transit).
+              Referenzmaße aus dem Fahrzeugkatalog (Fiat Ducato / PSA, Mercedes-Benz Sprinter, Ford Transit,
+              VW T6/T6.1).
             </figcaption>
             <div
               role="group"
