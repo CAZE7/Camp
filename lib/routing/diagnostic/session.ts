@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 /**
  * Routing-Diagnostic: Session-Verwaltung.
  *
@@ -16,8 +15,6 @@ import type {
   DiagnosticStateId,
   DiagnosticStateSnapshot,
   DiagnosticValidationResult,
-  DEFAULT_DIAGNOSTIC_CONFIG,
-  QualityLoss,
   RoutingDiagnosticExport,
   RoutingMetrics,
   TransitionReport,
@@ -342,10 +339,6 @@ export function createDiagnosticSession(
   }
 
   return session;
-}
-
-export function getActiveSessions(): readonly RoutingDiagnosticSession[] {
-  return activeSessions;
 }
 
 export function clearDiagnosticSessions(): void {
