@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
 /**
  * Tests für das Routing-Diagnostic-System.
  *
@@ -25,13 +24,12 @@ import {
   createDiagnosticSession,
   enableRoutingDiagnostics,
   isRoutingDiagnosticsEnabled,
-  captureStateSnapshot,
   evaluateRoutingSnapshot,
   compareRoutingSnapshots,
   clearDiagnosticSessions,
   DIAGNOSTIC_SCHEMA_VERSION,
 } from './index';
-import type { DiagnosticConfig, DiagnosticStateSnapshot } from './types';
+import type { DiagnosticConfig, DiagnosticStateSnapshot, RoutingDiagnosticExport } from './types';
 
 const TEST_CONFIG: DiagnosticConfig = {
   enabled: true,
@@ -296,7 +294,7 @@ describe('Routing-Diagnostic-System', () => {
 
       const export_ = session.export();
       const json = JSON.stringify(export_);
-      const parsed = JSON.parse(json);
+      const parsed = JSON.parse(json) as RoutingDiagnosticExport;
 
       expect(parsed.meta.planId).toBe('test-plan');
     });

@@ -87,6 +87,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Lithium-Eisenphosphat im Camper: Entladetiefe, BMS, Temperaturen und Ladegrenzen.',
   },
   {
+    id: 'lifepo4-umruesten',
+    label: 'LiFePO4 umrüsten',
+    parent: 'lifepo4',
+    path: '/camper-elektrik/lifepo4-umruesten/',
+    role: 'cluster',
+    summary:
+      'Von AGM auf LiFePO4 umrüsten: Checkliste für EBL, Ladebooster und Sicherung, BMS-Diagnose (OVP/UVP) und SmartShunt.',
+  },
+  {
     id: 'agm',
     label: 'AGM',
     parent: 'batterie',
@@ -174,6 +183,15 @@ export const TOPICS: readonly Topic[] = [
     path: '/camper-elektrik/laden/',
     role: 'cluster',
     summary: 'Wie lädt die Bordbatterie — Lichtmaschine, Landstrom, Solar und Ladebooster im Vergleich.',
+  },
+  {
+    id: 'standby-charger',
+    label: 'Standby-Charger',
+    parent: 'laden',
+    path: '/camper-elektrik/standby-charger/',
+    role: 'cluster',
+    summary:
+      'Erhaltungsladung der Starterbatterie aus der Bordbatterie: Verkabelung, Absicherung, LiFePO4-Spannungsfalle sowie EBL und CB516.',
   },
   {
     id: 'powerstation-oder-festverbau',

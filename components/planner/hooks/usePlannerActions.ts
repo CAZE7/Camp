@@ -43,8 +43,7 @@ import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
 import { executePlannerEditCommand } from '../utils/editCommands';
-import { requestBomModalOpen } from '../utils/bomModalEvents';
-import { requestShareModalOpen } from '../utils/shareModalEvents';
+import { requestBomModalOpen, requestShareModalOpen } from '../utils/modalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import { requestProjectImportChoice } from '../../ui/projectImportEvents';
 import { useOptimizeRoutingCommand } from '../ui/optimizeRoutingCommand';
@@ -1092,6 +1091,3 @@ export function usePlannerActions({
     runGridLayout: onLayout,
   };
 }
-
-/** Wiederverwendbarer Kopier-Befehl für die Zwischenablage (Menü „Bearbeiten"). */
-export const COPY_ICON = Copy;

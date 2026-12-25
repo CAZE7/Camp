@@ -251,6 +251,7 @@ jobs:
           # wäre kein Beleg für diesen Deploy — genau diesen Zustand hat der
           # alte Check übersehen, und die Seite lief 16 Tage lang gegen einen
           # Build von 2026-09-10.
+          read -r -a ASSETS <<< "${ASSET_LIST}"
           ATTEMPT=0
           MATCHED=0
           MISSING=""
@@ -259,7 +260,7 @@ jobs:
             HTML=$(curl -s -L --max-time 20 "${DEPLOYED_URL}" || true)
             MISSING=""
             if [ -n "${HTML}" ]; then
-              for f in ${ASSET_LIST}; do
+              for f in "${ASSETS[@]}"; do
                 case "${HTML}" in
                   *"${f}"*) ;;
                   *) MISSING="${MISSING} ${f}" ;;
@@ -276,8 +277,7 @@ jobs:
             echo "::error::Die ausgelieferte Seite ist NICHT der gebaute Stand. Fehlende Bundles:${MISSING} (nach ${ATTEMPT} Versuchen). Entweder wurde eine ältere Version ausgeliefert, oder die Seite ist kaputt."
             exit 1
           fi
-          set -- ${ASSET_LIST}
-          echo "✔ Ausgelieferte Seite ist der gebaute Stand ($# Bundles alle nachgewiesen)."
+          echo "✔ Ausgelieferte Seite ist der gebaute Stand (${#ASSETS[@]} Bundles alle nachgewiesen)."
           # Jedes referenzierte Bundle muss unter seinem Base-Pfad antworten,
           # sonst ist die Seite zwar 200, aber weiß.
           ORIGIN=$(printf '%s' "${DEPLOYED_URL}" | sed -E 's#^(https?://[^/]+).*#\1#')
@@ -305,17 +305,24 @@ jobs:
         run: node scripts/seo/pingIndexNow.mjs ping
 
       - name: Zusammenfassung
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          ARTIFACT_SIZE: ${{ needs.build.outputs.artifact_size }}
+          PAGE_COUNT: ${{ needs.build.outputs.page_count }}
+          COMMIT_SHA: ${{ github.sha }}
+          MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}
+          ATTESTATION_URL: ${{ needs.build.outputs.attestation_url }}
         run: |
           {
             echo "## Deployment"
             echo ""
             echo "| | |"
             echo "|-|-|"
-            echo "| URL | ${{ steps.deployment.outputs.page_url }} |"
-            echo "| Größe | ${{ needs.build.outputs.artifact_size }} |"
-            echo "| Seiten | ${{ needs.build.outputs.page_count }} |"
-            echo "| Commit | \`${{ github.sha }}\` |"
-            echo "| Manifest (SHA-256) | \`${{ needs.build.outputs.manifest_sha256 }}\` |"
-            echo "| Provenance | ${{ needs.build.outputs.attestation_url }} |"
+            echo "| URL | ${PAGE_URL} |"
+            echo "| Größe | ${ARTIFACT_SIZE} |"
+            echo "| Seiten | ${PAGE_COUNT} |"
+            echo "| Commit | \`${COMMIT_SHA}\` |"
+            echo "| Manifest (SHA-256) | \`${MANIFEST_SHA256}\` |"
+            echo "| Provenance | ${ATTESTATION_URL} |"
             echo "| Smoke-Check | ✅ ausgelieferte Bundles = gebaute Bundles, Asset 200 |"
           } >> "$GITHUB_STEP_SUMMARY"

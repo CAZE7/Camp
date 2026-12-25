@@ -6,36 +6,19 @@ import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { buildShareUrl, type ShareLinkMode } from '../../../store/sharePlan';
-import {
-  bomToForumMarkdown,
-  buildBom,
-  computeForumMetrics,
-  type BomData,
-  type ForumMarkdownMetrics,
-  type ForumMarkdownWarning,
-} from '../utils/bom';
-import {
-  verificationReportFor,
-  verificationSummary,
-  verificationWarnings,
-} from '../utils/verificationWarnings';
-import { buildDomainWarnings } from '../utils/domainWarnings';
-import { assessRelease } from '../utils/releaseStatus';
+import { bomToForumMarkdown } from '../utils/bom';
 import { useSharedPlannerValidation } from '../hooks/usePlannerValidation';
-import { subscribeToShareModalOpen } from '../utils/shareModalEvents';
-import { formatLiveRegionMessage } from '../utils/editCommands';
+import { subscribeToShareModalOpen } from '../utils/modalEvents';
+import { buildPlanExportSnapshot, type PlanExportSnapshot } from '../utils/planExportSnapshot';
+import { useClipboardCopy } from '../hooks/useClipboardCopy';
 
-interface ShareSnapshot {
+interface ShareSnapshot extends PlanExportSnapshot {
   roUrl: string | null;
   editUrl: string | null;
   urlError: string | null;
-  bom: BomData;
-  metrics: ForumMarkdownMetrics;
-  warnings: ForumMarkdownWarning[];
-  hasCriticalFindings: boolean;
-  planFingerprint: string;
-  empty: boolean;
 }
+
+const SHARE_COPY_ERROR_MESSAGE = 'Zwischenablage nicht verfügbar — bitte den Text unten manuell kopieren.';
 
 /**
  * „Teilen & Forum-Export“-Dialog:
@@ -49,11 +32,17 @@ export function SharePlanModal() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ShareLinkMode>('readonly');
   const [snapshot, setSnapshot] = useState<ShareSnapshot | null>(null);
-  const [copiedUrl, setCopiedUrl] = useState(false);
-  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
-  const [copyStatusMessage, setCopyStatusMessage] = useState('');
-  const [copyError, setCopyError] = useState<string | null>(null);
-  const [fallbackText, setFallbackText] = useState<string | null>(null);
+  const {
+    copiedTarget,
+    statusMessage: copyStatusMessage,
+    error: copyError,
+    fallbackText,
+    copy: copyToClipboard,
+    clearCopied,
+    reset: resetCopyState,
+  } = useClipboardCopy<'url' | 'markdown'>();
+  const copiedUrl = copiedTarget === 'url';
+  const copiedMarkdown = copiedTarget === 'markdown';
 
   const sharedValidation = useSharedPlannerValidation();
   const sharedValidationRef = useRef(sharedValidation);
@@ -64,43 +53,14 @@ export function SharePlanModal() {
   useEffect(() => {
     const handleOpen = async () => {
       const state = usePlannerStore.getState();
-      const { nodes, edges, waterNodes, waterEdges, viewMode, season, lockedMutationErrors, waterWarning } =
-        state;
-      const empty = nodes.length + waterNodes.length === 0;
-
-      const bom = buildBom({ nodes, edges, waterNodes, waterEdges });
-      const metrics = computeForumMetrics(nodes, season);
-      const report = verificationReportFor(nodes, edges);
-      const summary = verificationSummary(report);
-      const shared = sharedValidationRef.current;
-      const unifiedFindings =
-        viewMode === 'electric' &&
-        shared !== null &&
-        shared.verificationSummary.planFingerprintHash === summary.planFingerprintHash
-          ? shared.domainWarnings
-          : buildDomainWarnings({
-              viewMode: 'electric',
-              nodes,
-              edges,
-              liveWarnings: verificationWarnings(report),
-              lockedMutationErrors,
-              waterWarning,
-            });
-      const assessment = assessRelease(
-        nodes.length + waterNodes.length > 0 ? summary : null,
-        nodes.length + waterNodes.length,
-        unifiedFindings
-      );
-      const warnings: ForumMarkdownWarning[] = unifiedFindings.map((w) => ({
-        severity: w.severity,
-        message: w.message,
-      }));
+      const exportSnapshot = buildPlanExportSnapshot(state, sharedValidationRef.current);
 
       let roUrl: string | null = null;
       let editUrl: string | null = null;
       let urlError: string | null = null;
 
-      if (!empty) {
+      if (!exportSnapshot.empty) {
+        const { viewMode, season, nodes, edges, waterNodes, waterEdges } = state;
         const planPayload = { viewMode, season, nodes, edges, waterNodes, waterEdges };
         const base =
           typeof window !== 'undefined'
@@ -120,29 +80,20 @@ export function SharePlanModal() {
       }
 
       setSnapshot({
+        ...exportSnapshot,
         roUrl,
         editUrl,
         urlError,
-        bom,
-        metrics,
-        warnings,
-        hasCriticalFindings: !assessment.canExportDocument && !empty,
-        planFingerprint: assessment.planFingerprintHash ?? 'kein-planstand',
-        empty,
       });
       setMode('readonly');
-      setCopiedUrl(false);
-      setCopiedMarkdown(false);
-      setCopyStatusMessage('');
-      setCopyError(null);
-      setFallbackText(null);
+      resetCopyState();
       setOpen(true);
     };
 
     return subscribeToShareModalOpen(() => {
       void handleOpen();
     });
-  }, []);
+  }, [resetCopyState]);
 
   const activeUrl = mode === 'readonly' ? (snapshot?.roUrl ?? '') : (snapshot?.editUrl ?? '');
 
@@ -157,33 +108,17 @@ export function SharePlanModal() {
     });
   }, [snapshot]);
 
-  const copyText = async (text: string, target: 'url' | 'markdown') => {
+  const copyText = (text: string, target: 'url' | 'markdown') => {
     if (!text) return;
-    try {
-      if (!navigator.clipboard) {
-        throw new Error('Clipboard API steht in diesem Browser nicht zur Verfügung.');
-      }
-      await navigator.clipboard.writeText(text);
-      setCopyError(null);
-      setFallbackText(null);
-      if (target === 'url') {
-        setCopiedUrl(true);
-        setCopyStatusMessage((previous) =>
-          formatLiveRegionMessage('Freigabe-Link in die Zwischenablage kopiert.', previous)
-        );
-        window.setTimeout(() => setCopiedUrl(false), 2500);
-      } else {
-        setCopiedMarkdown(true);
-        setCopyStatusMessage((previous) =>
-          formatLiveRegionMessage('Forum-Zusammenfassung in die Zwischenablage kopiert.', previous)
-        );
-        window.setTimeout(() => setCopiedMarkdown(false), 2500);
-      }
-    } catch {
-      setCopyStatusMessage('');
-      setCopyError('Zwischenablage nicht verfügbar — bitte den Text unten manuell kopieren.');
-      setFallbackText(text);
-    }
+    void copyToClipboard({
+      target,
+      text,
+      statusMessage:
+        target === 'url'
+          ? 'Freigabe-Link in die Zwischenablage kopiert.'
+          : 'Forum-Zusammenfassung in die Zwischenablage kopiert.',
+      errorMessage: SHARE_COPY_ERROR_MESSAGE,
+    });
   };
 
   return (
@@ -230,7 +165,7 @@ export function SharePlanModal() {
                   data-testid="share-mode-ro"
                   onClick={() => {
                     setMode('readonly');
-                    setCopiedUrl(false);
+                    clearCopied('url');
                   }}
                   className={`flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-sm ${
                     mode === 'readonly'
@@ -248,7 +183,7 @@ export function SharePlanModal() {
                   data-testid="share-mode-edit"
                   onClick={() => {
                     setMode('editable');
-                    setCopiedUrl(false);
+                    clearCopied('url');
                   }}
                   className={`flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-sm ${
                     mode === 'editable'
@@ -295,7 +230,7 @@ export function SharePlanModal() {
                     variant="outline"
                     size="sm"
                     data-testid="share-copy-url"
-                    onClick={() => void copyText(activeUrl, 'url')}
+                    onClick={() => copyText(activeUrl, 'url')}
                     disabled={!activeUrl}
                     className="min-h-10 shrink-0 gap-1.5"
                   >
@@ -340,7 +275,7 @@ export function SharePlanModal() {
                 variant="default"
                 size="sm"
                 data-testid="share-copy-markdown"
-                onClick={() => void copyText(forumMarkdown, 'markdown')}
+                onClick={() => copyText(forumMarkdown, 'markdown')}
                 disabled={!forumMarkdown}
                 className="min-h-11 w-full gap-2"
               >

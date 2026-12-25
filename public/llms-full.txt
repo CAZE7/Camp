@@ -11,6 +11,7 @@ Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt)
 - [Kabelquerschnitt- & VDE-Tabellen (cable-sizing-tables.json)](https://12v-planer.de/data/cable-sizing-tables.json): DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating (0,7), Sicherungszuordnung, Häufungsfaktoren, Kupferleitfähigkeit und vorberechnete 12-V-, 24-V- und 48-V-Referenztabellen.
 - [Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)](https://12v-planer.de/data/battery-solar-constants.json): Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.
 - [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.
+- [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
 
 ---
@@ -103,6 +104,7 @@ Eine 100-Ah-Batterie liefert je nach Chemie zwischen 30 Ah und 90 Ah, bevor sie 
 
 - [Camper-Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/): Kapazität, Peukert-Effekt und Autarkie zusammengerechnet.
 - [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/): 90 % Entladetiefe, BMS und Temperaturgrenzen.
+- [Auf LiFePO4 umrüsten](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/): Checkliste für AGM-Tausch, BMS-Abschaltung (OVP/UVP) und SmartShunt.
 - [AGM und Gel im Camper](https://12v-planer.de/camper-elektrik/agm/): 50 % Entladetiefe, Ladekennlinie und Grenzen.
 
 ### Ladung: Solar, Laderegler, Landstrom
@@ -993,7 +995,7 @@ LiFePO4 wird mit Konstantstrom bis zur Ladeschlussspannung und danach mit Konsta
 - Die Lichtmaschine ist keine geregelte Ladequelle für Lithium: Ohne Booster (DC-DC-Ladegerät) begrenzt nur ihr eigener Widerstand den Strom, und die Lima kann überhitzen.
 - Unter 0 °C darf eine LiFePO4-Zelle nicht geladen werden; ein BMS muss den Ladestrom sperren. Victron nennt +5 °C als untere Ladegrenze; das Datenblatt der konkreten Batterie gilt. Wer im Winter lädt, braucht eine beheizte Batterie oder ein BMS mit Temperaturschutz.
 
-> **Hinweis:** Ladespannung, Temperaturfenster und Zyklenzahlen sind Produktdaten. Der 12V-Planer gibt sie nicht als eigene Werte aus — die Datenblattangabe des Herstellers ist die Quelle.
+> **Hinweis:** Ladespannung, Temperaturfenster und Zyklenzahlen sind Produktdaten. Der 12V-Planer gibt sie nicht als eigene Werte aus — die Datenblattangabe des Herstellers ist die Quelle. Für den konkreten Umbau von AGM auf Lithium, BMS-Abschaltungen und SmartShunt-Verkabelung siehe [Auf LiFePO4 umrüsten](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/).
 
 ### Typische Fehler
 
@@ -1005,6 +1007,7 @@ LiFePO4 wird mit Konstantstrom bis zur Ladeschlussspannung und danach mit Konsta
 
 ### Nächster Schritt
 
+- [Auf LiFePO4 umrüsten: Checkliste, BMS & SmartShunt](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/)
 - [Camper-Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [AGM und Gel im Vergleich](https://12v-planer.de/camper-elektrik/agm/)
 - [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/)
@@ -1040,11 +1043,133 @@ Der Querschnitt folgt dem Strom und dem Spannungsfall, nicht der Chemie. Was sic
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
+- [Auf LiFePO4 umrüsten: BMS & SmartShunt](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [AGM und Gel im Camper](https://12v-planer.de/camper-elektrik/agm/)
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/)
 - [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/)
+
+---
+
+## Auf LiFePO4 umrüsten: Checkliste, BMS und SmartShunt
+
+- **URL:** https://12v-planer.de/camper-elektrik/lifepo4-umruesten/
+- **Titel:** LiFePO4 umrüsten im Camper: BMS, Ladebooster & SmartShunt
+- **Beschreibung:** AGM auf LiFePO4 umrüsten: Checkliste für EBL, Ladebooster und Sicherung, BMS-Abschaltung (OVP/UVP) verstehen und SmartShunt richtig anklemmen.
+- **Thema:** LiFePO4 umrüsten
+- **Stand:** 2026-12
+
+Ein 1:1-Tausch von AGM auf LiFePO4 funktioniert selten ohne Nachprüfung: Ladekennlinien, Lichtmaschinenstrom, Hauptsicherung und Ladezustandsanzeige verhalten sich anders als bei Blei. Diese Seite führt durch die Umrüst-Checkliste, erklärt typische BMS-Abschaltungen (OVP, UVP, Zelldrift) und zeigt, wie ein SmartShunt auf der Minusseite richtig eingebunden wird.
+
+### Checkliste: AGM auf LiFePO4 umrüsten
+
+Wer eine bestehende Blei- oder AGM-Aufbaubatterie gegen Lithium-Eisenphosphat tauscht, sollte vor dem Anklemmen fünf Punkte der Reihe nach prüfen. Die häufigsten Störungen nach einem „Drop-in“-Tausch entstehen nicht an der neuen Batterie selbst, sondern durch unveränderte Ladetechnik und Absicherung aus dem alten Blei-Aufbau.
+
+1. Landstrom-Ladegerät und Elektroblock (EBL) prüfen: Das Ladegerät muss eine LiFePO4-Kennlinie oder zumindest eine geeignete Gel-/CC-CV-Kennlinie ohne Desulfatierungs- und ohne Ausgleichsladung (Equalize) bieten. Hohe Pulsspannungen oder dauerhaft zu hohe Erhaltungsladespannung treiben das BMS in die Überspannungsabschaltung (OVP). Die zulässige Ladeschlussspannung steht im Datenblatt der Batterie; fahrzeugspezifische EBL-Belegungen sind je Modell direkt in der Herstelleranleitung zu prüfen.
+2. Ladung über die Lichtmaschine mit DC-DC-Ladebooster begrenzen: Ein einfaches Trennrelais schaltet Starter- und Aufbaubatterie hart zusammen. Durch den niedrigen Innenwiderstand zieht LiFePO4 sehr hohe Ladeströme, was Lichtmaschine, EBL-Kontakte und Leitungen überlasten kann — und bei modernen Euro-6-Lichtmaschinen fehlt ohnehin eine stabile Ladespannung. Ein passend bemessener [Ladebooster](https://12v-planer.de/camper-elektrik/ladebooster/) begrenzt den Strom definiert und liefert die passende Kennlinie.
+3. Hauptsicherung am Batteriepol auf Abschaltvermögen prüfen: LiFePO4 liefert im Kurzschlussfall deutlich höhere Ströme als eine gleich große AGM-Batterie. Einfache Flachsicherungen reichen am Batteriepol regelmäßig nicht aus — nötig sind Bauformen mit hohem Abschaltvermögen wie MRBF oder Class T unmittelbar am Pluspol (höchstens 0,2 m als planerinterne Planungsvorgabe; ISO 13297:2020 Clause 12.1 nennt 175 mm für Small Craft, die zurückgezogene ISO 10133:2000 §8.1 nannte 200 mm).
+4. Kälteschutz beim Laden sicherstellen: Unter 0 °C darf eine LiFePO4-Zelle nicht geladen werden (einige Hersteller wie Victron nennen +5 °C als untere Grenze). Prüfe im Datenblatt, ob das BMS einen zuverlässigen Tieftemperatur-Ladestopp besitzt, ob eine integrierte Zellheizung verbaut ist oder ob Laderegler und Booster über einen Temperatursensor abgeschaltet werden müssen.
+5. Keine einfache Parallelschaltung von AGM und LiFePO4: AGM (Ruhespannung etwa 12,7 V) und LiFePO4 (Ruhespannung etwa 13,2–13,3 V) dürfen nicht einfach parallel auf dieselbe Sammelschiene geklemmt werden. Die höhere Ruhespannung der Lithiumbatterie treibt dauerhaft Ausgleichsströme in die AGM, beide Chemien verlangen unterschiedliche Ladekennlinien, und die AGM altert vorzeitig oder belastet das LiFePO4-BMS unkontrolliert.
+
+- [Ladebooster für LiFePO4 dimensionieren](https://12v-planer.de/camper-elektrik/ladebooster/): Trennrelais vs. DC-DC, 30 A oder 50 A und passende Kabelquerschnitte.
+- [Sicherungen nach Abschaltvermögen wählen](https://12v-planer.de/camper-elektrik/sicherungen/): Warum am LiFePO4-Pol MRBF oder Class T statt Flachsicherung nötig ist.
+
+### BMS-Abschaltungen verstehen: OVP, UVP, Zelldrift und Messschwellen
+
+Jede fertige 12-V-LiFePO4-Batterie enthält ein Batteriemanagementsystem (BMS), das die vier in Reihe geschalteten Zellen einzeln überwacht. Schaltet die Anlage nach einer Umrüstung plötzlich nicht mehr auf Ladung oder fällt komplett aus, steckt meist kein Defekt dahinter, sondern eine Schutzabschaltung des BMS.
+
+Wichtig für die Fehlersuche: Die genauen Abschalt- und Wiedereinschaltschwellen (Spannung je Zelle und Gesamtblock, Verzögerungszeiten, Balancerstrom und Ruhestrom-Erkennung) hängen vom jeweiligen Hersteller und BMS-Typ ab. Sie sind Produktdaten aus dem Datenblatt und keine Rechengrößen des 12V-Planer-Modells.
+
+*Typische BMS-Symptome nach einer LiFePO4-Umrüstung — Ursachen und erste Prüfschritte*
+
+| Symptom in der Praxis | Mögliche BMS-Ursache | Typischer Auslöser & Prüfschritt |
+| --- | --- | --- |
+| Ladung bricht plötzlich ab, Verbraucher laufen aber weiter | OVP (Überspannungsabschaltung / Overvoltage Protection) | Ladespannung von EBL, Landstromlader, MPPT oder Booster zu hoch (z. B. AGM-/Desulfatierungsprofil) oder eine Einzelzelle läuft voraus. Ladezweig sperrt; Ladequelle trennen, Kennlinie korrigieren und Batterie laut Datenblatt entlasten bzw. leicht belasten. |
+| Anlage schaltet unter Last schlagartig komplett ab | UVP (Unterspannungsabschaltung / Undervoltage Protection) | Batterie tiefentladen oder Spannungseinbruch durch hohen Einschaltstrom (z. B. Wechselrichter). Entladezweig sperrt; große Lasten trennen und mit geeignetem Ladegerät bzw. nach Hersteller-Aufweckprozedur wieder laden. |
+| OVP löst schon bei 13,8–14,2 V Gesamtspannung aus, Kapazität wirkt zu klein | Zellspannungsdrift (Cell Drift) & Balancing | Eine Zelle erreicht ihre OVP-Schwelle, bevor die anderen drei voll sind. Ursache sind fehlende Vollladungen im Balancer-Fenster oder ungleiche Zellen. Ladespannung laut Datenblatt im Balancing-Bereich halten, damit der Balancer die Zellen angleichen kann. |
+| BMS-App zeigt nach Tagen noch hohen Ladezustand, Batterie ist aber leer | BMS-Messschwelle (Ruhestrom-Blindheit) | Viele interne BMS-Messshunts erfassen sehr kleine Ströme (oft unterhalb von etwa 0,5 bis 1 A, je nach Modell) nicht zuverlässig. Dauerhafte Kleinverbraucher wie USB-Buchsen, Router oder Bedienpanels summieren sich unbemerkt — ein externer SmartShunt löst dieses Problem. |
+
+Hinweis zur Tabelle: Alle genannten Spannungsgrenzen, Messschwellen und Erholungsabläufe sind herstellerabhängig — verbindlich ist ausschließlich das Datenblatt der konkreten Batterie.
+
+> **Warnung:** Bei einem harten OVP-Abschalten der Batterie trennt das BMS den Ladepfad abrupt. Ein laufendes Ladegerät oder eine Lichtmaschine ohne geeigneten Schutz kann dabei Spannungsspitzen ins Bordnetz drücken. Ladeprofil und Verkabelung deshalb vor dem ersten Vollladen prüfen — nicht erst nach der Abschaltung.
+
+### Ladezustand richtig messen: Warum Panels versagen und wie der SmartShunt verdrahtet wird
+
+Nach dem Umstieg von AGM auf LiFePO4 berichten viele Camper vom selben Phänomen: Das serienmäßige Fahrzeug-Bedienpanel zeigt drei Tage lang stur 100 % an — und stürzt dann innerhalb kurzer Zeit auf 0 % ab. Der Grund ist die extrem flache Spannungskurve von LiFePO4.
+
+Ein spannungsgesteuertes Blei-Panel ordnet etwa 12,7 V als „voll“ ein. Eine LiFePO4-Batterie hält jedoch zwischen rund 80 % und 20 % Ladezustand eine nahezu konstante Ruhespannung von etwa 13,2 bis 13,3 V. Für das alte Panel sieht die Batterie damit fast bis zum Schluss „randvoll“ aus, bis die Spannung am Entladeende steil abknickt und das BMS per UVP abschaltet.
+
+Eine verlässliche Restkapazitätsanzeige liefert nur ein Batteriemonitor mit Messshunt (Coulomb-Zähler, z. B. SmartShunt). Er misst nicht nur die Spannung, sondern zählt kontinuierlich alle ein- und ausfließenden Amperestunden über einen präzisen Messwiderstand in der Minusleitung — inklusive kleiner Ruheströme, die ein internes BMS oft übersieht.
+
+#### SmartShunt richtig dimensionieren
+
+Der Messshunt muss nicht nach dem durchschnittlichen Tagesverbrauch, sondern nach dem maximal möglichen Dauer- und Spitzenstrom der Anlage bemessen werden. Dazu zählt insbesondere der größte gleichzeitig laufende Entladestrom — etwa ein 12-V-Wechselrichter unter Volllast plus laufende DC-Verbraucher.
+
+In der Praxis wird der Shunt mit Reserve über dem maximalen Betriebsstrom und der Hauptsicherung gewählt (gängige Baugrößen sind etwa 300 A oder 500 A). Ein zu knapp gewählter Shunt erwärmt sich unter Hochstromlast unnötig und verfälscht Messwerte oder bildet eine thermische Schwachstelle.
+
+#### Die goldene Regel der Minus-Verkabelung
+
+Ein SmartShunt funktioniert nur dann genau, wenn ausnahmslos jeder Strom, der in die Batterie hinein- oder aus ihr herausfließt, durch den Shunt läuft. Deshalb gilt eine strikte Trennung der beiden Anschlüsse:
+
+Auf der Batterieseite des Shunts („Battery Minus“) hängt ausschließlich der Minuspol der Aufbaubatterie (bei einer Parallelbank die gebündelte Minus-Sammelleitung der Bank) — sonst nichts. Alle Verbraucher, Ladegeräte, MPPT-Solarregler, Ladebooster, Wechselrichter und eine eventuelle Verbindung zur Fahrzeugmasse gehören auf die Lastseite („Load / System Minus“), idealerweise sauber gesammelt über eine Minus-Sammelschiene.
+
+Klemmst du auch nur ein Ladegerät, einen Booster oder einen Massepunkt direkt an den Batterie-Minuspol vorbei am Shunt, „sieht“ der Batteriemonitor diesen Strom nicht mehr — der angezeigte Ladezustand (SOC) läuft dann unweigerlich davon.
+
+#### So ist der SmartShunt in den Vorlagen des 12V-Planers verdrahtet
+
+Genau dieses Prinzip nutzen die LiFePO4-Vorlagen im 12V-Planer (etwa „Autarker Kastenwagen“ sowie die 24-V- und 48-V-Autark-Vorlagen): Vom Minuspol der Aufbaubatterie führt eine kurze, voll belastbare Hauptleitung (0,2 m, 70 mm² in der Kastenwagen-Vorlage) direkt auf den Smart Shunt, und erst von dessen Ausgang geht es weiter auf die Minus-Sammelschiene. Alle Verbraucher, Laderegler, Booster und Wechselrichter treffen sich erst dort — so erfasst der Shunt 100 % des Lade- und Entladestroms.
+
+- [Kastenwagen-Vorlage mit Smart Shunt im 12V-Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen): 100 Ah LiFePO4, Smart Shunt vor der Minus-Sammelschiene, Class-T-Hauptsicherung und 30-A-Booster.
+
+### Nächster Schritt
+
+Wenn du neben dem Umbau auch die benötigte Batteriegröße neu prüfen oder deinen Schaltplan mit Smart Shunt, Ladebooster und Hauptsicherung komplett durchrechnen willst, helfen diese Seiten weiter:
+
+- [LiFePO4 im Camper dimensionieren](https://12v-planer.de/camper-elektrik/lifepo4/): 90 % Entladetiefe, Peukert-Faktor, Entladeschlussspannung und Kurzschlussstrom.
+- [Sicherungen im Camper richtig wählen](https://12v-planer.de/camper-elektrik/sicherungen/): Abschaltvermögen, Bauformen (MRBF, Class T) und die Kette I_B ≤ I_n ≤ I_z.
+- [Ladebooster auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): DC-DC-Strombegrenzung, Kabelquerschnitte und Absicherung zur Starterbatterie.
+- [12V-Planer öffnen](https://12v-planer.de/planer/): Eigenen Schaltplan mit LiFePO4, Smart Shunt und Sicherungen prüfen.
+
+### Häufige Fragen
+
+#### Kann ich meine AGM-Batterie einfach 1:1 gegen eine LiFePO4-Batterie tauschen?
+
+Nur dann, wenn Landstrom-Ladegerät bzw. EBL eine geeignete Ladekennlinie ohne Desulfatierung liefern, der Ladestrom von der Lichtmaschine über einen Ladebooster begrenzt wird, die Hauptsicherung am Batteriepol das höhere Kurzschluss-Abschaltvermögen abdeckt (z. B. MRBF oder Class T) und ein Kälteschutz unter 0 °C vorhanden ist. Ohne diese Prüfung drohen BMS-Abschaltungen oder überlastete Komponenten.
+
+#### Warum schaltet das BMS wegen Überspannung (OVP) ab und wie erholt sich die Batterie?
+
+OVP löst aus, wenn die Ladespannung zu hoch ist (etwa durch ein altes AGM- oder Desulfatierungsprogramm) oder eine einzelne Zelle durch Zelldrift ihre obere Spannungsgrenze erreicht. Das BMS sperrt dann den Ladezweig. Trenne die Ladequelle, korrigiere die Ladekennlinie auf das Datenblatt der Batterie und entlaste die Batterie kurz (je nach Hersteller über einen kleinen Verbraucher oder Wartezeit), bis das BMS den Ladezweig wieder freigibt.
+
+#### Warum zeigt mein Camper-Bedienpanel bei LiFePO4 tagelang 100 % an und fällt dann auf 0 %?
+
+Serienmäßige Bedienpanels schätzen den Ladezustand über die Batteriespannung auf Basis von Blei-Kennlinien. Weil LiFePO4 über fast den gesamten nutzbaren Bereich eine sehr flache Spannung um 13,2 bis 13,3 V hält, meldet das Panel dauerhaft „voll“, bis die Spannung am Entladeende plötzlich abfällt. Eine zuverlässige Anzeige liefert erst ein Batteriemonitor mit Messshunt (Coulomb-Zähler).
+
+#### Wie wird ein SmartShunt richtig angeschlossen und wie groß muss er sein?
+
+Der SmartShunt kommt direkt in die Minusleitung der Aufbaubatterie: An seinen Batterieanschluss gehört ausschließlich der Batterie-Minuspol. Alle Verbraucher, Ladegeräte, Solarregler, Ladebooster, Wechselrichter und eine eventuelle Fahrzeugmasse werden hinter dem Shunt auf der Lastseite (meist über eine Minus-Sammelschiene) angeschlossen. Die Strombelastbarkeit des Shunts (z. B. 300 A oder 500 A) muss über dem maximalen Spitzen- und Dauerstrom der Anlage liegen.
+
+### Modellannahmen
+- Die Checkliste gilt für typische 12-V-Aufbaubatterien im Camper; das Prinzip der Minus-seitigen Shunt-Einbindung gilt analog für 24-V- und 48-V-Systeme.
+- Die genannten Spannungswerte für Ruhe- und Entladekurven dienen dem physikalischen Verständnis und ersetzen keine produktspezifische Kennlinie.
+
+### Grenzen
+- Genaue BMS-OVP/UVP-Schwellen, Balancerströme, Messschwellen und Ladeprofile werden vom 12V-Planer nicht berechnet — hier gilt ausschließlich das Datenblatt des Herstellers.
+- Fahrzeugspezifische EBL-Pinbelegungen, Trennrelais-Brücken oder Hersteller-Umbauanleitungen (etwa für bestimmte Elektroblock-Modelle) sind nicht Gegenstand dieser Seite.
+- Arbeiten an der 230-V-Landstromseite des Ladegeräts oder an 230-V-Steckdosen hinter dem Wechselrichter gehören in die Hände einer Elektrofachkraft nach DIN VDE 0100-721.
+
+### Quellen
+- **Herstellerdatenblätter (BMS, Ladegeräte, SmartShunt):** Exakte BMS-Abschaltschwellen (OVP/UVP), Balancerströme, Ruhestrom-Messschwellen, Temperaturgrenzen und Ladeprofile stammen aus den jeweiligen Produktdatenblättern und sind nicht Teil des 12V-Planer-Rechenmodells.
+- **Absicherung und Leitungsabstand am Batteriepol:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
+- **Smart-Shunt-Topologie im 12V-Planer:** Die LiFePO4-Vorlagen im 12V-Planer modellieren den Smart Shunt seriell zwischen Batterie-Minuspol und Minus-Sammelschiene, sodass sämtliche Lade- und Lastströme erfasst werden.
+
+### Weiterführende Seiten
+- [LiFePO4 im Camper dimensionieren](https://12v-planer.de/camper-elektrik/lifepo4/)
+- [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
+- [Ladebooster auslegen](https://12v-planer.de/camper-elektrik/ladebooster/)
+- [Die 15 häufigsten Elektrik-Fehler](https://12v-planer.de/camper-elektrik/fehler/)
+- [Camper-Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
+- [Vorlage mit Smart Shunt im Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen)
 
 ---
 
@@ -2990,6 +3115,7 @@ LiFePO4 braucht eine eigene Ladekurve (Konstantstrom, dann Konstantspannung). Ei
 Gegenmaßnahme: Ladegerät und Laderegler zur Chemie passend wählen; bei LiFePO4 oder intelligenter Lichtmaschine ist ein Ladebooster (DC-DC-Lader) die sichere Lösung.
 
 - [Ladebooster: Größe, Anschluss, Absicherung](https://12v-planer.de/camper-elektrik/laden/): Hauptseite zum Laden über die Lichtmaschine.
+- [Auf LiFePO4 umrüsten: Checkliste, BMS und SmartShunt](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/): EBL-Ladekennlinie, Booster, BMS-OVP und korrekte Shunt-Einbindung.
 
 ### Fehler 14: Batterien verschiedener Kapazität parallel
 
@@ -3037,6 +3163,7 @@ Nicht bei großen LiFePO4-Bänken. Der Kurzschlussstrom ist dort hoch; die Siche
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
 - [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/)
+- [Auf LiFePO4 umrüsten: BMS & SmartShunt](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
 
 ---
@@ -3090,6 +3217,14 @@ Ladegerät und Booster können parallel arbeiten: Der Booster lädt während der
 Ein Ladegerät wird nach Batteriekapazität und gewünschter Ladezeit gewählt. C/10 ist eine Blei-Faustregel; für LiFePO4 nennen Datenblätter häufig 0,2–0,5 C, für AGM/Gel 0,1–0,2 C. Das Datenblatt der konkreten Batterie gilt.
 
 Das Ladegerät muss zur Batteriechemie passen: LiFePO4 braucht ein Ladegerät mit LiFePO4-Kennlinie, kein Blei-Ladegerät.
+
+### Starterbatterie im Stand erhalten (Standby-Charger)
+
+Während der Fahrt lädt die Lichtmaschine beide Batterien; im Winterlager oder bei langen Standzeiten entlädt der Ruhestrom des Basisfahrzeugs die Starterbatterie jedoch unbemerkt. Werkslösungen wie Schaudt-EBL oder CBE-Verteilungen mit CB516 laden die Starterbatterie meist nur dann mit, wenn 230-V-Landstrom anliegt.
+
+Ohne Landstrom übernimmt ein Standby-Charger oder ein Dual-Ausgang-MPPT-Regler die Erhaltungsladung aus der Bordbatterie. Bei einer LiFePO4-Bordbatterie ist dabei auf ein Gerät mit geeigneter Spannungsregelung statt einer einfachen Diodenschaltung zu achten, und die Verbindungsleitung wird an beiden Batteriepolen abgesichert.
+
+- [Standby-Charger: Starterbatterie erhalten](https://12v-planer.de/camper-elektrik/standby-charger/): Verkabelung, Querschnitte, LiFePO4-Spannungsfalle sowie EBL und CB516.
 
 ### Ladebooster oder Trennrelais?
 
@@ -3152,6 +3287,7 @@ Nein. Die 230-V-Anlage (Landstrom-Einspeisung, FI-Schutz, Steckdosen) errichtet,
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [Ladebooster: Größe, Anschluss, Absicherung](https://12v-planer.de/camper-elektrik/ladebooster/)
+- [Standby-Charger: Starterbatterie erhalten](https://12v-planer.de/camper-elektrik/standby-charger/)
 - [230-V-Anlage und Landstrom](https://12v-planer.de/camper-elektrik/230v/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
@@ -3339,6 +3475,117 @@ Die Leistung, die in die Bordbatterie fließt, muss die Lichtmaschine liefern �
 - **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für Absicherung und Leitungsschutz in dieser Auslieferung.
 
+### Ladebooster im Vergleich: 30, 60 oder 90 A?
+
+Beobachtete Straßenpreise sind redaktionelle Momentaufnahmen (Stand 23.10.2026, inkl. MwSt.) und keine Live-Preise. Nicht belegte Herstellerangaben sind als „nicht belegt“ ausgewiesen.
+
+#### Leistungsklassen
+- **30 A:** Einstieg bis rund 200 Ah
+- **60–70 A:** Die mittlere Klasse
+- **90 A+:** Große Bänke und hohe Verbraucher
+
+#### Einsatzfälle (Kurzentscheidung)
+- **01 // Einstieg (30 A):** Für 100–200 Ah, kurze Fahrten, Solar als Stütze. Zuverlässig, günstig und für viele Ausbauten völlig ausreichend. Beispielgerät: Victron Energy Orion-Tr Smart 12/12-30. Grenze: Bei 330 Ah sind 30 A nur 0,09 C. Für Induktion und kurze Etappen zu wenig.
+- **02 // Sweet Spot (60–70 A):** Für 200–400 Ah ohne großen Wechselrichter. Kühlschrank, Licht, Laptop, Kaffeemaschine — dafür ist diese Klasse gebaut. Beispielgerät: ECTIVE BB 60. Grenze: 60 A sind an 330 Ah 0,18 C. Im Winter mit Induktion fehlt die Reserve.
+- **03 // Mein Setup (90 A):** Für 300–600 Ah und hohe Verbraucher. Ein Gerät, ein Kabelweg, 0–75 A drosselbar. Genau die Reserve, die ich wollte. Beispielgerät: Votronic VCC 1212-90. Grenze: 25/35 mm², Luft für den Lüfter und ein sauberer D+-Anschluss sind Pflicht.
+- **04 // Große Bänke (100–120 A):** Für Expeditionsmobile, 24-V-Systeme und große Lithium-Bänke. Sterling BB12120 oder Victron Buck-Boost 100 A. Beispielgerät: Sterling Power Saturn BB12120. Grenze: Teuer, aufwendig, und die Lichtmaschine muss die Eingangsleistung wirklich liefern.
+
+#### Gerätevergleich (Tabelle)
+
+*Neun Ladebooster im Überblick, Preisstand 23.10.2026*
+
+| Gerät | Klasse | Ladestrom | Batteriekapazität | Steuerung / D+ | Ladespannung | Kabel / Querschnitt | Maße / Gewicht | Besonderheit | Preis |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Victron Energy Orion-Tr Smart 12/12-30 | 30 A | 30 A bei 40 °C | nicht belegt | Spannungserkennung, kein D+ | nicht belegt | max. 16 mm² | 130 × 186 × 70 mm / 1,8 kg | 87 % Wirkungsgrad, 40 A / 10 s Spitze, Bluetooth | ab ca. 168 € |
+| ECTIVE BB 60 | 60–70 A | 60 A | 90–560 Ah | D+ 8–16 V, erforderlich | 13,9 / 14,2 / 14,4 / 14,6 V | nicht belegt | 215 × 190 × 70 mm / 1,6–1,7 kg | ECE R10 | 292 €, ab ca. 260 € |
+| Schaudt / Lippert WA 121545 | 60–70 A | 45 / 55 / 63 / 70 A | 80–700 Ah | D+ bei Euro 6 erforderlich | 14,4 V konstant (LiFePO4) | nicht belegt | 160 × 79 × 160 mm / 1,15 kg | 93 % Wirkungsgrad, Temperaturfühler dabei | 575 € |
+| Votronic VCC 1212-90 | 90 A+ | 90 A, drosselbar auf 75 A | 150–600 Ah (optional 800) | D+ / Zündung / Spannung | 13,9 / 14,2 / 14,4 / 14,6 V | 25 mm² bis 6 m, 35 mm² bis 9 m | 234 × 139 × 74 mm / 1,48 kg | Temperaturfühler dabei, bei LiFePO4 Pflicht | 500–555 €; mein Kauf: 380 € |
+| Renogy 50 A DC/DC mit MPPT | 60–70 A | 50 A gesamt, 25 A je Quelle im Hybridbetrieb | nicht belegt | IGN | nicht belegt | nicht belegt | nicht belegt | Solar und Lichtmaschine teilen sich 50 A; 11,5-V-Schwelle | ca. 210 € |
+| Büttner MT BCB | 60–70 A | 20–60 A Booster plus 230-V-Lader | nicht belegt | D+ ja | nicht belegt | nicht belegt | nicht belegt | 3-in-1; EBL-Einschränkung; kein 90-A-Modell | ca. 702 € (Einstieg) |
+| Sterling Power Saturn BB12120 | 90 A+ | 120 A laut Produktseite, 110 A bei 14,41 V laut Handbuch | nicht belegt | kein D+ | nicht belegt | 35 mm² / 150 A | nicht belegt | Herstellerangaben widersprechen sich | ca. 711 € |
+| Victron Energy Buck-Boost 100 A | 90 A+ | 100 A, programmierbar | nicht belegt | programmierbar | nicht belegt | nicht belegt | nicht belegt | Für Victron-Systeme mit Monitoring | ca. 795 € |
+| Ungebrandeter Import 110–120-A-Wandler | 90 A+ | 110–120 A (angeblich, nicht geprüft) | nicht belegt | je nach Gerät | nicht belegt | nicht belegt | nicht belegt | Datenblatt, Firmware und Dauerleistung nicht prüfbar | ca. 180 € (beobachtet) |
+
+#### Geräte im Detail (Einordnung, Haken & Quellen)
+
+##### Victron Energy Orion-Tr Smart 12/12-30
+- **Klasse:** 30 A (30 A)
+- **Preis (Stand 23.10.2026):** ab ca. 168 €
+- **Passt für:** 100–200 Ah, kurze Fahrten
+- **Was auffällt:** 16-mm²-Grenze; parallel möglich, Lastverteilung ungleich
+- **Einordnung:** Der kleinste sinnvolle Einstieg. Kompakt, per Bluetooth konfigurierbar und ohne D+ nachrüstbar. Für 100–200 Ah und kurze Fahrten eine saubere Lösung. Bei 330 Ah und Induktion ist er mit 0,09 C überfordert.
+- **Haken:** Die 16-mm²-Klemmen sind die harte Grenze. Wer 60 A will, braucht zwei Geräte, zwei Zuleitungen und zwei Sicherungen — nicht einfach ein dickeres Kabel.
+- **Quellen:** [Datenblatt](https://www.victronenergy.de/upload/documents/Datasheet-Orion-Tr-Smart-DC-DC-chargers-non-isolated-360-400W-DE.pdf) · [Forum: Parallelbetrieb](https://communityarchive.victronenergy.com/questions/78315/warum-arbeitet-nur-eins-der-beiden-parallel-gescha.html)
+
+##### ECTIVE BB 60
+- **Klasse:** 60–70 A (60 A)
+- **Preis (Stand 23.10.2026):** ca. 260 €
+- **Passt für:** 200–400 Ah ohne großen Wechselrichter
+- **Was auffällt:** 90–560 Ah; vier LiFePO4-Spannungen; ECE R10
+- **Einordnung:** Der Preis-Leistungs-Kandidat. 60 A an 330 Ah sind 0,18 C; für ein Setup ohne großen Wechselrichter reicht das. Vier LiFePO4-Spannungen, D+ und eine solide Ausstattung zu einem Preis, der nicht nach Experiment aussieht.
+- **Haken:** D+ muss vorhanden sein oder über einen Simulator kommen. Die Produkthistorie ist jünger als bei Schaudt oder Votronic — das ist kein Qualitätsurteil, sondern eine Datenlage.
+- **Quellen:** [Herstellerseite](https://www.ective.de/ladetechnik/ladebooster/bb-60-12v-auf-12v-ladebooster-60a) · [Handbuch](https://www.ective.de/mediafiles/Datenblatt/ective/ladebooster/ECTIVE-BB%2BSBB-Bedienungsanleitung-DE-2026-02-27.pdf)
+
+##### Schaudt / Lippert WA 121545
+- **Klasse:** 60–70 A (45–70 A)
+- **Preis (Stand 23.10.2026):** 575 €
+- **Passt für:** OEM-Nähe, feste 14,4 V akzeptiert
+- **Was auffällt:** 80–700 Ah; Lithium fest 14,4 V; teuer pro Ampere
+- **Einordnung:** OEM-Qualität, in vielen Reisemobilen ab Werk. 70 A an 330 Ah sind 0,21 C. Wer mit 14,4 V konstant leben kann, bekommt ein solides Gerät mit Temperaturfühler und klarer D+-Steuerung.
+- **Haken:** Wer 14,6 V für seine Zellen braucht, ist hier falsch. Preis pro Ampere: rund 8,20 € bei 70 A — deutlich über dem Votronic.
+- **Quellen:** [Handbuch](https://www.ivt-hirschau.de/media/products/920000_Bedienungsanleitung_Ladebooster-SCHAUDT-WA121545.pdf) · [Preis / Händler](https://www.ivt-hirschau.de/de/Ladebooster-SCHAUDT-WA-121545-inkl-Anschluss-und-Temperaturfuehler-Set::1217.html)
+
+##### Votronic VCC 1212-90
+- **Klasse:** 90 A+ (90 A)
+- **Preis (Stand 23.10.2026):** ca. 501 €
+- **Passt für:** 300–600 Ah, Reserve für den Winter
+- **Was auffällt:** 150–600 Ah; 0–75 A drosselbar; 25/35 mm²
+- **Einordnung:** Mein Gerät. 90 A an 330 Ah sind 0,27 C; mit 75 A Drosselung bleiben 0,23 C. Ein Gerät, ein Kabelweg, ein Temperaturfühler. Der Preis ist nicht der billigste, aber gegenüber zwei Orion plus Verkabelung auch kein Ausreißer.
+- **Haken:** Der 90er braucht 25/35 mm² und Luft. Wer die alten 16-mm²-Kabel vom 30-A-Booster behält, hat das eigentliche Problem — nicht das Gerät.
+- **Quellen:** [Handbuch](https://www.offgridtec.com/media/product_attachements/Votronic_VCC_3326-3328-3329_Bedienungsanleitung.pdf) · [Forum: 70-A-Langzeiterfahrung](https://www.sprinter-forum.de/viewtopic.php?t=23955)
+
+##### Renogy 50 A DC/DC mit MPPT
+- **Klasse:** 60–70 A (50 A gesamt)
+- **Preis (Stand 23.10.2026):** ca. 210 €
+- **Passt für:** Kleine Bank, Solar und Lima gemeinsam
+- **Was auffällt:** 25 A je Quelle im Hybridbetrieb; 11,5-V-Schwelle
+- **Einordnung:** 50 A sind die Gesamtleistung über beide Quellen. Im Hybridbetrieb liefert jede Quelle maximal 25 A. Wer 50 A aus der Lichtmaschine erwartet, während Solar läuft, wird enttäuscht.
+- **Haken:** Kombiniert, nicht additiv. Das Handbuch ist eindeutig; die Aufteilung muss man verstehen, bevor man kauft.
+- **Quellen:** [Handbuch](https://de.renogy.com/cdn/shop/files/RBC30D1S-G3_G4_RBC50D1S-G6_DC-DC_with_MPPT_EN__UM_B4.pdf) · [Forum: Hybridbetrieb](https://diysolarforum.com/threads/renogy-50a-dc-dc-mppt-charging-profile-w-engine-on.65496/)
+
+##### Büttner MT BCB
+- **Klasse:** 60–70 A (20–60 A + 230 V)
+- **Preis (Stand 23.10.2026):** ca. 702 €
+- **Passt für:** Wer Lader und Booster in einem Gehäuse will
+- **Was auffällt:** 3-in-1; EBL-Einschränkung; kein 90-A-Modell
+- **Einordnung:** 3-in-1 aus 230-V-Lader und Booster, 30/30/20 bis 60/40/40. Beim 40/40/30 muss in Fahrzeugen mit EBL auf 30 A begrenzt werden; der 30/30/20 braucht ein Hochlastrelais.
+- **Haken:** Einen 90-A-Booster gibt es nicht. Je nach Variante mit größerem 230-V-Teil liegen die Preise bei 959–1.289 € — der Tabellenwert ist der Einstieg, nicht die Obergrenze.
+
+##### Sterling Power Saturn BB12120
+- **Klasse:** 90 A+ (110–120 A)
+- **Preis (Stand 23.10.2026):** ca. 711 €
+- **Passt für:** Große Bänke, wenn die Lima mitspielt
+- **Was auffällt:** 35 mm²/150 A; Herstellerangaben nicht konsistent
+- **Einordnung:** Die Produktseite nennt 120 A und 1.620 W; das Handbuch nennt 110 A bei 14,41 V. Beides ist viel Leistung, für den Vergleich ist die Abweichung relevant.
+- **Haken:** Einen deutschen BB12120-Einbaubericht habe ich nicht gefunden — die Erfahrungsdecke ist dünn.
+- **Quellen:** [Herstellerseite](https://sterling-power.com/products/bb12120-reverse-charging-jump-start-assistance) · [Preis](https://www.yachtbatterie.de/de/sterling-power-batterie-batterie-lader-bidirektional.html)
+
+##### Victron Energy Buck-Boost 100 A
+- **Klasse:** 90 A+ (100 A)
+- **Preis (Stand 23.10.2026):** ca. 795 €
+- **Passt für:** Gewachsenes Victron-System mit Monitoring
+- **Was auffällt:** für Victron-Systeme; sonst überdimensioniert
+- **Einordnung:** Programmierbar und für ein gewachsenes Victron-System mit Monitoring interessant. Für eine einfache Nachrüstung ist es zu teuer und zu komplex.
+- **Haken:** Ohne das passende System zahlt man für Funktionen, die man nicht nutzt.
+
+##### Ungebrandeter Import 110–120-A-Wandler
+- **Klasse:** 90 A+ (110–120 A (angeblich))
+- **Preis (Stand 23.10.2026):** ca. 180 € (beobachtet)
+- **Passt für:** Nicht empfohlen — Rechenbeispiel, kein Kaufvorschlag
+- **Was auffällt:** keine Prüfbarkeit; Gewährleistung bei Kauf in DE bleibt
+- **Einordnung:** Äußerlich und laut Datenblatt einem 110–120-A-Wandler entsprechend, für rund 180 €. Rechnerisch das günstigste Angebot im Vergleich — und trotzdem nicht genommen.
+- **Haken:** Kein Ansprechpartner, keine realistische Rücksendung, keine unabhängige Messreihe. Das war eine Risikoentscheidung, kein Messergebnis. Die gesetzliche Gewährleistung bei Kauf in Deutschland bleibt bestehen.
+
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/): Warum die Lichtmaschine allein keine geregelte Ladequelle ist.
@@ -3348,6 +3595,149 @@ Die Leistung, die in die Bordbatterie fließt, muss die Lichtmaschine liefern �
 - [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/): Sitzkonsole, D+-Signal, EBL und Leitungslängen L1–L4.
 - [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, SmartShunt und Euro-6-Booster.
 - [kostenlosen Camper-Schaltplan erstellen](https://12v-planer.de/planer/): Booster, Batterie und Leitungen im Zusammenhang zeichnen.
+
+---
+
+## Standby-Charger: Starterbatterie im Camper erhalten
+
+- **URL:** https://12v-planer.de/camper-elektrik/standby-charger/
+- **Titel:** Standby-Charger: Starterbatterie im Camper laden
+- **Beschreibung:** Standby-Charger im Camper anschließen: Kabelquerschnitt, Absicherung, LiFePO4-Spannungsfalle sowie EBL- und CB516-Erhaltungsladung für den Winter.
+- **Thema:** Standby-Charger
+- **Stand:** 2026-12
+
+Im Winterlager oder auf langen Standzeiten zieht der Ruhestrom des Basisfahrzeugs die Starterbatterie leer, während die Bordbatterie noch Reserven hat oder per Solar nachgeladen wird. Ein Standby-Charger überträgt einen begrenzten Erhaltungsladestrom von der Bord- zur Starterbatterie — funktioniert aber nur, wenn Verkabelung, Absicherung und Spannungslage zur Batteriechemie passen.
+
+### Warum die Starterbatterie im Stand leer wird
+
+Moderne Basisfahrzeuge (Ducato, Sprinter, Transit, Crafter) verbrauchen auch bei abgezogenem Schlüssel Ruhestrom: Wegfahrsperre, Steuergeräte, Radio-Speicher, Alarmanlage oder nachgerüstete Tracker ziehen oft 20 bis 80 mA. Über einige Wochen Standzeit ohne Fahrt entlädt das eine Blei-Starterbatterie so weit, dass sie sulfatiert oder im Frühjahr nicht mehr startet.
+
+Solange das Fahrzeug am Landstrom hängt, übernehmen viele Werksladegeräte oder Elektroblocks (EBL) die Erhaltungsladung mit. Steht der Camper jedoch im Winterlager ohne 230-V-Anschluss — etwa unter einem Carport, in einer Halle oder mit Solaranlage im Freien — bleibt die Starterbatterie ohne gezielte Rückladung auf sich gestellt.
+
+Ein Standby-Charger (Erhaltungslader) schließt genau diese Lücke: Er zweigt einen kleinen, strombegrenzten Ladestrom (typisch 2 bis 5 A) von der Bordbatterie zur Starterbatterie ab, ohne beide Batterien dauerhaft hart zusammenzuschalten.
+
+### Verkabelung im Winterlager: Anschluss und Absicherung an beiden Polen
+
+Der Standby-Charger wird parallel zur bestehenden Ladetechnik zwischen Pluspol der Bordbatterie (Eingang) und Pluspol der Starterbatterie (Ausgang) angeschlossen. Eine gemeinsame Masse zwischen Bord- und Starterbatterie ist erforderlich; je nach Gerät führt zusätzlich eine dünne Masseleitung zum Bezugspunkt des Geräts.
+
+Entscheidend für die Sicherheit ist die zweiseitige Absicherung: Weil sowohl die Bordbatterie als auch die Starterbatterie hohe Kurzschlussströme liefern können, braucht die Verbindungsleitung an beiden Enden eine Sicherung — jeweils so nah wie möglich am Batteriepol, im Modell höchstens 20 cm entfernt.
+
+Wer das Fahrzeug monatelang ohne Solar- oder Landstrom abstellt, sollte prüfen, ob ein schaltbarer Trennschalter oder eine automatische Abschaltspannung vorhanden ist. Sonst entlädt die Starterbatterie über den Winter schleichend die Bordbatterie mit.
+
+- Zwei Sicherungen setzen: Eine Sicherung maximal 20 cm hinter dem Pluspol der Bordbatterie, eine zweite maximal 20 cm hinter dem Pluspol der Starterbatterie.
+- Leitung kurz und geschützt verlegen: Wer Bord- und Starterbatterie über einen gemeinsamen Verteiler oder die Sitzkonsole erreicht, spart Leitungslänge und Spannungsfall.
+- Vorhandenen Ladebooster berücksichtigen: Manche Ladebooster (DC-DC-Lader) bieten bereits eine integrierte Rückladefunktion für die Starterbatterie — ein zusätzlicher Standby-Charger wäre dann doppelt und kann die Spannungsüberwachung stören.
+- Masseverbindung prüfen: Bord- und Starterbatterie müssen über denselben Massepunkt (Chassis oder Minus-Sammelschiene) verbunden sein, sonst fließt kein Ladestrom.
+
+> **Warnung:** Eine Leitung zwischen zwei Batterien ist beidseitig gespeist. Eine einzelne Sicherung schützt nur eine Hälfte — bei einem Kurzschluss gegen Karosserie speist die gegenüberliegende Batterie die Fehlerstelle ungeschützt. Deshalb gehören an beide Batteriepole Sicherungen innerhalb von 20 cm.
+
+### Kabelquerschnitt und Sicherung für 2 A bis 5 A (Modellrechnung)
+
+Obwohl ein Standby-Charger nur 2 bis 5 A führt, gilt im 12-V-Bordnetz das mechanische Norm-Minimum von 1,5 mm². Gerechnet wird im Modell mit DIN VDE 0298-4 (Derating 0,7) und einer Planungsgrenze von 3 % Spannungsfall über Hin- und Rückleitung.
+
+Bei 2 A über 4 m einfacher Länge fordert das Modell 1,5 mm² (1,5 % Spannungsfall, Kriterium Norm-Minimum). Erst bei längeren Leitungen und höheren Strömen übernimmt der Spannungsfall: Bei 3 A über 6 m springt die Empfehlung auf 2,5 mm², bei 5 A über 6 m auf 4,0 mm².
+
+*Bemessung der Standby-Charger-Leitung bei 12 V, einfache Länge (Bordbatterie → Starterbatterie), gerechnet mit dem Modell dieser Auslieferung*
+
+| Ladestrom | Länge (einfach) | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
+| --- | --- | --- | --- | --- | --- |
+| 2 A | 2 m | 1,5 mm² | 0,8 % | 5 A | Norm-Minimum |
+| 2 A | 4 m | 1,5 mm² | 1,5 % | 5 A | Norm-Minimum |
+| 2 A | 6 m | 1,5 mm² | 2,3 % | 5 A | Norm-Minimum |
+| 3 A | 2 m | 1,5 mm² | 1,1 % | 5 A | Norm-Minimum |
+| 3 A | 4 m | 1,5 mm² | 2,3 % | 5 A | Norm-Minimum |
+| 3 A | 6 m | 2,5 mm² | 2,1 % | 5 A | Spannungsfall |
+| 5 A | 2 m | 1,5 mm² | 1,9 % | 5 A | Norm-Minimum |
+| 5 A | 4 m | 2,5 mm² | 2,3 % | 5 A | Spannungsfall |
+| 5 A | 6 m | 4,0 mm² | 2,2 % | 5 A | Spannungsfall |
+
+Hinweis zur Tabelle: Gerechnet für 12 V mit doppelter Leitungslänge (Hin- und Rückweg), Derating 0,7 und 3 % Spannungsfall-Grenze. Größte zulässige Sicherung im Modell: 1,5 mm² bis 10 A, 2,5 mm² bis 16 A, 4,0 mm² bis 20 A. Beide Batterieenden innerhalb von 20 cm absichern.
+
+#### Warum „Norm-Minimum“ bei kleinen Strömen dominiert
+
+Die Spalte „Bestimmt durch“ zeigt den praktischen Unterschied zu dicken Ladebooster-Leitungen: Bei 2 A bis 5 A auf kurzen Strecken ist nicht die Erwärmung (Strombelastbarkeit) die Grenze, sondern das Norm-Minimum von 1,5 mm² für mechanisch stabile Fahrzeugleitungen. Dünnere Litzen unter 1,5 mm² gehören nicht ungeschützt in den Batterieraum.
+
+Sobald der Standby-Charger 3 bis 5 A über 4 bis 6 m liefert — etwa zwischen Heck-Bordbatterie und Starterbatterie im Fußraum — wird der Spannungsfall maßgeblich. Jedes zehntel Volt Verlust auf der Leitung senkt direkt die Spannung, die an der Starterbatterie ankommt.
+
+- [Kabelquerschnitt im Camper berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Wie Strombelastbarkeit, Spannungsfall und Norm-Minimum zusammenspielen.
+- [Sicherungen richtig auslegen](https://12v-planer.de/camper-elektrik/sicherungen/): Leitungsschutz nach I_B ≤ I_n ≤ I_z und Absicherung am Pol.
+
+### Die LiFePO4-Spannungsfalle: 13,2 V Ruhespannung und Dioden-Standby-Charger
+
+Ein klassischer, diodenbasierter Standby-Charger (wie der einfache Votronic StandBy-Charger 12 V) wurde ursprünglich für Blei-Bordbatterien entwickelt. Er nutzt eine einfache Halbleiterstrecke mit etwa 0,6 bis 0,7 V Spannungsabfall und begrenzt den Strom, sobald die Bordbatterie geladen wird (typisch über 13,4 bis 14,4 V) und damit deutlich über der Starterbatterie liegt.
+
+Bei einer LiFePO4-Bordbatterie kippt dieses Prinzip in zwei Richtungen — und führt in der Praxis häufig zur Fehldiagnose „Gerät defekt“:
+
+- Ruhespannung rund 13,2 bis 13,3 V: Eine LiFePO4-Batterie hält selbst ohne aktive Ladung eine Ruhespannung von etwa 13,2 V. Abzüglich 0,6 bis 0,7 V Dioden-Spannungsabfall bleiben am Ausgang nur rund 12,5 bis 12,6 V. Das reicht bei kühler Witterung oder leichtem Ruhestrom oft nicht aus, um eine Blei-Starterbatterie wirklich voll zu halten — die Starterbatterie fällt trotzdem langsam ab.
+- Dauerhafter Rückfluss ohne Schwelle: Gleichzeitig liegt die LiFePO4-Ruhespannung dauerhaft über einer entladenen Blei-Starterbatterie (12,2 bis 12,4 V). Ein einfacher Dioden-Standby-Charger ohne definierte Einschaltschwelle trennt deshalb nie sauber ab und zieht die LiFePO4-Bordbatterie über Wochen still mit leer — bis das BMS abschaltet.
+- Lösung 1 — LiFePO4-fähiger Standby-Charger: Geräte mit aktiver Elektronik und programmierbaren oder festen Ein-/Abschaltschwellen (z. B. StandBy-Charger Pro oder vergleichbare spannungsgesteuerte Erhaltungslader) schalten nur durch, wenn die Bordbatterie geladen wird oder ausreichend voll ist, und regeln eine definierte Ausgangsspannung für die Blei-Starterbatterie.
+- Lösung 2 — MPPT-Solarregler mit zweitem Ausgang: Wer ohnehin eine Solaranlage nutzt, kann einen Dual-Ausgang-MPPT-Regler einsetzen, der einen eigenen, geregelten Erhaltungsladeausgang (typisch 1 bis 2 A) für die Starterbatterie mitbringt — ganz ohne Umweg über die LiFePO4-Ruhespannung.
+
+> **Hinweis:** Messen statt raten: Liegen am Eingang eines Dioden-Standby-Chargers 13,2 V (LiFePO4 in Ruhe) und am Ausgang nur 12,5 V an, ist das Gerät meist nicht defekt — die Dioden-Vorwärtsspannung frisst schlicht die Differenz, die für eine echte Erhaltungsladung (ca. 13,0 bis 13,2 V an Blei) nötig wäre.
+
+- [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/): Spannungskurve, BMS-Grenzen und Unterschiede zur Bleibatterie.
+- [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/): Solar-Laderegler, Ströme und Absicherung im Solarkreis.
+
+### EBL und CBE CB516: Was ab Werk am Landstrom passiert
+
+Viele Serien-Wohnmobile und Kastenwagen (etwa mit Schaudt Elektroblock EBL oder CBE-Verteilung mit CB516-Ladegerät) laden die Starterbatterie am Landstrom bereits mit — aber nach sehr unterschiedlichen Regeln und ausschließlich dann, wenn 230 V Landstrom anliegen.
+
+- **Schaudt EBL (Elektroblock):** Die meisten Schaudt-EBLs besitzen einen integrierten Erhaltungsladezweig (typisch max. 2 A) für die Starterbatterie. Er ist jedoch nur aktiv, solange das interne 230-V-Ladegerät am Landstrom läuft. Im Winterlager ohne Landstrom — oder wenn das EBL-Ladegerät zugunsten eines externen LiFePO4-Ladegeräts abgeschaltet wurde — wird die Starterbatterie nicht mehr nachgeladen.
+- **CBE CB516 mit Verteiler (z. B. DS300 / DS470):** Das CB516 selbst ist ein reines Bordbatterie-Ladegerät mit einem Ausgang. Die Erhaltungsladung der Starterbatterie erfolgt erst über die zugehörige CBE-Verteilerbox (sofern die Steuerleitung „S“ bzw. das Relais für Erhaltungsladung angeschlossen ist) — wiederum nur bei anliegendem Landstrom und begrenzt auf wenige Ampere.
+- **Nachrüstung mit externem LiFePO4-Ladegerät:** Wird das Werksladegerät bei einem LiFePO4-Umbau stillgelegt oder durch ein externes Ladegerät direkt an der Bordbatterie ersetzt, entfällt die werksseitige Starterbatterie-Erhaltung oft komplett. Ein LiFePO4-kompatibler Standby-Charger oder ein zweiter Ladegeräte-Ausgang stellt diese Funktion unabhängig vom Landstrom wieder her.
+
+- [Laden im Camper — Überblick](https://12v-planer.de/camper-elektrik/laden/): Ladebooster, Landstrom, Lichtmaschine und Erhaltungsladung im Zusammenhang.
+- [230-V-Anlage und Landstrom](https://12v-planer.de/camper-elektrik/230v/): CEE-Einspeisung, FI-Schutzschalter und Fachkraft-Vorbehalt.
+
+### Typische Fehler bei der Erhaltungsladung
+
+- Nur an einer Batterie absichern: Bei einem Kurzschluss auf der Verbindungsleitung speist die andere Batterie ungeschützt weiter.
+- Einen reinen Dioden-Standby-Charger ohne Schaltschwellen dauerhaft an eine LiFePO4-Bordbatterie hängen — die Starterbatterie bekommt zu wenig Spannung, während die Bordbatterie langsam entladen wird.
+- Auf die EBL- oder CB516-Erhaltungsladung verlassen, obwohl das Fahrzeug im Winter ohne 230-V-Landstrom steht.
+- Leitungen unter 1,5 mm² verlegen, weil „ja nur 2 A fließen“ — mechanisch zu empfindlich und unter dem Norm-Minimum.
+- Standby-Charger parallel zu einem Ladebooster betreiben, der bereits eine eigene Rückladefunktion besitzt, ohne das Verhalten laut Datenblatt zu prüfen.
+
+### Häufige Fragen
+
+#### Wie schließe ich einen Standby-Charger für das Winterlager an?
+
+Der Standby-Charger wird zwischen dem Pluspol der Bordbatterie (Eingang) und dem Pluspol der Starterbatterie (Ausgang) angeschlossen; beide Batterien teilen sich eine gemeinsame Masse. Wichtig sind zwei Sicherungen: je eine innerhalb von 20 cm an beiden Batteriepolen. Für 2 A bis 4 m einfache Länge genügt das Norm-Minimum von 1,5 mm² (5-A-Sicherung); bei 3 A über 6 m fordert das Modell 2,5 mm².
+
+#### Warum funktioniert ein einfacher Standby-Charger an meiner LiFePO4-Batterie nicht richtig?
+
+Ein diodenbasierter Standby-Charger verliert etwa 0,6 bis 0,7 V über seine Halbleiterstrecke. Bei einer LiFePO4-Ruhespannung von 13,2 V kommen an der Starterbatterie nur noch rund 12,5 V an — zu wenig, um eine Blei-Starterbatterie dauerhaft voll zu halten. Gleichzeitig trennt eine reine Diode ohne Einschaltschwelle nicht ab, sodass die Bordbatterie langsam entladen wird. Für LiFePO4 braucht es einen LiFePO4-fähigen Standby-Charger mit definierten Schaltschwellen oder einen Dual-Ausgang-MPPT-Regler.
+
+#### Lädt mein EBL oder das CBE CB516 die Starterbatterie automatisch mit?
+
+In vielen Serienfahrzeugen ja — aber nur, solange 230 V Landstrom angeschlossen sind und das Werksladegerät aktiv läuft. Beim CBE CB516 übernimmt nicht das Ladegerät allein, sondern die zugehörige Verteilerbox (z. B. DS300/DS470) die Erhaltungsladung der Starterbatterie über ein Steuersignal. Im Winterlager ohne Landstrom oder nach dem Stilllegen des Werksladegeräts für LiFePO4 findet keine Erhaltungsladung statt.
+
+#### Braucht die Leitung vom Standby-Charger wirklich zwei Sicherungen?
+
+Ja. Die Leitung verbindet zwei Spannungsquellen mit hohem Kurzschlussstrom — Bordbatterie und Starterbatterie. Eine Sicherung schützt immer nur die Seite hinter ihr. Damit ein Kurzschluss auf halber Strecke von beiden Batterien abgeschaltet wird, gehört jeweils eine Sicherung innerhalb von 20 cm an den Pluspol der Bordbatterie und an den Pluspol der Starterbatterie.
+
+### Modellannahmen
+- Gerechnet wird mit 12 V Nennspannung und typischen Erhaltungsladeströmen von 2 A bis 5 A.
+- Die angegebene Länge ist die einfache Strecke zwischen Bord- und Starterbatterie; das Modell verdoppelt sie für Hin- und Rückleitung.
+- Derating 0,7, Spannungsfall-Planungsgrenze 3 % und 20 cm maximale ungeschützte Leitungslänge sind Modellannahmen des 12V-Planers.
+
+### Grenzen
+- Die Seite ersetzt keine Einbauanleitung für konkrete Standby-Charger-, EBL- oder CBE-Modelle — Schaltpläne und Schwellenwerte im jeweiligen Herstellerdatenblatt prüfen.
+- Fahrzeugspezifische Ruheströme, Trennrelais-Beschaltungen ab Werk und D+-Signale variieren je nach Basisfahrzeug und Ausbauer.
+- Arbeiten an der 230-V-Landstromanlage (EBL-Einspeisung, CB516-Netzzuleitung) sind ausschließlich Sache einer Elektrofachkraft.
+
+### Quellen
+- **DIN VDE 0298-4:** Strombelastbarkeit von Leitungen — Bemessungstabelle gerechnet mit dem Modellwert dieser Auslieferung (Derating 0,7 und Norm-Minimum 1,5 mm²).
+- **DIN VDE 0100-430:** Schutz bei Überstrom: Abstimmung von Betriebsstrom, Sicherungsgröße und zulässiger Strombelastbarkeit der Leitung.
+- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für 12-V-Absicherung und Fachkraft-Vorbehalt bei 230-V-Landstrom.
+
+### Weiterführende Seiten
+- [Laden im Camper — Überblick](https://12v-planer.de/camper-elektrik/laden/): Alle Ladewege im Zusammenhang: Lichtmaschine, Booster, Landstrom und Erhaltung.
+- [Ladebooster auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): Ladung während der Fahrt, Querschnitte und Rückladefunktionen.
+- [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/): Ruhespannung, BMS-Schutz und Ladekennlinien von Lithium-Batterien.
+- [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Norm-Minimum, Strombelastbarkeit und Spannungsfall bei 12 V.
+- [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/): Absicherung am Batteriepol und Koordination mit dem Querschnitt.
+- [12V-Planer öffnen](https://12v-planer.de/planer/): Batterien, Ladewege und Absicherungen im eigenen Schaltplan prüfen.
 
 ---
 

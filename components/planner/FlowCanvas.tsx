@@ -51,7 +51,6 @@ import { PHONE_CHROME_QUERY, TABLET_SLIDE_OVER_QUERY } from './ui/breakpoints';
 import { usePlannerDarkMode } from './hooks/usePlannerTheme';
 import { useSaveFailure } from './hooks/useSaveFailure';
 import { RecoverySnapshotsPanel } from './ui/RecoverySnapshotsPanel';
-import { useLongPressNodeDrag } from './hooks/useLongPressNodeDrag';
 import {
   getFlowInteractionProps,
   pointerModeFromCoarse,
@@ -463,7 +462,6 @@ export function FlowCanvas() {
     () => getFlowInteractionProps(pointerModeFromCoarse(coarsePointer), { readOnly: readOnlyShare }),
     [coarsePointer, readOnlyShare]
   );
-  const armedNodeId = useLongPressNodeDrag(interaction.requiresDragHandle);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [collidingNodeId, setCollidingNodeId] = useState<string | null>(null);
   /**
@@ -495,12 +493,9 @@ export function FlowCanvas() {
   React.useEffect(() => {
     const onInputError = (event: Event) =>
       showConnectionFeedback((event as CustomEvent<string>).detail || 'Ungültiger Wert.');
-    const onNodeArmed = (event: Event) => showConnectionFeedback((event as CustomEvent<string>).detail);
     window.addEventListener('planner-input-error', onInputError);
-    window.addEventListener('planner-node-armed', onNodeArmed);
     return () => {
       window.removeEventListener('planner-input-error', onInputError);
-      window.removeEventListener('planner-node-armed', onNodeArmed);
     };
   }, [showConnectionFeedback]);
 
@@ -1150,18 +1145,16 @@ export function FlowCanvas() {
       const collision = rawNode.id === collidingNodeId;
       const mitInteraktion = !interaction.requiresDragHandle
         ? withNodeInteractionState(rawNode, { collision, dragHandle: 'inherit' })
-        : rawNode.id === armedNodeId
-          ? withNodeInteractionState(rawNode, { collision, dragHandle: 'armed' })
-          : withNodeInteractionState(rawNode, {
-              collision,
-              dragHandle: 'handle',
-              handleSelector: NODE_DRAG_HANDLE_SELECTOR,
-            });
+        : withNodeInteractionState(rawNode, {
+            collision,
+            dragHandle: 'handle',
+            handleSelector: NODE_DRAG_HANDLE_SELECTOR,
+          });
       // §3.6: Name und Rollenbeschreibung sitzen am Knotenobjekt, weil React
       // Flow sie auf den echten Node-Wrapper legt — nicht auf die Karte.
       return withBauteilAria(mitInteraktion, designators.get(rawNode.id));
     });
-  }, [groupedNodes, collidingNodeId, interaction.requiresDragHandle, armedNodeId, designators]);
+  }, [groupedNodes, collidingNodeId, interaction.requiresDragHandle, designators]);
 
   const reviewNodes = useMemo(() => {
     if (!reviewActive) return interactiveNodes;
@@ -1203,18 +1196,21 @@ export function FlowCanvas() {
       targetId?: string,
       label?: string
     ) => {
-      // Nur für präzise Zeiger: auf Touch löst „langes Drücken“ im Browser
-      // ebenfalls contextmenu aus und würde mit dem Long-Press-Drag kollidieren.
-      if (coarsePointer) return;
       event.preventDefault();
       setContextMenu({ x: event.clientX, y: event.clientY, targetType, targetId, label });
     },
-    [coarsePointer]
+    []
   );
 
   const handleNodeContextMenu = React.useCallback(
-    (event: React.MouseEvent, node: { id: string; data?: { label?: string } }) =>
-      openContextMenu(event, 'node', node.id, String(node.data?.label || 'Bauteil')),
+    (event: React.MouseEvent, node: { id: string; type?: string | null; data?: Record<string, unknown> }) => {
+      if (isPresentationOnlyNode(node)) {
+        openContextMenu(event, 'pane');
+        return;
+      }
+      const label = typeof node.data?.label === 'string' && node.data.label ? node.data.label : 'Bauteil';
+      openContextMenu(event, 'node', node.id, label);
+    },
     [openContextMenu]
   );
   const handleEdgeContextMenu = React.useCallback(
