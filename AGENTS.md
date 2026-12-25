@@ -88,6 +88,7 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
   `node scripts/check-node-version.mjs`).
 - `npm run dev` · `npm run build` · `npm test` · `npm run typecheck` ·
   `npm run typecheck:tests` · `npm run lint` · `npm run format:check`
+- Datenschutz-Gate (CI-Parität): `PRIVACY_NOTICE_GATE=block npm run ci:verify-privacy-notice`
 - E2E: einmalig `npm run e2e:install`, dann `npm run e2e` (einzelner CI-Shard lokal: `npx playwright test --grep-invert "hält die Baseline" --shard=1/4`)
 - **Git-Hooks** (`core.hooksPath = scripts/git-hooks`, eingerichtet durch
   `postinstall` bzw. manuell via `node scripts/git-hooks/install-hooks.mjs`):
