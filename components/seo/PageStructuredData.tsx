@@ -1,3 +1,5 @@
+import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
+import { bildZuSchemaKnoten, freigegebeneBilder } from '@/lib/seo/bildSitemap';
 import {
   breadcrumbNode,
   collectionItemListNode,
@@ -15,6 +17,7 @@ import {
 import { pageByPath } from '@/lib/seo/inventory';
 import { topicOf } from '@/lib/seo/topics';
 import type { FaqEntry } from '@/lib/seo/types';
+import { siteUrl } from '@/lib/site';
 
 /**
  * Strukturierte WebPage-/CollectionPage-/WebApplication-/TechArticle-/HowTo-Knoten
@@ -78,6 +81,11 @@ export function PageStructuredData({
     ...(breadcrumbId ? [breadcrumbId] : []),
   ];
 
+  const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
+  const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
+  const articleImage =
+    bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
+
   const nodes = [
     webPageNode({
       path: page.path,
@@ -111,7 +119,10 @@ export function PageStructuredData({
             path: page.path,
             headline: page.h1,
             description: page.description,
-            ...(page.contentRevision ? { dateModified: page.contentRevision } : {}),
+            ...(page.contentRevision
+              ? { datePublished: page.contentRevision, dateModified: page.contentRevision }
+              : {}),
+            image: articleImage,
             about: topicLabel,
             pageId,
           }),

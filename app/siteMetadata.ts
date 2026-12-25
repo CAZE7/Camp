@@ -68,6 +68,12 @@ type PageMetadataInput = {
   index?: boolean;
   /** Open-Graph-Typ (`article` für Fachartikel und Leitfäden, sonst `website`). */
   ogType?: 'website' | 'article';
+  /** Veröffentlichungsdatum für `og:type="article"` (`article:published_time`, ISO-Datum). */
+  publishedTime?: string;
+  /** Änderungsdatum für `og:type="article"` (`article:modified_time`, ISO-Datum). */
+  modifiedTime?: string;
+  /** Autoren für `og:type="article"` (`article:author`); Standard ist `[SITE_NAME]`. */
+  authors?: readonly string[];
 };
 
 /** Baut die Kopfdaten einer Seite aus Titel, Beschreibung und Pfad. */
@@ -80,24 +86,40 @@ export function pageMetadata({
   absoluteTitle = false,
   index = true,
   ogType = 'website',
+  publishedTime,
+  modifiedTime,
+  authors,
 }: PageMetadataInput): Metadata {
   const url = siteUrl(canonicalPath ?? path);
   const imageUrl = siteUrl(image.path);
+  const openGraphBase = {
+    locale: 'de_DE',
+    siteName: SITE_NAME,
+    url,
+    title,
+    description,
+    images: [{ url: imageUrl, width: image.width, height: image.height, alt: image.alt }],
+  };
+  const openGraph: NonNullable<Metadata['openGraph']> =
+    ogType === 'article'
+      ? {
+          ...openGraphBase,
+          type: 'article',
+          ...(publishedTime ? { publishedTime } : {}),
+          ...(modifiedTime ? { modifiedTime } : {}),
+          authors: authors && authors.length > 0 ? [...authors] : [SITE_NAME],
+        }
+      : {
+          ...openGraphBase,
+          type: 'website',
+        };
 
   return {
     title: absoluteTitle ? { absolute: title } : title,
     description,
     alternates: { canonical: url },
     robots: index ? INDEXABLE_ROBOTS : NOINDEX_ROBOTS,
-    openGraph: {
-      type: ogType,
-      locale: 'de_DE',
-      siteName: SITE_NAME,
-      url,
-      title,
-      description,
-      images: [{ url: imageUrl, width: image.width, height: image.height, alt: image.alt }],
-    },
+    openGraph,
     twitter: {
       card: 'summary_large_image',
       title,
