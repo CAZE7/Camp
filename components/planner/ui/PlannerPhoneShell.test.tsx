@@ -495,6 +495,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     for (const testId of visibleTestIds) {
       expect(screen.getByTestId(testId)).toBeInTheDocument();
     }
+    expect(screen.getByTestId('phone-onboarding')).toBeDisabled();
     planState.readOnlyShare = false;
   });
 });

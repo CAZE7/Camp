@@ -5,7 +5,7 @@ import { LadeboosterVergleich } from '@/components/seo/LadeboosterVergleich';
 import { SeoPage } from '@/components/seo/SeoPage';
 import { CONTENT_PAGES } from '@/lib/seo/content';
 import { itemListNode } from '@/lib/seo/jsonLd';
-import { ATTRIBUTE, GERAETE } from '@/lib/seo/ladeboosterGeraete';
+import { buildLadeboosterItemListItems } from '@/lib/seo/ladeboosterGeraete';
 import type { SeoPageContent } from '@/lib/seo/types';
 
 /**
@@ -43,16 +43,7 @@ export default function LadeboosterPage() {
     itemListNode({
       path: LADEBOOSTER_PAGE.path,
       name: 'Ladebooster im Vergleich: 30, 60 oder 90 A?',
-      items: GERAETE.map((g) => ({
-        id: g.id,
-        name: `${g.brand} ${g.name}`,
-        brand: g.brand,
-        klasse: g.stromLabel,
-        attribute: ATTRIBUTE.flatMap((a) => {
-          const wert = g.specs[a.id];
-          return wert === null ? [] : [{ label: a.label, wert }];
-        }),
-      })),
+      items: buildLadeboosterItemListItems(),
     }),
   ];
 

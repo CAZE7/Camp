@@ -6,7 +6,14 @@ import { fontVariables } from './fonts';
 import { Analytics } from '@/components/analytics/Analytics';
 import { SystemThemeSync } from '@/components/theme/SystemThemeSync';
 import { dataCatalogNode } from '@/lib/seo/jsonLd';
-import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/lib/site';
+import {
+  ORGANIZATION_SAME_AS,
+  SITE_BASE_PATH,
+  SITE_NAME,
+  SITE_ORIGIN,
+  siteNodeId,
+  siteUrl,
+} from '@/lib/site';
 import { SITE_LEGAL } from '@/lib/siteLegal';
 
 /**
@@ -91,11 +98,7 @@ function siteDescriptionJsonLd() {
           { '@type': 'Country', name: 'Österreich' },
           { '@type': 'Country', name: 'Schweiz' },
         ],
-        sameAs: [
-          'https://github.com/CAZE7/Camp',
-          'https://www.reddit.com/user/12V-Planer/',
-          'https://www.pinterest.com/elektroplanercamper/',
-        ],
+        sameAs: [...ORGANIZATION_SAME_AS],
         logo: {
           '@type': 'ImageObject',
           url: siteUrl('/og/12v-planer-mark.png'),
@@ -150,6 +153,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteDescriptionJsonLd() }} />
         <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms.txt`} title="LLMs Index" />
+        <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms-full.txt`} title="LLMs Full" />
         <link
           rel="alternate"
           type="application/json"

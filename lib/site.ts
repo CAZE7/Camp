@@ -21,6 +21,24 @@
 /** Öffentlicher Hostname der Auslieferung, ohne Schema und ohne Pfad. */
 export const SITE_HOST = '12v-planer.de';
 
+/**
+ * Frühere Hostnamen, die nicht mehr als kanonische Identitätsziele in
+ * `Organization.sameAs` verwendet werden dürfen.
+ */
+export const DEPRECATED_SITE_HOSTS = ['elektroplaner-camper.de'] as const;
+
+/**
+ * Offizielle externe Profil-URLs der Organisation (`Organization.sameAs` im JSON-LD).
+ *
+ * Einzige Quelle für `app/layout.tsx` und den Deploy-Reziprozitätswächter
+ * (`scripts/ci/verifySameAsReciprocity.ts`).
+ */
+export const ORGANIZATION_SAME_AS = [
+  'https://github.com/CAZE7/Camp',
+  'https://www.reddit.com/user/12V-Planer/',
+  'https://www.pinterest.com/elektroplanercamper/',
+] as const;
+
 /** Öffentliche Herkunft der Auslieferung, ohne abschließenden Schrägstrich. */
 export const SITE_ORIGIN = `https://${SITE_HOST}`;
 

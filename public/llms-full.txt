@@ -11,6 +11,7 @@ Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt)
 - [Kabelquerschnitt- & VDE-Tabellen (cable-sizing-tables.json)](https://12v-planer.de/data/cable-sizing-tables.json): DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating (0,7), Sicherungszuordnung, Häufungsfaktoren, Kupferleitfähigkeit und vorberechnete 12-V-, 24-V- und 48-V-Referenztabellen.
 - [Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)](https://12v-planer.de/data/battery-solar-constants.json): Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.
 - [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.
+- [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
 
 ---
@@ -103,6 +104,7 @@ Eine 100-Ah-Batterie liefert je nach Chemie zwischen 30 Ah und 90 Ah, bevor sie 
 
 - [Camper-Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/): Kapazität, Peukert-Effekt und Autarkie zusammengerechnet.
 - [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/): 90 % Entladetiefe, BMS und Temperaturgrenzen.
+- [Auf LiFePO4 umrüsten](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/): Checkliste für AGM-Tausch, BMS-Abschaltung (OVP/UVP) und SmartShunt.
 - [AGM und Gel im Camper](https://12v-planer.de/camper-elektrik/agm/): 50 % Entladetiefe, Ladekennlinie und Grenzen.
 
 ### Ladung: Solar, Laderegler, Landstrom
@@ -113,6 +115,7 @@ Eine Batterie ohne Ladung ist ein Vorrat, kein System. Die Solarinsel wird aus d
 - [Solar im Camper auslegen](https://12v-planer.de/camper-elektrik/solar/): Ertrag, Verschattung, Winterfall.
 - [Ladebooster im Camper auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): Ladung aus der Lichtmaschine: Trennrelais oder DC-DC, 30 A oder 50 A.
 - [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/): Spannungsfenster, Kalt-Leerlaufspannung, Ströme.
+- [Elektroblock (EBL) im Serien-Camper erweitern](https://12v-planer.de/camper-elektrik/ebl-integration/): Schaudt EBL, CBE DS300 und Nordelettronica mit LiFePO4, Booster und MPPT.
 
 ### Von der Batterie zu den Verbrauchern
 
@@ -997,7 +1000,7 @@ LiFePO4 wird mit Konstantstrom bis zur Ladeschlussspannung und danach mit Konsta
 - Die Lichtmaschine ist keine geregelte Ladequelle für Lithium: Ohne Booster (DC-DC-Ladegerät) begrenzt nur ihr eigener Widerstand den Strom, und die Lima kann überhitzen.
 - Unter 0 °C darf eine LiFePO4-Zelle nicht geladen werden; ein BMS muss den Ladestrom sperren. Victron nennt +5 °C als untere Ladegrenze; das Datenblatt der konkreten Batterie gilt. Wer im Winter lädt, braucht eine beheizte Batterie oder ein BMS mit Temperaturschutz.
 
-> **Hinweis:** Ladespannung, Temperaturfenster und Zyklenzahlen sind Produktdaten. Der 12V-Planer gibt sie nicht als eigene Werte aus — die Datenblattangabe des Herstellers ist die Quelle.
+> **Hinweis:** Ladespannung, Temperaturfenster und Zyklenzahlen sind Produktdaten. Der 12V-Planer gibt sie nicht als eigene Werte aus — die Datenblattangabe des Herstellers ist die Quelle. Für den konkreten Umbau von AGM auf Lithium, BMS-Abschaltungen und SmartShunt-Verkabelung siehe [Auf LiFePO4 umrüsten](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/).
 
 ### Typische Fehler
 
@@ -1009,6 +1012,7 @@ LiFePO4 wird mit Konstantstrom bis zur Ladeschlussspannung und danach mit Konsta
 
 ### Nächster Schritt
 
+- [Auf LiFePO4 umrüsten: Checkliste, BMS & SmartShunt](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/)
 - [Camper-Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [AGM und Gel im Vergleich](https://12v-planer.de/camper-elektrik/agm/)
 - [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/)
@@ -1044,11 +1048,133 @@ Der Querschnitt folgt dem Strom und dem Spannungsfall, nicht der Chemie. Was sic
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
+- [Auf LiFePO4 umrüsten: BMS & SmartShunt](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [AGM und Gel im Camper](https://12v-planer.de/camper-elektrik/agm/)
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/)
 - [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/)
+
+---
+
+## Auf LiFePO4 umrüsten: Checkliste, BMS und SmartShunt
+
+- **URL:** https://12v-planer.de/camper-elektrik/lifepo4-umruesten/
+- **Titel:** LiFePO4 umrüsten im Camper: BMS, Ladebooster & SmartShunt
+- **Beschreibung:** AGM auf LiFePO4 umrüsten: Checkliste für EBL, Ladebooster und Sicherung, BMS-Abschaltung (OVP/UVP) verstehen und SmartShunt richtig anklemmen.
+- **Thema:** LiFePO4 umrüsten
+- **Stand:** 2026-12
+
+Ein 1:1-Tausch von AGM auf LiFePO4 funktioniert selten ohne Nachprüfung: Ladekennlinien, Lichtmaschinenstrom, Hauptsicherung und Ladezustandsanzeige verhalten sich anders als bei Blei. Diese Seite führt durch die Umrüst-Checkliste, erklärt typische BMS-Abschaltungen (OVP, UVP, Zelldrift) und zeigt, wie ein SmartShunt auf der Minusseite richtig eingebunden wird.
+
+### Checkliste: AGM auf LiFePO4 umrüsten
+
+Wer eine bestehende Blei- oder AGM-Aufbaubatterie gegen Lithium-Eisenphosphat tauscht, sollte vor dem Anklemmen fünf Punkte der Reihe nach prüfen. Die häufigsten Störungen nach einem „Drop-in“-Tausch entstehen nicht an der neuen Batterie selbst, sondern durch unveränderte Ladetechnik und Absicherung aus dem alten Blei-Aufbau.
+
+1. Landstrom-Ladegerät und Elektroblock (EBL) prüfen: Das Ladegerät muss eine LiFePO4-Kennlinie oder zumindest eine geeignete Gel-/CC-CV-Kennlinie ohne Desulfatierungs- und ohne Ausgleichsladung (Equalize) bieten. Hohe Pulsspannungen oder dauerhaft zu hohe Erhaltungsladespannung treiben das BMS in die Überspannungsabschaltung (OVP). Die zulässige Ladeschlussspannung steht im Datenblatt der Batterie; fahrzeugspezifische EBL-Belegungen sind je Modell direkt in der Herstelleranleitung zu prüfen.
+2. Ladung über die Lichtmaschine mit DC-DC-Ladebooster begrenzen: Ein einfaches Trennrelais schaltet Starter- und Aufbaubatterie hart zusammen. Durch den niedrigen Innenwiderstand zieht LiFePO4 sehr hohe Ladeströme, was Lichtmaschine, EBL-Kontakte und Leitungen überlasten kann — und bei modernen Euro-6-Lichtmaschinen fehlt ohnehin eine stabile Ladespannung. Ein passend bemessener [Ladebooster](https://12v-planer.de/camper-elektrik/ladebooster/) begrenzt den Strom definiert und liefert die passende Kennlinie.
+3. Hauptsicherung am Batteriepol auf Abschaltvermögen prüfen: LiFePO4 liefert im Kurzschlussfall deutlich höhere Ströme als eine gleich große AGM-Batterie. Einfache Flachsicherungen reichen am Batteriepol regelmäßig nicht aus — nötig sind Bauformen mit hohem Abschaltvermögen wie MRBF oder Class T unmittelbar am Pluspol (höchstens 0,2 m als planerinterne Planungsvorgabe; ISO 13297:2020 Clause 12.1 nennt 175 mm für Small Craft, die zurückgezogene ISO 10133:2000 §8.1 nannte 200 mm).
+4. Kälteschutz beim Laden sicherstellen: Unter 0 °C darf eine LiFePO4-Zelle nicht geladen werden (einige Hersteller wie Victron nennen +5 °C als untere Grenze). Prüfe im Datenblatt, ob das BMS einen zuverlässigen Tieftemperatur-Ladestopp besitzt, ob eine integrierte Zellheizung verbaut ist oder ob Laderegler und Booster über einen Temperatursensor abgeschaltet werden müssen.
+5. Keine einfache Parallelschaltung von AGM und LiFePO4: AGM (Ruhespannung etwa 12,7 V) und LiFePO4 (Ruhespannung etwa 13,2–13,3 V) dürfen nicht einfach parallel auf dieselbe Sammelschiene geklemmt werden. Die höhere Ruhespannung der Lithiumbatterie treibt dauerhaft Ausgleichsströme in die AGM, beide Chemien verlangen unterschiedliche Ladekennlinien, und die AGM altert vorzeitig oder belastet das LiFePO4-BMS unkontrolliert.
+
+- [Ladebooster für LiFePO4 dimensionieren](https://12v-planer.de/camper-elektrik/ladebooster/): Trennrelais vs. DC-DC, 30 A oder 50 A und passende Kabelquerschnitte.
+- [Sicherungen nach Abschaltvermögen wählen](https://12v-planer.de/camper-elektrik/sicherungen/): Warum am LiFePO4-Pol MRBF oder Class T statt Flachsicherung nötig ist.
+
+### BMS-Abschaltungen verstehen: OVP, UVP, Zelldrift und Messschwellen
+
+Jede fertige 12-V-LiFePO4-Batterie enthält ein Batteriemanagementsystem (BMS), das die vier in Reihe geschalteten Zellen einzeln überwacht. Schaltet die Anlage nach einer Umrüstung plötzlich nicht mehr auf Ladung oder fällt komplett aus, steckt meist kein Defekt dahinter, sondern eine Schutzabschaltung des BMS.
+
+Wichtig für die Fehlersuche: Die genauen Abschalt- und Wiedereinschaltschwellen (Spannung je Zelle und Gesamtblock, Verzögerungszeiten, Balancerstrom und Ruhestrom-Erkennung) hängen vom jeweiligen Hersteller und BMS-Typ ab. Sie sind Produktdaten aus dem Datenblatt und keine Rechengrößen des 12V-Planer-Modells.
+
+*Typische BMS-Symptome nach einer LiFePO4-Umrüstung — Ursachen und erste Prüfschritte*
+
+| Symptom in der Praxis | Mögliche BMS-Ursache | Typischer Auslöser & Prüfschritt |
+| --- | --- | --- |
+| Ladung bricht plötzlich ab, Verbraucher laufen aber weiter | OVP (Überspannungsabschaltung / Overvoltage Protection) | Ladespannung von EBL, Landstromlader, MPPT oder Booster zu hoch (z. B. AGM-/Desulfatierungsprofil) oder eine Einzelzelle läuft voraus. Ladezweig sperrt; Ladequelle trennen, Kennlinie korrigieren und Batterie laut Datenblatt entlasten bzw. leicht belasten. |
+| Anlage schaltet unter Last schlagartig komplett ab | UVP (Unterspannungsabschaltung / Undervoltage Protection) | Batterie tiefentladen oder Spannungseinbruch durch hohen Einschaltstrom (z. B. Wechselrichter). Entladezweig sperrt; große Lasten trennen und mit geeignetem Ladegerät bzw. nach Hersteller-Aufweckprozedur wieder laden. |
+| OVP löst schon bei 13,8–14,2 V Gesamtspannung aus, Kapazität wirkt zu klein | Zellspannungsdrift (Cell Drift) & Balancing | Eine Zelle erreicht ihre OVP-Schwelle, bevor die anderen drei voll sind. Ursache sind fehlende Vollladungen im Balancer-Fenster oder ungleiche Zellen. Ladespannung laut Datenblatt im Balancing-Bereich halten, damit der Balancer die Zellen angleichen kann. |
+| BMS-App zeigt nach Tagen noch hohen Ladezustand, Batterie ist aber leer | BMS-Messschwelle (Ruhestrom-Blindheit) | Viele interne BMS-Messshunts erfassen sehr kleine Ströme (oft unterhalb von etwa 0,5 bis 1 A, je nach Modell) nicht zuverlässig. Dauerhafte Kleinverbraucher wie USB-Buchsen, Router oder Bedienpanels summieren sich unbemerkt — ein externer SmartShunt löst dieses Problem. |
+
+Hinweis zur Tabelle: Alle genannten Spannungsgrenzen, Messschwellen und Erholungsabläufe sind herstellerabhängig — verbindlich ist ausschließlich das Datenblatt der konkreten Batterie.
+
+> **Warnung:** Bei einem harten OVP-Abschalten der Batterie trennt das BMS den Ladepfad abrupt. Ein laufendes Ladegerät oder eine Lichtmaschine ohne geeigneten Schutz kann dabei Spannungsspitzen ins Bordnetz drücken. Ladeprofil und Verkabelung deshalb vor dem ersten Vollladen prüfen — nicht erst nach der Abschaltung.
+
+### Ladezustand richtig messen: Warum Panels versagen und wie der SmartShunt verdrahtet wird
+
+Nach dem Umstieg von AGM auf LiFePO4 berichten viele Camper vom selben Phänomen: Das serienmäßige Fahrzeug-Bedienpanel zeigt drei Tage lang stur 100 % an — und stürzt dann innerhalb kurzer Zeit auf 0 % ab. Der Grund ist die extrem flache Spannungskurve von LiFePO4.
+
+Ein spannungsgesteuertes Blei-Panel ordnet etwa 12,7 V als „voll“ ein. Eine LiFePO4-Batterie hält jedoch zwischen rund 80 % und 20 % Ladezustand eine nahezu konstante Ruhespannung von etwa 13,2 bis 13,3 V. Für das alte Panel sieht die Batterie damit fast bis zum Schluss „randvoll“ aus, bis die Spannung am Entladeende steil abknickt und das BMS per UVP abschaltet.
+
+Eine verlässliche Restkapazitätsanzeige liefert nur ein Batteriemonitor mit Messshunt (Coulomb-Zähler, z. B. SmartShunt). Er misst nicht nur die Spannung, sondern zählt kontinuierlich alle ein- und ausfließenden Amperestunden über einen präzisen Messwiderstand in der Minusleitung — inklusive kleiner Ruheströme, die ein internes BMS oft übersieht.
+
+#### SmartShunt richtig dimensionieren
+
+Der Messshunt muss nicht nach dem durchschnittlichen Tagesverbrauch, sondern nach dem maximal möglichen Dauer- und Spitzenstrom der Anlage bemessen werden. Dazu zählt insbesondere der größte gleichzeitig laufende Entladestrom — etwa ein 12-V-Wechselrichter unter Volllast plus laufende DC-Verbraucher.
+
+In der Praxis wird der Shunt mit Reserve über dem maximalen Betriebsstrom und der Hauptsicherung gewählt (gängige Baugrößen sind etwa 300 A oder 500 A). Ein zu knapp gewählter Shunt erwärmt sich unter Hochstromlast unnötig und verfälscht Messwerte oder bildet eine thermische Schwachstelle.
+
+#### Die goldene Regel der Minus-Verkabelung
+
+Ein SmartShunt funktioniert nur dann genau, wenn ausnahmslos jeder Strom, der in die Batterie hinein- oder aus ihr herausfließt, durch den Shunt läuft. Deshalb gilt eine strikte Trennung der beiden Anschlüsse:
+
+Auf der Batterieseite des Shunts („Battery Minus“) hängt ausschließlich der Minuspol der Aufbaubatterie (bei einer Parallelbank die gebündelte Minus-Sammelleitung der Bank) — sonst nichts. Alle Verbraucher, Ladegeräte, MPPT-Solarregler, Ladebooster, Wechselrichter und eine eventuelle Verbindung zur Fahrzeugmasse gehören auf die Lastseite („Load / System Minus“), idealerweise sauber gesammelt über eine Minus-Sammelschiene.
+
+Klemmst du auch nur ein Ladegerät, einen Booster oder einen Massepunkt direkt an den Batterie-Minuspol vorbei am Shunt, „sieht“ der Batteriemonitor diesen Strom nicht mehr — der angezeigte Ladezustand (SOC) läuft dann unweigerlich davon.
+
+#### So ist der SmartShunt in den Vorlagen des 12V-Planers verdrahtet
+
+Genau dieses Prinzip nutzen die LiFePO4-Vorlagen im 12V-Planer (etwa „Autarker Kastenwagen“ sowie die 24-V- und 48-V-Autark-Vorlagen): Vom Minuspol der Aufbaubatterie führt eine kurze, voll belastbare Hauptleitung (0,2 m, 70 mm² in der Kastenwagen-Vorlage) direkt auf den Smart Shunt, und erst von dessen Ausgang geht es weiter auf die Minus-Sammelschiene. Alle Verbraucher, Laderegler, Booster und Wechselrichter treffen sich erst dort — so erfasst der Shunt 100 % des Lade- und Entladestroms.
+
+- [Kastenwagen-Vorlage mit Smart Shunt im 12V-Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen): 100 Ah LiFePO4, Smart Shunt vor der Minus-Sammelschiene, Class-T-Hauptsicherung und 30-A-Booster.
+
+### Nächster Schritt
+
+Wenn du neben dem Umbau auch die benötigte Batteriegröße neu prüfen oder deinen Schaltplan mit Smart Shunt, Ladebooster und Hauptsicherung komplett durchrechnen willst, helfen diese Seiten weiter:
+
+- [LiFePO4 im Camper dimensionieren](https://12v-planer.de/camper-elektrik/lifepo4/): 90 % Entladetiefe, Peukert-Faktor, Entladeschlussspannung und Kurzschlussstrom.
+- [Sicherungen im Camper richtig wählen](https://12v-planer.de/camper-elektrik/sicherungen/): Abschaltvermögen, Bauformen (MRBF, Class T) und die Kette I_B ≤ I_n ≤ I_z.
+- [Ladebooster auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): DC-DC-Strombegrenzung, Kabelquerschnitte und Absicherung zur Starterbatterie.
+- [12V-Planer öffnen](https://12v-planer.de/planer/): Eigenen Schaltplan mit LiFePO4, Smart Shunt und Sicherungen prüfen.
+
+### Häufige Fragen
+
+#### Kann ich meine AGM-Batterie einfach 1:1 gegen eine LiFePO4-Batterie tauschen?
+
+Nur dann, wenn Landstrom-Ladegerät bzw. EBL eine geeignete Ladekennlinie ohne Desulfatierung liefern, der Ladestrom von der Lichtmaschine über einen Ladebooster begrenzt wird, die Hauptsicherung am Batteriepol das höhere Kurzschluss-Abschaltvermögen abdeckt (z. B. MRBF oder Class T) und ein Kälteschutz unter 0 °C vorhanden ist. Ohne diese Prüfung drohen BMS-Abschaltungen oder überlastete Komponenten.
+
+#### Warum schaltet das BMS wegen Überspannung (OVP) ab und wie erholt sich die Batterie?
+
+OVP löst aus, wenn die Ladespannung zu hoch ist (etwa durch ein altes AGM- oder Desulfatierungsprogramm) oder eine einzelne Zelle durch Zelldrift ihre obere Spannungsgrenze erreicht. Das BMS sperrt dann den Ladezweig. Trenne die Ladequelle, korrigiere die Ladekennlinie auf das Datenblatt der Batterie und entlaste die Batterie kurz (je nach Hersteller über einen kleinen Verbraucher oder Wartezeit), bis das BMS den Ladezweig wieder freigibt.
+
+#### Warum zeigt mein Camper-Bedienpanel bei LiFePO4 tagelang 100 % an und fällt dann auf 0 %?
+
+Serienmäßige Bedienpanels schätzen den Ladezustand über die Batteriespannung auf Basis von Blei-Kennlinien. Weil LiFePO4 über fast den gesamten nutzbaren Bereich eine sehr flache Spannung um 13,2 bis 13,3 V hält, meldet das Panel dauerhaft „voll“, bis die Spannung am Entladeende plötzlich abfällt. Eine zuverlässige Anzeige liefert erst ein Batteriemonitor mit Messshunt (Coulomb-Zähler).
+
+#### Wie wird ein SmartShunt richtig angeschlossen und wie groß muss er sein?
+
+Der SmartShunt kommt direkt in die Minusleitung der Aufbaubatterie: An seinen Batterieanschluss gehört ausschließlich der Batterie-Minuspol. Alle Verbraucher, Ladegeräte, Solarregler, Ladebooster, Wechselrichter und eine eventuelle Fahrzeugmasse werden hinter dem Shunt auf der Lastseite (meist über eine Minus-Sammelschiene) angeschlossen. Die Strombelastbarkeit des Shunts (z. B. 300 A oder 500 A) muss über dem maximalen Spitzen- und Dauerstrom der Anlage liegen.
+
+### Modellannahmen
+- Die Checkliste gilt für typische 12-V-Aufbaubatterien im Camper; das Prinzip der Minus-seitigen Shunt-Einbindung gilt analog für 24-V- und 48-V-Systeme.
+- Die genannten Spannungswerte für Ruhe- und Entladekurven dienen dem physikalischen Verständnis und ersetzen keine produktspezifische Kennlinie.
+
+### Grenzen
+- Genaue BMS-OVP/UVP-Schwellen, Balancerströme, Messschwellen und Ladeprofile werden vom 12V-Planer nicht berechnet — hier gilt ausschließlich das Datenblatt des Herstellers.
+- Fahrzeugspezifische EBL-Pinbelegungen, Trennrelais-Brücken oder Hersteller-Umbauanleitungen (etwa für bestimmte Elektroblock-Modelle) sind nicht Gegenstand dieser Seite.
+- Arbeiten an der 230-V-Landstromseite des Ladegeräts oder an 230-V-Steckdosen hinter dem Wechselrichter gehören in die Hände einer Elektrofachkraft nach DIN VDE 0100-721.
+
+### Quellen
+- **Herstellerdatenblätter (BMS, Ladegeräte, SmartShunt):** Exakte BMS-Abschaltschwellen (OVP/UVP), Balancerströme, Ruhestrom-Messschwellen, Temperaturgrenzen und Ladeprofile stammen aus den jeweiligen Produktdatenblättern und sind nicht Teil des 12V-Planer-Rechenmodells.
+- **Absicherung und Leitungsabstand am Batteriepol:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
+- **Smart-Shunt-Topologie im 12V-Planer:** Die LiFePO4-Vorlagen im 12V-Planer modellieren den Smart Shunt seriell zwischen Batterie-Minuspol und Minus-Sammelschiene, sodass sämtliche Lade- und Lastströme erfasst werden.
+
+### Weiterführende Seiten
+- [LiFePO4 im Camper dimensionieren](https://12v-planer.de/camper-elektrik/lifepo4/)
+- [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
+- [Ladebooster auslegen](https://12v-planer.de/camper-elektrik/ladebooster/)
+- [Die 15 häufigsten Elektrik-Fehler](https://12v-planer.de/camper-elektrik/fehler/)
+- [Camper-Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
+- [Vorlage mit Smart Shunt im Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen)
 
 ---
 
@@ -1366,9 +1492,11 @@ Das Modell setzt 1,5625 × Isc an — abgeleitet aus der NEC-Regel (1,25 × Isc 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [Solar im Camper auslegen](https://12v-planer.de/camper-elektrik/solar/)
+- [MPPT-Regler an Schaudt EBL & Shunt anschließen](https://12v-planer.de/camper-elektrik/ebl-integration/): Parallelladung mit Ladebooster und saubere Messung über einen zentralen Shunt.
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/)
+- [EBL-Nachrüstung mit MPPT im 12V-Planer öffnen](https://12v-planer.de/planer/?template=ebl-retrofit)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
 
 ---
@@ -2027,6 +2155,10 @@ Lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, 20-A-Booster, Landstr
 #### Expedition 48 V
 
 48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Im Planer öffnen](https://12v-planer.de/planer/?template=autark-48v).
+
+#### EBL-Nachrüstung (Serien-Wohnmobil)
+
+Nachrüstung am bestehenden Elektroblock (Schaudt EBL, CBE DS300, Nordelettronica): 200 Ah LiFePO4 mit zentralem Smart Shunt, 30-A-Ladebooster, 200 W Solar mit MPPT, 230-V-Landstrom-Ladegerät und vorhandene EBL-Verteilung an der Sammelschiene. [Zum EBL-Leitfaden](https://12v-planer.de/camper-elektrik/ebl-integration/). [Im Planer öffnen](https://12v-planer.de/planer/?template=ebl-retrofit).
 
 ### So nutzt du die Beispiele
 
@@ -3001,6 +3133,7 @@ LiFePO4 braucht eine eigene Ladekurve (Konstantstrom, dann Konstantspannung). Ei
 Gegenmaßnahme: Ladegerät und Laderegler zur Chemie passend wählen; bei LiFePO4 oder intelligenter Lichtmaschine ist ein Ladebooster (DC-DC-Lader) die sichere Lösung.
 
 - [Ladebooster: Größe, Anschluss, Absicherung](https://12v-planer.de/camper-elektrik/laden/): Hauptseite zum Laden über die Lichtmaschine.
+- [Auf LiFePO4 umrüsten: Checkliste, BMS und SmartShunt](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/): EBL-Ladekennlinie, Booster, BMS-OVP und korrekte Shunt-Einbindung.
 
 ### Fehler 14: Batterien verschiedener Kapazität parallel
 
@@ -3048,6 +3181,7 @@ Nicht bei großen LiFePO4-Bänken. Der Kurzschlussstrom ist dort hoch; die Siche
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/)
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
 - [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/)
+- [Auf LiFePO4 umrüsten: BMS & SmartShunt](https://12v-planer.de/camper-elektrik/lifepo4-umruesten/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
 
 ---
@@ -3172,9 +3306,11 @@ Nein. Die 230-V-Anlage (Landstrom-Einspeisung, FI-Schutz, Steckdosen) errichtet,
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [Ladebooster: Größe, Anschluss, Absicherung](https://12v-planer.de/camper-elektrik/ladebooster/)
+- [Elektroblock (EBL) im Serienfahrzeug integrieren](https://12v-planer.de/camper-elektrik/ebl-integration/): Zusammenspiel von EBL-Ladegerät, Ladebooster, Solar und zentralem Shunt.
 - [Standby-Charger: Starterbatterie erhalten](https://12v-planer.de/camper-elektrik/standby-charger/)
 - [230-V-Anlage und Landstrom](https://12v-planer.de/camper-elektrik/230v/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
+- [EBL-Nachrüstung im 12V-Planer öffnen](https://12v-planer.de/planer/?template=ebl-retrofit): Fertige Vorlage für Serienfahrzeuge mit mehreren Ladequellen.
 - [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
 
@@ -3351,7 +3487,7 @@ Die Leistung, die in die Bordbatterie fließt, muss die Lichtmaschine liefern �
 ### Grenzen
 - Der Rechenteil nennt keine Produkte; der Vergleichsabschnitt nennt Geräte, Preise und Forenstimmen als redaktionelle Einordnung. Er ersetzt keine Messung am Fahrzeug.
 - Wirkungsgrad, Temperaturregelung und Kennlinien konkreter Geräte sind Datenblattangaben und nicht im Modell.
-- Fahrzeugspezifische Anschlüsse (D+-Signal, Klemmenbelegung, Absicherung ab Werk) stehen hier nicht.
+- Fahrzeugspezifische Anschlüsse (D+-Signal, Klemmenbelegung, Absicherung ab Werk) stehen hier nicht; für den Umbau bestehender Serienfahrzeuge mit Elektroblock siehe den Leitfaden zur [EBL-Integration im Wohnmobil](https://12v-planer.de/camper-elektrik/ebl-integration/) und die [Vorlage „EBL-Nachrüstung“ im Planer](https://12v-planer.de/planer/?template=ebl-retrofit).
 
 ### Quellen
 - **Gerätevergleich:** Herstellerdatenblätter, Handbücher, Forenthreads und Preisstände: siehe Quellen im Abschnitt „Ladebooster im Vergleich“. Preise sind Momentaufnahmen vom 23.10.2026.
@@ -3360,15 +3496,303 @@ Die Leistung, die in die Bordbatterie fließt, muss die Lichtmaschine liefern �
 - **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für Absicherung und Leitungsschutz in dieser Auslieferung.
 
+### Ladebooster im Vergleich: 30, 60 oder 90 A?
+
+Beobachtete Straßenpreise sind redaktionelle Momentaufnahmen (Stand 23.10.2026, inkl. MwSt.) und keine Live-Preise. Nicht belegte Herstellerangaben sind als „nicht belegt“ ausgewiesen.
+
+#### Leistungsklassen
+- **30 A:** Einstieg bis rund 200 Ah
+- **60–70 A:** Die mittlere Klasse
+- **90 A+:** Große Bänke und hohe Verbraucher
+
+#### Einsatzfälle (Kurzentscheidung)
+- **01 // Einstieg (30 A):** Für 100–200 Ah, kurze Fahrten, Solar als Stütze. Zuverlässig, günstig und für viele Ausbauten völlig ausreichend. Beispielgerät: Victron Energy Orion-Tr Smart 12/12-30. Grenze: Bei 330 Ah sind 30 A nur 0,09 C. Für Induktion und kurze Etappen zu wenig.
+- **02 // Sweet Spot (60–70 A):** Für 200–400 Ah ohne großen Wechselrichter. Kühlschrank, Licht, Laptop, Kaffeemaschine — dafür ist diese Klasse gebaut. Beispielgerät: ECTIVE BB 60. Grenze: 60 A sind an 330 Ah 0,18 C. Im Winter mit Induktion fehlt die Reserve.
+- **03 // Mein Setup (90 A):** Für 300–600 Ah und hohe Verbraucher. Ein Gerät, ein Kabelweg, 0–75 A drosselbar. Genau die Reserve, die ich wollte. Beispielgerät: Votronic VCC 1212-90. Grenze: 25/35 mm², Luft für den Lüfter und ein sauberer D+-Anschluss sind Pflicht.
+- **04 // Große Bänke (100–120 A):** Für Expeditionsmobile, 24-V-Systeme und große Lithium-Bänke. Sterling BB12120 oder Victron Buck-Boost 100 A. Beispielgerät: Sterling Power Saturn BB12120. Grenze: Teuer, aufwendig, und die Lichtmaschine muss die Eingangsleistung wirklich liefern.
+
+#### Gerätevergleich (Tabelle)
+
+*Neun Ladebooster im Überblick, Preisstand 23.10.2026*
+
+| Gerät | Klasse | Ladestrom | Batteriekapazität | Steuerung / D+ | Ladespannung | Kabel / Querschnitt | Maße / Gewicht | Besonderheit | Preis |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Victron Energy Orion-Tr Smart 12/12-30 | 30 A | 30 A bei 40 °C | nicht belegt | Spannungserkennung, kein D+ | nicht belegt | max. 16 mm² | 130 × 186 × 70 mm / 1,8 kg | 87 % Wirkungsgrad, 40 A / 10 s Spitze, Bluetooth | ab ca. 168 € |
+| ECTIVE BB 60 | 60–70 A | 60 A | 90–560 Ah | D+ 8–16 V, erforderlich | 13,9 / 14,2 / 14,4 / 14,6 V | nicht belegt | 215 × 190 × 70 mm / 1,6–1,7 kg | ECE R10 | 292 €, ab ca. 260 € |
+| Schaudt / Lippert WA 121545 | 60–70 A | 45 / 55 / 63 / 70 A | 80–700 Ah | D+ bei Euro 6 erforderlich | 14,4 V konstant (LiFePO4) | nicht belegt | 160 × 79 × 160 mm / 1,15 kg | 93 % Wirkungsgrad, Temperaturfühler dabei | 575 € |
+| Votronic VCC 1212-90 | 90 A+ | 90 A, drosselbar auf 75 A | 150–600 Ah (optional 800) | D+ / Zündung / Spannung | 13,9 / 14,2 / 14,4 / 14,6 V | 25 mm² bis 6 m, 35 mm² bis 9 m | 234 × 139 × 74 mm / 1,48 kg | Temperaturfühler dabei, bei LiFePO4 Pflicht | 500–555 €; mein Kauf: 380 € |
+| Renogy 50 A DC/DC mit MPPT | 60–70 A | 50 A gesamt, 25 A je Quelle im Hybridbetrieb | nicht belegt | IGN | nicht belegt | nicht belegt | nicht belegt | Solar und Lichtmaschine teilen sich 50 A; 11,5-V-Schwelle | ca. 210 € |
+| Büttner MT BCB | 60–70 A | 20–60 A Booster plus 230-V-Lader | nicht belegt | D+ ja | nicht belegt | nicht belegt | nicht belegt | 3-in-1; EBL-Einschränkung; kein 90-A-Modell | ca. 702 € (Einstieg) |
+| Sterling Power Saturn BB12120 | 90 A+ | 120 A laut Produktseite, 110 A bei 14,41 V laut Handbuch | nicht belegt | kein D+ | nicht belegt | 35 mm² / 150 A | nicht belegt | Herstellerangaben widersprechen sich | ca. 711 € |
+| Victron Energy Buck-Boost 100 A | 90 A+ | 100 A, programmierbar | nicht belegt | programmierbar | nicht belegt | nicht belegt | nicht belegt | Für Victron-Systeme mit Monitoring | ca. 795 € |
+| Ungebrandeter Import 110–120-A-Wandler | 90 A+ | 110–120 A (angeblich, nicht geprüft) | nicht belegt | je nach Gerät | nicht belegt | nicht belegt | nicht belegt | Datenblatt, Firmware und Dauerleistung nicht prüfbar | ca. 180 € (beobachtet) |
+
+#### Geräte im Detail (Einordnung, Haken & Quellen)
+
+##### Victron Energy Orion-Tr Smart 12/12-30
+- **Klasse:** 30 A (30 A)
+- **Preis (Stand 23.10.2026):** ab ca. 168 €
+- **Passt für:** 100–200 Ah, kurze Fahrten
+- **Was auffällt:** 16-mm²-Grenze; parallel möglich, Lastverteilung ungleich
+- **Einordnung:** Der kleinste sinnvolle Einstieg. Kompakt, per Bluetooth konfigurierbar und ohne D+ nachrüstbar. Für 100–200 Ah und kurze Fahrten eine saubere Lösung. Bei 330 Ah und Induktion ist er mit 0,09 C überfordert.
+- **Haken:** Die 16-mm²-Klemmen sind die harte Grenze. Wer 60 A will, braucht zwei Geräte, zwei Zuleitungen und zwei Sicherungen — nicht einfach ein dickeres Kabel.
+- **Quellen:** [Datenblatt](https://www.victronenergy.de/upload/documents/Datasheet-Orion-Tr-Smart-DC-DC-chargers-non-isolated-360-400W-DE.pdf) · [Forum: Parallelbetrieb](https://communityarchive.victronenergy.com/questions/78315/warum-arbeitet-nur-eins-der-beiden-parallel-gescha.html)
+
+##### ECTIVE BB 60
+- **Klasse:** 60–70 A (60 A)
+- **Preis (Stand 23.10.2026):** ca. 260 €
+- **Passt für:** 200–400 Ah ohne großen Wechselrichter
+- **Was auffällt:** 90–560 Ah; vier LiFePO4-Spannungen; ECE R10
+- **Einordnung:** Der Preis-Leistungs-Kandidat. 60 A an 330 Ah sind 0,18 C; für ein Setup ohne großen Wechselrichter reicht das. Vier LiFePO4-Spannungen, D+ und eine solide Ausstattung zu einem Preis, der nicht nach Experiment aussieht.
+- **Haken:** D+ muss vorhanden sein oder über einen Simulator kommen. Die Produkthistorie ist jünger als bei Schaudt oder Votronic — das ist kein Qualitätsurteil, sondern eine Datenlage.
+- **Quellen:** [Herstellerseite](https://www.ective.de/ladetechnik/ladebooster/bb-60-12v-auf-12v-ladebooster-60a) · [Handbuch](https://www.ective.de/mediafiles/Datenblatt/ective/ladebooster/ECTIVE-BB%2BSBB-Bedienungsanleitung-DE-2026-02-27.pdf)
+
+##### Schaudt / Lippert WA 121545
+- **Klasse:** 60–70 A (45–70 A)
+- **Preis (Stand 23.10.2026):** 575 €
+- **Passt für:** OEM-Nähe, feste 14,4 V akzeptiert
+- **Was auffällt:** 80–700 Ah; Lithium fest 14,4 V; teuer pro Ampere
+- **Einordnung:** OEM-Qualität, in vielen Reisemobilen ab Werk. 70 A an 330 Ah sind 0,21 C. Wer mit 14,4 V konstant leben kann, bekommt ein solides Gerät mit Temperaturfühler und klarer D+-Steuerung.
+- **Haken:** Wer 14,6 V für seine Zellen braucht, ist hier falsch. Preis pro Ampere: rund 8,20 € bei 70 A — deutlich über dem Votronic.
+- **Quellen:** [Handbuch](https://www.ivt-hirschau.de/media/products/920000_Bedienungsanleitung_Ladebooster-SCHAUDT-WA121545.pdf) · [Preis / Händler](https://www.ivt-hirschau.de/de/Ladebooster-SCHAUDT-WA-121545-inkl-Anschluss-und-Temperaturfuehler-Set::1217.html)
+
+##### Votronic VCC 1212-90
+- **Klasse:** 90 A+ (90 A)
+- **Preis (Stand 23.10.2026):** ca. 501 €
+- **Passt für:** 300–600 Ah, Reserve für den Winter
+- **Was auffällt:** 150–600 Ah; 0–75 A drosselbar; 25/35 mm²
+- **Einordnung:** Mein Gerät. 90 A an 330 Ah sind 0,27 C; mit 75 A Drosselung bleiben 0,23 C. Ein Gerät, ein Kabelweg, ein Temperaturfühler. Der Preis ist nicht der billigste, aber gegenüber zwei Orion plus Verkabelung auch kein Ausreißer.
+- **Haken:** Der 90er braucht 25/35 mm² und Luft. Wer die alten 16-mm²-Kabel vom 30-A-Booster behält, hat das eigentliche Problem — nicht das Gerät.
+- **Quellen:** [Handbuch](https://www.offgridtec.com/media/product_attachements/Votronic_VCC_3326-3328-3329_Bedienungsanleitung.pdf) · [Forum: 70-A-Langzeiterfahrung](https://www.sprinter-forum.de/viewtopic.php?t=23955)
+
+##### Renogy 50 A DC/DC mit MPPT
+- **Klasse:** 60–70 A (50 A gesamt)
+- **Preis (Stand 23.10.2026):** ca. 210 €
+- **Passt für:** Kleine Bank, Solar und Lima gemeinsam
+- **Was auffällt:** 25 A je Quelle im Hybridbetrieb; 11,5-V-Schwelle
+- **Einordnung:** 50 A sind die Gesamtleistung über beide Quellen. Im Hybridbetrieb liefert jede Quelle maximal 25 A. Wer 50 A aus der Lichtmaschine erwartet, während Solar läuft, wird enttäuscht.
+- **Haken:** Kombiniert, nicht additiv. Das Handbuch ist eindeutig; die Aufteilung muss man verstehen, bevor man kauft.
+- **Quellen:** [Handbuch](https://de.renogy.com/cdn/shop/files/RBC30D1S-G3_G4_RBC50D1S-G6_DC-DC_with_MPPT_EN__UM_B4.pdf) · [Forum: Hybridbetrieb](https://diysolarforum.com/threads/renogy-50a-dc-dc-mppt-charging-profile-w-engine-on.65496/)
+
+##### Büttner MT BCB
+- **Klasse:** 60–70 A (20–60 A + 230 V)
+- **Preis (Stand 23.10.2026):** ca. 702 €
+- **Passt für:** Wer Lader und Booster in einem Gehäuse will
+- **Was auffällt:** 3-in-1; EBL-Einschränkung; kein 90-A-Modell
+- **Einordnung:** 3-in-1 aus 230-V-Lader und Booster, 30/30/20 bis 60/40/40. Beim 40/40/30 muss in Fahrzeugen mit EBL auf 30 A begrenzt werden; der 30/30/20 braucht ein Hochlastrelais.
+- **Haken:** Einen 90-A-Booster gibt es nicht. Je nach Variante mit größerem 230-V-Teil liegen die Preise bei 959–1.289 € — der Tabellenwert ist der Einstieg, nicht die Obergrenze.
+
+##### Sterling Power Saturn BB12120
+- **Klasse:** 90 A+ (110–120 A)
+- **Preis (Stand 23.10.2026):** ca. 711 €
+- **Passt für:** Große Bänke, wenn die Lima mitspielt
+- **Was auffällt:** 35 mm²/150 A; Herstellerangaben nicht konsistent
+- **Einordnung:** Die Produktseite nennt 120 A und 1.620 W; das Handbuch nennt 110 A bei 14,41 V. Beides ist viel Leistung, für den Vergleich ist die Abweichung relevant.
+- **Haken:** Einen deutschen BB12120-Einbaubericht habe ich nicht gefunden — die Erfahrungsdecke ist dünn.
+- **Quellen:** [Herstellerseite](https://sterling-power.com/products/bb12120-reverse-charging-jump-start-assistance) · [Preis](https://www.yachtbatterie.de/de/sterling-power-batterie-batterie-lader-bidirektional.html)
+
+##### Victron Energy Buck-Boost 100 A
+- **Klasse:** 90 A+ (100 A)
+- **Preis (Stand 23.10.2026):** ca. 795 €
+- **Passt für:** Gewachsenes Victron-System mit Monitoring
+- **Was auffällt:** für Victron-Systeme; sonst überdimensioniert
+- **Einordnung:** Programmierbar und für ein gewachsenes Victron-System mit Monitoring interessant. Für eine einfache Nachrüstung ist es zu teuer und zu komplex.
+- **Haken:** Ohne das passende System zahlt man für Funktionen, die man nicht nutzt.
+
+##### Ungebrandeter Import 110–120-A-Wandler
+- **Klasse:** 90 A+ (110–120 A (angeblich))
+- **Preis (Stand 23.10.2026):** ca. 180 € (beobachtet)
+- **Passt für:** Nicht empfohlen — Rechenbeispiel, kein Kaufvorschlag
+- **Was auffällt:** keine Prüfbarkeit; Gewährleistung bei Kauf in DE bleibt
+- **Einordnung:** Äußerlich und laut Datenblatt einem 110–120-A-Wandler entsprechend, für rund 180 €. Rechnerisch das günstigste Angebot im Vergleich — und trotzdem nicht genommen.
+- **Haken:** Kein Ansprechpartner, keine realistische Rücksendung, keine unabhängige Messreihe. Das war eine Risikoentscheidung, kein Messergebnis. Die gesetzliche Gewährleistung bei Kauf in Deutschland bleibt bestehen.
+
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/): Warum die Lichtmaschine allein keine geregelte Ladequelle ist.
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Strombelastbarkeit und Spannungsfall als zwei Grenzen.
 - [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/): Schutzorgan am Pol, Sicherungsgröße nach Leitung.
 - [Batteriekapazität bestimmen](https://12v-planer.de/camper-elektrik/batterie/)
+- [EBL im Wohnmobil mit Ladebooster und LiFePO4 erweitern](https://12v-planer.de/camper-elektrik/ebl-integration/): Bypass-Verdrahtung, Shunt-Platzierung und Vorlage für Schaudt EBL, CBE & Co.
+- [EBL-Nachrüstung im 12V-Planer öffnen](https://12v-planer.de/planer/?template=ebl-retrofit): Vorkonfigurierte Vorlage mit Ladebooster, MPPT, Sammelschiene und EBL-Verteilung.
 - [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/): Sitzkonsole, D+-Signal, EBL und Leitungslängen L1–L4.
 - [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, SmartShunt und Euro-6-Booster.
 - [kostenlosen Camper-Schaltplan erstellen](https://12v-planer.de/planer/): Booster, Batterie und Leitungen im Zusammenhang zeichnen.
+
+---
+
+## Elektroblock (EBL) im Wohnmobil erweitern: LiFePO4, Ladebooster und Solar
+
+- **URL:** https://12v-planer.de/camper-elektrik/ebl-integration/
+- **Titel:** EBL im Wohnmobil: LiFePO4, Ladebooster & Solar integrieren
+- **Beschreibung:** Schaudt EBL 99/119/211/227, CBE DS300 & Nordelettronica: LiFePO4, Ladebooster-Bypass, MPPT-Shunt, Parallelladung und 230-V-FI-Sicherheit mit Planer-Vorlage.
+- **Thema:** EBL-Integration
+- **Stand:** 2026-12
+
+In Serien-Kastenwagen und Wohnmobilen steckt ab Werk fast immer ein Elektroblock — etwa Schaudt EBL 99, 119, 211 oder 227, CBE DS300, Nordelettronica NE274 oder ein Lippert-Verteiler. Wer eine LiFePO4-Batterie, einen Ladebooster oder einen MPPT-Solarregler nachrüstet, muss verstehen, welche Pfade über den EBL laufen bleiben und welche sauber über eine Haupt-Sammelschiene und einen zentralen Shunt geführt werden.
+
+### Wie Serien-Elektroblöcke aufgebaut sind
+
+Ein Elektroblock ab Werk bündelt mehrere Aufgaben in einem Gehäuse: Er verteilt 12 V über Flachsicherungen an Licht, Pumpe, Heizung und Kühlschrank, schaltet bei laufendem Motor ein Trennrelais zwischen Starter- und Aufbaubatterie, enthält meist ein eigenes 230-V-Ladegerät und misst den Strom oft über einen internen Messwiderstand (Shunt) für das Bedienpanel.
+
+Genau diese Bündelung wird beim Umbau auf LiFePO4, starke Ladebooster oder Solar zum Engpass: Die internen Relais, Leiterbahnen, Ladekennlinien und Steckverbinder sind für Blei- oder AGM-Batterien und moderate Ströme ausgelegt, nicht für 40 bis 60 A Dauerladestrom oder zusätzliche parallele Ladequellen.
+
+- **Schaudt EBL 99, EBL 119, EBL 211 und EBL 227:** Weit verbreitet in Pössl, Hymer, Dethleffs, Carado, Sunlight und Adria. Enthält 12-V-Sicherungsverteilung, internes Trennrelais, 230-V-Ladegerät (oft 18 A, teilweise nur Blei/Gel/AGM-Kennlinie) und bei vielen Varianten einen internen Shunt sowie einen Solar-Steckplatz mit begrenztem Strom.
+- **CBE DS300 (mit PC100/PC180/PC210/PC380):** Verteilermodul in vielen italienischen und französischen Ausbauten. Das 230-V-Ladegerät sitzt meist separat (z. B. CB516), das interne Trennrelais schaltet über D+. Bei Booster-Nachrüstung wird der interne Ladezweig stillgelegt oder über eine Brücke/Bypass umgangen.
+- **Nordelettronica NE274 / NE355 und Lippert-Verteiler:** Kombinierte Verteil- und Steuerplatinen mit fest verbauten Relais für Kühlschrank (AES/D+), Trittstufe und Batteriekopplung. Auch hier gilt: Hochstrom-Ladewege gehören nicht über die dünnen Platinenstecker, sondern an eine eigene Sammelschiene.
+
+> **Hinweis:** Der EBL muss beim Upgrade nicht ausgebaut werden: Er bleibt als bewährter 12-V-Sicherungskasten für die Bestandsverbraucher im Fahrzeug, während die hohen Lade- und Entladeströme sauber über eine Haupt-Sammelschiene laufen.
+
+### LiFePO4 und Ladebooster: warum der Bypass nötig ist
+
+Wird eine AGM- oder Gel-Batterie durch eine LiFePO4-Batterie ersetzt, genügt das interne Trennrelais im EBL in den meisten Fahrzeugen nicht mehr: Moderne Euro-6-Lichtmaschinen regeln die Spannung dynamisch herunter, und ohne Strombegrenzung können hohe Ausgleichsströme über die Bestandsleitungen und das EBL-Relais fließen.
+
+Beim sauberen Bypass-Aufbau speist die Starterbatterie den Ladebooster (etwa 30 A bis 50 A wie einen Schaudt WA 121545 oder Victron/Votronic DC-DC-Lader) über eine eigene, nah an der Starterbatterie abgesicherte Zuleitung. Der Booster-Ausgang geht direkt auf die Plus-Sammelschiene der LiFePO4-Batterie — nicht durch die engen Steckkontakte des EBL.
+
+- Internes EBL-Trennrelais stilllegen oder gemäß Herstelleranleitung (z. B. Entfernen der entsprechenden Relais-Sicherung oder Umstecken auf Booster-Betrieb) verhindern, dass ein paralleler Bypass-Strom am Booster vorbeifließt.
+- Den EBL-Eingang (Aufbaubatterie-Plus) über die Plus-Sammelschiene mit einer eigenen Sicherung versorgen — der EBL arbeitet damit weiter als 12-V-Verteiler für die vorhandenen Verbraucher.
+- Jede neue Plusleitung unmittelbar am Batteriepol absichern — im Modell höchstens 20 cm ungeschützte Leitungslänge ab Pol.
+- Kühlschrank-D+-Signal und Absorber-12-V-Zweig prüfen: Bei manchen Fahrzeugen (z. B. Adria Twin oder Pössl) speist der Booster-Ausgang oder ein separater Ausgang den Kühlschrank während der Fahrt.
+
+- [Ladebooster im Camper auslegen und vergleichen](https://12v-planer.de/camper-elektrik/ladebooster/): Entscheidung 30 A vs. 50 A, D+-Steuerung und Zuleitungsquerschnitte.
+- [LiFePO4 im Camper: BMS und Ladegrenzen](https://12v-planer.de/camper-elektrik/lifepo4/): Ladeschlussspannung, Temperaturgrenzen und Entladetiefe.
+
+### MPPT-Solarregler und Shunt: richtig messen ohne Doppel-Shunt
+
+Eine der häufigsten Fragen bei Fahrzeugen wie Adria Twin oder Pössl mit Schaudt EBL 227 und Ladebooster lautet: Kann ein MPPT-Solarregler parallel angeschlossen werden, ohne die Anzeige des EBL-Bedienpanels zu verfälschen? Die Antwort hängt allein davon ab, wo der Mess-Shunt im Minuspfad sitzt.
+
+Schließt man den MPPT-Regler direkt an die Batteriepole an, fließt der Solarstrom am internen EBL-Shunt vorbei — das Bordpanel zählt dann Entladungen, sieht aber die Solarladung nicht und zeigt nach wenigen Tagen falsche Prozentwerte. Gleichzeitig sind die Solar-Eingänge vieler Elektroblöcke strombegrenzt (oft 15 A) und liegen hinter unnötig langen Leitungswegen.
+
+#### Die saubere Lösung: ein zentraler Smart Shunt am LiFePO4-Minuspol
+
+Alle Minusleitungen — vom EBL, vom Ladebooster, vom MPPT-Solarregler und vom 230-V-Ladegerät — treffen sich auf einer gemeinsamen Minus-Sammelschiene. Zwischen dieser Minus-Sammelschiene und dem Minuspol der LiFePO4-Batterie sitzt als einzige Verbindung ein externer Batteriemonitor (Smart Shunt).
+
+Damit sieht genau dieser eine Shunt 100 % aller Lade- und Entladeströme: Solar, Ladebooster, Landstrom und alle 12-V-Verbraucher über den EBL. Der Batteriepol selbst trägt auf der Minusseite nur die kurze, dicke Verbindung zum Shunt — keine weiteren Ringkabelschuhe.
+
+- [MPPT-Laderegler richtig auslegen](https://12v-planer.de/camper-elektrik/mppt/): Kalt-Leerlaufspannung, String-Sicherung und Ausgangsstrom.
+
+### Kabelquerschnitte und Sicherungen für den EBL-Umbau (gerechnet)
+
+Alle Querschnitte, Spannungsfälle und Sicherungsvorschläge unten stammen direkt aus dem Rechenmodell dieser Seite (3 % Planungsgrenze für den Spannungsfall, Derating 0,7 auf DIN VDE 0298-4 Verlegeart B2, einfache Länge intern für Hin- und Rückleitung verdoppelt). So passen MPPT-Zuleitung (4,0 mm² bei 20 A über 1,5 m), Booster-Bypass und EBL-Einspeisung (16,0 mm² bei 40 A über 1 m) lückenlos zusammen.
+
+*Typische 12-V-Leitungen beim EBL-Retrofit (einfache Länge, gerechnet mit dem Modell dieser Auslieferung)*
+
+| Leitungspfad | Strom | Länge | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
+| --- | --- | --- | --- | --- | --- | --- |
+| Starterbatterie → Ladebooster (30 A, Sitzkasten) | 30 A | 4 m | 16,0 mm² | 2,2 % | 30 A | Spannungsfall |
+| Starterbatterie → Ladebooster (45 A, z. B. WA 121545) | 45 A | 4 m | 25,0 mm² | 2,1 % | 50 A | Spannungsfall |
+| Starterbatterie → Ladebooster (50 A, langer Weg) | 50 A | 6 m | 35,0 mm² | 2,5 % | 50 A | Spannungsfall |
+| Ladebooster → Plus-Sammelschiene (30 A) | 30 A | 1 m | 10,0 mm² | 0,9 % | 30 A | Strombelastbarkeit |
+| MPPT-Ausgang → Plus-Sammelschiene (20 A) | 20 A | 1,5 m | 4,0 mm² | 2,2 % | 20 A | Strombelastbarkeit |
+| MPPT-Ausgang → Plus-Sammelschiene (30 A) | 30 A | 2 m | 10,0 mm² | 1,7 % | 30 A | Strombelastbarkeit |
+| Plus-Sammelschiene → EBL-Verteilung (40 A Bestand) | 40 A | 1 m | 16,0 mm² | 0,7 % | 40 A | Strombelastbarkeit |
+
+Hinweis zur Tabelle: Gerechnet bei 12 V Nennspannung. Die Sicherung schützt immer die Leitung, nicht das Gerät — jede Quelle (Starterbatterie, Aufbaubatterie) braucht ihre eigene polnahe Sicherung (max. 20 cm im Modell).
+
+#### Maximale Leitungssicherung je Querschnitt (Modellgrenzen)
+
+Für die Abstimmung zwischen Haupt-Sammelschiene, Ladebooster, MPPT und EBL-Zuleitung gilt die Kette I_B ≤ I_n ≤ I_z. Bei LiFePO4-Batterien mit hohem Kurzschlussstrom ist am Batterie-Hauptstrang eine Sicherung mit ausreichendem Abschaltvermögen (z. B. Class T oder MRBF) erforderlich — keine Standard-Flachsicherung.
+
+- [Kabelquerschnitt-Tabelle und Rechner 12 V](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Normreihe, Formel und Spannungsfall im Detail.
+- [Sicherungen im Camper dimensionieren](https://12v-planer.de/camper-elektrik/sicherungen/): Selektivität, Bauformen und Schutzorgan am Batteriepol.
+
+### Obergrenzen der Leitungssicherung im Überblick
+
+Die folgende Übersicht zeigt die größte zulässige Sicherung je Normquerschnitt aus dem Berechnungsmodell. Sie hilft beim schnellen Abgleich, wenn Bestandsleitungen am EBL weiterverwendet oder neue Sammelschienen-Abgänge geplant werden.
+
+*Größte zulässige Sicherung je Kupferquerschnitt (Modellwert mit Derating)*
+
+| Querschnitt | Größte zulässige Sicherung |
+| --- | --- |
+| 6,0 mm² | 25 A |
+| 10,0 mm² | 32 A |
+| 16,0 mm² | 40 A |
+| 25,0 mm² | 63 A |
+| 35,0 mm² | 63 A |
+| 50,0 mm² | 80 A |
+| 70,0 mm² | 100 A |
+
+Hinweis zur Tabelle: Modellwerte nach DIN VDE 0298-4 mit Derating 0,7. Bei Dauerlast etwa 25 % Reserve einplanen und das Abschaltvermögen der Sicherungsbauform an den Kurzschlussstrom der Batterie anpassen.
+
+### Zusammenspiel mehrerer Ladequellen: EBL-Lader, Booster und Solar
+
+Wenn kein Werksschaltplan vorliegt, entsteht häufig Unsicherheit, ob 230-V-Ladegerät, Ladebooster und MPPT-Solarregler gleichzeitig auf dieselbe LiFePO4-Batterie arbeiten dürfen. Grundsätzlich sind parallele Ladequellen an einer gemeinsamen Sammelschiene zulässig, sofern alle Quellen eine passende Ladeschlussspannung einhalten und der Summenstrom innerhalb des zulässigen BMS-Ladestroms der Batterie bleibt.
+
+- Ladekennlinie des internen EBL-Ladegeräts prüfen: Ältere Blöcke (z. B. EBL 99 ohne Lithium-Profil) laden im Gel-Modus oft mit sehr langer Absorptionszeit oder 14,3–14,4 V, manche Blei-Profile nutzen ungeeignete Entsulfatierungs- oder Erhaltungsspannungen. Passt das Profil nicht zum LiFePO4-Datenblatt, das interne 230-V-Ladegerät deaktivieren (230-V-Kaltgerätestecker am EBL ziehen) und ein separates LiFePO4-Ladegerät über die Sammelschiene anschließen.
+- D+-Steuerung beim Ladebooster nutzen: So startet der Booster nur bei laufendem Motor und läuft nicht ungewollt an, wenn Solar oder Landstrom die Spannung anheben.
+- Summenladestrom gegen BMS und Batterie-Datenblatt abgleichen: Laden 20-A-Landstromlader und 20-A-MPPT gleichzeitig, fließen bis zu 40 A — bei einer 100-Ah-LiFePO4 meist im Bereich von 0,4 C, bei kleineren Zellen oder Kälte unter 0 °C aber kritisch.
+- Spannungsschwellen: Das Gerät mit der höheren Ladeschlussspannung dominiert das Ladeende; alle übrigen Lader regeln ihren Strom automatisch herunter, sobald ihre Zielspannung erreicht ist.
+
+- [Laden im Camper: Lichtmaschine, Landstrom und Solar](https://12v-planer.de/camper-elektrik/laden/): Zusammenspiel aller drei Ladequellen im Überblick.
+
+### 230 V am EBL: Landstrom, Wechselrichter und auslösende FI-Schalter
+
+In vielen Bestandsfahrzeugen (etwa mit Schaudt EBL 99 oder 227) löst nach dem Nachrüsten eines Wechselrichters mit Netzvorrangschaltung (NVS) plötzlich der FI-Schutzschalter (RCD) am Landstrom aus — oder das EBL-Ladegerät lädt versehentlich die Batterie aus dem eigenen Wechselrichter im Kreis.
+
+Typische Ursachen sind eine fehlende allpolige Trennung (L und N) in der Umschaltung, eine unzulässige Verbindung von Neutralleiter (N) und Schutzleiter (PE) hinter dem FI, ein nicht abgekoppeltes EBL-Ladegerät auf der Steckdosenseite der NVS oder ein fehlender zweiter Schutz nach dem Wechselrichterausgang.
+
+- Das 230-V-Ladegerät (intern im EBL oder extern) gehört ausschließlich an den Landstrom-Eingang VOR der Netzvorrangschaltung — niemals an den Wechselrichterausgang.
+- Die Netzvorrangschaltung muss Phase (L) und Neutralleiter (N) allpolig und gegenseitig verriegelt umschalten.
+- Löst der FI am Campingplatz oder im Fahrzeug aus, liegt ein echter Isolations-, Neutralleiter- oder Verschaltungsfehler vor — niemals den Schutzleiter abklemmen oder den FI überbrücken.
+
+> **Warnung:** Arbeiten an 230-V-Stromkreisen (Landstrom-Einspeisung, EBL-230-V-Anschluss, Wechselrichter mit Netzvorrangschaltung und Steckdosen) dürfen ausschließlich von einer Elektrofachkraft nach DIN VDE 0100-721 errichtet, geändert und messtechnisch geprüft werden.
+
+- [230-V-Anlage im Camper: FI-Schutz und DIN VDE 0100-721](https://12v-planer.de/camper-elektrik/230v/): Schutzleiter, FI-Schalter, Schleifenimpedanz und Erstprüfung.
+- [Wechselrichter im Camper auslegen](https://12v-planer.de/camper-elektrik/wechselrichter/): Wirkungsgrad, 12-V-Absicherung und Netzvorrangschaltung.
+
+### EBL-Nachrüstung im interaktiven Schaltplan prüfen
+
+Um deine eigene Nachrüstung sauber zu dokumentieren und Querschnitte, Spannungsfälle sowie Sicherungsselektivität automatisch nachrechnen zu lassen, steht die Vorlage „EBL-Nachrüstung“ direkt im Planer bereit. Sie bildet den vorhandenen Elektroblock als beschrifteten 12-V-Verteilerblock ab, der aus der Plus-Sammelschiene gespeist wird — während Ladebooster, MPPT-Solarregler und 230-V-Ladegerät über die Sammelschiene und genau einen Smart Shunt im LiFePO4-Minuspfad laufen.
+
+Öffne die fertige Vorlage direkt im Browser und passe Batteriekapazität, Leitungslängen und Verbraucher an dein Fahrzeug an: [EBL-Nachrüstung im 12V-Planer öffnen](https://12v-planer.de/planer/?template=ebl-retrofit).
+
+- [Vorlage „EBL-Nachrüstung“ im 12V-Planer öffnen](https://12v-planer.de/planer/?template=ebl-retrofit): 200 Ah LiFePO4, Smart Shunt, 30-A-Ladebooster, MPPT-Solarregler, 230-V-Ladegerät und EBL-Verteilung.
+- [Alle Schaltplan-Beispiele und Vorlagen ansehen](https://12v-planer.de/beispiele/)
+
+### Häufige Fragen
+
+#### Kann ich einen MPPT-Solarregler parallel zum Schaudt EBL 227 und Ladebooster anschließen?
+
+Ja — technisch ist der Parallelbetrieb an einer gemeinsamen Sammelschiene der Standardweg. Entscheidend ist der Minuspfad: Schließt man den MPPT direkt an die Batteriepole an, umgeht der Solarstrom den internen EBL-Shunt und das Bordpanel zeigt falsche Werte. Mit einem zentralen externen Smart Shunt direkt am LiFePO4-Minuspol (und allen Minusleitungen auf der Minus-Sammelschiene dahinter) werden Solar, Booster, Landstrom und EBL-Verbraucher vollständig erfasst.
+
+#### Welche Kabelquerschnitte brauche ich beim EBL-Umbau mit Ladebooster und MPPT?
+
+Die Querschnitte folgen im Modell aus der strengeren der beiden Grenzen: 3 % Spannungsfall (einfache Länge intern verdoppelt) und Strombelastbarkeit mit Derating 0,7. Für einen 30-A-Booster über 4 m einfache Länge ergibt das 16,0 mm² (2,2 % Spannungsfall, Sicherung 30 A), für 45 A über 4 m 25,0 mm² und für die kurze Zuleitung von der Sammelschiene zur EBL-Verteilung (40 A, 1 m) 16,0 mm² (max. 40 A).
+
+#### Muss ich das interne 230-V-Ladegerät im EBL bei LiFePO4 abschalten?
+
+Das hängt von der verbauten EBL-Generation und dem Datenblatt der LiFePO4-Batterie ab. Bietet der EBL eine passende Ladekennlinie ohne schädliche Entsulfatierungs- oder zu hohe Erhaltungsspannung, kann er oft im Gel- oder LiFePO4-Profil weiterlaufen. Fehlt ein geeignetes Profil oder ist mehr Ladestrom gewünscht, wird der 230-V-Stecker am EBL gezogen und ein separates LiFePO4-Ladegerät über die Sammelschiene angeschlossen.
+
+#### Warum löst nach dem Wechselrichter-Einbau am EBL 99 der FI-Schalter aus?
+
+Häufige Ursachen sind eine fehlende allpolige Umschaltung (L und N) in der Netzvorrangschaltung, eine fehlerhafte N-PE-Verbindung hinter dem FI oder ein über den Wechselrichterausgang gespeistes EBL-Ladegerät. Da es sich um 230-V-Schutztechnik handelt, muss eine Elektrofachkraft die Verdrahtung prüfen und nach DIN VDE 0100-721 abnehmen.
+
+#### Darf ich das interne EBL-Trennrelais bei eingebautem Ladebooster aktiv lassen?
+
+Nein. Wenn das interne Trennrelais parallel zum Ladebooster schließt, überbrückt es die Stromregelung des Boosters — es entsteht eine unkontrollierte Rückkopplung und im schlimmsten Fall ein zu hoher Strom über die dünneren Bestandsleitungen. Das Trennrelais muss nach Herstellervorgabe deaktiviert oder auf Booster-Betrieb umgestellt werden.
+
+### Modellannahmen
+- Gerechnet wird mit 12 V Nennspannung, Kupfer (κ = 58 m/(Ω·mm²) bei 20 °C), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.
+- Leitungslängen in der Tabelle sind einfache Strecken; das Modell verdoppelt sie intern für Hin- und Rückleitung.
+- Die Vorlage „EBL-Nachrüstung“ modelliert den vorhandenen Elektroblock als 12-V-Sicherungsverteilung ohne herstellerspezifische Steuerlogik.
+
+### Grenzen
+- Herstellerspezifische Pinbelegungen, D+-Eingänge und interne Brücken einzelner EBL-Baureihen (Schaudt, CBE, Nordelettronica, Lippert) ersetzt diese Seite nicht — maßgeblich ist immer das jeweilige Werkshandbuch.
+- Errichtung, Änderung und Prüfung von 230-V-Kreisen (Landstrom, EBL-Netzeingang, Wechselrichter, Netzvorrangschaltung) gehören ausschließlich in die Hände einer Elektrofachkraft nach DIN VDE 0100-721.
+
+### Quellen
+- **DIN VDE 0298-4:** Strombelastbarkeit der Leitungen — alle Tabellenwerte dieser Seite rechnen mit Verlegeart B2 und Derating 0,7 aus dem 12V-Planer-Modell.
+- **DIN VDE 0100-430:** Schutz bei Überstrom: Abstimmung von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für 230-V-Landstrom, FI-Schutz, allpolige Trennung und Erstprüfung durch eine Elektrofachkraft.
+- **ISO 13297:2020 Clause 12.1:** Polnahe Absicherung am Batteriepluspol; die im Modell angesetzten 20 cm sind eine konservative Planungsvorgabe des 12V-Planers.
+
+### Weiterführende Seiten
+- [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
+- [Ladebooster im Camper auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): 30 A bis 90 A, D+-Steuerung und Zuleitungsquerschnitte.
+- [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/): Spannungsfenster, Ströme und Absicherung am Solarkreis.
+- [Laden im Camper: alle Ladequellen](https://12v-planer.de/camper-elektrik/laden/): Lichtmaschine, Landstrom und Solar im Zusammenspiel.
+- [230-V-Anlage und FI-Schutz](https://12v-planer.de/camper-elektrik/230v/): Landstrom, Schutzleiter und Prüfung nach DIN VDE 0100-721.
+- [EBL-Nachrüstung im 12V-Planer öffnen](https://12v-planer.de/planer/?template=ebl-retrofit): Vorlage mit Sammelschiene, Smart Shunt, Booster, MPPT und EBL-Verteilung.
 
 ---
 
@@ -4265,6 +4689,8 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 - **Seitenart:** start
 - **Thema:** Startseite
 
+---
+
 ## Camper-Elektrik berechnen
 
 - **URL:** https://12v-planer.de/elektrik-planung/
@@ -4275,6 +4701,132 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 - **Thema:** Camper-Elektrik
 - **Rechner:** kabelquerschnitt
 
+Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V- und 230-V-Anlage mit Stückliste.
+
+### Funktionsumfang der Elektroplanung
+
+- Leitungsquerschnitt nach Spannungsfall und Strombelastbarkeit berechnen
+- Schaltplan für 12-V-, 24-V-, 48-V- und 230-V-Kreise inkl. Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS) zeichnen und automatisch verdrahten
+- Leitungen automatisch absichern und gegen Überlast prüfen
+- Stückliste mit Kabelquerschnitten, Sicherungen und Längen erzeugen
+- Batterie- und Verbraucherbilanz für autarke Standzeiten abschätzen
+
+### Kabelquerschnitt und Absicherung berechnen
+
+Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5 bis 70 mm².
+
+Gerechnet wird mit 3 % zulässigem Spannungsfall, κ = 58 m/(Ω·mm²) für Kupfer und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.
+
+### Leitungsquerschnitt über den Spannungsfall
+
+Jede Leitung hat einen Widerstand. Bei Hin- und Rückleitung fällt über beiden Leitern Spannung ab — das ist der Spannungsfall ΔU. Der Widerstand sinkt mit größerem Querschnitt, deshalb ergibt sich der kleinste zulässige Querschnitt, indem die Formel nach A aufgelöst wird:
+
+Für das 12-V-Bordnetz rechnet der Planer mit 3 % von 12 V, also 0,36 V. Für empfindliche Verbraucher — Kompressor-Kühlschrank, Funkgerät, Laderegler — ist die 2-%-Grenze die bessere Zielmarke; sie liegt bei 0,24 V und wird in Tabellenwerken häufig auf 0,25 V gerundet. Der Unterschied ist erheblich: 10 A über 5 m ergeben mit 3 % einen Querschnitt von 4,79 mm² (gewählt: 6 mm²), mit 2 % von 7,19 mm² (gewählt: 10 mm²).
+
+Zur Leitfähigkeit gibt es zwei gebräuchliche Zahlen: κ = 58 m/(Ω·mm²), der Kehrwert des spezifischen Widerstands ρ = 0,0175 Ω·mm²/m, und κ = 56 m/(Ω·mm²) in älteren Tabellen. Beide beschreiben dasselbe Kupfer bei 20 °C; mit 56 statt 58 wächst der gerechnete Querschnitt um rund 3,6 %. Der Planer rechnet mit 58 m/(Ω·mm²) und damit auf der knapperen Seite — wer auf Nummer sicher gehen will, wählt die nächstgrößere Normstufe.
+
+**Formel:** `A = (2 · L · I) / (κ · ΔU)`
+
+Kleinster Leitungsquerschnitt, damit bei Strom I über die Länge L höchstens ΔU abfällt.
+
+- **A:** Leitungsquerschnitt in mm²
+- **L:** einfache Leitungslänge in Metern (der Faktor 2 steht für Hin- und Rückleitung)
+- **I:** Betriebsstrom in Ampere
+- **κ:** Leitfähigkeit des Leiters, für Kupfer 58 m/(Ω·mm²) bei 20 °C
+- **ΔU:** zulässiger Spannungsfall in Volt
+
+### Strombelastbarkeit der Normquerschnitte
+
+Der Spannungsfall bestimmt nur, wie viel Spannung am Verbraucher ankommt. Zusätzlich muss der Leiter den Strom thermisch tragen. Die Tabelle nennt die Werte des Modells für Kupfer, Verlegeart B2, 30 °C und zwei belastete Adern — ohne Häufung mehrerer Leitungen.
+
+*Strombelastbarkeit, Design-Belastbarkeit und größte Normsicherung je Querschnitt*
+
+| Querschnitt | Belastbarkeit (Tabelle) | Design-Belastbarkeit (0,7 ×) | Größte Sicherung |
+| --- | --- | --- | --- |
+| 1,5 mm² | 16.5 A | 11,5 A | 10 A |
+| 2,5 mm² | 23 A | 16,1 A | 16 A |
+| 4,0 mm² | 30 A | 21,0 A | 20 A |
+| 6,0 mm² | 38 A | 26,6 A | 25 A |
+| 10,0 mm² | 52 A | 36,4 A | 32 A |
+| 16,0 mm² | 69 A | 48,3 A | 40 A |
+| 25,0 mm² | 90 A | 63,0 A | 63 A |
+| 35,0 mm² | 111 A | 77,7 A | 63 A |
+| 50,0 mm² | 136 A | 95,2 A | 80 A |
+| 70,0 mm² | 172 A | 120,4 A | 100 A |
+
+Hinweis zur Tabelle: Die Design-Belastbarkeit ist der Tabellenwert mit dem Derating 0,7; sie deckt Umgebungstemperaturen über 30 °C und Bündelung pauschal ab. Die letzte Spalte ist die größte Sicherung, die den Leiter nach diesem Modell noch schützt — nicht die Sicherung, die zu einem Verbraucher passt.
+
+### Nutzbare Batteriekapazität
+
+Die Nennkapazität einer Batterie ist nicht die Kapazität, die du entnehmen kannst. Nutzbar ist nur der Anteil bis zur zulässigen Entladetiefe (Depth of Discharge, DoD):
+
+Beispiel: Eine 100-Ah-LiFePO4-Batterie liefert 90 Ah, eine 100-Ah-AGM-Batterie dagegen nur 50 Ah. Bei hohen Entladeströmen kommt der Peukert-Effekt hinzu — die entnehmbare Kapazität sinkt weiter, weil der Innenwiderstand mit dem Strom steigt. Der Planer rechnet ihn für die Batteriebilanz mit.
+
+**Formel:** `C_nutz = C_nenn · DoD`
+
+Nutzbare Kapazität als Produkt aus Nennkapazität und Entladetiefe.
+
+- **LiFePO4:** 90 %
+- **AGM:** 50 %
+- **Gel:** 50 %
+- **Nassblei:** 30 %
+
+### Absicherung und Normen
+
+Ein Kurzschluss in einer ungeschützten Leitung wird zur Heizung: Der Strom einer 100-Ah-LiFePO4 ist hoch genug, um eine 2,5-mm²-Leitung in Sekunden in Brand zu setzen. Deshalb sitzt das Schutzorgan unmittelbar am Pluspol der Batterie, bevor die erste Leitung ungeschützt geführt wird. Der Planer prüft dafür 20 cm ab der Quelle — eine planerinterne Planungsvorgabe. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Die Anwendbarkeit auf Camper ist nicht nachgewiesen. DIN VDE 0100-721 verlangt den Überstromschutz ebenfalls nahe der Batterie, nennt aber keine Länge.
+
+Bemessen wird die Sicherung nicht nach dem Gerät, sondern nach dem Kabel. Maßgeblich ist die Kette I_B ≤ I_n ≤ I_z: Der Betriebsstrom I_B darf die Nennstromstärke der Sicherung I_n nicht überschreiten, und die Sicherung darf die Belastbarkeit des Leiters I_z nicht überschreiten. Ein zu dünnes Kabel ist daher kein „Puffer", sondern bestimmt die Obergrenze der Sicherung — dickere Leitung ist der günstigere Weg zu einer größeren Sicherung als eine Sicherung, die im Kurzschlussfall nicht mehr schützt.
+
+Schritt für Schritt mit Tabelle: [Sicherung berechnen (12 V)](https://12v-planer.de/camper-elektrik/sicherungen/), vom Betriebsstrom über die Leitungsgrenze bis zur Bauform.
+
+Die Tabellen des Planers folgen DIN VDE 0298-4, Verlegeart B2. Leitungen im Fahrzeug werden überwiegend nach ISO 6722 (FLRY) ausgeführt — dieser Nachweis wird hier nicht getrennt geführt; die Werte der verwendeten Spalte liegen damit auf der konservativen Seite. Normaussagen dieses Abschnitts sind Referenzen auf den Geltungsbereich der genannten Regelwerke, keine Rechtsprüfung.
+
+- **DIN VDE 0298-4:** Strombelastbarkeit von Leitungen (Verlegeart B2, 30 °C, 2 belastete Adern)
+- **DIN VDE 0100-430:** Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit
+- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel, Spannungsfall
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — 12 V und 230 V im Fahrzeug
+- **ISO 13297:2020 Clause 12.1 / ABYC E-11:** Schutzorgan am Quellpunkt bei Kleinspannungs-Gleichstromanlagen
+
+> **Hinweis:** Die 230-V-Seite des Fahrzeugs ist ein eigener Fall: Für Landstromanschlüsse gilt die Prüfung nach DIN VDE 0100-721 durch eine Elektrofachkraft. Der Planer hilft beim Aufbau, er ersetzt keine Abnahme.
+
+### Schaltplan zeichnen und automatisch verdrahten
+
+Der Planer nimmt dir die Rechnung auf der ganzen Anlage ab: Bauteile setzen, verbinden lassen — Querschnitt, Sicherung und Längen landen gleichzeitig in der Stückliste. Der Plan liegt lokal im Browser, du kannst ihn also unterbrechen und später weiterführen.
+
+- [Planer im Vollbild öffnen](https://12v-planer.de/planer/)
+- [Beispiel: LiFePO4 mit Ladebooster und Solar öffnen](https://12v-planer.de/planer/?template=ladebooster-solar)
+- [Beispiel: Wochenend-Camper ohne 230V öffnen](https://12v-planer.de/planer/?template=wochenende)
+- [Aufbau eines Schaltplans lesen](https://12v-planer.de/camper-elektrik/schaltplan/)
+
+### Häufige Fragen
+
+#### Wie hoch darf der Spannungsabfall in einem 12-V-Kreis sein?
+
+Der Rechner dimensioniert mit 3 % der Nennspannung, bei 12 V also mit 0,36 V. Für empfindliche Verbraucher wie Kompressor-Kühlschränke, Funkgeräte oder Laderegler sind 2 % (0,24 V, in Tabellen häufig auf 0,25 V gerundet) die bessere Zielmarke: Bei 10 A über 5 m Leitung ergibt die 3-%-Grenze 6 mm², die 2-%-Grenze bereits 10 mm². Beide Prozentwerte sind Planungsannahmen — DIN VDE 0298-4 nennt Strombelastbarkeiten, keine Spannungsfall-Grenzwerte.
+
+#### Wie berechnet man den Kabelquerschnitt für Kupferleitungen?
+
+Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 mm².
+
+#### Wie tief dürfen LiFePO4- und AGM-Batterien entladen werden?
+
+LiFePO4 bis 90 % Entladetiefe, AGM und Gel bis 50 %, Nassblei bis 30 %. Aus einer 100-Ah-Batterie werden damit 90 Ah (LiFePO4) beziehungsweise 50 Ah (AGM) nutzbare Kapazität. Der Planer hinterlegt diese Entladetiefen je Chemie und rechnet zusätzlich den Peukert-Effekt: Bei hohen Strömen sinkt die entnehmbare Kapazität weiter, weshalb die nutzbare Kapazität nicht allein aus der Nennkapazität folgt.
+
+#### Wo muss die Sicherung in der 12-V-Anlage sitzen?
+
+Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrecke. Der Planer prüft 0,2 m ab der Quelle als planerinterne Planungsvorgabe (ISO 10133:2000 §8.1 nannte historisch 200 mm; ISO 13297:2020 Clause 12.1 nennt 175 mm für Small Craft); DIN VDE 0100-721 verlangt den Überstromschutz nahe der Batterie, ohne eine Länge zu nennen. Die Sicherung schützt die Leitung, nicht das Gerät: Ihre Größe folgt der Belastbarkeit des Querschnitts — im Modell 70 % der Tabellenwerte nach DIN VDE 0298-4, Verlegeart B2 — und nicht dem Verbraucher.
+
+### Weiterführende Seiten
+- [Kabelquerschnitt für 12 V bemessen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
+- [Spannungsabfall einer Leitung verstehen](https://12v-planer.de/camper-elektrik/spannungsabfall/)
+- [Sicherungen passend zur Leitung auswählen](https://12v-planer.de/camper-elektrik/sicherungen/)
+- [Batterie, Verbrauch und Autarkie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
+- [Elektrik im Ausbau-Guide](https://12v-planer.de/guides/camper-ausbauguide/)
+- [Heizlast berechnen](https://12v-planer.de/tools/heizung/)
+- [Dachfläche belegen](https://12v-planer.de/tools/dach/)
+
+---
+
 ## Camper-Schaltplan kostenlos erstellen
 
 - **URL:** https://12v-planer.de/planer/
@@ -4283,6 +4835,92 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 - **Suchintention:** ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
+
+Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette 12V- und 24V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](https://12v-planer.de/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.
+
+### Camper-Schaltplan online zeichnen — so funktioniert der 12V-Planer
+
+#### Schritt 1: Bauteile auf die Zeichenfläche ziehen
+
+LiFePO4- oder AGM-Batterie, Ladebooster, MPPT-Solarregler, Wechselrichter, Sicherungskasten und Verbraucher aus dem Bauteilkatalog auf die Fläche ziehen und beschriften — Kapazität, Leistung und Ladeleistung lassen sich an jedem Bauteil direkt ändern.
+
+#### Schritt 2: Verkabeln und automatisch berechnen lassen
+
+Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten fachgerecht und berechnet für jede Leitung Kabelquerschnitt und Sicherung — aus Strombelastbarkeit und Spannungsabfall, nicht aus Schätzwerten.
+
+#### Schritt 3: Stückliste und Schaltplan exportieren
+
+Stückliste mit Bauteilen, Leitungslängen, Querschnitten und Sicherungen öffnen, den Schaltplan als PNG-Bild für Foren und Gruppen exportieren oder den ganzen Plan als Link teilen — ohne Konto, der Plan bleibt lokal im Browser.
+
+### 12 V und 230 V im Plan: Unterlagen für den Prüfer
+
+Du zeichnest die 12-V-Anlage und die 230-V-Seite im selben Plan. Landstrom, Wechselrichter und 230-V-Verbraucher sind eigene Bauteile. Am Landstrom steht, ob ein FI mit 30 mA vorhanden ist. Am Wechselrichter trägst du denselben FI am 230-V-Ausgang ein und, wenn du ihn kennst, den Fehlerstromtyp.
+
+Querschnitt und Sicherung jeder 12-V-Leitung kommen aus dem Modell: Strombelastbarkeit nach DIN VDE 0298-4 mit dem Faktor 0,7 und Spannungsfall mit 3 % der Nennspannung. Die Stückliste nennt Bauteile, Querschnitte, Sicherungen und die 230-V-Mantelleitung.
+
+Den Druckbericht öffnest du aus der Stückliste. Er enthält den Schaltplan ohne das Foren-Wasserzeichen, die Stückliste und die Prüfbefunde. Im Druckdialog des Browsers speicherst du ihn als PDF. „Plan als Bild exportieren“ schreibt ein PNG mit dem Hinweis „Erstellt mit 12v-planer.de“. Einen SVG-Export gibt es nicht.
+
+Die 230-V-Anlage nach DIN VDE 0100-721 führt und nimmt eine Elektrofachkraft ab. Der Planer ist Planung und Dokumentation. Er ersetzt diese Abnahme nicht.
+
+- Landstrom: Anschlusswert in Ampere, Netzform und FI 30 mA, ja oder nein.
+- Wechselrichter: Dauerleistung und FI am 230-V-Ausgang.
+- 230-V-Leitung: Leitungsschutzschalter oder FI/LS, wenn du sie im Plan angibst. Was fehlt, bleibt im Prüfbericht offen.
+- 12 V: Querschnitt und Sicherung aus demselben Modell wie die Kabelquerschnitt-Tabelle.
+
+- [Wohnmobilzulassung](https://12v-planer.de/wohnmobilzulassung/): welche Unterlagen eine Prüfstelle sonst noch sehen will.
+
+### Was der Planer berechnet und zeichnet
+
+Herleitung, Normgrenzen und Einzelrechner zu Querschnitt, Batteriekapazität und Solar stehen auf der Seite [Camper-Elektrik berechnen](https://12v-planer.de/elektrik-planung/) — der Planer oben wendet dieselben Regeln auf die ganze Anlage an.
+
+- 12V- und 24V-Schaltplan online zeichnen — kostenlos und ohne Anmeldung
+- Kabelquerschnitt berechnen aus Spannungsabfall und Strombelastbarkeit (DIN VDE 0298-4)
+- Sicherungen dimensionieren: Die Sicherung folgt der Leitung, nie umgekehrt
+- LiFePO4-, AGM- und Gel-Batterien mit Entladetiefe und Energiebilanz planen
+- Ladebooster statt Trennrelais: geregelte Ladung der Bordbatterie während der Fahrt
+- Solaranlage mit MPPT-Regler, Modulleistung und Ertragsabschätzung einbinden
+- Wechselrichter und 230V-Kreis mit FI/RCD-Schutz planen
+- Massepunkte, Sicherungskasten und Sammelschiene (Busbar, Prinzip Lynx Distributor) strukturieren
+- Stückliste mit Kabelquerschnitten, Sicherungen und Leitungslängen erzeugen
+- Schaltplan als PNG-Bild mit Wasserzeichen und als Link (#plan=) teilen
+
+### Häufige Fragen
+
+#### Gibt es ein kostenloses Programm für den Camper-Schaltplan?
+
+Ja — dieser 12V-Planer läuft direkt im Browser, kostet nichts und braucht kein Konto. Bauteile wie LiFePO4-Batterie, Ladebooster, MPPT-Regler und Sicherungskasten auf die Zeichenfläche ziehen, verbinden: Kabelquerschnitte, Sicherungen und Spannungsabfall werden automatisch berechnet, die Stückliste entsteht aus dem Plan. Der Unterschied zu einem Zeichenprogramm ist, dass der Planer elektrisch mitrechnet statt nur zu malen. Welche anderen kostenlosen Programme sich eignen, steht im [Vergleich der Camper-Schaltplan-Programme](https://12v-planer.de/camper-elektrik/schaltplan-programme/).
+
+#### Muss ich das Programm installieren oder herunterladen?
+
+Nein. Der Planer ist eine Web-Anwendung: Er öffnet sich im Browser, es gibt nichts zu installieren und keine Datei herunterzuladen. Der Plan wird lokal im Browser gespeichert (localStorage) und überlebt einen Neustart; ein Konto oder eine Anmeldung ist nicht nötig. Auch die Rechner auf den Themenseiten laufen vollständig im Browser — es werden keine Eingaben an einen Server übertragen.
+
+#### Wie berechnet der Planer den Kabelquerschnitt?
+
+Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 70 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
+
+#### Trennrelais oder Ladebooster — was gehört in den Schaltplan?
+
+Für LiFePO4-Bordbatterien der Ladebooster (DC-DC-Lader): Er lädt mit geregelter Kennlinie und begrenztem Strom, was ein Trennrelais nicht kann — es verbindet Starter- und Bordbatterie nur direkt und überlässt den Ladestrom dem Zufall. Im Planer gibt es den Ladebooster als eigenes Bauteil zwischen Starterbatterie und Sammelschiene; ein Trennrelais ist bewusst kein Bauteil. Wann sich welcher Ladestrom lohnt und welcher Querschnitt dazugehört, steht unter [Ladebooster im Camper auslegen](https://12v-planer.de/camper-elektrik/ladebooster/).
+
+#### Welche Sicherungen und Massepunkte brauche ich im 12V-Schaltplan?
+
+Jede Plusleitung wird unmittelbar an ihrer Quelle abgesichert — die Hauptsicherung sitzt höchstens 0,2 m hinter dem Batteriepol (planerinterne Planungsvorgabe; historisch ISO 10133:2000 §8.1 = 200 mm, aktuell ISO 13297:2020 Clause 12.1 = 175 mm für Small Craft), danach schützt der Sicherungskasten die einzelnen Verbraucherkreise. Die Sicherungsgröße folgt immer der Belastbarkeit der Leitung, nicht dem Verbraucher. Alle Minusleitungen laufen über eine Minus-Sammelschiene (Busbar) und einen zentralen Massepunkt zurück zur Batterie; der Planer verdrahtet diese Rückwege bei „Automatisch verbinden“ gleich mit.
+
+#### Für welche Fahrzeuge und Spannungen passt der Planer?
+
+Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit 12 V oder 24 V — also für die Bordnetzspannungen, mit denen im Fahrzeug tatsächlich gearbeitet wird. Der Planer kennt Bauteile und Rechenregeln, keine Fahrzeugdaten: Du gibst an, was du einbaust (Batteriekapazität, Ladeleistung, Verbraucher) und wo die Leitung liegt (Länge), nicht das Fahrzeugmodell. Fahrzeugspezifische Details wie Steckerbelegungen, D+-Signal oder Anschlussorte sind deshalb nicht Teil des Planers — dafür gilt die Werkstattliteratur des Herstellers.
+
+#### Bleibt mein Schaltplan privat, und was kostet der Planer?
+
+Der Planer ist kostenlos und ohne Konto nutzbar. Dein Plan wird nur lokal in deinem Browser gespeichert (localStorage) — es gibt keinen Server, auf den er hochgeladen wird. Weitergeben kannst du ihn trotzdem: als PNG-Bild mit dezentem Wasserzeichen für Foren und Facebook-Gruppen oder als Link, der den Plan komprimiert im Adress-Hash (#plan=) trägt und ihn beim Öffnen direkt wieder auf die Zeichenfläche lädt.
+
+### Weiterführende Seiten
+- [Kabelquerschnitt im Camper richtig wählen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): warum Strom und Länge gemeinsam den Querschnitt bestimmen.
+- [Sicherungen und Schutzorgane im 12-V-Kreis](https://12v-planer.de/camper-elektrik/sicherungen/): welche Sicherung zu welcher Leitung gehört — und wo sie sitzt.
+- [Ladebooster im Camper auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): Ladung aus der Lichtmaschine: Trennrelais oder DC-DC, 30 A oder 50 A.
+- [Camper-Schaltplan aufbauen und prüfen](https://12v-planer.de/camper-elektrik/schaltplan/): die Reihenfolge vom Batteriepol bis zum Verbraucher.
+- [Alle Beispiele ansehen](https://12v-planer.de/beispiele/)
+- [Camper-Elektrik berechnen](https://12v-planer.de/elektrik-planung/)
 
 ## Dach-Planer
 
@@ -4302,6 +4940,8 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 - **Seitenart:** werkzeug
 - **Thema:** Heizlast
 
+---
+
 ## Ausbau-Fahrplan
 
 - **URL:** https://12v-planer.de/guides/ausbau-fahrplan/
@@ -4310,6 +4950,158 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 - **Suchintention:** die Reihenfolge der Gewerke beim Camper-Ausbau kennen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+
+Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
+
+### 1. Planung
+
+- **Ziel:** Einen detaillierten Grundriss und eine realistische Budgetkalkulation erstellen.
+- **Warum jetzt?:** Fehler in der Planung sind später teuer und schwer zu korrigieren. Die Basis für jeden Ausbau.
+- **Werkzeug & Material:** Papier & Stift, Maßband, Klebeband (um den Grundriss im Transporter abzukleben)
+- **Kaufhilfe:** Nutze eine 3D-Software oder Online-Planer für präzise Skizzen.
+
+1. Ausmessen des leeren Kastenwagens
+2. Erstellen eines Grundrisses
+3. Festlegen der wichtigsten Komponenten (Bett, Küche, Bad)
+4. Budgetplan aufstellen
+
+> **Warnung:** Typische Fehler: Zu eng kalkuliert! Das Bett ist zu kurz oder wichtige Komponenten passen nicht nebeneinander.
+
+### 2. Rostschutz & Hohlraumversiegelung
+
+- **Ziel:** Das Blech vor zukünftigem Rost schützen, besonders an schwer zugänglichen Stellen.
+- **Warum jetzt?:** Später sind die Hohlräume von der Dämmung und Verkleidung verdeckt.
+- **Werkzeug & Material:** Rostumwandler, Hohlraumversiegelung (z.B. Fluid Film), Schleifpapier, Bremsenreiniger
+- **Kaufhilfe:** Fluid Film oder Mike Sanders sind bewährte Produkte für den Camper-Ausbau.
+
+1. Komplette Reinigung des Innenraums
+2. Abschleifen von vorhandenem Rost
+3. Rostumwandler auftragen
+4. Hohlräume großzügig versiegeln
+
+> **Warnung:** Typische Fehler: Schlechte Vorreinigung, sodass die Versiegelung nicht richtig haftet.
+
+### 3. Fenster & Dachluken
+
+- **Ziel:** Mehr Licht und Luft in den Camper bringen, ohne dass Feuchtigkeit eindringt.
+- **Warum jetzt?:** Metallspäne fallen an, die man vor der Dämmung leichter wegsaugen kann.
+- **Werkzeug & Material:** Stichsäge mit feinem Metallblatt, Sikaflex/Dekaseal, Rostschutzgrundierung, Feile
+- **Zusatzinfo:** Beim Fenstereinbau muss die Schnittkante entgratet, gereinigt und mit Rostschutz behandelt werden. Die Dichtung muss lückenlos sitzen, damit weder Zugluft noch Feuchtigkeit eindringen.
+
+1. Position anzeichnen und abkleben
+2. Ausschnitt sägen (Schutzbrille tragen!)
+3. Schnittkante entgratet, gereinigt und mit Rostschutz behandelt werden
+4. Holzrahmen innen anfertigen
+5. Fenster/Dachluke lückenlos abdichten und einsetzen
+
+> **Warnung:** Typische Fehler: Falsches Dichtmittel: Dekaseal 8936 bleibt dauerelastisch; Sikaflex 252 ist ein Kleber und für eine lösbare Fensterdichtung nicht gedacht.
+
+#### Vergleich: Fenster & Lüftung
+
+**Fenster:** Doppelt verglaste Camperfenster mit sauberer Rahmenmontage; Schnittkanten rostschützen und vollständig abdichten.
+
+**Lüftung:** Fenstergrößen und Positionen so planen, dass Durchzug möglich ist; über der Kochstelle ist eine Dachluke sinnvoll (häufige Größe: 40 × 40 cm).
+
+### 4. Elektrik-Vorbereitung
+
+- **Ziel:** Alle Kabel und Leerrohre an die richtigen Stellen im Camper legen.
+- **Warum jetzt?:** Vor der Dämmung und der Wandverkleidung; danach ist das unsichtbare Verlegen unmöglich.
+- **Werkzeug & Material:** Wellrohre, Kabelzange, Kabel in passenden Querschnitten, Kabelbinder
+- **Kaufhilfe:** Nutze den 12V-Planer, um Kabelquerschnitte und Komponenten für deine Verbraucher zu bestimmen.
+
+1. Verbraucher-Positionen festlegen (Licht, USB, Kühlschrank)
+2. Leerrohre verlegen
+3. Kabel einziehen
+4. Ausreichend Kabellänge als Reserve lassen
+
+> **Warnung:** Typische Fehler: Zu dünne Kabelquerschnitte gewählt: Der Spannungsfall steigt, und eine unzureichend geschützte Leitung kann sich erwärmen. Querschnitt nach Strom und Länge dimensionieren und die Sicherung auf die Leitung abstimmen.
+
+### 5. Dämmung
+
+- **Ziel:** Kondenswasser vermeiden und angenehme Temperaturen im Sommer sowie Winter schaffen.
+- **Warum jetzt?:** Nachdem Kabel und Leerrohre liegen, wird das Blech gedämmt.
+- **Werkzeug & Material:** Armaflex/Kautschuk, Schere/Cutter, Bremsenreiniger zum Entfetten, Alubutyl (optional zur Schalldämmung)
+
+1. Blech entfetten
+2. Optional: Alubutyl gegen Dröhnen kleben
+3. Dämmung vollflächig aufkleben
+4. Stöße und Kanten abkleben
+
+> **Warnung:** Typische Fehler: Luftblasen unter der Dämmung, wo sich Kondenswasser sammeln und Rost bilden kann.
+
+#### Vergleich: Dämmstoffe
+
+**Armaflex/Kautschuk:** Standardempfehlung für Wände und Dach. Leicht zu verarbeiten und geschlossenzellig (nimmt keine Feuchtigkeit auf).
+
+**Mineralwolle:** Nur mit luftdicht ausgeführter Dampfbremse verwenden; sonst kann Feuchte im Aufbau kondensieren.
+
+**Schafwolle:** Naturmaterial, das Feuchtigkeit aufnehmen und wieder abgeben kann. Es braucht eine trockene Konstruktion und sorgfältige Verarbeitung.
+
+### 6. Boden
+
+- **Ziel:** Einen geraden, stabilen und isolierten Untergrund für Möbel schaffen.
+- **Warum jetzt?:** Die Basis für den restlichen Aufbau; Möbel müssen gerade stehen.
+- **Werkzeug & Material:** XPS/EPS Platten, OSB oder Siebdruckplatten, Bodenbelag (z.B. PVC), Holzleisten
+
+1. Lattengerüst auf das Bodenblech kleben
+2. Zwischenräume dämmen
+3. Bodenplatte zuschneiden und verschrauben
+4. Bodenbelag verlegen
+
+> **Warnung:** Typische Fehler: Bodenplatte knarrt, weil die Unterkonstruktion nicht ordentlich verklebt/verschraubt ist.
+
+### 7. Wand- und Deckenverkleidung
+
+- **Ziel:** Den Wohnraum optisch ansprechend und wohnlich gestalten.
+- **Warum jetzt?:** Der Rohbau ist abgeschlossen, jetzt wird es gemütlich.
+- **Werkzeug & Material:** Profilholz/Sperrholz, Akkuschrauber, Stichsäge, Holzlasur
+
+1. Unterkonstruktion (Latten) anbringen
+2. Kabeldurchführungen markieren
+3. Holzpaneele zuschneiden und anschrauben/nageln
+4. Holz behandeln (Ölen/Lasieren)
+
+> **Warnung:** Typische Fehler: Keine Dehnungsfugen gelassen! Holz arbeitet und kann sich wellen, wenn es zu eng verlegt wird.
+
+### 8. Möbelbau
+
+- **Ziel:** Stauraum, Bett und Küche nach den eigenen Bedürfnissen bauen.
+- **Warum jetzt?:** Die Hülle ist fertig, jetzt kommt die Einrichtung.
+- **Werkzeug & Material:** Pappelsperrholz (leicht!), Scharniere/Auszüge, Holzleim, Winkel
+- **Kaufhilfe:** Pappelsperrholz (12–15 mm) ist der Standard im Camperbau, da es leicht ist.
+
+1. Gerüst aus Konstruktionsholz bauen
+2. Verkleidung mit leichtem Holz
+3. Türen und Schubladen einpassen
+4. Möbel fest mit der Karosserie (Unterkonstruktion) verschrauben
+
+> **Warnung:** Typische Fehler: Möbel aus schwerem MDF oder Spanplatten gebaut – das kostet viel Zuladung.
+
+### 9. Küche & Kühlschrank
+
+- **Ziel:** Lebensmittel kühlen und kochen können.
+- **Warum jetzt?:** Der letzte große Schritt, bevor es an die Details geht.
+- **Werkzeug & Material:** Wasserkanister, Spülbecken, Kühlschrank, Gaskocher/Induktion
+
+1. Spülbecken in Arbeitsplatte einlassen
+2. Frisch- und Abwasserkanister anschließen
+3. Kühlschrank anschließen
+4. Kochfeld installieren
+
+> **Warnung:** Typische Fehler: Kühlschrank ohne ausreichende Hinterlüftung eingebaut, was zu Hitzestau und hohem Stromverbrauch führt.
+
+#### Vergleich: Kühlschrank-Systeme
+
+**Kompressor:** Beste Allround-Lösung für starke Kühlung ohne Karosserie-Lüftungsöffnungen. Benötigt meist 12 V Strom.
+
+**Absorber:** Gute Budget-/Gas-Lösung mit 230 V, 12 V und Gasbetrieb. Kühlt aber bei hohen Außentemperaturen schlechter.
+
+### Weiterführende Seiten
+- [Alle Guides](https://12v-planer.de/guides/)
+- [Holzausbau](https://12v-planer.de/guides/holzausbau/)
+- [Schaltplan zeichnen](https://12v-planer.de/planer/)
+
+---
 
 ## Camper-Ausbau: Planung, Technik und Zulassung
 
@@ -4320,6 +5112,123 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
 
+### Worum es in diesem Guide geht
+
+Der Ausbau eines Kastenwagens ist eine Kette von Entscheidungen: Fahrzeug, Grundriss, Dämmung, Leitungen, Heizung, Möbel und Zulassung. Wer eine Stufe überspringt, muss später zurückbauen. Dieser Guide ordnet die Arbeit und verweist für jede Zahl auf die Seite, die sie herleitet.
+
+Die Reihenfolge ist wichtiger als das einzelne Bauteil: Kabel und Leerrohre kommen vor die Dämmung, die Dämmung vor die Wandverkleidung, die Technik vor die Möbel. Die folgenden Abschnitte erklären, was wann entschieden wird — und wo eine Fachkraft gefragt ist. Maße und Materialangaben sind Erfahrungswerte; Herstellerangaben und die eigene Messung gehen vor.
+
+### 1. Bauablauf und Reihenfolge
+
+Ein Ausbau ohne Plan ist wie eine Fahrt ohne Navi: Man kommt irgendwo an, aber selten dort, wo man hinwollte. Wer die Reihenfolge der Gewerke missachtet, baut am Ende Dinge doppelt ab.
+
+#### 1.1 Der Bauablauf in der richtigen Reihenfolge
+
+1. **Planung & Fahrzeugkauf:** Budget, Grundriss, Gewichtsreserve.
+2. **Entkernung & Rostvorsorge:** Trennwand (falls zulässig), Reinigung, Rostbehandlung.
+3. **Karosseriearbeiten:** Fenster, Dachluken, Landstromanschluss; Schnittkanten rostschützen.
+4. **Kabel- und Rohrwege planen:** Leerrohre und Trassen VOR der Dämmung setzen.
+5. **Dämmung:** Entdröhnung, Wärmedämmung, Hohlräume.
+6. **Unterkonstruktion & Boden:** Lattung, Holme verkleiden, Bodenplatte.
+7. **Technik-Installation (Rohbau):** Elektrik, Wasserleitungen, Standheizung; 230 V durch eine Elektrofachkraft.
+8. **Innenausbau (Hülle):** Wand- und Deckenverkleidung.
+9. **Möbelbau & Technik-Endmontage:** Schränke, Bett, Anschließen der Geräte.
+10. **TÜV & Abnahme:** Wohnmobilzulassung, Gasprüfung, 230-V-Erstprüfung.
+
+> **Planungstipp:** Zeichne einen Grundriss deines Vans (zum Beispiel in SketchUp oder Vanspace3D) und plane besonders die Kabelwege und Leerrohre.
+
+> **Typischer Fehler:** Kabel lose in der Dämmung verlegen. Später willst du einen Schrank anschrauben, triffst ein unsichtbares Kabel und musst die halbe Wand wieder öffnen. Nutze Wellrohre und befestige sie am Blech.
+
+### 2. Fahrzeugwahl und Vorbereitung
+
+#### 2.1 Fahrzeuggröße und Grundriss
+
+Die Fahrzeuggröße bestimmt Grundriss, Zuladung und Alltagstauglichkeit. Ein Kastenwagen der Größe **H2/L2** (zum Beispiel Fiat Ducato) ist ein häufiger Kompromiss: rund 5,4 m Länge und gut 1,9 m Innenhöhe im Rohzustand. Die Maße unterscheiden sich je nach Hersteller und Aufbau; miss dein Fahrzeug selbst.
+
+- **Stehhöhe:** Die Innenhöhe im Rohzustand liegt bei H2 je nach Modell bei etwa 1,9 m. Nach Bodenaufbau und Deckenverkleidung bleiben davon oft 5–10 cm weniger. Prüfe die Stehhöhe an der Stelle, an der du später stehen willst.
+- **Breite:** Die Innenbreite entscheidet, ob ein Querbett passt. Ducato, Boxer und Jumper gehören zu den breiteren Kastenwagen; auch Sprinter, Crafter und Transit können je nach Modell und Ausbau ein Querbett aufnehmen. Miss die nutzbare Breite zwischen den Verkleidungen und rechne die Bettlänge abzüglich Dämmung.
+
+> **Stehhöhe mit Reserve planen:** Dämmung, Boden und Deckenverkleidung kosten mehrere Zentimeter. Wer die Höhe knapp plant, steht später mit gebeugtem Kopf.
+
+#### 2.2 Werkzeug und Material
+
+Für die meisten Arbeitsschritte reichen Standardwerkzeuge; für dicke Kabel, Nietmuttern und Ausschnitte lohnt Spezialwerkzeug.
+
+**Wichtige Werkzeuge**
+- **Blechknabber / Nibbler:** Für saubere Fensterausschnitte ohne Blechverzug.
+- **Crimpzange (hydraulisch, 16–50 mm²):** Unerlässlich für dicke Batteriekabel.
+- **Crimpzange (0,5–6 mm²):** Für Flachsteckerhülsen; Crimpen ist bei Vibrationen die übliche Verbindung.
+- **Nietmutternzange (M4–M8):** Gewinde sicher im Blech verankern.
+- **Multimeter:** Für Elektrik-Checks und Fehlersuche.
+
+**Wichtige Materialien**
+- **Holz:** Siebdruckplatte für den Boden, Pappelsperrholz für Möbel; Stärke nach Last und Gewicht.
+- **Kleber:** Konstruktionskleber, zum Beispiel SikaFlex 552 AT oder Dekasyl MS-5.
+- **Dichtmasse:** dauerelastische Dichtmasse, zum Beispiel Dekaseal 8936.
+- **Rostschutz:** nach Herstellervorgabe, zum Beispiel Brantho-Korrux 3in1.
+
+### 3. Karosserie & Außenhülle
+
+Ausschnitte in Fenster, Dach und Karosserie sind der Punkt, an dem aus dem Transporter ein Camper wird. Sie müssen sauber, rostgeschützt und dicht ausgeführt werden — ein späterer Wassereintritt ist aufwendiger zu beheben als der Ausschnitt selbst.
+
+#### 3.1 Fenster und Dachluken einbauen
+
+- **Ausschnitt:** Position anzeichnen und abkleben, an den Ecken vorbohren, mit Stichsäge oder Blechknabber schneiden. Prüfe vorher, ob der Ausschnitt die Karosserie versteift oder einen Rahmen braucht.
+- **Schnittkante:** Sofort entgraten, reinigen und mit Rostschutz behandeln.
+- **Abdichten:** Eine dauerelastische Dichtmasse verwenden, zum Beispiel Dekaseal 8936. Ein Konstruktionskleber ist zum Abdichten nicht gedacht.
+
+> **Typischer Fehler:** Den Holzrahmen vergessen. Das Blech ist dünn, die Klemmbreite der Fensterrahmen liegt je nach Modell oft bei 26–34 mm. Prüfe die Herstellervorgabe und setze den Rahmen von innen, bevor du das Fenster verschraubst.
+
+### 4. Dämmung
+
+Dämmung hält Wärme im Fahrzeug und reduziert Kondenswasser an kalten Blechflächen. Sie verhindert Feuchtigkeit nicht allein: Lüften, eine trockene Konstruktion und sorgfältig ausgeführte Anschlüsse gehören dazu.
+
+#### 4.1 Materialien und Stärken
+
+- **Alubutyl (Entdröhnung):** Nimmt Schwingungen aus dem Blech. Es reicht, **30–50 %** der Flächen zu bekleben; mehr bringt akustisch oft wenig, kostet aber Gewicht.
+- **Geschlossenzellige Dämmung (Wärme):** Stärke nach verfügbarem Platz und Dämmziel. Hohlräume können mit geeignetem Dämmmaterial gefüllt werden; Schafwolle braucht eine trockene Konstruktion.
+- **Wärmebrücken:** Blechteile, Holme und Fensterrahmen leiten Wärme besonders gut. Unterbrich diese Wege, wo es möglich ist.
+
+### 5. Elektrik
+
+#### 5.1 230-V-Anlage und Sicherheit
+
+Für 230-V-Anlagen im Fahrzeug gilt DIN VDE 0100-721. Errichtung und Prüfung gehören in die Hände einer Elektrofachkraft; der Plan allein ersetzt sie nicht.
+
+- **FI-Schutz:** Erforderlich ist ein FI-Schutz mit 30 mA; ob ein zweipoliger RCBO nötig ist, legt die Elektrofachkraft nach DIN VDE 0100-721 fest.
+- **Leitung:** Für die Landstromzuleitung ist H07RN-F 2,5 mm² üblich; interne Leitungen flexibel und flammwidrig ausführen. Massive NYM-Leiter sind im Fahrzeug ungeeignet.
+- **Litzenenden:** Mit Aderendhülsen versehen; Verzinnen ist an Schraubklemmen nicht üblich, weil die Verbindung unter Druck nachgeben kann.
+
+#### 5.2 Kabelquerschnitt
+
+Der Querschnitt folgt aus Strom, Leitungslänge und zulässigem Spannungsfall. Für eine Kompressor-Kühlbox mit 4–5 A sind auf 5 m 2,5 mm² eine übliche Größe; prüfe den Wert mit dem Rechner, weil Länge und Spannungsfall die Wahl bestimmen.
+
+> **Sicherung:** Sie sitzt so nah wie möglich am Batteriepol und schützt die Leitung, nicht das Gerät am Ende.
+
+- [Kabelquerschnitt für 12 V berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Formel, Normreihe und Rechner.
+- [Sicherung und Leitung richtig paaren](https://12v-planer.de/camper-elektrik/sicherungen/): Ort, Größe und Abschaltvermögen.
+- [Anlage im 12V-Planer zeichnen](https://12v-planer.de/planer/): jede Leitung geprüft, Stückliste inklusive.
+
+### 6. Klima & Heizung
+
+Eine **Diesel-Standheizung mit 2 kW** ist für einen gut gedämmten H2/L2 oft ausreichend. Eine 4-kW-Heizung ist meist überdimensioniert und taktet häufiger; ob das die Brennkammer belastet, hängt von der Modulationsgrenze des Geräts ab. Die nötige Leistung lässt sich mit dem Heizlast-Rechner abschätzen.
+
+### 7. Innenausbau (Boden, Wände, Möbel)
+
+Für den Möbelbau ist leichtes Sperrholz üblich, oft Pappel. Verbindungen mit Taschenloch oder Alu-Profilen sind vibrationsfester als einfache Schrauben. Jedes Bauteil wird an der Unterkonstruktion befestigt; jedes Kilogramm zählt bei der Zuladung.
+
+### 8. Zulassung & Sicherheit
+
+Für die Umschreibung zum Wohnmobil prüft der TÜV je nach Fahrzeug und Prüfstelle eine Reihe von Merkmalen — unter anderem Tisch, Schlafplatz, Sitzgelegenheit, Stauraum, Kochgelegenheit, Fenster und Lüftung. Eine formale Stehhöhe ist keine allgemeine Voraussetzung; einzelne Prüfer achten auf eine nutzbare Höhe. Die genauen Anforderungen stehen auf der Seite Wohnmobilzulassung; kläre sie vor dem Ausbau mit der Prüfstelle.
+
+> **Warnung:** Die zulässige Gesamtmasse umfasst Fahrzeug, Ausbau, Wasser, Gepäck und Passagiere. Wiege den Ausbau vor der Zulassung; eine Reserve für Wasser und Gepäck bleibt nötig.
+
+### Weiterführende Seiten
+- [Alle Guides](https://12v-planer.de/guides/)
+- [Weiter zum Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Der Fahrplan ordnet die Gewerke; der 12V-Planer rechnet die Elektrik. Beide Seiten bauen auf denselben Annahmen auf.
+
+---
+
 ## Holzausbau im Camper: sechs Schritte
 
 - **URL:** https://12v-planer.de/guides/holzausbau/
@@ -4328,6 +5237,48 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 - **Suchintention:** Möbelbau im Camper in sechs Schritten umsetzen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+
+Reihenfolge: entkernen, Kabel, Luken, Verankerung, Wasser, dann Holz.
+
+### 01 Trennwand entfernen, Rost behandeln
+
+**Rost stoppen, bevor gedämmt wird**
+
+Bevor der eigentliche Ausbau beginnen kann, muss das Fahrzeug komplett entkernt werden. Entferne die Trennwand, falls vorhanden, um ein offenes Raumgefühl zu schaffen. Prüfe vorher, ob sie tragend ist oder Sensoren beziehungsweise Airbags trägt; im Zweifel beim Hersteller oder Umrüster fragen. Reinige den Innenraum gründlich und überprüfe alle Blechteile auf Rost. Vorhandener Rost muss abgeschliffen und mit Rostumwandler sowie Grundierung behandelt werden. Schließe alle nicht benötigten Löcher im Boden, um spätere Feuchtigkeitsprobleme zu vermeiden.
+
+### 02 Kabel ziehen vor der Isolation
+
+**Leitungen vor der Dämmung verlegen**
+
+Plane deine gesamte 12-V- und 230-V-Elektrik im Voraus. Ziehe Leerrohre und verlege die Kabelstränge dorthin, wo später Lampen, Steckdosen und Verbraucher installiert werden sollen. Dieser Schritt muss vor der Isolierung erfolgen, da die Kabel hinter der Dämmung und Verkleidung verschwinden. Dimensioniere die Kabelquerschnitte nach Strom und Leitungslänge; Ausschnitte und Fenster vor dem Kabelzug ausführen oder die Kabel während der Arbeiten schützen. Die 230-V-Installation gehört in die Hände einer Elektrofachkraft.
+
+### 03 Löcher in die Karosserie schneiden
+
+**Ausschnitte sauber und dicht ausführen**
+
+Der Einbau von Fenstern, Dachluken und Belüftungssystemen ist ein kritischer Schritt. Miss alles doppelt aus, bevor du die Karosserie zerschneidest. Behandle die Schnittkanten zwingend mit Rostschutzfarbe. Setze die Fenster und Dachluken mit einem geeigneten, dauerelastischen Dichtmittel ein; die Dichtung muss lückenlos sitzen. Ein Holzrahmen auf der Innenseite sorgt für zusätzliche Stabilität.
+
+### 04 Verstärkungen für schwere Möbel anbringen
+
+**Lasten an der Karosserie verankern**
+
+Plane, wo schwere Gegenstände wie Küchenzeile, Hängeschränke oder Wassertanks befestigt werden sollen. Bringe Nietmuttern (Blindnietmuttern) in den Karosseriestreben an oder klebe beziehungsweise niete zusätzliche Holz- oder Metallprofile ein. Verteile schwere Lasten auf mehrere Punkte und prüfe die zulässige Zuladung; Möbelkästen müssen während der Fahrt Belastungen standhalten.
+
+### 05 Wassertanks und Geräte installieren
+
+**Wasser, Gas und Geräte vorbereiten**
+
+Lege die Position von Frisch- und Abwassertanks fest. Oftmals werden Wassertanks über den Radkästen oder als Unterflurtanks installiert. Verlege die Wasserleitungen und schließe die Wasserpumpe sowie den Druckausgleichsbehälter an. Plane auch den Platz für Kühlschrank, Herd und Standheizung und bereite die Anschlüsse vor. Gasanschlüsse und die Gasprüfung gehören zu einer Gasfachkraft; Elektrik und Wasser bleiben getrennt geführt.
+
+### 06 Wandverkleidung und Möbelbau
+
+**Leicht bauen und Befestigungspunkte nutzen**
+
+Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Camper mit Profilholz oder Sperrholzplatten verkleidet. Nutze leichtes, aber stabiles Holz (zum Beispiel Pappelsperrholz) für den Möbelbau. Baue das Bettgerüst, die Küchenzeile und die Sitzbänke und verankere sie an den zuvor vorbereiteten Montagepunkten. Jedes Kilogramm zählt bei der Zuladung; wiege den Ausbau vor der Zulassung. Zum Schluss folgen Bodenbelag und Polsterarbeiten.
+
+### Weiterführende Seiten
+- [Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Der Ausbau-Fahrplan ordnet die Gewerke.
+- [Schaltplan zeichnen](https://12v-planer.de/planer/): Der Schaltplan rechnet die Elektrik daraus.
 
 ## Guides für den Camper-Ausbau
 

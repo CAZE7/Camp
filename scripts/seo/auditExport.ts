@@ -213,6 +213,7 @@ function main(): void {
   const descriptions = new Map<string, string>();
 
   const expectedLlmsHref = `${SITE_BASE_PATH}/llms.txt`;
+  const expectedLlmsFullHref = `${SITE_BASE_PATH}/llms-full.txt`;
   const expectedDataHref = `${SITE_BASE_PATH}/data/capabilities.json`;
   const expectedDatasetUrls = DATA_FILE_NAMES.map((fileName) => siteUrl(`/data/${fileName}`));
 
@@ -223,6 +224,7 @@ function main(): void {
     const technisch = TECHNISCHE_SEITEN.includes(path);
 
     findings.push(...checkLlmsAlternateLink(page, html, expectedLlmsHref));
+    findings.push(...checkLlmsAlternateLink(page, html, expectedLlmsFullHref));
     findings.push(...checkDataAlternateLink(page, html, expectedDataHref));
     findings.push(...checkEditorialMarkers(page, html));
     findings.push(...checkFontPreloads(page, html, technisch ? null : 4));

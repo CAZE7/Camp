@@ -66,22 +66,3 @@ export function cableStrokeWidth(input: {
   if (input.trunkMode && !input.isBackbone) return TRUNK_BRANCH_STROKE_WIDTH;
   return input.emphasized ? base + EMPHASIS_STROKE_BONUS : base;
 }
-
-/**
- * Gibt das passende Dash-Array für die Domäne zurück
- * MAIN = solid, CAN/SENSOR = dashed filigran
- */
-export function cableDashArray(role?: EdgeRole, hasError?: boolean): string | undefined {
-  if (hasError) return '8 6';
-  if (!role) return undefined;
-  switch (role) {
-    case 'canBus':
-      return '6 3';
-    case 'sensor':
-      return '4 4';
-    case 'acPE':
-      return undefined; // PE solid, aber Form + Stripes via CSS
-    default:
-      return undefined;
-  }
-}
