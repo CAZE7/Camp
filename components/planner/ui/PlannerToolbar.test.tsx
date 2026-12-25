@@ -240,3 +240,22 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
     expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
   });
 });
+
+describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
+  it('koppelt die Trenner neben der Ausgabe-Gruppe an deren Sichtbarkeitsklasse', () => {
+    renderToolbar();
+    const toolbar = screen.getByTestId('planner-toolbar');
+    const desktopGroup = toolbar.querySelector('.cad-toolbar__desktop-group');
+    expect(desktopGroup).not.toBeNull();
+    expect(desktopGroup?.previousElementSibling).toHaveClass('cad-toolbar__desktop-group-sep');
+    expect(desktopGroup?.nextElementSibling).toHaveClass('cad-toolbar__desktop-group-sep');
+  });
+
+  it('blendet Elektrik- und Wasser-Beschriftungen ab lg (1024 px) ein und hält sie im DOM', () => {
+    renderToolbar();
+    const electricLabel = screen.getByText('Elektrik');
+    const waterLabel = screen.getByText('Wasser');
+    expect(electricLabel).toHaveClass('hidden', 'lg:inline');
+    expect(waterLabel).toHaveClass('hidden', 'lg:inline');
+  });
+});

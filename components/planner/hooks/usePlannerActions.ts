@@ -1072,6 +1072,7 @@ export function usePlannerActions({
         items: [
           menus.datei[0]!.items[0]!,
           menus.datei[0]!.items[1]!,
+          menus.datei[0]!.items[3]!,
           {
             label: 'Gesamtübersicht',
             icon: Maximize2,

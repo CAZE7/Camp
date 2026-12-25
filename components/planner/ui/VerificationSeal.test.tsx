@@ -126,3 +126,29 @@ describe('VerificationSeal — nächster Schritt', () => {
     expect(screen.queryByTestId('verification-next-step')).toBeNull();
   });
 });
+
+describe('VerificationSeal — Portal & dynamische Verankerung', () => {
+  it('rendert das Panel als Portal am Body und verankert es unter aktiven Bannern', () => {
+    const banner = document.createElement('div');
+    banner.setAttribute('data-testid', 'readonly-share-banner');
+    banner.getBoundingClientRect = () =>
+      ({ top: 95, bottom: 135, left: 0, right: 1280, width: 1280, height: 40 }) as DOMRect;
+    document.body.appendChild(banner);
+
+    try {
+      const { container } = render(<VerificationSeal summary={summaryFor(healthyDcPlan())} />);
+      const trigger = screen.getByTestId('verification-seal-toggle');
+      trigger.getBoundingClientRect = () =>
+        ({ top: 50, bottom: 94, left: 1000, right: 1060, width: 60, height: 44 }) as DOMRect;
+
+      fireEvent.click(trigger);
+
+      const panel = screen.getByTestId('verification-seal-panel');
+      expect(panel.parentElement).toBe(document.body);
+      expect(container.contains(panel)).toBe(false);
+      expect(panel.style.getPropertyValue('--planner-verification-top')).toBe('141px');
+    } finally {
+      banner.remove();
+    }
+  });
+});
