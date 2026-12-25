@@ -1391,12 +1391,7 @@ export function FlowCanvas() {
           <DynamicCircuitTableView
             returnCanvasView={lastCanvasView}
             headerControls={
-              !phoneChrome ? (
-                <>
-                  <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} />
-                  <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
-                </>
-              ) : undefined
+              !phoneChrome ? <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} /> : undefined
             }
           />
         ) : (

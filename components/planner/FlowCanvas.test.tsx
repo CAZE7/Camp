@@ -254,12 +254,18 @@ const jedeBauteilRolle = (roh: string | null) =>
     (knoten) => knoten.domAttributes?.['aria-roledescription'] === 'Bauteil' && !!knoten.ariaLabel
   );
 
-vi.mock('../../store/usePlannerStore', () => ({
+vi.mock('../../store/usePlannerStore', () => {
   // AUDIT T1: Der Selektor war implizit `any` — Rückgabe und Aufruf damit auch.
-  usePlannerStore: vi.fn((selector: (state: PlannerState) => unknown) => {
-    return selector(defaultPlannerStoreState);
-  }),
-}));
+  const usePlannerStore = Object.assign(
+    vi.fn((selector: (state: PlannerState) => unknown) => {
+      return selector(defaultPlannerStoreState);
+    }),
+    {
+      getState: () => defaultPlannerStoreState,
+    }
+  );
+  return { usePlannerStore };
+});
 
 const defaultAppStoreState = {
   calculatedSolarWatts: 0,
@@ -1250,5 +1256,56 @@ describe('FlowCanvas — gezieltes Verbindungsfeedback bei onConnectEnd', () => 
 
     window.removeEventListener('planner-action-feedback', listener);
     expect(received).toEqual([]);
+  });
+});
+
+describe('FlowCanvas — Stromkreise-Ansicht Desktop-Chrome', () => {
+  it('zeigt PlanViewSwitch und blendet PlannerModeSwitch in der Stromkreise-Ansicht aus', () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const circuitsState = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      planView: 'circuits',
+      plannerMode: 'planung',
+      setPlanView: vi.fn(),
+      setPlannerMode: vi.fn(),
+      focusElement: vi.fn(),
+      electricalRevision: 1,
+      plannerErrors: [],
+    } as unknown as PlannerState;
+
+    mockStore.mockImplementation((selector) => selector(circuitsState));
+    const origGetState = usePlannerStore.getState;
+    usePlannerStore.getState = () => circuitsState;
+    try {
+      render(<FlowCanvas />);
+      expect(screen.getByTestId('circuit-table-view')).toBeInTheDocument();
+      expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Arbeitsmodus' })).not.toBeInTheDocument();
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
+
+  it('behält PlannerModeSwitch in Detailplan und Einlinien bei', () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    for (const planView of ['detail', 'single-line'] as const) {
+      const canvasState = {
+        ...defaultPlannerStoreState,
+        viewMode: 'electric',
+        planView,
+        plannerMode: 'planung',
+        setPlanView: vi.fn(),
+        setPlannerMode: vi.fn(),
+      } as unknown as PlannerState;
+
+      mockStore.mockImplementation((selector) => selector(canvasState));
+      const { unmount } = render(<FlowCanvas />);
+      expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Arbeitsmodus' })).toBeInTheDocument();
+      unmount();
+    }
+    mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
   });
 });
