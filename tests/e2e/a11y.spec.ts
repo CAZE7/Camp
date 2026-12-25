@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-import { addComponent, autoWire, dismissOnboarding } from './helpers';
+import { addComponent, autoWire, dismissOnboarding, openMenubar } from './helpers';
 
 async function expandLadeboosterSources(page: Page): Promise<void> {
   const sources = page.locator('details#vergleich-quellen');
@@ -319,6 +319,44 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
 
     await page.keyboard.press('Escape');
     await expect(contextMenu).toBeHidden();
+  });
+
+  test('BOMModal-Scrollbereich ist per Tastatur fokussierbar, scrollbar und ohne kritische/schwere axe-Verstöße', async ({
+    page,
+  }) => {
+    await openExamplePlanner(page);
+
+    await openMenubar(page, 'datei');
+    await page.getByTestId('action-bom').click();
+
+    const dialog = page.getByRole('dialog', { name: 'Stückliste' });
+    await expect(dialog).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    const scrollBody = dialog.getByTestId('bom-scroll-body');
+    await expect(scrollBody).toHaveAttribute('tabindex', '0');
+    await expect(scrollBody).toHaveAttribute('role', 'region');
+    await expect(scrollBody).toHaveAttribute('aria-label', 'Inhalt der Stückliste');
+
+    const closeButton = dialog.getByRole('button', { name: 'Dialog schließen' });
+    await expect(closeButton).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    await expect(scrollBody).toBeFocused();
+
+    const metrics = await scrollBody.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+    }));
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.scrollTop).toBe(0);
+
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => scrollBody.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
   });
 });
 
