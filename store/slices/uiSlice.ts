@@ -76,6 +76,9 @@ export type UiSlice = Pick<
   | 'isInspectorOpen'
   | 'setInspectorOpen'
   | 'toggleInspector'
+  | 'isKabelplanOpen'
+  | 'setKabelplanOpen'
+  | 'toggleKabelplan'
   | 'systemMessage'
   | 'setSystemMessage'
   | 'season'
@@ -147,6 +150,9 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   isInspectorOpen: true,
   setInspectorOpen: (isOpen) => set({ isInspectorOpen: isOpen }),
   toggleInspector: () => set((state) => ({ isInspectorOpen: !state.isInspectorOpen })),
+  isKabelplanOpen: false,
+  setKabelplanOpen: (isOpen) => set({ isKabelplanOpen: isOpen }),
+  toggleKabelplan: () => set((state) => ({ isKabelplanOpen: !state.isKabelplanOpen })),
   systemMessage: null,
   setSystemMessage: (msg) => set({ systemMessage: msg }),
   plannerErrors: [],

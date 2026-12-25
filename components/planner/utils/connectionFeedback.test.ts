@@ -17,6 +17,7 @@ const ALL_REASONS: readonly ConnectionRejectionReason[] = [
   'solar-requires-mppt',
   'incompatible-battery-chemistry',
   'busbar-short-circuit',
+  'ac-dual-source-backfeed',
   'duplicate-edge',
 ];
 
