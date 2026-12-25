@@ -776,4 +776,17 @@ describe('usePlannerActions — Routing-Befunde, Export-Sperre und Tastaturkürz
     expect(exportPlanImageMock).toHaveBeenCalledTimes(3);
     expect(result.current.busy).toBeNull();
   });
+
+  it('enthält Teilen & Forum-Export (action-share-plan) in der Ausgabe-Gruppe des Überlaufmenüs', () => {
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    const ausgabeGroup = result.current.overflow.find((group) => group.label === 'Ausgabe');
+    expect(ausgabeGroup).toBeDefined();
+    const shareItem = ausgabeGroup?.items.find((item) => item.testId === 'action-share-plan');
+    expect(shareItem).toBeDefined();
+    expect(shareItem?.label).toBe('Teilen & Forum-Export…');
+  });
 });

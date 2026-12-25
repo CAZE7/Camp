@@ -2265,7 +2265,8 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
 
 .cad-toolbar__desktop-tool,
 .cad-toolbar__desktop-group,
-.cad-toolbar__desktop-sep {
+.cad-toolbar__desktop-sep,
+.cad-toolbar__desktop-group-sep {
   display: none;
 }
 
@@ -2288,34 +2289,20 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   }
 }
 
-/* Ausgabe-Gruppe (Prüfen/Stückliste/Export): Schwelle nach gemessener Breite.
-   Am Tablet (768–1279 px) war die Werkzeugleiste mit Verlauf, Auto-Wire,
-   Ausgabe, Bereichswechsel und fünf Statuschips 983 px breit auf 768 px
-   Fläche: Der Warnchip stand bei x = 670…861 (gemessen) und die Aktionsgruppe
-   war auf 0 px zusammengedrückt. Darunter liegen die drei Aktionen im
-   `⋯`-Menü (dieselben Einträge, dieselben Handler).
-
-   Nachtrag 2026-11-06: Die Schwelle 1280 px war zu niedrig — die Gruppe ragte
-   in den Bereichs-Umschalter. Gemessen im Browser (rechte Kante der Gruppe
-   862 px mit Text, 733 px als Symbol; linke Kante des Umschalters = Breite
-   minus 676 px bis 1535 px, danach minus 759 px):
-
-     Breite  Gruppe mit Text   linker Umschalter   Abstand
-     1280    862               604                 -258 px
-     1440    862               764                  -98 px
-     1620    862               861                   -1 px
-     1640    862               881                  +19 px
-
-   Nachtrag 2026-12-25: Mit dem zusätzlichen Knopf „Kabelplan" in der
-   Ausgabe-Gruppe wächst die rechte Kante mit Text auf ~965 px (als Symbol
-   ~767 px). Bei 1640 px beginnt der Bereichs-Umschalter bei 881 px —
-   Textbeschriftungen überlappen dort „Kabelplan" und „Export". Deshalb:
-     · ab 1440 px die Gruppe als Symbole,
-     · ab 1760 px mit Text, wo der gemessene Abstand wieder positiv ist.
+/* Ausgabe-Gruppe (Prüfung/Kabelplan/Stückliste/Export): Ab 1024 px als kompakte
+   Symbol-Knöpfe sichtbar, gekoppelt an `.cad-toolbar__desktop-group-sep`,
+   damit zwischen 768 und 1023 px keine doppelten Trenner erscheinen.
+   Mit dem zusätzlichen Knopf „Kabelplan" klappen die Textbeschriftungen
+   (`.tool-btn__label`) erst ab 1760 px auf, damit bei 1640 px kein Überlapp
+   mit dem Bereichs-Umschalter entsteht.
    Die Beschriftung bleibt in jedem Fall im `aria-label` und als Tooltip. */
-@media (min-width: 1440px) {
+@media (min-width: 1024px) {
   .cad-toolbar__desktop-group {
     display: flex;
+  }
+
+  .cad-toolbar__desktop-group-sep {
+    display: block;
   }
 }
 
@@ -2622,14 +2609,12 @@ html.planner-root-active body {
   }
 }
 
-/* Am Tablet ist das Statusfeld breiter als in der Messung von 2026-10-14
-   (478 px statt 338 px: „Ungespeichert“ + „Optimieren“). Damit der
-   Bereichswechsel dort sichtbar bleibt, entfällt die redundante Textfläche:
-   Der Speicherzustand trägt seinen Satz weiter im `aria-label`. Der damals
-   zweite Grund — der Chip „Kabel optimieren“ — ist am 2026-10-26 aus der
-   Leiste entfallen (Menügruppe „Automatik“), die Regel bleibt für den
-   Speichertext und gewinnt dadurch 81 px Luft. */
-@media (min-width: 768px) and (max-width: 1023.98px) {
+/* Am Tablet und auf 1024–1439-px-Laptops bleibt der Speicherzustand als
+   kompakter Punkt (der volle Satz steht weiter in `aria-label`), damit
+   Ausgabe-Gruppe (`action-export`) und beschriftete Bereichs-Tabs
+   (`Elektrik`/`Wasser`) auch bei „Ungespeichert“ + Warnchip ohne Überlappung
+   nebeneinander passen. Ab 1440 px klappt der Text wieder auf. */
+@media (min-width: 768px) and (max-width: 1439.98px) {
   .cad-toolbar [data-testid='save-indicator'] .cad-tb-explain {
     display: none;
   }
@@ -2682,6 +2667,21 @@ html.planner-root-active body {
     display: none;
   }
   .cad-toolbar .tb-label--mittel {
+    display: inline;
+  }
+}
+
+/* Laptop-Breitenbudget (1024–1279 px): Mit sichtbarer Ausgabe-Gruppe
+   (Prüfung/Stückliste/Export) und beschrifteten Bereichs-Tabs (Elektrik/Wasser)
+   bleiben „Vorlage“ und „Auto“ kompakt, damit kein horizontaler Überlauf
+   gegen `.cad-toolbar__status` entsteht. Ab 1280 px klappen die vollen
+   Beschriftungen auf. Steht nach `@media (min-width: 520px)` wegen gleicher
+   Spezifität. */
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  .cad-toolbar .tb-label--mittel {
+    display: none;
+  }
+  .cad-toolbar .tb-label--kurz {
     display: inline;
   }
 }
@@ -3092,7 +3092,7 @@ html.planner-root-active body {
    Prüf-Einstieg und stehen als Abschnitt im Bericht. */
 
 @media (orientation: landscape) and (max-height: 500px) {
-  .planner-shell:not(.planner-shell--focus) .planner-verification-panel {
+  body:has(.planner-shell:not(.planner-shell--focus)) .planner-verification-panel {
     position: fixed !important;
     top: calc(var(--cad-menubar-h, 44px) + 0.5rem) !important;
     right: max(0.5rem, env(safe-area-inset-right)) !important;
@@ -3243,7 +3243,7 @@ html.planner-root-active body {
     z-index: var(--z-sheet);
   }
 
-  .planner-shell:not(.planner-shell--focus) .planner-verification-panel {
+  body:has(.planner-shell:not(.planner-shell--focus)) .planner-verification-panel {
     max-height: 8rem !important;
   }
 
@@ -3325,7 +3325,7 @@ html.planner-root-active body {
     z-index: var(--z-sheet);
   }
 
-  .planner-shell .planner-verification-panel {
+  body:has(.planner-shell) .planner-verification-panel {
     max-height: min(40dvh, 18rem) !important;
   }
 
@@ -3408,7 +3408,7 @@ html.planner-root-active body {
     --planner-phone-sheet-top: 8.75rem;
   }
 
-  .planner-shell:not(.planner-shell--focus) .planner-verification-panel,
+  body:has(.planner-shell:not(.planner-shell--focus)) .planner-verification-panel,
   .planner-shell:not(.planner-shell--focus) .planner-warning-dialog {
     position: fixed !important;
     top: var(--planner-phone-sheet-top) !important;
@@ -3453,28 +3453,28 @@ html.planner-root-active body {
     background: var(--surface-panel);
   }
 
-  .planner-shell:has(.planner-verification-panel) .planner-mobile-history,
-  .planner-shell:has(.planner-verification-panel) .planner-display-options-panel,
-  .planner-shell:has(.planner-verification-panel) .planner-mode-switch-panel,
+  body:has(.planner-verification-panel) .planner-shell .planner-mobile-history,
+  body:has(.planner-verification-panel) .planner-shell .planner-display-options-panel,
+  body:has(.planner-verification-panel) .planner-shell .planner-mode-switch-panel,
   .planner-shell:has(.planner-warning-dialog) .planner-mobile-history,
   .planner-shell:has(.planner-warning-dialog) .planner-display-options-panel,
   .planner-shell:has(.planner-warning-dialog) .planner-mode-switch-panel,
   .planner-shell:has(.planner-expert-panel--open) .planner-mobile-history,
   .planner-shell:has(.planner-expert-panel--open) .planner-display-options-panel,
   .planner-shell:has(.planner-expert-panel--open) .planner-mode-switch-panel,
-  .planner-shell:has(.planner-verification-panel) .cad-statusbar,
+  body:has(.planner-verification-panel) .planner-shell .cad-statusbar,
   .planner-shell:has(.planner-warning-dialog) .cad-statusbar,
   .planner-shell:has(.planner-expert-panel--open) .cad-statusbar {
     display: none !important;
   }
 
-  .planner-shell:has(.planner-verification-panel):has(.planner-warning-dialog) .planner-verification-panel {
+  body:has(.planner-verification-panel):has(.planner-warning-dialog) .planner-verification-panel {
     bottom: 54% !important;
     height: auto !important;
     max-height: none !important;
   }
 
-  .planner-shell:has(.planner-verification-panel) .planner-warning-dialog {
+  body:has(.planner-verification-panel) .planner-shell .planner-warning-dialog {
     top: 48% !important;
     height: auto !important;
     max-height: none !important;
@@ -3588,6 +3588,20 @@ html.planner-root-active body {
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+
+/* Prüfbericht-Panel: am `body` (Portal), ab 768 px dynamisch unter dem
+   Auslöser und sichtbaren Hinweis-Leisten (ReadOnlyShareBanner,
+   PlannerMessageSlot) verankert. */
+@media (min-width: 768px) and (min-height: 501px) {
+  .planner-verification-panel {
+    top: var(
+      --planner-verification-top,
+      calc(var(--cad-menubar-h, 45px) + var(--cad-toolbar-h, 45px) + 0.5rem)
+    );
+    bottom: auto;
+    max-height: min(32rem, calc(100dvh - var(--planner-verification-top, 6rem) - 0.75rem));
   }
 }
 
@@ -4195,14 +4209,14 @@ html.planner-root-active body {
 /* Kurzes Querformat: Prüfbericht und Prüfliste teilen sich die Höhe,
    sonst liegt die Überschrift des Berichts auf der Liste. */
 @media (orientation: landscape) and (max-height: 500px) {
-  .planner-shell:has(.planner-verification-panel):has(.planner-warning-dialog) .planner-verification-panel {
+  body:has(.planner-verification-panel):has(.planner-warning-dialog) .planner-verification-panel {
     top: var(--planner-phone-sheet-top, 7.25rem) !important;
     bottom: auto !important;
     height: 7.25rem !important;
     max-height: 7.25rem !important;
   }
 
-  .planner-shell:has(.planner-verification-panel) .planner-warning-dialog {
+  body:has(.planner-verification-panel) .planner-shell .planner-warning-dialog {
     top: calc(var(--planner-phone-sheet-top, 7.25rem) + 7.5rem) !important;
     bottom: calc(var(--cad-nav-h, 44px) + 0.25rem) !important;
     height: auto !important;

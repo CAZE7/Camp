@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
 import { buttonVariants } from '@/components/ui/button';
 import { INVERTER_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { parseInverterSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import {
@@ -94,32 +95,45 @@ interface ActiveValidationError {
 }
 
 export function WechselrichterRechner() {
-  const [voltage, setVoltage] = useState('12');
-  const [appliances, setAppliances] = useState<ApplianceRow[]>([...INITIAL_APPLIANCES]);
-  const [nextId, setNextId] = useState(INITIAL_APPLIANCES.length + 1);
+  const search = useLocationSearch();
+  const hydrated = useMemo(
+    () => parseInverterSizingQuery(search, SYSTEM_VOLTAGES, INVERTER_LOAD_CATEGORIES),
+    [search]
+  );
+
+  const [voltageOverride, setVoltage] = useState<string | undefined>(undefined);
+  const [appliancesOverride, setAppliances] = useState<ApplianceRow[] | undefined>(undefined);
+
+  const voltage = voltageOverride ?? hydrated.voltage ?? '12';
+  const appliances: readonly ApplianceRow[] = appliancesOverride ?? hydrated.appliances ?? INITIAL_APPLIANCES;
 
   const systemVoltageV = Number(voltage);
 
   const updateAppliance = (id: number, patch: Partial<Omit<ApplianceRow, 'id'>>) => {
-    setAppliances((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+    setAppliances((prev) =>
+      (prev ?? [...appliances]).map((row) => (row.id === id ? { ...row, ...patch } : row))
+    );
   };
 
   const addAppliance = (preset?: { name: string; watts: string; loadCategory: InverterLoadCategory }) => {
-    setAppliances((prev) => [
-      ...prev,
-      {
-        id: nextId,
-        name: preset?.name ?? '',
-        wattsRaw: preset?.watts ?? '',
-        loadCategory: preset?.loadCategory ?? 'resistive',
-        customMultiplierRaw: '',
-      },
-    ]);
-    setNextId((prev) => prev + 1);
+    setAppliances((prev) => {
+      const current = prev ?? [...appliances];
+      const nextId = current.reduce((max, row) => Math.max(max, row.id), 0) + 1;
+      return [
+        ...current,
+        {
+          id: nextId,
+          name: preset?.name ?? '',
+          wattsRaw: preset?.watts ?? '',
+          loadCategory: preset?.loadCategory ?? 'resistive',
+          customMultiplierRaw: '',
+        },
+      ];
+    });
   };
 
   const removeAppliance = (id: number) => {
-    setAppliances((prev) => prev.filter((row) => row.id !== id));
+    setAppliances((prev) => (prev ?? [...appliances]).filter((row) => row.id !== id));
   };
 
   let state: State;

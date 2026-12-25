@@ -73,6 +73,16 @@ describe('RootLayout', () => {
     expect(consentIndex).toBeLessThan(darkModeIndex);
     expect(inlineScripts[consentIndex]).toContain("analytics_storage:'denied'");
 
+    const rssLink = headChildren.find(
+      (child) =>
+        React.isValidElement(child) &&
+        child.type === 'link' &&
+        (child.props as { rel?: string; type?: string }).rel === 'alternate' &&
+        (child.props as { type?: string }).type === 'application/rss+xml'
+    );
+    expect(rssLink).toBeDefined();
+    expect((rssLink as React.ReactElement<{ href: string }>).props.href).toBe('/rss.xml');
+
     // Body enthält SystemThemeSync, den Skip-Link (a) und die Children —
     // gesucht wird per Typ/Props, nicht per Index.
     const bodyChildren = React.Children.toArray(bodyElement!.props.children);
