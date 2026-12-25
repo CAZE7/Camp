@@ -305,4 +305,55 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
     fireEvent.click(screen.getByLabelText('Solar'));
     expect(screen.queryByTestId('onboarding-ac-scope-note')).not.toBeInTheDocument();
   });
+
+  it('zeigt den grünen DIN-VDE-Toast nur ohne blockierende Prüfbefunde und warnt bei NON_COMPLIANT', async () => {
+    const events: Array<{ type: string; message: string }> = [];
+    const listener = (event: Event) => {
+      events.push((event as CustomEvent<{ type: string; message: string }>).detail);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      // 24V plan with solar + inverter has zero VIOLATION findings -> green success toast
+      const { unmount } = render(<OnboardingWizard />);
+      fireEvent.click(screen.getByTestId('voltage-card-24v'));
+      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+      fireEvent.click(screen.getByLabelText('Solar'));
+      fireEvent.click(screen.getByLabelText(/230-V-Wechselrichter \(1200 W\)/));
+      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+
+      await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+      const successEvent = events[events.length - 1];
+      expect(successEvent?.type).toBe('success');
+      expect(successEvent?.message).toContain('DIN VDE 0100-721');
+      unmount();
+
+      // 12V plan with solar + booster + 3 consumers without vehicle template triggers VDR-002 -> warning toast
+      useAppStore.setState({ hasOnboarded: false });
+      usePlannerStore.setState({
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+        vehicleTemplateId: null,
+      });
+      render(<OnboardingWizard />);
+      fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
+      fireEvent.click(screen.getByLabelText('Solar'));
+      fireEvent.click(screen.getByLabelText('Lichtmaschine mit Ladebooster'));
+      fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
+      fireEvent.click(screen.getByLabelText('LED-Beleuchtung'));
+      fireEvent.click(screen.getByLabelText('Standheizung'));
+      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+
+      await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+      const warningEvent = events[events.length - 1];
+      expect(warningEvent?.type).toBe('warning');
+      expect(warningEvent?.message).toContain('Warnzentrum');
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
+  });
 });

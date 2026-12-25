@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { RechnerLeiste } from '@/components/seo/RechnerLeiste';
 import { RichText } from '@/components/seo/RichText';
 import { pageByPath } from '@/lib/seo/inventory';
@@ -248,10 +249,13 @@ export function PlanerSeoContent() {
           aria-label="Rechtliche Hinweise und Seitennavigation"
           className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6 text-sm text-muted-foreground"
         >
-          <p className="max-w-xl text-xs leading-relaxed">
-            Planungshilfe nach technischen Richtwerten — ersetzt vor Inbetriebnahme (insbesondere bei 230 V
-            und Lithium-Hochstromkreisen) keine Prüfung durch eine Elektrofachkraft.
-          </p>
+          <div className="max-w-xl space-y-1 text-xs leading-relaxed">
+            <p>
+              Planungshilfe nach technischen Richtwerten — ersetzt vor Inbetriebnahme (insbesondere bei 230 V
+              und Lithium-Hochstromkreisen) keine Prüfung durch eine Elektrofachkraft.
+            </p>
+            <ContentRevisionStamp path="/planer/" className="text-muted-foreground" />
+          </div>
           <nav aria-label="Rechtliches" className="flex flex-wrap items-center gap-4">
             <Link
               href="/impressum/"

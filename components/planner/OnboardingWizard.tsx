@@ -19,6 +19,7 @@ import {
   VERBRAUCHER,
   type SystemVoltage,
 } from './onboardingPlanBuilder';
+import { verificationReportFor } from './utils/verificationWarnings';
 
 // Die Ausbaustufen kommen aus derselben Liste wie Toolbar-Auswahl und
 // Deep-Links (`PLANNER_TEMPLATES`) — ein Name hier, der dort fehlt, wäre ein
@@ -86,7 +87,7 @@ export function recommendedTemplateId(
   return 'minimalist';
 }
 
-function notifyActionFeedback(type: 'success' | 'error' | 'info', message: string): void {
+function notifyActionFeedback(type: 'success' | 'warning' | 'error' | 'info', message: string): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('planner-action-feedback', { detail: { type, message } }));
 }
@@ -240,10 +241,20 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       return;
     }
     dismissEntryNotice();
-    notifyActionFeedback(
-      'success',
-      `Individueller ${systemVoltage}V-Schaltplan erstellt und automatisch nach DIN VDE 0100-721 verbunden.`
-    );
+    const { nodes: wiredNodes, edges: wiredEdges } = usePlannerStore.getState();
+    const report = verificationReportFor(wiredNodes, wiredEdges);
+    const violationCount = report.events.filter((event) => event.kind === 'VIOLATION').length;
+    if (report.verdict === 'NON_COMPLIANT' || violationCount > 0) {
+      notifyActionFeedback(
+        'warning',
+        `Individueller ${systemVoltage}V-Schaltplan erstellt — ${violationCount === 1 ? '1 offener Prüfbefund' : `${violationCount} offene Prüfbefunde`} bitte im Warnzentrum prüfen.`
+      );
+    } else {
+      notifyActionFeedback(
+        'success',
+        `Individueller ${systemVoltage}V-Schaltplan erstellt und automatisch nach DIN VDE 0100-721 verbunden.`
+      );
+    }
     setHasOnboarded(true);
     onComplete?.('custom');
     requestAutoFit({ delayMs: 50 });

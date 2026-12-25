@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import type { SeoPageContent } from '@/lib/seo/types';
+import { siteNodeId } from '@/lib/site';
 import { buttonVariants } from '@/components/ui/button';
 
 import { jsonLdFor, SeoPage } from './SeoPage';
@@ -127,9 +128,12 @@ describe('SeoPage', () => {
     expect(time).toHaveTextContent('2026-10');
   });
 
-  it('gibt dateModified im WebPage-JSON-LD normiert aus contentRevision aus', () => {
+  it('gibt dateModified im WebPage- und TechArticle-JSON-LD normiert aus contentRevision sowie author aus', () => {
     const graph = jsonLdFor(SEITE);
     const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
+    const article = graph['@graph'].find((node) => node['@type'] === 'TechArticle');
     expect(webPage?.['dateModified']).toBe('2026-10-01');
+    expect(article?.['dateModified']).toBe('2026-10-01');
+    expect(article?.['author']).toEqual({ '@id': siteNodeId('organization') });
   });
 });

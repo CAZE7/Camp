@@ -30,6 +30,7 @@ import {
   isHeaterConsumerNode,
 } from '../../lib/sizingHandoff';
 import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEdgeData';
+import { getComponentDefaults } from '../../lib/domain/componentDefaults';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
 import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
 import {
@@ -1768,44 +1769,20 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       },
     };
 
-    if (type === 'battery') {
-      newNode.data = { capacity: 100, chemistry: 'LiFePO4', ...newNode.data };
-    } else if (type === 'consumer') {
-      newNode.data = { watts: 50, hours: 2, ...newNode.data };
-    } else if (
-      type === 'charger' ||
-      type === 'mpptController' ||
-      type === 'dcdcCharger' ||
-      type === 'acBatteryCharger'
-    ) {
-      newNode.data = { amps: 10, ...newNode.data };
-    } else if (type === 'fuse') {
-      newNode.data = { rating: 30, ...newNode.data };
-    } else if (type === 'shorePower') {
-      newNode.data = { hasRcd: false, ...newNode.data };
-    } else if (type === 'consumer230v') {
-      newNode.data = { watts: 1000, hours: 0.5, ...newNode.data };
-    } else if (type === 'solar') {
-      // Geräte-Vorlagen bringen nur die Leistung mit („Solarmodul 200 W“).
-      // Der Arbeitsstrom folgt aus der üblichen Modulspannung, statt mit
-      // den 5 A des 90-W-Defaults eine falsche Kombination (200 W bei
-      // 18 V/5 A) in den Plan zu schreiben (Nachtest: Solar 0 V / 0 A).
-      const panelWatts = watts ?? 90;
-      newNode.data = {
-        voltage: 18,
-        amps: Math.round((panelWatts / 18) * 10) / 10,
-        watts: panelWatts,
-        ...newNode.data,
-      };
-    } else if (type === 'inverter') {
-      newNode.data = { watts: 1000, continuousPower: 1000, ...newNode.data };
-    } else if (type === 'busbar') {
-      const inferredRole = busbarRoleOf({ ...newNode.data, label });
-      newNode.data = {
-        role: inferredRole === 'unknown' ? 'positive' : inferredRole,
-        rating: 250,
-        ...newNode.data,
-      };
+    const resolvedWatts =
+      watts ?? (typeof sanitizedInitial?.watts === 'number' ? sanitizedInitial.watts : undefined);
+    const defaults = getComponentDefaults(type, resolvedWatts);
+    if (defaults) {
+      if (type === 'busbar') {
+        const inferredRole = busbarRoleOf({ ...newNode.data, label });
+        newNode.data = {
+          ...defaults,
+          ...(inferredRole !== 'unknown' ? { role: inferredRole } : {}),
+          ...newNode.data,
+        };
+      } else {
+        newNode.data = { ...defaults, ...newNode.data };
+      }
     }
 
     const peers = get().viewMode === 'water' ? get().waterNodes : get().nodes;
@@ -1981,6 +1958,47 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           {
             watts: handoff.heater.electricWatts,
             hours: 4,
+          }
+        );
+        nextNodes = nextNodes.concat(created);
+        createdNodeIds.push(created.id);
+      }
+    }
+
+    if (handoff.inverter) {
+      const { continuousWatts, peakSurgeWatts } = handoff.inverter;
+      const existingInverter = nextNodes.find((n) => n.type === 'inverter');
+      if (existingInverter) {
+        const currentLabel =
+          typeof existingInverter.data?.label === 'string' ? existingInverter.data.label.trim() : '';
+        const autoLabelMatch = currentLabel.match(/^(\d+(?:[.,]\d+)?)\s*W\s+(Inverter|Wechselrichter)$/i);
+        const nextLabel = autoLabelMatch?.[2]
+          ? `${Math.round(continuousWatts)}W ${autoLabelMatch[2]}`
+          : existingInverter.data?.label;
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingInverter.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  ...(nextLabel !== undefined ? { label: nextLabel } : {}),
+                  continuousPower: continuousWatts,
+                  watts: continuousWatts,
+                  surgePower: peakSurgeWatts,
+                },
+              }
+            : n
+        );
+        updatedNodeIds.push(existingInverter.id);
+      } else {
+        const created = buildElectricNode(
+          'inverter',
+          `${Math.round(continuousWatts)}W Wechselrichter`,
+          { x: 680, y: 440 },
+          {
+            continuousPower: continuousWatts,
+            watts: continuousWatts,
+            surgePower: peakSurgeWatts,
           }
         );
         nextNodes = nextNodes.concat(created);

@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { metadataForPage } from '@/app/seoMetadata';
 import Link from 'next/link';
 import { PageShell } from '@/components/brand/PageShell';
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
 import { pageByPath } from '@/lib/seo/inventory';
@@ -386,6 +387,7 @@ export default function AusbauFahrplanPage() {
               <StepModule key={step.id} step={step} />
             ))}
           </div>
+          <ContentRevisionStamp path="/guides/ausbau-fahrplan/" className="mt-8 border-t border-rule pt-4" />
         </div>
       </div>
     </PageShell>

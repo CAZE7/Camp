@@ -22,6 +22,7 @@ import { type RoofNodeData } from '@/components/nodes/types';
 import { SAFE_MARGINS } from './validation';
 import { withBauteilAria } from '@/components/planner/utils/bauteilAria';
 import { PageShell } from '@/components/brand/PageShell';
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { DACH_CRUMBS } from '@/components/seo/toolCrumbs';
 import { Plus, AlertTriangle, CheckCircle2, ArrowRight, Info, X as XIcon } from 'lucide-react';
 
@@ -482,6 +483,8 @@ function DachPlanerInner() {
               : 'Im Schaltplan öffnen'}
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
+
+          <ContentRevisionStamp path="/tools/dach/" className="mt-6 border-t border-rule pt-3" />
         </aside>
 
         {/* Canvas */}

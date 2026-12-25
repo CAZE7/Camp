@@ -13,6 +13,7 @@ import { buildElektrikPlanungJsonLd, serializeJsonLd } from '@/components/elektr
 import { Button } from '@/components/ui/button';
 import { metadataForPage } from '@/app/seoMetadata';
 import { PageShell } from '@/components/brand/PageShell';
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import {
   FUSE_MAX_UNPROTECTED_LENGTH_M,
   FUSE_MAP,
@@ -473,6 +474,8 @@ export default function ElektrikPlanung() {
             </ul>
           </nav>
         </section>
+
+        <ContentRevisionStamp path="/elektrik-planung/" className="border-t border-rule pt-4" />
       </div>
     </PageShell>
   );

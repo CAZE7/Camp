@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { StepperSlider } from '@/components/ui/StepperSlider';
 import { PageShell } from '@/components/brand/PageShell';
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { HEIZUNG_CRUMBS } from '@/components/seo/toolCrumbs';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
@@ -1146,6 +1147,8 @@ export default function HeatingCalculatorPage() {
               kW oder bessere Dämmung.
             </div>
           </div>
+
+          <ContentRevisionStamp path="/tools/heizung/" className="border-t border-rule pt-4" />
         </div>
       </div>
     </PageShell>

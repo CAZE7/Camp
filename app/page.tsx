@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { ArrowRight, BookOpen, CalendarCheck, Calculator, Flame, Sun, Zap } from 'lucide-react';
 import { metadataForPage } from '@/app/seoMetadata';
@@ -327,6 +328,8 @@ export default function Home() {
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </section>
+
+        <ContentRevisionStamp path="/" className="border-t border-rule pt-4" />
       </div>
     </PageShell>
   );
