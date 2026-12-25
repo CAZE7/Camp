@@ -10,13 +10,14 @@
  *      zu schlechte Lab-Werte erzeugen.
  *
  * Ausführung: `npm run perf:lighthouse`
- *   - `LIGHTHOUSE_BIN` kann auf eine lokal installierte CLI zeigen.
+ *   - Nutzt standardmäßig die lokal gepinnte `lighthouse`-CLI aus `node_modules`;
+ *     `LIGHTHOUSE_BIN` kann bei Bedarf auf eine alternative CLI zeigen.
  *   - `CHROME_PATH` wird durchgereicht; der Quality-Workflow setzt es auf das
  *     gepinnte Playwright-Chromium (deterministische Browserversion, auch bei
  *     Runner-Image-Updates).
  *
  * Messmethodik (Streuung der Shared Runner, Review-Befund 2026-12):
- *   - Ein verworfener Kaltstart-Lauf beruhigt npx-/Chrome-Systemzustand, bevor
+ *   - Ein verworfener Kaltstart-Lauf beruhigt Lighthouse-/Chrome-Systemzustand, bevor
  *     gemessen wird — der erste Route war bisher unmittelbar nach den
  *     Pixel-Tests und damit der am stärksten streuende.
  *   - Je Route werden `MESSLAEUFE` vollständige Läufe gemacht und pro Metrik
@@ -39,6 +40,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -246,12 +248,25 @@ async function starteServer(): Promise<{ origin: string; server: Server }> {
   return { origin: `http://127.0.0.1:${adresse.port}`, server };
 }
 
+export type LighthouseKommando = {
+  befehl: string;
+  parameter: string[];
+};
+
+const requireFromHere = createRequire(import.meta.url);
+
 /**
- * Asynchron — `spawnSync` würde die Eventloop blockieren und damit den
- * eigenen Statikserver lahmlegen: Lighthouse bekäme keine Antwort und bräche
- * mit „Target closed" ab. Der Server MUSS während des Laufs antworten können.
+ * Löst das ausführbare Kommando für Lighthouse auf.
+ *
+ * Nutzt `LIGHTHOUSE_BIN`, falls gesetzt, und andernfalls direkt die lokal
+ * gepinnte CLI aus `node_modules` — ohne Download-Fallback (AGENTS.md K6).
  */
-function lighthouseAufruf(ziel: string, ausgabe: string): Promise<number> {
+export function loeseLighthouseKommando(
+  ziel: string,
+  ausgabe: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  resolveCli: (specifier: string) => string = (specifier) => requireFromHere.resolve(specifier)
+): LighthouseKommando {
   const args = [
     ziel,
     '--only-categories=performance,accessibility,best-practices,seo',
@@ -260,9 +275,21 @@ function lighthouseAufruf(ziel: string, ausgabe: string): Promise<number> {
     '--chrome-flags=--headless --no-sandbox --disable-dev-shm-usage --disable-gpu',
     '--quiet',
   ];
-  const bin = process.env.LIGHTHOUSE_BIN;
-  const befehl = bin ? process.execPath : 'npx';
-  const parameter = bin ? [bin, ...args] : ['-y', 'lighthouse@13.6.0', ...args];
+  const bin = env.LIGHTHOUSE_BIN?.trim();
+  const cliPfad = bin || resolveCli('lighthouse/cli/index.js');
+  return {
+    befehl: process.execPath,
+    parameter: [cliPfad, ...args],
+  };
+}
+
+/**
+ * Asynchron — `spawnSync` würde die Eventloop blockieren und damit den
+ * eigenen Statikserver lahmlegen: Lighthouse bekäme keine Antwort und bräche
+ * mit „Target closed" ab. Der Server MUSS während des Laufs antworten können.
+ */
+function lighthouseAufruf(ziel: string, ausgabe: string): Promise<number> {
+  const { befehl, parameter } = loeseLighthouseKommando(ziel, ausgabe);
   return new Promise((resolve) => {
     const kind = spawn(befehl, parameter, { stdio: 'inherit', env: process.env });
     kind.on('error', () => resolve(-1));
@@ -276,7 +303,7 @@ export async function haupt(): Promise<void> {
   let verstoesze = 0;
 
   try {
-    // Kaltstart-Lauf: einmal misst und verwirft, bis npx-/Chrome-Systemzustand
+    // Kaltstart-Lauf: einmal misst und verwirft, bis Lighthouse-/Chrome-Systemzustand
     // und die unmittelbar vorangegangenen Pixel-Tests abgesetzt haben.
     const warmup = join(temporaer, '_warmup.json');
     const warmupStatus = await lighthouseAufruf(`${origin}/`, warmup);
