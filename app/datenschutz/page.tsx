@@ -96,8 +96,12 @@ export default function DatenschutzPage() {
               <p>
                 Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO und § 25 Abs. 1 TDDDG).
                 Ohne Einwilligung wird Google Analytics nicht geladen und es werden keine Nutzungsdaten an
-                Google gesendet. Du kannst deine Einwilligung jederzeit über „Cookie-Einstellungen“ im
-                Fußbereich widerrufen.
+                Google gesendet. Kampagnenparameter aus der Einstiegs-URL (<code>utm_source</code>,{' '}
+                <code>utm_medium</code>, <code>utm_campaign</code>, <code>utm_content</code>,{' '}
+                <code>utm_term</code>) können ohne personenbezogene Daten für die Dauer des Browser-Tabs im{' '}
+                <code>sessionStorage</code> vorgehalten werden, damit eine spätere Einwilligung im selben
+                Besuch korrekt zugeordnet werden kann; bei Ablehnung oder Widerruf werden sie sofort gelöscht.
+                Du kannst deine Einwilligung jederzeit über „Cookie-Einstellungen“ im Fußbereich widerrufen.
               </p>
             </>
           ) : (
