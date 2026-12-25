@@ -253,6 +253,10 @@ const jedeBauteilRolle = (roh: string | null) =>
   (JSON.parse(roh ?? '[]') as KnotenAttr[]).every(
     (knoten) => knoten.domAttributes?.['aria-roledescription'] === 'Bauteil' && !!knoten.ariaLabel
   );
+const jedeLeitungRolle = (roh: string | null) =>
+  (JSON.parse(roh ?? '[]') as KnotenAttr[]).every(
+    (kante) => kante.domAttributes?.['aria-roledescription'] === 'Leitung' && !!kante.ariaLabel
+  );
 
 vi.mock('../../store/usePlannerStore', () => ({
   // AUDIT T1: Der Selektor war implizit `any` — Rückgabe und Aufruf damit auch.
@@ -545,7 +549,10 @@ describe('FlowCanvas', () => {
       defaultPlannerStoreState.nodes
     );
     expect(jedeBauteilRolle(reactFlowElement.getAttribute('data-nodes'))).toBe(true);
-    expect(reactFlowElement.getAttribute('data-edges')).toBe(JSON.stringify(defaultPlannerStoreState.edges));
+    expect(ohneBauteilAria(reactFlowElement.getAttribute('data-edges'))).toEqual(
+      defaultPlannerStoreState.edges
+    );
+    expect(jedeLeitungRolle(reactFlowElement.getAttribute('data-edges'))).toBe(true);
   });
 
   it('passes water nodes and edges when viewMode is water', () => {
@@ -566,9 +573,10 @@ describe('FlowCanvas', () => {
       defaultPlannerStoreState.waterNodes
     );
     expect(jedeBauteilRolle(reactFlowElement.getAttribute('data-nodes'))).toBe(true);
-    expect(reactFlowElement.getAttribute('data-edges')).toBe(
-      JSON.stringify(defaultPlannerStoreState.waterEdges)
+    expect(ohneBauteilAria(reactFlowElement.getAttribute('data-edges'))).toEqual(
+      defaultPlannerStoreState.waterEdges
     );
+    expect(jedeLeitungRolle(reactFlowElement.getAttribute('data-edges'))).toBe(true);
   });
 
   describe('User Interactions', () => {

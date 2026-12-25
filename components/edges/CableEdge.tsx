@@ -10,6 +10,7 @@ import { crossingSegmentsNear } from './utils/routingCache';
 import { cableStrokeWidth } from './utils/cableStyle';
 import { useMediaQuery, MOBILE_QUERY } from '../planner/hooks/useMediaCapabilities';
 import { isBackboneConnection } from '../planner/utils/backbone';
+import { routeStatusDetailsFor } from '../planner/utils/leitungAria';
 import { getWireColor } from './utils/edgeColors';
 import { hasVoltageDropError, resolveCableLength } from './utils/voltageDrop';
 import {
@@ -899,15 +900,10 @@ const CableEdge = function ({
   // Linienstärke kodiert die Rolle der Leitung (Backbone 3 px / normal 2 px),
   // nicht mehr den Querschnitt — der steht im Label. Siehe utils/cableStyle.ts.
   const renderedStrokeWidth = cableStrokeWidth({ isBackbone, emphasized, trunkMode });
-  const routeStatusDetails = [
-    ...(routeInvalid
-      ? ['Abstandshinweis: Leitung liegt zu nah an einem Bauteil (Bauteile mit mehr Abstand platzieren)']
-      : []),
-    ...(routeTight
-      ? ['Engstelle: reduzierte Bauteil-Reserve; verbindlicher Mindestabstand wird separat geprüft']
-      : []),
-  ];
-  const routeStatusSuffix = routeStatusDetails.length > 0 ? `, ${routeStatusDetails.join('; ')}` : '';
+  const routeStatusDetails = routeStatusDetailsFor({
+    fallbackHitsObstacles: routeInvalid,
+    tightMarginUsed: routeTight,
+  });
 
   // Sichtbarkeit des Labels: kompakt = nur bei Auswahl oder nach Tap.
   // Nachtest Bug 16: Im Modus „Physisch“ (Frage: Wo liegt es?) sind die
@@ -1161,19 +1157,9 @@ const CableEdge = function ({
         strokeOpacity={0}
         strokeWidth={44}
         style={{ cursor: 'pointer', pointerEvents: 'stroke' }}
-        role="button"
-        tabIndex={0}
-        aria-label={`${edgeDomain === 'AC_230V' ? '230 Volt Wechselstromleitung' : edgeDomain === 'Solar' ? 'Solarleitung' : 'Gleichstromleitung'}, ${String(crossSection).replace('.', ',')} Quadratmillimeter, ${length.toFixed(1).replace('.', ',')} Meter${lengthIsAssumption ? ' (Planungsannahme aus der Vorlage)' : lengthIsEstimated ? ' (geschätzt aus Verlegeweg)' : ''}${routeStatusSuffix}`}
         onClick={() => {
           revealLabel();
           usePlannerStore.getState().focusElement(id, 'edge');
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            revealLabel();
-            usePlannerStore.getState().focusElement(id, 'edge');
-          }
         }}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}

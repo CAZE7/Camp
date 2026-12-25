@@ -82,6 +82,7 @@ import { withBackboneGroup } from './utils/backboneGroup';
 import { isPresentationOnlyNode, PRESENTATION_GROUP_TYPE } from '../edges/utils/routableNodes';
 import { withNodeInteractionState } from './utils/nodeInteractionState';
 import { withBauteilAria } from './utils/bauteilAria';
+import { withLeitungAria } from './utils/leitungAria';
 import { BackboneGroupNode } from './ui/BackboneGroupNode';
 import { withNodePresentations } from './ui/NodePresentation';
 import { HANDLE_HIT_TARGET_SCREEN_PX, separateHandleHitTargets } from './utils/handleHitTargets';
@@ -1171,14 +1172,29 @@ export function FlowCanvas() {
     }));
   }, [interactiveNodes, reviewActive, findingSets]);
 
+  const ariaEdges = useMemo(() => {
+    const modelNodes = viewMode === 'water' ? rawNodes : nodes;
+    const modelEdges = viewMode === 'water' ? rawEdges : edges;
+    const nodeById = new Map(modelNodes.map((node) => [node.id, node]));
+    return displayedEdges.map((edge) =>
+      withLeitungAria(edge, {
+        nodes: modelNodes,
+        nodeById,
+        edges: modelEdges,
+        route: cableRoutes.get(edge.id),
+        viewMode,
+      })
+    );
+  }, [displayedEdges, viewMode, rawNodes, nodes, rawEdges, edges, cableRoutes]);
+
   const reviewEdges = useMemo(() => {
-    if (!reviewActive) return displayedEdges;
-    return displayedEdges.map((edge) => ({
+    if (!reviewActive) return ariaEdges;
+    return ariaEdges.map((edge) => ({
       ...edge,
       className:
         `${edge.className ?? ''} ${findingSets.edgeIds.has(edge.id) ? 'planner-edge--finding' : 'planner-edge--clean'}`.trim(),
     }));
-  }, [displayedEdges, reviewActive, findingSets]);
+  }, [ariaEdges, reviewActive, findingSets]);
 
   const openContextMenu = React.useCallback(
     (

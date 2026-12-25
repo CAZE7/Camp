@@ -156,16 +156,7 @@ const WaterPipeEdge = function ({
         strokeOpacity={0}
         strokeWidth={44}
         style={{ cursor: 'pointer', pointerEvents: 'stroke' }}
-        role="button"
-        tabIndex={0}
-        aria-label={`${label.replace(' →', '')}-Rohr${data?.length ? `, ${data.length.toFixed(1).replace('.', ',')} Meter` : ''}`}
         onClick={() => usePlannerStore.getState().focusElement(id, 'edge')}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            usePlannerStore.getState().focusElement(id, 'edge');
-          }
-        }}
       />
     </>
   );
