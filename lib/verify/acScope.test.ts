@@ -120,9 +120,10 @@ describe('NET-003 — Verhalten im Prüfbericht', () => {
     expect(report.skippedRules).toContain('NET-003-ac-model-scope');
   });
 
-  it('Plan mit Kombi-Wechselrichter (hasTransferSwitch) stuft changeover & backfeed als assumption-based ein', () => {
+  it('aktiv verdrahteter Kombi-Wechselrichter (hasTransferSwitch) stuft changeover & backfeed als assumption-based ein, unverbunden bleibt unverifiable', () => {
     const base = shorePlan();
-    const withCombi: FixturePlan = {
+    // Unverbundener Kombi-WR darf NET-003 nicht herabstufen
+    const withUnconnectedCombi: FixturePlan = {
       ...base,
       nodes: [
         ...base.nodes,
@@ -139,19 +140,66 @@ describe('NET-003 — Verhalten im Prüfbericht', () => {
         },
       ],
     };
-    const check = checkAcModelScope(contextOf(withCombi));
-    const items = check.events.flatMap((event) => event.details?.acScopeItems ?? []);
-    expect(items.find((i) => i.id === 'changeover')?.assessment).toBe('assumption-based');
-    expect(items.find((i) => i.id === 'backfeed')?.assessment).toBe('assumption-based');
-    expect(items.find((i) => i.id === 'two-pole-disconnect')?.assessment).toBe('unverifiable');
-    for (const event of check.events) {
+    const checkUnconnected = checkAcModelScope(contextOf(withUnconnectedCombi));
+    const unconnectedItems = checkUnconnected.events.flatMap((event) => event.details?.acScopeItems ?? []);
+    expect(unconnectedItems.find((i) => i.id === 'changeover')?.assessment).toBe('unverifiable');
+    expect(unconnectedItems.find((i) => i.id === 'backfeed')?.assessment).toBe('unverifiable');
+
+    // Aktiv in Reihe verdrahteter Kombi-WR (shore → mp1:ac_in → tv)
+    const wiredCombi: FixturePlan = {
+      nodes: [
+        { id: 'shore1', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+        {
+          id: 'mp1',
+          type: 'inverter',
+          position: { x: 200, y: 0 },
+          data: {
+            label: 'MultiPlus',
+            continuousPower: 1300,
+            hasTransferSwitch: true,
+            transferSwitchAmps: 16,
+          },
+        },
+        {
+          id: 'tv1',
+          type: 'consumer230v',
+          position: { x: 400, y: 0 },
+          data: { label: 'Steckdose', watts: 500 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'mp1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_in',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e2',
+          source: 'mp1',
+          target: 'tv1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+      ],
+    };
+    const checkWired = checkAcModelScope(contextOf(wiredCombi));
+    const wiredItems = checkWired.events.flatMap((event) => event.details?.acScopeItems ?? []);
+    expect(wiredItems.find((i) => i.id === 'changeover')?.assessment).toBe('assumption-based');
+    expect(wiredItems.find((i) => i.id === 'backfeed')?.assessment).toBe('assumption-based');
+    expect(wiredItems.find((i) => i.id === 'two-pole-disconnect')?.assessment).toBe('unverifiable');
+    for (const event of checkWired.events) {
       expect(event.message).toContain(QUALIFIED_PERSONNEL_NOTICE);
     }
   });
 
-  it('Plan mit verriegelter transferSwitch-Node stuft changeover & backfeed als assumption-based ein, ohne Verriegelung unverifiable', () => {
+  it('unverbundene, unkonfigurierte oder umgangene transferSwitch bleibt unverifiable; aktiv verdrahtete verriegelte ATS stuft auf assumption-based herab', () => {
     const base = shorePlan();
-    const withAts: FixturePlan = {
+    // 1. Unverbundene transferSwitch mit interlocked: true bleibt unverifiable
+    const withUnconnectedAts: FixturePlan = {
       ...base,
       nodes: [
         ...base.nodes,
@@ -163,28 +211,100 @@ describe('NET-003 — Verhalten im Prüfbericht', () => {
         },
       ],
     };
-    const checkAts = checkAcModelScope(contextOf(withAts));
-    const atsItems = checkAts.events.flatMap((event) => event.details?.acScopeItems ?? []);
-    expect(atsItems.find((i) => i.id === 'changeover')?.assessment).toBe('assumption-based');
-    expect(atsItems.find((i) => i.id === 'backfeed')?.assessment).toBe('assumption-based');
-
-    const withUninterlockedAts: FixturePlan = {
-      ...base,
-      nodes: [
-        ...base.nodes,
-        {
-          id: 'ats2',
-          type: 'transferSwitch',
-          position: { x: 200, y: 0 },
-          data: { label: 'ATS', transferSwitchAmps: 16, interlocked: false },
-        },
-      ],
-    };
-    const checkUninterlocked = checkAcModelScope(contextOf(withUninterlockedAts));
-    const uninterlockedItems = checkUninterlocked.events.flatMap(
+    const unconnectedItems = checkAcModelScope(contextOf(withUnconnectedAts)).events.flatMap(
       (event) => event.details?.acScopeItems ?? []
     );
-    expect(uninterlockedItems.find((i) => i.id === 'changeover')?.assessment).toBe('unverifiable');
-    expect(uninterlockedItems.find((i) => i.id === 'backfeed')?.assessment).toBe('unverifiable');
+    expect(unconnectedItems.find((i) => i.id === 'changeover')?.assessment).toBe('unverifiable');
+    expect(unconnectedItems.find((i) => i.id === 'backfeed')?.assessment).toBe('unverifiable');
+
+    const buildWiredAtsPlan = (atsData: Record<string, unknown>, bypassEdge = false): FixturePlan => ({
+      nodes: [
+        { id: 'shore1', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+        {
+          id: 'inv1',
+          type: 'inverter',
+          position: { x: 0, y: 120 },
+          data: { label: 'WR', continuousPower: 1500 },
+        },
+        {
+          id: 'ats1',
+          type: 'transferSwitch',
+          position: { x: 200, y: 60 },
+          data: { label: 'ATS', ...atsData },
+        },
+        {
+          id: 'tv1',
+          type: 'consumer230v',
+          position: { x: 400, y: 60 },
+          data: { label: 'Steckdose', watts: 600 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_shore_in',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e2',
+          source: 'inv1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_inv_in',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e3',
+          source: 'ats1',
+          target: 'tv1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        ...(bypassEdge
+          ? [
+              {
+                id: 'e-bypass',
+                source: 'inv1',
+                target: 'tv1',
+                sourceHandle: 'plus',
+                targetHandle: 'plus',
+                data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2 },
+              },
+            ]
+          : []),
+      ],
+    });
+
+    // 2. Aktiv verdrahtete ATS mit interlocked: true ⇒ assumption-based
+    const validItems = checkAcModelScope(
+      contextOf(buildWiredAtsPlan({ transferSwitchAmps: 16, interlocked: true }))
+    ).events.flatMap((event) => event.details?.acScopeItems ?? []);
+    expect(validItems.find((i) => i.id === 'changeover')?.assessment).toBe('assumption-based');
+    expect(validItems.find((i) => i.id === 'backfeed')?.assessment).toBe('assumption-based');
+
+    // 3. Aktiv verdrahtete ATS mit fehlendem interlocked (fail-closed) ⇒ unverifiable
+    const omittedItems = checkAcModelScope(
+      contextOf(buildWiredAtsPlan({ transferSwitchAmps: 16 }))
+    ).events.flatMap((event) => event.details?.acScopeItems ?? []);
+    expect(omittedItems.find((i) => i.id === 'changeover')?.assessment).toBe('unverifiable');
+    expect(omittedItems.find((i) => i.id === 'backfeed')?.assessment).toBe('unverifiable');
+
+    // 4. Aktiv verdrahtete ATS mit interlocked: false ⇒ unverifiable
+    const falseItems = checkAcModelScope(
+      contextOf(buildWiredAtsPlan({ transferSwitchAmps: 16, interlocked: false }))
+    ).events.flatMap((event) => event.details?.acScopeItems ?? []);
+    expect(falseItems.find((i) => i.id === 'changeover')?.assessment).toBe('unverifiable');
+    expect(falseItems.find((i) => i.id === 'backfeed')?.assessment).toBe('unverifiable');
+
+    // 5. Aktiv verdrahtete ATS mit Umgehung (multiple-sources Konflikt) ⇒ unverifiable
+    const bypassedItems = checkAcModelScope(
+      contextOf(buildWiredAtsPlan({ transferSwitchAmps: 16, interlocked: true }, true))
+    ).events.flatMap((event) => event.details?.acScopeItems ?? []);
+    expect(bypassedItems.find((i) => i.id === 'changeover')?.assessment).toBe('unverifiable');
+    expect(bypassedItems.find((i) => i.id === 'backfeed')?.assessment).toBe('unverifiable');
   });
 });

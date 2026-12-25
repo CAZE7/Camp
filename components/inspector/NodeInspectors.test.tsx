@@ -607,8 +607,8 @@ describe('InverterInspector — neutralEarthBond (NET-002), hours und acSourceId
   });
 });
 
-describe('AC-Quellenzuordnung (acSourceId) — multiple-sources Konflikt lösen', () => {
-  it('löst einen multiple-sources Konflikt in analyzeAcSystem über Consumer230VInspector', () => {
+describe('AC-Quellenzuordnung (acSourceId) — logische Auswahl vs. physischer Konflikt', () => {
+  it('weist über Consumer230VInspector acSourceId zu, überdeckt aber keine physische Paralleleinspeisung', () => {
     let assignedSourceId: string | undefined;
     const shore = {
       id: 'shore-1',
@@ -644,13 +644,22 @@ describe('AC-Quellenzuordnung (acSourceId) — multiple-sources Konflikt lösen'
     fireEvent.change(screen.getByLabelText(/Speisende 230-V-Quelle/i), { target: { value: 'inv-1' } });
     expect(assignedSourceId).toBe('inv-1');
 
-    // Nach Auswahl: Konflikt gelöst, eindeutige Quelle
-    const after = buildAcSystem(
+    // Ohne physische Doppelverdrahtung löst acSourceId die Zuordnung eindeutig auf
+    const unwired = buildAcSystem(
+      [shore, inv, { ...load, data: { ...load.data, acSourceId: assignedSourceId } }],
+      []
+    );
+    expect(unwired.conflicts).toEqual([]);
+    expect(unwired.sourceOfLoad.get('load-1')).toBe('inv-1');
+
+    // Mit physischer Paralleleinspeisung bleibt multiple-sources aktiv (fail-closed)
+    const stillDualWired = buildAcSystem(
       [shore, inv, { ...load, data: { ...load.data, acSourceId: assignedSourceId } }],
       edges
     );
-    expect(after.conflicts).toEqual([]);
-    expect(after.sourceOfLoad.get('load-1')).toBe('inv-1');
+    expect(stillDualWired.conflicts.some((c) => c.kind === 'multiple-sources' && c.loadId === 'load-1')).toBe(
+      true
+    );
   });
 
   it('zeigt acSourceId im ChargerInspector nur bei acBatteryCharger', () => {
