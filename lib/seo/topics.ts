@@ -87,6 +87,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Lithium-Eisenphosphat im Camper: Entladetiefe, BMS, Temperaturen und Ladegrenzen.',
   },
   {
+    id: 'lifepo4-umruesten',
+    label: 'LiFePO4 umrüsten',
+    parent: 'lifepo4',
+    path: '/camper-elektrik/lifepo4-umruesten/',
+    role: 'cluster',
+    summary:
+      'Von AGM auf LiFePO4 umrüsten: Checkliste für EBL, Ladebooster und Sicherung, BMS-Diagnose (OVP/UVP) und SmartShunt.',
+  },
+  {
     id: 'agm',
     label: 'AGM',
     parent: 'batterie',

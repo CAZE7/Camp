@@ -24,6 +24,7 @@ import { KABELQUERSCHNITT_CONTENT } from './kabelquerschnitt';
 import { LADEN_CONTENT } from './laden';
 import { LADEBOOSTER_CONTENT } from './ladebooster';
 import { LIFEPO4_CONTENT } from './lifepo4';
+import { LIFEPO4_UMRUESTEN_CONTENT } from './lifepo4-umruesten';
 import { MPPT_CONTENT } from './mppt';
 import { CAMPER_ELEKTRIK_PILLAR } from './pillar';
 import { POWERSTATION_ODER_FESTVERBAU_CONTENT } from './powerstation-oder-festverbau';
@@ -52,6 +53,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   SICHERUNGEN_CONTENT,
   BATTERIE_CONTENT,
   LIFEPO4_CONTENT,
+  LIFEPO4_UMRUESTEN_CONTENT,
   AGM_CONTENT,
   SOLAR_CONTENT,
   MPPT_CONTENT,

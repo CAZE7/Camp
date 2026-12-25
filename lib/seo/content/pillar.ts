@@ -157,6 +157,11 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
           description: '90 % Entladetiefe, BMS und Temperaturgrenzen.',
         },
         {
+          href: '/camper-elektrik/lifepo4-umruesten/',
+          label: 'Auf LiFePO4 umrüsten',
+          description: 'Checkliste für AGM-Tausch, BMS-Abschaltung (OVP/UVP) und SmartShunt.',
+        },
+        {
           href: '/camper-elektrik/agm/',
           label: 'AGM und Gel im Camper',
           description: '50 % Entladetiefe, Ladekennlinie und Grenzen.',

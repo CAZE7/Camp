@@ -11,6 +11,7 @@ import { useDashboardMetrics } from './hooks/useDashboardMetrics';
 import { withSelector } from '../../test-helpers/reactflowMocks';
 import type { PlannerState } from '../../store/usePlannerStore';
 import { connectionRejectionMessage, sameHandleDirectionMessage } from './utils/connectionFeedback';
+import { PRESENTATION_ONLY_FLAG } from '../edges/utils/routableNodes';
 
 type MockPanelProps = {
   children?: React.ReactNode;
@@ -31,6 +32,11 @@ type MockReactFlowProps = {
   }) => void;
   onConnectStart?: () => void;
   onConnectEnd?: (event: MouseEvent, connectionState: Record<string, unknown>) => void;
+  onNodeContextMenu?: (
+    event: React.MouseEvent,
+    node: { id: string; type?: string | null; data?: Record<string, unknown> }
+  ) => void;
+  onPaneContextMenu?: (event: React.MouseEvent | MouseEvent) => void;
   className?: string;
   connectOnClick?: boolean;
   style?: React.CSSProperties;
@@ -49,6 +55,8 @@ let lastNodesProp: CapturedNode[] = [];
 let capturedOnConnect: MockReactFlowProps['onConnect'];
 let capturedOnConnectStart: MockReactFlowProps['onConnectStart'];
 let capturedOnConnectEnd: MockReactFlowProps['onConnectEnd'];
+let capturedOnNodeContextMenu: MockReactFlowProps['onNodeContextMenu'];
+let capturedOnPaneContextMenu: MockReactFlowProps['onPaneContextMenu'];
 /** DOM-DragEvent mit den Attributen, die der FlowCanvas-Handler liest. */
 type DragEventish = MouseEvent & {
   dataTransfer?: { dropEffect: string };
@@ -125,6 +133,8 @@ vi.mock('@xyflow/react', async () => {
       onConnect,
       onConnectStart,
       onConnectEnd,
+      onNodeContextMenu,
+      onPaneContextMenu,
       className,
       connectOnClick,
       style,
@@ -133,6 +143,8 @@ vi.mock('@xyflow/react', async () => {
       capturedOnConnect = onConnect;
       capturedOnConnectStart = onConnectStart;
       capturedOnConnectEnd = onConnectEnd;
+      capturedOnNodeContextMenu = onNodeContextMenu;
+      capturedOnPaneContextMenu = onPaneContextMenu;
       return (
         <div
           data-testid="react-flow-mock"
@@ -1316,5 +1328,82 @@ describe('FlowCanvas — Stromkreise-Ansicht Desktop-Chrome', () => {
       unmount();
     }
     mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+  });
+});
+
+describe('FlowCanvas — Kontextmenü', () => {
+  const makeContextEvent = (x = 120, y = 140) =>
+    ({
+      clientX: x,
+      clientY: y,
+      preventDefault: vi.fn(),
+    }) as unknown as React.MouseEvent;
+
+  it('delegiert Rechtsklick auf BackboneGroupNode und ZoneBandNode an das Flächenmenü', () => {
+    render(<FlowCanvas />);
+
+    act(() => {
+      capturedOnNodeContextMenu?.(makeContextEvent(), {
+        id: '__planner-backbone-group',
+        type: 'backboneGroup',
+        data: { label: 'Hauptverteilung' },
+      });
+    });
+
+    expect(screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Duplizieren' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Löschen' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Fein verschieben')).not.toBeInTheDocument();
+
+    act(() => {
+      capturedOnNodeContextMenu?.(makeContextEvent(200, 160), {
+        id: '__planner-zone-band-erzeugung',
+        type: 'zoneBand',
+        data: { label: 'Erzeugung', [PRESENTATION_ONLY_FLAG]: true },
+      });
+    });
+
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Duplizieren' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Löschen' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Fein verschieben')).not.toBeInTheDocument();
+  });
+
+  it('öffnet das Kontextmenü per Maus-Rechtsklick auch bei coarsePointer (Hybrid-Touch-Laptop)', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query === '(pointer: coarse)',
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      render(<FlowCanvas />);
+
+      act(() => {
+        capturedOnNodeContextMenu?.(makeContextEvent(180, 220), {
+          id: '1',
+          type: 'battery',
+          data: { label: 'Aufbaubatterie' },
+        });
+      });
+
+      expect(screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Duplizieren' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Verschieben aktivieren' })).not.toBeInTheDocument();
+
+      act(() => {
+        capturedOnPaneContextMenu?.(makeContextEvent(300, 260));
+      });
+      expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Duplizieren' })).not.toBeInTheDocument();
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
   });
 });
