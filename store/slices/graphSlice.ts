@@ -2037,7 +2037,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   // ELK-`routes`/`junctions` werden nicht konsumiert (ADR 0014: die
   // Geometrie gehört exklusiv dem A*-Pass).
   onLayoutV2: async (): Promise<LayoutV2Outcome> => {
-    if (get().readOnlyShare) return { applied: false, reason: 'empty' };
+    if (get().readOnlyShare) return { applied: false, reason: 'read-only' };
     // Letzte Anfrage gewinnt: Jeder Aufruf überholt einen laufenden Auftrag.
     const mySeq = ++layoutV2Seq;
     // Nutzer-Generation beim Start (AP-2): ein Zoom während des Layouts gewinnt.

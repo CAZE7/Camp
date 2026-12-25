@@ -54,6 +54,7 @@ export function PhoneCanvasTools({
   const redo = usePlannerStore((state) => state.redo);
   const canUndo = usePlannerStore((state) => state.canUndo);
   const canRedo = usePlannerStore((state) => state.canRedo);
+  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
   const viewMode = usePlannerStore((state) => state.viewMode);
   const setViewMode = usePlannerStore((state) => state.setViewMode);
   const plannerMode = usePlannerStore((state) => state.plannerMode);
@@ -105,7 +106,7 @@ export function PhoneCanvasTools({
           type="button"
           data-testid="mobile-undo"
           onClick={undo}
-          disabled={!canUndo}
+          disabled={readOnlyShare || !canUndo}
           aria-label="Rückgängig"
           className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
         >
@@ -115,7 +116,7 @@ export function PhoneCanvasTools({
           type="button"
           data-testid="mobile-redo"
           onClick={redo}
-          disabled={!canRedo}
+          disabled={readOnlyShare || !canRedo}
           aria-label="Wiederholen"
           className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
         >

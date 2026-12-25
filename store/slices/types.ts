@@ -38,7 +38,7 @@ export type GraphSnapshot = {
  */
 export type LayoutV2Outcome =
   | { applied: true; engine: 'elk' | 'dagre' }
-  | { applied: false; reason: 'empty' | 'stale' | 'error' | 'locked-edge' };
+  | { applied: false; reason: 'empty' | 'stale' | 'error' | 'locked-edge' | 'read-only' };
 
 /**
  * Detailgrad der Bauteilkarten im Canvas (UX-Reset 2026-09, RECHERCHE C1).
