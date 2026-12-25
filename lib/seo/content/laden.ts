@@ -107,8 +107,11 @@ export const LADEN_CONTENT: SeoPageContent = {
         'Ein Trennrelais schaltet die Bordbatterie bei laufendem Motor zur Lichtmaschine durch. Es ist einfach und günstig, aber unreguliert: Die Lichtmaschine bestimmt den Strom, und bei intelligenter Lichtmaschine lädt die Batterie nicht vollständig.',
         'Der Ladebooster regelt den Strom aktiv und passt sich an Batterie und Lichtmaschine an. Er kostet mehr und hat Wandlungsverluste (typisch 7–13 %), lädt aber vollständiger und schneller als ein unreguliertes Trennrelais.',
         'Empfehlung: Bei LiFePO4 oder intelligenter Lichtmaschine ist ein Booster die sichere Wahl. Bei einfachen Anlagen mit AGM kann ein Trennrelais ausreichen.',
-        '[Erfahrung] Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.',
       ],
+      callout: {
+        tone: 'experience',
+        text: 'Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.',
+      },
       links: [
         {
           href: '/camper-elektrik/kabelquerschnitt/',
@@ -196,6 +199,12 @@ export const LADEN_CONTENT: SeoPageContent = {
       label: 'Modellwerte für Laden',
       detail:
         'Ladestrom als Faustregel 10 % der Nennkapazität · LiFePO4 mit 90 % Entladetiefe · Ladezeit-Aufschlag 1,15 im 12v-planer.de-Modell.',
+    },
+    {
+      label: 'DIN VDE 0100-721',
+      detail:
+        'Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Landstrom-Ladegeräte und Einspeisung.',
+      normId: 'din-vde-0100-721',
     },
   ],
   assumptions: [

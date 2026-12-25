@@ -101,8 +101,11 @@ export const SOLAR_CONTENT: SeoPageContent = {
       body: [
         'Ein Solarmodul mit 100 Wp liefert nicht 100 W — nur bei Einstrahlung, Zelltemperatur und Sonnenstand nach Standardbedingungen (STC: 1 000 W/m², 25 °C). Über einen Tag kommen davon je nach Standort und Jahreszeit deutlich weniger an.',
         'Das Modell setzt als Standard 3,0 kWh je kWp und Tag an. Wer eine flache Dachmontage ohne Ausrichtung, Teilverschattung oder einen Ost-West-Standort hat, muss diesen Wert senken.',
-        '[Erfahrung] In meinem Fahrzeug habe ich die Panels nicht flach aufs Blech geklebt, sondern mit einem kleinen Abstand montiert, damit Luft zirkulieren kann. Bei 60 °C Zelltemperatur liefert ein Modul je nach Temperaturkoeffizient etwa 12–16 % weniger als bei 25 °C — Hinterlüftung lohnt sich.',
       ],
+      callout: {
+        tone: 'experience',
+        text: 'In meinem Fahrzeug habe ich die Panels nicht flach aufs Blech geklebt, sondern mit einem kleinen Abstand montiert, damit Luft zirkulieren kann. Bei 60 °C Zelltemperatur liefert ein Modul je nach Temperaturkoeffizient etwa 12–16 % weniger als bei 25 °C — Hinterlüftung lohnt sich.',
+      },
     },
     {
       id: 'jahreszeit',

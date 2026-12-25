@@ -10,14 +10,15 @@
  *
  * Grundsätze:
  *   - Verweise über `@id`, nicht über wiederholte Adressen.
- *   - Nur Typen, die der sichtbare Inhalt belegt (keine Bewertungen, keine
- *     Autoren).
+ *   - Nur Typen, die der sichtbare Inhalt belegt (keine erfundenen Bewertungen;
+ *     der benannte Autor stammt aus `SITE_LEGAL` und `/ueber-12v-planer/#autor`).
  *   - Preise sind seit dem Ladebooster-Vergleich auf der Seite sichtbar,
  *     stehen aber bewusst NICHT im Schema: Ein beobachteter Straßenpreis mit
  *     Stand-Datum würde als maschinelle Zusage veralten. Deshalb kein `Offer`,
  *     kein `Review`, kein `aggregateRating` und keine fremde URL als Seitenadresse.
- *     `sameAs` an der Organisation ist die Ausnahme: das sind Profil-URLs,
- *     keine Seiten dieser Auslieferung (`json-ld-adresse` lässt nur dieses Feld aus).
+ *     `sameAs` an der Organisation und kuratierte Norm-Herausgeber in
+ *     `TechArticle.citation` sind die einzigen dokumentierten Ausnahmen in
+ *     `json-ld-adresse`.
  *   - Texte kommen aus derselben Quelle wie die Anzeige; sonst beschreibt die
  *     Maschinenfassung etwas anderes als die Seite.
  */
@@ -26,6 +27,7 @@ import { SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
 
 import { normalizeContentRevision } from './contentRevision';
 import { LLMS_DATA_DATASETS } from './llms';
+import type { NormEntry } from './normCatalog';
 import type { FaqEntry, StructuredDataType } from './types';
 
 export type JsonLdNode = Record<string, unknown>;
@@ -48,6 +50,9 @@ export const websiteRef = (): { '@id': string } => ({ '@id': siteNodeId('website
 
 /** Verweis auf die Organisation, die der Wurzel-Layout beschreibt. */
 export const publisherRef = (): { '@id': string } => ({ '@id': siteNodeId('organization') });
+
+/** Verweis auf den benannten Autor (`Person`), den das Wurzel-Layout beschreibt. */
+export const authorRef = (): { '@id': string } => ({ '@id': siteNodeId('author') });
 
 /**
  * Beschreibung einer Seite. `mainEntity` ist das, was der Nutzer auf dieser
@@ -240,10 +245,12 @@ export function webApplicationNode(input: {
 }
 
 /**
- * Technischer Fachbeitrag als `TechArticle`. Als Autor wird die Organisation
- * über `@id` referenziert (keine erfundenen Einzelpersonen); `datePublished`
+ * Technischer Fachbeitrag als `TechArticle`. Als Autor wird der benannte
+ * Betreiber aus `SITE_LEGAL` (`/ueber-12v-planer/#autor`) über `authorRef()`
+ * referenziert, als Herausgeber weiterhin die Organisation; `datePublished`
  * und `dateModified` spiegeln den normierten redaktionellen Stand, `image`
- * verweist auf freigegebene Seitenbilder oder das Vorschaubild derselben Origin.
+ * verweist auf freigegebene Seitenbilder oder das Vorschaubild derselben Origin
+ * und `citation` listet die verlinkten Primärnormen aus `lib/seo/normCatalog.ts`.
  */
 export function techArticleNode(input: {
   path: string;
@@ -257,6 +264,8 @@ export function techArticleNode(input: {
   dateModified?: string;
   /** Seitenbild(er) als absolute URL derselben Origin oder als `ImageObject`-Knoten. */
   image?: string | readonly JsonLdNode[];
+  /** Zitierte Primärnormen aus `lib/seo/normCatalog.ts`. */
+  citations?: readonly NormEntry[];
 }): JsonLdNode {
   const url = siteUrl(input.path);
   const image =
@@ -265,6 +274,15 @@ export function techArticleNode(input: {
       : input.image && input.image.length > 0
         ? [...input.image]
         : undefined;
+  const citation =
+    input.citations && input.citations.length > 0
+      ? input.citations.map((norm) => ({
+          '@type': 'CreativeWork',
+          name: norm.code,
+          url: norm.url,
+          publisher: { '@type': 'Organization', name: norm.publisher },
+        }))
+      : undefined;
   return {
     '@type': 'TechArticle',
     '@id': pageNodeId(input.path, 'article'),
@@ -275,12 +293,13 @@ export function techArticleNode(input: {
     inLanguage: 'de-DE',
     mainEntityOfPage: { '@id': input.pageId ?? pageNodeId(input.path, 'webpage') },
     isPartOf: websiteRef(),
-    author: publisherRef(),
+    author: authorRef(),
     publisher: publisherRef(),
     ...(input.datePublished ? { datePublished: normalizeContentRevision(input.datePublished) } : {}),
     ...(input.dateModified ? { dateModified: normalizeContentRevision(input.dateModified) } : {}),
     ...(image ? { image } : {}),
     ...(input.about ? { about: input.about } : {}),
+    ...(citation ? { citation } : {}),
   };
 }
 
@@ -313,7 +332,7 @@ export function howToNode(input: {
     description: input.description,
     inLanguage: 'de-DE',
     mainEntityOfPage: { '@id': input.pageId ?? pageNodeId(input.path, 'webpage') },
-    author: publisherRef(),
+    author: authorRef(),
     publisher: publisherRef(),
     ...(input.dateModified ? { dateModified: normalizeContentRevision(input.dateModified) } : {}),
     step: input.steps.map((step, index) => ({

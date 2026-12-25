@@ -15,6 +15,8 @@
  * (ARCHITECTURE-RULES Rule A).
  */
 
+import type { NormId } from './normCatalog';
+
 /** Art der Seite — entscheidet über Mindestumfang und Rolle im Topic-Graph. */
 export type PageKind =
   | 'start'
@@ -89,9 +91,9 @@ export type ContentFormula = {
   caption?: RichText;
 };
 
-/** Hinweisbox. `warning` ist für Sicherheits- und Normgrenzen reserviert. */
+/** Hinweisbox. `warning` ist für Sicherheits- und Normgrenzen reserviert, `experience` für eigene Praxiserfahrungen. */
 export type ContentCallout = {
-  tone: 'info' | 'warning';
+  tone: 'info' | 'warning' | 'experience';
   text: RichText;
 };
 
@@ -138,6 +140,8 @@ export type FaqEntry = {
 export type ContentSource = {
   label: string;
   detail: RichText;
+  /** Optionale Verknüpfung in den Normen-Katalog (`lib/seo/normCatalog.ts`) für Primärquellen-Links und `TechArticle.citation`. */
+  normId?: NormId | readonly NormId[];
 };
 
 /**

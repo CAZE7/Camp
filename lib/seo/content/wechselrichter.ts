@@ -171,6 +171,7 @@ export const WECHSELRICHTER_CONTENT: SeoPageContent = {
       label: 'IEC 60364-5-54 / 4-41, IEC 60898-1',
       detail:
         'Schutzleiterquerschnitt, magnetische Auslösebereiche B/C und Abschaltbedingung — der Modellkern der 230-V-Prüfungen.',
+      normId: ['iec-60364-5-54', 'iec-60364-4-41', 'iec-60898-1'],
     },
   ],
   assumptions: [

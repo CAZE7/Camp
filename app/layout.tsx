@@ -14,6 +14,7 @@ import {
   siteNodeId,
   siteUrl,
 } from '@/lib/site';
+import { SITE_LEGAL } from '@/lib/siteLegal';
 
 /**
  * Kopfdaten der gesamten Auslieferung.
@@ -79,6 +80,7 @@ function siteDescriptionJsonLd() {
         description:
           'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan nach DIN-VDE-Modellen inkl. Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
         url: siteUrl('/'),
+        founder: { '@id': siteNodeId('author') },
         knowsLanguage: 'de',
         knowsAbout: [
           'Camper-Elektrik 12 V, 24 V, 48 V und 230 V',
@@ -103,6 +105,13 @@ function siteDescriptionJsonLd() {
           width: 512,
           height: 512,
         },
+      },
+      {
+        '@type': 'Person',
+        '@id': siteNodeId('author'),
+        name: SITE_LEGAL.providerName,
+        url: siteUrl('/ueber-12v-planer/#autor'),
+        worksFor: { '@id': siteNodeId('organization') },
       },
       dataCatalogNode(),
     ],

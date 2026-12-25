@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { siteNodeId, siteUrl } from '@/lib/site';
 
 import {
+  authorRef,
   breadcrumbNode,
   dataCatalogNode,
   howToNode,
@@ -11,6 +12,7 @@ import {
   webPageNode,
 } from './jsonLd';
 import { LLMS_DATA_DATASETS } from './llms';
+import { NORM_CATALOG } from './normCatalog';
 
 describe('breadcrumbNode', () => {
   it('names the BreadcrumbList from the same visible trail without invalid inLanguage', () => {
@@ -36,8 +38,14 @@ describe('breadcrumbNode', () => {
   });
 });
 
+describe('authorRef', () => {
+  it('references the site-wide Person node', () => {
+    expect(authorRef()).toEqual({ '@id': siteNodeId('author') });
+  });
+});
+
 describe('techArticleNode', () => {
-  it('builds a TechArticle referencing WebPage, WebSite, and Organization as author and publisher without datePublished', () => {
+  it('builds a TechArticle referencing WebPage, WebSite, Person author, and Organization publisher without datePublished', () => {
     const node = techArticleNode({
       path: '/camper-elektrik/sicherungen/',
       headline: 'Sicherungen im Camper berechnen',
@@ -55,12 +63,45 @@ describe('techArticleNode', () => {
       inLanguage: 'de-DE',
       mainEntityOfPage: { '@id': pageNodeId('/camper-elektrik/sicherungen/', 'webpage') },
       isPartOf: { '@id': siteNodeId('website') },
-      author: { '@id': siteNodeId('organization') },
+      author: { '@id': siteNodeId('author') },
       publisher: { '@id': siteNodeId('organization') },
       about: 'Camper-Elektrik',
     });
     expect('datePublished' in node).toBe(false);
     expect('dateModified' in node).toBe(false);
+    expect('citation' in node).toBe(false);
+  });
+
+  it('emits schema.org CreativeWork citation entries when norm citations are provided', () => {
+    const node = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      citations: [NORM_CATALOG['din-vde-0298-4'], NORM_CATALOG['iso-13297-2020']],
+    });
+
+    expect(node['citation']).toEqual([
+      {
+        '@type': 'CreativeWork',
+        name: NORM_CATALOG['din-vde-0298-4'].code,
+        url: NORM_CATALOG['din-vde-0298-4'].url,
+        publisher: { '@type': 'Organization', name: NORM_CATALOG['din-vde-0298-4'].publisher },
+      },
+      {
+        '@type': 'CreativeWork',
+        name: NORM_CATALOG['iso-13297-2020'].code,
+        url: NORM_CATALOG['iso-13297-2020'].url,
+        publisher: { '@type': 'Organization', name: NORM_CATALOG['iso-13297-2020'].publisher },
+      },
+    ]);
+
+    const emptyCitations = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      citations: [],
+    });
+    expect('citation' in emptyCitations).toBe(false);
   });
 
   it('normalizes dateModified from ISO month and ISO date and rejects invalid values', () => {
@@ -71,7 +112,7 @@ describe('techArticleNode', () => {
       dateModified: '2026-10',
     });
     expect(fromMonth['dateModified']).toBe('2026-10-01');
-    expect(fromMonth['author']).toEqual({ '@id': siteNodeId('organization') });
+    expect(fromMonth['author']).toEqual({ '@id': siteNodeId('author') });
     expect('datePublished' in fromMonth).toBe(false);
 
     const fromDate = techArticleNode({
@@ -140,7 +181,7 @@ describe('techArticleNode', () => {
 });
 
 describe('howToNode', () => {
-  it('builds a HowTo with numbered HowToStep items, organization author, and normalized dateModified', () => {
+  it('builds a HowTo with numbered HowToStep items, Person author, Organization publisher, and normalized dateModified', () => {
     const node = howToNode({
       path: '/guides/holzausbau/',
       name: 'Holzausbau im Camper: sechs Schritte',
@@ -164,7 +205,7 @@ describe('howToNode', () => {
       description: 'Möbelbau im Camper in sechs Schritten.',
       inLanguage: 'de-DE',
       mainEntityOfPage: { '@id': pageNodeId('/guides/holzausbau/', 'webpage') },
-      author: { '@id': siteNodeId('organization') },
+      author: { '@id': siteNodeId('author') },
       publisher: { '@id': siteNodeId('organization') },
       dateModified: '2026-10-01',
       step: [
@@ -192,7 +233,7 @@ describe('howToNode', () => {
       steps: [{ name: '01 Schritt', text: 'Text.' }],
     });
     expect('dateModified' in withoutDate).toBe(false);
-    expect(withoutDate['author']).toEqual({ '@id': siteNodeId('organization') });
+    expect(withoutDate['author']).toEqual({ '@id': siteNodeId('author') });
   });
 });
 

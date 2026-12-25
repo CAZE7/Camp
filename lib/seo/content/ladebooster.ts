@@ -403,21 +403,25 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
       label: 'DIN VDE 0298-4',
       detail:
         'Strombelastbarkeit der Leitungen — die Tabelle dieser Seite rechnet mit dem Modellwert der Auslieferung (Verlegeart B2, Derating für Bündelung und Umgebung).',
+      normId: 'din-vde-0298-4',
     },
     {
       label: 'DIN VDE 0100-430',
       detail:
         'Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit.',
+      normId: 'din-vde-0100-430',
     },
     {
       label: 'ISO 13297:2020 Clause 12.1',
       detail:
         'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.',
+      normId: 'iso-13297-2020',
     },
     {
       label: 'DIN VDE 0100-721',
       detail:
         'Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für Absicherung und Leitungsschutz in dieser Auslieferung.',
+      normId: 'din-vde-0100-721',
     },
   ],
   assumptions: [
