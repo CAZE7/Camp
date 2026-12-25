@@ -3091,6 +3091,14 @@ Ein Ladegerät wird nach Batteriekapazität und gewünschter Ladezeit gewählt. 
 
 Das Ladegerät muss zur Batteriechemie passen: LiFePO4 braucht ein Ladegerät mit LiFePO4-Kennlinie, kein Blei-Ladegerät.
 
+### Starterbatterie im Stand erhalten (Standby-Charger)
+
+Während der Fahrt lädt die Lichtmaschine beide Batterien; im Winterlager oder bei langen Standzeiten entlädt der Ruhestrom des Basisfahrzeugs die Starterbatterie jedoch unbemerkt. Werkslösungen wie Schaudt-EBL oder CBE-Verteilungen mit CB516 laden die Starterbatterie meist nur dann mit, wenn 230-V-Landstrom anliegt.
+
+Ohne Landstrom übernimmt ein Standby-Charger oder ein Dual-Ausgang-MPPT-Regler die Erhaltungsladung aus der Bordbatterie. Bei einer LiFePO4-Bordbatterie ist dabei auf ein Gerät mit geeigneter Spannungsregelung statt einer einfachen Diodenschaltung zu achten, und die Verbindungsleitung wird an beiden Batteriepolen abgesichert.
+
+- [Standby-Charger: Starterbatterie erhalten](https://12v-planer.de/camper-elektrik/standby-charger/): Verkabelung, Querschnitte, LiFePO4-Spannungsfalle sowie EBL und CB516.
+
 ### Ladebooster oder Trennrelais?
 
 Ein Trennrelais schaltet die Bordbatterie bei laufendem Motor zur Lichtmaschine durch. Es ist einfach und günstig, aber unreguliert: Die Lichtmaschine bestimmt den Strom, und bei intelligenter Lichtmaschine lädt die Batterie nicht vollständig.
@@ -3152,6 +3160,7 @@ Nein. Die 230-V-Anlage (Landstrom-Einspeisung, FI-Schutz, Steckdosen) errichtet,
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [Ladebooster: Größe, Anschluss, Absicherung](https://12v-planer.de/camper-elektrik/ladebooster/)
+- [Standby-Charger: Starterbatterie erhalten](https://12v-planer.de/camper-elektrik/standby-charger/)
 - [230-V-Anlage und Landstrom](https://12v-planer.de/camper-elektrik/230v/)
 - [Batterie dimensionieren](https://12v-planer.de/camper-elektrik/batterie/)
 - [Powerstation oder 12-V-Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/)
@@ -3348,6 +3357,149 @@ Die Leistung, die in die Bordbatterie fließt, muss die Lichtmaschine liefern �
 - [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/): Sitzkonsole, D+-Signal, EBL und Leitungslängen L1–L4.
 - [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, SmartShunt und Euro-6-Booster.
 - [kostenlosen Camper-Schaltplan erstellen](https://12v-planer.de/planer/): Booster, Batterie und Leitungen im Zusammenhang zeichnen.
+
+---
+
+## Standby-Charger: Starterbatterie im Camper erhalten
+
+- **URL:** https://12v-planer.de/camper-elektrik/standby-charger/
+- **Titel:** Standby-Charger: Starterbatterie im Camper laden
+- **Beschreibung:** Standby-Charger im Camper anschließen: Kabelquerschnitt, Absicherung, LiFePO4-Spannungsfalle sowie EBL- und CB516-Erhaltungsladung für den Winter.
+- **Thema:** Standby-Charger
+- **Stand:** 2026-12
+
+Im Winterlager oder auf langen Standzeiten zieht der Ruhestrom des Basisfahrzeugs die Starterbatterie leer, während die Bordbatterie noch Reserven hat oder per Solar nachgeladen wird. Ein Standby-Charger überträgt einen begrenzten Erhaltungsladestrom von der Bord- zur Starterbatterie — funktioniert aber nur, wenn Verkabelung, Absicherung und Spannungslage zur Batteriechemie passen.
+
+### Warum die Starterbatterie im Stand leer wird
+
+Moderne Basisfahrzeuge (Ducato, Sprinter, Transit, Crafter) verbrauchen auch bei abgezogenem Schlüssel Ruhestrom: Wegfahrsperre, Steuergeräte, Radio-Speicher, Alarmanlage oder nachgerüstete Tracker ziehen oft 20 bis 80 mA. Über einige Wochen Standzeit ohne Fahrt entlädt das eine Blei-Starterbatterie so weit, dass sie sulfatiert oder im Frühjahr nicht mehr startet.
+
+Solange das Fahrzeug am Landstrom hängt, übernehmen viele Werksladegeräte oder Elektroblocks (EBL) die Erhaltungsladung mit. Steht der Camper jedoch im Winterlager ohne 230-V-Anschluss — etwa unter einem Carport, in einer Halle oder mit Solaranlage im Freien — bleibt die Starterbatterie ohne gezielte Rückladung auf sich gestellt.
+
+Ein Standby-Charger (Erhaltungslader) schließt genau diese Lücke: Er zweigt einen kleinen, strombegrenzten Ladestrom (typisch 2 bis 5 A) von der Bordbatterie zur Starterbatterie ab, ohne beide Batterien dauerhaft hart zusammenzuschalten.
+
+### Verkabelung im Winterlager: Anschluss und Absicherung an beiden Polen
+
+Der Standby-Charger wird parallel zur bestehenden Ladetechnik zwischen Pluspol der Bordbatterie (Eingang) und Pluspol der Starterbatterie (Ausgang) angeschlossen. Eine gemeinsame Masse zwischen Bord- und Starterbatterie ist erforderlich; je nach Gerät führt zusätzlich eine dünne Masseleitung zum Bezugspunkt des Geräts.
+
+Entscheidend für die Sicherheit ist die zweiseitige Absicherung: Weil sowohl die Bordbatterie als auch die Starterbatterie hohe Kurzschlussströme liefern können, braucht die Verbindungsleitung an beiden Enden eine Sicherung — jeweils so nah wie möglich am Batteriepol, im Modell höchstens 20 cm entfernt.
+
+Wer das Fahrzeug monatelang ohne Solar- oder Landstrom abstellt, sollte prüfen, ob ein schaltbarer Trennschalter oder eine automatische Abschaltspannung vorhanden ist. Sonst entlädt die Starterbatterie über den Winter schleichend die Bordbatterie mit.
+
+- Zwei Sicherungen setzen: Eine Sicherung maximal 20 cm hinter dem Pluspol der Bordbatterie, eine zweite maximal 20 cm hinter dem Pluspol der Starterbatterie.
+- Leitung kurz und geschützt verlegen: Wer Bord- und Starterbatterie über einen gemeinsamen Verteiler oder die Sitzkonsole erreicht, spart Leitungslänge und Spannungsfall.
+- Vorhandenen Ladebooster berücksichtigen: Manche Ladebooster (DC-DC-Lader) bieten bereits eine integrierte Rückladefunktion für die Starterbatterie — ein zusätzlicher Standby-Charger wäre dann doppelt und kann die Spannungsüberwachung stören.
+- Masseverbindung prüfen: Bord- und Starterbatterie müssen über denselben Massepunkt (Chassis oder Minus-Sammelschiene) verbunden sein, sonst fließt kein Ladestrom.
+
+> **Warnung:** Eine Leitung zwischen zwei Batterien ist beidseitig gespeist. Eine einzelne Sicherung schützt nur eine Hälfte — bei einem Kurzschluss gegen Karosserie speist die gegenüberliegende Batterie die Fehlerstelle ungeschützt. Deshalb gehören an beide Batteriepole Sicherungen innerhalb von 20 cm.
+
+### Kabelquerschnitt und Sicherung für 2 A bis 5 A (Modellrechnung)
+
+Obwohl ein Standby-Charger nur 2 bis 5 A führt, gilt im 12-V-Bordnetz das mechanische Norm-Minimum von 1,5 mm². Gerechnet wird im Modell mit DIN VDE 0298-4 (Derating 0,7) und einer Planungsgrenze von 3 % Spannungsfall über Hin- und Rückleitung.
+
+Bei 2 A über 4 m einfacher Länge fordert das Modell 1,5 mm² (1,5 % Spannungsfall, Kriterium Norm-Minimum). Erst bei längeren Leitungen und höheren Strömen übernimmt der Spannungsfall: Bei 3 A über 6 m springt die Empfehlung auf 2,5 mm², bei 5 A über 6 m auf 4,0 mm².
+
+*Bemessung der Standby-Charger-Leitung bei 12 V, einfache Länge (Bordbatterie → Starterbatterie), gerechnet mit dem Modell dieser Auslieferung*
+
+| Ladestrom | Länge (einfach) | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
+| --- | --- | --- | --- | --- | --- |
+| 2 A | 2 m | 1,5 mm² | 0,8 % | 5 A | Norm-Minimum |
+| 2 A | 4 m | 1,5 mm² | 1,5 % | 5 A | Norm-Minimum |
+| 2 A | 6 m | 1,5 mm² | 2,3 % | 5 A | Norm-Minimum |
+| 3 A | 2 m | 1,5 mm² | 1,1 % | 5 A | Norm-Minimum |
+| 3 A | 4 m | 1,5 mm² | 2,3 % | 5 A | Norm-Minimum |
+| 3 A | 6 m | 2,5 mm² | 2,1 % | 5 A | Spannungsfall |
+| 5 A | 2 m | 1,5 mm² | 1,9 % | 5 A | Norm-Minimum |
+| 5 A | 4 m | 2,5 mm² | 2,3 % | 5 A | Spannungsfall |
+| 5 A | 6 m | 4,0 mm² | 2,2 % | 5 A | Spannungsfall |
+
+Hinweis zur Tabelle: Gerechnet für 12 V mit doppelter Leitungslänge (Hin- und Rückweg), Derating 0,7 und 3 % Spannungsfall-Grenze. Größte zulässige Sicherung im Modell: 1,5 mm² bis 10 A, 2,5 mm² bis 16 A, 4,0 mm² bis 20 A. Beide Batterieenden innerhalb von 20 cm absichern.
+
+#### Warum „Norm-Minimum“ bei kleinen Strömen dominiert
+
+Die Spalte „Bestimmt durch“ zeigt den praktischen Unterschied zu dicken Ladebooster-Leitungen: Bei 2 A bis 5 A auf kurzen Strecken ist nicht die Erwärmung (Strombelastbarkeit) die Grenze, sondern das Norm-Minimum von 1,5 mm² für mechanisch stabile Fahrzeugleitungen. Dünnere Litzen unter 1,5 mm² gehören nicht ungeschützt in den Batterieraum.
+
+Sobald der Standby-Charger 3 bis 5 A über 4 bis 6 m liefert — etwa zwischen Heck-Bordbatterie und Starterbatterie im Fußraum — wird der Spannungsfall maßgeblich. Jedes zehntel Volt Verlust auf der Leitung senkt direkt die Spannung, die an der Starterbatterie ankommt.
+
+- [Kabelquerschnitt im Camper berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Wie Strombelastbarkeit, Spannungsfall und Norm-Minimum zusammenspielen.
+- [Sicherungen richtig auslegen](https://12v-planer.de/camper-elektrik/sicherungen/): Leitungsschutz nach I_B ≤ I_n ≤ I_z und Absicherung am Pol.
+
+### Die LiFePO4-Spannungsfalle: 13,2 V Ruhespannung und Dioden-Standby-Charger
+
+Ein klassischer, diodenbasierter Standby-Charger (wie der einfache Votronic StandBy-Charger 12 V) wurde ursprünglich für Blei-Bordbatterien entwickelt. Er nutzt eine einfache Halbleiterstrecke mit etwa 0,6 bis 0,7 V Spannungsabfall und begrenzt den Strom, sobald die Bordbatterie geladen wird (typisch über 13,4 bis 14,4 V) und damit deutlich über der Starterbatterie liegt.
+
+Bei einer LiFePO4-Bordbatterie kippt dieses Prinzip in zwei Richtungen — und führt in der Praxis häufig zur Fehldiagnose „Gerät defekt“:
+
+- Ruhespannung rund 13,2 bis 13,3 V: Eine LiFePO4-Batterie hält selbst ohne aktive Ladung eine Ruhespannung von etwa 13,2 V. Abzüglich 0,6 bis 0,7 V Dioden-Spannungsabfall bleiben am Ausgang nur rund 12,5 bis 12,6 V. Das reicht bei kühler Witterung oder leichtem Ruhestrom oft nicht aus, um eine Blei-Starterbatterie wirklich voll zu halten — die Starterbatterie fällt trotzdem langsam ab.
+- Dauerhafter Rückfluss ohne Schwelle: Gleichzeitig liegt die LiFePO4-Ruhespannung dauerhaft über einer entladenen Blei-Starterbatterie (12,2 bis 12,4 V). Ein einfacher Dioden-Standby-Charger ohne definierte Einschaltschwelle trennt deshalb nie sauber ab und zieht die LiFePO4-Bordbatterie über Wochen still mit leer — bis das BMS abschaltet.
+- Lösung 1 — LiFePO4-fähiger Standby-Charger: Geräte mit aktiver Elektronik und programmierbaren oder festen Ein-/Abschaltschwellen (z. B. StandBy-Charger Pro oder vergleichbare spannungsgesteuerte Erhaltungslader) schalten nur durch, wenn die Bordbatterie geladen wird oder ausreichend voll ist, und regeln eine definierte Ausgangsspannung für die Blei-Starterbatterie.
+- Lösung 2 — MPPT-Solarregler mit zweitem Ausgang: Wer ohnehin eine Solaranlage nutzt, kann einen Dual-Ausgang-MPPT-Regler einsetzen, der einen eigenen, geregelten Erhaltungsladeausgang (typisch 1 bis 2 A) für die Starterbatterie mitbringt — ganz ohne Umweg über die LiFePO4-Ruhespannung.
+
+> **Hinweis:** Messen statt raten: Liegen am Eingang eines Dioden-Standby-Chargers 13,2 V (LiFePO4 in Ruhe) und am Ausgang nur 12,5 V an, ist das Gerät meist nicht defekt — die Dioden-Vorwärtsspannung frisst schlicht die Differenz, die für eine echte Erhaltungsladung (ca. 13,0 bis 13,2 V an Blei) nötig wäre.
+
+- [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/): Spannungskurve, BMS-Grenzen und Unterschiede zur Bleibatterie.
+- [MPPT-Laderegler auslegen](https://12v-planer.de/camper-elektrik/mppt/): Solar-Laderegler, Ströme und Absicherung im Solarkreis.
+
+### EBL und CBE CB516: Was ab Werk am Landstrom passiert
+
+Viele Serien-Wohnmobile und Kastenwagen (etwa mit Schaudt Elektroblock EBL oder CBE-Verteilung mit CB516-Ladegerät) laden die Starterbatterie am Landstrom bereits mit — aber nach sehr unterschiedlichen Regeln und ausschließlich dann, wenn 230 V Landstrom anliegen.
+
+- **Schaudt EBL (Elektroblock):** Die meisten Schaudt-EBLs besitzen einen integrierten Erhaltungsladezweig (typisch max. 2 A) für die Starterbatterie. Er ist jedoch nur aktiv, solange das interne 230-V-Ladegerät am Landstrom läuft. Im Winterlager ohne Landstrom — oder wenn das EBL-Ladegerät zugunsten eines externen LiFePO4-Ladegeräts abgeschaltet wurde — wird die Starterbatterie nicht mehr nachgeladen.
+- **CBE CB516 mit Verteiler (z. B. DS300 / DS470):** Das CB516 selbst ist ein reines Bordbatterie-Ladegerät mit einem Ausgang. Die Erhaltungsladung der Starterbatterie erfolgt erst über die zugehörige CBE-Verteilerbox (sofern die Steuerleitung „S“ bzw. das Relais für Erhaltungsladung angeschlossen ist) — wiederum nur bei anliegendem Landstrom und begrenzt auf wenige Ampere.
+- **Nachrüstung mit externem LiFePO4-Ladegerät:** Wird das Werksladegerät bei einem LiFePO4-Umbau stillgelegt oder durch ein externes Ladegerät direkt an der Bordbatterie ersetzt, entfällt die werksseitige Starterbatterie-Erhaltung oft komplett. Ein LiFePO4-kompatibler Standby-Charger oder ein zweiter Ladegeräte-Ausgang stellt diese Funktion unabhängig vom Landstrom wieder her.
+
+- [Laden im Camper — Überblick](https://12v-planer.de/camper-elektrik/laden/): Ladebooster, Landstrom, Lichtmaschine und Erhaltungsladung im Zusammenhang.
+- [230-V-Anlage und Landstrom](https://12v-planer.de/camper-elektrik/230v/): CEE-Einspeisung, FI-Schutzschalter und Fachkraft-Vorbehalt.
+
+### Typische Fehler bei der Erhaltungsladung
+
+- Nur an einer Batterie absichern: Bei einem Kurzschluss auf der Verbindungsleitung speist die andere Batterie ungeschützt weiter.
+- Einen reinen Dioden-Standby-Charger ohne Schaltschwellen dauerhaft an eine LiFePO4-Bordbatterie hängen — die Starterbatterie bekommt zu wenig Spannung, während die Bordbatterie langsam entladen wird.
+- Auf die EBL- oder CB516-Erhaltungsladung verlassen, obwohl das Fahrzeug im Winter ohne 230-V-Landstrom steht.
+- Leitungen unter 1,5 mm² verlegen, weil „ja nur 2 A fließen“ — mechanisch zu empfindlich und unter dem Norm-Minimum.
+- Standby-Charger parallel zu einem Ladebooster betreiben, der bereits eine eigene Rückladefunktion besitzt, ohne das Verhalten laut Datenblatt zu prüfen.
+
+### Häufige Fragen
+
+#### Wie schließe ich einen Standby-Charger für das Winterlager an?
+
+Der Standby-Charger wird zwischen dem Pluspol der Bordbatterie (Eingang) und dem Pluspol der Starterbatterie (Ausgang) angeschlossen; beide Batterien teilen sich eine gemeinsame Masse. Wichtig sind zwei Sicherungen: je eine innerhalb von 20 cm an beiden Batteriepolen. Für 2 A bis 4 m einfache Länge genügt das Norm-Minimum von 1,5 mm² (5-A-Sicherung); bei 3 A über 6 m fordert das Modell 2,5 mm².
+
+#### Warum funktioniert ein einfacher Standby-Charger an meiner LiFePO4-Batterie nicht richtig?
+
+Ein diodenbasierter Standby-Charger verliert etwa 0,6 bis 0,7 V über seine Halbleiterstrecke. Bei einer LiFePO4-Ruhespannung von 13,2 V kommen an der Starterbatterie nur noch rund 12,5 V an — zu wenig, um eine Blei-Starterbatterie dauerhaft voll zu halten. Gleichzeitig trennt eine reine Diode ohne Einschaltschwelle nicht ab, sodass die Bordbatterie langsam entladen wird. Für LiFePO4 braucht es einen LiFePO4-fähigen Standby-Charger mit definierten Schaltschwellen oder einen Dual-Ausgang-MPPT-Regler.
+
+#### Lädt mein EBL oder das CBE CB516 die Starterbatterie automatisch mit?
+
+In vielen Serienfahrzeugen ja — aber nur, solange 230 V Landstrom angeschlossen sind und das Werksladegerät aktiv läuft. Beim CBE CB516 übernimmt nicht das Ladegerät allein, sondern die zugehörige Verteilerbox (z. B. DS300/DS470) die Erhaltungsladung der Starterbatterie über ein Steuersignal. Im Winterlager ohne Landstrom oder nach dem Stilllegen des Werksladegeräts für LiFePO4 findet keine Erhaltungsladung statt.
+
+#### Braucht die Leitung vom Standby-Charger wirklich zwei Sicherungen?
+
+Ja. Die Leitung verbindet zwei Spannungsquellen mit hohem Kurzschlussstrom — Bordbatterie und Starterbatterie. Eine Sicherung schützt immer nur die Seite hinter ihr. Damit ein Kurzschluss auf halber Strecke von beiden Batterien abgeschaltet wird, gehört jeweils eine Sicherung innerhalb von 20 cm an den Pluspol der Bordbatterie und an den Pluspol der Starterbatterie.
+
+### Modellannahmen
+- Gerechnet wird mit 12 V Nennspannung und typischen Erhaltungsladeströmen von 2 A bis 5 A.
+- Die angegebene Länge ist die einfache Strecke zwischen Bord- und Starterbatterie; das Modell verdoppelt sie für Hin- und Rückleitung.
+- Derating 0,7, Spannungsfall-Planungsgrenze 3 % und 20 cm maximale ungeschützte Leitungslänge sind Modellannahmen des 12V-Planers.
+
+### Grenzen
+- Die Seite ersetzt keine Einbauanleitung für konkrete Standby-Charger-, EBL- oder CBE-Modelle — Schaltpläne und Schwellenwerte im jeweiligen Herstellerdatenblatt prüfen.
+- Fahrzeugspezifische Ruheströme, Trennrelais-Beschaltungen ab Werk und D+-Signale variieren je nach Basisfahrzeug und Ausbauer.
+- Arbeiten an der 230-V-Landstromanlage (EBL-Einspeisung, CB516-Netzzuleitung) sind ausschließlich Sache einer Elektrofachkraft.
+
+### Quellen
+- **DIN VDE 0298-4:** Strombelastbarkeit von Leitungen — Bemessungstabelle gerechnet mit dem Modellwert dieser Auslieferung (Derating 0,7 und Norm-Minimum 1,5 mm²).
+- **DIN VDE 0100-430:** Schutz bei Überstrom: Abstimmung von Betriebsstrom, Sicherungsgröße und zulässiger Strombelastbarkeit der Leitung.
+- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für 12-V-Absicherung und Fachkraft-Vorbehalt bei 230-V-Landstrom.
+
+### Weiterführende Seiten
+- [Laden im Camper — Überblick](https://12v-planer.de/camper-elektrik/laden/): Alle Ladewege im Zusammenhang: Lichtmaschine, Booster, Landstrom und Erhaltung.
+- [Ladebooster auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): Ladung während der Fahrt, Querschnitte und Rückladefunktionen.
+- [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/): Ruhespannung, BMS-Schutz und Ladekennlinien von Lithium-Batterien.
+- [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Norm-Minimum, Strombelastbarkeit und Spannungsfall bei 12 V.
+- [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/): Absicherung am Batteriepol und Koordination mit dem Querschnitt.
+- [12V-Planer öffnen](https://12v-planer.de/planer/): Batterien, Ladewege und Absicherungen im eigenen Schaltplan prüfen.
 
 ---
 
