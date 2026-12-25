@@ -310,6 +310,9 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     expect(status).toHaveAttribute('aria-atomic', 'true');
     expect(status.textContent).toBe('');
 
+    // Warten bis AccessibleDialog seinen initialen Fokus gesetzt hat
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dialog schließen' })).toHaveFocus());
+
     const copyMdBtn = screen.getByTestId('bom-copy-markdown');
     copyMdBtn.focus();
     fireEvent.click(copyMdBtn);
