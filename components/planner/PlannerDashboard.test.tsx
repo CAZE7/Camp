@@ -670,6 +670,9 @@ describe('PlannerDashboard - Image Export', () => {
   });
 
   it('calls toPng and downloads image when clicking Bild Export', async () => {
+    mockState.nodes = [
+      { id: 'battery-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } } as never,
+    ];
     const mockReactFlowElem = document.createElement('div');
     mockReactFlowElem.className = 'react-flow';
     document.body.appendChild(mockReactFlowElem);
@@ -737,6 +740,9 @@ describe('PlannerDashboard - Image Export', () => {
   });
 
   it('filters out specific elements during image export', async () => {
+    mockState.nodes = [
+      { id: 'battery-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } } as never,
+    ];
     const mockReactFlowElem = document.createElement('div');
     mockReactFlowElem.className = 'react-flow';
     document.body.appendChild(mockReactFlowElem);

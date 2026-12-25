@@ -63,6 +63,7 @@ interface BomSnapshot {
   metrics: ForumMarkdownMetrics;
   warnings: ForumMarkdownWarning[];
   shareUrl: string | null;
+  shareUrlPending: boolean;
   /**
    * Identität der DARSTELLUNG beim Öffnen. Der Prüf-Fingerprint allein reicht
    * nicht: er deckt weder die Lage der Bauteile noch das Wasser-Gewerk ab,
@@ -126,6 +127,7 @@ export function BOMModal() {
         message: w.message,
       }));
       const captureIdentity = planCaptureIdentity(state);
+      const shouldBuildShareUrl = componentCount > 0 && typeof window !== 'undefined';
       setSnapshot({
         bom,
         assessment,
@@ -134,6 +136,7 @@ export function BOMModal() {
         metrics,
         warnings,
         shareUrl: null,
+        shareUrlPending: shouldBuildShareUrl,
         captureIdentity,
         viewMode,
       });
@@ -144,7 +147,7 @@ export function BOMModal() {
       setReportError(null);
       setOpen(true);
 
-      if (componentCount > 0 && typeof window !== 'undefined') {
+      if (shouldBuildShareUrl) {
         const base = `${window.location.origin}${window.location.pathname}`;
         void buildShareUrl(
           { viewMode: state.viewMode, season: state.season, nodes, edges, waterNodes, waterEdges },
@@ -153,11 +156,16 @@ export function BOMModal() {
         )
           .then((url) => {
             setSnapshot((prev) =>
-              prev && prev.captureIdentity === captureIdentity ? { ...prev, shareUrl: url } : prev
+              prev && prev.captureIdentity === captureIdentity
+                ? { ...prev, shareUrl: url, shareUrlPending: false }
+                : prev
             );
           })
           .catch(() => {
             // Plan zu groß für Share-URL: Forum-Zusammenfassung bleibt ohne Link kopierbar.
+            setSnapshot((prev) =>
+              prev && prev.captureIdentity === captureIdentity ? { ...prev, shareUrlPending: false } : prev
+            );
           });
       }
     };
@@ -184,6 +192,7 @@ export function BOMModal() {
     acCableEntries.length === 0 &&
     pipeEntries.length === 0;
   const assessment = snapshot?.assessment ?? null;
+  const shareUrlPending = snapshot?.shareUrlPending ?? false;
   const planFingerprint = assessment?.planFingerprintHash ?? 'kein-planstand';
   const generatedTimestamp = useMemo(() => (snapshot ? formatReportTimestamp(new Date()) : ''), [snapshot]);
 
@@ -660,7 +669,7 @@ export function BOMModal() {
               onClick={() => {
                 void copyForumMarkdown();
               }}
-              disabled={empty}
+              disabled={empty || shareUrlPending}
               data-testid="bom-copy-markdown"
               title="Kompakte deutsche Markdown-Zusammenfassung inkl. Nur-Lese-Link für Foren kopieren"
               className="min-h-11 gap-1.5"
@@ -688,9 +697,11 @@ export function BOMModal() {
               disabled={empty || !assessment?.canExportDocument}
               data-testid="bom-export-csv"
               title={
-                assessment?.canExportDocument
-                  ? 'Stückliste als CSV-Datei (Planstand und Dokumentstatus in jeder Zeile)'
-                  : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
+                empty
+                  ? 'Keine Bauteile zum Exportieren im Plan.'
+                  : assessment?.canExportDocument
+                    ? 'Stückliste als CSV-Datei (Planstand und Dokumentstatus in jeder Zeile)'
+                    : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
               }
               className="min-h-11 gap-1.5"
             >
@@ -706,9 +717,11 @@ export function BOMModal() {
               disabled={empty || !assessment?.canExportDocument || reportBusy}
               data-testid="bom-print-report"
               title={
-                assessment?.canExportDocument
-                  ? 'Druckbericht mit Schaltplan, Stückliste und Prüfbericht öffnen – im Druckdialog „Als PDF speichern“ wählen'
-                  : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
+                empty
+                  ? 'Keine Bauteile für einen Druckbericht im Plan.'
+                  : assessment?.canExportDocument
+                    ? 'Druckbericht mit Schaltplan, Stückliste und Prüfbericht öffnen – im Druckdialog „Als PDF speichern“ wählen'
+                    : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
               }
               className="min-h-11 gap-1.5"
             >

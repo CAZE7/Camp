@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { ShortcutOverlay } from './ShortcutOverlay';
 
 describe('ShortcutOverlay', () => {
@@ -34,5 +35,46 @@ describe('ShortcutOverlay', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Tastaturkürzel' })).not.toBeInTheDocument();
+  });
+
+  it('ignores Ctrl + / when another dialog is already open', () => {
+    render(<ShortcutOverlay />);
+    const otherDialog = document.createElement('div');
+    otherDialog.setAttribute('role', 'dialog');
+    document.body.appendChild(otherDialog);
+    try {
+      fireEvent.keyDown(window, { key: '/', ctrlKey: true });
+      expect(screen.queryByRole('dialog', { name: 'Tastaturkürzel' })).not.toBeInTheDocument();
+    } finally {
+      otherDialog.remove();
+    }
+  });
+
+  it('renders alternative chords including Strg + Shift + Z and Backspace', () => {
+    render(<ShortcutOverlay open onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Tastaturkürzel' });
+    const kbds = Array.from(dialog.querySelectorAll('kbd')).map((el) => el.textContent);
+    expect(kbds).toContain('Shift');
+    expect(kbds).toContain('Z');
+    expect(kbds).toContain('Backspace');
+    expect(within(dialog).getByText('Wiederholen')).toBeInTheDocument();
+    expect(within(dialog).getByText('Löschbestätigung öffnen')).toBeInTheDocument();
+  });
+
+  it('uses AccessibleDialog stack so Escape closes only the topmost dialog', () => {
+    const closeOuter = vi.fn();
+    const closeShortcut = vi.fn();
+    render(
+      <>
+        <AccessibleDialog open onClose={closeOuter} title="Äußerer Dialog">
+          <p>Inhalt</p>
+        </AccessibleDialog>
+        <ShortcutOverlay open onClose={closeShortcut} />
+      </>
+    );
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(closeShortcut).toHaveBeenCalledTimes(1);
+    expect(closeOuter).not.toHaveBeenCalled();
   });
 });

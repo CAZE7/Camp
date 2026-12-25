@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { X } from 'lucide-react';
 import {
   readPlannerRecoverySnapshots,
   removePlannerRecoverySnapshot,
@@ -54,9 +55,11 @@ export function RecoverySnapshotsPanel() {
   const [message, setMessage] = useState<string | null>(null);
   // Bestätigung je Eintrag: Zwei Stände können im selben Millisekundenstempel entstehen.
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [dismissedSignature, setDismissedSignature] = useState<string | null>(null);
 
   const entries = readPlannerRecoverySnapshots();
-  if (entries.length === 0) return null;
+  const snapshotSignature = entries.map((entry) => `${entry.at}:${entry.key}:${entry.reason}`).join('|');
+  if (entries.length === 0 || dismissedSignature === snapshotSignature) return null;
 
   const restore = (entry: PlannerRecoveryEntry) => {
     const outcome = restorePlannerRecoverySnapshot(entry);
@@ -79,12 +82,22 @@ export function RecoverySnapshotsPanel() {
     <section
       aria-labelledby="recovery-snapshots-title"
       data-testid="recovery-snapshots"
-      className="absolute bottom-4 left-1/2 z-overlay w-11/12 -translate-x-1/2 rounded border border-rule-strong bg-surface-panel p-3 text-sm text-ink md:w-auto md:max-w-xl"
+      className="absolute right-4 bottom-4 left-4 z-overlay rounded border border-rule-strong bg-surface-panel p-3 text-sm text-ink shadow-md md:bottom-28 md:left-auto md:w-auto md:max-w-xl"
     >
-      <h2 id="recovery-snapshots-title" className="text-sm font-semibold">
-        Gesicherte Stände dieser Sitzung
-      </h2>
-      <ul className="mt-2 flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="recovery-snapshots-title" className="text-sm font-semibold">
+          Gesicherte Stände dieser Sitzung
+        </h2>
+        <button
+          type="button"
+          aria-label="Gesicherte Stände schließen"
+          onClick={() => setDismissedSignature(snapshotSignature)}
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded border border-transparent text-ink hover:border-control-border"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+      <ul className="mt-2 flex max-h-[40dvh] flex-col gap-2 overflow-y-auto">
         {entries.map((entry, index) => {
           const label = `${new Date(entry.at).toLocaleTimeString('de-DE')} · ${REASON_TEXT[entry.reason]}`;
           const id = `${index}:${entry.at}:${entry.key}`;

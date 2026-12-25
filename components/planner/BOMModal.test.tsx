@@ -4,6 +4,7 @@ import { BOMModal } from './BOMModal';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { PX_PER_METER } from '../../lib/units';
 import { requestBomModalOpen } from './utils/bomModalEvents';
+import * as sharePlanModule from '../../store/sharePlan';
 
 /**
  * AUDIT L1 — die Stückliste nennt Längen und muss ihre Quelle kennen.
@@ -280,7 +281,7 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     const copyJsonBtn = screen.getByTestId('bom-copy-json');
     expect(screen.getByTestId('bom-export-csv')).toBeDisabled();
     expect(screen.getByTestId('bom-print-report')).toBeDisabled();
-    expect(copyMdBtn).not.toBeDisabled();
+    await waitFor(() => expect(copyMdBtn).not.toBeDisabled());
     expect(copyJsonBtn).not.toBeDisabled();
 
     fireEvent.click(copyMdBtn);
@@ -385,5 +386,95 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
 
     expect(await screen.findByText(/einpolig gezeichneter 24-V-Verbraucher führt/)).toBeInTheDocument();
     expect(screen.queryByText(/12-V-Verbraucher/)).not.toBeInTheDocument();
+  });
+
+  it('zeigt auf leerem Plan keine falschen Kritisch-Tooltips für CSV und Druckbericht', async () => {
+    act(() => {
+      usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [], waterEdges: [] });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    const csvBtn = await screen.findByTestId('bom-export-csv');
+    const printBtn = screen.getByTestId('bom-print-report');
+    expect(csvBtn).toBeDisabled();
+    expect(printBtn).toBeDisabled();
+    expect(csvBtn.getAttribute('title')).not.toMatch(/kritische Befunde/i);
+    expect(printBtn.getAttribute('title')).not.toMatch(/kritische Befunde/i);
+    expect(csvBtn.getAttribute('title')).toMatch(/Keine Bauteile/i);
+    expect(printBtn.getAttribute('title')).toMatch(/Keine Bauteile/i);
+  });
+
+  it('deaktiviert bom-copy-markdown bis buildShareUrl abgeschlossen ist und kopiert danach inkl. Share-Link', async () => {
+    let resolveShareUrl!: (url: string) => void;
+    const buildSpy = vi.spyOn(sharePlanModule, 'buildShareUrl').mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveShareUrl = resolve;
+        })
+    );
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const copyMdBtn = await screen.findByTestId('bom-copy-markdown');
+      expect(copyMdBtn).toBeDisabled();
+
+      await act(async () => {
+        resolveShareUrl('https://12v-planer.de/planer/#plan=test-link&view=ro');
+        await Promise.resolve();
+      });
+
+      await waitFor(() => expect(copyMdBtn).not.toBeDisabled());
+      fireEvent.click(copyMdBtn);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(String(writeText.mock.calls[0]?.[0])).toContain(
+        'https://12v-planer.de/planer/#plan=test-link&view=ro'
+      );
+    } finally {
+      buildSpy.mockRestore();
+    }
+  });
+
+  it('aktiviert bom-copy-markdown wieder ohne Link, wenn buildShareUrl bei zu großem Plan fehlschlägt', async () => {
+    let rejectShareUrl!: (reason?: unknown) => void;
+    const buildSpy = vi.spyOn(sharePlanModule, 'buildShareUrl').mockImplementation(
+      () =>
+        new Promise<string>((_resolve, reject) => {
+          rejectShareUrl = reject;
+        })
+    );
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const copyMdBtn = await screen.findByTestId('bom-copy-markdown');
+      expect(copyMdBtn).toBeDisabled();
+
+      await act(async () => {
+        rejectShareUrl(new Error('Plan zu groß'));
+        await Promise.resolve();
+      });
+
+      await waitFor(() => expect(copyMdBtn).not.toBeDisabled());
+      fireEvent.click(copyMdBtn);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(String(writeText.mock.calls[0]?.[0])).not.toContain('#plan=');
+    } finally {
+      buildSpy.mockRestore();
+    }
   });
 });

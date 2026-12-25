@@ -223,6 +223,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         onCheck={actions.runCheck}
         onBom={actions.openBom}
         onExport={() => void actions.exportImage()}
+        isEmpty={planNodeCount === 0}
         onShare={() => void actions.sharePlan()}
         onLoadTemplate={actions.loadTemplate}
         readOnly={readOnlyShare}

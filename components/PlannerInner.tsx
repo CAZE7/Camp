@@ -166,6 +166,7 @@ export function ShortcutOverlayShell() {
         target instanceof HTMLSelectElement ||
         target?.isContentEditable;
       if (!isShortcutOverlayToggleEvent(event) || typing) return;
+      if (!openRef.current && document.querySelector('[role="dialog"]')) return;
       event.preventDefault();
       if (openRef.current) {
         setOpen(false);
@@ -564,6 +565,7 @@ function PlannerShell() {
         state.setSelectedEdges([]);
         state.setInspectorOpen(false);
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (document.querySelector('[role="dialog"]')) return;
         const state = usePlannerStore.getState();
         if (state.readOnlyShare) return;
         if (state.selectedNodes.length > 0 || state.selectedEdges.length > 0) {
