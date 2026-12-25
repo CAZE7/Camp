@@ -664,13 +664,13 @@ describe('FlowCanvas', () => {
 
       // We simulate clicks on handle elements
       const handle1 = document.createElement('div');
-      handle1.className = 'react-flow__handle source';
+      handle1.className = 'react-flow__handle connectable source';
       handle1.setAttribute('data-nodeid', 'nodeA');
       handle1.setAttribute('data-handleid', 'handleA');
       document.body.appendChild(handle1);
 
       const handle2 = document.createElement('div');
-      handle2.className = 'react-flow__handle target';
+      handle2.className = 'react-flow__handle connectable target';
       handle2.setAttribute('data-nodeid', 'nodeB');
       handle2.setAttribute('data-handleid', 'handleB');
       document.body.appendChild(handle2);
@@ -724,12 +724,12 @@ describe('FlowCanvas', () => {
       render(<FlowCanvas />);
 
       const first = document.createElement('div');
-      first.className = 'react-flow__handle source';
+      first.className = 'react-flow__handle connectable source';
       first.setAttribute('data-nodeid', 'nodeA');
       first.setAttribute('data-handleid', 'handleA');
       document.body.appendChild(first);
       const second = document.createElement('div');
-      second.className = 'react-flow__handle source';
+      second.className = 'react-flow__handle connectable source';
       second.setAttribute('data-nodeid', 'nodeB');
       second.setAttribute('data-handleid', 'handleB');
       document.body.appendChild(second);
@@ -758,7 +758,7 @@ describe('FlowCanvas', () => {
       render(<FlowCanvas />);
 
       const handle = document.createElement('div');
-      handle.className = 'react-flow__handle source';
+      handle.className = 'react-flow__handle connectable source';
       handle.setAttribute('data-nodeid', 'nodeA');
       handle.setAttribute('data-handleid', 'handleA');
       document.body.appendChild(handle);

@@ -45,8 +45,11 @@ describe('lib/verify/graph — Vertrag mit der Bauteil-Registry (ARCH-Regel A)',
   it('erkennt deklarierte Handles und unbekannte Bauteiltypen', () => {
     expect(isDeclaredHandle('consumer', 'plus')).toBe(true);
     expect(isDeclaredHandle('consumer', 'banane')).toBe(false);
+    expect(isDeclaredHandle('conduit', 'in')).toBe(false);
+    expect(isDeclaredHandle('conduit', 'out')).toBe(false);
     expect(isDeclaredHandle('gibtsNicht', 'plus')).toBe(false);
     expect(isKnownNodeType('mpptController')).toBe(true);
+    expect(isKnownNodeType('conduit')).toBe(true);
     expect(isKnownNodeType('gibtsNicht')).toBe(false);
   });
 });
