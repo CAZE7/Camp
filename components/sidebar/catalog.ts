@@ -35,6 +35,10 @@ export type Comp = {
   model?: string;
   /** Kompakte Eckdaten-Zeile für die Kataloganzeige und Suche. */
   specsSummary?: string;
+  /** Unterstützte Systemspannungen in Volt (z. B. `[12]`). */
+  supportedVoltages?: readonly number[];
+  /** Markiert Presets, deren Nennspannung nicht zur aktiven Systemspannung passt. */
+  voltageMismatch?: boolean;
   /** Vollständiger Datenblatt-Patch für `node.data` beim Platzieren. */
   data?: Readonly<NodeDataPatch>;
 };
@@ -64,7 +68,22 @@ const toComp = (spec: ComponentSpec): Comp => ({
 export const useComponentCatalog = (mode: 'electric' | 'water'): Comp[] =>
   React.useMemo(() => listSelectableSpecs(mode).map(toComp), [mode]);
 
-const toPresetComp = (preset: HardwarePreset): Comp => {
+export interface HardwarePresetCatalogOptions {
+  /** Aktive Systemspannung des Plans (12, 24 oder 48 V). */
+  systemVoltage?: number;
+  /** Inkompatible Presets (z. B. 12-V-Modelle im 24-/48-V-Plan) trotzdem einblenden. */
+  includeIncompatible?: boolean;
+}
+
+export function isPresetCompatibleWithVoltage(
+  supportedVoltages: readonly number[] | undefined,
+  systemVoltage: number
+): boolean {
+  if (!supportedVoltages || supportedVoltages.length === 0) return true;
+  return supportedVoltages.includes(systemVoltage);
+}
+
+const toPresetComp = (preset: HardwarePreset, voltageMismatch = false): Comp => {
   const spec = getComponentSpec(preset.type);
   const watts = typeof preset.data.watts === 'number' ? preset.data.watts : undefined;
   return {
@@ -78,6 +97,8 @@ const toPresetComp = (preset: HardwarePreset): Comp => {
     manufacturer: preset.manufacturer,
     model: preset.model,
     specsSummary: preset.specsSummary,
+    ...(preset.supportedVoltages ? { supportedVoltages: preset.supportedVoltages } : {}),
+    ...(voltageMismatch ? { voltageMismatch: true } : {}),
     data: preset.data,
   };
 };
@@ -85,9 +106,28 @@ const toPresetComp = (preset: HardwarePreset): Comp => {
 /**
  * Kuratierte Hardware-Presets für die aktive Betriebsart — liegen bewusst
  * über der Registry, ohne doppelte React-Flow-Node-Typen zu registrieren.
+ * Filtert in 24-/48-V-Plänen inkompatible 12-V-Presets standardmäßig aus.
  */
-export const useHardwarePresetCatalog = (mode: 'electric' | 'water'): Comp[] =>
-  React.useMemo(() => listHardwarePresets(mode).map(toPresetComp), [mode]);
+export const useHardwarePresetCatalog = (
+  mode: 'electric' | 'water',
+  options?: HardwarePresetCatalogOptions
+): Comp[] => {
+  const systemVoltage = options?.systemVoltage ?? 12;
+  const includeIncompatible = options?.includeIncompatible ?? false;
+  return React.useMemo(() => {
+    const presets = listHardwarePresets(mode);
+    if (mode !== 'electric') {
+      return presets.map((preset) => toPresetComp(preset, false));
+    }
+    const result: Comp[] = [];
+    for (const preset of presets) {
+      const compatible = isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage);
+      if (!compatible && !includeIncompatible) continue;
+      result.push(toPresetComp(preset, !compatible));
+    }
+    return result;
+  }, [mode, systemVoltage, includeIncompatible]);
+};
 
 /**
  * Suchabgleich über Bezeichnung, Beschreibung, Hersteller, Modell, Eckdaten

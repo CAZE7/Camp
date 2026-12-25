@@ -389,7 +389,9 @@ function PlannerShell() {
    */
   useEffect(() => {
     const onActionFeedback = (event: Event) => {
-      const detail = (event as CustomEvent<{ type?: 'success' | 'error' | 'info'; message?: string }>).detail;
+      const detail = (
+        event as CustomEvent<{ type?: 'success' | 'warning' | 'error' | 'info'; message?: string }>
+      ).detail;
       if (!detail?.message) return;
       setPlannerMessage({ type: detail.type ?? 'info', message: detail.message });
     };

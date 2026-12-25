@@ -7,6 +7,7 @@ import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
 import { buttonVariants } from '@/components/ui/button';
 import { INVERTER_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import {
   effectiveSurgeMultiplier,
@@ -18,6 +19,7 @@ import {
   type InverterLoadInput,
   type InverterSizingResult,
 } from '@/lib/inverterSizing';
+import { useAppStore } from '@/lib/store';
 
 /**
  * components/rechner/WechselrichterRechner.tsx — Wechselrichter-Größe aus
@@ -427,6 +429,19 @@ export function WechselrichterRechner() {
               alle übrigen Geräte bereits laufen. Kabelquerschnitt und Sicherung richten sich nach dem
               DC-Dauerstrom.
             </p>
+
+            <SizingHandoffFooter
+              summary={`Übergibt ${format(state.result.continuousWatts, 0)} W Dauerleistung (${format(state.result.peakSurgeWatts, 0)} W Spitze, ${format(systemVoltageV, 0)} V) an den Schaltplan.`}
+              onTransfer={() => {
+                useAppStore.getState().setSizingHandoff('inverter', {
+                  continuousWatts: state.result.continuousWatts,
+                  peakSurgeWatts: state.result.peakSurgeWatts,
+                  dcInputAmps: state.result.dcInputAmps,
+                  systemVoltageV,
+                  updatedAt: Date.now(),
+                });
+              }}
+            />
           </div>
         )}
       </div>

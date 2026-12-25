@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import RoadTripAnimationLazy from './RoadTripAnimationLazy';
 import { PageShell } from '@/components/brand/PageShell';
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
 import { Check } from 'lucide-react';
@@ -491,6 +492,10 @@ export default function CamperAusbauguide() {
                   Weiter zum Ausbau-Fahrplan →
                 </Link>
               </div>
+              <ContentRevisionStamp
+                path="/guides/camper-ausbauguide/"
+                className="mt-8 border-t border-rule pt-4"
+              />
             </div>
           </div>
         </div>
