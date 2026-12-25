@@ -176,6 +176,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Wie lädt die Bordbatterie — Lichtmaschine, Landstrom, Solar und Ladebooster im Vergleich.',
   },
   {
+    id: 'powerstation-oder-festverbau',
+    label: 'Powerstation oder Festverbau',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/powerstation-oder-festverbau/',
+    role: 'cluster',
+    summary:
+      'Tragbare Powerstation oder 12-V-Festverbau im Camper: nutzbare Energie, Laden im Fahrzeug und 230-V-Schutzgrenzen.',
+  },
+  {
     id: 'beispiele',
     label: 'Schaltplan-Beispiele',
     path: '/beispiele/',
