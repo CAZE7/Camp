@@ -259,6 +259,7 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
     { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall bei 12 V' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
+    { href: '/camper-elektrik/powerstation-oder-festverbau/', label: 'Powerstation oder 12-V-Festverbau' },
     { href: '/camper-elektrik/solar/', label: 'Solar auslegen' },
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan zeichnen' },
     { href: '/camper-ausbau/', label: 'Ausbau dokumentieren' },

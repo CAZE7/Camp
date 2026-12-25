@@ -326,6 +326,7 @@ describe('GitHub-Actions-Workflows', () => {
     expect(staticBuild?.with).toBeUndefined();
     expect(staticBuild?.env).toEqual({
       NEXT_PUBLIC_BASE_PATH: '',
+      NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY: '${{ vars.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY }}',
     });
     expect(readFileSync(join(process.cwd(), 'public', 'CNAME'), 'utf8').trim()).toBe('12v-planer.de');
   });

@@ -13,7 +13,7 @@ Object.defineProperty(window, 'matchMedia', {
   value: vi.fn(createMatchMediaStub),
 });
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { Analytics } from '@/components/analytics/Analytics';
 
@@ -110,7 +110,7 @@ describe('RootLayout', () => {
     expect(metadata.twitter).toBeUndefined();
   });
 
-  it('nennt in der Organisation nur die beiden realen Profile', () => {
+  it('nennt in der Organisation die realen Profile', () => {
     const element = RootLayout({ children: null }) as React.ReactElement<{ children?: React.ReactNode }>;
     const htmlChildren = React.Children.toArray(element.props.children);
     const headElement = htmlChildren.find(
@@ -138,6 +138,7 @@ describe('RootLayout', () => {
     expect(organization?.['sameAs']).toEqual([
       'https://github.com/CAZE7/Camp',
       'https://www.reddit.com/user/12V-Planer/',
+      'https://www.pinterest.com/elektroplanercamper/',
     ]);
     expect(organization?.['inLanguage']).toBeUndefined();
     expect(organization?.['knowsLanguage']).toBe('de');
@@ -149,5 +150,38 @@ describe('RootLayout', () => {
       { '@type': 'Country', name: 'Österreich' },
       { '@type': 'Country', name: 'Schweiz' },
     ]);
+  });
+
+  describe('Pinterest-Domain-Verifizierung (NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY)', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    });
+
+    it('lässt metadata.other weg, wenn die Variable fehlt oder nur Leerzeichen enthält', async () => {
+      vi.stubEnv('NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY', undefined);
+      vi.resetModules();
+      const unsetLayout = await import('./layout');
+      expect(unsetLayout.metadata.other).toBeUndefined();
+
+      vi.stubEnv('NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY', '');
+      vi.resetModules();
+      const emptyLayout = await import('./layout');
+      expect(emptyLayout.metadata.other).toBeUndefined();
+
+      vi.stubEnv('NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY', '   ');
+      vi.resetModules();
+      const whitespaceLayout = await import('./layout');
+      expect(whitespaceLayout.metadata.other).toBeUndefined();
+    });
+
+    it('setzt p:domain_verify getrimmt, wenn NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY gesetzt ist', async () => {
+      vi.stubEnv('NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY', '  d336473fe6874733003fe3380832862e  ');
+      vi.resetModules();
+      const configuredLayout = await import('./layout');
+      expect(configuredLayout.metadata.other).toEqual({
+        'p:domain_verify': 'd336473fe6874733003fe3380832862e',
+      });
+    });
   });
 });

@@ -91,6 +91,52 @@ describe('techArticleNode', () => {
       })
     ).toThrow(RangeError);
   });
+
+  it('normalizes datePublished, rejects invalid values, and emits image URL or ImageObject list', () => {
+    const withUrlImage = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      datePublished: '2026-10',
+      dateModified: '2026-11-18',
+      image: siteUrl('/og/12v-planer.png'),
+    });
+    expect(withUrlImage['datePublished']).toBe('2026-10-01');
+    expect(withUrlImage['dateModified']).toBe('2026-11-18');
+    expect(withUrlImage['image']).toBe(siteUrl('/og/12v-planer.png'));
+
+    const imageObject = {
+      '@type': 'ImageObject',
+      url: siteUrl('/bilder/sicherung-1200.avif'),
+      contentUrl: siteUrl('/bilder/sicherung-1200.avif'),
+    };
+    const withImageNodes = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      datePublished: '2026-11-18',
+      image: [imageObject],
+    });
+    expect(withImageNodes['datePublished']).toBe('2026-11-18');
+    expect(withImageNodes['image']).toEqual([imageObject]);
+
+    const withEmptyImage = techArticleNode({
+      path: '/camper-elektrik/sicherungen/',
+      headline: 'Sicherungen im Camper berechnen',
+      description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+      image: [],
+    });
+    expect('image' in withEmptyImage).toBe(false);
+
+    expect(() =>
+      techArticleNode({
+        path: '/camper-elektrik/sicherungen/',
+        headline: 'Sicherungen im Camper berechnen',
+        description: 'Anleitung zur Leitungsabsicherung nach DIN VDE 0298-4.',
+        datePublished: '2026-02-30',
+      })
+    ).toThrow(RangeError);
+  });
 });
 
 describe('howToNode', () => {

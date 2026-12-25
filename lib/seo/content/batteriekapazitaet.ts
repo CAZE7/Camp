@@ -155,6 +155,7 @@ export const BATTERIEKAPAZITAET_CONTENT: SeoPageContent = {
   ],
   related: [
     { href: '/camper-elektrik/batterie/', label: 'Camper-Batterie dimensionieren' },
+    { href: '/camper-elektrik/powerstation-oder-festverbau/', label: 'Powerstation oder 12-V-Festverbau' },
     { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
     { href: '/camper-elektrik/lifepo4/', label: 'LiFePO4 im Camper' },
     { href: '/camper-elektrik/agm/', label: 'AGM und Gel im Camper' },
