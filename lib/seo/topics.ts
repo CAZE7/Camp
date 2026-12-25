@@ -185,6 +185,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Wie lädt die Bordbatterie — Lichtmaschine, Landstrom, Solar und Ladebooster im Vergleich.',
   },
   {
+    id: 'standby-charger',
+    label: 'Standby-Charger',
+    parent: 'laden',
+    path: '/camper-elektrik/standby-charger/',
+    role: 'cluster',
+    summary:
+      'Erhaltungsladung der Starterbatterie aus der Bordbatterie: Verkabelung, Absicherung, LiFePO4-Spannungsfalle sowie EBL und CB516.',
+  },
+  {
     id: 'powerstation-oder-festverbau',
     label: 'Powerstation oder Festverbau',
     parent: 'camper-elektrik',
