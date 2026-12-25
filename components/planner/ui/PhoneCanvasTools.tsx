@@ -72,6 +72,8 @@ export function PhoneCanvasTools({
   const [displayOpen, setDisplayOpen] = useState(false);
   const selectionCount = usePlannerStore((state) => state.selectedNodes.length + state.selectedEdges.length);
 
+  const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+
   const caption =
     plannerMode === 'physisch'
       ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
@@ -81,6 +83,54 @@ export function PhoneCanvasTools({
 
   const zoomIn = () => window.dispatchEvent(new CustomEvent('planner-zoom-in'));
   const zoomOut = () => window.dispatchEvent(new CustomEvent('planner-zoom-out'));
+
+  const areaTabs = (
+    <div role="tablist" aria-label="Bereich" className="flex shrink-0 items-center gap-1">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={viewMode === 'electric'}
+        aria-label="Elektrikplan anzeigen"
+        data-testid="phone-viewmode-electric"
+        onClick={() => setViewMode('electric')}
+        className={`cad-btn min-h-11 min-w-11 shrink-0 justify-center ${
+          viewMode === 'electric' ? 'cad-btn--active' : 'cad-btn--line'
+        }`}
+      >
+        <Zap size={16} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={viewMode === 'water'}
+        aria-label="Wasserplan anzeigen"
+        data-testid="phone-viewmode-water"
+        onClick={() => setViewMode('water')}
+        className={`cad-btn min-h-11 min-w-11 shrink-0 justify-center ${
+          viewMode === 'water' ? 'cad-btn--active' : 'cad-btn--line'
+        }`}
+      >
+        <Droplets size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+
+  const detailButton = (
+    <button
+      type="button"
+      data-testid="phone-open-detail"
+      onClick={onOpenDetail}
+      disabled={selectionCount === 0}
+      aria-label={
+        selectionCount > 0
+          ? `Details (${selectionCount}): Eigenschaften der Auswahl öffnen`
+          : 'Details: Eigenschaften der Auswahl öffnen'
+      }
+      className={`cad-btn cad-btn--line min-h-11 shrink-0 ${isCircuitsView ? 'ml-auto' : ''}`}
+    >
+      Details{selectionCount > 0 ? ` (${selectionCount})` : ''}
+    </button>
+  );
 
   return (
     <div
@@ -123,123 +173,98 @@ export function PhoneCanvasTools({
           <Redo2 size={18} aria-hidden="true" />
         </button>
         <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
-        <button
-          type="button"
-          data-testid="phone-zoom-out"
-          aria-label="Verkleinern"
-          onClick={zoomOut}
-          className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-        >
-          −
-        </button>
-        {zoomPercent !== undefined ? (
-          <span
-            className="min-w-10 shrink-0 text-center text-xs text-ink-soft tabular-nums"
-            data-testid="phone-zoom"
-          >
-            {Math.round(zoomPercent)} %
-          </span>
+        {isCircuitsView ? (
+          <>
+            {areaTabs}
+            {detailButton}
+          </>
         ) : (
-          <LivePhoneZoomReadout />
+          <>
+            <button
+              type="button"
+              data-testid="phone-zoom-out"
+              aria-label="Verkleinern"
+              onClick={zoomOut}
+              className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+            >
+              −
+            </button>
+            {zoomPercent !== undefined ? (
+              <span
+                className="min-w-10 shrink-0 text-center text-xs text-ink-soft tabular-nums"
+                data-testid="phone-zoom"
+              >
+                {Math.round(zoomPercent)} %
+              </span>
+            ) : (
+              <LivePhoneZoomReadout />
+            )}
+            <button
+              type="button"
+              data-testid="phone-zoom-in"
+              aria-label="Vergrößern"
+              onClick={zoomIn}
+              className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              // Alte Kennung bewusst beibehalten: Die E2E-Suite misst „Übersicht“
+              // seit der ersten Handy-Runde unter `mobile-overview`; die Aktion
+              // ist dieselbe (`planner-fit-view`, volle Ansicht).
+              data-testid="mobile-overview"
+              onClick={onFitView}
+              className="cad-btn cad-btn--line min-h-11 shrink-0"
+            >
+              Übersicht
+            </button>
+            {/*
+              Eigenschaften der Auswahl. Im Handy-Entwurf öffnete ein ZWEITES
+              Antippen auf dem Schaltplan das Detail (Spec §7); auf einer
+              Zeichenfläche mit Pan- und Verbindungsgesten ist ein Doppeltipp
+              jedoch nicht verlässlich von „zwei Verbindungsversuchen“ zu
+              unterscheiden. Der Weg ist deshalb ein sichtbarer Knopf — dieselbe
+              Ebene, dieselbe Store-Auswahl, nur ohne Gestenrisiko.
+            */}
+            {detailButton}
+            <button
+              type="button"
+              data-testid="phone-display-toggle"
+              aria-expanded={displayOpen}
+              aria-controls="phone-display-options"
+              onClick={() => setDisplayOpen((open) => !open)}
+              className="cad-btn cad-btn--line min-h-11 shrink-0"
+            >
+              Darstellung
+            </button>
+            <button
+              type="button"
+              data-testid="phone-focus-toggle"
+              aria-pressed={focusMode}
+              aria-label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
+              onClick={() => setFocusMode(!focusMode)}
+              className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+            >
+              {focusMode ? (
+                <Minimize2 size={18} aria-hidden="true" />
+              ) : (
+                <Frame size={18} aria-hidden="true" />
+              )}
+            </button>
+          </>
         )}
-        <button
-          type="button"
-          data-testid="phone-zoom-in"
-          aria-label="Vergrößern"
-          onClick={zoomIn}
-          className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-        >
-          +
-        </button>
-        <button
-          type="button"
-          // Alte Kennung bewusst beibehalten: Die E2E-Suite misst „Übersicht“
-          // seit der ersten Handy-Runde unter `mobile-overview`; die Aktion
-          // ist dieselbe (`planner-fit-view`, volle Ansicht).
-          data-testid="mobile-overview"
-          onClick={onFitView}
-          className="cad-btn cad-btn--line min-h-11 shrink-0"
-        >
-          Übersicht
-        </button>
-        {/*
-          Eigenschaften der Auswahl. Im Handy-Entwurf öffnete ein ZWEITES
-          Antippen auf dem Schaltplan das Detail (Spec §7); auf einer
-          Zeichenfläche mit Pan- und Verbindungsgesten ist ein Doppeltipp
-          jedoch nicht verlässlich von „zwei Verbindungsversuchen“ zu
-          unterscheiden. Der Weg ist deshalb ein sichtbarer Knopf — dieselbe
-          Ebene, dieselbe Store-Auswahl, nur ohne Gestenrisiko.
-        */}
-        <button
-          type="button"
-          data-testid="phone-open-detail"
-          onClick={onOpenDetail}
-          disabled={selectionCount === 0}
-          aria-label={
-            selectionCount > 0
-              ? `Details (${selectionCount}): Eigenschaften der Auswahl öffnen`
-              : 'Details: Eigenschaften der Auswahl öffnen'
-          }
-          className="cad-btn cad-btn--line min-h-11 shrink-0"
-        >
-          Details{selectionCount > 0 ? ` (${selectionCount})` : ''}
-        </button>
-        <button
-          type="button"
-          data-testid="phone-display-toggle"
-          aria-expanded={displayOpen}
-          aria-controls="phone-display-options"
-          onClick={() => setDisplayOpen((open) => !open)}
-          className="cad-btn cad-btn--line min-h-11 shrink-0"
-        >
-          Darstellung
-        </button>
-        <button
-          type="button"
-          data-testid="phone-focus-toggle"
-          aria-pressed={focusMode}
-          aria-label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
-          onClick={() => setFocusMode(!focusMode)}
-          className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-        >
-          {focusMode ? <Minimize2 size={18} aria-hidden="true" /> : <Frame size={18} aria-hidden="true" />}
-        </button>
       </div>
 
-      <div className="flex items-center gap-1 border-t border-rule px-2 py-1">
-        <div role="tablist" aria-label="Bereich" className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'electric'}
-            aria-label="Elektrikplan anzeigen"
-            data-testid="phone-viewmode-electric"
-            onClick={() => setViewMode('electric')}
-            className={`cad-btn min-h-11 min-w-11 shrink-0 justify-center ${
-              viewMode === 'electric' ? 'cad-btn--active' : 'cad-btn--line'
-            }`}
-          >
-            <Zap size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'water'}
-            aria-label="Wasserplan anzeigen"
-            data-testid="phone-viewmode-water"
-            onClick={() => setViewMode('water')}
-            className={`cad-btn min-h-11 min-w-11 shrink-0 justify-center ${
-              viewMode === 'water' ? 'cad-btn--active' : 'cad-btn--line'
-            }`}
-          >
-            <Droplets size={16} aria-hidden="true" />
-          </button>
+      {!isCircuitsView && (
+        <div className="flex items-center gap-1 border-t border-rule px-2 py-1">
+          {areaTabs}
+          <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
+          <div className="min-w-0 shrink-0">
+            <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+          </div>
         </div>
-        <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
-        <div className="min-w-0 shrink-0">
-          <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
-        </div>
-      </div>
+      )}
 
       {viewMode === 'electric' && (
         <div className="flex items-center border-t border-rule px-2 py-1">
@@ -247,16 +272,18 @@ export function PhoneCanvasTools({
         </div>
       )}
 
-      <p
-        data-testid="planner-mode-caption"
-        title={caption}
-        aria-label={caption}
-        className="truncate border-t border-rule px-2 py-1 text-xs text-ink-soft"
-      >
-        {caption}
-      </p>
+      {!isCircuitsView && (
+        <p
+          data-testid="planner-mode-caption"
+          title={caption}
+          aria-label={caption}
+          className="truncate border-t border-rule px-2 py-1 text-xs text-ink-soft"
+        >
+          {caption}
+        </p>
+      )}
 
-      {displayOpen && (
+      {!isCircuitsView && displayOpen && (
         <div
           id="phone-display-options"
           data-testid="phone-display-options"

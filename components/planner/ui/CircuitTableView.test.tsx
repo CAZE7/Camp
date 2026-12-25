@@ -71,6 +71,65 @@ describe('CircuitTableView', () => {
     }
   });
 
+  it('renders stacked circuit cards with sort controls and totals on mobile viewports (< 768px)', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 767px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    const focusSpy = vi.spyOn(usePlannerStore.getState(), 'focusElement');
+    try {
+      render(<CircuitTableView returnCanvasView="detail" />);
+
+      // Semantic table is replaced by stacked cards on mobile
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+      const fridgeCard = screen.getByTestId('circuit-row-cons-fridge');
+      expect(fridgeCard.tagName).toBe('ARTICLE');
+      expect(fridgeCard).toHaveTextContent('Kompressorkühlschrank');
+      expect(fridgeCard).toHaveTextContent('Sicherung');
+      expect(fridgeCard).toHaveTextContent('Querschnitt');
+      expect(fridgeCard).toHaveTextContent('Länge / Adern');
+      expect(fridgeCard).toHaveTextContent('Tagesbedarf');
+      expect(fridgeCard).toHaveTextContent('37,5 Ah/Tag');
+      expect(fridgeCard).toHaveTextContent('OK');
+
+      // Totals summary preserves data-testid and values
+      const totals = screen.getByTestId('circuit-table-totals');
+      expect(totals).toHaveTextContent('Summe (4 Kreise)');
+      expect(totals).toHaveTextContent('4 OK');
+
+      // Compact sort control reorders cards across sortable fields
+      const sortSelect = screen.getByTestId('circuit-mobile-sort-key');
+      const sortDirBtn = screen.getByTestId('circuit-mobile-sort-dir');
+      fireEvent.change(sortSelect, { target: { value: 'dailyAh' } });
+      fireEvent.click(sortDirBtn); // desc -> highest dailyAh first (fridge 37,5 Ah/Tag)
+      const cardsDesc = screen.getAllByTestId(/^circuit-row-/);
+      expect(cardsDesc[0]).toHaveAttribute('data-testid', 'circuit-row-cons-fridge');
+
+      // Tapping a card selects the circuit; tapping Im Plan jumps back to canvas
+      fireEvent.click(fridgeCard);
+      expect(usePlannerStore.getState().selectedNodes[0]?.id).toBe('cons-fridge');
+      expect(fridgeCard).toHaveAttribute('data-selected', 'true');
+
+      fireEvent.click(screen.getByTestId('circuit-jump-cons-fridge'));
+      expect(usePlannerStore.getState().planView).toBe('detail');
+      expect(focusSpy).toHaveBeenCalledWith('cons-fridge', 'node');
+    } finally {
+      focusSpy.mockRestore();
+      matchMediaSpy.mockRestore();
+    }
+  });
+
   it('zeigt 24 V DC statt 12 V DC für einen 25,6-V-LiFePO4-Plan an', () => {
     const nodes24 = TEMPLATE_KASTENWAGEN.nodes.map((node) =>
       node.type === 'battery' ? { ...node, data: { ...node.data, nominalVoltage: 25.6 } } : node
