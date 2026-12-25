@@ -281,6 +281,68 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
     expect(check.status).toBe('UNPROVABLE');
     expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
   });
+
+  it('besteht AMP-004 für eine 2S1P-24V-Bank (2×12,8 V 100 Ah @ 4 mΩ) mit 5000-A-MRBF-Sicherung', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', {
+          label: 'Batterie 1',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          internalResistance: 4,
+          bankId: 'bank-24v',
+          bankTopology: 'series',
+        }),
+        fixtureNode('b2', 'battery', {
+          label: 'Batterie 2',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          internalResistance: 4,
+          bankId: 'bank-24v',
+          bankTopology: 'series',
+        }),
+        fixtureNode('load1', 'consumer', { label: '24V-Verbraucher', watts: 240 }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-main', 'b2', 'plus', 'load1', 'plus', {
+          crossSection: 10,
+          length: 1.5,
+          fuseSize: 40,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'b1', 'minus', { crossSection: 10, length: 1.5 }),
+      ],
+    };
+    const ctx = contextOf(plan);
+    expect(ctx.graph.systemVoltageV).toBeCloseTo(25.6, 5);
+    const check = checkBreakingCapacity(ctx);
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+    expect(check.evaluatedEntities).toBeGreaterThan(0);
+  });
+
+  it('meldet UNPROVABLE / UNVERIFIABLE für eine undeklarierte 2-Batterien-Hausbank (Regel M)', () => {
+    const plan = basePlan();
+    plan.nodes.push(
+      fixtureNode('bat2', 'battery', {
+        label: 'Batterie 2',
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+      })
+    );
+    const check = checkBreakingCapacity(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+  });
 });
 
 describe('lib/verify/ampacity — AMP-005 (Selektivität)', () => {

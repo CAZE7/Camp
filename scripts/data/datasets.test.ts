@@ -106,6 +106,17 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
         'heat-load',
       ])
     );
+    for (const id of ['cable-sizing', 'voltage-drop', 'battery-sizing', 'solar-sizing', 'inverter-sizing']) {
+      const calc = cap.calculators.find((entry) => entry.id === id);
+      expect(calc, `Rechner ${id} fehlt`).toBeDefined();
+      const deepLink = (
+        calc as { deepLink?: { template: string; exampleUrl: string; queryParams: string[] } }
+      ).deepLink;
+      expect(deepLink, `deepLink fehlt für ${id}`).toBeDefined();
+      expect(deepLink!.template).toContain(calc!.pagePath);
+      expect(deepLink!.exampleUrl).toContain(calc!.pagePath);
+      expect(deepLink!.queryParams.length).toBeGreaterThan(0);
+    }
     expect(cap.tools.map((tool) => tool.pagePath)).toEqual(['/planer/', '/tools/dach/']);
     for (const tool of cap.tools) {
       expect(tool.pageUrl).toContain(tool.pagePath);

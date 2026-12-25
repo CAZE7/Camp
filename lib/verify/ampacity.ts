@@ -902,10 +902,17 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
     // Keine DC-Quelle im Plan ⇒ keine Abschaltvermögensprüfung (nicht anwendbar).
     return checkOrNotApplicable(ruleId, [], 0);
   }
-  const bankIk = bankShortCircuitCurrentA(batteries, context.graph.systemVoltageV);
+  const bankIk = bankShortCircuitCurrentA(
+    batteries,
+    context.graph.systemVoltageV,
+    context.graph.batteryBanks
+  );
   if (bankIk === null) {
-    // Quelle vorhanden, Innenwiderstand unbekannt: Das ist eine DATENLÜCKE,
-    // kein Freispruch — sie wird als UNPROVABLE gemeldet.
+    const houseBanks = context.graph.batteryBanks.banks.filter((bank) => bank.role === 'house');
+    const isUnassignedBank =
+      houseBanks.length > 1 || houseBanks.some((bank) => bank.topology === 'unassigned');
+    // Quelle vorhanden, Banktopologie oder Innenwiderstand unbekannt: Das ist
+    // eine DATENLÜCKE, kein Freispruch — sie wird als UNPROVABLE gemeldet.
     return checkOrNotApplicable(
       ruleId,
       [
@@ -913,10 +920,12 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
           ruleId,
           entity: { kind: 'system', id: 'short-circuit-model' },
           kind: 'UNVERIFIABLE',
-          message:
-            'Abschaltvermögen: der Kurzschlussstrom der Batteriebank ist nicht bestimmbar (Innenwiderstand/Chemie fehlen) — kein Vergleich mit I_cn möglich.',
-          autoFixRemedy:
-            'Innenwiderstand (mΩ, Datenblatt) je Batterie eintragen oder Kapazität und Chemie angeben, damit I_k schätzbar wird.',
+          message: isUnassignedBank
+            ? 'Abschaltvermögen: der Kurzschlussstrom der Batteriebank ist nicht bestimmbar (Banktopologie nicht eindeutig deklariert) — kein Vergleich mit I_cn möglich.'
+            : 'Abschaltvermögen: der Kurzschlussstrom der Batteriebank ist nicht bestimmbar (Innenwiderstand/Chemie fehlen) — kein Vergleich mit I_cn möglich.',
+          autoFixRemedy: isUnassignedBank
+            ? 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.'
+            : 'Innenwiderstand (mΩ, Datenblatt) je Batterie eintragen oder Kapazität und Chemie angeben, damit I_k schätzbar wird.',
         }),
       ],
       0
@@ -947,7 +956,8 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
         batteries,
         position,
         cable.crossSectionMm2 ?? undefined,
-        context.graph.systemVoltageV
+        context.graph.systemVoltageV,
+        context.graph.batteryBanks
       );
       if (ikAtDevice === null) {
         events.push(

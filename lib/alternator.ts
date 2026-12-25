@@ -11,8 +11,10 @@
  */
 
 import type { Edge, Node } from './domain/graph';
+import { deriveBatteryBanks } from './electricalGraph/batteryBank';
 import { STANDARD_FUSE_SIZES } from './electrical';
 import { normalizeBatteryChemistry } from './peukert';
+import { toNumber, volts } from './units';
 
 /** Standard-Fahrzeug-Grundlast (Steuergeräte, Licht, Lüftung) in Ampere. */
 export const DEFAULT_VEHICLE_BASE_LOAD_AMPS = 20;
@@ -230,13 +232,22 @@ export function resolveDcdcSideVoltages(
     return domain !== 'AC_230V' && domain !== 'Solar';
   };
 
+  const isNegativeHandle = (handle: string | null | undefined): boolean =>
+    handle === 'minus' || handle === 'output_n';
+
+  // Gemeinsame Minus-Sammelschienen verbinden Starter- und Aufbauseite
+  // galvanisch; die Seiten-Auflösung folgt daher ausschließlich Plus- bzw.
+  // unspezifizierten DC-Kanten.
+  const isPositiveOrUnspecifiedDcEdge = (edge: Edge): boolean =>
+    isDcEdge(edge) && !isNegativeHandle(edge.sourceHandle) && !isNegativeHandle(edge.targetHandle);
+
   const findSideBatteries = (side: 'input' | 'output'): Node[] => {
     const found: Node[] = [];
     if (edges && edges.length > 0) {
       const visited = new Set<string>([chargerId]);
       const queue: string[] = [];
       for (const edge of edges) {
-        if (!isDcEdge(edge)) continue;
+        if (!isPositiveOrUnspecifiedDcEdge(edge)) continue;
         if (side === 'input' && edge.target === chargerId && !visited.has(edge.source)) {
           visited.add(edge.source);
           queue.push(edge.source);
@@ -256,7 +267,7 @@ export function resolveDcdcSideVoltages(
         }
         if (DECOUPLING_CONVERTER_TYPES.has(current.type ?? '')) continue;
         for (const edge of edges) {
-          if (!isDcEdge(edge)) continue;
+          if (!isPositiveOrUnspecifiedDcEdge(edge)) continue;
           const otherId =
             edge.source === currentId ? edge.target : edge.target === currentId ? edge.source : null;
           if (otherId === null || visited.has(otherId)) continue;
@@ -272,13 +283,36 @@ export function resolveDcdcSideVoltages(
       : batteries.filter((b) => !isStarterBattery(b));
   };
 
+  const hasSeriesDeclaration = nodes.some((node) => {
+    if (node.type !== 'battery') return false;
+    const topology = (node.data as { bankTopology?: unknown } | undefined)?.bankTopology;
+    return topology === 'series' || topology === 'series-parallel';
+  });
+
+  const bankVoltageOf = (battery: Node): number | null => {
+    if (!hasSeriesDeclaration) return null;
+    const bankModel = deriveBatteryBanks(nodes, volts(chemistryDefaultVoltageOf(battery)));
+    const bankId = bankModel.bankOfBattery.get(battery.id);
+    if (!bankId) return null;
+    const bank = bankModel.banks.find((candidate) => candidate.id === bankId);
+    if (!bank || !bank.declared) return null;
+    if (bank.topology !== 'series' && bank.topology !== 'series-parallel') return null;
+    return toNumber(bank.nominalVoltage);
+  };
+
+  const resolvedVoltageOf = (batteries: readonly Node[]): number | null => {
+    for (const battery of batteries) {
+      const bankV = bankVoltageOf(battery);
+      if (bankV !== null) return bankV;
+    }
+    return batteries.map(explicitNominalVoltageOf).find((v): v is number => v !== null) ?? null;
+  };
+
   const inputBatteries = findSideBatteries('input');
   const outputBatteries = findSideBatteries('output');
 
-  const inExplicit =
-    inputBatteries.map(explicitNominalVoltageOf).find((v): v is number => v !== null) ?? null;
-  const outExplicit =
-    outputBatteries.map(explicitNominalVoltageOf).find((v): v is number => v !== null) ?? null;
+  const inExplicit = resolvedVoltageOf(inputBatteries);
+  const outExplicit = resolvedVoltageOf(outputBatteries);
 
   if (inExplicit === null && outExplicit === null) {
     return { vIn: safeFallback, vOut: safeFallback };

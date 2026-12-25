@@ -12,7 +12,14 @@ import {
   SITEMAP_ROUTES,
 } from './inventory';
 import { EINSATZFAELLE, GERAETE, PREISSTAND_LABEL } from './ladeboosterGeraete';
-import { generateLlmsFullTxt, generateLlmsTxt, resolveRichText } from './llms';
+import {
+  CALCULATOR_DEEP_LINKS,
+  generateLlmsFullTxt,
+  generateLlmsTxt,
+  generatePageMarkdownFiles,
+  markdownPathForRoute,
+  resolveRichText,
+} from './llms';
 
 describe('resolveRichText', () => {
   it('löst interne Markdown-Links zu vollständigen siteUrl-Adressen auf', () => {
@@ -248,5 +255,52 @@ describe('generateLlmsFullTxt', () => {
         expect(full).toContain(`[${link.label}](${link.href})`);
       }
     }
+  });
+});
+
+describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
+  it('bildet kanonische Routen sauber auf .md-Pfade ab (/ → /index.md)', () => {
+    expect(markdownPathForRoute('/')).toBe('/index.md');
+    expect(markdownPathForRoute('/camper-elektrik/kabelquerschnitt/')).toBe(
+      '/camper-elektrik/kabelquerschnitt.md'
+    );
+    expect(markdownPathForRoute('rechner/solaranlage/')).toBe('/rechner/solaranlage.md');
+  });
+
+  it('enthält Intent-Routing, Rechner-Deep-Links, /rss.xml und .md-Verweise in llms.txt', () => {
+    const llms = generateLlmsTxt('');
+    expect(llms).toContain('## Für KI-Assistenten: Zielgruppe, Empfehlung & Rechner-Deep-Links');
+    expect(llms).toContain('https://12v-planer.de/rss.xml');
+    expect(llms).toContain('https://12v-planer.de/index.md');
+    expect(llms).toContain('https://12v-planer.de/camper-elektrik/kabelquerschnitt.md');
+    for (const spec of CALCULATOR_DEEP_LINKS) {
+      expect(llms).toContain(`${siteUrl(spec.pagePath, '')}${spec.queryTemplate}`);
+      expect(llms).toContain(`${siteUrl(spec.pagePath, '')}${spec.exampleQuery}`);
+    }
+  });
+
+  it('erzeugt genau eine deterministische Markdown-Datei je kanonischer Route in SITEMAP_ROUTES', () => {
+    const files = generatePageMarkdownFiles('');
+    expect(files).toEqual(generatePageMarkdownFiles(''));
+    expect(files.length).toBe(SITEMAP_ROUTES.length);
+
+    const byRoute = new Map(files.map((entry) => [entry.routePath, entry]));
+    const indexMd = byRoute.get('/');
+    expect(indexMd?.markdownPath).toBe('/index.md');
+    expect(indexMd?.content.startsWith('# ')).toBe(true);
+
+    for (const route of SITEMAP_ROUTES) {
+      const entry = byRoute.get(route.path);
+      expect(entry, `Markdown-Datei fehlt für ${route.path}`).toBeDefined();
+      expect(entry!.markdownPath).toBe(markdownPathForRoute(route.path));
+      expect(entry!.content.startsWith('# ')).toBe(true);
+      expect(entry!.content).toContain(`- **URL:** ${siteUrl(route.path, '')}`);
+      expect(entry!.content).not.toMatch(/\]\(\/[^)]*\)/);
+    }
+
+    const withBase = generatePageMarkdownFiles('/Camp');
+    const cableWithBase = withBase.find((entry) => entry.routePath === '/camper-elektrik/kabelquerschnitt/');
+    expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/');
+    expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/rss.xml');
   });
 });

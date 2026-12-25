@@ -24,6 +24,7 @@
  * Gegenbeispiel im Audit-Event — nicht ein „irgendwo stimmt etwas nicht“.
  */
 
+import { canConnectBatteriesInSeries } from '../autoWire/primitives';
 import { auditEvent, checkFromEvents, checkOrNotApplicable, passedCheck } from './events';
 import { behaviorOf, cablesAt, labelOfNode, otherPort, SOLAR_PANEL_NODE_TYPES } from './graph';
 import type {
@@ -328,17 +329,42 @@ export function runPass1(graph: ConductionGraph): CheckResult[] {
 // 2. PASS 2 — POLARITÄT, KURZSCHLUSSFREIHEIT, SHUNT, MASSE
 // ============================================================================
 
+/**
+ * Prüft, ob zwei unterschiedliche Batterieknoten eine zulässige
+ * Reihenverbindung innerhalb derselben deklarierten `series`- oder
+ * `series-parallel`-Bank bilden dürfen.
+ */
+function isValidSeriesBatteryPair(graph: ConductionGraph, nodeIdA: string, nodeIdB: string): boolean {
+  if (nodeIdA === nodeIdB) return false;
+  const nodeA = graph.batteryNodes.get(nodeIdA);
+  const nodeB = graph.batteryNodes.get(nodeIdB);
+  if (!nodeA || !nodeB) return false;
+  if (!canConnectBatteriesInSeries(nodeA, nodeB)) return false;
+
+  const bankIdA = graph.batteryBanks.bankOfBattery.get(nodeIdA);
+  const bankIdB = graph.batteryBanks.bankOfBattery.get(nodeIdB);
+  if (!bankIdA || bankIdA !== bankIdB) return false;
+
+  const bank = graph.batteryBanks.banks.find((candidate) => candidate.id === bankIdA);
+  if (!bank || !bank.declared) return false;
+  return bank.topology === 'series' || bank.topology === 'series-parallel';
+}
+
 /** DOM-001: Kante Plus↔Minus im DC-Kreis. */
 function checkPolarityCross(graph: ConductionGraph): CheckResult {
   const events = graph.cables
     .filter((cable) => cable.from.domain === 'DC_ELV' && cable.to.domain === 'DC_ELV')
     .filter((cable) => {
       const pair = [cable.from.polarity, cable.to.polarity];
-      // Serienausnahme der Domäne: Solar-Module in Reihe (plus↔minus) sind
-      // zulässig — die einzige Ausnahme, und sie wird namentlich geprüft.
+      // Serienausnahmen der Domäne: Solar-Module in Reihe sowie Batterien
+      // derselben deklarierten `series`- oder `series-parallel`-Bank (plus↔minus).
       const isSeriesSolar =
-        cable.carrier === 'solar' && cable.from.nodeType === 'solar' && cable.to.nodeType === 'solar';
-      return !isSeriesSolar && pair.includes('positive') && pair.includes('negative');
+        cable.carrier === 'solar' &&
+        cable.from.nodeId !== cable.to.nodeId &&
+        SOLAR_PANEL_NODE_TYPES.includes(cable.from.nodeType) &&
+        SOLAR_PANEL_NODE_TYPES.includes(cable.to.nodeType);
+      const isSeriesBattery = isValidSeriesBatteryPair(graph, cable.from.nodeId, cable.to.nodeId);
+      return !isSeriesSolar && !isSeriesBattery && pair.includes('positive') && pair.includes('negative');
     })
     .sort((a, b) => a.edgeId.localeCompare(b.edgeId))
     .map((cable) =>
@@ -349,7 +375,7 @@ function checkPolarityCross(graph: ConductionGraph): CheckResult {
         allowedLimit: null,
         message: `Leitung „${cable.edgeId}“ verbindet Plus mit Minus (${labelOfNode(graph, cable.from.nodeId)} → ${labelOfNode(graph, cable.to.nodeId)}). Das ist ein satter Kurzschluss ohne Verbraucher.`,
         autoFixRemedy:
-          'Leitung trennen. Plus und Minus dürfen sich nur über ein Verbraucher-Bauteil treffen; wenn eine Reihenschaltung gemeint ist, nur Solar-Module in Reihe schalten.',
+          'Leitung trennen. Plus und Minus dürfen sich nur über ein Verbraucher-Bauteil treffen — außer bei Solar-Modulen oder einer deklarierten Reihen-/Reihe-Parallel-Batteriebank.',
         counterexample: [`${cable.from.nodeId} (plus) → ${cable.to.nodeId} (minus)`],
       })
     );
@@ -367,14 +393,17 @@ function checkPositiveToReference(graph: ConductionGraph): CheckResult {
         (nodeId) => behaviorOf(graph, nodeId).kind === 'REFERENCE'
       );
       const hasMinus = [cable.from.polarity, cable.to.polarity].includes('negative');
-      // Solar↔Solar (plus → minus) ist die LEGALE Reihenverbindung eines
-      // Strings, kein Pluspol auf Masse. Zwei getrennte Panels, nicht ein
-      // Kurzschluss desselben Bauteils.
+      // Solar↔Solar (plus → minus) sowie deklarierte Serien-Batteriebrücken
+      // sind LEGALE Reihenverbindungen, kein Pluspol auf Masse. Kanten zu
+      // einem REFERENCE-Masseknoten werden niemals ausgenommen.
       const solarSeries =
+        !reachesReference &&
         cable.from.nodeId !== cable.to.nodeId &&
         isSolarPanelNode(cable.from.nodeId) &&
         isSolarPanelNode(cable.to.nodeId);
-      return hasPositive && (reachesReference || hasMinus) && !solarSeries;
+      const batterySeries =
+        !reachesReference && isValidSeriesBatteryPair(graph, cable.from.nodeId, cable.to.nodeId);
+      return hasPositive && (reachesReference || hasMinus) && !solarSeries && !batterySeries;
     })
     .sort((a, b) => a.edgeId.localeCompare(b.edgeId))
     .map((cable) =>
@@ -390,6 +419,135 @@ function checkPositiveToReference(graph: ConductionGraph): CheckResult {
       })
     );
   return checkFromEvents('DOM-002-positive-to-reference', events, graph.cables.length);
+}
+
+/**
+ * Findet gerichtete, ungeschützte Reihenverbindungen (Batterie+ → Batterie−)
+ * zwischen gültigen Serien-Partnerbatterien über beliebig viele PASSIVE Knoten.
+ */
+function findSeriesBatteryTargets(
+  graph: ConductionGraph,
+  portGraph: PortGraph,
+  start: PortRef
+): Array<{ toNodeId: string; ports: PortKey[] }> {
+  const queue: PortKey[] = [start.key];
+  const seen = new Set<PortKey>([start.key]);
+  const parent = new Map<PortKey, PortKey>();
+  const targets = new Map<string, PortKey[]>();
+
+  while (queue.length > 0) {
+    const current = queue.shift() as PortKey;
+    for (const edge of portGraph.adjacency.get(current) ?? []) {
+      if (seen.has(edge.to)) continue;
+      if (edge.kind === 'cable') {
+        const cable = edge.cableId === null ? null : graph.cableById.get(edge.cableId);
+        if (!cable || cable.domain !== 'DC_ELV' || cable.protections.length > 0) continue;
+      }
+      const port = portGraph.ports.get(edge.to);
+      if (!port) continue;
+      if (port.polarity === 'negative' && isValidSeriesBatteryPair(graph, start.nodeId, port.nodeId)) {
+        if (!targets.has(port.nodeId)) {
+          const chain: PortKey[] = [edge.to];
+          let cursor: PortKey | undefined = current;
+          while (cursor !== undefined) {
+            chain.unshift(cursor);
+            cursor = parent.get(cursor);
+          }
+          targets.set(port.nodeId, chain);
+        }
+        continue;
+      }
+      if (behaviorOf(graph, port.nodeId).kind !== 'PASSIVE') continue;
+      seen.add(edge.to);
+      parent.set(edge.to, current);
+      queue.push(edge.to);
+    }
+  }
+
+  return [...targets.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([toNodeId, ports]) => ({ toNodeId, ports }));
+}
+
+/**
+ * Erkennt geschlossene Reihenschleifen über Batterieknoten (z. B. B1+ → B2−
+ * und B2+ → B1−): ein Kurzschluss über die gesamte Batteriebank.
+ */
+function findClosedSeriesBatteryLoops(
+  graph: ConductionGraph,
+  portGraph: PortGraph,
+  sourcePlusPorts: readonly PortRef[]
+): Array<{ startNodeId: string; endNodeId: string; ports: PortKey[] }> {
+  const seriesLinks = new Map<string, Map<string, PortKey[]>>();
+  for (const start of sourcePlusPorts) {
+    if (!graph.batteryNodes.has(start.nodeId)) continue;
+    const targets = findSeriesBatteryTargets(graph, portGraph, start);
+    if (targets.length === 0) continue;
+    let map = seriesLinks.get(start.nodeId);
+    if (!map) {
+      map = new Map<string, PortKey[]>();
+      seriesLinks.set(start.nodeId, map);
+    }
+    for (const target of targets) {
+      if (!map.has(target.toNodeId)) map.set(target.toNodeId, target.ports);
+    }
+  }
+
+  const loops: Array<{ startNodeId: string; endNodeId: string; ports: PortKey[] }> = [];
+  const seenCycles = new Set<string>();
+  const batteryIds = [...seriesLinks.keys()].sort();
+
+  for (const rootId of batteryIds) {
+    const queue: string[] = [];
+    const seen = new Set<string>();
+    const parent = new Map<string, { from: string; ports: PortKey[] }>();
+
+    for (const [nextId, ports] of [...(seriesLinks.get(rootId)?.entries() ?? [])].sort(([a], [b]) =>
+      a.localeCompare(b)
+    )) {
+      if (seen.has(nextId)) continue;
+      seen.add(nextId);
+      parent.set(nextId, { from: rootId, ports });
+      queue.push(nextId);
+    }
+
+    while (queue.length > 0) {
+      const current = queue.shift() as string;
+      const outgoing = [...(seriesLinks.get(current)?.entries() ?? [])].sort(([a], [b]) =>
+        a.localeCompare(b)
+      );
+      for (const [nextId, closingPorts] of outgoing) {
+        if (nextId === rootId) {
+          const cycleNodes: string[] = [current];
+          const segments: PortKey[][] = [closingPorts];
+          let cursor = current;
+          while (cursor !== rootId) {
+            const step = parent.get(cursor);
+            if (!step) break;
+            segments.unshift(step.ports);
+            cycleNodes.unshift(step.from);
+            cursor = step.from;
+          }
+          const key = [...cycleNodes].sort().join('|');
+          if (!seenCycles.has(key)) {
+            seenCycles.add(key);
+            loops.push({
+              startNodeId: rootId,
+              endNodeId: current,
+              ports: segments.flat(),
+            });
+          }
+          continue;
+        }
+        if (seen.has(nextId)) continue;
+        seen.add(nextId);
+        parent.set(nextId, { from: current, ports: closingPorts });
+        queue.push(nextId);
+      }
+    }
+  }
+
+  return loops;
 }
 
 /**
@@ -421,6 +579,12 @@ function checkShortPathWithoutLoad(graph: ConductionGraph, portGraph: PortGraph)
     // Nur ein anderer Solar-Knoten wird ausgenommen; derselbe Knoten
     // (Plus direkt auf eigenen Minus) bleibt ein Kurzschluss.
     if (port.nodeId !== startNodeId && isSolarPanelNode(startNodeId) && isSolarPanelNode(port.nodeId)) {
+      return false;
+    }
+    // Deklarierte Batterie-Reihenbrücke: Plus von Batterie A auf Minus einer
+    // anderen Batterie B derselben deklarierten Serien-/Reihe-Parallel-Bank.
+    // Selbstkurzschluss (A+ → A−) und geschlossene Schleifen bleiben verboten.
+    if (isValidSeriesBatteryPair(graph, startNodeId, port.nodeId)) {
       return false;
     }
     const behavior = behaviorOf(graph, port.nodeId);
@@ -460,6 +624,23 @@ function checkShortPathWithoutLoad(graph: ConductionGraph, portGraph: PortGraph)
       })
     );
   }
+
+  for (const loop of findClosedSeriesBatteryLoops(graph, portGraph, sourcePlusPorts)) {
+    const path = describePath(graph, loop.ports, portGraph);
+    events.push(
+      auditEvent({
+        ruleId: 'TOPO-001-short-path',
+        entity: { kind: 'path', id: `series-loop:${loop.startNodeId}→${loop.endNodeId}` },
+        calculatedValue: null,
+        allowedLimit: null,
+        message: `Geschlossene Batterie-Reihenschleife ohne Last (${path.join(' → ')}). Die Batterien schließen sich gegenseitig kurz.`,
+        autoFixRemedy:
+          'Schließende Serienbrücke entfernen: Eine Reihenschaltung bleibt an den beiden äußeren Bank-Polen (Gesamt-Plus und Gesamt-Minus) offen und führt nur über Sicherung und Verbraucher zusammen.',
+        counterexample: path,
+      })
+    );
+  }
+
   return checkFromEvents('TOPO-001-short-path', events, evaluated);
 }
 

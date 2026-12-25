@@ -17,6 +17,8 @@ export const CONNECTION_REJECTION_MESSAGES: Record<ConnectionRejectionReason, st
     'Batterien mit unterschiedlicher Chemie (z. B. LiFePO4 und AGM) dürfen nicht parallel geschaltet werden.',
   'busbar-short-circuit':
     'Kurzschlussgefahr: Plus- und Minus-Sammelschiene dürfen nicht direkt verbunden werden.',
+  'ac-dual-source-backfeed':
+    'Rückspeisungsgefahr: Zwei 230-V-Quellen (z. B. Landstrom und Wechselrichter) dürfen nicht ohne verriegelte Netzvorrangschaltung (ATS) parallel auf denselben Stromkreis geführt werden.',
   'duplicate-edge': 'Diese Verbindung besteht bereits.',
 };
 
