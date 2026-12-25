@@ -386,4 +386,41 @@ describe('ProjectLibrary — IndexedDB Multi-Project Store', () => {
     expect(await useProjectLibraryStore.getState().switchProject(originalId)).toBe(true);
     expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['orig-bat']);
   });
+
+  it('blockiert openModal und createProject im schreibgeschützten Teilen-Modus ohne Storage oder readOnlyShare zu verändern', async () => {
+    const manifestStorage = createMemoryStorage();
+    const snapshotStore = createMemorySnapshotStore();
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+
+    usePlannerStore.setState({
+      nodes: [batteryNode('own-bat', 100)],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+    });
+    usePlannerStore.getState().enterReadOnlyShare({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: [batteryNode('shared-bat', 200)],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+    });
+
+    await useProjectLibraryStore.getState().initialize();
+    expect(useProjectLibraryStore.getState().initialized).toBe(false);
+
+    useProjectLibraryStore.getState().openModal();
+    expect(useProjectLibraryStore.getState().modalOpen).toBe(false);
+
+    const created = await useProjectLibraryStore.getState().createProject('Sollte nicht entstehen');
+    expect(created).toBeNull();
+    expect(useProjectLibraryStore.getState().projects).toHaveLength(0);
+    expect(useProjectLibraryStore.getState().activeProjectId).toBeNull();
+    expect(manifestStorage.getItem(PROJECT_LIBRARY_MANIFEST_KEY)).toBeNull();
+    expect(usePlannerStore.getState().readOnlyShare).toBe(true);
+    expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['shared-bat']);
+
+    usePlannerStore.getState().exitReadOnlyShare();
+  });
 });

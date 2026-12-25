@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlannerMenus } from '../hooks/usePlannerActions';
-import { PlannerMenubar } from './PlannerMenubar';
+import { PlannerMenubar, PlannerPhoneMenu } from './PlannerMenubar';
 
 const DummyIcon = ({ className }: { className?: string }) => <span className={className} />;
 
@@ -56,5 +56,36 @@ describe('PlannerMenubar', () => {
     fireEvent.keyDown(dropdown, { key: 'Escape' });
     expect(onOpenMenu).toHaveBeenCalledWith(null);
     expect(screen.getByTestId('menubar-ansicht')).toHaveFocus();
+  });
+
+  it('disables the Projekte trigger in PlannerMenubar and PlannerPhoneMenu when projectsDisabled is true', () => {
+    const onOpenProjects = vi.fn();
+    render(
+      <>
+        <PlannerMenubar
+          menus={menus}
+          projectName="Testplan"
+          openMenu={null}
+          onOpenMenu={vi.fn()}
+          onOpenProjects={onOpenProjects}
+          projectsDisabled
+          status={<span>Gespeichert</span>}
+        />
+        <PlannerPhoneMenu menus={menus} onOpenProjects={onOpenProjects} projectsDisabled />
+      </>
+    );
+
+    const desktopProjects = screen.getByTestId('menubar-projekte');
+    expect(desktopProjects).toBeDisabled();
+    expect(desktopProjects).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(desktopProjects);
+    expect(onOpenProjects).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('phone-menu'));
+    const phoneProjects = screen.getByTestId('phone-menu-projects');
+    expect(phoneProjects).toBeDisabled();
+    expect(phoneProjects).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(phoneProjects);
+    expect(onOpenProjects).not.toHaveBeenCalled();
   });
 });

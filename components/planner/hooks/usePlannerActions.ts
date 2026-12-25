@@ -277,6 +277,7 @@ export function usePlannerActions({
   }, []);
 
   const runAutoWire = useCallback(() => {
+    if (usePlannerStore.getState().readOnlyShare) return;
     // N1 (Nachtest): Im Wasserplan erklärt die Aktion sich, statt einen
     // Elektro-Vorschlag zu öffnen. Der Store-Guard in `previewAutoWire`
     // bleibt die harte Grenze; hier kommt nur die sichtbare Rückmeldung.
@@ -293,6 +294,7 @@ export function usePlannerActions({
   }, [autoWireSystem, flashBusy, onFeedback]);
 
   const runLayoutV2 = useCallback(async () => {
+    if (usePlannerStore.getState().readOnlyShare) return;
     setBusy('layoutV2');
     let outcome: LayoutV2Outcome;
     try {
@@ -386,6 +388,7 @@ export function usePlannerActions({
   const loadTemplateAsync = useCallback(
     async (templateId: string) => {
       const current = usePlannerStore.getState();
+      if (current.readOnlyShare) return;
       const template = PLANNER_TEMPLATES.find((entry) => entry.id === templateId);
       const hasOwnPlan =
         current.waterNodes.length > 0 ||
@@ -404,7 +407,9 @@ export function usePlannerActions({
       // weiterbearbeitet worden sein. `current` wäre ein Stand von vorher.
       // `applyTemplate` verdrahtet und strukturiert die Vorlage selbst
       // (siehe Graph-Slice) — kein Review-Dialog, keine zweite Automatik.
-      const applied = usePlannerStore.getState().applyTemplate(templateId);
+      const latest = usePlannerStore.getState();
+      if (latest.readOnlyShare) return;
+      const applied = latest.applyTemplate(templateId);
       setHasOnboarded(true);
       if (!applied) {
         onFeedback({
@@ -464,6 +469,7 @@ export function usePlannerActions({
    * genannt. Der Import ist über Rückgängig zurücknehmbar.
    */
   const openProject = useCallback(async () => {
+    if (usePlannerStore.getState().readOnlyShare) return;
     let picked: { name: string; text: string } | null;
     try {
       picked = await pickTextFile('.json,application/json');
@@ -526,7 +532,9 @@ export function usePlannerActions({
       return;
     }
 
-    const applied = usePlannerStore.getState().importProject({
+    const latest = usePlannerStore.getState();
+    if (latest.readOnlyShare) return;
+    const applied = latest.importProject({
       viewMode: result.plan.viewMode,
       season: result.plan.season,
       nodes: result.plan.nodes as PlannerFlowNode[],
@@ -743,7 +751,8 @@ export function usePlannerActions({
             {
               label: 'Komponentenpalette',
               icon: PanelRight,
-              checked: isSidebarOpen,
+              checked: !readOnlyShare && isSidebarOpen,
+              disabled: readOnlyShare,
               run: () => setSidebarOpen(!isSidebarOpen),
             },
             {

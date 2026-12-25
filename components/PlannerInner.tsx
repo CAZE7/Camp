@@ -610,6 +610,7 @@ function PlannerShell() {
    * (Spec §6.1, Schritt 1–3 übernimmt der bestehende Auswahl-Effekt).
    */
   const openPhoneCatalog = () => {
+    if (usePlannerStore.getState().readOnlyShare) return;
     setActiveTab('sidebar');
     usePlannerStore.getState().setSidebarOpen(true);
     window.requestAnimationFrame(() => document.getElementById('component-search')?.focus());
@@ -630,6 +631,7 @@ function PlannerShell() {
    */
   useEffect(() => {
     const openCatalog = () => {
+      if (usePlannerStore.getState().readOnlyShare) return;
       setActiveTab('sidebar');
       usePlannerStore.getState().setSidebarOpen(true);
       window.requestAnimationFrame(() => {

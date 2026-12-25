@@ -416,3 +416,58 @@ describe('usePlannerActions — Datei-Menü SVG-Export', () => {
     );
   });
 });
+
+describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePlannerStore.getState().exitReadOnlyShare();
+    usePlannerStore.getState().clearPlan();
+  });
+
+  it('unterdrückt irreführende Leerplan-, Sperr- oder Reset-Meldungen bei programmatischen Aufrufen in readOnlyShare', async () => {
+    const onFeedback = vi.fn();
+    usePlannerStore.getState().enterReadOnlyShare({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: [
+        {
+          id: 'shared-bat',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Geteilte Batterie' },
+        },
+      ],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+    });
+
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    const layoutOutcome = await usePlannerStore.getState().onLayoutV2();
+    expect(layoutOutcome).toEqual({ applied: false, reason: 'read-only' });
+    usePlannerStore.getState().clearPlan();
+    expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['shared-bat']);
+
+    await act(async () => {
+      await result.current.runLayoutV2();
+      result.current.runAutoWire();
+      result.current.loadTemplate('kastenwagen');
+      await result.current.openProject();
+    });
+
+    expect(onFeedback).not.toHaveBeenCalled();
+    expect(requestConfirm).not.toHaveBeenCalled();
+    expect(pickTextFile).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['shared-bat']);
+
+    const paletteItem = result.current.menus.ansicht
+      .flatMap((group) => group.items)
+      .find((item) => item.label === 'Komponentenpalette');
+    expect(paletteItem?.disabled).toBe(true);
+
+    usePlannerStore.getState().exitReadOnlyShare();
+  });
+});

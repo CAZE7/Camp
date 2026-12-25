@@ -991,9 +991,13 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
 /* Hover hellt die Schrift, nicht die Fläche: In einer 48-px-Leiste mit sechs
    Menüs wirken Flächen-Hover wie sechs Schaltflächen. Die Fläche kommt erst
    mit dem offenen Menü und bleibt dann auch (Offen ≠ Hover, Nachtest 14). */
-.cad-menubar__item:hover {
+.cad-menubar__item:hover:not(:disabled) {
   background: transparent;
   color: var(--chrome-text-high);
+}
+.cad-menubar__item:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 /* Nachtest Bug 14: „Offen“ sah exakt wie „Hover“ aus — man erkannte nicht,
    welches Menü geöffnet ist. Offen bekommt Fläche + Akzentlinie unten. */

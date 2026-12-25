@@ -11,6 +11,7 @@ const mockSidebarStoreState = {
   viewMode: 'electric',
   isSidebarOpen: true,
   toggleSidebar: mockToggleSidebar,
+  readOnlyShare: false,
 };
 vi.mock('../../store/usePlannerStore', () => ({
   usePlannerStore: vi.fn((selector: (state: typeof mockSidebarStoreState) => unknown) =>
@@ -27,6 +28,7 @@ describe('PlannerSidebar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSidebarStoreState.isSidebarOpen = true;
+    mockSidebarStoreState.readOnlyShare = false;
   });
 
   it('renders correctly initially with sidebar open', () => {
@@ -62,6 +64,16 @@ describe('PlannerSidebar', () => {
     // Clicking should call toggleSidebar from store
     fireEvent.click(toggleButton);
     expect(mockToggleSidebar).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders nothing when readOnlyShare is active', () => {
+    mockSidebarStoreState.readOnlyShare = true;
+    const { container } = render(<PlannerSidebar />);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByTestId('sidebar-mock')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Sidebar einklappen')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Sidebar ausklappen')).not.toBeInTheDocument();
   });
 
   it('passes the correct viewMode from store to Sidebar', async () => {

@@ -35,6 +35,7 @@ const planState = vi.hoisted(() => ({
   activeDomains: ['DC_12V', 'AC_230V', 'Solar'] as string[],
   canUndo: false,
   canRedo: false,
+  readOnlyShare: false,
 }));
 
 const spies = vi.hoisted(() => ({
@@ -348,5 +349,75 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
 
     dialog.remove();
+  });
+
+  it('Schreibgeschützte Ansicht: Bauteile blendet Hinzufügen und Batterie hinzufügen aus', () => {
+    planState.readOnlyShare = true;
+    planState.nodes = [];
+    const { rerender } = render(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('phone-add-battery')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('phone-add')).not.toBeInTheDocument();
+
+    planState.nodes = [{ id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } }];
+    rerender(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('phone-part-battery-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('phone-add')).not.toBeInTheDocument();
+    planState.readOnlyShare = false;
+  });
+
+  it('Schreibgeschützte Ansicht: Mehr blendet alle Mutationen und Vorlagen aus, lässt Prüfung/Export/Darstellung/Hilfe erreichbar', () => {
+    planState.readOnlyShare = true;
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const hiddenTestIds = [
+      'action-autowire',
+      'action-layout-v2-menu',
+      'action-optimize-routing',
+      'action-layout',
+      'action-project-open',
+      'action-projects',
+      'action-reset',
+      'action-template-minimalist',
+      'action-template-kastenwagen',
+      'action-template-allrounder',
+      'action-template-expedition',
+      'action-template-wintercamper',
+    ];
+    for (const testId of hiddenTestIds) {
+      expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('region', { name: 'Vorlagen' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Plan' })).not.toBeInTheDocument();
+
+    const visibleTestIds = [
+      'action-check',
+      'action-bom',
+      'action-export-image',
+      'action-share-plan',
+      'action-project-save',
+      'phone-detail-level',
+      'action-help',
+      'action-shortcuts',
+    ];
+    for (const testId of visibleTestIds) {
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
+    }
+    planState.readOnlyShare = false;
   });
 });
