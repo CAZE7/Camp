@@ -873,21 +873,23 @@ describe('I-E-11 — derselbe Plan ergibt dasselbe Urteil, egal wie er sortiert 
    * ergeben `null`.
    */
   it('BEFUND K-3, behoben: eine gemischtspannige Bank ist nicht bewertbar', () => {
+    const parallelA = { ...blockA, bankId: 'house', bankTopology: 'parallel' };
+    const parallelB = { ...blockB, bankId: 'house', bankTopology: 'parallel' };
     const lifepoFirst = bankShortCircuitCurrentA([
-      node('a', 'battery', blockA),
-      node('b', 'battery', blockB),
+      node('a', 'battery', parallelA),
+      node('b', 'battery', parallelB),
     ] as never);
     const agmFirst = bankShortCircuitCurrentA([
-      node('b', 'battery', blockB),
-      node('a', 'battery', blockA),
+      node('b', 'battery', parallelB),
+      node('a', 'battery', parallelA),
     ] as never);
     expect(lifepoFirst).toBeNull();
     expect(agmFirst).toBeNull();
     // Der Ersatzwiderstand ist dagegen korrekt symmetrisch:
     expect(
-      bankEquivalentRiMilliOhm([node('a', 'battery', blockA), node('b', 'battery', blockB)] as never)
+      bankEquivalentRiMilliOhm([node('a', 'battery', parallelA), node('b', 'battery', parallelB)] as never)
     ).toBeCloseTo(
-      bankEquivalentRiMilliOhm([node('b', 'battery', blockB), node('a', 'battery', blockA)] as never)!,
+      bankEquivalentRiMilliOhm([node('b', 'battery', parallelB), node('a', 'battery', parallelA)] as never)!,
       12
     );
   });
@@ -896,7 +898,9 @@ describe('I-E-11 — derselbe Plan ergibt dasselbe Urteil, egal wie er sortiert 
     // Über ALLE Permutationen, nicht nur zwei Stellungen: eine Reparatur, die
     // zufällig symmetrisch aussieht, aber den ersten Block bevorzugt, fällt hier
     // auf.
-    const blocks = [blockA, blockB, { ...blockA, capacity: 180 }];
+    const parallelA = { ...blockA, bankId: 'house', bankTopology: 'parallel' };
+    const parallelB = { ...blockB, bankId: 'house', bankTopology: 'parallel' };
+    const blocks = [parallelA, parallelB, { ...parallelA, capacity: 180 }];
     const ids = ['a', 'b', 'c'];
     const permutations = <T>(input: T[]): T[][] =>
       input.length <= 1
@@ -911,16 +915,17 @@ describe('I-E-11 — derselbe Plan ergibt dasselbe Urteil, egal wie er sortiert 
     // Gegenprobe: die gleichspannige Bank liefert weiter eine Zahl.
     expect(
       bankShortCircuitCurrentA([
-        node('a', 'battery', blockA),
-        node('b', 'battery', { ...blockA, capacity: 200 }),
+        node('a', 'battery', parallelA),
+        node('b', 'battery', { ...parallelA, capacity: 200 }),
       ] as never)
     ).toBeGreaterThan(0);
   });
 
   it('bei gleichspanniger Bank ist der I_k reihenfolgeunabhängig (Normalfall)', () => {
+    const parallelA = { ...blockA, bankId: 'house', bankTopology: 'parallel' };
     const permutations = [
-      [node('a', 'battery', blockA), node('b', 'battery', { ...blockA, capacity: 200 })],
-      [node('b', 'battery', { ...blockA, capacity: 200 }), node('a', 'battery', blockA)],
+      [node('a', 'battery', parallelA), node('b', 'battery', { ...parallelA, capacity: 200 })],
+      [node('b', 'battery', { ...parallelA, capacity: 200 }), node('a', 'battery', parallelA)],
     ];
     const values = permutations.map((nodes) => bankShortCircuitCurrentA(nodes as never));
     expect(new Set(values).size).toBe(1);

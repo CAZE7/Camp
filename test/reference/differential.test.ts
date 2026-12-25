@@ -704,7 +704,8 @@ describe('RM-3 — Kurzschlussstrom: Produktiv ↔ Referenz', () => {
   });
 
   it('Bank-Ersatzwiderstand und Bank-I_k stimmen bei gleichspanniger Bank exakt', () => {
-    const nodes = [batteryNode('a', block), batteryNode('b', { ...block, capacity: 200 })];
+    const parallelBlock = { ...block, bankId: 'house', bankTopology: 'parallel' };
+    const nodes = [batteryNode('a', parallelBlock), batteryNode('b', { ...parallelBlock, capacity: 200 })];
     const refs = [refBlock('a', block), refBlock('b', { ...block, capacity: 200 })];
     expect(bankEquivalentRiMilliOhm(nodes)!).toBeCloseTo(refBankRi(refs)!, 9);
     expect(bankShortCircuitCurrentA(nodes, 12.8)!).toBeCloseTo(refBankShortCircuitCurrent(refs, 12.8)!, 9);
