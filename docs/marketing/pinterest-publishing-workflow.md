@@ -1,0 +1,112 @@
+# Pinterest API v5 Write Scopes & Human-Approved Publishing Workflow
+
+This runbook documents how workspace owners re-authorize `composio:PINTEREST` with Pinterest API v5 write scopes and safely create boards and publish pins for `12v-planer.de` (Business account `1126181587978405923`, `@elektroplanercamper`).
+
+## 1. Required OAuth Scopes & Guardrails
+
+### Required Pinterest API v5 Scopes
+
+- **Read / analytics scopes (existing):**
+  - `user_accounts:read`
+  - `boards:read`
+  - `pins:read`
+- **Write scopes (to add on re-authorization):**
+  - `boards:write`
+  - `pins:write`
+
+### Out-of-Scope / Forbidden
+
+- **Never request** paid Pinterest Ads scopes (`ads:read`, `ads:write`).
+- **No automated deletion:** `DELETE` endpoints for boards and pins are intentionally excluded from `lib/pinterest/` and `scripts/pinterest/publish.ts`.
+- **No credentials in repo or shared memory:** OAuth tokens and client secrets must only exist in Composio's secret store or ephemeral runtime environment variables (`PINTEREST_ACCESS_TOKEN`).
+- **No background writes:** Write actions are blocked whenever `CI`, `GITHUB_ACTIONS`, `AUTOMATED_LOOP`, or `BACKGROUND_RUN` is truthy.
+
+Verify a granted scope list locally:
+
+```bash
+npm run pinterest:publish -- verify-scopes \
+  --scopes user_accounts:read,boards:read,pins:read,boards:write,pins:write
+```
+
+## 2. Re-authorizing `composio:PINTEREST` & Standard Access Check
+
+1. Open the workspace Composio dashboard for the `composio:PINTEREST` connection (Business account `1126181587978405923`).
+2. Re-authorize the OAuth connection with the five required scopes above (`user_accounts:read`, `boards:read`, `pins:read`, `boards:write`, `pins:write`) — explicitly excluding `ads:write`.
+3. **Check Pinterest API v5 access tier:**
+   - Pinterest **Trial Access** apps can test write endpoints against the app owner's account, while **Standard Access** approval from Pinterest is required for production write access on public business accounts.
+   - During re-authorization, confirm in the Pinterest Developer Portal whether the connected app has **Standard Access** (or verify a single approved test pin on account `1126181587978405923`).
+4. **Verify the `composio:PINTEREST` tool catalog** lists all nine required tools (six existing read tools + three write tools):
+   - Read: `GET_PROFILE`, `GET_ACCOUNT_ANALYTICS`, `LIST_BOARDS`, `LIST_PINS`, `GET_TOP_PINS`, `GET_PIN_ANALYTICS`
+   - Write: `CREATE_BOARD`, `UPDATE_BOARD`, `CREATE_PIN`
+
+You can validate the catalog tool list with:
+
+```bash
+npm run pinterest:publish -- verify-catalog \
+  --tools GET_PROFILE,GET_ACCOUNT_ANALYTICS,LIST_BOARDS,LIST_PINS,GET_TOP_PINS,GET_PIN_ANALYTICS,CREATE_BOARD,UPDATE_BOARD,CREATE_PIN
+```
+
+## 3. Approval Workflow (Dry-Run -> Human Review -> Publish)
+
+Every publishing batch is a JSON file containing `boards` and `pins`:
+
+```json
+{
+  "boards": [
+    {
+      "name": "Camper 12V Elektrik & Schaltpläne",
+      "description": "Schaltpläne, Kabelquerschnitte und Absicherung nach DIN für den Camper-Ausbau.",
+      "privacy": "PUBLIC"
+    }
+  ],
+  "pins": [
+    {
+      "boardName": "Camper 12V Elektrik & Schaltpläne",
+      "title": "12V-Schaltplan für den Camper kostenlos planen",
+      "description": "Bauteile setzen, automatisch verdrahten und Kabelquerschnitt nach DIN berechnen.",
+      "destinationUrl": "https://12v-planer.de/planer/?template=kastenwagen",
+      "imageUrl": "https://12v-planer.de/og/elektrik-planung.png",
+      "altText": "12V-Planer Schaltplan für Camper-Elektrik"
+    }
+  ]
+}
+```
+
+### Step 1: Dry-Run (Zero Writes)
+
+Run the dry-run planner first. It queries `LIST_BOARDS` and `LIST_PINS`, validates every destination URL against canonical `12v-planer.de` routes in `lib/site.ts` and `lib/seo/inventory.ts` (`SITEMAP_ROUTES`), reuses existing boards by normalized name, skips already-published pins, splits pins at `--max-pins`, and prints a deterministic `planDigest` without performing any writes:
+
+```bash
+PINTEREST_ACCESS_TOKEN="<runtime-token>" \
+  npm run pinterest:publish -- dry-run --batch /tmp/pinterest-batch.json --max-pins 5 --pace-ms 5000
+```
+
+For local payload validation without a token, pass `--offline` (and optionally `--snapshot existing.json`):
+
+```bash
+npm run pinterest:publish -- dry-run --batch /tmp/pinterest-batch.json --offline
+```
+
+### Step 2: Explicit Human Approval & Paced Publish
+
+After inspecting the dry-run JSON output (proposed boards, canonical destination URLs, skipped duplicates, and deferred drafts), copy `plan.planDigest` and execute with explicit `--approve` and `--approved-by`:
+
+```bash
+PINTEREST_ACCESS_TOKEN="<runtime-token>" \
+  npm run pinterest:publish -- publish \
+  --batch /tmp/pinterest-batch.json \
+  --approve "<planDigest-from-dry-run>" \
+  --approved-by "<your-name>" \
+  --max-pins 5 \
+  --pace-ms 5000 \
+  --log /tmp/pinterest-publish-log.jsonl
+```
+
+- If the batch contains more eligible pins than `--max-pins`, publishing stops cleanly with exit code `0`, `stoppedByCap: true`, and lists all remaining drafts in `deferredPins`.
+- If a transient Pinterest API error interrupts a run, re-running `dry-run` -> `publish` checks `LIST_BOARDS` and `LIST_PINS` first, reuses already-created boards, skips already-published pins, and publishes only the remaining approved items.
+
+### Step 3: Post-Publish Verification & Analytics Tracking
+
+1. Inspect the appended JSONL log (`/tmp/pinterest-publish-log.jsonl`) containing `runId`, `timestamp`, `boardId`, `pinId`, `destinationUrl`, `approvedBy`, and `planDigest`.
+2. Confirm published boards and pins via read-only `composio:PINTEREST` tools (`LIST_BOARDS`, `LIST_PINS`) on Business account `1126181587978405923`.
+3. Feed logged `pinId` values into `GET_PIN_ANALYTICS` to track impressions, saves, pin clicks, and outbound clicks.
