@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SharePlanModal } from './SharePlanModal';
-import { requestShareModalOpen } from '../utils/shareModalEvents';
+import { requestShareModalOpen } from '../utils/modalEvents';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 
 describe('SharePlanModal', () => {

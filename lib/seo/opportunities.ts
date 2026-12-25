@@ -198,6 +198,39 @@ export const OPPORTUNITIES: readonly Opportunity[] = [
     source: 'annahme',
   },
   {
+    id: 'lifepo4-umruesten',
+    query: 'agm auf lifepo4 umrüsten camper',
+    intent: 'ratgeber',
+    page: '/camper-elektrik/lifepo4-umruesten/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'annahme',
+  },
+  {
+    id: 'lifepo4-bms-abschaltung',
+    query: 'lifepo4 bms schaltet ab überspannung ovp',
+    intent: 'ratgeber',
+    page: '/camper-elektrik/lifepo4-umruesten/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'annahme',
+  },
+  {
+    id: 'lifepo4-smartshunt-anschliessen',
+    query: 'smartshunt lifepo4 camper anschließen',
+    intent: 'ratgeber',
+    page: '/camper-elektrik/lifepo4-umruesten/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'annahme',
+  },
+  {
     id: 'agm-oder-lifepo4',
     query: 'agm oder lifepo4 camper',
     intent: 'vergleich',
@@ -592,12 +625,43 @@ export const OPPORTUNITIES: readonly Opportunity[] = [
     action: 'keine',
     source: 'annahme',
   },
+
+  // ── Elektroblock (EBL) und Serienfahrzeug-Nachrüstung ────────────────────
+  {
+    id: 'ebl-lifepo4-ladebooster',
+    query: 'schaudt ebl lifepo4 ladebooster anschliessen',
+    intent: 'planung',
+    page: '/camper-elektrik/ebl-integration/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'annahme',
+  },
+  {
+    id: 'ebl-mppt-shunt',
+    query: 'mppt solarregler an ebl 227 shunt anschliessen',
+    intent: 'planung',
+    page: '/camper-elektrik/ebl-integration/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'annahme',
+  },
+  {
+    id: 'cbe-ds300-nordelettronica-nachruestung',
+    query: 'cbe ds300 nordelettronica ladebooster solar nachruesten',
+    intent: 'ratgeber',
+    page: '/camper-elektrik/ebl-integration/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'annahme',
+  },
 ];
 
 /** Queries zu einer Seite — Eingabe für das Inventar. */
 export const queriesForPage = (path: string): readonly string[] =>
   OPPORTUNITIES.filter((entry) => entry.page === path).map((entry) => entry.query);
-
-/** Alle Queries einer Prioritätsstufe. */
-export const opportunitiesOfPriority = (priority: PriorityTier): readonly Opportunity[] =>
-  OPPORTUNITIES.filter((entry) => entry.priority === priority);

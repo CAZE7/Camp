@@ -174,4 +174,18 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
     expect(toolbar).toHaveAttribute('data-overflow-right', 'true');
     expect(screen.getByTestId('phone-toolbar-scroll-right')).toBeInTheDocument();
   });
+
+  it('deaktiviert Rückgängig und Wiederholen im schreibgeschützten Modus trotz Historie', () => {
+    usePlannerStore.setState({
+      readOnlyShare: true,
+      canUndo: true,
+      canRedo: true,
+    });
+    renderPhoneCanvasTools();
+
+    expect(screen.getByTestId('mobile-undo')).toBeDisabled();
+    expect(screen.getByTestId('mobile-redo')).toBeDisabled();
+
+    usePlannerStore.setState({ readOnlyShare: false, canUndo: false, canRedo: false });
+  });
 });

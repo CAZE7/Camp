@@ -21,6 +21,8 @@ import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
 import { CONTENT_PAGES } from './content';
 import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, PAGES, SITEMAP_ROUTES } from './inventory';
+import { ATTRIBUTE, EINSATZFAELLE, GERAETE, KLASSEN, PREISSTAND_LABEL } from './ladeboosterGeraete';
+import { flagshipStaticContentFor, type StaticPageLlmsContent } from './staticContent';
 import { topicOf } from './topics';
 import type {
   ContentLink,
@@ -147,6 +149,12 @@ export const LLMS_DATA_DATASETS = [
     label: 'Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)',
     description:
       'Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.',
+  },
+  {
+    file: 'ladebooster-catalog.json',
+    label: 'Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)',
+    description:
+      'Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.',
   },
   {
     file: 'templates.json',
@@ -335,6 +343,79 @@ function renderSection(section: ContentSection, basePath: string): string[] {
   return blocks;
 }
 
+/** Serialisiert den strukturierten Ladebooster-Vergleich aus `lib/seo/ladeboosterGeraete.ts`. */
+function renderLadeboosterVergleich(basePath: string): string[] {
+  const geraetById = new Map(GERAETE.map((geraet) => [geraet.id, geraet]));
+  const klasseById = new Map(KLASSEN.map((klasse) => [klasse.id, klasse]));
+
+  const lines: string[] = [
+    '### Ladebooster im Vergleich: 30, 60 oder 90 A?',
+    '',
+    `Beobachtete Straßenpreise sind redaktionelle Momentaufnahmen (Stand ${PREISSTAND_LABEL}, inkl. MwSt.) und keine Live-Preise. Nicht belegte Herstellerangaben sind als „nicht belegt“ ausgewiesen.`,
+    '',
+    '#### Leistungsklassen',
+  ];
+
+  for (const klasse of KLASSEN) {
+    lines.push(`- **${klasse.label}:** ${resolveRichText(klasse.beschreibung, basePath)}`);
+  }
+
+  lines.push('', '#### Einsatzfälle (Kurzentscheidung)');
+  for (const einsatzfall of EINSATZFAELLE) {
+    const geraet = geraetById.get(einsatzfall.geraetId);
+    const geraetName = geraet ? `${geraet.brand} ${geraet.name}` : einsatzfall.geraetId;
+    lines.push(
+      `- **${einsatzfall.index} (${einsatzfall.amp}):** ${resolveRichText(einsatzfall.titel, basePath)} ${resolveRichText(einsatzfall.situation, basePath)} Beispielgerät: ${geraetName}. Grenze: ${resolveRichText(einsatzfall.grenze, basePath)}`
+    );
+  }
+
+  const headCells = ['Gerät', 'Klasse', ...ATTRIBUTE.map((attribut) => attribut.label)].map((cell) =>
+    escapeTableCell(resolveRichText(cell, basePath))
+  );
+  lines.push(
+    '',
+    '#### Gerätevergleich (Tabelle)',
+    '',
+    `*Neun Ladebooster im Überblick, Preisstand ${PREISSTAND_LABEL}*`,
+    '',
+    `| ${headCells.join(' | ')} |`,
+    `| ${headCells.map(() => '---').join(' | ')} |`
+  );
+
+  for (const geraet of GERAETE) {
+    const klasseLabel = klasseById.get(geraet.klasse)?.label ?? geraet.klasse;
+    const rowCells = [
+      `${geraet.brand} ${geraet.name}`,
+      klasseLabel,
+      ...ATTRIBUTE.map((attribut) => geraet.specs[attribut.id] ?? 'nicht belegt'),
+    ].map((cell) => escapeTableCell(resolveRichText(cell, basePath)));
+    lines.push(`| ${rowCells.join(' | ')} |`);
+  }
+
+  lines.push('', '#### Geräte im Detail (Einordnung, Haken & Quellen)');
+  for (const geraet of GERAETE) {
+    const klasseLabel = klasseById.get(geraet.klasse)?.label ?? geraet.klasse;
+    lines.push(
+      '',
+      `##### ${geraet.brand} ${geraet.name}`,
+      `- **Klasse:** ${klasseLabel} (${geraet.stromLabel})`,
+      `- **Preis (Stand ${PREISSTAND_LABEL}):** ${geraet.preisLabel}`,
+      `- **Passt für:** ${resolveRichText(geraet.passtFuer, basePath)}`,
+      `- **Was auffällt:** ${resolveRichText(geraet.auffaellig, basePath)}`,
+      `- **Einordnung:** ${resolveRichText(geraet.einordnung, basePath)}`,
+      `- **Haken:** ${resolveRichText(geraet.haken, basePath)}`
+    );
+    if (geraet.links.length > 0) {
+      const formattedLinks = geraet.links
+        .map((link) => `[${link.label}](${resolveHref(link.href, basePath)})`)
+        .join(' · ');
+      lines.push(`- **Quellen:** ${formattedLinks}`);
+    }
+  }
+
+  return lines;
+}
+
 /** Serialisiert eine vollständige `SeoPageContent`-Seite als Markdown. */
 function renderContentPage(page: SeoPageContent, basePath: string): string[] {
   const topic = topicOf(page.topicId);
@@ -389,6 +470,10 @@ function renderContentPage(page: SeoPageContent, basePath: string): string[] {
     }
   }
 
+  if (page.path === '/camper-elektrik/ladebooster/') {
+    lines.push('', ...renderLadeboosterVergleich(basePath));
+  }
+
   if (page.related.length > 0) {
     lines.push('', '### Weiterführende Seiten', ...renderLinks(page.related, basePath));
   }
@@ -415,9 +500,40 @@ function renderStaticPageSummary(page: PageEntry, basePath: string): string[] {
   return lines;
 }
 
+/** Serialisiert eine Flaggschiff-Statikseite inklusive Metadaten, Abschnitten, Tabellen und FAQs. */
+function renderFlagshipStaticPage(
+  page: PageEntry,
+  content: StaticPageLlmsContent,
+  basePath: string
+): string[] {
+  const lines: string[] = [...renderStaticPageSummary(page, basePath)];
+
+  if (content.lead) {
+    lines.push('', resolveRichText(content.lead, basePath));
+  }
+
+  for (const section of content.sections) {
+    lines.push('', ...renderSection(section, basePath));
+  }
+
+  if (content.faq && content.faq.length > 0) {
+    lines.push('', '### Häufige Fragen');
+    for (const entry of content.faq) {
+      lines.push('', `#### ${entry.question}`, '', resolveRichText(entry.answer, basePath));
+    }
+  }
+
+  if (content.related && content.related.length > 0) {
+    lines.push('', '### Weiterführende Seiten', ...renderLinks(content.related, basePath));
+  }
+
+  return lines;
+}
+
 /**
- * Erzeugt `llms-full.txt` deterministisch aus allen strukturierten `CONTENT_PAGES`
- * sowie strukturierten Metadaten-Zusammenfassungen für alle übrigen kanonischen Routen.
+ * Erzeugt `llms-full.txt` deterministisch aus allen strukturierten `CONTENT_PAGES`,
+ * dem Volltext der fünf Flaggschiff-Statikseiten sowie strukturierten
+ * Metadaten-Zusammenfassungen für alle übrigen kanonischen Routen.
  */
 export function generateLlmsFullTxt(basePath: string = SITE_BASE_PATH): string {
   const canonical = canonicalPages();
@@ -437,7 +553,12 @@ export function generateLlmsFullTxt(basePath: string = SITE_BASE_PATH): string {
   if (staticRoutes.length > 0) {
     lines.push('', '---', '', '# Statische Seiten und Werkzeuge');
     for (const page of staticRoutes) {
-      lines.push('', ...renderStaticPageSummary(page, basePath));
+      const flagship = flagshipStaticContentFor(page.path);
+      if (flagship) {
+        lines.push('', '---', '', ...renderFlagshipStaticPage(page, flagship, basePath));
+      } else {
+        lines.push('', ...renderStaticPageSummary(page, basePath));
+      }
     }
   }
 

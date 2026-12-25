@@ -356,4 +356,39 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
       window.removeEventListener('planner-action-feedback', listener);
     }
   });
+
+  it('deaktiviert planverändernde Aktionen im schreibgeschützten Teilen-Modus', () => {
+    usePlannerStore.setState({
+      readOnlyShare: true,
+      nodes: [
+        {
+          id: 'shared-bat',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Geteilte Batterie' },
+        },
+      ],
+      edges: [],
+    });
+
+    try {
+      render(<OnboardingWizard />);
+      expect(screen.getByRole('button', { name: 'Mit leerem Plan beginnen' })).toBeDisabled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Feste Vorlagen ansehen' }));
+      for (const btn of screen.getAllByRole('button', { name: /Minimalist|Kastenwagen|Autark/i })) {
+        expect(btn).toBeDisabled();
+      }
+
+      fireEvent.click(screen.getByRole('button', { name: 'Zurück zur Konfiguration' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+      expect(
+        screen.getByRole('button', { name: /Mit Beispielplan starten|Schaltplan erstellen/ })
+      ).toBeDisabled();
+      expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['shared-bat']);
+    } finally {
+      usePlannerStore.setState({ readOnlyShare: false });
+    }
+  });
 });

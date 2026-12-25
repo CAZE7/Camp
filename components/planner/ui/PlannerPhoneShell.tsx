@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { useAppStore } from '../../../lib/store';
 import { SaveIndicator } from './SaveIndicator';
@@ -95,6 +96,7 @@ export function PlannerPhoneHeader({ projectName }: { projectName: string }) {
   const edges = usePlannerStore((state) => state.edges);
   const waterNodes = usePlannerStore((state) => state.waterNodes);
   const waterEdges = usePlannerStore((state) => state.waterEdges);
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
   const revision = useMemo(
     () => [nodes, edges, waterNodes, waterEdges],
     [nodes, edges, waterNodes, waterEdges]
@@ -115,7 +117,7 @@ export function PlannerPhoneHeader({ projectName }: { projectName: string }) {
       <span className="min-w-0 flex-1 truncate text-center text-sm font-semibold text-foreground">
         {projectName}
       </span>
-      <SaveIndicator revision={revision} />
+      <SaveIndicator revision={revision} readOnly={!capabilities.canSaveLocally} />
     </header>
   );
 }
@@ -308,11 +310,13 @@ function usePhoneActions(warnings: ValidationWarning[]): PlannerActions {
     warnings,
     onFeedback: setPlannerMessage,
     onRequestReset: () => {
-      if (usePlannerStore.getState().readOnlyShare) return;
+      if (!selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) return;
       void requestConfirm(
         'Neuen leeren Plan starten? Alle Komponenten und Leitungen werden entfernt. Du kannst die Aktion mit Strg+Z oder dem Rückgängig-Button rückgängig machen.'
       ).then((ok) => {
-        if (ok) usePlannerStore.getState().clearPlan?.();
+        if (ok && selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) {
+          usePlannerStore.getState().clearPlan?.();
+        }
       });
     },
   });
@@ -370,7 +374,7 @@ function PhonePartsList({
   const selectedNodes = usePlannerStore((state) => state.selectedNodes);
   const setSelectedNodes = usePlannerStore((state) => state.setSelectedNodes);
   const setSelectedEdges = usePlannerStore((state) => state.setSelectedEdges);
-  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
 
   const list = viewMode === 'water' ? waterNodes : nodes;
   const wires = viewMode === 'water' ? waterEdges : edges;
@@ -418,20 +422,20 @@ function PhonePartsList({
         {domainSwitcher}
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <h2 className="text-base font-semibold text-foreground">
-            {readOnlyShare
+            {!capabilities.canMutatePlan
               ? 'Keine Bauteile im geteilten Plan'
               : isWater
                 ? 'Fang mit deinem Frischwassertank an'
                 : 'Fang mit deiner Batterie an'}
           </h2>
           <p className="max-w-xs text-sm text-ink-soft">
-            {readOnlyShare
+            {!capabilities.canMutatePlan
               ? 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile in dieser Ansicht.'
               : isWater
                 ? 'Ein Wasserplan entsteht von der Quelle zu den Entnahmestellen. Setze zuerst einen Frischwassertank oder eine Wasserpumpe — alles Weitere baut darauf auf.'
                 : 'Ein Plan entsteht von der Quelle zu den Verbrauchern. Setze zuerst eine Batterie — alles Weitere baut darauf auf.'}
           </p>
-          {!readOnlyShare && (
+          {capabilities.canMutatePlan && (
             <button
               type="button"
               data-testid="phone-add-battery"
@@ -455,7 +459,7 @@ function PhonePartsList({
           {list.length === 1 ? 'Bauteil' : 'Bauteile'} · {wires.length}{' '}
           {wires.length === 1 ? 'Leitung' : 'Leitungen'}
         </h2>
-        {!readOnlyShare && (
+        {capabilities.canMutatePlan && (
           <button
             type="button"
             onClick={onOpenCatalog}
@@ -701,7 +705,8 @@ function PhoneMoreView({
   const setDetailLevel = usePlannerStore((state) => state.setDetailLevel);
   const season = usePlannerStore((state) => state.season);
   const setSeason = usePlannerStore((state) => state.setSeason);
-  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
+  const storeCapabilities = usePlannerStore(selectPlannerCapabilities);
+  const capabilities = actions.capabilities ?? storeCapabilities;
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
@@ -754,21 +759,21 @@ function PhoneMoreView({
 
         <section aria-label="Automatik">
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Automatik</p>
-          {!readOnlyShare &&
+          {capabilities.canMutatePlan &&
             row(
               'Automatisch verbinden',
               'Vorschlag berechnen und erst nach Bestätigung übernehmen',
               actions.runAutoWire,
               'action-autowire'
             )}
-          {!readOnlyShare &&
+          {capabilities.canMutatePlan &&
             row(
               'Anordnung anpassen',
               'Leitungen bleiben, wie sie sind',
               () => void actions.runLayoutV2(),
               'action-layout-v2-menu'
             )}
-          {!readOnlyShare &&
+          {capabilities.canMutatePlan &&
             row(
               'Kabelwege optimieren',
               'Geräte bleiben stehen',
@@ -785,11 +790,11 @@ function PhoneMoreView({
             },
             'action-check'
           )}
-          {!readOnlyShare &&
+          {capabilities.canMutatePlan &&
             row('Am Raster ausrichten', 'einfache Raster-Ordnung', actions.runGridLayout, 'action-layout')}
         </section>
 
-        {!readOnlyShare && (
+        {capabilities.canMutatePlan && (
           <section aria-label="Vorlagen">
             <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Vorlagen</p>
             <div className="px-3 py-2">
@@ -812,7 +817,7 @@ function PhoneMoreView({
           </section>
         )}
 
-        {!readOnlyShare && (
+        {capabilities.canMutatePlan && (
           <section aria-label="Bearbeiten">
             <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">
               Bearbeiten
@@ -863,7 +868,7 @@ function PhoneMoreView({
             'action-share-plan'
           )}
           {row('Projekt speichern (.json)', '', actions.saveProject, 'action-project-save')}
-          {!readOnlyShare &&
+          {capabilities.canMutatePlan &&
             row('Projekt öffnen (.json)', '', () => void actions.openProject(), 'action-project-open')}
           {/* Kein zweiter Katalog-Einstieg: „Hinzufügen“ steht genau einmal in
               der Ansicht **Bauteile** (Spec §6.1, AC-K1). */}
@@ -906,25 +911,39 @@ function PhoneMoreView({
             'action-help'
           )}
           {row('Tastaturkürzel', '', actions.openShortcuts, 'action-shortcuts')}
-          {row('Einführung erneut öffnen', '', () => setHasOnboarded(false), 'phone-onboarding')}
+          {row(
+            'Einführung erneut öffnen',
+            '',
+            () => {
+              if (!selectPlannerCapabilities(usePlannerStore.getState()).canOpenOnboarding) return;
+              setHasOnboarded(false);
+            },
+            'phone-onboarding',
+            !capabilities.canOpenOnboarding
+          )}
         </section>
 
-        {!readOnlyShare && (
+        {(capabilities.canSwitchProject || capabilities.canResetPlan) && (
           <section aria-label="Plan">
             <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Plan</p>
-            {row(
-              'Projekte',
-              'Gespeicherte Pläne wechseln, duplizieren oder neu anlegen',
-              () => useProjectLibraryStore.getState().openModal(),
-              'action-projects'
-            )}
-            {row(
-              'Neuen leeren Plan starten',
-              'Fragt vor dem Ersetzen',
-              () => setResetOpen(true),
-              'action-reset'
-            )}
-            {resetOpen && (
+            {capabilities.canSwitchProject &&
+              row(
+                'Projekte',
+                'Gespeicherte Pläne wechseln, duplizieren oder neu anlegen',
+                () => {
+                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canSwitchProject) return;
+                  useProjectLibraryStore.getState().openModal();
+                },
+                'action-projects'
+              )}
+            {capabilities.canResetPlan &&
+              row(
+                'Neuen leeren Plan starten',
+                'Fragt vor dem Ersetzen',
+                () => setResetOpen(true),
+                'action-reset'
+              )}
+            {resetOpen && capabilities.canResetPlan && (
               <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface-raised px-3 py-2">
                 <span className="min-w-0 flex-1 text-xs text-ink-soft">Neuen leeren Plan starten?</span>
                 <button
@@ -938,14 +957,18 @@ function PhoneMoreView({
                   type="button"
                   onClick={() => {
                     const store = usePlannerStore.getState();
-                    if (store.readOnlyShare) {
+                    if (!selectPlannerCapabilities(store).canResetPlan) {
                       setResetOpen(false);
                       return;
                     }
                     store.clearPlan?.();
                     setResetOpen(false);
                     const after = usePlannerStore.getState();
-                    if (!after.readOnlyShare && after.nodes.length === 0 && after.waterNodes.length === 0) {
+                    if (
+                      selectPlannerCapabilities(after).canResetPlan &&
+                      after.nodes.length === 0 &&
+                      after.waterNodes.length === 0
+                    ) {
                       // Dieselbe Rückmeldung wie am Desktop (`PlannerDashboard`):
                       // Ohne sie bleibt die Einstiegsmeldung stehen, obwohl der
                       // Plan leer ist (im Handy-Lauf gemessen). Der Meldungsplatz
