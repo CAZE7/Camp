@@ -446,11 +446,11 @@ export function nextStep(warning: ValidationWarning) {
   if (warning.id.startsWith('solar-voc-uncomputable'))
     return 'So löst du es: Korrigiere den Temperaturkoeffizienten Voc im Panel-Inspektor (für c-Si üblich: −0,20 bis −0,50 %/K).';
   if (warning.id.startsWith('solar-isc-limit-unknown'))
-    return 'So löst du es: Trage im Inspektor des Ladereglers den maximal zulässigen PV-Kurzschlussstrom (maxPvIsc) aus dem Datenblatt ein.';
+    return 'So löst du es: Trage im Inspektor des Ladereglers unter „Max. PV-Kurzschlussstrom (A)“ den Wert aus dem Datenblatt ein.';
   if (warning.id.startsWith('solar-isc-limit'))
-    return 'So löst du es: Reduziere die Anzahl paralleler Solar-Strings (z. B. Module in Serie zu 2s2p verschalten) oder wähle einen Laderegler mit höherem max. PV-Kurzschlussstrom.';
+    return 'So löst du es: Reduziere die Anzahl paralleler Solar-Strings (z. B. Module in Serie zu 2s2p verschalten) oder wähle einen Laderegler mit höherem Max. PV-Kurzschlussstrom (A).';
   if (warning.id.startsWith('solar-startup-voltage'))
-    return 'So löst du es: Schalte mehrere Solarmodule in Serie (plus → minus), sodass die String-Vmp mindestens 5 V über der Batteriespannung liegt.';
+    return 'So löst du es: Schalte mehrere Solarmodule in Serie (plus → minus), sodass die String-Vmp über der Batteriespannung plus Startspannungs-Offset liegt, oder prüfe im Inspektor des Ladereglers den „Startspannungs-Offset (V)“ anhand des Datenblatts.';
   if (warning.id.startsWith('solar-parallel-mismatch'))
     return 'So löst du es: Bringe alle parallelen Strings am selben MPPT auf dieselbe Modulzahl (Ns) und Spannung oder nutze getrennte MPPT-Regler.';
   if (warning.id.startsWith('solar-topology-ambiguous'))
