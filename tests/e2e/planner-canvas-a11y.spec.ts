@@ -149,9 +149,7 @@ test.describe('Planer-Canvas: Barrierefreiheit', () => {
     await expect(ersteKante).toHaveAttribute('aria-label', /ausgewählt/);
   });
 
-  test('nicht verbindbare interne Handles sind keine Tastatur- oder Screenreader-Stopps', async ({
-    page,
-  }) => {
+  test('Leerrohr rendert keine internen Handles als Tastatur- oder Screenreader-Stopps', async ({ page }) => {
     await openExampleCanvas(page);
     // Auf dem Handy liegt der Katalog hinter „Hinzufügen“ in der Ansicht
     // Bauteile (Spezifikation §6.1); ab 768 px ist er eine Spalte.
@@ -166,14 +164,15 @@ test.describe('Planer-Canvas: Barrierefreiheit', () => {
     const conduit = page.locator('[data-testid="sidebar-item"][data-component-type="conduit"]').first();
     await expect(conduit).toBeVisible();
     await conduit.click();
-    await expect(page.locator('.react-flow__node-conduit')).toHaveCount(1);
+    const conduitNode = page.locator('.react-flow__node-conduit');
+    await expect(conduitNode).toHaveCount(1);
 
-    const internalHandles = page.locator('.react-flow__handle[aria-hidden="true"]');
-    await expect(internalHandles).toHaveCount(2);
-    for (let index = 0; index < (await internalHandles.count()); index += 1) {
-      await expect(internalHandles.nth(index)).toHaveAttribute('tabindex', '-1');
-      await expect(internalHandles.nth(index)).not.toHaveAttribute('role', 'button');
-    }
+    // Leerrohre sind reine Füllgrad-Container ohne Anschluss-Handles — weder
+    // sichtbare noch versteckte Dummy-Handles dürfen als Fokus- oder
+    // Screenreader-Stopps auftauchen.
+    await expect(conduitNode.locator('.react-flow__handle')).toHaveCount(0);
+    await expect(conduitNode.locator('[role="button"], [tabindex="0"]')).toHaveCount(0);
+    await expect(page.locator('.react-flow__handle:not(.connectable)')).toHaveCount(0);
   });
 
   test('§11: die sichtbare Planer-Wortmarke hat eine 44-px-Trefferhöhe', async ({ page }) => {
