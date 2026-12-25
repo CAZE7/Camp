@@ -36,7 +36,9 @@ async function focusSearchByTab(page: Page): Promise<void> {
 
 async function focusSearchWithShiftTab(page: Page): Promise<void> {
   const search = page.getByTestId('sidebar-search');
-  for (let index = 0; index < 8; index += 1) {
+  const brandFilterCount = await page.getByTestId('sidebar-brand-filters').getByRole('button').count();
+  const maxSteps = brandFilterCount + 6;
+  for (let index = 0; index < maxSteps; index += 1) {
     if (await search.evaluate((element) => element === document.activeElement)) return;
     await page.keyboard.press('Shift+Tab');
   }
