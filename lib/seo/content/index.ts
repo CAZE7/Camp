@@ -23,6 +23,7 @@ import { LADEN_CONTENT } from './laden';
 import { LADEBOOSTER_CONTENT } from './ladebooster';
 import { LIFEPO4_CONTENT } from './lifepo4';
 import { MPPT_CONTENT } from './mppt';
+import { NETZVORRANGSCHALTUNG_CONTENT } from './netzvorrangschaltung';
 import { CAMPER_ELEKTRIK_PILLAR } from './pillar';
 import { RECHNER_HUB_CONTENT } from './rechner-hub';
 import { RECHNER_WECHSELRICHTER_CONTENT } from './rechner-wechselrichter';
@@ -52,6 +53,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   MPPT_CONTENT,
   WECHSELRICHTER_CONTENT,
   AC_230V_CONTENT,
+  NETZVORRANGSCHALTUNG_CONTENT,
   SCHALTPLAN_CONTENT,
   SCHALTPLAN_PROGRAMME_CONTENT,
   BEISPIELE_HUB,

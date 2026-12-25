@@ -1183,6 +1183,187 @@ export const TEMPLATE_AUTARK_48V = {
   ] as Edge<CableEdgeData>[],
 };
 
+/**
+ * 230-V-Vorlage mit verriegelter Netzvorrangschaltung (NVS / ATS):
+ * Landstrom (TN-S, 30-mA-FI) speist ein 230-V-Ladegerät VOR der Umschaltung
+ * (kein Eigenladekreis im Wechselrichterbetrieb) und den Landstrom-Eingang der
+ * verriegelten 16-A-NVS. Der 600-W-Wechselrichter speist den zweiten Eingang;
+ * dahinter hängt der gemeinsame 230-V-Steckdosenkreis.
+ */
+export const TEMPLATE_NVS_230V = {
+  nodes: [
+    {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 80, y: 120 },
+      data: {
+        label: 'Landstrom (CEE 16 A)',
+        hasRcd: true,
+        rating: 16,
+        systemForm: 'TN-S',
+        prospectiveIkA: 1500,
+      },
+    },
+    {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 80, y: 420 },
+      data: {
+        label: '200Ah Lithium',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        hasInternalBms: true,
+        bmsContinuousDischarge: 150,
+        internalResistance: 15,
+      },
+    },
+    {
+      id: 'ac-charger-1',
+      type: 'acBatteryCharger',
+      position: { x: 380, y: 60 },
+      data: { label: '230-V-Ladegerät 20 A', amps: 20 },
+    },
+    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 340 }, data: { label: 'Plus Busbar' } },
+    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 520 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'inverter-1',
+      type: 'inverter',
+      position: { x: 680, y: 380 },
+      data: { label: '600W Wechselrichter', watts: 600, continuousPower: 600, idleWatts: 10, hasRcd: true },
+    },
+    {
+      id: 'ats-1',
+      type: 'transferSwitch',
+      position: { x: 680, y: 120 },
+      data: { label: 'Netzvorrangschaltung 16 A', transferSwitchAmps: 16, interlocked: true },
+    },
+    {
+      id: 'cons-230v',
+      type: 'consumer230v',
+      position: { x: 980, y: 120 },
+      data: { label: '230-V-Steckdosenkreis', watts: 500, hours: 1 },
+    },
+  ] as Node[],
+  edges: [
+    {
+      id: 'e-batt-plus',
+      source: 'battery-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70, fuseSize: 100, fuseType: 'classT' },
+    },
+    {
+      id: 'e-batt-minus',
+      source: 'battery-1',
+      sourceHandle: 'minus',
+      target: 'busbar-minus',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70 },
+    },
+    {
+      id: 'e-charger-busbar-plus',
+      source: 'ac-charger-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10, fuseSize: 25, fuseType: 'ato' },
+    },
+    {
+      id: 'e-charger-busbar-minus',
+      source: 'ac-charger-1',
+      sourceHandle: 'minus',
+      target: 'busbar-minus',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10 },
+    },
+    {
+      id: 'e-busbar-inv-plus',
+      source: 'busbar-plus',
+      sourceHandle: 'plus',
+      target: 'inverter-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 35, fuseSize: 60, fuseType: 'classT' },
+    },
+    {
+      id: 'e-busbar-inv-minus',
+      source: 'busbar-minus',
+      sourceHandle: 'minus',
+      target: 'inverter-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 35 },
+    },
+    {
+      id: 'e-shore-charger',
+      source: 'shore-1',
+      sourceHandle: 'plus',
+      target: 'ac-charger-1',
+      targetHandle: 'ac_in',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 10,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+      },
+    },
+    {
+      id: 'e-shore-ats',
+      source: 'shore-1',
+      sourceHandle: 'plus',
+      target: 'ats-1',
+      targetHandle: 'ac_shore_in',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 16,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+      },
+    },
+    {
+      id: 'e-inv-ats',
+      source: 'inverter-1',
+      sourceHandle: 'plus',
+      target: 'ats-1',
+      targetHandle: 'ac_inv_in',
+      type: 'cableEdge',
+      data: {
+        length: 1.5,
+        crossSection: 2.5,
+        fuseSize: 10,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    },
+    {
+      id: 'e-ats-load',
+      source: 'ats-1',
+      sourceHandle: 'ac_out',
+      target: 'cons-230v',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 10,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+      },
+    },
+  ] as Edge<CableEdgeData>[],
+};
+
 for (const template of [
   TEMPLATE_MINIMALIST,
   TEMPLATE_ALLROUNDER,
@@ -1190,6 +1371,7 @@ for (const template of [
   TEMPLATE_KASTENWAGEN,
   TEMPLATE_AUTARK_24V,
   TEMPLATE_AUTARK_48V,
+  TEMPLATE_NVS_230V,
 ]) {
   template.nodes = nodesWithUniqueDesignators(template.nodes);
 }
@@ -1201,6 +1383,7 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   kastenwagen: TEMPLATE_KASTENWAGEN,
   'autark-24v': TEMPLATE_AUTARK_24V,
   'autark-48v': TEMPLATE_AUTARK_48V,
+  'nvs-230v': TEMPLATE_NVS_230V,
   // Deep-Link-Aliasse (Ratgeber, SEO-Text unter dem Planer, Foren-Links):
   // Dieselben Pläne unter den Namen, unter denen sie verlinkt werden.
   wochenende: TEMPLATE_MINIMALIST,
@@ -1214,6 +1397,8 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   '48v': TEMPLATE_AUTARK_48V,
   'expedition-48v': TEMPLATE_AUTARK_48V,
   '48v-autark': TEMPLATE_AUTARK_48V,
+  nvs: TEMPLATE_NVS_230V,
+  netzvorrangschaltung: TEMPLATE_NVS_230V,
 };
 
 /** Eine anwählbare Vorlage: kanonische Kennung plus alle Deep-Link-Namen. */
@@ -1276,6 +1461,14 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
       '48-V-Bordnetz für maximale Leistung bei dünneren Kabeln: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2000 W Wechselrichter.',
     aliases: ['48v', 'expedition-48v', '48v-autark'],
     href: '/planer/?template=autark-48v',
+  },
+  {
+    id: 'nvs-230v',
+    label: '230 V mit Netzvorrangschaltung',
+    description:
+      'Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät vor der Umschaltung, verriegelte 16-A-NVS, 200 Ah LiFePO4 und 600 W Wechselrichter.',
+    aliases: ['nvs', 'netzvorrangschaltung'],
+    href: '/planer/?template=nvs-230v',
   },
 ];
 

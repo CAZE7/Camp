@@ -119,7 +119,15 @@ export const AC_230V_CONTENT: SeoPageContent = {
       body: [
         'Ein Wechselrichterausgang ist elektronisch strombegrenzt und verhält sich nicht wie das öffentliche Netz. Die Schleifenimpedanz-Prüfung, die am Landstromanschluss gilt, lässt sich darauf nicht übertragen — hier gilt die Anleitung des Geräts. Wer beides kombiniert (Umschaltung Landstrom/Wechselrichter), braucht eine saubere Trennung der Quellen.',
       ],
-      links: [{ href: '/camper-elektrik/wechselrichter/', label: 'Wechselrichter auslegen' }],
+      links: [
+        {
+          href: '/camper-elektrik/netzvorrangschaltung/',
+          label: 'Netzvorrangschaltung (NVS), Erdung und FI-Schutz planen',
+          description:
+            'Externe NVS vs. Kombi-Gerät, Ladegerät vor der NVS trennen und IT-/TN-Netz verstehen.',
+        },
+        { href: '/camper-elektrik/wechselrichter/', label: 'Wechselrichter auslegen' },
+      ],
     },
     {
       id: 'fehler',
@@ -154,6 +162,7 @@ export const AC_230V_CONTENT: SeoPageContent = {
   ],
   related: [
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
+    { href: '/camper-elektrik/netzvorrangschaltung/', label: 'Netzvorrangschaltung (NVS) und FI-Schutz' },
     { href: '/camper-elektrik/wechselrichter/', label: 'Wechselrichter auslegen' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan zeichnen' },

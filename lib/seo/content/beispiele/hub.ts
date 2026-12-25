@@ -62,6 +62,12 @@ export const BEISPIELE_HUB: SeoPageContent = {
             '48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-48v).',
           ],
         },
+        {
+          heading: '230 V mit Netzvorrangschaltung (NVS)',
+          body: [
+            'Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät vor der Umschaltung, verriegelte 16-A-Netzvorrangschaltung, 200 Ah LiFePO4 und 600-W-Wechselrichter. [Zum NVS-Ratgeber](/camper-elektrik/netzvorrangschaltung/). [Im Planer öffnen](/planer/?template=nvs-230v).',
+          ],
+        },
       ],
     },
     {

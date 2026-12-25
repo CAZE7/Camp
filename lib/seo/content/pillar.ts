@@ -214,6 +214,12 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
           label: '230-V-Anlage im Camper',
           description: 'Landstrom, FI-Schutz und Abnahme.',
         },
+        {
+          href: '/camper-elektrik/netzvorrangschaltung/',
+          label: 'Netzvorrangschaltung (NVS) im Camper',
+          description:
+            'Landstrom und Wechselrichter sauber trennen, Ladegerät abzweigen, FI-Fehler vermeiden.',
+        },
       ],
     },
     {
@@ -260,6 +266,7 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
     { href: '/camper-elektrik/solar/', label: 'Solar auslegen' },
+    { href: '/camper-elektrik/netzvorrangschaltung/', label: 'Netzvorrangschaltung (NVS) planen' },
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan zeichnen' },
     { href: '/camper-ausbau/', label: 'Ausbau dokumentieren' },
     { href: '/rechner/', label: 'Alle Rechner im Überblick' },

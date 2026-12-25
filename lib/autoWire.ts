@@ -815,13 +815,14 @@ export function performAutoWiring(
   for (const consumer of consumers230v) {
     const source = acSourceFor(consumer, true);
     if (!source) continue;
+    const sourceHandle = source.type === 'transferSwitch' ? 'ac_out' : 'plus';
     addAcEdge(
       newEdges,
       edgeIdRef,
       existingConnections,
       source.id,
       consumer.id,
-      'plus',
+      sourceHandle,
       'plus',
       meters(2),
       mm2(1.5)
@@ -830,9 +831,17 @@ export function performAutoWiring(
 
   // Landstrom → Wechselrichter-Eingang: Jeder Wechselrichter bekommt den
   // Landstromanschluss (Ladefunktion/Durchleitung). Bei mehreren Dosen ist
-  // auch das eine Zuordnungsfrage.
+  // auch das eine Zuordnungsfrage. Speist ein reiner Wechselrichter eine
+  // externe Netzvorrangschaltung (transferSwitch), übernimmt diese die
+  // Umschaltung — keine zusätzliche Direktverbindung Landstrom → ac_in.
+  const transferSwitches = nodesByType['transferSwitch'] || [];
   for (const inverter of orderedInverters) {
     if (shorePowers.length === 0) continue;
+    const feedsExternalTransferSwitch =
+      transferSwitches.length > 0 &&
+      inverter.data?.hasTransferSwitch !== true &&
+      userEdges.some((e) => e.source === inverter.id && nodeMap.get(e.target)?.type === 'transferSwitch');
+    if (feedsExternalTransferSwitch) continue;
     const feed = acSourceFor(inverter, false);
     if (!feed || feed.type !== 'shorePower') continue;
     addAcEdge(

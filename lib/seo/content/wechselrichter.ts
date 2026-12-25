@@ -121,7 +121,13 @@ export const WECHSELRICHTER_CONTENT: SeoPageContent = {
         `Ein Wechselrichterausgang ist ein eigenes Stromversorgungssystem mit ${AC_MODEL_VOLTAGE_V} V. Ob der Ausgang isoliert oder geerdet ist, steht im Datenblatt des Geräts; die Anleitung gilt. Das Modell der 230-V-Seite führt drei Größen: Schutzleiterquerschnitt nach IEC 60364-5-54, Leitungsschutzschalter mit Charakteristik B (Auslösung bei ${MCB_INSTANT_TRIP_MAX_MULTIPLE.B}× Nennstrom) oder C (bei ${MCB_INSTANT_TRIP_MAX_MULTIPLE.C}× Nennstrom) und die Abschaltbedingung nach IEC 60364-4-41.`,
         'Wechselrichter-Ausgänge sind elektronisch strombegrenzt — sie verhalten sich nicht wie das öffentliche Netz. Was das für Schutzmaßnahmen bedeutet, steht in der Anleitung des Geräts und ist keine Rechenaufgabe dieser Seite.',
       ],
-      links: [{ href: '/camper-elektrik/230v/', label: '230-V-Anlage im Camper verstehen' }],
+      links: [
+        {
+          href: '/camper-elektrik/netzvorrangschaltung/',
+          label: 'Netzvorrangschaltung (NVS), IT-/TN-Netz und FI hinter dem Wechselrichter',
+        },
+        { href: '/camper-elektrik/230v/', label: '230-V-Anlage im Camper verstehen' },
+      ],
     },
     {
       id: 'fehler',
@@ -156,6 +162,7 @@ export const WECHSELRICHTER_CONTENT: SeoPageContent = {
   related: [
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
     { href: '/camper-elektrik/230v/', label: '230-V-Anlage im Camper' },
+    { href: '/camper-elektrik/netzvorrangschaltung/', label: 'Netzvorrangschaltung (NVS) sicher planen' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
     { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt berechnen' },
