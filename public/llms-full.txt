@@ -1832,11 +1832,11 @@ Lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, 20-A-Booster, Landstr
 
 #### 24V Autark-Setup
 
-24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20-A-Ladebooster, Landstrom und 1500-W-Wechselrichter. [Im Planer öffnen](https://12v-planer.de/planer/?template=autark-24v).
+24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20-A-Ladebooster, Landstrom und 1200-W-Wechselrichter. [Im Planer öffnen](https://12v-planer.de/planer/?template=autark-24v).
 
 #### 48V Hochleistungs-Setup
 
-48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2500-W-Wechselrichter. [Im Planer öffnen](https://12v-planer.de/planer/?template=autark-48v).
+48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Im Planer öffnen](https://12v-planer.de/planer/?template=autark-48v).
 
 ### So nutzt du die Beispiele
 

@@ -5,8 +5,9 @@
  * die rechtliche Prüfung ist eine Freigabe des Betreibers. Beides darf nicht
  * erfunden oder aus einem Beispiel übernommen werden. Bis beide Angaben
  * vorliegen, bleibt GA4 auf der Live-Domain deaktiviert; der Deploy-Wächter
- * `scripts/ci/verifyPrivacyNotice.ts` stoppt eine Veröffentlichung in diesem
- * Zustand, wenn `PRIVACY_NOTICE_GATE=block` gesetzt ist.
+ * `scripts/ci/verifyPrivacyNotice.ts` lässt den explizit deaktivierten Zustand
+ * (`null`/`false` ohne Platzhalter) mit Warnung durch und stoppt mit
+ * `PRIVACY_NOTICE_GATE=block` bei Platzhaltern oder Teil-/Fehlkonfiguration.
  */
 
 export type Ga4PrivacyConfig = {
