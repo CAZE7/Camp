@@ -482,8 +482,13 @@ const DC_NOMINAL_VOLTAGE = 12;
  * gehört zur Domäne: 3 % von 230 V wären 6,9 V und damit dreimal so viel
  * Kupferspielraum wie vorgesehen.
  */
-export function voltageDropBudgetVolts(domain: 'DC_12V' | 'AC_230V'): number {
-  const nominal = domain === 'AC_230V' ? AC_NOMINAL_VOLTAGE : DC_NOMINAL_VOLTAGE;
+export function voltageDropBudgetVolts(domain: 'DC_12V' | 'AC_230V', systemVoltageV?: number): number {
+  const nominal =
+    domain === 'AC_230V'
+      ? AC_NOMINAL_VOLTAGE
+      : typeof systemVoltageV === 'number' && Number.isFinite(systemVoltageV) && systemVoltageV > 0
+        ? systemVoltageV
+        : DC_NOMINAL_VOLTAGE;
   return (nominal * voltageDropLimitPercent(domain)) / 100;
 }
 
@@ -516,10 +521,12 @@ export const calculateCrossSection = (
   I: number,
   length: number,
   dataCrossSection?: number,
-  electricalDomain: 'DC_12V' | 'AC_230V' = 'DC_12V'
+  electricalDomain: 'DC_12V' | 'AC_230V' = 'DC_12V',
+  systemVoltageV?: number
 ): number => {
   // Schritt A: Mindestquerschnitt nach Spannungsfall
-  // DC 12V: 3% von 12V = 0.36V — fachüblicher Planungswert für Niederspannungs-
+  // DC: 3% der aktiven Systemspannung (Standard 12 V = 0,36 V; bei 24 V = 0,72 V;
+  //   bei 48 V = 1,44 V) — fachüblicher Planungswert für Niederspannungs-
   //   Gleichstromkreise (KEINE Zitatgröße aus DIN VDE 0298-4; die 0298-4 enthält
   //   Belastbarkeiten, keine Spannungsfall-Grenzwerte. Grenzwert-Herkunft ist
   //   Praxis-/Faustregel, z. B. 0100-520-umfeld 3 % Licht / 5 % Sonstiges).
@@ -528,7 +535,7 @@ export const calculateCrossSection = (
   // `hasVoltageDropError` prüfte dieselbe Leitung gegen 3 %. Damit hat die
   // Anzeige breitere Leitungen akzeptiert, als die Dimensionierung verlangt.
   // Jetzt gibt es EINE Quelle: `voltageDropLimitPercent(domain)`.
-  const maxAllowedVoltageDrop = voltageDropBudgetVolts(electricalDomain);
+  const maxAllowedVoltageDrop = voltageDropBudgetVolts(electricalDomain, systemVoltageV);
   const dropArea = (I * (length * 2)) / (COPPER_CONDUCTIVITY_MS_PER_MM2 * maxAllowedVoltageDrop);
 
   // Schritt B: Mindestquerschnitt nach thermischer Belastbarkeit.

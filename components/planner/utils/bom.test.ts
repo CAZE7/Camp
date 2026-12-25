@@ -512,4 +512,156 @@ describe('bomToForumMarkdown', () => {
     expect(md48).not.toContain('12 V DC');
     expect(md48).not.toContain('12-V-Gerät');
   });
+
+  it('rechnet 24-V-Leitungsquerschnitt (statt 12-V-25-mm²), AC-Querschnitt, Hochstrom-Kanten-Sicherungen (200 A → Class T) und PV-Rückleitung (6 m)', () => {
+    const nodes24: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '24V Batterie', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 24 },
+      },
+      {
+        id: 'c-30a',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        // 720 W @ 24 V (30 A Nennstrom): bei 5 m → 10 mm² bei 24 V (statt 25 mm² bei 12 V)
+        data: { label: 'DC-Verbraucher 30A', watts: 720 },
+      },
+      {
+        id: 'c-40a',
+        type: 'consumer',
+        position: { x: 400, y: 80 },
+        // 960 W @ 24 V = 40 A → bei 5 m: 16 mm² (VDE-Thermik) statt 25 mm² (12-V-Spannungsfall)
+        data: { label: 'DC-Verbraucher 40A', watts: 960 },
+      },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 200, y: 120 },
+        data: { label: 'Wechselrichter', continuousPower: 2000 },
+      },
+      {
+        id: 'ac1',
+        type: 'consumer230v',
+        position: { x: 400, y: 160 },
+        data: { label: 'Steckdose', watts: 500 },
+      },
+      {
+        id: 's1',
+        type: 'solar',
+        position: { x: 0, y: 200 },
+        data: { label: 'Solar 400W', watts: 400, vmp: 36 },
+      },
+      {
+        id: 'mppt',
+        type: 'mpptController',
+        position: { x: 200, y: 200 },
+        data: { label: 'MPPT 100/30', amps: 30 },
+      },
+      {
+        id: 'shunt',
+        type: 'shunt',
+        position: { x: 100, y: 300 },
+        data: { label: 'SmartShunt' },
+      },
+    ];
+    const edges24: Edge<CableEdgeData>[] = [
+      // 24 V, 720 W, 5 m ohne gespeicherten Querschnitt → 10 mm² statt 25 mm²; 60 A ohne fuseType → MIDI
+      {
+        id: 'e-dc-30a',
+        source: 'b1',
+        target: 'c-30a',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 5, fuseSize: 60 } as CableEdgeData,
+      },
+      // 24 V, 40 A, 5 m ohne gespeicherten Querschnitt → 16 mm² statt 25 mm²; 200 A ohne fuseType → Class T
+      {
+        id: 'e-dc-40a',
+        source: 'b1',
+        target: 'c-40a',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 5, fuseSize: 200 } as CableEdgeData,
+      },
+      // AC-Kante ohne gespeicherten Querschnitt → über calculateCrossSection('AC_230V') (1,5 mm² statt hardcoded 2,5 mm²)
+      {
+        id: 'e-ac',
+        source: 'inv',
+        target: 'ac1',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'AC_230V', length: 3 } as CableEdgeData,
+      },
+      // PV-Plus-Kabel 6 m ohne PV-Minus-Kante
+      {
+        id: 'e-pv-plus',
+        source: 's1',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'Solar', length: 6, crossSection: 6 } as CableEdgeData,
+      },
+      // DC-seitige Minuskante am MPPT darf PV-Rückleitung nicht unterdrücken
+      {
+        id: 'e-mppt-dc-minus',
+        source: 'mppt',
+        target: 'shunt',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 6 } as CableEdgeData,
+      },
+    ];
+
+    const bom = buildBom({ nodes: nodes24, edges: edges24, waterNodes: [], waterEdges: [] }, noRoute);
+    expect(bom.cableLengths['10']).toBe(5);
+    expect(bom.cableLengths['16']).toBe(5);
+    expect(bom.cableLengths['25']).toBeUndefined();
+    expect(bom.acCableLengths?.['1.5']).toBe(3);
+    expect(bom.fuses?.find((f) => f.ratingA === 60)?.fuseType).toBe('midi');
+    expect(bom.fuses?.find((f) => f.ratingA === 200)?.fuseType).toBe('ul248-classT');
+    expect(bom.dcReturnLengths?.['6']).toBe(6);
+  });
+
+  it('computeForumMetrics im Winter entspricht calculateEnergyBalance (2x Heizung, WR-Wirkungsgrad, WR-Leerlauf)', () => {
+    const winterNodes: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'c-heat',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        // 60 W * 8 h = 480 Wh → Winter 2x = 960 Wh
+        data: { label: 'Autoterm Standheizung', watts: 60, hours: 8 },
+      },
+      {
+        id: 'c-ac',
+        type: 'consumer230v',
+        position: { x: 200, y: 100 },
+        // 420 W * 2 h = 840 Wh → / 0.85 = 988.235 Wh
+        data: { label: 'Kaffeemaschine', watts: 420, hours: 2 },
+      },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 100, y: 100 },
+        // 12 W * 4 h = 48 Wh
+        data: { label: 'Wechselrichter', continuousPower: 1200, idleWatts: 12, hours: 4 },
+      },
+    ];
+
+    // 960 + 988.235 + 48 = 1996.235 → 1996 Wh/Tag
+    const metricsWinter = computeForumMetrics(winterNodes, 'winter');
+    expect(metricsWinter.dailyConsumptionWh).toBe(1996);
+  });
 });

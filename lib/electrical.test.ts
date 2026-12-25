@@ -10,6 +10,7 @@ import {
   maxFuseForDisplay,
   lookupThermalCrossSection,
   calculateCrossSection,
+  voltageDropBudgetVolts,
   assessCableSelection,
   getEdgeDomain,
   getHandleDomain,
@@ -87,6 +88,20 @@ describe('electrical safety refactoring tests', () => {
 
     // Current 30A, length 10m, but overridden by larger dataCrossSection (16.0):
     expect(calculateCrossSection(30, 10, 16.0, 'AC_230V')).toBe(16.0);
+  });
+
+  it('skaliert DC-Spannungsfall-Budget und Querschnitt über optionales systemVoltageV (12 V / 24 V / 48 V)', () => {
+    expect(voltageDropBudgetVolts('DC_12V')).toBeCloseTo(0.36, 6);
+    expect(voltageDropBudgetVolts('DC_12V', 24)).toBeCloseTo(0.72, 6);
+    expect(voltageDropBudgetVolts('DC_12V', 48)).toBeCloseTo(1.44, 6);
+    expect(voltageDropBudgetVolts('AC_230V', 24)).toBeCloseTo(4.6, 6);
+
+    // 35 A über 5 m: bei 12 V (ΔU ≤ 0,36 V) → 25 mm²; bei 24 V (ΔU ≤ 0,72 V) → 10 mm²
+    expect(calculateCrossSection(35, 5, undefined, 'DC_12V', 12)).toBe(25);
+    expect(calculateCrossSection(35, 5, undefined, 'DC_12V', 24)).toBe(10);
+    // 40 A über 5 m: bei 12 V → 25 mm²; bei 24 V → 16 mm² (thermisch nach VDE begrenzt, dropArea = 9,92 mm²)
+    expect(calculateCrossSection(40, 5, undefined, 'DC_12V', 12)).toBe(25);
+    expect(calculateCrossSection(40, 5, undefined, 'DC_12V', 24)).toBe(16);
   });
 
   it('should identify inverter AC handles correctly in getEdgeDomain', () => {

@@ -12,6 +12,7 @@
  */
 import type { Edge, Node } from '@xyflow/react';
 import { calculateCrossSection } from '../../../lib/electrical';
+import { calculateEnergyBalance, defaultPresetForSeason } from '../../../lib/energyBalance';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { PX_PER_METER } from '../../../lib/units';
 import { getSystemVoltage, isStarterBatteryNode } from '../../../lib/vde-standards';
@@ -134,6 +135,22 @@ function fuseTypeMeta(fuseType: string): { label: string; order: number } {
   return FUSE_TYPE_LABELS[fuseType] ?? { label: `Sicherung (${fuseType})`, order: 9 };
 }
 
+/**
+ * Bestimmt die Standard-Sicherungsbauform für DC-Sicherungen, wenn am Bauteil
+ * oder an der Kante keine explizite `fuseType` gepflegt ist:
+ * - ≥ 125 A: Class T (`ul248-classT`)
+ * - > 40 A: MIDI (`midi`)
+ * - ≤ 40 A: ATO (`ato`)
+ */
+export function resolveDefaultDcFuseType(explicitFuseType: unknown, ratingA: number): string {
+  if (typeof explicitFuseType === 'string' && explicitFuseType !== '') {
+    return explicitFuseType;
+  }
+  if (ratingA >= 125) return 'ul248-classT';
+  if (ratingA > 40) return 'midi';
+  return 'ato';
+}
+
 function isDistributorFuseNode(node: Node, plusOutCount: number): boolean {
   if (plusOutCount > 1) return true;
   const label = typeof node.data?.label === 'string' ? node.data.label.toLowerCase() : '';
@@ -209,16 +226,30 @@ export function componentTypeInfo(type: string): { label: string; purpose: strin
 /** Berechnet die Stückliste aus einem Planstand. Deterministisch. */
 export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute): BomData {
   const { nodes, edges, waterNodes, waterEdges } = input;
+  const nodesMap = new Map(nodes.map((n) => [n.id, n]));
+  const systemVoltageV = Number(getSystemVoltage(nodes as Node[]));
   const plusOutCountByNode = new Map<string, number>();
-  const nodesWithMinusEdge = new Set<string>();
+  const nodesWithDcMinusEdge = new Set<string>();
+  const nodesWithPvMinusEdge = new Set<string>();
+
+  const isPvEdge = (edge: Edge<CableEdgeData>): boolean => {
+    if (edge.data?.edgeDomain === 'Solar') return true;
+    const srcType = nodesMap.get(edge.source)?.type;
+    return srcType === 'solar' || srcType === 'roofSolar';
+  };
 
   for (const edge of edges) {
     if (edge.data?.edgeDomain !== 'AC_230V') {
       if (edge.sourceHandle === 'plus' || edge.sourceHandle === undefined) {
         plusOutCountByNode.set(edge.source, (plusOutCountByNode.get(edge.source) ?? 0) + 1);
       }
-      if (edge.sourceHandle === 'minus') nodesWithMinusEdge.add(edge.source);
-      if (edge.targetHandle === 'minus') nodesWithMinusEdge.add(edge.target);
+      const pvEdge = isPvEdge(edge);
+      if (edge.sourceHandle === 'minus') {
+        (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).add(edge.source);
+      }
+      if (edge.targetHandle === 'minus') {
+        (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).add(edge.target);
+      }
     }
   }
 
@@ -252,12 +283,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         inlineFuseNodeIds.add(node.id);
         counts.inlineFuseHolder = (counts.inlineFuseHolder || 0) + 1;
         const rating = Number(node.data?.rating);
-        const fuseType =
-          typeof node.data?.fuseType === 'string' && node.data.fuseType !== ''
-            ? node.data.fuseType
-            : rating >= 125
-              ? 'ul248-classT'
-              : 'midi';
+        const fuseType = resolveDefaultDcFuseType(node.data?.fuseType, rating);
         addFuse(fuseType, rating);
         return;
       }
@@ -275,7 +301,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   // besitzt (Kupfer-Rückleiter je einpolig gezeichnetem DC-Zweig) oder über einen
   // Karosserie-Massepunkt ohne Minus-Sammelschiene zurückführt (kein blindes ×2!).
   const hasDedicatedMinusReturn = nodes.some(
-    (node) => node.type === 'shunt' || (node.type === 'busbar' && nodesWithMinusEdge.has(node.id))
+    (node) => node.type === 'shunt' || (node.type === 'busbar' && nodesWithDcMinusEdge.has(node.id))
   );
   const hasChassisGround = nodes.some((node) => node.type === 'ground');
 
@@ -285,7 +311,6 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   const lugConductorCounts = new Map<string, number>();
   let chassisGroundReturnCount = 0;
 
-  const nodesMap = new Map(nodes.map((n) => [n.id, n]));
   const lengthAssumptions: LengthAssumption[] = [];
   const labelOf = (id: string): string => {
     const data = nodesMap.get(id)?.data;
@@ -305,11 +330,11 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       edge.data?.lengthIsAssumption === true
     );
     if (!cs) {
+      const I = currents.get(edge.id)?.operatingCurrent ?? 0;
       if (isAc) {
-        cs = 2.5;
+        cs = calculateCrossSection(I, length.meters, undefined, 'AC_230V');
       } else {
-        const I = currents.get(edge.id)?.operatingCurrent ?? 0;
-        cs = calculateCrossSection(I, length.meters, undefined, 'DC_12V');
+        cs = calculateCrossSection(I, length.meters, undefined, 'DC_12V', systemVoltageV);
       }
     }
     const crossSection = String(cs || 2.5);
@@ -335,8 +360,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       const sourceNode = nodesMap.get(edge.source);
       const targetNode = nodesMap.get(edge.target);
       if (edgeFuseA > 0 && !inlineFuseNodeIds.has(edge.source)) {
-        const edgeFuseType =
-          typeof edge.data?.fuseType === 'string' && edge.data.fuseType !== '' ? edge.data.fuseType : 'ato';
+        const edgeFuseType = resolveDefaultDcFuseType(edge.data?.fuseType, edgeFuseA);
         addFuse(edgeFuseType, edgeFuseA);
         // Dauerplus-Abgang direkt an der Batterie (vor Hauptschalter, außerhalb
         // des Sicherungskastens) benötigt einen eigenen fliegenden Sicherungshalter.
@@ -345,9 +369,13 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         }
       }
 
-      // M10: Einpolig gezeichnete DC-Endgeräte (nur Pluskante im Schaltbild,
-      // keine Minuskante am Zielknoten):
+      // M10: Einpolig gezeichnete DC- und PV-Zweige (nur Pluskante im Schaltbild,
+      // keine passende Minuskante am Zielknoten — PV- und DC-Seite getrennt prüfen):
       const isPlusEdge = edge.sourceHandle !== 'minus' && edge.targetHandle !== 'minus';
+      const pvEdge = isPvEdge(edge);
+      const targetHasMinusReturn = targetNode
+        ? (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).has(targetNode.id)
+        : false;
       if (
         isPlusEdge &&
         targetNode &&
@@ -356,9 +384,9 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         targetNode.type !== 'busbar' &&
         targetNode.type !== 'ground' &&
         targetNode.type !== 'shunt' &&
-        !nodesWithMinusEdge.has(targetNode.id)
+        !targetHasMinusReturn
       ) {
-        if (hasDedicatedMinusReturn) {
+        if (pvEdge || hasDedicatedMinusReturn) {
           dcReturnLengths[crossSection] = (dcReturnLengths[crossSection] || 0) + length.meters;
           lugConductorCounts.set(crossSection, (lugConductorCounts.get(crossSection) ?? 0) + 1);
         } else if (hasChassisGround) {
@@ -647,7 +675,6 @@ export function computeForumMetrics(
   let batteryCapacityAh = 0;
   let solarWatts = 0;
   let inverterWatts = 0;
-  let dailyConsumptionWh = 0;
 
   for (const node of nodes) {
     const data = (node.data ?? {}) as Record<string, unknown>;
@@ -660,14 +687,16 @@ export function computeForumMetrics(
     } else if (node.type === 'inverter') {
       const w = Number(data.continuousPower ?? data.watts);
       if (Number.isFinite(w) && w > 0) inverterWatts = Math.max(inverterWatts, w);
-    } else if (node.type === 'consumer' || node.type === 'consumer230v') {
-      const w = Number(data.watts);
-      const h = Number(data.hours);
-      if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
-        dailyConsumptionWh += w * h;
-      }
     }
   }
+
+  const balance = calculateEnergyBalance({
+    nodes,
+    edges: [],
+    systemVoltage: nominalVoltage,
+    scenario: { solarPresetId: defaultPresetForSeason(season) },
+  });
+  const dailyConsumptionWh = balance.consumption.totalWh;
 
   return {
     systemVoltage,
