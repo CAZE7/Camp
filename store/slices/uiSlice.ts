@@ -80,6 +80,8 @@ export type UiSlice = Pick<
   | 'setSystemMessage'
   | 'season'
   | 'setSeason'
+  | 'vehicleTemplateId'
+  | 'setVehicleTemplateId'
   | 'waterWarning'
   | 'setWaterWarning'
   | 'firstTappedHandle'
@@ -171,6 +173,9 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
     })),
   season: 'summer',
   setSeason: (season) => set({ season }),
+  vehicleTemplateId: null,
+  setVehicleTemplateId: (vehicleTemplateId) =>
+    set((state) => (state.vehicleTemplateId === vehicleTemplateId ? state : { vehicleTemplateId })),
   waterWarning: null,
   setWaterWarning: (warning) => set({ waterWarning: warning }),
   firstTappedHandle: null,

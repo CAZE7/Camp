@@ -436,7 +436,7 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
     await backToConfig.focus();
     await page.keyboard.press('Enter');
 
-    const configHeading = dialog.getByRole('heading', { level: 3, name: '1. Stromquellen & Geräte' });
+    const configHeading = dialog.getByRole('heading', { level: 3, name: '1. Fahrzeug & Spannung' });
     await expect(configHeading).toBeFocused();
   });
 

@@ -1302,7 +1302,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       edges as unknown as Parameters<typeof recordInitialState>[1]
     );
 
-    const result = performAutoWiring(nodes, edges);
+    const result = performAutoWiring(nodes, edges, {
+      vehicleTemplateId: get().vehicleTemplateId,
+    });
     if (!result) {
       get().addPlannerError(
         createPlannerError({
@@ -1615,12 +1617,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     // würde den Plan trotzdem verschieben.
     return true;
   },
-  applyCustomPlan: (nodes, seededEdges = []): boolean => {
+  applyCustomPlan: (nodes, options): boolean => {
     if (get().readOnlyShare) return false;
     if (nodes.length === 0) return false;
     const current = get();
     const planNodes = nodesWithUniqueDesignators(nodes);
-    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, seededEdges);
+    const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, planNodes, []);
     if (lockedMutations.length > 0) {
       for (const mutation of lockedMutations) {
         reportLockedMutation(current, mutation.edge, 'replace-plan', mutation.nodeId);
@@ -1628,13 +1630,19 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return false;
     }
 
-    const wired = performAutoWiring(planNodes, seededEdges);
+    const nextVehicleTemplateId =
+      options && 'vehicleTemplateId' in options
+        ? (options.vehicleTemplateId ?? null)
+        : current.vehicleTemplateId;
+
+    const wired = performAutoWiring(planNodes, [], { vehicleTemplateId: nextVehicleTemplateId });
     ++layoutV2Seq;
     set((state) =>
       withHistory(state, {
         isLayoutPending: false,
         nodes: wired ? wired.nodes : planNodes,
         edges: wired ? wired.edges : [],
+        vehicleTemplateId: nextVehicleTemplateId,
         electricalRevision: state.electricalRevision + 1,
         ...(wired ? { autoWireReport: wired.report } : {}),
         selectedNodes: [],
@@ -2220,6 +2228,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,
+        vehicleTemplateId: null,
         // Eine offene ELK-Strukturierung gehört zum gelöschten Plan.
         autoStructurePending: false,
         templateStructurePending: false,
