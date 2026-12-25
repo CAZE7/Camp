@@ -185,6 +185,12 @@ jobs:
       - name: Build (Static Export)
         run: npm run build
 
+      - name: LLMs-Artefakte unverändert?
+        # `npm run build` erzeugt `public/llms.txt` und `public/llms-full.txt`
+        # neu. Weichen die eingecheckten Dateien vom Generator ab, ist der
+        # Build nicht synchron — bitte lokal `npm run seo:llms` ausführen.
+        run: git diff --exit-code -- public/llms.txt public/llms-full.txt
+
       - name: Static Export vorhanden?
         run: |
           test -f ./out/index.html || {

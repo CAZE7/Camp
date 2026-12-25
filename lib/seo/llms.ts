@@ -21,6 +21,7 @@ import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
 import { CONTENT_PAGES } from './content';
 import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, PAGES, SITEMAP_ROUTES } from './inventory';
+import { flagshipStaticContentFor, type StaticPageLlmsContent } from './staticContent';
 import { topicOf } from './topics';
 import type {
   ContentLink,
@@ -415,9 +416,40 @@ function renderStaticPageSummary(page: PageEntry, basePath: string): string[] {
   return lines;
 }
 
+/** Serialisiert eine Flaggschiff-Statikseite inklusive Metadaten, Abschnitten, Tabellen und FAQs. */
+function renderFlagshipStaticPage(
+  page: PageEntry,
+  content: StaticPageLlmsContent,
+  basePath: string
+): string[] {
+  const lines: string[] = [...renderStaticPageSummary(page, basePath)];
+
+  if (content.lead) {
+    lines.push('', resolveRichText(content.lead, basePath));
+  }
+
+  for (const section of content.sections) {
+    lines.push('', ...renderSection(section, basePath));
+  }
+
+  if (content.faq && content.faq.length > 0) {
+    lines.push('', '### Häufige Fragen');
+    for (const entry of content.faq) {
+      lines.push('', `#### ${entry.question}`, '', resolveRichText(entry.answer, basePath));
+    }
+  }
+
+  if (content.related && content.related.length > 0) {
+    lines.push('', '### Weiterführende Seiten', ...renderLinks(content.related, basePath));
+  }
+
+  return lines;
+}
+
 /**
- * Erzeugt `llms-full.txt` deterministisch aus allen strukturierten `CONTENT_PAGES`
- * sowie strukturierten Metadaten-Zusammenfassungen für alle übrigen kanonischen Routen.
+ * Erzeugt `llms-full.txt` deterministisch aus allen strukturierten `CONTENT_PAGES`,
+ * dem Volltext der fünf Flaggschiff-Statikseiten sowie strukturierten
+ * Metadaten-Zusammenfassungen für alle übrigen kanonischen Routen.
  */
 export function generateLlmsFullTxt(basePath: string = SITE_BASE_PATH): string {
   const canonical = canonicalPages();
@@ -437,7 +469,12 @@ export function generateLlmsFullTxt(basePath: string = SITE_BASE_PATH): string {
   if (staticRoutes.length > 0) {
     lines.push('', '---', '', '# Statische Seiten und Werkzeuge');
     for (const page of staticRoutes) {
-      lines.push('', ...renderStaticPageSummary(page, basePath));
+      const flagship = flagshipStaticContentFor(page.path);
+      if (flagship) {
+        lines.push('', '---', '', ...renderFlagshipStaticPage(page, flagship, basePath));
+      } else {
+        lines.push('', ...renderStaticPageSummary(page, basePath));
+      }
     }
   }
 

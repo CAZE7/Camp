@@ -141,6 +141,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteDescriptionJsonLd() }} />
         <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms.txt`} title="LLMs Index" />
+        <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms-full.txt`} title="LLMs Full" />
         <link
           rel="alternate"
           type="application/json"

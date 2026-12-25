@@ -865,6 +865,24 @@ describe('checkLlmsAlternateLink', () => {
     );
   });
 
+  it('akzeptiert Seiten mit beiden alternate-Verweisen auf /llms.txt und /llms-full.txt', () => {
+    const html =
+      '<!doctype html><html><head>' +
+      '<link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs Index"/>' +
+      '<link rel="alternate" type="text/plain" href="/llms-full.txt" title="LLMs Full"/>' +
+      '</head><body></body></html>';
+    expect(checkLlmsAlternateLink('out/index.html', html, '/llms.txt')).toEqual([]);
+    expect(checkLlmsAlternateLink('out/index.html', html, '/llms-full.txt')).toEqual([]);
+
+    const onlyIndex =
+      '<!doctype html><html><head>' +
+      '<link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs Index"/>' +
+      '</head><body></body></html>';
+    expect(
+      checkLlmsAlternateLink('out/index.html', onlyIndex, '/llms-full.txt').map((f) => f.rule)
+    ).toContain('llms-alternate-link');
+  });
+
   it('meldet fehlende oder doppelte alternate-Verweise', () => {
     const missing = '<!doctype html><html><head><title>x</title></head><body></body></html>';
     expect(checkLlmsAlternateLink('out/index.html', missing, '/llms.txt').map((f) => f.rule)).toContain(
