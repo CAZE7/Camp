@@ -3,7 +3,7 @@ import { getNodeLayoutSize } from './layout';
 import { PRESENTATION_GROUP_TYPE, PRESENTATION_ONLY_FLAG } from '../../edges/utils/routableNodes';
 
 export const BACKBONE_GROUP_ID = '__planner-backbone-group';
-const CORE_TYPES = new Set(['battery', 'shunt', 'busbar', 'fuse']);
+const CORE_TYPES = new Set(['battery', 'shunt', 'busbar', 'fusedBusbar', 'fuse']);
 const PADDING_X = 44;
 const PADDING_TOP = 56;
 const PADDING_BOTTOM = 36;

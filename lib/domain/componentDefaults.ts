@@ -29,7 +29,23 @@ const DEFAULT_SOLAR_WATTS = 200;
  */
 export const BUILTIN_COMPONENT_DEFAULTS = {
   battery: { capacity: 100, chemistry: 'LiFePO4' },
+  shunt: { rating: 500 },
   busbar: { role: 'positive', rating: 250 },
+  fusedBusbar: {
+    rating: 1000,
+    slot1Rating: 250,
+    slot1FuseType: 'mega',
+    slot1Label: 'Wechselrichter',
+    slot2Rating: 60,
+    slot2FuseType: 'mega',
+    slot2Label: 'Ladebooster',
+    slot3Rating: 50,
+    slot3FuseType: 'mega',
+    slot3Label: 'MPPT Solar',
+    slot4Rating: 40,
+    slot4FuseType: 'mega',
+    slot4Label: '12V Verbraucher',
+  },
   consumer: { watts: 50, hours: 2 },
   mpptController: { amps: 30 },
   dcdcCharger: { amps: 30 },

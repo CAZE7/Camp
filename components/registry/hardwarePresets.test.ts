@@ -132,9 +132,11 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
     expect(pumps.length).toBeGreaterThan(0);
 
     const electricPresets = listHardwarePresets('electric');
-    expect(electricPresets.length).toBeGreaterThanOrEqual(30);
+    expect(electricPresets.length).toBeGreaterThanOrEqual(45);
     for (const preset of electricPresets) {
-      expect(preset.supportedVoltages, `${preset.id}: supportedVoltages fehlt`).toEqual([12]);
+      expect(preset.supportedVoltages, `${preset.id}: supportedVoltages fehlt`).toBeDefined();
+      expect(preset.supportedVoltages!.length).toBeGreaterThan(0);
+      expect(preset.supportedVoltages).toContain(12);
     }
   });
 });

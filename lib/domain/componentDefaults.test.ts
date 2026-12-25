@@ -46,7 +46,7 @@ describe('lib/domain/componentDefaults', () => {
   });
 
   it('returns undefined for types without defaults or prototype keys', () => {
-    expect(getComponentDefaults('shunt')).toBeUndefined();
+    expect(getComponentDefaults('shunt')).toEqual({ rating: 500 });
     expect(getComponentDefaults('ground')).toBeUndefined();
     expect(getComponentDefaults('pump')).toBeUndefined();
     expect(getComponentDefaults('toString')).toBeUndefined();

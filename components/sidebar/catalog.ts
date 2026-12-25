@@ -19,6 +19,7 @@ import {
   type HardwarePreset,
 } from '../registry';
 import type { NodeDataPatch } from '../nodes/types';
+import type { CustomHardwarePreset } from '../../lib/domain/customPresets';
 
 export type Comp = {
   type: string;
@@ -127,6 +128,57 @@ export const useHardwarePresetCatalog = (
     }
     return result;
   }, [mode, systemVoltage, includeIncompatible]);
+};
+
+const toCustomPresetComp = (preset: CustomHardwarePreset, voltageMismatch = false): Comp => {
+  const spec = getComponentSpec(preset.type);
+  const watts = typeof preset.data.watts === 'number' ? preset.data.watts : undefined;
+  return {
+    type: preset.type,
+    label: preset.label,
+    category: 'Eigene Modelle',
+    description: preset.description,
+    icon: spec?.icon ?? Box,
+    ...(watts !== undefined ? { watts } : {}),
+    presetId: preset.id,
+    manufacturer: preset.manufacturer,
+    model: preset.model,
+    specsSummary: preset.specsSummary,
+    ...(preset.supportedVoltages ? { supportedVoltages: preset.supportedVoltages } : {}),
+    ...(voltageMismatch ? { voltageMismatch: true } : {}),
+    data: {
+      presetId: preset.id,
+      manufacturer: preset.manufacturer,
+      model: preset.model,
+      ...preset.data,
+    },
+  };
+};
+
+/**
+ * Nutzerdefinierte Hardware-Modelle aus localStorage, gefiltert nach Betriebsart
+ * und Systemspannung analog zu den eingebauten Presets.
+ */
+export const useCustomPresetCatalog = (
+  mode: 'electric' | 'water',
+  customPresets: readonly CustomHardwarePreset[],
+  options?: HardwarePresetCatalogOptions
+): Comp[] => {
+  const systemVoltage = options?.systemVoltage ?? 12;
+  const includeIncompatible = options?.includeIncompatible ?? false;
+  return React.useMemo(() => {
+    const modePresets = customPresets.filter((preset) => preset.mode === mode);
+    if (mode !== 'electric') {
+      return modePresets.map((preset) => toCustomPresetComp(preset, false));
+    }
+    const result: Comp[] = [];
+    for (const preset of modePresets) {
+      const compatible = isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage);
+      if (!compatible && !includeIncompatible) continue;
+      result.push(toCustomPresetComp(preset, !compatible));
+    }
+    return result;
+  }, [mode, customPresets, systemVoltage, includeIncompatible]);
 };
 
 /**

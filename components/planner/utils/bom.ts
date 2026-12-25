@@ -12,6 +12,7 @@
  */
 import type { Edge, Node } from '@xyflow/react';
 import { calculateCrossSection } from '../../../lib/electrical';
+import { readFusedBusbarSlots } from '../../../lib/domain/fusedBusbar';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { PX_PER_METER } from '../../../lib/units';
 import { getSystemVoltage, isStarterBatteryNode } from '../../../lib/vde-standards';
@@ -268,6 +269,15 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       counts[key] = (counts[key] || 0) + 1;
       return;
     }
+    if (node.type === 'fusedBusbar') {
+      counts[node.type] = (counts[node.type] || 0) + 1;
+      for (const slot of readFusedBusbarSlots(node.data as Record<string, unknown> | undefined)) {
+        if (slot.fuseType && slot.rating !== null) {
+          addFuse(slot.fuseType, slot.rating);
+        }
+      }
+      return;
+    }
     counts[node.type] = (counts[node.type] || 0) + 1;
   });
 
@@ -275,7 +285,10 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   // besitzt (Kupfer-Rückleiter je einpolig gezeichnetem DC-Zweig) oder über einen
   // Karosserie-Massepunkt ohne Minus-Sammelschiene zurückführt (kein blindes ×2!).
   const hasDedicatedMinusReturn = nodes.some(
-    (node) => node.type === 'shunt' || (node.type === 'busbar' && nodesWithMinusEdge.has(node.id))
+    (node) =>
+      node.type === 'shunt' ||
+      node.type === 'fusedBusbar' ||
+      (node.type === 'busbar' && nodesWithMinusEdge.has(node.id))
   );
   const hasChassisGround = nodes.some((node) => node.type === 'ground');
 

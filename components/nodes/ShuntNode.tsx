@@ -38,6 +38,25 @@ const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         <div>Batteriemonitor</div>
+        {editingField === 'rating' ? (
+          <div className="flex items-center gap-1">
+            <span>Max Strom:</span>
+            <input
+              autoFocus
+              type="text"
+              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
+              value={tempValue}
+              onChange={(e) => setTempValue(e.target.value)}
+              onBlur={handleBlur}
+              onKeyDown={handleKeyDown}
+            />
+            <span>A</span>
+          </div>
+        ) : data.rating !== undefined ? (
+          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating ?? 500)}>
+            Max Strom: {data.rating} A
+          </div>
+        ) : null}
       </div>
       <ElectricTerminal
         nodeType="shunt"

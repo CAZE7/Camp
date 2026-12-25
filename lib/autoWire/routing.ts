@@ -203,6 +203,14 @@ export function resolveRails(
   batteryNode: Node,
   autoCreatedNodeIds: Set<string>
 ): Rails {
+  const fusedBusbars = nodesByType['fusedBusbar'] || [];
+  const primaryFusedBusbar = fusedBusbars[0];
+  if (primaryFusedBusbar) {
+    // Ein zweipoliger Sicherungsverteiler (z. B. Lynx Distributor) führt
+    // Plus- und Minus-Schiene intern getrennt in einem Gehäuse.
+    return { plus: primaryFusedBusbar, minus: primaryFusedBusbar };
+  }
+
   const busbars = nodesByType['busbar'] || [];
   const plusByRole = busbars.find(looksLikePlusBusbar);
   const minusByRole = busbars.find(looksLikeMinusBusbar);

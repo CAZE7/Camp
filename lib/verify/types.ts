@@ -204,6 +204,8 @@ export type RuleId =
   | 'AMP-007-main-switch-ampacity'
   | 'AMP-008-transfer-switch-ampacity'
   | 'AMP-009-ac-input-limit'
+  | 'AMP-010-shunt-ampacity'
+  | 'AMP-011-busbar-ampacity'
   // Pass 4 — Spannungsfall & Energiebilanz
   | 'VDR-001-voltage-drop-edge'
   | 'VDR-002-voltage-drop-path'

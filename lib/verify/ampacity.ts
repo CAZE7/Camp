@@ -1659,6 +1659,168 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
   return checkOrNotApplicable(ruleId, events, evaluated);
 }
 
+// ============================================================================
+// AMP-010 — Dauerstrombelastbarkeit Batteriemonitor (Shunt)
+// ============================================================================
+
+export function checkShuntAmpacity(context: PassContext): CheckResult {
+  const ruleId = 'AMP-010-shunt-ampacity' as const;
+  const events: AuditEvent[] = [];
+  let evaluated = 0;
+
+  const shunts = context.nodes
+    .filter((node) => {
+      if (node.type !== 'shunt') return false;
+      const data = node.data as Record<string, unknown> | undefined;
+      return hasExplicitValue(data?.rating);
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  for (const shunt of shunts) {
+    evaluated += 1;
+    const entity = { kind: 'node' as const, id: shunt.id };
+    const label = labelOfNode(context.graph, shunt.id);
+    const data = shunt.data as Record<string, unknown> | undefined;
+    const ratingA = parsePositiveRating(data?.rating);
+
+    if (!Number.isFinite(ratingA)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Batteriemonitor (Shunt) „${label}“: zulässiger Dauerstrom (rating) ist ungültig — Belastbarkeit nicht prüfbar.`,
+          autoFixRemedy:
+            'Zulässigen Dauerstrom des Shunts in Ampere im Inspektor eintragen (z. B. 300 A oder 500 A).',
+        })
+      );
+      continue;
+    }
+
+    const connected = cablesAt(context.graph, shunt.id).filter(
+      (cable) => cable.carrier === 'dc' || cable.carrier === 'solar'
+    );
+    if (connected.length === 0) continue;
+
+    const outgoing = connected.filter((cable) => cable.from.nodeId === shunt.id);
+    const relevant = outgoing.length > 0 ? outgoing : connected;
+
+    if (relevant.some((cable) => cable.currentA === null)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Batteriemonitor (Shunt) „${label}“: Betriebsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(ratingA)} A nicht möglich.`,
+          autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher eintragen.',
+        })
+      );
+      continue;
+    }
+
+    const totalCurrentA = relevant.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+    if (totalCurrentA > ratingA + EPSILON_A) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          calculatedValue: totalCurrentA,
+          allowedLimit: ratingA,
+          unit: 'A',
+          equation: 'I_b,gesamt ≤ I_n,Shunt',
+          message: `Batteriemonitor (Shunt) „${label}“: DC-Gesamtstrom I_b = ${formatA(totalCurrentA)} A überschreitet den zulässigen Dauerstrom ${formatA(ratingA)} A.`,
+          autoFixRemedy: `Größeren Shunt mit mindestens ${Math.ceil(totalCurrentA)} A Dauerstrom wählen (z. B. 500 A) oder die maximale DC-Last auf ≤ ${formatA(ratingA)} A begrenzen.`,
+        })
+      );
+    }
+  }
+
+  return checkOrNotApplicable(ruleId, events, evaluated);
+}
+
+// ============================================================================
+// AMP-011 — Schienen-Dauerstrombelastbarkeit Sicherungsverteiler (fusedBusbar)
+// ============================================================================
+
+export function checkFusedBusbarAmpacity(context: PassContext): CheckResult {
+  const ruleId = 'AMP-011-busbar-ampacity' as const;
+  const events: AuditEvent[] = [];
+  let evaluated = 0;
+
+  const distributors = context.nodes
+    .filter((node) => node.type === 'fusedBusbar')
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  for (const dist of distributors) {
+    evaluated += 1;
+    const entity = { kind: 'node' as const, id: dist.id };
+    const label = labelOfNode(context.graph, dist.id);
+    const data = dist.data as Record<string, unknown> | undefined;
+    const ratingA = parsePositiveRating(data?.rating);
+
+    if (!Number.isFinite(ratingA)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Sicherungsverteiler „${label}“: zulässiger Schienen-Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
+          autoFixRemedy:
+            'Zulässigen Dauerstrom der Sammelschiene in Ampere im Inspektor eintragen (z. B. 1000 A oder 280 A).',
+        })
+      );
+      continue;
+    }
+
+    const connected = cablesAt(context.graph, dist.id).filter(
+      (cable) => cable.carrier === 'dc' || cable.carrier === 'solar'
+    );
+    if (connected.length === 0) continue;
+
+    // Nur eine Polarität summieren (Plus-Abgänge, sonst eingehende Plus-Leitungen),
+    // damit Hin- und Rückleiter derselben Last nicht doppelt gezählt werden.
+    const plusOutgoing = connected.filter(
+      (cable) => cable.from.nodeId === dist.id && cable.from.polarity === 'positive'
+    );
+    const plusIncoming = connected.filter(
+      (cable) => cable.to.nodeId === dist.id && cable.to.polarity === 'positive'
+    );
+    const relevant = plusOutgoing.length > 0 ? plusOutgoing : plusIncoming;
+    if (relevant.length === 0) continue;
+
+    if (relevant.some((cable) => cable.currentA === null)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Sicherungsverteiler „${label}“: Gesamtstrom über die Schiene ist nicht bestimmbar — Prüfung gegen ${formatA(ratingA)} A nicht möglich.`,
+          autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen Verbraucher eintragen.',
+        })
+      );
+      continue;
+    }
+
+    const railCurrentA = relevant.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+    if (railCurrentA > ratingA + EPSILON_A) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          calculatedValue: railCurrentA,
+          allowedLimit: ratingA,
+          unit: 'A',
+          equation: 'I_b,Schiene ≤ I_n,Schiene',
+          message: `Sicherungsverteiler „${label}“: Schienen-Gesamtstrom I_b = ${formatA(railCurrentA)} A überschreitet den zulässigen Dauerstrom ${formatA(ratingA)} A.`,
+          autoFixRemedy: `Sicherungsverteiler mit mindestens ${Math.ceil(railCurrentA)} A Schienenstrom wählen oder die gleichzeitig betriebene DC-Last reduzieren.`,
+        })
+      );
+    }
+  }
+
+  return checkOrNotApplicable(ruleId, events, evaluated);
+}
+
 /** Alle Prüfungen des Passes 3 in Prüfreihenfolge. */
 export function runPass3(context: PassContext): CheckResult[] {
   return [
@@ -1671,5 +1833,7 @@ export function runPass3(context: PassContext): CheckResult[] {
     checkMainSwitchAmpacity(context),
     checkTransferSwitchAmpacity(context),
     checkAcInputLimitAmpacity(context),
+    checkShuntAmpacity(context),
+    checkFusedBusbarAmpacity(context),
   ];
 }

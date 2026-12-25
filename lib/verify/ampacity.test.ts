@@ -63,13 +63,17 @@ describe('lib/verify/ampacity — der gesunde Plan besteht alle sechs Prüfungen
       'AMP-007-main-switch-ampacity',
       'AMP-008-transfer-switch-ampacity',
       'AMP-009-ac-input-limit',
+      'AMP-010-shunt-ampacity',
+      'AMP-011-busbar-ampacity',
     ]);
     for (const check of checks) {
       if (
         check.ruleId === 'AMP-006-conduit-fill' ||
         check.ruleId === 'AMP-007-main-switch-ampacity' ||
         check.ruleId === 'AMP-008-transfer-switch-ampacity' ||
-        check.ruleId === 'AMP-009-ac-input-limit'
+        check.ruleId === 'AMP-009-ac-input-limit' ||
+        check.ruleId === 'AMP-010-shunt-ampacity' ||
+        check.ruleId === 'AMP-011-busbar-ampacity'
       )
         continue;
       expect(check.status, check.ruleId).toBe('PASS');
@@ -420,7 +424,7 @@ describe('lib/verify/ampacity — AMP-006 (Leerrohr-Füllgrad)', () => {
 describe('lib/verify/ampacity — Robustheit', () => {
   it('läuft auch auf einem leeren Plan ohne Befund', () => {
     const checks = runPass3(contextOf({ nodes: [], edges: [] }));
-    expect(checks).toHaveLength(9);
+    expect(checks).toHaveLength(11);
     for (const check of checks) {
       expect(check.events, check.ruleId).toEqual([]);
       expect(check.evaluatedEntities, check.ruleId).toBe(0);

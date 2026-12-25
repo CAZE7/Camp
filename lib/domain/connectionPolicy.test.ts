@@ -122,7 +122,12 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     // Die echten Handle-Ids der Bauteile (components/nodes/*.tsx):
     for (const spec of BUILTIN_COMPONENT_SPECS) {
       for (const handle of spec.handles) {
-        const expected = handle.id === 'plus' ? 'plus' : handle.id === 'minus' ? 'minus' : null;
+        const expected =
+          handle.id === 'plus' || /^slot-[1-4]-plus$/.test(handle.id)
+            ? 'plus'
+            : handle.id === 'minus' || /^slot-[1-4]-minus$/.test(handle.id)
+              ? 'minus'
+              : null;
         expect(handlePolarity(handle.id), `${spec.id}.${handle.id}`).toBe(expected);
       }
     }

@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { type Edge } from '@xyflow/react';
 import { allowedPoleForNode, handlePolarity } from '../../lib/domain/connectionPolicy';
+import {
+  FUSED_BUSBAR_SLOTS,
+  readFusedBusbarSlot,
+  type FusedBusbarSlotNumber,
+} from '../../lib/domain/fusedBusbar';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { ValidatingInput, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
 import { InspectorSection } from './InspectorSection';
@@ -310,6 +315,168 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
     <p className="insp-note">
       {COMPONENT_HELP[node.type || ''] || 'Für dieses Bauteil sind keine weiteren Werte erforderlich.'}
     </p>
+  );
+}
+
+export function ShuntInspector({
+  node,
+  onUpdateNodeData,
+}: {
+  node: InspectorNode<'shunt'>;
+  onUpdateNodeData?: InspectorUpdate;
+}) {
+  return (
+    <div className="space-y-3">
+      <p className="insp-note">{COMPONENT_HELP.shunt}</p>
+      <InspectorSection title="Elektrisch" defaultOpen>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col">
+            <label htmlFor={`${node.id}-rating`} className="insp-field__label">
+              Maximaler Dauerstrom (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-rating`}
+              min="1"
+              max="5000"
+              allowEmpty
+              value={node.data?.rating ?? ''}
+              placeholder="z. B. 300 oder 500"
+              rules={[COMMON_RULES.strictlyPositive]}
+              onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { rating: undefined })}
+              className="insp-field__input min-h-11"
+            />
+            <p className="insp-field__help">
+              Zulässiger Dauerstrom laut Datenblatt (z. B. SmartShunt 300 A / 500 A). Bei hinterlegtem Wert
+              prüft die Engine die Strombelastbarkeit des Shunts (AMP-010).
+            </p>
+          </div>
+        </div>
+      </InspectorSection>
+    </div>
+  );
+}
+
+export function FusedBusbarInspector({
+  node,
+  onUpdateNodeData,
+}: {
+  node: InspectorNode<'fusedBusbar'>;
+  onUpdateNodeData?: InspectorUpdate;
+}) {
+  const handleSlotPatch = (
+    slot: FusedBusbarSlotNumber,
+    field: 'Rating' | 'FuseType' | 'Label',
+    value: number | string | undefined
+  ) => {
+    onUpdateNodeData?.(node.id, { [`slot${slot}${field}`]: value });
+  };
+
+  return (
+    <div className="space-y-3">
+      <p className="insp-note">
+        Zweipoliger DC-Sicherungsverteiler (Plus &amp; Minus) mit vier integrierten Abgangssicherungen. Jeder
+        Abgang (F1–F4) schützt die dort angeschlossene Plus-Leitung direkt am Verteiler.
+      </p>
+      <InspectorSection title="Sammelschiene" defaultOpen>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col">
+            <label htmlFor={`${node.id}-rating`} className="insp-field__label">
+              Sammelschienen-Dauerstrom (A)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-rating`}
+              min="1"
+              max="5000"
+              value={node.data?.rating ?? 1000}
+              rules={[COMMON_RULES.strictlyPositive]}
+              onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
+              className="insp-field__input min-h-11"
+            />
+            <p className="insp-field__help">
+              Maximaler Gesamtstrom der internen Kupferschienen (z. B. 1000 A beim Lynx Distributor, 200 A
+              beim SafetyHub 150). Wird durch AMP-011 geprüft.
+            </p>
+          </div>
+        </div>
+      </InspectorSection>
+
+      <InspectorSection title="Abgangssicherungen (F1–F4)" defaultOpen>
+        <div className="flex flex-col gap-3">
+          {FUSED_BUSBAR_SLOTS.map((slotNum) => {
+            const slot = readFusedBusbarSlot(node.data as Record<string, unknown> | undefined, slotNum);
+            return (
+              <div
+                key={slotNum}
+                data-testid={`inspector-fused-slot-${slotNum}`}
+                className="flex flex-col gap-2 rounded border border-border bg-muted/30 p-2.5"
+              >
+                <div className="flex items-center justify-between text-xs font-semibold text-foreground">
+                  <span className="font-mono">Abgang F{slotNum}</span>
+                  <span className="font-mono text-muted-foreground">
+                    {slot.rating ?? '—'} A · {slot.fuseType ?? '—'}
+                  </span>
+                </div>
+                <div className="flex flex-col">
+                  <label htmlFor={`${node.id}-slot${slotNum}Label`} className="insp-field__label">
+                    Bezeichnung
+                  </label>
+                  <input
+                    id={`${node.id}-slot${slotNum}Label`}
+                    type="text"
+                    value={slot.label}
+                    onChange={(event) => handleSlotPatch(slotNum, 'Label', event.target.value)}
+                    placeholder={`z. B. Abgang ${slotNum}`}
+                    className="insp-field__input min-h-10"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex flex-col">
+                    <label htmlFor={`${node.id}-slot${slotNum}Rating`} className="insp-field__label">
+                      Sicherung (A)
+                    </label>
+                    <ValidatingInput
+                      isFloat
+                      id={`${node.id}-slot${slotNum}Rating`}
+                      min="1"
+                      max="1000"
+                      value={slot.rating ?? ''}
+                      rules={[COMMON_RULES.strictlyPositive]}
+                      onValidChange={(value) => handleSlotPatch(slotNum, 'Rating', value)}
+                      className="insp-field__input min-h-10"
+                    />
+                  </div>
+                  <div className="flex flex-col">
+                    <label htmlFor={`${node.id}-slot${slotNum}FuseType`} className="insp-field__label">
+                      Bauform
+                    </label>
+                    <select
+                      id={`${node.id}-slot${slotNum}FuseType`}
+                      value={slot.fuseType ?? 'mega'}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        if (isFuseType(next)) {
+                          handleSlotPatch(slotNum, 'FuseType', next);
+                        }
+                      }}
+                      className="insp-field__input min-h-10"
+                    >
+                      {FUSE_TYPES.map((ft) => (
+                        <option key={ft} value={ft}>
+                          {FUSE_TYPE_LABELS[ft]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </InspectorSection>
+    </div>
   );
 }
 

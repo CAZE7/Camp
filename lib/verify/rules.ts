@@ -461,6 +461,46 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     limitation:
       'Modelliert den stationären Landstrom-Eingangsstrom als Summe aus 230-V-Durchleitungslast und Lade-Eingangsstrom; dynamische PowerAssist-Unterstützung aus der Batterie wird nicht simuliert.',
   },
+  {
+    id: 'AMP-010-shunt-ampacity',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit des Batteriemonitors (Shunt)',
+    requirement:
+      'Der maximale Dauerbetriebsstrom über den Messwiderstand (Shunt) darf dessen Nennstrom (I_n,Shunt) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Messshunt / Batteriemonitor)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_b,Shunt ≤ I_n,Shunt',
+    abortCriterion:
+      '∃ Shunt mit explizitem Nennstrom und I_b > I_n → FAIL (CODE_VIOLATION); ungültiger Nennstrom oder fehlender Strom → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell; kurzzeitige Stromspitzen (z. B. Wechselrichter-Anlaufstrom) werden nicht gesondert geprüft. Shunts ohne hinterlegten Nennstrom bleiben unbewertet.',
+  },
+  {
+    id: 'AMP-011-busbar-ampacity',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit des Sicherungsverteilers (Sammelschiene)',
+    requirement:
+      'Der maximale Dauerbetriebsstrom über die Sammelschiene eines Sicherungsverteilers darf deren Nennstrom (I_n,Schiene) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Sammelschiene / Sicherungsverteiler)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_b,Schiene ≤ I_n,Schiene',
+    abortCriterion:
+      '∃ Sicherungsverteiler mit I_b > I_n → FAIL (CODE_VIOLATION); fehlender Nennstrom oder fehlender Strom → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der maximale Dauerstrom über die angeschlossenen Leitungen des Sicherungsverteilers; einzelne Sicherungsabgänge werden zusätzlich über AMP-001 bis AMP-005 geprüft.',
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 4 — Spannungsfall & Energiebilanz

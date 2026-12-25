@@ -41,6 +41,7 @@ const CORE_DISTRIBUTION_TYPES = new Set([
   'battery',
   'shunt',
   'busbar',
+  'fusedBusbar',
   'fuse',
   'mainSwitch',
   'conduit',

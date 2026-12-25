@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SearchX, X } from 'lucide-react';
+import { ChevronDown, SearchX, SlidersHorizontal, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { listHardwarePresets, listPresetManufacturers } from './registry';
 import { formatLiveRegionMessage } from './planner/utils/editCommands';
@@ -12,10 +12,14 @@ import {
   isPresetCompatibleWithVoltage,
   matchesCatalogSearch,
   useComponentCatalog,
+  useCustomPresetCatalog,
   useHardwarePresetCatalog,
 } from './sidebar/catalog';
 import { CategorySection } from './sidebar/CategorySection';
+import { ComponentTile } from './sidebar/ComponentTile';
+import { CustomPresetManagerModal } from './sidebar/CustomPresetManagerModal';
 import { SidebarSearch } from './sidebar/SidebarSearch';
+import { useCustomPresets } from './sidebar/useCustomPresets';
 import { usePlannerStore } from '../store/usePlannerStore';
 import { getDisplaySystemVoltage } from './planner/utils/systemVoltageLabel';
 
@@ -53,25 +57,50 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   // aktive Katalogoption. So bleibt die zuletzt fokussierte/aktivierte Zeile
   // auch nach dem Hinzufügen sichtbar ausgewählt.
   const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
+  const [presetManagerOpen, setPresetManagerOpen] = useState(false);
+  const managePresetsBtnRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchAnnounceTimerRef = useRef<number | null>(null);
   const planNodes = usePlannerStore((state) => state.nodes ?? []);
+  const { presets: customPresetRecords } = useCustomPresets();
   const systemVoltage = useMemo(
     () => (mode === 'electric' ? getDisplaySystemVoltage(planNodes) : 12),
     [mode, planNodes]
   );
   const incompatiblePresetCount = useMemo(() => {
     if (mode !== 'electric') return 0;
-    return listHardwarePresets(mode).filter(
+    const builtinIncompat = listHardwarePresets(mode).filter(
       (preset) => !isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage)
     ).length;
-  }, [mode, systemVoltage]);
+    const customIncompat = customPresetRecords.filter(
+      (preset) =>
+        preset.mode === mode && !isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage)
+    ).length;
+    return builtinIncompat + customIncompat;
+  }, [mode, systemVoltage, customPresetRecords]);
   const activeComponents = useComponentCatalog(mode);
   const hardwarePresets = useHardwarePresetCatalog(mode, {
     systemVoltage,
     includeIncompatible: showIncompatiblePresets,
   });
-  const manufacturers = useMemo(() => listPresetManufacturers(mode), [mode]);
+  const customPresets = useCustomPresetCatalog(mode, customPresetRecords, {
+    systemVoltage,
+    includeIncompatible: showIncompatiblePresets,
+  });
+  const manufacturers = useMemo(() => {
+    const base = listPresetManufacturers(mode);
+    const seen = new Set(base);
+    const merged = [...base];
+    for (const preset of customPresetRecords) {
+      if (preset.mode !== mode) continue;
+      const m = preset.manufacturer.trim();
+      if (m && !seen.has(m)) {
+        seen.add(m);
+        merged.push(m);
+      }
+    }
+    return merged;
+  }, [mode, customPresetRecords]);
   const effectiveBrand = selectedBrand && manufacturers.includes(selectedBrand) ? selectedBrand : null;
   const isSearching = searchTerm.trim().length > 0;
   const isBrandFiltered = effectiveBrand !== null;
@@ -95,6 +124,10 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     if (effectiveBrand && item.manufacturer !== effectiveBrand) return false;
     return matchesCatalogSearch(item, searchTerm);
   });
+  const filteredCustomPresets = customPresets.filter((item) => {
+    if (effectiveBrand && item.manufacturer !== effectiveBrand) return false;
+    return matchesCatalogSearch(item, searchTerm);
+  });
 
   const { categories, byCategory } = groupByCategory(filteredComponents);
   const { categories: presetCategories, byCategory: presetsByCategory } = groupByCategory(filteredPresets);
@@ -115,11 +148,23 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
       [`__preset:${category}`]: !(previous[`__preset:${category}`] ?? false),
     }));
   const devicesOpen = isSearching || (manualOpen.__devices ?? false);
+  const customPresetsOpen =
+    isSearching || isBrandFiltered || ('__custom' in manualOpen ? manualOpen.__custom === true : true);
   const hasAnyResult =
-    filteredComponents.length > 0 || filteredDevices.length > 0 || filteredPresets.length > 0;
-  const resultCount = filteredComponents.length + filteredDevices.length + filteredPresets.length;
+    filteredComponents.length > 0 ||
+    filteredDevices.length > 0 ||
+    filteredPresets.length > 0 ||
+    filteredCustomPresets.length > 0;
+  const resultCount =
+    filteredComponents.length +
+    filteredDevices.length +
+    filteredPresets.length +
+    filteredCustomPresets.length;
   const totalCatalogCount =
-    activeComponents.length + (mode === 'electric' ? deviceAssistant.length : 0) + hardwarePresets.length;
+    activeComponents.length +
+    (mode === 'electric' ? deviceAssistant.length : 0) +
+    hardwarePresets.length +
+    customPresets.length;
 
   const countMatchesFor = useCallback(
     (nextBrand: string | null, nextSearch: string): number => {
@@ -135,9 +180,13 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
         if (nextBrand && item.manufacturer !== nextBrand) return false;
         return matchesCatalogSearch(item, nextSearch);
       }).length;
-      return componentsCount + devicesCount + presetsCount;
+      const customCount = customPresets.filter((item) => {
+        if (nextBrand && item.manufacturer !== nextBrand) return false;
+        return matchesCatalogSearch(item, nextSearch);
+      }).length;
+      return componentsCount + devicesCount + presetsCount + customCount;
     },
-    [activeComponents, hardwarePresets, mode]
+    [activeComponents, hardwarePresets, customPresets, mode]
   );
 
   const brandDisplayName = (brand: string) => (brand === 'Victron Energy' ? 'Victron' : brand);
@@ -375,6 +424,59 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 onNavigate={navigateRows}
               />
             ))}
+            <section className="cad-section" data-testid="sidebar-custom-presets-section">
+              <div className="flex items-center gap-1 pr-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setManualOpen((previous) => ({
+                      ...previous,
+                      __custom: !('__custom' in previous ? previous.__custom : true),
+                    }))
+                  }
+                  aria-expanded={customPresetsOpen}
+                  className="cad-section__head flex-1"
+                >
+                  <ChevronDown
+                    className={cn(
+                      'h-3.5 w-3.5 shrink-0 transition-transform',
+                      customPresetsOpen ? '' : '-rotate-90'
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span className="flex-1 truncate text-left">Eigene Modelle</span>
+                  <span className="text-muted-foreground tabular-nums">{filteredCustomPresets.length}</span>
+                </button>
+                <button
+                  ref={managePresetsBtnRef}
+                  type="button"
+                  data-testid="sidebar-manage-custom-presets"
+                  onClick={() => setPresetManagerOpen(true)}
+                  className="inline-flex h-7 items-center gap-1 rounded border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                  Verwalten
+                </button>
+              </div>
+              {customPresetsOpen && filteredCustomPresets.length > 0 && (
+                <div role="listbox" aria-label="Eigene Modelle" className="pb-1">
+                  {filteredCustomPresets.map((comp) => {
+                    const key = `custom:${comp.presetId ?? ''}:${comp.type}:${comp.label}`;
+                    return (
+                      <ComponentTile
+                        key={key}
+                        comp={comp}
+                        onMobileAdd={onMobileAdd}
+                        accent="preset"
+                        selected={selectedComponent === key}
+                        onSelect={() => setSelectedComponent(key)}
+                        onNavigate={navigateRows}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </>
         ) : (
           <div className="cad-empty">
@@ -408,6 +510,11 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
           </div>
         )}
       </div>
+      <CustomPresetManagerModal
+        open={presetManagerOpen}
+        onClose={() => setPresetManagerOpen(false)}
+        returnFocusRef={managePresetsBtnRef}
+      />
     </aside>
   );
 }
