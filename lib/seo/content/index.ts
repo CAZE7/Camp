@@ -16,6 +16,7 @@ import { AUSAUS_DOKUMENTATION_CONTENT } from './ausbau-dokumentation';
 import { BATTERIE_CONTENT } from './batterie';
 import { BATTERIEKAPAZITAET_CONTENT } from './batteriekapazitaet';
 import { DIESEL_STANDHEIZUNG_CONTENT } from './diesel-standheizung';
+import { EBL_INTEGRATION_CONTENT } from './ebl-integration';
 import { ELEKTRIK_FEHLER_CONTENT } from './elektrik-fehler';
 import { FIAT_DUCATO_CONTENT } from './fiat-ducato';
 import { HEIZUNG_CONTENT } from './heizung';
@@ -23,6 +24,7 @@ import { KABELQUERSCHNITT_CONTENT } from './kabelquerschnitt';
 import { LADEN_CONTENT } from './laden';
 import { LADEBOOSTER_CONTENT } from './ladebooster';
 import { LIFEPO4_CONTENT } from './lifepo4';
+import { LIFEPO4_UMRUESTEN_CONTENT } from './lifepo4-umruesten';
 import { MPPT_CONTENT } from './mppt';
 import { NETZVORRANGSCHALTUNG_CONTENT } from './netzvorrangschaltung';
 import { CAMPER_ELEKTRIK_PILLAR } from './pillar';
@@ -52,6 +54,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   SICHERUNGEN_CONTENT,
   BATTERIE_CONTENT,
   LIFEPO4_CONTENT,
+  LIFEPO4_UMRUESTEN_CONTENT,
   AGM_CONTENT,
   SOLAR_CONTENT,
   MPPT_CONTENT,
@@ -74,6 +77,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   ELEKTRIK_FEHLER_CONTENT,
   LADEN_CONTENT,
   LADEBOOSTER_CONTENT,
+  EBL_INTEGRATION_CONTENT,
   STANDBY_CHARGER_CONTENT,
   FIAT_DUCATO_CONTENT,
   VW_T6_CONTENT,

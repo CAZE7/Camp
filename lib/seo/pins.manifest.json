@@ -254,6 +254,34 @@
       "pinDescription": "Netzvorrangschaltung (NVS) im Camper richtig verkabeln: Landstrom 16 A, Ladegerät vor der NVS, 600-W-Wechselrichter mit FI/LS Typ B — kostenlose Vorlage auf 12v-planer.de."
     },
     {
+      "id": "blueprint-ebl-retrofit",
+      "filename": "blueprint-ebl-retrofit.png",
+      "layout": "blueprint",
+      "templateId": "ebl-retrofit",
+      "route": "/camper-elektrik/ebl-integration/",
+      "eyebrow": "SCHALTPLAN-VORLAGE · EBL-UMBAU",
+      "title": "EBL-Retrofit (Serienfahrzeug)",
+      "subtitle": "Elektroblock (Schaudt EBL, CBE DS300) als 12-V-Verteiler behalten und mit LiFePO4, Booster, MPPT und Shunt erweitern.",
+      "badge": "12 V DC · EBL-BYPASS",
+      "specs": [
+        ["Bordbatterie", "200 Ah LiFePO4 (12,8 V) + Smart Shunt"],
+        ["Ladebooster", "30 A DC-DC (Bypass am EBL vorbei)"],
+        ["Solaranlage", "200 Wp Modul + 20 A MPPT-Regler"],
+        ["Landstrom", "CEE 230 V (FI/LS B16) + 20 A Ladegerät"],
+        ["Bestands-EBL", "EBL-Verteilung (40 A MIDI) an Sammelschiene"]
+      ],
+      "bullets": [
+        "Alle Minus-Pfade laufen über einen einzigen Smart Shunt am LiFePO4-Minuspol",
+        "Ladebooster, MPPT und 230-V-Lader speisen direkt die Haupt-Sammelschiene",
+        "230-V-Landstrom, FI/LS und Wechselrichter nur durch Elektrofachkraft (VDE 0100-721)"
+      ],
+      "flow": ["200 Ah LiFePO4", "Smart Shunt", "Sammelschiene", "EBL-Verteilung"],
+      "ctaLabel": "Im Planer öffnen: 12v-planer.de/planer/?template=ebl-retrofit",
+      "alt": "Schaltplan-Vorlage EBL-Retrofit (12 V): 200 Ah LiFePO4 mit Smart Shunt, 30 A Ladebooster im EBL-Bypass, 200 W Solar mit MPPT, Landstrom und Bestands-EBL-Verteilung",
+      "caption": "Schaltplan-Steckbrief für den EBL-Umbau im Serien-Kastenwagen oder Wohnmobil.",
+      "pinDescription": "EBL-Retrofit Schaltplan für Schaudt EBL & CBE DS300: 200 Ah LiFePO4, Smart Shunt, 30 A Ladebooster im Bypass, 200 W Solar mit MPPT und Bestands-EBL-Verteilung — 12v-planer.de."
+    },
+    {
       "id": "rechner-spannungsabfall",
       "filename": "rechner-spannungsabfall.png",
       "layout": "calculator",

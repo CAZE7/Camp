@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, CheckCircle2 } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
@@ -137,6 +138,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   const applyCustomPlan = usePlannerStore((state) => state.applyCustomPlan);
   const setStoreVehicleTemplateId = usePlannerStore((state) => state.setVehicleTemplateId);
   const clearPlan = usePlannerStore((state) => state.clearPlan);
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
 
   /**
    * Schließen (✕, Esc, Klick daneben) ändert nichts am Plan
@@ -159,6 +161,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const startEmpty = async () => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) return;
     if (
       hasOwnPlan() &&
       !(await requestConfirm(
@@ -166,6 +169,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       ))
     )
       return;
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) return;
     dismissEntryNotice();
     clearPlan();
     setHasOnboarded(true);
@@ -174,6 +178,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const handleApplyTemplate = async (templateId: string) => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     if (
       hasOwnPlan() &&
       !(await requestConfirm(
@@ -181,6 +186,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       ))
     )
       return;
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     const applied = applyTemplate(templateId);
     if (!applied) {
       notifyActionFeedback(
@@ -205,6 +211,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
 
   const handleStartWithStarter = async () => {
     const state = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(state).canMutatePlan) return;
     const alreadyStarter =
       state.nodes.length > 0 &&
       isStarterPlan(state.nodes, state.edges, { layoutPending: state.templateStructurePending });
@@ -221,6 +228,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     summary.totalSelected === 0 && systemVoltage === 12 && vehicleTemplateId === null;
 
   const handleBuildCustomPlan = async () => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     if (shouldUseStarterFallback) {
       await handleStartWithStarter();
       return;
@@ -232,6 +240,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       ))
     )
       return;
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     const applied = applyCustomPlan(builtPlan.nodes, { vehicleTemplateId });
     if (!applied) {
       notifyActionFeedback(
@@ -784,6 +793,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                   <button
                     type="button"
                     key={template.id}
+                    disabled={!capabilities.canMutatePlan}
                     onClick={() => void handleApplyTemplate(template.id)}
                     aria-label={
                       template.id === recommendedId ? `${template.label}, empfohlen` : template.label
@@ -830,7 +840,13 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
               Zurück
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={() => void startEmpty()} className="min-h-11 px-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!capabilities.canResetPlan}
+            onClick={() => void startEmpty()}
+            className="min-h-11 px-2"
+          >
             Mit leerem Plan beginnen
           </Button>
           {view === 'wizard' ? (
@@ -861,7 +877,11 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
           </Button>
         )}
         {view === 'wizard' && step === 3 && (
-          <Button onClick={() => void handleBuildCustomPlan()} className="min-h-11 w-full px-5 sm:w-auto">
+          <Button
+            disabled={!capabilities.canMutatePlan}
+            onClick={() => void handleBuildCustomPlan()}
+            className="min-h-11 w-full px-5 sm:w-auto"
+          >
             {shouldUseStarterFallback ? 'Mit Beispielplan starten' : 'Schaltplan erstellen'}
           </Button>
         )}

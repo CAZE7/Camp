@@ -71,6 +71,7 @@ import {
   sizeAcEdges,
 } from './autoWire/sizing';
 import {
+  acSourceHandleFor,
   buildDictionaries,
   ensureNode,
   addDcEdge,
@@ -85,13 +86,17 @@ import {
 import { createConflictCollector, type AutoWireReport } from './autoWire/conflicts';
 import { addDesignBudgetConflicts } from './autoWire/designBudget';
 import { deriveBatteryBanks, primaryHouseBank, type BatteryBank } from './electricalGraph/batteryBank';
-import { buildAcSystem, resolveAcSourceForLoad } from './electricalGraph/acSystem';
+import {
+  buildAcSystem,
+  isCombiTransferInverter,
+  isInterlockedTransferSwitch,
+  resolveAcSourceForLoad,
+} from './electricalGraph/acSystem';
 import { compareIds } from './sortOrder';
 import { safeText } from './safeText';
 import { estimateVehicleCableRuns, findVehicleTemplate } from './onboardingPlan';
 
 export { isStarterBatteryLabel };
-export { AUTO_EDGE_PREFIX, isAutoWiredEdge } from './autoWire/primitives';
 export {
   cumulativeDropAt,
   relevantCumulativeDrop,
@@ -100,15 +105,7 @@ export {
   sizeAcEdges,
 } from './autoWire/sizing';
 export { resolveRails, healUserEdges, pickHouseBattery } from './autoWire/routing';
-export {
-  createConflictCollector,
-  hasCriticalConflict,
-  EMPTY_AUTO_WIRE_REPORT,
-  type AutoWireConflict,
-  type AutoWireConflictKind,
-  type AutoWireConflictSeverity,
-  type AutoWireReport,
-} from './autoWire/conflicts';
+export type { AutoWireReport } from './autoWire/conflicts';
 
 /** Stable identity for one generated cable, including parallel AC/DC domains. */
 function autoEdgeIdentityKey(edge: CableEdge): string {
@@ -736,6 +733,8 @@ export function performAutoWiring(
   // Live-Validierung nach DIN VDE 0100-721 angemahnt werden. Ein automatisches
   // Setzen würde einen fehlenden FI verschleiern (Stromschlaggefahr).
   const shorePowers = stableNodeOrder(nodesByType['shorePower'] || []);
+  const transferSwitches = stableNodeOrder(nodesByType['transferSwitch'] || []);
+  const interlockedTransferSwitches = transferSwitches.filter(isInterlockedTransferSwitch);
   const consumers230v = stableNodeOrder(nodesByType['consumer230v'] || []);
   const acChargers = stableNodeOrder(nodesByType['acBatteryCharger'] || []);
 
@@ -750,17 +749,25 @@ export function performAutoWiring(
   // Neue Regel, in dieser Reihenfolge und ohne Raten:
   //   1. ausdrückliche Zuordnung am Bauteil (`data.acSourceId`),
   //   2. bestehende Verdrahtung (aus dem AC-Modell gelesen),
-  //   3. genau EIN Wechselrichter im Plan → er ist der Verteilpunkt
-  //      (Landstrom speist ihn, er speist die Verbraucher — die Standard-
-  //      Topologie mit Umschalter, keine Annahme zwischen Gleichrangigen),
-  //   4. kein Wechselrichter und genau EINE Landstromdose → diese,
-  //   5. sonst: NICHT verdrahten, Frage stellen.
+  //   3. genau EINE verriegelte Netzvorrangschaltung (`transferSwitch`) →
+  //      sie ist der gemeinsame Verteilpunkt für 230-V-Verbraucher
+  //      (Landstrom → `ac_shore_in`, reiner Wechselrichter → `ac_inv_in`,
+  //      Abgang über `ac_out`),
+  //   4. ohne `transferSwitch`: genau EIN Wechselrichter im Plan → er ist der
+  //      Verteilpunkt,
+  //   5. kein Wechselrichter (und kein `transferSwitch`) und genau EINE
+  //      Landstromdose → diese,
+  //   6. sonst: NICHT verdrahten, Frage stellen (`AUTO-AC-001`).
   const acModel = buildAcSystem(currentNodes, userEdges);
   const acSourceNodes = new Map<string, Node>();
   for (const source of acModel.sources) {
     const node = nodeMap.get(source.id);
     if (node) acSourceNodes.set(source.id, node);
   }
+  const singleTransferSwitch =
+    transferSwitches.length === 1 && interlockedTransferSwitches.length === 1
+      ? interlockedTransferSwitches[0]
+      : undefined;
   const singleInverter = orderedInverters.length === 1 ? orderedInverters[0] : undefined;
   const singleShore = shorePowers.length === 1 ? shorePowers[0] : undefined;
 
@@ -783,13 +790,20 @@ export function performAutoWiring(
     const wired = resolveAcSourceForLoad(load.id, acModel);
     if (wired) {
       const node = acSourceNodes.get(wired);
-      if (node && (allowInverter || node.type !== 'inverter')) return node;
+      if (node && (allowInverter || node.type === 'shorePower')) return node;
     }
-    if (allowInverter && singleInverter) return singleInverter;
-    if (singleShore && (!allowInverter || !singleInverter)) return singleShore;
+    if (allowInverter) {
+      if (singleTransferSwitch) return singleTransferSwitch;
+      if (transferSwitches.length === 0) {
+        if (singleInverter) return singleInverter;
+        if (singleShore && orderedInverters.length === 0) return singleShore;
+      }
+    } else if (singleShore) {
+      return singleShore;
+    }
 
     const candidates = allowInverter
-      ? [...orderedInverters, ...shorePowers]
+      ? [...interlockedTransferSwitches, ...orderedInverters, ...shorePowers]
       : [...shorePowers, ...orderedInverters];
     conflicts.add({
       kind: 'ambiguous-ac-source',
@@ -815,33 +829,112 @@ export function performAutoWiring(
   for (const consumer of consumers230v) {
     const source = acSourceFor(consumer, true);
     if (!source) continue;
-    const sourceHandle = source.type === 'transferSwitch' ? 'ac_out' : 'plus';
     addAcEdge(
       newEdges,
       edgeIdRef,
       existingConnections,
       source.id,
       consumer.id,
-      sourceHandle,
+      acSourceHandleFor(source.type),
       'plus',
       meters(2),
       mm2(1.5)
     );
   }
 
-  // Landstrom → Wechselrichter-Eingang: Jeder Wechselrichter bekommt den
-  // Landstromanschluss (Ladefunktion/Durchleitung). Bei mehreren Dosen ist
-  // auch das eine Zuordnungsfrage. Speist ein reiner Wechselrichter eine
-  // externe Netzvorrangschaltung (transferSwitch), übernimmt diese die
-  // Umschaltung — keine zusätzliche Direktverbindung Landstrom → ac_in.
-  const transferSwitches = nodesByType['transferSwitch'] || [];
+  // Eigenständige Netzvorrangschaltung (ATS): Landstrom → `ac_shore_in` und
+  // reiner Wechselrichter (ohne integrierten Umschalter) → `ac_inv_in`.
+  // Bei mehreren ATS oder mehreren Quellen derselben Art nicht raten (Regel M).
+  const nonCombiInverters = orderedInverters.filter((inverter) => !isCombiTransferInverter(inverter));
+  if (transferSwitches.length > 1) {
+    if (shorePowers.length > 0 || nonCombiInverters.length > 0) {
+      const involved = [...transferSwitches, ...shorePowers, ...nonCombiInverters];
+      conflicts.add({
+        kind: 'ambiguous-ac-source',
+        severity: 'warning',
+        ruleId: 'AUTO-AC-001',
+        message:
+          'Mehrere Netzvorrangschaltungen (ATS) im Plan — AutoWire ordnet Landstrom und Wechselrichter nicht automatisch zu. Bitte die Eingänge manuell verdrahten.',
+        edgeIds: [],
+        nodeIds: involved.map((node) => node.id).sort(compareIds),
+      });
+      conflicts.ask(
+        `Welche Netzvorrangschaltung soll gespeist werden — ${transferSwitches
+          .map((node) => `„${safeText(node.data?.label) || node.id}"`)
+          .join(' oder ')}?`
+      );
+    }
+  } else if (singleTransferSwitch) {
+    if (shorePowers.length === 1) {
+      const shore = shorePowers[0]!;
+      addAcEdge(
+        newEdges,
+        edgeIdRef,
+        existingConnections,
+        shore.id,
+        singleTransferSwitch.id,
+        acSourceHandleFor(shore.type),
+        'ac_shore_in',
+        meters(2),
+        mm2(2.5)
+      );
+    } else if (shorePowers.length > 1) {
+      conflicts.add({
+        kind: 'ambiguous-ac-source',
+        severity: 'warning',
+        ruleId: 'AUTO-AC-001',
+        message: `„${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" hat mehrere Landstrom-Quellen im Plan — AutoWire wählt keine davon automatisch aus.`,
+        edgeIds: [],
+        nodeIds: [singleTransferSwitch.id, ...shorePowers.map((node) => node.id)].sort(compareIds),
+      });
+      conflicts.ask(
+        `Welche Landstrom-Quelle speist „${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" — ${shorePowers
+          .map((node) => `„${safeText(node.data?.label) || node.id}"`)
+          .join(' oder ')}?`
+      );
+    }
+
+    if (nonCombiInverters.length === 1) {
+      const inverter = nonCombiInverters[0]!;
+      addAcEdge(
+        newEdges,
+        edgeIdRef,
+        existingConnections,
+        inverter.id,
+        singleTransferSwitch.id,
+        acSourceHandleFor(inverter.type),
+        'ac_inv_in',
+        meters(2),
+        mm2(2.5)
+      );
+    } else if (nonCombiInverters.length > 1) {
+      conflicts.add({
+        kind: 'ambiguous-ac-source',
+        severity: 'warning',
+        ruleId: 'AUTO-AC-001',
+        message: `„${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" hat mehrere Wechselrichter im Plan — AutoWire wählt keinen davon automatisch aus.`,
+        edgeIds: [],
+        nodeIds: [singleTransferSwitch.id, ...nonCombiInverters.map((node) => node.id)].sort(compareIds),
+      });
+      conflicts.ask(
+        `Welcher Wechselrichter speist „${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" — ${nonCombiInverters
+          .map((node) => `„${safeText(node.data?.label) || node.id}"`)
+          .join(' oder ')}?`
+      );
+    }
+  }
+
+  // Landstrom → Wechselrichter-Eingang: Nur für Kombi-Wechselrichter mit
+  // integriertem Transferschalter (`hasTransferSwitch === true`) bzw. im
+  // Bestandsfall ohne ATS und ohne explizites `hasTransferSwitch: false`.
+  // Reine Wechselrichter mit ATS werden stattdessen über `transferSwitch:ac_inv_in`
+  // geführt.
   for (const inverter of orderedInverters) {
     if (shorePowers.length === 0) continue;
-    const feedsExternalTransferSwitch =
-      transferSwitches.length > 0 &&
-      inverter.data?.hasTransferSwitch !== true &&
-      userEdges.some((e) => e.source === inverter.id && nodeMap.get(e.target)?.type === 'transferSwitch');
-    if (feedsExternalTransferSwitch) continue;
+    const allowShoreFeed =
+      isCombiTransferInverter(inverter) ||
+      (transferSwitches.length === 0 && inverter.data?.hasTransferSwitch !== false);
+    if (!allowShoreFeed) continue;
     const feed = acSourceFor(inverter, false);
     if (!feed || feed.type !== 'shorePower') continue;
     addAcEdge(
@@ -850,7 +943,7 @@ export function performAutoWiring(
       existingConnections,
       feed.id,
       inverter.id,
-      'plus',
+      acSourceHandleFor(feed.type),
       'ac_in',
       meters(2),
       mm2(2.5)
@@ -858,17 +951,19 @@ export function performAutoWiring(
   }
 
   for (const acCharger of acChargers) {
-    if (shorePowers.length === 0) continue;
+    const declaredSource = safeText(acCharger.data?.acSourceId);
+    if (shorePowers.length === 0 && !declaredSource) continue;
     const feed = acSourceFor(acCharger, false);
     if (!feed) continue;
-    if (existingConnections.has(`${feed.id}|${acCharger.id}|plus|plus`)) continue;
+    const sourceHandle = acSourceHandleFor(feed.type);
+    if (existingConnections.has(`${feed.id}|${acCharger.id}|${sourceHandle}|plus`)) continue;
     addAcEdge(
       newEdges,
       edgeIdRef,
       existingConnections,
       feed.id,
       acCharger.id,
-      'plus',
+      sourceHandle,
       'ac_in',
       meters(2),
       mm2(2.5)

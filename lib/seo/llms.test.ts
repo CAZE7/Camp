@@ -11,6 +11,7 @@ import {
   PAGES,
   SITEMAP_ROUTES,
 } from './inventory';
+import { EINSATZFAELLE, GERAETE, PREISSTAND_LABEL } from './ladeboosterGeraete';
 import { generateLlmsFullTxt, generateLlmsTxt, resolveRichText } from './llms';
 
 describe('resolveRichText', () => {
@@ -100,6 +101,7 @@ describe('generateLlmsTxt', () => {
     expect(output).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
     expect(output).toContain('https://12v-planer.de/data/battery-solar-constants.json');
     expect(output).toContain('https://12v-planer.de/data/heater-catalog.json');
+    expect(output).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(output).toContain('https://12v-planer.de/data/templates.json');
   });
 });
@@ -148,6 +150,52 @@ describe('generateLlmsFullTxt', () => {
     }
   });
 
+  it('exportiert vollständige Inhalte, Normen, Funktionen, Schritte und FAQs der fünf Flaggschiff-Statikseiten', () => {
+    // /elektrik-planung/
+    expect(full).toContain('### Leitungsquerschnitt über den Spannungsfall');
+    expect(full).toContain('### Strombelastbarkeit der Normquerschnitte');
+    expect(full).toContain('### Absicherung und Normen');
+    expect(full).toContain('**DIN VDE 0298-4:**');
+    expect(full).toContain('**DIN VDE 0100-430:**');
+    expect(full).toContain('**DIN VDE 0100-520:**');
+    expect(full).toContain('**DIN VDE 0100-721:**');
+    expect(full).toContain('**ISO 13297:2020 Clause 12.1 / ABYC E-11:**');
+    expect(full).toContain('#### Wie hoch darf der Spannungsabfall in einem 12-V-Kreis sein?');
+    expect(full).toContain('#### Wo muss die Sicherung in der 12-V-Anlage sitzen?');
+
+    // /planer/
+    expect(full).toContain('### Camper-Schaltplan online zeichnen — so funktioniert der 12V-Planer');
+    expect(full).toContain('### 12 V und 230 V im Plan: Unterlagen für den Prüfer');
+    expect(full).toContain('### Was der Planer berechnet und zeichnet');
+    expect(full).toContain(
+      'Ladebooster statt Trennrelais: geregelte Ladung der Bordbatterie während der Fahrt'
+    );
+    expect(full).toContain('#### Gibt es ein kostenloses Programm für den Camper-Schaltplan?');
+    expect(full).toContain('#### Bleibt mein Schaltplan privat, und was kostet der Planer?');
+
+    // /guides/ausbau-fahrplan/
+    expect(full).toContain('### 1. Planung');
+    expect(full).toContain('### 4. Elektrik-Vorbereitung');
+    expect(full).toContain('### 9. Küche & Kühlschrank');
+    expect(full).toContain('#### Vergleich: Dämmstoffe');
+
+    // /guides/camper-ausbauguide/
+    expect(full).toContain('### Worum es in diesem Guide geht');
+    expect(full).toContain('### 1. Bauablauf und Reihenfolge');
+    expect(full).toContain('### 5. Elektrik');
+    expect(full).toContain('### 8. Zulassung & Sicherheit');
+    expect(full).toContain('https://12v-planer.de/camper-elektrik/kabelquerschnitt/');
+
+    // /guides/holzausbau/
+    expect(full).toContain('### 01 Trennwand entfernen, Rost behandeln');
+    expect(full).toContain('### 06 Wandverkleidung und Möbelbau');
+
+    // Basis-Pfad wird auch in Flaggschiff-Links aufgelöst
+    const withBase = generateLlmsFullTxt('/Camp');
+    expect(withBase).toContain('https://12v-planer.de/Camp/camper-elektrik/sicherungen/');
+    expect(withBase).toContain('https://12v-planer.de/Camp/guides/ausbau-fahrplan/');
+  });
+
   it('löst alle internen Markdown-Links auf und enthält keine rohen HTML-Tags', () => {
     expect(full).not.toMatch(/\]\(\/[^)]*\)/);
     expect(full).not.toMatch(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/);
@@ -162,16 +210,43 @@ describe('generateLlmsFullTxt', () => {
     }
   });
 
-  it('verlinkt alle fünf maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
+  it('verlinkt alle sechs maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
     expect(full).toContain('## Maschinenlesbare Datensätze (JSON)');
     expect(full).toContain('https://12v-planer.de/data/capabilities.json');
     expect(full).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
     expect(full).toContain('https://12v-planer.de/data/battery-solar-constants.json');
     expect(full).toContain('https://12v-planer.de/data/heater-catalog.json');
+    expect(full).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(full).toContain('https://12v-planer.de/data/templates.json');
 
     const withBase = generateLlmsFullTxt('/Camp');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/capabilities.json');
+    expect(withBase).toContain('https://12v-planer.de/Camp/data/ladebooster-catalog.json');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/templates.json');
+  });
+
+  it('exportiert den strukturierten Ladebooster-Vergleich mit 9 Geräten, 4 Einsatzfällen und 12 Quellenlinks', () => {
+    expect(full).toContain('### Ladebooster im Vergleich: 30, 60 oder 90 A?');
+    expect(full).toContain(PREISSTAND_LABEL);
+    expect(full).toContain('nicht belegt');
+
+    expect(EINSATZFAELLE).toHaveLength(4);
+    for (const einsatzfall of EINSATZFAELLE) {
+      expect(full).toContain(einsatzfall.index);
+      expect(full).toContain(einsatzfall.titel);
+      expect(full).toContain(einsatzfall.grenze);
+    }
+
+    expect(GERAETE).toHaveLength(9);
+    const allLinks = GERAETE.flatMap((geraet) => geraet.links);
+    expect(allLinks).toHaveLength(12);
+    for (const geraet of GERAETE) {
+      expect(full).toContain(`${geraet.brand} ${geraet.name}`);
+      expect(full).toContain(geraet.einordnung);
+      expect(full).toContain(geraet.haken);
+      for (const link of geraet.links) {
+        expect(full).toContain(`[${link.label}](${link.href})`);
+      }
+    }
   });
 });
