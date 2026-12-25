@@ -113,6 +113,9 @@ vi.mock('../../store/usePlannerStore', () => ({
         //chrome-leiste: Werkzeug-/Ansichtszustände
         focusMode: mockState.focusMode,
         setFocusMode: vi.fn(),
+        isKabelplanOpen: false,
+        setKabelplanOpen: vi.fn(),
+        toggleKabelplan: vi.fn(),
         detailLevel: 'detail',
         setDetailLevel: vi.fn(),
         trunkMode: false,

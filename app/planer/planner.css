@@ -2289,10 +2289,12 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   }
 }
 
-/* Ausgabe-Gruppe (Prüfung/Stückliste/Export): Ab 1024 px als kompakte
+/* Ausgabe-Gruppe (Prüfung/Kabelplan/Stückliste/Export): Ab 1024 px als kompakte
    Symbol-Knöpfe sichtbar, gekoppelt an `.cad-toolbar__desktop-group-sep`,
    damit zwischen 768 und 1023 px keine doppelten Trenner erscheinen.
-   Ab 1640 px klappen die Textbeschriftungen (`.tool-btn__label`) auf.
+   Mit dem zusätzlichen Knopf „Kabelplan" klappen die Textbeschriftungen
+   (`.tool-btn__label`) erst ab 1760 px auf, damit bei 1640 px kein Überlapp
+   mit dem Bereichs-Umschalter entsteht.
    Die Beschriftung bleibt in jedem Fall im `aria-label` und als Tooltip. */
 @media (min-width: 1024px) {
   .cad-toolbar__desktop-group {
@@ -2304,7 +2306,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   }
 }
 
-@media (min-width: 1640px) {
+@media (min-width: 1760px) {
   .cad-toolbar .tool-btn__label {
     display: inline;
   }

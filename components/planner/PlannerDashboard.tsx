@@ -96,6 +96,8 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
     clearPlan,
     focusMode,
     setFocusMode,
+    isKabelplanOpen,
+    toggleKabelplan,
   } = usePlannerStore(
     useShallow((state) => ({
       viewMode: state.viewMode,
@@ -111,6 +113,8 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
       clearPlan: state.clearPlan,
       focusMode: state.focusMode,
       setFocusMode: state.setFocusMode,
+      isKabelplanOpen: state.isKabelplanOpen,
+      toggleKabelplan: state.toggleKabelplan,
     }))
   );
 
@@ -222,6 +226,8 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         onAutoWire={actions.runAutoWire}
         onCheck={actions.runCheck}
         onBom={actions.openBom}
+        isKabelplanOpen={isKabelplanOpen}
+        onToggleKabelplan={toggleKabelplan}
         onExport={() => void actions.exportImage()}
         isEmpty={planNodeCount === 0}
         onShare={() => void actions.sharePlan()}

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import {
   Camera,
+  Cable,
   Frame,
   Loader2,
   Minimize2,
@@ -44,6 +45,8 @@ export interface PlannerToolbarProps {
   onAutoWire: () => void;
   onCheck: () => void;
   onBom: () => void;
+  isKabelplanOpen?: boolean;
+  onToggleKabelplan?: () => void;
   onExport: () => void;
   /** Plan enthält keine Bauteile in der aktiven Ansicht — sperrt den Bildexport. */
   isEmpty?: boolean;
@@ -380,6 +383,8 @@ export function PlannerToolbar({
   onAutoWire,
   onCheck,
   onBom,
+  isKabelplanOpen = false,
+  onToggleKabelplan,
   onExport,
   isEmpty = false,
   onShare,
@@ -506,6 +511,19 @@ export function PlannerToolbar({
             icon={Package}
             onClick={onBom}
           />
+          {onToggleKabelplan && (
+            <ToolButton
+              label={viewMode === 'water' ? 'Kabelplan — nur im Elektrikplan verfügbar' : 'Kabelplan'}
+              visibleLabel="Kabelplan"
+              showLabel
+              hint="Leitungsliste, Querschnitte und Kabelschuhe"
+              icon={Cable}
+              active={isKabelplanOpen && viewMode === 'electric'}
+              disabled={viewMode === 'water'}
+              onClick={onToggleKabelplan}
+              testId="action-kabelplan"
+            />
+          )}
           <ToolButton
             label="Plan als Bild exportieren"
             visibleLabel="Export"

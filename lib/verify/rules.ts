@@ -283,6 +283,27 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
   },
+  {
+    id: 'TOPO-006-dc-return-path',
+    pass: 2,
+    title: 'DC-Rückleiter unterbrochen (offener Stromkreis)',
+    requirement:
+      'Jeder positiv versorgte DC-Verbraucher oder DC-Wandler mit modelliertem Minusanschluss muss über einen geschlossenen Rückpfad (Minusleitung oder Fahrzeugmasse) den Minuspol einer DC-Quelle erreichen.',
+    standard: 'CAMP-Modell (Graph-Invariante) + physikalische Stromkreisschließung',
+    clause: null,
+    provenance: 'DERIVED',
+    testProvenance: 'DERIVED',
+    formalTest:
+      '∀ v ∈ (LOAD ∪ CONVERTER)_DC mit modelliertem Minusport: (∃ Pfad Quelle⁺ ⇝ v⁺) ⇒ (∃ Pfad v⁻ ⇝ Quelle⁻ im PortGraph)',
+    abortCriterion:
+      '∃ positiv versorgter DC-Verbraucher/Wandler mit Minusanschluss ohne Rückpfad zum DC-Quellen-Minuspol → FAIL (CODE_VIOLATION)',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'NORM_CORE',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Zweige ohne modellierte Minusleitung folgen dem Einleiter-Modell (ENGINE_LIMITATIONS) und werden von dieser Prüfung nicht erfasst.',
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 3 — Strombelastbarkeit & Schutzkoordination
@@ -570,19 +591,22 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     id: 'GND-001-chassis-bond-cross-section',
     pass: 5,
     title: 'Querschnitt der Masseanbindung',
-    requirement: 'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen.',
+    requirement:
+      'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen; ein im 230-V-Fahrzeug-/Bootsplan platzierter Massepunkt muss angeschlossen sein.',
     standard: 'CAMP-Modell (AutoWire-Mindestanbindung) + Fachpraxis Potentialausgleich',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
-    formalTest: '∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²',
-    abortCriterion: '∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
+    formalTest:
+      '(Massepunkt vorhanden ∧ AC-Quelle im Fahrzeug/Boot ⇒ ∃ Massekante) ∧ (∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²)',
+    abortCriterion:
+      'Unangeschlossener Massepunkt bei 230-V-Anlage im Fahrzeug/Boot oder ∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Der Wert stammt aus der AutoWire-Vorgabe im Repo; DIN VDE 0100-721 setzt für die Potentialausgleichsleitung im Fahrzeug einen Mindestquerschnitt (in der Sekundärliteratur 4 mm² PE-flexibel) — die 16 mm² sind die konservativere Planungsvorgabe.',
+      'Der Wert stammt aus der AutoWire-Vorgabe im Repo; DIN VDE 0100-721 setzt für die Potentialausgleichsleitung im Fahrzeug einen Mindestquerschnitt (in der Sekundärliteratur 4 mm² PE-flexibel) — die 16 mm² sind die konservativere Planungsvorgabe. Fehlt ein Massepunkt komplett, weist NET-003 den PE-Anschluss zur Karosserie als nicht überprüfbar aus.',
   },
   {
     id: 'RCD-001-rcd-deviation',

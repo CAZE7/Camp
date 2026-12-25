@@ -4,7 +4,13 @@ import { useMemo, useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
-import { SOLAR_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { formatFixedDe } from '@/components/nodes/formatNumber';
+import {
+  SOLAR_BOUNDS,
+  isWithinBounds,
+  parseCalculatorInput,
+  rangeMessage,
+} from '@/components/rechner/inputBounds';
 import { parseSolarSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { SYSTEM_VOLTAGES, allowedVoltageDropFor } from '@/lib/cableSizing';
@@ -25,24 +31,9 @@ import { useAppStore } from '@/lib/store';
 type State =
   { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: SolarSizingResult };
 
-function parseInput(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === '') return null;
-  const value = Number(trimmed.replace(',', '.'));
-  return Number.isFinite(value) ? value : null;
-}
-
-/**
- * Deutsche Schreibweise mit Tausendergruppen — „1.161.620 Wp", nicht „1161620 Wp".
- * `toFixed` + Komma-Ersetzung ließ die Gruppen weg, während der Rest der Seite
- * (Knoten, Stückliste, SEO-Tabellen) über `toLocaleString('de-DE')` gruppiert.
- */
-const format = (value: number, digits: number): string =>
-  value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-
 /** „1 Panel à 100 Wp", aber „2 Panels à 100 Wp". */
 function panelCountLabel(count: number): string {
-  const n = format(count, 0);
+  const n = formatFixedDe(count, 0);
   return count === 1 ? `${n} Panel à` : `${n} Panels à`;
 }
 
@@ -67,10 +58,10 @@ export function SolaranlageRechner() {
   const derateRaw = derateOverride ?? hydrated.derateRaw ?? '0';
   const winter = winterOverride ?? hydrated.winter ?? false;
 
-  const energy = parseInput(energyRaw);
-  const yieldPerKwp = parseInput(yieldRaw);
-  const panelWatts = parseInput(panelRaw);
-  const derate = parseInput(derateRaw) ?? 0;
+  const energy = parseCalculatorInput(energyRaw);
+  const yieldPerKwp = parseCalculatorInput(yieldRaw);
+  const panelWatts = parseCalculatorInput(panelRaw);
+  const derate = parseCalculatorInput(derateRaw) ?? 0;
   const systemVoltageV = Number(voltage);
   const planningDropLimitV = allowedVoltageDropFor(systemVoltageV);
 
@@ -150,8 +141,8 @@ export function SolaranlageRechner() {
             aria-describedby={yieldInvalid ? `solar-ertrag-hinweis ${ERROR_ID}` : 'solar-ertrag-hinweis'}
           />
           <p id="solar-ertrag-hinweis" className="caption-xs text-ink-soft">
-            Standard {format(DEFAULT_YIELD_KWH_PER_KWP_DAY, 1)} (rund 1 100 kWh/kWp im Jahr). Flache Montage,
-            Ost-West oder Verschattung: Wert senken.
+            Standard {formatFixedDe(DEFAULT_YIELD_KWH_PER_KWP_DAY, 1)} (rund 1 100 kWh/kWp im Jahr). Flache
+            Montage, Ost-West oder Verschattung: Wert senken.
           </p>
         </div>
 
@@ -241,11 +232,11 @@ export function SolaranlageRechner() {
             <div>
               <p className="panel-title">Nötige Modulleistung</p>
               <p className="font-mono text-2xl font-semibold text-ink">
-                {format(state.result.recommendedPeakWatts, 0)} Wp
+                {formatFixedDe(state.result.recommendedPeakWatts, 0)} Wp
               </p>
               <p className="mt-1 text-base text-ink-soft">
-                {panelCountLabel(state.result.panelCount)} {format(state.result.panelWatts, 0)} Wp ·
-                rechnerisch nötig {format(state.result.requiredPeakWatts, 0)} Wp
+                {panelCountLabel(state.result.panelCount)} {formatFixedDe(state.result.panelWatts, 0)} Wp ·
+                rechnerisch nötig {formatFixedDe(state.result.requiredPeakWatts, 0)} Wp
               </p>
             </div>
 
@@ -253,7 +244,7 @@ export function SolaranlageRechner() {
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Angesetzter Ertrag</dt>
                 <dd className="font-mono text-ink">
-                  {format(state.result.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag
+                  {formatFixedDe(state.result.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
@@ -261,25 +252,29 @@ export function SolaranlageRechner() {
                 <dd className="font-mono text-ink">
                   {state.result.seasonFactor === 1
                     ? 'Sommer (100 %)'
-                    : `Winter (${format(state.result.seasonFactor * 100, 0)} %)`}
+                    : `Winter (${formatFixedDe(state.result.seasonFactor * 100, 0)} %)`}
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">
-                  Erwarteter Ladestrom (MPP {format(state.result.effectiveMppVoltageV, 0)} V)
+                  Erwarteter Ladestrom (MPP {formatFixedDe(state.result.effectiveMppVoltageV, 0)} V)
                 </dt>
-                <dd className="font-mono text-ink">{format(state.result.expectedChargeCurrentA, 1)} A</dd>
+                <dd className="font-mono text-ink">
+                  {formatFixedDe(state.result.expectedChargeCurrentA, 1)} A
+                </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Systemspannung · Planungsgrenze</dt>
                 <dd className="font-mono text-ink">
-                  {format(state.result.systemVoltageV, 0)} V · {format(planningDropLimitV, 2)} V (
-                  {VOLTAGE_DROP_PCT_PLAN_LIMIT} %)
+                  {formatFixedDe(state.result.systemVoltageV, 0)} V · {formatFixedDe(planningDropLimitV, 2)} V
+                  ({VOLTAGE_DROP_PCT_PLAN_LIMIT} %)
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Deckung des Tagesbedarfs</dt>
-                <dd className="font-mono text-ink">{format(state.result.coverageFactor * 100, 0)} %</dd>
+                <dd className="font-mono text-ink">
+                  {formatFixedDe(state.result.coverageFactor * 100, 0)} %
+                </dd>
               </div>
             </dl>
 
@@ -288,7 +283,7 @@ export function SolaranlageRechner() {
             </p>
 
             <SizingHandoffFooter
-              summary={`Übergibt ${format(state.result.recommendedPeakWatts, 0)} Wp (${panelCountLabel(state.result.panelCount)} ${format(state.result.panelWatts, 0)} Wp) an den Schaltplan oder Dach-Planer.`}
+              summary={`Übergibt ${formatFixedDe(state.result.recommendedPeakWatts, 0)} Wp (${panelCountLabel(state.result.panelCount)} ${formatFixedDe(state.result.panelWatts, 0)} Wp) an den Schaltplan oder Dach-Planer.`}
               onTransfer={() => {
                 useAppStore.getState().setSizingHandoff('solar', {
                   recommendedPeakWatts: state.result.recommendedPeakWatts,
