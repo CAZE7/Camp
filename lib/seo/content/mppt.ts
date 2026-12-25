@@ -151,9 +151,18 @@ export const MPPT_CONTENT: SeoPageContent = {
   related: [
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
     { href: '/camper-elektrik/solar/', label: 'Solar im Camper auslegen' },
+    {
+      href: '/camper-elektrik/ebl-integration/',
+      label: 'MPPT-Regler an Schaudt EBL & Shunt anschließen',
+      description: 'Parallelladung mit Ladebooster und saubere Messung über einen zentralen Shunt.',
+    },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
+    {
+      href: '/planer/?template=ebl-retrofit',
+      label: 'EBL-Nachrüstung mit MPPT im 12V-Planer öffnen',
+    },
     { href: '/planer/', label: '12V-Planer öffnen' },
   ],
   sources: [

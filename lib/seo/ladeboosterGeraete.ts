@@ -477,3 +477,30 @@ export const GERAETE: readonly Geraet[] = [
 
 /** Anker für Deeplinks und die Rangliste. */
 export const geraetAnker = (id: string): string => `p-${id}`;
+
+export type LadeboosterItemListEntry = {
+  id: string;
+  name: string;
+  brand: string;
+  klasse: string;
+  attribute: readonly { label: string; wert: string }[];
+};
+
+/**
+ * Baut die `itemListNode`-Einträge aus `GERAETE` und `ATTRIBUTE`.
+ * Beobachtete Straßenpreise (`preis`) und unbelegte Werte (`null`) werden
+ * ausgeschlossen, damit JSON-LD nur belastbare technische Attribute trägt.
+ */
+export function buildLadeboosterItemListItems(): LadeboosterItemListEntry[] {
+  return GERAETE.map((g) => ({
+    id: g.id,
+    name: `${g.brand} ${g.name}`,
+    brand: g.brand,
+    klasse: g.stromLabel,
+    attribute: ATTRIBUTE.flatMap((a) => {
+      if (a.id === 'preis') return [];
+      const wert = g.specs[a.id];
+      return wert === null ? [] : [{ label: a.label, wert }];
+    }),
+  }));
+}

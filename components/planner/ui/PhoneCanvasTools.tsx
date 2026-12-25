@@ -5,6 +5,7 @@ import { useStore as useFlowStore } from '@xyflow/react';
 import { Droplets, Frame, Minimize2, Redo2, Undo2, Zap } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { CanvasDisplayOptions } from './CanvasDisplayOptions';
 import { PlannerModeSwitch } from './PlannerModeSwitch';
 import { PlanViewSwitch } from './PlanViewSwitch';
@@ -54,7 +55,7 @@ export function PhoneCanvasTools({
   const redo = usePlannerStore((state) => state.redo);
   const canUndo = usePlannerStore((state) => state.canUndo);
   const canRedo = usePlannerStore((state) => state.canRedo);
-  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
   const viewMode = usePlannerStore((state) => state.viewMode);
   const setViewMode = usePlannerStore((state) => state.setViewMode);
   const plannerMode = usePlannerStore((state) => state.plannerMode);
@@ -156,7 +157,7 @@ export function PhoneCanvasTools({
           type="button"
           data-testid="mobile-undo"
           onClick={undo}
-          disabled={readOnlyShare || !canUndo}
+          disabled={!capabilities.canMutatePlan || !canUndo}
           aria-label="Rückgängig"
           className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
         >
@@ -166,7 +167,7 @@ export function PhoneCanvasTools({
           type="button"
           data-testid="mobile-redo"
           onClick={redo}
-          disabled={readOnlyShare || !canRedo}
+          disabled={!capabilities.canMutatePlan || !canRedo}
           aria-label="Wiederholen"
           className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
         >

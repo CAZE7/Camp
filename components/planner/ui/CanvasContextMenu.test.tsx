@@ -117,8 +117,9 @@ describe('CanvasContextMenu', () => {
 
     const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
     const items = screen.getAllByRole('menuitem');
-    expect(items).toHaveLength(10);
+    expect(items).toHaveLength(9);
     expect(items[0]).toHaveFocus();
+    expect(screen.queryByRole('menuitem', { name: 'Verschieben aktivieren' })).not.toBeInTheDocument();
     expect(screen.getByRole('separator')).toBeInTheDocument();
 
     // Headings inside role="menu" must be presentational so axe aria-required-children passes.
@@ -126,13 +127,13 @@ describe('CanvasContextMenu', () => {
     expect(screen.getByText('Fein verschieben')).toHaveAttribute('role', 'presentation');
 
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
-    expect(screen.getByRole('menuitem', { name: 'Batterie nach oben verschieben' })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: 'Batterie nach links verschieben' })).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: 'End' });
     expect(screen.getByRole('menuitem', { name: 'Auswahl aufheben' })).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: 'Home' });
-    expect(screen.getByRole('menuitem', { name: 'Verschieben aktivieren' })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: 'Batterie nach oben verschieben' })).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: 'ArrowUp' });
     expect(screen.getByRole('menuitem', { name: 'Auswahl aufheben' })).toHaveFocus();
@@ -160,7 +161,7 @@ describe('CanvasContextMenu', () => {
         />
       );
 
-      expect(screen.getByRole('menuitem', { name: 'Verschieben aktivieren' })).toHaveFocus();
+      expect(screen.getByRole('menuitem', { name: 'Batterie nach oben verschieben' })).toHaveFocus();
 
       fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
 
@@ -195,6 +196,60 @@ describe('CanvasContextMenu', () => {
       expect(trigger).not.toHaveFocus();
     } finally {
       trigger.remove();
+    }
+  });
+
+  it('closes immediately on outside pointerdown (touch or mouse) without closing on inside pointerdown', () => {
+    const onClose = vi.fn();
+    render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={onClose}
+      />
+    );
+
+    const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
+    fireEvent.pointerDown(menu, { pointerType: 'touch' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('clamps to measured menu bounds and enables vertical scrolling on short viewports', () => {
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 360 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 480 });
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 232,
+      height: 464,
+      top: 0,
+      left: 0,
+      bottom: 464,
+      right: 232,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    try {
+      render(
+        <CanvasContextMenu
+          state={{ x: 300, y: 420, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+          onClose={vi.fn()}
+        />
+      );
+
+      const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
+      expect(menu).toHaveClass('max-h-[calc(100dvh-16px)]', 'overflow-y-auto');
+      // 360 - 232 - 8 = 120; 480 - 464 - 8 = 8
+      expect(menu.style.left).toBe('120px');
+      expect(menu.style.top).toBe('8px');
+    } finally {
+      rectSpy.mockRestore();
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origHeight });
     }
   });
 });

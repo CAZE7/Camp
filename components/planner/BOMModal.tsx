@@ -4,28 +4,17 @@ import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { ClipboardCopy, FileSpreadsheet, Printer } from 'lucide-react';
-import {
-  verificationReportFor,
-  verificationSummary,
-  verificationWarnings,
-  type VerificationSummary,
-} from './utils/verificationWarnings';
-import { buildDomainWarnings } from './utils/domainWarnings';
+import { verificationReportFor } from './utils/verificationWarnings';
 import { useSharedPlannerValidation } from './hooks/usePlannerValidation';
-import { assessRelease, type ReleaseAssessment } from './utils/releaseStatus';
 import {
-  buildBom,
   bomToCsv,
   bomToForumMarkdown,
   bomToJson,
-  computeForumMetrics,
   formatCrossSectionDe,
   LENGTH_DIVERGENCE_TOLERANCE,
   componentTypeInfo,
   sortedCableEntries,
   type BomData,
-  type ForumMarkdownMetrics,
-  type ForumMarkdownWarning,
   type LengthAssumption,
 } from './utils/bom';
 import { buildShareUrl } from '../../store/sharePlan';
@@ -38,8 +27,9 @@ import {
   openPrintReportWindow,
 } from './utils/printReport';
 import { planCaptureIdentity } from './utils/planCaptureIdentity';
-import { subscribeToBomModalOpen } from './utils/bomModalEvents';
-import { formatLiveRegionMessage } from './utils/editCommands';
+import { subscribeToBomModalOpen } from './utils/modalEvents';
+import { buildPlanExportSnapshot, type PlanExportSnapshot } from './utils/planExportSnapshot';
+import { useClipboardCopy } from './hooks/useClipboardCopy';
 
 function fmtMeters(value: number | undefined): string {
   if (value === undefined) return '–';
@@ -55,13 +45,7 @@ function fmtMeters(value: number | undefined): string {
  * und Planstand-Fingerprint beziehen sich auf denselben Plan.
  */
 
-interface BomSnapshot {
-  bom: BomData;
-  assessment: ReleaseAssessment;
-  componentCount: number;
-  summary: VerificationSummary | null;
-  metrics: ForumMarkdownMetrics;
-  warnings: ForumMarkdownWarning[];
+interface BomSnapshot extends PlanExportSnapshot {
   shareUrl: string | null;
   shareUrlPending: boolean;
   /**
@@ -70,22 +54,26 @@ interface BomSnapshot {
    * obwohl beides bestimmt, was das Schaltplanbild zeigt.
    */
   captureIdentity: string;
-  /** Ansichtsmodus beim Öffnen — bestimmt das Gewerk des Bildes. */
-  viewMode: 'electric' | 'water';
 }
 
 const EMPTY_BOM: BomData = { counts: {}, cableLengths: {}, pipeLengths: {}, lengthAssumptions: [] };
+const BOM_COPY_ERROR_MESSAGE =
+  'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.';
 
 export function BOMModal() {
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<BomSnapshot | null>(null);
   const bomData = snapshot?.bom ?? EMPTY_BOM;
   // AUDIT T1 (react-hooks/immutability): Zustände stehen über dem Effekt.
-  const [copiedMode, setCopiedMode] = useState<'markdown' | 'json' | null>(null);
-  const [copyStatusMessage, setCopyStatusMessage] = useState('');
   // M6-4: Fehlerursache sichtbar machen statt stillem catch.
-  const [copyError, setCopyError] = useState<string | null>(null);
-  const [copyFallbackText, setCopyFallbackText] = useState<string>('');
+  const {
+    copiedTarget: copiedMode,
+    statusMessage: copyStatusMessage,
+    error: copyError,
+    fallbackText: copyFallbackText,
+    copy: copyToClipboard,
+    reset: resetCopyState,
+  } = useClipboardCopy<'markdown' | 'json'>();
   // AUD-004: Die Plan-Aufnahme dauert einen Moment — der Knopf zeigt das.
   const [reportBusy, setReportBusy] = useState(false);
   // Berichtserzeugung hat eigene Fehler: der Kopier-Fallback (JSON-Textarea)
@@ -100,60 +88,25 @@ export function BOMModal() {
   useEffect(() => {
     const handleShowBom = () => {
       const state = usePlannerStore.getState();
-      const { nodes, edges, waterNodes, waterEdges, lockedMutationErrors, waterWarning } = state;
-      const bom = buildBom({ nodes, edges, waterNodes, waterEdges });
-      const report = verificationReportFor(nodes, edges);
-      const summary = verificationSummary(report);
-      const componentCount = nodes.length + waterNodes.length;
-      const viewMode = state.viewMode === 'water' ? 'water' : 'electric';
-      const shared = sharedValidationRef.current;
-      const unifiedFindings =
-        viewMode === 'electric' &&
-        shared !== null &&
-        shared.verificationSummary.planFingerprintHash === summary.planFingerprintHash
-          ? shared.domainWarnings
-          : buildDomainWarnings({
-              viewMode: 'electric',
-              nodes,
-              edges,
-              liveWarnings: verificationWarnings(report),
-              lockedMutationErrors,
-              waterWarning,
-            });
-      const assessment = assessRelease(componentCount > 0 ? summary : null, componentCount, unifiedFindings);
-      const metrics = computeForumMetrics(nodes, state.season);
-      const warnings: ForumMarkdownWarning[] = unifiedFindings.map((w) => ({
-        severity: w.severity,
-        message: w.message,
-      }));
+      const exportSnapshot = buildPlanExportSnapshot(state, sharedValidationRef.current);
       const captureIdentity = planCaptureIdentity(state);
-      const shouldBuildShareUrl = componentCount > 0 && typeof window !== 'undefined';
+      const shouldBuildShareUrl = exportSnapshot.componentCount > 0 && typeof window !== 'undefined';
       setSnapshot({
-        bom,
-        assessment,
-        componentCount,
-        summary: componentCount > 0 ? summary : null,
-        metrics,
-        warnings,
+        ...exportSnapshot,
         shareUrl: null,
         shareUrlPending: shouldBuildShareUrl,
         captureIdentity,
-        viewMode,
       });
-      setCopiedMode(null);
-      setCopyStatusMessage('');
-      setCopyError(null);
-      setCopyFallbackText('');
+      resetCopyState();
       setReportError(null);
       setOpen(true);
 
       if (shouldBuildShareUrl) {
         const base = `${window.location.origin}${window.location.pathname}`;
-        void buildShareUrl(
-          { viewMode: state.viewMode, season: state.season, nodes, edges, waterNodes, waterEdges },
-          base,
-          { readOnly: true }
-        )
+        const { viewMode, season, nodes, edges, waterNodes, waterEdges } = state;
+        void buildShareUrl({ viewMode, season, nodes, edges, waterNodes, waterEdges }, base, {
+          readOnly: true,
+        })
           .then((url) => {
             setSnapshot((prev) =>
               prev && prev.captureIdentity === captureIdentity
@@ -170,7 +123,7 @@ export function BOMModal() {
       }
     };
     return subscribeToBomModalOpen(handleShowBom);
-  }, []);
+  }, [resetCopyState]);
 
   const componentEntries = useMemo(() => Object.entries(bomData.counts), [bomData.counts]);
   const cableEntries = useMemo(() => sortedCableEntries(bomData.cableLengths), [bomData.cableLengths]);
@@ -193,7 +146,7 @@ export function BOMModal() {
     pipeEntries.length === 0;
   const assessment = snapshot?.assessment ?? null;
   const shareUrlPending = snapshot?.shareUrlPending ?? false;
-  const planFingerprint = assessment?.planFingerprintHash ?? 'kein-planstand';
+  const planFingerprint = snapshot?.planFingerprint ?? 'kein-planstand';
   const generatedTimestamp = useMemo(() => (snapshot ? formatReportTimestamp(new Date()) : ''), [snapshot]);
 
   const bomJson = useMemo(() => bomToJson(bomData), [bomData]);
@@ -203,10 +156,10 @@ export function BOMModal() {
         shareUrl: snapshot?.shareUrl ?? null,
         metrics: snapshot?.metrics,
         warnings: snapshot?.warnings,
-        hasCriticalFindings: assessment ? !assessment.canExportDocument && !empty : false,
+        hasCriticalFindings: snapshot?.hasCriticalFindings ?? false,
         planFingerprint,
       }),
-    [bomData, snapshot, assessment, empty, planFingerprint]
+    [bomData, snapshot, planFingerprint]
   );
 
   const exportCsv = () => {
@@ -309,55 +262,25 @@ export function BOMModal() {
 
   // Kopiert die deutsche Forum-Zusammenfassung (Markdown) in die Zwischenablage —
   // bewusst auch bei offenen kritischen Befunden freigegeben (als Entwurf markiert).
-  const copyForumMarkdown = async () => {
-    try {
-      if (!navigator.clipboard) {
-        throw new Error('Clipboard API steht in diesem Browser/Kontext nicht zur Verfügung.');
-      }
-      await navigator.clipboard.writeText(forumMarkdown);
-      setCopiedMode('markdown');
-      setCopyError(null);
-      setCopyFallbackText('');
-      setCopyStatusMessage((previous) =>
-        formatLiveRegionMessage('Forum-Zusammenfassung in die Zwischenablage kopiert.', previous)
-      );
-      window.setTimeout(() => setCopiedMode((curr) => (curr === 'markdown' ? null : curr)), 2500);
-    } catch (error) {
-      setCopiedMode(null);
-      setCopyStatusMessage('');
-      setCopyFallbackText(forumMarkdown);
-      setCopyError(
-        'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.'
-      );
-      console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error);
-    }
-  };
+  const copyForumMarkdown = () =>
+    copyToClipboard({
+      target: 'markdown',
+      text: forumMarkdown,
+      statusMessage: 'Forum-Zusammenfassung in die Zwischenablage kopiert.',
+      errorMessage: BOM_COPY_ERROR_MESSAGE,
+      onError: (error) => console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error),
+    });
 
   // Sekundäre Aktion: Kopiert die Stückliste als Roh-JSON in die Zwischenablage.
-  const copyBomJsonToClipboard = async () => {
-    const message = `Stückliste aus dem Schaltplan:\n\n\`\`\`json\n${bomJson}\n\`\`\``;
-    try {
-      if (!navigator.clipboard) {
-        throw new Error('Clipboard API steht in diesem Browser/Kontext nicht zur Verfügung.');
-      }
-      await navigator.clipboard.writeText(message);
-      setCopiedMode('json');
-      setCopyError(null);
-      setCopyFallbackText('');
-      setCopyStatusMessage((previous) =>
-        formatLiveRegionMessage('Stückliste als JSON in die Zwischenablage kopiert.', previous)
-      );
-      window.setTimeout(() => setCopiedMode((curr) => (curr === 'json' ? null : curr)), 2500);
-    } catch (error) {
-      setCopiedMode(null);
-      setCopyStatusMessage('');
-      setCopyFallbackText(`Stückliste aus dem Schaltplan:\n${bomJson}`);
-      setCopyError(
-        'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.'
-      );
-      console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error);
-    }
-  };
+  const copyBomJsonToClipboard = () =>
+    copyToClipboard({
+      target: 'json',
+      text: `Stückliste aus dem Schaltplan:\n\n\`\`\`json\n${bomJson}\n\`\`\``,
+      fallbackText: `Stückliste aus dem Schaltplan:\n${bomJson}`,
+      statusMessage: 'Stückliste als JSON in die Zwischenablage kopiert.',
+      errorMessage: BOM_COPY_ERROR_MESSAGE,
+      onError: (error) => console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error),
+    });
 
   return (
     <AccessibleDialog

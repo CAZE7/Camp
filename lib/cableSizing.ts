@@ -50,11 +50,6 @@ export function allowedVoltageDropFor(systemVoltageV: number = DC_NOMINAL_VOLTAG
   return (systemVoltageV * VOLTAGE_DROP_PCT_PLAN_LIMIT) / 100;
 }
 
-/**
- * Zulässiger Spannungsfall der Dimensionierung in Volt bei 12 V (0,36 V).
- */
-export const DC_ALLOWED_VOLTAGE_DROP_V = (DC_NOMINAL_VOLTAGE_V * VOLTAGE_DROP_PCT_PLAN_LIMIT) / 100;
-
 /** Kleinste und größte Normgröße der Reihe nach DIN VDE 0298-4 (Modell). */
 export const MIN_STANDARD_CROSS_SECTION_MM2: number = (() => {
   const first = VDE_SIZES[0];

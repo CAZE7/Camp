@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BOMModal } from './BOMModal';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { PX_PER_METER } from '../../lib/units';
-import { requestBomModalOpen } from './utils/bomModalEvents';
+import { requestBomModalOpen } from './utils/modalEvents';
 import * as sharePlanModule from '../../store/sharePlan';
 
 /**

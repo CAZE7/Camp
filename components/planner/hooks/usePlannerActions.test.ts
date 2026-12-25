@@ -555,6 +555,43 @@ describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () 
       .find((item) => item.label === 'Komponentenpalette');
     expect(paletteItem?.disabled).toBe(true);
 
+    expect(result.current.capabilities).toEqual({
+      isReadOnly: true,
+      canMutatePlan: false,
+      canSwitchProject: false,
+      canSaveLocally: false,
+      canApplySizingHandoff: false,
+      canOpenOnboarding: false,
+      canResetPlan: false,
+    });
+
+    const saveConfirmItem = result.current.menus.bearbeiten
+      .flatMap((group) => group.items)
+      .find((item) => item.label === 'Speichern bestätigen');
+    expect(saveConfirmItem?.disabled).toBe(true);
+
+    const helpOnboardingItem = result.current.menus.hilfe
+      .flatMap((group) => group.items)
+      .find((item) => item.label === 'Einführung erneut öffnen');
+    expect(helpOnboardingItem?.disabled).toBe(true);
+
+    const overflowItems = result.current.overflow.flatMap((group) => group.items);
+    const overflowOnboardingItem = overflowItems.find((item) => item.label === 'Einführung erneut öffnen');
+    const overflowResetItem = overflowItems.find((item) => item.testId === 'action-reset');
+    expect(overflowOnboardingItem?.disabled).toBe(true);
+    expect(overflowResetItem?.disabled).toBe(true);
+
+    const onSaveEvent = vi.fn();
+    window.addEventListener('planner-save', onSaveEvent);
+    try {
+      act(() => {
+        saveConfirmItem?.run();
+      });
+      expect(onSaveEvent).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('planner-save', onSaveEvent);
+    }
+
     usePlannerStore.getState().exitReadOnlyShare();
   });
 });

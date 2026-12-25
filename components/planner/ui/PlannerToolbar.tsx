@@ -9,7 +9,6 @@ import {
   Loader2,
   Minimize2,
   MoreHorizontal,
-  Network,
   Package,
   Redo2,
   ScanSearch,
@@ -599,6 +598,3 @@ export function PlannerToolbar({
     </div>
   );
 }
-
-/** Netz-/Querschnitts-Symbol für den Überlauf (bewusst funktional, kein Dekor). */
-export { Network };

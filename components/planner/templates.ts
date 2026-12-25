@@ -1183,6 +1183,232 @@ export const TEMPLATE_AUTARK_48V = {
   ] as Edge<CableEdgeData>[],
 };
 
+export const TEMPLATE_EBL_RETROFIT = {
+  nodes: [
+    {
+      id: 'solar-1',
+      type: 'solar',
+      position: { x: 80, y: 60 },
+      data: { label: '200W Solar', watts: 200, voltage: 18, amps: 11.1, voc: 22, isc: 11.7 },
+    },
+    {
+      id: 'starter-1',
+      type: 'battery',
+      position: { x: 80, y: 240 },
+      data: {
+        label: 'Starterbatterie',
+        role: 'starter',
+        capacity: 90,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+        alternatorAmps: 150,
+      },
+    },
+    {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 80, y: 420 },
+      data: {
+        label: 'Landstrom (CEE 230V)',
+        hasRcd: true,
+        rating: 16,
+        systemForm: 'TN-S',
+        prospectiveIkA: 1500,
+      },
+    },
+    {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 80, y: 600 },
+      data: {
+        label: '200Ah LiFePO4',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        hasInternalBms: true,
+        bmsContinuousDischarge: 150,
+        internalResistance: 15,
+      },
+    },
+    {
+      id: 'shunt-1',
+      type: 'shunt',
+      position: { x: 230, y: 688 },
+      data: { label: 'Smart Shunt' },
+    },
+    {
+      id: 'charger-1',
+      type: 'mpptController',
+      position: { x: 380, y: 60 },
+      data: { label: 'MPPT Solarregler', amps: 20, maxPvVoltage: 75, maxPvIsc: 30 },
+    },
+    {
+      id: 'charger-2',
+      type: 'dcdcCharger',
+      position: { x: 380, y: 240 },
+      data: { label: 'DC-DC Ladebooster (30A)', amps: 30 },
+    },
+    {
+      id: 'charger-ac-1',
+      type: 'acBatteryCharger',
+      position: { x: 380, y: 420 },
+      data: { label: '230V LiFePO4-Ladegerät (20A)', amps: 20 },
+    },
+    { id: 'busbar-plus', type: 'busbar', position: { x: 640, y: 496 }, data: { label: 'Plus Busbar' } },
+    { id: 'busbar-minus', type: 'busbar', position: { x: 640, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'fusebox-1',
+      type: 'fuse',
+      position: { x: 900, y: 240 },
+      data: { label: 'EBL-Verteilung (Bestand)', rating: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+    },
+    {
+      id: 'cons-fridge',
+      type: 'consumer',
+      position: { x: 1180, y: 80 },
+      data: { label: 'Kompressorkühlschrank', watts: 60, hours: 8 },
+    },
+    {
+      id: 'cons-heat',
+      type: 'consumer',
+      position: { x: 1180, y: 240 },
+      data: { label: 'Standheizung', watts: 40, hours: 4 },
+    },
+    {
+      id: 'cons-light',
+      type: 'consumer',
+      position: { x: 1180, y: 400 },
+      data: { label: 'LED-Licht & Wasserpumpe', watts: 35, hours: 4 },
+    },
+  ] as Node[],
+  edges: [
+    {
+      id: 'e-batt-plus',
+      source: 'battery-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70, fuseSize: 100, fuseType: 'classT' },
+    },
+    {
+      id: 'e-batt-shunt',
+      source: 'battery-1',
+      sourceHandle: 'minus',
+      target: 'shunt-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70 },
+    },
+    {
+      id: 'e-batt-minus',
+      source: 'shunt-1',
+      sourceHandle: 'minus',
+      target: 'busbar-minus',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.5, crossSection: 70 },
+    },
+    {
+      id: 'e-solar-charger',
+      source: 'solar-1',
+      sourceHandle: 'plus',
+      target: 'charger-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 6, fuseSize: 20, fuseType: 'ato', edgeDomain: 'Solar' },
+    },
+    {
+      id: 'e-charger-busbar',
+      source: 'charger-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10, fuseSize: 30, fuseType: 'ato' },
+    },
+    {
+      id: 'e-starter-dcdc',
+      source: 'starter-1',
+      sourceHandle: 'plus',
+      target: 'charger-2',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 25, fuseSize: 50, fuseType: 'classT' },
+    },
+    {
+      id: 'e-dcdc-busbar',
+      source: 'charger-2',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+    },
+    {
+      id: 'e-shore-ac',
+      source: 'shore-1',
+      sourceHandle: 'plus',
+      target: 'charger-ac-1',
+      targetHandle: 'ac_in',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 16,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    },
+    {
+      id: 'e-ac-busbar',
+      source: 'charger-ac-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10, fuseSize: 25, fuseType: 'ato' },
+    },
+    {
+      id: 'e-busbar-fuse',
+      source: 'busbar-plus',
+      sourceHandle: 'plus',
+      target: 'fusebox-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+    },
+    {
+      id: 'e-fuse-fridge',
+      source: 'fusebox-1',
+      sourceHandle: 'plus',
+      target: 'cons-fridge',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 3, crossSection: 4, fuseSize: 10, fuseType: 'ato' },
+    },
+    {
+      id: 'e-fuse-heat',
+      source: 'fusebox-1',
+      sourceHandle: 'plus',
+      target: 'cons-heat',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 4, fuseSize: 15, fuseType: 'ato' },
+    },
+    {
+      id: 'e-fuse-light',
+      source: 'fusebox-1',
+      sourceHandle: 'plus',
+      target: 'cons-light',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'ato' },
+    },
+  ] as Edge<CableEdgeData>[],
+};
+
 for (const template of [
   TEMPLATE_MINIMALIST,
   TEMPLATE_ALLROUNDER,
@@ -1190,6 +1416,7 @@ for (const template of [
   TEMPLATE_KASTENWAGEN,
   TEMPLATE_AUTARK_24V,
   TEMPLATE_AUTARK_48V,
+  TEMPLATE_EBL_RETROFIT,
 ]) {
   template.nodes = nodesWithUniqueDesignators(template.nodes);
 }
@@ -1201,6 +1428,7 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   kastenwagen: TEMPLATE_KASTENWAGEN,
   'autark-24v': TEMPLATE_AUTARK_24V,
   'autark-48v': TEMPLATE_AUTARK_48V,
+  'ebl-retrofit': TEMPLATE_EBL_RETROFIT,
   // Deep-Link-Aliasse (Ratgeber, SEO-Text unter dem Planer, Foren-Links):
   // Dieselben Pläne unter den Namen, unter denen sie verlinkt werden.
   wochenende: TEMPLATE_MINIMALIST,
@@ -1214,6 +1442,8 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   '48v': TEMPLATE_AUTARK_48V,
   'expedition-48v': TEMPLATE_AUTARK_48V,
   '48v-autark': TEMPLATE_AUTARK_48V,
+  ebl: TEMPLATE_EBL_RETROFIT,
+  'schaudt-ebl': TEMPLATE_EBL_RETROFIT,
 };
 
 /** Eine anwählbare Vorlage: kanonische Kennung plus alle Deep-Link-Namen. */
@@ -1276,6 +1506,14 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
       '48-V-Bordnetz für maximale Leistung bei dünneren Kabeln: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2000 W Wechselrichter.',
     aliases: ['48v', 'expedition-48v', '48v-autark'],
     href: '/planer/?template=autark-48v',
+  },
+  {
+    id: 'ebl-retrofit',
+    label: 'EBL-Nachrüstung',
+    description:
+      'Serien-Wohnmobil mit Elektroblock (Schaudt EBL, CBE DS300): 200 Ah LiFePO4 mit Smart Shunt, 30 A Ladebooster, 200 W Solar mit MPPT, 230-V-Ladegerät und EBL-Verteilung.',
+    aliases: ['ebl', 'schaudt-ebl'],
+    href: '/planer/?template=ebl-retrofit',
   },
 ];
 
