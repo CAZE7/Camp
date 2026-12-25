@@ -11,6 +11,7 @@ Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt)
 - [Kabelquerschnitt- & VDE-Tabellen (cable-sizing-tables.json)](https://12v-planer.de/data/cable-sizing-tables.json): DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating (0,7), Sicherungszuordnung, Häufungsfaktoren, Kupferleitfähigkeit und vorberechnete 12-V-, 24-V- und 48-V-Referenztabellen.
 - [Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)](https://12v-planer.de/data/battery-solar-constants.json): Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.
 - [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.
+- [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
 
 ---
@@ -3347,6 +3348,117 @@ Die Leistung, die in die Bordbatterie fließt, muss die Lichtmaschine liefern �
 - **DIN VDE 0100-430:** Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit.
 - **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für Absicherung und Leitungsschutz in dieser Auslieferung.
+
+### Ladebooster im Vergleich: 30, 60 oder 90 A?
+
+Beobachtete Straßenpreise sind redaktionelle Momentaufnahmen (Stand 23.10.2026, inkl. MwSt.) und keine Live-Preise. Nicht belegte Herstellerangaben sind als „nicht belegt“ ausgewiesen.
+
+#### Leistungsklassen
+- **30 A:** Einstieg bis rund 200 Ah
+- **60–70 A:** Die mittlere Klasse
+- **90 A+:** Große Bänke und hohe Verbraucher
+
+#### Einsatzfälle (Kurzentscheidung)
+- **01 // Einstieg (30 A):** Für 100–200 Ah, kurze Fahrten, Solar als Stütze. Zuverlässig, günstig und für viele Ausbauten völlig ausreichend. Beispielgerät: Victron Energy Orion-Tr Smart 12/12-30. Grenze: Bei 330 Ah sind 30 A nur 0,09 C. Für Induktion und kurze Etappen zu wenig.
+- **02 // Sweet Spot (60–70 A):** Für 200–400 Ah ohne großen Wechselrichter. Kühlschrank, Licht, Laptop, Kaffeemaschine — dafür ist diese Klasse gebaut. Beispielgerät: ECTIVE BB 60. Grenze: 60 A sind an 330 Ah 0,18 C. Im Winter mit Induktion fehlt die Reserve.
+- **03 // Mein Setup (90 A):** Für 300–600 Ah und hohe Verbraucher. Ein Gerät, ein Kabelweg, 0–75 A drosselbar. Genau die Reserve, die ich wollte. Beispielgerät: Votronic VCC 1212-90. Grenze: 25/35 mm², Luft für den Lüfter und ein sauberer D+-Anschluss sind Pflicht.
+- **04 // Große Bänke (100–120 A):** Für Expeditionsmobile, 24-V-Systeme und große Lithium-Bänke. Sterling BB12120 oder Victron Buck-Boost 100 A. Beispielgerät: Sterling Power Saturn BB12120. Grenze: Teuer, aufwendig, und die Lichtmaschine muss die Eingangsleistung wirklich liefern.
+
+#### Gerätevergleich (Tabelle)
+
+*Neun Ladebooster im Überblick, Preisstand 23.10.2026*
+
+| Gerät | Klasse | Ladestrom | Batteriekapazität | Steuerung / D+ | Ladespannung | Kabel / Querschnitt | Maße / Gewicht | Besonderheit | Preis |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Victron Energy Orion-Tr Smart 12/12-30 | 30 A | 30 A bei 40 °C | nicht belegt | Spannungserkennung, kein D+ | nicht belegt | max. 16 mm² | 130 × 186 × 70 mm / 1,8 kg | 87 % Wirkungsgrad, 40 A / 10 s Spitze, Bluetooth | ab ca. 168 € |
+| ECTIVE BB 60 | 60–70 A | 60 A | 90–560 Ah | D+ 8–16 V, erforderlich | 13,9 / 14,2 / 14,4 / 14,6 V | nicht belegt | 215 × 190 × 70 mm / 1,6–1,7 kg | ECE R10 | 292 €, ab ca. 260 € |
+| Schaudt / Lippert WA 121545 | 60–70 A | 45 / 55 / 63 / 70 A | 80–700 Ah | D+ bei Euro 6 erforderlich | 14,4 V konstant (LiFePO4) | nicht belegt | 160 × 79 × 160 mm / 1,15 kg | 93 % Wirkungsgrad, Temperaturfühler dabei | 575 € |
+| Votronic VCC 1212-90 | 90 A+ | 90 A, drosselbar auf 75 A | 150–600 Ah (optional 800) | D+ / Zündung / Spannung | 13,9 / 14,2 / 14,4 / 14,6 V | 25 mm² bis 6 m, 35 mm² bis 9 m | 234 × 139 × 74 mm / 1,48 kg | Temperaturfühler dabei, bei LiFePO4 Pflicht | 500–555 €; mein Kauf: 380 € |
+| Renogy 50 A DC/DC mit MPPT | 60–70 A | 50 A gesamt, 25 A je Quelle im Hybridbetrieb | nicht belegt | IGN | nicht belegt | nicht belegt | nicht belegt | Solar und Lichtmaschine teilen sich 50 A; 11,5-V-Schwelle | ca. 210 € |
+| Büttner MT BCB | 60–70 A | 20–60 A Booster plus 230-V-Lader | nicht belegt | D+ ja | nicht belegt | nicht belegt | nicht belegt | 3-in-1; EBL-Einschränkung; kein 90-A-Modell | ca. 702 € (Einstieg) |
+| Sterling Power Saturn BB12120 | 90 A+ | 120 A laut Produktseite, 110 A bei 14,41 V laut Handbuch | nicht belegt | kein D+ | nicht belegt | 35 mm² / 150 A | nicht belegt | Herstellerangaben widersprechen sich | ca. 711 € |
+| Victron Energy Buck-Boost 100 A | 90 A+ | 100 A, programmierbar | nicht belegt | programmierbar | nicht belegt | nicht belegt | nicht belegt | Für Victron-Systeme mit Monitoring | ca. 795 € |
+| Ungebrandeter Import 110–120-A-Wandler | 90 A+ | 110–120 A (angeblich, nicht geprüft) | nicht belegt | je nach Gerät | nicht belegt | nicht belegt | nicht belegt | Datenblatt, Firmware und Dauerleistung nicht prüfbar | ca. 180 € (beobachtet) |
+
+#### Geräte im Detail (Einordnung, Haken & Quellen)
+
+##### Victron Energy Orion-Tr Smart 12/12-30
+- **Klasse:** 30 A (30 A)
+- **Preis (Stand 23.10.2026):** ab ca. 168 €
+- **Passt für:** 100–200 Ah, kurze Fahrten
+- **Was auffällt:** 16-mm²-Grenze; parallel möglich, Lastverteilung ungleich
+- **Einordnung:** Der kleinste sinnvolle Einstieg. Kompakt, per Bluetooth konfigurierbar und ohne D+ nachrüstbar. Für 100–200 Ah und kurze Fahrten eine saubere Lösung. Bei 330 Ah und Induktion ist er mit 0,09 C überfordert.
+- **Haken:** Die 16-mm²-Klemmen sind die harte Grenze. Wer 60 A will, braucht zwei Geräte, zwei Zuleitungen und zwei Sicherungen — nicht einfach ein dickeres Kabel.
+- **Quellen:** [Datenblatt](https://www.victronenergy.de/upload/documents/Datasheet-Orion-Tr-Smart-DC-DC-chargers-non-isolated-360-400W-DE.pdf) · [Forum: Parallelbetrieb](https://communityarchive.victronenergy.com/questions/78315/warum-arbeitet-nur-eins-der-beiden-parallel-gescha.html)
+
+##### ECTIVE BB 60
+- **Klasse:** 60–70 A (60 A)
+- **Preis (Stand 23.10.2026):** ca. 260 €
+- **Passt für:** 200–400 Ah ohne großen Wechselrichter
+- **Was auffällt:** 90–560 Ah; vier LiFePO4-Spannungen; ECE R10
+- **Einordnung:** Der Preis-Leistungs-Kandidat. 60 A an 330 Ah sind 0,18 C; für ein Setup ohne großen Wechselrichter reicht das. Vier LiFePO4-Spannungen, D+ und eine solide Ausstattung zu einem Preis, der nicht nach Experiment aussieht.
+- **Haken:** D+ muss vorhanden sein oder über einen Simulator kommen. Die Produkthistorie ist jünger als bei Schaudt oder Votronic — das ist kein Qualitätsurteil, sondern eine Datenlage.
+- **Quellen:** [Herstellerseite](https://www.ective.de/ladetechnik/ladebooster/bb-60-12v-auf-12v-ladebooster-60a) · [Handbuch](https://www.ective.de/mediafiles/Datenblatt/ective/ladebooster/ECTIVE-BB%2BSBB-Bedienungsanleitung-DE-2026-02-27.pdf)
+
+##### Schaudt / Lippert WA 121545
+- **Klasse:** 60–70 A (45–70 A)
+- **Preis (Stand 23.10.2026):** 575 €
+- **Passt für:** OEM-Nähe, feste 14,4 V akzeptiert
+- **Was auffällt:** 80–700 Ah; Lithium fest 14,4 V; teuer pro Ampere
+- **Einordnung:** OEM-Qualität, in vielen Reisemobilen ab Werk. 70 A an 330 Ah sind 0,21 C. Wer mit 14,4 V konstant leben kann, bekommt ein solides Gerät mit Temperaturfühler und klarer D+-Steuerung.
+- **Haken:** Wer 14,6 V für seine Zellen braucht, ist hier falsch. Preis pro Ampere: rund 8,20 € bei 70 A — deutlich über dem Votronic.
+- **Quellen:** [Handbuch](https://www.ivt-hirschau.de/media/products/920000_Bedienungsanleitung_Ladebooster-SCHAUDT-WA121545.pdf) · [Preis / Händler](https://www.ivt-hirschau.de/de/Ladebooster-SCHAUDT-WA-121545-inkl-Anschluss-und-Temperaturfuehler-Set::1217.html)
+
+##### Votronic VCC 1212-90
+- **Klasse:** 90 A+ (90 A)
+- **Preis (Stand 23.10.2026):** ca. 501 €
+- **Passt für:** 300–600 Ah, Reserve für den Winter
+- **Was auffällt:** 150–600 Ah; 0–75 A drosselbar; 25/35 mm²
+- **Einordnung:** Mein Gerät. 90 A an 330 Ah sind 0,27 C; mit 75 A Drosselung bleiben 0,23 C. Ein Gerät, ein Kabelweg, ein Temperaturfühler. Der Preis ist nicht der billigste, aber gegenüber zwei Orion plus Verkabelung auch kein Ausreißer.
+- **Haken:** Der 90er braucht 25/35 mm² und Luft. Wer die alten 16-mm²-Kabel vom 30-A-Booster behält, hat das eigentliche Problem — nicht das Gerät.
+- **Quellen:** [Handbuch](https://www.offgridtec.com/media/product_attachements/Votronic_VCC_3326-3328-3329_Bedienungsanleitung.pdf) · [Forum: 70-A-Langzeiterfahrung](https://www.sprinter-forum.de/viewtopic.php?t=23955)
+
+##### Renogy 50 A DC/DC mit MPPT
+- **Klasse:** 60–70 A (50 A gesamt)
+- **Preis (Stand 23.10.2026):** ca. 210 €
+- **Passt für:** Kleine Bank, Solar und Lima gemeinsam
+- **Was auffällt:** 25 A je Quelle im Hybridbetrieb; 11,5-V-Schwelle
+- **Einordnung:** 50 A sind die Gesamtleistung über beide Quellen. Im Hybridbetrieb liefert jede Quelle maximal 25 A. Wer 50 A aus der Lichtmaschine erwartet, während Solar läuft, wird enttäuscht.
+- **Haken:** Kombiniert, nicht additiv. Das Handbuch ist eindeutig; die Aufteilung muss man verstehen, bevor man kauft.
+- **Quellen:** [Handbuch](https://de.renogy.com/cdn/shop/files/RBC30D1S-G3_G4_RBC50D1S-G6_DC-DC_with_MPPT_EN__UM_B4.pdf) · [Forum: Hybridbetrieb](https://diysolarforum.com/threads/renogy-50a-dc-dc-mppt-charging-profile-w-engine-on.65496/)
+
+##### Büttner MT BCB
+- **Klasse:** 60–70 A (20–60 A + 230 V)
+- **Preis (Stand 23.10.2026):** ca. 702 €
+- **Passt für:** Wer Lader und Booster in einem Gehäuse will
+- **Was auffällt:** 3-in-1; EBL-Einschränkung; kein 90-A-Modell
+- **Einordnung:** 3-in-1 aus 230-V-Lader und Booster, 30/30/20 bis 60/40/40. Beim 40/40/30 muss in Fahrzeugen mit EBL auf 30 A begrenzt werden; der 30/30/20 braucht ein Hochlastrelais.
+- **Haken:** Einen 90-A-Booster gibt es nicht. Je nach Variante mit größerem 230-V-Teil liegen die Preise bei 959–1.289 € — der Tabellenwert ist der Einstieg, nicht die Obergrenze.
+
+##### Sterling Power Saturn BB12120
+- **Klasse:** 90 A+ (110–120 A)
+- **Preis (Stand 23.10.2026):** ca. 711 €
+- **Passt für:** Große Bänke, wenn die Lima mitspielt
+- **Was auffällt:** 35 mm²/150 A; Herstellerangaben nicht konsistent
+- **Einordnung:** Die Produktseite nennt 120 A und 1.620 W; das Handbuch nennt 110 A bei 14,41 V. Beides ist viel Leistung, für den Vergleich ist die Abweichung relevant.
+- **Haken:** Einen deutschen BB12120-Einbaubericht habe ich nicht gefunden — die Erfahrungsdecke ist dünn.
+- **Quellen:** [Herstellerseite](https://sterling-power.com/products/bb12120-reverse-charging-jump-start-assistance) · [Preis](https://www.yachtbatterie.de/de/sterling-power-batterie-batterie-lader-bidirektional.html)
+
+##### Victron Energy Buck-Boost 100 A
+- **Klasse:** 90 A+ (100 A)
+- **Preis (Stand 23.10.2026):** ca. 795 €
+- **Passt für:** Gewachsenes Victron-System mit Monitoring
+- **Was auffällt:** für Victron-Systeme; sonst überdimensioniert
+- **Einordnung:** Programmierbar und für ein gewachsenes Victron-System mit Monitoring interessant. Für eine einfache Nachrüstung ist es zu teuer und zu komplex.
+- **Haken:** Ohne das passende System zahlt man für Funktionen, die man nicht nutzt.
+
+##### Ungebrandeter Import 110–120-A-Wandler
+- **Klasse:** 90 A+ (110–120 A (angeblich))
+- **Preis (Stand 23.10.2026):** ca. 180 € (beobachtet)
+- **Passt für:** Nicht empfohlen — Rechenbeispiel, kein Kaufvorschlag
+- **Was auffällt:** keine Prüfbarkeit; Gewährleistung bei Kauf in DE bleibt
+- **Einordnung:** Äußerlich und laut Datenblatt einem 110–120-A-Wandler entsprechend, für rund 180 €. Rechnerisch das günstigste Angebot im Vergleich — und trotzdem nicht genommen.
+- **Haken:** Kein Ansprechpartner, keine realistische Rücksendung, keine unabhängige Messreihe. Das war eine Risikoentscheidung, kein Messergebnis. Die gesetzliche Gewährleistung bei Kauf in Deutschland bleibt bestehen.
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
