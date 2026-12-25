@@ -121,4 +121,41 @@ describe('V2-CONSTRAINTS — Bauteilgrenzen als Tabelle statt verstreuter type-V
     const node = { type: 'shorePower', data: { rating: 16, acCurrentA: 10 } };
     expect(resolveComponentConstraints(node)).toEqual(resolveComponentConstraints(node));
   });
+
+  it('Kombi-Wechselrichter: mappt chargerAmps, transferSwitchAmps und acInputLimitAmps und meldet verworfene Eingaben', () => {
+    const valid = resolveComponentConstraints({
+      type: 'inverter',
+      data: {
+        continuousPower: 1300,
+        chargerAmps: 70,
+        transferSwitchAmps: 16,
+        acInputLimitAmps: 16,
+      },
+    });
+    expect(valid.continuousPower).toBe(watts(1300));
+    expect(valid.maxChargeCurrent).toBe(amps(70));
+    expect(valid.transferSwitchCurrent).toBe(amps(16));
+    expect(valid.acInputLimitCurrent).toBe(amps(16));
+    // AC-ATS/Eingangslimit und Ladestrom dürfen nicht als DC-Dauerstromgrenze erscheinen
+    expect(componentCurrentLimit(valid)).toBeUndefined();
+    expect(valid.rejectedInputs).toBeUndefined();
+
+    const invalid = resolveComponentConstraints({
+      type: 'inverter',
+      data: {
+        continuousPower: 1300,
+        chargerAmps: 'viel',
+        transferSwitchAmps: 0,
+        acInputLimitAmps: '16 A',
+      },
+    });
+    expect(invalid.maxChargeCurrent).toBeUndefined();
+    expect(invalid.transferSwitchCurrent).toBeUndefined();
+    expect(invalid.acInputLimitCurrent).toBeUndefined();
+    expect(invalid.rejectedInputs).toEqual([
+      { key: 'chargerAmps', target: 'maxChargeCurrent', reason: 'non-numeric', raw: 'viel' },
+      { key: 'transferSwitchAmps', target: 'transferSwitchCurrent', reason: 'non-positive', raw: '0' },
+      { key: 'acInputLimitAmps', target: 'acInputLimitCurrent', reason: 'non-numeric', raw: '16 A' },
+    ]);
+  });
 });

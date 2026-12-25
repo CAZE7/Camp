@@ -449,6 +449,17 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
         const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeHours;
         shoreAcAh += (amps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
       }
+    } else if (node.type === 'inverter') {
+      const chargerAmps = readNonNegativeNumber(data?.chargerAmps);
+      if (chargerAmps > 0) {
+        hasShoreCharger = true;
+        const nodeHours = readOptionalHours(data?.hours) ?? 0;
+        if (nodeHours > maxNodeShoreHours) maxNodeShoreHours = nodeHours;
+        if (shoreEnabled) {
+          const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeHours;
+          shoreAcAh += (chargerAmps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
+        }
+      }
     }
   }
 
