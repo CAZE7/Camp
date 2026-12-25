@@ -1,8 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import type { SeoPageContent } from '@/lib/seo/types';
-import { siteNodeId } from '@/lib/site';
+import { siteNodeId, siteUrl } from '@/lib/site';
 import { buttonVariants } from '@/components/ui/button';
 
 import { jsonLdFor, SeoPage } from './SeoPage';
@@ -158,12 +159,27 @@ describe('SeoPage', () => {
     expect(time).toHaveTextContent('2026-10');
   });
 
-  it('gibt dateModified im WebPage- und TechArticle-JSON-LD normiert aus contentRevision sowie author aus', () => {
+  it('gibt datePublished, dateModified, image und author im TechArticle-JSON-LD normiert aus', () => {
     const graph = jsonLdFor(SEITE);
     const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
     const article = graph['@graph'].find((node) => node['@type'] === 'TechArticle');
     expect(webPage?.['dateModified']).toBe('2026-10-01');
+    expect(article?.['datePublished']).toBe('2026-10-01');
     expect(article?.['dateModified']).toBe('2026-10-01');
+    expect(article?.['image']).toBe(siteUrl(DEFAULT_PREVIEW_IMAGE.path));
     expect(article?.['author']).toEqual({ '@id': siteNodeId('organization') });
+
+    const mitEigenemOgBild: SeoPageContent = {
+      ...SEITE,
+      ogImage: {
+        path: '/og/elektrik-planung.png',
+        width: 1200,
+        height: 630,
+        alt: 'Vorschaubild Elektrik-Planung',
+      },
+    };
+    const customGraph = jsonLdFor(mitEigenemOgBild);
+    const customArticle = customGraph['@graph'].find((node) => node['@type'] === 'TechArticle');
+    expect(customArticle?.['image']).toBe(siteUrl('/og/elektrik-planung.png'));
   });
 });
