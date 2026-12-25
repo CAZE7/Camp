@@ -239,9 +239,10 @@ export function webApplicationNode(input: {
 }
 
 /**
- * Technischer Fachbeitrag als `TechArticle`. Keine erfundenen Autoren und
- * keine Zeitstempel (`datePublished`/`dateModified` gehören in einen eigenen
- * Aktualitäts-Workflow).
+ * Technischer Fachbeitrag als `TechArticle`. Als Autor wird die Organisation
+ * über `@id` referenziert (keine erfundenen Einzelpersonen); `dateModified`
+ * spiegelt den normierten redaktionellen Stand, `datePublished` bleibt bewusst
+ * weg.
  */
 export function techArticleNode(input: {
   path: string;
@@ -249,6 +250,8 @@ export function techArticleNode(input: {
   description: string;
   about?: string;
   pageId?: string;
+  /** Redaktioneller Stand (`YYYY-MM` oder `YYYY-MM-DD`), normiert auf `YYYY-MM-DD`. */
+  dateModified?: string;
 }): JsonLdNode {
   const url = siteUrl(input.path);
   return {
@@ -261,7 +264,9 @@ export function techArticleNode(input: {
     inLanguage: 'de-DE',
     mainEntityOfPage: { '@id': input.pageId ?? pageNodeId(input.path, 'webpage') },
     isPartOf: websiteRef(),
+    author: publisherRef(),
     publisher: publisherRef(),
+    ...(input.dateModified ? { dateModified: normalizeContentRevision(input.dateModified) } : {}),
     ...(input.about ? { about: input.about } : {}),
   };
 }
@@ -283,6 +288,8 @@ export function howToNode(input: {
   description: string;
   steps: readonly HowToStep[];
   pageId?: string;
+  /** Redaktioneller Stand (`YYYY-MM` oder `YYYY-MM-DD`), normiert auf `YYYY-MM-DD`. */
+  dateModified?: string;
 }): JsonLdNode {
   const url = siteUrl(input.path);
   return {
@@ -293,7 +300,9 @@ export function howToNode(input: {
     description: input.description,
     inLanguage: 'de-DE',
     mainEntityOfPage: { '@id': input.pageId ?? pageNodeId(input.path, 'webpage') },
+    author: publisherRef(),
     publisher: publisherRef(),
+    ...(input.dateModified ? { dateModified: normalizeContentRevision(input.dateModified) } : {}),
     step: input.steps.map((step, index) => ({
       '@type': 'HowToStep',
       position: index + 1,

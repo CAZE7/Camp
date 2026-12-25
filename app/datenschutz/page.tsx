@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { metadataForPage } from '@/app/seoMetadata';
+import { STATIC_CONTENT_REVISIONS } from '@/lib/seo/staticRevisions';
 import { ga4RetentionText, isGa4ReleaseConfigured } from '@/lib/sitePrivacy';
 import { SITE_HOST } from '@/lib/site';
 
@@ -12,6 +13,7 @@ export const metadata: Metadata = metadataForPage('/datenschutz/');
 
 export default function DatenschutzPage() {
   const ga4Released = isGa4ReleaseConfigured();
+  const contentRevision = STATIC_CONTENT_REVISIONS['/datenschutz/'];
 
   return (
     <>
@@ -19,7 +21,8 @@ export default function DatenschutzPage() {
       <PageShell variant="article" mainClassName="container-page prose-measure">
         <h1 className="font-display text-2xl font-semibold tracking-tight">Datenschutz</h1>
         <p className="caption-sm mt-2 text-ink-soft">
-          {`Stand: 2026-11. Diese Erklärung beschreibt die Datenverarbeitung beim Besuch von ${SITE_HOST}.`}
+          Stand: <time dateTime={contentRevision}>{contentRevision}</time>.{' '}
+          {`Diese Erklärung beschreibt die Datenverarbeitung beim Besuch von ${SITE_HOST}.`}
         </p>
 
         <section className="mt-8 space-y-2 text-sm text-ink-soft">

@@ -4,6 +4,7 @@ import {
   BatteryInspector,
   ChargerInspector,
   ComponentInfoInspector,
+  ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
   FuseInspector,
@@ -24,6 +25,7 @@ import { buildConductionGraph, componentBehavior, loadClassOf } from '../../lib/
 import { islandPlan } from '../../lib/verify/planFixtures';
 import { checkIslandFaultLoop } from '../../lib/verify/protection';
 import { voltageDropBudgetPercent } from '../../lib/verify/physics';
+import { VDE_CONDUIT_INNER_DIAMETERS } from '../../lib/vde-standards';
 
 /**
  * AUDIT S1 — die Naht zwischen Anzeige und Modell.
@@ -1021,6 +1023,73 @@ describe('ChargerInspector & SolarInspector — optionale Datenblattfelder (maxP
 
     fireEvent.change(screen.getByLabelText(/Leerlaufspannung Voc/i), { target: { value: '' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('solar-1', { voc: undefined });
+  });
+});
+
+describe('ConduitInspector — VDE-Rohrgrößen und ungesetzter Typ', () => {
+  const conduitNode = (data: Record<string, unknown>): InspectorNode<'conduit'> => ({
+    id: 'conduit-1',
+    type: 'conduit',
+    position: { x: 0, y: 0 },
+    data,
+  });
+
+  it('rendert alle VDE-Leerrohrgrößen (EN 20 bis EN 50) mit Innendurchmesser aus VDE_CONDUIT_INNER_DIAMETERS', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(
+      <ConduitInspector node={conduitNode({ conduitType: 'EN 20' })} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const select = screen.getByLabelText(/Rohrtyp/i) as HTMLSelectElement;
+    const options = Array.from(select.options);
+
+    expect(select.value).toBe('EN 20');
+    expect(options.map((opt) => opt.value)).toEqual(Object.keys(VDE_CONDUIT_INNER_DIAMETERS));
+    for (const [conduitType, innerDiameterMm] of Object.entries(VDE_CONDUIT_INNER_DIAMETERS)) {
+      const option = options.find((opt) => opt.value === conduitType);
+      expect(option).toBeDefined();
+      expect(option?.textContent).toBe(`${conduitType} (${innerDiameterMm} mm Innen-Ø)`);
+    }
+
+    fireEvent.change(select, { target: { value: 'EN 50' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { conduitType: 'EN 50' });
+  });
+
+  it('zeigt bei fehlendem oder leerem conduitType einen deaktivierten Platzhalter statt EN 20 und meldet Auswahl von EN 20', () => {
+    for (const data of [{}, { conduitType: '' }]) {
+      const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+      const { unmount } = render(
+        <ConduitInspector node={conduitNode(data)} onUpdateNodeData={onUpdateNodeData} />
+      );
+
+      const select = screen.getByLabelText(/Rohrtyp/i) as HTMLSelectElement;
+      expect(select.value).toBe('');
+      const placeholder = select.options[0]!;
+      expect(placeholder.value).toBe('');
+      expect(placeholder.disabled).toBe(true);
+      expect(placeholder.textContent).toMatch(/nicht angegeben/i);
+
+      fireEvent.change(select, { target: { value: 'EN 20' } });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { conduitType: 'EN 20' });
+      unmount();
+    }
+  });
+
+  it('zeigt bei unbekanntem gespeichertem conduitType einen deaktivierten Hinweis statt EN 20', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(
+      <ConduitInspector node={conduitNode({ conduitType: 'M20' })} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const select = screen.getByLabelText(/Rohrtyp/i) as HTMLSelectElement;
+    expect(select.value).toBe('M20');
+    const placeholder = select.options[0]!;
+    expect(placeholder.value).toBe('M20');
+    expect(placeholder.disabled).toBe(true);
+    expect(placeholder.textContent).toContain('M20');
+
+    fireEvent.change(select, { target: { value: 'EN 50' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { conduitType: 'EN 50' });
   });
 });
 

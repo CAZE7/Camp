@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { HEATER_CATALOG } from '@/lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS } from '@/lib/heizlast';
 
@@ -210,6 +211,8 @@ export function HeizungSeoContent() {
             <FaqAkkordeon entries={HEIZUNG_FAQ} />
           </div>
         </section>
+
+        <ContentRevisionStamp path="/tools/heizung/" className="border-t border-rule pt-4" />
       </div>
     </div>
   );

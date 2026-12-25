@@ -17,12 +17,45 @@
  * verwendet.
  */
 
+import { SYSTEM_VOLTAGES } from '../cableSizing';
 import { CONTENT_PAGES } from './content';
 import { queriesForPage } from './opportunities';
+import { STATIC_CONTENT_REVISIONS } from './staticRevisions';
 import { topicOf } from './topics';
 import type { CalculatorId, PageEntry, StructuredDataType, WebApplicationCapabilities } from './types';
 
 const DEFAULT_BROWSER_REQUIREMENTS = 'HTML5, JavaScript';
+
+/** Formatiert Systemspannungen als lesbare Liste (`12 V, 24 V und 48 V`). */
+function formatVoltageList(voltages: readonly number[], conjunction: 'und' | 'oder' = 'und'): string {
+  if (voltages.length === 0) return '';
+  if (voltages.length === 1) return `${voltages[0]} V`;
+  const head = voltages
+    .slice(0, -1)
+    .map((voltage) => `${voltage} V`)
+    .join(', ');
+  return `${head} ${conjunction} ${voltages[voltages.length - 1]} V`;
+}
+
+/** Formatiert Systemspannungen als gekoppelte Vorsilbe (`12-V-, 24-V- und 48-V-`). */
+function formatHyphenatedVoltageList(
+  voltages: readonly number[],
+  conjunction: 'und' | 'oder' = 'und'
+): string {
+  if (voltages.length === 0) return '';
+  if (voltages.length === 1) return `${voltages[0]}-V-`;
+  const head = voltages
+    .slice(0, -1)
+    .map((voltage) => `${voltage}-V-`)
+    .join(', ');
+  return `${head} ${conjunction} ${voltages[voltages.length - 1]}-V-`;
+}
+
+const DC_VOLTAGES_UND = formatVoltageList(SYSTEM_VOLTAGES, 'und');
+const DC_VOLTAGES_ODER = formatVoltageList(SYSTEM_VOLTAGES, 'oder');
+const DC_HYPHEN_UND = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'und');
+const DC_HYPHEN_ODER = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'oder');
+const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
 
 /**
  * Fähigkeitsangaben je eingebettetem Rechner — maschinenlesbare Grundlage für
@@ -33,7 +66,7 @@ const CALCULATOR_WEB_APPLICATIONS: Record<CalculatorId, WebApplicationCapabiliti
   kabelquerschnitt: {
     browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
     features: [
-      'Kabelquerschnitt für 12-V- und 24-V-Kupferleitungen berechnen',
+      `Kabelquerschnitt für ${DC_HYPHEN_UND}Kupferleitungen berechnen`,
       'Spannungsfall-Grenze und Strombelastbarkeit nach DIN VDE 0298-4 abgleichen',
       'Auf die nächste genormte Leitungsgröße (1,5 bis 70 mm²) aufrunden',
       'Passende maximale Sicherungsgröße zur gewählten Leitung bestimmen',
@@ -44,7 +77,7 @@ const CALCULATOR_WEB_APPLICATIONS: Record<CalculatorId, WebApplicationCapabiliti
     features: [
       'Spannungsabfall in Volt und Prozent für Hin- und Rückleitung berechnen',
       'Leistungsverlust über die Leitung in Watt ausweisen',
-      'Bewertung gegen die 3-%-Planungsgrenze bei 12 V und 24 V',
+      `Bewertung gegen die 3-%-Planungsgrenze bei ${DC_VOLTAGES_UND}`,
       'Nächstgrößeren Normquerschnitt bei Grenzwertüberschreitung vorschlagen',
     ],
   },
@@ -54,7 +87,7 @@ const CALCULATOR_WEB_APPLICATIONS: Record<CalculatorId, WebApplicationCapabiliti
       'Nötige Batteriekapazität in Ah aus Tagesverbrauch und Autarkietagen berechnen',
       'Entladetiefe je Batteriechemie (LiFePO4, AGM, Gel, Nassblei) berücksichtigen',
       'Temperatur- und Sicherheitsreserve in die Auslegung einbeziehen',
-      'Nutzbare Kapazität und benötigte Nennkapazität bei 12 V oder 24 V vergleichen',
+      `Nutzbare Kapazität und benötigte Nennkapazität bei ${DC_VOLTAGES_ODER} vergleichen`,
     ],
   },
   solaranlage: {
@@ -71,7 +104,7 @@ const CALCULATOR_WEB_APPLICATIONS: Record<CalculatorId, WebApplicationCapabiliti
     features: [
       '230-V-Verbraucherliste mit Dauerleistung und Anlaufstrom zusammenstellen',
       'Empfohlene Wechselrichter-Dauerleistung inklusive Wirkungsgrad berechnen',
-      'Benötigten DC-Eingangsstrom auf der 12-V- oder 24-V-Seite bestimmen',
+      `Benötigten DC-Eingangsstrom auf der ${DC_HYPHEN_ODER}Seite bestimmen`,
       'Kabelquerschnitt und Absicherung für die Zuleitung zum Wechselrichter prüfen',
     ],
   },
@@ -113,7 +146,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P0',
     structuredData: ['WebPage'],
     sitemap: { changeFrequency: 'monthly', priority: 1 },
-    contentRevision: '2026-11',
+    contentRevision: STATIC_CONTENT_REVISIONS['/'],
     source: 'app/page.tsx',
   },
   {
@@ -135,7 +168,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
       features: [
         'Leitungsquerschnitt nach Spannungsfall und Strombelastbarkeit berechnen',
-        'Schaltplan für 12-V- und 230-V-Kreise zeichnen und automatisch verdrahten',
+        `Schaltplan für ${ALL_SYSTEM_HYPHEN_UND}Kreise inkl. Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS) zeichnen und automatisch verdrahten`,
         'Leitungen automatisch absichern und gegen Überlast prüfen',
         'Stückliste mit Kabelquerschnitten, Sicherungen und Längen erzeugen',
         'Batterie- und Verbraucherbilanz für autarke Standzeiten abschätzen',
@@ -148,7 +181,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: '12V-Planer — Camper-Elektrik berechnen und 12-V-Anlage sicher dimensionieren',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.9 },
-    contentRevision: '2026-12',
+    contentRevision: STATIC_CONTENT_REVISIONS['/elektrik-planung/'],
     source: 'app/elektrik-planung/page.tsx',
   },
   {
@@ -196,7 +229,8 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     webApplication: {
       browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
       features: [
-        '12-V-, 24-V- und 230-V-Schaltplan interaktiv im Browser zeichnen',
+        `${ALL_SYSTEM_HYPHEN_UND}Schaltplan interaktiv im Browser zeichnen`,
+        'Kombi-Wechselrichter/Ladegerät und automatische Netzvorrangschaltung (ATS) konfigurieren und verdrahten',
         'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
         'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
         'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
@@ -211,7 +245,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: '12V-Planer — Schaltplan im Vollbild mit Bauteilkatalog und Zeichenfläche',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.9 },
-    contentRevision: '2026-12',
+    contentRevision: STATIC_CONTENT_REVISIONS['/planer/'],
     source: 'app/planer/page.tsx',
   },
   {
@@ -244,7 +278,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Solarpanels auf dem Dach eines Campers',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.8 },
-    contentRevision: '2026-12',
+    contentRevision: STATIC_CONTENT_REVISIONS['/tools/dach/'],
     source: 'app/tools/dach/layout.tsx',
   },
   {
@@ -277,7 +311,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Heizlastrechner Camper: 2 kW oder 4 kW?',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.8 },
-    contentRevision: '2026-12',
+    contentRevision: STATIC_CONTENT_REVISIONS['/tools/heizung/'],
     source: 'app/tools/heizung/layout.tsx',
   },
   {
@@ -300,7 +334,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Ausbau-Fahrplan: Reihenfolge der Gewerke',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.6 },
-    contentRevision: '2026-12',
+    contentRevision: STATIC_CONTENT_REVISIONS['/guides/ausbau-fahrplan/'],
     source: 'app/guides/ausbau-fahrplan/page.tsx',
   },
   {
@@ -323,7 +357,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Camper-Ausbauguide: Technik, Normen und Praxis',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.6 },
-    contentRevision: '2026-12',
+    contentRevision: STATIC_CONTENT_REVISIONS['/guides/camper-ausbauguide/'],
     source: 'app/guides/camper-ausbauguide/page.tsx',
   },
   {
@@ -346,7 +380,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       alt: 'Holzausbau im Camper: sechs Schritte',
     },
     sitemap: { changeFrequency: 'monthly', priority: 0.5 },
-    contentRevision: '2026-10',
+    contentRevision: STATIC_CONTENT_REVISIONS['/guides/holzausbau/'],
     source: 'app/guides/holzausbau/page.tsx',
   },
   {
@@ -361,9 +395,9 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     searchIntent: 'die passenden Leitfäden für den Camper-Ausbau finden.',
     topicId: 'ausbau',
     priority: 'P1',
-    structuredData: ['WebPage', 'BreadcrumbList'],
+    structuredData: ['CollectionPage', 'BreadcrumbList', 'ItemList'],
     sitemap: { changeFrequency: 'monthly', priority: 0.7 },
-    contentRevision: '2026-10',
+    contentRevision: STATIC_CONTENT_REVISIONS['/guides/'],
     source: 'app/guides/page.tsx',
   },
   {
@@ -379,7 +413,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P3',
     structuredData: ['WebPage'],
     sitemap: { changeFrequency: 'yearly', priority: 0.3 },
-    contentRevision: '2026-11',
+    contentRevision: STATIC_CONTENT_REVISIONS['/impressum/'],
     source: 'app/impressum/page.tsx',
   },
   {
@@ -396,7 +430,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     priority: 'P3',
     structuredData: ['WebPage'],
     sitemap: { changeFrequency: 'yearly', priority: 0.3 },
-    contentRevision: '2026-12',
+    contentRevision: STATIC_CONTENT_REVISIONS['/datenschutz/'],
     source: 'app/datenschutz/page.tsx',
   },
   {

@@ -84,6 +84,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
             path: page.path,
             headline: page.h1,
             description: page.description,
+            dateModified: page.contentRevision,
             about: topicLabel,
             pageId,
           }),

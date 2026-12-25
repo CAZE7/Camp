@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
+import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { vehicleTemplates } from '@/lib/vehicleTemplates';
 
 import { DACH_FAQ } from './dachSeoTexte';
@@ -207,6 +208,8 @@ export function DachSeoContent() {
             <FaqAkkordeon entries={DACH_FAQ} />
           </div>
         </section>
+
+        <ContentRevisionStamp path="/tools/dach/" className="border-t border-rule pt-4" />
       </div>
     </div>
   );
