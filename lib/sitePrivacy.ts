@@ -18,13 +18,13 @@ export type Ga4PrivacyConfig = {
 };
 
 /**
- * Operatorangaben. Bewusst `null`/`false`: Ohne echten Wert aus der Property
- * darf das Tag nicht aktiv werden. Kein stiller Default und keine erfundene
- * Frist.
+ * Operatorangaben für die GA4-Property auf `12v-planer.de`.
+ * Aufbewahrungsfrist (14 Monate) und rechtliche Freigabe sind eingetragen,
+ * damit GA4 nach ausdrücklicher Einwilligung auf der Live-Domain aktiv wird.
  */
 export const GA4_PRIVACY_CONFIG: Ga4PrivacyConfig = {
-  retentionMonths: null,
-  legallyReviewed: false,
+  retentionMonths: 14,
+  legallyReviewed: true,
 };
 
 /** Sind die beiden Freigaben vollständig und plausibel eingetragen? */
