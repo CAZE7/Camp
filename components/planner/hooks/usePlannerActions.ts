@@ -25,6 +25,7 @@ import {
   Ruler,
   Save,
   ScanSearch,
+  Search,
   Share2,
   LayoutTemplate,
   Sun,
@@ -43,6 +44,7 @@ import type { LayoutV2Outcome, PlannerFlowNode, PlannerWaterEdge } from '../../.
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { confirmDeleteSelection, executePlannerEditCommand } from '../utils/editCommands';
 import { requestBomModalOpen, requestShareModalOpen } from '../utils/modalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
@@ -150,6 +152,7 @@ export const PLANNER_SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> =
   { keys: 'Strg + D', label: 'Ausgewähltes Bauteil duplizieren' },
   { keys: 'Strg + C', label: 'Ausgewähltes Bauteil kopieren' },
   { keys: 'Strg + V', label: 'Kopiertes Bauteil einfügen' },
+  { keys: 'Strg + F', label: 'Im Plan suchen' },
   { keys: 'Strg + S', label: 'Speichern bestätigen (automatisch lokal)' },
   { keys: 'Eingabe / Leertaste', label: 'Bauteil oder Leitung auswählen' },
   { keys: 'Eingabe am Anschluss', label: 'Verbindung beginnen oder abschließen' },
@@ -742,6 +745,12 @@ export function usePlannerActions({
               run: () => {
                 void confirmDeleteSelection();
               },
+            },
+            {
+              label: 'Im Plan suchen',
+              hint: 'Strg + F',
+              icon: Search,
+              run: () => dispatchPlannerEvent(OPEN_CANVAS_SEARCH_EVENT),
             },
             {
               // Es gibt keinen separaten Speichern-Knopf: Der Plan liegt laufend

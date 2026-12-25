@@ -756,6 +756,53 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     }
   });
 
+  it('öffnet die Canvas-Suche per Ctrl+F, ignoriert sie bei offenem Dialog und schließt per Escape ohne Auswahlverlust', async () => {
+    const previousSetFocusMode = plannerState.setFocusMode;
+    const setFocusMode = vi.fn();
+    plannerState.focusMode = true;
+    plannerState.setFocusMode = setFocusMode;
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+
+    try {
+      render(<PlannerInner />);
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+
+      // Bei offenem Dialog bleibt Ctrl+F unberührt (native Dialogsuche).
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      document.body.appendChild(dialog);
+      try {
+        const blockedFind = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(blockedFind);
+        expect(blockedFind.defaultPrevented).toBe(false);
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      } finally {
+        dialog.remove();
+      }
+
+      // Ohne Dialog öffnet Ctrl+F die schwebende Canvas-Suche.
+      const openFind = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+      act(() => {
+        document.dispatchEvent(openFind);
+      });
+      expect(openFind.defaultPrevented).toBe(true);
+      const searchInput = await screen.findByTestId('canvas-search-input');
+
+      // Escape in der Suchleiste schließt nur die Suche, ohne Fokusmodus oder Auswahl anzufassen.
+      fireEvent.keyDown(searchInput, { key: 'Escape' });
+      await waitFor(() => {
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      });
+      expect(setFocusMode).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      expect(setSelectedEdges).not.toHaveBeenCalled();
+    } finally {
+      plannerState.focusMode = false;
+      plannerState.setFocusMode = previousSetFocusMode;
+    }
+  });
+
   it('ignoriert Delete und Backspace, wenn ein Dialog ([role="dialog"]) offen ist', () => {
     plannerState.selectedNodes = [{ id: 'bat-1' }];
     render(<PlannerInner />);
