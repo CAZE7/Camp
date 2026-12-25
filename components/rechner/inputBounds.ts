@@ -71,6 +71,17 @@ export function parseDecimal(raw: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+/**
+ * Liest eine Zahl aus einem Rechner-Eingabefeld (inkl. deutschem Dezimalkomma).
+ * Leer oder nicht-endlich liefert `null`, nie 0.
+ */
+export function parseCalculatorInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const value = Number(trimmed.replace(',', '.'));
+  return Number.isFinite(value) ? value : null;
+}
+
 export function isWithinBounds(value: number, { min, max }: InputBounds): boolean {
   return value >= min && value <= max;
 }

@@ -13,6 +13,7 @@
  *  - Jeder Bericht trägt Entwurf/Softwareprüfung-Status, Planstand, Engine-Version,
  *    Modellgrenzen und den Hinweis, dass dies keine normative Abnahme ist.
  */
+import { formatFixedComma } from '../../nodes/formatNumber';
 import type { BomData } from './bom';
 import { componentTypeInfo, formatCrossSectionDe, lengthsDiverge, sortedCableEntries } from './bom';
 import type { ReleaseAssessment } from './releaseStatus';
@@ -77,10 +78,6 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function num(value: number): string {
-  return value.toFixed(1).replace('.', ',');
-}
-
 const DISCLAIMER =
   'Dieser Bericht ist eine Software-Auswertung des Planungsstands. Er ersetzt keine Prüfung durch eine qualifizierte Elektrofachkraft, keine normative Abnahme und keine Herstellerfreigabe. Offene Angaben und Modellgrenzen sind unten ausgewiesen.';
 
@@ -129,16 +126,16 @@ function bomBlock(bom: BomData): string {
       const ret = dcReturn[cs] ?? 0;
       const label =
         ret > 0
-          ? `Leitung ${formatCrossSectionDe(cs)} mm² (inkl. ${num(ret)} m Minus-Rückleitung)`
+          ? `Leitung ${formatCrossSectionDe(cs)} mm² (inkl. ${formatFixedComma(ret)} m Minus-Rückleitung)`
           : `Leitung ${formatCrossSectionDe(cs)} mm²`;
-      return `<tr><td>${escapeHtml(label)}</td><td class="num">${num(meters + ret)}</td><td>m</td></tr>`;
+      return `<tr><td>${escapeHtml(label)}</td><td class="num">${formatFixedComma(meters + ret)}</td><td>m</td></tr>`;
     })
     .join('');
   const acCables = bom.acCableLengths
     ? sortedCableEntries(bom.acCableLengths)
         .map(
           ([cs, meters]) =>
-            `<tr><td>230-V-Mantelleitung 3G ${escapeHtml(formatCrossSectionDe(cs))} mm²</td><td class="num">${num(meters)}</td><td>m</td></tr>`
+            `<tr><td>230-V-Mantelleitung 3G ${escapeHtml(formatCrossSectionDe(cs))} mm²</td><td class="num">${formatFixedComma(meters)}</td><td>m</td></tr>`
         )
         .join('')
     : '';
@@ -154,7 +151,7 @@ function bomBlock(bom: BomData): string {
   const pipes = Object.entries(bom.pipeLengths)
     .map(
       ([type, meters]) =>
-        `<tr><td>${type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}</td><td class="num">${num(meters)}</td><td>m</td></tr>`
+        `<tr><td>${type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}</td><td class="num">${formatFixedComma(meters)}</td><td>m</td></tr>`
     )
     .join('');
   const rows = components + fuses + cables + acCables + lugs + recommended + pipes;
@@ -162,8 +159,8 @@ function bomBlock(bom: BomData): string {
     .map((entry) => {
       const text =
         entry.source === 'fallback'
-          ? `${num(entry.meters)} m Platzhalter (keine Länge eingetragen, keine Route)`
-          : `${num(entry.meters)} m verwendet (eingetragen ${entry.storedM !== undefined ? num(entry.storedM) : '–'} m, geroutet ${entry.routedM !== undefined ? num(entry.routedM) : '–'} m${lengthsDiverge(entry) ? ', Abweichung > 10 %' : ''})`;
+          ? `${formatFixedComma(entry.meters)} m Platzhalter (keine Länge eingetragen, keine Route)`
+          : `${formatFixedComma(entry.meters)} m verwendet (eingetragen ${entry.storedM !== undefined ? formatFixedComma(entry.storedM) : '–'} m, geroutet ${entry.routedM !== undefined ? formatFixedComma(entry.routedM) : '–'} m${lengthsDiverge(entry) ? ', Abweichung > 10 %' : ''})`;
       return `<li><strong>${escapeHtml(entry.label)}</strong>: ${escapeHtml(text)}</li>`;
     })
     .join('');
@@ -187,8 +184,8 @@ function cableScheduleBlock(bom: BomData): string {
         <td>${escapeHtml(row.fromLabel)}</td>
         <td>${escapeHtml(row.toLabel)}</td>
         <td>${escapeHtml(domainLabel)}</td>
-        <td class="num mono">${escapeHtml(num(row.currentA))} A</td>
-        <td class="num mono">${escapeHtml(num(row.lengthM))} m</td>
+        <td class="num mono">${escapeHtml(formatFixedComma(row.currentA))} A</td>
+        <td class="num mono">${escapeHtml(formatFixedComma(row.lengthM))} m</td>
         <td class="num mono">${escapeHtml(formatCrossSectionDe(row.crossSectionMm2))} mm²</td>
         <td class="num mono">${escapeHtml(dropText)}</td>
         <td class="mono">${escapeHtml(row.fuseLabel)}</td>

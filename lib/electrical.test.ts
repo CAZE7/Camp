@@ -11,6 +11,7 @@ import {
   lookupThermalCrossSection,
   calculateCrossSection,
   assessCableSelection,
+  voltageDropBudgetVolts,
   getEdgeDomain,
   getHandleDomain,
   selectFuseSize,
@@ -388,5 +389,69 @@ describe('AUDIT ELE-004 — 20-cm-Regel als Planungsvorgabe', () => {
     expect(FUSE_MAX_UNPROTECTED_SOURCE).not.toContain('ISO 13297:2020 §8.1');
     expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('Amd 1:2022');
     expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('178 mm');
+  });
+});
+
+describe('Nennspannungs-Skalierung und Verlegebedingungen (calculateCrossSection / assessCableSelection)', () => {
+  it('skaliert voltageDropBudgetVolts auf 12V, 24V, 48V, Solar-Vmp und 230V AC', () => {
+    expect(voltageDropBudgetVolts('DC_12V')).toBeCloseTo(0.36, 6);
+    expect(voltageDropBudgetVolts('DC_12V', 24)).toBeCloseTo(0.72, 6);
+    expect(voltageDropBudgetVolts('DC_12V', 48)).toBeCloseTo(1.44, 6);
+    expect(voltageDropBudgetVolts('DC_12V', 38.8)).toBeCloseTo(1.164, 6);
+    expect(voltageDropBudgetVolts('AC_230V')).toBeCloseTo(4.6, 6);
+    expect(() => voltageDropBudgetVolts('DC_12V', 0)).toThrow(RangeError);
+    expect(() => voltageDropBudgetVolts('DC_12V', -12)).toThrow(RangeError);
+    expect(() => voltageDropBudgetVolts('DC_12V', NaN)).toThrow(RangeError);
+  });
+
+  it('48V, 20A, 5m auf 4 mm² ist nicht unterdimensioniert (recommendedCrossSection = 4)', () => {
+    const sel = assessCableSelection(20, 5, 4, 'DC_12V', 48);
+    expect(sel.undersized).toBe(false);
+    expect(sel.recommendedCrossSection).toBe(4);
+    expect(sel.installedCrossSection).toBe(4);
+    expect(sel.conditionsValid).toBe(true);
+  });
+
+  it('24V skaliert das 3-%-Budget korrekt und empfiehlt dünnere Leitungen als 12V', () => {
+    // 20 A, 5 m: bei 12 V (0,36 V) → 10 mm²; bei 24 V (0,72 V) → 6 mm² (4,79 mm² → 6 mm²)
+    expect(calculateCrossSection(20, 5, undefined, 'DC_12V')).toBe(10);
+    expect(calculateCrossSection(20, 5, undefined, 'DC_12V', 24)).toBe(6);
+  });
+
+  it('berücksichtigt Derating aus Verlegebedingungen (engine-bay) bei Empfehlung und Sicherungsgrenzen', () => {
+    // 40 A im Motorraum (60 °C PVC, f₁ = 0,5): 16 mm² trägt nur 34,5 A (< 40 A),
+    // erst 25 mm² (90 × 0,5 = 45 A) reicht thermisch.
+    expect(calculateCrossSection(40, 1, undefined, 'DC_12V', 48)).toBe(16);
+    expect(
+      calculateCrossSection(40, 1, undefined, 'DC_12V', 48, { installationCondition: 'engine-bay' })
+    ).toBe(25);
+
+    const sel = assessCableSelection(40, 1, 16, 'DC_12V', 48, { installationCondition: 'engine-bay' });
+    expect(sel.undersized).toBe(true);
+    expect(sel.recommendedCrossSection).toBe(25);
+    expect(sel.conditionsValid).toBe(true);
+
+    // Sicherungsgrenze für 16 mm² im Motorraum: 34,5 A → 32 A (statt 40 A Referenz)
+    expect(maxFuseForDisplay(16, { installationCondition: 'engine-bay' })).toBe(32);
+    expect(fuseLimitForInstalledCrossSection(16, { installationCondition: 'engine-bay' })).toEqual({
+      status: 'modelCapped',
+      maxFuse: 32,
+      conservativeMaxFuse: 32,
+    });
+  });
+
+  it('fällt bei ungültigen Verlegebedingungen niemals still auf Referenz-Ampazität zurück', () => {
+    const invalid = { installationCondition: 'custom', ambientC: 80, cableInsulation: 'FLRY-B' };
+    expect(() => calculateCrossSection(20, 2, undefined, 'DC_12V', 12, invalid)).toThrow(RangeError);
+
+    const sel = assessCableSelection(20, 2, 6, 'DC_12V', 12, invalid);
+    expect(sel.conditionsValid).toBe(false);
+    expect(sel.conditionsError).toBeTruthy();
+    expect(maxFuseForDisplay(16, invalid)).toBe(0);
+    expect(fuseLimitForInstalledCrossSection(16, invalid)).toEqual({
+      status: 'belowModel',
+      maxFuse: 0,
+      conservativeMaxFuse: 0,
+    });
   });
 });

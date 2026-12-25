@@ -1,10 +1,8 @@
 import type { Edge, Node } from '@xyflow/react';
 
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
-import { assessCableSelection, getEdgeDomain } from '../../../lib/electrical';
-import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import type { PathResult } from '../../edges/utils/pathfinding';
-import { resolveCableLength } from '../../edges/utils/voltageDrop';
+import { evaluateCableEdge } from '../../edges/utils/voltageDrop';
 
 /**
  * Leitungs-Semantik der Zeichenfläche (analog zu `bauteilAria.ts`).
@@ -105,15 +103,17 @@ function cableName(edge: Edge, context?: LeitungAriaContext): string {
   const sourceNode = findNode(edge.source, context);
   const targetNode = findNode(edge.target, context);
 
-  let edgeDomain =
-    data.edgeDomain ??
-    getEdgeDomain(sourceNode?.type, targetNode?.type, edge.sourceHandle, edge.targetHandle);
-  if (
-    ['solar', 'roofSolar'].includes(sourceNode?.type ?? '') ||
-    ['solar', 'roofSolar'].includes(targetNode?.type ?? '')
-  ) {
-    edgeDomain = 'Solar';
-  }
+  const evaluation = evaluateCableEdge({
+    edge: edge as Edge<CableEdgeData>,
+    sourceNode,
+    targetNode,
+    nodes: context?.nodes,
+    edges: context?.edges,
+    routeLengthPx: context?.route?.length,
+    fallbackLengthMeters: 1,
+  });
+
+  const { edgeDomain, length, lengthIsEstimated, crossSection } = evaluation;
 
   const domainLabel =
     edgeDomain === 'AC_230V'
@@ -122,37 +122,7 @@ function cableName(edge: Edge, context?: LeitungAriaContext): string {
         ? 'Solarleitung'
         : 'Gleichstromleitung';
 
-  const lengthResolution = resolveCableLength(
-    data.length,
-    sourceNode?.position,
-    targetNode?.position,
-    context?.route?.length
-  );
-  const { length, estimated: lengthIsEstimated } = lengthResolution;
   const lengthIsAssumption = data.lengthIsAssumption === true;
-
-  const storedCrossSection =
-    typeof data.crossSection === 'number' && Number.isFinite(data.crossSection) && data.crossSection > 0
-      ? data.crossSection
-      : undefined;
-
-  let crossSection: number;
-  if (storedCrossSection !== undefined) {
-    crossSection = storedCrossSection;
-  } else {
-    const operatingCurrent =
-      context?.nodes && context?.edges
-        ? (getCableCurrents(context.nodes as Node[], context.edges as Edge<CableEdgeData>[]).byEdgeId.get(
-            edge.id
-          )?.operatingCurrent ?? 0)
-        : 0;
-    crossSection = assessCableSelection(
-      operatingCurrent,
-      length,
-      undefined,
-      edgeDomain === 'AC_230V' ? 'AC_230V' : 'DC_12V'
-    ).installedCrossSection;
-  }
 
   const lengthNote = lengthIsAssumption
     ? ' (Planungsannahme aus der Vorlage)'
