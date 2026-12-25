@@ -22,6 +22,7 @@ import { type RoofNodeData } from '@/components/nodes/types';
 import { SAFE_MARGINS } from './validation';
 import { withBauteilAria } from '@/components/planner/utils/bauteilAria';
 import { PageShell } from '@/components/brand/PageShell';
+import { track } from '@/components/analytics/Analytics';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { DACH_CRUMBS } from '@/components/seo/toolCrumbs';
 import { Plus, AlertTriangle, CheckCircle2, ArrowRight, Info, X as XIcon } from 'lucide-react';
@@ -61,6 +62,11 @@ function describeOverrun(node: Node<RoofNodeData>, roofWidthCm: number, roofHeig
   if (overruns.length === 0) return 'liegt außerhalb der Safe Zone';
   const label = node.data.label || (node.type === 'roofSolar' ? 'Solarpanel' : 'Dachfenster');
   return `${label} ragt ${overruns.join(', ')}.`;
+}
+
+function trackDachUsed(): void {
+  if (typeof window === 'undefined') return;
+  track('calc_used', { calc_name: 'dach', page_path: window.location.pathname });
 }
 
 function resolveInitialVehicleId(): string {
@@ -190,6 +196,7 @@ function DachPlanerInner() {
         },
       };
       setNodes((nds) => validateNodes([...nds, newNode]));
+      trackDachUsed();
     },
     [nodes, onNodeResize, setNodes, validateNodes]
   );
@@ -234,6 +241,7 @@ function DachPlanerInner() {
       };
 
       setNodes((nds) => validateNodes([...nds, newNode]));
+      trackDachUsed();
     },
     [onNodeResize, screenToFlowPosition, setNodes, validateNodes]
   );
@@ -338,7 +346,11 @@ function DachPlanerInner() {
                   `${vehicle.brand} ${vehicle.model} ${vehicle.version}`,
                 ])
               )}
-              onValueChange={(val) => val && setSelectedVehicleId(val)}
+              onValueChange={(val) => {
+                if (!val) return;
+                setSelectedVehicleId(val);
+                trackDachUsed();
+              }}
             >
               <SelectTrigger
                 id="dach-vehicle-select"
