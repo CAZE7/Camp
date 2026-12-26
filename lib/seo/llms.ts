@@ -25,6 +25,7 @@ import { formatVoltageList } from '../voltageFormat';
 import { CONTENT_PAGES } from './content';
 import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, PAGES, SITEMAP_ROUTES } from './inventory';
 import { ATTRIBUTE, EINSATZFAELLE, GERAETE, KLASSEN, PREISSTAND_LABEL } from './ladeboosterGeraete';
+import { resolveNormCitations } from './normCatalog';
 import { PLANNER_CAPABILITY_INTENT_KEYWORDS } from './plannerCapabilities';
 import { flagshipStaticContentFor, type StaticPageLlmsContent } from './staticContent';
 import {
@@ -554,7 +555,13 @@ function renderContentPage(page: SeoPageContent, basePath: string): string[] {
   if (page.sources && page.sources.length > 0) {
     lines.push('', '### Quellen');
     for (const source of page.sources) {
-      lines.push(`- **${source.label}:** ${resolveRichText(source.detail, basePath)}`);
+      const detail = resolveRichText(source.detail, basePath);
+      const norms = resolveNormCitations(source.normId);
+      const normSuffix =
+        norms.length > 0
+          ? ` — ${norms.map((norm) => `[${norm.code} (${norm.publisher})](${norm.url})`).join(' · ')}`
+          : '';
+      lines.push(`- **${source.label}:** ${detail}${normSuffix}`);
     }
   }
 
