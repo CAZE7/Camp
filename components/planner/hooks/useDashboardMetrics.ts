@@ -11,8 +11,12 @@ import { type Node, type Edge } from '@xyflow/react';
 import { getSystemVoltage } from '../utils/voltage';
 import { safeText } from '../../../lib/safeText'; // AUDIT T1
 import {
+  converterEfficiencyFraction,
+  DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
+  resolveConsumer230vEfficiency,
+} from '../../../lib/domain/converterEfficiency';
+import {
   isStarterBatteryNode,
-  VDE_INVERTER_EFFICIENCY,
   VDE_BATTERY_DOD,
   VDE_DOD_REFERENCE,
   VDE_SOLAR_WINTER_REDUCTION,
@@ -66,6 +70,7 @@ export function useDashboardMetrics(
           n.data?.label !== prev.data?.label ||
           n.data?.peukertExponent !== prev.data?.peukertExponent ||
           n.data?.efficiency !== prev.data?.efficiency ||
+          n.data?.acSourceId !== prev.data?.acSourceId ||
           n.data?.voltage !== prev.data?.voltage ||
           n.data?.vmp !== prev.data?.vmp ||
           n.data?.continuousPower !== prev.data?.continuousPower ||
@@ -117,6 +122,8 @@ export function useDashboardMetrics(
       categories.consumers,
       categories.consumers230v,
       categories.inverters,
+      debouncedNodes,
+      debouncedEdges,
       season,
       sysVoltage
     );
@@ -256,6 +263,8 @@ function calculateDailyConsumption(
   consumers: Node[],
   consumers230v: Node[],
   inverters: Node[],
+  allNodes: Node[],
+  edges: Edge[],
   season: 'summer' | 'winter',
   sysVoltage: number
 ): number {
@@ -283,8 +292,8 @@ function calculateDailyConsumption(
     if (w > 0 && h > maxAcHours) {
       maxAcHours = h;
     }
-    // Inverter takes system voltage from battery, loses 15% (VDE_INVERTER_EFFICIENCY)
-    return acc + ((w / sysVoltage) * h) / VDE_INVERTER_EFFICIENCY;
+    const inverterEff = resolveConsumer230vEfficiency(n, allNodes, edges).fraction;
+    return acc + ((w / sysVoltage) * h) / inverterEff;
   }, 0);
   dailyConsumptionAh += inverterConsumptionAh;
 
@@ -402,7 +411,7 @@ function calculateChargingTime(
     for (const mppt of mpptControllers) {
       const mData = mppt.data as ChargerNodeData;
       const rawAmps = Math.max(0, Number(mData?.amps) || 0);
-      const eff = (Math.max(0, Number(mData?.efficiency)) || 95) / 100;
+      const eff = converterEfficiencyFraction('mpptController', mData?.efficiency);
       // Ausgangsgrenze = Nennstrom des Reglers; der Wirkungsgrad steckt
       // bereits in der PV→Batterie-Umrechnung (pvBatteryAmps).
       mpptMaxAmps += rawAmps;
@@ -410,7 +419,10 @@ function calculateChargingTime(
       rawMpptSum += rawAmps;
     }
     if (solarNodesCount > 0 || calculatedSolarWatts > 0) {
-      const avgEff = rawMpptSum > 0 ? weightedEffNumerator / rawMpptSum : 0.95;
+      const avgEff =
+        rawMpptSum > 0
+          ? weightedEffNumerator / rawMpptSum
+          : DEFAULT_CONVERTER_EFFICIENCY_FRACTION.mpptController;
       const pvBatteryAmps =
         availablePvWatts > 0 && sysVoltage > 0 ? (availablePvWatts * avgEff) / sysVoltage : totalSolarAmps;
       totalChargerAmps += Math.min(mpptMaxAmps, pvBatteryAmps);

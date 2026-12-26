@@ -1,8 +1,9 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
+import { resolveConsumer230vEfficiency } from '../../../lib/domain/converterEfficiency';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { getEdgeDomain } from '../../../lib/electrical';
-import { getSystemVoltage, VDE_INVERTER_EFFICIENCY } from '../../../lib/vde-standards';
+import { getSystemVoltage } from '../../../lib/vde-standards';
 import type { PlannerError } from '../../../lib/planner/plannerError';
 import { nodeLabelOf, safeText } from '../../../lib/safeText';
 import { compareIds } from '../../../lib/sortOrder';
@@ -80,6 +81,8 @@ function isHeaterConsumer(node: Node): boolean {
 
 function computeDailyAh(
   node: Node,
+  nodes: readonly Node[],
+  edges: readonly Edge[],
   sysVoltage: number,
   season: 'summer' | 'winter'
 ): { watts: number; hoursPerDay: number; dailyAh: number } {
@@ -90,7 +93,8 @@ function computeDailyAh(
     return { watts, hoursPerDay, dailyAh: 0 };
   }
   if (node.type === 'consumer230v') {
-    const ah = ((watts / sysVoltage) * hoursPerDay) / Number(VDE_INVERTER_EFFICIENCY);
+    const inverterEff = resolveConsumer230vEfficiency(node, nodes, edges).fraction;
+    const ah = ((watts / sysVoltage) * hoursPerDay) / inverterEff;
     return { watts, hoursPerDay, dailyAh: Math.round(ah * 100) / 100 };
   }
   let ah = (watts / sysVoltage) * hoursPerDay;
@@ -208,7 +212,13 @@ export function deriveCircuitTable(
 
     const currentA = refEdge ? (currentModel.byEdgeId.get(refEdge.id)?.operatingCurrent ?? null) : null;
 
-    const { watts, hoursPerDay, dailyAh } = computeDailyAh(consumer, sysVoltage, season);
+    const { watts, hoursPerDay, dailyAh } = computeDailyAh(
+      consumer,
+      nodes as Node[],
+      edges as Edge[],
+      sysVoltage,
+      season
+    );
 
     // Status anhand der direkten Kanten + Verbraucher-Knoten (nicht des gesamten
     // Upstream-Hauptstrangs, damit ein Batterie-Hinweis nicht alle Kreise rot färbt).

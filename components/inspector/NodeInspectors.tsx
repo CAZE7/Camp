@@ -27,11 +27,15 @@ import {
 } from '../../lib/shortCircuit';
 import type { LoadClass } from '../../lib/verify/types';
 import {
+  calculateInverterDcInputCurrent,
+  DEFAULT_CONVERTER_EFFICIENCY_PERCENT,
+  resolveConverterEfficiency,
+} from '../../lib/domain/converterEfficiency';
+import {
   getSystemVoltage,
   isStarterBatteryLabel,
   VDE_CONDUIT_INNER_DIAMETERS,
   VDE_DISCHARGE_VOLTAGE_FACTOR,
-  VDE_INVERTER_EFFICIENCY,
 } from '../../lib/vde-standards'; // AUTO-003 + H2/M7
 import {
   effectiveSurgeMultiplier,
@@ -788,6 +792,9 @@ export function ChargerInspector({
     };
   }, [node, nodes, edges]);
 
+  const resolvedEfficiency = resolveConverterEfficiency(node.type, node.data?.efficiency);
+  const defaultEfficiencyPercent = DEFAULT_CONVERTER_EFFICIENCY_PERCENT[node.type];
+
   return (
     <>
       <InspectorSection title="Elektrisch" defaultOpen>
@@ -996,13 +1003,18 @@ export function ChargerInspector({
             <ValidatingInput
               isFloat
               id={`${node.id}-efficiency`}
-              min="0"
+              min="1"
               max="100"
-              value={node.data?.efficiency ?? 100}
+              value={resolvedEfficiency.percent}
               rules={[COMMON_RULES.efficiency]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { efficiency: val })}
               className="insp-field__input"
             />
+            <p className="insp-field__help">
+              {resolvedEfficiency.isDefault
+                ? `Kein Wert hinterlegt — Standardwert (${defaultEfficiencyPercent} %) für diesen Ladertyp aktiv.`
+                : `Wirkungsgrad für Strom- und Energiebilanzberechnung (Standard: ${defaultEfficiencyPercent} %).`}
+            </p>
           </div>
         </div>
       </InspectorSection>
@@ -1299,6 +1311,11 @@ export function InverterInspector({
   }, [nodes]);
 
   const sysVoltage = React.useMemo(() => getSystemVoltage(nodes ?? []), [nodes]);
+  const resolvedEfficiency = resolveConverterEfficiency('inverter', node.data?.efficiency);
+  const resolvedChargerEfficiency = resolveConverterEfficiency(
+    'inverterCharger',
+    node.data?.chargerEfficiency
+  );
 
   // AUD-005: dieselbe Auswahl, die Karten-Badge und Dashboard-Überlastwarnung
   // auswerten — hier nur angezeigt, nicht in die Kabelauslegung gerechnet.
@@ -1317,8 +1334,9 @@ export function InverterInspector({
     return sizeInverter({
       loads: selectedLoads,
       systemVoltageV: sysVoltage > 0 ? sysVoltage : 12,
+      efficiency: resolvedEfficiency.fraction,
     });
-  }, [consumerNodes, node.data?.concurrentDevices, sysVoltage]);
+  }, [consumerNodes, node.data?.concurrentDevices, sysVoltage, resolvedEfficiency.fraction]);
 
   const selectedWatts = concurrentSizing.continuousWatts;
   const peakSurgeWatts = concurrentSizing.peakSurgeWatts;
@@ -1333,7 +1351,7 @@ export function InverterInspector({
 
   const currentPowerW = Number(node.data?.continuousPower ?? node.data?.watts ?? 0) || 0;
   const floorVoltage = Math.max(1, sysVoltage * VDE_DISCHARGE_VOLTAGE_FACTOR);
-  const dcInputAmps = currentPowerW > 0 ? currentPowerW / (floorVoltage * VDE_INVERTER_EFFICIENCY) : 0;
+  const dcInputAmps = calculateInverterDcInputCurrent(currentPowerW, floorVoltage, node.data?.efficiency);
 
   // M7: Automatische Leistungsbezeichnung („500W Inverter“ → „2000W Inverter“)
   // mitschreiben, ohne individuelle Nutzernamen („MultiPlus Sitzbank“) zu überschreiben.
@@ -1388,6 +1406,26 @@ export function InverterInspector({
                 </p>
               </div>
             )}
+          </div>
+          <div className="flex flex-col">
+            <label className="insp-field__label" htmlFor={`${node.id}-efficiency`}>
+              Effizienz DC→AC (%)
+            </label>
+            <ValidatingInput
+              isFloat
+              id={`${node.id}-efficiency`}
+              min="1"
+              max="100"
+              value={resolvedEfficiency.percent}
+              rules={[COMMON_RULES.efficiency]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { efficiency: val })}
+              className="insp-field__input"
+            />
+            <p className="insp-field__help">
+              {resolvedEfficiency.isDefault
+                ? `Kein Wert hinterlegt — konservativer Standardwert (${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter} %) aktiv.`
+                : `Wechselrichter-Wirkungsgrad für DC-Eingangsstrom und 230-V-Energiebilanz (Standard: ${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter} %).`}
+            </p>
           </div>
           <div className="flex flex-col">
             <label className="insp-field__label" htmlFor={`${node.id}-surgePower`}>
@@ -1596,8 +1634,8 @@ export function InverterInspector({
               min="1"
               max="100"
               allowEmpty
-              value={node.data?.chargerEfficiency ?? ''}
-              placeholder="optional (Standard: 90 %)"
+              value={resolvedChargerEfficiency.isDefault ? '' : resolvedChargerEfficiency.percent}
+              placeholder={`optional (Standard: ${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverterCharger} %)`}
               rules={[COMMON_RULES.efficiency]}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}

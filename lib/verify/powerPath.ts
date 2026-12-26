@@ -34,7 +34,8 @@ import {
 import { buildPortGraph, type PortGraph } from './topology';
 import { nominalVoltageOfCable } from './graph';
 import { sortedCables } from './pathSearch';
-import { VDE_BATTERY_DOD, VDE_DOD_REFERENCE, VDE_INVERTER_EFFICIENCY } from '../vde-standards';
+import { resolveConsumer230vEfficiency } from '../domain/converterEfficiency';
+import { VDE_BATTERY_DOD, VDE_DOD_REFERENCE } from '../vde-standards';
 import type { AuditEvent, CableModel, CheckResult, LoadClass } from './types';
 
 /** Lastklasse des Verbrauchers am Ende einer Leitung (sonst 'standard'). */
@@ -512,8 +513,12 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     }
     const energyWh = watts * hours;
     // 230-V-Lasten ziehen über den Wechselrichter mehr aus der Batterie als
-    // ihre Wirkleistung: P_DC = P_AC / η. Das Dashboard rechnet bereits so.
-    dailyWh += node?.type === 'consumer230v' ? energyWh / VDE_INVERTER_EFFICIENCY : energyWh;
+    // ihre Wirkleistung: P_DC = P_AC / η (maßgeblicher WR oder Standard 85 %).
+    const inverterEff =
+      node?.type === 'consumer230v'
+        ? resolveConsumer230vEfficiency(node, context.nodes, context.edges).fraction
+        : 1;
+    dailyWh += node?.type === 'consumer230v' ? energyWh / inverterEff : energyWh;
   }
   dailyWh += context.options.additionalDailyEnergyWh ?? 0;
 

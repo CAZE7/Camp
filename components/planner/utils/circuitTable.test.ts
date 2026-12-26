@@ -100,4 +100,42 @@ describe('circuitTable', () => {
     expect(csv48).toContain(';48 V DC;');
     expect(csv48).not.toContain(';12 V DC;');
   });
+
+  it('berechnet dailyAh für 230-V-Verbraucher mit dem Wirkungsgrad des speisenden Wechselrichters (92 %)', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'inv1',
+        type: 'inverter',
+        position: { x: 200, y: 0 },
+        data: { label: 'WR', continuousPower: 1500, watts: 1500, efficiency: 92 },
+      },
+      {
+        id: 'c230',
+        type: 'consumer230v',
+        position: { x: 400, y: 0 },
+        data: { label: 'Kaffeemaschine', watts: 920, hours: 1 },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e-ac',
+        source: 'inv1',
+        target: 'c230',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2 },
+      },
+    ];
+
+    const table = deriveCircuitTable(nodes, edges, { season: 'summer', plannerErrors: [] });
+    expect(table.rows).toHaveLength(1);
+    // 920 / 12.8 / 0.92 = 78.125 → 78.13 Ah
+    expect(table.rows[0]?.dailyAh).toBeCloseTo(78.13, 2);
+  });
 });

@@ -12,6 +12,8 @@
  * auseinanderdriften.
  */
 
+import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from './converterEfficiency';
+
 /** Übliche MPP-Betriebsspannung (V) zur Ableitung des Solar-Arbeitsstroms. */
 export const DEFAULT_SOLAR_VOLTAGE = 18;
 
@@ -31,16 +33,20 @@ export const BUILTIN_COMPONENT_DEFAULTS = {
   battery: { capacity: 100, chemistry: 'LiFePO4' },
   busbar: { role: 'positive', rating: 250 },
   consumer: { watts: 50, hours: 2 },
-  mpptController: { amps: 30 },
-  dcdcCharger: { amps: 30 },
-  acBatteryCharger: { amps: 20 },
-  charger: { amps: 10 },
+  mpptController: { amps: 30, efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.mpptController },
+  dcdcCharger: { amps: 30, efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.dcdcCharger },
+  acBatteryCharger: { amps: 20, efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.acBatteryCharger },
+  charger: { amps: 10, efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.charger },
   solar: {
     watts: DEFAULT_SOLAR_WATTS,
     vmp: DEFAULT_SOLAR_VOLTAGE,
     amps: solarAmpsForWatts(DEFAULT_SOLAR_WATTS),
   },
-  inverter: { watts: 1000, continuousPower: 1000 },
+  inverter: {
+    watts: 1000,
+    continuousPower: 1000,
+    efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
+  },
   consumer230v: { watts: 500, hours: 0.5 },
   fuse: { rating: 100 },
   mainSwitch: { rating: 250 },

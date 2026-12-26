@@ -145,9 +145,12 @@ describe('InverterNode Component', () => {
     expect(screen.getByText('48 V Eingang / 230 V Ausgang')).toBeInTheDocument();
   });
 
-  it('omits hardcoded efficiency unless configured and renders dynamic efficiency when set', () => {
+  it('renders canonical 85% default, normalizes legacy fractional efficiency, and renders custom efficiency', () => {
     const { rerender } = render(<InverterNode id="1" data={{}} />);
-    expect(screen.queryByText(/Effizienz:/)).not.toBeInTheDocument();
+    expect(screen.getByText('Effizienz: 85%')).toBeInTheDocument();
+
+    rerender(<InverterNode id="1" data={{ efficiency: 0.85 }} />);
+    expect(screen.getByText('Effizienz: 85%')).toBeInTheDocument();
 
     rerender(<InverterNode id="1" data={{ efficiency: 92 }} />);
     expect(screen.getByText('Effizienz: 92%')).toBeInTheDocument();

@@ -7,6 +7,7 @@ import { type CommonNodeData } from './types';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
+import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { ElectricTerminal } from './ElectricTerminal';
 
@@ -49,10 +50,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       ? data.transferSwitchAmps
       : 0;
   const isCombi = chargerAmps > 0 || data.hasTransferSwitch === true;
-  const configuredEfficiency =
-    typeof data.efficiency === 'number' && Number.isFinite(data.efficiency) && data.efficiency > 0
-      ? data.efficiency
-      : null;
+  const resolvedEfficiency = resolveConverterEfficiency('inverter', data.efficiency);
   const hasRcd = data.hasRcd === true;
   const rcdStatus = hasRcd ? 'ok' : 'missing';
   const rcdLabel = hasRcd
@@ -102,7 +100,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         <div>{dcInputVoltage} V Eingang / 230 V Ausgang</div>
         <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>
-        {configuredEfficiency !== null && <div>Effizienz: {formatNumberDe(configuredEfficiency)}%</div>}
+        <div>Effizienz: {formatNumberDe(resolvedEfficiency.percent)}%</div>
         {overloadStats.continuousPower > 0 && (
           <div>Leistung: {formatNumberDe(overloadStats.continuousPower)} W</div>
         )}

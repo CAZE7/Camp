@@ -745,4 +745,45 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
 
     expect(result.current.chargingTimeStr).toBe('Kein Ladegerät');
   });
+
+  it('nutzt den Wirkungsgrad des verknüpften Wechselrichters (92 %) für den 230-V-Tagesverbrauch', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'inv1',
+        type: 'inverter',
+        data: { label: 'Inverter 92%', continuousPower: 1500, watts: 1500, efficiency: 92 },
+        position: { x: 200, y: 0 },
+      },
+      {
+        id: 'c230',
+        type: 'consumer230v',
+        data: { label: 'Kaffeemaschine', watts: 920, hours: 1 },
+        position: { x: 400, y: 0 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-ac',
+        source: 'inv1',
+        target: 'c230',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' },
+      },
+    ];
+
+    const { result } = renderHook(() => useDashboardMetrics(nodes, edges, 'summer', 0));
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    // 920 W * 1 h / 12.8 V / 0.92 = 78.125 Ah
+    expect(result.current.dailyConsumptionAh).toBeCloseTo(920 / 12.8 / 0.92, 4);
+  });
 });
