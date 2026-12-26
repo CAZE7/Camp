@@ -32,6 +32,7 @@ const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 2
 
 export type PlannerCapabilityId =
   | 'interactive-schematic'
+  | 'hardware-presets'
   | 'combi-inverter-ats'
   | 'auto-wiring'
   | 'cable-fuse-sizing'
@@ -60,7 +61,7 @@ export interface PlannerCapability {
 
 /**
  * Vollständiger Katalog der ausgelieferten `/planer/`-Funktionen:
- * die 7 bestehenden Kernfunktionen gefolgt von den 8 ergänzten Werkstätten-,
+ * die 8 bestehenden Kernfunktionen gefolgt von den 8 ergänzten Werkstätten-,
  * Topologie-, Export- und Wasserplanungsfunktionen in deterministischer Reihenfolge.
  */
 export const PLANNER_CAPABILITIES: readonly PlannerCapability[] = [
@@ -69,6 +70,14 @@ export const PLANNER_CAPABILITIES: readonly PlannerCapability[] = [
     manifestLabel: `${ALL_SYSTEM_HYPHEN_UND}Schaltplan interaktiv im Browser zeichnen`,
     staticDescription: `${ALL_SYSTEM_HYPHEN_UND}Schaltplan online zeichnen — kostenlos, ohne Anmeldung und lokal im Browser`,
     intentKeyword: 'interaktive Schaltplan-Erstellung',
+  },
+  {
+    id: 'hardware-presets',
+    manifestLabel:
+      'Kuratierte Hardware-Presets mit Datenblattwerten für Victron Energy, Renogy, Ective, Seaflo und Shurflo',
+    staticDescription:
+      'Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo',
+    intentKeyword: 'kuratierte Hardware-Presets (Victron Energy, Renogy, Ective, Seaflo, Shurflo)',
   },
   {
     id: 'combi-inverter-ats',
