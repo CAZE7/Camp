@@ -1,10 +1,10 @@
 import { type Edge } from '@xyflow/react';
-import { InspectorField } from './InspectorField';
+import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorSection } from './InspectorSection';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { useCableRoute } from '../edges/utils/cableRouteStore';
 import { PX_PER_METER } from '../../lib/units';
-import { ValidatingInput, COMMON_RULES } from '../ui/ValidatingInput';
+import { COMMON_RULES } from '../ui/ValidatingInput';
 import { FUSE_MAP } from '../../lib/electrical';
 import {
   FUSE_BREAKING_CAPACITY_A,
@@ -263,8 +263,8 @@ export function EdgeInspector({
       <h3 className="text-sm font-semibold text-foreground">Kabel</h3>
       <InspectorSection title="Basisdaten" defaultOpen>
         <div className="flex flex-col gap-3">
-          <InspectorField
-            controlId="length-input"
+          <InspectorNumberField
+            id="length-input"
             label="Länge (m)"
             help={
               typeof edge.data?.length !== 'number'
@@ -273,23 +273,16 @@ export function EdgeInspector({
                   ? 'Planungsannahme aus der Vorlage (kein Messwert) — nach dem Verlegen den echten Wert eintragen.'
                   : undefined
             }
-          >
-            {(fieldProps) => (
-              <ValidatingInput
-                {...fieldProps}
-                min="0.1"
-                step="0.1"
-                isFloat={true}
-                value={edge.data?.length ?? lengthEstimateM ?? 3}
-                rules={[COMMON_RULES.strictlyPositive]}
-                onValidChange={(val) => onChangeLength(edge.id, val)}
-                className="insp-field__input"
-              />
-            )}
-          </InspectorField>
+            min="0.1"
+            step="0.1"
+            isFloat={true}
+            value={edge.data?.length ?? lengthEstimateM ?? 3}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onChangeLength(edge.id, val)}
+          />
           {!isAc && onChangeFuseSize && (
-            <InspectorField
-              controlId="fuse-input"
+            <InspectorNumberField
+              id="fuse-input"
               label="Sicherung (A)"
               help={
                 maxFuse > 0 ? (
@@ -299,23 +292,16 @@ export function EdgeInspector({
                   </>
                 ) : undefined
               }
-            >
-              {(fieldProps) => (
-                <ValidatingInput
-                  {...fieldProps}
-                  isFloat
-                  min="0"
-                  value={edge.data?.fuseSize ?? 0}
-                  rules={[COMMON_RULES.positive]}
-                  onValidChange={(val) => onChangeFuseSize(edge.id, val)}
-                  className="insp-field__input"
-                />
-              )}
-            </InspectorField>
+              isFloat
+              min="0"
+              value={edge.data?.fuseSize ?? 0}
+              rules={[COMMON_RULES.positive]}
+              onValidChange={(val) => onChangeFuseSize(edge.id, val)}
+            />
           )}
           {isAc && onChangeFuseSize && (
-            <InspectorField
-              controlId="ac-fuse-input"
+            <InspectorNumberField
+              id="ac-fuse-input"
               label="Bemessungsstrom In (A)"
               help={
                 maxFuse > 0 ? (
@@ -324,19 +310,12 @@ export function EdgeInspector({
                   </>
                 ) : undefined
               }
-            >
-              {(fieldProps) => (
-                <ValidatingInput
-                  {...fieldProps}
-                  isFloat
-                  min="1"
-                  value={edge.data?.fuseSize ?? 0}
-                  rules={[COMMON_RULES.positive]}
-                  onValidChange={(val) => onChangeFuseSize(edge.id, val)}
-                  className="insp-field__input"
-                />
-              )}
-            </InspectorField>
+              isFloat
+              min="1"
+              value={edge.data?.fuseSize ?? 0}
+              rules={[COMMON_RULES.positive]}
+              onValidChange={(val) => onChangeFuseSize(edge.id, val)}
+            />
           )}
         </div>
       </InspectorSection>
@@ -381,25 +360,18 @@ export function EdgeInspector({
             {/* AUDIT ELE-004: Position der Sicherung — ohne diese Angabe gilt eine
             vorhandene Sicherung als „am Pol sitzend" (≤ 20 cm ungeschützt). */}
             {!isAc && onChangeFuseOffset && edge.data?.fuseSize !== undefined && (
-              <InspectorField
-                controlId="fuse-offset-input"
+              <InspectorNumberField
+                id="fuse-offset-input"
                 label="Abstand Sicherung → Batteriepol (m)"
                 help="Die Hauptsicherung soll möglichst direkt am Batteriepol sitzen — ungeschützte Strecke ≤ 0,2 m (planerinterne Planungsvorgabe; historisch ISO 10133:2000 §8.1 = 200 mm, aktuell ISO 13297:2020 Clause 12.1 = 175 mm; ABYC E-11: 7 in = 178 mm)."
-              >
-                {(fieldProps) => (
-                  <ValidatingInput
-                    {...fieldProps}
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    isFloat={true}
-                    value={edge.data?.fuseOffset ?? 0}
-                    rules={[COMMON_RULES.positive]}
-                    onValidChange={(val) => onChangeFuseOffset(edge.id, val)}
-                    className="insp-field__input"
-                  />
-                )}
-              </InspectorField>
+                min="0"
+                max="1"
+                step="0.05"
+                isFloat={true}
+                value={edge.data?.fuseOffset ?? 0}
+                rules={[COMMON_RULES.positive]}
+                onValidChange={(val) => onChangeFuseOffset(edge.id, val)}
+              />
             )}
             {/* AUDIT DOM-002: Bauform → typisches Abschaltvermögen (kA) für den
             Kurzschluss-Check der Live-Validierung. Ohne Bauform bleibt der
@@ -461,25 +433,18 @@ export function EdgeInspector({
             belegte Produktnorm (MIDI/MEGA/ANL/MRBF) ist der Datenblattwert die
             einzige ehrliche Grundlage — ohne ihn bleibt der Punkt offen. */}
             {!isAc && onChangeFuseI2 && edge.data?.fuseSize !== undefined && (
-              <InspectorField
-                controlId="fuse-i2-input"
+              <InspectorNumberField
+                id="fuse-i2-input"
                 label="Prüfstrom I₂ (A, Datenblatt)"
                 help="Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen — der Planer erfindet keinen Wert."
-              >
-                {(fieldProps) => (
-                  <ValidatingInput
-                    {...fieldProps}
-                    isFloat
-                    min="0"
-                    allowEmpty
-                    value={edge.data?.i2A ?? ''}
-                    rules={[COMMON_RULES.positive]}
-                    onValidChange={(val) => onChangeFuseI2(edge.id, val)}
-                    onEmptyChange={() => onChangeFuseI2(edge.id, 0)}
-                    className="insp-field__input"
-                  />
-                )}
-              </InspectorField>
+                isFloat
+                min="0"
+                allowEmpty
+                value={edge.data?.i2A ?? ''}
+                rules={[COMMON_RULES.positive]}
+                onValidChange={(val) => onChangeFuseI2(edge.id, val)}
+                onEmptyChange={() => onChangeFuseI2(edge.id, 0)}
+              />
             )}
             {/* AUDIT DOM-001: Die AC-„Sicherung" war ein Zahlenfeld ohne Bauform;
             jetzt LS/RCBO + Charakteristik (B/C) + Icn — mit Mehrleiter-
@@ -707,40 +672,30 @@ export function EdgeInspector({
               {(conditionFields.installationCondition === 'custom' ||
                 conditionFields.installationCondition === 'datasheet') && (
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="flex flex-col">
-                    <label className="insp-field__label" htmlFor="cable-ambient-input">
-                      Umgebung (°C)
-                    </label>
-                    <ValidatingInput
-                      id="cable-ambient-input"
-                      isFloat
-                      step="1"
-                      value={conditionFields.ambientC ?? 30}
-                      rules={[
-                        { validate: (v) => v > -40 && v < 90, message: 'Temperatur zwischen −40 und 90 °C.' },
-                      ]}
-                      onValidChange={(val) => patchConditions({ ambientC: val })}
-                      className="insp-field__input"
-                    />
-                  </div>
-                  <div className="flex flex-col">
-                    <label className="insp-field__label" htmlFor="cable-bundle-input">
-                      Stromkreise im Bündel (1–9)
-                    </label>
-                    <ValidatingInput
-                      id="cable-bundle-input"
-                      step="1"
-                      value={conditionFields.bundledCircuits ?? 1}
-                      rules={[
-                        {
-                          validate: (v) => Number.isInteger(v) && v >= 1 && v <= 9,
-                          message: 'Ganze Zahl 1…9.',
-                        },
-                      ]}
-                      onValidChange={(val) => patchConditions({ bundledCircuits: val })}
-                      className="insp-field__input"
-                    />
-                  </div>
+                  <InspectorNumberField
+                    id="cable-ambient-input"
+                    label="Umgebung (°C)"
+                    isFloat
+                    step="1"
+                    value={conditionFields.ambientC ?? 30}
+                    rules={[
+                      { validate: (v) => v > -40 && v < 90, message: 'Temperatur zwischen −40 und 90 °C.' },
+                    ]}
+                    onValidChange={(val) => patchConditions({ ambientC: val })}
+                  />
+                  <InspectorNumberField
+                    id="cable-bundle-input"
+                    label="Stromkreise im Bündel (1–9)"
+                    step="1"
+                    value={conditionFields.bundledCircuits ?? 1}
+                    rules={[
+                      {
+                        validate: (v) => Number.isInteger(v) && v >= 1 && v <= 9,
+                        message: 'Ganze Zahl 1…9.',
+                      },
+                    ]}
+                    onValidChange={(val) => patchConditions({ bundledCircuits: val })}
+                  />
                   <div className="col-span-2 flex flex-col">
                     <label className="insp-field__label" htmlFor="cable-insulation-select">
                       Fahrzeugleitung
@@ -759,20 +714,16 @@ export function EdgeInspector({
                     </select>
                   </div>
                   {conditionFields.installationCondition === 'datasheet' && (
-                    <div className="col-span-2 flex flex-col">
-                      <label className="insp-field__label" htmlFor="cable-datasheet-iz">
-                        I_z laut Datenblatt (A)
-                      </label>
-                      <ValidatingInput
-                        id="cable-datasheet-iz"
-                        isFloat
-                        step="1"
-                        value={conditionFields.manufacturerIzA ?? 0}
-                        rules={[COMMON_RULES.strictlyPositive]}
-                        onValidChange={(val) => patchConditions({ manufacturerIzA: val })}
-                        className="insp-field__input"
-                      />
-                    </div>
+                    <InspectorNumberField
+                      id="cable-datasheet-iz"
+                      label="I_z laut Datenblatt (A)"
+                      wrapperClassName="col-span-2"
+                      isFloat
+                      step="1"
+                      value={conditionFields.manufacturerIzA ?? 0}
+                      rules={[COMMON_RULES.strictlyPositive]}
+                      onValidChange={(val) => patchConditions({ manufacturerIzA: val })}
+                    />
                   )}
                 </div>
               )}

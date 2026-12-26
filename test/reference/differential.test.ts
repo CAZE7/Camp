@@ -1501,8 +1501,13 @@ describe('Höhere Module — BOM, CircuitTable, DashboardMetrics & SizingHandoff
     expect(bom.fuses?.some((f) => f.ratingA === 15 && f.count === 1)).toBe(true);
 
     const forum = computeForumMetrics(nodes);
-    const expectedWh = 64 * 10 + 1000 * 1;
-    expect(forum.dailyConsumptionWh).toBe(expectedWh);
+    const refCons = refDailyConsumptionAh({
+      dcConsumers: [{ watts: 64, hours: 10 }],
+      acConsumers: [{ watts: 1000, hours: 1 }],
+      systemVoltageV: 25.6,
+      isWinter: false,
+    });
+    expect(forum.dailyConsumptionWh).toBe(Math.round(refCons.totalAh * 25.6));
     expect(forum.nominalVoltage).toBeCloseTo(25.6, 9);
   });
 
@@ -1596,20 +1601,27 @@ describe('Höhere Module — BOM, CircuitTable, DashboardMetrics & SizingHandoff
       [600, 24],
       [1200, 48],
     ] as const) {
-      const mpptNodes: Node[] = [
+      const refAmps = refRequiredMpptAmps(solarWatts, voltage);
+      // Einzelner unterdimensionierter MPPT-Regler wird gemeldet
+      const singleSmall: Node[] = [
         {
           id: 'm-small',
           type: 'mpptController',
           position: { x: 0, y: 0 },
           data: { label: 'Klein', amps: 15 },
         },
+      ];
+      const singleFindings = findUndersizedMpptControllers(singleSmall, solarWatts, voltage);
+      expect(singleFindings).toHaveLength(1);
+      expect(singleFindings[0]?.nodeId).toBe('m-small');
+      expect(singleFindings[0]?.requiredAmps).toBe(refAmps);
+
+      // Parallele Regler mit ausreichender Summenleistung (15 A + 60 A ≥ 25 A) ergeben keinen Befund
+      const parallelSufficient: Node[] = [
+        ...singleSmall,
         { id: 'm-ok', type: 'mpptController', position: { x: 100, y: 0 }, data: { label: 'Groß', amps: 60 } },
       ];
-      const findings = findUndersizedMpptControllers(mpptNodes, solarWatts, voltage);
-      const refAmps = refRequiredMpptAmps(solarWatts, voltage);
-      expect(findings).toHaveLength(1);
-      expect(findings[0]?.nodeId).toBe('m-small');
-      expect(findings[0]?.requiredAmps).toBe(refAmps);
+      expect(findUndersizedMpptControllers(parallelSufficient, solarWatts, voltage)).toHaveLength(0);
     }
 
     expect(

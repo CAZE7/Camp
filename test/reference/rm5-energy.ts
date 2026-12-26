@@ -307,6 +307,7 @@ export interface RefSolarSizingInput {
   panelWatts?: number;
   winterDesign?: boolean;
   deratePercent?: number;
+  mpptEfficiency?: number;
 }
 
 export interface RefSolarSizingResult {
@@ -329,6 +330,7 @@ export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingRes
     panelWatts = 100,
     winterDesign = false,
     deratePercent = 0,
+    mpptEfficiency = REF_DEFAULT_MPPT_EFFICIENCY,
   } = input;
 
   if (!(dailyEnergyWh > 0) || !(yieldKwhPerKwpDay > 0) || !(systemVoltageV > 0) || !(panelWatts > 0)) {
@@ -336,6 +338,9 @@ export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingRes
   }
   if (!(deratePercent >= 0 && deratePercent <= 70)) {
     throw new RangeError(`refSizeSolarArray: Abschlag 0…70 % (${deratePercent})`);
+  }
+  if (!Number.isFinite(mpptEfficiency) || mpptEfficiency <= 0 || mpptEfficiency > 1) {
+    throw new RangeError(`refSizeSolarArray: MPPT-Wirkungsgrad (0, 1] (${mpptEfficiency})`);
   }
 
   const seasonFactor = winterDesign ? REF_SOLAR_WINTER_REDUCTION : 1;
@@ -345,7 +350,11 @@ export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingRes
   const panelCount = Math.max(1, Math.ceil(requiredPeakWatts / panelWatts));
   const recommendedPeakWatts = panelCount * panelWatts;
   const effectiveMppVoltageV = refScaledMppVoltage(systemVoltageV);
-  const expectedChargeCurrentA = recommendedPeakWatts / effectiveMppVoltageV;
+  const expectedChargeCurrentA = refMpptBatteryChargeCurrent(
+    recommendedPeakWatts,
+    systemVoltageV,
+    mpptEfficiency
+  );
   const expectedYieldWh = (recommendedPeakWatts / REF_KWP_WATTS) * yieldWhPerKwpDay;
 
   return {
