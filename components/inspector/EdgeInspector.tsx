@@ -11,6 +11,8 @@ import {
   FUSE_TYPE_LABELS,
   FUSE_TYPES,
   isFuseType,
+  isFuseTypeRatedForVoltage,
+  maxVoltageVOfFuseType,
   type FuseType,
 } from '../../lib/shortCircuit';
 import { edgeIntentOf } from '../../lib/electricalGraph/intent';
@@ -34,6 +36,8 @@ import {
 
 export interface EdgeInspectorProps {
   edge: Edge<CableEdgeData>;
+  /** Aktive DC-Systemspannung (V) zur Kennzeichnung der Sicherungs-Spannungsfestigkeit. */
+  systemVoltage?: number;
   onChangeLength: (id: string, length: number) => void;
   onChangeFuseSize?: (id: string, fuseSize: number) => void;
   /** AUDIT ELE-004: Position der Sicherung ab Batteriepol (m). */
@@ -84,8 +88,26 @@ const FUSE_TYPE_SHORT_LABELS: Record<FuseType, string> = {
   classT: 'Class T',
 };
 
+function formatFuseTypeOption(ft: FuseType, systemVoltage?: number): string {
+  const maxV = maxVoltageVOfFuseType(ft);
+  const rating =
+    ft === 'mrbf'
+      ? `bis ${maxV} V DC · ≈ 10 kA @ 12 V / 5 kA @ 24 V / 2 kA @ 48 V`
+      : `bis ${maxV} V DC · ≈ ${(FUSE_BREAKING_CAPACITY_A[ft] / 1000).toLocaleString('de-DE')} kA`;
+  const incompatible =
+    typeof systemVoltage === 'number' &&
+    Number.isFinite(systemVoltage) &&
+    systemVoltage > 0 &&
+    !isFuseTypeRatedForVoltage(ft, systemVoltage);
+  const suffix = incompatible
+    ? ` — nicht für ${systemVoltage.toLocaleString('de-DE', { maximumFractionDigits: 1 })} V geeignet`
+    : '';
+  return `${FUSE_TYPE_LABELS[ft]} (${rating})${suffix}`;
+}
+
 export function EdgeInspector({
   edge,
+  systemVoltage,
   onChangeLength,
   onChangeFuseSize,
   onChangeFuseOffset,
@@ -358,7 +380,35 @@ export function EdgeInspector({
               <InspectorField
                 controlId="fuse-type-select"
                 label="Sicherungs-Bauform"
-                help="Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig). Danach prüft der Planer, ob die Sicherung den geschätzten Kurzschlussstrom der Batteriebank trennen kann."
+                help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig bis 58 V). Standard-ATO/MIDI/MEGA/ANL gelten nur bis 32 V DC."
+                afterHelp={(() => {
+                  const selectedType = isFuseType(edge.data?.fuseType) ? edge.data.fuseType : null;
+                  const explicitMaxV =
+                    typeof edge.data?.fuseMaxVoltageV === 'number' &&
+                    Number.isFinite(edge.data.fuseMaxVoltageV) &&
+                    edge.data.fuseMaxVoltageV > 0
+                      ? edge.data.fuseMaxVoltageV
+                      : null;
+                  const effectiveMaxV =
+                    explicitMaxV ?? (selectedType ? maxVoltageVOfFuseType(selectedType) : null);
+                  if (
+                    selectedType &&
+                    effectiveMaxV !== null &&
+                    typeof systemVoltage === 'number' &&
+                    Number.isFinite(systemVoltage) &&
+                    systemVoltage > effectiveMaxV
+                  ) {
+                    return (
+                      <p className="mt-1 text-xs text-destructive" role="alert">
+                        {FUSE_TYPE_LABELS[selectedType]} ist nur bis {effectiveMaxV} V DC zugelassen — nicht
+                        geeignet für {systemVoltage.toLocaleString('de-DE', { maximumFractionDigits: 1 })} V
+                        (Lichtbogengefahr). Für 48-V-Systeme MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V /
+                        20 kA) wählen.
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
               >
                 {(fieldProps) => (
                   <select
@@ -372,11 +422,7 @@ export function EdgeInspector({
                     <option value="">— nicht angegeben —</option>
                     {FUSE_TYPES.map((ft) => (
                       <option key={ft} value={ft}>
-                        {FUSE_TYPE_LABELS[ft]} (
-                        {ft === 'mrbf'
-                          ? '≈ 10 kA @ 12 V / 5 kA @ 24 V'
-                          : `≈ ${(FUSE_BREAKING_CAPACITY_A[ft] / 1000).toLocaleString('de-DE')} kA`}
-                        )
+                        {formatFuseTypeOption(ft, systemVoltage)}
                       </option>
                     ))}
                   </select>

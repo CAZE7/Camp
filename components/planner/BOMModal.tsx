@@ -12,6 +12,7 @@ import {
   bomToForumMarkdown,
   bomToJson,
   formatCrossSectionDe,
+  formatScheduleEndpoint,
   LENGTH_DIVERGENCE_TOLERANCE,
   componentTypeInfo,
   sortedCableEntries,
@@ -479,7 +480,8 @@ export function BOMModal() {
                             {row.wireId}
                           </td>
                           <td className="px-2.5 py-1.5 break-words">
-                            {row.fromLabel} → {row.toLabel}
+                            {formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity)} →{' '}
+                            {formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity)}
                           </td>
                           <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap tabular-nums">
                             {fmtMeters(row.lengthM)} m · {formatCrossSectionDe(row.crossSectionMm2)} mm²
@@ -503,12 +505,17 @@ export function BOMModal() {
                 </h3>
                 <ul className="divide-y divide-border rounded-lg border border-border">
                   {lugEntries.map((lug) => (
-                    <li key={lug.crossSection} className="flex min-w-0 gap-3 p-3">
+                    <li
+                      key={lug.key ?? `${lug.crossSection}:${lug.label}`}
+                      className="flex min-w-0 gap-3 p-3"
+                    >
                       <span className="min-w-10 shrink-0 font-mono font-bold">{lug.count} ×</span>
                       <span className="min-w-0 break-words">
                         <strong>{lug.label}</strong>
                         <span className="block text-sm text-muted-foreground">
-                          2 Anschlüsse je DC-Leitung gerechnet; Lochdurchmesser (M6/M8/M10) am Bauteil prüfen.
+                          {lug.kind === 'unknown'
+                            ? 'Anschlussart am Bauteil prüfen und passendes Anschlussmaterial ergänzen.'
+                            : 'Direkt aus den Leitungsenden im Kabelplan abgeleitet (inkl. 3-adriger AC-Enden und modellierter Minus-Rückleitungen).'}
                         </span>
                       </span>
                     </li>

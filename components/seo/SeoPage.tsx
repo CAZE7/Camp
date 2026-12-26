@@ -65,6 +65,8 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
     bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
   const articleCitations = collectPageNormCitations(page.sources);
 
+  const hasExtraWebApplication = extraNodes.some((node) => node['@type'] === 'WebApplication');
+
   return jsonLdGraph([
     webPageNode({
       path: page.path,
@@ -73,7 +75,9 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
       type: collectionId ? 'CollectionPage' : 'WebPage',
-      mainEntityId: collectionId ?? (hasCalculator ? pageNodeId(page.path, 'webapplication') : articleId),
+      mainEntityId:
+        collectionId ??
+        (hasCalculator || hasExtraWebApplication ? pageNodeId(page.path, 'webapplication') : articleId),
       ...(bildKnoten.length > 0 ? { images: bildKnoten } : {}),
       hasPartIds: [
         ...(articleId ? [articleId] : []),

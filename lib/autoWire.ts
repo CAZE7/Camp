@@ -1085,6 +1085,7 @@ export function performAutoWiring(
     if (isFuseType(previous.fuseType)) edge.data.fuseType = previous.fuseType;
     if (Number(previous.fuseBreakingCapacity) > 0)
       edge.data.fuseBreakingCapacity = previous.fuseBreakingCapacity;
+    if (Number(previous.fuseMaxVoltageV) > 0) edge.data.fuseMaxVoltageV = previous.fuseMaxVoltageV;
     if (previous.acProtection !== undefined) edge.data.acProtection = previous.acProtection;
   }
 

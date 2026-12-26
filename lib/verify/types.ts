@@ -366,6 +366,8 @@ export interface FuseDevice {
   i2A?: number | null;
   /** Bemessungs-Abschaltvermögen (A) — explizit aus Datenblatt. */
   breakingCapacityA?: number | null;
+  /** Maximale DC-Nennspannung (V) — explizit aus Datenblatt (überschreibt Bauform-Tabelle). */
+  maxVoltageV?: number | null;
   /** Vorbelegung I²t (A²s) für die Selektivitätsprüfung (Datenblatt). */
   clearingI2tA2s?: number | null;
   preArcingI2tA2s?: number | null;
