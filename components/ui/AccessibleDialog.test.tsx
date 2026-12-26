@@ -199,4 +199,27 @@ describe('AccessibleDialog', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.getByRole('button', { name: 'Auslöser' })).toHaveFocus();
   });
+
+  it('includes details > summary:first-of-type in the Tab and Shift+Tab focus trap', () => {
+    render(
+      <AccessibleDialog open onClose={vi.fn()} title="Details-Dialog">
+        <details>
+          <summary>Technische Details</summary>
+          <p>Nachweis-Daten</p>
+        </details>
+      </AccessibleDialog>
+    );
+
+    const closeButton = screen.getByRole('button', { name: 'Dialog schließen' });
+    const summary = screen.getByText('Technische Details');
+
+    closeButton.focus();
+    expect(closeButton).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(summary).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(closeButton).toHaveFocus();
+  });
 });

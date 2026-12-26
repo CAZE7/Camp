@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { VerificationSeal } from './VerificationSeal';
 import { verificationSummary } from '../utils/verificationWarnings';
@@ -150,5 +150,92 @@ describe('VerificationSeal — Portal & dynamische Verankerung', () => {
     } finally {
       banner.remove();
     }
+  });
+});
+
+describe('VerificationSeal — Barrierefreiheit & Fokusführung', () => {
+  it('verschiebt den Anfangsfokus in den Dialog, setzt Hintergrund inert und schließt Backdrop aus der Tab-Folge aus', async () => {
+    const { container } = render(
+      <div>
+        <button type="button">Hintergrund-Werkzeug</button>
+        <VerificationSeal summary={summaryFor(healthyDcPlan())} />
+      </div>
+    );
+
+    const trigger = screen.getByTestId('verification-seal-toggle');
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const closeButton = screen.getByTestId('verification-seal-close');
+    const body = screen.getByTestId('verification-sheet-body');
+    const backdrop = screen.getByRole('button', { name: 'Prüfbericht zuklappen' });
+
+    expect(backdrop).toHaveAttribute('tabindex', '-1');
+    expect(body).toHaveAttribute('tabindex', '0');
+    expect(body).toHaveAttribute('role', 'region');
+    expect(body).toHaveAccessibleName('Prüfbericht Inhalt');
+    expect(container).toHaveAttribute('inert');
+
+    await waitFor(() => {
+      expect(closeButton).toHaveFocus();
+    });
+
+    fireEvent.click(backdrop);
+    expect(screen.queryByTestId('verification-seal-panel')).not.toBeInTheDocument();
+    expect(container).not.toHaveAttribute('inert');
+    expect(trigger).toHaveFocus();
+  });
+
+  it('hält Tab und Shift+Tab zwischen Schließen, Berichtskörper und Technische Details gefangen', async () => {
+    render(<VerificationSeal summary={summaryFor(healthyDcPlan())} />);
+    const trigger = screen.getByTestId('verification-seal-toggle');
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const closeButton = screen.getByTestId('verification-seal-close');
+    const body = screen.getByTestId('verification-sheet-body');
+    const summary = screen.getByText('Technische Details');
+
+    await waitFor(() => {
+      expect(closeButton).toHaveFocus();
+    });
+
+    // Shift+Tab vom ersten Fokus-Ziel springt direkt zum letzten (<summary>).
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(summary).toHaveFocus();
+
+    // Tab vom letzten Fokus-Ziel springt zurück zum Schließen-Knopf.
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(closeButton).toHaveFocus();
+
+    // Berichtskörper ist direkt per Tastatur fokussierbar (Scroll per Pfeiltasten/Bild↓).
+    body.focus();
+    expect(body).toHaveFocus();
+  });
+
+  it('stellt den Fokus beim Schließen per Escape und Schließen-Knopf auf den Auslöser zurück', async () => {
+    render(<VerificationSeal summary={summaryFor(healthyDcPlan())} />);
+    const trigger = screen.getByTestId('verification-seal-toggle');
+
+    // 1. Schließen per Escape
+    trigger.focus();
+    fireEvent.click(trigger);
+    await waitFor(() => {
+      expect(screen.getByTestId('verification-seal-close')).toHaveFocus();
+    });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('verification-seal-panel')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    // 2. Schließen per Schließen-Knopf
+    fireEvent.click(trigger);
+    await waitFor(() => {
+      expect(screen.getByTestId('verification-seal-close')).toHaveFocus();
+    });
+    fireEvent.click(screen.getByTestId('verification-seal-close'));
+    expect(screen.queryByTestId('verification-seal-panel')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 });
