@@ -90,6 +90,7 @@ Alle fünf eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parame
 - [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.
 - [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
+- [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 35 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
 
 ## Über das Projekt
 - [Über 12V-Planer: Projekt, Methodik und Grenzen](https://12v-planer.de/ueber-12v-planer/): 12V-Planer ist ein kostenloses Planungswerkzeug für den Camper-Ausbau: was es rechnet, worauf es sich stützt und wo die Grenzen liegen. ([Markdown](https://12v-planer.de/ueber-12v-planer.md))

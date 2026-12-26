@@ -19,6 +19,8 @@ import {
 import { DERATE_FACTOR, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '../electrical';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
+import { RULE_MATRIX } from '../verify/rules';
+import type { PassNumber } from '../verify/types';
 import { CONTENT_PAGES } from './content';
 import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, PAGES, SITEMAP_ROUTES } from './inventory';
 import { ATTRIBUTE, EINSATZFAELLE, GERAETE, KLASSEN, PREISSTAND_LABEL } from './ladeboosterGeraete';
@@ -124,6 +126,15 @@ function canonicalPages(): readonly PageEntry[] {
   return pages;
 }
 
+/** Kanonische Bezeichnungen der fünf Verifikations-Passes (konsistent mit `lib/verify/pipeline.ts`). */
+export const VERIFICATION_PASS_NAMES: Readonly<Record<PassNumber, string>> = {
+  1: 'Syntax & Konnektivität',
+  2: 'Domäne, Polarität & Topologie',
+  3: 'Ampazität & Schutz',
+  4: 'Spannungsfall & Energiebilanz',
+  5: 'Erdung & Personenschutz',
+};
+
 /** Maschinenlesbare Referenzdatensätze unter `/data/`, erzeugt durch `scripts/data/generate.ts`. */
 export const LLMS_DATA_DATASETS = [
   {
@@ -161,6 +172,11 @@ export const LLMS_DATA_DATASETS = [
     label: 'Schaltplan-Vorlagen (templates.json)',
     description:
       'Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.',
+  },
+  {
+    file: 'verification-rules.json',
+    label: 'Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)',
+    description: `Alle ${RULE_MATRIX.length} deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.`,
   },
 ] as const;
 
@@ -607,6 +623,43 @@ function renderStaticPageSummary(page: PageEntry, basePath: string): string[] {
   return lines;
 }
 
+/**
+ * Serialisiert die kompakte Übersichtstabelle aller Prüfregeln aus `RULE_MATRIX`
+ * (`lib/verify/rules.ts`) für den `/planer/`-Abschnitt in `llms-full.txt` und `/planer.md`.
+ *
+ * Unbelegte Klauseln (`clause: null`) werden nie erfunden, sondern klar als
+ * „ohne belegte Klausel“ gekennzeichnet. Ausführliche Felder (`formalTest`,
+ * `abortCriterion`, `limitation`) liegen vollständig in `/data/verification-rules.json`.
+ */
+function renderVerificationRulesSummary(basePath: string): string[] {
+  const datasetUrl = siteUrl('/data/verification-rules.json', basePath);
+  const headCells = ['Regel-ID', 'Pass', 'Titel', 'Norm / Klausel', 'Herkunft', 'Schweregrad'];
+  const lines: string[] = [
+    `### Elektrische Prüfregeln (${RULE_MATRIX.length} Checks in 5 Passes)`,
+    '',
+    `Kompakte Übersicht aller ${RULE_MATRIX.length} deterministischen Prüfregeln der Verifikations-Engine (Pass 1: ${VERIFICATION_PASS_NAMES[1]}, Pass 2: ${VERIFICATION_PASS_NAMES[2]}, Pass 3: ${VERIFICATION_PASS_NAMES[3]}, Pass 4: ${VERIFICATION_PASS_NAMES[4]}, Pass 5: ${VERIFICATION_PASS_NAMES[5]}). Vollständige Spezifikation inkl. formalem Test, Abbruchkriterium und Modellgrenzen: [verification-rules.json](${datasetUrl}).`,
+    '',
+    `| ${headCells.join(' | ')} |`,
+    `| ${headCells.map(() => '---').join(' | ')} |`,
+  ];
+
+  for (const rule of RULE_MATRIX) {
+    const standardClause =
+      rule.clause !== null ? `${rule.standard} (${rule.clause})` : `${rule.standard} — ohne belegte Klausel`;
+    const rowCells = [
+      `\`${rule.id}\``,
+      String(rule.pass),
+      rule.title,
+      standardClause,
+      rule.provenance,
+      rule.severity,
+    ].map((cell) => escapeTableCell(cell));
+    lines.push(`| ${rowCells.join(' | ')} |`);
+  }
+
+  return lines;
+}
+
 /** Serialisiert eine Flaggschiff-Statikseite inklusive Metadaten, Abschnitten, Tabellen und FAQs. */
 function renderFlagshipStaticPage(
   page: PageEntry,
@@ -628,6 +681,10 @@ function renderFlagshipStaticPage(
     for (const entry of content.faq) {
       lines.push('', `#### ${entry.question}`, '', resolveRichText(entry.answer, basePath));
     }
+  }
+
+  if (page.path === '/planer/') {
+    lines.push('', ...renderVerificationRulesSummary(basePath));
   }
 
   if (content.related && content.related.length > 0) {
