@@ -57,6 +57,7 @@ import { auditEvent, checkOrNotApplicable } from './events';
 import { behaviorOf, cablesAt, labelOfNode } from './graph';
 import { calculateCorrectedIz, effectiveAmpacityA, type AmpacityResult } from './physics';
 import { cableIzFor, type ResolvedCableConditions } from '../cableConditions';
+import { countDistinctConduitCircuits } from '../conduitAssignments';
 import type { AuditEventDetails } from './types';
 import {
   effectiveOvercurrentDevice,
@@ -1350,6 +1351,48 @@ export function checkConduitFill(context: PassContext): CheckResult {
             : 'Kabel auf ein zweites Rohr verteilen oder die Leitung kürzen — auch das größte Rohr der Tabelle reicht bei diesem Bündel nicht.',
         })
       );
+    }
+
+    // Quervergleich Leerrohr → thermische Häufung:
+    // Mehrere eigenständige Stromkreise im selben Leerrohr können nicht still
+    // mit n = 1 (ohne Häufungsfaktor f₂) als einzeln verlegt bewertet bleiben.
+    // Plus-/Minusleiter desselben Zweigs zählen dabei als EIN Stromkreis.
+    const assignedPlanEdges = assignedSorted
+      .map((edgeId) => context.edges.find((edge) => edge.id === edgeId))
+      .filter((edge): edge is (typeof context.edges)[number] => edge !== undefined);
+    const { circuitCount, loadedEdgeIds } = countDistinctConduitCircuits(assignedPlanEdges, context.nodes);
+    if (circuitCount >= 2) {
+      const unbundledEdgeIds: string[] = [];
+      for (const edgeId of loadedEdgeIds) {
+        const resolved = cableConditionsFor(context, edgeId);
+        if (resolved.kind === 'invalid') continue;
+        if (resolved.kind === 'resolved') {
+          if (resolved.conditions.manufacturerIzA !== undefined) continue;
+          if (resolved.conditions.bundledCircuits <= 1) {
+            unbundledEdgeIds.push(edgeId);
+          }
+        } else if (bundledCircuitsFor(context, edgeId) <= 1) {
+          unbundledEdgeIds.push(edgeId);
+        }
+      }
+      if (unbundledEdgeIds.length > 0) {
+        const clampedN = Math.min(circuitCount, 9);
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            severity: 'EFFICIENCY_WARNING',
+            kind: 'VIOLATION',
+            calculatedValue: circuitCount,
+            allowedLimit: 1,
+            unit: 'Stromkreise',
+            equation: 'n_Stromkreise > 1 ⇒ Häufungsfaktor k_B(n) prüfen',
+            counterexample: unbundledEdgeIds,
+            message: `Leerrohr ${label} (${rawType}): ${circuitCount} Stromkreise liegen gemeinsam im Leerrohr, aber ${unbundledEdgeIds.length} zugeordnete Leitung(en) werden noch einzeln (n = 1) ohne Häufungsfaktor bewertet.`,
+            autoFixRemedy: `Im Leerrohr-Inspektor den Häufungsfaktor (n = ${clampedN}, VDE_GROUP_FACTORS) für die gebündelten Leitungen explizit anwenden oder im Leitungs-Inspektor prüfen, ob die Stromkreise gleichzeitig belastet sind.`,
+          })
+        );
+      }
     }
   }
 

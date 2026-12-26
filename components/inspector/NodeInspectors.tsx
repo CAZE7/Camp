@@ -1,6 +1,20 @@
 import React, { useState } from 'react';
 import { type Edge } from '@xyflow/react';
+import { AlertTriangle, History } from 'lucide-react';
 import { allowedPoleForNode, handlePolarity } from '../../lib/domain/connectionPolicy';
+import {
+  analyzeConduitAssignments,
+  countDistinctConduitCircuits,
+  estimateConduitLength,
+} from '../../lib/conduitAssignments';
+import {
+  resolveCableConditions,
+  type CableConditionFields,
+  type CableConditionPatch,
+} from '../../lib/cableConditions';
+import { getEdgeDomain, groupFactor } from '../../lib/electrical';
+import { formatFixedComma } from '../nodes/formatNumber';
+import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { ValidatingInput, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
 import { InspectorSection } from './InspectorSection';
@@ -2258,10 +2272,14 @@ export function RoofSolarInspector({
 export function ConduitInspector({
   node,
   onUpdateNodeData,
+  onChangeCableConditions,
+  nodes,
   edges,
 }: {
   node: InspectorNode<'conduit'>;
   onUpdateNodeData?: InspectorUpdate;
+  onChangeCableConditions?: (id: string, patch: CableConditionPatch) => void;
+  nodes?: PlannerFlowNode[];
   edges?: Edge[];
 }) {
   const storedConduitType = typeof node.data?.conduitType === 'string' ? node.data.conduitType : '';
@@ -2269,6 +2287,99 @@ export function ConduitInspector({
     VDE_CONDUIT_INNER_DIAMETERS,
     storedConduitType
   );
+
+  const safeEdges = edges ?? [];
+  const safeNodes = nodes ?? [];
+  const presentEdgeIds = new Set(safeEdges.map((edge) => edge.id));
+  const analysis = analyzeConduitAssignments(node.data?.assignedEdges, presentEdgeIds);
+  const assignedEdgesSet = new Set(analysis.validEdgeIds);
+
+  const nodeById = new Map(safeNodes.map((n) => [n.id, n]));
+  const nodeLabelOf = (nodeId: string): string => {
+    const label = nodeById.get(nodeId)?.data?.label;
+    return typeof label === 'string' && label.trim() !== '' ? label.trim() : nodeId;
+  };
+  const systemVoltage = safeNodes.length > 0 ? getDisplaySystemVoltage(safeNodes) : 12;
+
+  const domainPolarityBadge = (edge: Edge): { label: string; toneClass: string } => {
+    const edgeData = edge.data as CableEdgeData | undefined;
+    const sourceNode = nodeById.get(edge.source);
+    const targetNode = nodeById.get(edge.target);
+    const domain =
+      edgeData?.edgeDomain ??
+      getEdgeDomain(sourceNode?.type, targetNode?.type, edge.sourceHandle, edge.targetHandle);
+    const polarity = handlePolarity(edge.sourceHandle) ?? handlePolarity(edge.targetHandle);
+    const sign = polarity === 'plus' ? ' +' : polarity === 'minus' ? ' −' : '';
+    if (domain === 'AC_230V') {
+      return { label: 'AC 230V', toneClass: 'bg-warn-critical-bg text-warn-critical' };
+    }
+    if (domain === 'Solar') {
+      return { label: `Solar${sign}`, toneClass: 'bg-warn-warning-bg text-warn-warning' };
+    }
+    return {
+      label: `DC ${systemVoltage}V${sign}`,
+      toneClass: polarity === 'minus' ? 'bg-muted text-muted-foreground' : 'bg-accent text-primary',
+    };
+  };
+
+  const edgeById = new Map(safeEdges.map((edge) => [edge.id, edge]));
+  const assignedEdgeObjects = analysis.validEdgeIds
+    .map((id) => edgeById.get(id))
+    .filter((edge): edge is Edge => edge !== undefined);
+  const { circuitCount, loadedEdgeIds } = countDistinctConduitCircuits(assignedEdgeObjects, safeNodes);
+
+  const unbundledEntries: Array<{
+    edgeId: string;
+    conditions: ReturnType<typeof resolveCableConditions>;
+  }> = [];
+  if (circuitCount >= 2) {
+    for (const edgeId of loadedEdgeIds) {
+      const edge = edgeById.get(edgeId);
+      if (!edge) continue;
+      const edgeData = edge.data as CableEdgeData | undefined;
+      const fields: CableConditionFields = {
+        installationCondition: edgeData?.installationCondition,
+        ambientC: edgeData?.ambientC,
+        bundledCircuits: edgeData?.bundledCircuits,
+        cableInsulation: edgeData?.cableInsulation,
+        manufacturerIzA: edgeData?.manufacturerIzA,
+      };
+      try {
+        const conditions = resolveCableConditions(fields);
+        if (conditions.manufacturerIzA !== undefined) continue;
+        if (conditions.bundledCircuits <= 1) {
+          unbundledEntries.push({ edgeId, conditions });
+        }
+      } catch {
+        // Ungültige Kantenbedingungen werden im Leitungs-Inspektor separat gemeldet.
+      }
+    }
+  }
+
+  const clampedBundlingN = Math.min(Math.max(circuitCount, 2), 9);
+  const bundlingFactor = groupFactor(clampedBundlingN);
+  const handleApplyBundling = () => {
+    if (!onChangeCableConditions || unbundledEntries.length === 0) return;
+    for (const { edgeId, conditions } of unbundledEntries) {
+      if (conditions.kind === 'reference' && clampedBundlingN === 3) {
+        onChangeCableConditions(edgeId, { installationCondition: 'interior-bundle' });
+      } else {
+        onChangeCableConditions(edgeId, {
+          installationCondition: 'custom',
+          ambientC: conditions.ambientC,
+          cableInsulation: conditions.insulationId,
+          bundledCircuits: clampedBundlingN,
+        });
+      }
+    }
+  };
+
+  const lengthEstimate = estimateConduitLength(analysis.validEdgeIds, (edgeId) => {
+    const raw = (edgeById.get(edgeId)?.data as CableEdgeData | undefined)?.length;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
+  });
+  const conduitTypePreviewLabel =
+    storedConduitType.trim() !== '' ? storedConduitType.trim() : 'Typ nicht angegeben';
 
   return (
     <>
@@ -2300,56 +2411,158 @@ export function ConduitInspector({
           </div>
         </div>
       </InspectorSection>
-      <InspectorSection title="Anschluss">
+      <InspectorSection title="Anschluss" defaultOpen>
         <div className="flex flex-col gap-3">
-          <div className="mt-4 flex flex-col">
+          {analysis.needsCleanup && (
+            <div
+              className="warn-card warn-card-warning flex flex-col items-start gap-2 p-2.5 text-xs"
+              data-testid="conduit-stale-recovery"
+            >
+              <div className="flex min-w-0 items-start gap-2">
+                <History className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="leading-snug font-medium break-words">
+                  {analysis.staleCount === 1
+                    ? '1 veraltete Kabelzuordnung erkannt'
+                    : `${analysis.staleCount} veraltete/ungültige Kabelzuordnungen erkannt`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onUpdateNodeData?.(node.id, { assignedEdges: analysis.validEdgeIds })}
+                className="rounded border border-control-border bg-card px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
+              >
+                Veraltete entfernen
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1.5">
             {/* Gruppenüberschrift, kein Steuerelement-Label (a11y: label bräuchte ein Control) */}
             <span className="insp-field__label">Zugewiesene Kabel</span>
-            {edges && edges.length > 0 ? (
-              <div className="flex max-h-48 flex-col gap-2 overflow-y-auto rounded border border-rule p-2">
-                {(() => {
-                  const assignedEdges = node.data?.assignedEdges || [];
-                  const assignedEdgesSet = new Set(assignedEdges);
-                  return edges.map((edge) => {
-                    const isAssigned = assignedEdgesSet.has(edge.id);
-                    const edgeData = edge.data as CableEdgeData | undefined;
-                    const length = edgeData?.length || 3;
-                    const crossSection = edgeData?.crossSection || 2.5;
+            {safeEdges.length > 0 ? (
+              <div className="flex max-h-56 flex-col divide-y divide-border overflow-y-auto rounded border border-border">
+                {safeEdges.map((edge) => {
+                  const isAssigned = assignedEdgesSet.has(edge.id);
+                  const edgeData = edge.data as CableEdgeData | undefined;
+                  const storedLength =
+                    typeof edgeData?.length === 'number' &&
+                    Number.isFinite(edgeData.length) &&
+                    edgeData.length > 0
+                      ? edgeData.length
+                      : null;
+                  const storedCrossSection =
+                    typeof edgeData?.crossSection === 'number' &&
+                    Number.isFinite(edgeData.crossSection) &&
+                    edgeData.crossSection > 0
+                      ? edgeData.crossSection
+                      : null;
+                  const crossSectionText =
+                    storedCrossSection !== null
+                      ? `${String(storedCrossSection).replace('.', ',')} mm²`
+                      : 'Querschnitt nicht angegeben';
+                  const lengthText =
+                    storedLength !== null ? `${formatFixedComma(storedLength)} m` : 'Länge nicht angegeben';
+                  const endpointLabel = `${nodeLabelOf(edge.source)} → ${nodeLabelOf(edge.target)}`;
+                  const badge = domainPolarityBadge(edge);
 
-                    return (
-                      <label
-                        key={edge.id}
-                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm text-foreground hover:bg-paper"
-                      >
-                        <input
-                          type="checkbox"
-                          id={`edge-assign-${edge.id}`}
-                          checked={isAssigned}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            let newAssignedEdges = [...assignedEdges];
-                            if (checked) {
-                              newAssignedEdges.push(edge.id);
-                            } else {
-                              newAssignedEdges = newAssignedEdges.filter((id: string) => id !== edge.id);
-                            }
-                            onUpdateNodeData?.(node.id, { assignedEdges: newAssignedEdges });
-                          }}
-                          className="rounded border-control-border text-primary focus:ring-ring"
-                        />
-                        <span className="flex-1 truncate">
-                          Kabel ({length}m, {crossSection}mm²)
-                        </span>
-                      </label>
-                    );
-                  });
-                })()}
+                  return (
+                    <label
+                      key={edge.id}
+                      className="flex min-h-11 cursor-pointer items-center gap-2.5 px-2.5 py-1.5 text-sm text-foreground hover:bg-paper"
+                    >
+                      <input
+                        type="checkbox"
+                        id={`edge-assign-${edge.id}`}
+                        checked={isAssigned}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          const nextAssignedEdges = checked
+                            ? analysis.validEdgeIds.includes(edge.id)
+                              ? analysis.validEdgeIds
+                              : [...analysis.validEdgeIds, edge.id]
+                            : analysis.validEdgeIds.filter((id) => id !== edge.id);
+                          onUpdateNodeData?.(node.id, { assignedEdges: nextAssignedEdges });
+                        }}
+                        className="h-4 w-4 shrink-0 rounded border-control-border text-primary focus:ring-ring"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className="truncate text-xs font-semibold text-foreground"
+                            title={endpointLabel}
+                          >
+                            {endpointLabel}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] leading-none ${badge.toneClass}`}
+                          >
+                            {badge.label}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {crossSectionText} · {lengthText}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
               </div>
             ) : (
               <div className="rounded border border-rule bg-paper p-2 text-xs text-muted-foreground italic">
                 Keine Kabel im Plan vorhanden.
               </div>
             )}
+          </div>
+
+          {circuitCount >= 2 && unbundledEntries.length > 0 && (
+            <div
+              className="warn-card warn-card-warning flex items-start gap-2 p-3 text-xs"
+              data-testid="conduit-bundling-advisory"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold">Thermische Häufung prüfen</div>
+                <p className="mt-1 leading-relaxed">
+                  {circuitCount} Stromkreise im Leerrohr werden derzeit einzeln bewertet (n = 1).
+                </p>
+                <button
+                  type="button"
+                  disabled={!onChangeCableConditions}
+                  onClick={handleApplyBundling}
+                  className="mt-2 rounded border border-control-border bg-card px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Häufungsfaktor anwenden{' '}
+                  <span className="whitespace-nowrap">
+                    (n = {clampedBundlingN}, f₂ = {bundlingFactor.toFixed(2).replace('.', ',')})
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {circuitCount >= 2 && unbundledEntries.length === 0 && (
+            <div
+              className="rounded border border-border bg-paper px-2.5 py-2 text-xs text-muted-foreground"
+              data-testid="conduit-bundling-applied"
+            >
+              Häufungsfaktor für {circuitCount} Stromkreise berücksichtigt (Faktor f₂ ={' '}
+              {bundlingFactor.toFixed(2).replace('.', ',')}).
+            </div>
+          )}
+
+          <div
+            className="rounded border border-border bg-paper px-3 py-2.5"
+            data-testid="conduit-bom-preview"
+          >
+            <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+              Stückliste-Vorschau
+            </div>
+            <div className="mt-1 font-mono text-xs text-foreground tabular-nums">
+              Leerrohr {conduitTypePreviewLabel} ·{' '}
+              {lengthEstimate.meters !== null
+                ? `ca. ${formatFixedComma(lengthEstimate.meters)} m (aus Kabelstrecken geschätzt)`
+                : 'Länge nicht bestimmbar (keine Kabellängen)'}
+            </div>
           </div>
         </div>
       </InspectorSection>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '@/components/analytics/Analytics';
+import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
@@ -33,7 +34,7 @@ import { useClipboardCopy } from './hooks/useClipboardCopy';
 
 function fmtMeters(value: number | undefined): string {
   if (value === undefined) return '–';
-  return value.toFixed(1).replace('.', ',');
+  return formatFixedComma(value);
 }
 
 /**
@@ -137,6 +138,7 @@ export function BOMModal() {
   const fuseEntries = bomData.fuses ?? [];
   const lugEntries = bomData.cableLugs ?? [];
   const recommendedEntries = bomData.recommendedItems ?? [];
+  const conduitEntries = useMemo(() => bomData.conduits ?? [], [bomData.conduits]);
   const pipeEntries = useMemo(() => Object.entries(bomData.pipeLengths), [bomData.pipeLengths]);
   const lengthAssumptions: LengthAssumption[] = bomData.lengthAssumptions;
   const inventedLengths = lengthAssumptions.filter((entry) => entry.source === 'fallback');
@@ -524,6 +526,29 @@ export function BOMModal() {
               </section>
             )}
 
+            {conduitEntries.length > 0 && (
+              <section aria-labelledby="bom-conduits" data-testid="bom-conduits">
+                <h3 id="bom-conduits" className="mb-2 font-semibold">
+                  Leerrohre
+                </h3>
+                <ul className="divide-y divide-border rounded-lg border border-border">
+                  {conduitEntries.map((entry) => (
+                    <li key={entry.key} className="flex min-w-0 gap-3 p-3">
+                      <span className="min-w-10 shrink-0 font-mono font-bold">{entry.count} ×</span>
+                      <span className="min-w-0 break-words">
+                        <strong>{entry.label}</strong>
+                        <span className="block text-sm text-muted-foreground">
+                          {entry.estimatedLengthM !== null
+                            ? `ca. ${fmtMeters(entry.estimatedLengthM)} m (aus zugeordneten Kabelstrecken geschätzt; Montageweg und Reserve prüfen)`
+                            : 'Länge nicht bestimmbar — keine zugeordneten Kabel mit bekannter Länge.'}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             {pipeEntries.length > 0 && (
               <section aria-labelledby="bom-pipes">
                 <h3 id="bom-pipes" className="mb-2 font-semibold">
@@ -579,9 +604,19 @@ export function BOMModal() {
                     <li key={`${entry.label}-${entry.source}`} className="min-w-0 break-words">
                       <span className="font-medium">{entry.label}</span>:{' '}
                       {entry.source === 'fallback' ? (
+                        entry.meters === 0 ? (
+                          <em>keine Kabellängen vorhanden (Länge vor Kauf am Fahrzeug messen)</em>
+                        ) : (
+                          <>
+                            {fmtMeters(entry.meters)} m{' '}
+                            <em>(Platzhalter — Länge im Leitungs-Inspektor eintragen)</em>
+                          </>
+                        )
+                      ) : entry.source === 'assumed' &&
+                        entry.storedM === undefined &&
+                        entry.routedM === undefined ? (
                         <>
-                          {fmtMeters(entry.meters)} m{' '}
-                          <em>(Platzhalter — Länge im Leitungs-Inspektor eintragen)</em>
+                          ca. {fmtMeters(entry.meters)} m <em>(aus zugeordneten Kabelstrecken geschätzt)</em>
                         </>
                       ) : (
                         <>

@@ -4,7 +4,13 @@ import { useMemo, useState } from 'react';
 
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
-import { BATTERY_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { formatFixedDe } from '@/components/nodes/formatNumber';
+import {
+  BATTERY_BOUNDS,
+  isWithinBounds,
+  parseCalculatorInput,
+  rangeMessage,
+} from '@/components/rechner/inputBounds';
 import { parseBatterySizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import {
@@ -37,21 +43,6 @@ const CHEMISTRY_LABEL: Record<BatteryChemistry, string> = {
 type State =
   { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: BatterySizingResult };
 
-function parseInput(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === '') return null;
-  const value = Number(trimmed.replace(',', '.'));
-  return Number.isFinite(value) ? value : null;
-}
-
-/**
- * Deutsche Schreibweise mit Tausendergruppen — „93.520 Ah", nicht „93520 Ah".
- * `toFixed` + Komma-Ersetzung ließ die Gruppen weg, während der Rest der Seite
- * über `toLocaleString('de-DE')` gruppiert.
- */
-const format = (value: number, digits: number): string =>
-  value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-
 const ERROR_ID = 'batterie-fehler';
 
 export function BatteriekapazitaetRechner() {
@@ -73,9 +64,9 @@ export function BatteriekapazitaetRechner() {
   const chemistry = chemistryOverride ?? hydrated.chemistry ?? 'LiFePO4';
   const reserveRaw = reserveOverride ?? hydrated.reserveRaw ?? '0';
 
-  const energy = parseInput(energyRaw);
-  const days = parseInput(daysRaw);
-  const reserve = parseInput(reserveRaw) ?? 0;
+  const energy = parseCalculatorInput(energyRaw);
+  const days = parseCalculatorInput(daysRaw);
+  const reserve = parseCalculatorInput(reserveRaw) ?? 0;
   const systemVoltageV = Number(voltage);
   const planningDropLimitV = allowedVoltageDropFor(systemVoltageV);
 
@@ -241,33 +232,36 @@ export function BatteriekapazitaetRechner() {
             <div>
               <p className="panel-title">Empfohlene Nennkapazität</p>
               <p className="font-mono text-2xl font-semibold text-ink">
-                {format(state.result.recommendedNominalAh, 0)} Ah
+                {formatFixedDe(state.result.recommendedNominalAh, 0)} Ah
               </p>
               <p className="mt-1 text-base text-ink-soft">
-                Rechnerisch nötig: {format(state.result.requiredNominalAh, 1)} Ah · Entladetiefe{' '}
-                {format(state.result.dodFraction * 100, 0)} %
+                Rechnerisch nötig: {formatFixedDe(state.result.requiredNominalAh, 1)} Ah · Entladetiefe{' '}
+                {formatFixedDe(state.result.dodFraction * 100, 0)} %
               </p>
             </div>
 
             <dl className="space-y-2 text-base">
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Nutzbar bei Nennlast</dt>
-                <dd className="font-mono text-ink">{format(state.result.usableAhOfRecommendation, 1)} Ah</dd>
+                <dd className="font-mono text-ink">
+                  {formatFixedDe(state.result.usableAhOfRecommendation, 1)} Ah
+                </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Peukert-Faktor</dt>
                 <dd className="font-mono text-ink">
-                  {format(state.result.peukertFactor, 3)} (k = {format(state.result.peukertExponent, 2)})
+                  {formatFixedDe(state.result.peukertFactor, 3)} (k ={' '}
+                  {formatFixedDe(state.result.peukertExponent, 2)})
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Ladestrom (5 h Ladefenster)</dt>
-                <dd className="font-mono text-ink">{format(state.result.chargeCurrentA, 1)} A</dd>
+                <dd className="font-mono text-ink">{formatFixedDe(state.result.chargeCurrentA, 1)} A</dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Systemspannung · Planungsgrenze</dt>
                 <dd className="font-mono text-ink">
-                  {format(systemVoltageV, 0)} V · {format(planningDropLimitV, 2)} V (
+                  {formatFixedDe(systemVoltageV, 0)} V · {formatFixedDe(planningDropLimitV, 2)} V (
                   {VOLTAGE_DROP_PCT_PLAN_LIMIT} %)
                 </dd>
               </div>
@@ -285,7 +279,7 @@ export function BatteriekapazitaetRechner() {
             </p>
 
             <SizingHandoffFooter
-              summary={`Übergibt ${format(state.result.recommendedNominalAh, 0)} Ah (${CHEMISTRY_LABEL[chemistry]}, ${voltage} V) an den Schaltplan.`}
+              summary={`Übergibt ${formatFixedDe(state.result.recommendedNominalAh, 0)} Ah (${CHEMISTRY_LABEL[chemistry]}, ${voltage} V) an den Schaltplan.`}
               onTransfer={() => {
                 if (energy === null || days === null) return;
                 useAppStore.getState().setSizingHandoff('battery', {
