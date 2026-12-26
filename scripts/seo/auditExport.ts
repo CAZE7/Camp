@@ -25,8 +25,11 @@ import { CONTENT_PAGES } from '../../lib/seo/content';
 import { normalizeContentRevision } from '../../lib/seo/contentRevision';
 import {
   generateLlmsFullTxt,
+  generateLlmsTopicBundles,
   generateLlmsTxt,
   generatePageMarkdownFiles,
+  LLMS_TOPIC_BUNDLE_MAX_BYTES,
+  LLMS_TOPIC_BUNDLE_PATHS,
   markdownPathForRoute,
 } from '../../lib/seo/llms';
 import { generateRssXml } from '../../lib/seo/rss';
@@ -57,6 +60,8 @@ import {
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
   checkLlmsArtifact,
+  checkLlmsBundleSizeBudget,
+  checkLlmsFullPriorityOrder,
   checkMarkdownAlternateLink,
   checkMarkdownNonStub,
   checkPage,
@@ -526,7 +531,13 @@ function main(): void {
       `robots: ${textFiles.length} Textdateien im Export, ${robotViolations.length} Regelverstöße.\n`
     );
     const disallowTxtIndex = robots.indexOf('Disallow: /*.txt$');
-    for (const allowedPath of ['/llms.txt', '/llms-full.txt', '/.well-known/llms.txt']) {
+    const requiredLlmsAllowPaths = [
+      '/llms.txt',
+      '/llms-full.txt',
+      ...LLMS_TOPIC_BUNDLE_PATHS,
+      '/.well-known/llms.txt',
+    ];
+    for (const allowedPath of requiredLlmsAllowPaths) {
       const allowIndex = robots.indexOf(`Allow: ${allowedPath}`);
       if (allowIndex === -1 || (disallowTxtIndex !== -1 && allowIndex > disallowTxtIndex)) {
         findings.push({
@@ -540,12 +551,38 @@ function main(): void {
   }
 
   const expectedLlmsTxt = generateLlmsTxt(SITE_BASE_PATH);
+  const expectedLlmsFullTxt = generateLlmsFullTxt(SITE_BASE_PATH);
+  const expectedTopicBundles = generateLlmsTopicBundles(SITE_BASE_PATH);
   const requiredLlmsUrls = SITEMAP_ROUTES.map((route) => siteUrl(route.path));
-  const llmsTargets: readonly { file: string; expected: string }[] = [
-    { file: join(OUT, 'llms.txt'), expected: expectedLlmsTxt },
-    { file: join(OUT, '.well-known', 'llms.txt'), expected: expectedLlmsTxt },
-    { file: join(OUT, 'llms-full.txt'), expected: generateLlmsFullTxt(SITE_BASE_PATH) },
+  const llmsTargets: readonly {
+    file: string;
+    expected: string;
+    requiredUrls: readonly string[];
+    maxBytes?: number;
+    checkPriorityOrder?: boolean;
+  }[] = [
+    { file: join(OUT, 'llms.txt'), expected: expectedLlmsTxt, requiredUrls: requiredLlmsUrls },
+    {
+      file: join(OUT, '.well-known', 'llms.txt'),
+      expected: expectedLlmsTxt,
+      requiredUrls: requiredLlmsUrls,
+    },
+    {
+      file: join(OUT, 'llms-full.txt'),
+      expected: expectedLlmsFullTxt,
+      requiredUrls: requiredLlmsUrls,
+      checkPriorityOrder: true,
+    },
+    ...expectedTopicBundles.map((bundle) => ({
+      file: join(OUT, bundle.fileName),
+      expected: bundle.content,
+      requiredUrls: bundle.routePaths.map((routePath) => siteUrl(routePath)),
+      maxBytes: LLMS_TOPIC_BUNDLE_MAX_BYTES,
+    })),
   ];
+  const contentPathSet = new Set(CONTENT_PAGES.map((page) => page.path));
+  const firstContentRoute = SITEMAP_ROUTES.find((route) => contentPathSet.has(route.path));
+  const firstContentMarker = firstContentRoute ? `- **URL:** ${siteUrl(firstContentRoute.path)}` : '';
   for (const target of llmsTargets) {
     if (!existsSync(target.file)) {
       findings.push({
@@ -556,8 +593,14 @@ function main(): void {
       });
     } else {
       const actual = readFileSync(target.file, 'utf8');
-      findings.push(...checkLlmsArtifact(target.file, actual, target.expected, requiredLlmsUrls));
+      findings.push(...checkLlmsArtifact(target.file, actual, target.expected, target.requiredUrls));
       findings.push(...checkCapabilityParity(target.file, actual));
+      if (target.checkPriorityOrder && firstContentMarker) {
+        findings.push(...checkLlmsFullPriorityOrder(target.file, actual, firstContentMarker));
+      }
+      if (target.maxBytes !== undefined) {
+        findings.push(...checkLlmsBundleSizeBudget(target.file, actual, target.maxBytes));
+      }
     }
   }
 

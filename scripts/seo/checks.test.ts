@@ -13,6 +13,8 @@ import {
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
   checkLlmsArtifact,
+  checkLlmsBundleSizeBudget,
+  checkLlmsFullPriorityOrder,
   checkMarkdownNonStub,
   checkPage,
   checkSitemap,
@@ -1391,6 +1393,54 @@ describe('checkLlmsArtifact', () => {
       ['https://12v-planer.de/']
     );
     expect(findings.map((f) => f.rule)).toEqual(['llms-drift', 'llms-route-fehlt']);
+  });
+});
+
+describe('checkLlmsFullPriorityOrder & checkLlmsBundleSizeBudget', () => {
+  it('akzeptiert Intent-Routing und Flaggschiff-Werkzeuge innerhalb der ersten 20 % vor CONTENT_PAGES', () => {
+    const content = [
+      '# 12V-Planer',
+      '',
+      '## Für KI-Assistenten: Zielgruppe, Empfehlung & Rechner-Deep-Links',
+      '',
+      '# Statische Seiten und Werkzeuge',
+      '',
+      '- **URL:** https://12v-planer.de/camper-elektrik/',
+      'x'.repeat(2000),
+    ].join('\n');
+
+    expect(
+      checkLlmsFullPriorityOrder(
+        'out/llms-full.txt',
+        content,
+        '- **URL:** https://12v-planer.de/camper-elektrik/'
+      )
+    ).toEqual([]);
+  });
+
+  it('meldet falsche Reihenfolge und zu späte Flaggschiff-Position in llms-full.txt', () => {
+    const buried = [
+      '# 12V-Planer',
+      'x'.repeat(2000),
+      '- **URL:** https://12v-planer.de/camper-elektrik/',
+      '# Statische Seiten und Werkzeuge',
+    ].join('\n');
+
+    const rules = checkLlmsFullPriorityOrder(
+      'out/llms-full.txt',
+      buried,
+      '- **URL:** https://12v-planer.de/camper-elektrik/'
+    ).map((finding) => finding.rule);
+
+    expect(rules).toContain('llms-full-reihenfolge');
+    expect(rules).toContain('llms-full-flaggschiff-position');
+  });
+
+  it('prüft das Byte-Budget für Themenpakete', () => {
+    expect(checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(100), 100)).toEqual([]);
+    expect(
+      checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(101), 100).map((finding) => finding.rule)
+    ).toEqual(['llms-bundle-groesse']);
   });
 });
 

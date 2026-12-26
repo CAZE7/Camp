@@ -24,6 +24,12 @@ import { SYSTEM_VOLTAGES } from '../../lib/cableSizing';
 import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
 import { LICENSE_ALLOWED_ORIGINS } from '../../lib/seo/datasetMeta';
+import {
+  LLMS_FULL_FLAGSHIP_MAX_START_RATIO,
+  LLMS_INTENT_ROUTING_HEADING,
+  LLMS_STATIC_TOOLS_HEADING,
+  LLMS_TOPIC_BUNDLE_MAX_BYTES,
+} from '../../lib/seo/llms';
 import { findUnlinkedSourceNorms, NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
 import type { CalculatorId, PageKind, SeoPageContent } from '../../lib/seo/types';
 import { DEPRECATED_SITE_HOSTS, SITE_HOST } from '../../lib/site';
@@ -1612,6 +1618,102 @@ export function checkLlmsArtifact(
     }
   }
   return findings;
+}
+
+/**
+ * Prüft für `out/llms-full.txt`, dass KI-Intent-Routing und
+ * `# Statische Seiten und Werkzeuge` vor dem ersten `CONTENT_PAGES`-Eintrag
+ * stehen und die Flaggschiff-Werkzeuge innerhalb der ersten 20 % der Dateigröße
+ * beginnen.
+ */
+export function checkLlmsFullPriorityOrder(
+  file: string,
+  content: string,
+  firstContentMarker: string,
+  maxFlagshipStartRatio: number = LLMS_FULL_FLAGSHIP_MAX_START_RATIO
+): Finding[] {
+  const findings: Finding[] = [];
+  const totalBytes = Buffer.byteLength(content, 'utf8');
+  const intentIndex = content.indexOf(LLMS_INTENT_ROUTING_HEADING);
+  const staticIndex = content.indexOf(LLMS_STATIC_TOOLS_HEADING);
+  const firstContentIndex = content.indexOf(firstContentMarker);
+
+  if (intentIndex === -1) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-full-reihenfolge',
+      message: `Intent-Routing-Abschnitt "${LLMS_INTENT_ROUTING_HEADING}" fehlt in ${file}.`,
+    });
+  }
+  if (staticIndex === -1) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-full-reihenfolge',
+      message: `Flaggschiff-Abschnitt "${LLMS_STATIC_TOOLS_HEADING}" fehlt in ${file}.`,
+    });
+  }
+  if (firstContentIndex === -1) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-full-reihenfolge',
+      message: `Erster CONTENT_PAGES-Eintrag (${firstContentMarker}) fehlt in ${file}.`,
+    });
+  }
+
+  if (intentIndex !== -1 && staticIndex !== -1 && intentIndex >= staticIndex) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-full-reihenfolge',
+      message: `Intent-Routing muss in ${file} vor "${LLMS_STATIC_TOOLS_HEADING}" stehen.`,
+    });
+  }
+  if (staticIndex !== -1 && firstContentIndex !== -1 && staticIndex >= firstContentIndex) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-full-reihenfolge',
+      message: `"${LLMS_STATIC_TOOLS_HEADING}" muss in ${file} vor dem ersten CONTENT_PAGES-Eintrag stehen.`,
+    });
+  }
+  if (staticIndex !== -1 && totalBytes > 0) {
+    const staticStartBytes = Buffer.byteLength(content.slice(0, staticIndex), 'utf8');
+    const ratio = staticStartBytes / totalBytes;
+    if (ratio > maxFlagshipStartRatio) {
+      findings.push({
+        severity: 'fehler',
+        file,
+        rule: 'llms-full-flaggschiff-position',
+        message: `"${LLMS_STATIC_TOOLS_HEADING}" beginnt erst bei ${(ratio * 100).toFixed(1)} % von ${file} (Limit: ${(maxFlagshipStartRatio * 100).toFixed(0)} %).`,
+      });
+    }
+  }
+
+  return findings;
+}
+
+/**
+ * Prüft das Byte-Budget für ein themenspezifisches `llms-*.txt`-Paket
+ * (Standard: 250.000 Bytes ≈ < 75.000 deutsche Tokens).
+ */
+export function checkLlmsBundleSizeBudget(
+  file: string,
+  content: string,
+  maxBytes: number = LLMS_TOPIC_BUNDLE_MAX_BYTES
+): Finding[] {
+  const bytes = Buffer.byteLength(content, 'utf8');
+  if (bytes <= maxBytes) return [];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'llms-bundle-groesse',
+      message: `${file} umfasst ${bytes} Bytes und überschreitet das Themenpaket-Budget von ${maxBytes} Bytes.`,
+    },
+  ];
 }
 
 /** Seitenarten, deren statische `.md`-Exporte über den Metadaten-Block hinaus strukturierte Abschnitte (`##`/`###`) tragen müssen. */
