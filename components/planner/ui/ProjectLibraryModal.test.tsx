@@ -156,6 +156,7 @@ describe('ProjectLibraryModal — CRUD, Tastatur und Fallback', () => {
     fireEvent.keyDown(inputCancel, { key: 'Escape' });
     expect(screen.getByRole('dialog', { name: 'Projekte' })).toBeInTheDocument();
     expect(useProjectLibraryStore.getState().projects[0]?.title).toBe('Mein Plan');
+    expect(screen.getByTestId(`project-rename-${firstId}`)).toHaveFocus();
 
     // Inline umbenennen und speichern
     fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
@@ -163,6 +164,7 @@ describe('ProjectLibraryModal — CRUD, Tastatur und Fallback', () => {
     fireEvent.change(inputSave, { target: { value: '12V Basis' } });
     fireEvent.click(screen.getByTestId(`project-rename-save-${firstId}`));
     expect(useProjectLibraryStore.getState().projects[0]?.title).toBe('12V Basis');
+    expect(screen.getByTestId(`project-rename-${firstId}`)).toHaveFocus();
 
     // Duplizieren
     fireEvent.click(screen.getByTestId(`project-duplicate-${firstId}`));
@@ -178,6 +180,52 @@ describe('ProjectLibraryModal — CRUD, Tastatur und Fallback', () => {
     fireEvent.click(await screen.findByTestId(`project-delete-${secondId}`));
     await waitFor(() => expect(requestConfirm).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(useProjectLibraryStore.getState().projects).toHaveLength(1));
+  });
+
+  it('stellt den Fokus nach Abbruch, Escape auf Formular-Buttons und Enter-Speichern wieder auf den Umbenennen-Button her', () => {
+    useProjectLibraryStore.getState().openModal();
+    render(<ProjectLibraryModal />);
+
+    const firstId = useProjectLibraryStore.getState().activeProjectId!;
+
+    // Abbruch per Klick auf den Abbrechen-Button
+    fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
+    fireEvent.click(screen.getByTestId(`project-rename-cancel-${firstId}`));
+    expect(screen.getByRole('dialog', { name: 'Projekte' })).toBeInTheDocument();
+    expect(screen.getByTestId(`project-rename-${firstId}`)).toHaveFocus();
+
+    // Escape auf dem Speichern-Button bricht Umbenennen ab, schließt das Modal nicht und stellt Fokus wieder her
+    fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
+    const saveBtnForEsc = screen.getByTestId(`project-rename-save-${firstId}`);
+    saveBtnForEsc.focus();
+    fireEvent.keyDown(saveBtnForEsc, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Projekte' })).toBeInTheDocument();
+    expect(screen.getByTestId(`project-rename-${firstId}`)).toHaveFocus();
+
+    // Escape auf dem Abbrechen-Button bricht Umbenennen ab, schließt das Modal nicht und stellt Fokus wieder her
+    fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
+    const cancelBtnForEsc = screen.getByTestId(`project-rename-cancel-${firstId}`);
+    cancelBtnForEsc.focus();
+    fireEvent.keyDown(cancelBtnForEsc, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Projekte' })).toBeInTheDocument();
+    expect(screen.getByTestId(`project-rename-${firstId}`)).toHaveFocus();
+
+    // Leerer Titel zeigt Validierungsfehler und hält Fokus im Formular
+    fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
+    const emptyInput = screen.getByTestId(`project-rename-input-${firstId}`);
+    emptyInput.focus();
+    fireEvent.change(emptyInput, { target: { value: '   ' } });
+    fireEvent.submit(emptyInput.closest('form')!);
+    expect(screen.getByRole('alert')).toHaveTextContent('Bitte gib einen Projektnamen ein.');
+    expect(emptyInput.closest('form')?.contains(document.activeElement)).toBe(true);
+    expect(screen.queryByTestId(`project-rename-${firstId}`)).not.toBeInTheDocument();
+
+    // Speichern per Enter-Submit stellt Fokus auf den Umbenennen-Button mit aktualisiertem Label wieder her
+    fireEvent.change(emptyInput, { target: { value: '24V Ausbau' } });
+    fireEvent.submit(emptyInput.closest('form')!);
+    const restoredButton = screen.getByTestId(`project-rename-${firstId}`);
+    expect(restoredButton).toHaveFocus();
+    expect(restoredButton).toHaveAttribute('aria-label', 'Projekt „24V Ausbau“ umbenennen');
   });
 
   it('zeigt im Fallback-Modus einen klaren deutschen Statushinweis und deaktiviert „Neues Projekt“', async () => {
