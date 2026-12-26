@@ -151,6 +151,53 @@ describe('V2-INTENT-002: Verbindlichkeit', () => {
     fireEvent.click(screen.getByTestId('edge-intent-locked'));
     expect(onChangeIntent).toHaveBeenCalledWith('edge-1', 'locked');
   });
+
+  it('zeigt „Verlauf zurücksetzen“ nur bei vorhandenen lockedWaypoints und setzt auf Automatik zurück', () => {
+    const onChangeIntent = vi.fn();
+    const { rerender } = render(
+      <EdgeInspector edge={edge({})} onChangeLength={vi.fn()} onChangeIntent={onChangeIntent} />
+    );
+    expect(screen.queryByTestId('edge-reset-route')).toBeNull();
+
+    rerender(
+      <EdgeInspector
+        edge={edge({
+          intent: 'locked',
+          locked: true,
+          lockedWaypoints: [
+            { x: 100, y: 50 },
+            { x: 100, y: 112 },
+            { x: 300, y: 112 },
+          ],
+        })}
+        onChangeLength={vi.fn()}
+        onChangeIntent={onChangeIntent}
+      />
+    );
+    const resetButton = screen.getByTestId('edge-reset-route');
+    expect(resetButton).toHaveTextContent('Verlauf zurücksetzen');
+    fireEvent.click(resetButton);
+    expect(onChangeIntent).toHaveBeenCalledWith('edge-1', 'auto');
+  });
+
+  it('blendet „Verlauf zurücksetzen“ im readOnly-Modus aus', () => {
+    render(
+      <EdgeInspector
+        edge={edge({
+          intent: 'locked',
+          locked: true,
+          lockedWaypoints: [
+            { x: 100, y: 50 },
+            { x: 100, y: 112 },
+          ],
+        })}
+        readOnly
+        onChangeLength={vi.fn()}
+        onChangeIntent={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('edge-reset-route')).toBeNull();
+  });
 });
 
 describe('EdgeInspector — AC-Schutzorgan: Polzahl und FI-Typ', () => {

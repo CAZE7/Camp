@@ -1409,4 +1409,132 @@ describe('CableEdge — 2s Solar-String und 48V ohne falsche Fehler', () => {
     );
     expect(queryByTestId('edge-label-renderer')).toBeNull();
   });
+
+  it('rendert verschiebbare Segment-Griffe nur für ausgewählte, editierbare Kabel mit ≥ 2 Segmenten und übernimmt den gesnappten Verlauf beim Loslassen', () => {
+    const uWaypoints = [
+      { x: 176, y: 320 },
+      { x: 176, y: 368 },
+      { x: 496, y: 368 },
+      { x: 496, y: 320 },
+    ];
+    mockReactFlow({
+      getNode: vi.fn(),
+      getNodes: vi.fn().mockReturnValue([]),
+      screenToFlowPosition: vi.fn(({ x, y }: { x: number; y: number }) => ({ x, y })),
+      getViewport: vi.fn().mockReturnValue({ x: 0, y: 0, zoom: 1 }),
+    });
+    act(() => {
+      usePlannerStore.setState({
+        readOnlyShare: false,
+        planView: 'detail',
+        historyPast: [],
+        historyFuture: [],
+        edges: [
+          {
+            id: 'e-drag',
+            source: 'b1',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { length: 2, crossSection: 6, edgeDomain: 'DC_12V' },
+          },
+        ],
+      });
+      publishCableRoutes(
+        new Map([
+          [
+            'e-drag',
+            {
+              path: 'M 176 320 L 176 368 L 496 368 L 496 320',
+              waypoints: uWaypoints,
+              labelX: 336,
+              labelY: 368,
+              offsetX: 0,
+              offsetY: 0,
+              length: 416,
+              bends: 2,
+              crossings: 0,
+              usedSearch: 'astar',
+            },
+          ],
+        ])
+      );
+    });
+
+    const baseEdgeProps = {
+      id: 'e-drag',
+      source: 'b1',
+      target: 'c1',
+      sourceX: 176,
+      sourceY: 320,
+      targetX: 496,
+      targetY: 320,
+      sourcePosition: Position.Bottom,
+      targetPosition: Position.Bottom,
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 2, crossSection: 6, edgeDomain: 'DC_12V' as const },
+    };
+
+    // Unselektiert: keine Griffe
+    const { queryByTestId, getByTestId, rerender } = renderEdge(
+      <CableEdge {...baseEdgeProps} selected={false} />
+    );
+    expect(queryByTestId('cable-segment-handle-1')).toBeNull();
+
+    // Selektiert: Griffe für alle 3 Segmente mit korrektem Cursor und ≥ 24 px Trefferzone
+    rerender(
+      <svg>
+        <CableEdge {...baseEdgeProps} selected={true} />
+      </svg>
+    );
+    const leftHandle = getByTestId('cable-segment-handle-0');
+    const bottomHandle = getByTestId('cable-segment-handle-1');
+    const rightHandle = getByTestId('cable-segment-handle-2');
+    expect(leftHandle).toHaveStyle({ cursor: 'ew-resize' });
+    expect(bottomHandle).toHaveStyle({ cursor: 'ns-resize' });
+    expect(rightHandle).toHaveStyle({ cursor: 'ew-resize' });
+    expect(leftHandle).toHaveClass('nodrag', 'nopan');
+    expect(Number(getByTestId('cable-segment-handle-hit-1').getAttribute('r')) * 2).toBeGreaterThanOrEqual(
+      24
+    );
+
+    // Draggen aktualisiert Vorschau + Geisterlinie ohne Store-Schreibzugriff während pointermove
+    act(() => {
+      bottomHandle.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 336, clientY: 368 })
+      );
+    });
+    expect(getByTestId('cable-segment-drag-ghost')).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 336, clientY: 382 }));
+    });
+    expect(usePlannerStore.getState().edges[0]?.data?.lockedWaypoints).toBeUndefined();
+    expect(getByTestId('base-edge').getAttribute('d')).toContain('384');
+
+    // Loslassen schreibt gesnappte Wegpunkte in einem Undo-Schritt in den Store
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 336, clientY: 382 }));
+    });
+    expect(queryByTestId('cable-segment-drag-ghost')).toBeNull();
+    const committed = usePlannerStore.getState().edges[0];
+    expect(committed?.data?.intent).toBe('locked');
+    expect(committed?.data?.locked).toBe(true);
+    expect(committed?.data?.lockedWaypoints).toEqual([
+      { x: 176, y: 320 },
+      { x: 176, y: 384 },
+      { x: 496, y: 384 },
+      { x: 496, y: 320 },
+    ]);
+
+    // readOnlyShare blendet Griffe aus
+    act(() => {
+      usePlannerStore.setState({ readOnlyShare: true });
+    });
+    expect(queryByTestId('cable-segment-handle-1')).toBeNull();
+    act(() => {
+      usePlannerStore.setState({ readOnlyShare: false });
+    });
+  });
 });

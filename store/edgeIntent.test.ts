@@ -123,4 +123,62 @@ describe('V2-INTENT-002: setEdgeIntent', () => {
     expect(survivor?.source).toBe('b1');
     expect(survivor?.target).toBe('c1');
   });
+
+  it('setEdgeLockedWaypoints normalisiert kollineare Punkte, fixiert die Leitung und erlaubt Undo in einem Schritt', () => {
+    usePlannerStore.setState({
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+      readOnlyShare: false,
+    });
+
+    usePlannerStore.getState().setEdgeLockedWaypoints('e1', [
+      { x: 96, y: 60 },
+      { x: 160, y: 60 },
+      { x: 240, y: 60 },
+      { x: 240, y: 128 },
+      { x: 396, y: 128 },
+    ]);
+
+    const lockedEdge = currentEdge();
+    expect(lockedEdge.data?.intent).toBe('locked');
+    expect(lockedEdge.data?.locked).toBe(true);
+    expect(lockedEdge.data?.autoWired).toBe(false);
+    expect(lockedEdge.data?.lockedWaypoints).toEqual([
+      { x: 96, y: 60 },
+      { x: 240, y: 60 },
+      { x: 240, y: 128 },
+      { x: 396, y: 128 },
+    ]);
+    expect(usePlannerStore.getState().historyPast).toHaveLength(1);
+
+    // Idempotente Wiederholung erzeugt keinen zweiten History-Eintrag
+    usePlannerStore.getState().setEdgeLockedWaypoints('e1', [
+      { x: 96, y: 60 },
+      { x: 240, y: 60 },
+      { x: 240, y: 128 },
+      { x: 396, y: 128 },
+    ]);
+    expect(usePlannerStore.getState().historyPast).toHaveLength(1);
+
+    // Ein Undo stellt sowohl Wegpunkte als auch Sperrstatus wieder her
+    usePlannerStore.getState().undo();
+    const restored = currentEdge();
+    expect(restored.data?.locked).toBeUndefined();
+    expect(restored.data?.intent).toBeUndefined();
+    expect(restored.data?.lockedWaypoints).toBeUndefined();
+  });
+
+  it('setEdgeLockedWaypoints ignoriert Schreibzugriffe im readOnlyShare-Modus', () => {
+    usePlannerStore.setState({ readOnlyShare: true });
+    usePlannerStore.getState().setEdgeLockedWaypoints('e1', [
+      { x: 96, y: 60 },
+      { x: 240, y: 60 },
+      { x: 240, y: 128 },
+    ]);
+    expect(currentEdge().data?.lockedWaypoints).toBeUndefined();
+    expect(currentEdge().data?.locked).toBeUndefined();
+    usePlannerStore.setState({ readOnlyShare: false });
+  });
 });
