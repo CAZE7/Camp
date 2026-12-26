@@ -254,10 +254,10 @@ export const VW_T6_CONTENT: SeoPageContent = {
         'Innenmaße, nutzbare Dachflächen (VW T6/T6.1 KR und LR) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen direkt aus demselben Modell wie der Schaltplan-, Dach- und Heizlast-Planer.',
     },
     {
-      label: 'DIN VDE 0298-4 & DIN VDE 0100-721',
+      label: 'DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721',
       detail:
-        'Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Anforderungen an Caravans und Motorcaravans.',
-      normId: ['din-vde-0298-4', 'din-vde-0100-721'],
+        'Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Anforderungen an Caravans und Motorcaravans.',
+      normId: ['din-vde-0298-4', 'din-vde-0100-600', 'din-vde-0100-721'],
     },
     {
       label: 'Praxisfragen aus dem TX-Board',

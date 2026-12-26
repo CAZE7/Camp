@@ -525,45 +525,35 @@ describe('lib/sizingHandoff', () => {
   });
 
   describe('schematicSolarWattsOf, isHeaterConsumerNode & findUndersizedMpptControllers', () => {
-    it('sums solar nodes and returns null when none exist', () => {
+    it('sums solar and roofSolar nodes and returns null when none exist', () => {
       expect(schematicSolarWattsOf([])).toBeNull();
       expect(
         schematicSolarWattsOf([
           { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 100 } },
-          { id: 's2', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 150 } },
+          { id: 's2', type: 'roofSolar', position: { x: 0, y: 0 }, data: { watts: 150 } },
           { id: 's3', type: 'solar', position: { x: 0, y: 0 }, data: { watts: Number.NaN } },
           { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { capacity: 100 } },
         ])
       ).toBe(250);
     });
 
-    it('detects heater consumer nodes by label', () => {
+    it('detects heater consumer nodes by label including Autoterm and heiz', () => {
       expect(isHeaterConsumerNode({ type: 'consumer', data: { label: 'Standheizung' } })).toBe(true);
       expect(isHeaterConsumerNode({ type: 'consumer', data: { label: 'Diesel Heater 2kW' } })).toBe(true);
+      expect(isHeaterConsumerNode({ type: 'consumer', data: { label: 'Autoterm Air 2D' } })).toBe(true);
+      expect(isHeaterConsumerNode({ type: 'consumer', data: { label: 'Heizmatte' } })).toBe(true);
       expect(isHeaterConsumerNode({ type: 'consumer', data: { label: 'Kühlbox' } })).toBe(false);
       expect(isHeaterConsumerNode({ type: 'consumer', data: {} })).toBe(false);
       expect(isHeaterConsumerNode({ type: 'battery', data: { label: 'Standheizung' } })).toBe(false);
     });
 
-    it('flags undersized MPPT controllers for target solar watts', () => {
-      const nodes = [
+    it('flags undersized single MPPT controllers and evaluates combined capacity across parallel MPPTs', () => {
+      const singleSmall = [
         {
           id: 'mppt-small',
           type: 'mpptController',
           position: { x: 0, y: 0 },
           data: { label: 'MPPT 10A', amps: 10 },
-        },
-        {
-          id: 'mppt-unlabeled',
-          type: 'mpptController',
-          position: { x: 0, y: 0 },
-          data: { label: '   ' },
-        },
-        {
-          id: 'mppt-big',
-          type: 'mpptController',
-          position: { x: 0, y: 0 },
-          data: { label: 'MPPT 30A', amps: 30 },
         },
         {
           id: 'b1',
@@ -572,21 +562,71 @@ describe('lib/sizingHandoff', () => {
           data: { capacity: 100 },
         },
       ];
-      const findings = findUndersizedMpptControllers(nodes, 200, 12);
-      expect(findings).toHaveLength(2);
-      expect(findings[0]).toEqual({
-        nodeId: 'mppt-small',
-        label: 'MPPT 10A',
-        ratedAmps: 10,
-        requiredAmps: 16.7,
-      });
-      expect(findings[1]).toEqual({
-        nodeId: 'mppt-unlabeled',
-        label: 'MPPT-Laderegler',
-        ratedAmps: 0,
-        requiredAmps: 16.7,
-      });
-      expect(findUndersizedMpptControllers(nodes, 0, 12)).toEqual([]);
+      expect(findUndersizedMpptControllers(singleSmall, 200, 12)).toEqual([
+        {
+          nodeId: 'mppt-small',
+          label: 'MPPT 10A',
+          ratedAmps: 10,
+          requiredAmps: 16.7,
+        },
+      ]);
+
+      const singleUnlabeled = [
+        {
+          id: 'mppt-unlabeled',
+          type: 'mpptController',
+          position: { x: 0, y: 0 },
+          data: { label: '   ' },
+        },
+      ];
+      expect(findUndersizedMpptControllers(singleUnlabeled, 200, 12)).toEqual([
+        {
+          nodeId: 'mppt-unlabeled',
+          label: 'MPPT-Laderegler',
+          ratedAmps: 0,
+          requiredAmps: 16.7,
+        },
+      ]);
+
+      // Zwei 30-A-MPPTs (60 A gesamt) reichen für 600 W bei 12 V (50 A benötigt)
+      const dualAdequate = [
+        {
+          id: 'mppt-1',
+          type: 'mpptController',
+          position: { x: 0, y: 0 },
+          data: { label: 'MPPT 1', amps: 30 },
+        },
+        {
+          id: 'mppt-2',
+          type: 'mpptController',
+          position: { x: 0, y: 0 },
+          data: { label: 'MPPT 2', amps: 30 },
+        },
+      ];
+      expect(findUndersizedMpptControllers(dualAdequate, 600, 12)).toEqual([]);
+
+      // Zwei 20-A-MPPTs (40 A gesamt) sind für 600 W bei 12 V (50 A benötigt) unterdimensioniert
+      const dualUndersized = [
+        {
+          id: 'mppt-1',
+          type: 'mpptController',
+          position: { x: 0, y: 0 },
+          data: { label: 'MPPT 1', amps: 20 },
+        },
+        {
+          id: 'mppt-2',
+          type: 'mpptController',
+          position: { x: 0, y: 0 },
+          data: { label: 'MPPT 2', amps: 20 },
+        },
+      ];
+      expect(findUndersizedMpptControllers(dualUndersized, 600, 12)).toEqual([
+        { nodeId: 'mppt-1', label: 'MPPT 1', ratedAmps: 20, requiredAmps: 25 },
+        { nodeId: 'mppt-2', label: 'MPPT 2', ratedAmps: 20, requiredAmps: 25 },
+      ]);
+
+      expect(findUndersizedMpptControllers(singleSmall, 0, 12)).toEqual([]);
+      expect(findUndersizedMpptControllers([], 600, 12)).toEqual([]);
     });
 
     it('reads persisted schematic solar watts safely from storage', () => {
