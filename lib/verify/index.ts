@@ -39,3 +39,4 @@ export * from './protection';
 export * from './acScope';
 export * from './context';
 export * from './pipeline';
+export * from './autoFixPlan';
