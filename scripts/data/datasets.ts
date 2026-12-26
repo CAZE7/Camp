@@ -55,7 +55,7 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
-import { LLMS_CALCULATION_DISCLAIMER } from '../../lib/seo/llms';
+import { LLMS_CALCULATION_DISCLAIMER, VERIFICATION_PASS_NAMES } from '../../lib/seo/llms';
 import {
   CANONICAL_PLANNER_TEMPLATE_IDS,
   EXAMPLE_PLANNER_TEMPLATE_ID,
@@ -76,6 +76,17 @@ import {
   VDE_SOLAR_WINTER_REDUCTION,
 } from '../../lib/vde-standards';
 import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates } from '../../lib/vehicleTemplates';
+import { RULE_MATRIX } from '../../lib/verify/rules';
+import {
+  FINDING_KINDS,
+  INSTALLATION_CONTEXTS,
+  PROVENANCES,
+  SEVERITY_ORDER,
+  VERIFICATION_PROFILES,
+  type PassNumber,
+  type Provenance,
+  type VerificationSeverity,
+} from '../../lib/verify/types';
 import { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID, TEMPLATES_DICT } from '../../components/planner/templates';
 import {
   BATTERY_BOUNDS,
@@ -97,6 +108,7 @@ export const DATA_FILE_NAMES = [
   'heater-catalog.json',
   'ladebooster-catalog.json',
   'templates.json',
+  'verification-rules.json',
 ] as const;
 
 export type DataFileName = (typeof DATA_FILE_NAMES)[number];
@@ -201,6 +213,10 @@ export function buildCapabilitiesDataset(buildId: string) {
       datasetEntry(
         'templates.json',
         'Kanonische Schaltplan-Vorlagen mit Metadaten, Deep-Links und vereinfachten Knoten- und Leitungszusammenfassungen.'
+      ),
+      datasetEntry(
+        'verification-rules.json',
+        `Alle ${RULE_MATRIX.length} deterministischen Prüfregeln des Planers über 5 Passes mit Normbezügen, Provenance, Schweregraden, formalen Tests und Modellgrenzen.`
       ),
     ],
     calculators: [
@@ -663,6 +679,22 @@ export function buildCapabilitiesDataset(buildId: string) {
     tools: [
       (() => {
         const page = pageByPath('/planer/');
+        const verificationSummary = summarizeVerificationRules();
+        const verificationFeature = `Live-Verifikation mit ${verificationSummary.totalRules} deterministischen Prüfregeln in ${verificationSummary.passes.length} Passes (${verificationSummary.passes.map((entry) => `Pass ${entry.pass}: ${entry.name} (${entry.ruleCount})`).join(', ')})`;
+        const rawFeatures = page?.webApplication?.features
+          ? [...page.webApplication.features]
+          : [
+              '12-V-, 24-V- und 230-V-Schaltplan interaktiv im Browser zeichnen',
+              'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
+              'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
+              'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
+            ];
+        const features = rawFeatures.map((feature) =>
+          feature.startsWith('Live-Prüfung') ? verificationFeature : feature
+        );
+        if (!features.includes(verificationFeature)) {
+          features.push(verificationFeature);
+        }
         return {
           id: 'wiring-planner',
           name: page?.h1 ?? 'Camper-Schaltplan kostenlos erstellen',
@@ -672,14 +704,16 @@ export function buildCapabilitiesDataset(buildId: string) {
           description:
             page?.description ??
             'Interaktiver Schaltplan-Editor für 12-V-, 24-V-, 48-V- und 230-V-Camper-Elektrik mit automatischer Verdrahtung, Querschnitts- und Sicherungsprüfung.',
-          features: page?.webApplication?.features
-            ? [...page.webApplication.features]
-            : [
-                '12-V-, 24-V- und 230-V-Schaltplan interaktiv im Browser zeichnen',
-                'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
-                'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
-                'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
-              ],
+          features,
+          verification: {
+            totalRules: verificationSummary.totalRules,
+            passes: verificationSummary.passes,
+            byGroup: verificationSummary.summary.byGroup,
+            bySeverity: verificationSummary.summary.bySeverity,
+            byProvenance: verificationSummary.summary.byProvenance,
+            datasetPath: '/data/verification-rules.json',
+            datasetUrl: siteUrl('/data/verification-rules.json'),
+          },
           datasets: [
             { path: '/data/cable-sizing-tables.json', url: siteUrl('/data/cable-sizing-tables.json') },
             {
@@ -687,6 +721,7 @@ export function buildCapabilitiesDataset(buildId: string) {
               url: siteUrl('/data/battery-solar-constants.json'),
             },
             { path: '/data/templates.json', url: siteUrl('/data/templates.json') },
+            { path: '/data/verification-rules.json', url: siteUrl('/data/verification-rules.json') },
           ],
           modelLimits: [
             'Läuft vollständig lokal im Browser ohne Konto oder Server-Speicherung.',
@@ -1104,6 +1139,104 @@ export function buildTemplatesDataset(buildId: string) {
   };
 }
 
+const VERIFICATION_PASS_ORDER: readonly PassNumber[] = [1, 2, 3, 4, 5];
+
+function summarizeVerificationRules() {
+  const byPass: Record<string, number> = {};
+  for (const pass of VERIFICATION_PASS_ORDER) {
+    byPass[String(pass)] = 0;
+  }
+
+  const byGroup: Record<string, number> = {};
+  const bySeverity: Record<VerificationSeverity, number> = {
+    CRITICAL_SAFETY: 0,
+    CODE_VIOLATION: 0,
+    EFFICIENCY_WARNING: 0,
+  };
+  const byProvenance: Record<Provenance, number> = {
+    VERIFIED_NORM: 0,
+    VERIFIED_DATASHEET: 0,
+    MODEL_ASSUMPTION: 0,
+    UNVERIFIED: 0,
+    DERIVED: 0,
+  };
+
+  for (const rule of RULE_MATRIX) {
+    const passKey = String(rule.pass);
+    byPass[passKey] = (byPass[passKey] ?? 0) + 1;
+
+    const group = rule.id.split('-')[0] ?? rule.id;
+    byGroup[group] = (byGroup[group] ?? 0) + 1;
+
+    bySeverity[rule.severity] += 1;
+    byProvenance[rule.provenance] += 1;
+  }
+
+  const passes = VERIFICATION_PASS_ORDER.map((pass) => ({
+    pass,
+    name: VERIFICATION_PASS_NAMES[pass],
+    ruleCount: byPass[String(pass)] ?? 0,
+  }));
+
+  return {
+    totalRules: RULE_MATRIX.length,
+    passes,
+    summary: {
+      totalRules: RULE_MATRIX.length,
+      byPass,
+      byGroup,
+      bySeverity,
+      byProvenance,
+    },
+  };
+}
+
+export function buildVerificationRulesDataset(buildId: string) {
+  const { passes, summary } = summarizeVerificationRules();
+  const rules = RULE_MATRIX.map((rule) => ({
+    id: rule.id,
+    pass: rule.pass,
+    title: rule.title,
+    requirement: rule.requirement,
+    standard: rule.standard,
+    clause: rule.clause,
+    provenance: rule.provenance,
+    testProvenance: rule.testProvenance,
+    formalTest: rule.formalTest,
+    abortCriterion: rule.abortCriterion,
+    severity: rule.severity,
+    defaultKind: rule.defaultKind,
+    profile: rule.profile,
+    contexts: [...rule.contexts],
+    ...(rule.limitation !== undefined ? { limitation: rule.limitation } : {}),
+  }));
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'verification-rules',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Das Verifikationsmodell ist einleiterig: L/N/PE bzw. Plus/Minus sind als je eine Kante abgebildet; Aussagen zu einzelnen Leitern stützen sich auf deklarierte Felder.',
+      'Klauselnummern (`clause`) stehen nur dort, wo sie im Repository belegt sind; unbelegte Abschnitte bleiben bewusst `null` und werden nie erfunden.',
+      'Regeln mit `provenance: "MODEL_ASSUMPTION"` oder `"UNVERIFIED"` stellen dokumentierte Planer-Annahmen bzw. offene Prüfpunkte dar, keine Normzitate.',
+      'Die 230-V-Prüfung und Abnahme nach DIN VDE 0100-721 dürfen ausschließlich durch eine Elektrofachkraft erfolgen.',
+    ],
+    summary,
+    passes,
+    enums: {
+      severities: [...SEVERITY_ORDER],
+      findingKinds: [...FINDING_KINDS],
+      provenances: [...PROVENANCES],
+      profiles: [...VERIFICATION_PROFILES],
+      contexts: [...INSTALLATION_CONTEXTS],
+    },
+    rules,
+  };
+}
+
 export function buildAllDatasets(buildId: string): Record<DataFileName, unknown> {
   return {
     'capabilities.json': buildCapabilitiesDataset(buildId),
@@ -1112,6 +1245,7 @@ export function buildAllDatasets(buildId: string): Record<DataFileName, unknown>
     'heater-catalog.json': buildHeaterCatalogDataset(buildId),
     'ladebooster-catalog.json': buildLadeboosterCatalogDataset(buildId),
     'templates.json': buildTemplatesDataset(buildId),
+    'verification-rules.json': buildVerificationRulesDataset(buildId),
   };
 }
 

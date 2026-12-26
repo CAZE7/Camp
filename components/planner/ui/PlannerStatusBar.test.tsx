@@ -234,3 +234,78 @@ describe('PlannerStatusBar — AUD-019 Wassermodus ohne Prüfaussage', () => {
     }
   });
 });
+
+describe('PlannerStatusBar — Stromkreise-Ansicht', () => {
+  it('blendet Koordinaten, Raster, Zoom und Snap aus, pausiert pointermove und behält Umfang, Spannung und Prüfstatus', () => {
+    const prev = usePlannerStore.getState();
+    screenToFlowPosition.mockClear();
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        planView: 'circuits',
+        nodes: [
+          {
+            id: 'battery-1',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: 'Aufbaubatterie', role: 'house', nominalVoltage: 24 },
+          },
+        ] as never,
+        edges: [{ id: 'edge-1', source: 'battery-1', target: 'battery-1', data: {} }] as never,
+        plannerErrors: [{ severity: 'warning', message: 'Testbefund' }] as never,
+      });
+    });
+
+    try {
+      const { container } = render(<PlannerStatusBar zoom={1.5} />);
+      expect(screen.queryByTestId('statusbar-coords')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Raster/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Zoom/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Snap aktiv')).not.toBeInTheDocument();
+
+      // Umfang, Spannungsdomäne und Prüfstatus bleiben sichtbar
+      expect(screen.getByText('1 Bauteil · 1 Leitung')).toBeInTheDocument();
+      expect(screen.getByText('24 V / 230 V')).toBeInTheDocument();
+      expect(container.querySelector('.planner-statusbar')?.textContent).toContain('1 Warnung');
+
+      // pointermove darf screenToFlowPosition nicht auslösen
+      fireEvent(window, new MouseEvent('pointermove', { clientX: 50, clientY: 60 }));
+      expect(screenToFlowPosition).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        usePlannerStore.setState({
+          viewMode: prev.viewMode,
+          planView: prev.planView,
+          nodes: prev.nodes,
+          edges: prev.edges,
+          plannerErrors: prev.plannerErrors,
+        });
+      });
+    }
+  });
+
+  it('zeigt Koordinaten, Raster, Zoom und Snap im Detailplan und Wasserplan weiterhin an', () => {
+    const prev = usePlannerStore.getState();
+    try {
+      for (const state of [
+        { viewMode: 'electric' as const, planView: 'detail' as const },
+        { viewMode: 'electric' as const, planView: 'single-line' as const },
+        { viewMode: 'water' as const, planView: 'circuits' as const },
+      ]) {
+        act(() => {
+          usePlannerStore.setState(state);
+        });
+        const { unmount } = render(<PlannerStatusBar zoom={1} />);
+        expect(screen.getByTestId('statusbar-coords')).toBeInTheDocument();
+        expect(screen.getByText(/Raster/)).toBeInTheDocument();
+        expect(screen.getByText('Zoom 100 %')).toBeInTheDocument();
+        expect(screen.getByText('Snap aktiv')).toBeInTheDocument();
+        unmount();
+      }
+    } finally {
+      act(() => {
+        usePlannerStore.setState({ viewMode: prev.viewMode, planView: prev.planView });
+      });
+    }
+  });
+});

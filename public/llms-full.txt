@@ -13,6 +13,7 @@ Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · RSS-F
 - [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.
 - [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
+- [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 37 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
 
 ---
 
@@ -1174,6 +1175,7 @@ Der SmartShunt kommt direkt in die Minusleitung der Aufbaubatterie: An seinen Ba
 ### Quellen
 - **Herstellerdatenblätter (BMS, Ladegeräte, SmartShunt):** Exakte BMS-Abschaltschwellen (OVP/UVP), Balancerströme, Ruhestrom-Messschwellen, Temperaturgrenzen und Ladeprofile stammen aus den jeweiligen Produktdatenblättern und sind nicht Teil des 12V-Planer-Rechenmodells.
 - **Absicherung und Leitungsabstand am Batteriepol:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
+- **DIN VDE 0100-721 (230-V-Anlagen in Caravans und Motorcaravans):** Schutzanforderungen für 230-V-Landstromanschlüsse, Ladegeräte und Steckdosen hinter Wechselrichtern in Freizeitfahrzeugen (Errichtung und Prüfung durch eine Elektrofachkraft).
 - **Smart-Shunt-Topologie im 12V-Planer:** Die LiFePO4-Vorlagen im 12V-Planer modellieren den Smart Shunt seriell zwischen Batterie-Minuspol und Minus-Sammelschiene, sodass sämtliche Lade- und Lastströme erfasst werden.
 
 ### Weiterführende Seiten
@@ -3029,8 +3031,8 @@ Das ist keine Schwäche des Rechners, sondern die Physik: Im Winter steht die So
 
 | Jahreszeit | Nötige Leistung | Empfehlung | Modulstrom (bei 18 V) |
 | --- | --- | --- | --- |
-| Sommer | 383 Wp | 400 Wp (4 Panels) | 22 A |
-| Winter | 1095 Wp | 1100 Wp (11 Panels) | 61 A |
+| Sommer | 383 Wp | 400 Wp (4 Panels) | 32 A |
+| Winter | 1095 Wp | 1100 Wp (11 Panels) | 87 A |
 
 Hinweis zur Tabelle: Der Winterfall fordert das 2,9-Fache der Sommerleistung — auf den meisten Camper-Dächern ist das nicht unterzubringen.
 
@@ -4346,7 +4348,7 @@ Das hängt von der einfachen Leitungslänge ab: Im Ducato L2H2 rechnet das Model
 
 ### Quellen
 - **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (L1H1 bis L4H2) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen unmittelbar aus demselben Rechenmodell wie der Schaltplan-, Dach- und Heizlast-Planer.
-- **DIN VDE 0298-4 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Schutzanforderungen für Caravans und Motorcaravans.
+- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Schutzanforderungen für Caravans und Motorcaravans.
 - **Praxisfragen aus DACH-Camper-Foren:** Wiederkehrende Einbaufragen aus DigiCamper und DucatoForum zu Doppelbatterien unter der Sitzkonsole, Batterietausch ohne Sitzausbau und Position von Werksladeboostern.
 
 ### Weiterführende Seiten
@@ -4476,7 +4478,7 @@ In der Regel nein: Durch die Euro-6-Lichtmaschinensteuerung mit Rekuperation fä
 
 ### Quellen
 - **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (VW T6/T6.1 KR und LR) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen direkt aus demselben Modell wie der Schaltplan-, Dach- und Heizlast-Planer.
-- **DIN VDE 0298-4 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Anforderungen an Caravans und Motorcaravans.
+- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Anforderungen an Caravans und Motorcaravans.
 - **Praxisfragen aus dem TX-Board:** Auswertung wiederkehrender T6/T6.1-Elektrikfragen (u. a. TX-Board-Threads zu Zweitbatterie, Kühlbox-Versorgung, Landstrom-/CTEK-Einführung und SmartShunt-Einbau unter dem Fahrersitz).
 
 ### Weiterführende Seiten
@@ -5197,6 +5199,50 @@ Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit 12 V oder 24 V — a
 #### Bleibt mein Schaltplan privat, und was kostet der Planer?
 
 Der Planer ist kostenlos und ohne Konto nutzbar. Dein Plan wird nur lokal in deinem Browser gespeichert (localStorage) — es gibt keinen Server, auf den er hochgeladen wird. Weitergeben kannst du ihn trotzdem: als PNG-Bild mit dezentem Wasserzeichen für Foren und Facebook-Gruppen oder als Link, der den Plan komprimiert im Adress-Hash (#plan=) trägt und ihn beim Öffnen direkt wieder auf die Zeichenfläche lädt.
+
+### Elektrische Prüfregeln (37 Checks in 5 Passes)
+
+Kompakte Übersicht aller 37 deterministischen Prüfregeln der Verifikations-Engine (Pass 1: Syntax & Konnektivität, Pass 2: Domäne, Polarität & Topologie, Pass 3: Ampazität & Schutz, Pass 4: Spannungsfall & Energiebilanz, Pass 5: Erdung & Personenschutz). Vollständige Spezifikation inkl. formalem Test, Abbruchkriterium und Modellgrenzen: [verification-rules.json](https://12v-planer.de/data/verification-rules.json).
+
+| Regel-ID | Pass | Titel | Norm / Klausel | Herkunft | Schweregrad |
+| --- | --- | --- | --- | --- | --- |
+| `SYN-001-dangling-endpoint` | 1 | Leitung ohne Endknoten | CAMP-Datenmodell (Kanten-Integrität) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `SYN-002-unmodeled-component` | 1 | Bauteil ohne Modellverhalten | CAMP-Modell (componentBehavior) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `SYN-003-unknown-port` | 1 | Unbekannter Anschluss (Handle) | CAMP-Modell (Handle-Verzeichnis der Registry) — ohne belegte Klausel | DERIVED | CODE_VIOLATION |
+| `SYN-004-domain-crossing` | 1 | Leitung über Domänengrenzen | CAMP-Modell (getEdgeDomain/getHandleDomain — eine Domänen-Autorität) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `DOM-001-polarity-cross` | 2 | Polaritätskreuz (Plus auf Minus) | CAMP-Modell (Polaritätsregeln) + physikalische Kurzschlussfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `DOM-002-positive-to-reference` | 2 | Plus direkt auf Masse/Schutzleiter | CAMP-Modell (Referenzsystem) + physikalische Kurzschlussfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `TOPO-001-short-path` | 2 | Kurzschlusspfad ohne Last | CAMP-Modell (Graph-Invariante) + physikalische Kurzschlussfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `TOPO-002-shunt-direct-bypass` | 2 | Shunt direkt umgangen | CAMP-Modell (Shunt-Messseite BAT−/LOAD−) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `TOPO-003-shunt-cut` | 2 | Sammelminusläufe umgehen die Messseite | CAMP-Modell (Shunt-Invariante) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `TOPO-004-ground-loop` | 2 | Geschlossene Masse-/Schutzleiterschleife | CAMP-Modell (Referenzsystem), Fachpraxis Einpunkt-Masse — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `TOPO-005-fluid-electrical-bridge` | 2 | Leitung zwischen Fluidik und Elektrik | CAMP-Datenmodell (getrennte Domänen) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `TOPO-006-dc-return-path` | 2 | DC-Rückleiter unterbrochen (offener Stromkreis) | CAMP-Modell (Graph-Invariante) + physikalische Stromkreisschließung — ohne belegte Klausel | DERIVED | CODE_VIOLATION |
+| `AMP-001-ib-in-iz` | 3 | Betriebsstrom ≤ Nennstrom ≤ Belastbarkeit | IEC 60364-4-43 (DIN VDE 0100-430) (§433.1 Bedingung (1)) | VERIFIED_NORM | CRITICAL_SAFETY |
+| `AMP-002-i2-vs-iz` | 3 | Großer Prüfstrom ≤ 1,45 × Belastbarkeit | IEC 60364-4-43 (DIN VDE 0100-430) (§433.1 Bedingung (2)) | VERIFIED_NORM | CRITICAL_SAFETY |
+| `AMP-003-source-protection-position` | 3 | Leitungsabgangsschutz an der Energiequelle | Planerinterne Planungsvorgabe 0,2 m; historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); ISO 13297:2020 Clause 12.1 (175 mm, Small Craft); ABYC E-11 (178 mm). Camper-Anwendbarkeit nicht nachgewiesen. — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |
+| `AMP-004-breaking-capacity` | 3 | Abschaltvermögen ≥ I_k & DC-Spannungsfestigkeit | Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts) — ohne belegte Klausel | VERIFIED_DATASHEET | CRITICAL_SAFETY |
+| `AMP-005-selectivity` | 3 | Selektivität der Schutzkaskade | IEC 60364-5-53 (DIN VDE 0100-530) (§536) | VERIFIED_NORM | CODE_VIOLATION |
+| `AMP-006-conduit-fill` | 3 | Leerrohr-Füllgrad | DIN VDE 0100-520 (Leerrohr-Füllgrad) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-007-main-switch-ampacity` | 3 | Dauerstrom-Belastbarkeit des Batterie-Hauptschalters | Herstellerangabe Dauerstrom-Belastbarkeit (IEC 60947-3 / DIN VDE 0100-530) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-008-transfer-switch-ampacity` | 3 | Dauerstrom-Belastbarkeit der Netzvorrangschaltung (ATS) | Herstellerangabe Dauerstrom-Belastbarkeit (Netzvorrangschaltung / Kombi-Wechselrichter) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-009-ac-input-limit` | 3 | AC-Eingangslimit des Kombi-Wechselrichters | Herstellerangabe AC-Eingangsstromgrenze (Kombi-Wechselrichter / Landstrom-Absicherung) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-010-busbar-ampacity` | 3 | Dauerstrom-Belastbarkeit der DC-Sammelschiene | Herstellerangabe Dauerstrom-Belastbarkeit (DC-Sammelschiene / Verteiler) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-011-shunt-ampacity` | 3 | Dauerstrom-Belastbarkeit des Batterie-Shunts | Herstellerangabe Dauerstrom-Belastbarkeit (Batteriemonitor / Messshunt) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `VDR-001-voltage-drop-edge` | 4 | Spannungsfall einer Leitung | CAMP-Planungsvorgabe ΔU-Budget (DIN VDE 0298-4 enthält keine Spannungsfall-Grenzwerte) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `VDR-002-voltage-drop-path` | 4 | Spannungsfall über den Gesamtpfad | CAMP-Planungsvorgabe ΔU-Budget — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `PWR-001-energy-balance` | 4 | Energiebilanz (Peukert) | CAMP-Modell (Peukert, lib/peukert.ts) — ohne belegte Klausel | MODEL_ASSUMPTION | EFFICIENCY_WARNING |
+| `GND-001-chassis-bond-cross-section` | 5 | Querschnitt der Masseanbindung | CAMP-Modell (AutoWire-Mindestanbindung) + Fachpraxis Potentialausgleich — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `RCD-001-rcd-deviation` | 5 | Fehlerstromschutz je Stromkreis (≤ 30 mA) | DIN VDE 0100-721:2019-10 (Caravans und Motorcaravans) — ohne belegte Klausel | VERIFIED_NORM | CRITICAL_SAFETY |
+| `RCD-002-rcd-type` | 5 | Fehlerstromtyp (A/B) | DIN VDE 0100-721:2019-10 + RCD-Anwendungshandbuch (Typwahl) — ohne belegte Klausel | VERIFIED_NORM | CRITICAL_SAFETY |
+| `RCD-003-rcd-position` | 5 | Kein Abzweig vor der Fehlerstrom-Schutzeinrichtung | DIN VDE 0100-721:2019-10 (Einspeisung/Fehlerstromschutz) — ohne belegte Klausel | VERIFIED_NORM | CRITICAL_SAFETY |
+| `RCD-004-two-pole-switching` | 5 | Zweipolige Abschaltung der Einspeisung | Fachpraxis Caravan-Einspeisung (im Repo NICHT klausenbelegt) — ohne belegte Klausel | UNVERIFIED | CODE_VIOLATION |
+| `RCD-005-loop-impedance` | 5 | Abschaltbedingung (Schleifenimpedanz) | IEC 60364-4-41 (DIN VDE 0100-410) (§411.3.2) | VERIFIED_NORM | CRITICAL_SAFETY |
+| `RCD-006-rcd-selectivity` | 5 | Selektivität der RCD-Kaskade | Fachpraxis RCD-Selektivität (Verhältnis 3:1) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `NET-001-pen-forbidden` | 5 | Kein PEN-Leiter in der Fahrzeuginstallation | DIN VDE 0100-708/-721-Kontext (Einspeisung Caravan/Tiny-House) — ohne belegte Klausel | VERIFIED_NORM | CRITICAL_SAFETY |
+| `NET-002-island-fault-loop` | 5 | Fehlerschleife der Wechselrichter-Insel | CAMP-Modell (Insel-Netzform) + RCD-Anwendungshandbuch (Inselbetrieb) — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |
+| `NET-003-ac-model-scope` | 5 | 230-V-Modellgrenzen sind ausgewiesen | CAMP-Modellgrenze (ausdrücklich KEINE Normaussage) — ohne belegte Klausel | UNVERIFIED | EFFICIENCY_WARNING |
+| `NET-004-ac-backfeed` | 5 | Keine parallele 230-V-Einspeisung (Rückspeisungsgefahr) | CAMP-Modell (AC-Quellentrennung) + physikalische Rückspeisungsfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
 
 ### Weiterführende Seiten
 - [Kabelquerschnitt im Camper richtig wählen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): warum Strom und Länge gemeinsam den Querschnitt bestimmen.

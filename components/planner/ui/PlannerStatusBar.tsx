@@ -35,7 +35,7 @@ function LiveZoomReadout() {
 export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
   const coordsRef = useRef<HTMLSpanElement>(null);
   const { screenToFlowPosition } = useReactFlow();
-  const { nodeCount, edgeCount, viewMode, dcLabel } = usePlannerStore(
+  const { nodeCount, edgeCount, viewMode, planView, dcLabel } = usePlannerStore(
     useShallow((state) => {
       const vClass = classifySystemVoltage(getSystemVoltage(state.nodes));
       const resolvedDcLabel = vClass === '24V' ? '24 V' : vClass === '48V' ? '48 V' : '12 V';
@@ -43,10 +43,12 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
         nodeCount: state.viewMode === 'water' ? state.waterNodes.length : state.nodes.length,
         edgeCount: state.viewMode === 'water' ? state.waterEdges.length : state.edges.length,
         viewMode: state.viewMode,
+        planView: state.planView ?? 'detail',
         dcLabel: `${resolvedDcLabel} / 230 V`,
       };
     })
   );
+  const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
   const {
     critical: criticalCount,
     warning: warningCount,
@@ -56,6 +58,7 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
   } = usePlannerFindingCounts({ includeRouting: viewMode !== 'water' });
 
   useEffect(() => {
+    if (isCircuitsView) return;
     const onPointerMove = (event: PointerEvent) => {
       const el = coordsRef.current;
       if (!el || typeof screenToFlowPosition !== 'function') return;
@@ -64,7 +67,7 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
     };
     window.addEventListener('pointermove', onPointerMove);
     return () => window.removeEventListener('pointermove', onPointerMove);
-  }, [screenToFlowPosition]);
+  }, [isCircuitsView, screenToFlowPosition]);
 
   const gridMm = PLANNER_SNAP_GRID[0];
 
@@ -81,14 +84,18 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
           539 px Inhalt in einem 375-px-Fenster (gemessen 2026-10-14) und war
           zusätzlich eine waagerechte Scroll-Fläche mit versteckter Leiste —
           der Prüfstand am rechten Rand lag außerhalb des Bildes. */}
-      <span
-        ref={coordsRef}
-        data-testid="statusbar-coords"
-        className="cad-statusbar__opt cad-statusbar__opt--coords"
-      >
-        x — · y —
-      </span>
-      <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--coords" />
+      {!isCircuitsView && (
+        <>
+          <span
+            ref={coordsRef}
+            data-testid="statusbar-coords"
+            className="cad-statusbar__opt cad-statusbar__opt--coords"
+          >
+            x — · y —
+          </span>
+          <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--coords" />
+        </>
+      )}
       <span>
         {/* Unter 360 px ist „15 Bauteile · 23 Leitungen“ 150 px Text in einer
             Zeile, die nur 320 px hat (gemessen: Zeile 355 px, rechter Rand
@@ -113,12 +120,16 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
       <span className="cad-statusbar__opt cad-statusbar__opt--facts">
         {viewMode === 'water' ? 'Brauch-/Grauwasser' : dcLabel}
       </span>
-      <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--facts" />
-      <span className="cad-statusbar__opt cad-statusbar__opt--facts">Raster {gridMm} mm</span>
-      <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--facts" />
-      {zoom !== undefined ? <span>Zoom {Math.round(zoom * 100)} %</span> : <LiveZoomReadout />}
-      <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--facts" />
-      <span className="cad-statusbar__opt cad-statusbar__opt--facts">Snap aktiv</span>
+      {!isCircuitsView && (
+        <>
+          <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--facts" />
+          <span className="cad-statusbar__opt cad-statusbar__opt--facts">Raster {gridMm} mm</span>
+          <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--facts" />
+          {zoom !== undefined ? <span>Zoom {Math.round(zoom * 100)} %</span> : <LiveZoomReadout />}
+          <span className="cad-statusbar__sep cad-statusbar__opt cad-statusbar__opt--facts" />
+          <span className="cad-statusbar__opt cad-statusbar__opt--facts">Snap aktiv</span>
+        </>
+      )}
       <span className="cad-statusbar__sep" />
       {/* AUD-019: Im Wassermodus zeigte die Leiste „Keine Fehler" — aus den
           ELEKTRIK-Warnungen. Das ist eine positive Sicherheitsaussage über

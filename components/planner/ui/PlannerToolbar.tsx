@@ -24,7 +24,11 @@ import {
 import type { PlannerBusy, PlannerMenuGroup } from '../hooks/usePlannerActions';
 import type { PlannerMenuId } from '../hooks/usePlannerActions';
 import { getDomainCapabilities } from '../../../store/plannerCapabilities';
+import type { PlanView } from '../../../store/slices/types';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
+import { PlannerMenuGroupList } from './PlannerMenuGroupList';
+import { computeTriggerAnchoredPosition, useClampedPopoverPosition } from './useClampedPopoverPosition';
+import { useDismissableLayer } from './useDismissableLayer';
 import { PLANNER_TEMPLATES } from '../templates';
 
 /**
@@ -59,6 +63,8 @@ export interface PlannerToolbarProps {
   readOnly?: boolean;
   viewMode: 'electric' | 'water';
   onSelectViewMode: (mode: 'electric' | 'water') => void;
+  /** Aktive Elektrik-Darstellungsart (Detailplan, Einlinien, Stromkreise). */
+  planView?: PlanView;
   focusMode: boolean;
   onToggleFocusMode: () => void;
   /** Überlauf `⋯` — sekundäre Aktionen, gleiche Quelle wie die Menüleiste. */
@@ -125,15 +131,17 @@ function OverflowMenu({
   onClose: (restoreFocus?: boolean) => void;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
+
   React.useEffect(() => {
     focusFirstMenuItem(ref.current);
-    const onPointerDown = (event: MouseEvent) => {
-      const menuRegion = ref.current?.parentElement;
-      if (menuRegion && !menuRegion.contains(event.target as Node)) onClose();
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [onClose]);
+  }, []);
+
+  useDismissableLayer({
+    open: true,
+    refs: [() => ref.current?.parentElement ?? null],
+    enableEscape: false,
+    onDismiss: () => onClose(),
+  });
 
   return (
     <div
@@ -147,46 +155,7 @@ function OverflowMenu({
       aria-label="Weitere Aktionen"
       onKeyDown={(event) => handleMenuKeyDown(event, onClose)}
     >
-      {groups
-        .filter((group) => group.items.length > 0)
-        .map((group, index) => (
-          <React.Fragment key={group.label ?? `g${index}`}>
-            {index > 0 && <div className="cad-menu__sep" role="separator" />}
-            {group.label && (
-              <p className="cad-menu__label" role="presentation">
-                {group.label}
-              </p>
-            )}
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const checkable = item.checked !== undefined;
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  role={checkable ? 'menuitemcheckbox' : 'menuitem'}
-                  aria-checked={checkable ? item.checked : undefined}
-                  {...(item.testId ? { 'data-testid': item.testId } : {})}
-                  disabled={item.disabled}
-                  onClick={() => {
-                    item.run();
-                    onClose(true);
-                  }}
-                  className={`cad-menu__item ${item.danger ? 'text-destructive' : ''}`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 text-left whitespace-normal">{item.label}</span>
-                  {item.checked && (
-                    <span className="cad-menu__check" aria-hidden="true">
-                      ◆
-                    </span>
-                  )}
-                  {item.hint && <span className="cad-menu__hint">{item.hint}</span>}
-                </button>
-              );
-            })}
-          </React.Fragment>
-        ))}
+      <PlannerMenuGroupList groups={groups} onClose={onClose} />
     </div>
   );
 }
@@ -221,41 +190,31 @@ function TemplateMenuButton({
   // Baum war deshalb unsichtbar, obwohl es im DOM stand. Es hängt jetzt am
   // `body`; die Lage kommt aus den gemessenen Koordinaten des Auslösers.
   // Unter 768 px übernimmt `planner-toolbar-sheet` (Blatt über der Fußleiste).
-  React.useLayoutEffect(() => {
-    if (!isOpen) return;
-    const place = () => {
-      const trigger = buttonRef.current;
-      const menu = menuRef.current;
-      if (!trigger || !menu) return;
-      const rect = trigger.getBoundingClientRect();
-      const margin = 8;
-      const maxLeft = Math.max(margin, window.innerWidth - menu.offsetWidth - margin);
-      menu.style.setProperty('--planner-template-top', `${Math.round(rect.bottom + 4)}px`);
-      menu.style.setProperty(
-        '--planner-template-left',
-        `${Math.round(Math.min(Math.max(rect.left, margin), maxLeft))}px`
-      );
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    focusFirstMenuItem(menuRef.current);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [isOpen]);
+  const place = React.useCallback(() => {
+    const trigger = buttonRef.current;
+    const menu = menuRef.current;
+    if (!trigger || !menu) return;
+    const { top, left } = computeTriggerAnchoredPosition({
+      triggerRect: trigger.getBoundingClientRect(),
+      menuWidth: menu.offsetWidth,
+      viewportWidth: window.innerWidth,
+    });
+    menu.style.setProperty('--planner-template-top', `${top}px`);
+    menu.style.setProperty('--planner-template-left', `${left}px`);
+  }, []);
+
+  useClampedPopoverPosition({ open: isOpen, onPosition: place, observeScroll: true });
 
   React.useEffect(() => {
-    if (!isOpen) return;
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
+    if (isOpen) focusFirstMenuItem(menuRef.current);
   }, [isOpen]);
+
+  useDismissableLayer({
+    open: isOpen,
+    refs: [menuRef, buttonRef],
+    enableEscape: false,
+    onDismiss: () => setOpen(false),
+  });
 
   const tooltip = electricOnlyHint
     ? 'Nur im Elektrikplan verfügbar — Wasserpläne werden frei gezeichnet'
@@ -405,6 +364,7 @@ export function PlannerToolbar({
   readOnly = false,
   viewMode,
   onSelectViewMode,
+  planView = 'detail',
   focusMode,
   onToggleFocusMode,
   overflow,
@@ -547,12 +507,21 @@ export function PlannerToolbar({
             />
           )}
           <ToolButton
-            label="Plan als Bild exportieren"
+            label={
+              viewMode === 'electric' && planView === 'circuits'
+                ? 'Export — Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien)'
+                : 'Plan als Bild exportieren'
+            }
             visibleLabel="Export"
             showLabel
+            hint={
+              viewMode === 'electric' && planView === 'circuits'
+                ? 'Nur in Schaltplan-Ansicht verfügbar'
+                : undefined
+            }
             icon={busy === 'export' ? Loader2 : Camera}
             iconClassName={busy === 'export' ? 'animate-spin motion-reduce:animate-none' : undefined}
-            disabled={busy === 'export' || isEmpty}
+            disabled={busy === 'export' || isEmpty || (viewMode === 'electric' && planView === 'circuits')}
             onClick={onExport}
             testId="action-export"
           />

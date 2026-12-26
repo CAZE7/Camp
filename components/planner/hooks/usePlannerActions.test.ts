@@ -842,3 +842,119 @@ describe('usePlannerActions — Routing-Befunde, Export-Sperre und Tastaturkürz
     expect(shareItem?.label).toBe('Teilen & Forum-Export…');
   });
 });
+
+describe('usePlannerActions — Stromkreise-Ansicht (Canvas-Aktionen & Bildexport gesperrt)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits', readOnlyShare: false });
+  });
+
+  const findItem = (
+    groups: PlannerMenuGroup[],
+    predicate: (item: PlannerMenuGroup['items'][number]) => boolean
+  ) => {
+    for (const group of groups) {
+      const found = group.items.find(predicate);
+      if (found) return found;
+    }
+    return undefined;
+  };
+
+  it('sperrt PNG/SVG-Export mit Hinweis und alle reinen Canvas-Befehle in der Stromkreise-Ansicht', () => {
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    const pngItem = findItem(result.current.menus.datei, (item) => item.testId === 'action-export-image');
+    const svgItem = findItem(result.current.menus.datei, (item) => item.testId === 'action-export-svg');
+    expect(pngItem?.disabled).toBe(true);
+    expect(pngItem?.hint).toBeTruthy();
+    expect(pngItem?.title).toContain('Schaltplan-Ansicht');
+    expect(svgItem?.disabled).toBe(true);
+    expect(svgItem?.hint).toBeTruthy();
+    expect(svgItem?.title).toContain('Schaltplan-Ansicht');
+
+    // Ansicht-Menü: Fit und Bauteilkarten-Detailgrad gesperrt, Fokusmodus bleibt aktiv
+    expect(findItem(result.current.menus.ansicht, (i) => i.label === 'Gesamtübersicht')?.disabled).toBe(true);
+    expect(findItem(result.current.menus.ansicht, (i) => i.label === 'Mit Messwerten')?.disabled).toBe(true);
+    expect(
+      findItem(result.current.menus.ansicht, (i) => i.label === 'Übersichtlich (ohne Werte)')?.disabled
+    ).toBe(true);
+    expect(
+      findItem(result.current.menus.ansicht, (i) => i.label === 'Vollbild (Fokusmodus)')?.disabled
+    ).toBeFalsy();
+
+    // Werkzeuge-Menü: Layout-, Routing- und Struktur-Schalter gesperrt, Prüfung bleibt aktiv
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout-v2-menu')?.disabled
+    ).toBe(true);
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-optimize-routing')?.disabled
+    ).toBe(true);
+    expect(findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout')?.disabled).toBe(
+      true
+    );
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.label === 'Hauptstromkreis hervorheben')?.disabled
+    ).toBe(true);
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.label === 'Hauptstromkreis gruppieren')?.disabled
+    ).toBe(true);
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-check')?.disabled
+    ).toBeFalsy();
+
+    // Überlaufmenü: PNG-Export, Fit und Messwerte-Umschalter gesperrt
+    expect(findItem(result.current.overflow, (i) => i.testId === 'action-export-image')?.disabled).toBe(true);
+    expect(findItem(result.current.overflow, (i) => i.testId === 'action-fit-view')?.disabled).toBe(true);
+    expect(findItem(result.current.overflow, (i) => i.label.startsWith('Messwerte '))?.disabled).toBe(true);
+  });
+
+  it('löst bei direktem Aufruf von exportImage/exportSvg in der Stromkreise-Ansicht keinen Planfläche-Fehler aus', async () => {
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.exportImage();
+      await result.current.exportSvg();
+    });
+
+    expect(exportPlanImageMock).not.toHaveBeenCalled();
+    expect(onFeedback).toHaveBeenCalledTimes(2);
+    const firstFeedback = onFeedback.mock.calls[0]?.[0] as { type: string; message: string } | undefined;
+    const secondFeedback = onFeedback.mock.calls[1]?.[0] as { type: string; message: string } | undefined;
+    expect(firstFeedback?.type).toBe('info');
+    expect(firstFeedback?.message).toContain('Schaltplan-Ansicht');
+    expect(secondFeedback?.type).toBe('info');
+    expect(secondFeedback?.message).toContain('Schaltplan-Ansicht');
+  });
+
+  it('gibt Bildexport und Canvas-Befehle in Detailplan und Einlinien wieder frei', () => {
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
+    });
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-image')?.disabled).toBe(
+      false
+    );
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-svg')?.disabled).toBe(
+      false
+    );
+    expect(findItem(result.current.menus.ansicht, (i) => i.label === 'Gesamtübersicht')?.disabled).toBe(
+      false
+    );
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout-v2-menu')?.disabled
+    ).toBe(false);
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.label === 'Hauptstromkreis hervorheben')?.disabled
+    ).toBe(false);
+  });
+});
