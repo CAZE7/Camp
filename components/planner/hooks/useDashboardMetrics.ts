@@ -1,7 +1,6 @@
 import { useMemo, useState, useEffect } from 'react';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
 import {
-  type BatteryNodeData,
   type ConsumerNodeData,
   type SolarNodeData,
   type ChargerNodeData,
@@ -15,18 +14,11 @@ import {
   resolveConsumer230vEfficiency,
 } from '../../../lib/domain/converterEfficiency';
 import {
-  isStarterBatteryNode,
-  VDE_BATTERY_DOD,
-  VDE_DOD_REFERENCE,
   VDE_SOLAR_WINTER_REDUCTION,
   VDE_SOLAR_VMP_VOLTAGE,
   VDE_CHARGE_DERATING_FACTOR,
 } from '@/lib/vde-standards';
-import {
-  normalizeBatteryChemistry,
-  peukertExponentOf,
-  usableCapacityWithPeukertAh,
-} from '../../../lib/peukert'; // DOM-002-Nachpflege
+import { summarizeHouseBankCapacity } from '../../../lib/electricalGraph/houseBankCapacity';
 import { solarArrayTopologyOf, solarVmpOf } from '../../../lib/solar';
 
 import {
@@ -73,6 +65,10 @@ export function useDashboardMetrics(
           n.data?.nominalVoltage !== prev.data?.nominalVoltage ||
           n.data?.chemistry !== prev.data?.chemistry ||
           n.data?.role !== prev.data?.role ||
+          n.data?.bankId !== prev.data?.bankId ||
+          n.data?.bankTopology !== prev.data?.bankTopology ||
+          n.data?.bankSeries !== prev.data?.bankSeries ||
+          n.data?.bankParallel !== prev.data?.bankParallel ||
           n.data?.label !== prev.data?.label ||
           n.data?.peukertExponent !== prev.data?.peukertExponent ||
           n.data?.efficiency !== prev.data?.efficiency ||
@@ -159,11 +155,11 @@ export function useDashboardMetrics(
         sysVoltage
       ) + syncedWaterLoadsAh;
 
-    const usableCapacityAh = calculateUsableCapacity(categories.batteries, dailyConsumptionAh / 24);
-    const nominalCapacityAh = categories.batteries.reduce((sum, batteryNode) => {
-      const capacity = Number((batteryNode.data as BatteryNodeData | undefined)?.capacity);
-      return sum + (Number.isFinite(capacity) && capacity > 0 ? capacity : 0);
-    }, 0);
+    const houseBankSummary = summarizeHouseBankCapacity(debouncedNodes, {
+      averageSystemCurrentA: dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0,
+    });
+    const usableCapacityAh = houseBankSummary.usableCapacityAh;
+    const nominalCapacityAh = houseBankSummary.nominalCapacityAh;
 
     const autarkyStr = calculateAutarky(usableCapacityAh, dailyConsumptionAh);
 
@@ -239,11 +235,8 @@ export function useDashboardMetrics(
 // --- Helper Functions ---
 
 function categorizeNodes(nodes: Node[]) {
-  const allBatteries: Node[] = [];
   const result = {
     nodeTypeMap: {} as Record<string, string | undefined>,
-    batteryNode: undefined as Node | undefined,
-    batteries: [] as Node[],
     consumers: [] as Node[],
     consumers230v: [] as Node[],
     inverters: [] as Node[],
@@ -254,9 +247,6 @@ function categorizeNodes(nodes: Node[]) {
   for (const n of nodes) {
     result.nodeTypeMap[n.id] = n.type;
     switch (n.type) {
-      case 'battery':
-        allBatteries.push(n);
-        break;
       case 'consumer':
         result.consumers.push(n);
         break;
@@ -282,24 +272,7 @@ function categorizeNodes(nodes: Node[]) {
     }
   }
 
-  // K1: Die Fahrzeug-Starterbatterie dient dem Motorstart und darf NICHT in
-  // die nutzbare Aufbau-Kapazität, Autarkie oder Ladezeit eingerechnet werden.
-  result.batteries = allBatteries.filter((n) => !isStarterBatteryNode(n));
-  result.batteryNode = result.batteries[0];
-
   return result;
-}
-
-function calculateUsableCapacity(batteries: Node[], averageSystemCurrentA = 0): number {
-  const count = batteries.length || 1;
-  const shareA = averageSystemCurrentA > 0 ? averageSystemCurrentA / count : 0;
-  return batteries.reduce((acc, batteryNode) => {
-    const data = batteryNode?.data as BatteryNodeData | undefined;
-    const capacityAh = Math.max(0, Number(data?.capacity) || 0);
-    const chemistry = normalizeBatteryChemistry(data?.chemistry) ?? 'LiFePO4';
-    const dod = VDE_BATTERY_DOD[chemistry] ?? VDE_DOD_REFERENCE;
-    return acc + usableCapacityWithPeukertAh(capacityAh, dod, shareA, peukertExponentOf(data));
-  }, 0);
 }
 
 function calculateDailyConsumption(

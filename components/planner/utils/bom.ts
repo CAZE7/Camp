@@ -27,6 +27,7 @@ import {
   type TerminalSpec,
 } from '../../../lib/domain/terminals';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
+import { summarizeHouseBankCapacity } from '../../../lib/electricalGraph/houseBankCapacity';
 import { calculateEnergyBalance, defaultPresetForSeason } from '../../../lib/energyBalance';
 import type { PlannerError } from '../../../lib/planner/plannerError';
 import { PX_PER_METER } from '../../../lib/units';
@@ -1447,16 +1448,13 @@ export function computeForumMetrics(
 ): ForumMarkdownMetrics {
   const nominalVoltage = Number(getSystemVoltage(nodes as Node[]));
   const systemVoltage = normalizeDisplayVoltage(nominalVoltage);
-  let batteryCapacityAh = 0;
+  const { nominalCapacityAh: batteryCapacityAh } = summarizeHouseBankCapacity(nodes);
   let solarWatts = 0;
   let inverterWatts = 0;
 
   for (const node of nodes) {
     const data = (node.data ?? {}) as Record<string, unknown>;
-    if (node.type === 'battery' && !isStarterBatteryNode(node)) {
-      const cap = Number(data.capacity);
-      if (Number.isFinite(cap) && cap > 0) batteryCapacityAh += cap;
-    } else if (node.type === 'solar' || node.type === 'roofSolar') {
+    if (node.type === 'solar' || node.type === 'roofSolar') {
       const w = Number(data.watts);
       if (Number.isFinite(w) && w > 0) solarWatts += w;
     } else if (node.type === 'inverter') {
