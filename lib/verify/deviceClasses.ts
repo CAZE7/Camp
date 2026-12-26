@@ -240,7 +240,8 @@ export function describeDevice(device: ProtectionDevice): string {
     return `LS-Schalter ${device.characteristic}${device.ratedCurrentA}${device.poles ? `, ${device.poles}-polig` : ''}`;
   }
   const iDelta = device.ratedResidualCurrentA * 1000;
-  return `RCD Typ ${device.residualType} ${iDelta} mA${device.selective ? ' (selektiv)' : ''}${
+  const typeLabel = device.residualType ? `Typ ${device.residualType}` : 'Typ nicht angegeben';
+  return `RCD ${typeLabel} ${iDelta} mA${device.selective ? ' (selektiv)' : ''}${
     device.poles ? `, ${device.poles}-polig` : ''
   }`;
 }
