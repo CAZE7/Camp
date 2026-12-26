@@ -15,6 +15,7 @@ import {
   type HowToStep,
 } from '@/lib/seo/jsonLd';
 import { pageByPath } from '@/lib/seo/inventory';
+import type { NormEntry } from '@/lib/seo/normCatalog';
 import { topicOf } from '@/lib/seo/topics';
 import type { FaqEntry } from '@/lib/seo/types';
 import { siteUrl } from '@/lib/site';
@@ -38,12 +39,14 @@ export function PageStructuredData({
   breadcrumbItems,
   howToSteps,
   collectionItems,
+  citations,
 }: {
   path: string;
   faqEntries?: readonly FaqEntry[];
   breadcrumbItems?: readonly BreadcrumbItem[];
   howToSteps?: readonly HowToStep[];
   collectionItems?: readonly { name: string; path: string }[];
+  citations?: readonly NormEntry[];
 }) {
   const page = pageByPath(path);
   if (!page) throw new Error(`Strukturierte Daten: Route "${path}" fehlt im SEO-Inventar.`);
@@ -125,6 +128,7 @@ export function PageStructuredData({
             image: articleImage,
             about: topicLabel,
             pageId,
+            ...(citations && citations.length > 0 ? { citations } : {}),
           }),
         ]
       : []),
