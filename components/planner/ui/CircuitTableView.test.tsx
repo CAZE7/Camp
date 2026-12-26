@@ -146,4 +146,36 @@ describe('CircuitTableView', () => {
     expect(fridgeRow).toHaveTextContent('24 V DC');
     expect(fridgeRow).not.toHaveTextContent('12 V DC');
   });
+
+  it('renders PlanViewSwitch on mobile when focusMode is active and PhoneCanvasTools is hidden', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 767px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      act(() => {
+        usePlannerStore.setState({ focusMode: true, planView: 'circuits' });
+      });
+      render(<CircuitTableView />);
+      expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('plan-view-detail'));
+      expect(usePlannerStore.getState().planView).toBe('detail');
+    } finally {
+      act(() => {
+        usePlannerStore.setState({ focusMode: false, planView: 'circuits' });
+      });
+      matchMediaSpy.mockRestore();
+    }
+  });
 });
