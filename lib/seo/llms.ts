@@ -162,6 +162,12 @@ export const LLMS_DATA_DATASETS = [
     description:
       'Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.',
   },
+  {
+    file: 'hardware-presets.json',
+    label: 'Hardware-Presets & Bauteilmodelle (hardware-presets.json)',
+    description:
+      'Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.',
+  },
 ] as const;
 
 /** Einheitlicher Rechengrundlagen- und Sicherheitshinweis (genutzt in `llms.txt`, `llms-full.txt` und `/data/*.json`). */

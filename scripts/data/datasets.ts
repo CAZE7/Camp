@@ -68,6 +68,7 @@ import {
 } from '../../lib/vde-standards';
 import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates } from '../../lib/vehicleTemplates';
 import { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID, TEMPLATES_DICT } from '../../components/planner/templates';
+import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
   BATTERY_BOUNDS,
   HEIZUNG_BOUNDS,
@@ -88,6 +89,7 @@ export const DATA_FILE_NAMES = [
   'heater-catalog.json',
   'ladebooster-catalog.json',
   'templates.json',
+  'hardware-presets.json',
 ] as const;
 
 export type DataFileName = (typeof DATA_FILE_NAMES)[number];
@@ -194,6 +196,10 @@ export function buildCapabilitiesDataset(buildId: string) {
       datasetEntry(
         'templates.json',
         'Kanonische Schaltplan-Vorlagen mit Metadaten, Deep-Links und vereinfachten Knoten- und Leitungszusammenfassungen.'
+      ),
+      datasetEntry(
+        'hardware-presets.json',
+        'Kuratierte Hardware-Presets (Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen) für Victron Energy, Renogy, Ective, Seaflo und Shurflo mit Datenblattparametern.'
       ),
     ],
     calculators: [
@@ -678,6 +684,7 @@ export function buildCapabilitiesDataset(buildId: string) {
               url: siteUrl('/data/battery-solar-constants.json'),
             },
             { path: '/data/templates.json', url: siteUrl('/data/templates.json') },
+            { path: '/data/hardware-presets.json', url: siteUrl('/data/hardware-presets.json') },
           ],
           modelLimits: [
             'Läuft vollständig lokal im Browser ohne Konto oder Server-Speicherung.',
@@ -1094,6 +1101,55 @@ export function buildTemplatesDataset(buildId: string) {
   };
 }
 
+export function buildHardwarePresetsDataset(buildId: string) {
+  const byMode: Record<string, number> = {};
+  const byManufacturer: Record<string, number> = {};
+  const byNodeType: Record<string, number> = {};
+
+  const presets = HARDWARE_PRESETS.map((preset) => {
+    byMode[preset.mode] = (byMode[preset.mode] ?? 0) + 1;
+    byManufacturer[preset.manufacturer] = (byManufacturer[preset.manufacturer] ?? 0) + 1;
+    byNodeType[preset.type] = (byNodeType[preset.type] ?? 0) + 1;
+
+    return {
+      id: preset.id,
+      type: preset.type,
+      mode: preset.mode,
+      label: preset.label,
+      manufacturer: preset.manufacturer,
+      model: preset.model,
+      category: preset.category,
+      description: preset.description,
+      specsSummary: preset.specsSummary,
+      supportedVoltages: preset.supportedVoltages ? [...preset.supportedVoltages] : null,
+      data: { ...preset.data },
+    };
+  });
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'hardware-presets',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Hardware-Presets sind kuratierte Startkonfigurationen aus den Hersteller-Datenblättern und ersetzen nicht das aktuelle Original-Datenblatt des verbauten Geräts.',
+      'Alle Presets bilden auf die kanonischen Planer-Knotentypen ab; VDE-, AutoWire- und Schutzprüfungen laufen auf denselben konservativen Regeln wie für manuell konfigurierte Bauteile.',
+      '230-V-Wechselrichter und Kombi-Geräte erfordern zwingend eine fachgerechte Schutzbeschaltung (FI/LS, Schutzleiter) und Erstprüfung durch eine Elektrofachkraft.',
+    ],
+    pagePath: '/planer/',
+    pageUrl: siteUrl('/planer/'),
+    summary: {
+      totalCount: presets.length,
+      byMode,
+      byManufacturer,
+      byNodeType,
+    },
+    presets,
+  };
+}
+
 export function buildAllDatasets(buildId: string): Record<DataFileName, unknown> {
   return {
     'capabilities.json': buildCapabilitiesDataset(buildId),
@@ -1102,6 +1158,7 @@ export function buildAllDatasets(buildId: string): Record<DataFileName, unknown>
     'heater-catalog.json': buildHeaterCatalogDataset(buildId),
     'ladebooster-catalog.json': buildLadeboosterCatalogDataset(buildId),
     'templates.json': buildTemplatesDataset(buildId),
+    'hardware-presets.json': buildHardwarePresetsDataset(buildId),
   };
 }
 

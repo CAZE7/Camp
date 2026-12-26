@@ -110,6 +110,7 @@ describe('generateLlmsTxt', () => {
     expect(output).toContain('https://12v-planer.de/data/heater-catalog.json');
     expect(output).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(output).toContain('https://12v-planer.de/data/templates.json');
+    expect(output).toContain('https://12v-planer.de/data/hardware-presets.json');
   });
 });
 
@@ -217,7 +218,7 @@ describe('generateLlmsFullTxt', () => {
     }
   });
 
-  it('verlinkt alle sechs maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
+  it('verlinkt alle sieben maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
     expect(full).toContain('## Maschinenlesbare Datensätze (JSON)');
     expect(full).toContain('https://12v-planer.de/data/capabilities.json');
     expect(full).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
@@ -225,11 +226,13 @@ describe('generateLlmsFullTxt', () => {
     expect(full).toContain('https://12v-planer.de/data/heater-catalog.json');
     expect(full).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(full).toContain('https://12v-planer.de/data/templates.json');
+    expect(full).toContain('https://12v-planer.de/data/hardware-presets.json');
 
     const withBase = generateLlmsFullTxt('/Camp');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/capabilities.json');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/ladebooster-catalog.json');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/templates.json');
+    expect(withBase).toContain('https://12v-planer.de/Camp/data/hardware-presets.json');
   });
 
   it('exportiert den strukturierten Ladebooster-Vergleich mit 9 Geräten, 4 Einsatzfällen und 12 Quellenlinks', () => {

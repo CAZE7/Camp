@@ -230,6 +230,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
       browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
       features: [
         `${ALL_SYSTEM_HYPHEN_UND}Schaltplan interaktiv im Browser zeichnen`,
+        'Kuratierte Hardware-Presets mit Datenblattwerten für Victron Energy, Renogy, Ective, Seaflo und Shurflo',
         'Kombi-Wechselrichter/Ladegerät und automatische Netzvorrangschaltung (ATS) konfigurieren und verdrahten',
         'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
         'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
