@@ -186,6 +186,7 @@ describe('VDE-Konsistenz: vde-standards exportiert alle wichtigen Konstanten', (
       'calculateWire',
       'calculateMinCrossSection',
       'calculateVoltageDrop',
+      'calculateEdgeCurrent',
       'validateSchematic',
       'validateCableEdge',
       'validateBatteryNode',

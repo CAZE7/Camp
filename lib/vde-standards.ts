@@ -7,7 +7,7 @@
  * Querschnittsberechnung) kommt unverändert aus `lib/electrical.ts` und wird
  * hier re-exportiert. Diese Datei ergänzt die Werte, die früher an mehreren
  * Stellen dupliziert waren:
- *   - Systemspannung und Kantenströme (getSystemVoltage, calculateEdgeCurrent)
+ *   - Systemspannung (getSystemVoltage, dischargeFloorVoltage)
  *   - Leerrohr/Kabelkanal (DIN EN 61386, 40%-Füllgrad)
  *   - Wechselrichter-/Solar-/Batterie-Kennwerte
  *
@@ -25,15 +25,13 @@
  * Einheiten (seit K1b)
  * ====================
  * Alle rechnenden Funktionen dieses Moduls arbeiten mit den Branded Types aus
- * `lib/units.ts` (`Amps`, `Volts`, `Mm2`, `Meters`, `Watts`). Damit kann der
- * Compiler vertauschte Argumente ablehnen — `calculateEdgeCurrent(strom,
- * spannung)` kompiliert nicht.
+ * `lib/units.ts` (`Volts`, `Mm2`, `Scalar`). Damit kann der Compiler vertauschte
+ * Argumente ablehnen — `dischargeFloorVoltage(querschnitt)` kompiliert nicht.
  *
- * Werte aus `node.data` / `edge.data` (React Flow, localStorage) sind
- * `unknown`-nah und werden mit `quantityOr(...)` geprüft eingelesen.
- * Unbrauchbare Werte (negativ, NaN, Text) werden zu 0 bzw. zum
- * dokumentierten Ersatzwert — genau wie vorher `Number(x) || 0`, nur
- * jetzt an einer benannten Stelle.
+ * Werte aus `node.data` (React Flow, localStorage) sind `unknown`-nah und
+ * werden mit `parseQuantity(...)` geprüft eingelesen. Unbrauchbare Werte
+ * (negativ, NaN, Text) werden verworfen bzw. durch den dokumentierten
+ * Ersatzwert ersetzt.
  */
 
 export {
@@ -50,34 +48,12 @@ export {
   getHandleDomain,
 } from './electrical';
 
-// Lokales Binding: der Re-Export oben bindet nichts in diesen Scope.
-import { calculateBoosterInputCurrent, resolveDcdcSideVoltages } from './alternator';
-import { getEdgeDomain } from './electrical';
 import { safeText } from './safeText'; // AUDIT T1
 import { normalizeBatteryChemistry } from './peukert';
 
-import type { Node, Edge } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
+import type { Node } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
 import { deriveBatteryBanks } from './electricalGraph/batteryBank';
-import {
-  addAmps,
-  addWatts,
-  amps,
-  currentFromPower,
-  divideAmps,
-  maxAmps,
-  maxWatts,
-  parseQuantity,
-  quantityOr,
-  volts,
-  watts,
-  ZERO_AMPS,
-  ZERO_WATTS,
-  type Amps,
-  type Mm2,
-  type Scalar,
-  type Volts,
-  type Watts,
-} from './units';
+import { parseQuantity, volts, type Mm2, type Scalar, type Volts } from './units';
 
 // ============================================================================
 // LEERROHR / KABELKANAL (60% Maximum nach VDE 0100-520)
@@ -230,7 +206,7 @@ export const VDE_DOD_REFERENCE: number = (() => {
 })();
 
 // ============================================================================
-// SYSTEMSPANNUNG & KANTENSTRÖME (EINZIGE QUELLE FÜR STROM-BERECHNUNGEN)
+// SYSTEMSPANNUNG
 // ============================================================================
 
 /**
@@ -359,187 +335,4 @@ export function getSystemVoltage(nodes: Node[], preferredBatteryId?: string): Vo
   }
 
   return baseVoltage;
-}
-
-/**
- * Berechnet den Nennstrom einer Kante aus den verbundenen Komponenten.
- *
- * DIESE Funktion ist die EINZIGE Strom-Quelle für Kabel-Dimensionierung und
- * Live-Validierung (CableEdge, calculatePathVoltageDrop, Auto-Wire). Dadurch
- * kann Auto-Wire exakt die Ströme dimensionieren, die die Validierung später
- * verwendet — Abweichungen (z.B. "Sicherung zu klein") sind damit
- * ausgeschlossen, solange die Komponentendaten unverändert bleiben.
- *
- * Prioritäten (physikalische Begründung):
- *   1. totalAmps — explizit gesetzter Gesamtstrom (z.B. Hauptleitungen)
- *   2. Solar-Kante: Panel-Strom (watts / Vmp). Die Zuleitung vom Panel zum
- *      Laderegler trägt den PANEL-Strom, nicht die Nennleistung des Reglers.
- *   3. 12V-Verbraucher: watts / Entladeschlussspannung (ELE-005)
- *   4. Wechselrichter (DC-Seite): Insel-230V-Last bzw. Dauerleistung,
- *      geteilt durch Entladeschlussspannung × Wirkungsgrad (ELE-005)
- *   5. Generische amps-Angabe (Laderegler, Booster, AC-Ladegeräte)
- *   6. Fallback: max(Last, Ladung) — Batterie-Hauptleitungen führen
- *      bidirektionalen Strom; Panel-Strom zählt nur ohne Laderegler
- */
-export function calculateEdgeCurrent(
-  sourceNode: Node | undefined,
-  targetNode: Node | undefined,
-  nodes: Node[],
-  sysVoltage?: Volts,
-  edges?: Edge[]
-): Amps {
-  const sData = sourceNode?.data;
-  const tData = targetNode?.data;
-  const voltage = sysVoltage ?? getSystemVoltage(nodes);
-
-  /** AUDIT ELE-005: Ströme aus Leistung mit der Entladeschlussspannung
-   *  rechnen — am leeren Akku ist der Strom am höchsten, und genau den
-   *  muss Leitung und Sicherung aushalten. */
-  const floor = dischargeFloorVoltage(voltage);
-  /** Leistung aus `node.data` — negative/ungültige Angaben zählen als 0 W. */
-  const loadOf = (data: Record<string, unknown> | undefined): Watts =>
-    quantityOr(data?.watts, watts, ZERO_WATTS);
-  /** Strom aus `node.data` — negative/ungültige Angaben zählen als 0 A. */
-  const currentOf = (data: Record<string, unknown> | undefined): Amps =>
-    quantityOr(data?.amps, amps, ZERO_AMPS);
-  /** I = P / U mit der Entladeschlussspannung (ELE-005). */
-  const currentAt = (load: Watts, at: Volts = floor): Amps => currentFromPower(load, at);
-
-  // 1. Expliziter Gesamtstrom (manuell gesetzt oder von Auto-Wire berechnet).
-  //    Ein vorhanden, aber unparsebarer Wert (Altbestand/Import) wird nicht
-  //    als 0 A interpretiert — 0 A würde Spannungsfall und Sicherungsprüfung
-  //    stillschweigend entscharfen. Ohne vertrauenswürdigen Wert fällt die
-  //    Berechnung auf die physikalische Herleitung (P/U bzw. A) zurück.
-  const sourceTotal = parseQuantity(sData?.totalAmps, amps);
-  if (sourceTotal !== null) return sourceTotal;
-  const targetTotal = parseQuantity(tData?.totalAmps, amps);
-  if (targetTotal !== null) return targetTotal;
-
-  const isSolarType = (type: string | undefined): boolean => type === 'solar' || type === 'roofSolar';
-
-  // 2. Solar-Zuleitung: trägt den Panel-Strom, nicht die Regler-Nennleistung
-  if (isSolarType(sourceNode?.type)) return currentAt(loadOf(sData), VDE_SOLAR_VMP_VOLTAGE);
-  if (isSolarType(targetNode?.type)) return currentAt(loadOf(tData), VDE_SOLAR_VMP_VOLTAGE);
-
-  // 3. 12V-Verbraucher (ELE-005: P / Entladeschlussspannung)
-  if (sourceNode?.type === 'consumer') return currentAt(loadOf(sData));
-  if (targetNode?.type === 'consumer') return currentAt(loadOf(tData));
-
-  // 4. Wechselrichter (DC-Eingangsstrom inkl. Verlusten)
-  // Die DC-Zuleitung trägt den tatsächlichen 230-V-Laststrom, nicht die
-  // (oft nur Nenn-)Leistung des Inverters: max(Nennlast des WR,
-  // 230-V-Verbraucher DIESSES Wechselrichters). `continuousPower` ist
-  // die relevante Dauerleistung, `watts` nur der Fallback für alte Pläne.
-  //
-  // AUDIT ELE-005: Vorher wurde die Summe ALLER consumer230v im GESAMTEN
-  // Plan verwendet — unabhängig von der Konnektivität. Ein 500-W-WR neben
-  // einem (unverbundenen oder fremden) 1500-W-Verbraucher wurde auf
-  // 137,9 A statt 46 A dimensioniert. Mit übergebener Kantenliste wird
-  // die 230-V-Insel des Wechselrichters per BFS ermittelt; ohne Kanten
-  // (Legacy-Anzeigepfade) bleibt die globale Summe als konservativer
-  // Over-Schätzer — nie zu niedrig, aber dokumentiert ungenau.
-  const acConsumerLoad = (inverter: Node | undefined): Watts => {
-    if (!inverter || !edges || edges.length === 0) {
-      // Globaler Fallback (konservativ: Insel-Summe ≤ globale Summe).
-      let total: Watts = ZERO_WATTS;
-      for (const n of nodes) {
-        if (n.type === 'consumer230v') {
-          total = addWatts(total, quantityOr(n.data?.watts, watts, ZERO_WATTS));
-        }
-      }
-      return total;
-    }
-    // BFS über AC-Kanten ab dem Wechselrichter: nur elektrisch
-    // verbundene 230-V-Verbraucher zählen zu SEINER Last.
-    const nodeById = new Map(nodes.map((n) => [n.id, n]));
-    const visited = new Set<string>([inverter.id]);
-    const queue: string[] = [inverter.id];
-    let total: Watts = ZERO_WATTS;
-    while (queue.length > 0) {
-      const currentId = queue.shift()!;
-      for (const edge of edges) {
-        if (edge.source !== currentId && edge.target !== currentId) continue;
-        const domain =
-          (edge.data as { edgeDomain?: 'DC_12V' | 'AC_230V' | 'Solar' } | undefined)?.edgeDomain ??
-          getEdgeDomain(
-            nodeById.get(edge.source)?.type,
-            nodeById.get(edge.target)?.type,
-            edge.sourceHandle,
-            edge.targetHandle
-          );
-        if (domain !== 'AC_230V') continue;
-        const otherId = edge.source === currentId ? edge.target : edge.source;
-        if (visited.has(otherId)) continue;
-        visited.add(otherId);
-        const other = nodeById.get(otherId);
-        if (other?.type === 'consumer230v') {
-          total = addWatts(total, quantityOr(other.data?.watts, watts, ZERO_WATTS));
-        }
-        queue.push(otherId);
-      }
-    }
-    return total;
-  };
-  const inverterLoad = (data: Record<string, unknown> | undefined, owner: Node | undefined): Watts => {
-    const own = quantityOr(data?.continuousPower || data?.watts, watts, ZERO_WATTS);
-    return maxWatts(own, acConsumerLoad(owner));
-  };
-  const inverterChargerAmps = (data: Record<string, unknown> | undefined): Amps =>
-    quantityOr(data?.chargerAmps, amps, ZERO_AMPS);
-  const inverterDcAmps = (data: Record<string, unknown> | undefined, owner: Node | undefined): Amps =>
-    maxAmps(
-      divideAmps(currentAt(inverterLoad(data, owner)), VDE_INVERTER_EFFICIENCY),
-      inverterChargerAmps(data)
-    );
-  if (sourceNode?.type === 'inverter') {
-    return inverterDcAmps(sData, sourceNode);
-  }
-  if (targetNode?.type === 'inverter') {
-    return inverterDcAmps(tData, targetNode);
-  }
-
-  // 5. Generische Ampere-Angabe (Laderegler, Booster, AC-Ladegeräte)
-  //    Starterseitige Eingangsleitung eines DC-DC-Ladeboosters (`targetNode.type === 'dcdcCharger'`)
-  //    trägt den wirkungsgrad- und spannungsverhältnisbereinigten Eingangsstrom:
-  //    I_in = (I_out * (V_out / V_in)) / η.
-  if (sData?.amps !== undefined && sourceNode?.type !== 'battery') return currentOf(sData);
-  if (tData?.amps !== undefined && targetNode?.type !== 'battery') {
-    const outAmps = currentOf(tData);
-    if (targetNode?.type === 'dcdcCharger') {
-      const efficiency = typeof tData.efficiency === 'number' ? tData.efficiency : null;
-      const { vIn, vOut } = resolveDcdcSideVoltages(targetNode.id, nodes, edges, voltage);
-      return amps(calculateBoosterInputCurrent({ outputAmps: outAmps, efficiency, vIn, vOut }));
-    }
-    return outAmps;
-  }
-
-  // 6. Fallback: Systemaggregate über alle Komponenten
-  // Batterie-Hauptleitungen führen bidirektionalen Strom → max(Last, Ladung).
-  // Panel-Strom zählt nur, wenn kein Laderegler die Leistung bereits abbildet.
-  let totalConsumerAmps: Amps = ZERO_AMPS;
-  let totalChargerAmps: Amps = ZERO_AMPS;
-  const hasMppt = nodes.some((n) => n.type === 'mpptController' || n.type === 'charger');
-  for (const n of nodes) {
-    const nData = n.data as Record<string, unknown> | undefined;
-    if (n.type === 'consumer') {
-      totalConsumerAmps = addAmps(totalConsumerAmps, currentAt(loadOf(nData)));
-    } else if (n.type === 'inverter') {
-      // Derselbe Lastansatz wie im Direktpfad (Priorität 4): max(Nennlast des
-      // Wechselrichters, 230-V-Last SEINER Insel) — `continuousPower` ist die
-      // relevante Dauerleistung, `watts` nur der Fallback für alte Pläne.
-      // ELE-005: Mit Kantenliste wird die Insel per BFS ermittelt; ohne
-      // bleibt die globale Summe pro WR konservativ (nie zu niedrig).
-      totalConsumerAmps = addAmps(
-        totalConsumerAmps,
-        divideAmps(currentAt(inverterLoad(nData, n)), VDE_INVERTER_EFFICIENCY)
-      );
-      totalChargerAmps = addAmps(totalChargerAmps, inverterChargerAmps(nData));
-    } else if (['charger', 'mpptController', 'dcdcCharger', 'acBatteryCharger'].includes(n.type as string)) {
-      totalChargerAmps = addAmps(totalChargerAmps, currentOf(nData));
-    } else if (isSolarType(n.type) && !hasMppt) {
-      totalChargerAmps = addAmps(totalChargerAmps, currentAt(loadOf(nData), VDE_SOLAR_VMP_VOLTAGE));
-    }
-  }
-
-  return maxAmps(totalConsumerAmps, totalChargerAmps);
 }

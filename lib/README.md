@@ -28,30 +28,29 @@ lib/id.ts               kollisionsarme IDs ohne Secure-Context
 
 ## What is the public API?
 
-| Symbol                                                                                                         | Datei                | Zweck                                                 |
-| -------------------------------------------------------------------------------------------------------------- | -------------------- | ----------------------------------------------------- |
-| `watts/amps/volts/mm2/meters/ohms/millivolts`                                                                  | `units.ts`           | geprüfte Konstruktoren (**werfen**)                   |
-| `parseQuantity`, `quantityOr`, `toNumber`, `toFixedNumber`                                                     | `units.ts`           | Grenze zur Außenwelt (JSON/`node.data`)               |
-| `power`, `currentFromPower`, `voltageDrop`, `crossSectionForVoltageDrop`, `conductorResistance`, `dropPercent` | `units.ts`           | benannte Physik                                       |
-| `PX_PER_METER`                                                                                                 | `units.ts`           | **einzige** px↔m-Quelle (= 100)                       |
-| `getSystemVoltage`, `dischargeFloorVoltage`                                                                    | `vde-standards.ts`   | Spannungsebene                                        |
-| `calculateEdgeCurrent`                                                                                         | `vde-standards.ts`   | **einzige** Stromquelle für DC                        |
-| `acCurrentA` (früher `calculateAcEdgeCurrent`, entfernt)                                                       | `autoWire/sizing.ts` | AC-Strom der Kante                                    |
-| `VDE_SIZES`, `VDE_AMPACITY`, `DERATE_FACTOR`, `FUSE_MAP`                                                       | `electrical.ts`      | Normtabellen                                          |
-| `calculateCrossSection`, `lookupThermalCrossSection`                                                           | `electrical.ts`      | Querschnitt                                           |
-| `selectFuseSize`, `calculateMaxFuse`, `maxFuseForDisplay`, `isFuseFeasible`                                    | `electrical.ts`      | Sicherung                                             |
-| `getEdgeDomain`, `getHandleDomain`                                                                             | `electrical.ts`      | Domänenzuordnung (**eine** Quelle)                    |
-| `FUSE_MAX_UNPROTECTED_LENGTH_M`                                                                                | `electrical.ts`      | Planungsvorgabe 0,2 m; historisch ISO 10133:2000 §8.1 |
-| `calculateConduitFillPercent`, `recommendConduitType`                                                          | `vde-standards.ts`   | Leerrohr (40 %)                                       |
-| `solarDesignCurrentOf`, `solarFuseFloorOf`, `solarColdVocOf`, `stringColdVocOf`                                | `solar.ts`           | Solar-Kennwerte                                       |
-| `bankShortCircuitCurrentA`, `shortCircuitAtFuseA`, `breakingCapacityAOf`                                       | `shortCircuit.ts`    | Kurzschluss/Abschaltvermögen                          |
-| `evaluateAcEdgeProtection`, `acCableComposition`, `protectiveEarthCrossSectionMm2`                             | `acProtection.ts`    | AC-Schutz                                             |
-| `isConnectionAllowed`                                                                                          | `connectionRules.ts` | Verbindungsregeln                                     |
-| `sanitizeNodeDataBySchema`, `NODE_DATA_SCHEMA`                                                                 | `nodeSchema.ts`      | Feld-Schema                                           |
+| Symbol                                                                                                         | Datei                            | Zweck                                                 |
+| -------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------- |
+| `watts/amps/volts/mm2/meters/ohms/millivolts`                                                                  | `units.ts`                       | geprüfte Konstruktoren (**werfen**)                   |
+| `parseQuantity`, `quantityOr`, `toNumber`, `toFixedNumber`                                                     | `units.ts`                       | Grenze zur Außenwelt (JSON/`node.data`)               |
+| `power`, `currentFromPower`, `voltageDrop`, `crossSectionForVoltageDrop`, `conductorResistance`, `dropPercent` | `units.ts`                       | benannte Physik                                       |
+| `PX_PER_METER`                                                                                                 | `units.ts`                       | **einzige** px↔m-Quelle (= 100)                       |
+| `getSystemVoltage`, `dischargeFloorVoltage`                                                                    | `vde-standards.ts`               | Spannungsebene                                        |
+| `getCableCurrents`                                                                                             | `electricalGraph/currentFlow.ts` | **einzige** Stromquelle für DC und AC                 |
+| `VDE_SIZES`, `VDE_AMPACITY`, `DERATE_FACTOR`, `FUSE_MAP`                                                       | `electrical.ts`                  | Normtabellen                                          |
+| `calculateCrossSection`, `lookupThermalCrossSection`                                                           | `electrical.ts`                  | Querschnitt                                           |
+| `selectFuseSize`, `calculateMaxFuse`, `maxFuseForDisplay`, `isFuseFeasible`                                    | `electrical.ts`                  | Sicherung                                             |
+| `getEdgeDomain`, `getHandleDomain`                                                                             | `electrical.ts`                  | Domänenzuordnung (**eine** Quelle)                    |
+| `FUSE_MAX_UNPROTECTED_LENGTH_M`                                                                                | `electrical.ts`                  | Planungsvorgabe 0,2 m; historisch ISO 10133:2000 §8.1 |
+| `calculateConduitFillPercent`, `recommendConduitType`                                                          | `vde-standards.ts`               | Leerrohr (40 %)                                       |
+| `solarDesignCurrentOf`, `solarFuseFloorOf`, `solarColdVocOf`, `stringColdVocOf`                                | `solar.ts`                       | Solar-Kennwerte                                       |
+| `bankShortCircuitCurrentA`, `shortCircuitAtFuseA`, `breakingCapacityAOf`                                       | `shortCircuit.ts`                | Kurzschluss/Abschaltvermögen                          |
+| `evaluateAcEdgeProtection`, `acCableComposition`, `protectiveEarthCrossSectionMm2`                             | `acProtection.ts`                | AC-Schutz                                             |
+| `isConnectionAllowed`                                                                                          | `connectionRules.ts`             | Verbindungsregeln                                     |
+| `sanitizeNodeDataBySchema`, `NODE_DATA_SCHEMA`                                                                 | `nodeSchema.ts`                  | Feld-Schema                                           |
 
 ## What does it own?
 
-- **Die eine Stromquelle** (`calculateEdgeCurrent`) — AutoWire, Anzeige und Validierung müssen
+- **Die eine Stromquelle** (`getCableCurrents` in `electricalGraph/currentFlow.ts`) — AutoWire, Anzeige und Validierung müssen
   denselben Wert sehen; `lib/vde-consistency.test.ts` sichert das ab.
 - **Die eine Domänenzuordnung** (`getEdgeDomain`/`getHandleDomain`).
 - **Die eine Iz-Wahrheit**: Sizing und Sicherungsgrenze nutzen denselben `DERATE_FACTOR`,

@@ -72,8 +72,7 @@ Konsumenten (AUD-001…AUD-010 des Product-Readiness-Audits, Stand 2026-11-05):
 `CableEdge.tsx` ausdrücklich.
 
 > **Veraltet:** `calculateEdgeCurrent` (`lib/vde-standards.ts`) und `acCurrentA`
-> wurden durch das Topologie-Strommodell ersetzt. `calculateEdgeCurrent` hat
-> keine Produktiv-Aufrufer mehr (nur Tests), `acCurrentA` ist entfernt. Die
+> wurden durch das Topologie-Strommodell ersetzt und sind beide entfernt. Die
 > unten stehende Prioritätenliste beschreibt das Verhalten des Modells, nicht
 > mehr den Aufruf einer dieser Funktionen.
 
