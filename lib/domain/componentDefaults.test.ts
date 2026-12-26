@@ -18,14 +18,15 @@ describe('lib/domain/componentDefaults', () => {
     expect(getComponentDefaults('battery')).toEqual(BUILTIN_COMPONENT_DEFAULTS.battery);
     expect(getComponentDefaults('busbar')).toEqual({ role: 'positive', rating: 250 });
     expect(getComponentDefaults('consumer')).toEqual({ watts: 50, hours: 2 });
-    expect(getComponentDefaults('mpptController')).toEqual({ amps: 30 });
-    expect(getComponentDefaults('dcdcCharger')).toEqual({ amps: 30 });
-    expect(getComponentDefaults('acBatteryCharger')).toEqual({ amps: 20 });
-    expect(getComponentDefaults('charger')).toEqual({ amps: 10 });
+    expect(getComponentDefaults('mpptController')).toEqual({ amps: 30, efficiency: 95 });
+    expect(getComponentDefaults('dcdcCharger')).toEqual({ amps: 30, efficiency: 90 });
+    expect(getComponentDefaults('acBatteryCharger')).toEqual({ amps: 20, efficiency: 90 });
+    expect(getComponentDefaults('charger')).toEqual({ amps: 10, efficiency: 90 });
     expect(getComponentDefaults('solar')).toEqual({ watts: 200, vmp: 18, amps: 11.1 });
     expect(getComponentDefaults('inverter')).toEqual({
       watts: 1000,
       continuousPower: 1000,
+      efficiency: 85,
       hasTransferSwitch: false,
     });
     expect(getComponentDefaults('consumer230v')).toEqual({ watts: 500, hours: 0.5 });

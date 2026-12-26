@@ -57,15 +57,11 @@
  * Schicht (ADR 0008): reine Domäne, keine UI-/Geometrie-Importe.
  */
 
-import {
-  calculateBoosterInputCurrent,
-  DEFAULT_DCDC_EFFICIENCY,
-  normalizeEfficiency,
-  resolveDcdcSideVoltages,
-} from '../alternator';
+import { calculateBoosterInputCurrent, resolveDcdcSideVoltages } from '../alternator';
 import type { CableEdgeData } from '../domain/cableEdgeData';
+import { converterEfficiencyFraction } from '../domain/converterEfficiency';
 import type { Edge, Node } from '../domain/graph';
-import { getSystemVoltage, VDE_INVERTER_EFFICIENCY, VDE_SOLAR_VMP_VOLTAGE } from '../vde-standards';
+import { getSystemVoltage, VDE_SOLAR_VMP_VOLTAGE } from '../vde-standards';
 import { getEdgeDomain } from '../electrical';
 import { COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../materials';
 import { compareIds } from '../sortOrder';
@@ -729,7 +725,6 @@ function buildFlowNet(
   solarGraph: SolarGraph
 ): FlowNet {
   const floor = systemVoltageV * 0.9375; // Entladeschlussspannung (AUDIT ELE-005)
-  const etaDefault = toNumber(VDE_INVERTER_EFFICIENCY);
 
   const inverterChargerAmpsOf = (node: Node): number | null => {
     const amps = numberField(node.data as Record<string, unknown>, 'chargerAmps');
@@ -741,8 +736,7 @@ function buildFlowNet(
     const island = acIslandWattsOf(node.id).watts;
     const loadW = Math.max(own ?? 0, island);
     if (loadW <= 0) return null;
-    const efficiency = numberField(data, 'efficiency');
-    const eta = normalizeEfficiency(efficiency, etaDefault);
+    const eta = converterEfficiencyFraction('inverter', numberField(data, 'efficiency'));
     return loadW / floor / eta;
   };
   const hasAcInConnection = (nodeId: string): boolean =>
@@ -759,7 +753,7 @@ function buildFlowNet(
     let chargerAcA = 0;
     if (chargerA !== null) {
       const effRaw = numberField(data, 'chargerEfficiency');
-      const eta = normalizeEfficiency(effRaw, DEFAULT_DCDC_EFFICIENCY);
+      const eta = converterEfficiencyFraction('inverterCharger', effRaw);
       chargerAcA = roundCurrent((chargerA * systemVoltageV) / AC_VOLTAGE_V / eta);
     }
     return passThroughA + chargerAcA;
@@ -796,9 +790,9 @@ function buildFlowNet(
       const data = node.data as Record<string, unknown>;
       const rated = numberField(data, 'amps');
       const effRaw = numberField(data, 'efficiency');
-      const eta = normalizeEfficiency(
-        effRaw,
-        node.type === 'mpptController' ? 0.95 : DEFAULT_DCDC_EFFICIENCY
+      const eta = converterEfficiencyFraction(
+        node.type === 'mpptController' ? 'mpptController' : 'charger',
+        effRaw
       );
       const batteryA = solarW / (systemVoltageV * eta);
       const capped = rated !== null && rated > 0 ? Math.min(rated, batteryA) : batteryA;
@@ -821,7 +815,7 @@ function buildFlowNet(
       const amps = numberField(data, 'amps');
       if (amps !== null && amps > 0) {
         const effRaw = numberField(data, 'efficiency');
-        const eta = normalizeEfficiency(effRaw, DEFAULT_DCDC_EFFICIENCY);
+        const eta = converterEfficiencyFraction('acBatteryCharger', effRaw);
         return roundCurrent((amps * systemVoltageV) / AC_VOLTAGE_V / eta);
       }
     }
@@ -928,7 +922,10 @@ function buildFlowNet(
           const supply = chargerSupplyOf(node);
           const hasSolarFeed = solarGraph.panelsFeedingNode(node.id).length > 0;
           const efficiency = numberField(node.data as Record<string, unknown>, 'efficiency');
-          const eta = normalizeEfficiency(efficiency, DEFAULT_DCDC_EFFICIENCY);
+          const eta = converterEfficiencyFraction(
+            type === 'mpptController' ? 'mpptController' : type === 'dcdcCharger' ? 'dcdcCharger' : 'charger',
+            efficiency
+          );
           let loadDemand: number | null = null;
           if (supply !== null && !hasSolarFeed) {
             if (type === 'dcdcCharger') {

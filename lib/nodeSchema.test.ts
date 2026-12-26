@@ -46,6 +46,20 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     expect(good.data.hasRcd).toBe(true);
   });
 
+  it('inverter.efficiency akzeptiert Werte in [0, 100] und verwirft ungültige Werte', () => {
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: 92 }).removedFields).toEqual([]);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: 0.85 }).removedFields).toEqual([]);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: 0 }).removedFields).toEqual([]);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: 100 }).removedFields).toEqual([]);
+
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: -5 }).removedFields).toEqual(['efficiency']);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: 101 }).removedFields).toEqual(['efficiency']);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: '92%' }).removedFields).toEqual(['efficiency']);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: Number.NaN }).removedFields).toEqual([
+      'efficiency',
+    ]);
+  });
+
   it('Solar-Felder (ELE-007): vmp/voc/isc/tempCoefficient sind Zahlen-Felder', () => {
     const { removedFields, data } = sanitizeNodeDataBySchema('solar', {
       vmp: 19.4,
@@ -116,6 +130,7 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       consumer: ['watts', 'hours', 'loadClass'],
       consumer230v: ['watts', 'hours', 'loadClass', 'loadCategory', 'surgeMultiplier', 'acSourceId'],
       inverter: [
+        'efficiency',
         'continuousPower',
         'surgePower',
         'idleWatts',

@@ -22,14 +22,10 @@ import {
 } from 'lucide-react';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { calculateCrossSection, calculateMaxFuse } from '../../lib/electrical';
+import { calculateInverterDcInputCurrent } from '../../lib/domain/converterEfficiency';
 import { verificationReportFor } from './utils/verificationWarnings';
 import { useCableRouteFinalValidation } from '../edges/utils/cableRouteStore';
-import {
-  VDE_INVERTER_EFFICIENCY,
-  VDE_SOLAR_VMP_VOLTAGE,
-  dischargeFloorVoltage,
-  getSystemVoltage,
-} from '../../lib/vde-standards';
+import { VDE_SOLAR_VMP_VOLTAGE, dischargeFloorVoltage, getSystemVoltage } from '../../lib/vde-standards';
 import { cn } from '@/lib/utils';
 import { type Node, type Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
@@ -346,10 +342,11 @@ function LiveRecommendationCard({
   // AUDIT ELE-006: continuousPower zuerst — dieselbe Priorität wie calculateEdgeCurrent.
   // AUDIT ELE-005: Entladeschlussspannung statt Nennspannung (Strom-Maximum).
   if (node.type === 'inverter')
-    I =
-      (Number(node.data.continuousPower || node.data.watts) || 1000) /
-      dischargeFloorVoltage(sysVoltage) /
-      VDE_INVERTER_EFFICIENCY;
+    I = calculateInverterDcInputCurrent(
+      Number(node.data.continuousPower || node.data.watts) || 1000,
+      dischargeFloorVoltage(sysVoltage),
+      node.data.efficiency
+    );
   else if (node.type === 'solar') I = (Number(node.data.watts) || 100) / VDE_SOLAR_VMP_VOLTAGE;
   else if (isAC)
     I = (Number(node.data.watts) || 0) / 230; // AC current at 230V

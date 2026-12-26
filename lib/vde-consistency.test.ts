@@ -102,12 +102,13 @@ describe('VDE-Konsistenz: keine hardcoded Magic-Numbers', () => {
     expect(violations).toEqual([]);
   });
 
-  it('useDashboardMetrics.ts importiert die zentralen VDE-Konstanten', () => {
+  it('useDashboardMetrics.ts importiert die zentralen VDE-Konstanten und Wandler-Effizienz-Resolver', () => {
     const content = fs.readFileSync(
       path.join(REPO_ROOT, 'components/planner/hooks/useDashboardMetrics.ts'),
       'utf-8'
     );
-    expect(content).toMatch(/VDE_INVERTER_EFFICIENCY/);
+    expect(content).toMatch(/resolveConsumer230vEfficiency/);
+    expect(content).toMatch(/converterEfficiencyFraction/);
     expect(content).toMatch(/VDE_BATTERY_DOD/);
     expect(content).toMatch(/VDE_SOLAR_WINTER_REDUCTION/);
     expect(content).toMatch(/VDE_SOLAR_VMP_VOLTAGE/);

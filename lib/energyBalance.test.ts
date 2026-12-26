@@ -506,4 +506,34 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(result.assumptions.shoreHours).toBe(0);
     expect(result.recharge.shoreAcAh).toBe(0);
   });
+
+  it('nutzt den Wirkungsgrad des verknüpften Wechselrichters (92 %) für 230-V-Verbrauch und Annahmen', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'inv1', type: 'inverter', position: pos, data: { continuousPower: 1500, efficiency: 92 } },
+      { id: 'c230', type: 'consumer230v', position: pos, data: { watts: 920, hours: 1 } },
+    ];
+    const edges = [
+      {
+        id: 'e-ac',
+        source: 'inv1',
+        target: 'c230',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' },
+      },
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+
+    // 920 Wh / 0.92 = 1000 Wh DC-seitig; 1000 / 12.8 = 78.125 Ah
+    expect(result.consumption.acConsumersWh).toBeCloseTo(1000, 4);
+    expect(result.consumption.acConsumersAh).toBeCloseTo(1000 / 12.8, 4);
+    expect(result.assumptions.inverterEfficiency).toBeCloseTo(0.92, 6);
+  });
 });

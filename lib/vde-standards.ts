@@ -57,6 +57,10 @@ import { safeText } from './safeText'; // AUDIT T1
 import { normalizeBatteryChemistry } from './peukert';
 
 import type { Node, Edge } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
+import {
+  converterEfficiencyFraction,
+  DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
+} from './domain/converterEfficiency';
 import { deriveBatteryBanks } from './electricalGraph/batteryBank';
 import {
   addAmps,
@@ -192,7 +196,7 @@ export function recommendConduitType(cableCrossSections: readonly Mm2[]): string
  * Typischer Wirkungsgrad eines 12V→230V-Wechselrichters.
  * Hersteller-Angaben liegen meist bei 85–93%. 0.85 = 15% Verlust ist konservativ.
  */
-export const VDE_INVERTER_EFFICIENCY: Scalar = 0.85;
+export const VDE_INVERTER_EFFICIENCY: Scalar = DEFAULT_CONVERTER_EFFICIENCY_FRACTION.inverter;
 
 /**
  * Winter-Ertragsfaktor für Solarmodule (ca. 35% des Sommerertrags).
@@ -488,7 +492,10 @@ export function calculateEdgeCurrent(
     quantityOr(data?.chargerAmps, amps, ZERO_AMPS);
   const inverterDcAmps = (data: Record<string, unknown> | undefined, owner: Node | undefined): Amps =>
     maxAmps(
-      divideAmps(currentAt(inverterLoad(data, owner)), VDE_INVERTER_EFFICIENCY),
+      divideAmps(
+        currentAt(inverterLoad(data, owner)),
+        converterEfficiencyFraction('inverter', data?.efficiency)
+      ),
       inverterChargerAmps(data)
     );
   if (sourceNode?.type === 'inverter') {
@@ -531,7 +538,10 @@ export function calculateEdgeCurrent(
       // bleibt die globale Summe pro WR konservativ (nie zu niedrig).
       totalConsumerAmps = addAmps(
         totalConsumerAmps,
-        divideAmps(currentAt(inverterLoad(nData, n)), VDE_INVERTER_EFFICIENCY)
+        divideAmps(
+          currentAt(inverterLoad(nData, n)),
+          converterEfficiencyFraction('inverter', nData?.efficiency)
+        )
       );
       totalChargerAmps = addAmps(totalChargerAmps, inverterChargerAmps(nData));
     } else if (['charger', 'mpptController', 'dcdcCharger', 'acBatteryCharger'].includes(n.type as string)) {

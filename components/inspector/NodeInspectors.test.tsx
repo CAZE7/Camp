@@ -1616,4 +1616,51 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
     fireEvent.click(screen.getByLabelText(/Gegeneinander verriegelte Umschaltung/i));
     expect(onUpdateNodeData).toHaveBeenCalledWith('ats-1', { interlocked: false });
   });
+
+  it('InverterInspector normalisiert Legacy-Bruch 0.85 als 85 %, erlaubt Bearbeitung und aktualisiert DC-Eingangsstrom', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const legacyInv: InspectorNode<'inverter'> = {
+      id: 'inv-eff',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { continuousPower: 1000, watts: 1000, efficiency: 0.85 },
+    };
+    const { rerender } = render(
+      <InverterInspector node={legacyInv} nodes={[legacyInv]} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const effInput = screen.getByLabelText(/Effizienz DC→AC \(%\)/i) as HTMLInputElement;
+    expect(effInput.value).toBe('85');
+    // 1000 W / (12.8 * 0.9375 * 0.85) = 98.0 A
+    expect(screen.getByText(/DC-Eingangsstrom ≈ 98,0 A/)).toBeInTheDocument();
+
+    fireEvent.change(effInput, { target: { value: '92' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-eff', { efficiency: 92 });
+
+    rerender(
+      <InverterInspector
+        node={{ ...legacyInv, data: { ...legacyInv.data, efficiency: 92 } }}
+        nodes={[{ ...legacyInv, data: { ...legacyInv.data, efficiency: 92 } }]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    // 1000 W / (12.8 * 0.9375 * 0.92) = 90.6 A
+    expect(screen.getByText(/DC-Eingangsstrom ≈ 90,6 A/)).toBeInTheDocument();
+  });
+
+  it('ChargerInspector zeigt denselben 90-%-Standard für DC-DC wie dcdcReadout samt Regel-M-Hinweis', () => {
+    const dcdcNode: InspectorNode<'dcdcCharger'> = {
+      id: 'dcdc-1',
+      type: 'dcdcCharger',
+      position: { x: 0, y: 0 },
+      data: { amps: 30 },
+    };
+    render(<ChargerInspector node={dcdcNode} nodes={[dcdcNode]} edges={[]} onUpdateNodeData={vi.fn()} />);
+
+    const effInput = screen.getByLabelText(/Effizienz in %/i) as HTMLInputElement;
+    expect(effInput.value).toBe('90');
+    expect(screen.getByText(/Standardwert \(90 %\)/i)).toBeInTheDocument();
+    // 30 A / 0.90 = 33,3 A Eingangsstrom im dcdcReadout
+    expect(screen.getByTestId('dcdc-current-readout')).toHaveTextContent('33,3 A');
+  });
 });
