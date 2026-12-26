@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildConductionGraph } from './graph';
+import { buildConductionGraph, portKey } from './graph';
 import {
   fixtureEdge,
   fixtureNode,
@@ -10,7 +10,7 @@ import {
   withEdge,
   type FixturePlan,
 } from './planFixtures';
-import { runPass1, runPass2 } from './topology';
+import { buildPortGraph, runPass1, runPass2 } from './topology';
 import type { CheckResult, RuleId } from './types';
 
 function runPlan(plan: FixturePlan): { pass1: CheckResult[]; pass2: CheckResult[]; all: CheckResult[] } {
@@ -790,5 +790,87 @@ describe('lib/verify/topology — Port-Graph-Invarianten', () => {
     const plan = withEdge(healthyDcPlan(), 'e-fuse-load', { crossSection: undefined });
     const graph = buildConductionGraph(plan.nodes, plan.edges);
     expect(graph.cableById.get('e-fuse-load')?.crossSectionMm2).toBeNull();
+  });
+
+  it('trennt ac_shore_in und ac_inv_in im Port-Graph bei verriegelter transferSwitch, koppelt aber beide auf ac_out', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-inv', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-out', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const graph = buildConductionGraph(plan.nodes, plan.edges);
+    const portGraph = buildPortGraph(graph);
+    const shoreIn = portKey('ats1', 'ac_shore_in', 'target');
+    const invIn = portKey('ats1', 'ac_inv_in', 'target');
+    const acOut = portKey('ats1', 'ac_out', 'source');
+
+    const seriesNeighbors = (key: string): string[] =>
+      (portGraph.adjacency.get(key) ?? []).filter((e) => e.kind === 'series').map((e) => e.to);
+
+    expect(seriesNeighbors(shoreIn)).toEqual([acOut]);
+    expect(seriesNeighbors(invIn)).toEqual([acOut]);
+    expect(seriesNeighbors(acOut).sort()).toEqual([invIn, shoreIn].sort());
+  });
+
+  it('behält bei nicht verriegelter oder unbestimmter transferSwitch die konservative Kopplung bei', () => {
+    for (const atsData of [
+      { label: 'ATS offen', transferSwitchAmps: 16, interlocked: false },
+      { label: 'ATS unbekannt', transferSwitchAmps: 16 },
+    ]) {
+      const plan: FixturePlan = {
+        nodes: [
+          fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+          fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+          fixtureNode('ats1', 'transferSwitch', atsData),
+          fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+        ],
+        edges: [
+          fixtureEdge('e-shore', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+          fixtureEdge('e-inv', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+          fixtureEdge('e-out', 'ats1', 'ac_out', 'load1', 'plus', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+        ],
+      };
+      const graph = buildConductionGraph(plan.nodes, plan.edges);
+      const portGraph = buildPortGraph(graph);
+      const shoreIn = portKey('ats1', 'ac_shore_in', 'target');
+      const invIn = portKey('ats1', 'ac_inv_in', 'target');
+
+      const shoreSeries = (portGraph.adjacency.get(shoreIn) ?? [])
+        .filter((e) => e.kind === 'series')
+        .map((e) => e.to);
+      expect(shoreSeries).toContain(invIn);
+    }
   });
 });
