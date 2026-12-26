@@ -21,6 +21,7 @@ import { ELEKTRIK_FEHLER_CONTENT } from './elektrik-fehler';
 import { FIAT_DUCATO_CONTENT } from './fiat-ducato';
 import { HEIZUNG_CONTENT } from './heizung';
 import { KABELQUERSCHNITT_CONTENT } from './kabelquerschnitt';
+import { KUEHLSCHRANK_12V_CONTENT } from './kuehlschrank-12v';
 import { LADEN_CONTENT } from './laden';
 import { LADEBOOSTER_CONTENT } from './ladebooster';
 import { LIFEPO4_CONTENT } from './lifepo4';
@@ -76,6 +77,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   SOLARANLAGE_CONTENT,
   RECHNER_WECHSELRICHTER_CONTENT,
   STROMVERBRAUCH_CONTENT,
+  KUEHLSCHRANK_12V_CONTENT,
   ELEKTRIK_FEHLER_CONTENT,
   LADEN_CONTENT,
   LADEBOOSTER_CONTENT,

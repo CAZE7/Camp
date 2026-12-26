@@ -14,7 +14,10 @@ describe('Foren-gestützte Fahrzeug-Opportunities', () => {
   it('ersetzt den P3-Platzhalter durch forum-research-Einträge für Ducato, VW T6/T6.1 und Sprinter', () => {
     expect(OPPORTUNITIES.find((entry) => entry.id === 'fahrzeug-spezifisch')).toBeUndefined();
 
-    const forumEntries = OPPORTUNITIES.filter((entry) => entry.source === 'forum-research');
+    const vehicleForumIds = new Set(['fiat-ducato-elektrik', 'vw-t6-elektrik', 'mercedes-sprinter-elektrik']);
+    const forumEntries = OPPORTUNITIES.filter(
+      (entry) => entry.source === 'forum-research' && vehicleForumIds.has(entry.id)
+    );
     expect(forumEntries).toHaveLength(3);
 
     const ducato = forumEntries.find((entry) => entry.id === 'fiat-ducato-elektrik');
