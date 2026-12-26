@@ -756,6 +756,49 @@ describe('FuseInspector — fuseType, i2A und fuseBreakingCapacity', () => {
     expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { i2A: undefined });
     expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { fuseBreakingCapacity: undefined });
   });
+
+  it('zeigt DC-Spannungsgrenzen, warnt bei 32-V-Bauform auf 51,2 V und pflegt fuseMaxVoltageV', () => {
+    const patchLog: Record<string, unknown> = { rating: 100, fuseType: 'anl' };
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>((_id, patch) => {
+      Object.assign(patchLog, patch);
+    });
+
+    const { rerender } = render(
+      <FuseInspector
+        node={fuseNode({ fuseType: 'anl' })}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const select = screen.getByLabelText(/Sicherungs-Bauform/i) as HTMLSelectElement;
+    const optionTexts = Array.from(select.options).map((o) => o.text);
+    expect(optionTexts.find((t) => t.includes('ANL'))).toContain('bis 32 V DC');
+    expect(optionTexts.find((t) => t.includes('ANL'))).toContain('nicht für 51,2 V geeignet');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).toContain('2 kA @ 48 V');
+    expect(optionTexts.find((t) => t.includes('Class T'))).toContain('bis 160 V DC');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/32 V DC/i);
+
+    const maxVInput = screen.getByLabelText(/Max\. DC-Spannung/i) as HTMLInputElement;
+    fireEvent.change(maxVInput, { target: { value: '70' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { fuseMaxVoltageV: 70 });
+
+    const behavior = componentBehavior(fuseNode(patchLog));
+    expect(behavior).toMatchObject({
+      kind: 'PROTECTION',
+      device: { variant: 'anl', maxVoltageV: 70 },
+    });
+
+    rerender(
+      <FuseInspector
+        node={fuseNode({ fuseType: 'anl', fuseMaxVoltageV: 70 })}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
 describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSolar', () => {
@@ -836,6 +879,43 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
     expect(screen.getByRole('status')).toHaveTextContent(
       /1 nicht passende Leitung wurde beim Polaritätswechsel getrennt/i
     );
+  });
+
+  it('zeigt fehlenden busbar.rating im ComponentInfoInspector leer statt stillem 250-A-Fallback', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const busbarNode = {
+      id: 'bus-legacy',
+      type: 'busbar',
+      position: { x: 0, y: 0 },
+      data: { label: 'Alt-Schiene' },
+    };
+    render(<ComponentInfoInspector node={busbarNode} onUpdateNodeData={onUpdateNodeData} />);
+
+    const input = screen.getByLabelText(/Maximaler Strom in Ampere/i) as HTMLInputElement;
+    expect(input.value).toBe('');
+
+    fireEvent.change(input, { target: { value: '300' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-legacy', { rating: 300 });
+  });
+
+  it('pflegt shunt.rating im ComponentInfoInspector mit strikt positiver Validierung', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const shuntNode = {
+      id: 'shunt-1',
+      type: 'shunt',
+      position: { x: 0, y: 0 },
+      data: { label: 'Smart Shunt' },
+    };
+    render(<ComponentInfoInspector node={shuntNode} onUpdateNodeData={onUpdateNodeData} />);
+
+    const input = screen.getByLabelText(/Dauerstrom \(A\)/i) as HTMLInputElement;
+    expect(input.value).toBe('');
+
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shunt-1', { rating: 500 });
   });
 
   it('setzt shorePower.acCurrentA optional und prüft die Obergrenze (1000 A)', () => {
@@ -1241,6 +1321,141 @@ describe('ConduitInspector — VDE-Rohrgrößen und ungesetzter Typ', () => {
 
     fireEvent.change(select, { target: { value: 'EN 50' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { conduitType: 'EN 50' });
+  });
+
+  it('zeigt Wiederherstellungs-Banner bei veralteten/doppelten IDs, bereinigt per Klick und übernimmt keine Alt-IDs beim Umschalten', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const nodes = [
+      { id: 'bat', type: 'battery' as const, position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+      { id: 'fuse', type: 'fuse' as const, position: { x: 100, y: 0 }, data: { label: 'Sicherungskasten' } },
+      {
+        id: 'led',
+        type: 'consumer' as const,
+        position: { x: 200, y: 0 },
+        data: { label: 'LED-Beleuchtung' },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'fuse',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 6, length: 2.5 },
+      },
+      {
+        id: 'e2',
+        source: 'fuse',
+        target: 'led',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1.5 },
+      },
+    ];
+
+    render(
+      <ConduitInspector
+        node={conduitNode({ conduitType: 'EN 20', assignedEdges: ['e1', 'deleted-edge', 'e1'] })}
+        onUpdateNodeData={onUpdateNodeData}
+        nodes={nodes}
+        edges={edges}
+      />
+    );
+
+    const recoveryBanner = screen.getByTestId('conduit-stale-recovery');
+    expect(recoveryBanner).toHaveTextContent(/2 veraltete\/ungültige Kabelzuordnungen erkannt/i);
+
+    // Endpunkte, Polarität und ehrliche fehlende Werte ohne 3m/2.5mm² Fallback
+    expect(screen.getByText('Batterie → Sicherungskasten')).toBeInTheDocument();
+    expect(screen.getByText('DC 12V +')).toBeInTheDocument();
+    expect(screen.getByText('6 mm² · 2,5 m')).toBeInTheDocument();
+
+    expect(screen.getByText('Sicherungskasten → LED-Beleuchtung')).toBeInTheDocument();
+    expect(screen.getByText('DC 12V −')).toBeInTheDocument();
+    expect(screen.getByText('Querschnitt nicht angegeben · 1,5 m')).toBeInTheDocument();
+
+    // Ein-Klick-Bereinigung entfernt veraltete und doppelte IDs
+    fireEvent.click(screen.getByRole('button', { name: /Veraltete entfernen/i }));
+    expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { assignedEdges: ['e1'] });
+
+    // Umschalten einer Checkbox darf niemals veraltete/doppelte IDs mitnehmen
+    const secondCheckbox = screen.getByRole('checkbox', { name: /Sicherungskasten → LED-Beleuchtung/i });
+    fireEvent.click(secondCheckbox);
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('conduit-1', { assignedEdges: ['e1', 'e2'] });
+  });
+
+  it('zeigt Häufungs-Hinweis bei mehreren Stromkreisen, wendet Faktor explizit an und zeigt Stückliste-Vorschau', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const onChangeCableConditions = vi.fn();
+    const nodes = [
+      { id: 'bat', type: 'battery' as const, position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+      { id: 'fuse', type: 'fuse' as const, position: { x: 100, y: 0 }, data: { label: 'Sicherungskasten' } },
+      {
+        id: 'fridge',
+        type: 'consumer' as const,
+        position: { x: 200, y: 0 },
+        data: { label: 'Kompressorkühlbox' },
+      },
+      {
+        id: 'mppt',
+        type: 'mpptController' as const,
+        position: { x: 0, y: 100 },
+        data: { label: 'Solarregler' },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'fuse',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 6, length: 2.5 },
+      },
+      {
+        id: 'e2',
+        source: 'fuse',
+        target: 'fridge',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5, length: 4.0 },
+      },
+      {
+        id: 'e3',
+        source: 'mppt',
+        target: 'bat',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'Solar', crossSection: 6, length: 2.5 },
+      },
+    ];
+
+    render(
+      <ConduitInspector
+        node={conduitNode({ conduitType: 'EN 20', assignedEdges: ['e1', 'e2', 'e3'] })}
+        onUpdateNodeData={onUpdateNodeData}
+        onChangeCableConditions={onChangeCableConditions}
+        nodes={nodes}
+        edges={edges}
+      />
+    );
+
+    const advisory = screen.getByTestId('conduit-bundling-advisory');
+    expect(advisory).toHaveTextContent('Thermische Häufung prüfen');
+    expect(advisory).toHaveTextContent('3 Stromkreise im Leerrohr werden derzeit einzeln bewertet (n = 1).');
+
+    // Keine stille Mutation vor dem Klick
+    expect(onChangeCableConditions).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Häufungsfaktor anwenden/i }));
+    expect(onChangeCableConditions).toHaveBeenCalledTimes(3);
+    expect(onChangeCableConditions).toHaveBeenCalledWith('e1', { installationCondition: 'interior-bundle' });
+    expect(onChangeCableConditions).toHaveBeenCalledWith('e2', { installationCondition: 'interior-bundle' });
+    expect(onChangeCableConditions).toHaveBeenCalledWith('e3', { installationCondition: 'interior-bundle' });
+
+    const preview = screen.getByTestId('conduit-bom-preview');
+    expect(preview).toHaveTextContent('Leerrohr EN 20 · ca. 4,0 m (aus Kabelstrecken geschätzt)');
   });
 });
 

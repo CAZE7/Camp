@@ -58,9 +58,9 @@ describe('BusbarNode Component', () => {
     expect(screen.getByText('Custom Busbar')).toBeInTheDocument();
   });
 
-  it('renders default rating when no rating is provided', () => {
+  it('renders unset rating message when no rating is provided (no silent 250 A fallback)', () => {
     render(<BusbarNode id="1" data={{}} />);
-    expect(screen.getByText('Max Strom: 250 A')).toBeInTheDocument();
+    expect(screen.getByText('Max Strom: nicht angegeben')).toBeInTheDocument();
   });
 
   it('renders custom rating when provided in data', () => {
