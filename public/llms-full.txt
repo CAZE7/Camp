@@ -13,7 +13,7 @@ Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · RSS-F
 - [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.
 - [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
-- [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 35 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
+- [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 37 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
 
 ---
 
@@ -293,14 +293,6 @@ Sie ersetzt keine Prüfung durch eine Elektrofachkraft, insbesondere nicht bei d
 
 Alle Angaben basieren auf eigenen Messungen und dem eigenen 12V-Planer; keine Garantie auf Übertragbarkeit.
 
-### Häufige Fragen
-
-Muss ich jede Leitung fotografieren? Nicht jede einzelne, aber jede Hauptleitung, jede Sicherung und jede Verbindung vor dem Verschließen von Hohlräumen. Das reicht für die spätere Fehlersuche.
-
-Welche Fotos braucht die TÜV-Abnahme? Fotos von der Hauptsicherung nahe dem Batteriepol, vom Schaltplan, von der 230-V-Einspeisung mit FI-Schutz und von der festen Verschraubung der Batterie.
-
-Wie beschrifte ich Kabel am besten? Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an Anfang und Ende, plus Eintrag im Kabelverzeichnis.
-
 ### Quellen
 
 DIN EN 1648-1/-2 — Elektrische Anlagen für DC 12 V in Caravans und Motorcaravans. Grundlage für die 12-V-Anlage.
@@ -327,6 +319,20 @@ Redaktionell überarbeitet: 2026-10.
 Jede Zahl in diesem Artikel hat eine Herkunft: eigener 12V-Planer, Herstellerdatenblatt oder gültige Norm. Wo keine eigene Messung vorliegt, ist der Wert ausdrücklich als Annahme oder Modellwert gekennzeichnet.
 
 Die Dokumentation beschreibt den Einbau im eigenen Fahrzeug; Fotos sind nicht Teil dieser Seite.
+
+### Häufige Fragen
+
+#### Muss ich jede Leitung fotografieren?
+
+Nicht jede einzelne, aber jede Hauptleitung, jede Sicherung und jede Verbindung vor dem Verschließen von Hohlräumen. Das reicht für die spätere Fehlersuche.
+
+#### Welche Fotos braucht die TÜV-Abnahme?
+
+Fotos von der Hauptsicherung nahe dem Batteriepol, vom Schaltplan, von der 230-V-Einspeisung mit FI-Schutz und von der festen Verschraubung der Batterie.
+
+#### Wie beschrifte ich Kabel am besten?
+
+Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an Anfang und Ende, plus Eintrag im Kabelverzeichnis.
 
 ### Modellannahmen
 - Fahrzeug: Kastenwagen auf Ducato-Basis.
@@ -5193,9 +5199,9 @@ Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit 12 V oder 24 V — a
 
 Der Planer ist kostenlos und ohne Konto nutzbar. Dein Plan wird nur lokal in deinem Browser gespeichert (localStorage) — es gibt keinen Server, auf den er hochgeladen wird. Weitergeben kannst du ihn trotzdem: als PNG-Bild mit dezentem Wasserzeichen für Foren und Facebook-Gruppen oder als Link, der den Plan komprimiert im Adress-Hash (#plan=) trägt und ihn beim Öffnen direkt wieder auf die Zeichenfläche lädt.
 
-### Elektrische Prüfregeln (35 Checks in 5 Passes)
+### Elektrische Prüfregeln (37 Checks in 5 Passes)
 
-Kompakte Übersicht aller 35 deterministischen Prüfregeln der Verifikations-Engine (Pass 1: Syntax & Konnektivität, Pass 2: Domäne, Polarität & Topologie, Pass 3: Ampazität & Schutz, Pass 4: Spannungsfall & Energiebilanz, Pass 5: Erdung & Personenschutz). Vollständige Spezifikation inkl. formalem Test, Abbruchkriterium und Modellgrenzen: [verification-rules.json](https://12v-planer.de/data/verification-rules.json).
+Kompakte Übersicht aller 37 deterministischen Prüfregeln der Verifikations-Engine (Pass 1: Syntax & Konnektivität, Pass 2: Domäne, Polarität & Topologie, Pass 3: Ampazität & Schutz, Pass 4: Spannungsfall & Energiebilanz, Pass 5: Erdung & Personenschutz). Vollständige Spezifikation inkl. formalem Test, Abbruchkriterium und Modellgrenzen: [verification-rules.json](https://12v-planer.de/data/verification-rules.json).
 
 | Regel-ID | Pass | Titel | Norm / Klausel | Herkunft | Schweregrad |
 | --- | --- | --- | --- | --- | --- |
@@ -5214,12 +5220,14 @@ Kompakte Übersicht aller 35 deterministischen Prüfregeln der Verifikations-Eng
 | `AMP-001-ib-in-iz` | 3 | Betriebsstrom ≤ Nennstrom ≤ Belastbarkeit | IEC 60364-4-43 (DIN VDE 0100-430) (§433.1 Bedingung (1)) | VERIFIED_NORM | CRITICAL_SAFETY |
 | `AMP-002-i2-vs-iz` | 3 | Großer Prüfstrom ≤ 1,45 × Belastbarkeit | IEC 60364-4-43 (DIN VDE 0100-430) (§433.1 Bedingung (2)) | VERIFIED_NORM | CRITICAL_SAFETY |
 | `AMP-003-source-protection-position` | 3 | Leitungsabgangsschutz an der Energiequelle | Planerinterne Planungsvorgabe 0,2 m; historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); ISO 13297:2020 Clause 12.1 (175 mm, Small Craft); ABYC E-11 (178 mm). Camper-Anwendbarkeit nicht nachgewiesen. — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |
-| `AMP-004-breaking-capacity` | 3 | Abschaltvermögen ≥ prospektiver Kurzschlussstrom | Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts) — ohne belegte Klausel | VERIFIED_DATASHEET | CRITICAL_SAFETY |
+| `AMP-004-breaking-capacity` | 3 | Abschaltvermögen ≥ I_k & DC-Spannungsfestigkeit | Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts) — ohne belegte Klausel | VERIFIED_DATASHEET | CRITICAL_SAFETY |
 | `AMP-005-selectivity` | 3 | Selektivität der Schutzkaskade | IEC 60364-5-53 (DIN VDE 0100-530) (§536) | VERIFIED_NORM | CODE_VIOLATION |
 | `AMP-006-conduit-fill` | 3 | Leerrohr-Füllgrad | DIN VDE 0100-520 (Leerrohr-Füllgrad) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `AMP-007-main-switch-ampacity` | 3 | Dauerstrom-Belastbarkeit des Batterie-Hauptschalters | Herstellerangabe Dauerstrom-Belastbarkeit (IEC 60947-3 / DIN VDE 0100-530) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `AMP-008-transfer-switch-ampacity` | 3 | Dauerstrom-Belastbarkeit der Netzvorrangschaltung (ATS) | Herstellerangabe Dauerstrom-Belastbarkeit (Netzvorrangschaltung / Kombi-Wechselrichter) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `AMP-009-ac-input-limit` | 3 | AC-Eingangslimit des Kombi-Wechselrichters | Herstellerangabe AC-Eingangsstromgrenze (Kombi-Wechselrichter / Landstrom-Absicherung) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-010-busbar-ampacity` | 3 | Dauerstrom-Belastbarkeit der DC-Sammelschiene | Herstellerangabe Dauerstrom-Belastbarkeit (DC-Sammelschiene / Verteiler) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-011-shunt-ampacity` | 3 | Dauerstrom-Belastbarkeit des Batterie-Shunts | Herstellerangabe Dauerstrom-Belastbarkeit (Batteriemonitor / Messshunt) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `VDR-001-voltage-drop-edge` | 4 | Spannungsfall einer Leitung | CAMP-Planungsvorgabe ΔU-Budget (DIN VDE 0298-4 enthält keine Spannungsfall-Grenzwerte) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `VDR-002-voltage-drop-path` | 4 | Spannungsfall über den Gesamtpfad | CAMP-Planungsvorgabe ΔU-Budget — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `PWR-001-energy-balance` | 4 | Energiebilanz (Peukert) | CAMP-Modell (Peukert, lib/peukert.ts) — ohne belegte Klausel | MODEL_ASSUMPTION | EFFICIENCY_WARNING |

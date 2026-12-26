@@ -100,6 +100,11 @@ export type CableEdgeData = {
    */
   fuseBreakingCapacity?: number;
   /**
+   * Explizite max. DC-Nennspannung (V) aus dem Datenblatt des konkreten
+   * Produkts (z. B. 58 V MIDI oder 70 V MEGA) — überschreibt die 32-V-Tabelle.
+   */
+  fuseMaxVoltageV?: number;
+  /**
    * Herkunft der Kante (AUDIT D2): `true` = von `performAutoWiring` erzeugt,
    * `false` = vom Nutzer gezogen. AutoWire ersetzt bei jedem Lauf seine
    * eigenen Kanten (Idempotenz) und behält Nutzerkanten — diese Entscheidung

@@ -55,11 +55,16 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
+import { LLMS_CALCULATION_DISCLAIMER, VERIFICATION_PASS_NAMES } from '../../lib/seo/llms';
 import {
-  CALCULATOR_DEEP_LINKS,
-  LLMS_CALCULATION_DISCLAIMER,
-  VERIFICATION_PASS_NAMES,
-} from '../../lib/seo/llms';
+  CANONICAL_PLANNER_TEMPLATE_IDS,
+  EXAMPLE_PLANNER_TEMPLATE_ID,
+  TOOL_DEEP_LINKS,
+  toolDeepLinkById,
+  toolDeepLinkExampleUrl,
+  toolDeepLinkTemplateUrl,
+  type ToolDeepLinkId,
+} from '../../lib/seo/toolDeepLinks';
 import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, KWP_REFERENCE_WATTS } from '../../lib/solarSizing';
 import {
@@ -163,13 +168,11 @@ function datasetEntry(fileName: DataFileName, description: string) {
 
 export function buildCapabilitiesDataset(buildId: string) {
   const maxDesignCurrentA = roundTo(MAX_MODELED_AMPACITY_A * DERATE_FACTOR, 2);
-  const deepLinkById = new Map(CALCULATOR_DEEP_LINKS.map((spec) => [spec.id, spec]));
-  const deepLinkFor = (id: (typeof CALCULATOR_DEEP_LINKS)[number]['id']) => {
-    const spec = deepLinkById.get(id)!;
-    const basePageUrl = siteUrl(spec.pagePath);
+  const deepLinkFor = (id: ToolDeepLinkId) => {
+    const spec = toolDeepLinkById(id);
     return {
-      template: `${basePageUrl}${spec.queryTemplate}`,
-      exampleUrl: `${basePageUrl}${spec.exampleQuery}`,
+      template: toolDeepLinkTemplateUrl(spec),
+      exampleUrl: toolDeepLinkExampleUrl(spec),
       queryParams: [...spec.queryParams],
     };
   };
@@ -574,6 +577,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Heizlast-Rechner Camper',
         pagePath: '/tools/heizung/',
         pageUrl: siteUrl('/tools/heizung/'),
+        deepLink: deepLinkFor('heat-load'),
         datasetPath: '/data/heater-catalog.json',
         datasetUrl: siteUrl('/data/heater-catalog.json'),
         inputs: [
@@ -696,6 +700,7 @@ export function buildCapabilitiesDataset(buildId: string) {
           name: page?.h1 ?? 'Camper-Schaltplan kostenlos erstellen',
           pagePath: '/planer/',
           pageUrl: siteUrl('/planer/'),
+          deepLink: deepLinkFor('wiring-planner'),
           description:
             page?.description ??
             'Interaktiver Schaltplan-Editor für 12-V-, 24-V-, 48-V- und 230-V-Camper-Elektrik mit automatischer Verdrahtung, Querschnitts- und Sicherungsprüfung.',
@@ -732,6 +737,7 @@ export function buildCapabilitiesDataset(buildId: string) {
           name: page?.h1 ?? 'Dach-Planer',
           pagePath: '/tools/dach/',
           pageUrl: siteUrl('/tools/dach/'),
+          deepLink: deepLinkFor('roof-planner'),
           description:
             page?.description ??
             'Solarpanels, Dachluken und Kabeldurchlässe auf der Dachfläche platzieren, Belegung prüfen und die Gesamtleistung in Watt ablesen.',
@@ -1421,6 +1427,126 @@ export function validateExportedDatasets(
             message: `${check.label} verlinkt nicht auf ${expectedUrl}.`,
           });
         }
+      }
+    }
+  }
+
+  // Parität der kanonischen Planer-Vorlagen-IDs zwischen lib/seo/toolDeepLinks.ts
+  // und components/planner/templates.ts (verhindert Drift ohne ADR-0008 zu verletzen).
+  const livePlannerTemplateIds = PLANNER_TEMPLATES.map((template) => template.id);
+  if (
+    CANONICAL_PLANNER_TEMPLATE_IDS.length !== livePlannerTemplateIds.length ||
+    CANONICAL_PLANNER_TEMPLATE_IDS.some((id, index) => id !== livePlannerTemplateIds[index])
+  ) {
+    findings.push({
+      severity: 'fehler',
+      file: join(dataDir, 'templates.json'),
+      rule: 'deep-link-vorlagen-drift',
+      message: `CANONICAL_PLANNER_TEMPLATE_IDS (${CANONICAL_PLANNER_TEMPLATE_IDS.join(', ')}) weicht von PLANNER_TEMPLATES (${livePlannerTemplateIds.join(', ')}) ab.`,
+    });
+  }
+  if (EXAMPLE_PLANNER_TEMPLATE_ID !== STARTER_TEMPLATE_ID) {
+    findings.push({
+      severity: 'fehler',
+      file: join(dataDir, 'templates.json'),
+      rule: 'deep-link-vorlagen-drift',
+      message: `EXAMPLE_PLANNER_TEMPLATE_ID ("${EXAMPLE_PLANNER_TEMPLATE_ID}") weicht von STARTER_TEMPLATE_ID ("${STARTER_TEMPLATE_ID}") ab.`,
+    });
+  }
+
+  // Parität der 8 Werkzeug-Deep-Links in capabilities.json und llms.txt sowie
+  // Gültigkeit der Beispiel-Parameter gegen die Laufzeit-Listen.
+  const validVehicleIds = new Set(vehicleTemplates.map((template) => template.id));
+  const validPlannerTemplateIds = new Set(livePlannerTemplateIds);
+  const capabilitiesRecord = parsedFiles.get('capabilities.json');
+  const capabilitiesFile = join(dataDir, 'capabilities.json');
+  const capabilityEntries = new Map<string, Record<string, unknown>>();
+  if (capabilitiesRecord) {
+    const calculators = Array.isArray(capabilitiesRecord['calculators'])
+      ? (capabilitiesRecord['calculators'] as unknown[])
+      : [];
+    const tools = Array.isArray(capabilitiesRecord['tools'])
+      ? (capabilitiesRecord['tools'] as unknown[])
+      : [];
+    for (const item of [...calculators, ...tools]) {
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const record = item as Record<string, unknown>;
+        if (typeof record['id'] === 'string') {
+          capabilityEntries.set(record['id'], record);
+        }
+      }
+    }
+  }
+
+  const llmsTxtContent = llmsChecks[0]?.content ?? null;
+  const llmsTxtFile = llmsChecks[0]?.file ?? join(outDir, 'llms.txt');
+
+  for (const spec of TOOL_DEEP_LINKS) {
+    const expectedTemplate = toolDeepLinkTemplateUrl(spec);
+    const expectedExample = toolDeepLinkExampleUrl(spec);
+
+    // Beispiel-Query gegen reale Laufzeit-Werte prüfen
+    const exampleParams = new URLSearchParams(spec.exampleQuery);
+    if (spec.id === 'wiring-planner') {
+      const templateParam = exampleParams.get('template');
+      if (!templateParam || !validPlannerTemplateIds.has(templateParam)) {
+        findings.push({
+          severity: 'fehler',
+          file: capabilitiesFile,
+          rule: 'deep-link-beispiel-ungueltig',
+          message: `Beispiel-Vorlage "${templateParam ?? ''}" für ${spec.id} existiert nicht in PLANNER_TEMPLATES.`,
+        });
+      }
+    }
+    if (spec.id === 'roof-planner' || spec.id === 'heat-load') {
+      const vehicleParam = exampleParams.get('vehicle');
+      if (!vehicleParam || !validVehicleIds.has(vehicleParam)) {
+        findings.push({
+          severity: 'fehler',
+          file: capabilitiesFile,
+          rule: 'deep-link-beispiel-ungueltig',
+          message: `Beispiel-Fahrzeug "${vehicleParam ?? ''}" für ${spec.id} existiert nicht in vehicleTemplates.`,
+        });
+      }
+    }
+
+    if (capabilitiesRecord) {
+      const entry = capabilityEntries.get(spec.id);
+      const deepLink =
+        entry &&
+        entry['deepLink'] &&
+        typeof entry['deepLink'] === 'object' &&
+        !Array.isArray(entry['deepLink'])
+          ? (entry['deepLink'] as Record<string, unknown>)
+          : null;
+      const queryParams = Array.isArray(deepLink?.['queryParams']) ? deepLink['queryParams'] : null;
+      const paramsMatch =
+        queryParams !== null &&
+        queryParams.length === spec.queryParams.length &&
+        spec.queryParams.every((param, index) => queryParams[index] === param);
+      if (
+        !deepLink ||
+        deepLink['template'] !== expectedTemplate ||
+        deepLink['exampleUrl'] !== expectedExample ||
+        !paramsMatch
+      ) {
+        findings.push({
+          severity: 'fehler',
+          file: capabilitiesFile,
+          rule: 'deep-link-capabilities-drift',
+          message: `capabilities.json: deepLink für "${spec.id}" fehlt oder weicht von lib/seo/toolDeepLinks.ts ab.`,
+        });
+      }
+    }
+
+    if (llmsTxtContent !== null) {
+      if (!llmsTxtContent.includes(expectedTemplate) || !llmsTxtContent.includes(expectedExample)) {
+        findings.push({
+          severity: 'fehler',
+          file: llmsTxtFile,
+          rule: 'llms-deep-link-fehlt',
+          message: `llms.txt enthält nicht Template und Beispiel-URL für "${spec.id}" (${expectedTemplate}).`,
+        });
       }
     }
   }
