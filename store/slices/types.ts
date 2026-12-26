@@ -14,6 +14,7 @@ import type {
   VoltageConflictPolicy,
 } from '../../lib/sizingHandoff';
 import type { ConnectionEvaluation, ConnectionRejectionReason } from '../../lib/connectionRules';
+import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
 import type { AlignMode, DistributeMode } from '../../lib/planner/alignDistribute';
 
 export type ReconnectEdgeResult =
@@ -322,6 +323,12 @@ export interface PlannerState {
    * Batteriepol — Grundlage der 20-cm-Regel in collectEdgeErrors.
    */
   handleChangeFuseOffset: (id: string, fuseOffset: number) => void;
+  /**
+   * Wendet ausgewählte Auto-Fix-Kanten-Patches atomar in einem einzigen
+   * Undo-Schritt an. Sperrt bei `readOnlyShare`, validiert Zahlenfelder und
+   * leert `i2A` bei geändertem `fuseSize`. Gibt die Anzahl geänderter Kanten zurück.
+   */
+  applyAutoFixPlan: (patches: readonly AutoFixEdgePatch[]) => number;
 
   /**
    * Bewertet eine geplante Verbindung gegen den aktiven Modus, Knoten und
