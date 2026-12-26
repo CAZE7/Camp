@@ -245,9 +245,13 @@ export function componentBehavior(node: Node): ComponentBehavior {
       return { kind: 'MEASUREMENT', measurement: 'shunt' };
     case 'ground':
       return { kind: 'REFERENCE', reference: 'chassis' };
+    case 'transferSwitch':
+      return {
+        kind: 'TRANSFER_SWITCH',
+        interlocked: typeof data?.interlocked === 'boolean' ? data.interlocked : null,
+      };
     case 'busbar':
     case 'mainSwitch':
-    case 'transferSwitch':
     case 'conduit':
       // Leerrohr, Hauptschalter und Sammelschiene FÜHREN weiter, sie unterbrechen
       // im geschlossenen Zustand nicht: PASSIVE heißt „verbindet, ohne selbst Quelle/Last zu sein“.
@@ -280,6 +284,7 @@ function fuseNodeDevice(data: Record<string, unknown> | undefined): ProtectionDe
     ratedCurrentA: rating ?? 0,
     i2A: numberField(data, 'i2A'),
     breakingCapacityA: numberField(data, 'fuseBreakingCapacity'),
+    maxVoltageV: numberField(data, 'fuseMaxVoltageV'),
   };
 }
 
@@ -408,6 +413,7 @@ export function edgeOvercurrentDevice(data: CableEdgeData | undefined): Protecti
     ratedCurrentA: size,
     i2A: numberField(data, 'i2A'),
     breakingCapacityA: typeof data?.fuseBreakingCapacity === 'number' ? data.fuseBreakingCapacity : null,
+    maxVoltageV: numberField(data, 'fuseMaxVoltageV'),
   };
 }
 
@@ -441,7 +447,7 @@ export function edgeAcDevices(data: CableEdgeData | undefined): ProtectionDevice
   if (descriptor?.kind === 'rcbo') {
     const declared = descriptor.residualType;
     const residualType =
-      declared === 'AC' || declared === 'A' || declared === 'F' || declared === 'B' ? declared : 'A';
+      declared === 'AC' || declared === 'A' || declared === 'F' || declared === 'B' ? declared : null;
     devices.push({
       type: 'rcd',
       ratedResidualCurrentA: 0.03,

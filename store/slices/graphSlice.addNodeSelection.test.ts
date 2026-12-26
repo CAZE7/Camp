@@ -26,13 +26,13 @@ describe('graphSlice · addNode atomic selection', () => {
       type: 'battery',
       position: { x: 0, y: 0 },
       selected: true,
-      data: { label: 'Batterie' },
+      data: { label: 'Batterie', designator: 'G1' },
     };
     const unselectedNode: Node = {
       id: 'load-1',
       type: 'consumer',
       position: { x: 400, y: 0 },
-      data: { label: 'Licht', watts: 20 },
+      data: { label: 'Licht', watts: 20, designator: 'E1' },
     };
     const selectedEdge: Edge = {
       id: 'e-1',
@@ -197,7 +197,7 @@ describe('graphSlice · addNode atomic selection', () => {
       type: 'battery',
       position: { x: 0, y: 0 },
       selected: true,
-      data: { label: 'Batterie' },
+      data: { label: 'Batterie', designator: 'G1' },
     };
     const selectedEdge: Edge = {
       id: 'e-1',

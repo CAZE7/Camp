@@ -182,3 +182,61 @@ export function collectPageNormCitations(
   }
   return entries;
 }
+
+/**
+ * Erkennungsmuster je aktivem Katalogeintrag für die Vollständigkeitsprüfung.
+ * Deckt ausschließlich aktive Normcodes aus `NORM_CATALOG` ab, sodass
+ * zurückgezogene historische Referenzen (z. B. `ISO 10133:2000`) oder
+ * Freitext ohne Katalogeintrag keine Fehlalarme auslösen.
+ */
+const NORM_MENTION_PATTERNS: Readonly<Record<NormId, RegExp>> = {
+  'din-vde-0298-4': /\bDIN\s+VDE\s+0298-4\b/i,
+  'din-vde-0100-721': /\b(?:DIN\s+VDE\s+)?0100-721\b/i,
+  'din-vde-0100-430': /\b(?:DIN\s+VDE\s+)?0100-430\b/i,
+  'din-vde-0100-520': /\b(?:DIN\s+VDE\s+)?0100-520\b/i,
+  'din-vde-0100-600': /\b(?:DIN\s+VDE\s+)?0100-600\b/i,
+  'din-en-1648': /\bDIN\s+EN\s+1648\b/i,
+  'din-iso-6722': /\bDIN\s+ISO\s+6722\b/i,
+  'vde-0295': /\b(?:VDE\s+0295|DIN\s+EN\s+60228)\b/i,
+  'iso-13297-2020': /\bISO\s+13297(?::2020)?\b/i,
+  'iec-60364-5-54': /\bIEC\s+60364-5-54\b/i,
+  'iec-60898-1': /\bIEC\s+60898-1\b/i,
+  'iec-60364-4-41': /\bIEC\s+60364-4-41\b/i,
+  'nec-690': /\b(?:NEC\s+690|NFPA\s+70)\b/i,
+  stvzo: /\bStVZO\b/i,
+};
+
+/** Findet alle aktiven Katalog-Normen, die im übergebenen Text genannt werden. */
+export function findCatalogedNormMentions(text: string): NormId[] {
+  const matches: NormId[] = [];
+  for (const [id, pattern] of Object.entries(NORM_MENTION_PATTERNS) as Array<[NormId, RegExp]>) {
+    if (pattern.test(text)) matches.push(id);
+  }
+  return matches;
+}
+
+export type UnlinkedSourceNorm = {
+  readonly sourceLabel: string;
+  readonly missingNormId: NormId;
+};
+
+/**
+ * Prüft `sources`-Einträge einer Seite auf Nennungen katalogisierter Normen
+ * in `label` oder `detail`, für die keine passende `normId` hinterlegt ist.
+ */
+export function findUnlinkedSourceNorms(
+  sources?: readonly { label: string; detail: string; normId?: NormId | readonly NormId[] }[]
+): UnlinkedSourceNorm[] {
+  if (!sources || sources.length === 0) return [];
+  const findings: UnlinkedSourceNorm[] = [];
+  for (const source of sources) {
+    const linked = new Set(resolveNormCitations(source.normId).map((entry) => entry.id));
+    const mentioned = findCatalogedNormMentions(`${source.label}\n${source.detail}`);
+    for (const normId of mentioned) {
+      if (!linked.has(normId)) {
+        findings.push({ sourceLabel: source.label, missingNormId: normId });
+      }
+    }
+  }
+  return findings;
+}

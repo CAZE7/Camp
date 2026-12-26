@@ -20,6 +20,7 @@
  * sichtbarer Eingabewert mit dokumentiertem Standard.
  */
 
+import { DEFAULT_MPPT_EFFICIENCY } from './domain/solarDefaults';
 import {
   DEFAULT_SYSTEM_VOLTAGE,
   VDE_CHARGE_DERATING_FACTOR,
@@ -27,8 +28,7 @@ import {
   VDE_SOLAR_WINTER_REDUCTION,
 } from './vde-standards';
 
-/** Standard-Wirkungsgrad eines MPPT-Ladereglers (95 %). */
-export const DEFAULT_MPPT_EFFICIENCY = 0.95;
+export { DEFAULT_MPPT_EFFICIENCY };
 
 /**
  * Spezifischer Ertrag im Standardfall in kWh je kWp und Tag — entspricht rund
@@ -58,6 +58,8 @@ export type SolarSizingInput = {
   winterDesign?: boolean;
   /** Verschattungs- oder Ausrichtungsabschlag in Prozent (0…70). */
   deratePercent?: number;
+  /** MPPT-Wirkungsgrad als Bruch (0 < η ≤ 1, Standard: `DEFAULT_MPPT_EFFICIENCY` = 0,95). */
+  mpptEfficiency?: number;
 };
 
 export type SolarSizingResult = {
@@ -109,6 +111,7 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
     panelWatts = 100,
     winterDesign = false,
     deratePercent = 0,
+    mpptEfficiency = DEFAULT_MPPT_EFFICIENCY,
   } = input;
 
   assertPositive('Tagesbedarf', dailyEnergyWh);
@@ -117,6 +120,9 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
   assertPositive('Modulleistung', panelWatts);
   if (!(deratePercent >= 0 && deratePercent <= 70)) {
     throw new RangeError(`Abschlag muss zwischen 0 und 70 % liegen, war ${deratePercent}`);
+  }
+  if (!Number.isFinite(mpptEfficiency) || mpptEfficiency <= 0 || mpptEfficiency > 1) {
+    throw new RangeError(`MPPT-Wirkungsgrad muss zwischen 0 und 1 liegen, war ${mpptEfficiency}`);
   }
 
   const seasonFactor = winterDesign ? VDE_SOLAR_WINTER_REDUCTION : 1;
@@ -139,7 +145,7 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
   // Abwärtskompatibilität erhalten.
   const effectiveMppVoltageV = VDE_SOLAR_VMP_VOLTAGE * (systemVoltageV / 12);
   const effectiveChargeVoltageV = DEFAULT_SYSTEM_VOLTAGE * (systemVoltageV / 12);
-  const expectedChargeCurrentA = (recommendedPeakWatts * DEFAULT_MPPT_EFFICIENCY) / effectiveChargeVoltageV;
+  const expectedChargeCurrentA = (recommendedPeakWatts * mpptEfficiency) / effectiveChargeVoltageV;
 
   const expectedYieldWh = (recommendedPeakWatts / KWP_REFERENCE_WATTS) * yieldWhPerKwpDay;
 

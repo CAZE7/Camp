@@ -8,6 +8,7 @@ import { type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
 import { Layers, Lock, MousePointerClick, Trash2 } from 'lucide-react';
 import { type CableEdgeData } from './edges/CableEdge';
+import { getSystemVoltage } from '../lib/vde-standards';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
 import {
@@ -238,6 +239,7 @@ const MultiSelectionSummary = ({
 function TypeSpecificInspector({
   node,
   onUpdateNodeData,
+  onChangeCableConditions,
   nodes,
   edges,
   chargingTimeStr,
@@ -245,6 +247,7 @@ function TypeSpecificInspector({
 }: {
   node: PlannerFlowNode;
   onUpdateNodeData?: (id: string, patch: NodeDataPatch) => void;
+  onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
   chargingTimeStr?: string;
@@ -276,7 +279,13 @@ function TypeSpecificInspector({
         />
       );
     case 'fuse':
-      return <FuseInspector node={typedAs(node, 'fuse')} onUpdateNodeData={onUpdateNodeData} />;
+      return (
+        <FuseInspector
+          node={typedAs(node, 'fuse')}
+          onUpdateNodeData={onUpdateNodeData}
+          systemVoltage={nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined}
+        />
+      );
     case 'mainSwitch':
       return <MainSwitchInspector node={typedAs(node, 'mainSwitch')} onUpdateNodeData={onUpdateNodeData} />;
     case 'shorePower':
@@ -309,7 +318,13 @@ function TypeSpecificInspector({
       return <RoofSolarInspector node={typedAs(node, 'roofSolar')} onUpdateNodeData={onUpdateNodeData} />;
     case 'conduit':
       return (
-        <ConduitInspector node={typedAs(node, 'conduit')} onUpdateNodeData={onUpdateNodeData} edges={edges} />
+        <ConduitInspector
+          node={typedAs(node, 'conduit')}
+          onUpdateNodeData={onUpdateNodeData}
+          onChangeCableConditions={onChangeCableConditions}
+          nodes={nodes}
+          edges={edges}
+        />
       );
     case 'busbar':
     case 'shunt':
@@ -331,6 +346,7 @@ const NodeInspector = ({
   node,
   onDelete,
   onUpdate,
+  onChangeCableConditions,
   nodes,
   edges,
   chargingTimeStr,
@@ -340,6 +356,7 @@ const NodeInspector = ({
   node: PlannerFlowNode;
   onDelete: (nodeId: string) => void;
   onUpdate?: (nodeId: string, data: NodeDataPatch) => void;
+  onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
   chargingTimeStr?: string;
@@ -393,6 +410,7 @@ const NodeInspector = ({
         <TypeSpecificInspector
           node={node}
           onUpdateNodeData={readOnly ? () => {} : onUpdate}
+          onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
           nodes={nodes}
           edges={edges}
           chargingTimeStr={chargingTimeStr}
@@ -454,6 +472,7 @@ export default function Inspector({
   const totalSelectedCount = resolvedNodesCount + resolvedEdgesCount;
   const isMultiSelection = totalSelectedCount > 1;
   const hasSelection = isMultiSelection || Boolean(selectedNode || selectedEdge);
+  const systemVoltage = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined;
 
   return (
     <div
@@ -498,6 +517,7 @@ export default function Inspector({
             if (onUpdateNode) return onUpdateNode(id, data);
             if (onUpdateNodeData) return onUpdateNodeData(id, data);
           }}
+          onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
           nodes={nodes}
           edges={edges}
           chargingTimeStr={chargingTimeStr}
@@ -515,6 +535,7 @@ export default function Inspector({
             ) : (
               <EdgeInspector
                 edge={selectedEdge}
+                systemVoltage={systemVoltage}
                 onChangeLength={readOnly ? () => {} : onChangeLength || (() => {})}
                 onChangeFuseSize={readOnly ? undefined : onChangeFuseSize}
                 onChangeFuseOffset={readOnly ? undefined : onChangeFuseOffset}
