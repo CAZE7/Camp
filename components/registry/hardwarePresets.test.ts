@@ -683,6 +683,23 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
     expect('label' in customPatch).toBe(false);
   });
 
+  it('löscht 48V-Slot-Datenblattwerte beim Wechsel vom 48V- auf den 12/24V-Lynx-Distributor', () => {
+    const lynx48v = getHardwarePresetById('victron-lynx-distributor-m10-48v')!;
+    const lynx12v = getHardwarePresetById('victron-lynx-distributor-m10')!;
+
+    const patch = buildHardwarePresetPatch(lynx12v, {
+      ...lynx48v.data,
+      label: lynx48v.label,
+    });
+
+    for (const slot of [1, 2, 3, 4] as const) {
+      expect(patch[`slot${slot}MaxVoltageV`]).toBeUndefined();
+      expect(`slot${slot}MaxVoltageV` in patch).toBe(true);
+      expect(patch[`slot${slot}BreakingCapacityA`]).toBeUndefined();
+      expect(`slot${slot}BreakingCapacityA` in patch).toBe(true);
+    }
+  });
+
   it('buildDetachHardwarePresetPatch löscht nur Preset-Metadaten', () => {
     expect(buildDetachHardwarePresetPatch()).toEqual({
       presetId: undefined,
