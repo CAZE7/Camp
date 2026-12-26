@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { type Edge } from '@xyflow/react';
 import { allowedPoleForNode, handlePolarity } from '../../lib/domain/connectionPolicy';
 import { type CableEdgeData } from '../edges/CableEdge';
-import { ValidatingInput, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
+import { COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
 import { InspectorSection } from './InspectorSection';
+import { InspectorNumberField } from './InspectorField';
 import { BatteryBankSection } from './BatteryBankSection'; // AUD-001: Bank-Erklärung
 import {
   calculateBoosterInputCurrent,
@@ -186,6 +187,39 @@ const SHORE_AC_CURRENT_MAX_RULE: ValidationRule = {
   message: 'AC-Strom darf höchstens 1.000 A betragen.',
 };
 
+function TransferSwitchAmpsField({
+  nodeId,
+  value,
+  onUpdateNodeData,
+  label,
+  placeholder,
+  help,
+}: {
+  nodeId: string;
+  value: number | undefined;
+  onUpdateNodeData?: InspectorUpdate;
+  label: string;
+  placeholder: string;
+  help?: React.ReactNode;
+}) {
+  return (
+    <InspectorNumberField
+      id={`${nodeId}-transferSwitchAmps`}
+      label={label}
+      isFloat
+      min="0"
+      max="1000"
+      allowEmpty
+      value={value ?? ''}
+      placeholder={placeholder}
+      rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+      onValidChange={(val) => onUpdateNodeData?.(nodeId, { transferSwitchAmps: val })}
+      onEmptyChange={() => onUpdateNodeData?.(nodeId, { transferSwitchAmps: undefined })}
+      help={help}
+    />
+  );
+}
+
 const COMPONENT_HELP: Record<string, string> = {
   shunt:
     'Der Batteriemonitor mit Shunt wird in die Minusleitung eingebaut und misst alle ein- und ausgehenden Ströme.',
@@ -238,20 +272,15 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
         </p>
         <InspectorSection title="Elektrisch" defaultOpen>
           <div className="flex flex-col gap-3">
-            <div>
-              <label htmlFor={`${node.id}-rating`} className="insp-field__label">
-                Maximaler Strom in Ampere
-              </label>
-              <ValidatingInput
-                isFloat
-                id={`${node.id}-rating`}
-                min="1"
-                value={busbar.data?.rating || 250}
-                rules={[COMMON_RULES.strictlyPositive]}
-                onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
-                className="insp-field__input min-h-11"
-              />
-            </div>
+            <InspectorNumberField
+              id={`${node.id}-rating`}
+              label="Maximaler Strom in Ampere"
+              isFloat
+              min="1"
+              value={busbar.data?.rating || 250}
+              rules={[COMMON_RULES.strictlyPositive]}
+              onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
+            />
             <div className="flex flex-col">
               <label htmlFor={`${node.id}-role`} className="insp-field__label">
                 Polarität / Rolle
@@ -372,20 +401,15 @@ export function BatteryInspector({
     <>
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-capacity`}>
-              Kapazität (Ah)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-capacity`}
-              min="0"
-              value={node.data?.capacity || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { capacity: val })}
-              className="insp-field__input"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-capacity`}
+            label="Kapazität (Ah)"
+            isFloat
+            min="0"
+            value={node.data?.capacity || 0}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { capacity: val })}
+          />
           <div className="flex flex-col">
             <label className="insp-field__label" htmlFor={`${node.id}-chemistry`}>
               Zellchemie
@@ -430,80 +454,56 @@ export function BatteryInspector({
               so nicht mehr still ihre Rolle.
             </p>
           </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-nominalVoltage`}>
-              Nennspannung (V)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-nominalVoltage`}
-              min="0"
-              step="0.1"
-              isFloat={true}
-              // Nachtest: `|| 0` zeigte „0 V“, obwohl die Engine ohne Angabe
-              // den Chemie-Standard annimmt (Hinweistext darunter). Leer +
-              // Platzhalter sagt ehrlich: nicht angegeben, Annahme gilt.
-              allowEmpty
-              value={node.data?.nominalVoltage ?? ''}
-              placeholder={normalizedChemistry === 'LiFePO4' ? '12,8 (angenommen)' : '12,0 (angenommen)'}
-              rules={[COMMON_RULES.positive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { nominalVoltage: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { nominalVoltage: undefined })}
-              className="insp-field__input"
-            />
-            <p className="insp-field__help">
-              Lässt du das Feld leer, wird 12,8 V (LiFePO4) bzw. 12,0 V (Blei) angenommen. 24-V-/48-V-Systeme
-              müssen hier explizit eingetragen werden.
-            </p>
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-nominalVoltage`}
+            label="Nennspannung (V)"
+            min="0"
+            step="0.1"
+            isFloat={true}
+            // Nachtest: `|| 0` zeigte „0 V“, obwohl die Engine ohne Angabe
+            // den Chemie-Standard annimmt (Hinweistext darunter). Leer +
+            // Platzhalter sagt ehrlich: nicht angegeben, Annahme gilt.
+            allowEmpty
+            value={node.data?.nominalVoltage ?? ''}
+            placeholder={normalizedChemistry === 'LiFePO4' ? '12,8 (angenommen)' : '12,0 (angenommen)'}
+            rules={[COMMON_RULES.positive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { nominalVoltage: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { nominalVoltage: undefined })}
+            help="Lässt du das Feld leer, wird 12,8 V (LiFePO4) bzw. 12,0 V (Blei) angenommen. 24-V-/48-V-Systeme müssen hier explizit eingetragen werden."
+          />
         </div>
       </InspectorSection>
       {effectiveRole === 'starter' && (
         <InspectorSection title="Lichtmaschine" defaultOpen>
           <div className="flex flex-col gap-3">
-            <div className="flex flex-col">
-              <label className="insp-field__label" htmlFor={`${node.id}-alternatorAmps`}>
-                Lichtmaschine Nennstrom (A)
-              </label>
-              <ValidatingInput
-                isFloat
-                id={`${node.id}-alternatorAmps`}
-                min="1"
-                max="1000"
-                allowEmpty
-                value={node.data?.alternatorAmps ?? ''}
-                placeholder="optional (z. B. 150)"
-                rules={[ALTERNATOR_AMPS_RULE]}
-                onValidChange={(val) => onUpdateNodeData?.(node.id, { alternatorAmps: val })}
-                onEmptyChange={() => onUpdateNodeData?.(node.id, { alternatorAmps: undefined })}
-                className="insp-field__input"
-              />
-              <p className="insp-field__help">
-                Nennstrom der Fahrzeug-Lichtmaschine laut Typenschild oder Datenblatt. Ohne Angabe erfolgt
-                keine Überlastprüfung.
-              </p>
-            </div>
-            <div className="flex flex-col">
-              <label className="insp-field__label" htmlFor={`${node.id}-vehicleBaseLoadAmps`}>
-                Fahrzeug-Grundlast (A)
-              </label>
-              <ValidatingInput
-                isFloat
-                id={`${node.id}-vehicleBaseLoadAmps`}
-                min="0"
-                max="500"
-                allowEmpty
-                value={node.data?.vehicleBaseLoadAmps ?? ''}
-                placeholder={`${DEFAULT_VEHICLE_BASE_LOAD_AMPS} (Standard)`}
-                rules={[VEHICLE_BASE_LOAD_RULE]}
-                onValidChange={(val) => onUpdateNodeData?.(node.id, { vehicleBaseLoadAmps: val })}
-                onEmptyChange={() => onUpdateNodeData?.(node.id, { vehicleBaseLoadAmps: undefined })}
-                className="insp-field__input"
-              />
-              <p className="insp-field__help">
-                Typischer Bedarf für Steuergeräte, Licht und Lüftung (Standard:{' '}
-                {DEFAULT_VEHICLE_BASE_LOAD_AMPS} A).
-              </p>
-            </div>
+            <InspectorNumberField
+              id={`${node.id}-alternatorAmps`}
+              label="Lichtmaschine Nennstrom (A)"
+              isFloat
+              min="1"
+              max="1000"
+              allowEmpty
+              value={node.data?.alternatorAmps ?? ''}
+              placeholder="optional (z. B. 150)"
+              rules={[ALTERNATOR_AMPS_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { alternatorAmps: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { alternatorAmps: undefined })}
+              help="Nennstrom der Fahrzeug-Lichtmaschine laut Typenschild oder Datenblatt. Ohne Angabe erfolgt keine Überlastprüfung."
+            />
+            <InspectorNumberField
+              id={`${node.id}-vehicleBaseLoadAmps`}
+              label="Fahrzeug-Grundlast (A)"
+              isFloat
+              min="0"
+              max="500"
+              allowEmpty
+              value={node.data?.vehicleBaseLoadAmps ?? ''}
+              placeholder={`${DEFAULT_VEHICLE_BASE_LOAD_AMPS} (Standard)`}
+              rules={[VEHICLE_BASE_LOAD_RULE]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { vehicleBaseLoadAmps: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { vehicleBaseLoadAmps: undefined })}
+              help={`Typischer Bedarf für Steuergeräte, Licht und Lüftung (Standard: ${DEFAULT_VEHICLE_BASE_LOAD_AMPS} A).`}
+            />
             <div className="flex flex-col gap-1">
               <label
                 className="flex cursor-pointer items-center gap-2 text-sm text-ink"
@@ -532,40 +532,30 @@ export function BatteryInspector({
       <BatteryBankSection node={node} nodes={nodes} onUpdateNodeData={onUpdateNodeData} />
       <InspectorSection title="Anschluss">
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-bmsContinuousDischarge`}>
-              BMS Dauerentladung (A)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-bmsContinuousDischarge`}
-              min="0"
-              allowEmpty
-              value={node.data?.bmsContinuousDischarge ?? ''}
-              placeholder="optional (Datenblatt)"
-              rules={[COMMON_RULES.positive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsContinuousDischarge: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsContinuousDischarge: undefined })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-bmsPeakDischarge`}>
-              BMS Peak-Entladung (A)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-bmsPeakDischarge`}
-              min="0"
-              allowEmpty
-              value={node.data?.bmsPeakDischarge ?? ''}
-              placeholder="optional (Datenblatt)"
-              rules={[COMMON_RULES.positive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsPeakDischarge: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsPeakDischarge: undefined })}
-              className="insp-field__input"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-bmsContinuousDischarge`}
+            label="BMS Dauerentladung (A)"
+            isFloat
+            min="0"
+            allowEmpty
+            value={node.data?.bmsContinuousDischarge ?? ''}
+            placeholder="optional (Datenblatt)"
+            rules={[COMMON_RULES.positive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsContinuousDischarge: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsContinuousDischarge: undefined })}
+          />
+          <InspectorNumberField
+            id={`${node.id}-bmsPeakDischarge`}
+            label="BMS Peak-Entladung (A)"
+            isFloat
+            min="0"
+            allowEmpty
+            value={node.data?.bmsPeakDischarge ?? ''}
+            placeholder="optional (Datenblatt)"
+            rules={[COMMON_RULES.positive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsPeakDischarge: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsPeakDischarge: undefined })}
+          />
         </div>
       </InspectorSection>
       <InspectorSection title="Berechnung">
@@ -591,71 +581,49 @@ export function BatteryInspector({
           )}
           {/* AUDIT DOM-002: Innenwiderstand treibt die Kurzschlussstrom-
               Schätzung (Abschaltvermögens-Check an Batterie-Hauptleitungen). */}
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-internalResistance`}>
-              Innenwiderstand (mΩ)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-internalResistance`}
-              min="0"
-              step="0.1"
-              isFloat={true}
-              allowEmpty
-              value={node.data?.internalResistance ?? ''}
-              placeholder="optional (aus Chemie geschätzt)"
-              rules={[COMMON_RULES.positive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { internalResistance: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { internalResistance: undefined })}
-              className="insp-field__input"
-            />
-            <p className="insp-field__help">
-              Datenblattwert (Block inkl. BMS). Bleibt das Feld leer, schätzt der Planer aus Chemie und
-              Kapazität (≈ 3 mΩ je 100 Ah bei LiFePO4) — Schätzung, kein Grenzfalldatenblatt.
-            </p>
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-internalResistance`}
+            label="Innenwiderstand (mΩ)"
+            min="0"
+            step="0.1"
+            isFloat={true}
+            allowEmpty
+            value={node.data?.internalResistance ?? ''}
+            placeholder="optional (aus Chemie geschätzt)"
+            rules={[COMMON_RULES.positive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { internalResistance: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { internalResistance: undefined })}
+            help="Datenblattwert (Block inkl. BMS). Bleibt das Feld leer, schätzt der Planer aus Chemie und Kapazität (≈ 3 mΩ je 100 Ah bei LiFePO4) — Schätzung, kein Grenzfalldatenblatt."
+          />
           {/* DOM-002-Nachpflege (Peukert): lastabhängige Kapazität der
           Autarkie-Rechnung — Faustwerte lib/peukert.ts (UNVERIFIED). */}
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-peukertExponent`}>
-              Peukert-Exponent (k)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-peukertExponent`}
-              min="1"
-              max="2"
-              step="0.01"
-              isFloat={true}
-              allowEmpty
-              value={node.data?.peukertExponent ?? ''}
-              placeholder={`${defaultPeukert.toFixed(2).replace('.', ',')} (angenommen)`}
-              rules={[PEUKERT_EXPONENT_RULE]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { peukertExponent: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { peukertExponent: undefined })}
-              className="insp-field__input"
-            />
-            <p className="insp-field__help">
-              Datenblattwert; k = 1 bedeutet „kein Peukert-Effekt“. Bleibt das Feld leer, gilt der
-              Chemie-Faustwert (LiFePO4 1,05 / AGM 1,12 / Gel &amp; Blei 1,15). Höhere Entladeströme mindern
-              dann die angezeigte Autarkie.
-            </p>
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-bmsContinuousCharge`}>
-              BMS Dauer-Ladestrom (A)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-bmsContinuousCharge`}
-              min="0"
-              allowEmpty
-              value={node.data?.bmsContinuousCharge ?? ''}
-              placeholder="optional (Datenblatt)"
-              rules={[COMMON_RULES.positive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsContinuousCharge: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsContinuousCharge: undefined })}
-              className="insp-field__input"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-peukertExponent`}
+            label="Peukert-Exponent (k)"
+            min="1"
+            max="2"
+            step="0.01"
+            isFloat={true}
+            allowEmpty
+            value={node.data?.peukertExponent ?? ''}
+            placeholder={`${defaultPeukert.toFixed(2).replace('.', ',')} (angenommen)`}
+            rules={[PEUKERT_EXPONENT_RULE]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { peukertExponent: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { peukertExponent: undefined })}
+            help="Datenblattwert; k = 1 bedeutet „kein Peukert-Effekt“. Bleibt das Feld leer, gilt der Chemie-Faustwert (LiFePO4 1,05 / AGM 1,12 / Gel & Blei 1,15). Höhere Entladeströme mindern dann die angezeigte Autarkie."
+          />
+          <InspectorNumberField
+            id={`${node.id}-bmsContinuousCharge`}
+            label="BMS Dauer-Ladestrom (A)"
+            isFloat
+            min="0"
+            allowEmpty
+            value={node.data?.bmsContinuousCharge ?? ''}
+            placeholder="optional (Datenblatt)"
+            rules={[COMMON_RULES.positive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsContinuousCharge: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsContinuousCharge: undefined })}
+          />
           <div className="flex flex-col gap-2">
             <label className="flex items-center gap-2 text-sm text-foreground">
               <input
@@ -693,35 +661,25 @@ export function ConsumerInspector({
     <>
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-watts`}>
-              Leistung (W)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-watts`}
-              min="0"
-              value={node.data?.watts || 0}
-              rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-hours`}>
-              Nutzung (h/Tag)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-hours`}
-              min="0"
-              max="24"
-              isFloat={true}
-              value={node.data?.hours || 0}
-              rules={[COMMON_RULES.hours]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
-              className="insp-field__input"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-watts`}
+            label="Leistung (W)"
+            isFloat
+            min="0"
+            value={node.data?.watts || 0}
+            rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
+          />
+          <InspectorNumberField
+            id={`${node.id}-hours`}
+            label="Nutzung (h/Tag)"
+            min="0"
+            max="24"
+            isFloat={true}
+            value={node.data?.hours || 0}
+            rules={[COMMON_RULES.hours]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
+          />
           <LoadClassSelector
             nodeId={node.id}
             value={node.data?.loadClass}
@@ -794,75 +752,51 @@ export function ChargerInspector({
         <div className="flex flex-col gap-3">
           {node.type === 'mpptController' && (
             <>
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor={`${node.id}-maxPvVoltage`}>
-                  Max. PV-Eingangsspannung (V)
-                </label>
-                {/* ELE-007: Basis der Kalt-Voc-Fensterprüfung — 0/leer = Prüfung aus. */}
-                <ValidatingInput
-                  id={`${node.id}-maxPvVoltage`}
-                  min="0"
-                  step="0.1"
-                  isFloat={true}
-                  allowEmpty
-                  value={node.data?.maxPvVoltage ?? ''}
-                  placeholder="optional (z. B. 100)"
-                  rules={[COMMON_RULES.positive]}
-                  onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvVoltage: val })}
-                  onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvVoltage: undefined })}
-                  className="insp-field__input"
-                />
-                <p className="insp-field__help">
-                  Der Regler muss die Kalt-Leerlaufspannung des Strings verkraften — der Planer prüft Voc(−20
-                  °C) gegen diesen Wert, sobald die Panels ihr Datenblatt-Voc tragen.
-                </p>
-              </div>
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor={`${node.id}-maxPvIsc`}>
-                  Max. PV-Kurzschlussstrom (A)
-                </label>
-                <ValidatingInput
-                  id={`${node.id}-maxPvIsc`}
-                  min="0"
-                  max="1000"
-                  step="0.1"
-                  isFloat={true}
-                  allowEmpty
-                  value={node.data?.maxPvIsc ?? ''}
-                  placeholder="optional (z. B. 35)"
-                  rules={[MAX_PV_ISC_RULE]}
-                  onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvIsc: val })}
-                  onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvIsc: undefined })}
-                  className="insp-field__input"
-                />
-                <p className="insp-field__help">
-                  Maximal zulässiger PV-Kurzschlussstrom am Reglereingang laut Datenblatt — der Planer prüft
-                  die Summe der parallelen String-Isc gegen diesen Wert (leer oder 0 = unbewertet).
-                </p>
-              </div>
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor={`${node.id}-startupVoltageOffset`}>
-                  Startspannungs-Offset (V)
-                </label>
-                <ValidatingInput
-                  id={`${node.id}-startupVoltageOffset`}
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  isFloat={true}
-                  allowEmpty
-                  value={node.data?.startupVoltageOffset ?? ''}
-                  placeholder={`Standard: ${Number(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET)} V`}
-                  rules={[STARTUP_VOLTAGE_OFFSET_RULE]}
-                  onValidChange={(val) => onUpdateNodeData?.(node.id, { startupVoltageOffset: val })}
-                  onEmptyChange={() => onUpdateNodeData?.(node.id, { startupVoltageOffset: undefined })}
-                  className="insp-field__input"
-                />
-                <p className="insp-field__help">
-                  Mindest-Spannungsabstand der String-Vmp über der Batteriespannung zum Ladestart. Ohne Angabe
-                  gilt der Standard von {Number(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET)} V (z. B. Victron MPPT).
-                </p>
-              </div>
+              {/* ELE-007: Basis der Kalt-Voc-Fensterprüfung — 0/leer = Prüfung aus. */}
+              <InspectorNumberField
+                id={`${node.id}-maxPvVoltage`}
+                label="Max. PV-Eingangsspannung (V)"
+                min="0"
+                step="0.1"
+                isFloat={true}
+                allowEmpty
+                value={node.data?.maxPvVoltage ?? ''}
+                placeholder="optional (z. B. 100)"
+                rules={[COMMON_RULES.positive]}
+                onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvVoltage: val })}
+                onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvVoltage: undefined })}
+                help="Der Regler muss die Kalt-Leerlaufspannung des Strings verkraften — der Planer prüft Voc(−20 °C) gegen diesen Wert, sobald die Panels ihr Datenblatt-Voc tragen."
+              />
+              <InspectorNumberField
+                id={`${node.id}-maxPvIsc`}
+                label="Max. PV-Kurzschlussstrom (A)"
+                min="0"
+                max="1000"
+                step="0.1"
+                isFloat={true}
+                allowEmpty
+                value={node.data?.maxPvIsc ?? ''}
+                placeholder="optional (z. B. 35)"
+                rules={[MAX_PV_ISC_RULE]}
+                onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvIsc: val })}
+                onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvIsc: undefined })}
+                help="Maximal zulässiger PV-Kurzschlussstrom am Reglereingang laut Datenblatt — der Planer prüft die Summe der parallelen String-Isc gegen diesen Wert (leer oder 0 = unbewertet)."
+              />
+              <InspectorNumberField
+                id={`${node.id}-startupVoltageOffset`}
+                label="Startspannungs-Offset (V)"
+                min="0"
+                max="100"
+                step="0.1"
+                isFloat={true}
+                allowEmpty
+                value={node.data?.startupVoltageOffset ?? ''}
+                placeholder={`Standard: ${Number(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET)} V`}
+                rules={[STARTUP_VOLTAGE_OFFSET_RULE]}
+                onValidChange={(val) => onUpdateNodeData?.(node.id, { startupVoltageOffset: val })}
+                onEmptyChange={() => onUpdateNodeData?.(node.id, { startupVoltageOffset: undefined })}
+                help={`Mindest-Spannungsabstand der String-Vmp über der Batteriespannung zum Ladestart. Ohne Angabe gilt der Standard von ${Number(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET)} V (z. B. Victron MPPT).`}
+              />
             </>
           )}
           {node.type === 'acBatteryCharger' && (
@@ -873,41 +807,33 @@ export function ChargerInspector({
               onChange={(acSourceId) => onUpdateNodeData?.(node.id, { acSourceId })}
             />
           )}
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-amps`}>
-              Ladeleistung (A)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-amps`}
-              min="0"
-              step="0.1"
-              isFloat
-              value={node.data?.amps || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
-              className="insp-field__input"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-amps`}
+            label="Ladeleistung (A)"
+            min="0"
+            step="0.1"
+            isFloat
+            value={node.data?.amps || 0}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
+          />
           {(node.type === 'dcdcCharger' || node.type === 'acBatteryCharger') && (
-            <div className="flex flex-col">
-              <label className="insp-field__label" htmlFor={`${node.id}-hours`}>
-                {node.type === 'dcdcCharger' ? 'Fahrzeit / Betrieb (h/Tag)' : 'Landstrom-Ladezeit (h/Tag)'}
-              </label>
-              <ValidatingInput
-                id={`${node.id}-hours`}
-                min="0"
-                max="24"
-                step="0.5"
-                isFloat
-                allowEmpty
-                value={node.data?.hours ?? ''}
-                placeholder="0 (optional)"
-                rules={[COMMON_RULES.hours]}
-                onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
-                onEmptyChange={() => onUpdateNodeData?.(node.id, { hours: undefined })}
-                className="insp-field__input"
-              />
-            </div>
+            <InspectorNumberField
+              id={`${node.id}-hours`}
+              label={
+                node.type === 'dcdcCharger' ? 'Fahrzeit / Betrieb (h/Tag)' : 'Landstrom-Ladezeit (h/Tag)'
+              }
+              min="0"
+              max="24"
+              step="0.5"
+              isFloat
+              allowEmpty
+              value={node.data?.hours ?? ''}
+              placeholder="0 (optional)"
+              rules={[COMMON_RULES.hours]}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { hours: undefined })}
+            />
           )}
           {node.type === 'dcdcCharger' && (
             <div className="flex flex-col">
@@ -989,21 +915,16 @@ export function ChargerInspector({
               </div>
             </div>
           )}
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-efficiency`}>
-              Effizienz in %
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-efficiency`}
-              min="0"
-              max="100"
-              value={node.data?.efficiency ?? 100}
-              rules={[COMMON_RULES.efficiency]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { efficiency: val })}
-              className="insp-field__input"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-efficiency`}
+            label="Effizienz in %"
+            isFloat
+            min="0"
+            max="100"
+            value={node.data?.efficiency ?? 100}
+            rules={[COMMON_RULES.efficiency]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { efficiency: val })}
+          />
         </div>
       </InspectorSection>
     </>
@@ -1021,20 +942,15 @@ export function FuseInspector({
     <div className="flex flex-col">
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-rating`}>
-              Sicherung (A)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-rating`}
-              min="0"
-              value={node.data?.rating || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
-              className="insp-field__input min-h-11"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-rating`}
+            label="Sicherung (A)"
+            isFloat
+            min="0"
+            value={node.data?.rating || 0}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
+          />
           <div className="flex flex-col">
             <label className="insp-field__label" htmlFor={`${node.id}-fuseType`}>
               Sicherungs-Bauform
@@ -1066,48 +982,32 @@ export function FuseInspector({
               die Kurzschluss-Prüfung offen.
             </p>
           </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-i2A`}>
-              Prüfstrom I₂ (A, Datenblatt, optional)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-i2A`}
-              min="0"
-              allowEmpty
-              value={node.data?.i2A ?? ''}
-              placeholder="z. B. 160 (Datenblatt)"
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { i2A: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { i2A: undefined })}
-              className="insp-field__input min-h-11"
-            />
-            <p className="insp-field__help">
-              Konventioneller Auslösestrom I₂ laut Produktdatenblatt (IEC 60364-4-43). Leer = Produktnorm der
-              Bauform (ATO und Class T belegt).
-            </p>
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-fuseBreakingCapacity`}>
-              Abschaltvermögen (A, Datenblatt, optional)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-fuseBreakingCapacity`}
-              min="0"
-              allowEmpty
-              value={node.data?.fuseBreakingCapacity ?? ''}
-              placeholder="z. B. 10000 (10 kA)"
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: undefined })}
-              className="insp-field__input min-h-11"
-            />
-            <p className="insp-field__help">
-              Direktangabe des Abschaltvermögens in Ampere aus dem Datenblatt — überschreibt den
-              Tabellen-Anker der Bauform.
-            </p>
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-i2A`}
+            label="Prüfstrom I₂ (A, Datenblatt, optional)"
+            isFloat
+            min="0"
+            allowEmpty
+            value={node.data?.i2A ?? ''}
+            placeholder="z. B. 160 (Datenblatt)"
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { i2A: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { i2A: undefined })}
+            help="Konventioneller Auslösestrom I₂ laut Produktdatenblatt (IEC 60364-4-43). Leer = Produktnorm der Bauform (ATO und Class T belegt)."
+          />
+          <InspectorNumberField
+            id={`${node.id}-fuseBreakingCapacity`}
+            label="Abschaltvermögen (A, Datenblatt, optional)"
+            isFloat
+            min="0"
+            allowEmpty
+            value={node.data?.fuseBreakingCapacity ?? ''}
+            placeholder="z. B. 10000 (10 kA)"
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: undefined })}
+            help="Direktangabe des Abschaltvermögens in Ampere aus dem Datenblatt — überschreibt den Tabellen-Anker der Bauform."
+          />
         </div>
       </InspectorSection>
     </div>
@@ -1129,24 +1029,16 @@ export function MainSwitchInspector({
       </p>
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-rating`}>
-              Dauerstrom (A)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-rating`}
-              min="1"
-              value={node.data?.rating || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
-              className="insp-field__input"
-            />
-            <p className="insp-field__help">
-              Zulässiger Dauerstrom des Trennschalters laut Datenblatt (z. B. 250 A oder 275 A). Muss
-              mindestens dem nachgelagerten geschalteten Betriebsstrom entsprechen.
-            </p>
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-rating`}
+            label="Dauerstrom (A)"
+            isFloat
+            min="1"
+            value={node.data?.rating || 0}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
+            help="Zulässiger Dauerstrom des Trennschalters laut Datenblatt (z. B. 250 A oder 275 A). Muss mindestens dem nachgelagerten geschalteten Betriebsstrom entsprechen."
+          />
         </div>
       </InspectorSection>
     </div>
@@ -1179,29 +1071,23 @@ export function ShorePowerInspector({
               0100-721).
             </div>
           )}
-          <div>
-            {/*
-              ELEC-003: `rating` ist die modellierte Absicherung des
-              Landstromanschlusses (CEE 16 A / 32 A …). `sizeAcEdges` liest den
-              Wert, um `fuseSize` der AC-Leitungen zu setzen — ohne dieses Feld
-              war die Eigenschaft nur über Import/Altpläne erreichbar (B3).
-              Optional und löschbar: leer = „Anschluss nicht deklariert", dann
-              entscheidet die Leitung selbst (Normwert ≥ Astlast, ≤ Kabel-Max).
-            */}
-            <label htmlFor={`${node.id}-rating`} className="insp-field__label">
-              Absicherung des Anschlusses in Ampere (optional)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-rating`}
-              type="number"
-              value={node.data?.rating ?? ''}
-              allowEmpty
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { rating: undefined })}
-              className="insp-field__input"
-            />
-          </div>
+          {/*
+            ELEC-003: `rating` ist die modellierte Absicherung des
+            Landstromanschlusses (CEE 16 A / 32 A …). `sizeAcEdges` liest den
+            Wert, um `fuseSize` der AC-Leitungen zu setzen — ohne dieses Feld
+            war die Eigenschaft nur über Import/Altpläne erreichbar (B3).
+            Optional und löschbar: leer = „Anschluss nicht deklariert", dann
+            entscheidet die Leitung selbst (Normwert ≥ Astlast, ≤ Kabel-Max).
+          */}
+          <InspectorNumberField
+            id={`${node.id}-rating`}
+            label="Absicherung des Anschlusses in Ampere (optional)"
+            value={node.data?.rating ?? ''}
+            allowEmpty
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { rating: undefined })}
+          />
           <div className="flex flex-col">
             <label className="insp-field__label" htmlFor={`${node.id}-systemForm`}>
               Netzform der Einspeisung
@@ -1232,53 +1118,39 @@ export function ShorePowerInspector({
       </InspectorSection>
       <InspectorSection title="Berechnung">
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label htmlFor={`${node.id}-acCurrentA`} className="insp-field__label">
-              Modellierter AC-Strom in Ampere (optional)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-acCurrentA`}
-              min="0"
-              max="1000"
-              step="0.1"
-              allowEmpty
-              value={node.data?.acCurrentA ?? ''}
-              placeholder="aus angeschlossenen Lasten abgeleitet"
-              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { acCurrentA: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { acCurrentA: undefined })}
-              className="insp-field__input min-h-11"
-            />
-            <p className="insp-field__help">
-              Optionaler Laststrom am Landstromanschluss in Ampere. Leer = Strom wird aus den angeschlossenen
-              230-V-Verbrauchern berechnet.
-            </p>
-          </div>
-          <div className="mt-2">
-            <label htmlFor={`${node.id}-prospectiveIkA`} className="insp-field__label">
-              Prospektiver Kurzschlussstrom I<sub>k</sub> der Einspeisung in Ampere
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-prospectiveIkA`}
-              min="1"
-              step="1"
-              allowEmpty
-              value={node.data?.prospectiveIkA ?? ''}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { prospectiveIkA: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { prospectiveIkA: undefined })}
-              className="insp-field__input"
-            />
-            <p className="insp-field__help">
-              Optional, aber der stärkste Wert, den du hier eintragen kannst: Steht der gemessene oder vom
-              Platzbetreiber genannte Kurzschlussstrom an der Einspeisestelle fest, prüft der Planer das
-              Abschaltvermögen (Icn) deiner AC-Schutzorgane gegen diese Zahl statt gegen eine Annahme. Bleibt
-              das Feld leer, rechnet der Planer mit {UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω vorgelagert
-              (Campingplatz-Pitch) und weist die Reichweite dieser Annahme am Verdikt aus.
-            </p>
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-acCurrentA`}
+            label="Modellierter AC-Strom in Ampere (optional)"
+            isFloat
+            min="0"
+            max="1000"
+            step="0.1"
+            allowEmpty
+            value={node.data?.acCurrentA ?? ''}
+            placeholder="aus angeschlossenen Lasten abgeleitet"
+            rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { acCurrentA: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { acCurrentA: undefined })}
+            help="Optionaler Laststrom am Landstromanschluss in Ampere. Leer = Strom wird aus den angeschlossenen 230-V-Verbrauchern berechnet."
+          />
+          <InspectorNumberField
+            id={`${node.id}-prospectiveIkA`}
+            wrapperClassName="mt-2"
+            label={
+              <>
+                Prospektiver Kurzschlussstrom I<sub>k</sub> der Einspeisung in Ampere
+              </>
+            }
+            isFloat
+            min="1"
+            step="1"
+            allowEmpty
+            value={node.data?.prospectiveIkA ?? ''}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { prospectiveIkA: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { prospectiveIkA: undefined })}
+            help={`Optional, aber der stärkste Wert, den du hier eintragen kannst: Steht der gemessene oder vom Platzbetreiber genannte Kurzschlussstrom an der Einspeisestelle fest, prüft der Planer das Abschaltvermögen (Icn) deiner AC-Schutzorgane gegen diese Zahl statt gegen eine Annahme. Bleibt das Feld leer, rechnet der Planer mit ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω vorgelagert (Campingplatz-Pitch) und weist die Reichweite dieser Annahme am Verdikt aus.`}
+          />
         </div>
       </InspectorSection>
     </div>
@@ -1354,95 +1226,77 @@ export function InverterInspector({
     <>
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-continuousPower`}>
-              Dauerleistung (W)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-continuousPower`}
-              min="0"
-              value={node.data?.continuousPower || 0}
-              rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
-              onValidChange={handlePowerChange}
-              className="insp-field__input"
-            />
-            {dcInputAmps > 0 && (
-              <span className="insp-field__mono">
-                DC-Eingangsstrom ≈ {dcInputAmps.toFixed(1).replace('.', ',')} A (bei{' '}
-                {sysVoltage.toFixed(1).replace(/\.0$/, '').replace('.', ',')} V Systemspannung)
-              </span>
-            )}
-            {/* M19 (Layout-Runde 27.10.2026): `.warn-card` ist eine Flex-Zeile
-                — jeder direkte Textknoten wird darin zum eigenen Flex-Item,
-                und der Hinweis zerfiel in zwei Spalten. Ein einziges `p` hält
-                den Absatz zusammen. */}
-            {dcInputAmps > 100 && (
-              <div className="warn-card warn-card-warning mt-2 p-2 text-xs leading-relaxed">
-                <p>
-                  <strong>Modellgrenze Einzelader (max. 70 mm² / 100 A):</strong> Bei {dcInputAmps.toFixed(0)}{' '}
-                  A DC-Strom reicht eine einzelne Leitung bis 70 mm² im Planermodell nicht aus. Lösung in der
-                  Praxis: Aufbaubank auf <strong>24 V / 48 V</strong> auslegen (halbiert bzw. viertelt den
-                  Strom), nach Herstellervorgabe <strong>parallele Zuleitungen</strong> gleicher Länge führen
-                  oder Dauerleistung reduzieren.
-                </p>
-              </div>
-            )}
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-surgePower`}>
-              Spitzenleistung (W)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-surgePower`}
-              min="0"
-              allowEmpty
-              value={node.data?.surgePower ?? ''}
-              placeholder="optional (Anlaufleistung)"
-              rules={[COMMON_RULES.positive, COMMON_RULES.maxPower]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { surgePower: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { surgePower: undefined })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-idleWatts`}>
-              Eigenverbrauch im Betrieb (W)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-idleWatts`}
-              min="0"
-              max="1000"
-              value={node.data?.idleWatts || 0}
-              rules={[IDLE_WATTS_RULE]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { idleWatts: val })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-hours`}>
-              Einschaltdauer (h/Tag, optional)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-hours`}
-              min="0"
-              max="24"
-              allowEmpty
-              value={node.data?.hours ?? ''}
-              placeholder="Standard: aktive 230-V-Zeit bzw. 24 h"
-              rules={[COMMON_RULES.hours]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { hours: undefined })}
-              className="insp-field__input min-h-11"
-            />
-            <p className="insp-field__help">
-              Steuert den täglichen Standby-Eigenverbrauch in der Energiebilanz. Leer = höchste Laufzeit der
-              230-V-Verbraucher (sonst 24 h).
-            </p>
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-continuousPower`}
+            label="Dauerleistung (W)"
+            isFloat
+            min="0"
+            value={node.data?.continuousPower || 0}
+            rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
+            onValidChange={handlePowerChange}
+            footer={
+              <>
+                {dcInputAmps > 0 && (
+                  <span className="insp-field__mono">
+                    DC-Eingangsstrom ≈ {dcInputAmps.toFixed(1).replace('.', ',')} A (bei{' '}
+                    {sysVoltage.toFixed(1).replace(/\.0$/, '').replace('.', ',')} V Systemspannung)
+                  </span>
+                )}
+                {/* M19 (Layout-Runde 27.10.2026): `.warn-card` ist eine Flex-Zeile
+                    — jeder direkte Textknoten wird darin zum eigenen Flex-Item,
+                    und der Hinweis zerfiel in zwei Spalten. Ein einziges `p` hält
+                    den Absatz zusammen. */}
+                {dcInputAmps > 100 && (
+                  <div className="warn-card warn-card-warning mt-2 p-2 text-xs leading-relaxed">
+                    <p>
+                      <strong>Modellgrenze Einzelader (max. 70 mm² / 100 A):</strong> Bei{' '}
+                      {dcInputAmps.toFixed(0)} A DC-Strom reicht eine einzelne Leitung bis 70 mm² im
+                      Planermodell nicht aus. Lösung in der Praxis: Aufbaubank auf{' '}
+                      <strong>24 V / 48 V</strong> auslegen (halbiert bzw. viertelt den Strom), nach
+                      Herstellervorgabe <strong>parallele Zuleitungen</strong> gleicher Länge führen oder
+                      Dauerleistung reduzieren.
+                    </p>
+                  </div>
+                )}
+              </>
+            }
+          />
+          <InspectorNumberField
+            id={`${node.id}-surgePower`}
+            label="Spitzenleistung (W)"
+            isFloat
+            min="0"
+            allowEmpty
+            value={node.data?.surgePower ?? ''}
+            placeholder="optional (Anlaufleistung)"
+            rules={[COMMON_RULES.positive, COMMON_RULES.maxPower]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { surgePower: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { surgePower: undefined })}
+          />
+          <InspectorNumberField
+            id={`${node.id}-idleWatts`}
+            label="Eigenverbrauch im Betrieb (W)"
+            isFloat
+            min="0"
+            max="1000"
+            value={node.data?.idleWatts || 0}
+            rules={[IDLE_WATTS_RULE]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { idleWatts: val })}
+          />
+          <InspectorNumberField
+            id={`${node.id}-hours`}
+            label="Einschaltdauer (h/Tag, optional)"
+            isFloat
+            min="0"
+            max="24"
+            allowEmpty
+            value={node.data?.hours ?? ''}
+            placeholder="Standard: aktive 230-V-Zeit bzw. 24 h"
+            rules={[COMMON_RULES.hours]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { hours: undefined })}
+            help="Steuert den täglichen Standby-Eigenverbrauch in der Energiebilanz. Leer = höchste Laufzeit der 230-V-Verbraucher (sonst 24 h)."
+          />
           <div className="flex flex-col">
             <label className="insp-field__label" htmlFor={`${node.id}-neutralEarthBond`}>
               N-PE-Erdungsschlüssel im Inselbetrieb (Datenblatt)
@@ -1565,88 +1419,55 @@ export function InverterInspector({
               um.
             </p>
           </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-chargerAmps`}>
-              Integrierter Ladestrom (A)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-chargerAmps`}
-              min="0"
-              max="1000"
-              allowEmpty
-              value={node.data?.chargerAmps ?? ''}
-              placeholder="optional (z. B. 70)"
-              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerAmps: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerAmps: undefined })}
-              className="insp-field__input"
-            />
-            <p className="insp-field__help">
-              Zählt in der Ladezeit-Berechnung und bei der DC-Kabeldimensionierung mit.
-            </p>
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-chargerEfficiency`}>
-              Lade-Wirkungsgrad (%)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-chargerEfficiency`}
-              min="1"
-              max="100"
-              allowEmpty
-              value={node.data?.chargerEfficiency ?? ''}
-              placeholder="optional (Standard: 90 %)"
-              rules={[COMMON_RULES.efficiency]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}
-              className="insp-field__input"
-            />
-            <p className="insp-field__help">
-              Wirkungsgrad des integrierten Ladegeräts für die AC-Eingangsstromberechnung (leer = Standardwert
-              90 % wie beim AC-Ladegerät).
-            </p>
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-transferSwitchAmps`}>
-              Transferschalter-Nennstrom (A)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-transferSwitchAmps`}
-              min="0"
-              max="1000"
-              allowEmpty
-              value={node.data?.transferSwitchAmps ?? ''}
-              placeholder="optional (z. B. 16 oder 32)"
-              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { transferSwitchAmps: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { transferSwitchAmps: undefined })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-acInputLimitAmps`}>
-              AC-Eingangslimit (A)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-acInputLimitAmps`}
-              min="0"
-              max="1000"
-              allowEmpty
-              value={node.data?.acInputLimitAmps ?? ''}
-              placeholder="optional (z. B. 16)"
-              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { acInputLimitAmps: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { acInputLimitAmps: undefined })}
-              className="insp-field__input"
-            />
-            <p className="insp-field__help">
-              Maximaler Landstrom-Eingangsstrom (z. B. PowerControl-Limit für Campingplatz-Absicherung).
-            </p>
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-chargerAmps`}
+            label="Integrierter Ladestrom (A)"
+            isFloat
+            min="0"
+            max="1000"
+            allowEmpty
+            value={node.data?.chargerAmps ?? ''}
+            placeholder="optional (z. B. 70)"
+            rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerAmps: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerAmps: undefined })}
+            help="Zählt in der Ladezeit-Berechnung und bei der DC-Kabeldimensionierung mit."
+          />
+          <InspectorNumberField
+            id={`${node.id}-chargerEfficiency`}
+            label="Lade-Wirkungsgrad (%)"
+            isFloat
+            min="1"
+            max="100"
+            allowEmpty
+            value={node.data?.chargerEfficiency ?? ''}
+            placeholder="optional (Standard: 90 %)"
+            rules={[COMMON_RULES.efficiency]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}
+            help="Wirkungsgrad des integrierten Ladegeräts für die AC-Eingangsstromberechnung (leer = Standardwert 90 % wie beim AC-Ladegerät)."
+          />
+          <TransferSwitchAmpsField
+            nodeId={node.id}
+            value={node.data?.transferSwitchAmps}
+            onUpdateNodeData={onUpdateNodeData}
+            label="Transferschalter-Nennstrom (A)"
+            placeholder="optional (z. B. 16 oder 32)"
+          />
+          <InspectorNumberField
+            id={`${node.id}-acInputLimitAmps`}
+            label="AC-Eingangslimit (A)"
+            isFloat
+            min="0"
+            max="1000"
+            allowEmpty
+            value={node.data?.acInputLimitAmps ?? ''}
+            placeholder="optional (z. B. 16)"
+            rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { acInputLimitAmps: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { acInputLimitAmps: undefined })}
+            help="Maximaler Landstrom-Eingangsstrom (z. B. PowerControl-Limit für Campingplatz-Absicherung)."
+          />
         </div>
       </InspectorSection>
       <InspectorSection title="Berechnung">
@@ -1748,27 +1569,14 @@ export function TransferSwitchInspector({
   return (
     <InspectorSection title="Elektrisch" defaultOpen>
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col">
-          <label className="insp-field__label" htmlFor={`${node.id}-transferSwitchAmps`}>
-            Nennstrom / Belastbarkeit (A)
-          </label>
-          <ValidatingInput
-            isFloat
-            id={`${node.id}-transferSwitchAmps`}
-            min="0"
-            max="1000"
-            allowEmpty
-            value={node.data?.transferSwitchAmps ?? ''}
-            placeholder="z. B. 16 oder 32"
-            rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { transferSwitchAmps: val })}
-            onEmptyChange={() => onUpdateNodeData?.(node.id, { transferSwitchAmps: undefined })}
-            className="insp-field__input"
-          />
-          <p className="insp-field__help">
-            Maximaler Schalt- und Dauerstrom der Netzvorrangschaltung (typisch 16 A oder 32 A).
-          </p>
-        </div>
+        <TransferSwitchAmpsField
+          nodeId={node.id}
+          value={node.data?.transferSwitchAmps}
+          onUpdateNodeData={onUpdateNodeData}
+          label="Nennstrom / Belastbarkeit (A)"
+          placeholder="z. B. 16 oder 32"
+          help="Maximaler Schalt- und Dauerstrom der Netzvorrangschaltung (typisch 16 A oder 32 A)."
+        />
         <div className="flex flex-col gap-1">
           <label
             className="flex items-center gap-2 text-sm text-foreground"
@@ -1819,35 +1627,25 @@ export function Consumer230VInspector({
     <>
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-watts230`}>
-              Leistung 230V (W)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-watts230`}
-              min="0"
-              value={node.data?.watts || 0}
-              rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-hours230`}>
-              Nutzung (h/Tag)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-hours230`}
-              min="0"
-              max="24"
-              isFloat={true}
-              value={node.data?.hours || 0}
-              rules={[COMMON_RULES.hours]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
-              className="insp-field__input"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-watts230`}
+            label="Leistung 230V (W)"
+            isFloat
+            min="0"
+            value={node.data?.watts || 0}
+            rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
+          />
+          <InspectorNumberField
+            id={`${node.id}-hours230`}
+            label="Nutzung (h/Tag)"
+            min="0"
+            max="24"
+            isFloat={true}
+            value={node.data?.hours || 0}
+            rules={[COMMON_RULES.hours]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
+          />
           <div className="flex flex-col">
             <label className="insp-field__label" htmlFor={`${node.id}-loadCategory`}>
               Lastkategorie (Anlaufstrom)
@@ -1875,25 +1673,20 @@ export function Consumer230VInspector({
               bleiben beim Dauerstrom).
             </p>
           </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-surgeMultiplier`}>
-              Anlauffaktor-Überschreibung (optional)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-surgeMultiplier`}
-              min={String(INVERTER_SURGE_MULTIPLIER_MIN)}
-              max={String(INVERTER_SURGE_MULTIPLIER_MAX)}
-              step="0.25"
-              allowEmpty
-              value={node.data?.surgeMultiplier ?? ''}
-              placeholder={`Standard: ${categoryMultiplier.toString().replace('.', ',')}×`}
-              rules={[SURGE_MULTIPLIER_RULE]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { surgeMultiplier: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { surgeMultiplier: undefined })}
-              className="insp-field__input"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-surgeMultiplier`}
+            label="Anlauffaktor-Überschreibung (optional)"
+            isFloat
+            min={String(INVERTER_SURGE_MULTIPLIER_MIN)}
+            max={String(INVERTER_SURGE_MULTIPLIER_MAX)}
+            step="0.25"
+            allowEmpty
+            value={node.data?.surgeMultiplier ?? ''}
+            placeholder={`Standard: ${categoryMultiplier.toString().replace('.', ',')}×`}
+            rules={[SURGE_MULTIPLIER_RULE]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { surgeMultiplier: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { surgeMultiplier: undefined })}
+          />
           <LoadClassSelector
             nodeId={node.id}
             value={node.data?.loadClass}
@@ -1944,6 +1737,102 @@ const TEMP_COEFF_PERCENT_RULE: ValidationRule = {
   message: 'Temp.-Koeffizient muss zwischen −1 und 0 %/K liegen (c-Si typisch −0,25 bis −0,35).',
 };
 
+function SolarCalculationSection({
+  nodeId,
+  data,
+  onUpdateNodeData,
+  idPrefix = '',
+}: {
+  nodeId: string;
+  data?: { isc?: number; voc?: number; tempCoefficient?: unknown };
+  onUpdateNodeData?: InspectorUpdate;
+  idPrefix?: string;
+}) {
+  return (
+    <InspectorSection title="Berechnung">
+      <div className="flex flex-col gap-3">
+        <InspectorNumberField
+          id={`${nodeId}-${idPrefix}isc`}
+          label="Kurzschlussstrom Isc (A)"
+          min="0"
+          step="0.1"
+          isFloat={true}
+          allowEmpty
+          value={data?.isc ?? ''}
+          placeholder="optional (geschätzt: 1,25 × Imp)"
+          rules={[COMMON_RULES.positive]}
+          onValidChange={(val) => onUpdateNodeData?.(nodeId, { isc: val })}
+          onEmptyChange={() => onUpdateNodeData?.(nodeId, { isc: undefined })}
+          help="Fehlt der Wert, schätzt der Planer Isc = 1,25 × Imp (konservativ) und sichert die Zuleitung nach der 1,56 × Isc-Regel ab."
+        />
+        <InspectorNumberField
+          id={`${nodeId}-${idPrefix}voc`}
+          label="Leerlaufspannung Voc, STC (V)"
+          min="0"
+          step="0.1"
+          isFloat={true}
+          allowEmpty
+          value={data?.voc ?? ''}
+          placeholder="optional (Datenblatt)"
+          rules={[COMMON_RULES.positive]}
+          onValidChange={(val) => onUpdateNodeData?.(nodeId, { voc: val })}
+          onEmptyChange={() => onUpdateNodeData?.(nodeId, { voc: undefined })}
+        />
+        <InspectorNumberField
+          id={`${nodeId}-${idPrefix}tempCoefficient`}
+          label="Temp.-Koeffizient Voc (%/K)"
+          step="0.01"
+          isFloat={true}
+          // AUDIT S1: Beschriftung und gespeicherter Wert müssen dieselbe
+          // Einheit haben. Angezeigt wird %/K (Datenblatt-Schreibweise),
+          // gespeichert der Bruch 1/K (Modell-Schreibweise) — Umrechnung an
+          // genau dieser Grenze. `solarTempCoefficientPerKelvin` normalisiert
+          // auch Altpläne, die den Prozentwert gespeichert hatten.
+          value={solarTempCoefficientPercentOf(data?.tempCoefficient)}
+          rules={[TEMP_COEFF_PERCENT_RULE]}
+          onValidChange={(val) => onUpdateNodeData?.(nodeId, { tempCoefficient: -Math.abs(val) / 100 })}
+          help="Typisch c-Si: −0,25 bis −0,35 %/K. Der Planer rechnet Voc kalt bei −20 °C hoch und prüft es gegen das Regler-Fenster (falls dort ein Maximalwert steht)."
+        />
+      </div>
+    </InspectorSection>
+  );
+}
+
+function RoofDimensionsSection({
+  nodeId,
+  data,
+  onUpdateNodeData,
+  idSuffix = '',
+}: {
+  nodeId: string;
+  data?: { width?: number; height?: number };
+  onUpdateNodeData?: InspectorUpdate;
+  idSuffix?: string;
+}) {
+  return (
+    <InspectorSection title="Allgemein" defaultOpen>
+      <div className="flex flex-col gap-3">
+        <InspectorNumberField
+          id={`${nodeId}-width${idSuffix}`}
+          label="Breite (cm)"
+          min="1"
+          value={data?.width || 0}
+          rules={[COMMON_RULES.strictlyPositive]}
+          onValidChange={(val) => onUpdateNodeData?.(nodeId, { width: val })}
+        />
+        <InspectorNumberField
+          id={`${nodeId}-height${idSuffix}`}
+          label="Länge (cm)"
+          min="1"
+          value={data?.height || 0}
+          rules={[COMMON_RULES.strictlyPositive]}
+          onValidChange={(val) => onUpdateNodeData?.(nodeId, { height: val })}
+        />
+      </div>
+    </InspectorSection>
+  );
+}
+
 export function SolarInspector({
   node,
   onUpdateNodeData,
@@ -1955,121 +1844,40 @@ export function SolarInspector({
     <>
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-wattsSolar`}>
-              Leistung (W)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-wattsSolar`}
-              min="0"
-              value={node.data?.watts || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-voltage`}>
-              Arbeitsspannung (V)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-voltage`}
-              min="0"
-              step="0.1"
-              isFloat={true}
-              value={node.data?.vmp ?? node.data?.voltage ?? 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val, voltage: undefined })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-ampsSolar`}>
-              Strom (A)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-ampsSolar`}
-              min="0"
-              step="0.1"
-              isFloat={true}
-              value={node.data?.amps || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
-              className="insp-field__input"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-wattsSolar`}
+            label="Leistung (W)"
+            isFloat
+            min="0"
+            value={node.data?.watts || 0}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
+          />
+          <InspectorNumberField
+            id={`${node.id}-voltage`}
+            label="Arbeitsspannung (V)"
+            min="0"
+            step="0.1"
+            isFloat={true}
+            value={node.data?.vmp ?? node.data?.voltage ?? 0}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val, voltage: undefined })}
+          />
+          <InspectorNumberField
+            id={`${node.id}-ampsSolar`}
+            label="Strom (A)"
+            min="0"
+            step="0.1"
+            isFloat={true}
+            value={node.data?.amps || 0}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
+          />
           {/* ELE-007: Datenblattwerte für Isc/Voc — ohne sie schätzt/kappt der Planer
           konservativ bzw. fordert den Wert für die Voc-Fensterprüfung an. */}
         </div>
       </InspectorSection>
-      <InspectorSection title="Berechnung">
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-isc`}>
-              Kurzschlussstrom Isc (A)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-isc`}
-              min="0"
-              step="0.1"
-              isFloat={true}
-              allowEmpty
-              value={node.data?.isc ?? ''}
-              placeholder="optional (geschätzt: 1,25 × Imp)"
-              rules={[COMMON_RULES.positive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { isc: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { isc: undefined })}
-              className="insp-field__input"
-            />
-            <p className="insp-field__help">
-              Fehlt der Wert, schätzt der Planer Isc = 1,25 × Imp (konservativ) und sichert die Zuleitung nach
-              der 1,56 × Isc-Regel ab.
-            </p>
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-voc`}>
-              Leerlaufspannung Voc, STC (V)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-voc`}
-              min="0"
-              step="0.1"
-              isFloat={true}
-              allowEmpty
-              value={node.data?.voc ?? ''}
-              placeholder="optional (Datenblatt)"
-              rules={[COMMON_RULES.positive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { voc: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { voc: undefined })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-tempCoefficient`}>
-              Temp.-Koeffizient Voc (%/K)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-tempCoefficient`}
-              step="0.01"
-              isFloat={true}
-              // AUDIT S1: Beschriftung und gespeicherter Wert müssen dieselbe
-              // Einheit haben. Angezeigt wird %/K (Datenblatt-Schreibweise),
-              // gespeichert der Bruch 1/K (Modell-Schreibweise) — Umrechnung an
-              // genau dieser Grenze. `solarTempCoefficientPerKelvin` normalisiert
-              // auch Altpläne, die den Prozentwert gespeichert hatten.
-              value={solarTempCoefficientPercentOf(node.data?.tempCoefficient)}
-              rules={[TEMP_COEFF_PERCENT_RULE]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { tempCoefficient: -Math.abs(val) / 100 })}
-              className="insp-field__input"
-            />
-            <p className="insp-field__help">
-              Typisch c-Si: −0,25 bis −0,35 %/K. Der Planer rechnet Voc kalt bei −20 °C hoch und prüft es
-              gegen das Regler-Fenster (falls dort ein Maximalwert steht).
-            </p>
-          </div>
-        </div>
-      </InspectorSection>
+      <SolarCalculationSection nodeId={node.id} data={node.data} onUpdateNodeData={onUpdateNodeData} />
     </>
   );
 }
@@ -2083,36 +1891,7 @@ export function RoofWindowInspector({
 }) {
   return (
     <>
-      <InspectorSection title="Allgemein" defaultOpen>
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-width`}>
-              Breite (cm)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-width`}
-              min="1"
-              value={node.data?.width || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { width: val })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-height`}>
-              Länge (cm)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-height`}
-              min="1"
-              value={node.data?.height || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { height: val })}
-              className="insp-field__input"
-            />
-          </div>
-        </div>
-      </InspectorSection>
+      <RoofDimensionsSection nodeId={node.id} data={node.data} onUpdateNodeData={onUpdateNodeData} />
     </>
   );
 }
@@ -2126,131 +1905,43 @@ export function RoofSolarInspector({
 }) {
   return (
     <>
-      <InspectorSection title="Allgemein" defaultOpen>
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-width2`}>
-              Breite (cm)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-width2`}
-              min="1"
-              value={node.data?.width || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { width: val })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-height2`}>
-              Länge (cm)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-height2`}
-              min="1"
-              value={node.data?.height || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { height: val })}
-              className="insp-field__input"
-            />
-          </div>
-        </div>
-      </InspectorSection>
+      <RoofDimensionsSection
+        nodeId={node.id}
+        data={node.data}
+        onUpdateNodeData={onUpdateNodeData}
+        idSuffix="2"
+      />
       <InspectorSection title="Elektrisch" defaultOpen>
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-wattsRoof`}>
-              Leistung (Wp)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-wattsRoof`}
-              min="0"
-              value={node.data?.watts || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
-              className="insp-field__input"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-roof-vmp`}>
-              Arbeitsspannung Vmp (V)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-roof-vmp`}
-              min="0"
-              step="0.1"
-              isFloat={true}
-              allowEmpty
-              value={node.data?.vmp ?? ''}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { vmp: undefined })}
-              className="insp-field__input min-h-11"
-            />
-          </div>
+          <InspectorNumberField
+            id={`${node.id}-wattsRoof`}
+            label="Leistung (Wp)"
+            isFloat
+            min="0"
+            value={node.data?.watts || 0}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
+          />
+          <InspectorNumberField
+            id={`${node.id}-roof-vmp`}
+            label="Arbeitsspannung Vmp (V)"
+            min="0"
+            step="0.1"
+            isFloat={true}
+            allowEmpty
+            value={node.data?.vmp ?? ''}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { vmp: undefined })}
+          />
         </div>
       </InspectorSection>
-      <InspectorSection title="Berechnung">
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-roof-isc`}>
-              Kurzschlussstrom Isc (A)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-roof-isc`}
-              min="0"
-              step="0.1"
-              isFloat={true}
-              allowEmpty
-              value={node.data?.isc ?? ''}
-              rules={[COMMON_RULES.positive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { isc: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { isc: undefined })}
-              className="insp-field__input min-h-11"
-            />
-            <p className="insp-field__help">
-              Fehlt der Wert, schätzt der Planer Isc = 1,25 × Imp (konservativ) und sichert die Zuleitung nach
-              der 1,56 × Isc-Regel ab.
-            </p>
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-roof-voc`}>
-              Leerlaufspannung Voc, STC (V)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-roof-voc`}
-              min="0"
-              step="0.1"
-              isFloat={true}
-              allowEmpty
-              value={node.data?.voc ?? ''}
-              rules={[COMMON_RULES.positive]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { voc: val })}
-              onEmptyChange={() => onUpdateNodeData?.(node.id, { voc: undefined })}
-              className="insp-field__input min-h-11"
-            />
-          </div>
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-roof-tempCoefficient`}>
-              Temp.-Koeffizient Voc (%/K)
-            </label>
-            <ValidatingInput
-              id={`${node.id}-roof-tempCoefficient`}
-              step="0.01"
-              isFloat={true}
-              value={solarTempCoefficientPercentOf(node.data?.tempCoefficient)}
-              rules={[TEMP_COEFF_PERCENT_RULE]}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { tempCoefficient: -Math.abs(val) / 100 })}
-              className="insp-field__input min-h-11"
-            />
-            <p className="insp-field__help">
-              Typisch c-Si: −0,25 bis −0,35 %/K. Der Planer rechnet Voc kalt bei −20 °C hoch und prüft es
-              gegen das Regler-Fenster (falls dort ein Maximalwert steht).
-            </p>
-          </div>
-        </div>
-      </InspectorSection>
+      <SolarCalculationSection
+        nodeId={node.id}
+        data={node.data}
+        onUpdateNodeData={onUpdateNodeData}
+        idPrefix="roof-"
+      />
     </>
   );
 }
