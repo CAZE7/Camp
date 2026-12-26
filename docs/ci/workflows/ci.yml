@@ -1,16 +1,18 @@
 name: CI
 
-# Pflicht-Check für Pull Requests.
-# Die eigentliche Prüfung liegt in `quality.yml`, damit PR und Deploy
+# Pflicht-Check für Pull Requests und GitHub Merge Queue (`merge_group`).
+# Die eigentliche Prüfung liegt in `quality.yml`, damit PR, Merge Queue und Deploy
 # garantiert dieselbe Messlatte verwenden.
 #
-# Hinweis (D07): Trigger läuft gezielt nur auf Pull Requests und workflow_dispatch,
-# um redundante Doppelläufe (push + pull_request) auf demselben Commit zu vermeiden.
-# Pushes auf den Default-Branch laufen direkt durch deploy.yml (inklusive Quality Gate).
+# Hinweis (D07): Trigger läuft gezielt auf Pull Requests, Merge-Queue-Prüfungen
+# (`merge_group`) und `workflow_dispatch`, um redundante Doppelläufe (`push` +
+# `pull_request`) auf demselben Commit zu vermeiden. Pushes auf den Default-Branch
+# laufen direkt durch deploy.yml (inklusive Quality Gate).
 
 on:
   pull_request:
     branches: ["**"]
+  merge_group:
   workflow_dispatch:
 
 permissions:
