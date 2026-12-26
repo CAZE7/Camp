@@ -7,7 +7,17 @@
  * `lib/seo/llms.ts`.
  */
 
+import { SYSTEM_VOLTAGES } from '../../cableSizing';
+import {
+  formatAllowedVoltageDropList,
+  formatHyphenatedVoltageList,
+  formatVoltageList,
+} from '../../voltageFormat';
 import type { ContentLink, ContentSection, FaqEntry, RichText } from '../types';
+
+const DC_HYPHEN_UND = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'und');
+const DC_VOLTAGES_ODER = formatVoltageList(SYSTEM_VOLTAGES, 'oder');
+const ALLOWED_VOLTAGE_DROPS = formatAllowedVoltageDropList(SYSTEM_VOLTAGES);
 
 /** So funktioniert der Planer — die drei Schritte unter der Zeichenfläche. */
 export const PLANER_SCHRITTE: readonly { titel: string; text: string }[] = [
@@ -48,7 +58,7 @@ export const PLANER_PRUEFUNG = {
 } as const;
 
 export const PLANER_FUNKTIONEN: readonly string[] = [
-  '12V- und 24V-Schaltplan online zeichnen — kostenlos und ohne Anmeldung',
+  `${DC_HYPHEN_UND}Schaltplan online zeichnen — kostenlos und ohne Anmeldung`,
   'Kabelquerschnitt berechnen aus Spannungsabfall und Strombelastbarkeit (DIN VDE 0298-4)',
   'Sicherungen dimensionieren: Die Sicherung folgt der Leitung, nie umgekehrt',
   'LiFePO4-, AGM- und Gel-Batterien mit Entladetiefe und Energiebilanz planen',
@@ -102,8 +112,7 @@ export const PLANER_FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Wie berechnet der Planer den Kabelquerschnitt?',
-    answer:
-      'Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 70 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.',
+    answer: `Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (${ALLOWED_VOLTAGE_DROPS}). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 70 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.`,
   },
   {
     question: 'Trennrelais oder Ladebooster — was gehört in den Schaltplan?',
@@ -117,8 +126,7 @@ export const PLANER_FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Für welche Fahrzeuge und Spannungen passt der Planer?',
-    answer:
-      'Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit 12 V oder 24 V — also für die Bordnetzspannungen, mit denen im Fahrzeug tatsächlich gearbeitet wird. Der Planer kennt Bauteile und Rechenregeln, keine Fahrzeugdaten: Du gibst an, was du einbaust (Batteriekapazität, Ladeleistung, Verbraucher) und wo die Leitung liegt (Länge), nicht das Fahrzeugmodell. Fahrzeugspezifische Details wie Steckerbelegungen, D+-Signal oder Anschlussorte sind deshalb nicht Teil des Planers — dafür gilt die Werkstattliteratur des Herstellers.',
+    answer: `Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit ${DC_VOLTAGES_ODER} — also für die Bordnetzspannungen, mit denen im Fahrzeug tatsächlich gearbeitet wird. Der Planer kennt Bauteile und Rechenregeln, keine Fahrzeugdaten: Du gibst an, was du einbaust (Batteriekapazität, Ladeleistung, Verbraucher) und wo die Leitung liegt (Länge), nicht das Fahrzeugmodell. Fahrzeugspezifische Details wie Steckerbelegungen, D+-Signal oder Anschlussorte sind deshalb nicht Teil des Planers — dafür gilt die Werkstattliteratur des Herstellers.`,
   },
   {
     question: 'Bleibt mein Schaltplan privat, und was kostet der Planer?',
@@ -172,7 +180,7 @@ export function planerLlmsContent(): {
   ];
 
   return {
-    lead: 'Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette 12V- und 24V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.',
+    lead: `Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette ${DC_HYPHEN_UND}Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.`,
     sections,
     faq: PLANER_FAQ,
     related,

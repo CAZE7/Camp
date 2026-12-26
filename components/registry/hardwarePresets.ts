@@ -6,7 +6,8 @@ import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converter
  * components/registry/hardwarePresets.ts
  *
  * Kuratierter, 100 % lokaler Hardware-Katalog mit realen Camper-Komponenten
- * (Victron Energy, Renogy, Ective, Blue Sea Systems, Mennekes, Seaflo, Shurflo).
+ * (Victron Energy, Renogy, Ective, Liontron, Supervolt, Votronic, Büttner,
+ * Blue Sea Systems, Mennekes, Seaflo, Shurflo).
  *
  * Architekturregel:
  * Hardware-Modelle sind KEINE eigenen React-Flow-Knotentypen — alle
@@ -1595,7 +1596,9 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     category: 'Modelle: Schutz & Verteilung',
     description: 'Präzisions-Batteriemonitor mit Display und 500-A-Shunt (6,5–70 V DC).',
     specsSummary: '500 A · 6,5–70 V DC · Display & Bluetooth',
-    data: {},
+    data: {
+      rating: 500,
+    },
   }),
   makePreset({
     id: 'victron-filax-2-16a',
@@ -1706,6 +1709,150 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       watts: 60,
       kind: 'fresh',
+    },
+  }),
+
+  // ── Weitere DACH-Marken: Büttner ──────────────────────────────────────────
+  makePreset({
+    id: 'buettner-mt-lb-50',
+    type: 'dcdcCharger',
+    mode: 'electric',
+    supportedVoltages: [12],
+    label: 'Büttner MT LB 50 Lade-Booster',
+    manufacturer: 'Büttner',
+    model: 'MT LB 50 (50 A B2B)',
+    category: 'Modelle: Ladebooster',
+    description: '50-A-Ladebooster aus dem DACH-Wohnmobil-Standardprogramm mit LiFePO4-Kennlinie.',
+    specsSummary: '50 A · 12 V → 12 V · D+ · 93 %',
+    data: {
+      amps: 50,
+      efficiency: 93,
+      controlSignal: 'dplus',
+      dplusRequirement: 'D+-Signal zur sicheren Trennung bei stehendem Motor empfohlen.',
+    },
+  }),
+  makePreset({
+    id: 'buettner-mt-mpp-360',
+    type: 'mpptController',
+    mode: 'electric',
+    supportedVoltages: [12],
+    label: 'Büttner MT MPP 360',
+    manufacturer: 'Büttner',
+    model: 'MT MPP 360 (22 A / 50 V)',
+    category: 'Modelle: Solar-Laderegler',
+    description: 'MPPT-Solarladeregler für Camper-Anlagen bis 360 Wp.',
+    specsSummary: '22 A · max. 50 V PV · 96 %',
+    data: {
+      amps: 22,
+      efficiency: 96,
+      maxPvVoltage: 50,
+      maxPvIsc: 25,
+      startupVoltageOffset: 2,
+    },
+  }),
+
+  // ── Erweiterte Verteilung, Zweipol-Verteiler & Shunts ─────────────────────
+  makePreset({
+    id: 'victron-lynx-distributor-1000',
+    type: 'busbar',
+    mode: 'electric',
+    label: 'Victron Lynx Distributor',
+    manufacturer: 'Victron Energy',
+    model: 'Lynx Distributor (1000 A · 4× MEGA)',
+    category: 'Modelle: Schutz & Verteilung',
+    description:
+      'Zweipoliger DC-Stromverteilerblock (Plus & Minus) mit 1000 A Sammelschiene und 4 integrierten MEGA-Sicherungsplätzen.',
+    specsSummary: '1000 A · Zweipolig (+/-) · 4× MEGA',
+    supportedVoltages: [12, 24, 48],
+    data: {
+      role: 'dual',
+      rating: 1000,
+      fused: true,
+      fuseSlots: 4,
+      branchFuseRating: 100,
+      fuseType: 'mega',
+    },
+  }),
+  makePreset({
+    id: 'victron-smartshunt-1000',
+    type: 'shunt',
+    mode: 'electric',
+    label: 'Victron SmartShunt 1000 A',
+    manufacturer: 'Victron Energy',
+    model: 'SmartShunt 1000A/50mV',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Hochstrom-Batteriemonitor (1000 A) für große Wechselrichter- und Lithium-Systeme.',
+    specsSummary: '1000 A · 50 mV · Bluetooth',
+    supportedVoltages: [12, 24, 48],
+    data: {
+      rating: 1000,
+    },
+  }),
+  makePreset({
+    id: 'votronic-smart-shunt-200',
+    type: 'shunt',
+    mode: 'electric',
+    label: 'Votronic Smart-Shunt 200 S',
+    manufacturer: 'Votronic',
+    model: 'Smart-Shunt 200 S (200 A)',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Präzisions-Messshunt bis 200 A Dauerstrom für Votronic Batterie-Computer.',
+    specsSummary: '200 A · Dauerstrom · Minusleitung',
+    supportedVoltages: [12, 24],
+    data: {
+      rating: 200,
+    },
+  }),
+  makePreset({
+    id: 'bluesea-st-blade-6-dual',
+    type: 'busbar',
+    mode: 'electric',
+    label: 'Blue Sea ST Blade 6-fach (Plus/Minus)',
+    manufacturer: 'Blue Sea Systems',
+    model: 'ST Blade Fuse Block 5025 (6-fach)',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Zweipoliger Sicherungshalter mit 6 ATO/ATC-Abgängen und integrierter Minus-Sammelschiene.',
+    specsSummary: '100 A · Zweipolig (+/-) · 6× ATO',
+    supportedVoltages: [12, 24],
+    data: {
+      role: 'dual',
+      rating: 100,
+      fused: true,
+      fuseSlots: 6,
+      branchFuseRating: 15,
+      fuseType: 'ato',
+    },
+  }),
+  makePreset({
+    id: 'bluesea-minibus-100a',
+    type: 'busbar',
+    mode: 'electric',
+    label: 'Blue Sea MiniBus 100 A',
+    manufacturer: 'Blue Sea Systems',
+    model: 'MiniBus 2304 (100 A · 5× M4)',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Kompakte einpolige 100-A-Sammelschiene für saubere DC-Unterverteilungen.',
+    specsSummary: '100 A · Einpolig (+) · 5 Anschlüsse',
+    supportedVoltages: [12, 24, 48],
+    data: {
+      role: 'positive',
+      rating: 100,
+    },
+  }),
+  makePreset({
+    id: 'victron-mega-fuse-150a',
+    type: 'fuse',
+    mode: 'electric',
+    label: 'Victron MEGA-Sicherung 150 A',
+    manufacturer: 'Victron Energy',
+    model: 'MEGA-Fuse 150A/32V',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Hochstrom-Bolzensicherung (MEGA) für Batterie-Hauptleitung oder Wechselrichter.',
+    specsSummary: '150 A · MEGA · 32 V DC',
+    supportedVoltages: [12, 24],
+    data: {
+      rating: 150,
+      fuseType: 'mega',
     },
   }),
 ];
