@@ -16,6 +16,7 @@ import {
 } from '@/lib/seo/jsonLd';
 import { pageByPath } from '@/lib/seo/inventory';
 import type { NormEntry } from '@/lib/seo/normCatalog';
+import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
 import type { FaqEntry } from '@/lib/seo/types';
 import { siteUrl } from '@/lib/site';
@@ -59,6 +60,7 @@ export function PageStructuredData({
   const topicLabel = topicOf(page.topicId).label;
   const hasApplication = page.structuredData.includes('WebApplication');
   const applicationId = hasApplication ? pageNodeId(page.path, 'webapplication') : undefined;
+  const deepLink = hasApplication ? toolDeepLinkByPath(page.path) : undefined;
   const hasTechArticle = page.structuredData.includes('TechArticle');
   const articleId = hasTechArticle ? pageNodeId(page.path, 'article') : undefined;
   const hasHowTo = page.structuredData.includes('HowTo') && howToSteps !== undefined && howToSteps.length > 0;
@@ -113,6 +115,7 @@ export function PageStructuredData({
                   browserRequirements: page.webApplication.browserRequirements,
                 }
               : {}),
+            ...(deepLink ? { potentialAction: potentialActionInputForTool(deepLink) } : {}),
           }),
         ]
       : []),

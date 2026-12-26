@@ -5,6 +5,7 @@ import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import { normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { pageByPath } from '@/lib/seo/inventory';
 import { NORM_CATALOG, resolveNormCitations } from '@/lib/seo/normCatalog';
+import { toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '@/lib/seo/toolDeepLinks';
 import { siteNodeId, siteUrl } from '@/lib/site';
 
 import { PageStructuredData } from './PageStructuredData';
@@ -78,5 +79,30 @@ describe('PageStructuredData', () => {
     };
     const emptyArticle = emptyGraph['@graph'].find((node) => node['@type'] === 'TechArticle');
     expect(emptyArticle?.['citation']).toBeUndefined();
+  });
+
+  it('gibt WebApplication.potentialAction für /planer/, /tools/dach/ und /tools/heizung/ aus', () => {
+    for (const path of ['/planer/', '/tools/dach/', '/tools/heizung/'] as const) {
+      const { container, unmount } = render(<PageStructuredData path={path} />);
+      const script = container.querySelector('script[type="application/ld+json"]');
+      expect(script).not.toBeNull();
+      const graph = JSON.parse(script!.textContent ?? '{}') as {
+        '@graph': Array<Record<string, unknown>>;
+      };
+      const app = graph['@graph'].find((node) => node['@type'] === 'WebApplication');
+      expect(app, `WebApplication fehlt auf ${path}`).toBeDefined();
+
+      const spec = toolDeepLinkByPath(path)!;
+      const action = app?.['potentialAction'] as {
+        '@type': string;
+        target: { '@type': string; urlTemplate: string; httpMethod: string; actionPlatform: string[] };
+      };
+      expect(action?.['@type']).toBe('UseAction');
+      expect(action?.target['@type']).toBe('EntryPoint');
+      expect(action?.target.urlTemplate).toBe(toolDeepLinkTemplateUrl(spec));
+      expect(action?.target.httpMethod).toBe('GET');
+      expect(action?.target.actionPlatform.length).toBeGreaterThan(0);
+      unmount();
+    }
   });
 });
