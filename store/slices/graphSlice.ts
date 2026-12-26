@@ -4,6 +4,7 @@ import { getLayoutedElements, getNodeLayoutSize } from '../../components/planner
 import { collidingNodeIds, findNearestFreePosition } from '../../components/planner/utils/collision';
 import { PLANNER_SNAP_GRID } from '../../components/planner/grid';
 import { isPresentationOnlyNode } from '../../components/edges/utils/routableNodes';
+import { normalizeLockedWaypoints } from '../../components/edges/utils/segmentDrag';
 import {
   computeAlignedPositions,
   computeDistributedPositions,
@@ -48,6 +49,7 @@ import {
 import { effectiveCableCrossSectionHandoff, listEligibleDcCableEdges } from '../../lib/sizingHandoffPlanner';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEdgeData';
+import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
 import { getComponentDefaults } from '../../lib/domain/componentDefaults';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
 import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
@@ -121,11 +123,13 @@ export type GraphSlice = Pick<
   | 'handleChangeCrossSection'
   | 'handleChangeFuseSize'
   | 'handleChangeFuseOffset'
+  | 'applyAutoFixPlan'
   | 'handleChangeFuseType'
   | 'handleChangeCableConditions'
   | 'handleChangeFuseI2'
   | 'setEdgeIntent'
   | 'captureLockedWaypoints'
+  | 'setEdgeLockedWaypoints'
   | 'handleChangeAcProtection'
   | 'evaluateConnection'
   | 'isValidConnection'
@@ -1159,6 +1163,74 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
             `edge-fuse-offset:${id}`
           )
     ),
+  applyAutoFixPlan: (patches) => {
+    let appliedCount = 0;
+    set((state) => {
+      if (state.readOnlyShare || patches.length === 0) return state;
+
+      const patchById = new Map<string, AutoFixEdgePatch>();
+      for (const patch of patches) {
+        patchById.set(patch.edgeId, patch);
+      }
+
+      let changed = false;
+      const nextEdges = state.edges.map((edge) => {
+        const patch = patchById.get(edge.id);
+        if (!patch) return edge;
+
+        const currentData = edge.data ?? {};
+        const nextData: CableEdgeData = { ...currentData };
+        let edgeChanged = false;
+
+        if (
+          typeof patch.crossSection === 'number' &&
+          Number.isFinite(patch.crossSection) &&
+          patch.crossSection > 0 &&
+          patch.crossSection !== currentData.crossSection
+        ) {
+          nextData.crossSection = patch.crossSection;
+          edgeChanged = true;
+        }
+
+        if (
+          typeof patch.fuseSize === 'number' &&
+          Number.isFinite(patch.fuseSize) &&
+          patch.fuseSize > 0 &&
+          patch.fuseSize !== currentData.fuseSize
+        ) {
+          nextData.fuseSize = patch.fuseSize;
+          // Produktwechsel: ein alter Datenblatt-Prüfstrom I₂ darf nicht weiter gelten.
+          nextData.i2A = undefined;
+          edgeChanged = true;
+        }
+
+        if (
+          typeof patch.fuseOffset === 'number' &&
+          Number.isFinite(patch.fuseOffset) &&
+          patch.fuseOffset >= 0 &&
+          patch.fuseOffset !== currentData.fuseOffset
+        ) {
+          nextData.fuseOffset = patch.fuseOffset;
+          edgeChanged = true;
+        }
+
+        if (!edgeChanged) return edge;
+        changed = true;
+        appliedCount += 1;
+        return { ...edge, data: nextData };
+      });
+
+      if (!changed) return state;
+
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: nextEdges,
+        })
+      );
+    });
+    return appliedCount;
+  },
   handleChangeFuseType: (id, fuseType) =>
     set((state) =>
       state.readOnlyShare
@@ -1384,6 +1456,31 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         };
       });
       return changed ? { edges, electricalRevision: state.electricalRevision + 1 } : state;
+    }),
+  setEdgeLockedWaypoints: (id, lockedWaypoints) =>
+    set((state) => {
+      if (state.readOnlyShare) return state;
+      if (!validLockedWaypoints(lockedWaypoints)) return state;
+      const normalized = normalizeLockedWaypoints(lockedWaypoints);
+      if (!validLockedWaypoints(normalized)) return state;
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: state.edges.map((edge) => {
+            if (edge.id !== id) return edge;
+            const previousData = edge.data ?? {};
+            const nextData = {
+              ...previousData,
+              intent: 'locked' as const,
+              locked: true,
+              autoWired: false,
+              lockedWaypoints: normalized.map((point) => ({ x: point.x, y: point.y })),
+            };
+            if (JSON.stringify(previousData) === JSON.stringify(nextData)) return edge;
+            return { ...edge, data: nextData };
+          }),
+        })
+      );
     }),
   handleChangeAcProtection: (id, acProtection) =>
     set((state) =>
