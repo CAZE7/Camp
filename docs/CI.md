@@ -10,14 +10,17 @@ Workflow-Test (`scripts/ci/workflows.test.ts`) prüft die 1:1-Übereinstimmung b
 
 ## 1. Aufbau
 
-Vier Kern-Workflows, eine einzige Quelle für die Qualitätsprüfung:
+Fünf Kern-Workflows, eine einzige Quelle für die Qualitätsprüfung:
 
-| Datei                           | Auslöser                                                         | Zweck                                                                                 |
-| ------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `.github/workflows/quality.yml` | `workflow_call`                                                  | **Einzige** Definition von Install, Lint, Workflow-/Shell-Lint, Tests, Build, E2E     |
-| `.github/workflows/ci.yml`      | Pull Request (alle Branches), `merge_group`, `workflow_dispatch` | Pflicht-Check für PRs und GitHub Merge Queue (ohne redundante Doppelläufe bei Pushes) |
-| `.github/workflows/deploy.yml`  | Push auf den GitHub-Default-Branch, manuell                      | Pages-Build + Deploy + Smoke-Check, **nach** dem Quality Gate                         |
-| `.github/workflows/codeql.yml`  | Pull Request, Push auf `main`, wöchentlicher `schedule`, manuell | Statische Sicherheitsanalyse (CodeQL SAST) für `javascript-typescript` & `actions`    |
+| Datei                                     | Auslöser                                                               | Zweck                                                                                                          |
+| ----------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/quality.yml`           | `workflow_call`                                                        | **Einzige** Definition von Install, Lint, Workflow-/Shell-Lint, Tests, Build, E2E                              |
+| `.github/workflows/ci.yml`                | Pull Request (alle Branches), `merge_group`, `workflow_dispatch`       | Pflicht-Check für PRs und GitHub Merge Queue (ohne redundante Doppelläufe bei Pushes)                          |
+| `.github/workflows/deploy.yml`            | Push auf den GitHub-Default-Branch, manuell                            | Pages-Build + Deploy + Smoke-Check, **nach** dem Quality Gate                                                  |
+| `.github/workflows/codeql.yml`            | Pull Request, Push auf `main`, wöchentlicher `schedule`, manuell       | Statische Sicherheitsanalyse (CodeQL SAST) für `javascript-typescript` & `actions`                             |
+| `.github/workflows/auto-merge-stitch.yml` | Pull Request (`opened`, `reopened`, `ready_for_review`, `synchronize`) | Aktiviert GitHub Auto-Merge (squash) für PRs des `google-labs-stitch[bot]` aus demselben Repo (nicht im Draft) |
+
+Der Auto-Merge-Workflow ist ein reines Steuerungs-Workflow (nur `gh`-Aufrufe, kein `actions/checkout`): Er setzt ausschließlich Job-Ebene `pull-requests: write` (für `gh pr merge --auto`) und `contents: write` (für `--delete-branch`), während das Top-Level strikt `contents: read` bleibt. Damit greift er nicht in die Write-Permission-Allowlist der Pages-Jobs (deploy.yml) ein. Er ist 1:1 mit `docs/ci/workflows/auto-merge-stitch.yml` identisch (vom Workflow-Test geprüft).
 
 ```
 pull_request / merge_group ─► ci.yml ─────► quality.yml
