@@ -543,7 +543,7 @@ export function PlannerToolbar({
             label={
               viewMode === 'electric' && planView === 'circuits'
                 ? 'Export — Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien)'
-                : 'Plan als Bild exportieren'
+                : 'Export: Plan als Bild exportieren'
             }
             visibleLabel="Export"
             showLabel
