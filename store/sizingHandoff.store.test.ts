@@ -274,4 +274,218 @@ describe('usePlannerStore.applySizingHandoff', () => {
     expect(usePlannerStore.getState().nodes).toHaveLength(0);
     usePlannerStore.setState({ readOnlyShare: false });
   });
+
+  it('persists systemVoltageV on inverter nodes and preserves roofSolar.vehicleId in vehicleTemplateId', () => {
+    usePlannerStore.setState({ vehicleTemplateId: null });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      inverter: {
+        continuousWatts: 1200,
+        peakSurgeWatts: 2400,
+        dcInputAmps: 120,
+        systemVoltageV: 12,
+        updatedAt: 1000,
+      },
+      roofSolar: {
+        totalWatts: 400,
+        panelCount: 2,
+        vehicleId: 'ducato-l2h2',
+        updatedAt: 2000,
+      },
+    });
+
+    expect(result.preservedVehicleId).toBe('ducato-l2h2');
+    const state = usePlannerStore.getState();
+    const inverter = state.nodes.find((n) => n.type === 'inverter');
+    expect(inverter?.data.systemVoltageV).toBe(12);
+    expect(inverter?.data.nominalVoltage).toBe(12);
+    expect(state.vehicleTemplateId).toBe('ducato-l2h2');
+  });
+
+  it('blocks silent voltage overwrite on 12 V schematic when 24 V battery/inverter handoff is applied without confirmation', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'bat-house',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            role: 'house',
+          },
+        },
+        {
+          id: 'inv-1',
+          type: 'inverter',
+          position: { x: 200, y: 0 },
+          data: {
+            label: '500W Inverter',
+            continuousPower: 500,
+            watts: 500,
+            systemVoltageV: 12,
+            nominalVoltage: 12,
+          },
+        },
+      ],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      battery: {
+        recommendedNominalAh: 200,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 24,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 2400,
+        autonomyDays: 2,
+        updatedAt: 100,
+      },
+      inverter: {
+        continuousWatts: 2000,
+        peakSurgeWatts: 4000,
+        dcInputAmps: 95,
+        systemVoltageV: 24,
+        updatedAt: 200,
+      },
+    });
+
+    expect(result.voltageConflict).toBe(true);
+    expect(result.appliedVoltagePolicy).toBe('keep-schematic');
+
+    const state = usePlannerStore.getState();
+    const battery = state.nodes.find((n) => n.id === 'bat-house');
+    const inverter = state.nodes.find((n) => n.id === 'inv-1');
+    expect(battery?.data.capacity).toBe(200);
+    expect(battery?.data.nominalVoltage).toBe(12.8);
+    expect(inverter?.data.continuousPower).toBe(2000);
+    expect(inverter?.data.systemVoltageV).toBe(12);
+  });
+
+  it('converts compatible house battery and inverter nodes to 24 V on explicit apply-handoff confirmation while preserving starter battery, in one undo step', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'bat-starter',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Starterbatterie', capacity: 90, nominalVoltage: 12, role: 'starter' },
+        },
+        {
+          id: 'bat-house',
+          type: 'battery',
+          position: { x: 150, y: 0 },
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 100,
+            chemistry: 'AGM',
+            nominalVoltage: 12,
+            role: 'house',
+          },
+        },
+        {
+          id: 'inv-1',
+          type: 'inverter',
+          position: { x: 300, y: 0 },
+          data: {
+            label: '500W Inverter',
+            continuousPower: 500,
+            watts: 500,
+            systemVoltageV: 12,
+            nominalVoltage: 12,
+          },
+        },
+      ],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff(
+      {
+        inverter: {
+          continuousWatts: 2000,
+          peakSurgeWatts: 4000,
+          dcInputAmps: 95,
+          systemVoltageV: 24,
+          updatedAt: 200,
+        },
+      },
+      0,
+      { voltagePolicy: 'apply-handoff' }
+    );
+
+    expect(result.voltageConflict).toBe(true);
+    expect(result.appliedVoltagePolicy).toBe('apply-handoff');
+    const state = usePlannerStore.getState();
+    expect(state.historyPast).toHaveLength(1);
+    expect(state.nodes.find((n) => n.id === 'bat-starter')?.data.nominalVoltage).toBe(12);
+    expect(state.nodes.find((n) => n.id === 'bat-house')?.data.nominalVoltage).toBe(24);
+    expect(state.nodes.find((n) => n.id === 'inv-1')?.data.systemVoltageV).toBe(24);
+
+    usePlannerStore.getState().undo();
+    const reverted = usePlannerStore.getState();
+    expect(reverted.nodes.find((n) => n.id === 'bat-house')?.data.nominalVoltage).toBe(12);
+    expect(reverted.nodes.find((n) => n.id === 'inv-1')?.data.systemVoltageV).toBe(12);
+  });
+
+  it('applies cable and voltageDrop cross-section to a target DC cable edge in the same single undo step', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Akku', nominalVoltage: 12, capacity: 100 },
+        },
+        { id: 'bus-1', type: 'busbar', position: { x: 200, y: 0 }, data: { label: 'Plus Busbar' } },
+      ],
+      edges: [
+        {
+          id: 'e-dc-1',
+          source: 'bat-1',
+          target: 'bus-1',
+          data: { edgeDomain: 'DC_12V', crossSection: 10, length: 2 },
+        },
+      ],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff(
+      {
+        battery: {
+          recommendedNominalAh: 200,
+          chemistry: 'LiFePO4',
+          systemVoltageV: 12,
+          chargeCurrentA: 40,
+          dailyEnergyWh: 1200,
+          autonomyDays: 2,
+          updatedAt: 100,
+        },
+        cable: {
+          currentA: 60,
+          lengthM: 2,
+          crossSectionMm2: 16,
+          fuseA: 80,
+          maxFuseA: 80,
+          voltageDropPercent: 1.4,
+          criterion: 'voltageDrop',
+          updatedAt: 200,
+        },
+      },
+      0,
+      { targetEdgeId: 'e-dc-1' }
+    );
+
+    expect(result.updatedNodeIds).toEqual(['bat-1']);
+    expect(result.updatedEdgeIds).toEqual(['e-dc-1']);
+    expect(result.appliedCount).toBe(2);
+
+    const state = usePlannerStore.getState();
+    expect(state.historyPast).toHaveLength(1);
+    expect(state.nodes.find((n) => n.id === 'bat-1')?.data.capacity).toBe(200);
+    expect(state.edges.find((e) => e.id === 'e-dc-1')?.data?.crossSection).toBe(16);
+
+    usePlannerStore.getState().undo();
+    const reverted = usePlannerStore.getState();
+    expect(reverted.nodes.find((n) => n.id === 'bat-1')?.data.capacity).toBe(100);
+    expect(reverted.edges.find((e) => e.id === 'e-dc-1')?.data?.crossSection).toBe(10);
+  });
 });

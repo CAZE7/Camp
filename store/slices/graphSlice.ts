@@ -31,10 +31,14 @@ import { pruneConduitNodes } from '../../lib/conduitAssignments';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
 import { createPlannerError } from '../../lib/planner/plannerError';
 import {
+  checkHandoffVoltageCompatibility,
   effectiveSolarHandoff,
   findUndersizedMpptControllers,
   isHeaterConsumerNode,
+  type VoltageConflictPolicy,
 } from '../../lib/sizingHandoff';
+import { effectiveCableCrossSectionHandoff, listEligibleDcCableEdges } from '../../lib/sizingHandoffPlanner';
+import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEdgeData';
 import { getComponentDefaults } from '../../lib/domain/componentDefaults';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
@@ -2037,14 +2041,34 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       });
     }
   },
-  applySizingHandoff: (handoff, fallbackCalculatedSolarWatts = 0) => {
+  applySizingHandoff: (handoff, fallbackCalculatedSolarWatts = 0, options) => {
     if (get().readOnlyShare) {
-      return { appliedCount: 0, updatedNodeIds: [], createdNodeIds: [], undersizedMppt: [] };
+      return {
+        appliedCount: 0,
+        updatedNodeIds: [],
+        createdNodeIds: [],
+        updatedEdgeIds: [],
+        undersizedMppt: [],
+        voltageConflict: false,
+        appliedVoltagePolicy: null,
+        preservedVehicleId: null,
+      };
     }
     const currentNodes = get().nodes;
+    const currentEdges = get().edges;
+    const schematicVoltageV = currentNodes.length > 0 ? Number(getSystemVoltage(currentNodes)) : null;
+    const voltageCheck = checkHandoffVoltageCompatibility(handoff, schematicVoltageV);
+    const appliedVoltagePolicy: VoltageConflictPolicy | null = voltageCheck.compatible
+      ? null
+      : (options?.voltagePolicy ?? 'keep-schematic');
+    const shouldConvertVoltage = !voltageCheck.compatible && appliedVoltagePolicy === 'apply-handoff';
+    const keptSchematicVoltage = Math.round(voltageCheck.schematicVoltageV * 10) / 10;
+
     let nextNodes = [...currentNodes];
+    let nextEdges = currentEdges;
     const updatedNodeIds: string[] = [];
     const createdNodeIds: string[] = [];
+    const updatedEdgeIds: string[] = [];
 
     const buildElectricNode = (
       type: string,
@@ -2068,6 +2092,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
 
     if (handoff.battery) {
       const { recommendedNominalAh, chemistry, systemVoltageV } = handoff.battery;
+      const nextBatteryVoltage = voltageCheck.compatible || shouldConvertVoltage ? systemVoltageV : undefined;
       const existingBattery =
         nextNodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter') ??
         nextNodes.find((n) => n.type === 'battery');
@@ -2080,7 +2105,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                   ...n.data,
                   capacity: recommendedNominalAh,
                   chemistry,
-                  nominalVoltage: systemVoltageV,
+                  ...(nextBatteryVoltage !== undefined ? { nominalVoltage: nextBatteryVoltage } : {}),
                 },
               }
             : n
@@ -2094,7 +2119,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           {
             capacity: recommendedNominalAh,
             chemistry,
-            nominalVoltage: systemVoltageV,
+            nominalVoltage: nextBatteryVoltage ?? keptSchematicVoltage,
             role: 'house',
           }
         );
@@ -2104,6 +2129,10 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     }
 
     const solarTarget = effectiveSolarHandoff(handoff, fallbackCalculatedSolarWatts);
+    const preservedVehicleId =
+      solarTarget?.vehicleId && vehicleTemplates.some((v) => v.id === solarTarget.vehicleId)
+        ? solarTarget.vehicleId
+        : null;
     if (solarTarget) {
       const existingSolar = nextNodes.find((n) => n.type === 'solar');
       if (existingSolar) {
@@ -2173,8 +2202,18 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     }
 
     if (handoff.inverter) {
-      const { continuousWatts, peakSurgeWatts } = handoff.inverter;
+      const { continuousWatts, peakSurgeWatts, systemVoltageV } = handoff.inverter;
       const existingInverter = nextNodes.find((n) => n.type === 'inverter');
+      const existingInverterVoltage =
+        typeof existingInverter?.data?.systemVoltageV === 'number' &&
+        Number.isFinite(existingInverter.data.systemVoltageV) &&
+        existingInverter.data.systemVoltageV > 0
+          ? existingInverter.data.systemVoltageV
+          : null;
+      const nextInverterVoltage =
+        voltageCheck.compatible || shouldConvertVoltage
+          ? systemVoltageV
+          : (existingInverterVoltage ?? keptSchematicVoltage);
       if (existingInverter) {
         const currentLabel =
           typeof existingInverter.data?.label === 'string' ? existingInverter.data.label.trim() : '';
@@ -2192,6 +2231,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                   continuousPower: continuousWatts,
                   watts: continuousWatts,
                   surgePower: peakSurgeWatts,
+                  systemVoltageV: nextInverterVoltage,
+                  nominalVoltage: nextInverterVoltage,
                 },
               }
             : n
@@ -2206,6 +2247,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
             continuousPower: continuousWatts,
             watts: continuousWatts,
             surgePower: peakSurgeWatts,
+            systemVoltageV: nextInverterVoltage,
+            nominalVoltage: nextInverterVoltage,
           }
         );
         nextNodes = nextNodes.concat(created);
@@ -2213,11 +2256,73 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
     }
 
+    // Ausdrücklich bestätigte Spannungsumstellung: übrige kompatible
+    // Aufbaubatterien und Wechselrichter im selben Undo-Schritt angleichen
+    // (Starterbatterien bleiben unberührt bei 12 V).
+    if (shouldConvertVoltage && voltageCheck.targetVoltageV !== null) {
+      const targetV = voltageCheck.targetVoltageV;
+      nextNodes = nextNodes.map((n) => {
+        if (n.type === 'battery' && n.data?.role !== 'starter') {
+          if (n.data?.nominalVoltage === targetV) return n;
+          if (!updatedNodeIds.includes(n.id) && !createdNodeIds.includes(n.id)) {
+            updatedNodeIds.push(n.id);
+          }
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              nominalVoltage: targetV,
+            },
+          };
+        }
+        if (n.type === 'inverter') {
+          if (n.data?.systemVoltageV === targetV && n.data?.nominalVoltage === targetV) return n;
+          if (!updatedNodeIds.includes(n.id) && !createdNodeIds.includes(n.id)) {
+            updatedNodeIds.push(n.id);
+          }
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              systemVoltageV: targetV,
+              nominalVoltage: targetV,
+            },
+          };
+        }
+        return n;
+      });
+    }
+
     if (createdNodeIds.length > 0) {
       nextNodes = nodesWithUniqueDesignators(nextNodes);
     }
 
-    set((state) => withHistoryIfChanged(state, withElectricalRevisionIfChanged(state, { nodes: nextNodes })));
+    const cableTarget = effectiveCableCrossSectionHandoff(handoff);
+    const targetEdgeId = options?.targetEdgeId ?? null;
+    if (cableTarget && targetEdgeId) {
+      const eligibleIds = new Set(listEligibleDcCableEdges(currentEdges, currentNodes).map((e) => e.id));
+      if (eligibleIds.has(targetEdgeId)) {
+        nextEdges = currentEdges.map((edge) =>
+          edge.id === targetEdgeId
+            ? {
+                ...edge,
+                data: {
+                  ...edge.data,
+                  crossSection: cableTarget.crossSectionMm2,
+                },
+              }
+            : edge
+        );
+        updatedEdgeIds.push(targetEdgeId);
+      }
+    }
+
+    const statePatch: Partial<PlannerState> = {
+      nodes: nextNodes,
+      ...(updatedEdgeIds.length > 0 ? { edges: nextEdges } : {}),
+      ...(preservedVehicleId !== null ? { vehicleTemplateId: preservedVehicleId } : {}),
+    };
+    set((state) => withHistoryIfChanged(state, withElectricalRevisionIfChanged(state, statePatch)));
 
     const undersizedMppt = solarTarget
       ? findUndersizedMpptControllers(nextNodes, solarTarget.watts, getSystemVoltage(nextNodes))
@@ -2244,10 +2349,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     }
 
     return {
-      appliedCount: updatedNodeIds.length + createdNodeIds.length,
+      appliedCount: updatedNodeIds.length + createdNodeIds.length + updatedEdgeIds.length,
       updatedNodeIds,
       createdNodeIds,
+      updatedEdgeIds,
       undersizedMppt,
+      voltageConflict: !voltageCheck.compatible,
+      appliedVoltagePolicy,
+      preservedVehicleId,
     };
   },
   // ELK-Layout (Knotenpositionen, ADR 0018). Die Kabelgeometrie entsteht
