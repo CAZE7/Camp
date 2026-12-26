@@ -1123,6 +1123,39 @@ export function checkStructuredData(
         }
       });
     }
+
+    const expectedPageUrl = options.expectedCanonical ? new URL(options.expectedCanonical) : undefined;
+    const itemListNodes = nodes.filter((node) => node['@type'] === 'ItemList');
+    for (const node of itemListNodes) {
+      const elements = Array.isArray(node['itemListElement'])
+        ? (node['itemListElement'] as Array<Record<string, unknown>>)
+        : [];
+      for (const listItem of elements) {
+        const product = listItem?.['item'];
+        if (!product || typeof product !== 'object' || Array.isArray(product)) continue;
+        const productRecord = product as Record<string, unknown>;
+        if (productRecord['@type'] !== 'Product' || typeof productRecord['@id'] !== 'string') continue;
+        let parsed: URL;
+        try {
+          parsed = new URL(productRecord['@id']);
+        } catch {
+          continue;
+        }
+        if (parsed.hash.length <= 1) continue;
+        const isSamePage = expectedPageUrl
+          ? parsed.origin === expectedPageUrl.origin && parsed.pathname === expectedPageUrl.pathname
+          : parsed.origin === options.origin;
+        if (!isSamePage) continue;
+        const fragmentId = decodeURIComponent(parsed.hash.slice(1));
+        if (!dom.window.document.getElementById(fragmentId)) {
+          add(
+            'fehler',
+            'json-ld-itemlist-anker',
+            `ItemList-Produkt ${productRecord['@id']} verweist auf fehlenden DOM-Anker #${fragmentId}.`
+          );
+        }
+      }
+    }
   } finally {
     dom.window.close();
   }

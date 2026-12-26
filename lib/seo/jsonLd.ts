@@ -116,6 +116,7 @@ export function itemListNode(input: {
   name: string;
   items: readonly {
     id: string;
+    anchorId?: string;
     name: string;
     brand: string;
     klasse: string;
@@ -133,7 +134,7 @@ export function itemListNode(input: {
       name: item.name,
       item: {
         '@type': 'Product',
-        '@id': pageNodeId(input.path, `product-${item.id}`),
+        '@id': pageNodeId(input.path, item.anchorId ?? `product-${item.id}`),
         name: item.name,
         brand: { '@type': 'Brand', name: item.brand },
         category: `Ladebooster ${item.klasse}`,

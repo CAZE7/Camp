@@ -254,7 +254,10 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   },
   roofWindow: { ...ROOF_NODE_FIELDS },
   roofBackground: { ...ROOF_NODE_FIELDS },
-  shunt: { ...COMMON_FIELDS },
+  shunt: {
+    ...COMMON_FIELDS,
+    rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
+  },
   ground: { ...COMMON_FIELDS },
   conduit: {
     ...COMMON_FIELDS,
