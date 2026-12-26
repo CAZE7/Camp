@@ -34,10 +34,10 @@ describe('ChargerNode Component', () => {
     expect(screen.getByText('Custom Charger')).toBeInTheDocument();
   });
 
-  it('renders default amps and efficiency when not provided', () => {
+  it('renders default amps and canonical 90% efficiency when not provided', () => {
     render(<ChargerNode id="1" data={{}} />);
     expect(screen.getByText('Ladeleistung: 0 A')).toBeInTheDocument();
-    expect(screen.getByText('Effizienz: 100%')).toBeInTheDocument();
+    expect(screen.getByText('Effizienz: 90%')).toBeInTheDocument();
   });
 
   it('renders custom amps and efficiency when provided in data', () => {
@@ -46,9 +46,12 @@ describe('ChargerNode Component', () => {
     expect(screen.getByText('Effizienz: 95%')).toBeInTheDocument();
   });
 
-  it('renders 0 efficiency correctly when provided in data', () => {
-    render(<ChargerNode id="1" data={{ amps: 50, efficiency: 0 }} />);
-    expect(screen.getByText('Effizienz: 0%')).toBeInTheDocument();
+  it('normalizes legacy fractional efficiency and falls back to 90% when efficiency is 0', () => {
+    const { rerender } = render(<ChargerNode id="1" data={{ amps: 50, efficiency: 0.92 }} />);
+    expect(screen.getByText('Effizienz: 92%')).toBeInTheDocument();
+
+    rerender(<ChargerNode id="1" data={{ amps: 50, efficiency: 0 }} />);
+    expect(screen.getByText('Effizienz: 90%')).toBeInTheDocument();
   });
 
   it('applies selected styling when selected is true', () => {

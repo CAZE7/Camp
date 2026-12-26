@@ -5,6 +5,10 @@ import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol, type NodeSymbolKind } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
+import {
+  resolveConverterEfficiency,
+  type ConverterEfficiencyKind,
+} from '../../lib/domain/converterEfficiency';
 
 export interface ChargerNodeShellProps<TData extends ChargerNodeData = ChargerNodeData> {
   id: string;
@@ -31,6 +35,11 @@ export function ChargerNodeShell<TData extends ChargerNodeData = ChargerNodeData
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const displayLabel = data.label || defaultLabel;
+  const efficiencyKind: ConverterEfficiencyKind =
+    symbolKind === 'mpptController' || symbolKind === 'dcdcCharger' || symbolKind === 'acBatteryCharger'
+      ? symbolKind
+      : 'charger';
+  const resolvedEfficiency = resolveConverterEfficiency(efficiencyKind, data.efficiency);
 
   return (
     <div
@@ -76,7 +85,7 @@ export function ChargerNodeShell<TData extends ChargerNodeData = ChargerNodeData
             Ladeleistung: {formatNumberDe(data.amps ?? 0)} A
           </div>
         )}
-        <div>Effizienz: {data.efficiency ?? 100}%</div>
+        <div>Effizienz: {formatNumberDe(resolvedEfficiency.percent)}%</div>
         {extraMetrics}
       </div>
       {footer}

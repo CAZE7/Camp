@@ -76,7 +76,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
   const selectedEdge = domainEdges.find((e) => e.id === selectedEdgeId) ?? null;
   const selectedNode = domainNodes.find((n) => n.id === selectedNodeId) ?? null;
 
-  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts);
+  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts, undefined, waterNodes);
   const handleChangeIntent = React.useCallback(
     (id: string, intent: 'auto' | 'user' | 'locked') => {
       const waypoints = intent === 'locked' ? getCableRoute(id)?.waypoints : undefined;
