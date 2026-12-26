@@ -770,14 +770,16 @@ function PhoneMoreView({
               'Automatisch verbinden',
               'Vorschlag berechnen und erst nach Bestätigung übernehmen',
               actions.runAutoWire,
-              'action-autowire'
+              'action-autowire',
+              actions.autoWireDisabled
             )}
           {capabilities.canMutatePlan &&
             row(
               'Anordnung anpassen',
               'Leitungen bleiben, wie sie sind',
               () => void actions.runLayoutV2(),
-              'action-layout-v2-menu'
+              'action-layout-v2-menu',
+              actions.layoutDisabled
             )}
           {capabilities.canMutatePlan &&
             row(
@@ -797,7 +799,13 @@ function PhoneMoreView({
             'action-check'
           )}
           {capabilities.canMutatePlan &&
-            row('Am Raster ausrichten', 'einfache Raster-Ordnung', actions.runGridLayout, 'action-layout')}
+            row(
+              'Am Raster ausrichten',
+              'einfache Raster-Ordnung',
+              actions.runGridLayout,
+              'action-layout',
+              actions.layoutDisabled
+            )}
         </section>
 
         {capabilities.canMutatePlan && (
@@ -859,13 +867,15 @@ function PhoneMoreView({
             'Plan als Bild exportieren',
             'PNG, für Foren und Doku',
             () => void actions.exportImage(),
-            'action-export-image'
+            'action-export-image',
+            actions.exportDisabled
           )}
           {row(
             'Plan als Vektorgrafik exportieren (SVG)',
             'Skalierbarer Schaltplan für Druck & Doku',
             () => void actions.exportSvg(),
-            'action-export-svg'
+            'action-export-svg',
+            actions.exportDisabled
           )}
           {row(
             'Teilen & Forum-Export…',

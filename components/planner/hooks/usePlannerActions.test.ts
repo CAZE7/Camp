@@ -963,6 +963,122 @@ describe('usePlannerActions — Stromkreise-Ansicht (Canvas-Aktionen & Bildexpor
   });
 });
 
+describe('usePlannerActions — Leerplan-Gating & Auto-Wire-Rückmeldung', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearCableRoutes();
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', readOnlyShare: false });
+  });
+
+  const findItem = (
+    groups: PlannerMenuGroup[],
+    predicate: (item: PlannerMenuGroup['items'][number]) => boolean
+  ) => {
+    for (const group of groups) {
+      const found = group.items.find(predicate);
+      if (found) return found;
+    }
+    return undefined;
+  };
+
+  it('sperrt Export, Auto-Wire, Layout und Kabeloptimierung einheitlich auf leerem Elektrik- und Wasserplan', () => {
+    const { result, rerender } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    expect(result.current.exportDisabled).toBe(true);
+    expect(result.current.autoWireDisabled).toBe(true);
+    expect(result.current.layoutDisabled).toBe(true);
+    expect(result.current.optimizeRoutingDisabled).toBe(true);
+
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-image')?.disabled).toBe(
+      true
+    );
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-svg')?.disabled).toBe(
+      true
+    );
+    expect(findItem(result.current.overflow, (i) => i.testId === 'action-export-image')?.disabled).toBe(true);
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-autowire-menu')?.disabled
+    ).toBe(true);
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout-v2-menu')?.disabled
+    ).toBe(true);
+    expect(findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout')?.disabled).toBe(
+      true
+    );
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-optimize-routing')?.disabled
+    ).toBe(true);
+
+    // Auch im leeren Wasserplan gesperrt, selbst wenn im Elektrikplan Bauteile liegen.
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'water',
+        nodes: [{ id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: {} } as never],
+        edges: [{ id: 'e1', source: 'b1', target: 'c1', data: {} } as never],
+        waterNodes: [],
+      });
+    });
+    rerender();
+
+    expect(result.current.exportDisabled).toBe(true);
+    expect(result.current.autoWireDisabled).toBe(true);
+    expect(result.current.layoutDisabled).toBe(true);
+    expect(result.current.optimizeRoutingDisabled).toBe(true);
+  });
+
+  it('gibt Export, Auto-Wire und Layout bei platzierten Bauteilen frei, hält Kabeloptimierung bei 0 Leitungen gesperrt', () => {
+    act(() => {
+      usePlannerStore.setState({
+        nodes: [{ id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: {} } as never],
+        edges: [],
+      });
+    });
+
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    expect(result.current.exportDisabled).toBe(false);
+    expect(result.current.autoWireDisabled).toBe(false);
+    expect(result.current.layoutDisabled).toBe(false);
+    expect(result.current.optimizeRoutingDisabled).toBe(true);
+  });
+
+  it('meldet sichtbares Feedback, wenn runAutoWire auf einem nicht-leeren Plan ohne Batterie kein Preview erzeugt', () => {
+    act(() => {
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'consumer-1',
+            type: 'consumer',
+            position: { x: 100, y: 100 },
+            data: { label: 'Kühlbox', watts: 45 },
+          } as never,
+        ],
+        edges: [],
+      });
+    });
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    act(() => {
+      result.current.runAutoWire();
+    });
+
+    expect(usePlannerStore.getState().autoWirePreview).toBeNull();
+    expect(onFeedback).toHaveBeenCalledTimes(1);
+    const feedback = onFeedback.mock.calls[0]?.[0] as { type: string; message: string } | undefined;
+    expect(feedback?.type).toBe('info');
+    expect(feedback?.message).toContain('Batterie');
+  });
+});
+
 describe('usePlannerActions — Einlinien-Ansicht (single-line Capability-Vertrag)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

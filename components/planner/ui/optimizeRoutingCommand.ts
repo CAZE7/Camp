@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { requestCableRouteOptimization, useCableRouteGeneration } from '../../edges/utils/cableRouteStore';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import { selectPlannerContentCapabilities } from '../../../store/plannerCapabilities';
 
 /**
  * „Kabel optimieren“ — Befehl und Sperrbedingung an EINER Stelle.
@@ -22,18 +22,14 @@ import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../st
  */
 export function useOptimizeRoutingCommand(): { disabled: boolean; run: () => void } {
   const generation = useCableRouteGeneration();
-  const capabilities = usePlannerStore(selectPlannerCapabilities);
-  const domainCapabilities = usePlannerStore(selectDomainCapabilities);
+  const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
   const run = useCallback(() => {
-    const state = usePlannerStore.getState();
-    if (!selectPlannerCapabilities(state).canRunAutoLayout) return;
-    if (!selectDomainCapabilities(state).canOptimizeRouting) return;
+    if (!selectPlannerContentCapabilities(usePlannerStore.getState()).canOptimizeRoutingPlan) return;
     requestCableRouteOptimization();
   }, []);
   return {
     disabled:
-      !capabilities.canRunAutoLayout ||
-      !domainCapabilities.canOptimizeRouting ||
+      !contentCapabilities.canOptimizeRoutingPlan ||
       !generation ||
       generation.state === 'pending' ||
       generation.state === 'routing' ||

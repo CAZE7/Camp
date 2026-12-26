@@ -193,3 +193,72 @@ export function selectPlannerCapabilities(
   }
   return EDITABLE_PLANNER_CAPABILITIES;
 }
+
+/**
+ * Inhaltsabhängiger Fähigkeitsvertrag des Planers (Berechtigung + Domäne + Planinhalt).
+ *
+ * Alle Desktop- und Mobil-Oberflächen (Werkzeugleiste, Menüleiste, Überlauf,
+ * Handy-Hülle und Kabeloptimierungs-Befehl) leiten ihre Leerplan- und
+ * Kanten-Sperren aus genau diesem Selektor ab.
+ */
+export interface PlannerContentCapabilities {
+  /** Die aktive Ansicht (Elektrik oder Wasser) enthält mindestens ein Bauteil. */
+  hasActiveNodes: boolean;
+  /** Der Elektrikplan enthält mindestens eine routbare Leitung. */
+  hasRoutableEdges: boolean;
+  /** Bild-/SVG-Export ist anhand des Planinhalts möglich (nicht leer). */
+  canExportPlan: boolean;
+  /** Automatisch verbinden ist anhand Berechtigung, Domäne und Planinhalt möglich. */
+  canAutoWirePlan: boolean;
+  /** Layout-Aktionen (Anordnung anpassen, Am Raster ausrichten) sind möglich. */
+  canLayoutPlan: boolean;
+  /** Kabelwege optimieren ist anhand Berechtigung, Domäne und Leitungen möglich. */
+  canOptimizeRoutingPlan: boolean;
+}
+
+export interface PlannerContentCapabilityState extends PlannerCapabilityState, PlannerDomainCapabilityState {
+  nodes?: ReadonlyArray<unknown>;
+  edges?: ReadonlyArray<unknown>;
+  waterNodes?: ReadonlyArray<unknown>;
+}
+
+const PLANNER_CONTENT_CAPABILITY_TABLE: ReadonlyArray<Readonly<PlannerContentCapabilities>> = Array.from(
+  { length: 32 },
+  (_, key) => {
+    const canEditDetailTopology = (key & 1) !== 0;
+    const canRunAutoLayout = (key & 2) !== 0;
+    const isWater = (key & 4) !== 0;
+    const hasActiveNodes = (key & 8) !== 0;
+    const hasRoutableEdges = (key & 16) !== 0;
+    return Object.freeze({
+      hasActiveNodes,
+      hasRoutableEdges,
+      canExportPlan: hasActiveNodes,
+      canAutoWirePlan: canEditDetailTopology && !isWater && hasActiveNodes,
+      canLayoutPlan: canRunAutoLayout && hasActiveNodes,
+      canOptimizeRoutingPlan: canRunAutoLayout && !isWater && hasRoutableEdges,
+    });
+  }
+);
+
+/**
+ * Zustand-Selektor für den inhaltsabhängigen Fähigkeitsvertrag des Planers.
+ *
+ * Gibt immer eine eingefrorene Konstante aus der 32-Einträge-Tabelle zurück —
+ * referenziell stabil ohne `useShallow` und fehlertolerant gegenüber Teil-Mocks.
+ */
+export function selectPlannerContentCapabilities(
+  state: PlannerContentCapabilityState | null | undefined
+): PlannerContentCapabilities {
+  const capabilities = selectPlannerCapabilities(state);
+  const isWater = state?.viewMode === 'water';
+  const hasActiveNodes = isWater ? (state?.waterNodes?.length ?? 0) > 0 : (state?.nodes?.length ?? 0) > 0;
+  const hasRoutableEdges = !isWater && (state?.edges?.length ?? 0) > 0;
+  const key =
+    (capabilities.canEditDetailTopology ? 1 : 0) |
+    (capabilities.canRunAutoLayout ? 2 : 0) |
+    (isWater ? 4 : 0) |
+    (hasActiveNodes ? 8 : 0) |
+    (hasRoutableEdges ? 16 : 0);
+  return PLANNER_CONTENT_CAPABILITY_TABLE[key]!;
+}

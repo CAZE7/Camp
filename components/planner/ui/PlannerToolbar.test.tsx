@@ -262,14 +262,24 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
 });
 
 describe('Werkzeugleiste — Export-Steuerung', () => {
-  it('sperrt den Export-Knopf bei leerem Plan', () => {
+  it('sperrt den Export-Knopf bei leerem Plan über exportDisabled', () => {
     const onExport = vi.fn();
-    renderToolbar({ isEmpty: true, onExport });
+    renderToolbar({ exportDisabled: true, onExport });
 
     const exportBtn = screen.getByTestId('action-export');
     expect(exportBtn).toBeDisabled();
     fireEvent.click(exportBtn);
     expect(onExport).not.toHaveBeenCalled();
+  });
+
+  it('sperrt Automatisch verbinden über autoWireDisabled', () => {
+    const onAutoWire = vi.fn();
+    renderToolbar({ autoWireDisabled: true, onAutoWire });
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    expect(autoWireBtn).toBeDisabled();
+    fireEvent.click(autoWireBtn);
+    expect(onAutoWire).not.toHaveBeenCalled();
   });
 
   it('sperrt den Export-Knopf während eines laufenden Exports und animiert das Lade-Symbol', () => {
