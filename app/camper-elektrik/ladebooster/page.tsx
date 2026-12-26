@@ -4,7 +4,8 @@ import { metadataFor } from '@/app/seoMetadata';
 import { LadeboosterVergleich } from '@/components/seo/LadeboosterVergleich';
 import { SeoPage } from '@/components/seo/SeoPage';
 import { CONTENT_PAGES } from '@/lib/seo/content';
-import { itemListNode } from '@/lib/seo/jsonLd';
+import { pageByPath } from '@/lib/seo/inventory';
+import { itemListNode, webApplicationNode } from '@/lib/seo/jsonLd';
 import { buildLadeboosterItemListItems } from '@/lib/seo/ladeboosterGeraete';
 import type { SeoPageContent } from '@/lib/seo/types';
 
@@ -34,12 +35,26 @@ export default function LadeboosterPage() {
   // Der Vergleich ist die Scan-Schicht der Seite und gehört deshalb unter die
   // H1, nicht hinter sämtliche Ratgeber-Abschnitte.
   /**
-   * Die Rangliste ist nicht nur sichtbares HTML, sondern ein ItemList-Knoten
-   * aus derselben Datenquelle. Preise bleiben außen vor: Eine beobachtete
-   * Momentaufnahme darf nicht als maschinelle Zusage veralten. `null`-Werte
-   * („nicht belegt") werden gar nicht erst in `additionalProperty` geschrieben.
+   * Die Rangliste und der Ladestrom-Rechner sind nicht nur sichtbares HTML,
+   * sondern JSON-LD-Knoten aus denselben Datenquellen. Preise bleiben außen vor:
+   * Eine beobachtete Momentaufnahme darf nicht als maschinelle Zusage veralten.
+   * `null`-Werte („nicht belegt") werden gar nicht erst in `additionalProperty`
+   * geschrieben.
    */
-  const ranglisteKnoten = [
+  const ladeboosterApp = pageByPath(LADEBOOSTER_PAGE.path)?.webApplication;
+  const zusatzKnoten = [
+    webApplicationNode({
+      path: LADEBOOSTER_PAGE.path,
+      name: LADEBOOSTER_PAGE.h1,
+      description: LADEBOOSTER_PAGE.description,
+      subCategory: 'Ladestromauslegung',
+      ...(ladeboosterApp
+        ? {
+            features: ladeboosterApp.features,
+            browserRequirements: ladeboosterApp.browserRequirements,
+          }
+        : {}),
+    }),
     itemListNode({
       path: LADEBOOSTER_PAGE.path,
       name: 'Ladebooster im Vergleich: 30, 60 oder 90 A?',
@@ -48,10 +63,6 @@ export default function LadeboosterPage() {
   ];
 
   return (
-    <SeoPage
-      page={LADEBOOSTER_PAGE}
-      afterHeader={<LadeboosterVergleich />}
-      extraJsonLdNodes={ranglisteKnoten}
-    />
+    <SeoPage page={LADEBOOSTER_PAGE} afterHeader={<LadeboosterVergleich />} extraJsonLdNodes={zusatzKnoten} />
   );
 }

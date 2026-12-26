@@ -774,6 +774,49 @@ describe('FuseInspector — fuseType, i2A und fuseBreakingCapacity', () => {
     expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { i2A: undefined });
     expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { fuseBreakingCapacity: undefined });
   });
+
+  it('zeigt DC-Spannungsgrenzen, warnt bei 32-V-Bauform auf 51,2 V und pflegt fuseMaxVoltageV', () => {
+    const patchLog: Record<string, unknown> = { rating: 100, fuseType: 'anl' };
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>((_id, patch) => {
+      Object.assign(patchLog, patch);
+    });
+
+    const { rerender } = render(
+      <FuseInspector
+        node={fuseNode({ fuseType: 'anl' })}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const select = screen.getByLabelText(/Sicherungs-Bauform/i) as HTMLSelectElement;
+    const optionTexts = Array.from(select.options).map((o) => o.text);
+    expect(optionTexts.find((t) => t.includes('ANL'))).toContain('bis 32 V DC');
+    expect(optionTexts.find((t) => t.includes('ANL'))).toContain('nicht für 51,2 V geeignet');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).toContain('2 kA @ 48 V');
+    expect(optionTexts.find((t) => t.includes('Class T'))).toContain('bis 160 V DC');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/32 V DC/i);
+
+    const maxVInput = screen.getByLabelText(/Max\. DC-Spannung/i) as HTMLInputElement;
+    fireEvent.change(maxVInput, { target: { value: '70' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { fuseMaxVoltageV: 70 });
+
+    const behavior = componentBehavior(fuseNode(patchLog));
+    expect(behavior).toMatchObject({
+      kind: 'PROTECTION',
+      device: { variant: 'anl', maxVoltageV: 70 },
+    });
+
+    rerender(
+      <FuseInspector
+        node={fuseNode({ fuseType: 'anl', fuseMaxVoltageV: 70 })}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
 describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSolar', () => {

@@ -1,11 +1,11 @@
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
+import { formatWireId } from '../../../lib/domain/terminals';
 import { FUSE_TYPE_LABELS, isFuseType } from '../../../lib/shortCircuit';
 import type { PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
 import { designatorMapFor, resolvedDesignator } from '../../nodes/designatorModel';
 import { labelOfType } from '../../registry';
-import { formatCableWireId } from './wireId';
 
 /** Window CustomEvent name used to open or re-focus the canvas search bar. */
 export const OPEN_CANVAS_SEARCH_EVENT = 'planner-open-canvas-search';
@@ -269,7 +269,7 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
     for (let index = 0; index < source.edges.length; index++) {
       const edge = source.edges[index];
       if (!edge) continue;
-      const wireId = formatCableWireId(index);
+      const wireId = formatWireId(index);
       const sourceNode = nodeById.get(edge.source);
       const targetNode = nodeById.get(edge.target);
       const sourceData = sourceNode?.data as Record<string, unknown> | undefined;

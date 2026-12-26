@@ -191,6 +191,32 @@ describe('AUDIT DOM-002 — applyFuseTypes: Bauform nach Abschaltvermögen', () 
     applyFuseTypes(edges, weak, 12.8);
     expect(edges[0]!.data?.fuseType).toBeUndefined();
   });
+
+  it('48-V-Bank (4s 51,2 V 100 Ah): überspringt 32-V-Bauformen und wählt MRBF (≤ 2 kA) bzw. Class T (> 2 kA)', () => {
+    // 4 × 12,8 V 100 Ah @ 4 mΩ in Reihe → U = 51,2 V, Ri = 16 mΩ, Bank-Ik = 3200 A
+    const series48 = {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      internalResistance: 4,
+      bankId: 'house-48v',
+      bankTopology: 'series',
+    };
+    const bank48Nodes = [
+      battery(series48, 'b1'),
+      battery(series48, 'b2'),
+      battery(series48, 'b3'),
+      battery(series48, 'b4'),
+      n('bus1', 'busbar', {}),
+    ];
+    // Hauptkabel am Pol (fuseOffset = 0): Ik = 3200 A > 2000 A → Class T (nie ANL/MEGA)
+    const mainEdge = fusedEdge(100, { crossSection: 35, fuseOffset: 0 });
+    // Abzweig ≤ 30 A mit Leitungsdämpfung (2,5 mm², 1 m → R_cable ≈ 0,0138 Ω → Ik ≈ 1719 A ≤ 2000 A) → MRBF (nie ATO/MIDI/MEGA/ANL)
+    const branchEdge = fusedEdge(15, { crossSection: 2.5, fuseOffset: 1 });
+    applyFuseTypes([mainEdge, branchEdge], bank48Nodes, 51.2);
+    expect(mainEdge.data?.fuseType).toBe('classT');
+    expect(branchEdge.data?.fuseType).toBe('mrbf');
+  });
 });
 
 const dcEdge = (
