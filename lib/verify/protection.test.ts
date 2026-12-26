@@ -1050,3 +1050,201 @@ describe('NET-004-ac-backfeed — Rückspeiseschutz bei parallelen 230-V-Quellen
     expect(combiCheck.events).toEqual([]);
   });
 });
+
+describe('lib/verify/protection — ATS-Isolation für RCD-002 und NET-002', () => {
+  const rcdA = {
+    kind: 'rcbo' as const,
+    residualType: 'A' as const,
+    characteristic: 'B' as const,
+    poles: 2 as const,
+  };
+  const rcdB = {
+    kind: 'rcbo' as const,
+    residualType: 'B' as const,
+    characteristic: 'B' as const,
+    poles: 2 as const,
+  };
+
+  it('verriegelte ATS isoliert Landstrom-Typ-A-FI und acBatteryCharger von RCD-002 und NET-002', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('chg1', 'acBatteryCharger', { label: 'Landstrom-Lader', amps: 20 }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 1500,
+          neutralEarthBond: 'dynamic',
+          hasRcd: false,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose 1', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: rcdA,
+        }),
+        fixtureEdge('e-shore-chg', 'shore1', 'plus', 'chg1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: rcdA,
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: rcdB,
+        }),
+        fixtureEdge('e-ats-load1', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const rcdTypeCheck = checkRcdType(ctx);
+    expect(rcdTypeCheck.status).toBe('PASS');
+    expect(rcdTypeCheck.events).toEqual([]);
+
+    // Nur 1 Verbraucher in der WR-Insel (chg1 hängt am Landstrom, nicht in der Insel) → NET-002 zählt ihn nicht mit.
+    const islandCheck = checkIslandFaultLoop(ctx);
+    expect(islandCheck.status).toBe('PASS');
+    expect(islandCheck.events).toEqual([]);
+    expect(islandCheck.evaluatedEntities).toBe(0);
+  });
+
+  it('NET-002 akzeptiert einen Landstrom-FI vor der verriegelten ATS NICHT als Insel-FI', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 1500,
+          neutralEarthBond: 'dynamic',
+          hasRcd: false,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose 1', watts: 600 }),
+        fixtureNode('load2', 'consumer230v', { label: 'Steckdose 2', watts: 600 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: rcdA,
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+        fixtureEdge('e-ats-load1', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+        fixtureEdge('e-ats-load2', 'ats1', 'ac_out', 'load2', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+      ],
+    };
+
+    const islandCheck = checkIslandFaultLoop(contextOf(plan));
+    expect(islandCheck.status).toBe('FAIL');
+    expect(islandCheck.events.some((event) => event.severity === 'CRITICAL_SAFETY')).toBe(true);
+  });
+
+  it('nicht verriegelte oder unbestimmte transferSwitch umgeht RCD-002 nicht', () => {
+    for (const atsData of [
+      { label: 'ATS offen', transferSwitchAmps: 16, interlocked: false },
+      { label: 'ATS unbekannt', transferSwitchAmps: 16 },
+    ]) {
+      const plan: FixturePlan = {
+        nodes: [
+          fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+          fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500, hasRcd: false }),
+          fixtureNode('ats1', 'transferSwitch', atsData),
+          fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+        ],
+        edges: [
+          fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+            fuseSize: 16,
+            acProtection: rcdA,
+          }),
+          fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+            fuseSize: 16,
+            acProtection: rcdB,
+          }),
+          fixtureEdge('e-ats-load1', 'ats1', 'ac_out', 'load1', 'plus', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+            fuseSize: 16,
+          }),
+        ],
+      };
+
+      const rcdTypeCheck = checkRcdType(contextOf(plan));
+      expect(rcdTypeCheck.status).toBe('UNPROVABLE');
+      expect(rcdTypeCheck.events.some((event) => event.kind === 'UNVERIFIABLE')).toBe(true);
+    }
+  });
+
+  it('Kombi-Wechselrichter startet Insel-Walks nur am AC-Ausgang (role === source) und leakt keinen Landstrom-FI an ac_in', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('mp1', 'inverter', {
+          label: 'MultiPlus',
+          continuousPower: 1600,
+          hasTransferSwitch: true,
+          neutralEarthBond: 'dynamic',
+          hasRcd: false,
+        }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-in', 'shore1', 'plus', 'mp1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: rcdA,
+        }),
+        fixtureEdge('e-out-load', 'mp1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: rcdB,
+        }),
+      ],
+    };
+
+    const rcdTypeCheck = checkRcdType(contextOf(plan));
+    expect(rcdTypeCheck.status).toBe('PASS');
+    expect(rcdTypeCheck.events).toEqual([]);
+  });
+});

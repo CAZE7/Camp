@@ -106,7 +106,14 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
         'heat-load',
       ])
     );
-    for (const id of ['cable-sizing', 'voltage-drop', 'battery-sizing', 'solar-sizing', 'inverter-sizing']) {
+    for (const id of [
+      'cable-sizing',
+      'voltage-drop',
+      'battery-sizing',
+      'solar-sizing',
+      'inverter-sizing',
+      'heat-load',
+    ]) {
       const calc = cap.calculators.find((entry) => entry.id === id);
       expect(calc, `Rechner ${id} fehlt`).toBeDefined();
       const deepLink = (
@@ -120,6 +127,9 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(cap.tools.map((tool) => tool.pagePath)).toEqual(['/planer/', '/tools/dach/']);
     for (const tool of cap.tools) {
       expect(tool.pageUrl).toContain(tool.pagePath);
+      expect(tool.deepLink.template).toContain(tool.pagePath);
+      expect(tool.deepLink.exampleUrl).toContain(tool.pagePath);
+      expect(tool.deepLink.queryParams.length).toBeGreaterThan(0);
       expect(tool.description.length).toBeGreaterThan(0);
       expect(tool.features.length).toBeGreaterThan(0);
       expect(tool.datasets.length).toBeGreaterThan(0);
@@ -290,6 +300,22 @@ describe('validateExportedDatasets — Export-Audit & Drift-Erkennung', () => {
     expect(findings.filter((f) => f.rule === 'llms-data-link-fehlt').length).toBe(DATA_FILE_NAMES.length);
     expect(findings.filter((f) => f.rule === 'llms-full-data-link-fehlt').length).toBe(
       DATA_FILE_NAMES.length
+    );
+    expect(findings.filter((f) => f.rule === 'llms-deep-link-fehlt').length).toBe(8);
+  });
+
+  it('meldet einen Fehler, wenn capabilities.json ein Werkzeug-deepLink weglässt', () => {
+    const outDir = createExportFixture('deadbee');
+    const filePath = join(outDir, 'data', 'capabilities.json');
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as {
+      tools: Array<Record<string, unknown>>;
+    };
+    delete parsed.tools[0]?.['deepLink'];
+    writeFileSync(filePath, JSON.stringify(parsed, null, 2), 'utf8');
+
+    const findings = validateExportedDatasets(outDir);
+    expect(findings.some((f) => f.severity === 'fehler' && f.rule === 'deep-link-capabilities-drift')).toBe(
+      true
     );
   });
 });

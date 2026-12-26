@@ -38,7 +38,13 @@ import {
   solarFuseFloorOf,
   solarPanelEndOf,
 } from '../solar'; // ELE-007
-import { breakingCapacityAOf, isFuseType, shortCircuitAtFuseA, type FuseType } from '../shortCircuit'; // DOM-002
+import {
+  breakingCapacityAOf,
+  isFuseType,
+  isFuseTypeRatedForVoltage,
+  shortCircuitAtFuseA,
+  type FuseType,
+} from '../shortCircuit'; // DOM-002
 
 // lib/autoWire/sizing.ts — Spannungsfall, Querschnitt- und Sicherungsdimensionierung (M6-6).
 
@@ -753,11 +759,15 @@ export function applyFuseTypes(dcEdges: CableEdge[], nodes: Node[], sysVoltage: 
       Number(data.fuseSize) > 30
         ? ['mega', 'anl', 'mrbf', 'classT']
         : ['ato', 'mega', 'anl', 'mrbf', 'classT'];
-    const nominees = [...base].sort(
-      (a, b) =>
-        (breakingCapacityAOf(a, undefined, sysVoltage) ?? 0) -
-        (breakingCapacityAOf(b, undefined, sysVoltage) ?? 0)
-    );
+    // Nur Bauformen berücksichtigen, deren DC-Spannungsfestigkeit die
+    // Systemspannung trägt (z. B. kein 32-V-ATO/MEGA/ANL auf 48-V-Systemen).
+    const nominees = base
+      .filter((t) => isFuseTypeRatedForVoltage(t, sysVoltage))
+      .sort(
+        (a, b) =>
+          (breakingCapacityAOf(a, undefined, sysVoltage) ?? 0) -
+          (breakingCapacityAOf(b, undefined, sysVoltage) ?? 0)
+      );
     data.fuseType =
       nominees.find((t) => (breakingCapacityAOf(t, undefined, sysVoltage) ?? 0) >= ik) ?? 'classT';
   }

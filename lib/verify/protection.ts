@@ -88,19 +88,43 @@ interface AcWalkEntry {
  * Durchgang ohne FI?« zählt jeder elektrisch leitende Weg, unabhängig von der
  * Pfeilrichtung der Zeichnung.
  */
+type TransferSwitchInputHandle = 'ac_inv_in' | 'ac_shore_in';
+
+function isInterlockedTransferSwitchComponent(context: PassContext, nodeId: string): boolean {
+  const component = context.graph.components.get(nodeId);
+  return component?.behavior.kind === 'TRANSFER_SWITCH' && component.behavior.interlocked === true;
+}
+
+function transferSwitchInputHandleOf(port: PortRef): TransferSwitchInputHandle | null {
+  if (port.handleId === 'ac_inv_in' || port.handleId === 'ac_shore_in') return port.handleId;
+  return null;
+}
+
 function acWalk(context: PassContext, portGraph: PortGraph, starts: readonly PortRef[]): AcWalkEntry[] {
   const visited = new Set<string>();
   const out: AcWalkEntry[] = [];
-  const queue: Array<{ key: string; protectedByRcd: boolean; residuals: number[]; path: string[] }> = [];
+  const queue: Array<{
+    key: string;
+    protectedByRcd: boolean;
+    residuals: number[];
+    path: string[];
+    atsInputs: ReadonlyMap<string, TransferSwitchInputHandle>;
+  }> = [];
 
   for (const port of [...starts].sort((a, b) => a.key.localeCompare(b.key))) {
     if (visited.has(port.key)) continue;
     visited.add(port.key);
+    const atsInputs = new Map<string, TransferSwitchInputHandle>();
+    const inputHandle = transferSwitchInputHandleOf(port);
+    if (inputHandle && isInterlockedTransferSwitchComponent(context, port.nodeId)) {
+      atsInputs.set(port.nodeId, inputHandle);
+    }
     queue.push({
       key: port.key,
       protectedByRcd: false,
       residuals: [],
       path: [labelOfNode(context.graph, port.nodeId)],
+      atsInputs,
     });
   }
 
@@ -126,6 +150,7 @@ function acWalk(context: PassContext, portGraph: PortGraph, starts: readonly Por
       // Wird in jedem Zweig gesetzt, der nicht `continue`t.
       let nextNodeId: string;
       let throughCable = false;
+      let nextAtsInputs = state.atsInputs;
       if (edge.kind === 'cable' && edge.cableId) {
         const cable = context.graph.cableById.get(edge.cableId);
         if (!cable || cable.domain !== 'AC_LV') continue;
@@ -136,9 +161,28 @@ function acWalk(context: PassContext, portGraph: PortGraph, starts: readonly Por
           protectedByRcd = true;
           residuals = [...residuals, ...rcds.map((rcd) => rcd.ratedResidualCurrentA)];
         }
+        const nextPort = portGraph.ports.get(nextKey);
+        const inputHandle = nextPort ? transferSwitchInputHandleOf(nextPort) : null;
+        if (nextPort && inputHandle && isInterlockedTransferSwitchComponent(context, nextPort.nodeId)) {
+          const updated = new Map(state.atsInputs);
+          updated.set(nextPort.nodeId, inputHandle);
+          nextAtsInputs = updated;
+        }
       } else if (edge.kind === 'series') {
         const target = portGraph.ports.get(edge.to);
         if (!target || target.domain !== 'AC_LV') continue;
+        if (isInterlockedTransferSwitchComponent(context, port.nodeId)) {
+          const fromInput = transferSwitchInputHandleOf(port);
+          const toInput = transferSwitchInputHandleOf(target);
+          if (fromInput && toInput && fromInput !== toInput) continue;
+          const enteredInput = state.atsInputs.get(port.nodeId);
+          if (enteredInput && toInput && enteredInput !== toInput) continue;
+          if (fromInput && enteredInput !== fromInput) {
+            const updated = new Map(state.atsInputs);
+            updated.set(port.nodeId, fromInput);
+            nextAtsInputs = updated;
+          }
+        }
         nextNodeId = target.nodeId;
       } else {
         continue;
@@ -150,6 +194,7 @@ function acWalk(context: PassContext, portGraph: PortGraph, starts: readonly Por
         protectedByRcd,
         residuals,
         path: throughCable ? [...state.path, labelOfNode(context.graph, nextNodeId)] : state.path,
+        atsInputs: nextAtsInputs,
       });
     }
   }
@@ -590,7 +635,7 @@ export function checkRcdType(context: PassContext): CheckResult {
   const loads = new Set(acLoadNodes(context));
 
   for (const inverter of inverters) {
-    const ports = inverter.ports.filter((port) => port.domain === 'AC_LV');
+    const ports = inverter.ports.filter((port) => port.domain === 'AC_LV' && port.role === 'source');
     if (ports.length === 0) continue;
     const walks = acWalk(context, portGraph, ports);
     const islandLoads = [
@@ -1255,7 +1300,7 @@ export function checkIslandFaultLoop(context: PassContext): CheckResult {
   let evaluated = 0;
 
   for (const inverter of inverters) {
-    const ports = inverter.ports.filter((port) => port.domain === 'AC_LV');
+    const ports = inverter.ports.filter((port) => port.domain === 'AC_LV' && port.role === 'source');
     if (ports.length === 0) continue;
     const walks = acWalk(context, portGraph, ports);
     const islandLoads = [
@@ -1317,7 +1362,9 @@ export function checkIslandFaultLoop(context: PassContext): CheckResult {
 
 /** FI im erreichbaren Inselbereich (Kabel-FIs) oder integrierter FI. */
 function islandHasRcd(context: PassContext, portGraph: PortGraph, ports: readonly PortRef[]): boolean {
-  const walks = acWalk(context, portGraph, ports);
+  const outputPorts = ports.filter((port) => port.domain === 'AC_LV' && port.role === 'source');
+  if (outputPorts.length === 0) return false;
+  const walks = acWalk(context, portGraph, outputPorts);
   for (const entry of walks) {
     if (entry.rcdResidualCurrentsA.length > 0) return true;
     for (const edge of portGraph.adjacency.get(entry.portKey) ?? []) {
