@@ -1,8 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
+import { normalizeContentRevision } from '@/lib/seo/contentRevision';
+import { pageByPath } from '@/lib/seo/inventory';
 import { GERAETE, geraetAnker } from '@/lib/seo/ladeboosterGeraete';
 import { pageNodeId } from '@/lib/seo/jsonLd';
+import { siteNodeId, siteUrl } from '@/lib/site';
 
 import LadeboosterPage from './page';
 
@@ -56,10 +60,19 @@ describe('Themenseite /camper-elektrik/ladebooster/', () => {
     const webPage = graph.find((node) => node['@type'] === 'WebPage');
     const webApp = graph.find((node) => node['@type'] === 'WebApplication');
 
+    const page = pageByPath('/camper-elektrik/ladebooster/')!;
     expect(webApp).toBeDefined();
     expect(webApp?.['@id']).toBe(pageNodeId('/camper-elektrik/ladebooster/', 'webapplication'));
     expect(webApp?.['name']).toBe(screen.getByRole('heading', { level: 1 }).textContent);
     expect(webApp?.['browserRequirements']).toBe('HTML5, JavaScript');
+    expect(webApp?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
+    expect(webApp?.['author']).toEqual({ '@id': siteNodeId('author') });
+    expect(webApp?.['isPartOf']).toEqual({ '@id': siteNodeId('website') });
+    expect(webApp?.['mainEntityOfPage']).toEqual({
+      '@id': pageNodeId('/camper-elektrik/ladebooster/', 'webpage'),
+    });
+    expect(webApp?.['dateModified']).toBe(normalizeContentRevision(page.contentRevision!));
+    expect(webApp?.['screenshot']).toBe(siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path));
     expect(Array.isArray(webApp?.['featureList'])).toBe(true);
     expect((webApp?.['featureList'] as string[]).length).toBeGreaterThan(0);
     expect(webPage?.['mainEntity']).toEqual({

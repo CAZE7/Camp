@@ -13,6 +13,8 @@ import {
   webApplicationNode,
   webPageNode,
 } from './jsonLd';
+import { normalizeContentRevision } from './contentRevision';
+import { DATA_CATALOG_LICENSE_URL, DATA_CATALOG_REVISION, DATA_SCHEMA_VERSION } from './datasetMeta';
 import { LLMS_DATA_DATASETS } from './llms';
 import { NORM_CATALOG } from './normCatalog';
 import { DEFAULT_ACTION_PLATFORMS } from './toolDeepLinks';
@@ -278,13 +280,88 @@ describe('webPageNode', () => {
   });
 });
 
+describe('webApplicationNode', () => {
+  it('emits attribution, site/page references, normalized dateModified, and screenshot URL or ImageObject list', () => {
+    const withUrl = webApplicationNode({
+      path: '/planer/',
+      name: 'Camper-Schaltplan kostenlos erstellen',
+      description: 'Interaktiver Schaltplan-Editor.',
+      subCategory: 'Elektroplanung',
+      browserRequirements: 'HTML5, JavaScript',
+      features: ['Schaltplan zeichnen'],
+      dateModified: '2026-12',
+      screenshot: siteUrl('/og/elektrik-planung.png'),
+    });
+
+    expect(withUrl).toEqual({
+      '@type': 'WebApplication',
+      '@id': pageNodeId('/planer/', 'webapplication'),
+      url: siteUrl('/planer/'),
+      name: 'Camper-Schaltplan kostenlos erstellen',
+      description: 'Interaktiver Schaltplan-Editor.',
+      applicationCategory: 'UtilityApplication',
+      applicationSubCategory: 'Elektroplanung',
+      operatingSystem: 'All',
+      browserRequirements: 'HTML5, JavaScript',
+      inLanguage: 'de-DE',
+      mainEntityOfPage: { '@id': pageNodeId('/planer/', 'webpage') },
+      isPartOf: { '@id': siteNodeId('website') },
+      author: { '@id': siteNodeId('author') },
+      publisher: { '@id': siteNodeId('organization') },
+      dateModified: '2026-12-01',
+      screenshot: siteUrl('/og/elektrik-planung.png'),
+      isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+      featureList: ['Schaltplan zeichnen'],
+    });
+
+    const imageObject = {
+      '@type': 'ImageObject',
+      url: siteUrl('/bilder/planer-1200.avif'),
+      contentUrl: siteUrl('/bilder/planer-1200.avif'),
+    };
+    const withImages = webApplicationNode({
+      path: '/planer/',
+      name: 'Camper-Schaltplan kostenlos erstellen',
+      description: 'Interaktiver Schaltplan-Editor.',
+      pageId: pageNodeId('/planer/', 'custom-page'),
+      dateModified: '2026-12-15',
+      screenshot: [imageObject],
+    });
+    expect(withImages['mainEntityOfPage']).toEqual({ '@id': pageNodeId('/planer/', 'custom-page') });
+    expect(withImages['dateModified']).toBe('2026-12-15');
+    expect(withImages['screenshot']).toEqual([imageObject]);
+
+    const minimal = webApplicationNode({
+      path: '/planer/',
+      name: 'Camper-Schaltplan kostenlos erstellen',
+      description: 'Interaktiver Schaltplan-Editor.',
+      screenshot: [],
+    });
+    expect('dateModified' in minimal).toBe(false);
+    expect('screenshot' in minimal).toBe(false);
+
+    expect(() =>
+      webApplicationNode({
+        path: '/planer/',
+        name: 'Camper-Schaltplan kostenlos erstellen',
+        description: 'Interaktiver Schaltplan-Editor.',
+        dateModified: '2026-13',
+      })
+    ).toThrow(RangeError);
+  });
+});
+
 describe('dataCatalogNode', () => {
-  it('builds a single DataCatalog node with all 7 nested Dataset and DataDownload entries including verification-rules.json', () => {
+  it('builds a single DataCatalog node with SPDX license and all 7 nested Dataset entries (including verification-rules.json) with license, version, and dateModified', () => {
     const node = dataCatalogNode({ basePath: '' });
+    const expectedDateModified = normalizeContentRevision(DATA_CATALOG_REVISION);
     expect(node['@type']).toBe('DataCatalog');
     expect(node['@id']).toBe(siteNodeId('datacatalog', ''));
     expect(node['url']).toBe(siteUrl('/data/capabilities.json', ''));
     expect(node['inLanguage']).toBe('de-DE');
+    expect(node['license']).toBe(DATA_CATALOG_LICENSE_URL);
+    expect('dateModified' in node).toBe(false);
     expect(node['isPartOf']).toEqual({ '@id': siteNodeId('website', '') });
     expect(node['publisher']).toEqual({ '@id': siteNodeId('organization', '') });
 
@@ -300,6 +377,9 @@ describe('dataCatalogNode', () => {
       expect(ds['name']).toBe(entry.label);
       expect(ds['description']).toBe(entry.description);
       expect(ds['url']).toBe(expectedUrl);
+      expect(ds['license']).toBe(DATA_CATALOG_LICENSE_URL);
+      expect(ds['version']).toBe(DATA_SCHEMA_VERSION);
+      expect(ds['dateModified']).toBe(expectedDateModified);
       expect(ds['isAccessibleForFree']).toBe(true);
       expect(ds['distribution']).toEqual({
         '@type': 'DataDownload',

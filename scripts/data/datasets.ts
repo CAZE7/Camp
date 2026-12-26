@@ -46,6 +46,7 @@ import {
 } from '../../lib/inverterSizing';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2, COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
+import { DATA_SCHEMA_VERSION } from '../../lib/seo/datasetMeta';
 import { pageByPath } from '../../lib/seo/inventory';
 import {
   ATTRIBUTE,
@@ -97,8 +98,7 @@ import {
 } from '../../components/rechner/inputBounds';
 import { type Finding } from '../seo/checks';
 
-/** Version des JSON-Schemas aller veröffentlichten Referenzdatensätze. */
-export const DATA_SCHEMA_VERSION = '1.1.0';
+export { DATA_SCHEMA_VERSION };
 
 /** Dateinamen aller generierten Datensätze unter `/data/`. */
 export const DATA_FILE_NAMES = [

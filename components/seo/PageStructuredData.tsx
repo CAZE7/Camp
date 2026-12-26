@@ -109,6 +109,9 @@ export function PageStructuredData({
             name: page.h1,
             description: page.description,
             subCategory: topicLabel,
+            pageId,
+            ...(page.contentRevision ? { dateModified: page.contentRevision } : {}),
+            screenshot: articleImage,
             ...(page.webApplication
               ? {
                   features: page.webApplication.features,
