@@ -342,4 +342,79 @@ describe('Inspector Component', () => {
       expect(screen.queryByTestId('inspector-readonly-badge')).not.toBeInTheDocument();
     });
   });
+
+  describe('Hardware-Preset-Drift (Abweichung, Zurücksetzen, Modellbezug lösen)', () => {
+    const stockMpptNode = {
+      id: 'mppt-1',
+      type: 'mpptController',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Mein Solarregler',
+        presetId: 'victron-smartsolar-mppt-100-30',
+        manufacturer: 'Victron Energy',
+        model: 'SmartSolar MPPT 100/30',
+        amps: 30,
+        maxPvVoltage: 100,
+        maxPvIsc: 35,
+        startupVoltageOffset: 5,
+        efficiency: 98,
+      },
+    };
+
+    const modifiedMpptNode = {
+      ...stockMpptNode,
+      data: {
+        ...stockMpptNode.data,
+        amps: 45,
+      },
+    };
+
+    it('zeigt bei unverändertem Preset normale Metadaten ohne Drift-Hinweis (auch bei geändertem Label)', () => {
+      render(<Inspector selectedNode={stockMpptNode} onUpdateNode={vi.fn()} />);
+
+      expect(screen.getByTestId('inspector-preset-meta')).toHaveTextContent(
+        'Victron Energy · SmartSolar MPPT 100/30'
+      );
+      expect(screen.queryByTestId('inspector-preset-modified')).not.toBeInTheDocument();
+    });
+
+    it('zeigt bei geänderten elektrischen Werten den Drift-Hinweis mit Zurücksetzen- und Lösen-Aktionen', () => {
+      const onUpdateNode = vi.fn();
+      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNode={onUpdateNode} />);
+
+      const banner = screen.getByTestId('inspector-preset-modified');
+      expect(banner).toHaveTextContent('Abweichend vom Modell');
+      expect(banner).toHaveTextContent('Victron Energy · SmartSolar MPPT 100/30');
+      expect(screen.queryByTestId('inspector-preset-meta')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('inspector-preset-reset'));
+      expect(onUpdateNode).toHaveBeenCalledWith(
+        'mppt-1',
+        expect.objectContaining({
+          presetId: 'victron-smartsolar-mppt-100-30',
+          manufacturer: 'Victron Energy',
+          model: 'SmartSolar MPPT 100/30',
+          amps: 30,
+          maxPvVoltage: 100,
+          maxPvIsc: 35,
+          efficiency: 98,
+        })
+      );
+
+      fireEvent.click(screen.getByTestId('inspector-preset-detach'));
+      expect(onUpdateNode).toHaveBeenCalledWith('mppt-1', {
+        presetId: undefined,
+        manufacturer: undefined,
+        model: undefined,
+      });
+    });
+
+    it('zeigt den Drift-Hinweis im Schreibschutz-Modus ohne Bearbeitungs-Buttons', () => {
+      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNode={vi.fn()} readOnly />);
+
+      expect(screen.getByTestId('inspector-preset-modified')).toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-preset-reset')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-preset-detach')).not.toBeInTheDocument();
+    });
+  });
 });

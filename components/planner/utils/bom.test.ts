@@ -781,6 +781,79 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(afterEdit).toHaveLength(32);
   });
 
+  it('trennt elektrisch geänderte Preset-Knoten aus dem Stock-SKU-Bucket und markiert sie als angepasst', () => {
+    const stockBat: Node = {
+      id: 'b-stock',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Aufbaubatterie 1',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        presetId: 'victron-lifepo4-12-100-smart',
+        manufacturer: 'Victron Energy',
+        model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+      },
+    };
+    const editedBat: Node = {
+      id: 'b-edited',
+      type: 'battery',
+      position: { x: 200, y: 0 },
+      data: {
+        ...stockBat.data,
+        label: 'Aufbaubatterie 2',
+        capacity: 180,
+      },
+    };
+
+    const bom = buildBom(
+      {
+        nodes: [stockBat, editedBat],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    const stockItem = bom.componentItems?.find((item) => item.key === 'preset:victron-lifepo4-12-100-smart');
+    expect(stockItem).toMatchObject({
+      count: 1,
+      presetId: 'victron-lifepo4-12-100-smart',
+      manufacturer: 'Victron Energy',
+      model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+    });
+
+    const customItem = bom.componentItems?.find((item) => item.customized === true);
+    expect(customItem).toBeDefined();
+    expect(customItem?.key).not.toBe('preset:victron-lifepo4-12-100-smart');
+    expect(customItem?.presetId).toBeUndefined();
+    expect(customItem?.manufacturer).toBeUndefined();
+    expect(customItem?.model).toBeUndefined();
+    expect(customItem?.label).toBe('Batterie (angepasst)');
+    expect(customItem?.count).toBe(1);
+
+    // Ein Plan mit ausschließlich editiertem Preset darf den Original-SKU nicht im CSV/JSON exportieren
+    const editedOnlyBom = buildBom(
+      { nodes: [editedBat], edges: [], waterNodes: [], waterEdges: [] },
+      noRoute
+    );
+    const json = JSON.parse(bomToJson(editedOnlyBom)) as {
+      componentItems?: Array<{ label: string; presetId?: string; customized?: boolean }>;
+    };
+    expect(json.componentItems).toHaveLength(1);
+    expect(json.componentItems?.[0]).toMatchObject({
+      label: 'Batterie (angepasst)',
+      customized: true,
+    });
+    expect(json.componentItems?.[0]?.presetId).toBeUndefined();
+
+    const csv = bomToCsv(editedOnlyBom, { planFingerprint: 'fp-drift', documentStatus: 'Entwurf' });
+    expect(csv).toContain('Batterie (angepasst)');
+    expect(csv).not.toContain('LiFePO4 Battery 12,8V/100Ah Smart');
+  });
+
   it('leitet bom.cableLugs exakt aus den Kabelplan-Leitungsenden ab (DC, Solar, 3-adrig AC und modellierte Rückleitung)', () => {
     const nodes: Node[] = [
       {
