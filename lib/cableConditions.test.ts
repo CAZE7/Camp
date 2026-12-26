@@ -215,3 +215,52 @@ describe('Kein still ignoriertes Feld (Review-Korrektur)', () => {
     expect(() => facade.iz(10)).not.toThrow();
   });
 });
+
+describe('Regressionen: Derating unter 5 A, Isolierstoff-Vorrang und 7,5-A-Sicherung', () => {
+  it('I_z < 5 A (1,5 mm² bei 65 °C, 4 gebündelte Stromkreise): maxFuse = 0 und nicht ausführbar', () => {
+    const conditions = resolveCableConditions({
+      installationCondition: 'custom',
+      ambientC: 65,
+      bundledCircuits: 4,
+      cableInsulation: 'FLRY-B',
+    });
+    const iz = cableIzFor(1.5, conditions).correctedIz;
+    expect(iz).toBeLessThan(5);
+    expect(maxFuseForConditions(1.5, conditions)).toBe(0);
+    expect(selectFuseForConditions(4, 1.5, conditions)).toBe(0);
+    expect(isFuseFeasibleForConditions(4, 1.5, conditions)).toBe(false);
+    expect(isFuseFeasibleForConditions(0, 1.5, conditions)).toBe(false);
+  });
+
+  it('explizites FLR2X-B überschreibt Preset-Isolierung (engine-bay → XLPE statt PVC)', () => {
+    const conditions = resolveCableConditions({
+      installationCondition: 'engine-bay',
+      cableInsulation: 'FLR2X-B',
+    });
+    expect(conditions.insulation).toBe('XLPE');
+    expect(conditions.insulationId).toBe('FLR2X-B');
+    // Bei 60 °C liefert XLPE (T_max 90 °C) f₁ = √(30/60) ≈ 0,707 > 0,50 (PVC)
+    expect(cableIzFor(10, conditions).correctedIz).toBeCloseTo(VDE_AMPACITY[10]! * DERATE_FACTOR, 6);
+  });
+
+  it('roof-solar ohne explizite cableInsulation leitet insulationId FLR2X-B aus XLPE ab', () => {
+    const conditions = resolveCableConditions({ installationCondition: 'roof-solar' });
+    expect(conditions.insulation).toBe('XLPE');
+    expect(conditions.insulationId).toBe('FLR2X-B');
+  });
+
+  it('7,2 A unter Derating wählt 7,5-A-Sicherung statt auf 10 A aufzurunden', () => {
+    const conditions = resolveCableConditions({ installationCondition: 'engine-bay' });
+    // 1,5 mm² bei 60 °C / PVC: I_z = 16,5 × 0,5 = 8,25 A ⇒ maxFuse = 7,5 A
+    expect(maxFuseForConditions(1.5, conditions)).toBe(7.5);
+    expect(selectFuseForConditions(7.2, 1.5, conditions)).toBe(7.5);
+    expect(isFuseFeasibleForConditions(7.2, 1.5, conditions)).toBe(true);
+    expect(isFuseFeasibleForConditions(7.6, 1.5, conditions)).toBe(false);
+  });
+
+  it('selectFuseForConditions lehnt NaN und negative Ströme mit RangeError ab', () => {
+    const conditions = resolveCableConditions({ installationCondition: 'engine-bay' });
+    expect(() => selectFuseForConditions(Number.NaN, 1.5, conditions)).toThrow(RangeError);
+    expect(() => selectFuseForConditions(-1, 1.5, conditions)).toThrow(RangeError);
+  });
+});

@@ -366,14 +366,16 @@ export const MIN_STANDARD_FUSE: number = (() => {
  * @returns             Sicherungsgröße in Ampere (≤ FUSE_MAP[crossSection])
  */
 export const selectFuseSize = (currentA: number, crossSection: number): number => {
+  if (!Number.isFinite(currentA) || currentA < 0) {
+    throw new RangeError(`selectFuseSize: Strom muss endlich und ≥ 0 sein (erhielt ${currentA})`);
+  }
   const maxFuse = calculateMaxFuse(crossSection);
-  const minFuse = Math.max(1, Math.ceil(currentA));
   for (const size of STANDARD_FUSE_SIZES) {
-    if (size >= minFuse && size <= maxFuse) {
+    if (size >= currentA && size <= maxFuse) {
       return size;
     }
   }
-  // Keine Norm-Sicherung erfüllt minFuse ≤ size ≤ maxFuse. Statt eine
+  // Keine Norm-Sicherung erfüllt currentA ≤ size ≤ maxFuse. Statt eine
   // zu große Sicherung über dem Kabel-Maximum zu wählen, wird der
   // Kabel-Höchstwert zurückgegeben — der Querschnitt ist zu klein.
   return maxFuse || MIN_STANDARD_FUSE;
@@ -393,8 +395,7 @@ export const selectFuseSize = (currentA: number, crossSection: number): number =
  * (nicht behaupten, nicht werfen — der Aufrufer entscheidet und markiert).
  */
 export const crossSectionForFuse = (currentA: number): number | undefined => {
-  const required = Math.max(1, Math.ceil(currentA));
-  return VDE_SIZES.find((size) => (FUSE_MAP[size] ?? 0) >= required);
+  return VDE_SIZES.find((size) => (FUSE_MAP[size] ?? 0) >= currentA);
 };
 
 /**
@@ -404,8 +405,7 @@ export const crossSectionForFuse = (currentA: number): number | undefined => {
  */
 export const isFuseFeasible = (currentA: number, crossSection: number): boolean => {
   const maxFuse = calculateMaxFuse(crossSection);
-  const minFuse = Math.max(1, Math.ceil(currentA));
-  return minFuse <= maxFuse;
+  return STANDARD_FUSE_SIZES.some((size) => size >= currentA && size <= maxFuse);
 };
 
 /** Größter Querschnitt, für den eine Belastbarkeitstabelle hinterlegt ist. */
@@ -547,6 +547,12 @@ export const calculateCrossSection = (
   nominalVoltage?: number,
   cableConditions?: CableConditionFields
 ): number => {
+  if (!Number.isFinite(I) || I < 0) {
+    throw new RangeError(`calculateCrossSection: Strom muss endlich und ≥ 0 sein (erhielt ${I})`);
+  }
+  if (!Number.isFinite(length) || length < 0) {
+    throw new RangeError(`calculateCrossSection: Länge muss endlich und ≥ 0 sein (erhielt ${length})`);
+  }
   // Schritt A: Mindestquerschnitt nach Spannungsfall
   // DC: 3 % der Nennspannung (Standard 12 V = 0,36 V; skaliert auf 24 V / 48 V /
   //   Solar-Vmp wenn `nominalVoltage` übergeben wird).
