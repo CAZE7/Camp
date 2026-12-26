@@ -79,6 +79,7 @@ async function seedAndOpenPlanner(page: Page): Promise<void> {
   await showCanvas(page);
   await expect(page.locator('.react-flow__node')).toHaveCount(3, { timeout: 15000 });
   await expect(page.locator('.react-flow__edge')).toHaveCount(1, { timeout: 15000 });
+  await waitForStableViewport(page);
 }
 
 async function readStoredEdge(page: Page, edgeId: string): Promise<PersistedEdge | null> {
@@ -95,19 +96,71 @@ async function readStoredEdge(page: Page, edgeId: string): Promise<PersistedEdge
 }
 
 async function edgeStrokeClientPoint(page: Page): Promise<{ x: number; y: number }> {
-  const point = await page.evaluate(() => {
-    const path = document.querySelector<SVGPathElement>('.react-flow__edge-interaction');
-    if (!path) return null;
-    const ctm = path.getScreenCTM();
-    if (!ctm) return null;
-    const mid = path.getPointAtLength(path.getTotalLength() * 0.5);
-    return {
-      x: mid.x * ctm.a + mid.y * ctm.c + ctm.e,
-      y: mid.x * ctm.b + mid.y * ctm.d + ctm.f,
-    };
-  });
-  expect(point, 'Kanten-Pfad sollte einen klickbaren Mittelpunkt haben').not.toBeNull();
-  return point!;
+  let resolvedPoint: { x: number; y: number } | null = null;
+
+  await expect
+    .poll(
+      async () => {
+        const point = await page.evaluate(() => {
+          const path = document.querySelector<SVGPathElement>('.react-flow__edge-interaction');
+          if (!path) return null;
+          const totalLength = path.getTotalLength();
+          if (!Number.isFinite(totalLength) || totalLength <= 0) return null;
+          const ctm = path.getScreenCTM();
+          if (!ctm) return null;
+
+          const toClient = (fraction: number) => {
+            const pt = path.getPointAtLength(totalLength * fraction);
+            const x = pt.x * ctm.a + pt.y * ctm.c + ctm.e;
+            const y = pt.x * ctm.b + pt.y * ctm.d + ctm.f;
+            return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+          };
+
+          const sampleFractions = [0.35, 0.65, 0.25, 0.75, 0.2, 0.8, 0.5];
+          for (const fraction of sampleFractions) {
+            const candidate = toClient(fraction);
+            if (!candidate) continue;
+            // Vermeidet das Kanten-Label (z-index 4), dessen onClick focusElement()
+            // und damit eine 450ms-Kamera-Animation (setCenter) auslöst, sowie
+            // Node-Handles am Rand (große Touch-Trefferflächen auf Mobilgeräten).
+            const topEl = document.elementFromPoint(candidate.x, candidate.y);
+            if (topEl && !topEl.closest('.edge-label') && topEl.closest('.react-flow__edge')) {
+              return candidate;
+            }
+          }
+          return toClient(0.5);
+        });
+        resolvedPoint = point;
+        return point !== null;
+      },
+      { message: 'Kanten-Pfad sollte einen klickbaren Punkt haben', timeout: 10000 }
+    )
+    .toBe(true);
+
+  expect(resolvedPoint, 'Kanten-Pfad sollte einen klickbaren Punkt haben').not.toBeNull();
+  return resolvedPoint!;
+}
+
+async function waitForStableViewport(page: Page): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(
+          () =>
+            new Promise<boolean>((resolve) => {
+              const readTransform = () =>
+                document.querySelector<HTMLElement>('.react-flow__viewport')?.style.transform ?? '';
+              const first = readTransform();
+              requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                  resolve(first !== '' && first === readTransform());
+                });
+              });
+            })
+        ),
+      { message: 'Viewport-Transform sollte stabil sein', timeout: 10000 }
+    )
+    .toBe(true);
 }
 
 test.describe('UX-009: Kabel-Umhängen auf Canvas, Kontextmenü und Inspector', () => {
@@ -117,13 +170,33 @@ test.describe('UX-009: Kabel-Umhängen auf Canvas, Kontextmenü und Inspector', 
     test.skip((page.viewportSize()?.width ?? 1280) < 1024, 'Desktop-Drag-Test läuft ab 1024 px Viewport');
 
     await seedAndOpenPlanner(page);
+    await waitForStableViewport(page);
 
-    // Kante auswählen, damit der Reconnect-Anker über Node-Handles liegt
+    // Kante auf dem Pfad (nicht auf dem Label) auswählen, damit elevateEdgesOnSelect
+    // den Reconnect-Anker über Node-Handles und Labels hebt ohne Kamera-Animation.
     const strokePoint = await edgeStrokeClientPoint(page);
     await page.mouse.click(strokePoint.x, strokePoint.y);
+    await expect(page.locator('.react-flow__edge.selected')).toHaveCount(1, { timeout: 10000 });
+    await waitForStableViewport(page);
 
     const updater = page.locator('.react-flow__edgeupdater-target').first();
     await expect(updater).toBeAttached({ timeout: 10000 });
+
+    // Sicherstellen, dass der Reconnect-Anker im Hit-Testing wirklich ganz oben liegt
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(() => {
+            const el = document.querySelector<SVGCircleElement>('.react-flow__edgeupdater-target');
+            if (!el) return false;
+            const rect = el.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            const topEl = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            return Boolean(topEl?.classList.contains('react-flow__edgeupdater-target'));
+          }),
+        { message: 'Ziel-Reconnect-Anker sollte im Hit-Testing erreichbar sein', timeout: 10000 }
+      )
+      .toBe(true);
 
     const targetHandle = page
       .locator('.react-flow__node[data-id="cons-b"] .react-flow__handle.target[data-handleid="plus"]')
