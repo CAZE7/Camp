@@ -409,3 +409,113 @@ describe('EdgeInspector — Geschichtete Sektionen, Kurzhinweise und Klartext', 
     expect(screen.getByLabelText(/Polzahl/i)).not.toBeVisible();
   });
 });
+
+describe('UX-009: Anschlüsse im EdgeInspector umhängen', () => {
+  const dcNodes = [
+    {
+      id: 'bus-a',
+      type: 'busbar' as const,
+      position: { x: 0, y: 0 },
+      data: { label: 'Schiene A', role: 'plus' as const },
+    },
+    {
+      id: 'bus-b',
+      type: 'busbar' as const,
+      position: { x: 0, y: 120 },
+      data: { label: 'Schiene B', role: 'plus' as const },
+    },
+    {
+      id: 'cons-1',
+      type: 'consumer' as const,
+      position: { x: 240, y: 0 },
+      data: { label: 'Kühlschrank', watts: 60 },
+    },
+    {
+      id: 'ac-1',
+      type: 'consumer230v' as const,
+      position: { x: 240, y: 200 },
+      data: { label: 'Steckdose 230 V', watts: 500 },
+    },
+  ];
+
+  it('lists only compatible source/target terminals and calls onReconnectEdge on change', () => {
+    const onReconnectEdge = vi.fn().mockReturnValue({ status: 'reconnected', unlockedRoute: false });
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-1',
+      source: 'bus-a',
+      target: 'cons-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 3.5, crossSection: 2.5, fuseSize: 15, edgeDomain: 'DC_12V' },
+    };
+
+    render(
+      <EdgeInspector
+        edge={edge}
+        nodes={dcNodes}
+        edges={[edge]}
+        onChangeLength={vi.fn()}
+        onReconnectEdge={onReconnectEdge}
+      />
+    );
+
+    const sourceSelect = screen.getByTestId('edge-source-endpoint') as HTMLSelectElement;
+    const targetSelect = screen.getByTestId('edge-target-endpoint') as HTMLSelectElement;
+
+    const sourceLabels = Array.from(sourceSelect.options).map((o) => o.textContent);
+    const targetLabels = Array.from(targetSelect.options).map((o) => o.textContent);
+
+    expect(sourceLabels).toContain('Schiene A — Plus (+)');
+    expect(sourceLabels).toContain('Schiene B — Plus (+)');
+    // 230V consumer must not appear as a valid DC target
+    expect(targetLabels.some((l) => l?.includes('Steckdose 230 V'))).toBe(false);
+
+    const busBOption = Array.from(sourceSelect.options).find((o) => o.textContent?.includes('Schiene B'));
+    expect(busBOption).toBeDefined();
+    fireEvent.change(sourceSelect, { target: { value: busBOption!.value } });
+
+    expect(onReconnectEdge).toHaveBeenCalledWith('e-1', {
+      source: 'bus-b',
+      sourceHandle: 'plus',
+      target: 'cons-1',
+      targetHandle: 'plus',
+    });
+  });
+
+  it('dispatches a route-lock release feedback message when a locked cable is reconnected', () => {
+    const onReconnectEdge = vi.fn().mockReturnValue({ status: 'reconnected', unlockedRoute: true });
+    const feedbackSpy = vi.fn();
+    window.addEventListener('planner-action-feedback', feedbackSpy);
+
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-locked',
+      source: 'bus-a',
+      target: 'cons-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { locked: true, intent: 'locked', edgeDomain: 'DC_12V' },
+    };
+
+    try {
+      render(
+        <EdgeInspector
+          edge={edge}
+          nodes={dcNodes}
+          edges={[edge]}
+          onChangeLength={vi.fn()}
+          onReconnectEdge={onReconnectEdge}
+        />
+      );
+
+      const sourceSelect = screen.getByTestId('edge-source-endpoint') as HTMLSelectElement;
+      const busBOption = Array.from(sourceSelect.options).find((o) => o.textContent?.includes('Schiene B'));
+      fireEvent.change(sourceSelect, { target: { value: busBOption!.value } });
+
+      expect(feedbackSpy).toHaveBeenCalledTimes(1);
+      const event = feedbackSpy.mock.calls[0]?.[0] as CustomEvent<{ message: string }>;
+      expect(event.detail.message).toMatch(/Fixierung wurde gelöst/i);
+    } finally {
+      window.removeEventListener('planner-action-feedback', feedbackSpy);
+    }
+  });
+});

@@ -10,6 +10,8 @@ import {
   useReactFlow,
   useStore,
   type Connection,
+  type Edge,
+  type FinalConnectionState,
   type OnConnectEnd,
   type Viewport,
   type Node,
@@ -516,6 +518,8 @@ export function FlowCanvas() {
    */
   const [handoffDismissed, setHandoffDismissed] = useState(false);
   const connectionAttempt = useRef(false);
+  const reconnectingEdgeRef = useRef<Edge | null>(null);
+  const reconnectSucceededRef = useRef(false);
 
   const showConnectionFeedback = React.useCallback((message: string, timeout = 0) => {
     // EIN Meldungsplatz für alle Hinweise (Overlay-Regel 3). Der Verbindungs-
@@ -631,6 +635,7 @@ export function FlowCanvas() {
     onWaterNodesChange,
     onWaterEdgesChange,
     onConnect,
+    reconnectEdge,
     evaluateConnection,
     isValidConnection,
     onSelectionChange,
@@ -673,6 +678,7 @@ export function FlowCanvas() {
       onWaterNodesChange: state.onWaterNodesChange,
       onWaterEdgesChange: state.onWaterEdgesChange,
       onConnect: state.onConnect,
+      reconnectEdge: state.reconnectEdge,
       evaluateConnection: state.evaluateConnection,
       isValidConnection: state.isValidConnection,
       onSelectionChange: state.onSelectionChange,
@@ -1334,6 +1340,104 @@ export function FlowCanvas() {
     };
   }, [isDarkPlanner]);
 
+  const canReconnectEdges = interaction.edgesReconnectable && !isSingleLineView;
+
+  const handleIsValidConnection = React.useCallback(
+    (connection: Connection | Edge) => {
+      if (readOnlyShare || isSingleLineView) return false;
+      const ignoreEdgeId =
+        reconnectingEdgeRef.current?.id ??
+        ('id' in connection && typeof connection.id === 'string' ? connection.id : undefined);
+      if (ignoreEdgeId) {
+        return evaluateConnection(connection, { ignoreEdgeId }).allowed;
+      }
+      return isValidConnection(connection);
+    },
+    [readOnlyShare, isSingleLineView, evaluateConnection, isValidConnection]
+  );
+
+  const handleReconnectStart = React.useCallback(
+    (_event: React.MouseEvent, edge: Edge, _handleType: HandleType) => {
+      if (!canReconnectEdges) return;
+      reconnectingEdgeRef.current = edge;
+      reconnectSucceededRef.current = false;
+      showConnectionFeedback('Verbindung umhängen: Ziehe das Kabelende auf einen passenden Anschluss.', 0);
+    },
+    [canReconnectEdges, showConnectionFeedback]
+  );
+
+  const handleReconnect = React.useCallback(
+    (oldEdge: Edge, newConnection: Connection) => {
+      reconnectSucceededRef.current = true;
+      if (!canReconnectEdges) return;
+      const result = reconnectEdge(oldEdge.id, newConnection);
+      if (result.status === 'reconnected') {
+        showConnectionFeedback(
+          result.unlockedRoute
+            ? 'Verbindung umgehängt. Die Routen-Fixierung wurde gelöst.'
+            : 'Verbindung umgehängt.',
+          3000
+        );
+      } else if (result.status === 'rejected') {
+        showConnectionFeedback(connectionRejectionMessage(result.reason), 4000);
+      }
+    },
+    [canReconnectEdges, reconnectEdge, showConnectionFeedback]
+  );
+
+  const handleReconnectEnd = React.useCallback(
+    (
+      _event: MouseEvent | TouchEvent,
+      edge: Edge,
+      _handleType: HandleType,
+      connectionState: FinalConnectionState
+    ) => {
+      reconnectingEdgeRef.current = null;
+      if (!canReconnectEdges) {
+        reconnectSucceededRef.current = false;
+        return;
+      }
+      if (reconnectSucceededRef.current) {
+        reconnectSucceededRef.current = false;
+        return;
+      }
+
+      // Abbruch auf freier Zeichenfläche: ursprüngliche Leitung bleibt unverändert.
+      if (!connectionState?.toNode) return;
+
+      const { fromNode, toNode, fromHandle, toHandle } = connectionState;
+      if (fromNode) {
+        const isReversed = fromHandle?.type === 'target' && toHandle?.type === 'source';
+        const candidate: Connection = isReversed
+          ? {
+              source: toNode.id,
+              target: fromNode.id,
+              sourceHandle: toHandle?.id ?? null,
+              targetHandle: fromHandle?.id ?? null,
+            }
+          : {
+              source: fromNode.id,
+              target: toNode.id,
+              sourceHandle: fromHandle?.id ?? null,
+              targetHandle: toHandle?.id ?? null,
+            };
+
+        const evaluation = evaluateConnection(candidate, { ignoreEdgeId: edge.id });
+        if (!evaluation.allowed) {
+          showConnectionFeedback(connectionRejectionMessage(evaluation.reason), 4000);
+          return;
+        }
+        if (fromHandle?.type && toHandle?.type && fromHandle.type === toHandle.type) {
+          showConnectionFeedback(sameHandleDirectionMessage(toHandle.type), 3000);
+          return;
+        }
+      }
+
+      showConnectionFeedback(GENERIC_CONNECTION_ERROR, 4000);
+    },
+    [canReconnectEdges, evaluateConnection, showConnectionFeedback]
+  );
+
   const handleConnect = React.useCallback(
     (connection: Connection) => {
       connectionAttempt.current = false;
@@ -1497,7 +1601,7 @@ export function FlowCanvas() {
               onEdgesChange={viewMode === 'water' ? onWaterEdgesChange : onEdgesChange}
               onConnect={handleConnect}
               onConnectStart={() => {
-                if (readOnlyShare) return;
+                if (readOnlyShare || reconnectingEdgeRef.current) return;
                 connectionAttempt.current = true;
                 showConnectionFeedback(
                   'Verbindung gestartet: Ziehe zum passenden Anschluss oder tippe ihn an.',
@@ -1505,7 +1609,13 @@ export function FlowCanvas() {
                 );
               }}
               onConnectEnd={handleConnectEnd}
-              isValidConnection={isValidConnection}
+              edgesReconnectable={canReconnectEdges}
+              elevateEdgesOnSelect
+              reconnectRadius={interaction.reconnectRadius}
+              onReconnectStart={canReconnectEdges ? handleReconnectStart : undefined}
+              onReconnect={canReconnectEdges ? handleReconnect : undefined}
+              onReconnectEnd={canReconnectEdges ? handleReconnectEnd : undefined}
+              isValidConnection={handleIsValidConnection}
               onSelectionChange={onSelectionChange}
               onNodeMouseEnter={(_, node) => setHighlightedNodeId(node.id)}
               onNodeMouseLeave={() => setHighlightedNodeId(null)}

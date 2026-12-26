@@ -643,6 +643,23 @@ function PlannerShell() {
     usePlannerStore.getState().setInspectorOpen(true);
   };
 
+  useEffect(() => {
+    const openEdgeEndpoints = () => {
+      setActiveTab('inspector');
+      usePlannerStore.getState().setInspectorOpen(true);
+      window.requestAnimationFrame(() => {
+        const select =
+          document.getElementById('edge-target-endpoint') ?? document.getElementById('edge-source-endpoint');
+        if (select instanceof HTMLElement) {
+          select.focus();
+          select.scrollIntoView({ block: 'nearest' });
+        }
+      });
+    };
+    window.addEventListener('planner-open-edge-endpoints', openEdgeEndpoints);
+    return () => window.removeEventListener('planner-open-edge-endpoints', openEdgeEndpoints);
+  }, []);
+
   /**
    * „Bauteile hinzufügen" aus der Schrittleiste (UX-Reset 2026-09).
    *

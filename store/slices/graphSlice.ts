@@ -111,6 +111,7 @@ export type GraphSlice = Pick<
   | 'evaluateConnection'
   | 'isValidConnection'
   | 'onConnect'
+  | 'reconnectEdge'
   | 'autoWireSystem'
   | 'previewAutoWire'
   | 'applyAutoWirePreview'
@@ -1180,7 +1181,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
             })
           )
     ),
-  evaluateConnection: (connection) => {
+  evaluateConnection: (connection, options) => {
     // AUDIT ARCH-002: Fachregeln (Domänen-Trennung, Polarität, Serien-,
     // Duplikat-Prüfung) sind als reine Funktion in lib/connectionRules.ts
     // ausgelagert und dort direkt testbar — der Store delegiert nur.
@@ -1194,9 +1195,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       getNode: (id) => nodesMap.get(id),
       viewMode,
       activeEdges,
+      ignoreEdgeId: options?.ignoreEdgeId,
     });
   },
-  isValidConnection: (connection) => !get().readOnlyShare && get().evaluateConnection(connection).allowed,
+  isValidConnection: (connection) => {
+    if (get().readOnlyShare) return false;
+    const ignoreEdgeId = 'id' in connection && typeof connection.id === 'string' ? connection.id : undefined;
+    return get().evaluateConnection(connection, ignoreEdgeId ? { ignoreEdgeId } : undefined).allowed;
+  },
   onConnect: (connection) => {
     if (get().readOnlyShare) return;
     if (!connection.source || !connection.target) return;
@@ -1276,6 +1282,128 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         electricalRevision: state.electricalRevision + 1,
       })
     );
+  },
+  reconnectEdge: (edgeId, newConnection) => {
+    const current = get();
+    if (current.readOnlyShare) return { status: 'blocked', reason: 'read-only' };
+
+    const { viewMode, nodes, edges, waterNodes, waterEdges } = current;
+    const nextSourceHandle = newConnection.sourceHandle ?? null;
+    const nextTargetHandle = newConnection.targetHandle ?? null;
+
+    if (viewMode === 'water') {
+      const existingEdge = waterEdges.find((edge) => edge.id === edgeId);
+      if (!existingEdge) return { status: 'blocked', reason: 'not-found' };
+
+      if (
+        existingEdge.source === newConnection.source &&
+        existingEdge.target === newConnection.target &&
+        (existingEdge.sourceHandle ?? null) === nextSourceHandle &&
+        (existingEdge.targetHandle ?? null) === nextTargetHandle
+      ) {
+        return { status: 'unchanged' };
+      }
+
+      const evaluation = current.evaluateConnection(newConnection, { ignoreEdgeId: edgeId });
+      if (!evaluation.allowed) {
+        return { status: 'rejected', reason: evaluation.reason };
+      }
+
+      const { nodesMap, waterNodesMap } = getDerivedSystemState(nodes, waterNodes);
+      const sourceNode = nodesMap.get(newConnection.source) || waterNodesMap.get(newConnection.source);
+      const targetNode = nodesMap.get(newConnection.target) || waterNodesMap.get(newConnection.target);
+      if (sourceNode?.type === 'pump' && targetNode?.type === 'sink') {
+        current.setWaterWarning('Ein Accumulator schont die Pumpe und verhindert stotternden Wasserfluss.');
+        setTimeout(() => get().setWaterWarning(null), 5000);
+      }
+
+      set((state) =>
+        withHistoryIfChanged(state, {
+          waterEdges: state.waterEdges.map((edge) =>
+            edge.id === edgeId
+              ? {
+                  ...edge,
+                  source: newConnection.source,
+                  target: newConnection.target,
+                  sourceHandle: nextSourceHandle,
+                  targetHandle: nextTargetHandle,
+                }
+              : edge
+          ),
+        })
+      );
+      return { status: 'reconnected', unlockedRoute: false };
+    }
+
+    const existingEdge = edges.find((edge) => edge.id === edgeId);
+    if (!existingEdge) return { status: 'blocked', reason: 'not-found' };
+
+    if (
+      existingEdge.source === newConnection.source &&
+      existingEdge.target === newConnection.target &&
+      (existingEdge.sourceHandle ?? null) === nextSourceHandle &&
+      (existingEdge.targetHandle ?? null) === nextTargetHandle
+    ) {
+      return { status: 'unchanged' };
+    }
+
+    const evaluation = current.evaluateConnection(newConnection, { ignoreEdgeId: edgeId });
+    if (!evaluation.allowed) {
+      return { status: 'rejected', reason: evaluation.reason };
+    }
+
+    const { nodesMap } = getDerivedSystemState(nodes, []);
+    const sourceNode = nodesMap.get(newConnection.source);
+    const targetNode = nodesMap.get(newConnection.target);
+    const edgeDomain = getEdgeDomain(sourceNode?.type, targetNode?.type, nextSourceHandle, nextTargetHandle);
+    const wasLocked = isRouteLocked(existingEdge);
+
+    if (wasLocked) {
+      current.clearLockedMutationErrors(edgeId);
+      current.setPlannerErrors(
+        current.plannerErrors.filter(
+          (error) =>
+            !(
+              error.edgeIds.includes(edgeId) &&
+              (error.code === 'ROUTING_LOCKED_MUTATION' || error.code === 'ROUTING_LOCKED_MISSING_PATH')
+            )
+        )
+      );
+    }
+
+    set((state) =>
+      withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: state.edges.map((edge) => {
+            if (edge.id !== edgeId) return edge;
+            const previousData = edge.data ?? {};
+            const { lockedWaypoints: _staleWaypoints, ...dataWithoutWaypoints } = previousData;
+            const prevIntent = previousData.intent;
+            const nextIntent =
+              wasLocked || !prevIntent || prevIntent === 'auto' || prevIntent === 'suggested'
+                ? 'user'
+                : prevIntent;
+            const nextData: CableEdgeData = {
+              ...(wasLocked ? dataWithoutWaypoints : previousData),
+              edgeDomain,
+              autoWired: false,
+              intent: nextIntent,
+              ...(wasLocked ? { locked: false } : {}),
+            };
+            return {
+              ...edge,
+              source: newConnection.source,
+              target: newConnection.target,
+              sourceHandle: nextSourceHandle,
+              targetHandle: nextTargetHandle,
+              data: nextData,
+            };
+          }),
+        })
+      )
+    );
+    return { status: 'reconnected', unlockedRoute: wasLocked };
   },
   autoWireSystem: () => {
     if (get().readOnlyShare) return;

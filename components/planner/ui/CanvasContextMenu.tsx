@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   ArrowUp,
   CopyPlus,
@@ -38,7 +39,14 @@ const ITEM_CLASS =
  * damit das Menü am rechten/unteren Rand nicht abgeschnitten wird.
  */
 export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState; onClose: () => void }) {
-  const readOnlyShare = Boolean(usePlannerStore.getState().readOnlyShare);
+  const storeSnapshot = usePlannerStore.getState();
+  const readOnlyShare = Boolean(storeSnapshot.readOnlyShare);
+  const canReconnectInInspector =
+    !readOnlyShare &&
+    state.targetType === 'edge' &&
+    Boolean(state.targetId) &&
+    storeSnapshot.viewMode !== 'water' &&
+    storeSnapshot.planView !== 'single-line';
   const ref = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -143,6 +151,19 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     if (state.targetId)
       usePlannerStore.getState().focusElement(state.targetId, state.targetType === 'edge' ? 'edge' : 'node');
     closeMenu(true);
+  };
+
+  const reconnectTarget = () => {
+    if (state.targetType !== 'edge' || !state.targetId) return;
+    const store = usePlannerStore.getState();
+    store.focusElement(state.targetId, 'edge');
+    store.setInspectorOpen?.(true);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('planner-open-edge-endpoints', { detail: { edgeId: state.targetId } })
+      );
+    }
+    closeMenu(false);
   };
 
   const duplicateTarget = () => {
@@ -267,6 +288,12 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
             <button type="button" role="menuitem" className={ITEM_CLASS} onClick={duplicateTarget}>
               <CopyPlus className="h-4 w-4" aria-hidden="true" />
               Duplizieren
+            </button>
+          )}
+          {canReconnectInInspector && (
+            <button type="button" role="menuitem" className={ITEM_CLASS} onClick={reconnectTarget}>
+              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+              Verbindung umhängen
             </button>
           )}
           <button type="button" role="menuitem" className={ITEM_CLASS} onClick={focusTarget}>
