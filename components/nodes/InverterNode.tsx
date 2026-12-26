@@ -3,6 +3,7 @@ import React, { useContext, useMemo } from 'react';
 import { Position, useNodes, type Node } from '@xyflow/react';
 import { type InverterNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { type CommonNodeData } from './types';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
@@ -68,11 +69,11 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
     >
       <NodeSymbol kind="inverter" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Wechselrichter Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />

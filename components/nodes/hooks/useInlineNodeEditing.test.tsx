@@ -203,4 +203,129 @@ describe('useInlineNodeEditing', () => {
     expect(mockUpdateNodeData).toHaveBeenCalledWith('n42', { capacity: 230 });
     expect(getByTestId('editing').textContent).toBe('null');
   });
+
+  it('stellt den Fokus nach Enter mit preventScroll auf .react-flow__node wieder her', () => {
+    const NodeInFlow = () => {
+      const { tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown, isEditing } =
+        useInlineNodeEditing('n-enter');
+      return (
+        <div className="react-flow__node" tabIndex={0} data-testid="flow-node">
+          {isEditing('capacity') ? (
+            <input
+              autoFocus
+              data-testid="editor"
+              value={tempValue}
+              onChange={(e) => setTempValue(e.target.value)}
+              onBlur={handleBlur}
+              onKeyDown={handleKeyDown}
+            />
+          ) : (
+            <div data-testid="display" onDoubleClick={() => handleDoubleClick('capacity', 100)}>
+              Kapazität
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    const { getByTestId } = render(<NodeInFlow />);
+    const flowNode = getByTestId('flow-node');
+    const focusSpy = vi.spyOn(flowNode, 'focus');
+
+    fireEvent.doubleClick(getByTestId('display'));
+    const input = getByTestId('editor') as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: '220' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(mockUpdateNodeData).toHaveBeenCalledWith('n-enter', { capacity: 220 });
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(flowNode);
+  });
+
+  it('stellt den Fokus nach Escape mit preventScroll auf .react-flow__node wieder her ohne zu speichern', () => {
+    const NodeInFlow = () => {
+      const { tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown, isEditing } =
+        useInlineNodeEditing('n-esc');
+      return (
+        <div className="react-flow__node" tabIndex={0} data-testid="flow-node">
+          {isEditing('capacity') ? (
+            <input
+              autoFocus
+              data-testid="editor"
+              value={tempValue}
+              onChange={(e) => setTempValue(e.target.value)}
+              onBlur={handleBlur}
+              onKeyDown={handleKeyDown}
+            />
+          ) : (
+            <div data-testid="display" onDoubleClick={() => handleDoubleClick('capacity', 100)}>
+              Kapazität
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    const { getByTestId } = render(<NodeInFlow />);
+    const flowNode = getByTestId('flow-node');
+    const focusSpy = vi.spyOn(flowNode, 'focus');
+
+    fireEvent.doubleClick(getByTestId('display'));
+    const input = getByTestId('editor') as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: '999' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(flowNode);
+  });
+
+  it('zieht bei Zeiger-Blur auf ein anderes Steuerelement den Fokus nicht zurück', () => {
+    const NodeWithExternalControl = () => {
+      const { tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown, isEditing } =
+        useInlineNodeEditing('n-blur');
+      return (
+        <div>
+          <div className="react-flow__node" tabIndex={0} data-testid="flow-node">
+            {isEditing('capacity') ? (
+              <input
+                autoFocus
+                data-testid="editor"
+                value={tempValue}
+                onChange={(e) => setTempValue(e.target.value)}
+                onBlur={handleBlur}
+                onKeyDown={handleKeyDown}
+              />
+            ) : (
+              <div data-testid="display" onDoubleClick={() => handleDoubleClick('capacity', 100)}>
+                Kapazität
+              </div>
+            )}
+          </div>
+          <button type="button" data-testid="external-control">
+            Werkzeugleiste
+          </button>
+        </div>
+      );
+    };
+
+    const { getByTestId } = render(<NodeWithExternalControl />);
+    const flowNode = getByTestId('flow-node');
+    const externalButton = getByTestId('external-control');
+    const focusSpy = vi.spyOn(flowNode, 'focus');
+
+    fireEvent.doubleClick(getByTestId('display'));
+    const input = getByTestId('editor') as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: '180' } });
+    act(() => {
+      externalButton.focus();
+    });
+
+    expect(mockUpdateNodeData).toHaveBeenCalledWith('n-blur', { capacity: 180 });
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(externalButton);
+  });
 });
