@@ -321,7 +321,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
             <nav
               aria-label="Fortschritt"
               data-testid="onboarding-stepper"
-              className="flex min-w-0 flex-1 items-center justify-between gap-2 sm:gap-4"
+              className="flex min-w-0 basis-full items-center justify-between gap-2 sm:flex-1 sm:basis-auto sm:gap-4"
             >
               {WIZARD_STEPS.map((entry, index) => {
                 const isActive = step === entry.step;
