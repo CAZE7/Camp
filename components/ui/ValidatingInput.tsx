@@ -1,11 +1,18 @@
 import type React from 'react';
 import { useState, useId, useRef } from 'react';
+import { getNumericFieldBounds } from '../../lib/nodeSchema';
 import { parseDecimalString } from '../../lib/units';
 
 export type ValidationRule = {
   validate: (val: number) => boolean;
   message: string;
 };
+
+function formatSchemaNumber(value: number): string {
+  return value.toLocaleString('de-DE');
+}
+
+const SCHEMA_MAX_POWER_W = getNumericFieldBounds('consumer', 'watts')?.max ?? 100_000;
 
 export const COMMON_RULES = {
   positive: { validate: (v: number) => v >= 0, message: 'Wert darf nicht negativ sein.' },
@@ -16,18 +23,94 @@ export const COMMON_RULES = {
     message: 'Effizienz muss größer als 0 und höchstens 100 Prozent sein.',
   },
   maxPower: {
-    validate: (v: number) => v <= 50_000,
-    message: 'Leistung darf höchstens 50.000 W betragen.',
-  },
-  maxCapacity: {
-    validate: (v: number) => v <= 10_000,
-    message: 'Kapazität darf höchstens 10.000 Ah betragen.',
-  },
-  maxAmps: {
-    validate: (v: number) => v <= 2_000,
-    message: 'Strom darf höchstens 2.000 A betragen.',
+    validate: (v: number) => v <= SCHEMA_MAX_POWER_W,
+    message: `Leistung darf höchstens ${formatSchemaNumber(SCHEMA_MAX_POWER_W)} W betragen.`,
   },
 };
+
+export interface SchemaRuleOptions {
+  /**
+   * Erzwingt `> 0` auch dann, wenn das Schema `allowZero: true` (`min: 0`)
+   * erlaubt (z. B. Pflichtfelder wie Leistung, Kapazität oder Nennstrom).
+   */
+  strictlyPositive?: boolean;
+}
+
+/**
+ * Leitet Eingabe-Validierungsregeln direkt aus `NODE_DATA_SCHEMA` ab, damit
+ * Live-UI und Persistenz-Schema dieselben Grenzen erzwingen.
+ */
+export function buildSchemaRules(
+  nodeType: string,
+  field: string,
+  unit?: string,
+  options?: SchemaRuleOptions
+): ValidationRule[] {
+  const bounds = getNumericFieldBounds(nodeType, field);
+  if (!bounds) {
+    return options?.strictlyPositive ? [COMMON_RULES.strictlyPositive] : [];
+  }
+
+  const rules: ValidationRule[] = [];
+  const unitSuffix = unit ? ` ${unit}` : '';
+  const mustBeStrictlyPositive =
+    bounds.min === 0 && (!bounds.allowZero || options?.strictlyPositive === true);
+
+  if (mustBeStrictlyPositive) {
+    rules.push(COMMON_RULES.strictlyPositive);
+    if (bounds.max !== undefined) {
+      const max = bounds.max;
+      rules.push({
+        validate: (v: number) => v <= max,
+        message: `Wert darf höchstens ${formatSchemaNumber(max)}${unitSuffix} betragen.`,
+      });
+    }
+    return rules;
+  }
+
+  if (bounds.min !== undefined && bounds.max !== undefined) {
+    const min = bounds.min;
+    const max = bounds.max;
+    rules.push({
+      validate: (v: number) => v >= min && v <= max,
+      message: `Wert muss zwischen ${formatSchemaNumber(min)} und ${formatSchemaNumber(max)}${unitSuffix} liegen.`,
+    });
+    if (!bounds.allowZero && min < 0 && max > 0) {
+      rules.push({
+        validate: (v: number) => v !== 0,
+        message: 'Wert darf nicht 0 sein.',
+      });
+    }
+    return rules;
+  }
+
+  if (bounds.min !== undefined) {
+    const min = bounds.min;
+    if (min === 0) {
+      rules.push(COMMON_RULES.positive);
+    } else {
+      rules.push({
+        validate: (v: number) => v >= min,
+        message: `Wert muss mindestens ${formatSchemaNumber(min)}${unitSuffix} betragen.`,
+      });
+    }
+  }
+  if (!bounds.allowZero && (bounds.min === undefined || bounds.min < 0)) {
+    rules.push({
+      validate: (v: number) => v !== 0,
+      message: 'Wert darf nicht 0 sein.',
+    });
+  }
+  if (bounds.max !== undefined) {
+    const max = bounds.max;
+    rules.push({
+      validate: (v: number) => v <= max,
+      message: `Wert darf höchstens ${formatSchemaNumber(max)}${unitSuffix} betragen.`,
+    });
+  }
+
+  return rules;
+}
 
 interface ValidatingInputProps extends Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
