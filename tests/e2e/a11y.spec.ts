@@ -548,3 +548,110 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
     await expect(helpTrigger).toBeFocused();
   });
 });
+
+test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Schalter-Name, Zielgrößen, Abstand und Badge-Kontrast (${colorScheme})`, async ({ page }) => {
+      // reducedMotion deaktiviert die 150-ms-transition-colors (globals.css),
+      // damit axe-core nach Preset-Wechseln stets den Ruhezustand statt eines
+      // Zwischenframes der Farbinterpolation misst.
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/planer/?template=kastenwagen');
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('.react-flow__node').first()).toBeAttached({ timeout: 30_000 });
+
+      const width = page.viewportSize()?.width ?? 0;
+      let region = page.getByRole('region', { name: 'Energiebilanz' });
+
+      if (width < 768) {
+        await page.getByTestId('nav-tab-mehr').click();
+        await page.getByTestId('phone-energy-balance').click();
+        region = page.getByTestId('phone-energy-balance-sheet');
+      } else {
+        await page.getByRole('button', { name: /Energiebilanz/ }).click();
+      }
+      await expect(region).toBeVisible();
+
+      // WCAG 2.2 SC 2.5.8: Zielgrößen >= 24x24 px für Solar-Presets, Manuell-Toggle und Landstrom-Schalter
+      const presetButtons = region.getByRole('group', { name: 'Solarertrag-Preset' }).getByRole('button');
+      const presetCount = await presetButtons.count();
+      expect(presetCount).toBe(4);
+      for (let i = 0; i < presetCount; i += 1) {
+        const box = await presetButtons.nth(i).boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThanOrEqual(24);
+        expect(box!.height).toBeGreaterThanOrEqual(24);
+      }
+
+      const manualToggle = region.getByRole('button', { name: 'Manuell' });
+      await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+      const manualBox = await manualToggle.boundingBox();
+      expect(manualBox).not.toBeNull();
+      expect(manualBox!.width).toBeGreaterThanOrEqual(24);
+      expect(manualBox!.height).toBeGreaterThanOrEqual(24);
+      await manualToggle.click();
+      const presetToggle = region.getByRole('button', { name: 'Preset' });
+      await expect(presetToggle).toHaveAttribute('aria-expanded', 'true');
+      await presetToggle.click();
+      await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+
+      // WCAG 2.2 SC 2.5.3 (Label in Name) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
+      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom Aus' });
+      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+      await expect(shoreSwitch).toContainText('Aus');
+
+      const switchBox = await shoreSwitch.boundingBox();
+      const sliderBox = await region.locator('#eb-shore-hours').boundingBox();
+      expect(switchBox).not.toBeNull();
+      expect(sliderBox).not.toBeNull();
+      expect(switchBox!.width).toBeGreaterThanOrEqual(24);
+      expect(switchBox!.height).toBeGreaterThanOrEqual(24);
+      expect(switchBox!.y + switchBox!.height).toBeLessThanOrEqual(sliderBox!.y);
+
+      await shoreSwitch.click();
+      const activeSwitch = region.getByRole('switch', { name: 'Landstrom Aktiv' });
+      await expect(activeSwitch).toHaveAttribute('aria-checked', 'true');
+      await expect(activeSwitch).toContainText('Aktiv');
+      await activeSwitch.click();
+      await expect(region.getByRole('switch', { name: 'Landstrom Aus' })).toHaveAttribute(
+        'aria-checked',
+        'false'
+      );
+
+      const expectNoAxeViolations = async (label: string) => {
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .exclude('.react-flow')
+          .analyze();
+        const blocking = results.violations.filter(
+          (v) => v.impact === 'critical' || v.impact === 'serious' || v.id === 'color-contrast'
+        );
+        expect(
+          blocking,
+          `[${colorScheme} / ${label}]\n` +
+            blocking
+              .map(
+                (v) =>
+                  `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes.map((n) => String(n.target).slice(0, 120)).join('\n  → ')}`
+              )
+              .join('\n')
+        ).toEqual([]);
+      };
+
+      // Zustand 1: Selbsttragend (über Sommer + Fahrzeit absichern)
+      await region.getByRole('button', { name: 'Sommer' }).click();
+      const netRow = region.getByTestId('eb-net-row');
+      if (!(await netRow.textContent())?.includes('Selbsttragend')) {
+        await region.locator('#eb-driving-hours').fill('6');
+      }
+      await expect(netRow).toContainText('Autarkie: Selbsttragend');
+      await expectNoAxeViolations('self_sustaining');
+
+      // Zustand 2: Defizit (Winter Flachdach ohne Fahrt/Landstrom)
+      await region.locator('#eb-driving-hours').fill('0');
+      await region.getByRole('button', { name: 'Winter Flachdach' }).click();
+      await expect(netRow).toContainText(/Autarkie: .* Tage/);
+      await expectNoAxeViolations('deficit');
+    });
+  }
+});
