@@ -191,6 +191,10 @@ describe('PlannerShell render isolation during drags and zoom updates', () => {
       fireEvent.click(screen.getByTestId('nav-tab-schaltplan'));
     });
 
+    act(() => {
+      fireEvent.click(screen.getByTestId('phone-controls-toggle'));
+    });
+
     expect(probe.flowStoreApi).not.toBeNull();
     expect(screen.getByTestId('phone-zoom')).toHaveTextContent('100 %');
 
