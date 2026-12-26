@@ -21,6 +21,7 @@
 import { JSDOM } from 'jsdom';
 
 import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
+import { LICENSE_ALLOWED_ORIGINS } from '../../lib/seo/datasetMeta';
 import { findUnlinkedSourceNorms, NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
 import type { CalculatorId, SeoPageContent } from '../../lib/seo/types';
 import { DEPRECATED_SITE_HOSTS, SITE_HOST } from '../../lib/site';
@@ -582,6 +583,17 @@ export function checkStructuredData(
   const sharedSiteTypes = new Set(['WebSite', 'Organization', 'Person', 'DataCatalog']);
   const actualPageTypes = new Set(nodeTypes.flat().filter((type) => !sharedSiteTypes.has(type)));
   const citationAllowedOrigins = new Set([options.origin, ...NORM_PUBLISHER_ORIGINS]);
+  const licenseAllowedOrigins = new Set([options.origin, ...LICENSE_ALLOWED_ORIGINS]);
+  const nodeTypesOf = (record: Record<string, unknown>): string[] => {
+    const raw = record['@type'];
+    return Array.isArray(raw)
+      ? raw.map((entry) => (typeof entry === 'string' ? entry : ''))
+      : typeof raw === 'string'
+        ? [raw]
+        : [];
+  };
+  const isLicenseAllowed = (parentTypes: readonly string[], propKey: string): boolean =>
+    propKey === 'license' && (parentTypes.includes('DataCatalog') || parentTypes.includes('Dataset'));
   for (const [index, types] of nodeTypes.entries()) {
     if (types.length === 0) add('fehler', 'json-ld', `Knoten ${index + 1} ohne @type.`);
 
@@ -688,22 +700,30 @@ export function checkStructuredData(
         continue;
       }
       const allowNormOrigins = key === 'citation' && types.includes('TechArticle');
-      const visit = (item: unknown): void => {
+      const visit = (item: unknown, allowLicenseOrigin: boolean): void => {
         if (typeof item === 'string' && /^https?:\/\//i.test(item)) {
           try {
             const origin = new URL(item).origin;
-            const allowed = allowNormOrigins ? citationAllowedOrigins.has(origin) : origin === options.origin;
+            const allowed = allowNormOrigins
+              ? citationAllowedOrigins.has(origin)
+              : allowLicenseOrigin
+                ? licenseAllowedOrigins.has(origin)
+                : origin === options.origin;
             if (!allowed) add('fehler', 'json-ld-adresse', `${types[0] ?? 'Knoten'}: fremde Adresse ${item}`);
           } catch {
             add('fehler', 'json-ld-adresse', `${types[0] ?? 'Knoten'}: ungültige Adresse ${item}`);
           }
         } else if (Array.isArray(item)) {
-          item.forEach(visit);
+          item.forEach((entry) => visit(entry, allowLicenseOrigin));
         } else if (item && typeof item === 'object') {
-          Object.values(item as Record<string, unknown>).forEach(visit);
+          const record = item as Record<string, unknown>;
+          const nestedTypes = nodeTypesOf(record);
+          for (const [nestedKey, nestedValue] of Object.entries(record)) {
+            visit(nestedValue, isLicenseAllowed(nestedTypes, nestedKey));
+          }
         }
       };
-      visit(value);
+      visit(value, isLicenseAllowed(types, key));
     }
   }
 
@@ -802,7 +822,7 @@ export function checkStructuredData(
   for (const node of dataCatalogs) {
     const isNonEmptyString = (val: unknown): val is string =>
       typeof val === 'string' && val.trim().length > 0;
-    for (const field of ['name', 'description', 'url', 'inLanguage']) {
+    for (const field of ['name', 'description', 'url', 'inLanguage', 'license']) {
       if (!isNonEmptyString(node[field])) {
         add('fehler', 'json-ld-datacatalog', `DataCatalog ohne ${field}.`);
       }
@@ -822,10 +842,18 @@ export function checkStructuredData(
       if (dataset['@type'] !== 'Dataset') {
         add('fehler', 'json-ld-datacatalog', `DataCatalog.dataset[${index}] hat nicht @type="Dataset".`);
       }
-      for (const field of ['name', 'description', 'url']) {
+      for (const field of ['name', 'description', 'url', 'license', 'version']) {
         if (!isNonEmptyString(dataset[field])) {
           add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne ${field}.`);
         }
+      }
+      const datasetDateModified = dataset['dateModified'];
+      if (typeof datasetDateModified !== 'string' || !isNormalizedContentRevision(datasetDateModified)) {
+        add(
+          'fehler',
+          'json-ld-datacatalog',
+          `Dataset[${index}] ohne gültiges dateModified (erwartet YYYY-MM-DD).`
+        );
       }
       const rawDistribution = dataset['distribution'];
       const distributions = Array.isArray(rawDistribution)
@@ -879,9 +907,35 @@ export function checkStructuredData(
 
   const applications = nodes.filter((node) => node['@type'] === 'WebApplication');
   for (const node of applications) {
-    for (const field of ['name', 'applicationCategory', 'operatingSystem', 'url']) {
-      if (!node[field]) add('fehler', 'json-ld-pflichtfeld', `WebApplication ohne ${field}.`);
+    for (const field of [
+      'name',
+      'applicationCategory',
+      'operatingSystem',
+      'url',
+      'publisher',
+      'author',
+      'isPartOf',
+      'mainEntityOfPage',
+    ]) {
+      const value = node[field];
+      const missing =
+        value === undefined || value === null || (typeof value === 'string' && value.trim().length === 0);
+      if (missing) add('fehler', 'json-ld-pflichtfeld', `WebApplication ohne ${field}.`);
     }
+    const screenshot = node['screenshot'];
+    const hasValidScreenshot =
+      (typeof screenshot === 'string' && screenshot.trim().length > 0) ||
+      (Array.isArray(screenshot) &&
+        screenshot.length > 0 &&
+        screenshot.every(
+          (item) =>
+            item !== null &&
+            typeof item === 'object' &&
+            !Array.isArray(item) &&
+            typeof (item as Record<string, unknown>)['url'] === 'string' &&
+            ((item as Record<string, unknown>)['url'] as string).trim().length > 0
+        ));
+    if (!hasValidScreenshot) add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne screenshot.');
     const features = node['featureList'];
     const hasValidFeatureList =
       Array.isArray(features) &&
@@ -892,6 +946,20 @@ export function checkStructuredData(
     if (typeof node['browserRequirements'] !== 'string' || node['browserRequirements'].trim().length === 0)
       add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne browserRequirements.');
     if (!node['offers']) add('hinweis', 'json-ld-angebot', 'WebApplication ohne offers (Preisangabe).');
+    if (options.expectedDateModified) {
+      const actual = node['dateModified'];
+      if (
+        typeof actual !== 'string' ||
+        !isNormalizedContentRevision(actual) ||
+        actual !== options.expectedDateModified
+      ) {
+        add(
+          'fehler',
+          'json-ld-date-modified',
+          `WebApplication.dateModified ist "${typeof actual === 'string' ? actual : ''}" (erwartet: "${options.expectedDateModified}").`
+        );
+      }
+    }
     if (options.expectedCanonical && node['url'] !== options.expectedCanonical)
       add(
         'fehler',
