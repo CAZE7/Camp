@@ -35,6 +35,7 @@ import { RECHNER_LEISTE } from './rechnerLeiste';
 import { flagshipStaticContentFor } from './staticContent';
 import { DACH_FAQ, SAFE_MARGIN_ROWS } from './staticContent/dach';
 import { HEIZUNG_FAQ, THERMO_CONSTANT_ROWS } from './staticContent/heizung';
+import { STATIC_CONTENT_REVISIONS } from './staticRevisions';
 import { TOOL_DEEP_LINKS, toolDeepLinkExampleUrl, toolDeepLinkTemplateUrl } from './toolDeepLinks';
 
 describe('resolveRichText', () => {
@@ -572,5 +573,92 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     expect(heizungWithBase?.content).toContain(
       'https://12v-planer.de/Camp/heizung-daemmung/diesel-standheizung/'
     );
+  });
+
+  it('emittiert Deep-Link-Vorlagen, Parameter und capabilities.json in allen 8 kanonischen Werkzeug-.md-Dateien und llms-full.txt', () => {
+    const files = generatePageMarkdownFiles('');
+    const byRoute = new Map(files.map((entry) => [entry.routePath, entry]));
+    const full = generateLlmsFullTxt('');
+
+    expect(TOOL_DEEP_LINKS).toHaveLength(8);
+    for (const spec of TOOL_DEEP_LINKS) {
+      const entry = byRoute.get(spec.pagePath);
+      expect(entry, `Markdown-Datei fehlt für Werkzeug ${spec.pagePath}`).toBeDefined();
+
+      const templateUrl = toolDeepLinkTemplateUrl(spec, '');
+      const exampleUrl = toolDeepLinkExampleUrl(spec, '');
+      const capabilitiesLink = '[capabilities.json](https://12v-planer.de/data/capabilities.json)';
+
+      const sourceDataset = 'parameterSourceDataset' in spec ? spec.parameterSourceDataset : undefined;
+
+      for (const target of [entry!.content, full]) {
+        expect(target).toContain('### Direktaufruf & URL-Parameter (Deep-Link)');
+        expect(target).toContain(`- **URL-Vorlage:** \`${templateUrl}\``);
+        expect(target).toContain(`- **Beispiel:** [${spec.name} öffnen](${exampleUrl})`);
+        expect(target).toContain(`- **Parameter-Spezifikation:** ${capabilitiesLink}`);
+        for (const param of spec.queryParams) {
+          expect(target).toContain(`\`${param}\``);
+        }
+        if (sourceDataset) {
+          expect(target).toContain(
+            `- **Gültige Parameterwerte:** [${sourceDataset}](${siteUrl(sourceDataset, '')})`
+          );
+        }
+      }
+
+      if (!sourceDataset) {
+        expect(entry!.content).not.toContain('- **Gültige Parameterwerte:**');
+      }
+    }
+
+    // Sekundäre Einbettungsseiten erhalten bewusst keinen nicht-kanonischen Deep-Link-Block
+    for (const secondaryPath of ['/elektrik-planung/', '/camper-elektrik/batterie/']) {
+      const secondaryMd = byRoute.get(secondaryPath);
+      expect(secondaryMd, `Markdown-Datei fehlt für ${secondaryPath}`).toBeDefined();
+      expect(secondaryMd!.content).not.toContain('### Direktaufruf & URL-Parameter (Deep-Link)');
+    }
+
+    // Basis-Pfad wird in allen generierten Deep-Link- und Datensatz-URLs vorangestellt
+    const filesWithBase = generatePageMarkdownFiles('/Camp');
+    const byRouteWithBase = new Map(filesWithBase.map((entry) => [entry.routePath, entry]));
+    for (const spec of TOOL_DEEP_LINKS) {
+      const entry = byRouteWithBase.get(spec.pagePath);
+      const sourceDataset = 'parameterSourceDataset' in spec ? spec.parameterSourceDataset : undefined;
+      expect(entry).toBeDefined();
+      expect(entry!.content).toContain(`- **URL-Vorlage:** \`${toolDeepLinkTemplateUrl(spec, '/Camp')}\``);
+      expect(entry!.content).toContain(
+        `- **Beispiel:** [${spec.name} öffnen](${toolDeepLinkExampleUrl(spec, '/Camp')})`
+      );
+      expect(entry!.content).toContain(
+        '- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/Camp/data/capabilities.json)'
+      );
+      if (sourceDataset) {
+        expect(entry!.content).toContain(
+          `- **Gültige Parameterwerte:** [${sourceDataset}](${siteUrl(sourceDataset, '/Camp')})`
+        );
+      }
+    }
+  });
+
+  it('emittiert - **Stand:** für alle 11 kanonischen statischen Routen in .md-Dateien und llms-full.txt', () => {
+    const files = generatePageMarkdownFiles('');
+    const byRoute = new Map(files.map((entry) => [entry.routePath, entry]));
+    const full = generateLlmsFullTxt('');
+
+    const staticRevisionEntries = Object.entries(STATIC_CONTENT_REVISIONS);
+    expect(staticRevisionEntries).toHaveLength(11);
+
+    for (const [routePath, revision] of staticRevisionEntries) {
+      const entry = byRoute.get(routePath);
+      expect(entry, `Markdown-Datei fehlt für statische Route ${routePath}`).toBeDefined();
+      expect(entry!.content).toContain(`- **Stand:** ${revision}`);
+      const urlMarker = `- **URL:** ${siteUrl(routePath, '')}\n`;
+      const sectionStart = full.indexOf(urlMarker);
+      expect(sectionStart).toBeGreaterThan(-1);
+      const headerSlice = full.slice(sectionStart, sectionStart + 600);
+      expect(headerSlice, `Stand-Header fehlt in llms-full.txt für ${routePath}`).toContain(
+        `- **Stand:** ${revision}`
+      );
+    }
   });
 });
