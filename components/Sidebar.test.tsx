@@ -351,5 +351,97 @@ describe('Sidebar Component', () => {
       expect(screen.getByText('Renogy Core 48V 100Ah LiFePO4')).toBeInTheDocument();
       expect(screen.queryByText('Victron LiFePO4 12,8V 100Ah Smart')).not.toBeInTheDocument();
     });
+
+    it('zeigt Eigene Modelle an und erlaubt Umbenennen und Löschen ohne verschachtelte Buttons', () => {
+      window.localStorage.setItem(
+        'elektroplaner-custom-presets-v1',
+        JSON.stringify([
+          {
+            id: 'custom:mein-lynx',
+            type: 'busbar',
+            mode: 'electric',
+            label: 'Mein Lynx Custom',
+            manufacturer: 'Victron Energy',
+            model: 'Lynx Custom',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
+            specsSummary: 'Zweipolig (+/-) · 1000 A',
+            supportedVoltages: [12, 24, 48],
+            data: {
+              role: 'dual',
+              rating: 1000,
+              fused: true,
+              fuseSlots: 4,
+              branchFuseRating: 100,
+              fuseType: 'mega',
+            },
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ])
+      );
+      try {
+        render(<Sidebar />);
+        expect(screen.getByRole('button', { name: /Eigene Modelle/i })).toBeInTheDocument();
+        expect(screen.getByText('Mein Lynx Custom')).toBeInTheDocument();
+
+        // Rename custom preset
+        fireEvent.click(screen.getByTestId('custom-preset-rename'));
+        const renameInput = screen.getByLabelText(/Neuer Name für Mein Lynx Custom/i);
+        fireEvent.change(renameInput, { target: { value: 'Mein Lynx 1000A' } });
+        fireEvent.click(screen.getByTestId('custom-preset-rename-confirm'));
+        expect(screen.getByText('Mein Lynx 1000A')).toBeInTheDocument();
+
+        // Delete custom preset
+        fireEvent.click(screen.getByTestId('custom-preset-delete'));
+        expect(screen.queryByText('Mein Lynx 1000A')).not.toBeInTheDocument();
+      } finally {
+        window.localStorage.removeItem('elektroplaner-custom-presets-v1');
+      }
+    });
+
+    it('zeigt DACH- und Verteilungs-Markenfilter wie Blue Sea, Votronic und Liontron an', () => {
+      render(<Sidebar />);
+      const brandGroup = screen.getByTestId('sidebar-brand-filters');
+      expect(brandGroup).toHaveTextContent('Victron');
+      expect(brandGroup).toHaveTextContent('Votronic');
+      expect(brandGroup).toHaveTextContent('Blue Sea');
+      expect(brandGroup).toHaveTextContent('Liontron');
+    });
+
+    it('hält die Hersteller-Filterleiste über Roving-Tabindex bei genau einem Tab-Stopp und navigiert per Pfeiltasten', () => {
+      render(<Sidebar />);
+      const group = screen.getByTestId('sidebar-brand-filters');
+      const buttons = Array.from(group.querySelectorAll('button'));
+      expect(buttons.length).toBeGreaterThan(2);
+
+      // Standardmäßig ist nur „Alle“ im Tab-Fokusfluss
+      expect(buttons[0]).toHaveAttribute('tabindex', '0');
+      for (const btn of buttons.slice(1)) {
+        expect(btn).toHaveAttribute('tabindex', '-1');
+      }
+
+      // Pfeiltasten + Home/End verschieben den Fokus zyklisch
+      buttons[0]!.focus();
+      fireEvent.keyDown(group, { key: 'ArrowRight' });
+      expect(document.activeElement).toBe(buttons[1]);
+
+      fireEvent.keyDown(group, { key: 'ArrowLeft' });
+      expect(document.activeElement).toBe(buttons[0]);
+
+      fireEvent.keyDown(group, { key: 'ArrowLeft' });
+      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+
+      fireEvent.keyDown(group, { key: 'Home' });
+      expect(document.activeElement).toBe(buttons[0]);
+
+      fireEvent.keyDown(group, { key: 'End' });
+      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+
+      // Aktiver Hersteller übernimmt den einzelnen Tab-Stopp
+      fireEvent.click(buttons[1]!);
+      expect(buttons[0]).toHaveAttribute('tabindex', '-1');
+      expect(buttons[1]).toHaveAttribute('tabindex', '0');
+    });
   });
 });

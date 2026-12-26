@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge } from '@xyflow/react';
 import { PhoneCanvasTools } from './PhoneCanvasTools';
@@ -139,11 +139,10 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
     expect(screen.queryByRole('group', { name: 'Arbeitsmodus' })).not.toBeInTheDocument();
   });
 
-  it('zeigt alle Canvas-Steuerelemente wieder in Detailplan, Einlinien und Wasserplan', () => {
+  it('zeigt alle Canvas-Steuerelemente in Detailplan und Einlinien, blendet elektrische Darstellungsoptionen aber im Wasserplan aus', () => {
     for (const state of [
       { viewMode: 'electric' as const, planView: 'detail' as const },
       { viewMode: 'electric' as const, planView: 'single-line' as const },
-      { viewMode: 'water' as const, planView: 'circuits' as const },
     ]) {
       usePlannerStore.setState(state);
       const { unmount } = renderPhoneCanvasTools();
@@ -157,6 +156,48 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
       expect(screen.getByRole('group', { name: 'Arbeitsmodus' })).toBeInTheDocument();
       unmount();
     }
+
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
+    const { rerender } = renderPhoneCanvasTools();
+    fireEvent.click(screen.getByTestId('phone-display-toggle'));
+    expect(screen.getByTestId('phone-display-options')).toBeInTheDocument();
+
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'water', planView: 'circuits' });
+    });
+    rerender(
+      <PhoneCanvasTools
+        zoomPercent={100}
+        onFitView={vi.fn()}
+        onOpenDetail={vi.fn()}
+        activeDomains={new Set<Domain>(['DC_12V'])}
+        onToggleDomain={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('phone-zoom-out')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-zoom')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-zoom-in')).toBeInTheDocument();
+    expect(screen.getByTestId('mobile-overview')).toBeInTheDocument();
+    expect(screen.queryByTestId('phone-display-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('phone-display-options')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('planner-mode-caption')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Arbeitsmodus' })).not.toBeInTheDocument();
+
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
+    });
+    rerender(
+      <PhoneCanvasTools
+        zoomPercent={100}
+        onFitView={vi.fn()}
+        onOpenDetail={vi.fn()}
+        activeDomains={new Set<Domain>(['DC_12V'])}
+        onToggleDomain={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('phone-display-toggle')).toBeInTheDocument();
+    expect(screen.getByTestId('planner-mode-caption')).toBeInTheDocument();
   });
 
   it('setzt explizite Overflow-Attribute und blendet Scroll-Hinweis ein, wenn die Leiste waagerecht überläuft', () => {

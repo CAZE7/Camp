@@ -222,12 +222,17 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
   });
 
   it('nennt auch im Wasserplan die sichtbare Aktion und den Grund der Sperre', () => {
-    renderToolbar({ viewMode: 'water' });
+    const { trigger } = renderToolbar({ viewMode: 'water' });
 
     const button = screen.getByTestId('action-autowire');
     const name = button.getAttribute('aria-label') ?? '';
     expect(name).toContain('Automatisch verbinden');
     expect(name).toContain('nur im Elektrikplan verfügbar');
+
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAttribute('aria-label', 'Vorlage laden — nur im Elektrikplan verfügbar');
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
   });
 });
 

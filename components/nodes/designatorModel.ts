@@ -24,6 +24,7 @@ export const NODE_TYPE_DESIGNATOR_BASE: Readonly<Record<string, string>> = {
   electroblock: 'A1',
   shunt: 'R1',
   busbar: 'W1',
+  fusedBusbar: 'W2',
   conduit: 'W0',
 };
 

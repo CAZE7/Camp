@@ -43,6 +43,12 @@ import {
   isStarterBatteryNode,
 } from '../vde-standards';
 import {
+  FUSED_BUSBAR_ALL_HANDLES,
+  FUSED_BUSBAR_MINUS_HANDLES,
+  FUSED_BUSBAR_PLUS_HANDLES,
+  readFusedBusbarSlotForHandle,
+} from '../domain/fusedBusbar';
+import {
   AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
   ELECTROBLOCK_AC_TARGET_HANDLES,
   type HandleDomainValue,
@@ -100,6 +106,7 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   battery: ['plus', 'minus'],
   shunt: ['minus'],
   busbar: ['plus', 'minus'],
+  fusedBusbar: FUSED_BUSBAR_ALL_HANDLES,
   mpptController: ['plus', 'minus'],
   dcdcCharger: ['plus', 'minus'],
   acBatteryCharger: ['ac_in', 'plus', 'minus'],
@@ -258,6 +265,7 @@ export function componentBehavior(node: Node): ComponentBehavior {
         interlocked: typeof data?.interlocked === 'boolean' ? data.interlocked : null,
       };
     case 'busbar':
+    case 'fusedBusbar':
     case 'mainSwitch':
     case 'conduit':
       // Leerrohr, Hauptschalter und Sammelschiene FÜHREN weiter, sie unterbrechen
@@ -326,8 +334,8 @@ export function portKey(nodeId: string, handleId: string | null, role: PortRole)
   return `${nodeId}::${role}::${handleId ?? '(ohne-handle)'}`;
 }
 
-const PLUS_LIKE = new Set(['plus', 'ac_out', 'L', 'ac', 'output']);
-const MINUS_LIKE = new Set(['minus', 'output_n']);
+const PLUS_LIKE = new Set(['plus', 'ac_out', 'L', 'ac', 'output', ...FUSED_BUSBAR_PLUS_HANDLES]);
+const MINUS_LIKE = new Set(['minus', 'output_n', ...FUSED_BUSBAR_MINUS_HANDLES]);
 const NEUTRAL_LIKE = new Set(['N', 'neutral', 'n']);
 
 /**
@@ -465,6 +473,40 @@ export function edgeAcDevices(data: CableEdgeData | undefined): ProtectionDevice
     });
   }
   return devices;
+}
+
+/**
+ * Integrierte Abgangssicherung einer abgesicherten Sammelschiene (`busbar` mit `fused: true`).
+ *
+ * Wirkt am positiven DC-Ausgang der Schiene (`positionFromSourceM: 0`), sofern die
+ * angeschlossene Leitung kein eigenes `edge.data.fuseSize` definiert. Fehlt
+ * `branchFuseRating`, bleibt `ratedCurrentA = 0` → AMP-001/AMP-010 melden UNVERIFIABLE.
+ */
+function busbarBranchFusePlacement(
+  sourceNode: Node,
+  from: PortRef,
+  isAc: boolean
+): ProtectionPlacement | null {
+  if (isAc || sourceNode.type !== 'busbar' || from.polarity !== 'positive') return null;
+  const sourceData = sourceNode.data as Record<string, unknown> | undefined;
+  if (sourceData?.fused !== true) return null;
+  const rating = numberField(sourceData, 'branchFuseRating');
+  const variant = sourceData.fuseType;
+  const repoVariant: FuseType | null = isFuseType(variant) ? variant : null;
+  return {
+    device: {
+      type: 'fuse',
+      productClass: repoVariant ? productClassOfFuseType(repoVariant) : null,
+      variant: repoVariant,
+      ratedCurrentA: rating !== null && rating > 0 ? rating : 0,
+      i2A: null,
+      breakingCapacityA: null,
+    },
+    host: 'node',
+    hostId: sourceNode.id,
+    positionFromSourceM: 0,
+    assumedAtSource: true,
+  };
 }
 
 /** Alle Schutzorgane einer Leitung mit Einbauort. */
@@ -643,6 +685,42 @@ export function buildConductionGraph(
           )
         : undefined;
 
+    const cableProtections = protectionsOf(data, edge.id, isAc);
+    if (!isAc) {
+      const slotEndpoint =
+        sourceNode.type === 'fusedBusbar'
+          ? { node: sourceNode, handleId: from.handleId }
+          : targetNode.type === 'fusedBusbar'
+            ? { node: targetNode, handleId: to.handleId }
+            : null;
+      if (slotEndpoint) {
+        const slot = readFusedBusbarSlotForHandle(
+          slotEndpoint.node.data as Record<string, unknown> | undefined,
+          slotEndpoint.handleId
+        );
+        if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
+          cableProtections.unshift({
+            device: {
+              type: 'fuse',
+              productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
+              variant: slot.fuseType,
+              ratedCurrentA: slot.rating,
+              i2A: null,
+              breakingCapacityA: null,
+            },
+            host: 'node',
+            hostId: slotEndpoint.node.id,
+            positionFromSourceM: 0,
+            assumedAtSource: false,
+          });
+        }
+      }
+      if (cableProtections.length === 0) {
+        const branchFuse = busbarBranchFusePlacement(sourceNode, from, isAc);
+        if (branchFuse) cableProtections.push(branchFuse);
+      }
+    }
+
     const cable: CableModel = {
       edgeId: edge.id,
       from,
@@ -658,7 +736,7 @@ export function buildConductionGraph(
       currentA,
       currentSource,
       currentExplanation: explanation,
-      protections: protectionsOf(data, edge.id, isAc),
+      protections: cableProtections,
     };
     cables.push(cable);
 

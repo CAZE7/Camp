@@ -160,9 +160,38 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       expect(preset.supportedVoltages?.length, `${preset.id}: supportedVoltages leer`).toBeGreaterThan(0);
     }
 
-    // Multi-Volt-Abdeckung: MPPTs & Solarmodule unterstützen mehrere Spannungen;
+    const lynx = HARDWARE_PRESETS.find((p) => p.id === 'victron-lynx-distributor-1000');
+    expect(lynx?.data).toMatchObject({
+      role: 'dual',
+      rating: 1000,
+      fused: true,
+      fuseSlots: 4,
+      fuseType: 'mega',
+    });
+    expect(lynx?.supportedVoltages).toEqual([12, 24, 48]);
+
+    const smartShunt = HARDWARE_PRESETS.find((p) => p.id === 'victron-smartshunt-500a');
+    expect(smartShunt?.data).toMatchObject({ rating: 500 });
+    expect(smartShunt?.supportedVoltages).toEqual([12, 24, 48]);
+
+    const brands = new Set(electricPresets.map((p) => p.manufacturer));
+    for (const requiredBrand of [
+      'Victron Energy',
+      'Votronic',
+      'Büttner',
+      'Liontron',
+      'Supervolt',
+      'Blue Sea Systems',
+    ]) {
+      expect(brands.has(requiredBrand), `Hersteller fehlt: ${requiredBrand}`).toBe(true);
+    }
+
+    // Multi-Volt-Abdeckung: Multi-Volt-MPPTs & Solarmodule unterstützen mehrere Spannungen;
     // native 24-V- und 48-V-Modelle existieren für Batterien, Wechselrichter, DC-DC und AC-Lader.
-    expect(mppts.every((p) => (p.supportedVoltages?.length ?? 0) >= 2)).toBe(true);
+    expect(mppts.filter((p) => (p.supportedVoltages?.length ?? 0) >= 2).length).toBeGreaterThanOrEqual(6);
+    expect(mppts.some((p) => p.supportedVoltages?.includes(24) && p.supportedVoltages?.includes(48))).toBe(
+      true
+    );
     expect(panels.every((p) => p.supportedVoltages?.includes(24) && p.supportedVoltages?.includes(48))).toBe(
       true
     );
