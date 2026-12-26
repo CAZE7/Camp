@@ -313,7 +313,10 @@ describe('Projektdatei — Bereinigung bekannter Felder', () => {
           label: 'Mein Lynx',
           manufacturer: 'Victron Energy',
           model: 'Lynx Custom',
+          category: 'Eigene Modelle',
+          description: 'Eigenes Modell: Mein Lynx.',
           specsSummary: 'Zweipolig (+/-) · 1000 A',
+          supportedVoltages: [12, 24, 48],
           data: {
             role: 'dual',
             rating: 1000,
@@ -323,6 +326,7 @@ describe('Projektdatei — Bereinigung bekannter Felder', () => {
             fuseType: 'mega',
           },
           createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
         },
       ],
     });

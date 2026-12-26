@@ -385,7 +385,7 @@ describe('Inspector Component', () => {
     });
 
     it('saves the selected node as a custom preset in localStorage', () => {
-      window.localStorage.removeItem('camp-custom-hardware-presets-v1');
+      window.localStorage.removeItem('elektroplaner-custom-presets-v1');
       const onUpdateNode = vi.fn();
       const shuntNode: PlannerFlowNode = {
         id: 'shunt-save',
@@ -401,9 +401,9 @@ describe('Inspector Component', () => {
       expect(screen.getByTestId('inspector-save-custom-preset-status')).toHaveTextContent(
         '„Mein Shunt 500A“ unter Eigene Modelle gespeichert.'
       );
-      const raw = window.localStorage.getItem('camp-custom-hardware-presets-v1');
+      const raw = window.localStorage.getItem('elektroplaner-custom-presets-v1');
       expect(raw).toContain('Mein Shunt 500A');
-      window.localStorage.removeItem('camp-custom-hardware-presets-v1');
+      window.localStorage.removeItem('elektroplaner-custom-presets-v1');
     });
   });
 

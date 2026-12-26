@@ -354,7 +354,7 @@ describe('Sidebar Component', () => {
 
     it('zeigt Eigene Modelle an und erlaubt Umbenennen und Löschen ohne verschachtelte Buttons', () => {
       window.localStorage.setItem(
-        'camp-custom-hardware-presets-v1',
+        'elektroplaner-custom-presets-v1',
         JSON.stringify([
           {
             id: 'custom:mein-lynx',
@@ -363,7 +363,10 @@ describe('Sidebar Component', () => {
             label: 'Mein Lynx Custom',
             manufacturer: 'Victron Energy',
             model: 'Lynx Custom',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
             specsSummary: 'Zweipolig (+/-) · 1000 A',
+            supportedVoltages: [12, 24, 48],
             data: {
               role: 'dual',
               rating: 1000,
@@ -373,6 +376,7 @@ describe('Sidebar Component', () => {
               fuseType: 'mega',
             },
             createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
           },
         ])
       );
@@ -392,7 +396,7 @@ describe('Sidebar Component', () => {
         fireEvent.click(screen.getByTestId('custom-preset-delete'));
         expect(screen.queryByText('Mein Lynx 1000A')).not.toBeInTheDocument();
       } finally {
-        window.localStorage.removeItem('camp-custom-hardware-presets-v1');
+        window.localStorage.removeItem('elektroplaner-custom-presets-v1');
       }
     });
 
@@ -405,25 +409,39 @@ describe('Sidebar Component', () => {
       expect(brandGroup).toHaveTextContent('Liontron');
     });
 
-    it('nutzt roving tabIndex und Pfeiltasten in der Hersteller-Filterleiste (ein Tab-Stopp)', () => {
+    it('hält die Hersteller-Filterleiste über Roving-Tabindex bei genau einem Tab-Stopp und navigiert per Pfeiltasten', () => {
       render(<Sidebar />);
-      const brandGroup = screen.getByTestId('sidebar-brand-filters');
-      const buttons = Array.from(brandGroup.querySelectorAll<HTMLButtonElement>('button'));
+      const group = screen.getByTestId('sidebar-brand-filters');
+      const buttons = Array.from(group.querySelectorAll('button'));
       expect(buttons.length).toBeGreaterThan(2);
+
+      // Standardmäßig ist nur „Alle“ im Tab-Fokusfluss
       expect(buttons[0]).toHaveAttribute('tabindex', '0');
-      for (const button of buttons.slice(1)) {
-        expect(button).toHaveAttribute('tabindex', '-1');
+      for (const btn of buttons.slice(1)) {
+        expect(btn).toHaveAttribute('tabindex', '-1');
       }
 
+      // Pfeiltasten + Home/End verschieben den Fokus zyklisch
       buttons[0]!.focus();
-      fireEvent.keyDown(brandGroup, { key: 'ArrowRight' });
+      fireEvent.keyDown(group, { key: 'ArrowRight' });
       expect(document.activeElement).toBe(buttons[1]);
 
-      fireEvent.keyDown(brandGroup, { key: 'End' });
+      fireEvent.keyDown(group, { key: 'ArrowLeft' });
+      expect(document.activeElement).toBe(buttons[0]);
+
+      fireEvent.keyDown(group, { key: 'ArrowLeft' });
       expect(document.activeElement).toBe(buttons[buttons.length - 1]);
 
-      fireEvent.keyDown(brandGroup, { key: 'Home' });
+      fireEvent.keyDown(group, { key: 'Home' });
       expect(document.activeElement).toBe(buttons[0]);
+
+      fireEvent.keyDown(group, { key: 'End' });
+      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+
+      // Aktiver Hersteller übernimmt den einzelnen Tab-Stopp
+      fireEvent.click(buttons[1]!);
+      expect(buttons[0]).toHaveAttribute('tabindex', '-1');
+      expect(buttons[1]).toHaveAttribute('tabindex', '0');
     });
   });
 });

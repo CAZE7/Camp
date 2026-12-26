@@ -218,6 +218,23 @@ export interface BusbarNodeData extends CommonNodeData {
   fuseType?: FuseType;
 }
 
+export interface FusedBusbarNodeData extends CommonNodeData {
+  /** Dauerstrom-Belastbarkeit der integrierten Sammelschiene in A (z. B. 1000 A beim Lynx Distributor). */
+  rating?: number;
+  slot1Rating?: number;
+  slot1FuseType?: FuseType;
+  slot1Label?: string;
+  slot2Rating?: number;
+  slot2FuseType?: FuseType;
+  slot2Label?: string;
+  slot3Rating?: number;
+  slot3FuseType?: FuseType;
+  slot3Label?: string;
+  slot4Rating?: number;
+  slot4FuseType?: FuseType;
+  slot4Label?: string;
+}
+
 export interface FuseNodeData extends CommonNodeData {
   /** Auslösestrom der Sicherung in A. */
   rating?: number;
@@ -237,7 +254,7 @@ export interface MainSwitchNodeData extends CommonNodeData {
 }
 
 export interface ShuntNodeData extends CommonNodeData {
-  /** Zulässiger Dauerstrom des Batteriemonitors / Shunts in A (z. B. 500 A). */
+  /** Zulässiger Dauerstrom des Batteriemonitors / Shunts in A (z. B. 300 A oder 500 A). */
   rating?: number;
 }
 // Massepunkt führt keine über die Basis hinaus deklarierten Felder; eigener Alias hält die Registry explizit.
@@ -376,6 +393,7 @@ export interface RoofSolarNodeData extends RoofNodeData {
 export interface NodeDataRegistry {
   battery: BatteryNodeData;
   busbar: BusbarNodeData;
+  fusedBusbar: FusedBusbarNodeData;
   charger: ChargerNodeData;
   conduit: ConduitNodeData;
   consumer: ConsumerNodeData;

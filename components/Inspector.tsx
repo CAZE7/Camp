@@ -16,7 +16,8 @@ import {
   Trash2,
   Unlink,
 } from 'lucide-react';
-import { buildCustomPresetFromNode, saveCustomPreset } from '../lib/domain/customPresets';
+import { buildCustomPresetDraftFromNode, isCustomPresetNodeType } from '../lib/domain/customPresets';
+import { addCustomPresetToLibrary } from './sidebar/useCustomPresets';
 import { compareNodeToPreset } from './registry';
 import { type CableEdgeData } from './edges/CableEdge';
 import { getSystemVoltage } from '../lib/vde-standards';
@@ -28,6 +29,7 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  FusedBusbarInspector,
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
@@ -340,6 +342,8 @@ function TypeSpecificInspector({
           edges={edges}
         />
       );
+    case 'fusedBusbar':
+      return <FusedBusbarInspector node={typedAs(node, 'fusedBusbar')} onUpdateNodeData={onUpdateNodeData} />;
     case 'busbar':
     case 'ground':
     case 'freshWaterTank':
@@ -393,6 +397,8 @@ const NodeInspector = ({
     setPresetSavedMessage(null);
   }
 
+  const canSaveAsCustomPreset = isCustomPresetNodeType(node.type);
+
   const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>) => setLabel(e.target.value);
   const commitLabel = () => {
     if (onUpdate && label !== (node.data?.label || '')) onUpdate(node.id, { label });
@@ -427,22 +433,24 @@ const NodeInspector = ({
     event.preventDefault();
     const effectiveLabel = presetLabel.trim();
     if (!effectiveLabel || !node.type) return;
-    const preset = buildCustomPresetFromNode({
+    const baseDraft = buildCustomPresetDraftFromNode({
       type: node.type,
       data: { ...(node.data as Record<string, unknown>), label: effectiveLabel },
-      label: effectiveLabel,
-      manufacturer: presetManufacturer.trim() || undefined,
-      model: presetModel.trim() || undefined,
     });
-    if (!preset) return;
-    saveCustomPreset(preset);
+    if (!baseDraft) return;
+    const saved = addCustomPresetToLibrary({
+      ...baseDraft,
+      label: effectiveLabel,
+      manufacturer: presetManufacturer.trim() || baseDraft.manufacturer,
+      model: presetModel.trim() || effectiveLabel,
+    });
     onUpdate?.(node.id, {
-      presetId: preset.id,
-      manufacturer: preset.manufacturer,
-      model: preset.model,
+      presetId: saved.id,
+      manufacturer: saved.manufacturer,
+      model: saved.model,
     });
     setSavingPresetOpen(false);
-    setPresetSavedMessage(`„${preset.label}“ unter Eigene Modelle gespeichert.`);
+    setPresetSavedMessage(`„${saved.label}“ unter Eigene Modelle gespeichert.`);
   };
 
   return (
@@ -531,81 +539,87 @@ const NodeInspector = ({
 
       {!readOnly && (
         <div className="flex flex-col gap-2 border-t border-border/70 pt-3">
-          {!savingPresetOpen ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="inspector-save-custom-preset"
-              onClick={openSavePresetForm}
-              className="w-full gap-2"
-            >
-              <BookmarkPlus size={16} aria-hidden="true" />
-              Als eigenes Modell speichern
-            </Button>
-          ) : (
-            <form
-              onSubmit={handleSaveCustomPreset}
-              data-testid="inspector-save-custom-preset-form"
-              className="flex flex-col gap-2 rounded border border-border bg-muted/30 p-2.5"
-            >
-              <p className="text-xs font-semibold text-foreground">Als eigenes Modell speichern</p>
-              <div className="flex flex-col">
-                <label htmlFor={`${node.id}-preset-label`} className="insp-field__label">
-                  Modellname
-                </label>
-                <input
-                  id={`${node.id}-preset-label`}
-                  type="text"
-                  required
-                  value={presetLabel}
-                  onChange={(e) => setPresetLabel(e.target.value)}
-                  className="insp-field__input min-h-9 text-xs"
-                  placeholder="z. B. Meine 200 Ah LiFePO4"
-                />
-              </div>
-              <div className="flex flex-col">
-                <label htmlFor={`${node.id}-preset-manufacturer`} className="insp-field__label">
-                  Hersteller (optional)
-                </label>
-                <input
-                  id={`${node.id}-preset-manufacturer`}
-                  type="text"
-                  value={presetManufacturer}
-                  onChange={(e) => setPresetManufacturer(e.target.value)}
-                  className="insp-field__input min-h-9 text-xs"
-                  placeholder="z. B. Victron Energy"
-                />
-              </div>
-              <div className="flex flex-col">
-                <label htmlFor={`${node.id}-preset-model`} className="insp-field__label">
-                  Modellbezeichnung (optional)
-                </label>
-                <input
-                  id={`${node.id}-preset-model`}
-                  type="text"
-                  value={presetModel}
-                  onChange={(e) => setPresetModel(e.target.value)}
-                  className="insp-field__input min-h-9 text-xs"
-                  placeholder="z. B. Lynx Distributor 1000A"
-                />
-              </div>
-              <div className="flex items-center gap-2 pt-1">
-                <Button
-                  type="submit"
-                  size="sm"
-                  data-testid="inspector-save-custom-preset-submit"
-                  disabled={presetLabel.trim() === ''}
-                  className="flex-1"
-                >
-                  Speichern
-                </Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => setSavingPresetOpen(false)}>
-                  Abbrechen
-                </Button>
-              </div>
-            </form>
-          )}
+          {canSaveAsCustomPreset &&
+            (!savingPresetOpen ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="inspector-save-custom-preset"
+                onClick={openSavePresetForm}
+                className="w-full gap-2"
+              >
+                <BookmarkPlus size={16} aria-hidden="true" />
+                Als eigenes Modell speichern
+              </Button>
+            ) : (
+              <form
+                onSubmit={handleSaveCustomPreset}
+                data-testid="inspector-save-custom-preset-form"
+                className="flex flex-col gap-2 rounded border border-border bg-muted/30 p-2.5"
+              >
+                <p className="text-xs font-semibold text-foreground">Als eigenes Modell speichern</p>
+                <div className="flex flex-col">
+                  <label htmlFor={`${node.id}-preset-label`} className="insp-field__label">
+                    Modellname
+                  </label>
+                  <input
+                    id={`${node.id}-preset-label`}
+                    type="text"
+                    required
+                    value={presetLabel}
+                    onChange={(e) => setPresetLabel(e.target.value)}
+                    className="insp-field__input min-h-9 text-xs"
+                    placeholder="z. B. Meine 200 Ah LiFePO4"
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <label htmlFor={`${node.id}-preset-manufacturer`} className="insp-field__label">
+                    Hersteller (optional)
+                  </label>
+                  <input
+                    id={`${node.id}-preset-manufacturer`}
+                    type="text"
+                    value={presetManufacturer}
+                    onChange={(e) => setPresetManufacturer(e.target.value)}
+                    className="insp-field__input min-h-9 text-xs"
+                    placeholder="z. B. Victron Energy"
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <label htmlFor={`${node.id}-preset-model`} className="insp-field__label">
+                    Modellbezeichnung (optional)
+                  </label>
+                  <input
+                    id={`${node.id}-preset-model`}
+                    type="text"
+                    value={presetModel}
+                    onChange={(e) => setPresetModel(e.target.value)}
+                    className="insp-field__input min-h-9 text-xs"
+                    placeholder="z. B. Lynx Distributor 1000A"
+                  />
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    data-testid="inspector-save-custom-preset-submit"
+                    disabled={presetLabel.trim() === ''}
+                    className="flex-1"
+                  >
+                    Speichern
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSavingPresetOpen(false)}
+                  >
+                    Abbrechen
+                  </Button>
+                </div>
+              </form>
+            ))}
           {presetSavedMessage && (
             <p
               role="status"

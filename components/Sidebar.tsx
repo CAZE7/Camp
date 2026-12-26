@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SearchX, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ChevronDown, SearchX, SlidersHorizontal, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { listHardwarePresets, listPresetManufacturers } from './registry';
 import { formatLiveRegionMessage } from './planner/utils/editCommands';
@@ -15,9 +15,11 @@ import {
   useCustomPresetCatalog,
   useHardwarePresetCatalog,
 } from './sidebar/catalog';
-import { deleteCustomPreset, renameCustomPreset } from '../lib/domain/customPresets';
 import { CategorySection } from './sidebar/CategorySection';
+import { ComponentTile } from './sidebar/ComponentTile';
+import { CustomPresetManagerModal } from './sidebar/CustomPresetManagerModal';
 import { SidebarSearch } from './sidebar/SidebarSearch';
+import { useCustomPresets } from './sidebar/useCustomPresets';
 import { usePlannerStore } from '../store/usePlannerStore';
 import { getDisplaySystemVoltage } from './planner/utils/systemVoltageLabel';
 
@@ -55,37 +57,51 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   // aktive Katalogoption. So bleibt die zuletzt fokussierte/aktivierte Zeile
   // auch nach dem Hinzufügen sichtbar ausgewählt.
   const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
+  const [presetManagerOpen, setPresetManagerOpen] = useState(false);
+  const managePresetsBtnRef = useRef<HTMLButtonElement>(null);
+  const brandFiltersRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchAnnounceTimerRef = useRef<number | null>(null);
   const planNodes = usePlannerStore((state) => state.nodes ?? []);
+  const { presets: customPresetRecords, removePreset, renamePreset } = useCustomPresets();
   const systemVoltage = useMemo(
     () => (mode === 'electric' ? getDisplaySystemVoltage(planNodes) : 12),
     [mode, planNodes]
   );
   const incompatiblePresetCount = useMemo(() => {
     if (mode !== 'electric') return 0;
-    return listHardwarePresets(mode).filter(
+    const builtinIncompat = listHardwarePresets(mode).filter(
       (preset) => !isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage)
     ).length;
-  }, [mode, systemVoltage]);
+    const customIncompat = customPresetRecords.filter(
+      (preset) =>
+        preset.mode === mode && !isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage)
+    ).length;
+    return builtinIncompat + customIncompat;
+  }, [mode, systemVoltage, customPresetRecords]);
   const activeComponents = useComponentCatalog(mode);
-  const customPresets = useCustomPresetCatalog(mode);
   const hardwarePresets = useHardwarePresetCatalog(mode, {
+    systemVoltage,
+    includeIncompatible: showIncompatiblePresets,
+  });
+  const customPresets = useCustomPresetCatalog(mode, customPresetRecords, {
     systemVoltage,
     includeIncompatible: showIncompatiblePresets,
   });
   const manufacturers = useMemo(() => {
     const base = listPresetManufacturers(mode);
     const seen = new Set(base);
-    const extras: string[] = [];
-    for (const preset of customPresets) {
-      if (preset.manufacturer && preset.manufacturer !== 'Eigenes Modell' && !seen.has(preset.manufacturer)) {
-        seen.add(preset.manufacturer);
-        extras.push(preset.manufacturer);
+    const merged = [...base];
+    for (const preset of customPresetRecords) {
+      if (preset.mode !== mode) continue;
+      const m = preset.manufacturer.trim();
+      if (m && m !== 'Eigenes Modell' && !seen.has(m)) {
+        seen.add(m);
+        merged.push(m);
       }
     }
-    return [...base, ...extras];
-  }, [mode, customPresets]);
+    return merged;
+  }, [mode, customPresetRecords]);
   const effectiveBrand = selectedBrand && manufacturers.includes(selectedBrand) ? selectedBrand : null;
   const isSearching = searchTerm.trim().length > 0;
   const isBrandFiltered = effectiveBrand !== null;
@@ -105,11 +121,11 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     mode === 'electric' && !isBrandFiltered
       ? deviceAssistant.filter((item) => matchesCatalogSearch(item, searchTerm))
       : [];
-  const filteredCustomPresets = customPresets.filter((item) => {
+  const filteredPresets = hardwarePresets.filter((item) => {
     if (effectiveBrand && item.manufacturer !== effectiveBrand) return false;
     return matchesCatalogSearch(item, searchTerm);
   });
-  const filteredPresets = hardwarePresets.filter((item) => {
+  const filteredCustomPresets = customPresets.filter((item) => {
     if (effectiveBrand && item.manufacturer !== effectiveBrand) return false;
     return matchesCatalogSearch(item, searchTerm);
   });
@@ -132,24 +148,24 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
       ...previous,
       [`__preset:${category}`]: !(previous[`__preset:${category}`] ?? false),
     }));
+  const devicesOpen = isSearching || (manualOpen.__devices ?? false);
   const customPresetsOpen =
     isSearching || isBrandFiltered || ('__custom' in manualOpen ? manualOpen.__custom === true : true);
-  const devicesOpen = isSearching || (manualOpen.__devices ?? false);
   const hasAnyResult =
     filteredComponents.length > 0 ||
     filteredDevices.length > 0 ||
-    filteredCustomPresets.length > 0 ||
-    filteredPresets.length > 0;
+    filteredPresets.length > 0 ||
+    filteredCustomPresets.length > 0;
   const resultCount =
     filteredComponents.length +
     filteredDevices.length +
-    filteredCustomPresets.length +
-    filteredPresets.length;
+    filteredPresets.length +
+    filteredCustomPresets.length;
   const totalCatalogCount =
     activeComponents.length +
     (mode === 'electric' ? deviceAssistant.length : 0) +
-    customPresets.length +
-    hardwarePresets.length;
+    hardwarePresets.length +
+    customPresets.length;
 
   const countMatchesFor = useCallback(
     (nextBrand: string | null, nextSearch: string): number => {
@@ -161,17 +177,17 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
         mode === 'electric' && !brandActive
           ? deviceAssistant.filter((item) => matchesCatalogSearch(item, nextSearch)).length
           : 0;
-      const customCount = customPresets.filter((item) => {
-        if (nextBrand && item.manufacturer !== nextBrand) return false;
-        return matchesCatalogSearch(item, nextSearch);
-      }).length;
       const presetsCount = hardwarePresets.filter((item) => {
         if (nextBrand && item.manufacturer !== nextBrand) return false;
         return matchesCatalogSearch(item, nextSearch);
       }).length;
-      return componentsCount + devicesCount + customCount + presetsCount;
+      const customCount = customPresets.filter((item) => {
+        if (nextBrand && item.manufacturer !== nextBrand) return false;
+        return matchesCatalogSearch(item, nextSearch);
+      }).length;
+      return componentsCount + devicesCount + presetsCount + customCount;
     },
-    [activeComponents, customPresets, hardwarePresets, mode]
+    [activeComponents, hardwarePresets, customPresets, mode]
   );
 
   const brandDisplayName = (brand: string) =>
@@ -251,6 +267,36 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     listRef.current?.querySelector<HTMLButtonElement>('[data-testid="sidebar-item"]')?.focus();
   }, []);
 
+  /**
+   * Roving-Tabindex für die Hersteller-Filterleiste: Die gesamte Leiste bildet
+   * genau einen Tab-Stopp (auf dem aktiven Filter), während Pfeiltasten sowie
+   * Pos1/Ende zwischen den Herstellern wechseln. So bleibt der Rückweg per
+   * Shift+Tab von den Bauteilzeilen zur Suche unabhängig von der Anzahl der
+   * Hersteller kurz und konstant.
+   */
+  const handleBrandFilterKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    const buttons = Array.from(brandFiltersRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
+    if (buttons.length === 0) return;
+    const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (currentIndex < 0) return;
+
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1) % buttons.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (currentIndex - 1 + buttons.length) % buttons.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = buttons.length - 1;
+    }
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      buttons[nextIndex]?.focus();
+    }
+  }, []);
+
   return (
     <aside
       data-testid="sidebar"
@@ -296,31 +342,12 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
         <SidebarSearch value={searchTerm} onChange={handleSearchChange} onEnter={focusFirstRow} />
         {manufacturers.length > 0 && (
           <div
+            ref={brandFiltersRef}
             role="group"
             aria-label="Hersteller filtern"
             className="mt-2 flex flex-wrap gap-1"
             data-testid="sidebar-brand-filters"
-            onKeyDown={(event) => {
-              if (
-                event.key !== 'ArrowRight' &&
-                event.key !== 'ArrowLeft' &&
-                event.key !== 'Home' &&
-                event.key !== 'End'
-              ) {
-                return;
-              }
-              const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
-              const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
-              if (currentIndex === -1 || buttons.length === 0) return;
-              event.preventDefault();
-              let nextIndex = currentIndex;
-              if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % buttons.length;
-              else if (event.key === 'ArrowLeft')
-                nextIndex = (currentIndex - 1 + buttons.length) % buttons.length;
-              else if (event.key === 'Home') nextIndex = 0;
-              else if (event.key === 'End') nextIndex = buttons.length - 1;
-              buttons[nextIndex]?.focus();
-            }}
+            onKeyDown={handleBrandFilterKeyDown}
           >
             <button
               type="button"
@@ -419,26 +446,6 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 </button>
               </div>
             )}
-            {filteredCustomPresets.length > 0 && (
-              <CategorySection
-                title="Eigene Modelle"
-                items={filteredCustomPresets}
-                open={customPresetsOpen}
-                onToggle={() =>
-                  setManualOpen((previous) => ({
-                    ...previous,
-                    __custom: !('__custom' in previous ? previous.__custom : true),
-                  }))
-                }
-                onMobileAdd={onMobileAdd}
-                accent="preset"
-                selectedKey={selectedComponent}
-                onSelect={setSelectedComponent}
-                onNavigate={navigateRows}
-                onRenameCustomPreset={(id, nextLabel) => renameCustomPreset(id, nextLabel)}
-                onDeleteCustomPreset={(id) => deleteCustomPreset(id)}
-              />
-            )}
             {presetCategories.map((category) => (
               <CategorySection
                 key={`preset:${category}`}
@@ -453,6 +460,61 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 onNavigate={navigateRows}
               />
             ))}
+            <section className="cad-section" data-testid="sidebar-custom-presets-section">
+              <div className="flex items-center gap-1 pr-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setManualOpen((previous) => ({
+                      ...previous,
+                      __custom: !('__custom' in previous ? previous.__custom : true),
+                    }))
+                  }
+                  aria-expanded={customPresetsOpen}
+                  className="cad-section__head flex-1"
+                >
+                  <ChevronDown
+                    className={cn(
+                      'h-3.5 w-3.5 shrink-0 transition-transform',
+                      customPresetsOpen ? '' : '-rotate-90'
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span className="flex-1 truncate text-left">Eigene Modelle</span>
+                  <span className="text-muted-foreground tabular-nums">{filteredCustomPresets.length}</span>
+                </button>
+                <button
+                  ref={managePresetsBtnRef}
+                  type="button"
+                  data-testid="sidebar-manage-custom-presets"
+                  onClick={() => setPresetManagerOpen(true)}
+                  className="inline-flex h-7 items-center gap-1 rounded border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                  Verwalten
+                </button>
+              </div>
+              {customPresetsOpen && filteredCustomPresets.length > 0 && (
+                <div role="listbox" aria-label="Eigene Modelle" className="pb-1">
+                  {filteredCustomPresets.map((comp) => {
+                    const key = `custom:${comp.presetId ?? ''}:${comp.type}:${comp.label}`;
+                    return (
+                      <ComponentTile
+                        key={key}
+                        comp={comp}
+                        onMobileAdd={onMobileAdd}
+                        accent="preset"
+                        selected={selectedComponent === key}
+                        onSelect={() => setSelectedComponent(key)}
+                        onNavigate={navigateRows}
+                        onRenameCustomPreset={renamePreset}
+                        onDeleteCustomPreset={removePreset}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </>
         ) : (
           <div className="cad-empty">
@@ -490,6 +552,11 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
           </div>
         )}
       </div>
+      <CustomPresetManagerModal
+        open={presetManagerOpen}
+        onClose={() => setPresetManagerOpen(false)}
+        returnFocusRef={managePresetsBtnRef}
+      />
     </aside>
   );
 }

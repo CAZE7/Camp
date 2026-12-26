@@ -28,6 +28,7 @@
  * dritte Kopie kann so nicht unbemerkt entstehen.
  */
 
+import { FUSED_BUSBAR_MINUS_HANDLES, FUSED_BUSBAR_PLUS_HANDLES } from './fusedBusbar';
 import { SOLAR_NODE_TYPES } from './handleDomains';
 
 /** Betriebsart, in der eine Verbindung gezogen wird. */
@@ -43,6 +44,7 @@ export const ELECTRIC_NODE_TYPES: readonly string[] = [
   'battery',
   'shunt',
   'busbar',
+  'fusedBusbar',
   'mpptController',
   'dcdcCharger',
   'acBatteryCharger',
@@ -91,8 +93,15 @@ export const NON_CONNECTABLE_NODE_TYPES: readonly string[] = ['roofWindow', 'roo
 export type HandlePolarity = 'plus' | 'minus' | null;
 
 export function handlePolarity(handleId: string | null | undefined): HandlePolarity {
-  if (handleId === 'plus') return 'plus';
-  if (handleId === 'minus') return 'minus';
+  if (handleId === 'plus' || (typeof handleId === 'string' && FUSED_BUSBAR_PLUS_HANDLES.includes(handleId))) {
+    return 'plus';
+  }
+  if (
+    handleId === 'minus' ||
+    (typeof handleId === 'string' && FUSED_BUSBAR_MINUS_HANDLES.includes(handleId))
+  ) {
+    return 'minus';
+  }
   return null;
 }
 

@@ -1,177 +1,125 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  buildCustomPresetFromNode,
-  CUSTOM_PRESETS_STORAGE_KEY,
+  buildCustomPresetDraftFromNode,
+  createCustomPreset,
   deleteCustomPreset,
-  extractUsedCustomPresets,
+  deriveSpecsSummary,
+  duplicateCustomPreset,
+  exportCustomPresetsJson,
+  importCustomPresetsJson,
   loadCustomPresets,
-  mergeImportedCustomPresets,
-  renameCustomPreset,
-  sanitizeCustomPreset,
-  sanitizeCustomPresetList,
-  saveCustomPreset,
-  subscribeCustomPresets,
-  summarizeNodeSpecs,
+  saveCustomPresets,
+  updateCustomPreset,
 } from './customPresets';
+import type { MinimalStorage } from '../storageKeys';
 
-function createMemoryStorage() {
+function createMemoryStorage(): MinimalStorage {
   const map = new Map<string, string>();
   return {
-    getItem: (key: string) => map.get(key) ?? null,
-    setItem: (key: string, value: string) => {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
       map.set(key, value);
     },
-    dump: () => map.get(CUSTOM_PRESETS_STORAGE_KEY) ?? null,
+    removeItem: (key) => {
+      map.delete(key);
+    },
   };
 }
 
 describe('lib/domain/customPresets', () => {
-  it('erzeugt ein schemakonformes Custom Preset aus einem Busbar-Knoten und entfernt ephemere Felder', () => {
-    const preset = buildCustomPresetFromNode({
-      type: 'busbar',
-      label: 'Mein Lynx 1000',
-      manufacturer: 'Victron Energy',
-      model: 'Lynx Distributor Custom',
-      data: {
-        role: 'dual',
-        rating: 1000,
-        fused: true,
-        fuseSlots: 4,
-        branchFuseRating: 100,
-        fuseType: 'mega',
-        designator: 'X1',
-        starterAutoLayoutX: 120,
+  it('supports create, update, duplicate, delete and storage round-trip', () => {
+    const storage = createMemoryStorage();
+    const { list: list1, created } = createCustomPreset(
+      [],
+      {
+        type: 'battery',
+        label: 'EVE 280Ah Eigenbau',
+        manufacturer: 'EVE',
+        model: 'LF280K',
+        supportedVoltages: [12],
+        data: { capacity: 280, chemistry: 'LiFePO4', bmsContinuousDischarge: 200 },
       },
-    });
-
-    expect(preset).not.toBeNull();
-    expect(preset?.mode).toBe('electric');
-    expect(preset?.id).toMatch(/^custom:mein-lynx-1000-/);
-    expect(preset?.data).toMatchObject({
-      role: 'dual',
-      rating: 1000,
-      fused: true,
-      fuseSlots: 4,
-      branchFuseRating: 100,
-      fuseType: 'mega',
-      manufacturer: 'Victron Energy',
-      model: 'Lynx Distributor Custom',
-    });
-    expect(preset?.data).not.toHaveProperty('designator');
-    expect(preset?.data).not.toHaveProperty('starterAutoLayoutX');
-
-    const invalidRange = buildCustomPresetFromNode({
-      type: 'busbar',
-      label: 'Fehlerhafte Slots',
-      data: { role: 'dual', rating: 250, fuseSlots: 999 },
-    });
-    expect(invalidRange?.data).not.toHaveProperty('fuseSlots');
-    expect(preset?.specsSummary).toContain('Zweipolig (+/-)');
-    expect(preset?.specsSummary).toContain('1000 A');
-    expect(preset?.specsSummary).toContain('4× 100 A MEGA');
-  });
-
-  it('erkennt Wasser-Bauteile korrekt als mode="water"', () => {
-    const preset = buildCustomPresetFromNode({
-      type: 'pump',
-      label: 'Meine Druckpumpe',
-      manufacturer: 'Lilie',
-      data: { label: 'Meine Druckpumpe' },
-    });
-    expect(preset?.mode).toBe('water');
-  });
-
-  it('weist unbekannte Typen, fehlende Pflichtfelder und Mode-Widersprüche ab', () => {
-    expect(sanitizeCustomPreset(null)).toBeNull();
-    expect(sanitizeCustomPreset({ id: 'x', type: 'unknownType', label: 'Test', data: {} })).toBeNull();
-    expect(
-      sanitizeCustomPreset({ id: 'x', type: 'battery', mode: 'water', label: 'Wrong Mode', data: {} })
-    ).toBeNull();
-
-    const { presets, droppedCount } = sanitizeCustomPresetList([
-      { id: 'custom:a', type: 'shunt', mode: 'electric', label: 'Shunt 500', data: { rating: 500 } },
-      { id: 'custom:a', type: 'shunt', mode: 'electric', label: 'Duplikat', data: { rating: 500 } },
-      { id: 'bad', type: 'not-a-type', label: 'Kaputt', data: {} },
-    ]);
-    expect(presets).toHaveLength(1);
-    expect(droppedCount).toBe(2);
-    expect(presets[0]?.specsSummary).toBe('500 A');
-  });
-
-  it('unterstützt save, load, rename, delete und benachrichtigt Subscriber', () => {
-    const storage = createMemoryStorage();
-    const listener = vi.fn();
-    const unsubscribe = subscribeCustomPresets(listener);
-
-    const preset = buildCustomPresetFromNode({
-      id: 'custom:shunt-test',
-      type: 'shunt',
-      label: 'Mein Shunt',
-      manufacturer: 'Victron Energy',
-      data: { rating: 500 },
-    })!;
-
-    saveCustomPreset(preset, storage);
-    expect(loadCustomPresets(storage)).toHaveLength(1);
-    expect(listener).toHaveBeenCalledTimes(1);
-
-    renameCustomPreset('custom:shunt-test', 'SmartShunt 500 A Wohnraum', storage);
-    const afterRename = loadCustomPresets(storage);
-    expect(afterRename[0]?.label).toBe('SmartShunt 500 A Wohnraum');
-    expect(afterRename[0]?.data.label).toBe('SmartShunt 500 A Wohnraum');
-
-    deleteCustomPreset('custom:shunt-test', storage);
-    expect(loadCustomPresets(storage)).toHaveLength(0);
-    expect(listener).toHaveBeenCalledTimes(3);
-
-    unsubscribe();
-  });
-
-  it('extrahiert referenzierte Custom Presets und führt Importe ohne Überschreiben zusammen', () => {
-    const storage = createMemoryStorage();
-    const localPreset = buildCustomPresetFromNode({
-      id: 'custom:local-1',
-      type: 'shunt',
-      label: 'Lokal 500 A',
-      data: { rating: 500 },
-    })!;
-    const importedDuplicate = buildCustomPresetFromNode({
-      id: 'custom:local-1',
-      type: 'shunt',
-      label: 'Sollte Lokal Nicht Überschreiben',
-      data: { rating: 1000 },
-    })!;
-    const importedNew = buildCustomPresetFromNode({
-      id: 'custom:imported-2',
-      type: 'busbar',
-      label: 'Importierter Verteiler',
-      data: { role: 'dual', rating: 600, fused: true, fuseSlots: 4, branchFuseRating: 80, fuseType: 'mega' },
-    })!;
-
-    saveCustomPreset(localPreset, storage);
-    const merged = mergeImportedCustomPresets([importedDuplicate, importedNew], storage);
-    expect(merged).toHaveLength(2);
-    expect(merged.find((p) => p.id === 'custom:local-1')?.label).toBe('Lokal 500 A');
-    expect(merged.find((p) => p.id === 'custom:imported-2')?.label).toBe('Importierter Verteiler');
-
-    const used = extractUsedCustomPresets(
-      [{ data: { presetId: 'custom:imported-2' } }, { data: { presetId: 'victron-smartshunt-500' } }],
-      merged
+      '2026-01-01T00:00:00.000Z'
     );
-    expect(used.map((p) => p.id)).toEqual(['custom:imported-2']);
+    expect(created.id).toBe('custom-eve-lf280k');
+    expect(created.specsSummary).toContain('280 Ah');
+    expect(created.specsSummary).toContain('200 A BMS');
+
+    const { list: list2, updated } = updateCustomPreset(
+      list1,
+      created.id,
+      {
+        type: 'battery',
+        label: 'EVE 304Ah Eigenbau',
+        manufacturer: 'EVE',
+        model: 'LF304',
+        supportedVoltages: [12, 24],
+        data: { capacity: 304, chemistry: 'LiFePO4', bmsContinuousDischarge: 250 },
+      },
+      '2026-01-02T00:00:00.000Z'
+    );
+    expect(updated?.label).toBe('EVE 304Ah Eigenbau');
+    expect(updated?.supportedVoltages).toEqual([12, 24]);
+
+    const { list: list3, duplicated } = duplicateCustomPreset(list2, created.id);
+    expect(list3).toHaveLength(2);
+    expect(duplicated?.id).not.toBe(created.id);
+    expect(duplicated?.label).toContain('(Kopie)');
+
+    saveCustomPresets(list3, storage);
+    const loaded = loadCustomPresets(storage);
+    expect(loaded).toHaveLength(2);
+    expect(loaded[0]?.label).toBe('EVE 304Ah Eigenbau');
+
+    const afterDelete = deleteCustomPreset(loaded, created.id);
+    expect(afterDelete).toHaveLength(1);
   });
 
-  it('fasst Eckdaten für verschiedene Gerätetypen lesbar zusammen', () => {
+  it('exports and imports JSON with strict validation', () => {
+    const { list } = createCustomPreset([], {
+      type: 'fusedBusbar',
+      label: 'Mein Verteiler',
+      manufacturer: 'Custom',
+      model: 'Dist-400',
+      supportedVoltages: [12, 24, 48],
+      data: { rating: 400, slot1Rating: 200, slot1FuseType: 'mega' },
+    });
+
+    const json = exportCustomPresetsJson(list);
+    const imported = importCustomPresetsJson(json, []);
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.importedCount).toBe(1);
+      expect(imported.presets[0]?.type).toBe('fusedBusbar');
+      expect(imported.presets[0]?.data.rating).toBe(400);
+    }
+
+    // Strict rejections
+    expect(importCustomPresetsJson('not-json', []).ok).toBe(false);
+    expect(importCustomPresetsJson('{"schemaVersion":99,"presets":[]}', []).ok).toBe(false);
     expect(
-      summarizeNodeSpecs('battery', {
-        nominalVoltage: 12.8,
-        capacity: 200,
-        chemistry: 'LiFePO4',
-        bmsContinuousDischarge: 200,
-      })
-    ).toBe('12,8 V · 200 Ah · LiFePO4 · 200 A BMS');
-    expect(summarizeNodeSpecs('inverter', { continuousPower: 2000, chargerAmps: 80 })).toBe(
-      '2000 W · 80 A Lader'
-    );
+      importCustomPresetsJson(
+        JSON.stringify({
+          schemaVersion: 1,
+          kind: '12v-planer-custom-presets',
+          exportedAt: '2026-01-01T00:00:00.000Z',
+          presets: [{ id: 'bad', type: 'unknownType', manufacturer: 'X', model: 'Y', data: {} }],
+        }),
+        []
+      ).ok
+    ).toBe(false);
+  });
+
+  it('builds a draft from a placed canvas node and derives specs summaries', () => {
+    const draft = buildCustomPresetDraftFromNode({
+      type: 'shunt',
+      data: { label: 'Mein 300A Shunt', rating: 300, manufacturer: 'Votronic', model: '400 S' },
+    });
+    expect(draft).not.toBeNull();
+    expect(draft?.type).toBe('shunt');
+    expect(draft?.data.rating).toBe(300);
+
+    expect(buildCustomPresetDraftFromNode({ type: 'ground', data: {} })).toBeNull();
+    expect(deriveSpecsSummary('transferSwitch', { transferSwitchAmps: 16 }, [12])).toBe('16 A ATS · 12 V');
   });
 });

@@ -1732,7 +1732,7 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
 }
 
 // ============================================================================
-// AMP-010 — Strombelastbarkeit DC-Sammelschiene (ein- & zweipolig, inkl. Sicherungsplätze)
+// AMP-010 — Strombelastbarkeit DC-Sammelschiene & Sicherungsverteiler (ein- & zweipolig, inkl. Sicherungsplätze)
 // ============================================================================
 
 function poleCurrentSummary(
@@ -1761,19 +1761,21 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
   let evaluated = 0;
 
   const busbars = context.nodes
-    .filter((node) => node.type === 'busbar')
+    .filter((node) => node.type === 'busbar' || node.type === 'fusedBusbar')
     .sort((a, b) => a.id.localeCompare(b.id));
 
   for (const busbar of busbars) {
     evaluated += 1;
+    const isFusedBusbarNode = busbar.type === 'fusedBusbar';
+    const deviceLabel = isFusedBusbarNode ? 'Sicherungsverteiler' : 'Sammelschiene';
     const entity = { kind: 'node' as const, id: busbar.id };
     const label = labelOfNode(context.graph, busbar.id);
     const data = busbar.data as Record<string, unknown> | undefined;
     const ratingA = parsePositiveRating(data?.rating);
     const role = busbarRoleOf(data);
-    const isFused = data?.fused === true;
+    const isFusedModeBusbar = busbar.type === 'busbar' && data?.fused === true;
 
-    if (isFused) {
+    if (isFusedModeBusbar) {
       const branchRatingA = parsePositiveRating(data?.branchFuseRating);
       if (!Number.isFinite(branchRatingA)) {
         events.push(
@@ -1816,9 +1818,12 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Sammelschiene „${label}“: zulässiger Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
-          autoFixRemedy:
-            'Dauerstrom der Sammelschiene in Ampere laut Datenblatt im Inspektor eintragen (z. B. 250 A oder 1000 A).',
+          message: isFusedBusbarNode
+            ? `Sicherungsverteiler „${label}“: zulässiger Schienen-Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`
+            : `Sammelschiene „${label}“: zulässiger Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
+          autoFixRemedy: isFusedBusbarNode
+            ? 'Zulässigen Dauerstrom der Sammelschiene in Ampere im Inspektor eintragen (z. B. 1000 A oder 200 A).'
+            : 'Dauerstrom der Sammelschiene in Ampere laut Datenblatt im Inspektor eintragen (z. B. 250 A oder 1000 A).',
         })
       );
       continue;
@@ -1830,7 +1835,9 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
     let railCurrentA: number;
     let hasUnknown: boolean;
 
-    if (role === 'dual') {
+    // Bei zweipoligen Sammelschienen und Sicherungsverteilern Plus- und Minus-Schiene
+    // getrennt summieren und das Maximum nehmen, um Hin-/Rückleiter nicht doppelt zu zählen.
+    if (role === 'dual' || isFusedBusbarNode) {
       const plusCables = connected.filter(
         (cable) =>
           (cable.from.nodeId === busbar.id && cable.from.polarity === 'positive') ||
@@ -1857,7 +1864,7 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Sammelschiene „${label}“: angeschlossener DC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          message: `${deviceLabel} „${label}“: angeschlossener DC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
           autoFixRemedy:
             'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
         })
@@ -1874,8 +1881,8 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,Schiene ≤ I_n,Schiene',
-          message: `Sammelschiene „${label}“: Dauerbetriebsstrom I_b = ${formatA(railCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Sammelschiene mit mindestens ${Math.ceil(railCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `${deviceLabel} „${label}“: Dauerbetriebsstrom I_b = ${formatA(railCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
+          autoFixRemedy: `${deviceLabel} mit mindestens ${Math.ceil(railCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
         })
       );
     }

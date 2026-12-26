@@ -1,4 +1,4 @@
-import React, { useSyncExternalStore } from 'react';
+import React from 'react';
 import {
   Droplets,
   CookingPot,
@@ -18,12 +18,8 @@ import {
   type ComponentSpec,
   type HardwarePreset,
 } from '../registry';
-import {
-  loadCustomPresets,
-  subscribeCustomPresets,
-  type CustomHardwarePreset,
-} from '../../lib/domain/customPresets';
 import type { NodeDataPatch } from '../nodes/types';
+import type { CustomHardwarePreset } from '../../lib/domain/customPresets';
 
 export type Comp = {
   type: string;
@@ -136,34 +132,14 @@ export const useHardwarePresetCatalog = (
   }, [mode, systemVoltage, includeIncompatible]);
 };
 
-const EMPTY_CUSTOM_PRESETS: readonly CustomHardwarePreset[] = [];
-let cachedCustomPresetsRaw: string | null | undefined;
-let cachedCustomPresetsList: readonly CustomHardwarePreset[] = EMPTY_CUSTOM_PRESETS;
-
-function getCustomPresetsSnapshot(): readonly CustomHardwarePreset[] {
-  if (typeof window === 'undefined') return EMPTY_CUSTOM_PRESETS;
-  let raw: string | null;
-  try {
-    raw = window.localStorage.getItem('camp-custom-hardware-presets-v1');
-  } catch {
-    return EMPTY_CUSTOM_PRESETS;
-  }
-  if (raw === cachedCustomPresetsRaw) return cachedCustomPresetsList;
-  cachedCustomPresetsRaw = raw;
-  cachedCustomPresetsList = loadCustomPresets();
-  return cachedCustomPresetsList;
-}
-
-const getServerCustomPresetsSnapshot = (): readonly CustomHardwarePreset[] => EMPTY_CUSTOM_PRESETS;
-
-const toCustomPresetComp = (preset: CustomHardwarePreset): Comp => {
+const toCustomPresetComp = (preset: CustomHardwarePreset, voltageMismatch = false): Comp => {
   const spec = getComponentSpec(preset.type);
   const watts = typeof preset.data.watts === 'number' ? preset.data.watts : undefined;
   return {
     type: preset.type,
     label: preset.label,
     category: 'Eigene Modelle',
-    description: `${preset.manufacturer} · ${preset.model}`,
+    description: preset.description,
     icon: spec?.icon ?? Box,
     ...(watts !== undefined ? { watts } : {}),
     presetId: preset.id,
@@ -171,24 +147,41 @@ const toCustomPresetComp = (preset: CustomHardwarePreset): Comp => {
     manufacturer: preset.manufacturer,
     model: preset.model,
     specsSummary: preset.specsSummary,
-    data: preset.data as Readonly<NodeDataPatch>,
+    ...(preset.supportedVoltages ? { supportedVoltages: preset.supportedVoltages } : {}),
+    ...(voltageMismatch ? { voltageMismatch: true } : {}),
+    data: {
+      presetId: preset.id,
+      manufacturer: preset.manufacturer,
+      model: preset.model,
+      ...preset.data,
+    },
   };
 };
 
 /**
- * Benutzerdefinierte lokale Hardware-Modelle („Eigene Modelle“) für die
- * aktive Betriebsart, reaktiv synchronisiert mit `localStorage`.
+ * Nutzerdefinierte Hardware-Modelle aus localStorage, gefiltert nach Betriebsart
+ * und Systemspannung analog zu den eingebauten Presets.
  */
-export const useCustomPresetCatalog = (mode: 'electric' | 'water'): Comp[] => {
-  const allPresets = useSyncExternalStore(
-    subscribeCustomPresets,
-    getCustomPresetsSnapshot,
-    getServerCustomPresetsSnapshot
-  );
-  return React.useMemo(
-    () => allPresets.filter((preset) => preset.mode === mode).map(toCustomPresetComp),
-    [allPresets, mode]
-  );
+export const useCustomPresetCatalog = (
+  mode: 'electric' | 'water',
+  customPresets: readonly CustomHardwarePreset[],
+  options?: HardwarePresetCatalogOptions
+): Comp[] => {
+  const systemVoltage = options?.systemVoltage ?? 12;
+  const includeIncompatible = options?.includeIncompatible ?? false;
+  return React.useMemo(() => {
+    const modePresets = customPresets.filter((preset) => preset.mode === mode);
+    if (mode !== 'electric') {
+      return modePresets.map((preset) => toCustomPresetComp(preset, false));
+    }
+    const result: Comp[] = [];
+    for (const preset of modePresets) {
+      const compatible = isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage);
+      if (!compatible && !includeIncompatible) continue;
+      result.push(toCustomPresetComp(preset, !compatible));
+    }
+    return result;
+  }, [mode, customPresets, systemVoltage, includeIncompatible]);
 };
 
 /**
