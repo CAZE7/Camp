@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 
 test.describe('Fahrzeug-Onboarding-Assistent (3 Schritte & Persistenz)', () => {
   test('durchläuft alle 3 Schritte, zeigt Leitungslängen und behält vehicleTemplateId über Reload', async ({
@@ -59,5 +60,96 @@ test.describe('Fahrzeug-Onboarding-Assistent (3 Schritte & Persistenz)', () => {
       return parsed.state?.vehicleTemplateId ?? null;
     });
     expect(persistedVehicleId).toBe('sprinter-l3');
+  });
+
+  test('erfüllt WCAG-2.2-Barrierefreiheit für Radiogroup, Stepper, Live-Region, Tastatur-Scroll und Vorlagen', async ({
+    page,
+  }) => {
+    await page.goto('/planer/');
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.reload();
+
+    const dialog = page.getByRole('dialog', { name: 'Dein Camper-Energieplan' });
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+
+    // 1. Systemspannungs-Radiogroup: Roving tabIndex + Pfeiltasten + Home/End
+    const card12v = dialog.getByTestId('voltage-card-12v');
+    const card24v = dialog.getByTestId('voltage-card-24v');
+    const card48v = dialog.getByTestId('voltage-card-48v');
+    await expect(card12v).toHaveAttribute('tabindex', '0');
+    await expect(card24v).toHaveAttribute('tabindex', '-1');
+    await expect(card48v).toHaveAttribute('tabindex', '-1');
+
+    await card12v.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(card24v).toHaveAttribute('aria-checked', 'true');
+    await expect(card24v).toBeFocused();
+
+    await page.keyboard.press('End');
+    await expect(card48v).toHaveAttribute('aria-checked', 'true');
+    await expect(card48v).toBeFocused();
+
+    await page.keyboard.press('ArrowRight');
+    await expect(card12v).toHaveAttribute('aria-checked', 'true');
+    await expect(card12v).toBeFocused();
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(card48v).toHaveAttribute('aria-checked', 'true');
+    await expect(card48v).toBeFocused();
+
+    // 2. Schritt 2: Stepper ohne doppelte Nummern + persistente Live-Region für 230-V-Hinweis
+    await dialog.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }).click();
+    await expect(dialog.getByTestId('onboarding-step-2')).toBeVisible();
+
+    const stepper = dialog.getByTestId('onboarding-stepper');
+    const width = page.viewportSize()?.width ?? 0;
+    const expectedStep1Name =
+      width >= 640 ? '1. Fahrzeug & Spannung (abgeschlossen)' : '1. Fahrzeug (abgeschlossen)';
+    await expect(stepper.getByRole('button', { name: expectedStep1Name })).toBeVisible();
+
+    const liveRegion = dialog.getByRole('status');
+    await expect(liveRegion).toHaveAttribute('aria-live', 'polite');
+    await expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
+    await expect(dialog.getByTestId('onboarding-ac-scope-note')).toHaveCount(0);
+
+    await dialog.getByLabel('Landstrom vom Campingplatz').check();
+    await expect(liveRegion.getByTestId('onboarding-ac-scope-note')).toBeVisible();
+
+    // 3. Schritt 3: Scrollbarer Dialogkörper fokussierbar und per Tastatur scrollbar
+    await dialog.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }).click();
+    await expect(dialog.getByTestId('onboarding-summary')).toBeVisible();
+
+    const bodyRegion = dialog.getByRole('region', { name: 'Inhalt des Einrichtungsassistenten' });
+    await expect(bodyRegion).toHaveAttribute('tabindex', '0');
+    await bodyRegion.focus();
+    await expect(bodyRegion).toBeFocused();
+
+    const overflows = await bodyRegion.evaluate((el) => el.scrollHeight > el.clientHeight);
+    if (overflows) {
+      await page.keyboard.press('PageDown');
+      await expect.poll(() => bodyRegion.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    }
+
+    // 4. Feste Vorlagen: Kein aria-label-Mismatch und 0 kritische/schwere axe-Verstöße
+    await dialog.getByRole('button', { name: 'Feste Vorlagen ansehen' }).click();
+    const templatesRegion = dialog.getByRole('region', { name: 'Feste Vorlagen' });
+    await expect(templatesRegion).toBeVisible();
+
+    const templateButtons = templatesRegion.getByRole('button');
+    const count = await templateButtons.count();
+    expect(count).toBeGreaterThanOrEqual(5);
+    for (let i = 0; i < count; i += 1) {
+      await expect(templateButtons.nth(i)).not.toHaveAttribute('aria-label', /.+/);
+    }
+
+    const axeResults = await new AxeBuilder({ page })
+      .include('[role="dialog"]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    const blocking = axeResults.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+    expect(blocking, blocking.map((v) => `${v.id} (${v.impact}): ${v.help}`).join('\n')).toEqual([]);
   });
 });

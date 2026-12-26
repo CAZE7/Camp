@@ -438,6 +438,22 @@ describe('VDE-Standards mit typsicheren Einheiten (K1b)', () => {
       );
     });
 
+    it('berücksichtigt konfigurierten Wechselrichter-Wirkungsgrad (Prozent & Legacy-Bruch) im Direkt- und Fallback-Pfad', () => {
+      const inv92 = node('inverter', { continuousPower: 1000, efficiency: 92 });
+      const invFrac = node('inverter', { continuousPower: 1000, efficiency: 0.92 });
+      const bat = node('battery', {});
+      const bus = node('busbar', {});
+      const nodes = [bat, bus, inv92];
+
+      expect(calculateEdgeCurrent(bus, inv92, nodes, volts(12.8))).toBeCloseTo(1000 / 12.0 / 0.92, 10);
+      expect(calculateEdgeCurrent(bus, invFrac, [bat, bus, invFrac], volts(12.8))).toBeCloseTo(
+        1000 / 12.0 / 0.92,
+        10
+      );
+      // Fallback-Aggregat auf Batterie-Hauptleitung nutzt denselben Wirkungsgrad
+      expect(calculateEdgeCurrent(bat, bus, nodes, volts(12.8))).toBeCloseTo(1000 / 12.0 / 0.92, 10);
+    });
+
     it('ELE-005: dischargeFloorVoltage — 12,8 V → 12,0 V, 12 V → 11,25 V, 24 V → 22,5 V', () => {
       expect(dischargeFloorVoltage(volts(12.8))).toBeCloseTo(12.0, 10);
       expect(dischargeFloorVoltage(volts(12))).toBeCloseTo(11.25, 10);

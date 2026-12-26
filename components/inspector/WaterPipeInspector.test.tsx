@@ -62,12 +62,15 @@ describe('WaterPipeInspector', () => {
     );
 
     const pipeTypeSelect = screen.getByLabelText('Leitungsart');
+    const diameterSelect = screen.getByLabelText('Innendurchmesser (mm)');
     const lengthInput = screen.getByLabelText('Länge in Metern');
 
     expect(pipeTypeSelect).toBeDisabled();
+    expect(diameterSelect).toBeDisabled();
     expect(lengthInput).toBeDisabled();
 
     fireEvent.change(pipeTypeSelect, { target: { value: 'gray' } });
+    fireEvent.change(diameterSelect, { target: { value: '12' } });
     fireEvent.change(lengthInput, { target: { value: '4.5' } });
 
     expect(setWaterEdges).not.toHaveBeenCalled();
@@ -92,12 +95,15 @@ describe('WaterPipeInspector', () => {
     );
 
     const pipeTypeSelect = screen.getByLabelText('Leitungsart');
+    const diameterSelect = screen.getByLabelText('Innendurchmesser (mm)');
     const lengthInput = screen.getByLabelText('Länge in Metern');
 
     expect(pipeTypeSelect).toBeDisabled();
+    expect(diameterSelect).toBeDisabled();
     expect(lengthInput).toBeDisabled();
 
     fireEvent.change(pipeTypeSelect, { target: { value: 'fresh' } });
+    fireEvent.change(diameterSelect, { target: { value: '19' } });
     fireEvent.change(lengthInput, { target: { value: '5' } });
 
     expect(setWaterEdges).not.toHaveBeenCalled();

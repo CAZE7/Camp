@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, FolderPlus, Pencil, Trash2, X } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
@@ -58,6 +58,20 @@ export function ProjectLibraryModal() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
+  const renameButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pendingFocusProjectIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!open || editingId !== null) return;
+    const targetId = pendingFocusProjectIdRef.current;
+    if (!targetId) return;
+    pendingFocusProjectIdRef.current = null;
+
+    const button = renameButtonRefs.current[targetId];
+    if (button && button.isConnected && !button.disabled) {
+      button.focus();
+    }
+  }, [editingId, open]);
 
   const sortedProjects = useMemo(() => {
     return [...projects].sort((a, b) => {
@@ -68,6 +82,7 @@ export function ProjectLibraryModal() {
   }, [projects, activeProjectId]);
 
   const handleClose = () => {
+    pendingFocusProjectIdRef.current = null;
     setEditingId(null);
     setEditingTitle('');
     setRenameError(null);
@@ -83,6 +98,7 @@ export function ProjectLibraryModal() {
       });
       return;
     }
+    pendingFocusProjectIdRef.current = null;
     setEditingId(null);
     setRenameError(null);
     closeModal();
@@ -122,6 +138,7 @@ export function ProjectLibraryModal() {
       });
       return;
     }
+    pendingFocusProjectIdRef.current = null;
     setEditingId(null);
     setRenameError(null);
     setPlannerMessage({
@@ -131,12 +148,14 @@ export function ProjectLibraryModal() {
   };
 
   const startRename = (entry: ProjectLibraryEntry) => {
+    pendingFocusProjectIdRef.current = null;
     setEditingId(entry.id);
     setEditingTitle(entry.title);
     setRenameError(null);
   };
 
-  const cancelRename = () => {
+  const cancelRename = (targetProjectId: string | null = editingId) => {
+    pendingFocusProjectIdRef.current = targetProjectId;
     setEditingId(null);
     setEditingTitle('');
     setRenameError(null);
@@ -150,6 +169,7 @@ export function ProjectLibraryModal() {
     }
     const ok = renameProject(entry.id, trimmed);
     if (ok) {
+      pendingFocusProjectIdRef.current = entry.id;
       setEditingId(null);
       setEditingTitle('');
       setRenameError(null);
@@ -176,7 +196,11 @@ export function ProjectLibraryModal() {
       });
       return;
     }
-    if (editingId === entry.id) cancelRename();
+    if (editingId === entry.id) {
+      cancelRename(null);
+    } else if (pendingFocusProjectIdRef.current === entry.id) {
+      pendingFocusProjectIdRef.current = null;
+    }
     setPlannerMessage({
       type: 'info',
       message: isLast
@@ -258,6 +282,12 @@ export function ProjectLibraryModal() {
                           event.preventDefault();
                           commitRename(entry);
                         }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            cancelRename(entry.id);
+                          }
+                        }}
                         className="flex flex-col gap-1.5"
                       >
                         <div className="flex items-center gap-1.5">
@@ -275,12 +305,6 @@ export function ProjectLibraryModal() {
                               setEditingTitle(event.target.value);
                               if (renameError) setRenameError(null);
                             }}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Escape') {
-                                event.preventDefault();
-                                cancelRename();
-                              }
-                            }}
                             className="min-h-11 min-w-0 flex-1 rounded border border-border bg-background px-3 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           />
                           <button
@@ -295,7 +319,7 @@ export function ProjectLibraryModal() {
                             type="button"
                             data-testid={`project-rename-cancel-${entry.id}`}
                             aria-label="Umbenennen abbrechen"
-                            onClick={cancelRename}
+                            onClick={() => cancelRename(entry.id)}
                             className="cad-btn cad-btn--line min-h-11 min-w-11 justify-center"
                           >
                             <X className="h-4 w-4" aria-hidden="true" />
@@ -342,6 +366,13 @@ export function ProjectLibraryModal() {
                         </button>
                       )}
                       <button
+                        ref={(node) => {
+                          if (node) {
+                            renameButtonRefs.current[entry.id] = node;
+                          } else {
+                            delete renameButtonRefs.current[entry.id];
+                          }
+                        }}
                         type="button"
                         data-testid={`project-rename-${entry.id}`}
                         disabled={busy}

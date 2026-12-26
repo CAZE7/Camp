@@ -79,7 +79,7 @@ describe('Inspector — Sektionen je Knotentyp', () => {
   } as unknown as PlannerFlowNode;
 
   it('gruppiert die Batterie in Elektrisch, Anschluss und Berechnung', () => {
-    render(<Inspector selectedNode={batteryNode} onDelete={vi.fn()} onUpdateNode={vi.fn()} />);
+    render(<Inspector selectedNode={batteryNode} onDelete={vi.fn()} onUpdateNodeData={vi.fn()} />);
 
     // Schlüsselwerte offen …
     expect(screen.getByRole('button', { name: /^Elektrisch$/ })).toHaveAttribute('aria-expanded', 'true');
@@ -104,7 +104,7 @@ describe('Inspector — Sektionen je Knotentyp', () => {
       data: { label: 'Kühlschrank', watts: 60, hours: 8 },
     } as unknown as PlannerFlowNode;
 
-    render(<Inspector selectedNode={consumerNode} onDelete={vi.fn()} onUpdateNode={vi.fn()} />);
+    render(<Inspector selectedNode={consumerNode} onDelete={vi.fn()} onUpdateNodeData={vi.fn()} />);
 
     expect(screen.getByRole('button', { name: /^Elektrisch$/ })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Leistung (W)')).toBeVisible();
@@ -134,14 +134,16 @@ describe('Inspector — Sektionen je Knotentyp', () => {
   });
 
   it('erlaubt das Aufklappen von Batteriebank, Anschluss und Berechnung im readOnly-Modus ohne Mutationen', () => {
-    const onUpdateNode = vi.fn();
-    render(<Inspector selectedNode={batteryNode} onDelete={vi.fn()} onUpdateNode={onUpdateNode} readOnly />);
+    const onUpdateNodeData = vi.fn();
+    render(
+      <Inspector selectedNode={batteryNode} onDelete={vi.fn()} onUpdateNodeData={onUpdateNodeData} readOnly />
+    );
 
     const labelInput = screen.getByLabelText('Bezeichnung');
     expect(labelInput).toBeDisabled();
     fireEvent.change(labelInput, { target: { value: 'Geändert' } });
     fireEvent.blur(labelInput);
-    expect(onUpdateNode).not.toHaveBeenCalled();
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
 
     const bankToggle = screen.getByRole('button', { name: /^Batteriebank$/ });
     const anschlussToggle = screen.getByRole('button', { name: /^Anschluss$/ });
@@ -166,6 +168,6 @@ describe('Inspector — Sektionen je Knotentyp', () => {
     expect(screen.getByLabelText('Peukert-Exponent (k)')).toBeVisible();
     expect(screen.getByLabelText('Peukert-Exponent (k)')).toBeDisabled();
 
-    expect(onUpdateNode).not.toHaveBeenCalled();
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
   });
 });

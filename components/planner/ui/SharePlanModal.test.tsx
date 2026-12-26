@@ -130,7 +130,7 @@ describe('SharePlanModal', () => {
           id: 'tank-1',
           type: 'freshWaterTank',
           position: { x: 0, y: 0 },
-          data: { label: 'Frischwassertank', liters: 100 },
+          data: { label: 'Frischwassertank', capacityLiters: 100 },
         },
       ],
       waterEdges: [],

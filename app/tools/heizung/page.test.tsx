@@ -54,8 +54,10 @@ describe('HeatingCalculatorPage', () => {
     expect(screen.getByText(/Erweiterte Parameter/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Ergebnisse/i).length).toBeGreaterThan(0);
 
-    // Check back button
-    expect(screen.getByText(/Zurück/i)).toBeInTheDocument();
+    // Check breadcrumb navigation (replaces removed duplicate back link)
+    const breadcrumbs = screen.getByRole('navigation', { name: 'Pfad' });
+    expect(within(breadcrumbs).getAllByRole('link', { name: /Startseite/i })[0]).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('link', { name: /Zurück zur Startseite/i })).not.toBeInTheDocument();
   });
 
   it('updates temperature values via inputs', () => {

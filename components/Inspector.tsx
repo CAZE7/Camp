@@ -45,6 +45,12 @@ import {
 } from './inspector/NodeInspectors';
 import { WaterPipeInspector } from './inspector/WaterPipeInspector';
 import {
+  BoilerInspector,
+  WaterDeviceInspector,
+  WaterPumpInspector,
+  WaterTankInspector,
+} from './inspector/WaterNodeInspectors';
+import {
   type NodeDataPatch,
   type PlannerFlowNode,
   type PlannerNodeType,
@@ -66,11 +72,7 @@ interface InspectorProps {
   selectedEdge?: Edge<CableEdgeData> | null;
   selectedNodesCount?: number;
   selectedEdgesCount?: number;
-  // old names kept for backward-compat
-  onDeleteNode?: (nodeId: string) => void;
-  onUpdateNode?: (nodeId: string, data: NodeDataPatch) => void;
-
-  // planner-specific props (some callers use these names)
+  // planner-specific props
   onDelete?: (nodeId?: string) => void;
   onUpdateNodeData?: (nodeId: string, data: NodeDataPatch) => void;
   onChangeLength?: (id: string, length: number) => void;
@@ -115,6 +117,7 @@ function RoutingLegend({ viewMode }: { viewMode: PlannerViewMode }) {
     viewMode === 'water'
       ? [
           { label: 'Frischwasser', stroke: PIPE_COLORS.fresh },
+          { label: 'Warmwasser', stroke: PIPE_COLORS.hot },
           { label: 'Abwasser', stroke: PIPE_COLORS.gray, dash: '10 6' },
         ]
       : [
@@ -350,14 +353,22 @@ function TypeSpecificInspector({
       return <FusedBusbarInspector node={typedAs(node, 'fusedBusbar')} onUpdateNodeData={onUpdateNodeData} />;
     case 'busbar':
     case 'ground':
+      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
     case 'freshWaterTank':
     case 'grayWaterTank':
+      return <WaterTankInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
     case 'pump':
+      return <WaterPumpInspector node={node} onUpdateNodeData={onUpdateNodeData} electricNodes={nodes} />;
+    case 'boiler':
+      return <BoilerInspector node={node} onUpdateNodeData={onUpdateNodeData} electricNodes={nodes} />;
     case 'accumulator':
     case 'preFilter':
+    case 'mixingValve':
+    case 'drinkingFilter':
+    case 'frostDrain':
     case 'sink':
     case 'shower':
-      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
+      return <WaterDeviceInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
     default:
       return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
   }
@@ -663,8 +674,6 @@ export default function Inspector({
   selectedEdge,
   selectedNodesCount,
   selectedEdgesCount,
-  onDeleteNode,
-  onUpdateNode,
   onDelete,
   onUpdateNodeData,
   onChangeLength,
@@ -730,13 +739,11 @@ export default function Inspector({
             node={selectedNode}
             onDelete={(id: string) => {
               if (readOnly) return;
-              if (onDeleteNode) return onDeleteNode(id);
-              if (onDelete) return onDelete(id);
+              onDelete?.(id);
             }}
             onUpdate={(id: string, data: NodeDataPatch) => {
               if (readOnly) return;
-              if (onUpdateNode) return onUpdateNode(id, data);
-              if (onUpdateNodeData) return onUpdateNodeData(id, data);
+              onUpdateNodeData?.(id, data);
             }}
             onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
             nodes={nodes}
