@@ -29,6 +29,7 @@ import {
 } from '../../lib/seo/llms';
 import { generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
+import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
   EXCLUDED_INTERNAL_ROUTE_PREFIXES,
@@ -283,6 +284,8 @@ function main(): void {
     }
     const expectedDateModified =
       isCanonical && entry.contentRevision ? normalizeContentRevision(entry.contentRevision) : undefined;
+    const expectedDeepLink = toolDeepLinkByPath(path);
+    const hasWebApplication = entry?.structuredData.includes('WebApplication') ?? false;
     findings.push(
       ...checkStructuredData(page, html, {
         origin: SITE_ORIGIN,
@@ -297,6 +300,11 @@ function main(): void {
               ...(expectedDateModified ? { expectedDateModified } : {}),
             }
           : {}),
+        ...(expectedDeepLink
+          ? { expectedPotentialActionUrlTemplate: toolDeepLinkTemplateUrl(expectedDeepLink, SITE_BASE_PATH) }
+          : hasWebApplication
+            ? { forbidPotentialAction: true }
+            : {}),
         ...(entry && !isCanonical ? { forbidDateModified: true } : {}),
       })
     );
@@ -590,7 +598,7 @@ function main(): void {
   const dataFindings = validateExportedDatasets(OUT);
   findings.push(...dataFindings);
   process.stdout.write(
-    `data: ${DATA_FILE_NAMES.length} JSON-Referenzdatensätze geprüft, ${dataFindings.length} Befunde.\n`
+    `data: ${DATA_FILE_NAMES.length} JSON-Referenzdatensätze geprüft, ${dataFindings.length} Befunde (${TOOL_DEEP_LINKS.length} Werkzeug-Deep-Links).\n`
   );
 
   findings.push(...checkFontAssets(OUT, listExportPaths(OUT)));

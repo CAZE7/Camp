@@ -292,14 +292,6 @@ Sie ersetzt keine Prüfung durch eine Elektrofachkraft, insbesondere nicht bei d
 
 Alle Angaben basieren auf eigenen Messungen und dem eigenen 12V-Planer; keine Garantie auf Übertragbarkeit.
 
-### Häufige Fragen
-
-Muss ich jede Leitung fotografieren? Nicht jede einzelne, aber jede Hauptleitung, jede Sicherung und jede Verbindung vor dem Verschließen von Hohlräumen. Das reicht für die spätere Fehlersuche.
-
-Welche Fotos braucht die TÜV-Abnahme? Fotos von der Hauptsicherung nahe dem Batteriepol, vom Schaltplan, von der 230-V-Einspeisung mit FI-Schutz und von der festen Verschraubung der Batterie.
-
-Wie beschrifte ich Kabel am besten? Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an Anfang und Ende, plus Eintrag im Kabelverzeichnis.
-
 ### Quellen
 
 DIN EN 1648-1/-2 — Elektrische Anlagen für DC 12 V in Caravans und Motorcaravans. Grundlage für die 12-V-Anlage.
@@ -326,6 +318,20 @@ Redaktionell überarbeitet: 2026-10.
 Jede Zahl in diesem Artikel hat eine Herkunft: eigener 12V-Planer, Herstellerdatenblatt oder gültige Norm. Wo keine eigene Messung vorliegt, ist der Wert ausdrücklich als Annahme oder Modellwert gekennzeichnet.
 
 Die Dokumentation beschreibt den Einbau im eigenen Fahrzeug; Fotos sind nicht Teil dieser Seite.
+
+### Häufige Fragen
+
+#### Muss ich jede Leitung fotografieren?
+
+Nicht jede einzelne, aber jede Hauptleitung, jede Sicherung und jede Verbindung vor dem Verschließen von Hohlräumen. Das reicht für die spätere Fehlersuche.
+
+#### Welche Fotos braucht die TÜV-Abnahme?
+
+Fotos von der Hauptsicherung nahe dem Batteriepol, vom Schaltplan, von der 230-V-Einspeisung mit FI-Schutz und von der festen Verschraubung der Batterie.
+
+#### Wie beschrifte ich Kabel am besten?
+
+Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an Anfang und Ende, plus Eintrag im Kabelverzeichnis.
 
 ### Modellannahmen
 - Fahrzeug: Kastenwagen auf Ducato-Basis.

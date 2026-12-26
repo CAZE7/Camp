@@ -414,7 +414,9 @@ const CROSSING_RATCHET: Readonly<Record<string, number>> = {
   camper: 3,
   solar: 3,
   inverter: 3,
-  acdc: 8,
+  // acdc: 8 → 6 nach Opt-in für Wechselrichter-ac_in (keine AutoWire-Kante
+  // shore-1 → inverter-1:ac_in an reinem Wechselrichter).
+  acdc: 6,
   complex: 22,
 };
 

@@ -195,24 +195,124 @@ export function evaluateDesignBudget(
       .filter((value): value is number => value !== undefined)
   );
 
-  // Bauteilgrenzen der direkt an den Batterie-Plus-Leitungen liegenden
-  // Verteilorgane (Sammelschiene etc.). Batterie und Wechselrichter sind
-  // hier Quelle bzw. Last, keine Durchgangsgrenze.
+  // Bauteilgrenzen aller DC-Backbone-Verteilorgane der Aufbaubank:
+  // Plus-Zweig (Hauptschalter, Plus-Sammelschiene auch hinter Hauptschalter/Sicherung)
+  // sowie Minus-Zweig (Shunt, Minus-Sammelschiene auch hinter Shunt).
+  // Batterie und Wechselrichter sind Quelle bzw. Last, keine Durchgangsgrenze.
+  const isDcBackboneEdge = (edge: CableEdge): boolean =>
+    edge.data?.edgeDomain !== 'AC_230V' && edge.data?.edgeDomain !== 'Solar';
+
+  const handleMatchesPole = (handle: string | null | undefined, pole: 'plus' | 'minus'): boolean =>
+    handle?.includes(pole) ?? false;
+
+  const collectBackboneNodes = (pole: 'plus' | 'minus'): Set<string> => {
+    const found = new Set<string>();
+    const visited = new Set<string>(batteryIds);
+    const queue = [...batteryIds];
+    const passthroughTypes = pole === 'plus' ? new Set(['mainSwitch', 'fuse']) : new Set(['shunt', 'fuse']);
+    const distributionTypes =
+      pole === 'plus' ? new Set(['mainSwitch', 'busbar']) : new Set(['shunt', 'busbar']);
+
+    while (queue.length > 0) {
+      const currentId = queue.shift()!;
+      const currentNode = nodeMap.get(currentId);
+      const requireExplicitPole = currentNode?.type === 'battery';
+
+      for (const edge of edges) {
+        if (!isDcBackboneEdge(edge)) continue;
+        let nextId: string | null = null;
+        if (edge.source === currentId) {
+          if (
+            !requireExplicitPole ||
+            handleMatchesPole(edge.sourceHandle, pole) ||
+            handleMatchesPole(edge.targetHandle, pole)
+          ) {
+            if (
+              !edge.sourceHandle ||
+              handleMatchesPole(edge.sourceHandle, pole) ||
+              (!requireExplicitPole &&
+                !handleMatchesPole(edge.sourceHandle, pole === 'plus' ? 'minus' : 'plus'))
+            ) {
+              nextId = edge.target;
+            }
+          }
+        } else if (edge.target === currentId) {
+          if (
+            !requireExplicitPole ||
+            handleMatchesPole(edge.targetHandle, pole) ||
+            handleMatchesPole(edge.sourceHandle, pole)
+          ) {
+            if (
+              !edge.targetHandle ||
+              handleMatchesPole(edge.targetHandle, pole) ||
+              (!requireExplicitPole &&
+                !handleMatchesPole(edge.targetHandle, pole === 'plus' ? 'minus' : 'plus'))
+            ) {
+              nextId = edge.source;
+            }
+          }
+        }
+
+        if (!nextId) continue;
+        const nextNode = nodeMap.get(nextId);
+        if (!nextNode) continue;
+        if (distributionTypes.has(nextNode.type ?? '')) {
+          found.add(nextId);
+        }
+        if (passthroughTypes.has(nextNode.type ?? '') && !visited.has(nextId)) {
+          visited.add(nextId);
+          queue.push(nextId);
+        }
+      }
+    }
+    return found;
+  };
+
+  const backboneDistributionIds = new Set<string>([
+    ...collectBackboneNodes('plus'),
+    ...collectBackboneNodes('minus'),
+  ]);
+  const inspectedIds = new Set<string>(backboneDistributionIds);
+  for (const edge of plusEdges) {
+    inspectedIds.add(edge.source);
+    inspectedIds.add(edge.target);
+  }
+  for (const id of batteryIds) {
+    inspectedIds.add(id);
+  }
+
   const componentCandidates: number[] = [];
   const rejectedConstraintMessages: string[] = [];
-  for (const edge of plusEdges) {
-    for (const id of [edge.source, edge.target]) {
-      const node = nodeMap.get(id);
-      if (!node) continue;
-      const constraints = resolveComponentConstraints(node);
-      for (const rejected of constraints.rejectedInputs ?? []) {
-        rejectedConstraintMessages.push(
-          `Bauteil „${node.id}“: Grenzwert „${rejected.key}“ wurde verworfen (${rejected.reason}).`
-        );
-      }
-      if (node.type === 'battery' || node.type === 'inverter') continue;
-      const continuous = constraints.continuousCurrent;
-      if (continuous !== undefined && continuous > 0) componentCandidates.push(continuous);
+  const missingDistributionRatings: string[] = [];
+  const sortedInspectedIds = [...inspectedIds].sort((a, b) => a.localeCompare(b));
+
+  for (const id of sortedInspectedIds) {
+    const node = nodeMap.get(id);
+    if (!node) continue;
+    const constraints = resolveComponentConstraints(node);
+    const rejectedInputs = constraints.rejectedInputs ?? [];
+    for (const rejected of rejectedInputs) {
+      rejectedConstraintMessages.push(
+        `Bauteil „${node.id}“: Grenzwert „${rejected.key}“ wurde verworfen (${rejected.reason}).`
+      );
+    }
+    if (node.type === 'battery' || node.type === 'inverter') continue;
+    const continuous = constraints.continuousCurrent;
+    if (continuous !== undefined && continuous > 0) {
+      componentCandidates.push(continuous);
+    } else if (backboneDistributionIds.has(id) && !rejectedInputs.some((entry) => entry.key === 'rating')) {
+      const typeLabel =
+        node.type === 'mainSwitch'
+          ? 'Batterie-Hauptschalter'
+          : node.type === 'shunt'
+            ? 'Batteriemonitor (Shunt)'
+            : 'Sammelschiene';
+      const rawLabel = (node.data as Record<string, unknown> | undefined)?.label;
+      const nodeLabel =
+        typeof rawLabel === 'string' && rawLabel.trim().length > 0 ? rawLabel.trim() : node.id;
+      missingDistributionRatings.push(
+        `${typeLabel} „${nodeLabel}“: zulässiger Dauerstrom fehlt — Belastbarkeit der DC-Verteilung ist nicht bewertbar.`
+      );
     }
   }
   const componentLimit = minOf(componentCandidates);
@@ -239,6 +339,7 @@ export function evaluateDesignBudget(
       `Verlegebedingungen ungültig (${invalidConditionEdges.join(', ')}) — die Kabeltragfähigkeit ist nicht bewertbar, bis die Werte stimmen.`
     );
   notAssessable.push(...new Set(rejectedConstraintMessages));
+  notAssessable.push(...new Set(missingDistributionRatings));
   if (bmsLimit === undefined)
     notAssessable.push(
       'Am Akku ist kein BMS-Dauerentladestrom eingetragen — die Lieferfähigkeit der Batterie ist nicht bewertbar.'
