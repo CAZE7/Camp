@@ -1,5 +1,5 @@
 import { requestConfirm } from '../../ui/ConfirmDialog';
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -15,6 +15,8 @@ import {
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { requestFullFit } from '../../../lib/planner/viewportIntent';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
+import { clampPointToViewport, useClampedPopoverPosition } from './useClampedPopoverPosition';
+import { useDismissableLayer } from './useDismissableLayer';
 
 export type ContextMenuState = {
   /** Bildschirmkoordinaten (clientX/clientY) des Rechtsklicks. */
@@ -70,43 +72,38 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     }
   }, []);
 
-  useEffect(() => {
-    const onPointerDown = (event: PointerEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) closeMenu(false);
-    };
-    // Capture: React Flow schluckt Escape auf dem Weg nach oben.
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu(true);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [closeMenu]);
+  // Capture: React Flow schluckt Escape auf dem Weg nach oben.
+  useDismissableLayer({
+    open: true,
+    refs: [ref],
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
+    onDismiss: (reason) => closeMenu(reason === 'escape'),
+  });
 
-  useLayoutEffect(() => {
+  const place = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    const place = () => {
-      const rect = el.getBoundingClientRect();
-      const width = rect.width || MENU_WIDTH;
-      const height = rect.height;
-      const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
-      const maxTop = Math.max(VIEWPORT_MARGIN, window.innerHeight - height - VIEWPORT_MARGIN);
-      const left = Math.max(VIEWPORT_MARGIN, Math.min(state.x, maxLeft));
-      const top = Math.max(VIEWPORT_MARGIN, Math.min(state.y, maxTop));
-      el.style.left = `${left}px`;
-      el.style.top = `${top}px`;
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [state.x, state.y, state.targetType, state.targetId, state.label, readOnlyShare]);
+    const rect = el.getBoundingClientRect();
+    const { left, top } = clampPointToViewport({
+      x: state.x,
+      y: state.y,
+      width: rect.width || MENU_WIDTH,
+      height: rect.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      margin: VIEWPORT_MARGIN,
+    });
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }, [state.x, state.y]);
+
+  useClampedPopoverPosition({
+    open: true,
+    onPosition: place,
+    repositionKey: `${state.targetType}:${state.targetId ?? ''}:${state.label ?? ''}:${String(readOnlyShare)}`,
+  });
 
   useEffect(() => {
     // Fokus in das Menü, damit Pfeiltasten und Escape sofort greifen (Tastatur-Parität).
