@@ -290,7 +290,8 @@ for (const viewport of MOBILE_VIEWPORTS) {
         await expect(panel).toBeVisible();
         await expectWithinViewport(page, panel, 'Prüfbericht-Panel');
         await expectNotCovered(panel, 'Prüfbericht-Panel');
-        await seal.click();
+        await page.getByTestId('verification-seal-close').click();
+        await expect(panel).toBeHidden();
       }
 
       // Ansicht-Popover (N8): im Bild und schließt nach Detail-Wahl.
