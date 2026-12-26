@@ -246,6 +246,14 @@ describe('Sidebar Component', () => {
       expect(usePlannerStore.getState().plannerMessage).toBeNull();
     });
 
+    it('bricht lange Katalog-Kategorien wie „Modelle: Wechselrichter“ mehrzeilig um statt mit Ellipsis abzuschneiden', () => {
+      render(<Sidebar />);
+      const heading = screen.getByText('Modelle: Wechselrichter');
+      expect(heading.className).not.toContain('truncate');
+      expect(heading.className).toContain('whitespace-normal');
+      expect(heading.className).toContain('break-words');
+    });
+
     it('entprellt Suchergebnis-Ankündigungen um 300 ms', () => {
       vi.useFakeTimers();
       try {
