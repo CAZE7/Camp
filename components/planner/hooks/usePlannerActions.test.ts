@@ -1223,3 +1223,64 @@ describe('usePlannerActions — Einlinien-Ansicht (single-line Capability-Vertra
     autoWireSpy.mockRestore();
   });
 });
+
+describe('usePlannerActions — Ausrichten und Verteilen im Bearbeiten-Menü', () => {
+  beforeEach(() => {
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'detail',
+      readOnlyShare: false,
+      nodes: [
+        { id: 'n1', type: 'consumer', position: { x: 16, y: 48 }, data: { label: 'A', watts: 10 } },
+        { id: 'n2', type: 'consumer', position: { x: 240, y: 112 }, data: { label: 'B', watts: 10 } },
+        { id: 'n3', type: 'consumer', position: { x: 640, y: 16 }, data: { label: 'C', watts: 10 } },
+      ],
+      selectedNodes: [],
+      selectedEdges: [],
+    });
+  });
+
+  const findEditItem = (groups: PlannerMenuGroup[], testId: string) =>
+    groups.flatMap((g) => g.items).find((item) => item.testId === testId);
+
+  it('disables align for <2 nodes, enables align & disables distribute for 2 nodes, enables both for >=3 nodes', () => {
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+
+    const nodes = usePlannerStore.getState().nodes;
+
+    // 1 node selected
+    act(() => {
+      usePlannerStore.setState({ selectedNodes: nodes.slice(0, 1) });
+    });
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-align-left')?.disabled).toBe(true);
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-distribute-horizontal')?.disabled).toBe(
+      true
+    );
+
+    // 2 nodes selected
+    act(() => {
+      usePlannerStore.setState({ selectedNodes: nodes.slice(0, 2) });
+    });
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-align-left')?.disabled).toBe(false);
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-distribute-horizontal')?.disabled).toBe(
+      true
+    );
+
+    // 3 nodes selected
+    act(() => {
+      usePlannerStore.setState({ selectedNodes: nodes });
+    });
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-align-top')?.disabled).toBe(false);
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-distribute-horizontal')?.disabled).toBe(
+      false
+    );
+
+    act(() => {
+      findEditItem(result.current.menus.bearbeiten, 'action-align-top')?.run();
+    });
+    expect(usePlannerStore.getState().nodes.map((n) => n.position.y)).toEqual([16, 16, 16]);
+  });
+});

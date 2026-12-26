@@ -483,4 +483,90 @@ describe('Inspector Component', () => {
       expect(screen.queryByTestId('inspector-preset-detach')).not.toBeInTheDocument();
     });
   });
+
+  describe('Multi-Selection Arrange & Bulk Actions', () => {
+    const selectedTwo: PlannerFlowNode[] = [
+      { id: 'c1', type: 'consumer', position: { x: 0, y: 0 }, data: { label: 'Kühlschrank', watts: 45 } },
+      { id: 'c2', type: 'consumer', position: { x: 240, y: 80 }, data: { label: 'LED', watts: 15 } },
+    ];
+    const selectedThree: PlannerFlowNode[] = [
+      ...selectedTwo,
+      { id: 'c3', type: 'consumer', position: { x: 480, y: 160 }, data: { label: 'USB', watts: 20 } },
+    ];
+
+    it('renders multi-select arrange controls with distribute disabled for 2 nodes', () => {
+      const onAlign = vi.fn();
+      const onDistribute = vi.fn();
+      const onDuplicate = vi.fn();
+      render(
+        <Inspector
+          selectedNodes={selectedTwo}
+          selectedEdgesCount={0}
+          onAlign={onAlign}
+          onDistribute={onDistribute}
+          onDuplicate={onDuplicate}
+          onDelete={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId('inspector-multi-selection')).toHaveTextContent('2 Elemente ausgewählt');
+      expect(screen.getByTestId('multi-selection-nodes-count')).toHaveTextContent('2');
+
+      fireEvent.click(screen.getByTestId('inspector-align-left'));
+      expect(onAlign).toHaveBeenCalledWith('left');
+
+      expect(screen.getByTestId('inspector-distribute-horizontal')).toBeDisabled();
+      expect(screen.getByTestId('inspector-distribute-vertical')).toBeDisabled();
+
+      fireEvent.click(screen.getByTestId('inspector-multi-duplicate'));
+      expect(onDuplicate).toHaveBeenCalledTimes(1);
+    });
+
+    it('enables distribute controls when 3 or more nodes are selected', () => {
+      const onAlign = vi.fn();
+      const onDistribute = vi.fn();
+      render(
+        <Inspector
+          selectedNodes={selectedThree}
+          selectedEdgesCount={0}
+          onAlign={onAlign}
+          onDistribute={onDistribute}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId('inspector-multi-selection')).toHaveTextContent('3 Elemente ausgewählt');
+
+      const horizBtn = screen.getByTestId('inspector-distribute-horizontal');
+      const vertBtn = screen.getByTestId('inspector-distribute-vertical');
+      expect(horizBtn).toBeEnabled();
+      expect(vertBtn).toBeEnabled();
+
+      fireEvent.click(horizBtn);
+      expect(onDistribute).toHaveBeenCalledWith('horizontal');
+      fireEvent.click(vertBtn);
+      expect(onDistribute).toHaveBeenCalledWith('vertical');
+    });
+
+    it('hides arrange and bulk mutation buttons in readOnly mode', () => {
+      render(
+        <Inspector
+          selectedNodes={selectedThree}
+          selectedEdgesCount={0}
+          onAlign={vi.fn()}
+          onDistribute={vi.fn()}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+          readOnly
+        />
+      );
+
+      expect(screen.getByTestId('inspector-multi-selection')).toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-align-left')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-distribute-horizontal')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-multi-duplicate')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-multi-delete')).not.toBeInTheDocument();
+    });
+  });
 });
