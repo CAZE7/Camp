@@ -22,7 +22,9 @@ const config: KnipConfig = {
 
   // @types/js-yaml: Typen für js-yaml (Bench), knip erkennt den Typ-Import
   // über js-yaml, hält das types-Paket aber separat für ungenutzt.
-  ignoreDependencies: ['@types/js-yaml'],
+  // lighthouse: wird in scripts/ci/lighthouseGate.ts dynamisch über
+  // createRequire(import.meta.url).resolve('lighthouse/cli/index.js') aufgelöst.
+  ignoreDependencies: ['@types/js-yaml', 'lighthouse'],
   ignoreExportsUsedInFile: true,
 };
 
