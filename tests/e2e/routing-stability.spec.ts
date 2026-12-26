@@ -100,11 +100,16 @@ async function verifyPresentationInteractions(page: Page): Promise<void> {
   const beforePresentation = await routeResultCount(page);
   expect(beforePresentation).toBeGreaterThan(0);
 
+  const phoneControlsToggle = page.getByTestId('phone-controls-toggle');
   const phoneDisplayToggle = page.getByTestId('phone-display-toggle');
   const displayOptions = page.getByTestId('canvas-display-options');
-  const hasPhoneDisplayToggle = await phoneDisplayToggle.isVisible();
-  const hasCompactDisplayOptions = !hasPhoneDisplayToggle && (await displayOptions.isVisible());
-  if (hasPhoneDisplayToggle) {
+  const hasPhoneControlsToggle = await phoneControlsToggle.isVisible();
+  const hasPhoneDisplayToggle = !hasPhoneControlsToggle && (await phoneDisplayToggle.isVisible());
+  const hasCompactDisplayOptions =
+    !hasPhoneControlsToggle && !hasPhoneDisplayToggle && (await displayOptions.isVisible());
+  if (hasPhoneControlsToggle) {
+    await phoneControlsToggle.click();
+  } else if (hasPhoneDisplayToggle) {
     await phoneDisplayToggle.click();
   } else if (hasCompactDisplayOptions) {
     await displayOptions.click();
@@ -141,7 +146,10 @@ async function verifyPresentationInteractions(page: Page): Promise<void> {
   // them before selecting a node so the click cannot hit an overlapping
   // detail-level button instead of the node.
   // B-22: Eine Auswahl schließt das Popover bereits; nur schließen, falls offen.
-  if (hasPhoneDisplayToggle && (await phoneDisplayToggle.getAttribute('aria-expanded')) === 'true') {
+  if (hasPhoneControlsToggle && (await phoneControlsToggle.getAttribute('aria-expanded')) === 'true') {
+    await phoneControlsToggle.click();
+    await expect(phoneControlsToggle).toHaveAttribute('aria-expanded', 'false');
+  } else if (hasPhoneDisplayToggle && (await phoneDisplayToggle.getAttribute('aria-expanded')) === 'true') {
     await phoneDisplayToggle.click();
     await expect(phoneDisplayToggle).toHaveAttribute('aria-expanded', 'false');
   } else if (hasCompactDisplayOptions && (await displayOptions.getAttribute('aria-expanded')) === 'true') {

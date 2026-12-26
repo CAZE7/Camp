@@ -4685,10 +4685,51 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   z-index: calc(var(--z-sheet) - 1);
 }
 
-/* Im flachen Querformat ist die Höhe das knappe Gut (393 px). Der aufgeklappte
-   Bereich „Darstellung“ darf die Zeichenfläche nicht auf null drücken: Die
-   Zone bleibt auf ein Drittel der Fensterhöhe begrenzt, der Rest scrollt in
-   ihr. Gemessen 852×393: 197 px Zone ließen 19 px Fläche übrig. */
+/* Kompakte Handy-Werkzeugzone: Terrakotta-Pille für aktive Ansicht und
+   höhenbegrenztes Klappblatt (≤ 45dvh), damit der Schaltplan nie auf null
+   zusammengedrückt wird. */
+.planner-phone-toolbar__primary .cad-btn {
+  min-height: 44px;
+  padding-inline: 0.375rem;
+  font-size: 0.75rem;
+}
+
+.planner-phone-toolbar__primary .cad-btn[data-testid='mobile-undo'],
+.planner-phone-toolbar__primary .cad-btn[data-testid='mobile-redo'] {
+  width: 44px;
+  padding-inline: 0;
+}
+
+.planner-phone-summary-pill {
+  border-radius: 9999px;
+  padding-inline: 0.5rem;
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--oxide) 45%, var(--rule-strong));
+  background: color-mix(in srgb, var(--oxide) 10%, var(--surface-raised));
+  color: var(--oxide);
+}
+
+.planner-phone-summary-pill:hover:not(:disabled),
+.planner-phone-summary-pill--open {
+  border-color: var(--oxide);
+  background: color-mix(in srgb, var(--oxide) 16%, var(--surface-raised));
+  color: var(--oxide);
+}
+
+.planner-phone-controls-sheet {
+  max-height: 45dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.planner-phone-controls-sheet > * {
+  flex-shrink: 0;
+}
+
+/* Im flachen Querformat ist die Höhe das knappe Gut (390 px). Die Primärzeile
+   hält Kernaktionen, kompakte Modus-/Ansichts-Umschalter und den Auslöser
+   „Darstellung“ ohne horizontalen Überlauf; das aufgeklappte Blatt bleibt im
+   Fluss darunter auf 45dvh begrenzt und scrollt in sich. */
 @media (orientation: landscape) and (max-height: 500px) {
   /* Meldungsplatz: Bei 320 px Fensterhöhe fraß die vierzeilige
      Einstiegsmeldung 84 px — ein Viertel des Bildes, die Zeichenfläche
@@ -4707,12 +4748,8 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   }
 
   .planner-phone-toolbar {
-    /* Spec §6.2: Im flachen Querformat ist die Werkzeugzone EINE Zeile,
-       waagerecht scrollbar. Gestapelt (drei Zeilen à 48/57/9 px) fraß sie bei
-       640×320 114 px von 320 — die Zeichenfläche behielt 66 px. Als eine Zeile
-       bleiben ihr 48 px, die Fläche bekommt den Rest (AT-13: > 96 px). */
-    flex-direction: row;
-    align-items: center;
+    flex-direction: column;
+    align-items: stretch;
     max-height: none;
     min-width: 0;
     max-width: 100%;
@@ -4721,40 +4758,25 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
     scrollbar-width: thin;
   }
 
-  /* Die Zeilen behalten ihre Knopfhöhe. Ohne `flex-shrink: 0` verteilt der
-     Flex-Container den knappen Platz auf die Zeilen: Bei 640×320 wurde die
-     Knopfzeile 29 px hoch, die 44-px-Knöpfe ragten oben aus der Zeile
-     (y = 41 statt 49) und lagen hinter der Kopfzeile. */
-  .planner-phone-toolbar > div {
-    flex-shrink: 0;
+  .planner-phone-toolbar__primary {
+    flex-wrap: nowrap;
+    min-width: 0;
   }
 
-  /* In der einen Zeile stehen die Bausteine nebeneinander: Knopfzeile,
-     Modus-Zeile, Erklärung. Die Trennlinien wandern von oben nach links.
-     `overflow-x: auto` ist geerbt — die Zeile scrollt waagerecht (Spec §6.2
-     und AT-13: „Werkzeugzeile scrollbar“); Ziele dürfen außerhalb des ersten
-     Blickfelds liegen. */
-  .planner-phone-toolbar > * {
-    flex-shrink: 0;
-    border-top: 0;
-    border-left: 1px solid var(--rule, rgb(0 0 0 / 0.1));
+  /* Im Querformat verzichten die segmentierten Umschalter in der Primärzeile
+     auf Symbole und nutzen knappe Innenabstände, damit alle drei Modi, alle
+     drei Planansichten und „Darstellung“ ohne Scrollstreifen in 844 px passen. */
+  .planner-phone-toolbar__switch .planner-mode-icon {
+    display: none;
   }
 
-  .planner-phone-toolbar > *:first-child {
-    border-left: 0;
+  .planner-phone-toolbar__switch .cad-btn {
+    padding-inline: 0.4rem;
+    font-size: 0.75rem;
   }
 
-  /* Der Modus-Satz soll nicht über den Rand hinausragen, wenn man ihn
-     erreicht: Er bleibt am Stück, die Zeile scrollt. */
-  .planner-phone-toolbar > div:has([role='group'][aria-label='Arbeitsmodus']) {
-    scroll-margin-right: 0.5rem;
-  }
-
-  /* Der aufgeklappte Bereich „Darstellung“ bleibt in der Zone: Er bekommt
-     eine eigene Spalte mit begrenzter Höhe und scrollt in sich, statt die
-     eine Zeile beliebig hoch zu machen. */
-  .planner-phone-toolbar > [data-testid='phone-display-options'] {
-    max-height: calc(6.5rem - 8px);
+  .planner-phone-controls-sheet {
+    max-height: min(45dvh, calc(100dvh - 10rem));
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -4774,14 +4796,6 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
      (die 36-px-Ausnahme gilt nur für die alte Desktop-Leiste). */
   .planner-phone-header .cad-btn {
     min-height: 40px;
-  }
-}
-
-/* Flaches Querformat: EINE Zeile, waagerecht scrollbar (Spec §6.2). Im
-   Hochformat bricht die Zeile um — dort ist Scrollen nicht vorgesehen. */
-@media (orientation: landscape) and (max-height: 500px) {
-  .planner-phone-toolbar > div:first-child {
-    flex-wrap: nowrap;
   }
 }
 

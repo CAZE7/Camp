@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge } from '@xyflow/react';
 import { PhoneCanvasTools } from './PhoneCanvasTools';
+import { PHONE_LANDSCAPE_QUERY } from './breakpoints';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlannerFlowNode } from '../../../store/slices/types';
 import type { Domain } from '../utils/domainFilter';
@@ -31,6 +32,26 @@ function renderPhoneCanvasTools() {
   );
 }
 
+function mockLandscapeMediaQuery(matches: boolean) {
+  const original = window.matchMedia.bind(window);
+  const spy = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => {
+    if (query === PHONE_LANDSCAPE_QUERY) {
+      return {
+        matches,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      } as unknown as MediaQueryList;
+    }
+    return original(query);
+  });
+  return spy;
+}
+
 describe('PhoneCanvasTools — WCAG 2.5.3 Label in Name', () => {
   beforeEach(() => {
     usePlannerStore.setState({
@@ -38,6 +59,7 @@ describe('PhoneCanvasTools — WCAG 2.5.3 Label in Name', () => {
       selectedEdges: [],
       plannerMode: 'planung',
       viewMode: 'electric',
+      planView: 'detail',
       focusMode: false,
     });
   });
@@ -71,7 +93,7 @@ describe('PhoneCanvasTools — WCAG 2.5.3 Label in Name', () => {
     expect(ariaLabel).toContain(visibleText);
   });
 
-  it('hält bei allen beschrifteten Knöpfen mit aria-label den sichtbaren Text im Namen', () => {
+  it('hält bei allen beschrifteten Knöpfen mit aria-label den sichtbaren Text im Namen (zugeklappt und aufgeklappt)', () => {
     usePlannerStore.setState({
       selectedNodes: [sampleNode('n1')],
       selectedEdges: [],
@@ -79,29 +101,144 @@ describe('PhoneCanvasTools — WCAG 2.5.3 Label in Name', () => {
 
     renderPhoneCanvasTools();
 
-    const toolbar = screen.getByTestId('phone-canvas-toolbar');
-    const buttons = Array.from(toolbar.querySelectorAll('button'));
+    const checkButtons = () => {
+      const toolbar = screen.getByTestId('phone-canvas-toolbar');
+      const buttons = Array.from(toolbar.querySelectorAll('button'));
 
-    for (const button of buttons) {
-      const ariaLabel = button.getAttribute('aria-label');
-      if (!ariaLabel) continue;
+      for (const button of buttons) {
+        const ariaLabel = button.getAttribute('aria-label');
+        if (!ariaLabel) continue;
 
-      const spans = Array.from(button.querySelectorAll('span'))
-        .map((span) => span.textContent?.trim() ?? '')
-        .filter((text) => text.length > 0);
+        const spans = Array.from(button.querySelectorAll('span'))
+          .map((span) => span.textContent?.trim() ?? '')
+          .filter((text) => text.length > 0);
 
-      if (spans.length > 0) {
-        for (const spanText of spans) {
-          expect(ariaLabel).toContain(spanText);
+        if (spans.length > 0) {
+          for (const spanText of spans) {
+            expect(ariaLabel).toContain(spanText);
+          }
+          continue;
         }
-        continue;
-      }
 
-      const directText = button.textContent?.trim() ?? '';
-      // Symbol-only buttons (− / +) are non-text symbols, not text labels under SC 2.5.3.
-      if (directText.length > 0 && /[A-Za-zÄÖÜäöüß]/.test(directText)) {
-        expect(ariaLabel).toContain(directText);
+        const directText = button.textContent?.trim() ?? '';
+        // Symbol-only buttons (− / +) are non-text symbols, not text labels under SC 2.5.3.
+        if (directText.length > 0 && /[A-Za-zÄÖÜäöüß]/.test(directText)) {
+          expect(ariaLabel).toContain(directText);
+        }
       }
+    };
+
+    checkButtons();
+    fireEvent.click(screen.getByTestId('phone-controls-toggle'));
+    expect(screen.getByTestId('phone-controls-sheet')).toBeInTheDocument();
+    checkButtons();
+  });
+});
+
+describe('PhoneCanvasTools — Kompakte Primärzeile & Klappblatt', () => {
+  beforeEach(() => {
+    usePlannerStore.setState({
+      selectedNodes: [],
+      selectedEdges: [],
+      plannerMode: 'planung',
+      viewMode: 'electric',
+      planView: 'detail',
+      focusMode: false,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('zeigt im Hochformat zugeklappt nur Primäraktionen und die Ansichtspille und klappt das Blatt per Klick auf und zu', () => {
+    renderPhoneCanvasTools();
+
+    expect(screen.getByTestId('mobile-undo')).toBeInTheDocument();
+    expect(screen.getByTestId('mobile-redo')).toBeInTheDocument();
+    expect(screen.getByTestId('mobile-overview')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-open-detail')).toBeInTheDocument();
+
+    const toggle = screen.getByTestId('phone-controls-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('Plan · Detail');
+    expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('phone-controls-sheet')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-viewmode-electric')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-viewmode-water')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Arbeitsmodus' })).toBeInTheDocument();
+    expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-zoom-out')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-zoom')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-zoom-in')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-focus-toggle')).toBeInTheDocument();
+    expect(screen.getByTestId('planner-mode-caption')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-display-options')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('planner-mode-physisch'));
+    fireEvent.click(screen.getByTestId('plan-view-single-line'));
+    expect(toggle).toHaveTextContent('Lage · 1-Linie');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+  });
+
+  it('schließt das Klappblatt beim Tippen außerhalb der Werkzeugzone', () => {
+    render(
+      <div>
+        <PhoneCanvasTools
+          zoomPercent={100}
+          onFitView={vi.fn()}
+          onOpenDetail={vi.fn()}
+          activeDomains={new Set<Domain>(['DC_12V'])}
+          onToggleDomain={vi.fn()}
+        />
+        <button type="button" data-testid="outside-target">
+          Außen
+        </button>
+      </div>
+    );
+
+    const toggle = screen.getByTestId('phone-controls-toggle');
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('phone-controls-sheet')).toBeInTheDocument();
+
+    fireEvent.pointerDown(screen.getByTestId('outside-target'));
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+  });
+
+  it('zeigt im flachen Querformat Modus- und Planansichtsumschalter sowie den Darstellungs-Auslöser direkt in der Primärzeile', () => {
+    const spy = mockLandscapeMediaQuery(true);
+    const { unmount } = renderPhoneCanvasTools();
+    try {
+      expect(screen.getByTestId('mobile-undo')).toBeInTheDocument();
+      expect(screen.getByTestId('mobile-redo')).toBeInTheDocument();
+      expect(screen.getByTestId('mobile-overview')).toBeInTheDocument();
+      expect(screen.getByTestId('phone-open-detail')).toBeInTheDocument();
+      expect(screen.getByTestId('planner-mode-pruefung')).toBeInTheDocument();
+      expect(screen.getByTestId('plan-view-detail')).toBeInTheDocument();
+      expect(screen.getByTestId('plan-view-single-line')).toBeInTheDocument();
+      expect(screen.getByTestId('plan-view-circuits')).toBeInTheDocument();
+      expect(screen.queryByTestId('phone-controls-toggle')).not.toBeInTheDocument();
+
+      const displayToggle = screen.getByTestId('phone-display-toggle');
+      expect(displayToggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByTestId('phone-display-options')).not.toBeInTheDocument();
+
+      fireEvent.click(displayToggle);
+      expect(displayToggle).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByTestId('phone-controls-sheet')).toBeInTheDocument();
+      expect(screen.getByTestId('phone-display-options')).toBeInTheDocument();
+      expect(screen.getByTestId('phone-zoom-in')).toBeInTheDocument();
+      expect(screen.getByTestId('phone-focus-toggle')).toBeInTheDocument();
+    } finally {
+      unmount();
+      spy.mockRestore();
     }
   });
 });
@@ -124,9 +261,13 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
 
     expect(screen.getByTestId('mobile-undo')).toBeInTheDocument();
     expect(screen.getByTestId('mobile-redo')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-open-detail')).toBeInTheDocument();
+    const toggle = screen.getByTestId('phone-controls-toggle');
+    expect(toggle).toHaveTextContent('Kreise');
+
+    fireEvent.click(toggle);
     expect(screen.getByTestId('phone-viewmode-electric')).toBeInTheDocument();
     expect(screen.getByTestId('phone-viewmode-water')).toBeInTheDocument();
-    expect(screen.getByTestId('phone-open-detail')).toBeInTheDocument();
     expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
 
     expect(screen.queryByTestId('phone-zoom-out')).not.toBeInTheDocument();
@@ -134,6 +275,7 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
     expect(screen.queryByTestId('phone-zoom-in')).not.toBeInTheDocument();
     expect(screen.queryByTestId('mobile-overview')).not.toBeInTheDocument();
     expect(screen.queryByTestId('phone-display-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('phone-display-options')).not.toBeInTheDocument();
     expect(screen.queryByTestId('phone-focus-toggle')).not.toBeInTheDocument();
     expect(screen.queryByTestId('planner-mode-caption')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Arbeitsmodus' })).not.toBeInTheDocument();
@@ -147,11 +289,12 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
       usePlannerStore.setState(state);
       const { unmount } = renderPhoneCanvasTools();
 
+      expect(screen.getByTestId('mobile-overview')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('phone-controls-toggle'));
       expect(screen.getByTestId('phone-zoom-out')).toBeInTheDocument();
       expect(screen.getByTestId('phone-zoom')).toBeInTheDocument();
       expect(screen.getByTestId('phone-zoom-in')).toBeInTheDocument();
-      expect(screen.getByTestId('mobile-overview')).toBeInTheDocument();
-      expect(screen.getByTestId('phone-display-toggle')).toBeInTheDocument();
+      expect(screen.getByTestId('phone-display-options')).toBeInTheDocument();
       expect(screen.getByTestId('planner-mode-caption')).toBeInTheDocument();
       expect(screen.getByRole('group', { name: 'Arbeitsmodus' })).toBeInTheDocument();
       unmount();
@@ -159,7 +302,7 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
 
     usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
     const { rerender } = renderPhoneCanvasTools();
-    fireEvent.click(screen.getByTestId('phone-display-toggle'));
+    fireEvent.click(screen.getByTestId('phone-controls-toggle'));
     expect(screen.getByTestId('phone-display-options')).toBeInTheDocument();
 
     act(() => {
@@ -175,6 +318,7 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
       />
     );
 
+    expect(screen.getByTestId('phone-controls-toggle')).toHaveTextContent('Wasser');
     expect(screen.getByTestId('phone-zoom-out')).toBeInTheDocument();
     expect(screen.getByTestId('phone-zoom')).toBeInTheDocument();
     expect(screen.getByTestId('phone-zoom-in')).toBeInTheDocument();
@@ -196,7 +340,7 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
         onToggleDomain={vi.fn()}
       />
     );
-    expect(screen.getByTestId('phone-display-toggle')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-display-options')).toBeInTheDocument();
     expect(screen.getByTestId('planner-mode-caption')).toBeInTheDocument();
   });
 
