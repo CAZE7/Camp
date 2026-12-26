@@ -26,6 +26,11 @@ import {
   markdownPathForRoute,
   resolveRichText,
 } from './llms';
+import {
+  PLANNER_CAPABILITIES,
+  PLANNER_CAPABILITY_INTENT_KEYWORDS,
+  PLANNER_CAPABILITY_MANIFEST_FEATURES,
+} from './plannerCapabilities';
 import { RECHNER_LEISTE } from './rechnerLeiste';
 import { flagshipStaticContentFor } from './staticContent';
 import { DACH_FAQ, SAFE_MARGIN_ROWS } from './staticContent/dach';
@@ -436,6 +441,32 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
 
     const planerWithBase = withBase.find((entry) => entry.routePath === '/planer/');
     expect(planerWithBase?.content).toContain('https://12v-planer.de/Camp/data/verification-rules.json');
+  });
+
+  it('spiegelt alle PLANNER_CAPABILITIES in /planer.md, llms-full.txt, llms.txt und /planer/ featureList', () => {
+    const llms = generateLlmsTxt('');
+    const llmsFull = generateLlmsFullTxt('');
+    const planerMd = generatePageMarkdownFiles('').find((entry) => entry.routePath === '/planer/');
+    const planerInventory = pageByPath('/planer/');
+
+    expect(planerMd, 'Markdown-Datei für /planer/ fehlt').toBeDefined();
+    expect(planerInventory?.webApplication?.features).toEqual(PLANNER_CAPABILITY_MANIFEST_FEATURES);
+
+    for (const capability of PLANNER_CAPABILITIES) {
+      expect(planerMd!.content, `Katalog-Fähigkeit "${capability.id}" fehlt in /planer.md`).toContain(
+        capability.staticDescription
+      );
+      expect(llmsFull, `Katalog-Fähigkeit "${capability.id}" fehlt in llms-full.txt`).toContain(
+        capability.staticDescription
+      );
+      if (capability.intentKeyword) {
+        expect(llms, `Intent-Stichwort für "${capability.id}" fehlt in llms.txt`).toContain(
+          capability.intentKeyword
+        );
+      }
+    }
+
+    expect(PLANNER_CAPABILITY_INTENT_KEYWORDS.length).toBeGreaterThanOrEqual(8);
   });
 
   it('exportiert vollständige Hub-Inhalte für / (/index.md) und /guides/ (/guides.md) sowie in llms-full.txt', () => {
