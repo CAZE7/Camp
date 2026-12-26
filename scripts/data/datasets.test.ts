@@ -51,6 +51,7 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
+import { generatePageMarkdownFiles } from '../../lib/seo/llms';
 import {
   PLANNER_CAPABILITIES,
   PLANNER_CAPABILITY_MANIFEST_FEATURES,
@@ -521,10 +522,12 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     }
   });
 
-  it('public/llms.txt, public/llms-full.txt und public/planer.md spiegeln alle 14 Hersteller, 15 Kategorien und 21 PLANNER_CAPABILITIES', () => {
+  it('public/llms.txt, public/llms-full.txt und /planer.md spiegeln alle 14 Hersteller, 15 Kategorien und 21 PLANNER_CAPABILITIES', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
-    const planerMd = readFileSync(join(process.cwd(), 'public', 'planer.md'), 'utf8');
+    const planerMdFile = generatePageMarkdownFiles().find((entry) => entry.markdownPath === '/planer.md');
+    expect(planerMdFile).toBeDefined();
+    const planerMd = planerMdFile!.content;
     expect(llms).toContain(PLANNING_AID_DISCLAIMER);
     expect(llmsFull).toContain(PLANNING_AID_DISCLAIMER);
     for (const fileName of DATA_FILE_NAMES) {
