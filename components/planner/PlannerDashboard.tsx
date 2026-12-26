@@ -85,6 +85,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
   const {
     viewMode,
     setViewMode,
+    planView,
     nodes,
     edges,
     waterNodes,
@@ -102,6 +103,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
     useShallow((state) => ({
       viewMode: state.viewMode,
       setViewMode: state.setViewMode,
+      planView: state.planView ?? 'detail',
       nodes: state.nodes,
       edges: state.edges,
       waterNodes: state.waterNodes,
@@ -235,6 +237,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         readOnly={!capabilities.canMutatePlan}
         viewMode={viewMode}
         onSelectViewMode={setViewMode}
+        planView={planView}
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode(!focusMode)}
         overflow={actions.overflow}
