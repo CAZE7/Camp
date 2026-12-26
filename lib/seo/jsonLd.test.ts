@@ -7,6 +7,7 @@ import {
   breadcrumbNode,
   dataCatalogNode,
   howToNode,
+  itemListNode,
   pageNodeId,
   techArticleNode,
   webApplicationNode,
@@ -353,5 +354,34 @@ describe('webApplicationNode', () => {
         actionPlatform: [...DEFAULT_ACTION_PLATFORMS],
       },
     });
+  });
+});
+
+describe('itemListNode', () => {
+  it('uses anchorId when provided and falls back to product-<id> otherwise', () => {
+    const node = itemListNode({
+      path: '/camper-elektrik/ladebooster/',
+      name: 'Ladebooster-Vergleich',
+      items: [
+        {
+          id: 'orion-30',
+          anchorId: 'p-orion-30',
+          name: 'Victron Orion-Tr Smart 30 A',
+          brand: 'Victron Energy',
+          klasse: '30 A',
+          attribute: [{ label: 'Ladestrom', wert: '30 A' }],
+        },
+        {
+          id: 'fallback-60',
+          name: 'Testgerät 60 A',
+          brand: 'Test',
+          klasse: '60 A',
+          attribute: [{ label: 'Ladestrom', wert: '60 A' }],
+        },
+      ],
+    });
+    const elements = node['itemListElement'] as Array<{ item: { '@id': string } }>;
+    expect(elements[0]?.item['@id']).toBe(pageNodeId('/camper-elektrik/ladebooster/', 'p-orion-30'));
+    expect(elements[1]?.item['@id']).toBe(pageNodeId('/camper-elektrik/ladebooster/', 'product-fallback-60'));
   });
 });

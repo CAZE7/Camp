@@ -637,6 +637,43 @@ describe('checkStructuredData', () => {
     ).toContain('json-ld-datacatalog');
   });
 
+  it('prüft, dass same-page Fragment-@ids von ItemList-Product-Knoten im DOM existieren', () => {
+    const canonical = `${ORIGIN}${BASE}/camper-elektrik/ladebooster/`;
+    const itemListHtml = (fragment: string) =>
+      graph([
+        {
+          '@type': 'ItemList',
+          '@id': `${canonical}#itemlist`,
+          name: 'Ladebooster',
+          numberOfItems: 1,
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: 'Victron Orion 30 A',
+              item: {
+                '@type': 'Product',
+                '@id': `${canonical}#${fragment}`,
+                name: 'Victron Orion 30 A',
+              },
+            },
+          ],
+        },
+      ]) + '<article id="p-orion-30"><h3>Victron Orion 30 A</h3></article>';
+
+    const options = {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedTypes: ['ItemList'],
+      expectedCanonical: canonical,
+    };
+
+    expect(checkStructuredData('f', itemListHtml('p-orion-30'), options)).toEqual([]);
+    expect(checkStructuredData('f', itemListHtml('product-orion-30'), options).map((f) => f.rule)).toContain(
+      'json-ld-itemlist-anker'
+    );
+  });
+
   it('akzeptiert Person als sharedSiteType und lehnt inLanguage auf Person ab', () => {
     const validPerson = graph([
       {
