@@ -459,13 +459,23 @@ function buildPlanIndex(nodes: readonly Node[], edges: readonly Edge<CableEdgeDa
   const notes: string[] = [];
 
   // ── Bank-Abgleich: Verdrahtung vs. Deklaration (Deklaration ≠ Wahrheit) ─
+  const stringById = new Map(strings.map((entry) => [entry.id, entry]));
   const bankModel = deriveBatteryBanks(nodes);
   for (const bank of bankModel.banks) {
     if (!bank.declared) continue;
-    if (bank.topology === 'parallel' && bank.seriesCount > 1) {
-      notes.push(
-        `Bank „${bank.id}“ deklariert Parallel, die Verdrahtung zeigt ${bank.seriesCount} Batterien in Reihe — der Strom teilt sich auf die VERDRAHTETEN Stränge; Bank-Angabe prüfen.`
+    if (bank.topology === 'parallel') {
+      const memberStringIds = new Set(
+        bank.batteryIds.map((id) => stringOfBattery.get(id)).filter((v): v is string => v !== undefined)
       );
+      const maxWiredSeriesCount = Math.max(
+        0,
+        ...[...memberStringIds].map((id) => stringById.get(id)?.batteryIds.length ?? 0)
+      );
+      if (maxWiredSeriesCount > 1) {
+        notes.push(
+          `Bank „${bank.id}“ deklariert Parallel, die Verdrahtung zeigt ${maxWiredSeriesCount} Batterien in Reihe — der Strom teilt sich auf die VERDRAHTETEN Stränge; Bank-Angabe prüfen.`
+        );
+      }
     }
     if (bank.topology === 'series-parallel' && bank.parallelCount > 1) {
       const memberStrings = new Set(
