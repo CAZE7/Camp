@@ -17,11 +17,19 @@ import {
   SYSTEM_VOLTAGES,
 } from '../cableSizing';
 import { DERATE_FACTOR, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '../electrical';
+import { EBL_MODELS } from '../eblRetrofit';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
 import { RULE_MATRIX } from '../verify/rules';
 import type { PassNumber } from '../verify/types';
 import { formatVoltageList } from '../voltageFormat';
+import { WATER_RULE_MATRIX } from '../water/rules';
+import {
+  MAX_PRESSURE_PIPE_VELOCITY_MPS,
+  MIN_GRAY_DRAIN_DIAMETER_MM,
+  MIN_GRAY_TO_FRESH_RATIO,
+  WATER_PIPE_INNER_DIAMETERS,
+} from '../water/types';
 import { CONTENT_PAGES } from './content';
 import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, PAGES, SITEMAP_ROUTES } from './inventory';
 import { ATTRIBUTE, EINSATZFAELLE, GERAETE, KLASSEN, PREISSTAND_LABEL } from './ladeboosterGeraete';
@@ -184,6 +192,16 @@ export const LLMS_DATA_DATASETS = [
     label: 'Hardware-Presets & Bauteilmodelle (hardware-presets.json)',
     description:
       'Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.',
+  },
+  {
+    file: 'water-rules.json',
+    label: 'Wasser-Prüfregeln & Hydraulik-Konstanten (water-rules.json)',
+    description: `Alle ${WATER_RULE_MATRIX.length} deterministischen Hydraulik- und Winterfestigkeitsregeln des Wasserplaners mit Rohr-Innendurchmessern (${WATER_PIPE_INNER_DIAMETERS[0]}–${WATER_PIPE_INNER_DIAMETERS[WATER_PIPE_INNER_DIAMETERS.length - 1]} mm), Mindest-Abwasserverhältnis (${Math.round(MIN_GRAY_TO_FRESH_RATIO * 100)} %), Druckleitungs-Staffelung (v ≤ ${MAX_PRESSURE_PIPE_VELOCITY_MPS.toFixed(1).replace('.', ',')} m/s) und Energiebilanz-Kopplungsformel.`,
+  },
+  {
+    file: 'ebl-retrofit-catalog.json',
+    label: 'EBL-Umrüstungs-Katalog & OEM-Modelle (ebl-retrofit-catalog.json)',
+    description: `${EBL_MODELS.length} OEM-Elektroblock-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) mit Serien-Ladeströmen, internem Trennrelais-/Shunt-Status, Nachrüstoptionen (LiFePO4, Ladebooster, Solar, Wechselrichter) und Herstellerhandbuch-Hinweisen.`,
   },
 ] as const;
 
@@ -625,6 +643,74 @@ function renderVerificationRulesSummary(basePath: string): string[] {
   return lines;
 }
 
+/**
+ * Serialisiert die kompakte Übersichtstabelle aller 12 Hydraulik- und
+ * Winterfestigkeitsregeln aus `WATER_RULE_MATRIX` (`lib/water/rules.ts`) für
+ * `/planer.md` und `llms-full.txt`.
+ */
+function renderWaterRulesSummary(basePath: string): string[] {
+  const datasetUrl = siteUrl('/data/water-rules.json', basePath);
+  const headCells = ['Regel-ID', 'Titel', 'Kategorie', 'Schweregrad', 'Schwellenwert / Kriterium'];
+  const minRatioPct = Math.round(MIN_GRAY_TO_FRESH_RATIO * 100);
+  const maxVelocity = MAX_PRESSURE_PIPE_VELOCITY_MPS.toFixed(1).replace('.', ',');
+  const lines: string[] = [
+    `### Wasser-Prüfregeln (${WATER_RULE_MATRIX.length} Hydraulik-Checks)`,
+    '',
+    `Kompakte Übersicht aller ${WATER_RULE_MATRIX.length} deterministischen Wasser-Prüfregeln (Rohr-Innendurchmesser ${WATER_PIPE_INNER_DIAMETERS.join('/')} mm, Grauwasser/Frischwasser ≥ ${minRatioPct} %, Abwasser ≥ ${MIN_GRAY_DRAIN_DIAMETER_MM} mm, Druckleitung v ≤ ${maxVelocity} m/s). Vollständige Spezifikation inkl. Abhilfen, Fördermengen-Staffelung und Energiebilanz-Kopplung: [water-rules.json](${datasetUrl}).`,
+    '',
+    `| ${headCells.join(' | ')} |`,
+    `| ${headCells.map(() => '---').join(' | ')} |`,
+  ];
+
+  for (const rule of WATER_RULE_MATRIX) {
+    const rowCells = [`\`${rule.id}\``, rule.title, rule.category, rule.severity, rule.threshold].map(
+      (cell) => escapeTableCell(cell)
+    );
+    lines.push(`| ${rowCells.join(' | ')} |`);
+  }
+
+  return lines;
+}
+
+/**
+ * Serialisiert die kompakte Übersichtstabelle aller 6 OEM-Elektroblock-Modelle
+ * aus `EBL_MODELS` (`lib/eblRetrofit.ts`) für `/planer.md` und `llms-full.txt`.
+ */
+function renderEblRetrofitCatalogSummary(basePath: string): string[] {
+  const datasetUrl = siteUrl('/data/ebl-retrofit-catalog.json', basePath);
+  const templateUrl = siteUrl('/planer/?template=ebl-retrofit', basePath);
+  const headCells = [
+    'Modell-ID',
+    'Hersteller',
+    'Modell',
+    'Ladestrom',
+    'Internes Trennrelais',
+    'Interner Shunt',
+  ];
+  const lines: string[] = [
+    `### EBL-Umrüstungs-Katalog (${EBL_MODELS.length} OEM-Modelle)`,
+    '',
+    `Überblick der ${EBL_MODELS.length} unterstützten Serien-Elektroblöcke für die LiFePO4- und Ladebooster-Nachrüstung (Steckverbinder-Pinouts und Brücken werden nie erfunden — maßgeblich ist stets das Herstellerhandbuch). Vollständiger Katalog inkl. Nachrüstoptionen und Hinweisen: [ebl-retrofit-catalog.json](${datasetUrl}), Starter-Vorlage: [EBL-Nachrüstung im Planer](${templateUrl}).`,
+    '',
+    `| ${headCells.join(' | ')} |`,
+    `| ${headCells.map(() => '---').join(' | ')} |`,
+  ];
+
+  for (const model of EBL_MODELS) {
+    const rowCells = [
+      `\`${model.id}\``,
+      model.manufacturer,
+      model.label,
+      `${model.chargerAmps} A`,
+      model.hasInternalTrennrelais ? 'ja' : 'nein',
+      model.hasInternalShunt ? 'ja' : 'nein',
+    ].map((cell) => escapeTableCell(cell));
+    lines.push(`| ${rowCells.join(' | ')} |`);
+  }
+
+  return lines;
+}
+
 /** Serialisiert eine Flaggschiff-Statikseite inklusive Metadaten, Abschnitten, Tabellen und FAQs. */
 function renderFlagshipStaticPage(
   page: PageEntry,
@@ -649,7 +735,14 @@ function renderFlagshipStaticPage(
   }
 
   if (page.path === '/planer/') {
-    lines.push('', ...renderVerificationRulesSummary(basePath));
+    lines.push(
+      '',
+      ...renderVerificationRulesSummary(basePath),
+      '',
+      ...renderWaterRulesSummary(basePath),
+      '',
+      ...renderEblRetrofitCatalogSummary(basePath)
+    );
   }
 
   if (content.related && content.related.length > 0) {

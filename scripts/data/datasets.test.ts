@@ -23,6 +23,14 @@ import {
   isInterlockedTransferSwitch,
 } from '../../lib/electricalGraph/acSystem';
 import { DECLARABLE_BANK_TOPOLOGIES, deriveBatteryBanks } from '../../lib/electricalGraph/batteryBank';
+import {
+  DEFAULT_EBL_RETROFIT_CONFIG,
+  EBL_BOOSTER_OPTIONS,
+  EBL_CAPACITY_OPTIONS,
+  EBL_INVERTER_OPTIONS,
+  EBL_MODELS,
+  EBL_SOLAR_OPTIONS,
+} from '../../lib/eblRetrofit';
 import { HEATER_CATALOG } from '../../lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../lib/materials';
@@ -61,6 +69,19 @@ import {
   SEVERITY_ORDER,
   VERIFICATION_PROFILES,
 } from '../../lib/verify/types';
+import {
+  BOILER_HEAT_SOURCES,
+  MAX_PRESSURE_PIPE_VELOCITY_MPS,
+  MIN_GRAY_DRAIN_DIAMETER_MM,
+  MIN_GRAY_TO_FRESH_RATIO,
+  WATER_PIPE_INNER_DIAMETERS,
+  WATER_PIPE_TYPES,
+  WATER_PRESSURE_DIAMETER_THRESHOLDS,
+  WATER_RULE_CATEGORIES,
+  WATER_RULE_MATRIX,
+  WATER_RULE_SEVERITIES,
+  recommendedPressureDiameterMm,
+} from '../../lib/water';
 import WaterNode from '../../components/nodes/WaterNode';
 import { FlowCanvas } from '../../components/planner/FlowCanvas';
 import { useLiveValidation } from '../../components/planner/hooks/useLiveValidation';
@@ -85,11 +106,13 @@ import {
   buildBatterySolarConstantsDataset,
   buildCableSizingTablesDataset,
   buildCapabilitiesDataset,
+  buildEblRetrofitCatalogDataset,
   buildHardwarePresetsDataset,
   buildHeaterCatalogDataset,
   buildLadeboosterCatalogDataset,
   buildTemplatesDataset,
   buildVerificationRulesDataset,
+  buildWaterRulesDataset,
   validateExportedDatasets,
 } from './datasets';
 
@@ -121,8 +144,9 @@ afterEach(() => {
 });
 
 describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
-  it('erzeugt alle acht Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
+  it('erzeugt alle zehn Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
     const datasets = buildAllDatasets('abc1234');
+    expect(DATA_FILE_NAMES).toHaveLength(10);
     expect(Object.keys(datasets).sort()).toEqual([...DATA_FILE_NAMES].sort());
 
     for (const fileName of DATA_FILE_NAMES) {
@@ -190,6 +214,8 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(wiringPlanner).toBeDefined();
     expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/verification-rules.json')).toBe(true);
     expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/hardware-presets.json')).toBe(true);
+    expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/water-rules.json')).toBe(true);
+    expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/ebl-retrofit-catalog.json')).toBe(true);
     expect(wiringPlanner!.verification?.totalRules).toBe(RULE_MATRIX.length);
     expect(wiringPlanner!.verification?.passes).toHaveLength(5);
     expect(wiringPlanner!.verification?.passes.reduce((sum, entry) => sum + entry.ruleCount, 0)).toBe(
@@ -376,6 +402,20 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(edgesWithI2A).toBeGreaterThanOrEqual(6);
     expect(edgesWithDomain).toBeGreaterThanOrEqual(5);
     expect(edgesWithAcProtection).toBeGreaterThanOrEqual(3);
+
+    const eblTemplate = dataset.templates.find((t) => t.id === 'ebl-retrofit');
+    expect(eblTemplate).toBeDefined();
+    const eblNode = (eblTemplate?.nodes as Array<Record<string, unknown>>).find(
+      (n) => n.type === 'electroblock'
+    );
+    expect(eblNode).toBeDefined();
+    expect(eblNode?.eblModel).toBe('schaudt-ebl-99');
+    expect(eblNode?.manufacturer).toBe('Schaudt / Lippert');
+    expect(eblNode?.model).toBe('EBL 99');
+    expect(eblNode?.hasInternalTrennrelais).toBe(true);
+    expect(eblNode?.trennrelaisMode).toBe('disabled');
+    expect(eblNode?.hasInternalShunt).toBe(true);
+    expect(eblNode?.shuntRouting).toBe('external');
   });
 
   it('verification-rules.json stimmt exakt mit RULE_MATRIX überein und erhält clause: null', () => {
@@ -475,7 +515,44 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     }
   });
 
-  it('public/llms.txt und public/llms-full.txt verlinken alle acht JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
+  it('water-rules.json stimmt exakt mit lib/water/ überein und exportiert alle 12 Hydraulikregeln und Konstanten', () => {
+    const dataset = buildWaterRulesDataset('abc1234');
+    expect(dataset.dataset).toBe('water-rules');
+    expect(dataset.summary.totalRules).toBe(12);
+    expect(dataset.rules).toHaveLength(WATER_RULE_MATRIX.length);
+    expect(dataset.constants.WATER_PIPE_TYPES).toEqual([...WATER_PIPE_TYPES]);
+    expect(dataset.constants.WATER_PIPE_INNER_DIAMETERS).toEqual([...WATER_PIPE_INNER_DIAMETERS]);
+    expect(dataset.constants.BOILER_HEAT_SOURCES).toEqual([...BOILER_HEAT_SOURCES]);
+    expect(dataset.constants.MIN_GRAY_TO_FRESH_RATIO).toBe(MIN_GRAY_TO_FRESH_RATIO);
+    expect(dataset.constants.MIN_GRAY_DRAIN_DIAMETER_MM).toBe(MIN_GRAY_DRAIN_DIAMETER_MM);
+    expect(dataset.constants.MAX_PRESSURE_PIPE_VELOCITY_MPS).toBe(MAX_PRESSURE_PIPE_VELOCITY_MPS);
+    expect(dataset.pressurePipeSizing.thresholds).toEqual([...WATER_PRESSURE_DIAMETER_THRESHOLDS]);
+    for (const sample of dataset.pressurePipeSizing.sampleRecommendations) {
+      expect(sample.minInnerDiameterMm).toBe(recommendedPressureDiameterMm(sample.flowRateLpm));
+    }
+    expect(dataset.energyBalanceSync.formulas.boilerElectric230v).toContain('VDE_INVERTER_EFFICIENCY');
+    expect(dataset.enums).toEqual({
+      severities: [...WATER_RULE_SEVERITIES],
+      categories: [...WATER_RULE_CATEGORIES],
+    });
+    expect(dataset.rules.map((r) => r.id)).toEqual(WATER_RULE_MATRIX.map((r) => r.id));
+  });
+
+  it('ebl-retrofit-catalog.json stimmt exakt mit lib/eblRetrofit.ts überein und enthält alle 6 OEM-Modelle', () => {
+    const dataset = buildEblRetrofitCatalogDataset('abc1234');
+    expect(dataset.dataset).toBe('ebl-retrofit-catalog');
+    expect(dataset.summary.totalModels).toBe(6);
+    expect(dataset.models).toEqual([...EBL_MODELS]);
+    expect(dataset.options.EBL_CAPACITY_OPTIONS).toEqual([...EBL_CAPACITY_OPTIONS]);
+    expect(dataset.options.EBL_BOOSTER_OPTIONS).toEqual([...EBL_BOOSTER_OPTIONS]);
+    expect(dataset.options.EBL_SOLAR_OPTIONS).toEqual([...EBL_SOLAR_OPTIONS]);
+    expect(dataset.options.EBL_INVERTER_OPTIONS).toEqual([...EBL_INVERTER_OPTIONS]);
+    expect(dataset.defaultConfig).toEqual(DEFAULT_EBL_RETROFIT_CONFIG);
+    expect(dataset.oemManualDisclaimer).toContain('Herstellerhandbuch');
+    expect(dataset.plannerTemplateId).toBe('ebl-retrofit');
+  });
+
+  it('public/llms.txt und public/llms-full.txt verlinken alle zehn JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
     expect(llms).toContain(PLANNING_AID_DISCLAIMER);

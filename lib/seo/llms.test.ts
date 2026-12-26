@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { checkCapabilityParity } from '../../scripts/seo/checks';
 import { SYSTEM_VOLTAGES } from '../cableSizing';
+import { EBL_MODELS } from '../eblRetrofit';
 import { HEATER_CATALOG } from '../heaterCatalog';
 import { PLANNER_TEMPLATES } from '../planner/templateCatalog';
 import { siteUrl } from '../site';
 import { vehicleTemplates } from '../vehicleTemplates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '../verify/acScope';
 import { RULE_IDS, RULE_MATRIX } from '../verify/rules';
+import { WATER_RULE_IDS } from '../water/rules';
 import { CONTENT_PAGES } from './content';
 import { KABELQUERSCHNITT_CONTENT } from './content/kabelquerschnitt';
 import {
@@ -130,6 +132,8 @@ describe('generateLlmsTxt', () => {
     expect(output).toContain('https://12v-planer.de/data/templates.json');
     expect(output).toContain('https://12v-planer.de/data/verification-rules.json');
     expect(output).toContain('https://12v-planer.de/data/hardware-presets.json');
+    expect(output).toContain('https://12v-planer.de/data/water-rules.json');
+    expect(output).toContain('https://12v-planer.de/data/ebl-retrofit-catalog.json');
   });
 });
 
@@ -430,17 +434,36 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       expect(planerMd?.content, `Regel-ID ${ruleId} fehlt in /planer.md`).toContain(`\`${ruleId}\``);
     }
     const rulesSectionStart = planerMd!.content.indexOf('### Elektrische Prüfregeln');
+    const waterRulesSectionStart = planerMd!.content.indexOf('### Wasser-Prüfregeln');
+    const eblCatalogSectionStart = planerMd!.content.indexOf('### EBL-Umrüstungs-Katalog');
     const relatedSectionStart = planerMd!.content.indexOf('### Weiterführende Seiten');
     expect(rulesSectionStart).toBeGreaterThan(-1);
-    expect(relatedSectionStart).toBeGreaterThan(rulesSectionStart);
+    expect(waterRulesSectionStart).toBeGreaterThan(rulesSectionStart);
+    expect(eblCatalogSectionStart).toBeGreaterThan(waterRulesSectionStart);
+    expect(relatedSectionStart).toBeGreaterThan(eblCatalogSectionStart);
     const rulesSectionBytes = Buffer.byteLength(
-      planerMd!.content.slice(rulesSectionStart, relatedSectionStart),
+      planerMd!.content.slice(rulesSectionStart, waterRulesSectionStart),
       'utf8'
     );
     expect(rulesSectionBytes).toBeLessThan(8192);
 
+    expect(planerMd?.content).toContain('[water-rules.json](https://12v-planer.de/data/water-rules.json)');
+    expect(planerMd?.content).toContain(
+      '[ebl-retrofit-catalog.json](https://12v-planer.de/data/ebl-retrofit-catalog.json)'
+    );
+    for (const waterRuleId of WATER_RULE_IDS) {
+      expect(planerMd?.content, `Wasser-Regel-ID ${waterRuleId} fehlt in /planer.md`).toContain(
+        `\`${waterRuleId}\``
+      );
+    }
+    for (const model of EBL_MODELS) {
+      expect(planerMd?.content, `EBL-Modell ${model.id} fehlt in /planer.md`).toContain(`\`${model.id}\``);
+    }
+
     const planerWithBase = withBase.find((entry) => entry.routePath === '/planer/');
     expect(planerWithBase?.content).toContain('https://12v-planer.de/Camp/data/verification-rules.json');
+    expect(planerWithBase?.content).toContain('https://12v-planer.de/Camp/data/water-rules.json');
+    expect(planerWithBase?.content).toContain('https://12v-planer.de/Camp/data/ebl-retrofit-catalog.json');
   });
 
   it('spiegelt alle PLANNER_CAPABILITIES in /planer.md, llms-full.txt, llms.txt und /planer/ featureList', () => {

@@ -15,6 +15,8 @@ Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · RSS-F
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
 - [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 39 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
 - [Hardware-Presets & Bauteilmodelle (hardware-presets.json)](https://12v-planer.de/data/hardware-presets.json): Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.
+- [Wasser-Prüfregeln & Hydraulik-Konstanten (water-rules.json)](https://12v-planer.de/data/water-rules.json): Alle 12 deterministischen Hydraulik- und Winterfestigkeitsregeln des Wasserplaners mit Rohr-Innendurchmessern (10–25 mm), Mindest-Abwasserverhältnis (70 %), Druckleitungs-Staffelung (v ≤ 2,0 m/s) und Energiebilanz-Kopplungsformel.
+- [EBL-Umrüstungs-Katalog & OEM-Modelle (ebl-retrofit-catalog.json)](https://12v-planer.de/data/ebl-retrofit-catalog.json): 6 OEM-Elektroblock-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) mit Serien-Ladeströmen, internem Trennrelais-/Shunt-Status, Nachrüstoptionen (LiFePO4, Ladebooster, Solar, Wechselrichter) und Herstellerhandbuch-Hinweisen.
 
 ---
 
@@ -5767,6 +5769,38 @@ Kompakte Übersicht aller 39 deterministischen Prüfregeln der Verifikations-Eng
 | `NET-002-island-fault-loop` | 5 | Fehlerschleife der Wechselrichter-Insel | CAMP-Modell (Insel-Netzform) + RCD-Anwendungshandbuch (Inselbetrieb) — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |
 | `NET-003-ac-model-scope` | 5 | 230-V-Modellgrenzen sind ausgewiesen | CAMP-Modellgrenze (ausdrücklich KEINE Normaussage) — ohne belegte Klausel | UNVERIFIED | EFFICIENCY_WARNING |
 | `NET-004-ac-backfeed` | 5 | Keine parallele 230-V-Einspeisung (Rückspeisungsgefahr) | CAMP-Modell (AC-Quellentrennung) + physikalische Rückspeisungsfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+
+### Wasser-Prüfregeln (12 Hydraulik-Checks)
+
+Kompakte Übersicht aller 12 deterministischen Wasser-Prüfregeln (Rohr-Innendurchmesser 10/12/16/19/25 mm, Grauwasser/Frischwasser ≥ 70 %, Abwasser ≥ 19 mm, Druckleitung v ≤ 2,0 m/s). Vollständige Spezifikation inkl. Abhilfen, Fördermengen-Staffelung und Energiebilanz-Kopplung: [water-rules.json](https://12v-planer.de/data/water-rules.json).
+
+| Regel-ID | Titel | Kategorie | Schweregrad | Schwellenwert / Kriterium |
+| --- | --- | --- | --- | --- |
+| `WATER-ORDER-PREFILTER` | Vorfilter auf der Saugseite vor der Wasserpumpe | topology | warning | Reihenfolge: Frischwassertank → Vorfilter → Wasserpumpe |
+| `WATER-ORDER-ACCUMULATOR` | Druckausgleichsgefäß auf der Druckseite hinter der Pumpe | topology | warning | Reihenfolge: Wasserpumpe → Druckausgleichsgefäß |
+| `WATER-TANK-CAPACITY-MISSING` | Tankvolumen (Frisch- oder Abwassertank) fehlt | estimation | info | capacityLiters > 0 L |
+| `WATER-TANK-RATIO` | Abwassertank-Volumen mindestens 70 % des Frischwassertanks | topology | warning | Grauwasser / Frischwasser ≥ 70 % (Faktor 0.7) |
+| `WATER-PIPE-DIAMETER-MISSING` | Rohr-Innendurchmesser der Wasserleitung fehlt | estimation | info | innerDiameterMm ∈ {10, 12, 16, 19, 25} mm |
+| `WATER-PIPE-DIAMETER-FLOW` | Druckleitungs-Innendurchmesser passend zur Pumpen-Fördermenge | topology | warning | ≤ 10 L/min → ≥ 10 mm; > 10–15 L/min → ≥ 12 mm; > 15 L/min → ≥ 16 mm (v ≤ 2,0 m/s) |
+| `WATER-PIPE-DRAIN-DIAMETER` | Mindest-Innendurchmesser für drucklose Abwasserleitungen | topology | warning | Abwasserleitung ≥ 19 mm (empfohlen 25 mm) |
+| `WATER-PRESSURE-MISSING` | Druckangabe (Pumpen-Abschaltdruck oder Boiler-Maximaldruck) fehlt | estimation | info | cutoffPressureBar > 0 bar (Pumpe) und maxPressureBar > 0 bar (Boiler) |
+| `WATER-BOILER-OVERPRESSURE` | Pumpen-Abschaltdruck überschreitet Boiler-Maximaldruck | safety | critical | Pumpen-Abschaltdruck (bar) ≤ Boiler-Maximaldruck (bar) |
+| `WATER-HOT-SEPARATION` | Warmwassertrennung und Leitungskennzeichnung am Boiler | safety | critical | Boiler-Ausgang: pipeType = hot; Ziel ≠ freshWaterTank / grayWaterTank |
+| `WATER-FROST-DRAIN-MISSING` | Frostschutzventil für Winterfestigkeit fehlt | safety | warning | ≥ 1 Frostschutzventil bei Boiler oder (Pumpe + Frischwassertank) |
+| `WATER-ENERGY-DUPLICATE` | Mögliche Doppelzählung gekoppelter Wasser-Verbraucher im Elektrikplan | estimation | warning | syncToEnergyBalance = true ohne parallelen Pumpen-/Boiler-Verbraucher im Elektrikplan |
+
+### EBL-Umrüstungs-Katalog (6 OEM-Modelle)
+
+Überblick der 6 unterstützten Serien-Elektroblöcke für die LiFePO4- und Ladebooster-Nachrüstung (Steckverbinder-Pinouts und Brücken werden nie erfunden — maßgeblich ist stets das Herstellerhandbuch). Vollständiger Katalog inkl. Nachrüstoptionen und Hinweisen: [ebl-retrofit-catalog.json](https://12v-planer.de/data/ebl-retrofit-catalog.json), Starter-Vorlage: [EBL-Nachrüstung im Planer](https://12v-planer.de/planer/?template=ebl-retrofit).
+
+| Modell-ID | Hersteller | Modell | Ladestrom | Internes Trennrelais | Interner Shunt |
+| --- | --- | --- | --- | --- | --- |
+| `schaudt-ebl-99` | Schaudt / Lippert | Schaudt EBL 99 | 18 A | ja | ja |
+| `schaudt-ebl-119` | Schaudt / Lippert | Schaudt EBL 119 | 18 A | ja | ja |
+| `schaudt-ebl-211` | Schaudt / Lippert | Schaudt EBL 211 | 18 A | ja | nein |
+| `schaudt-ebl-227` | Schaudt / Lippert | Schaudt EBL 227 | 18 A | ja | ja |
+| `cbe-ds300` | CBE | CBE DS300 (+ CB516) | 16 A | ja | nein |
+| `nordelettronica-ne355` | Nordelettronica | Nordelettronica NE355 (+ NE287) | 17 A | ja | ja |
 
 ### Weiterführende Seiten
 - [Kabelquerschnitt im Camper richtig wählen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): warum Strom und Länge gemeinsam den Querschnitt bestimmen.
