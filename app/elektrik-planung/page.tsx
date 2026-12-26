@@ -12,7 +12,7 @@ import {
   PAGE_LEAD,
 } from '@/components/elektrik/electricContent';
 import { buildElektrikPlanungJsonLd, serializeJsonLd } from '@/components/elektrik/structuredData';
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import { metadataForPage } from '@/app/seoMetadata';
 import { PageShell } from '@/components/brand/PageShell';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
@@ -74,12 +74,12 @@ export default function ElektrikPlanung() {
           </h1>
           <p className="mt-4 max-w-3xl text-md leading-relaxed text-ink-soft">{PAGE_LEAD}</p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Button asChild size="lg">
-              <Link href="#rechner">Zum Rechner</Link>
-            </Button>
-            <Button asChild size="lg" variant="outline">
-              <Link href="/planer/">Schaltplan zeichnen</Link>
-            </Button>
+            <Link href="#rechner" className={buttonVariants({ size: 'lg' })}>
+              Zum Rechner
+            </Link>
+            <Link href="/planer/" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
+              Schaltplan zeichnen
+            </Link>
           </div>
           <ul className="mt-8 grid gap-x-8 gap-y-2 text-base text-ink-soft md:grid-cols-2">
             {APPLICATION_FEATURES.map((feature) => (

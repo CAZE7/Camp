@@ -175,4 +175,41 @@ describe('PlannerInspector', () => {
     rerender(<PlannerInspector hideHeader />);
     expect(screen.getByTestId('prop-hideHeader')).toHaveTextContent('true');
   });
+
+  it('ignores stale electric selection when viewMode is water and resolves water selection only', async () => {
+    const { usePlannerStore } = await import('../../store/usePlannerStore');
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...mockPlannerStoreState,
+        viewMode: 'water' as const,
+        waterNodes: [{ id: 'water-tank-1', data: { label: 'Frischwasser' } }],
+        waterEdges: [{ id: 'water-edge-1', source: 'water-tank-1', target: 'pump-1' }],
+        selectedNodes: [{ id: 'node-1' }],
+        selectedEdges: [{ id: 'edge-1' }],
+      }) as typeof usePlannerStore
+    );
+
+    const { rerender } = render(<PlannerInspector />);
+    expect(screen.getByTestId('prop-selectedNodeId')).toHaveTextContent('none');
+    expect(screen.getByTestId('prop-selectedEdgeId')).toHaveTextContent('none');
+    expect(screen.getByTestId('prop-selectedNodesCount')).toHaveTextContent('0');
+    expect(screen.getByTestId('prop-selectedEdgesCount')).toHaveTextContent('0');
+
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...mockPlannerStoreState,
+        viewMode: 'water' as const,
+        waterNodes: [{ id: 'water-tank-1', data: { label: 'Frischwasser' } }],
+        waterEdges: [{ id: 'water-edge-1', source: 'water-tank-1', target: 'pump-1' }],
+        selectedNodes: [{ id: 'water-tank-1' }],
+        selectedEdges: [{ id: 'water-edge-1' }],
+      }) as typeof usePlannerStore
+    );
+
+    rerender(<PlannerInspector />);
+    expect(screen.getByTestId('prop-selectedNodeId')).toHaveTextContent('water-tank-1');
+    expect(screen.getByTestId('prop-selectedEdgeId')).toHaveTextContent('water-edge-1');
+    expect(screen.getByTestId('prop-selectedNodesCount')).toHaveTextContent('1');
+    expect(screen.getByTestId('prop-selectedEdgesCount')).toHaveTextContent('1');
+  });
 });

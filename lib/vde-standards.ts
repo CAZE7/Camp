@@ -52,6 +52,7 @@ import { safeText } from './safeText'; // AUDIT T1
 import { normalizeBatteryChemistry } from './peukert';
 
 import type { Node } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
+import { DEFAULT_CONVERTER_EFFICIENCY_FRACTION } from './domain/converterEfficiency';
 import { deriveBatteryBanks } from './electricalGraph/batteryBank';
 import { parseQuantity, volts, type Mm2, type Scalar, type Volts } from './units';
 
@@ -168,7 +169,7 @@ export function recommendConduitType(cableCrossSections: readonly Mm2[]): string
  * Typischer Wirkungsgrad eines 12V→230V-Wechselrichters.
  * Hersteller-Angaben liegen meist bei 85–93%. 0.85 = 15% Verlust ist konservativ.
  */
-export const VDE_INVERTER_EFFICIENCY: Scalar = 0.85;
+export const VDE_INVERTER_EFFICIENCY: Scalar = DEFAULT_CONVERTER_EFFICIENCY_FRACTION.inverter;
 
 /**
  * Winter-Ertragsfaktor für Solarmodule (ca. 35% des Sommerertrags).

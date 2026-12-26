@@ -17,7 +17,17 @@ import {
  * Durchsucht platzierte Bauteile und Leitungen im aktiven Planmodus (Elektrik
  * oder Wasser) und springt per `focusElement` direkt auf den gewählten Treffer.
  */
-export function CanvasSearchBar() {
+type CanvasSearchBarProps = {
+  /**
+   * `slot`: sitzt im koordinierten oberen Canvas-HUD-Raster neben den
+   * Modus-Schaltern (kein absolutes Überdecken anderer Panels).
+   * `floating` (Standard): eigenständig oben rechts verankert (z. B. in der
+   * Stromkreise-Ansicht oder im isolierten Komponententest).
+   */
+  variant?: 'floating' | 'slot';
+};
+
+export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps = {}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -139,13 +149,18 @@ export function CanvasSearchBar() {
         ? '0 / 0'
         : '';
 
+  const positionClass =
+    variant === 'slot'
+      ? 'pointer-events-auto relative z-popover w-80 max-w-full rounded border border-rule-strong bg-surface-panel shadow-md'
+      : 'pointer-events-auto absolute top-3 right-3 z-popover w-80 max-w-[calc(100%-1.5rem)] rounded border border-rule-strong bg-surface-panel shadow-md';
+
   return (
     <div
       data-testid="canvas-search-bar"
       role="search"
       aria-label="Im Plan suchen"
       onKeyDown={handleContainerKeyDown}
-      className="pointer-events-auto absolute top-3 right-3 z-popover w-80 max-w-[calc(100%-1.5rem)] rounded border border-rule-strong bg-surface-panel shadow-md"
+      className={positionClass}
     >
       <div className="flex items-center gap-1 border-b border-rule p-2">
         <div className="relative flex min-w-0 flex-1 items-center">

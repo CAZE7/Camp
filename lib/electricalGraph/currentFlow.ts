@@ -57,17 +57,21 @@
  * Schicht (ADR 0008): reine Domäne, keine UI-/Geometrie-Importe.
  */
 
-import {
-  calculateBoosterInputCurrent,
-  DEFAULT_DCDC_EFFICIENCY,
-  normalizeEfficiency,
-  resolveDcdcSideVoltages,
-} from '../alternator';
+import { calculateBoosterInputCurrent, resolveDcdcSideVoltages } from '../alternator';
+import { FUSED_BUSBAR_MINUS_HANDLES, FUSED_BUSBAR_PLUS_HANDLES } from '../domain/fusedBusbar';
 import type { CableEdgeData } from '../domain/cableEdgeData';
+import { converterEfficiencyFraction } from '../domain/converterEfficiency';
 import type { Edge, Node } from '../domain/graph';
-import { getSystemVoltage, VDE_INVERTER_EFFICIENCY, VDE_SOLAR_VMP_VOLTAGE } from '../vde-standards';
+import { getSystemVoltage, VDE_SOLAR_VMP_VOLTAGE } from '../vde-standards';
 import { getEdgeDomain } from '../electrical';
 import { COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../materials';
+import {
+  solarArrayTopologyOf,
+  solarDropBasisVoltageOf,
+  solarOperatingImpOf,
+  type SolarArrayTopology,
+  type SolarStringTopology,
+} from '../solar';
 import { compareIds } from '../sortOrder';
 import { deriveBatteryBanks } from './batteryBank';
 
@@ -246,6 +250,7 @@ const ELECTRICAL_NODE_TYPES = new Set([
   'shunt',
   'ground',
   'busbar',
+  'fusedBusbar',
   'conduit',
 ]);
 
@@ -273,9 +278,23 @@ export function edgeDomainOf(
 
 /** Handle-Polarität: plus- bzw. minus-ähnlich, sonst null (in/out/unknown). */
 function handlePolarity(handle: string | null | undefined): 'plus' | 'minus' | null {
-  if (handle === 'plus' || handle === 'ac' || handle === 'ac_out' || handle === 'L' || handle === 'output')
+  if (
+    handle === 'plus' ||
+    handle === 'ac' ||
+    handle === 'ac_out' ||
+    handle === 'L' ||
+    handle === 'output' ||
+    (typeof handle === 'string' && FUSED_BUSBAR_PLUS_HANDLES.includes(handle))
+  )
     return 'plus';
-  if (handle === 'minus' || handle === 'N' || handle === 'n' || handle === 'neutral' || handle === 'output_n')
+  if (
+    handle === 'minus' ||
+    handle === 'N' ||
+    handle === 'n' ||
+    handle === 'neutral' ||
+    handle === 'output_n' ||
+    (typeof handle === 'string' && FUSED_BUSBAR_MINUS_HANDLES.includes(handle))
+  )
     return 'minus';
   return null;
 }
@@ -665,6 +684,7 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
 function buildSolarCableCurrent(
   index: PlanIndex,
   graph: SolarGraph,
+  solarTopology: SolarArrayTopology,
   notes: string[]
 ): Map<string, number | null> {
   const currentOf = new Map<string, number | null>();
@@ -702,15 +722,31 @@ function buildSolarCableCurrent(
     const feeding = graph.panelsFeeding(edge.id);
     if (feeding.length === 0) {
       // Kein Panel mit bestimmter Speisung: entweder unbestimmt (kein Panel
-      // mit W-Angabe) oder leer (Panel ohne Angabe).
-      const anyPanelDeclared = [edge.source, edge.target].some(
-        (nodeId) => graph.isSolarNode(nodeId) && graph.panelWatts(nodeId) !== null
-      );
+      // mit W-/A-Angabe) oder leer (Panel ohne Angabe).
+      const anyPanelDeclared = [edge.source, edge.target].some((nodeId) => {
+        if (!graph.isSolarNode(nodeId)) return false;
+        const data = index.nodeById.get(nodeId)?.data as Record<string, unknown> | undefined;
+        return graph.panelWatts(nodeId) !== null || numberField(data, 'amps') !== null;
+      });
       currentOf.set(edge.id, anyPanelDeclared ? 0 : null);
       continue;
     }
-    const totalW = feeding.reduce((sum, panelId) => sum + (graph.panelWatts(panelId) ?? 0), 0);
-    currentOf.set(edge.id, roundCurrent(totalW / toNumber(VDE_SOLAR_VMP_VOLTAGE)));
+    // Gruppierung nach Serien-String (NsMp-Topologie): jeder Serienstrang trägt
+    // seinen Betriebs-Imp genau einmal; parallele Stränge addieren ihre Imp.
+    const seenStrings = new Map<string, SolarStringTopology>();
+    let totalImp = 0;
+    for (const panelId of feeding) {
+      const str = solarTopology.stringByPanelId.get(panelId);
+      if (str) {
+        if (!seenStrings.has(str.id)) {
+          seenStrings.set(str.id, str);
+          totalImp += toNumber(str.imp);
+        }
+      } else {
+        totalImp += toNumber(solarOperatingImpOf(index.nodeById.get(panelId)));
+      }
+    }
+    currentOf.set(edge.id, roundCurrent(totalImp));
   }
   return currentOf;
 }
@@ -729,7 +765,6 @@ function buildFlowNet(
   solarGraph: SolarGraph
 ): FlowNet {
   const floor = systemVoltageV * 0.9375; // Entladeschlussspannung (AUDIT ELE-005)
-  const etaDefault = toNumber(VDE_INVERTER_EFFICIENCY);
 
   const inverterChargerAmpsOf = (node: Node): number | null => {
     const amps = numberField(node.data as Record<string, unknown>, 'chargerAmps');
@@ -741,8 +776,7 @@ function buildFlowNet(
     const island = acIslandWattsOf(node.id).watts;
     const loadW = Math.max(own ?? 0, island);
     if (loadW <= 0) return null;
-    const efficiency = numberField(data, 'efficiency');
-    const eta = normalizeEfficiency(efficiency, etaDefault);
+    const eta = converterEfficiencyFraction('inverter', numberField(data, 'efficiency'));
     return loadW / floor / eta;
   };
   const hasAcInConnection = (nodeId: string): boolean =>
@@ -759,7 +793,7 @@ function buildFlowNet(
     let chargerAcA = 0;
     if (chargerA !== null) {
       const effRaw = numberField(data, 'chargerEfficiency');
-      const eta = normalizeEfficiency(effRaw, DEFAULT_DCDC_EFFICIENCY);
+      const eta = converterEfficiencyFraction('inverterCharger', effRaw);
       chargerAcA = roundCurrent((chargerA * systemVoltageV) / AC_VOLTAGE_V / eta);
     }
     return passThroughA + chargerAcA;
@@ -788,19 +822,19 @@ function buildFlowNet(
       }
       if (!(solarW > 0)) return null;
       // Der MPPT-AUSGANG liegt auf Batteriespannung, nicht auf Panelspannung:
-      // I_Batterie = P_PV / (U_Akku · η). Vorher wurde der Panelstrom
-      // (P_PV / 18 V) als Batteriestrom verwendet — bei 12,8 V rund 32 %
-      // zu niedrig (Ladekabel/Sicherung unterdimensioniert), bei 48 V 170 %
-      // zu hoch (Überdimensionierung). Der Regler begrenzt auf seinen
-      // Ausgangsnennstrom (`amps`).
+      // I_Batterie = (P_PV · η) / U_Akku (Energieerhaltung: Wirkungsgrad η < 1
+      // reduziert den nutzbaren Ladestrom). Vorher wurde der Panelstrom
+      // (P_PV / 18 V) als Batteriestrom verwendet — bei 12,8 V rund 25 %
+      // zu niedrig (Ladekabel/Sicherung unterdimensioniert), bei 48 V zu hoch.
+      // Der Regler begrenzt auf seinen Ausgangsnennstrom (`amps`).
       const data = node.data as Record<string, unknown>;
       const rated = numberField(data, 'amps');
       const effRaw = numberField(data, 'efficiency');
-      const eta = normalizeEfficiency(
-        effRaw,
-        node.type === 'mpptController' ? 0.95 : DEFAULT_DCDC_EFFICIENCY
+      const eta = converterEfficiencyFraction(
+        node.type === 'mpptController' ? 'mpptController' : 'charger',
+        effRaw
       );
-      const batteryA = solarW / (systemVoltageV * eta);
+      const batteryA = (solarW * eta) / systemVoltageV;
       const capped = rated !== null && rated > 0 ? Math.min(rated, batteryA) : batteryA;
       return roundCurrent(capped);
     }
@@ -821,7 +855,7 @@ function buildFlowNet(
       const amps = numberField(data, 'amps');
       if (amps !== null && amps > 0) {
         const effRaw = numberField(data, 'efficiency');
-        const eta = normalizeEfficiency(effRaw, DEFAULT_DCDC_EFFICIENCY);
+        const eta = converterEfficiencyFraction('acBatteryCharger', effRaw);
         return roundCurrent((amps * systemVoltageV) / AC_VOLTAGE_V / eta);
       }
     }
@@ -928,7 +962,10 @@ function buildFlowNet(
           const supply = chargerSupplyOf(node);
           const hasSolarFeed = solarGraph.panelsFeedingNode(node.id).length > 0;
           const efficiency = numberField(node.data as Record<string, unknown>, 'efficiency');
-          const eta = normalizeEfficiency(efficiency, DEFAULT_DCDC_EFFICIENCY);
+          const eta = converterEfficiencyFraction(
+            type === 'mpptController' ? 'mpptController' : type === 'dcdcCharger' ? 'dcdcCharger' : 'charger',
+            efficiency
+          );
           let loadDemand: number | null = null;
           if (supply !== null && !hasSolarFeed) {
             if (type === 'dcdcCharger') {
@@ -1081,10 +1118,12 @@ function buildFlowNet(
   return { kind, members, cables, adjacency, endpoints, planEnds };
 }
 
-function panelSupplyOf(index: PlanIndex, node: Node): number | null {
-  const watts = numberField(node.data as Record<string, unknown>, 'watts');
-  if (watts === null) return null;
-  return roundCurrent(watts / toNumber(VDE_SOLAR_VMP_VOLTAGE));
+function panelSupplyOf(_index: PlanIndex, node: Node): number | null {
+  const data = node.data as Record<string, unknown>;
+  const watts = numberField(data, 'watts');
+  const explicitAmps = numberField(data, 'amps');
+  if (watts === null && explicitAmps === null) return null;
+  return roundCurrent(toNumber(solarOperatingImpOf(node)));
 }
 
 // ============================================================================
@@ -1806,10 +1845,11 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   const systemVoltageV = input.systemVoltageV ?? toNumber(getSystemVoltage(input.nodes as Node[]));
   const acIslandWattsOf = buildAcIslandWatts(index);
   const solarGraph = buildSolarGraph(index);
+  const solarTopology = solarArrayTopologyOf(index.sortedNodes, index.validEdges);
   const plusNet = buildFlowNet(index, 'plus', systemVoltageV, acIslandWattsOf, solarGraph);
   const minusNet = buildFlowNet(index, 'minus', systemVoltageV, acIslandWattsOf, solarGraph);
   const acNet = buildFlowNet(index, 'ac', systemVoltageV, acIslandWattsOf, solarGraph);
-  const solarCurrents = buildSolarCableCurrent(index, solarGraph, notes);
+  const solarCurrents = buildSolarCableCurrent(index, solarGraph, solarTopology, notes);
 
   const flows = new Map<string, CableFlowState>();
   const splitInfo = new Map<string, EdgeSplitInfo>();
@@ -1929,33 +1969,68 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
       continue;
     }
 
-    // 2) Solar-Kabel: String-Kollaps (Panelstrom, der die Kante durchfließt).
+    // 2) Solar-Kabel: NsMp-Topologie (String-Imp je Serienstrang, Summe paralleler Stränge).
     if (domain === 'Solar') {
       const current = solarCurrents.get(edge.id) ?? null;
-      const panelIds: string[] = [];
-      for (const nodeId of [edge.source, edge.target]) {
-        if (isSolarType(nodeById.get(nodeId)?.type)) panelIds.push(nodeId);
+      const feeding = solarGraph.panelsFeeding(edge.id);
+      const panelIds =
+        feeding.length > 0
+          ? feeding
+          : [edge.source, edge.target].filter((nodeId) => isSolarType(nodeById.get(nodeId)?.type));
+
+      const feedingStrings = new Map<string, { str: SolarStringTopology; panelIds: string[] }>();
+      for (const id of panelIds) {
+        const str = solarTopology.stringByPanelId.get(id);
+        if (!str) continue;
+        const entry = feedingStrings.get(str.id);
+        if (entry) entry.panelIds.push(id);
+        else feedingStrings.set(str.id, { str, panelIds: [id] });
       }
+
+      const resolvedVmp =
+        feedingStrings.size > 0
+          ? Math.min(...[...feedingStrings.values()].map((entry) => toNumber(entry.str.vmp)))
+          : toNumber(
+              solarDropBasisVoltageOf({
+                nodes: index.sortedNodes,
+                edges: index.validEdges,
+                edge,
+                topology: solarTopology,
+              })
+            );
+
+      const contributions: CurrentContribution[] =
+        current === null
+          ? []
+          : panelIds.map((id) => {
+              const str = solarTopology.stringByPanelId.get(id);
+              const group = str ? feedingStrings.get(str.id) : undefined;
+              const stringImp = str ? roundCurrent(toNumber(str.imp)) : current;
+              const share =
+                group && group.panelIds.length > 0
+                  ? roundCurrent(toNumber(group.str.imp) / group.panelIds.length)
+                  : roundCurrent(current / Math.max(panelIds.length, 1));
+              return {
+                componentId: id,
+                label: nodeLabelOf(nodeById.get(id)),
+                role: 'source' as const,
+                current: stringImp,
+                contribution: share,
+              };
+            });
+
       byEdgeId.set(
         edge.id,
         buildExplanation(
           edge,
-          toNumber(VDE_SOLAR_VMP_VOLTAGE),
+          resolvedVmp,
           current,
-          current === null
-            ? []
-            : panelIds.map((id) => ({
-                componentId: id,
-                label: nodeLabelOf(nodeById.get(id)),
-                role: 'source' as const,
-                current,
-                contribution: roundCurrent(current / Math.max(panelIds.length, 1)),
-              })),
+          contributions,
           current === null ? [] : panelIds,
           [],
           'forward',
           'solar-panel',
-          ['Panelstrom = (String-Leistung) / Vmp (MPP-Bemessung).']
+          ['PV-Stringstrom aus NsMp-Topologie (Σ String-Imp paralleler Stränge bei aufgelöster Vmp).']
         )
       );
       continue;

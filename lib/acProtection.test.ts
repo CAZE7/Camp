@@ -250,6 +250,57 @@ describe('evaluateAcEdgeProtection — Abschaltbedingung (TN, konservativ)', () 
       'not-modeled'
     );
   });
+
+  it('addiert vorgelagerten AC-Leitungswiderstand (upstreamCableLoopOhm) zu Zs und zur Borderline-Grenze', () => {
+    const shortBranch = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: b16,
+      lengthM: 10,
+      crossSection: 2.5,
+      sourceKind: 'shore',
+    });
+    expect(shortBranch.verdict).toBe('ok-with-assumption');
+
+    // Mit 1,1 Ω vorgelagerter Zuleitung: 0,8 + 1,1 + 0,14 = 2,04 Ω > 1,9167 Ω → fail
+    const withLongFeeder = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: b16,
+      lengthM: 10,
+      crossSection: 2.5,
+      sourceKind: 'shore',
+      upstreamCableLoopOhm: 1.1,
+    });
+    expect(withLongFeeder.verdict).toBe('fail');
+    expect(withLongFeeder.cableLoopOhm).toBeCloseTo(shortBranch.cableLoopOhm, 9);
+    expect(withLongFeeder.zsEstimateOhm).toBeCloseTo(
+      UPSTREAM_IMPEDANCE_ASSUMPTION_OHM + 1.1 + shortBranch.cableLoopOhm,
+      9
+    );
+
+    // Mit 0,9 Ω vorgelagerter Zuleitung: Leitungsanteil 1,04 Ω > 0,5 × 1,9167 Ω, Gesamt 1,84 Ω ≤ 1,9167 Ω → borderline
+    const borderlineWithFeeder = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: b16,
+      lengthM: 10,
+      crossSection: 2.5,
+      sourceKind: 'shore',
+      upstreamCableLoopOhm: 0.9,
+    });
+    expect(borderlineWithFeeder.verdict).toBe('borderline');
+
+    // Ungültige Werte (0, negativ, NaN) werden wie 0 Ω behandelt
+    for (const ignored of [0, -0.5, Number.NaN]) {
+      const res = evaluateAcEdgeProtection({
+        ratedCurrentA: 16,
+        descriptor: b16,
+        lengthM: 10,
+        crossSection: 2.5,
+        sourceKind: 'shore',
+        upstreamCableLoopOhm: ignored,
+      });
+      expect(res.zsEstimateOhm).toBeCloseTo(shortBranch.zsEstimateOhm!, 9);
+    }
+  });
 });
 
 /**

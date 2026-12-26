@@ -409,3 +409,180 @@ describe('EdgeInspector — Geschichtete Sektionen, Kurzhinweise und Klartext', 
     expect(screen.getByLabelText(/Polzahl/i)).not.toBeVisible();
   });
 });
+
+describe('UX-009: Anschlüsse im EdgeInspector umhängen', () => {
+  const dcNodes = [
+    {
+      id: 'bus-a',
+      type: 'busbar' as const,
+      position: { x: 0, y: 0 },
+      data: { label: 'Schiene A', role: 'plus' as const },
+    },
+    {
+      id: 'bus-b',
+      type: 'busbar' as const,
+      position: { x: 0, y: 120 },
+      data: { label: 'Schiene B', role: 'plus' as const },
+    },
+    {
+      id: 'cons-1',
+      type: 'consumer' as const,
+      position: { x: 240, y: 0 },
+      data: { label: 'Kühlschrank', watts: 60 },
+    },
+    {
+      id: 'ac-1',
+      type: 'consumer230v' as const,
+      position: { x: 240, y: 200 },
+      data: { label: 'Steckdose 230 V', watts: 500 },
+    },
+  ];
+
+  it('lists only compatible source/target terminals and calls onReconnectEdge on change', () => {
+    const onReconnectEdge = vi.fn().mockReturnValue({ status: 'reconnected', unlockedRoute: false });
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-1',
+      source: 'bus-a',
+      target: 'cons-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 3.5, crossSection: 2.5, fuseSize: 15, edgeDomain: 'DC_12V' },
+    };
+
+    render(
+      <EdgeInspector
+        edge={edge}
+        nodes={dcNodes}
+        edges={[edge]}
+        onChangeLength={vi.fn()}
+        onReconnectEdge={onReconnectEdge}
+      />
+    );
+
+    const sourceSelect = screen.getByTestId('edge-source-endpoint') as HTMLSelectElement;
+    const targetSelect = screen.getByTestId('edge-target-endpoint') as HTMLSelectElement;
+
+    const sourceLabels = Array.from(sourceSelect.options).map((o) => o.textContent);
+    const targetLabels = Array.from(targetSelect.options).map((o) => o.textContent);
+
+    expect(sourceLabels).toContain('Schiene A — Plus (+)');
+    expect(sourceLabels).toContain('Schiene B — Plus (+)');
+    // 230V consumer must not appear as a valid DC target
+    expect(targetLabels.some((l) => l?.includes('Steckdose 230 V'))).toBe(false);
+
+    const busBOption = Array.from(sourceSelect.options).find((o) => o.textContent?.includes('Schiene B'));
+    expect(busBOption).toBeDefined();
+    fireEvent.change(sourceSelect, { target: { value: busBOption!.value } });
+
+    expect(onReconnectEdge).toHaveBeenCalledWith('e-1', {
+      source: 'bus-b',
+      sourceHandle: 'plus',
+      target: 'cons-1',
+      targetHandle: 'plus',
+    });
+  });
+
+  it('dispatches a route-lock release feedback message when a locked cable is reconnected', () => {
+    const onReconnectEdge = vi.fn().mockReturnValue({ status: 'reconnected', unlockedRoute: true });
+    const feedbackSpy = vi.fn();
+    window.addEventListener('planner-action-feedback', feedbackSpy);
+
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-locked',
+      source: 'bus-a',
+      target: 'cons-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { locked: true, intent: 'locked', edgeDomain: 'DC_12V' },
+    };
+
+    try {
+      render(
+        <EdgeInspector
+          edge={edge}
+          nodes={dcNodes}
+          edges={[edge]}
+          onChangeLength={vi.fn()}
+          onReconnectEdge={onReconnectEdge}
+        />
+      );
+
+      const sourceSelect = screen.getByTestId('edge-source-endpoint') as HTMLSelectElement;
+      const busBOption = Array.from(sourceSelect.options).find((o) => o.textContent?.includes('Schiene B'));
+      fireEvent.change(sourceSelect, { target: { value: busBOption!.value } });
+
+      expect(feedbackSpy).toHaveBeenCalledTimes(1);
+      const event = feedbackSpy.mock.calls[0]?.[0] as CustomEvent<{ message: string }>;
+      expect(event.detail.message).toMatch(/Fixierung wurde gelöst/i);
+    } finally {
+      window.removeEventListener('planner-action-feedback', feedbackSpy);
+    }
+  });
+});
+
+describe('EdgeInspector — DC-Spannungsfestigkeit der Sicherungs-Bauform', () => {
+  const dcEdge48V = (extra: Partial<CableEdgeData> = {}): Edge<CableEdgeData> => ({
+    id: 'edge-48v',
+    source: 'b4',
+    target: 'bus1',
+    data: {
+      length: 1.5,
+      crossSection: 25,
+      fuseSize: 100,
+      edgeDomain: 'DC_12V',
+      fuseType: 'anl',
+      ...extra,
+    },
+  });
+
+  it('zeigt DC-Spannungsgrenzen (inkl. MRBF 48-V-Band) und warnt bei 32-V-Sicherung auf 51,2 V', () => {
+    render(
+      <EdgeInspector
+        edge={dcEdge48V({ fuseType: 'anl' })}
+        systemVoltage={51.2}
+        onChangeLength={vi.fn()}
+        onChangeFuseType={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Schutz & Normdaten/i }));
+    const select = screen.getByLabelText(/Sicherungs-Bauform/i) as HTMLSelectElement;
+    const optionTexts = Array.from(select.options).map((o) => o.text);
+
+    expect(optionTexts.find((t) => t.includes('ANL'))).toContain('bis 32 V DC');
+    expect(optionTexts.find((t) => t.includes('ANL'))).toContain('nicht für 51,2 V geeignet');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).toContain('bis 58 V DC');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).toContain('2 kA @ 48 V');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).not.toContain('nicht für');
+    expect(optionTexts.find((t) => t.includes('Class T'))).toContain('bis 160 V DC');
+    expect(optionTexts.find((t) => t.includes('Class T'))).not.toContain('nicht für');
+
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('32 V DC');
+    expect(alert.textContent).toContain('51,2 V');
+    expect(alert.textContent).toMatch(/MRBF|Class T/);
+  });
+
+  it('zeigt keine Spannungswarnung bei MRBF/Class T oder expliziter Datenblatt-Spannung ≥ 51,2 V', () => {
+    const { rerender } = render(
+      <EdgeInspector
+        edge={dcEdge48V({ fuseType: 'classT' })}
+        systemVoltage={51.2}
+        onChangeLength={vi.fn()}
+        onChangeFuseType={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Schutz & Normdaten/i }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    rerender(
+      <EdgeInspector
+        edge={dcEdge48V({ fuseType: 'mega', fuseMaxVoltageV: 70 })}
+        systemVoltage={51.2}
+        onChangeLength={vi.fn()}
+        onChangeFuseType={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});

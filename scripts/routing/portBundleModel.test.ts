@@ -62,7 +62,8 @@ const PORT_BUNDLE_PAIRS: Record<string, number> = {
   camper: 7,
   solar: 2,
   inverter: 3,
-  acdc: 6,
+  // acdc: 6 → 5 nach Opt-in für Wechselrichter-ac_in (31/31 freigestellt).
+  acdc: 5,
   complex: 12,
 };
 

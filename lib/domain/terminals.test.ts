@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import {
+  formatHandlePolarityLabel,
+  formatTerminalLabel,
+  formatWireId,
+  resolveTerminalSpec,
+  studBoltSortOrder,
+  terminalBucketKey,
+  terminalKindSortOrder,
+  wireIdForEdge,
+} from './terminals';
+
+describe('lib/domain/terminals — Anschluss-Spezifikation (Regel M & ARCH-001)', () => {
+  it('weist Bolzen-Komponenten Rohrkabelschuhe passend zum Querschnitt zu', () => {
+    expect(resolveTerminalSpec({ nodeType: 'battery', domain: 'DC_12V', crossSectionMm2: 50 })).toEqual({
+      kind: 'stud',
+      bolt: 'M10',
+    });
+    expect(resolveTerminalSpec({ nodeType: 'busbar', domain: 'DC_12V', crossSectionMm2: 16 })).toEqual({
+      kind: 'stud',
+      bolt: 'M8',
+    });
+    expect(resolveTerminalSpec({ nodeType: 'shunt', domain: 'DC_12V', crossSectionMm2: 6 })).toEqual({
+      kind: 'stud',
+      bolt: 'M6',
+    });
+    expect(resolveTerminalSpec({ nodeType: 'mainSwitch', domain: 'DC_12V', crossSectionMm2: 35 })).toEqual({
+      kind: 'stud',
+      bolt: 'M10',
+    });
+  });
+
+  it('unterscheidet am Wechselrichter zwischen DC-Bolzen und AC-Schraubklemme', () => {
+    const dcEnd = resolveTerminalSpec({
+      nodeType: 'inverter',
+      handleId: 'plus',
+      handleType: 'target',
+      domain: 'DC_12V',
+      crossSectionMm2: 35,
+    });
+    const acEnd = resolveTerminalSpec({
+      nodeType: 'inverter',
+      handleId: 'plus',
+      handleType: 'source',
+      domain: 'AC_230V',
+      crossSectionMm2: 2.5,
+    });
+    expect(dcEnd).toEqual({ kind: 'stud', bolt: 'M10' });
+    expect(acEnd).toEqual({ kind: 'ferrule' });
+  });
+
+  it('weist Schraubklemmen-Geräten auch bei ≥ 10 mm² keine M8-Rohrkabelschuhe zu', () => {
+    for (const nodeType of ['mpptController', 'dcdcCharger', 'acBatteryCharger'] as const) {
+      for (const crossSectionMm2 of [10, 16, 25]) {
+        const spec = resolveTerminalSpec({
+          nodeType,
+          handleId: 'plus',
+          handleType: 'source',
+          domain: 'DC_12V',
+          crossSectionMm2,
+        });
+        expect(spec).toEqual({ kind: 'ferrule' });
+        expect(formatTerminalLabel(spec, crossSectionMm2)).toBe(`Aderendhülse ${crossSectionMm2} mm²`);
+      }
+    }
+  });
+
+  it('meldet transferSwitch und unbekannte Bauteiltypen explizit als offen statt M8-Fallback (Regel M)', () => {
+    const atsSpec = resolveTerminalSpec({
+      nodeType: 'transferSwitch',
+      handleId: 'ac_out',
+      handleType: 'source',
+      domain: 'AC_230V',
+      crossSectionMm2: 16,
+    });
+    expect(atsSpec.kind).toBe('unknown');
+    expect(formatTerminalLabel(atsSpec, 16)).toContain('offen');
+    expect(formatTerminalLabel(atsSpec, 16)).not.toContain('Rohrkabelschuh');
+
+    const unknownSpec = resolveTerminalSpec({
+      nodeType: 'legacyUnknownDevice',
+      domain: 'DC_12V',
+      crossSectionMm2: 25,
+    });
+    expect(unknownSpec.kind).toBe('unknown');
+    expect(formatTerminalLabel(unknownSpec, 25)).toContain('offen');
+
+    const missingSpec = resolveTerminalSpec({
+      nodeType: undefined,
+      domain: 'DC_12V',
+      crossSectionMm2: 16,
+    });
+    expect(missingSpec.kind).toBe('unknown');
+  });
+
+  it('erzeugt stabile Gruppierungsschlüssel und deutsche Labels', () => {
+    const stud = resolveTerminalSpec({ nodeType: 'busbar', domain: 'DC_12V', crossSectionMm2: 16 });
+    const ferrule = resolveTerminalSpec({
+      nodeType: 'mpptController',
+      domain: 'DC_12V',
+      crossSectionMm2: 16,
+    });
+    expect(terminalBucketKey(stud, 16)).toBe('stud:16:M8');
+    expect(terminalBucketKey(ferrule, 16)).toBe('ferrule:16');
+    expect(formatTerminalLabel(stud, 16)).toBe('Rohrkabelschuh 16 mm² M8');
+    expect(formatTerminalLabel({ kind: 'ferrule' }, 2.5)).toBe('Aderendhülse 2,5 mm²');
+  });
+
+  it('formatiert Handle-Polaritäten für DC, Solar und AC', () => {
+    expect(formatHandlePolarityLabel('plus', 'DC_12V')).toBe('+');
+    expect(formatHandlePolarityLabel('minus', 'DC_12V')).toBe('-');
+    expect(formatHandlePolarityLabel('plus', 'Solar')).toBe('+');
+    expect(formatHandlePolarityLabel('minus', 'Solar')).toBe('-');
+    expect(formatHandlePolarityLabel('ac_shore_in', 'AC_230V')).toBe('AC Landstrom');
+    expect(formatHandlePolarityLabel('ac_inv_in', 'AC_230V')).toBe('AC WR');
+    expect(formatHandlePolarityLabel('ac_in', 'AC_230V')).toBe('AC IN');
+    expect(formatHandlePolarityLabel('ac_out', 'AC_230V')).toBe('AC OUT');
+    expect(formatHandlePolarityLabel('plus', 'AC_230V')).toBe('L/N/PE');
+  });
+
+  it('erzeugt deterministische Kabel-IDs anhand der Plan-Kantenreihenfolge', () => {
+    expect(formatWireId(0)).toBe('-W01');
+    expect(formatWireId(9)).toBe('-W10');
+    const edges = [{ id: 'e-a' }, { id: 'e-b' }, { id: 'e-c' }];
+    expect(wireIdForEdge(edges, 'e-a')).toBe('-W01');
+    expect(wireIdForEdge(edges, 'e-c')).toBe('-W03');
+    expect(wireIdForEdge(edges, 'missing')).toBeUndefined();
+  });
+
+  it('unterscheidet Sicherungs-Anschlüsse (Bolzen vs. Verteilerklemme) und Sortierreihenfolgen', () => {
+    expect(
+      resolveTerminalSpec({
+        nodeType: 'fuse',
+        domain: 'DC_12V',
+        crossSectionMm2: 35,
+        nodeData: { fuseType: 'mega', rating: 150 },
+      })
+    ).toEqual({ kind: 'stud', bolt: 'M10' });
+    expect(
+      resolveTerminalSpec({
+        nodeType: 'fuse',
+        domain: 'DC_12V',
+        crossSectionMm2: 6,
+        nodeData: { rating: 40 },
+      })
+    ).toEqual({ kind: 'stud', bolt: 'M6' });
+    expect(
+      resolveTerminalSpec({
+        nodeType: 'fuse',
+        domain: 'DC_12V',
+        crossSectionMm2: 2.5,
+        nodeData: { rating: 15, fuseType: 'ato' },
+      })
+    ).toEqual({ kind: 'ferrule' });
+
+    const unknownSpec = resolveTerminalSpec({
+      nodeType: 'transferSwitch',
+      domain: 'AC_230V',
+      crossSectionMm2: 4,
+    });
+    expect(terminalBucketKey(unknownSpec, 4)).toBe('unknown:4');
+
+    expect(terminalKindSortOrder('stud')).toBeLessThan(terminalKindSortOrder('ferrule'));
+    expect(terminalKindSortOrder('ferrule')).toBeLessThan(terminalKindSortOrder('unknown'));
+    expect(studBoltSortOrder('M6')).toBeLessThan(studBoltSortOrder('M8'));
+    expect(studBoltSortOrder('M8')).toBeLessThan(studBoltSortOrder('M10'));
+    expect(studBoltSortOrder('M10')).toBeLessThan(studBoltSortOrder(undefined));
+
+    expect(formatHandlePolarityLabel('pv-in', 'Solar')).toBe('PV');
+    expect(formatHandlePolarityLabel('unknown-handle', 'DC_12V')).toBeUndefined();
+  });
+});

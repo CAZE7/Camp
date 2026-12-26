@@ -12,6 +12,7 @@ import {
   bomToForumMarkdown,
   bomToJson,
   formatCrossSectionDe,
+  formatScheduleEndpoint,
   LENGTH_DIVERGENCE_TOLERANCE,
   componentTypeInfo,
   sortedCableEntries,
@@ -138,7 +139,10 @@ export function BOMModal() {
   const fuseEntries = bomData.fuses ?? [];
   const lugEntries = bomData.cableLugs ?? [];
   const recommendedEntries = bomData.recommendedItems ?? [];
+  const conduitEntries = useMemo(() => bomData.conduits ?? [], [bomData.conduits]);
   const pipeEntries = useMemo(() => Object.entries(bomData.pipeLengths), [bomData.pipeLengths]);
+  const waterPipeEntries = bomData.waterPipes ?? [];
+  const waterFittingEntries = bomData.waterFittings ?? [];
   const lengthAssumptions: LengthAssumption[] = bomData.lengthAssumptions;
   const inventedLengths = lengthAssumptions.filter((entry) => entry.source === 'fallback');
   const divergingLengths = lengthAssumptions.filter((entry) => entry.source !== 'fallback');
@@ -478,7 +482,8 @@ export function BOMModal() {
                             {row.wireId}
                           </td>
                           <td className="px-2.5 py-1.5 break-words">
-                            {row.fromLabel} → {row.toLabel}
+                            {formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity)} →{' '}
+                            {formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity)}
                           </td>
                           <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap tabular-nums">
                             {fmtMeters(row.lengthM)} m · {formatCrossSectionDe(row.crossSectionMm2)} mm²
@@ -502,12 +507,17 @@ export function BOMModal() {
                 </h3>
                 <ul className="divide-y divide-border rounded-lg border border-border">
                   {lugEntries.map((lug) => (
-                    <li key={lug.crossSection} className="flex min-w-0 gap-3 p-3">
+                    <li
+                      key={lug.key ?? `${lug.crossSection}:${lug.label}`}
+                      className="flex min-w-0 gap-3 p-3"
+                    >
                       <span className="min-w-10 shrink-0 font-mono font-bold">{lug.count} ×</span>
                       <span className="min-w-0 break-words">
                         <strong>{lug.label}</strong>
                         <span className="block text-sm text-muted-foreground">
-                          2 Anschlüsse je DC-Leitung gerechnet; Lochdurchmesser (M6/M8/M10) am Bauteil prüfen.
+                          {lug.kind === 'unknown'
+                            ? 'Anschlussart am Bauteil prüfen und passendes Anschlussmaterial ergänzen.'
+                            : 'Direkt aus den Leitungsenden im Kabelplan abgeleitet (inkl. 3-adriger AC-Enden und modellierter Minus-Rückleitungen).'}
                         </span>
                       </span>
                     </li>
@@ -525,23 +535,95 @@ export function BOMModal() {
               </section>
             )}
 
-            {pipeEntries.length > 0 && (
-              <section aria-labelledby="bom-pipes">
-                <h3 id="bom-pipes" className="mb-2 font-semibold">
-                  Wasserleitungen
+            {conduitEntries.length > 0 && (
+              <section aria-labelledby="bom-conduits" data-testid="bom-conduits">
+                <h3 id="bom-conduits" className="mb-2 font-semibold">
+                  Leerrohre
                 </h3>
-                <ul className="space-y-2 rounded-lg border border-border p-3">
-                  {pipeEntries.map(([type, length]) => (
-                    <li key={type}>
-                      <strong>
-                        {fmtMeters(length)} m {type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}
-                      </strong>
-                      <span className="block text-sm text-muted-foreground">
-                        Durchmesser, Anschlüsse und Reserve passend zu deinen Bauteilen ergänzen.
+                <ul className="divide-y divide-border rounded-lg border border-border">
+                  {conduitEntries.map((entry) => (
+                    <li key={entry.key} className="flex min-w-0 gap-3 p-3">
+                      <span className="min-w-10 shrink-0 font-mono font-bold">{entry.count} ×</span>
+                      <span className="min-w-0 break-words">
+                        <strong>{entry.label}</strong>
+                        <span className="block text-sm text-muted-foreground">
+                          {entry.estimatedLengthM !== null
+                            ? `ca. ${fmtMeters(entry.estimatedLengthM)} m (aus zugeordneten Kabelstrecken geschätzt; Montageweg und Reserve prüfen)`
+                            : 'Länge nicht bestimmbar — keine zugeordneten Kabel mit bekannter Länge.'}
+                        </span>
                       </span>
                     </li>
                   ))}
                 </ul>
+              </section>
+            )}
+
+            {(waterPipeEntries.length > 0 || pipeEntries.length > 0) && (
+              <section aria-labelledby="bom-pipes">
+                <h3 id="bom-pipes" className="mb-2 font-semibold">
+                  Wasserleitungen &amp; Anschlüsse
+                </h3>
+                <ul className="space-y-2 rounded-lg border border-border p-3">
+                  {waterPipeEntries.length > 0
+                    ? waterPipeEntries.map((pipe) => (
+                        <li key={pipe.key}>
+                          <strong>
+                            {fmtMeters(pipe.meters)} m {pipe.label}
+                          </strong>
+                          <span className="block text-sm text-muted-foreground">
+                            {pipe.pipeType === 'hot'
+                              ? 'Temperatur- und druckfester Trinkwasserschlauch (z. B. ≥ 70 °C) für die Warmwasserstrecke.'
+                              : pipe.pipeType === 'gray'
+                                ? 'Abwasserleitung mit ausreichendem Gefälle zum Grauwassertank; Reserve einplanen.'
+                                : 'Trinkwasserschlauch (KTW/DVGW-geeignet) für Kaltwasser / Druckseite; Reserve einplanen.'}
+                          </span>
+                        </li>
+                      ))
+                    : pipeEntries.map(([type, length]) => (
+                        <li key={type}>
+                          <strong>
+                            {fmtMeters(length)} m{' '}
+                            {type === 'gray'
+                              ? 'Abwasserrohr'
+                              : type === 'hot'
+                                ? 'Warmwasserrohr'
+                                : 'Frischwasserrohr'}
+                          </strong>
+                          <span className="block text-sm text-muted-foreground">
+                            Durchmesser, Anschlüsse und Reserve passend zu deinen Bauteilen ergänzen.
+                          </span>
+                        </li>
+                      ))}
+                </ul>
+                {waterFittingEntries.length > 0 && (
+                  <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+                    {waterFittingEntries.map((fitting) => {
+                      const dim =
+                        fitting.innerDiameterMm !== null
+                          ? `Ø ${fitting.innerDiameterMm} mm`
+                          : 'Ø nicht angegeben';
+                      return (
+                        <li
+                          key={fitting.innerDiameterMm ?? 'none'}
+                          className="flex min-w-0 gap-3 p-3 text-sm"
+                        >
+                          <span className="min-w-10 shrink-0 font-mono font-bold">
+                            {fitting.clampCount} ×
+                          </span>
+                          <span className="min-w-0 break-words">
+                            <strong>
+                              Schlauchschellen (W4) &amp; {fitting.fittingCount} × Fittings ({dim})
+                            </strong>
+                            <span className="block text-xs text-muted-foreground">
+                              2 Schellen und 2 Anschlüsse/Tüllen je Leitungsstrecke; Gewinde (½&quot; /
+                              Steckverbinder) am Bauteil prüfen.
+                            </span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </section>
             )}
 
@@ -580,9 +662,19 @@ export function BOMModal() {
                     <li key={`${entry.label}-${entry.source}`} className="min-w-0 break-words">
                       <span className="font-medium">{entry.label}</span>:{' '}
                       {entry.source === 'fallback' ? (
+                        entry.meters === 0 ? (
+                          <em>keine Kabellängen vorhanden (Länge vor Kauf am Fahrzeug messen)</em>
+                        ) : (
+                          <>
+                            {fmtMeters(entry.meters)} m{' '}
+                            <em>(Platzhalter — Länge im Leitungs-Inspektor eintragen)</em>
+                          </>
+                        )
+                      ) : entry.source === 'assumed' &&
+                        entry.storedM === undefined &&
+                        entry.routedM === undefined ? (
                         <>
-                          {fmtMeters(entry.meters)} m{' '}
-                          <em>(Platzhalter — Länge im Leitungs-Inspektor eintragen)</em>
+                          ca. {fmtMeters(entry.meters)} m <em>(aus zugeordneten Kabelstrecken geschätzt)</em>
                         </>
                       ) : (
                         <>
