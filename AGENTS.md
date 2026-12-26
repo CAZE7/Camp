@@ -40,7 +40,9 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
   keine ungeordnete Iteration.
 - Gates (alle grün): `npm run routing:audit` (I1–I7 = 0, Fallback = 0) ·
   `npm run perf:edge-routing` (Render-Pfad Median ≤ 16 ms; Live-Pfad
-  Ratchet ≤ 300 ms — `LIVE_PATH_RATCHET_MS` nur begründet per ADR ändern) ·
+  Ratchet ≤ 300 ms — `LIVE_PATH_RATCHET_MS` nur begründet per ADR ändern;
+  sub-quadratisches Skalierungs-Gate 3×/1× < 4,5 für `validateFinalRouting`,
+  `measureRoutingQuality` und `nudgeOrthogonalPaths`) ·
   `npm run test:regression` (byte-exakte SVGs; Abweichung ⇒ begründen +
   Recapture im PR).
 - Routing schreibt nie `crossSection`, `fuseSize`, `edgeDomain`, `length`.
@@ -96,7 +98,8 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
   - `pre-commit`: prüft Node.js 22+, Prettier + ESLint auf gestagten Dateien
     und `npm run typecheck` bei gestagten TS-Dateien.
   - `pre-push`: erzwingt Node.js 22+ (Fail-Fast) und startet `npm run check`,
-    `npm run routing:audit` sowie `npm run perf:edge-routing`.
+    `npm run routing:audit` sowie `npm run perf:edge-routing` (inkl.
+    sub-quadratischem Skalierungs-Gate 3×/1× < 4,5).
 - **Gate vor jedem Commit: `npm run check` grün** (lint + format + 2×
   typecheck + Coverage). CI-Reihenfolge: [`docs/CI.md`](docs/CI.md).
 
