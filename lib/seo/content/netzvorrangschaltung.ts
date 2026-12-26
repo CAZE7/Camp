@@ -147,6 +147,11 @@ export const NETZVORRANGSCHALTUNG_CONTENT: SeoPageContent = {
           label: 'NVS-Vorlage (Landstrom + Ladegerät + Wechselrichter) im Planer öffnen',
           description: 'Vorkonfigurierte 230-V-Topologie mit verriegelter 16-A-NVS und getrenntem Ladegerät.',
         },
+        {
+          href: '/camper-elektrik/kuehlschrank-12v/',
+          label: 'AES- & 12-V-Kühlschrank richtig vom Wechselrichter trennen',
+          description: 'Warum der 230-V-Kühlschrankzweig vor der NVS liegt und wie 12 V / D+ arbeiten.',
+        },
       ],
     },
     {
@@ -231,6 +236,7 @@ export const NETZVORRANGSCHALTUNG_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/230v/', label: '230-V-Anlage im Camper: Landstrom und FI' },
     { href: '/camper-elektrik/wechselrichter/', label: 'Wechselrichter im Camper auslegen' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper richtig setzen' },
+    { href: '/camper-elektrik/kuehlschrank-12v/', label: '12-V-Kühlschrank: AES, D+ und 230-V-Trennung' },
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
     { href: '/ueber-12v-planer/', label: 'Über 12V-Planer: Rechengrundlagen und Grenzen' },
   ],
