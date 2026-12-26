@@ -219,6 +219,8 @@ export interface FuseNodeData extends CommonNodeData {
   i2A?: number;
   /** Abschaltvermögen (AIC) in A laut Produktdatenblatt — überschreibt den Bauform-Anker. */
   fuseBreakingCapacity?: number;
+  /** Maximale DC-Nennspannung (V) laut Produktdatenblatt — überschreibt die Bauform-Spannungsgrenze. */
+  fuseMaxVoltageV?: number;
 }
 
 export interface MainSwitchNodeData extends CommonNodeData {
