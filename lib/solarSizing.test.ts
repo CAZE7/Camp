@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_YIELD_KWH_PER_KWP_DAY, sizeSolarArray } from './solarSizing';
+import { DEFAULT_MPPT_EFFICIENCY, DEFAULT_YIELD_KWH_PER_KWP_DAY, sizeSolarArray } from './solarSizing';
 import {
+  DEFAULT_SYSTEM_VOLTAGE,
   VDE_CHARGE_DERATING_FACTOR,
   VDE_SOLAR_WINTER_REDUCTION,
-  VDE_SOLAR_VMP_VOLTAGE,
 } from './vde-standards';
 
 /**
@@ -55,16 +55,27 @@ describe('sizeSolarArray', () => {
     expect(withDerate.recommendedPeakWatts).toBe(300);
   });
 
-  it('nennt den erwarteten Ladestrom bei MPP-Spannung und skaliert für 24 V und 48 V', () => {
+  it('nennt den erwarteten batterieseitigen MPPT-Ladestrom und skaliert für 24 V und 48 V', () => {
     const at12 = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, panelWatts: 100 });
     const at24 = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 24, panelWatts: 100 });
     const at48 = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 48, panelWatts: 100 });
 
-    expect(at12.expectedChargeCurrentA).toBeCloseTo(200 / VDE_SOLAR_VMP_VOLTAGE, 6);
+    expect(at12.effectiveChargeVoltageV).toBeCloseTo(DEFAULT_SYSTEM_VOLTAGE, 6);
+    expect(at12.expectedChargeCurrentA).toBeCloseTo(
+      (200 * DEFAULT_MPPT_EFFICIENCY) / DEFAULT_SYSTEM_VOLTAGE,
+      6
+    );
+    expect(at24.effectiveChargeVoltageV).toBeCloseTo(25.6, 6);
     expect(at24.effectiveMppVoltageV).toBe(36);
     expect(at24.expectedChargeCurrentA).toBeCloseTo(at12.expectedChargeCurrentA / 2, 6);
+    expect(at48.effectiveChargeVoltageV).toBeCloseTo(51.2, 6);
     expect(at48.effectiveMppVoltageV).toBe(72);
     expect(at48.expectedChargeCurrentA).toBeCloseTo(at12.expectedChargeCurrentA / 4, 6);
+
+    // Referenzfall 1000 Wh/Tag @ 12 V → 400 Wp → (400 * 0,95) / 12,8 = 29,6875 A
+    const ref400 = sizeSolarArray({ dailyEnergyWh: 1000, systemVoltageV: 12, panelWatts: 100 });
+    expect(ref400.recommendedPeakWatts).toBe(400);
+    expect(ref400.expectedChargeCurrentA).toBeCloseTo(29.6875, 4);
   });
 
   it('liefert mindestens ein Panel', () => {

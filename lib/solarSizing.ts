@@ -12,6 +12,8 @@
  *   - Winterertrag 35 % des Sommerertrags → `VDE_SOLAR_WINTER_REDUCTION`
  *   - Ladezeit-Aufschlag (CC/CV, Wärme)   → `VDE_CHARGE_DERATING_FACTOR`
  *   - MPP-Spannung 18 V je 12-V-Modul     → `VDE_SOLAR_VMP_VOLTAGE`
+ *   - Batterieseitige Nennspannung 12,8 V → `DEFAULT_SYSTEM_VOLTAGE`
+ *   - MPPT-Reglerwirkungsgrad 95 %        → `DEFAULT_MPPT_EFFICIENCY`
  *
  * Der spezifische Jahresertrag (kWh je kWp) ist KEINE Projektkonstante: Er
  * hängt von Standort, Ausrichtung und Verschattung ab und ist deshalb ein
@@ -19,10 +21,14 @@
  */
 
 import {
+  DEFAULT_SYSTEM_VOLTAGE,
   VDE_CHARGE_DERATING_FACTOR,
   VDE_SOLAR_VMP_VOLTAGE,
   VDE_SOLAR_WINTER_REDUCTION,
 } from './vde-standards';
+
+/** Standard-Wirkungsgrad eines MPPT-Ladereglers (95 %). */
+export const DEFAULT_MPPT_EFFICIENCY = 0.95;
 
 /**
  * Spezifischer Ertrag im Standardfall in kWh je kWp und Tag — entspricht rund
@@ -73,7 +79,9 @@ export type SolarSizingResult = {
   systemVoltageV: number;
   /** Skalierte MPP-Bezugsspannung für die gewählte Systemspannung (V). */
   effectiveMppVoltageV: number;
-  /** Rechnerisch erwarteter Ladestrom bei MPP-Spannung (A). */
+  /** Batterieseitige Nennspannung für die MPPT-Ladestromberechnung (12,8 / 25,6 / 51,2 V). */
+  effectiveChargeVoltageV: number;
+  /** Rechnerisch erwarteter MPPT-Ladestrom auf der Batterieseite (A). */
   expectedChargeCurrentA: number;
   /**
    * Faktor, um den der Tagesbedarf im gewählten Fall gedeckt ist (> 1 =
@@ -125,12 +133,13 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
   const panelCount = Math.max(1, Math.ceil(requiredPeakWatts / panelWatts));
   const recommendedPeakWatts = panelCount * panelWatts;
 
-  // Ladestrom: Leistung / skalierte MPP-Spannung. Bei 12 V gilt die
-  // Modell-MPP-Spannung (18 V); bei 24 V bzw. 48 V verdoppelt bzw.
-  // vervierfacht sich die String-MPP-Spannung (36 V / 72 V) und der Strom
-  // sinkt entsprechend.
+  // Batterieseitiger MPPT-Ladestrom: I_bat = (P_PV · η_MPPT) / U_bat.
+  // Die nominale Batteriespannung skaliert mit der Systemspannung (12,8 V bei
+  // 12 V, 25,6 V bei 24 V, 51,2 V bei 48 V); `effectiveMppVoltageV` bleibt für
+  // Abwärtskompatibilität erhalten.
   const effectiveMppVoltageV = VDE_SOLAR_VMP_VOLTAGE * (systemVoltageV / 12);
-  const expectedChargeCurrentA = recommendedPeakWatts / effectiveMppVoltageV;
+  const effectiveChargeVoltageV = DEFAULT_SYSTEM_VOLTAGE * (systemVoltageV / 12);
+  const expectedChargeCurrentA = (recommendedPeakWatts * DEFAULT_MPPT_EFFICIENCY) / effectiveChargeVoltageV;
 
   const expectedYieldWh = (recommendedPeakWatts / KWP_REFERENCE_WATTS) * yieldWhPerKwpDay;
 
@@ -144,6 +153,7 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
     panelWatts,
     systemVoltageV,
     effectiveMppVoltageV,
+    effectiveChargeVoltageV,
     expectedChargeCurrentA,
     // Deckung gegen den Design-Bedarf (inkl. 1,15 Ladezeit-Aufschlag), damit
     // die Anzeige nicht mehr Deckung suggeriert, als die Empfehlung liefert.

@@ -286,12 +286,12 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
 
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
-    expect(status().textContent).toContain('22,2 A');
-    expect(status().textContent).toContain('MPP 18 V');
+    expect(status().textContent).toContain('29,7 A');
+    expect(status().textContent).toContain('MPPT-Ladestrom (12,8 V)');
 
     fireEvent.change(select, { target: { value: '48' } });
-    expect(status().textContent).toContain('5,6 A');
-    expect(status().textContent).toContain('MPP 72 V');
+    expect(status().textContent).toContain('7,4 A');
+    expect(status().textContent).toContain('MPPT-Ladestrom (51,2 V)');
     expect(status().textContent).toContain('48 V');
     expect(status().textContent).toContain('1,44 V');
   });

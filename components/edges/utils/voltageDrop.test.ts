@@ -302,8 +302,8 @@ describe('AUDIT ELE-001 — die Anzeige rechnet mit dem VERLEGTEN Querschnitt', 
 describe('Gemeinsame Kanten-Bewertung — 48V, 2s Solar und Verlegebedingungen', () => {
   it('berechnet für einen 2s-Solarstring bei 10A, 5m, 4mm² exakt ~1,11 % Spannungsfall an 38,8 V ohne Fehler', () => {
     const nodes = [
-      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 90, vmp: 19.4 } },
-      { id: 's2', type: 'solar', position: { x: 0, y: 50 }, data: { watts: 90, vmp: 19.4 } },
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 194, vmp: 19.4 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 50 }, data: { watts: 194, vmp: 19.4 } },
       { id: 'm1', type: 'mpptController', position: { x: 200, y: 0 }, data: {} },
     ] as Node[];
     const edges = [

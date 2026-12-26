@@ -470,12 +470,12 @@ export function buildCapabilitiesDataset(buildId: string) {
         formulas: {
           effectiveYield: `E_eff = yieldKwhPerKwpDay * (winterDesign ? ${VDE_SOLAR_WINTER_REDUCTION} : 1) * (1 - deratePercent / 100)`,
           requiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000)) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
-          effectiveMppVoltageV: `U_mpp = ${VDE_SOLAR_VMP_VOLTAGE} * (systemVoltageV / 12)`,
-          expectedChargeCurrentA: 'I_mpp = recommendedPeakWatts / U_mpp',
+          effectiveChargeVoltageV: 'U_bat = 12.8 * (systemVoltageV / 12)',
+          expectedChargeCurrentA: 'I_bat = (recommendedPeakWatts * 0.95) / U_bat',
         },
         modelLimits: [
           'Standort-, Neigungs- und Verschattungseinflüsse müssen über yieldKwhPerKwpDay und deratePercent abgebildet werden.',
-          `MPP-Bezugsspannung ist auf ${VDE_SOLAR_VMP_VOLTAGE} V je 12-V-Systemstufe skaliert.`,
+          'Batterieseitiger MPPT-Ladestrom rechnet mit 12,8 V Nennspannung je 12-V-Systemstufe und 95 % MPPT-Wirkungsgrad.',
         ],
         disclaimer: PLANNING_AID_DISCLAIMER,
       },

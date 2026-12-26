@@ -1533,9 +1533,9 @@ Bei Teilverschattung auf dem Camperdach (Dachluke, Markise, Baum) kehrt sich der
 | Betriebsspannung Vmp (STC) | 36,0 V | 18,0 V |
 | Kalt-Leerlaufspannung Voc (-20 °C) | 50,9 V | 25,5 V |
 | Kombinierter Betriebsstrom Imp | 5,5 A | 11,0 A |
-| Kombinierter Kurzschlussstrom Isc | 6,94 A | 13,89 A |
-| Stringkabel-Bemessungsstrom (1,25 × Isc) | 8,68 A | 17,36 A |
-| Mindest-Stringsicherung (1,5625 × Isc) | 10,9 A | 21,7 A |
+| Kombinierter Kurzschlussstrom Isc | 6,88 A | 13,75 A |
+| Stringkabel-Bemessungsstrom (1,25 × Isc) | 8,59 A | 17,19 A |
+| Mindest-Stringsicherung (1,5625 × Isc) | 10,7 A | 21,5 A |
 | Reserve zur MPPT-Startspannung (Vbat + 5 V) | hoch (17,8 V über 18,2 V) | knapp (-0,2 V zu 18,2 V) |
 
 Hinweis zur Tabelle: Berechnet mit dem NsMp-Topologie-Solver des 12V-Planers (Isc-Fallback 1,25 × Imp, Temperaturkoeffizient -0,35 %/K ab 25 °C STC, Stringkabel 1,25 × Isc, Sicherungs-Untergrenze 1,5625 × Isc).
@@ -2989,7 +2989,7 @@ Nein. Die Empfehlung deckt genau den eingegebenen Tagesbedarf über die angegebe
 
 - **URL:** https://12v-planer.de/rechner/solaranlage/
 - **Titel:** Solaranlage für den Camper berechnen
-- **Beschreibung:** Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und Modulstrom — mit Sommer- und Winterrechnung.
+- **Beschreibung:** Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und MPPT-Ladestrom — mit Sommer- und Winterrechnung.
 - **Thema:** Solar
 - **Stand:** 2026-10
 
@@ -3009,7 +3009,7 @@ Vier Angaben treiben die Rechnung: der Tagesbedarf in Wattstunden, der spezifisc
 
 ### Die Formel
 
-Der Rechner rundet anschließend auf ganze Panels auf — eine halbe Platte gibt es nicht. Die Angabe „Modulstrom" ergibt sich aus der installierten Leistung geteilt durch die MPP-Spannung von 18 V je 12-V-Modul. Der tatsächliche Ladestrom in die Batterie ist bei 13,8 V höher (400 Wp ≈ 29 A); die Reglerauslegung orientiert sich am Modulstrom.
+Der Rechner rundet anschließend auf ganze Panels auf — eine halbe Platte gibt es nicht. Der erwartete MPPT-Ladestrom auf der Batterieseite ergibt sich aus der installierten Modulleistung mal 95 % Reglerwirkungsgrad geteilt durch die nominale Batteriespannung (12,8 V bei 12-V-Systemen, 400 Wp ≈ 30 A); die Reglerauslegung orientiert sich an diesem batterieseitigen Ausgangsstrom.
 
 **Formel:** `P_erf = (Bedarf_Wh / Ertrag_Wh_je_kWp) · 1000 Wp · 1,15`
 
@@ -3021,10 +3021,10 @@ Das ist keine Schwäche des Rechners, sondern die Physik: Im Winter steht die So
 
 *Modellrechnung für 1 000 Wh Tagesbedarf am 12-V-Bordnetz, 100-Wp-Panels, Ertrag 3,0 kWh/kWp/Tag*
 
-| Jahreszeit | Nötige Leistung | Empfehlung | Modulstrom (bei 18 V) |
+| Jahreszeit | Nötige Leistung | Empfehlung | MPPT-Ladestrom (12,8 V) |
 | --- | --- | --- | --- |
-| Sommer | 383 Wp | 400 Wp (4 Panels) | 22 A |
-| Winter | 1095 Wp | 1100 Wp (11 Panels) | 61 A |
+| Sommer | 383 Wp | 400 Wp (4 Panels) | 30 A |
+| Winter | 1095 Wp | 1100 Wp (11 Panels) | 82 A |
 
 Hinweis zur Tabelle: Der Winterfall fordert das 2,9-Fache der Sommerleistung — auf den meisten Camper-Dächern ist das nicht unterzubringen.
 
@@ -3074,7 +3074,7 @@ Weil eine Batterie nie die volle Energie aufnimmt, die ihr angeboten wird: Die l
 - Keine mechanische Prüfung der Dachfläche.
 
 ### Quellen
-- **Modellwerte:** Winterertrag 35 % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %), MPP-Spannung 18 V je 12-V-Modul, Ladezeit-Aufschlag 1,15 — Modellwerte im 12V-Planer.
+- **Modellwerte:** Winterertrag 35 % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %), Batterie-Nennspannung 12,8 V je 12-V-Stufe, MPPT-Wirkungsgrad 95 %, Ladezeit-Aufschlag 1,15 — Modellwerte im 12V-Planer.
 - **Ertragsstandard:** 3,0 kWh/kWp/Tag ist ein dokumentierter Eingabestandard im 12V-Planer, kein Messwert für einen konkreten Standort.
 
 ### Weiterführende Seiten

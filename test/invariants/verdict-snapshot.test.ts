@@ -78,7 +78,7 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
-      'AMP-005-selectivity|UNVERIFIABLE': 1,
+      'AMP-005-selectivity|UNVERIFIABLE': 2,
       'PWR-001-energy-balance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
