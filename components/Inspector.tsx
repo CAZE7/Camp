@@ -6,7 +6,9 @@ import type React from 'react';
 import { useState } from 'react';
 import { type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
-import { Layers, Lock, MousePointerClick, RotateCcw, Trash2, Unlink } from 'lucide-react';
+import { BookmarkPlus, Layers, Lock, MousePointerClick, RotateCcw, Trash2, Unlink } from 'lucide-react';
+import { buildCustomPresetDraftFromNode, isCustomPresetNodeType } from '../lib/domain/customPresets';
+import { addCustomPresetToLibrary } from './sidebar/useCustomPresets';
 import { compareNodeToPreset } from './registry';
 import { type CableEdgeData } from './edges/CableEdge';
 import { getSystemVoltage } from '../lib/vde-standards';
@@ -18,12 +20,14 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  FusedBusbarInspector,
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
   RoofSolarInspector,
   RoofWindowInspector,
   ShorePowerInspector,
+  ShuntInspector,
   SolarInspector,
   TransferSwitchInspector,
   ComponentInfoInspector,
@@ -327,8 +331,11 @@ function TypeSpecificInspector({
           edges={edges}
         />
       );
-    case 'busbar':
+    case 'fusedBusbar':
+      return <FusedBusbarInspector node={typedAs(node, 'fusedBusbar')} onUpdateNodeData={onUpdateNodeData} />;
     case 'shunt':
+      return <ShuntInspector node={typedAs(node, 'shunt')} onUpdateNodeData={onUpdateNodeData} />;
+    case 'busbar':
     case 'ground':
     case 'freshWaterTank':
     case 'grayWaterTank':
@@ -365,6 +372,7 @@ const NodeInspector = ({
   readOnly?: boolean;
 }) => {
   const [label, setLabel] = useState(node.data?.label || '');
+  const [savedPresetNotice, setSavedPresetNotice] = useState<string | null>(null);
 
   // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> neues Label,
   // zur Render-Zeit statt in einem zweiten Commit.
@@ -372,7 +380,23 @@ const NodeInspector = ({
   if (syncedNode !== node) {
     setSyncedNode(node);
     setLabel(node.data?.label || '');
+    setSavedPresetNotice(null);
   }
+
+  const canSaveAsCustomPreset = isCustomPresetNodeType(node.type);
+
+  const handleSaveAsCustomPreset = () => {
+    const draft = buildCustomPresetDraftFromNode({
+      type: node.type,
+      data: {
+        ...(node.data as Record<string, unknown>),
+        label: label || node.data?.label,
+      },
+    });
+    if (!draft) return;
+    const saved = addCustomPresetToLibrary(draft);
+    setSavedPresetNotice(`„${saved.label}“ unter Eigene Modelle gespeichert.`);
+  };
 
   const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>) => setLabel(e.target.value);
   const commitLabel = () => {
@@ -478,6 +502,30 @@ const NodeInspector = ({
           calculatedSolarWatts={calculatedSolarWatts}
         />
       </fieldset>
+
+      {!readOnly && canSaveAsCustomPreset && (
+        <div className="flex flex-col gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="inspector-save-custom-preset"
+            onClick={handleSaveAsCustomPreset}
+            className="w-full gap-2"
+          >
+            <BookmarkPlus size={16} />
+            Als eigenes Modell speichern
+          </Button>
+          {savedPresetNotice && (
+            <p
+              role="status"
+              data-testid="inspector-save-custom-preset-feedback"
+              className="text-xs text-muted-foreground"
+            >
+              {savedPresetNotice}
+            </p>
+          )}
+        </div>
+      )}
 
       {!readOnly && (
         <Button
