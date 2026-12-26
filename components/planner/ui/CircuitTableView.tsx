@@ -16,6 +16,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlanView } from '../../../store/slices/types';
 import { MOBILE_QUERY, useMediaQuery } from '../hooks/useMediaCapabilities';
+import { PlanViewSwitch } from './PlanViewSwitch';
 import { buildCircuitTableCsv, getMemoizedCircuitTable, type CircuitTableRow } from '../utils/circuitTable';
 import { normalizeDisplayVoltage } from '../utils/systemVoltageLabel';
 
@@ -85,7 +86,9 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
     selectedEdges,
     setSelectedNodes,
     setSelectedEdges,
+    planView,
     setPlanView,
+    focusMode,
     focusElement,
   } = usePlannerStore(
     useShallow((state) => ({
@@ -96,7 +99,9 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
       selectedEdges: state.selectedEdges ?? [],
       setSelectedNodes: state.setSelectedNodes,
       setSelectedEdges: state.setSelectedEdges,
+      planView: state.planView ?? 'detail',
       setPlanView: state.setPlanView,
+      focusMode: state.focusMode ?? false,
       focusElement: state.focusElement,
     }))
   );
@@ -225,15 +230,19 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
     );
   };
 
+  const resolvedHeaderControls =
+    headerControls ??
+    (isMobile && focusMode ? <PlanViewSwitch view={planView} onSelect={setPlanView} /> : undefined);
+
   return (
     <section
       data-testid="circuit-table-view"
       aria-label="Stromkreistabelle"
       className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-background"
     >
-      {headerControls && (
+      {resolvedHeaderControls && (
         <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-rule bg-surface-panel/80 px-3 py-2">
-          {headerControls}
+          {resolvedHeaderControls}
         </div>
       )}
 

@@ -61,7 +61,7 @@ describe('lib/domain/fusedBusbar', () => {
     expect(readFusedBusbarSlotForHandle(data, 'plus')).toBeNull();
   });
 
-  it('attaches per-slot protection to outgoing positive slot cables and verifies AMP-011 busbar ampacity', () => {
+  it('attaches per-slot protection to outgoing positive slot cables and verifies AMP-010 busbar ampacity', () => {
     const nodes: Node[] = [
       {
         id: 'bat-1',
@@ -134,12 +134,12 @@ describe('lib/domain/fusedBusbar', () => {
     expect(firstProt?.positionFromSourceM).toBe(0);
 
     const report = verifyPlan({ nodes, edges, options: { profile: 'CAMP_MODEL', context: 'VEHICLE' } });
-    const busbarEvents = report.events.filter((e) => e.ruleId === 'AMP-011-busbar-ampacity');
+    const busbarEvents = report.events.filter((e) => e.ruleId === 'AMP-010-busbar-ampacity');
     expect(busbarEvents.length).toBeGreaterThan(0);
     expect(busbarEvents[0]?.kind).toBe('VIOLATION');
   });
 
-  it('verifies AMP-010-shunt-ampacity only when shunt has explicit rating and fails on overload', () => {
+  it('verifies AMP-011-shunt-ampacity for missing rating, overload, and compliant rating', () => {
     const makeNodes = (shuntRating?: number): Node[] => [
       {
         id: 'bat-1',
@@ -192,18 +192,20 @@ describe('lib/domain/fusedBusbar', () => {
 
     const opts = { profile: 'CAMP_MODEL' as const, context: 'VEHICLE' as const };
 
-    // Legacy shunt without rating stays unaffected
+    // Missing rating -> UNVERIFIABLE (Regel M)
     const legacyReport = verifyPlan({ nodes: makeNodes(undefined), edges, options: opts });
-    expect(legacyReport.events.filter((e) => e.ruleId === 'AMP-010-shunt-ampacity')).toEqual([]);
+    const legacyEvents = legacyReport.events.filter((e) => e.ruleId === 'AMP-011-shunt-ampacity');
+    expect(legacyEvents).toHaveLength(1);
+    expect(legacyEvents[0]?.kind).toBe('UNVERIFIABLE');
 
     // Shunt rated 100 A with ~150 A load -> VIOLATION
     const failReport = verifyPlan({ nodes: makeNodes(100), edges, options: opts });
-    const failEvents = failReport.events.filter((e) => e.ruleId === 'AMP-010-shunt-ampacity');
+    const failEvents = failReport.events.filter((e) => e.ruleId === 'AMP-011-shunt-ampacity');
     expect(failEvents).toHaveLength(1);
     expect(failEvents[0]?.kind).toBe('VIOLATION');
 
     // Shunt rated 500 A with ~150 A load -> no violation
     const passReport = verifyPlan({ nodes: makeNodes(500), edges, options: opts });
-    expect(passReport.events.filter((e) => e.ruleId === 'AMP-010-shunt-ampacity')).toEqual([]);
+    expect(passReport.events.filter((e) => e.ruleId === 'AMP-011-shunt-ampacity')).toEqual([]);
   });
 });

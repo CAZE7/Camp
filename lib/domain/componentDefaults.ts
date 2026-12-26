@@ -29,7 +29,6 @@ const DEFAULT_SOLAR_WATTS = 200;
  */
 export const BUILTIN_COMPONENT_DEFAULTS = {
   battery: { capacity: 100, chemistry: 'LiFePO4' },
-  shunt: { rating: 500 },
   busbar: { role: 'positive', rating: 250 },
   fusedBusbar: {
     rating: 1000,
@@ -56,10 +55,11 @@ export const BUILTIN_COMPONENT_DEFAULTS = {
     vmp: DEFAULT_SOLAR_VOLTAGE,
     amps: solarAmpsForWatts(DEFAULT_SOLAR_WATTS),
   },
-  inverter: { watts: 1000, continuousPower: 1000 },
+  inverter: { watts: 1000, continuousPower: 1000, hasTransferSwitch: false },
   consumer230v: { watts: 500, hours: 0.5 },
   fuse: { rating: 100 },
   mainSwitch: { rating: 250 },
+  shunt: { rating: 500 },
   shorePower: { hasRcd: false },
   transferSwitch: { transferSwitchAmps: 16, interlocked: true },
   conduit: { conduitType: 'EN 20' },

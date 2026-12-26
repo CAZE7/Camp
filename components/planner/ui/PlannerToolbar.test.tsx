@@ -253,6 +253,32 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
     expect(icon?.getAttribute('class')).toContain('animate-spin');
     expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
   });
+
+  it('sperrt den Export-Knopf in der Stromkreise-Ansicht mit Hinweis auf Schaltplan-Ansicht', () => {
+    const onExport = vi.fn();
+    renderToolbar({ viewMode: 'electric', planView: 'circuits', onExport });
+
+    const exportBtn = screen.getByTestId('action-export');
+    expect(exportBtn).toBeDisabled();
+    expect(exportBtn.getAttribute('title') ?? '').toContain('Schaltplan-Ansicht');
+    expect(exportBtn.getAttribute('aria-label') ?? '').toContain('Export');
+    expect(exportBtn.getAttribute('aria-label') ?? '').toContain('Schaltplan-Ansicht');
+
+    fireEvent.click(exportBtn);
+    expect(onExport).not.toHaveBeenCalled();
+  });
+
+  it('lässt den Export-Knopf in Detailplan, Einlinien und Wasserplan aktiv', () => {
+    for (const props of [
+      { viewMode: 'electric' as const, planView: 'detail' as const },
+      { viewMode: 'electric' as const, planView: 'single-line' as const },
+      { viewMode: 'water' as const, planView: 'circuits' as const },
+    ]) {
+      const { unmount } = render(<PlannerToolbar {...baseProps} {...props} />);
+      expect(screen.getByTestId('action-export')).not.toBeDisabled();
+      unmount();
+    }
+  });
 });
 
 describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
