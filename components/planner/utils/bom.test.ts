@@ -513,6 +513,158 @@ describe('bomToForumMarkdown', () => {
     expect(md48).not.toContain('12 V DC');
     expect(md48).not.toContain('12-V-Gerät');
   });
+
+  it('rechnet 24-V-Leitungsquerschnitt (statt 12-V-25-mm²), AC-Querschnitt, Hochstrom-Kanten-Sicherungen (200 A → Class T) und PV-Rückleitung (6 m)', () => {
+    const nodes24: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '24V Batterie', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 24 },
+      },
+      {
+        id: 'c-30a',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        // 720 W @ 24 V (30 A Nennstrom): bei 5 m → 10 mm² bei 24 V (statt 25 mm² bei 12 V)
+        data: { label: 'DC-Verbraucher 30A', watts: 720 },
+      },
+      {
+        id: 'c-40a',
+        type: 'consumer',
+        position: { x: 400, y: 80 },
+        // 960 W @ 24 V = 40 A → bei 5 m: 16 mm² (VDE-Thermik) statt 25 mm² (12-V-Spannungsfall)
+        data: { label: 'DC-Verbraucher 40A', watts: 960 },
+      },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 200, y: 120 },
+        data: { label: 'Wechselrichter', continuousPower: 2000 },
+      },
+      {
+        id: 'ac1',
+        type: 'consumer230v',
+        position: { x: 400, y: 160 },
+        data: { label: 'Steckdose', watts: 500 },
+      },
+      {
+        id: 's1',
+        type: 'solar',
+        position: { x: 0, y: 200 },
+        data: { label: 'Solar 400W', watts: 400, vmp: 36 },
+      },
+      {
+        id: 'mppt',
+        type: 'mpptController',
+        position: { x: 200, y: 200 },
+        data: { label: 'MPPT 100/30', amps: 30 },
+      },
+      {
+        id: 'shunt',
+        type: 'shunt',
+        position: { x: 100, y: 300 },
+        data: { label: 'SmartShunt' },
+      },
+    ];
+    const edges24: Edge<CableEdgeData>[] = [
+      // 24 V, 720 W, 5 m ohne gespeicherten Querschnitt → 10 mm² statt 25 mm²; 60 A ohne fuseType → MIDI
+      {
+        id: 'e-dc-30a',
+        source: 'b1',
+        target: 'c-30a',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 5, fuseSize: 60 } as CableEdgeData,
+      },
+      // 24 V, 40 A, 5 m ohne gespeicherten Querschnitt → 16 mm² statt 25 mm²; 200 A ohne fuseType → Class T
+      {
+        id: 'e-dc-40a',
+        source: 'b1',
+        target: 'c-40a',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 5, fuseSize: 200 } as CableEdgeData,
+      },
+      // AC-Kante ohne gespeicherten Querschnitt → über calculateCrossSection('AC_230V') (1,5 mm² statt hardcoded 2,5 mm²)
+      {
+        id: 'e-ac',
+        source: 'inv',
+        target: 'ac1',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'AC_230V', length: 3 } as CableEdgeData,
+      },
+      // PV-Plus-Kabel 6 m ohne PV-Minus-Kante
+      {
+        id: 'e-pv-plus',
+        source: 's1',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'Solar', length: 6, crossSection: 6 } as CableEdgeData,
+      },
+      // DC-seitige Minuskante am MPPT darf PV-Rückleitung nicht unterdrücken
+      {
+        id: 'e-mppt-dc-minus',
+        source: 'mppt',
+        target: 'shunt',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 6 } as CableEdgeData,
+      },
+    ];
+
+    const bom = buildBom({ nodes: nodes24, edges: edges24, waterNodes: [], waterEdges: [] }, noRoute);
+    expect(bom.cableLengths['10']).toBe(5);
+    expect(bom.cableLengths['16']).toBe(5);
+    expect(bom.cableLengths['25']).toBeUndefined();
+    expect(bom.acCableLengths?.['1.5']).toBe(3);
+    expect(bom.fuses?.find((f) => f.ratingA === 60)?.fuseType).toBe('midi');
+    expect(bom.fuses?.find((f) => f.ratingA === 200)?.fuseType).toBe('ul248-classT');
+    expect(bom.dcReturnLengths?.['6']).toBe(6);
+  });
+
+  it('computeForumMetrics im Winter entspricht calculateEnergyBalance (2x Heizung, WR-Wirkungsgrad, WR-Leerlauf)', () => {
+    const winterNodes: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'c-heat',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        // 60 W * 8 h = 480 Wh → Winter 2x = 960 Wh
+        data: { label: 'Autoterm Standheizung', watts: 60, hours: 8 },
+      },
+      {
+        id: 'c-ac',
+        type: 'consumer230v',
+        position: { x: 200, y: 100 },
+        // 420 W * 2 h = 840 Wh → / 0.85 = 988.235 Wh
+        data: { label: 'Kaffeemaschine', watts: 420, hours: 2 },
+      },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 100, y: 100 },
+        // 12 W * 4 h = 48 Wh
+        data: { label: 'Wechselrichter', continuousPower: 1200, idleWatts: 12, hours: 4 },
+      },
+    ];
+
+    // 960 + 988.235 + 48 = 1996.235 → 1996 Wh/Tag
+    const metricsWinter = computeForumMetrics(winterNodes, 'winter');
+    expect(metricsWinter.dailyConsumptionWh).toBe(1996);
+  });
 });
 
 describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisierung', () => {
@@ -629,6 +781,79 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(afterEdit).toHaveLength(32);
   });
 
+  it('trennt elektrisch geänderte Preset-Knoten aus dem Stock-SKU-Bucket und markiert sie als angepasst', () => {
+    const stockBat: Node = {
+      id: 'b-stock',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Aufbaubatterie 1',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        presetId: 'victron-lifepo4-12-100-smart',
+        manufacturer: 'Victron Energy',
+        model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+      },
+    };
+    const editedBat: Node = {
+      id: 'b-edited',
+      type: 'battery',
+      position: { x: 200, y: 0 },
+      data: {
+        ...stockBat.data,
+        label: 'Aufbaubatterie 2',
+        capacity: 180,
+      },
+    };
+
+    const bom = buildBom(
+      {
+        nodes: [stockBat, editedBat],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    const stockItem = bom.componentItems?.find((item) => item.key === 'preset:victron-lifepo4-12-100-smart');
+    expect(stockItem).toMatchObject({
+      count: 1,
+      presetId: 'victron-lifepo4-12-100-smart',
+      manufacturer: 'Victron Energy',
+      model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+    });
+
+    const customItem = bom.componentItems?.find((item) => item.customized === true);
+    expect(customItem).toBeDefined();
+    expect(customItem?.key).not.toBe('preset:victron-lifepo4-12-100-smart');
+    expect(customItem?.presetId).toBeUndefined();
+    expect(customItem?.manufacturer).toBeUndefined();
+    expect(customItem?.model).toBeUndefined();
+    expect(customItem?.label).toBe('Batterie (angepasst)');
+    expect(customItem?.count).toBe(1);
+
+    // Ein Plan mit ausschließlich editiertem Preset darf den Original-SKU nicht im CSV/JSON exportieren
+    const editedOnlyBom = buildBom(
+      { nodes: [editedBat], edges: [], waterNodes: [], waterEdges: [] },
+      noRoute
+    );
+    const json = JSON.parse(bomToJson(editedOnlyBom)) as {
+      componentItems?: Array<{ label: string; presetId?: string; customized?: boolean }>;
+    };
+    expect(json.componentItems).toHaveLength(1);
+    expect(json.componentItems?.[0]).toMatchObject({
+      label: 'Batterie (angepasst)',
+      customized: true,
+    });
+    expect(json.componentItems?.[0]?.presetId).toBeUndefined();
+
+    const csv = bomToCsv(editedOnlyBom, { planFingerprint: 'fp-drift', documentStatus: 'Entwurf' });
+    expect(csv).toContain('Batterie (angepasst)');
+    expect(csv).not.toContain('LiFePO4 Battery 12,8V/100Ah Smart');
+  });
+
   it('leitet bom.cableLugs exakt aus den Kabelplan-Leitungsenden ab (DC, Solar, 3-adrig AC und modellierte Rückleitung)', () => {
     const nodes: Node[] = [
       {
@@ -741,15 +966,16 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(shoreAts?.toTermination).toContain('offen');
     expect(shoreAts?.toTermination).not.toContain('Rohrkabelschuh');
 
-    // Exakte Summe aller Kabelplan-Enden (DC/Solar = 1 je Ende, AC = 3 je Ende, + 2 für die 1 modellierte Rückleitung)
+    // Exakte Summe aller Kabelplan-Enden (DC/Solar = 1 je Ende, AC = 3 je Ende, + 4 für die 2 modellierten Rückleitungen)
     const expectedFromSchedule = schedule.reduce((sum, row) => sum + (row.domain === 'AC_230V' ? 6 : 2), 0);
-    const modeledReturnEnds = 2; // e-bus-dcdc (einpolig mit Shunt)
+    const modeledReturnEnds = 4; // e-bus-dcdc (einpolig mit Shunt) + e-pv-mppt (einpolig Solar ohne PV-Minus)
     const actualLugTotal = (bom.cableLugs ?? []).reduce((sum, entry) => sum + entry.count, 0);
     expect(actualLugTotal).toBe(expectedFromSchedule + modeledReturnEnds);
 
-    // Prüfe exakte Stückzahlen je Anschlussart bei 16 mm² und 2,5 mm²
+    // Prüfe exakte Stückzahlen je Anschlussart bei 16 mm², 6 mm² und 2,5 mm²
     expect(bom.cableLugs?.find((l) => l.key === 'stud:16:M8')?.count).toBe(4);
     expect(bom.cableLugs?.find((l) => l.key === 'ferrule:16')?.count).toBe(4);
+    expect(bom.cableLugs?.find((l) => l.key === 'ferrule:6')?.count).toBe(4);
     expect(bom.cableLugs?.find((l) => l.key === 'ferrule:2.5')?.count).toBe(6);
     expect(bom.cableLugs?.find((l) => l.key === 'unknown:2.5')?.count).toBe(6);
   });

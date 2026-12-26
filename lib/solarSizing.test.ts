@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_MPPT_EFFICIENCY } from './energyBalance';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, sizeSolarArray } from './solarSizing';
-import {
-  VDE_CHARGE_DERATING_FACTOR,
-  VDE_SOLAR_WINTER_REDUCTION,
-  VDE_SOLAR_VMP_VOLTAGE,
-} from './vde-standards';
+import { VDE_CHARGE_DERATING_FACTOR, VDE_SOLAR_WINTER_REDUCTION } from './vde-standards';
 
 /**
  * Wie in `batterySizing.test.ts`: Erwartungswerte von Hand aus den
@@ -55,16 +52,24 @@ describe('sizeSolarArray', () => {
     expect(withDerate.recommendedPeakWatts).toBe(300);
   });
 
-  it('nennt den erwarteten Ladestrom bei MPP-Spannung und skaliert für 24 V und 48 V', () => {
+  it('berechnet den MPPT-Batterieladestrom über Systemspannung und skaliert für 24 V und 48 V', () => {
     const at12 = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, panelWatts: 100 });
     const at24 = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 24, panelWatts: 100 });
     const at48 = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 48, panelWatts: 100 });
 
-    expect(at12.expectedChargeCurrentA).toBeCloseTo(200 / VDE_SOLAR_VMP_VOLTAGE, 6);
+    expect(at12.effectiveMppVoltageV).toBe(18);
+    expect(at12.expectedChargeCurrentA).toBeCloseTo((200 * DEFAULT_MPPT_EFFICIENCY) / 12, 6);
     expect(at24.effectiveMppVoltageV).toBe(36);
     expect(at24.expectedChargeCurrentA).toBeCloseTo(at12.expectedChargeCurrentA / 2, 6);
     expect(at48.effectiveMppVoltageV).toBe(72);
     expect(at48.expectedChargeCurrentA).toBeCloseTo(at12.expectedChargeCurrentA / 4, 6);
+  });
+
+  it('liefert für 400 Wp bei 12,8 V und 95 % MPPT-Wirkungsgrad ~29,69 A statt 22,22 A (PV-Stringstrom)', () => {
+    const result = sizeSolarArray({ dailyEnergyWh: 1000, systemVoltageV: 12.8, panelWatts: 200 });
+    expect(result.recommendedPeakWatts).toBe(400);
+    expect(result.expectedChargeCurrentA).toBeCloseTo((400 * 0.95) / 12.8, 4);
+    expect(result.expectedChargeCurrentA).toBeCloseTo(29.69, 2);
   });
 
   it('liefert mindestens ein Panel', () => {
@@ -80,6 +85,12 @@ describe('sizeSolarArray', () => {
       RangeError
     );
     expect(() => sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, yieldKwhPerKwpDay: -1 })).toThrow(
+      RangeError
+    );
+    expect(() => sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, mpptEfficiency: 0 })).toThrow(
+      RangeError
+    );
+    expect(() => sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, mpptEfficiency: 1.5 })).toThrow(
       RangeError
     );
   });

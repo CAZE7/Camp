@@ -13,6 +13,8 @@ Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · RSS-F
 - [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.
 - [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
+- [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 37 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
+- [Hardware-Presets & Bauteilmodelle (hardware-presets.json)](https://12v-planer.de/data/hardware-presets.json): Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.
 
 ---
 
@@ -1174,6 +1176,7 @@ Der SmartShunt kommt direkt in die Minusleitung der Aufbaubatterie: An seinen Ba
 ### Quellen
 - **Herstellerdatenblätter (BMS, Ladegeräte, SmartShunt):** Exakte BMS-Abschaltschwellen (OVP/UVP), Balancerströme, Ruhestrom-Messschwellen, Temperaturgrenzen und Ladeprofile stammen aus den jeweiligen Produktdatenblättern und sind nicht Teil des 12V-Planer-Rechenmodells.
 - **Absicherung und Leitungsabstand am Batteriepol:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
+- **DIN VDE 0100-721 (230-V-Anlagen in Caravans und Motorcaravans):** Schutzanforderungen für 230-V-Landstromanschlüsse, Ladegeräte und Steckdosen hinter Wechselrichtern in Freizeitfahrzeugen (Errichtung und Prüfung durch eine Elektrofachkraft).
 - **Smart-Shunt-Topologie im 12V-Planer:** Die LiFePO4-Vorlagen im 12V-Planer modellieren den Smart Shunt seriell zwischen Batterie-Minuspol und Minus-Sammelschiene, sodass sämtliche Lade- und Lastströme erfasst werden.
 
 ### Weiterführende Seiten
@@ -3029,8 +3032,8 @@ Das ist keine Schwäche des Rechners, sondern die Physik: Im Winter steht die So
 
 | Jahreszeit | Nötige Leistung | Empfehlung | Modulstrom (bei 18 V) |
 | --- | --- | --- | --- |
-| Sommer | 383 Wp | 400 Wp (4 Panels) | 22 A |
-| Winter | 1095 Wp | 1100 Wp (11 Panels) | 61 A |
+| Sommer | 383 Wp | 400 Wp (4 Panels) | 32 A |
+| Winter | 1095 Wp | 1100 Wp (11 Panels) | 87 A |
 
 Hinweis zur Tabelle: Der Winterfall fordert das 2,9-Fache der Sommerleistung — auf den meisten Camper-Dächern ist das nicht unterzubringen.
 
@@ -4346,7 +4349,7 @@ Das hängt von der einfachen Leitungslänge ab: Im Ducato L2H2 rechnet das Model
 
 ### Quellen
 - **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (L1H1 bis L4H2) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen unmittelbar aus demselben Rechenmodell wie der Schaltplan-, Dach- und Heizlast-Planer.
-- **DIN VDE 0298-4 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Schutzanforderungen für Caravans und Motorcaravans.
+- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Schutzanforderungen für Caravans und Motorcaravans.
 - **Praxisfragen aus DACH-Camper-Foren:** Wiederkehrende Einbaufragen aus DigiCamper und DucatoForum zu Doppelbatterien unter der Sitzkonsole, Batterietausch ohne Sitzausbau und Position von Werksladeboostern.
 
 ### Weiterführende Seiten
@@ -4476,7 +4479,7 @@ In der Regel nein: Durch die Euro-6-Lichtmaschinensteuerung mit Rekuperation fä
 
 ### Quellen
 - **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (VW T6/T6.1 KR und LR) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen direkt aus demselben Modell wie der Schaltplan-, Dach- und Heizlast-Planer.
-- **DIN VDE 0298-4 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Anforderungen an Caravans und Motorcaravans.
+- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Anforderungen an Caravans und Motorcaravans.
 - **Praxisfragen aus dem TX-Board:** Auswertung wiederkehrender T6/T6.1-Elektrikfragen (u. a. TX-Board-Threads zu Zweitbatterie, Kühlbox-Versorgung, Landstrom-/CTEK-Einführung und SmartShunt-Einbau unter dem Fahrersitz).
 
 ### Weiterführende Seiten
@@ -5198,6 +5201,50 @@ Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit 12 V oder 24 V — a
 
 Der Planer ist kostenlos und ohne Konto nutzbar. Dein Plan wird nur lokal in deinem Browser gespeichert (localStorage) — es gibt keinen Server, auf den er hochgeladen wird. Weitergeben kannst du ihn trotzdem: als PNG-Bild mit dezentem Wasserzeichen für Foren und Facebook-Gruppen oder als Link, der den Plan komprimiert im Adress-Hash (#plan=) trägt und ihn beim Öffnen direkt wieder auf die Zeichenfläche lädt.
 
+### Elektrische Prüfregeln (37 Checks in 5 Passes)
+
+Kompakte Übersicht aller 37 deterministischen Prüfregeln der Verifikations-Engine (Pass 1: Syntax & Konnektivität, Pass 2: Domäne, Polarität & Topologie, Pass 3: Ampazität & Schutz, Pass 4: Spannungsfall & Energiebilanz, Pass 5: Erdung & Personenschutz). Vollständige Spezifikation inkl. formalem Test, Abbruchkriterium und Modellgrenzen: [verification-rules.json](https://12v-planer.de/data/verification-rules.json).
+
+| Regel-ID | Pass | Titel | Norm / Klausel | Herkunft | Schweregrad |
+| --- | --- | --- | --- | --- | --- |
+| `SYN-001-dangling-endpoint` | 1 | Leitung ohne Endknoten | CAMP-Datenmodell (Kanten-Integrität) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `SYN-002-unmodeled-component` | 1 | Bauteil ohne Modellverhalten | CAMP-Modell (componentBehavior) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `SYN-003-unknown-port` | 1 | Unbekannter Anschluss (Handle) | CAMP-Modell (Handle-Verzeichnis der Registry) — ohne belegte Klausel | DERIVED | CODE_VIOLATION |
+| `SYN-004-domain-crossing` | 1 | Leitung über Domänengrenzen | CAMP-Modell (getEdgeDomain/getHandleDomain — eine Domänen-Autorität) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `DOM-001-polarity-cross` | 2 | Polaritätskreuz (Plus auf Minus) | CAMP-Modell (Polaritätsregeln) + physikalische Kurzschlussfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `DOM-002-positive-to-reference` | 2 | Plus direkt auf Masse/Schutzleiter | CAMP-Modell (Referenzsystem) + physikalische Kurzschlussfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `TOPO-001-short-path` | 2 | Kurzschlusspfad ohne Last | CAMP-Modell (Graph-Invariante) + physikalische Kurzschlussfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `TOPO-002-shunt-direct-bypass` | 2 | Shunt direkt umgangen | CAMP-Modell (Shunt-Messseite BAT−/LOAD−) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `TOPO-003-shunt-cut` | 2 | Sammelminusläufe umgehen die Messseite | CAMP-Modell (Shunt-Invariante) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `TOPO-004-ground-loop` | 2 | Geschlossene Masse-/Schutzleiterschleife | CAMP-Modell (Referenzsystem), Fachpraxis Einpunkt-Masse — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `TOPO-005-fluid-electrical-bridge` | 2 | Leitung zwischen Fluidik und Elektrik | CAMP-Datenmodell (getrennte Domänen) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+| `TOPO-006-dc-return-path` | 2 | DC-Rückleiter unterbrochen (offener Stromkreis) | CAMP-Modell (Graph-Invariante) + physikalische Stromkreisschließung — ohne belegte Klausel | DERIVED | CODE_VIOLATION |
+| `AMP-001-ib-in-iz` | 3 | Betriebsstrom ≤ Nennstrom ≤ Belastbarkeit | IEC 60364-4-43 (DIN VDE 0100-430) (§433.1 Bedingung (1)) | VERIFIED_NORM | CRITICAL_SAFETY |
+| `AMP-002-i2-vs-iz` | 3 | Großer Prüfstrom ≤ 1,45 × Belastbarkeit | IEC 60364-4-43 (DIN VDE 0100-430) (§433.1 Bedingung (2)) | VERIFIED_NORM | CRITICAL_SAFETY |
+| `AMP-003-source-protection-position` | 3 | Leitungsabgangsschutz an der Energiequelle | Planerinterne Planungsvorgabe 0,2 m; historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); ISO 13297:2020 Clause 12.1 (175 mm, Small Craft); ABYC E-11 (178 mm). Camper-Anwendbarkeit nicht nachgewiesen. — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |
+| `AMP-004-breaking-capacity` | 3 | Abschaltvermögen ≥ I_k & DC-Spannungsfestigkeit | Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts) — ohne belegte Klausel | VERIFIED_DATASHEET | CRITICAL_SAFETY |
+| `AMP-005-selectivity` | 3 | Selektivität der Schutzkaskade | IEC 60364-5-53 (DIN VDE 0100-530) (§536) | VERIFIED_NORM | CODE_VIOLATION |
+| `AMP-006-conduit-fill` | 3 | Leerrohr-Füllgrad | DIN VDE 0100-520 (Leerrohr-Füllgrad) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-007-main-switch-ampacity` | 3 | Dauerstrom-Belastbarkeit des Batterie-Hauptschalters | Herstellerangabe Dauerstrom-Belastbarkeit (IEC 60947-3 / DIN VDE 0100-530) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-008-transfer-switch-ampacity` | 3 | Dauerstrom-Belastbarkeit der Netzvorrangschaltung (ATS) | Herstellerangabe Dauerstrom-Belastbarkeit (Netzvorrangschaltung / Kombi-Wechselrichter) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-009-ac-input-limit` | 3 | AC-Eingangslimit des Kombi-Wechselrichters | Herstellerangabe AC-Eingangsstromgrenze (Kombi-Wechselrichter / Landstrom-Absicherung) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-010-busbar-ampacity` | 3 | Dauerstrom-Belastbarkeit der DC-Sammelschiene | Herstellerangabe Dauerstrom-Belastbarkeit (DC-Sammelschiene / Sicherungsverteiler) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `AMP-011-shunt-ampacity` | 3 | Dauerstrom-Belastbarkeit des Batterie-Shunts | Herstellerangabe Dauerstrom-Belastbarkeit (Batteriemonitor / Messshunt) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `VDR-001-voltage-drop-edge` | 4 | Spannungsfall einer Leitung | CAMP-Planungsvorgabe ΔU-Budget (DIN VDE 0298-4 enthält keine Spannungsfall-Grenzwerte) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `VDR-002-voltage-drop-path` | 4 | Spannungsfall über den Gesamtpfad | CAMP-Planungsvorgabe ΔU-Budget — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `PWR-001-energy-balance` | 4 | Energiebilanz (Peukert) | CAMP-Modell (Peukert, lib/peukert.ts) — ohne belegte Klausel | MODEL_ASSUMPTION | EFFICIENCY_WARNING |
+| `GND-001-chassis-bond-cross-section` | 5 | Querschnitt der Masseanbindung | CAMP-Modell (AutoWire-Mindestanbindung) + Fachpraxis Potentialausgleich — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `RCD-001-rcd-deviation` | 5 | Fehlerstromschutz je Stromkreis (≤ 30 mA) | DIN VDE 0100-721:2019-10 (Caravans und Motorcaravans) — ohne belegte Klausel | VERIFIED_NORM | CRITICAL_SAFETY |
+| `RCD-002-rcd-type` | 5 | Fehlerstromtyp (A/B) | DIN VDE 0100-721:2019-10 + RCD-Anwendungshandbuch (Typwahl) — ohne belegte Klausel | VERIFIED_NORM | CRITICAL_SAFETY |
+| `RCD-003-rcd-position` | 5 | Kein Abzweig vor der Fehlerstrom-Schutzeinrichtung | DIN VDE 0100-721:2019-10 (Einspeisung/Fehlerstromschutz) — ohne belegte Klausel | VERIFIED_NORM | CRITICAL_SAFETY |
+| `RCD-004-two-pole-switching` | 5 | Zweipolige Abschaltung der Einspeisung | Fachpraxis Caravan-Einspeisung (im Repo NICHT klausenbelegt) — ohne belegte Klausel | UNVERIFIED | CODE_VIOLATION |
+| `RCD-005-loop-impedance` | 5 | Abschaltbedingung (Schleifenimpedanz) | IEC 60364-4-41 (DIN VDE 0100-410) (§411.3.2) | VERIFIED_NORM | CRITICAL_SAFETY |
+| `RCD-006-rcd-selectivity` | 5 | Selektivität der RCD-Kaskade | Fachpraxis RCD-Selektivität (Verhältnis 3:1) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
+| `NET-001-pen-forbidden` | 5 | Kein PEN-Leiter in der Fahrzeuginstallation | DIN VDE 0100-708/-721-Kontext (Einspeisung Caravan/Tiny-House) — ohne belegte Klausel | VERIFIED_NORM | CRITICAL_SAFETY |
+| `NET-002-island-fault-loop` | 5 | Fehlerschleife der Wechselrichter-Insel | CAMP-Modell (Insel-Netzform) + RCD-Anwendungshandbuch (Inselbetrieb) — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |
+| `NET-003-ac-model-scope` | 5 | 230-V-Modellgrenzen sind ausgewiesen | CAMP-Modellgrenze (ausdrücklich KEINE Normaussage) — ohne belegte Klausel | UNVERIFIED | EFFICIENCY_WARNING |
+| `NET-004-ac-backfeed` | 5 | Keine parallele 230-V-Einspeisung (Rückspeisungsgefahr) | CAMP-Modell (AC-Quellentrennung) + physikalische Rückspeisungsfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
+
 ### Weiterführende Seiten
 - [Kabelquerschnitt im Camper richtig wählen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): warum Strom und Länge gemeinsam den Querschnitt bestimmen.
 - [Sicherungen und Schutzorgane im 12-V-Kreis](https://12v-planer.de/camper-elektrik/sicherungen/): welche Sicherung zu welcher Leitung gehört — und wo sie sitzt.
@@ -5205,6 +5252,8 @@ Der Planer ist kostenlos und ohne Konto nutzbar. Dein Plan wird nur lokal in dei
 - [Camper-Schaltplan aufbauen und prüfen](https://12v-planer.de/camper-elektrik/schaltplan/): die Reihenfolge vom Batteriepol bis zum Verbraucher.
 - [Alle Beispiele ansehen](https://12v-planer.de/beispiele/)
 - [Camper-Elektrik berechnen](https://12v-planer.de/elektrik-planung/)
+
+---
 
 ## Dach-Planer
 
@@ -5215,6 +5264,74 @@ Der Planer ist kostenlos und ohne Konto nutzbar. Dein Plan wird nur lokal in dei
 - **Seitenart:** werkzeug
 - **Thema:** Dachplanung
 
+### Methodik der Dachplanung: Safe Zone, Belegung und Solarleistung
+
+Eine saubere Dachbelegung entscheidet darüber, wie viel Solarleistung ohne Verschattung auf den Kastenwagen passt und ob Dachluken, Lüfter und Kabeldurchführungen kollisionsfrei montiert werden können. Das interaktive Werkzeug bildet die nutzbare, ebene Dachfläche gängiger Kastenwagen im Maßstab ab (2 px pro Zentimeter) und prüft jede platzierte Fläche live gegen Randabstände und gegenseitige Überlappungen.
+
+Standard-Solarmodule starten im Raster mit 100 × 60 cm (200 Wp), Dachfenster mit 40 × 40 cm; beide lassen sich in Länge, Breite, Leistung und Position in 5-cm-Schritten oder per Koordinaten anpassen. Nur vollständig innerhalb der Safe Zone liegende Solarmodule fließen in die Gesamtleistung ein, die anschließend direkt an den [12V-Schaltplan](https://12v-planer.de/planer/) übergeben werden kann. Zur Ermittlung des nötigen Solarertrags hilft ergänzend der [Solaranlage-Rechner](https://12v-planer.de/rechner/solaranlage/).
+
+### Safe-Zone-Randabstände (SAFE_MARGINS)
+
+Die Validierung zieht an allen vier Dachkanten feste Sicherheitsabstände von der nutzbaren Fläche ab. Elemente, die diese Grenzen überschreiten, werden als ungültig markiert und aus der Solar-Gesamtleistung ausgeschlossen.
+
+*Verbindliche Mindestabstände der Safe-Zone-Prüfung auf allen Fahrzeugvorlagen.*
+
+| Dachkante | Mindestabstand | Technischer Grund |
+| --- | --- | --- |
+| Vorderkante (Fahrerhaus) | 15 cm | Stärkere Dachwölbung am Übergang zur Windschutzscheibe, Windgeräusche und Fahrtwind-Auftrieb. |
+| Hinterkante (Heck) | 5 cm | Abstand zu Hecktür-Scharnieren, Regenrinne und rückwärtiger Dachkrümmung. |
+| Linke Seitenkante | 5 cm | Freiraum für Dachsicken, Markisenhalter und seitliche Wasserableitung. |
+| Rechte Seitenkante | 5 cm | Freiraum für Markise (Schiebetürseite), Dachreling und Kabeldurchführung. |
+
+### Fahrzeug-Dachmaße im Überblick
+
+Alle zwölf hinterlegten Fahrzeug-Vorlagen mit nutzbarer Dachlänge, Dachbreite, resultierender Safe Zone (nach Abzug von 15 cm vorne, 5 cm hinten sowie jeweils 5 cm links und rechts) und Dachfläche.
+
+*Referenzmaße aus dem Fahrzeugkatalog (Fiat Ducato / PSA, Mercedes-Benz Sprinter, Ford Transit, VW T6/T6.1).*
+
+| Fahrzeug | Variante | Dachlänge | Dachbreite | Safe Zone (L × B) | Dachfläche |
+| --- | --- | --- | --- | --- | --- |
+| Fiat/PSA Ducato/Boxer/Jumper | L1H1 | 267 cm | 140 cm | 247 × 130 cm | 3,74 m² |
+| Fiat/PSA Ducato/Boxer/Jumper | L2H2 | 312 cm | 140 cm | 292 × 130 cm | 4,37 m² |
+| Fiat/PSA Ducato/Boxer/Jumper | L3H2 | 370 cm | 140 cm | 350 × 130 cm | 5,18 m² |
+| Fiat/PSA Ducato/Boxer/Jumper | L4H2 | 407 cm | 140 cm | 387 × 130 cm | 5,70 m² |
+| Mercedes-Benz Sprinter (906/907) | L1 (Compact) | 260 cm | 135 cm | 240 × 125 cm | 3,51 m² |
+| Mercedes-Benz Sprinter (906/907) | L2 (Standard) | 337 cm | 135 cm | 317 × 125 cm | 4,55 m² |
+| Mercedes-Benz Sprinter (906/907) | L3 (Long) | 441 cm | 135 cm | 421 × 125 cm | 5,95 m² |
+| Mercedes-Benz Sprinter (906/907) | L4 (Extra Long) | 490 cm | 135 cm | 470 × 125 cm | 6,62 m² |
+| Ford Transit | L2H2 | 294 cm | 138 cm | 274 × 128 cm | 4,06 m² |
+| Ford Transit | L3H3 | 320 cm | 138 cm | 300 × 128 cm | 4,42 m² |
+| VW T6/T6.1 | KR (Kurzer Radstand) | 245 cm | 125 cm | 225 × 115 cm | 3,06 m² |
+| VW T6/T6.1 | LR (Langer Radstand) | 285 cm | 125 cm | 265 × 115 cm | 3,56 m² |
+
+### Häufige Fragen
+
+#### Warum hält die Safe Zone vorne mehr Abstand als hinten und seitlich?
+
+An der Vorderkante verlangt die Prüfung 15 cm Abstand, während hinten, links und rechts jeweils 5 cm genügen. Grund ist die stärkere Wölbung des Fahrerhaus-Übergangs sowie die Luftströmung an der Windschutzscheibe: Zu weit vorne montierte Solarmodule oder Dachluken erzeugen Windgeräusche, bieten Angriffsfläche für Fahrtwind und lassen sich auf dem gewölbten Blech schlechter dicht verkleben.
+
+#### Welche Fahrzeuge und Dachmaße sind im Werkzeug hinterlegt?
+
+Hinterlegt sind zwölf gängige Kastenwagen- und Bus-Vorlagen: Fiat Ducato / Peugeot Boxer / Citroën Jumper (L1H1 bis L4H2 mit 140 cm nutzbarer Dachbreite), Mercedes-Benz Sprinter 906/907 (L1 bis L4 mit 135 cm Dachbreite), Ford Transit L2H2 und L3H3 (138 cm Dachbreite) sowie VW T6/T6.1 KR und LR (125 cm Dachbreite). Alle Werte bilden die nutzbare, ebene Dachfläche innerhalb der Dachsicken ab.
+
+#### Wie werden Überlappungen und ungültige Platzierungen behandelt?
+
+Jedes platzierte Solarmodul und Dachfenster wird live gegen die Safe-Zone-Grenzen und gegen alle übrigen Elemente geprüft. Ragt ein Modul über einen Rand hinaus, wird es als ungültig markiert und seine Wattzahl aus der Gesamtleistung herausgerechnet. Überschneiden sich zwei Elemente, erscheint eine Überlappungswarnung, damit keine mechanische Kollision oder dauerhafte Teilabschattung entsteht.
+
+#### Wie viele Watt Solarleistung passen typischerweise auf einen Kastenwagen?
+
+Das hängt von der Dachlänge und der Zahl der Dachfenster ab. Auf einem kompakten L1H1-Dach (267 × 140 cm) passen neben einer 40 × 40 cm Dachluke meist ein bis zwei Module mit zusammen 200 bis 300 Wp. Auf einem L3- oder L4-Sprinter oder Ducato mit über 370 cm Dachlänge lassen sich oft 500 bis 600 Wp unterbringen, wenn Luken und Lüfter kompakt angeordnet werden.
+
+#### Wie übernehme ich die geplante Solarleistung in den 12V-Schaltplan?
+
+Alle gültig innerhalb der Safe Zone platzierten Solarmodule werden automatisch zur gesamten Solarleistung summiert. Mit einem Klick auf den Schaltplan-Button wird dieser Wert lokal im Browser an den 12V-Planer übergeben, sodass MPPT-Laderegler, Leitungsquerschnitte und Sicherungen direkt auf deine Dachbelegung abgestimmt werden können.
+
+### Weiterführende Seiten
+- [12V-Schaltplan](https://12v-planer.de/planer/)
+- [Solaranlage-Rechner](https://12v-planer.de/rechner/solaranlage/)
+
+---
+
 ## Heizlast-Rechner
 
 - **URL:** https://12v-planer.de/tools/heizung/
@@ -5223,6 +5340,72 @@ Der Planer ist kostenlos und ohne Konto nutzbar. Dein Plan wird nur lokal in dei
 - **Suchintention:** die nötige Heizleistung berechnen und zwischen einer 2-kW- und 4-kW-Standheizung wählen.
 - **Seitenart:** werkzeug
 - **Thema:** Heizlast
+
+### Thermodynamische Berechnungsgrundlage und Modellannahmen
+
+Der Rechner ermittelt die Heizlast eines Camper-Ausbaus aus zwei physikalischen Anteilen: dem Transmissionswärmeverlust über die Fahrzeughülle (Wände, Dach, Boden und Glasflächen) und dem Lüftungswärmeverlust durch Luftaustausch. Aus den Innenmaßen des gewählten Fahrzeugs (Länge, Breite, Höhe) entstehen Hüllfläche A und Raumvolumen V.
+
+Die nicht verglaste Hüllfläche wird entsprechend dem Abdeckungsgrad in gedämmte Fläche (U-Wert aus Oberflächenwiderstand R = 0,17 m²·K/W plus Dämmschicht d / λ mit λ = 0,036 W/(m·K)) und ungedämmte Blechfläche (U = 5,88 W/(m²·K)) aufgeteilt; Fenster gehen pauschal mit U = 3,0 W/(m²·K) ein. Die Gesamtheizlast folgt der Beziehung Q_total = (Q_trans + Q_luft) · Zuschlag mit Q_trans = (Σ U_i · A_i) · ΔT und Q_luft = 0,34 · V · n · ΔT.
+
+Zusätzlich prüft das Modell die Referenzlast bei -10 °C gegen die minimale Modulationsleistung des gewählten Geräts, um überdimensionierte Heizungen mit häufigem Takten frühzeitig zu erkennen. Vertiefende Praxiswerte zu Dämmung und Verbrauch stehen im [Ratgeber Heizung & Dämmung](https://12v-planer.de/heizung-daemmung/) sowie im Beitrag zur [Diesel-Standheizung im Camper](https://12v-planer.de/heizung-daemmung/diesel-standheizung/).
+
+**Formel:** `Q_total = (Q_trans + Q_luft) · Zuschlag; Q_trans = (Σ U_i · A_i) · ΔT; Q_luft = 0,34 · V · n · ΔT`
+
+Gesamtheizlast aus Transmissionswärmeverlust (Q_trans) und Lüftungswärmeverlust (Q_luft).
+
+*Verwendete thermodynamische Konstanten des Berechnungsmodells (`lib/heizlast.ts`).*
+
+| Größe | Wert im Modell | Bedeutung |
+| --- | --- | --- |
+| U_Fenster | 3,0 W/(m²·K) | Wärmedurchgangskoeffizient der Glasflächen (Einfachverglasung im Kastenwagen-Ausbau). |
+| U_blank | 5,88 W/(m²·K) | Wärmedurchgangskoeffizient ungedämmter Blech- und GFK-Flächen (Holme, Rahmen). |
+| λ_Armaflex | 0,036 W/(m·K) | Wärmeleitfähigkeit geschlossenzelliger Kautschukdämmung (z. B. Armaflex XG). |
+| R_si + R_se | 0,17 m²·K/W | Summe der Wärmeübergangswiderstände an Innen- und Außenfläche. |
+| c_Luft | 0,34 Wh/(m³·h·K) | Volumetrische Wärmekapazität der Raumluft für den Lüftungswärmeverlust. |
+| n_Basis / n_Fenster | 0,5 /h + 0,1 /h je m² (max. +0,5 /h) | Grundluftwechsel zuzüglich fensterabhängigem Infiltrationszuschlag. |
+| Aufheizzuschlag | × 1,3 (+30 %) | Optionaler Leistungsfaktor für schnelles Aufheizen eines ausgekühlten Fahrzeugs. |
+| T_Referenz | -10 °C | Referenz-Außentemperatur zur Prüfung gegen die minimale Modulationsgrenze (Takten). |
+
+### Heizgeräte-Vergleich: Leistungsbereiche aller sechs Katalogmodelle
+
+Für die automatische Empfehlung vergleicht der Rechner deine berechnete Heizlast und die Referenzlast bei -10 °C mit den Modulationsbereichen aller sechs hinterlegten Standheizungen (Diesel und Gas).
+
+*Vollständiger Heizgeräte-Katalog mit minimaler und maximaler Heizleistung in Watt.*
+
+| Modell | Energieträger | Min. Leistung | Max. Leistung | Einsatzbereich |
+| --- | --- | --- | --- | --- |
+| Autoterm Air 2D (Diesel) | Diesel | 800 W | 2000 W | Der bewährte Klassiker für kompakte bis mittlere Vans. Zuverlässig und sehr sparsam. |
+| Autoterm Air 4D (Diesel) | Diesel | 1000 W | 4000 W | Leistungsstarke Heizung für große Transporter und LKW. Neigt bei Unterforderung zum Verrußen. |
+| Truma Combi 4 (Gas) | Gas | 2000 W | 4000 W | Kombinierte Gasheizung mit integriertem Warmwasserboiler. |
+| Truma Combi 6 (Gas) | Gas | 2000 W | 6000 W | Maximale Gasleistung für größte Liner und extreme Winterbedingungen. |
+| Standard 2kW Air Heater | Diesel | 900 W | 2000 W | Preisgünstiger 2 kW-Standardheizer. |
+| Standard 5kW Air Heater | Diesel | 1500 W | 5000 W | Sehr hohe Leistung, benötigt viel Raumvolumen, um Tot-Taktung zu vermeiden. |
+
+### Häufige Fragen
+
+#### Reicht für meinen Camper eine 2-kW-Heizung oder brauche ich 4 kW?
+
+Für gedämmte Kastenwagen bis etwa L2/L3 (19 mm Armaflex, moderate Fensterfläche) liegt die berechnete Heizlast bei −10 °C meist unter 2.000 W — hier arbeitet eine 2-kW-Heizung wie die Autoterm Air 2D sauber im Dauerbetrieb ohne häufiges Takten. Erst bei größeren L4-Fahrzeugen, geringer Dämmung, großen Glasflächen oder tiefen Wintertemperaturen über 2.200 W Bedarf ist ein 4-kW-Gerät sinnvoll.
+
+#### Warum warnt der Rechner vor einer überdimensionierten Standheizung?
+
+Diesel-Luftheizungen besitzen eine minimale Modulationsgrenze (z. B. 800 W bei 2-kW-Geräten, 1.000 W bis 1.500 W bei 4- bis 5-kW-Geräten). Liegt die Referenz-Heizlast bei -10 °C bereits unter dieser Mindestleistung, schaltet das Gerät ständig ein und aus. Häufiges Takten im Niedriglastbetrieb begünstigt Rußbildung in der Brennkammer und erhöht den Wartungsaufwand.
+
+#### Wie stark beeinflusst die Armaflex-Stärke den Wärmeverlust?
+
+Im Modell wird für Armaflex eine Wärmeleitfähigkeit von λ = 0,036 W/(m·K) angesetzt. Der Sprung von ungedämmtem Blech (U = 5,88 W/(m²·K)) auf 19 mm Armaflex senkt den U-Wert der gedämmten Fläche auf etwa 1,43 W/(m²·K) — fast eine Viertelung des Transmissionsverlusts. Über 19 mm hinaus (25 mm oder 32 mm) nimmt der zusätzliche Gewinn pro Millimeter spürbar ab, während ungedämmte Holme und Fenster anteilig wichtiger werden.
+
+#### Was berücksichtigt der Abdeckungsgrad der Dämmung?
+
+Kein Kastenwagen lässt sich zu 100 % lückenlos dämmen: Karosserieholme, Türrahmen, Schiebetür-Führungen und Fensterausschnitte bleiben als Wärmebrücken mit hohem U-Wert bestehen. Ein realistischer Abdeckungsgrad von 80 bis 90 % teilt die wand- und dachseitige Hüllfläche außerhalb der Glasflächen in gedämmte und blanke Blechanteile auf und verhindert zu optimistische Ergebnisse.
+
+#### Wann sollte ich den Aufheizzuschlag von +30 % aktivieren?
+
+Der Aufheizzuschlag multipliziert die stationäre Heizlast mit 1,3 (+30 % Leistungsreserve). Er ist hilfreich, wenn das Fahrzeug regelmäßig ausgekühlt gestartet wird (z. B. Wochenend-Trips im Winter) und schnell auf Zieltemperatur kommen soll. Für dauerhaft durchlaufenden Winterbetrieb genügt die stationäre Auslegung ohne Zuschlag.
+
+### Weiterführende Seiten
+- [Ratgeber Heizung & Dämmung](https://12v-planer.de/heizung-daemmung/)
+- [Diesel-Standheizung im Camper](https://12v-planer.de/heizung-daemmung/diesel-standheizung/)
 
 ---
 

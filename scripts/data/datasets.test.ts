@@ -35,7 +35,16 @@ import {
   VDE_SOLAR_WINTER_REDUCTION,
 } from '../../lib/vde-standards';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
+import { RULE_MATRIX } from '../../lib/verify/rules';
+import {
+  FINDING_KINDS,
+  INSTALLATION_CONTEXTS,
+  PROVENANCES,
+  SEVERITY_ORDER,
+  VERIFICATION_PROFILES,
+} from '../../lib/verify/types';
 import { PLANNER_TEMPLATES, TEMPLATES_DICT } from '../../components/planner/templates';
+import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
   DATA_FILE_NAMES,
   DATA_SCHEMA_VERSION,
@@ -44,9 +53,11 @@ import {
   buildBatterySolarConstantsDataset,
   buildCableSizingTablesDataset,
   buildCapabilitiesDataset,
+  buildHardwarePresetsDataset,
   buildHeaterCatalogDataset,
   buildLadeboosterCatalogDataset,
   buildTemplatesDataset,
+  buildVerificationRulesDataset,
   validateExportedDatasets,
 } from './datasets';
 
@@ -78,7 +89,7 @@ afterEach(() => {
 });
 
 describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
-  it('erzeugt alle sechs Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
+  it('erzeugt alle acht Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
     const datasets = buildAllDatasets('abc1234');
     expect(Object.keys(datasets).sort()).toEqual([...DATA_FILE_NAMES].sort());
 
@@ -134,6 +145,31 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       expect(tool.features.length).toBeGreaterThan(0);
       expect(tool.datasets.length).toBeGreaterThan(0);
     }
+    const wiringPlanner = cap.tools.find((tool) => tool.id === 'wiring-planner') as
+      | ((typeof cap.tools)[number] & {
+          verification?: {
+            totalRules: number;
+            passes: Array<{ pass: number; name: string; ruleCount: number }>;
+            datasetPath: string;
+            datasetUrl: string;
+          };
+        })
+      | undefined;
+    expect(wiringPlanner).toBeDefined();
+    expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/verification-rules.json')).toBe(true);
+    expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/hardware-presets.json')).toBe(true);
+    expect(wiringPlanner!.verification?.totalRules).toBe(RULE_MATRIX.length);
+    expect(wiringPlanner!.verification?.passes).toHaveLength(5);
+    expect(wiringPlanner!.verification?.passes.reduce((sum, entry) => sum + entry.ruleCount, 0)).toBe(
+      RULE_MATRIX.length
+    );
+    expect(wiringPlanner!.verification?.datasetPath).toBe('/data/verification-rules.json');
+    expect(
+      wiringPlanner!.features.some((feature) =>
+        feature.includes(`${RULE_MATRIX.length} deterministischen Prüfregeln`)
+      )
+    ).toBe(true);
+    expect(wiringPlanner!.features.some((feature) => feature.includes('Victron Energy'))).toBe(true);
   });
 
   it('cable-sizing-tables.json stimmt exakt mit lib/electrical.ts, lib/materials.ts und sizeCable() überein', () => {
@@ -244,7 +280,95 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(edgesWithAcProtection).toBeGreaterThanOrEqual(3);
   });
 
-  it('public/llms.txt und public/llms-full.txt verlinken alle sechs JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
+  it('verification-rules.json stimmt exakt mit RULE_MATRIX überein und erhält clause: null', () => {
+    const dataset = buildVerificationRulesDataset('abc1234');
+    expect(dataset.dataset).toBe('verification-rules');
+    expect(dataset.summary.totalRules).toBe(RULE_MATRIX.length);
+    expect(dataset.rules).toHaveLength(RULE_MATRIX.length);
+    expect(dataset.passes).toHaveLength(5);
+    expect(dataset.enums).toEqual({
+      severities: [...SEVERITY_ORDER],
+      findingKinds: [...FINDING_KINDS],
+      provenances: [...PROVENANCES],
+      profiles: [...VERIFICATION_PROFILES],
+      contexts: [...INSTALLATION_CONTEXTS],
+    });
+
+    const sumValues = (record: Record<string, number>) =>
+      Object.values(record).reduce((sum, count) => sum + count, 0);
+    expect(sumValues(dataset.summary.byPass)).toBe(RULE_MATRIX.length);
+    expect(sumValues(dataset.summary.byGroup)).toBe(RULE_MATRIX.length);
+    expect(sumValues(dataset.summary.bySeverity)).toBe(RULE_MATRIX.length);
+    expect(sumValues(dataset.summary.byProvenance)).toBe(RULE_MATRIX.length);
+
+    for (const [index, spec] of RULE_MATRIX.entries()) {
+      const exported = dataset.rules[index];
+      expect(exported).toBeDefined();
+      expect(exported).toEqual({
+        id: spec.id,
+        pass: spec.pass,
+        title: spec.title,
+        requirement: spec.requirement,
+        standard: spec.standard,
+        clause: spec.clause,
+        provenance: spec.provenance,
+        testProvenance: spec.testProvenance,
+        formalTest: spec.formalTest,
+        abortCriterion: spec.abortCriterion,
+        severity: spec.severity,
+        defaultKind: spec.defaultKind,
+        profile: spec.profile,
+        contexts: [...spec.contexts],
+        ...(spec.limitation !== undefined ? { limitation: spec.limitation } : {}),
+      });
+    }
+
+    const parsed = JSON.parse(JSON.stringify(dataset)) as {
+      rules: Array<{ id: string; clause: string | null }>;
+    };
+    const nullClauseRules = RULE_MATRIX.filter((spec) => spec.clause === null);
+    expect(nullClauseRules.length).toBeGreaterThan(0);
+    for (const spec of nullClauseRules) {
+      const entry = parsed.rules.find((item) => item.id === spec.id);
+      expect(entry?.clause).toBeNull();
+    }
+    const backfeedRule = parsed.rules.find((item) => item.id === 'NET-004-ac-backfeed');
+    expect(backfeedRule).toBeDefined();
+    expect(backfeedRule?.clause).toBeNull();
+  });
+
+  it('hardware-presets.json stimmt exakt mit components/registry/hardwarePresets.ts überein', () => {
+    const dataset = buildHardwarePresetsDataset('abc1234');
+    expect(dataset.dataset).toBe('hardware-presets');
+    expect(dataset.pagePath).toBe('/planer/');
+    expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
+    expect(dataset.summary.totalCount).toBeGreaterThanOrEqual(45);
+    const expectedElectric = HARDWARE_PRESETS.filter((p) => p.mode === 'electric').length;
+    const expectedWater = HARDWARE_PRESETS.filter((p) => p.mode === 'water').length;
+    expect(dataset.summary.byMode).toEqual({ electric: expectedElectric, water: expectedWater });
+    const expectedManufacturers = [...new Set(HARDWARE_PRESETS.map((p) => p.manufacturer))];
+    expect(Object.keys(dataset.summary.byManufacturer)).toEqual(expectedManufacturers);
+    const expectedNodeTypes = new Set(HARDWARE_PRESETS.map((p) => p.type));
+    expect(Object.keys(dataset.summary.byNodeType)).toHaveLength(expectedNodeTypes.size);
+    expect(dataset.presets).toHaveLength(HARDWARE_PRESETS.length);
+
+    for (const [index, live] of HARDWARE_PRESETS.entries()) {
+      const exported = dataset.presets[index]!;
+      expect(exported.id).toBe(live.id);
+      expect(exported.type).toBe(live.type);
+      expect(exported.mode).toBe(live.mode);
+      expect(exported.label).toBe(live.label);
+      expect(exported.manufacturer).toBe(live.manufacturer);
+      expect(exported.model).toBe(live.model);
+      expect(exported.category).toBe(live.category);
+      expect(exported.description).toBe(live.description);
+      expect(exported.specsSummary).toBe(live.specsSummary);
+      expect(exported.supportedVoltages).toEqual(live.supportedVoltages ? [...live.supportedVoltages] : null);
+      expect(exported.data).toEqual(live.data);
+    }
+  });
+
+  it('public/llms.txt und public/llms-full.txt verlinken alle acht JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
     expect(llms).toContain(PLANNING_AID_DISCLAIMER);
@@ -289,6 +413,21 @@ describe('validateExportedDatasets — Export-Audit & Drift-Erkennung', () => {
 
     const findings = validateExportedDatasets(outDir);
     expect(findings.some((f) => f.severity === 'fehler' && f.rule === 'data-drift')).toBe(true);
+  });
+
+  it('meldet einen Fehler bei Drift in hardware-presets.json gegenüber HARDWARE_PRESETS', () => {
+    const outDir = createExportFixture('deadbee');
+    const filePath = join(outDir, 'data', 'hardware-presets.json');
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as {
+      presets: Array<{ label: string }>;
+    };
+    parsed.presets[0]!.label = 'Veraltetes Preset';
+    writeFileSync(filePath, JSON.stringify(parsed, null, 2), 'utf8');
+
+    const findings = validateExportedDatasets(outDir);
+    expect(
+      findings.some((f) => f.severity === 'fehler' && f.rule === 'data-drift' && f.file === filePath)
+    ).toBe(true);
   });
 
   it('meldet einen Fehler, wenn llms.txt oder llms-full.txt einen Datensatz nicht verlinkt', () => {
