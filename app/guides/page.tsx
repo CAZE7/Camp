@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ArrowRight, BookOpen, CalendarCheck, Flame, Hammer, Ruler, ShieldCheck, Zap } from 'lucide-react';
 
 import { metadataForPage } from '@/app/seoMetadata';
-import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { GuideCard } from '@/components/brand/GuideCard';
 import { PageShell } from '@/components/brand/PageShell';

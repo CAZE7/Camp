@@ -26,7 +26,7 @@ import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { topicOf } from '@/lib/seo/topics';
 import type { ContentSection, SeoPageContent } from '@/lib/seo/types';
 
-import { breadcrumbsFor } from './Breadcrumbs';
+import { breadcrumbsFor } from './breadcrumbsFor';
 import { PinPreviewSection } from './PinPreviewSection';
 import { RichText } from './RichText';
 

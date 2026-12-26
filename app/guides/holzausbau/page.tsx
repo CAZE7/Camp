@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ArrowRight, Ruler } from 'lucide-react';
 
 import { metadataForPage } from '@/app/seoMetadata';
-import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { PageShell } from '@/components/brand/PageShell';
