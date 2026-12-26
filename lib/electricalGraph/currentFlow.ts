@@ -58,6 +58,7 @@
  */
 
 import { calculateBoosterInputCurrent, resolveDcdcSideVoltages } from '../alternator';
+import { FUSED_BUSBAR_MINUS_HANDLES, FUSED_BUSBAR_PLUS_HANDLES } from '../domain/fusedBusbar';
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import { converterEfficiencyFraction } from '../domain/converterEfficiency';
 import type { Edge, Node } from '../domain/graph';
@@ -242,6 +243,7 @@ const ELECTRICAL_NODE_TYPES = new Set([
   'shunt',
   'ground',
   'busbar',
+  'fusedBusbar',
   'conduit',
 ]);
 
@@ -269,9 +271,23 @@ export function edgeDomainOf(
 
 /** Handle-Polarität: plus- bzw. minus-ähnlich, sonst null (in/out/unknown). */
 function handlePolarity(handle: string | null | undefined): 'plus' | 'minus' | null {
-  if (handle === 'plus' || handle === 'ac' || handle === 'ac_out' || handle === 'L' || handle === 'output')
+  if (
+    handle === 'plus' ||
+    handle === 'ac' ||
+    handle === 'ac_out' ||
+    handle === 'L' ||
+    handle === 'output' ||
+    (typeof handle === 'string' && FUSED_BUSBAR_PLUS_HANDLES.includes(handle))
+  )
     return 'plus';
-  if (handle === 'minus' || handle === 'N' || handle === 'n' || handle === 'neutral' || handle === 'output_n')
+  if (
+    handle === 'minus' ||
+    handle === 'N' ||
+    handle === 'n' ||
+    handle === 'neutral' ||
+    handle === 'output_n' ||
+    (typeof handle === 'string' && FUSED_BUSBAR_MINUS_HANDLES.includes(handle))
+  )
     return 'minus';
   return null;
 }

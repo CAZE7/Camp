@@ -34,7 +34,15 @@ export interface ResolveTerminalInput {
   nodeData?: Record<string, unknown>;
 }
 
-const STUD_ONLY_NODE_TYPES = new Set(['battery', 'shunt', 'busbar', 'ground', 'mainSwitch', 'alternator']);
+const STUD_ONLY_NODE_TYPES = new Set([
+  'battery',
+  'shunt',
+  'busbar',
+  'fusedBusbar',
+  'ground',
+  'mainSwitch',
+  'alternator',
+]);
 
 const SCREW_CLAMP_NODE_TYPES = new Set([
   'mpptController',

@@ -1731,7 +1731,7 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
 }
 
 // ============================================================================
-// AMP-010 — Strombelastbarkeit DC-Sammelschiene
+// AMP-010 — Strombelastbarkeit DC-Sammelschiene & Sicherungsverteiler
 // ============================================================================
 
 export function checkBusbarAmpacity(context: PassContext): CheckResult {
@@ -1740,11 +1740,13 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
   let evaluated = 0;
 
   const busbars = context.nodes
-    .filter((node) => node.type === 'busbar')
+    .filter((node) => node.type === 'busbar' || node.type === 'fusedBusbar')
     .sort((a, b) => a.id.localeCompare(b.id));
 
   for (const busbar of busbars) {
     evaluated += 1;
+    const isFused = busbar.type === 'fusedBusbar';
+    const deviceLabel = isFused ? 'Sicherungsverteiler' : 'Sammelschiene';
     const entity = { kind: 'node' as const, id: busbar.id };
     const label = labelOfNode(context.graph, busbar.id);
     const ratingA = parsePositiveRating((busbar.data as Record<string, unknown> | undefined)?.rating);
@@ -1755,9 +1757,12 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Sammelschiene „${label}“: zulässiger Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
-          autoFixRemedy:
-            'Dauerstrom der Sammelschiene in Ampere laut Datenblatt im Inspektor eintragen (z. B. 250 A).',
+          message: isFused
+            ? `Sicherungsverteiler „${label}“: zulässiger Schienen-Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`
+            : `Sammelschiene „${label}“: zulässiger Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
+          autoFixRemedy: isFused
+            ? 'Zulässigen Dauerstrom der Sammelschiene in Ampere im Inspektor eintragen (z. B. 1000 A oder 200 A).'
+            : 'Dauerstrom der Sammelschiene in Ampere laut Datenblatt im Inspektor eintragen (z. B. 250 A).',
         })
       );
       continue;
@@ -1768,13 +1773,25 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
     );
     if (connected.length === 0) continue;
 
-    if (connected.some((cable) => cable.currentA === null)) {
+    // Bei zweipoligen Sicherungsverteilern nur eine Polarität summieren (Plus bevorzugt),
+    // damit Hin- und Rückleiter derselben Last nicht doppelt gezählt werden.
+    let relevant = connected;
+    if (isFused) {
+      const plusCables = connected.filter(
+        (cable) =>
+          (cable.from.nodeId === busbar.id && cable.from.polarity === 'positive') ||
+          (cable.to.nodeId === busbar.id && cable.to.polarity === 'positive')
+      );
+      relevant = plusCables.length > 0 ? plusCables : connected;
+    }
+
+    if (relevant.some((cable) => cable.currentA === null)) {
       events.push(
         auditEvent({
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Sammelschiene „${label}“: angeschlossener DC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          message: `${deviceLabel} „${label}“: angeschlossener DC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
           autoFixRemedy:
             'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
         })
@@ -1782,10 +1799,10 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
       continue;
     }
 
-    const incomingSum = connected
+    const incomingSum = relevant
       .filter((cable) => cable.to.nodeId === busbar.id)
       .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
-    const outgoingSum = connected
+    const outgoingSum = relevant
       .filter((cable) => cable.from.nodeId === busbar.id)
       .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
     const busbarCurrentA = Math.max(incomingSum, outgoingSum);
@@ -1799,8 +1816,8 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,Schiene ≤ I_n,Schiene',
-          message: `Sammelschiene „${label}“: Dauerbetriebsstrom I_b = ${formatA(busbarCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Sammelschiene mit mindestens ${Math.ceil(busbarCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `${deviceLabel} „${label}“: Dauerbetriebsstrom I_b = ${formatA(busbarCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
+          autoFixRemedy: `${deviceLabel} mit mindestens ${Math.ceil(busbarCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
         })
       );
     }
