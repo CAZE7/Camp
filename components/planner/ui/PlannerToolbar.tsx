@@ -48,13 +48,15 @@ export interface PlannerToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onAutoWire: () => void;
+  /** Sperrt „Automatisch verbinden“ über den gemeinsamen Fähigkeitsvertrag. */
+  autoWireDisabled?: boolean;
   onCheck: () => void;
   onBom: () => void;
   isKabelplanOpen?: boolean;
   onToggleKabelplan?: () => void;
   onExport: () => void;
-  /** Plan enthält keine Bauteile in der aktiven Ansicht — sperrt den Bildexport. */
-  isEmpty?: boolean;
+  /** Sperrt den Bildexport über den gemeinsamen Fähigkeitsvertrag. */
+  exportDisabled?: boolean;
   /** Kopiert den teilbaren Plan-Link in die Zwischenablage. */
   onShare?: () => void;
   /** Lädt eine Vorlage aus `PLANNER_TEMPLATES`. */
@@ -353,12 +355,13 @@ export function PlannerToolbar({
   onUndo,
   onRedo,
   onAutoWire,
+  autoWireDisabled = false,
   onCheck,
   onBom,
   isKabelplanOpen = false,
   onToggleKabelplan,
   onExport,
-  isEmpty = false,
+  exportDisabled = false,
   onShare,
   onLoadTemplate,
   readOnly = false,
@@ -468,7 +471,12 @@ export function PlannerToolbar({
                 (`usePlannerActions.menus.werkzeuge`) und sind damit über
                 Menüleiste → Werkzeuge UND `⋯` erreichbar.
               */}
-          <AutoWireButton busy={busy} viewMode={viewMode} onAutoWire={onAutoWire} disabled={readOnly} />
+          <AutoWireButton
+            busy={busy}
+            viewMode={viewMode}
+            onAutoWire={onAutoWire}
+            disabled={autoWireDisabled || readOnly}
+          />
         </div>
 
         <span className="cad-toolbar__sep cad-toolbar__desktop-group-sep" aria-hidden="true" />
@@ -521,7 +529,9 @@ export function PlannerToolbar({
             }
             icon={busy === 'export' ? Loader2 : Camera}
             iconClassName={busy === 'export' ? 'animate-spin motion-reduce:animate-none' : undefined}
-            disabled={busy === 'export' || isEmpty || (viewMode === 'electric' && planView === 'circuits')}
+            disabled={
+              exportDisabled || busy === 'export' || (viewMode === 'electric' && planView === 'circuits')
+            }
             onClick={onExport}
             testId="action-export"
           />

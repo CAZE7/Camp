@@ -41,6 +41,7 @@ import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
   selectDomainCapabilities,
   selectPlannerCapabilities,
+  selectPlannerContentCapabilities,
   type PlannerCapabilities,
 } from '../../../store/plannerCapabilities';
 import { useAppStore } from '../../../lib/store';
@@ -136,6 +137,9 @@ export interface PlannerActions {
   openWarnings: () => void;
   /** Kabelwege optimieren — dieselbe Sperrbedingung wie der Menüeintrag. */
   runOptimizeRouting: () => void;
+  exportDisabled: boolean;
+  autoWireDisabled: boolean;
+  layoutDisabled: boolean;
   optimizeRoutingDisabled: boolean;
   /** „Am Raster ausrichten“ (bestehender `onLayout`, ohne ELK). */
   runGridLayout: () => void;
@@ -279,6 +283,7 @@ export function usePlannerActions({
   );
   const capabilities = usePlannerStore(selectPlannerCapabilities);
   const domainCapabilities = usePlannerStore(selectDomainCapabilities);
+  const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
@@ -314,11 +319,12 @@ export function usePlannerActions({
   }, []);
 
   const runAutoWire = useCallback(() => {
-    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+    const current = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(current).canMutatePlan) return;
     // N1 (Nachtest): Im Wasserplan erklärt die Aktion sich, statt einen
     // Elektro-Vorschlag zu öffnen. Der Store-Guard in `previewAutoWire`
     // bleibt die harte Grenze; hier kommt nur die sichtbare Rückmeldung.
-    if (usePlannerStore.getState().viewMode === 'water') {
+    if (current.viewMode === 'water') {
       onFeedback({
         type: 'info',
         message:
@@ -328,6 +334,19 @@ export function usePlannerActions({
     }
     flashBusy('wire');
     autoWireSystem();
+    const after = usePlannerStore.getState();
+    if (!after.autoWirePreview && after.nodes.length > 0) {
+      const hasBattery = after.nodes.some((node) => node.type === 'battery');
+      const incompleteError = after.plannerErrors?.find((err) => err.code === 'PLAN_INCOMPLETE');
+      if (incompleteError || !hasBattery) {
+        onFeedback({
+          type: 'info',
+          message:
+            incompleteError?.message ??
+            'Bitte zuerst eine Batterie platzieren, bevor Komponenten verbunden werden.',
+        });
+      }
+    }
   }, [autoWireSystem, flashBusy, onFeedback]);
 
   const runLayoutV2 = useCallback(async () => {
@@ -655,7 +674,12 @@ export function usePlannerActions({
      eine Wahrheit). Sie wird im Menümodell gebraucht und deshalb VOR `menus`
      gelesen — der `⋯`-Eintrag und der Menüleisten-Eintrag sind derselbe
      Datensatz und dürfen nie unterschiedlich gesperrt sein. */
-  const { disabled: optimizeRoutingDisabled, run: runOptimizeRouting } = useOptimizeRoutingCommand();
+  const { disabled: optimizeRoutingCommandDisabled, run: runOptimizeRouting } = useOptimizeRoutingCommand();
+  const exportDisabled = !contentCapabilities.canExportPlan || busy === 'export' || isCircuitsView;
+  const autoWireDisabled = !contentCapabilities.canAutoWirePlan || busy !== null;
+  const layoutDisabled = !contentCapabilities.canLayoutPlan || isCircuitsView;
+  const optimizeRoutingDisabled =
+    !contentCapabilities.canOptimizeRoutingPlan || optimizeRoutingCommandDisabled || isCircuitsView;
 
   const menus = useMemo<PlannerMenus>(
     () => ({
@@ -674,7 +698,7 @@ export function usePlannerActions({
               label: 'Plan als Bild exportieren (PNG, für Foren)',
               icon: Camera,
               testId: 'action-export-image',
-              disabled: isCircuitsView,
+              disabled: exportDisabled,
               hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
               title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
               run: () => void exportImage(),
@@ -683,7 +707,7 @@ export function usePlannerActions({
               label: 'Plan als Vektorgrafik exportieren (SVG)',
               icon: FileCode2,
               testId: 'action-export-svg',
-              disabled: isCircuitsView,
+              disabled: exportDisabled,
               hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
               title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
               run: () => void exportSvg(),
@@ -913,7 +937,7 @@ export function usePlannerActions({
                 ? 'Übernahme erst nach Bestätigung'
                 : 'nur im Elektrikplan',
               testId: 'action-autowire-menu',
-              disabled: !capabilities.canMutatePlan || !domainCapabilities.canAutoWire,
+              disabled: autoWireDisabled,
               run: runAutoWire,
             },
             {
@@ -921,7 +945,7 @@ export function usePlannerActions({
               icon: Network,
               hint: 'Leitungen bleiben, wie sie sind',
               testId: 'action-layout-v2-menu',
-              disabled: !capabilities.canMutatePlan || isCircuitsView,
+              disabled: layoutDisabled,
               run: () => void runLayoutV2(),
             },
             {
@@ -929,11 +953,7 @@ export function usePlannerActions({
               icon: Route,
               hint: domainCapabilities.canOptimizeRouting ? 'Geräte bleiben stehen' : 'nur im Elektrikplan',
               testId: 'action-optimize-routing',
-              disabled:
-                !capabilities.canMutatePlan ||
-                !domainCapabilities.canOptimizeRouting ||
-                optimizeRoutingDisabled ||
-                isCircuitsView,
+              disabled: optimizeRoutingDisabled,
               run: runOptimizeRouting,
             },
           ],
@@ -946,7 +966,7 @@ export function usePlannerActions({
               icon: LayoutGrid,
               hint: 'einfache Raster-Ordnung',
               testId: 'action-layout',
-              disabled: !capabilities.canMutatePlan || isCircuitsView,
+              disabled: layoutDisabled,
               run: onLayout,
             },
           ],
@@ -1088,6 +1108,7 @@ export function usePlannerActions({
       ],
     }),
     [
+      autoWireDisabled,
       backboneGrouping,
       capabilities,
       domainCapabilities,
@@ -1096,6 +1117,7 @@ export function usePlannerActions({
       canUndo,
       confirmLocalSave,
       detailLevel,
+      exportDisabled,
       exportImage,
       exportSvg,
       sharePlan,
@@ -1108,6 +1130,7 @@ export function usePlannerActions({
       isCircuitsView,
       isInspectorOpen,
       isSidebarOpen,
+      layoutDisabled,
       onFeedback,
       onLayout,
       openBom,
@@ -1264,6 +1287,9 @@ export function usePlannerActions({
     openCatalog,
     requestReset,
     runOptimizeRouting,
+    exportDisabled,
+    autoWireDisabled,
+    layoutDisabled,
     optimizeRoutingDisabled,
     runGridLayout: onLayout,
     copySelected: () => {

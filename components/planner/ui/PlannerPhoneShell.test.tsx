@@ -107,6 +107,9 @@ const actionSpies = vi.hoisted(() => ({
   runAutoWire: vi.fn(),
   runLayoutV2: vi.fn().mockResolvedValue({ applied: true }),
   runOptimizeRouting: vi.fn(),
+  exportDisabled: false,
+  autoWireDisabled: false,
+  layoutDisabled: false,
   optimizeRoutingDisabled: false,
   runCheck: vi.fn(),
   runGridLayout: vi.fn(),
@@ -163,6 +166,10 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     planState.detailLevel = 'detail';
     planState.season = 'summer';
     planState.focusMode = false;
+    actionSpies.exportDisabled = false;
+    actionSpies.autoWireDisabled = false;
+    actionSpies.layoutDisabled = false;
+    actionSpies.optimizeRoutingDisabled = false;
     actionSpies.copyDisabled = false;
     actionSpies.pasteDisabled = false;
     actionSpies.duplicateDisabled = false;
@@ -595,5 +602,27 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     }
     expect(screen.getByTestId('phone-onboarding')).toBeDisabled();
     planState.readOnlyShare = false;
+  });
+
+  it('Mehr: übernimmt die gemeinsamen Sperrzustände für Export, Auto-Wire, Layout und Kabeloptimierung', () => {
+    actionSpies.exportDisabled = true;
+    actionSpies.autoWireDisabled = true;
+    actionSpies.layoutDisabled = true;
+    actionSpies.optimizeRoutingDisabled = true;
+
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    for (const testId of [
+      'action-autowire',
+      'action-layout-v2-menu',
+      'action-optimize-routing',
+      'action-layout',
+      'action-export-image',
+      'action-export-svg',
+    ]) {
+      expect(screen.getByTestId(testId)).toBeDisabled();
+    }
   });
 });

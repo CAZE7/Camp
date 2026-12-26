@@ -226,12 +226,13 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         onUndo={undo}
         onRedo={redo}
         onAutoWire={actions.runAutoWire}
+        autoWireDisabled={actions.autoWireDisabled}
         onCheck={actions.runCheck}
         onBom={actions.openBom}
         isKabelplanOpen={isKabelplanOpen}
         onToggleKabelplan={toggleKabelplan}
         onExport={() => void actions.exportImage()}
-        isEmpty={planNodeCount === 0}
+        exportDisabled={actions.exportDisabled}
         onShare={() => void actions.sharePlan()}
         onLoadTemplate={actions.loadTemplate}
         readOnly={!capabilities.canMutatePlan}
