@@ -24,6 +24,7 @@ import type { ReconnectEdgeResult } from '../store/slices/types';
 import { getSystemVoltage } from '../lib/vde-standards';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
+import { InspectorReadOnlyContext } from './inspector/InspectorSection';
 import {
   BatteryInspector,
   ChargerInspector,
@@ -402,8 +403,12 @@ const NodeInspector = ({
 
   const canSaveAsCustomPreset = isCustomPresetNodeType(node.type);
 
-  const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>) => setLabel(e.target.value);
+  const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (readOnly) return;
+    setLabel(e.target.value);
+  };
   const commitLabel = () => {
+    if (readOnly) return;
     if (onUpdate && label !== (node.data?.label || '')) onUpdate(node.id, { label });
   };
   const presetComparison = compareNodeToPreset(node);
@@ -461,84 +466,80 @@ const NodeInspector = ({
     // Spaltenkante und Inputs liefen über die 288-px-Spalte hinaus
     // (Kanten-Inspector nutzte den Abstand bereits). DE: 4px/8px Grid + de-inspector__section
     <div className="panel-section de-inspector__section flex flex-col gap-4">
-      <fieldset disabled={readOnly} className="contents">
-        <div>
-          <label className="mb-1 block text-xs font-medium text-foreground" htmlFor={`${node.id}-label`}>
-            Bezeichnung
-          </label>
-          <input
-            id={`${node.id}-label`}
-            type="text"
-            value={label}
-            onChange={handleLabelChange}
-            onBlur={commitLabel}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') event.currentTarget.blur();
-            }}
-            className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
-            placeholder="Bezeichnung"
-          />
-          {presetComparison.isModified && presetComparison.preset ? (
-            <div
-              data-testid="inspector-preset-modified"
-              className="mt-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
-            >
-              <p className="leading-snug font-medium">
-                Abweichend vom Modell
-                {presetMetaText ? (
-                  <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
-                    {presetMetaText}
-                  </span>
-                ) : null}
-              </p>
-              <p className="mt-1 leading-snug text-muted-foreground">
-                Elektrische Werte wurden angepasst — in der Stückliste als angepasste Komponente geführt.
-              </p>
-              {!readOnly && onUpdate && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="inspector-preset-reset"
-                    onClick={handleResetToPreset}
-                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Auf Modellwerte zurücksetzen</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="inspector-preset-detach"
-                    onClick={handleDetachPreset}
-                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  >
-                    <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Modellbezug lösen</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            presetMetaText && (
-              <p
-                className="mt-1.5 font-mono text-xs text-muted-foreground"
-                data-testid="inspector-preset-meta"
-              >
-                {presetMetaText}
-              </p>
-            )
-          )}
-        </div>
-
-        <TypeSpecificInspector
-          node={node}
-          onUpdateNodeData={readOnly ? () => {} : onUpdate}
-          onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
-          nodes={nodes}
-          edges={edges}
-          chargingTimeStr={chargingTimeStr}
-          calculatedSolarWatts={calculatedSolarWatts}
+      <div>
+        <label className="mb-1 block text-xs font-medium text-foreground" htmlFor={`${node.id}-label`}>
+          Bezeichnung
+        </label>
+        <input
+          id={`${node.id}-label`}
+          type="text"
+          value={label}
+          disabled={readOnly}
+          onChange={handleLabelChange}
+          onBlur={commitLabel}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+          }}
+          className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
+          placeholder="Bezeichnung"
         />
-      </fieldset>
+        {presetComparison.isModified && presetComparison.preset ? (
+          <div
+            data-testid="inspector-preset-modified"
+            className="mt-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
+          >
+            <p className="leading-snug font-medium">
+              Abweichend vom Modell
+              {presetMetaText ? (
+                <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
+                  {presetMetaText}
+                </span>
+              ) : null}
+            </p>
+            <p className="mt-1 leading-snug text-muted-foreground">
+              Elektrische Werte wurden angepasst — in der Stückliste als angepasste Komponente geführt.
+            </p>
+            {!readOnly && onUpdate && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  data-testid="inspector-preset-reset"
+                  onClick={handleResetToPreset}
+                  className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Auf Modellwerte zurücksetzen</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="inspector-preset-detach"
+                  onClick={handleDetachPreset}
+                  className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Modellbezug lösen</span>
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          presetMetaText && (
+            <p className="mt-1.5 font-mono text-xs text-muted-foreground" data-testid="inspector-preset-meta">
+              {presetMetaText}
+            </p>
+          )
+        )}
+      </div>
+
+      <TypeSpecificInspector
+        node={node}
+        onUpdateNodeData={readOnly ? () => {} : onUpdate}
+        onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
+        nodes={nodes}
+        edges={edges}
+        chargingTimeStr={chargingTimeStr}
+        calculatedSolarWatts={calculatedSolarWatts}
+      />
 
       {!readOnly && (
         <div className="flex flex-col gap-2 border-t border-border/70 pt-3">
@@ -690,101 +691,106 @@ export default function Inspector({
   const hasSelection = isMultiSelection || Boolean(selectedNode || selectedEdge);
   const systemVoltage = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined;
 
-  return (
-    <div
-      tabIndex={0}
-      className="panel de-inspector relative flex h-full w-full flex-col overflow-y-auto text-foreground"
-    >
-      {!hideHeader && (
-        <div className="panel-header de-inspector__header sticky top-0 z-10 flex items-center justify-between gap-2">
-          <h2 className="panel-title de-label-eyebrow">Details</h2>
-          {readOnly && (
-            <span
-              className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
-              data-testid="inspector-readonly-badge"
-            >
-              <Lock className="h-3 w-3" aria-hidden="true" />
-              Schreibgeschützt
-            </span>
-          )}
-        </div>
-      )}
+  const guardEdgeCallback = <T extends (...args: never[]) => void>(cb: T | undefined): T | undefined =>
+    cb ? (readOnly ? ((() => {}) as T) : cb) : undefined;
 
-      {!hasSelection ? (
-        <EmptySelection viewMode={viewMode} />
-      ) : isMultiSelection ? (
-        <MultiSelectionSummary
-          nodesCount={resolvedNodesCount}
-          edgesCount={resolvedEdgesCount}
-          viewMode={viewMode}
-          readOnly={readOnly}
-          onDelete={onDelete ? () => onDelete() : undefined}
-        />
-      ) : selectedNode ? (
-        <NodeInspector
-          node={selectedNode}
-          onDelete={(id: string) => {
-            if (readOnly) return;
-            if (onDeleteNode) return onDeleteNode(id);
-            if (onDelete) return onDelete(id);
-          }}
-          onUpdate={(id: string, data: NodeDataPatch) => {
-            if (readOnly) return;
-            if (onUpdateNode) return onUpdateNode(id, data);
-            if (onUpdateNodeData) return onUpdateNodeData(id, data);
-          }}
-          onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
-          nodes={nodes}
-          edges={edges}
-          chargingTimeStr={chargingTimeStr}
-          calculatedSolarWatts={calculatedSolarWatts}
-          readOnly={readOnly}
-        />
-      ) : selectedEdge ? (
-        <div className="panel-section space-y-4">
-          <fieldset disabled={readOnly} className="contents">
+  return (
+    <InspectorReadOnlyContext.Provider value={readOnly}>
+      <div
+        tabIndex={0}
+        className="panel de-inspector relative flex h-full w-full flex-col overflow-y-auto text-foreground"
+      >
+        {!hideHeader && (
+          <div className="panel-header de-inspector__header sticky top-0 z-10 flex items-center justify-between gap-2">
+            <h2 className="panel-title de-label-eyebrow">Details</h2>
+            {readOnly && (
+              <span
+                className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                data-testid="inspector-readonly-badge"
+              >
+                <Lock className="h-3 w-3" aria-hidden="true" />
+                Schreibgeschützt
+              </span>
+            )}
+          </div>
+        )}
+
+        {!hasSelection ? (
+          <EmptySelection viewMode={viewMode} />
+        ) : isMultiSelection ? (
+          <MultiSelectionSummary
+            nodesCount={resolvedNodesCount}
+            edgesCount={resolvedEdgesCount}
+            viewMode={viewMode}
+            readOnly={readOnly}
+            onDelete={onDelete ? () => onDelete() : undefined}
+          />
+        ) : selectedNode ? (
+          <NodeInspector
+            node={selectedNode}
+            onDelete={(id: string) => {
+              if (readOnly) return;
+              if (onDeleteNode) return onDeleteNode(id);
+              if (onDelete) return onDelete(id);
+            }}
+            onUpdate={(id: string, data: NodeDataPatch) => {
+              if (readOnly) return;
+              if (onUpdateNode) return onUpdateNode(id, data);
+              if (onUpdateNodeData) return onUpdateNodeData(id, data);
+            }}
+            onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
+            nodes={nodes}
+            edges={edges}
+            chargingTimeStr={chargingTimeStr}
+            calculatedSolarWatts={calculatedSolarWatts}
+            readOnly={readOnly}
+          />
+        ) : selectedEdge ? (
+          <div className="panel-section space-y-4">
             {selectedEdge.type === 'waterPipe' ? (
               <WaterPipeInspector
                 edge={selectedEdge}
                 onChangeLength={readOnly ? () => {} : onChangeLength || (() => {})}
+                readOnly={readOnly}
               />
             ) : (
               <EdgeInspector
                 edge={selectedEdge}
                 systemVoltage={systemVoltage}
+                readOnly={readOnly}
                 onChangeLength={readOnly ? () => {} : onChangeLength || (() => {})}
-                onChangeFuseSize={readOnly ? undefined : onChangeFuseSize}
-                onChangeFuseOffset={readOnly ? undefined : onChangeFuseOffset}
-                onChangeFuseType={readOnly ? undefined : onChangeFuseType}
-                onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
-                onChangeFuseI2={readOnly ? undefined : onChangeFuseI2}
-                onChangeAcProtection={readOnly ? undefined : onChangeAcProtection}
-                onChangeIntent={readOnly ? undefined : onChangeIntent}
+                onChangeFuseSize={guardEdgeCallback(onChangeFuseSize)}
+                onChangeFuseOffset={guardEdgeCallback(onChangeFuseOffset)}
+                onChangeFuseType={guardEdgeCallback(onChangeFuseType)}
+                onChangeCableConditions={guardEdgeCallback(onChangeCableConditions)}
+                onChangeFuseI2={guardEdgeCallback(onChangeFuseI2)}
+                onChangeAcProtection={guardEdgeCallback(onChangeAcProtection)}
+                onChangeIntent={guardEdgeCallback(onChangeIntent)}
                 onReconnectEdge={readOnly ? undefined : onReconnectEdge}
                 nodes={nodes}
                 edges={edges}
               />
             )}
-          </fieldset>
-          {!readOnly && onDelete && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                void requestConfirm(
-                  'Diese Leitung wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
-                ).then((ok) => {
-                  if (ok) onDelete();
-                });
-              }}
-              className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
-            >
-              <Trash2 size={16} />
-              Löschen
-            </Button>
-          )}
-        </div>
-      ) : null}
-    </div>
+            {!readOnly && onDelete && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void requestConfirm(
+                    'Diese Leitung wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
+                  ).then((ok) => {
+                    if (ok) onDelete();
+                  });
+                }}
+                className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Trash2 size={16} />
+                Löschen
+              </Button>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </InspectorReadOnlyContext.Provider>
   );
 }
