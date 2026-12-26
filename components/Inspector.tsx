@@ -241,6 +241,7 @@ const MultiSelectionSummary = ({
 function TypeSpecificInspector({
   node,
   onUpdateNodeData,
+  onChangeCableConditions,
   nodes,
   edges,
   chargingTimeStr,
@@ -248,6 +249,7 @@ function TypeSpecificInspector({
 }: {
   node: PlannerFlowNode;
   onUpdateNodeData?: (id: string, patch: NodeDataPatch) => void;
+  onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
   chargingTimeStr?: string;
@@ -312,7 +314,13 @@ function TypeSpecificInspector({
       return <RoofSolarInspector node={typedAs(node, 'roofSolar')} onUpdateNodeData={onUpdateNodeData} />;
     case 'conduit':
       return (
-        <ConduitInspector node={typedAs(node, 'conduit')} onUpdateNodeData={onUpdateNodeData} edges={edges} />
+        <ConduitInspector
+          node={typedAs(node, 'conduit')}
+          onUpdateNodeData={onUpdateNodeData}
+          onChangeCableConditions={onChangeCableConditions}
+          nodes={nodes}
+          edges={edges}
+        />
       );
     case 'busbar':
     case 'shunt':
@@ -334,6 +342,7 @@ const NodeInspector = ({
   node,
   onDelete,
   onUpdate,
+  onChangeCableConditions,
   nodes,
   edges,
   chargingTimeStr,
@@ -343,6 +352,7 @@ const NodeInspector = ({
   node: PlannerFlowNode;
   onDelete: (nodeId: string) => void;
   onUpdate?: (nodeId: string, data: NodeDataPatch) => void;
+  onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
   chargingTimeStr?: string;
@@ -396,6 +406,7 @@ const NodeInspector = ({
         <TypeSpecificInspector
           node={node}
           onUpdateNodeData={readOnly ? () => {} : onUpdate}
+          onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
           nodes={nodes}
           edges={edges}
           chargingTimeStr={chargingTimeStr}
@@ -502,6 +513,7 @@ export default function Inspector({
             if (onUpdateNode) return onUpdateNode(id, data);
             if (onUpdateNodeData) return onUpdateNodeData(id, data);
           }}
+          onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
           nodes={nodes}
           edges={edges}
           chargingTimeStr={chargingTimeStr}

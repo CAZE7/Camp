@@ -70,6 +70,7 @@ import {
   resolveMinimapPalette,
 } from './utils/domainFilter';
 import { CanvasDisplayOptions } from './ui/CanvasDisplayOptions';
+import { CanvasSearchBar } from './ui/CanvasSearchBar';
 import { PlannerModeSwitch } from './ui/PlannerModeSwitch';
 import { PlanViewSwitch } from './ui/PlanViewSwitch';
 import { ZoneBandNode } from './ui/ZoneBandNode';
@@ -166,20 +167,23 @@ function canvasOverlayBottom(bounds: DOMRect): number | null {
   let found = false;
   const midX = bounds.left + bounds.width / 2;
   for (const selector of [
+    '.planner-canvas-hud__switches',
+    '.planner-canvas-hud__tools',
     '.planner-mode-switch-panel',
     '.planner-display-options-panel',
     '.planner-entry-notice',
   ]) {
-    const node = document.querySelector(selector);
-    if (!(node instanceof HTMLElement)) continue;
-    const style = getComputedStyle(node);
-    if (style.display === 'none' || style.visibility === 'hidden') continue;
-    const rect = node.getBoundingClientRect();
-    if (rect.height < 8 || rect.width < 8) continue;
-    if (rect.bottom <= bounds.top || rect.top >= bounds.top + bounds.height * 0.6) continue;
-    if (rect.right < midX - 24 || rect.left > midX + 24) continue;
-    bottom = Math.max(bottom, rect.bottom);
-    found = true;
+    for (const node of document.querySelectorAll(selector)) {
+      if (!(node instanceof HTMLElement)) continue;
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.height < 8 || rect.width < 8) continue;
+      if (rect.bottom <= bounds.top || rect.top >= bounds.top + bounds.height * 0.6) continue;
+      if (rect.right < midX - 24 || rect.left > midX + 24) continue;
+      bottom = Math.max(bottom, rect.bottom);
+      found = true;
+    }
   }
   return found ? bottom : null;
 }
@@ -1574,12 +1578,15 @@ export function FlowCanvas() {
 
       <DesignatorContext.Provider value={designators}>
         {isCircuitsView ? (
-          <DynamicCircuitTableView
-            returnCanvasView={lastCanvasView}
-            headerControls={
-              !phoneChrome ? <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} /> : undefined
-            }
-          />
+          <>
+            <DynamicCircuitTableView
+              returnCanvasView={lastCanvasView}
+              headerControls={
+                !phoneChrome ? <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} /> : undefined
+              }
+            />
+            <CanvasSearchBar />
+          </>
         ) : (
           <div
             ref={canvasWrapperRef}
@@ -1736,62 +1743,72 @@ export function FlowCanvas() {
                 />
               )}
 
-              {/* V2-UX-001: Der Arbeitsmodus steht VOR den Anzeigefiltern — er
-              beantwortet, welche Frage gerade bearbeitet wird.
-              In der Handy-Hülle liegt er in der Werkzeugzone im Fluss
-              (Spec §6.2). Hier wäre er ein zweiter Satz Knöpfe über derselben
-              Fläche — und mit doppelten `data-testid`s. */}
-              {!phoneChrome && viewMode === 'electric' && (
-                <Panel position="top-center" className="planner-mode-switch-panel m-2 sm:m-3">
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} />
-                    <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+              {/* Koordinierte obere Canvas-HUD-Leiste: Darstellungsart, Arbeitsmodus,
+              Anzeigeoptionen, Energiebilanz und Plan-Suche teilen sich feste
+              Flex-Slots über zwei Zeilen ohne Überlappung. Leerräume bleiben
+              `pointer-events-none`, damit die Zeichenfläche darunter verschiebbar
+              bleibt. In der Handy-Hülle liegen Modus und Darstellung stattdessen
+              im Fluss in der Werkzeugzone (Spec §6.2). */}
+              <Panel
+                position="top-left"
+                data-testid="canvas-top-hud"
+                className="planner-canvas-hud pointer-events-none z-popover flex flex-col gap-2 p-2 sm:p-3"
+              >
+                {!phoneChrome && viewMode === 'electric' && (
+                  <div className="pointer-events-none flex flex-wrap items-start justify-between gap-2">
+                    <div className="planner-canvas-hud__switches pointer-events-auto">
+                      <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} />
+                    </div>
+                    <div className="planner-canvas-hud__tools pointer-events-none ml-auto flex flex-wrap items-center justify-end gap-2">
+                      <div className="pointer-events-auto relative z-popover">
+                        <CanvasDisplayOptions
+                          activeDomains={activeDomains}
+                          onToggleDomain={toggleDomain}
+                          trunkMode={trunkMode}
+                          onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
+                          backboneGrouping={backboneGrouping}
+                          onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
+                          detailLevel={detailLevel}
+                          onSelectDetailLevel={setDetailLevel}
+                        />
+                      </div>
+                      <FloatingMetricsCard />
+                    </div>
                   </div>
-                  {/* Nachtest Bug 16: Der aktive Modus erklärt sich sichtbar —
-                    vorher wechselten die Knöpfe ohne erkennbaren Effekt. */}
-                  <p
-                    data-testid="planner-mode-caption"
-                    title={
-                      plannerMode === 'physisch'
-                        ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
-                        : plannerMode === 'pruefung'
-                          ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
-                          : 'Planung: Was gehört elektrisch zusammen?'
-                    }
-                    className="planner-mode-caption mx-auto mt-1 max-w-[min(92vw,30rem)] border border-rule-strong bg-surface-panel px-2 py-1 text-center text-xs leading-snug text-ink-soft"
-                  >
-                    {plannerMode === 'physisch'
-                      ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
-                      : plannerMode === 'pruefung'
-                        ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
-                        : 'Planung: Was gehört elektrisch zusammen?'}
-                  </p>
-                </Panel>
-              )}
+                )}
 
-              {/* Wie der Modusschalter: In der Handy-Hülle liegt „Darstellung“
-                in der Werkzeugzone (Spec §6.2), im Fluss über der Fläche.
-                Hier wäre sie ein zweites Klapp-Popover mit derselben Kennung. */}
-              {!phoneChrome && viewMode === 'electric' && (
-                <Panel
-                  position="top-right"
-                  className="planner-display-options-panel pointer-events-none z-popover m-2 flex flex-col items-end gap-1.5 sm:m-3 2xl:flex-row-reverse 2xl:items-start"
-                >
-                  <div className="pointer-events-auto relative z-popover">
-                    <CanvasDisplayOptions
-                      activeDomains={activeDomains}
-                      onToggleDomain={toggleDomain}
-                      trunkMode={trunkMode}
-                      onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
-                      backboneGrouping={backboneGrouping}
-                      onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
-                      detailLevel={detailLevel}
-                      onSelectDetailLevel={setDetailLevel}
-                    />
+                <div className="pointer-events-none flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                  {!phoneChrome && viewMode === 'electric' && (
+                    <div className="planner-canvas-hud__switches pointer-events-none flex min-w-0 flex-1 flex-col items-start">
+                      <div className="pointer-events-auto">
+                        <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+                      </div>
+                      {/* Nachtest Bug 16: Der aktive Modus erklärt sich sichtbar —
+                        vorher wechselten die Knöpfe ohne erkennbaren Effekt. */}
+                      <p
+                        data-testid="planner-mode-caption"
+                        title={
+                          plannerMode === 'physisch'
+                            ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
+                            : plannerMode === 'pruefung'
+                              ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
+                              : 'Planung: Was gehört elektrisch zusammen?'
+                        }
+                        className="planner-mode-caption pointer-events-none mt-1 max-w-[min(92vw,30rem)] border border-rule-strong bg-surface-panel px-2 py-1 text-left text-xs leading-snug text-ink-soft"
+                      >
+                        {plannerMode === 'physisch'
+                          ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
+                          : plannerMode === 'pruefung'
+                            ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
+                            : 'Planung: Was gehört elektrisch zusammen?'}
+                      </p>
+                    </div>
+                  )}
+                  <div className="planner-canvas-hud__search pointer-events-none ml-auto flex max-w-full shrink-0 justify-end">
+                    <CanvasSearchBar variant="slot" />
                   </div>
-                  <FloatingMetricsCard />
-                </Panel>
-              )}
+                </div>
+              </Panel>
 
               {traceLabel && (
                 <Panel

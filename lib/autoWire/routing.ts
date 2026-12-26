@@ -1,4 +1,5 @@
 import type { Node } from '../domain/graph'; // ARCH-001
+import { BUILTIN_COMPONENT_DEFAULTS } from '../domain/componentDefaults';
 import { type Meters, type Mm2 } from '../units';
 import { safeText } from '../safeText'; // AUDIT T1
 import {
@@ -220,7 +221,7 @@ export function resolveRails(
       role === 'positive' ? 'Plus-Schiene' : 'Minus-Schiene',
       role === 'positive' ? 280 : 560,
       role === 'positive' ? -120 : 80,
-      { role }
+      { role, rating: BUILTIN_COMPONENT_DEFAULTS.busbar.rating }
     );
     autoCreatedNodeIds.add(node.id);
     return node;

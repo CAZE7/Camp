@@ -1586,4 +1586,14 @@ describe('FlowCanvas — Kontextmenü', () => {
       window.removeEventListener('planner-action-feedback', feedbackSpy);
     }
   });
+
+  it('rendert alle oberen Canvas-Steuerelemente in einem koordinierten pointer-events-none HUD-Container', () => {
+    const { container } = render(<FlowCanvas />);
+    const hud = container.querySelector('.planner-canvas-hud');
+    expect(hud).not.toBeNull();
+    expect(hud?.className).toContain('pointer-events-none');
+    expect(hud?.querySelector('[data-testid="plan-view-switch"]')).not.toBeNull();
+    expect(hud?.querySelector('[data-testid="planner-mode-planung"]')).not.toBeNull();
+    expect(hud?.querySelector('[data-testid="planner-mode-caption"]')).not.toBeNull();
+  });
 });

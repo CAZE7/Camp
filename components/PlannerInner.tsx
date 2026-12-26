@@ -29,7 +29,6 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
 import { ExpertPanel } from './planner/ExpertPanel';
 import type { OnboardingOutcome } from './planner/OnboardingWizard';
-import { CanvasSearchBar } from './planner/ui/CanvasSearchBar';
 import { OPEN_CANVAS_SEARCH_EVENT } from './planner/utils/canvasSearch';
 import { ConfirmDialogHost } from './ui/ConfirmDialog';
 import { getPendingProjectImport, subscribeProjectImport } from './ui/projectImportEvents';
@@ -892,7 +891,6 @@ function PlannerShell() {
                 </ErrorBoundary>
               </React.Suspense>
             </div>
-            <CanvasSearchBar />
             {/*
               Handy-Ansichten über der FLÄCHE (Spec §5, §7) — nicht über der
               ganzen Shell: Der Bezug ist dieser relative Block, also bleiben
