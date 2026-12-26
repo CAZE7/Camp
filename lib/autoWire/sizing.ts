@@ -428,6 +428,8 @@ export function applyFuseSizes(
       if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
         edge.data.fuseSize = slot.rating;
         if (slot.fuseType) edge.data.fuseType = slot.fuseType;
+        if (slot.maxVoltageV !== null) edge.data.fuseMaxVoltageV = slot.maxVoltageV;
+        if (slot.breakingCapacityA !== null) edge.data.fuseBreakingCapacity = slot.breakingCapacityA;
         continue;
       }
     }

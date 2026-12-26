@@ -161,8 +161,9 @@ export const isFuseType = (value: unknown): value is FuseType =>
   typeof value === 'string' && (FUSE_TYPES as readonly string[]).includes(value);
 
 /**
- * Ri-Kennwert (mΩ) je 100 Ah nach Chemie — Faustformel-Anker, s. Dateikopf.
- * LiFePO4 inkl. typischem BMS-Innenwiderstand.
+ * Ri-Kennwert (mΩ) je 100 Ah nach Chemie — Faustformel-Anker für die
+ * 12-V-Referenzspannung (12,8 V für LiFePO4, 12,0 V für AGM/Gel/Blei),
+ * s. Dateikopf. LiFePO4 inkl. typischem BMS-Innenwiderstand.
  */
 export const BATTERY_RI_MILLIOHM_AT_100AH: Record<string, number> = {
   LiFePO4: 3,
@@ -170,6 +171,19 @@ export const BATTERY_RI_MILLIOHM_AT_100AH: Record<string, number> = {
   Gel: 6,
   // Nassblei: gleicher Blei-Familienanker wie Gel (6 mΩ/100 Ah).
   Blei: 6,
+};
+
+/**
+ * 12-V-Referenzspannung (V) je Batteriechemie für die Spannungsskalierung der
+ * Ri-Faustformel: ein nativer 25,6-V-Block (8S) hat doppelt so viele Zellen in
+ * Reihe wie ein 12,8-V-Block (4S) und damit den doppelten Innenwiderstand; ein
+ * 51,2-V-Block (16S) den vierfachen.
+ */
+export const BATTERY_REFERENCE_VOLTAGE_V: Record<string, number> = {
+  LiFePO4: 12.8,
+  AGM: 12.0,
+  Gel: 12.0,
+  Blei: 12.0,
 };
 
 const dataOf = (node: Node | undefined): Record<string, unknown> | undefined => node?.data;
@@ -185,7 +199,9 @@ export function explicitInternalResistanceMilliOhmOf(node: Node | undefined): nu
 /**
  * Geschätzter Innenwiderstand (mΩ) EINES Batterieblocks:
  * Datenblatt (internalResistance) schlägt Faustformel
- * RI(100 Ah) × 100 / Kapazität(Ah). null, wenn weder Datenblatt noch
+ * RI(100 Ah, 12 V) × (100 / Kapazität(Ah)) × (U_nom / U_ref).
+ * Fehlt `nominalVoltage`, gilt die Chemie-Referenzspannung (Faktor 1 —
+ * 12-V-Referenzwerte bleiben unverändert). null, wenn weder Datenblatt noch
  * Chemie+Kapazität eine Schätzung erlauben (unehrlich raten statt null —
  * der Aufrufer meldet dann „Daten fehlen").
  */
@@ -196,7 +212,9 @@ export function internalResistanceMilliOhmOf(node: Node | undefined): number | n
   if (capacity === null) return null;
   const chemistry = normalizeBatteryChemistry(dataOf(node)?.chemistry) ?? 'LiFePO4';
   const ri100 = BATTERY_RI_MILLIOHM_AT_100AH[chemistry] ?? BATTERY_RI_MILLIOHM_AT_100AH['LiFePO4']!;
-  return (ri100 * 100) / capacity;
+  const referenceVoltageV = BATTERY_REFERENCE_VOLTAGE_V[chemistry] ?? BATTERY_REFERENCE_VOLTAGE_V['LiFePO4']!;
+  const nominalVoltageV = finitePositive(dataOf(node)?.nominalVoltage) ?? referenceVoltageV;
+  return ((ri100 * 100) / capacity) * (nominalVoltageV / referenceVoltageV);
 }
 
 /** Nennspannung des Blocks (data.nominalVoltage), sonst Systemdefault. */

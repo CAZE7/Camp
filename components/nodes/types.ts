@@ -217,6 +217,10 @@ export interface BusbarNodeData extends CommonNodeData {
   branchFuseRating?: number;
   /** Bauform der integrierten Abgangssicherungen (z. B. mega, midi, ato). */
   fuseType?: FuseType;
+  /** Abschaltvermögen (AIC) in A laut Produktdatenblatt — überschreibt den Bauform-Anker. */
+  fuseBreakingCapacity?: number;
+  /** Maximale DC-Nennspannung (V) laut Produktdatenblatt — überschreibt die Bauform-Spannungsgrenze. */
+  fuseMaxVoltageV?: number;
 }
 
 export interface FusedBusbarNodeData extends CommonNodeData {
@@ -225,15 +229,23 @@ export interface FusedBusbarNodeData extends CommonNodeData {
   slot1Rating?: number;
   slot1FuseType?: FuseType;
   slot1Label?: string;
+  slot1MaxVoltageV?: number;
+  slot1BreakingCapacityA?: number;
   slot2Rating?: number;
   slot2FuseType?: FuseType;
   slot2Label?: string;
+  slot2MaxVoltageV?: number;
+  slot2BreakingCapacityA?: number;
   slot3Rating?: number;
   slot3FuseType?: FuseType;
   slot3Label?: string;
+  slot3MaxVoltageV?: number;
+  slot3BreakingCapacityA?: number;
   slot4Rating?: number;
   slot4FuseType?: FuseType;
   slot4Label?: string;
+  slot4MaxVoltageV?: number;
+  slot4BreakingCapacityA?: number;
 }
 
 export interface FuseNodeData extends CommonNodeData {
