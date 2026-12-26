@@ -60,6 +60,9 @@ export const INVERTER_AC_TARGET_HANDLES: readonly string[] = ['ac_in'];
 /** AC-Zielhandles des Mischdomänen-Ladegeräts (Landstrom; `plus` als Altplan-Alias). */
 export const AC_BATTERY_CHARGER_AC_TARGET_HANDLES: readonly string[] = ['ac_in', 'plus'];
 
+/** AC-Zielhandle eines Werks-Elektroblocks (230-V-Landstromeingang). */
+export const ELECTROBLOCK_AC_TARGET_HANDLES: readonly string[] = ['ac_in'];
+
 const isIn = (list: readonly string[], value: string | null | undefined): boolean =>
   typeof value === 'string' && list.includes(value);
 
@@ -98,6 +101,12 @@ export function handleDomain(
     return handleType === 'target' && isIn(AC_BATTERY_CHARGER_AC_TARGET_HANDLES, handleId)
       ? 'AC_230V'
       : 'DC_12V';
+  }
+
+  if (nodeType === 'electroblock') {
+    // Werks-Elektroblock (EBL): nur der 230-V-Landstromeingang (`ac_in`) ist AC;
+    // alle DC-Klemmen (`plus`/`minus`) sind 12 V DC.
+    return handleType === 'target' && isIn(ELECTROBLOCK_AC_TARGET_HANDLES, handleId) ? 'AC_230V' : 'DC_12V';
   }
 
   if (nodeType === 'inverter') {

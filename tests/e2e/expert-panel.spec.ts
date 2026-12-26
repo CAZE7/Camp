@@ -70,4 +70,121 @@ test.describe('M8-2 Fachwissen-Panel', () => {
     await close.click();
     await expect(page.getByTestId('expert-panel-open')).toHaveCount(0);
   });
+
+  for (const vp of [
+    { name: '390x844', width: 390, height: 844 },
+    { name: '360x640', width: 360, height: 640 },
+  ]) {
+    test(`Mobiles Fachwissen-Blatt (${vp.name}) blockiert Fußnavigation nicht und wechselt Tabs in einem Tippen`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await openPlanner(page);
+
+      const header = page.getByTestId('planner-phone-header');
+      const bottomNav = page.getByTestId('planner-bottom-nav');
+      const canvasSurface = page.getByTestId('planner-canvas-surface');
+
+      for (const target of [
+        { tab: 'nav-tab-bauteile', expectedView: 'bauteile' },
+        { tab: 'nav-tab-schaltplan', expectedView: null },
+        { tab: 'nav-tab-pruefung', expectedView: 'pruefung' },
+        { tab: 'nav-tab-mehr', expectedView: 'mehr' },
+      ]) {
+        await page.getByTestId('nav-tab-mehr').click();
+        await page.getByTestId('action-help').click();
+
+        const sheet = page.getByTestId('expert-panel-open');
+        await expect(sheet).toBeVisible();
+        await expect(sheet).toHaveAttribute('role', 'region');
+        await expect(bottomNav).not.toHaveAttribute('inert');
+        await expect(header).not.toHaveAttribute('inert');
+        await expect(canvasSurface).toHaveAttribute('inert');
+        await expect(canvasSurface).toHaveAttribute('aria-hidden', 'true');
+        await expect(page.locator('.planner-sheet-backdrop')).toHaveCount(0);
+
+        // Full-bleed flush width and height inside workspace (no outer card gap or peeking canvas).
+        const sheetBox = await boxOf(sheet);
+        const headerBox = await boxOf(header);
+        const navBox = await boxOf(bottomNav);
+        const workspaceBox = await boxOf(page.getByTestId('planner-workspace'));
+        expect(sheetBox).not.toBeNull();
+        expect(headerBox).not.toBeNull();
+        expect(navBox).not.toBeNull();
+        expect(workspaceBox).not.toBeNull();
+        expect(sheetBox!.x).toBeLessThanOrEqual(1);
+        expect(sheetBox!.x + sheetBox!.width).toBeGreaterThanOrEqual(vp.width - 1);
+        expect(sheetBox!.y).toBeGreaterThanOrEqual(headerBox!.y + headerBox!.height - 1);
+        expect(sheetBox!.y).toBeLessThanOrEqual(workspaceBox!.y + 1);
+        expect(sheetBox!.y + sheetBox!.height).toBeGreaterThanOrEqual(
+          workspaceBox!.y + workspaceBox!.height - 1
+        );
+        expect(sheetBox!.y + sheetBox!.height).toBeLessThanOrEqual(navBox!.y + 1);
+
+        // One tap on bottom nav closes help sheet and switches directly to the tapped tab.
+        await page.getByTestId(target.tab).click();
+        await expect(sheet).toHaveCount(0);
+        await expect(page.getByTestId(target.tab)).toHaveAttribute('aria-current', 'page');
+        if (target.expectedView) {
+          await expect(page.getByTestId('planner-phone-view')).toHaveAttribute(
+            'data-phone-view',
+            target.expectedView
+          );
+        }
+      }
+
+      // Close button returns to Mehr and restores focus to action-help.
+      await page.getByTestId('nav-tab-mehr').click();
+      await page.getByTestId('action-help').click();
+      await expect(page.getByTestId('expert-panel-open')).toBeVisible();
+      await page.getByTestId('expert-panel-close').click();
+      await expect(page.getByTestId('expert-panel-open')).toHaveCount(0);
+      await expect(page.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'mehr');
+      await expect(page.getByTestId('action-help')).toBeFocused();
+
+      // Escape key also closes and returns focus to action-help.
+      await page.getByTestId('action-help').click();
+      await expect(page.getByTestId('expert-panel-open')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('expert-panel-open')).toHaveCount(0);
+      await expect(page.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'mehr');
+      await expect(page.getByTestId('action-help')).toBeFocused();
+    });
+  }
+
+  test('Desktop (1280x800) behält modales AccessibleDialog-Verhalten mit Backdrop, Fokusfalle und Escape', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openPlanner(page);
+
+    const openFab = page.getByRole('button', { name: /^Hilfe & Fachwissen.*öffnen$/ });
+    await expect(openFab).toBeVisible();
+    await openFab.click();
+
+    const dialog = page.getByTestId('expert-panel-open');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('role', 'dialog');
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await expect(page.locator('.planner-sheet-backdrop')).toHaveCount(1);
+
+    // Focus trap inside modal dialog.
+    await dialog.focus();
+    await page.keyboard.press('Shift+Tab');
+    const trapped = await dialog.evaluate(
+      (el) => el.contains(document.activeElement) && document.activeElement !== el
+    );
+    expect(trapped).toBe(true);
+
+    // Escape closes and restores focus to FAB.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(openFab).toBeFocused();
+
+    // Backdrop click also dismisses on desktop.
+    await openFab.click();
+    await expect(dialog).toBeVisible();
+    await page.locator('.planner-sheet-backdrop').click({ position: { x: 20, y: 20 } });
+    await expect(dialog).toHaveCount(0);
+  });
 });
