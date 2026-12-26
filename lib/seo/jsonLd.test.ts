@@ -279,7 +279,7 @@ describe('webPageNode', () => {
 });
 
 describe('dataCatalogNode', () => {
-  it('builds a single DataCatalog node with all 7 nested Dataset and DataDownload entries including verification-rules.json', () => {
+  it('builds a single DataCatalog node with all 8 nested Dataset and DataDownload entries including verification-rules.json and hardware-presets.json', () => {
     const node = dataCatalogNode({ basePath: '' });
     expect(node['@type']).toBe('DataCatalog');
     expect(node['@id']).toBe(siteNodeId('datacatalog', ''));
@@ -289,10 +289,11 @@ describe('dataCatalogNode', () => {
     expect(node['publisher']).toEqual({ '@id': siteNodeId('organization', '') });
 
     const datasets = node['dataset'] as Array<Record<string, unknown>>;
-    expect(datasets).toHaveLength(7);
+    expect(datasets).toHaveLength(8);
     expect(datasets).toHaveLength(LLMS_DATA_DATASETS.length);
     expect(datasets.some((ds) => ds['url'] === siteUrl('/data/ladebooster-catalog.json', ''))).toBe(true);
     expect(datasets.some((ds) => ds['url'] === siteUrl('/data/verification-rules.json', ''))).toBe(true);
+    expect(datasets.some((ds) => ds['url'] === siteUrl('/data/hardware-presets.json', ''))).toBe(true);
     for (const [index, entry] of LLMS_DATA_DATASETS.entries()) {
       const ds = datasets[index]!;
       const expectedUrl = siteUrl(`/data/${entry.file}`, '');

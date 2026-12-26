@@ -1,14 +1,10 @@
 import { type Node } from '@xyflow/react';
 import { nodeHeight, nodeWidth } from '@/components/edges/utils/nodeGeometry';
 import { type RoofNodeData } from '@/components/nodes/types';
+import { SAFE_MARGINS } from '@/lib/seo/staticContent/dach';
 import { type VehicleTemplate } from '@/lib/vehicleTemplates';
 
-export const SAFE_MARGINS = {
-  front: 15, // cm
-  rear: 5, // cm
-  left: 5, // cm
-  right: 5, // cm
-};
+export { SAFE_MARGINS };
 
 type RoofNode = Node<RoofNodeData>;
 
