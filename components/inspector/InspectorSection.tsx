@@ -1,9 +1,15 @@
 'use client';
 
 import type React from 'react';
-import { useId, useState } from 'react';
+import { createContext, useContext, useId, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+
+export const InspectorReadOnlyContext = createContext(false);
+
+export function useInspectorReadOnly(): boolean {
+  return useContext(InspectorReadOnlyContext);
+}
 
 export interface InspectorSectionProps {
   /** Technische Gruppenüberschrift (Basisdaten, Elektrisch, Anschluss, Berechnung). */
@@ -15,6 +21,8 @@ export interface InspectorSectionProps {
   defaultOpen?: boolean;
   /** Kurzer Hinweistext rechts neben dem Titel, wenn die Sektion eingeklappt ist. */
   summary?: string;
+  /** Sperrt alle Steuerelemente im Sektionsrumpf, lässt den Klapp-Schalter aber bedienbar. */
+  readOnly?: boolean;
   children: React.ReactNode;
 }
 
@@ -24,9 +32,17 @@ export interface InspectorSectionProps {
  * Spezialwerte erst auf Klick erscheinen. Reine Ordnung — keine Karten, keine
  * Farbflächen.
  */
-export function InspectorSection({ title, defaultOpen = false, summary, children }: InspectorSectionProps) {
+export function InspectorSection({
+  title,
+  defaultOpen = false,
+  summary,
+  readOnly,
+  children,
+}: InspectorSectionProps) {
   const [open, setOpen] = useState(defaultOpen);
   const bodyId = useId();
+  const contextReadOnly = useInspectorReadOnly();
+  const isReadOnly = readOnly ?? contextReadOnly;
 
   return (
     <section
@@ -55,7 +71,9 @@ export function InspectorSection({ title, defaultOpen = false, summary, children
         </button>
       </h3>
       <div id={bodyId} hidden={!open} className="de-inspector__group-body flex flex-col gap-3">
-        {children}
+        <fieldset disabled={isReadOnly} className="contents">
+          {children}
+        </fieldset>
       </div>
     </section>
   );
