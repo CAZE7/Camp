@@ -58,6 +58,7 @@ import { auditEvent, checkOrNotApplicable } from './events';
 import { behaviorOf, cablesAt, labelOfNode } from './graph';
 import { calculateCorrectedIz, effectiveAmpacityA, type AmpacityResult } from './physics';
 import { cableIzFor, type ResolvedCableConditions } from '../cableConditions';
+import { countDistinctConduitCircuits } from '../conduitAssignments';
 import type { AuditEventDetails } from './types';
 import {
   effectiveOvercurrentDevice,
@@ -1352,6 +1353,48 @@ export function checkConduitFill(context: PassContext): CheckResult {
         })
       );
     }
+
+    // Quervergleich Leerrohr → thermische Häufung:
+    // Mehrere eigenständige Stromkreise im selben Leerrohr können nicht still
+    // mit n = 1 (ohne Häufungsfaktor f₂) als einzeln verlegt bewertet bleiben.
+    // Plus-/Minusleiter desselben Zweigs zählen dabei als EIN Stromkreis.
+    const assignedPlanEdges = assignedSorted
+      .map((edgeId) => context.edges.find((edge) => edge.id === edgeId))
+      .filter((edge): edge is (typeof context.edges)[number] => edge !== undefined);
+    const { circuitCount, loadedEdgeIds } = countDistinctConduitCircuits(assignedPlanEdges, context.nodes);
+    if (circuitCount >= 2) {
+      const unbundledEdgeIds: string[] = [];
+      for (const edgeId of loadedEdgeIds) {
+        const resolved = cableConditionsFor(context, edgeId);
+        if (resolved.kind === 'invalid') continue;
+        if (resolved.kind === 'resolved') {
+          if (resolved.conditions.manufacturerIzA !== undefined) continue;
+          if (resolved.conditions.bundledCircuits <= 1) {
+            unbundledEdgeIds.push(edgeId);
+          }
+        } else if (bundledCircuitsFor(context, edgeId) <= 1) {
+          unbundledEdgeIds.push(edgeId);
+        }
+      }
+      if (unbundledEdgeIds.length > 0) {
+        const clampedN = Math.min(circuitCount, 9);
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            severity: 'EFFICIENCY_WARNING',
+            kind: 'VIOLATION',
+            calculatedValue: circuitCount,
+            allowedLimit: 1,
+            unit: 'Stromkreise',
+            equation: 'n_Stromkreise > 1 ⇒ Häufungsfaktor k_B(n) prüfen',
+            counterexample: unbundledEdgeIds,
+            message: `Leerrohr ${label} (${rawType}): ${circuitCount} Stromkreise liegen gemeinsam im Leerrohr, aber ${unbundledEdgeIds.length} zugeordnete Leitung(en) werden noch einzeln (n = 1) ohne Häufungsfaktor bewertet.`,
+            autoFixRemedy: `Im Leerrohr-Inspektor den Häufungsfaktor (n = ${clampedN}, VDE_GROUP_FACTORS) für die gebündelten Leitungen explizit anwenden oder im Leitungs-Inspektor prüfen, ob die Stromkreise gleichzeitig belastet sind.`,
+          })
+        );
+      }
+    }
   }
 
   return checkOrNotApplicable(ruleId, events, evaluated);
@@ -1671,7 +1714,7 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
 }
 
 // ============================================================================
-// AMP-010 — Strombelastbarkeit Sammelschiene (ein- & zweipolig, inkl. Sicherungsplätze)
+// AMP-010 — Strombelastbarkeit DC-Sammelschiene (ein- & zweipolig, inkl. Sicherungsplätze)
 // ============================================================================
 
 function poleCurrentSummary(
@@ -1679,13 +1722,17 @@ function poleCurrentSummary(
   nodeId: string
 ): { currentA: number; hasUnknown: boolean } {
   if (cables.length === 0) return { currentA: 0, hasUnknown: false };
-  const outgoing = cables.filter((cable) => cable.from.nodeId === nodeId);
-  const relevant = outgoing.length > 0 ? outgoing : cables;
-  if (relevant.some((cable) => cable.currentA === null)) {
+  if (cables.some((cable) => cable.currentA === null)) {
     return { currentA: 0, hasUnknown: true };
   }
+  const incomingSum = cables
+    .filter((cable) => cable.to.nodeId === nodeId)
+    .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+  const outgoingSum = cables
+    .filter((cable) => cable.from.nodeId === nodeId)
+    .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
   return {
-    currentA: relevant.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0),
+    currentA: Math.max(incomingSum, outgoingSum),
     hasUnknown: false,
   };
 }
@@ -1753,7 +1800,7 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Sammelschiene „${label}“: zulässiger Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
           autoFixRemedy:
-            'Zulässigen Dauerstrom der Sammelschiene in Ampere im Inspektor eintragen (z. B. 250 A oder 1000 A).',
+            'Dauerstrom der Sammelschiene in Ampere laut Datenblatt im Inspektor eintragen (z. B. 250 A oder 1000 A).',
         })
       );
       continue;
@@ -1792,8 +1839,9 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Sammelschiene „${label}“: Gesamtstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
-          autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen Verbraucher eintragen.',
+          message: `Sammelschiene „${label}“: angeschlossener DC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          autoFixRemedy:
+            'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
         })
       );
       continue;
@@ -1808,8 +1856,8 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,Schiene ≤ I_n,Schiene',
-          message: `Sammelschiene „${label}“: Gesamtbetriebsstrom I_b = ${formatA(railCurrentA)} A überschreitet den zulässigen Dauerstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Sammelschiene mit mindestens ${Math.ceil(railCurrentA)} A Dauerstrom wählen oder Lasten auf weitere Verteiler aufteilen.`,
+          message: `Sammelschiene „${label}“: Dauerbetriebsstrom I_b = ${formatA(railCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
+          autoFixRemedy: `Sammelschiene mit mindestens ${Math.ceil(railCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
         })
       );
     }
@@ -1819,7 +1867,7 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
 }
 
 // ============================================================================
-// AMP-011 — Strombelastbarkeit Batteriemonitor (Shunt)
+// AMP-011 — Strombelastbarkeit Batterie-Shunt
 // ============================================================================
 
 export function checkShuntAmpacity(context: PassContext): CheckResult {
@@ -1830,13 +1878,13 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
   const shunts = context.nodes
     .filter((node) => node.type === 'shunt')
     .sort((a, b) => a.id.localeCompare(b.id));
+  const shuntModelById = new Map(context.graph.shunts.map((shunt) => [shunt.nodeId, shunt]));
 
   for (const shunt of shunts) {
     evaluated += 1;
     const entity = { kind: 'node' as const, id: shunt.id };
     const label = labelOfNode(context.graph, shunt.id);
-    const data = shunt.data as Record<string, unknown> | undefined;
-    const ratingA = parsePositiveRating(data?.rating);
+    const ratingA = parsePositiveRating((shunt.data as Record<string, unknown> | undefined)?.rating);
 
     if (!Number.isFinite(ratingA)) {
       events.push(
@@ -1846,7 +1894,7 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Batteriemonitor (Shunt) „${label}“: zulässiger Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
           autoFixRemedy:
-            'Nennstrom des Shunts in Ampere im Inspektor eintragen (z. B. 500 A für Victron SmartShunt 500 A).',
+            'Dauerstrom des Shunts in Ampere laut Datenblatt im Inspektor eintragen (z. B. 500 A).',
         })
       );
       continue;
@@ -1855,8 +1903,17 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
     const connected = cablesAt(context.graph, shunt.id).filter(isDcLike);
     if (connected.length === 0) continue;
 
-    const outgoing = connected.filter((cable) => cable.from.nodeId === shunt.id);
-    const relevant = outgoing.length > 0 ? outgoing : connected;
+    const shuntModel = shuntModelById.get(shunt.id);
+    const batterySideKey = shuntModel?.batterySide?.key ?? null;
+    const loadSideKey = shuntModel?.loadSide?.key ?? null;
+    const batterySideCables = batterySideKey
+      ? connected.filter((cable) => cable.from.key === batterySideKey || cable.to.key === batterySideKey)
+      : [];
+    const loadSideCables = loadSideKey
+      ? connected.filter((cable) => cable.from.key === loadSideKey || cable.to.key === loadSideKey)
+      : [];
+    const sideCables = [...new Set([...batterySideCables, ...loadSideCables])];
+    const relevant = sideCables.length > 0 ? sideCables : connected;
 
     if (relevant.some((cable) => cable.currentA === null)) {
       events.push(
@@ -1864,14 +1921,29 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Batteriemonitor (Shunt) „${label}“: Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
-          autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen Verbraucher eintragen.',
+          message: `Batteriemonitor (Shunt) „${label}“: Batteriestrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          autoFixRemedy:
+            'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
         })
       );
       continue;
     }
 
-    const shuntCurrentA = relevant.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+    const shuntCurrentA =
+      batterySideCables.length > 0 || loadSideCables.length > 0
+        ? Math.max(
+            batterySideCables.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0),
+            loadSideCables.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0)
+          )
+        : Math.max(
+            connected
+              .filter((cable) => cable.to.nodeId === shunt.id)
+              .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0),
+            connected
+              .filter((cable) => cable.from.nodeId === shunt.id)
+              .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0)
+          );
+
     if (shuntCurrentA > ratingA + EPSILON_A) {
       events.push(
         auditEvent({
@@ -1881,8 +1953,8 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,Shunt ≤ I_n,Shunt',
-          message: `Batteriemonitor (Shunt) „${label}“: Betriebsstrom I_b = ${formatA(shuntCurrentA)} A überschreitet den zulässigen Dauerstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Shunt mit mindestens ${Math.ceil(shuntCurrentA)} A Nennstrom wählen (z. B. 500 A oder 1000 A) oder die maximale Gleichstromlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `Batteriemonitor (Shunt) „${label}“: Dauerbetriebsstrom I_b = ${formatA(shuntCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
+          autoFixRemedy: `Shunt mit mindestens ${Math.ceil(shuntCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
         })
       );
     }

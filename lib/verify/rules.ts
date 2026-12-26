@@ -485,42 +485,42 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
   {
     id: 'AMP-010-busbar-ampacity',
     pass: 3,
-    title: 'Dauerstrom-Belastbarkeit der Sammelschiene',
+    title: 'Dauerstrom-Belastbarkeit der DC-Sammelschiene',
     requirement:
       'Der maximale Dauerbetriebsstrom über eine Sammelschiene (ein- oder zweipolig, inkl. integrierter Sicherungsabgänge) darf deren Nennstrom (I_n,Schiene) und Sicherungsplätze nicht überschreiten.',
-    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Sammelschiene / Verteilerblock)',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (DC-Sammelschiene / Verteilerblock)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'I_b,Schiene ≤ I_n,Schiene ∧ (abgesichert ⇒ Abgänge ≤ Sicherungsplätze)',
     abortCriterion:
-      '∃ Sammelschiene mit I_b > I_n oder belegte Abgänge > Sicherungsplätze → FAIL (CODE_VIOLATION); fehlender Nennstrom, fehlende Abgangssicherung oder unbestimmbarer Strom → UNPROVABLE',
+      '∃ Sammelschiene mit I_b > I_n oder belegte Abgänge > Sicherungsplätze → FAIL (CODE_VIOLATION); fehlender Nennstrom, fehlende Abgangssicherung oder unbestimmbarer DC-Strom → UNPROVABLE',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Geprüft wird der stationäre Dauerbetriebsstrom aus dem Topologie-Strommodell je Pol (bei zweipoligen Schienen der größere von Plus- und Minus-Sammelschiene); kurzzeitige Einschaltspitzen und Temperatur-Derating des Verteilerblocks werden nicht gesondert modelliert.',
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell je Pol (Maximum aus eingehender und ausgehender DC-Stromsumme zur Vermeidung von Doppelzählung; bei zweipoligen Schienen das Maximum aus Plus- und Minus-Sammelschiene); kurzzeitige Anlaufspitzen und Gehäuse-Derating werden nicht gesondert modelliert.',
   },
   {
     id: 'AMP-011-shunt-ampacity',
     pass: 3,
-    title: 'Dauerstrom-Belastbarkeit des Batteriemonitors (Shunt)',
+    title: 'Dauerstrom-Belastbarkeit des Batterie-Shunts',
     requirement:
-      'Der maximale Dauerbetriebsstrom über den Messshunt darf dessen zulässigen Nennstrom (I_n,Shunt) nicht überschreiten.',
-    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Messshunt / Batteriemonitor)',
+      'Der maximale Dauerbetriebsstrom über den Batterie-Shunt darf dessen Nennstrom (I_n,Shunt) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Batteriemonitor / Messshunt)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'I_b,Shunt ≤ I_n,Shunt',
     abortCriterion:
-      '∃ Shunt mit I_b > I_n → FAIL (CODE_VIOLATION); fehlender Nennstrom oder unbestimmbarer Betriebsstrom → UNPROVABLE',
+      '∃ Shunt mit I_b > I_n → FAIL (CODE_VIOLATION); fehlender Nennstrom oder unbestimmbarer DC-Strom → UNPROVABLE',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Geprüft wird der stationäre Dauerbetriebsstrom aus dem Topologie-Strommodell gegen die eingetragene Shunt-Belastbarkeit; kurzzeitige Spitzenströme und Hersteller-Dauerlastfaktoren (z. B. 80 % Dauerbetrieb) werden nicht gesondert angesetzt.',
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell an Batterie- und Lastseite des Shunts; kurzzeitige Überlastspitzen und thermisches Derating werden nicht gesondert modelliert.',
   },
 
   // ────────────────────────────────────────────────────────────────────────

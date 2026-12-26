@@ -392,7 +392,8 @@
     "nodes": [
       {
         "data": {
-          "label": "Smart Shunt"
+          "label": "Smart Shunt",
+          "rating": 500
         },
         "id": "auto:0:smart-shunt",
         "position": {

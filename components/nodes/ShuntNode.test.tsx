@@ -1,7 +1,12 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import ShuntNode from './ShuntNode';
+import { usePlannerStore } from '../../store/usePlannerStore';
 import { asDivProps, type MockHandleProps } from '../../test-helpers/reactflowMocks';
+
+vi.mock('../../store/usePlannerStore', () => ({
+  usePlannerStore: vi.fn(),
+}));
 
 // Mock reactflow Handle since it might need a context provider
 vi.mock('@xyflow/react', async () => {
@@ -21,6 +26,22 @@ vi.mock('@xyflow/react', async () => {
 });
 
 describe('ShuntNode Component', () => {
+  const mockUpdateNodeData = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (
+      usePlannerStore as unknown as Mock<
+        (selector: (state: { updateNodeData: typeof mockUpdateNodeData }) => unknown) => unknown
+      >
+    ).mockImplementation((selector) => {
+      if (typeof selector === 'function') {
+        return selector({ updateNodeData: mockUpdateNodeData });
+      }
+      return { updateNodeData: mockUpdateNodeData };
+    });
+  });
+
   it('renders default label when no label is provided', () => {
     render(<ShuntNode id="1" data={{}} />);
     expect(screen.getByText('Batteriemonitor (Shunt)')).toBeInTheDocument();
@@ -31,9 +52,23 @@ describe('ShuntNode Component', () => {
     expect(screen.getByText('Custom Shunt')).toBeInTheDocument();
   });
 
-  it('renders description', () => {
+  it('renders description and unset rating when no rating is provided', () => {
     render(<ShuntNode id="1" data={{}} />);
     expect(screen.getByText('Batteriemonitor')).toBeInTheDocument();
+    expect(screen.getByText('Dauerstrom: nicht angegeben')).toBeInTheDocument();
+  });
+
+  it('renders rating when provided and allows inline editing', () => {
+    render(<ShuntNode id="shunt-1" data={{ rating: 500 }} />);
+    const ratingDiv = screen.getByText('Dauerstrom: 500 A');
+    expect(ratingDiv).toBeInTheDocument();
+
+    fireEvent.doubleClick(ratingDiv);
+    const input = screen.getByDisplayValue('500');
+    fireEvent.change(input, { target: { value: '300' } });
+    fireEvent.blur(input);
+
+    expect(mockUpdateNodeData).toHaveBeenCalledWith('shunt-1', { rating: 300 });
   });
 
   it('applies selected styling when selected is true', () => {
@@ -70,9 +105,9 @@ describe('ShuntNode Component', () => {
 
   it('displays configured shunt current rating or open placeholder', () => {
     const { rerender } = render(<ShuntNode id="1" data={{}} />);
-    expect(screen.getByTestId('shunt-rating')).toHaveTextContent('Nennstrom: offen');
+    expect(screen.getByTestId('shunt-rating')).toHaveTextContent('Dauerstrom: nicht angegeben');
 
     rerender(<ShuntNode id="1" data={{ rating: 500 }} />);
-    expect(screen.getByTestId('shunt-rating')).toHaveTextContent('Nennstrom: 500 A');
+    expect(screen.getByTestId('shunt-rating')).toHaveTextContent('Dauerstrom: 500 A');
   });
 });

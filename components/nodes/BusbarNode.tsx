@@ -8,6 +8,13 @@ import { DesignatorContext, resolvedDesignator } from './designators';
 import { busbarRoleOf } from '../../lib/domain/connectionPolicy';
 import { ElectricTerminal } from './ElectricTerminal';
 
+/** 0 und negative Angaben sind fehlende Dauerströme, keine Schiene „0 A“. */
+function shownBusbarRating(rating: unknown): number | null {
+  const numeric =
+    typeof rating === 'number' ? rating : typeof rating === 'string' ? Number(rating) : Number.NaN;
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+
 const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BusbarNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
     useInlineNodeEditing(id);
@@ -143,8 +150,10 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
             <span>A</span>
           </div>
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating || 250)}>
-            Max Strom: {data.rating || 250} A
+          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}>
+            {shownBusbarRating(data.rating) !== null
+              ? `Max Strom: ${shownBusbarRating(data.rating)} A`
+              : 'Max Strom: nicht angegeben'}
           </div>
         )}
         {fuseSummary && (
