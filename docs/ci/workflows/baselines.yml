@@ -85,26 +85,37 @@ jobs:
       - name: Baselines neu aufnehmen
         # Nur die beiden Pixel-Specs: die Kennzeichnung „hält die Baseline" ist
         # hier zweitrangig, die Dateiauswahl entscheidet, was neu geschrieben wird.
-        continue-on-error: true
         env:
           E2E_BASE_URL: http://127.0.0.1:4173
         run: npx playwright test tests/e2e/visual.spec.ts tests/e2e/visual-de-pixel.spec.ts --update-snapshots=all
 
       - name: Baseline-Hash protokollieren
-        if: always()
-        continue-on-error: true
         run: |
           ls -l tests/e2e/visual.spec.ts-snapshots/route-start-light-desktop-1440-linux.png
           sha256sum tests/e2e/visual.spec.ts-snapshots/route-start-light-desktop-1440-linux.png
 
+      - name: Generierte Snapshots prüfen
+        run: |
+          for dir in tests/e2e/visual.spec.ts-snapshots tests/e2e/visual-de-pixel.spec.ts-snapshots; do
+            if [ ! -d "$dir" ]; then
+              echo "::error::Snapshot-Verzeichnis fehlt: ${dir}"
+              exit 1
+            fi
+            count=$(find "$dir" -type f -name '*.png' | wc -l | tr -d ' ')
+            if [ "$count" -eq 0 ]; then
+              echo "::error::Keine PNG-Snapshots in ${dir} gefunden."
+              exit 1
+            fi
+          done
+
       - name: Baselines hochladen
-        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pixel-baselines
           path: |
             tests/e2e/visual.spec.ts-snapshots
             tests/e2e/visual-de-pixel.spec.ts-snapshots
+          if-no-files-found: error
           retention-days: 14
 
       - name: Befund zusammenfassen
