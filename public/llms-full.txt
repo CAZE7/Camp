@@ -4958,6 +4958,8 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 
 # Statische Seiten und Werkzeuge
 
+---
+
 ## Camper planen — erst der Plan, dann das Blech.
 
 - **URL:** https://12v-planer.de/
@@ -4966,6 +4968,45 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 - **Suchintention:** Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.
 - **Seitenart:** start
 - **Thema:** Startseite
+
+Dach, Elektrik, Heizung und Sicherheit an einem Ort. Werkzeuge und Guides helfen dir, den Camper-Ausbau strukturiert vorzubereiten. Rechnerwerte unterstützen die Vorbereitung; fachliche Prüfung und Abnahme bleiben separat.
+
+### Fokus-Themen
+
+Empfohlene Reihenfolge: Fahrplan lesen → Dach planen → Schaltplan zeichnen → Heizlast prüfen.
+
+> **Warnung:** 230 V nur als Planungshilfe: Der Planer rechnet 230 V einleiterig: Strom, Querschnitt, Schutzorgan und Spannungsfall einer Leitung. Nicht abgebildet sind getrennte L/N/PE-Leiter, zweipolige Trennung, die Umschaltung zwischen Landstrom und Wechselrichter, der Schutz gegen Rückspeisung und der PE-Anschluss zur Karosserie. Diese Punkte weist der Prüfbericht als „nicht überprüfbar“ aus — Planung und Abnahme der 230-V-Anlage gehören in die Hände einer Elektrofachkraft.
+
+- [Schaltplan](https://12v-planer.de/planer/): 12 V- und 230 V-Anlage zeichnen, verkabeln, Stückliste erzeugen.
+- [Dach-Planer](https://12v-planer.de/tools/dach/): Solarpanels und Dachluken auf dem Fahrzeug platzieren, Gesamt-Watt ablesen.
+- [Heizlast](https://12v-planer.de/tools/heizung/): Benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur.
+- [Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Reihenfolge und Meilensteine für den Ausbau. Starte hier, wenn du keinen Plan hast. (Starte hier)
+
+### Direkt rechnen
+
+Sechs Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.
+
+- [Kabelquerschnitt](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Querschnitt und Sicherung aus Strom und Leitungslänge bestimmen.
+- [Batteriekapazität](https://12v-planer.de/rechner/batteriekapazitaet/): Tagesbedarf, Autarkietage und Entladetiefe in Ah umrechnen.
+- [Solaranlage](https://12v-planer.de/rechner/solaranlage/): Modulleistung und Panelanzahl aus Bedarf und Jahreszeit.
+- [Spannungsabfall](https://12v-planer.de/rechner/spannungsabfall-12v/): Bewerten, welche Spannung eine vorhandene Leitung verliert.
+- [Heizlast](https://12v-planer.de/tools/heizung/): Benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur.
+- [Dachbelegung](https://12v-planer.de/tools/dach/): Panels und Dachluken platzieren, Gesamtleistung ablesen.
+
+### Wissen für den Ausbau
+
+Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge, in der du sie brauchst.
+
+- [Camper-Ausbauguide](https://12v-planer.de/guides/camper-ausbauguide/): Wissen: Karosserie, Dämmung, Elektrik, Gas und TÜV — mit Normbezug und Praxiswerten. (Technik: Karosserie, Dämmung, 12 V, TÜV)
+- [Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Die Reihenfolge der Gewerke: was kommt wann, und welche Fehler dich zwei Schritte zurückwerfen. (Reihenfolge: Vom Entkernen zum Möbelbau)
+- [Holzausbau in sechs Schritten](https://12v-planer.de/guides/holzausbau/): Sechs Schritte für den Möbelbau. (Möbelbau: 6 Schritte)
+- [Ausbau-Dokumentation](https://12v-planer.de/camper-ausbau/): Der eigene Camper: Elektrik-Schritte, Tabelle, Rechenbeispiel. (Praxis: Rechenbeispiel)
+- [Zur Guides-Übersicht](https://12v-planer.de/guides/): Alle Leitfäden gesammelt in der empfohlenen Reihenfolge.
+
+### Weiterführende Seiten
+- [Planer öffnen](https://12v-planer.de/planer/): Vom Überblick zum eigenen Schaltplan — Bauteile verbinden und Stückliste dokumentieren.
+- [Alle Rechner im Überblick](https://12v-planer.de/rechner/): Kabelquerschnitt, Batteriekapazität, Solaranlage, Spannungsabfall, Heizlast und Dachbelegung.
+- [Guides für den Camper-Ausbau](https://12v-planer.de/guides/): Leitfäden zu Reihenfolge, Technik mit Normbezug und Möbelbau.
 
 ---
 
@@ -5558,6 +5599,8 @@ Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Ca
 - [Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Der Ausbau-Fahrplan ordnet die Gewerke.
 - [Schaltplan zeichnen](https://12v-planer.de/planer/): Der Schaltplan rechnet die Elektrik daraus.
 
+---
+
 ## Guides für den Camper-Ausbau
 
 - **URL:** https://12v-planer.de/guides/
@@ -5566,6 +5609,36 @@ Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Ca
 - **Suchintention:** die passenden Leitfäden für den Camper-Ausbau finden.
 - **Seitenart:** pillar
 - **Thema:** Ausbau
+
+Drei Leitfäden für den Selbstausbau — in der Reihenfolge, in der du sie brauchst. Sie ordnen die Arbeit, bevor sie ins Detail gehen: erst wann etwas passiert, dann wie. Alle Angaben bereiten die Entscheidung vor. Sie ersetzen keine Planung durch eine Elektrofachkraft.
+
+### In dieser Reihenfolge
+
+Fahrplan zuerst: Wer die Reihenfolge kennt, stellt die Detailfragen zum richtigen Zeitpunkt — nicht mittendrin.
+
+- [01 Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Vom Entkernen bis zum Möbelbau: die Reihenfolge der Gewerke, mit den Fehlern, die dich sonst zwei Schritte zurückwerfen. Der Einstieg, wenn du noch keinen Plan hast. (Reihenfolge: Vom Entkernen zum Möbelbau, Meilensteine)
+- [02 Camper-Ausbauguide](https://12v-planer.de/guides/camper-ausbauguide/): Wissen für den Ausbau: Karosserie, Dämmung, 12-V-Elektrik, Gas und TÜV — verständlich erklärt, mit Normbezug und Praxiswerten. (Technik: Karosserie, Dämmung, 12 V, TÜV)
+- [03 Holzausbau im Camper](https://12v-planer.de/guides/holzausbau/): Möbelbau in sechs Schritten: Unterkonstruktion, Wandverkleidung, Stauraum, Befestigung und Oberflächen — mit Materialwahl. (Möbelbau: 6 Schritte, Materialwahl)
+
+### Wohin die Guides führen
+
+Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, einen Rechner oder ein Werkzeug.
+
+- [Camper-Elektrik](https://12v-planer.de/camper-elektrik/): Das Thema von der Leitung bis zur Absicherung, Seite für Seite.
+- [Ausbau dokumentieren](https://12v-planer.de/camper-ausbau/): Ein realer Ausbau: Elektrik-Schritte, Tabelle und Rechenbeispiel.
+- [Heizung & Dämmung](https://12v-planer.de/heizung-daemmung/): Heizlast, Dämmung und Heizsysteme — welche Leistung passt?
+- [Wohnmobilzulassung](https://12v-planer.de/wohnmobilzulassung/): TÜV, Nachweise für die 230-V-Anlage und Dokumente für die Abnahme.
+- [Zu den Rechnern](https://12v-planer.de/rechner/): Zahlen statt Prosa: alle Einzelrechner für Elektrik, Heizlast und Dachbelegung.
+
+### Wie diese Guides geschrieben sind
+
+- **Reihenfolge vor Detail:** Ein Ausbau scheitert selten an einer fehlenden Zahl, sondern an einem Schritt, der zu früh kam: Die Verkleidung ist zu, bevor die Leitung liegt. Die Guides nennen deshalb zuerst die Ordnung der Arbeit und erklären das einzelne Gewerk danach.
+- **Konservativ gerechnet:** Wo eine Annahme nötig ist, steht die vorsichtige: lieber ein Querschnitt mehr als einer zu wenig, lieber eine Sicherung unter der Kabelgrenze als darüber. Die Rechner im Werkzeugteil zeigen dieselbe Haltung — und nennen die Annahme, die sie treffen.
+- **Mit klarer Grenze:** Diese Seiten bereiten Entscheidungen vor, sie treffen sie nicht. Für Landstrom-Anlagen (230 V) gehören Errichtung und Prüfung in die Hände einer Elektrofachkraft; die Errichtung folgt DIN VDE 0100-721, die Erstprüfung DIN VDE 0100-600. Die Berechnungen hier sind Näherungen und ersetzen diese Prüfung nicht.
+
+### Weiterführende Seiten
+- [Planer öffnen](https://12v-planer.de/planer/): Den Fahrplan in einen Schaltplan übersetzen: Bauteile verbinden und Querschnitt, Absicherung und Stückliste ablesen.
+- [Fahrplan lesen](https://12v-planer.de/guides/ausbau-fahrplan/): Der Einstieg in die Reihenfolge der Gewerke.
 
 ## Impressum
 

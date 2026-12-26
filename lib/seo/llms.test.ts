@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { SYSTEM_VOLTAGES } from '../cableSizing';
 import { siteUrl } from '../site';
+import { AC_230V_PRODUCT_SCOPE_NOTE } from '../verify/acScope';
 import { CONTENT_PAGES } from './content';
 import { KABELQUERSCHNITT_CONTENT } from './content/kabelquerschnitt';
 import {
@@ -20,6 +21,8 @@ import {
   markdownPathForRoute,
   resolveRichText,
 } from './llms';
+import { RECHNER_LEISTE } from './rechnerLeiste';
+import { flagshipStaticContentFor } from './staticContent';
 
 describe('resolveRichText', () => {
   it('löst interne Markdown-Links zu vollständigen siteUrl-Adressen auf', () => {
@@ -302,5 +305,66 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     const cableWithBase = withBase.find((entry) => entry.routePath === '/camper-elektrik/kabelquerschnitt/');
     expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/');
     expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/rss.xml');
+  });
+
+  it('exportiert vollständige Hub-Inhalte für / (/index.md) und /guides/ (/guides.md) sowie in llms-full.txt', () => {
+    const homeStatic = flagshipStaticContentFor('/');
+    const guidesStatic = flagshipStaticContentFor('/guides/');
+    expect(homeStatic).toBeDefined();
+    expect(homeStatic!.sections.length).toBeGreaterThanOrEqual(3);
+    expect(guidesStatic).toBeDefined();
+    expect(guidesStatic!.sections.length).toBeGreaterThanOrEqual(3);
+
+    const files = generatePageMarkdownFiles('');
+    const byRoute = new Map(files.map((entry) => [entry.routePath, entry]));
+    const indexMd = byRoute.get('/')!.content;
+    const guidesMd = byRoute.get('/guides/')!.content;
+    const full = generateLlmsFullTxt('');
+
+    for (const target of [indexMd, full]) {
+      expect(target).toContain('### Fokus-Themen');
+      expect(target).toContain('Schaltplan');
+      expect(target).toContain('Dach-Planer');
+      expect(target).toContain('Heizlast');
+      expect(target).toContain('Ausbau-Fahrplan');
+      expect(target).toContain('Empfohlene Reihenfolge');
+      expect(target).toContain(AC_230V_PRODUCT_SCOPE_NOTE);
+      expect(target).toContain('### Direkt rechnen');
+      for (const rechner of RECHNER_LEISTE) {
+        expect(target).toContain(`[${rechner.label}](${siteUrl(rechner.href, '')})`);
+      }
+      expect(target).toContain('### Wissen für den Ausbau');
+      expect(target).toContain('[Camper-Ausbauguide](https://12v-planer.de/guides/camper-ausbauguide/)');
+      expect(target).toContain('[Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/)');
+      expect(target).toContain('[Holzausbau in sechs Schritten](https://12v-planer.de/guides/holzausbau/)');
+      expect(target).toContain('[Ausbau-Dokumentation](https://12v-planer.de/camper-ausbau/)');
+    }
+
+    for (const target of [guidesMd, full]) {
+      expect(target).toContain('### In dieser Reihenfolge');
+      expect(target).toContain('[01 Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/)');
+      expect(target).toContain('[02 Camper-Ausbauguide](https://12v-planer.de/guides/camper-ausbauguide/)');
+      expect(target).toContain('[03 Holzausbau im Camper](https://12v-planer.de/guides/holzausbau/)');
+      expect(target).toContain('### Wohin die Guides führen');
+      expect(target).toContain('[Camper-Elektrik](https://12v-planer.de/camper-elektrik/)');
+      expect(target).toContain('[Ausbau dokumentieren](https://12v-planer.de/camper-ausbau/)');
+      expect(target).toContain('[Heizung & Dämmung](https://12v-planer.de/heizung-daemmung/)');
+      expect(target).toContain('[Wohnmobilzulassung](https://12v-planer.de/wohnmobilzulassung/)');
+      expect(target).toContain('[Zu den Rechnern](https://12v-planer.de/rechner/)');
+      expect(target).toContain('### Wie diese Guides geschrieben sind');
+      expect(target).toContain('**Reihenfolge vor Detail:**');
+      expect(target).toContain('**Konservativ gerechnet:**');
+      expect(target).toContain('**Mit klarer Grenze:**');
+      expect(target).toContain('DIN VDE 0100-721');
+      expect(target).toContain('DIN VDE 0100-600');
+    }
+
+    const withBase = generatePageMarkdownFiles('/Camp');
+    const indexWithBase = withBase.find((entry) => entry.routePath === '/')!.content;
+    const guidesWithBase = withBase.find((entry) => entry.routePath === '/guides/')!.content;
+    expect(indexWithBase).toContain('https://12v-planer.de/Camp/planer/');
+    expect(indexWithBase).toContain('https://12v-planer.de/Camp/rechner/batteriekapazitaet/');
+    expect(guidesWithBase).toContain('https://12v-planer.de/Camp/rechner/');
+    expect(guidesWithBase).toContain('https://12v-planer.de/Camp/wohnmobilzulassung/');
   });
 });

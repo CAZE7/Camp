@@ -1,6 +1,14 @@
 import Link from 'next/link';
 
+import {
+  RECHNER_LEISTE,
+  RECHNER_LEISTE_HEADING,
+  RECHNER_LEISTE_SUBTITLE,
+  type RechnerEintrag,
+} from '@/lib/seo/rechnerLeiste';
 import { cn } from '@/lib/utils';
+
+export { RECHNER_LEISTE, type RechnerEintrag };
 
 /**
  * components/seo/RechnerLeiste.tsx — die Schnellzugriffsleiste auf die
@@ -11,9 +19,9 @@ import { cn } from '@/lib/utils';
  * und unter der Zeichenfläche des Planers). Fünf handgeschriebene
  * Verweislisten wären fünf Stellen, an denen ein neuer Rechner fehlt — und
  * fünf Stellen, an denen ein Verweis auf eine nicht ausgelieferte Adresse
- * stehen bleiben kann. Die Ziele stehen deshalb EINMAL hier; die Prüfung des
- * Exports (`scripts/seo/auditExport.ts`) hält sie gegen die ausgelieferten
- * Dateien.
+ * stehen bleiben kann. Die reinen Fachdaten liegen in `lib/seo/rechnerLeiste.ts`
+ * und werden hier unverändert re-exportiert; die Prüfung des Exports
+ * (`scripts/seo/auditExport.ts`) hält sie gegen die ausgelieferten Dateien.
  *
  * Kein Zustand, keine Client-Logik: Die Leiste ist statisches HTML wie der
  * Rest der Inhaltsseiten — sie funktioniert ohne JavaScript und ist für
@@ -24,49 +32,6 @@ import { cn } from '@/lib/utils';
  * Anwendungsebene (`border`, `surface-panel`, `foreground`) — die Leiste
  * sieht deshalb im Website-Rahmen und unter der Planer-Anwendung gleich aus.
  */
-
-export type RechnerEintrag = {
-  /** Zielseite des Rechners. */
-  href: string;
-  /** Anzeigename — kurz genug für eine Zeile auf dem Handy. */
-  label: string;
-  /** Ein Satz, was der Rechner beantwortet. */
-  detail: string;
-};
-
-/** Die sechs Rechner, die den Weg von der Frage zur Zahl abkürzen. */
-export const RECHNER_LEISTE: readonly RechnerEintrag[] = [
-  {
-    href: '/camper-elektrik/kabelquerschnitt/',
-    label: 'Kabelquerschnitt',
-    detail: 'Querschnitt und Sicherung aus Strom und Leitungslänge bestimmen.',
-  },
-  {
-    href: '/rechner/batteriekapazitaet/',
-    label: 'Batteriekapazität',
-    detail: 'Tagesbedarf, Autarkietage und Entladetiefe in Ah umrechnen.',
-  },
-  {
-    href: '/rechner/solaranlage/',
-    label: 'Solaranlage',
-    detail: 'Modulleistung und Panelanzahl aus Bedarf und Jahreszeit.',
-  },
-  {
-    href: '/rechner/spannungsabfall-12v/',
-    label: 'Spannungsabfall',
-    detail: 'Bewerten, welche Spannung eine vorhandene Leitung verliert.',
-  },
-  {
-    href: '/tools/heizung/',
-    label: 'Heizlast',
-    detail: 'Benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur.',
-  },
-  {
-    href: '/tools/dach/',
-    label: 'Dachbelegung',
-    detail: 'Panels und Dachluken platzieren, Gesamtleistung ablesen.',
-  },
-];
 
 /**
  * Darreichung der Leiste.
@@ -100,11 +65,9 @@ export function RechnerLeiste({
       >
         <div className="md:max-w-xs">
           <h2 id={titelId} className="panel-title">
-            Direkt rechnen
+            {RECHNER_LEISTE_HEADING}
           </h2>
-          <p className="caption-xs mt-1 text-ink-soft">
-            Sechs Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.
-          </p>
+          <p className="caption-xs mt-1 text-ink-soft">{RECHNER_LEISTE_SUBTITLE}</p>
         </div>
         <ul className="flex flex-wrap items-center gap-x-5 gap-y-1">
           {RECHNER_LEISTE.map((rechner) => (

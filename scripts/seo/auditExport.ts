@@ -54,6 +54,7 @@ import {
   checkLlmsAlternateLink,
   checkLlmsArtifact,
   checkMarkdownAlternateLink,
+  checkMarkdownNonStub,
   checkPage,
   checkRssAlternateLink,
   checkSitemap,
@@ -556,6 +557,10 @@ function main(): void {
           rule: 'markdown-drift',
           message: `${file} weicht vom deterministischen Generator-Stand ab. Mit "npm run seo:llms" neu erzeugen.`,
         });
+      }
+      const pageEntry = pageByPath(entry.routePath);
+      if (pageEntry) {
+        findings.push(...checkMarkdownNonStub(file, actual, entry.routePath, pageEntry.kind));
       }
     }
   }
