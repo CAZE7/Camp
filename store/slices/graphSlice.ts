@@ -17,7 +17,7 @@ import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
 import { evaluateConnection as evaluateConnectionRule } from '../../lib/connectionRules'; // ARCH-002
 import { allowedPoleForNode, busbarRoleOf, handlePolarity } from '../../lib/domain/connectionPolicy';
-import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
+import { isNodeDataFieldValid, sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
@@ -814,25 +814,56 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   updateNodeData: (id, data) =>
     set((state) => {
       if (state.readOnlyShare) return state;
-      const targetNode = state.nodes.find((n) => n.id === id);
+
+      const filterValidPatch = (
+        nodeType: string | null | undefined,
+        patch: Record<string, unknown>
+      ): Record<string, unknown> => {
+        const valid: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(patch)) {
+          if (isNodeDataFieldValid(nodeType, key, value)) {
+            valid[key] = value;
+          }
+        }
+        return valid;
+      };
+
+      let electricChanged = false;
+      let appliedBusbarRole = false;
+      const appliedKeys = new Set<string>();
+      const rawPatch = data as Record<string, unknown>;
+
       const nextNodes = state.nodes.map((n) => {
-        if (n.id === id) {
-          return { ...n, data: { ...n.data, ...data } };
+        if (n.id !== id) return n;
+        const validPatch = filterValidPatch(n.type, rawPatch);
+        const keys = Object.keys(validPatch);
+        if (keys.length === 0) return n;
+        electricChanged = true;
+        for (const key of keys) appliedKeys.add(key);
+        if (n.type === 'busbar' && Object.prototype.hasOwnProperty.call(validPatch, 'role')) {
+          appliedBusbarRole = true;
         }
-        return n;
+        return { ...n, data: { ...n.data, ...validPatch } };
       });
+
+      let waterChanged = false;
       const nextWaterNodes = state.waterNodes.map((n) => {
-        if (n.id === id) {
-          return { ...n, data: { ...n.data, ...data } };
-        }
-        return n;
+        if (n.id !== id) return n;
+        const validPatch = filterValidPatch(n.type, rawPatch);
+        const keys = Object.keys(validPatch);
+        if (keys.length === 0) return n;
+        waterChanged = true;
+        for (const key of keys) appliedKeys.add(key);
+        return { ...n, data: { ...n.data, ...validPatch } };
       });
+
+      if (!electricChanged && !waterChanged) return state;
 
       // Beim Polaritätswechsel einer Sammelschiene werden nicht passende
       // angehängte Leitungen sauber getrennt, damit keine hängenden Alt-Handles
       // auf dem Canvas verbleiben.
       let nextEdges = state.edges;
-      if (targetNode?.type === 'busbar' && Object.prototype.hasOwnProperty.call(data, 'role')) {
+      if (appliedBusbarRole) {
         const updatedNode = nextNodes.find((n) => n.id === id);
         const allowedPole = allowedPoleForNode(
           updatedNode?.type,
@@ -859,13 +890,13 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return withHistoryIfChanged(
         state,
         withElectricalRevisionIfChanged(state, {
-          nodes: nextNodes,
-          waterNodes: nextWaterNodes,
+          nodes: electricChanged ? nextNodes : state.nodes,
+          waterNodes: waterChanged ? nextWaterNodes : state.waterNodes,
           ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
         }),
         // N4 (Nachtest): Tippen in einem Feld = EIN Verlaufsschritt,
         // nicht einer pro Tastendruck (Schlüssel: Bauteil + Feldmenge).
-        `node-data:${id}:${Object.keys(data).sort().join('+')}`
+        `node-data:${id}:${Array.from(appliedKeys).sort().join('+')}`
       );
     }),
   handleChangeLength: (id, length) =>

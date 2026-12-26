@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { type Edge } from '@xyflow/react';
 import { allowedPoleForNode, handlePolarity } from '../../lib/domain/connectionPolicy';
 import { type CableEdgeData } from '../edges/CableEdge';
-import { ValidatingInput, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
+import { buildSchemaRules, ValidatingInput, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
 import { InspectorSection } from './InspectorSection';
 import { BatteryBankSection } from './BatteryBankSection'; // AUD-001: Bank-Erklärung
 import {
@@ -181,11 +181,6 @@ function AcSourceSelector({
   );
 }
 
-const SHORE_AC_CURRENT_MAX_RULE: ValidationRule = {
-  validate: (v: number) => v <= 1_000,
-  message: 'AC-Strom darf höchstens 1.000 A betragen.',
-};
-
 const COMPONENT_HELP: Record<string, string> = {
   shunt:
     'Der Batteriemonitor mit Shunt wird in die Minusleitung eingebaut und misst alle ein- und ausgehenden Ströme.',
@@ -247,7 +242,7 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
                 id={`${node.id}-rating`}
                 min="1"
                 value={busbar.data?.rating || 250}
-                rules={[COMMON_RULES.strictlyPositive]}
+                rules={buildSchemaRules('busbar', 'rating', 'A', { strictlyPositive: true })}
                 onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
                 className="insp-field__input min-h-11"
               />
@@ -313,36 +308,6 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
   );
 }
 
-const PEUKERT_EXPONENT_RULE: ValidationRule = {
-  validate: (v: number) => v >= 1 && v <= 2,
-  message: 'Peukert-Exponent muss zwischen 1 und 2 liegen.',
-};
-
-const IDLE_WATTS_RULE: ValidationRule = {
-  validate: (v: number) => v >= 0 && v <= 1_000,
-  message: 'Eigenverbrauch muss zwischen 0 und 1.000 W liegen.',
-};
-
-const ALTERNATOR_AMPS_RULE: ValidationRule = {
-  validate: (v: number) => v > 0 && v <= 1_000,
-  message: 'Lichtmaschinen-Nennstrom muss zwischen 1 und 1.000 A liegen.',
-};
-
-const VEHICLE_BASE_LOAD_RULE: ValidationRule = {
-  validate: (v: number) => v >= 0 && v <= 500,
-  message: 'Fahrzeug-Grundlast muss zwischen 0 und 500 A liegen.',
-};
-
-const MAX_PV_ISC_RULE: ValidationRule = {
-  validate: (v: number) => v >= 0 && v <= 1_000,
-  message: 'Max. PV-Kurzschlussstrom muss zwischen 0 und 1.000 A liegen.',
-};
-
-const STARTUP_VOLTAGE_OFFSET_RULE: ValidationRule = {
-  validate: (v: number) => v >= 0 && v <= 100,
-  message: 'Startspannungs-Offset muss zwischen 0 und 100 V liegen.',
-};
-
 const DCDC_CONTROL_SIGNAL_OPTIONS: ReadonlyArray<{ value: DcdcControlSignal; label: string }> = [
   { value: 'dplus', label: 'D+ Signal (Lichtmaschine)' },
   { value: 'ign', label: 'Zündplus (IGN / Klemme 15)' },
@@ -381,7 +346,7 @@ export function BatteryInspector({
               id={`${node.id}-capacity`}
               min="0"
               value={node.data?.capacity || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('battery', 'capacity', 'Ah', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { capacity: val })}
               className="insp-field__input"
             />
@@ -445,7 +410,7 @@ export function BatteryInspector({
               allowEmpty
               value={node.data?.nominalVoltage ?? ''}
               placeholder={normalizedChemistry === 'LiFePO4' ? '12,8 (angenommen)' : '12,0 (angenommen)'}
-              rules={[COMMON_RULES.positive]}
+              rules={buildSchemaRules('battery', 'nominalVoltage', 'V')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { nominalVoltage: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { nominalVoltage: undefined })}
               className="insp-field__input"
@@ -472,7 +437,7 @@ export function BatteryInspector({
                 allowEmpty
                 value={node.data?.alternatorAmps ?? ''}
                 placeholder="optional (z. B. 150)"
-                rules={[ALTERNATOR_AMPS_RULE]}
+                rules={buildSchemaRules('battery', 'alternatorAmps', 'A')}
                 onValidChange={(val) => onUpdateNodeData?.(node.id, { alternatorAmps: val })}
                 onEmptyChange={() => onUpdateNodeData?.(node.id, { alternatorAmps: undefined })}
                 className="insp-field__input"
@@ -494,7 +459,7 @@ export function BatteryInspector({
                 allowEmpty
                 value={node.data?.vehicleBaseLoadAmps ?? ''}
                 placeholder={`${DEFAULT_VEHICLE_BASE_LOAD_AMPS} (Standard)`}
-                rules={[VEHICLE_BASE_LOAD_RULE]}
+                rules={buildSchemaRules('battery', 'vehicleBaseLoadAmps', 'A')}
                 onValidChange={(val) => onUpdateNodeData?.(node.id, { vehicleBaseLoadAmps: val })}
                 onEmptyChange={() => onUpdateNodeData?.(node.id, { vehicleBaseLoadAmps: undefined })}
                 className="insp-field__input"
@@ -543,7 +508,7 @@ export function BatteryInspector({
               allowEmpty
               value={node.data?.bmsContinuousDischarge ?? ''}
               placeholder="optional (Datenblatt)"
-              rules={[COMMON_RULES.positive]}
+              rules={buildSchemaRules('battery', 'bmsContinuousDischarge', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsContinuousDischarge: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsContinuousDischarge: undefined })}
               className="insp-field__input"
@@ -560,7 +525,7 @@ export function BatteryInspector({
               allowEmpty
               value={node.data?.bmsPeakDischarge ?? ''}
               placeholder="optional (Datenblatt)"
-              rules={[COMMON_RULES.positive]}
+              rules={buildSchemaRules('battery', 'bmsPeakDischarge', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsPeakDischarge: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsPeakDischarge: undefined })}
               className="insp-field__input"
@@ -603,7 +568,7 @@ export function BatteryInspector({
               allowEmpty
               value={node.data?.internalResistance ?? ''}
               placeholder="optional (aus Chemie geschätzt)"
-              rules={[COMMON_RULES.positive]}
+              rules={buildSchemaRules('battery', 'internalResistance', 'mΩ')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { internalResistance: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { internalResistance: undefined })}
               className="insp-field__input"
@@ -628,7 +593,7 @@ export function BatteryInspector({
               allowEmpty
               value={node.data?.peukertExponent ?? ''}
               placeholder={`${defaultPeukert.toFixed(2).replace('.', ',')} (angenommen)`}
-              rules={[PEUKERT_EXPONENT_RULE]}
+              rules={buildSchemaRules('battery', 'peukertExponent')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { peukertExponent: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { peukertExponent: undefined })}
               className="insp-field__input"
@@ -650,7 +615,7 @@ export function BatteryInspector({
               allowEmpty
               value={node.data?.bmsContinuousCharge ?? ''}
               placeholder="optional (Datenblatt)"
-              rules={[COMMON_RULES.positive]}
+              rules={buildSchemaRules('battery', 'bmsContinuousCharge', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { bmsContinuousCharge: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { bmsContinuousCharge: undefined })}
               className="insp-field__input"
@@ -702,7 +667,7 @@ export function ConsumerInspector({
               id={`${node.id}-watts`}
               min="0"
               value={node.data?.watts || 0}
-              rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
+              rules={buildSchemaRules('consumer', 'watts', 'W', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
               className="insp-field__input"
             />
@@ -807,7 +772,7 @@ export function ChargerInspector({
                   allowEmpty
                   value={node.data?.maxPvVoltage ?? ''}
                   placeholder="optional (z. B. 100)"
-                  rules={[COMMON_RULES.positive]}
+                  rules={buildSchemaRules('mpptController', 'maxPvVoltage', 'V')}
                   onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvVoltage: val })}
                   onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvVoltage: undefined })}
                   className="insp-field__input"
@@ -830,7 +795,7 @@ export function ChargerInspector({
                   allowEmpty
                   value={node.data?.maxPvIsc ?? ''}
                   placeholder="optional (z. B. 35)"
-                  rules={[MAX_PV_ISC_RULE]}
+                  rules={buildSchemaRules('mpptController', 'maxPvIsc', 'A')}
                   onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvIsc: val })}
                   onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvIsc: undefined })}
                   className="insp-field__input"
@@ -853,7 +818,7 @@ export function ChargerInspector({
                   allowEmpty
                   value={node.data?.startupVoltageOffset ?? ''}
                   placeholder={`Standard: ${Number(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET)} V`}
-                  rules={[STARTUP_VOLTAGE_OFFSET_RULE]}
+                  rules={buildSchemaRules('mpptController', 'startupVoltageOffset', 'V')}
                   onValidChange={(val) => onUpdateNodeData?.(node.id, { startupVoltageOffset: val })}
                   onEmptyChange={() => onUpdateNodeData?.(node.id, { startupVoltageOffset: undefined })}
                   className="insp-field__input"
@@ -883,7 +848,7 @@ export function ChargerInspector({
               step="0.1"
               isFloat
               value={node.data?.amps || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules(node.type, 'amps', 'A', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
               className="insp-field__input"
             />
@@ -1030,7 +995,7 @@ export function FuseInspector({
               id={`${node.id}-rating`}
               min="0"
               value={node.data?.rating || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('fuse', 'rating', 'A', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
               className="insp-field__input min-h-11"
             />
@@ -1077,7 +1042,7 @@ export function FuseInspector({
               allowEmpty
               value={node.data?.i2A ?? ''}
               placeholder="z. B. 160 (Datenblatt)"
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('fuse', 'i2A', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { i2A: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { i2A: undefined })}
               className="insp-field__input min-h-11"
@@ -1098,7 +1063,7 @@ export function FuseInspector({
               allowEmpty
               value={node.data?.fuseBreakingCapacity ?? ''}
               placeholder="z. B. 10000 (10 kA)"
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('fuse', 'fuseBreakingCapacity', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: undefined })}
               className="insp-field__input min-h-11"
@@ -1138,7 +1103,7 @@ export function MainSwitchInspector({
               id={`${node.id}-rating`}
               min="1"
               value={node.data?.rating || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('mainSwitch', 'rating', 'A', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { rating: val })}
               className="insp-field__input"
             />
@@ -1196,7 +1161,7 @@ export function ShorePowerInspector({
               type="number"
               value={node.data?.rating ?? ''}
               allowEmpty
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('shorePower', 'rating', 'A', { strictlyPositive: true })}
               onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { rating: undefined })}
               className="insp-field__input"
@@ -1245,7 +1210,7 @@ export function ShorePowerInspector({
               allowEmpty
               value={node.data?.acCurrentA ?? ''}
               placeholder="aus angeschlossenen Lasten abgeleitet"
-              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              rules={buildSchemaRules('shorePower', 'acCurrentA', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { acCurrentA: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { acCurrentA: undefined })}
               className="insp-field__input min-h-11"
@@ -1266,7 +1231,7 @@ export function ShorePowerInspector({
               step="1"
               allowEmpty
               value={node.data?.prospectiveIkA ?? ''}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('shorePower', 'prospectiveIkA', 'A', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { prospectiveIkA: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { prospectiveIkA: undefined })}
               className="insp-field__input"
@@ -1363,7 +1328,7 @@ export function InverterInspector({
               id={`${node.id}-continuousPower`}
               min="0"
               value={node.data?.continuousPower || 0}
-              rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
+              rules={buildSchemaRules('inverter', 'continuousPower', 'W', { strictlyPositive: true })}
               onValidChange={handlePowerChange}
               className="insp-field__input"
             />
@@ -1400,7 +1365,7 @@ export function InverterInspector({
               allowEmpty
               value={node.data?.surgePower ?? ''}
               placeholder="optional (Anlaufleistung)"
-              rules={[COMMON_RULES.positive, COMMON_RULES.maxPower]}
+              rules={buildSchemaRules('inverter', 'surgePower', 'W')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { surgePower: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { surgePower: undefined })}
               className="insp-field__input"
@@ -1416,7 +1381,7 @@ export function InverterInspector({
               min="0"
               max="1000"
               value={node.data?.idleWatts || 0}
-              rules={[IDLE_WATTS_RULE]}
+              rules={buildSchemaRules('inverter', 'idleWatts', 'W')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { idleWatts: val })}
               className="insp-field__input"
             />
@@ -1577,7 +1542,7 @@ export function InverterInspector({
               allowEmpty
               value={node.data?.chargerAmps ?? ''}
               placeholder="optional (z. B. 70)"
-              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              rules={buildSchemaRules('inverter', 'chargerAmps', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerAmps: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerAmps: undefined })}
               className="insp-field__input"
@@ -1620,7 +1585,7 @@ export function InverterInspector({
               allowEmpty
               value={node.data?.transferSwitchAmps ?? ''}
               placeholder="optional (z. B. 16 oder 32)"
-              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              rules={buildSchemaRules('inverter', 'transferSwitchAmps', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { transferSwitchAmps: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { transferSwitchAmps: undefined })}
               className="insp-field__input"
@@ -1638,7 +1603,7 @@ export function InverterInspector({
               allowEmpty
               value={node.data?.acInputLimitAmps ?? ''}
               placeholder="optional (z. B. 16)"
-              rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+              rules={buildSchemaRules('inverter', 'acInputLimitAmps', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { acInputLimitAmps: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { acInputLimitAmps: undefined })}
               className="insp-field__input"
@@ -1760,7 +1725,7 @@ export function TransferSwitchInspector({
             allowEmpty
             value={node.data?.transferSwitchAmps ?? ''}
             placeholder="z. B. 16 oder 32"
-            rules={[COMMON_RULES.positive, SHORE_AC_CURRENT_MAX_RULE]}
+            rules={buildSchemaRules('transferSwitch', 'transferSwitchAmps', 'A')}
             onValidChange={(val) => onUpdateNodeData?.(node.id, { transferSwitchAmps: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { transferSwitchAmps: undefined })}
             className="insp-field__input"
@@ -1828,7 +1793,7 @@ export function Consumer230VInspector({
               id={`${node.id}-watts230`}
               min="0"
               value={node.data?.watts || 0}
-              rules={[COMMON_RULES.strictlyPositive, COMMON_RULES.maxPower]}
+              rules={buildSchemaRules('consumer230v', 'watts', 'W', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
               className="insp-field__input"
             />
@@ -1964,7 +1929,7 @@ export function SolarInspector({
               id={`${node.id}-wattsSolar`}
               min="0"
               value={node.data?.watts || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('solar', 'watts', 'W', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
               className="insp-field__input"
             />
@@ -1979,7 +1944,7 @@ export function SolarInspector({
               step="0.1"
               isFloat={true}
               value={node.data?.vmp ?? node.data?.voltage ?? 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('solar', 'vmp', 'V', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val, voltage: undefined })}
               className="insp-field__input"
             />
@@ -1994,7 +1959,7 @@ export function SolarInspector({
               step="0.1"
               isFloat={true}
               value={node.data?.amps || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('solar', 'amps', 'A', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
               className="insp-field__input"
             />
@@ -2017,7 +1982,7 @@ export function SolarInspector({
               allowEmpty
               value={node.data?.isc ?? ''}
               placeholder="optional (geschätzt: 1,25 × Imp)"
-              rules={[COMMON_RULES.positive]}
+              rules={buildSchemaRules('solar', 'isc', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { isc: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { isc: undefined })}
               className="insp-field__input"
@@ -2039,7 +2004,7 @@ export function SolarInspector({
               allowEmpty
               value={node.data?.voc ?? ''}
               placeholder="optional (Datenblatt)"
-              rules={[COMMON_RULES.positive]}
+              rules={buildSchemaRules('solar', 'voc', 'V')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { voc: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { voc: undefined })}
               className="insp-field__input"
@@ -2093,7 +2058,7 @@ export function RoofWindowInspector({
               id={`${node.id}-width`}
               min="1"
               value={node.data?.width || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('roofWindow', 'width', 'cm', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { width: val })}
               className="insp-field__input"
             />
@@ -2106,7 +2071,7 @@ export function RoofWindowInspector({
               id={`${node.id}-height`}
               min="1"
               value={node.data?.height || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('roofWindow', 'height', 'cm', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { height: val })}
               className="insp-field__input"
             />
@@ -2136,7 +2101,7 @@ export function RoofSolarInspector({
               id={`${node.id}-width2`}
               min="1"
               value={node.data?.width || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('roofSolar', 'width', 'cm', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { width: val })}
               className="insp-field__input"
             />
@@ -2149,7 +2114,7 @@ export function RoofSolarInspector({
               id={`${node.id}-height2`}
               min="1"
               value={node.data?.height || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('roofSolar', 'height', 'cm', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { height: val })}
               className="insp-field__input"
             />
@@ -2167,7 +2132,7 @@ export function RoofSolarInspector({
               id={`${node.id}-wattsRoof`}
               min="0"
               value={node.data?.watts || 0}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('roofSolar', 'watts', 'Wp', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
               className="insp-field__input"
             />
@@ -2183,7 +2148,7 @@ export function RoofSolarInspector({
               isFloat={true}
               allowEmpty
               value={node.data?.vmp ?? ''}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildSchemaRules('roofSolar', 'vmp', 'V', { strictlyPositive: true })}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { vmp: undefined })}
               className="insp-field__input min-h-11"
@@ -2204,7 +2169,7 @@ export function RoofSolarInspector({
               isFloat={true}
               allowEmpty
               value={node.data?.isc ?? ''}
-              rules={[COMMON_RULES.positive]}
+              rules={buildSchemaRules('roofSolar', 'isc', 'A')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { isc: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { isc: undefined })}
               className="insp-field__input min-h-11"
@@ -2225,7 +2190,7 @@ export function RoofSolarInspector({
               isFloat={true}
               allowEmpty
               value={node.data?.voc ?? ''}
-              rules={[COMMON_RULES.positive]}
+              rules={buildSchemaRules('roofSolar', 'voc', 'V')}
               onValidChange={(val) => onUpdateNodeData?.(node.id, { voc: val })}
               onEmptyChange={() => onUpdateNodeData?.(node.id, { voc: undefined })}
               className="insp-field__input min-h-11"
