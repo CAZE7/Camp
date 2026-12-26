@@ -257,14 +257,22 @@ function fuseTypeMeta(fuseType: string): { label: string; order: number } {
  * Bestimmt die Standard-Sicherungsbauform für DC-Sicherungen, wenn am Bauteil
  * oder an der Kante keine explizite `fuseType` gepflegt ist:
  * - ≥ 125 A: Class T (`ul248-classT`)
- * - > 40 A: MIDI (`midi`)
- * - ≤ 40 A: ATO (`ato`)
+ * - Systemspannung > 32 V: MRBF (`mrbf`, bis 58 V) bzw. Class T (`ul248-classT`, > 58 V)
+ * - ≤ 32 V und > 40 A: MIDI (`midi`)
+ * - ≤ 32 V und ≤ 40 A: ATO (`ato`)
  */
-export function resolveDefaultDcFuseType(explicitFuseType: unknown, ratingA: number): string {
+export function resolveDefaultDcFuseType(
+  explicitFuseType: unknown,
+  ratingA: number,
+  systemVoltageV?: number
+): string {
   if (typeof explicitFuseType === 'string' && explicitFuseType !== '') {
     return explicitFuseType;
   }
   if (ratingA >= 125) return 'ul248-classT';
+  if (typeof systemVoltageV === 'number' && Number.isFinite(systemVoltageV) && systemVoltageV > 32) {
+    return systemVoltageV <= 58 ? 'mrbf' : 'ul248-classT';
+  }
   if (ratingA > 40) return 'midi';
   return 'ato';
 }
@@ -643,6 +651,7 @@ export function getMemoizedCableSchedule(
 /** Berechnet die Stückliste aus einem Planstand. Deterministisch. */
 export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute): BomData {
   const { nodes, edges, waterNodes, waterEdges } = input;
+  const systemVoltageV = Number(getSystemVoltage(nodes as Node[]));
   const nodesMap = new Map(nodes.map((n) => [n.id, n]));
   const plusOutCountByNode = new Map<string, number>();
   const nodesWithDcMinusEdge = new Set<string>();
@@ -750,7 +759,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         counts.inlineFuseHolder = (counts.inlineFuseHolder || 0) + 1;
         addComponentItem('inlineFuseHolder', node);
         const rating = Number(node.data?.rating);
-        const fuseType = resolveDefaultDcFuseType(node.data?.fuseType, rating);
+        const fuseType = resolveDefaultDcFuseType(node.data?.fuseType, rating, systemVoltageV);
         addFuse(fuseType, rating);
         return;
       }
@@ -869,7 +878,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       const sourceNode = nodesMap.get(edge.source);
       const targetNode = nodesMap.get(edge.target);
       if (edgeFuseA > 0 && !inlineFuseNodeIds.has(edge.source)) {
-        const edgeFuseType = resolveDefaultDcFuseType(edge.data?.fuseType, edgeFuseA);
+        const edgeFuseType = resolveDefaultDcFuseType(edge.data?.fuseType, edgeFuseA, systemVoltageV);
         addFuse(edgeFuseType, edgeFuseA);
         // Dauerplus-Abgang direkt an der Batterie (vor Hauptschalter, außerhalb
         // des Sicherungskastens) benötigt einen eigenen fliegenden Sicherungshalter.
