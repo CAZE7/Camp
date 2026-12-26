@@ -630,3 +630,88 @@ export function saveCustomPresets(
     return false;
   }
 }
+
+export function renameCustomPreset(
+  existing: readonly CustomHardwarePreset[],
+  id: string,
+  nextLabel: string,
+  nowIso: string = new Date().toISOString()
+): CustomHardwarePreset[] {
+  const trimmed = nextLabel.trim();
+  if (!trimmed) return [...existing];
+  return existing.map((preset) =>
+    preset.id === id ? { ...preset, label: trimmed, updatedAt: nowIso } : preset
+  );
+}
+
+/**
+ * Validiert und bereinigt eine Liste von Custom-Presets aus einer Projektdatei.
+ * Ungültige Einträge werden einzeln verworfen und in `droppedCount` gezählt (Regel M).
+ */
+export function sanitizeCustomPresetList(raw: unknown): {
+  presets: CustomHardwarePreset[];
+  droppedCount: number;
+} {
+  if (!Array.isArray(raw)) {
+    return { presets: [], droppedCount: raw === undefined ? 0 : 1 };
+  }
+  const nowIso = new Date().toISOString();
+  const presets: CustomHardwarePreset[] = [];
+  const seenIds = new Set<string>();
+  let droppedCount = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    const res = validateRawPreset(raw[i], i, nowIso);
+    if (!res.ok || seenIds.has(res.preset.id)) {
+      droppedCount += 1;
+      continue;
+    }
+    seenIds.add(res.preset.id);
+    presets.push(res.preset);
+  }
+  return { presets, droppedCount };
+}
+
+/**
+ * Filtert die Custom-Presets, die tatsächlich von mindestens einem Knoten des Plans
+ * über `data.presetId` referenziert werden (für portablen Projektdatei-Export).
+ */
+export function extractUsedCustomPresets(
+  nodes: ReadonlyArray<{ data?: unknown }>,
+  customPresets: readonly CustomHardwarePreset[]
+): CustomHardwarePreset[] {
+  if (nodes.length === 0 || customPresets.length === 0) return [];
+  const usedIds = new Set<string>();
+  for (const node of nodes) {
+    const data = node.data as Record<string, unknown> | undefined;
+    if (typeof data?.presetId === 'string' && data.presetId.trim() !== '') {
+      usedIds.add(data.presetId);
+    }
+  }
+  if (usedIds.size === 0) return [];
+  return customPresets.filter((preset) => usedIds.has(preset.id));
+}
+
+/**
+ * Führt importierte Custom-Presets (z. B. aus einer Projektdatei) in den lokalen
+ * Speicher ein, ohne bestehende lokale Modelle zu überschreiben.
+ */
+export function mergeImportedCustomPresets(
+  incoming: readonly CustomHardwarePreset[],
+  storage?: MinimalStorage | null
+): CustomHardwarePreset[] {
+  const existing = loadCustomPresets(storage);
+  if (incoming.length === 0) return existing;
+  const byId = new Set(existing.map((preset) => preset.id));
+  const merged = [...existing];
+  let changed = false;
+  for (const preset of incoming) {
+    if (byId.has(preset.id)) continue;
+    byId.add(preset.id);
+    merged.push(preset);
+    changed = true;
+  }
+  if (changed) {
+    saveCustomPresets(merged, storage);
+  }
+  return merged;
+}

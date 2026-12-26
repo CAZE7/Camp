@@ -30,6 +30,8 @@ export type Comp = {
   watts?: number;
   /** Optionale Preset-ID für kuratierte Hardware-Modelle. */
   presetId?: string;
+  /** Kennzeichnet benutzerdefinierte lokale Modelle (Eigene Modelle). */
+  isCustomPreset?: boolean;
   /** Herstellername (für Suche und Markenfilter). */
   manufacturer?: string;
   /** Modellbezeichnung laut Datenblatt. */
@@ -141,6 +143,7 @@ const toCustomPresetComp = (preset: CustomHardwarePreset, voltageMismatch = fals
     icon: spec?.icon ?? Box,
     ...(watts !== undefined ? { watts } : {}),
     presetId: preset.id,
+    isCustomPreset: true,
     manufacturer: preset.manufacturer,
     model: preset.model,
     specsSummary: preset.specsSummary,

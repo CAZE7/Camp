@@ -10,10 +10,12 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { useOptimizeRoutingCommand } from './optimizeRoutingCommand';
 import { clearCableRoutes, publishCableRouteGeneration } from '../../edges/utils/cableRouteStore';
+import { usePlannerStore } from '../../../store/usePlannerStore';
 
 afterEach(() => {
   cleanup();
   clearCableRoutes();
+  usePlannerStore.setState({ viewMode: 'electric' });
 });
 
 describe('useOptimizeRoutingCommand', () => {
@@ -45,6 +47,23 @@ describe('useOptimizeRoutingCommand', () => {
         optimization: { attempted: 4, accepted: 1, budgetExhausted: true },
       })
     );
+    expect(result.current.disabled).toBe(true);
+  });
+
+  it('bleibt im Wasserplan trotz gültiger Elektrik-Routing-Generation gesperrt', () => {
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'water' });
+      publishCableRouteGeneration({
+        hash: 'h',
+        generation: 1,
+        revision: 1,
+        allowed: true,
+        converged: true,
+        state: 'valid',
+      });
+    });
+
+    const { result } = renderHook(() => useOptimizeRoutingCommand());
     expect(result.current.disabled).toBe(true);
   });
 });
