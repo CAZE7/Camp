@@ -684,6 +684,10 @@ describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () 
       canApplySizingHandoff: false,
       canOpenOnboarding: false,
       canResetPlan: false,
+      canEditDetailTopology: false,
+      canRunAutoLayout: false,
+      canUseComponentPalette: false,
+      canToggleBackboneGrouping: false,
     });
 
     const saveConfirmItem = result.current.menus.bearbeiten
@@ -956,5 +960,122 @@ describe('usePlannerActions — Stromkreise-Ansicht (Canvas-Aktionen & Bildexpor
     expect(
       findItem(result.current.menus.werkzeuge, (i) => i.label === 'Hauptstromkreis hervorheben')?.disabled
     ).toBe(false);
+  });
+});
+
+describe('usePlannerActions — Einlinien-Ansicht (single-line Capability-Vertrag)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'single-line',
+      readOnlyShare: false,
+      backboneGrouping: true,
+    });
+  });
+
+  const findItem = (
+    groups: PlannerMenuGroup[],
+    predicate: (item: PlannerMenuGroup['items'][number]) => boolean
+  ) => {
+    for (const group of groups) {
+      const found = group.items.find(predicate);
+      if (found) return found;
+    }
+    return undefined;
+  };
+
+  it('sperrt Detail-Automatik, Layout, Routing, Palette und Hauptstromkreis-Gruppierung mit Tooltip, behält aber Lese-/Ausgabe- und Projektaktionen aktiv', async () => {
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    // Werkzeuge & Überlauf: Detail-only Aktionen gesperrt mit deutschem Tooltip
+    for (const menuGroups of [result.current.menus.werkzeuge, result.current.overflow]) {
+      const autoWire = findItem(menuGroups, (i) => i.testId === 'action-autowire-menu');
+      const layoutV2 = findItem(menuGroups, (i) => i.testId === 'action-layout-v2-menu');
+      const optimizeRouting = findItem(menuGroups, (i) => i.testId === 'action-optimize-routing');
+      const gridLayout = findItem(menuGroups, (i) => i.testId === 'action-layout');
+
+      expect(autoWire?.disabled).toBe(true);
+      expect(autoWire?.title).toBe('Nur im Detailplan verfügbar');
+      expect(layoutV2?.disabled).toBe(true);
+      expect(layoutV2?.title).toBe('Nur im Detailplan verfügbar');
+      expect(optimizeRouting?.disabled).toBe(true);
+      expect(optimizeRouting?.title).toBe('Nur im Detailplan verfügbar');
+      expect(gridLayout?.disabled).toBe(true);
+      expect(gridLayout?.title).toBe('Nur im Detailplan verfügbar');
+    }
+
+    const backboneItem = findItem(
+      result.current.menus.werkzeuge,
+      (i) => i.label === 'Hauptstromkreis gruppieren'
+    );
+    expect(backboneItem?.disabled).toBe(true);
+    expect(backboneItem?.title).toBe('Nur im Detailplan verfügbar');
+
+    const paletteItem = findItem(result.current.menus.ansicht, (i) => i.label === 'Komponentenpalette');
+    expect(paletteItem?.disabled).toBe(true);
+    expect(paletteItem?.title).toBe('Nur im Detailplan verfügbar');
+
+    const addComponentItem = findItem(
+      result.current.menus.planung,
+      (i) => i.label === 'Bauteil hinzufügen …'
+    );
+    expect(addComponentItem?.disabled).toBe(true);
+    expect(addComponentItem?.title).toBe('Nur im Detailplan verfügbar');
+
+    // Lese-, Ausgabe- und Projektaktionen bleiben aktiv
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-bom')?.disabled).toBeFalsy();
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-image')?.disabled).toBe(
+      false
+    );
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-svg')?.disabled).toBe(
+      false
+    );
+    expect(
+      findItem(result.current.menus.datei, (i) => i.testId === 'action-share-plan')?.disabled
+    ).toBeFalsy();
+    expect(
+      findItem(result.current.menus.datei, (i) => i.testId === 'action-project-save')?.disabled
+    ).toBeFalsy();
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-project-library')?.disabled).toBe(
+      false
+    );
+    expect(
+      findItem(result.current.menus.bearbeiten, (i) => i.label === 'Speichern bestätigen')?.disabled
+    ).toBe(false);
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-check')?.disabled
+    ).toBeFalsy();
+    expect(
+      findItem(result.current.menus.hilfe, (i) => i.label === 'Einführung erneut öffnen')?.disabled
+    ).toBe(false);
+
+    // Programmatische Aufrufe führen in Einlinien keine Detail-Mutationen aus
+    const onLayoutSpy = vi.spyOn(usePlannerStore.getState(), 'onLayout');
+    const onLayoutV2Spy = vi.spyOn(usePlannerStore.getState(), 'onLayoutV2');
+    const autoWireSpy = vi.spyOn(usePlannerStore.getState(), 'autoWireSystem');
+
+    await act(async () => {
+      result.current.runAutoWire();
+      await result.current.runLayoutV2();
+      result.current.runGridLayout();
+      result.current.runOptimizeRouting();
+      backboneItem?.run();
+    });
+
+    expect(autoWireSpy).not.toHaveBeenCalled();
+    expect(onLayoutV2Spy).not.toHaveBeenCalled();
+    expect(onLayoutSpy).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().backboneGrouping).toBe(true);
+    expect(onFeedback).not.toHaveBeenCalled();
+
+    onLayoutSpy.mockRestore();
+    onLayoutV2Spy.mockRestore();
+    autoWireSpy.mockRestore();
   });
 });

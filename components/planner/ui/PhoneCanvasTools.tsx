@@ -77,6 +77,7 @@ export function PhoneCanvasTools({
   const [canScrollRight, setCanScrollRight] = useState(false);
   const selectionCount = usePlannerStore((state) => state.selectedNodes.length + state.selectedEdges.length);
 
+  const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
   const showElectricDisplayControls = !isCircuitsView && domainCapabilities.hasElectricDisplayControls;
 
@@ -114,12 +115,15 @@ export function PhoneCanvasTools({
     }
   }, []);
 
-  const caption =
+  const baseCaption =
     plannerMode === 'physisch'
       ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
       : plannerMode === 'pruefung'
         ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
         : 'Planung: Was gehört elektrisch zusammen?';
+  const caption = isSingleLineView
+    ? `Einlinien-Übersicht: Detailbearbeitung im Detailplan. ${baseCaption}`
+    : baseCaption;
 
   const zoomIn = () => window.dispatchEvent(new CustomEvent('planner-zoom-in'));
   const zoomOut = () => window.dispatchEvent(new CustomEvent('planner-zoom-out'));
@@ -357,7 +361,14 @@ export function PhoneCanvasTools({
               trunkMode={trunkMode}
               onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
               backboneGrouping={backboneGrouping}
-              onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
+              onToggleBackboneGrouping={() => {
+                if (!selectPlannerCapabilities(usePlannerStore.getState()).canToggleBackboneGrouping) return;
+                setBackboneGrouping(!backboneGrouping);
+              }}
+              backboneGroupingDisabled={!capabilities.canToggleBackboneGrouping}
+              backboneGroupingDisabledReason={
+                isSingleLineView ? 'Nur im Detailplan verfügbar — Einlinien nutzt Funktionszonen' : undefined
+              }
               detailLevel={detailLevel}
               onSelectDetailLevel={setDetailLevel}
             />
