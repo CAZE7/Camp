@@ -2,6 +2,7 @@
 import { useContext, type ReactNode } from 'react';
 import { type ChargerNodeData } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol, type NodeSymbolKind } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
@@ -39,11 +40,11 @@ export function ChargerNodeShell<TData extends ChargerNodeData = ChargerNodeData
     >
       <NodeSymbol kind={symbolKind} dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label={`${defaultLabel} Bezeichnung`}
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
@@ -58,19 +59,15 @@ export function ChargerNodeShell<TData extends ChargerNodeData = ChargerNodeData
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         {editingField === 'amps' ? (
-          <div className="flex items-center gap-1">
-            <span>Ladeleistung:</span>
-            <input
-              autoFocus
-              type="text"
-              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
-              value={tempValue}
-              onChange={(e) => setTempValue(e.target.value)}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
-            <span>A</span>
-          </div>
+          <InlineNodeInput
+            variant="metric"
+            label="Ladeleistung:"
+            unit="A"
+            value={tempValue}
+            onChange={setTempValue}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
         ) : (
           <div className="cursor-text" onDoubleClick={() => handleDoubleClick('amps', data.amps || 0)}>
             Ladeleistung: {formatNumberDe(data.amps ?? 0)} A

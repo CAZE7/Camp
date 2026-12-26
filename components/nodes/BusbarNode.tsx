@@ -3,6 +3,7 @@ import React, { useContext, useEffect, useRef } from 'react';
 import { Position, useUpdateNodeInternals } from '@xyflow/react';
 import { type BusbarNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { busbarRoleOf } from '../../lib/domain/connectionPolicy';
@@ -38,11 +39,11 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
     >
       <NodeSymbol kind="busbar" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Sammelschiene Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
@@ -87,19 +88,15 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
       </div>
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         {editingField === 'rating' ? (
-          <div className="flex items-center gap-1">
-            <span>Max Strom:</span>
-            <input
-              autoFocus
-              type="text"
-              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
-              value={tempValue}
-              onChange={(e) => setTempValue(e.target.value)}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
-            <span>A</span>
-          </div>
+          <InlineNodeInput
+            variant="metric"
+            label="Max Strom:"
+            unit="A"
+            value={tempValue}
+            onChange={setTempValue}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
         ) : (
           <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating || 250)}>
             Max Strom: {data.rating || 250} A

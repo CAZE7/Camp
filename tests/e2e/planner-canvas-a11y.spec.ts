@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { addComponent } from './helpers';
 
 async function openExampleCanvas(page: Page): Promise<void> {
   await page.goto('/planer/');
@@ -114,6 +115,87 @@ test.describe('Planer-Canvas: Barrierefreiheit', () => {
     await page.keyboard.press('Enter');
     await expect(ziel!).toHaveAttribute('aria-label', /ausgewählt/);
     await expect(ziel!).not.toHaveAttribute('aria-selected');
+  });
+
+  test('Inline-Editing: native Labels ohne axe-Verstöße und Fokus-Rückkehr auf .react-flow__node', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width < 1024, 'Inline-Doppelklick-Bearbeitung mit Sidebar-Katalog wird auf Desktop geprüft.');
+
+    await openExampleCanvas(page);
+
+    // 1. Solarmodul-Titel: sr-only-Label + Escape stellt Fokus wieder her
+    const solarNode = page.locator('.react-flow__node-solar').first();
+    await expect(solarNode).toBeVisible();
+    await solarNode.locator('.cursor-text').first().dblclick();
+    const solarTitleInput = solarNode.getByLabel('Solarmodul Bezeichnung');
+    await expect(solarTitleInput).toBeFocused();
+
+    const solarAxe = await new AxeBuilder({ page }).include('.react-flow').withRules(['label']).analyze();
+    expect(solarAxe.violations).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await expect(solarTitleInput).toHaveCount(0);
+    await expect(solarNode).toBeFocused();
+
+    // 2. Batterie-Kennwert: umschließendes Label mit Einheit + Enter stellt Fokus wieder her
+    const batteryNode = page.locator('.react-flow__node-battery').first();
+    await expect(batteryNode).toBeVisible();
+    await batteryNode.getByText(/Kapazität:/).dblclick();
+    const capacityInput = batteryNode.getByLabel(/Kapazität:.*Ah/);
+    await expect(capacityInput).toBeFocused();
+
+    const batteryAxe = await new AxeBuilder({ page }).include('.react-flow').withRules(['label']).analyze();
+    expect(batteryAxe.violations).toEqual([]);
+
+    await page.keyboard.press('Enter');
+    await expect(capacityInput).toHaveCount(0);
+    await expect(batteryNode).toBeFocused();
+
+    // 3. Charger-Subtyp (Ladebooster DC-DC): spezifisches Label + Ladeleistung-Metrik
+    await addComponent(page, 'dcdcCharger');
+    const dcdcNode = page.locator('.react-flow__node-dcdcCharger').last();
+    await expect(dcdcNode).toBeVisible();
+    await dcdcNode.locator('.cursor-text').first().dblclick();
+    const dcdcTitleInput = dcdcNode.getByLabel('Ladebooster (DC-DC) Bezeichnung');
+    await expect(dcdcTitleInput).toBeFocused();
+
+    const dcdcTitleAxe = await new AxeBuilder({ page }).include('.react-flow').withRules(['label']).analyze();
+    expect(dcdcTitleAxe.violations).toEqual([]);
+
+    await page.keyboard.press('Enter');
+    await expect(dcdcTitleInput).toHaveCount(0);
+    await expect(dcdcNode).toBeFocused();
+
+    await dcdcNode.getByText(/Ladeleistung:/).dblclick();
+    const dcdcMetricInput = dcdcNode.getByLabel(/Ladeleistung:.*A/);
+    await expect(dcdcMetricInput).toBeFocused();
+
+    const dcdcMetricAxe = await new AxeBuilder({ page })
+      .include('.react-flow')
+      .withRules(['label'])
+      .analyze();
+    expect(dcdcMetricAxe.violations).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await expect(dcdcMetricInput).toHaveCount(0);
+    await expect(dcdcNode).toBeFocused();
+
+    // 4. Netzvorrangschaltung (TransferSwitchNode)
+    await addComponent(page, 'transferSwitch');
+    const atsNode = page.locator('.react-flow__node-transferSwitch').last();
+    await expect(atsNode).toBeVisible();
+    await atsNode.locator('.cursor-text').first().dblclick();
+    const atsTitleInput = atsNode.getByLabel('Netzvorrangschaltung Bezeichnung');
+    await expect(atsTitleInput).toBeFocused();
+
+    const atsAxe = await new AxeBuilder({ page }).include('.react-flow').withRules(['label']).analyze();
+    expect(atsAxe.violations).toEqual([]);
+
+    await page.keyboard.press('Enter');
+    await expect(atsTitleInput).toHaveCount(0);
+    await expect(atsNode).toBeFocused();
   });
 
   test('genau ein Tastatur-Tab-Stopp pro Leitung, deutsch benannt auf dem Wrapper', async ({ page }) => {

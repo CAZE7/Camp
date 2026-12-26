@@ -3,6 +3,7 @@ import React, { useContext } from 'react';
 import { Position } from '@xyflow/react';
 import { type ConsumerNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
@@ -20,11 +21,11 @@ const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNod
     >
       <NodeSymbol kind="consumer" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Verbraucher Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
@@ -39,38 +40,30 @@ const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNod
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         {editingField === 'watts' ? (
-          <div className="flex items-center gap-1">
-            <span>Leistung:</span>
-            <input
-              autoFocus
-              type="text"
-              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
-              value={tempValue}
-              onChange={(e) => setTempValue(e.target.value)}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
-            <span>W</span>
-          </div>
+          <InlineNodeInput
+            variant="metric"
+            label="Leistung:"
+            unit="W"
+            value={tempValue}
+            onChange={setTempValue}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
         ) : (
           <div className="cursor-text" onDoubleClick={() => handleDoubleClick('watts', data.watts || 0)}>
             Leistung: {formatNumberDe(data.watts ?? 0)} W
           </div>
         )}
         {editingField === 'hours' ? (
-          <div className="flex items-center gap-1">
-            <span>Nutzung:</span>
-            <input
-              autoFocus
-              type="text"
-              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
-              value={tempValue}
-              onChange={(e) => setTempValue(e.target.value)}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
-            <span>h/Tag</span>
-          </div>
+          <InlineNodeInput
+            variant="metric"
+            label="Nutzung:"
+            unit="h/Tag"
+            value={tempValue}
+            onChange={setTempValue}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
         ) : (
           <div className="cursor-text" onDoubleClick={() => handleDoubleClick('hours', data.hours || 0)}>
             Nutzung: {formatNumberDe(data.hours ?? 0)} h/Tag
