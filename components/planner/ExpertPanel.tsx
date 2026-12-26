@@ -113,11 +113,9 @@ export function ExpertPanel({ open, onOpenChange, phoneSheet = false }: ExpertPa
     shouldRestorePhoneFocusRef.current = false;
 
     const targetTestId = returnFocusTestId ?? 'action-help';
-    const escapedTestId =
-      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-        ? CSS.escape(targetTestId)
-        : targetTestId.replace(/"/g, '\\"');
-    const target = document.querySelector<HTMLElement>(`[data-testid="${escapedTestId}"]`);
+    const target = Array.from(document.querySelectorAll<HTMLElement>('[data-testid]')).find(
+      (element) => element.getAttribute('data-testid') === targetTestId
+    );
     if (target) {
       target.focus({ preventScroll: true });
     }

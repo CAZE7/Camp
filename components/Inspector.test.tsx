@@ -356,7 +356,7 @@ describe('Inspector Component', () => {
         data: { label: 'SmartShunt 500A', rating: 500 },
       };
 
-      render(<Inspector selectedNode={shuntNode} onUpdateNode={onUpdateNode} />);
+      render(<Inspector selectedNode={shuntNode} onUpdateNodeData={onUpdateNode} />);
       const input = screen.getByLabelText(/Nennstrom \(A\)/i) as HTMLInputElement;
       expect(input.value).toBe('500');
 
@@ -373,7 +373,7 @@ describe('Inspector Component', () => {
         data: { label: 'Lynx Distributor', role: 'dual', rating: 1000, fused: true, fuseSlots: 4 },
       };
 
-      render(<Inspector selectedNode={busbarNode} onUpdateNode={onUpdateNode} />);
+      render(<Inspector selectedNode={busbarNode} onUpdateNodeData={onUpdateNode} />);
       const roleSelect = screen.getByLabelText(/Polarität \/ Rolle/i) as HTMLSelectElement;
       expect(roleSelect.value).toBe('dual');
       expect(screen.getByRole('option', { name: 'Zweipolig (+/-)' })).toBeInTheDocument();
@@ -396,7 +396,7 @@ describe('Inspector Component', () => {
         data: { label: 'Mein Shunt 500A', rating: 500 },
       };
 
-      render(<Inspector selectedNode={shuntNode} onUpdateNode={onUpdateNode} />);
+      render(<Inspector selectedNode={shuntNode} onUpdateNodeData={onUpdateNode} />);
       fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
       fireEvent.click(screen.getByTestId('inspector-save-custom-preset-submit'));
 
@@ -436,7 +436,7 @@ describe('Inspector Component', () => {
     };
 
     it('zeigt bei unverändertem Preset normale Metadaten ohne Drift-Hinweis (auch bei geändertem Label)', () => {
-      render(<Inspector selectedNode={stockMpptNode} onUpdateNode={vi.fn()} />);
+      render(<Inspector selectedNode={stockMpptNode} onUpdateNodeData={vi.fn()} />);
 
       expect(screen.getByTestId('inspector-preset-meta')).toHaveTextContent(
         'Victron Energy · SmartSolar MPPT 100/30'
@@ -446,7 +446,7 @@ describe('Inspector Component', () => {
 
     it('zeigt bei geänderten elektrischen Werten den Drift-Hinweis mit Zurücksetzen- und Lösen-Aktionen', () => {
       const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNode={onUpdateNode} />);
+      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNodeData={onUpdateNode} />);
 
       const banner = screen.getByTestId('inspector-preset-modified');
       expect(banner).toHaveTextContent('Abweichend vom Modell');
@@ -476,7 +476,7 @@ describe('Inspector Component', () => {
     });
 
     it('zeigt den Drift-Hinweis im Schreibschutz-Modus ohne Bearbeitungs-Buttons', () => {
-      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNode={vi.fn()} readOnly />);
+      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNodeData={vi.fn()} readOnly />);
 
       expect(screen.getByTestId('inspector-preset-modified')).toBeInTheDocument();
       expect(screen.queryByTestId('inspector-preset-reset')).not.toBeInTheDocument();
