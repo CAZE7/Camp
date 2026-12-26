@@ -37,6 +37,7 @@
  */
 
 import type { Node } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
+import { pruneConduitNodes } from './conduitAssignments';
 import { getBaseBatteryVoltage, getSystemVoltage, isStarterBatteryLabel } from './vde-standards';
 import {
   addWatts,
@@ -70,6 +71,7 @@ import {
   markInfeasibleSizing,
   sizeAcEdges,
 } from './autoWire/sizing';
+import { BUILTIN_COMPONENT_DEFAULTS } from './domain/componentDefaults';
 import {
   acSourceHandleFor,
   buildDictionaries,
@@ -294,7 +296,8 @@ export function performAutoWiring(
     'shunt',
     'Smart Shunt',
     280,
-    80
+    80,
+    { rating: BUILTIN_COMPONENT_DEFAULTS.shunt.rating }
   );
   const mainSwitchNode = findOrCreate(
     currentNodes,
@@ -1141,5 +1144,6 @@ export function performAutoWiring(
     autoCreatedNodeIds
   );
 
-  return { nodes: currentNodes, edges: allEdges, report: conflicts.report() };
+  const prunedNodes = pruneConduitNodes(currentNodes, allEdges);
+  return { nodes: prunedNodes, edges: allEdges, report: conflicts.report() };
 }

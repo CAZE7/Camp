@@ -133,6 +133,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
       { id: 'minus', type: 'target', domain: 'DC_12V' },
       { id: 'minus', type: 'source', domain: 'DC_12V' },
     ],
+    defaults: BUILTIN_COMPONENT_DEFAULTS.shunt,
   },
   {
     id: 'busbar',

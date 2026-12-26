@@ -158,4 +158,17 @@ describe('V2-CONSTRAINTS — Bauteilgrenzen als Tabelle statt verstreuter type-V
       { key: 'acInputLimitAmps', target: 'acInputLimitCurrent', reason: 'non-numeric', raw: '16 A' },
     ]);
   });
+
+  it('Shunt: mappt rating auf continuousCurrent und meldet ungültige Werte', () => {
+    const valid = resolveComponentConstraints({ type: 'shunt', data: { rating: 500 } });
+    expect(valid.continuousCurrent).toBe(amps(500));
+    expect(componentCurrentLimit(valid)).toBe(amps(500));
+    expect(valid.rejectedInputs).toBeUndefined();
+
+    const invalid = resolveComponentConstraints({ type: 'shunt', data: { rating: 0 } });
+    expect(invalid.continuousCurrent).toBeUndefined();
+    expect(invalid.rejectedInputs).toEqual([
+      { key: 'rating', target: 'continuousCurrent', reason: 'non-positive', raw: '0' },
+    ]);
+  });
 });
