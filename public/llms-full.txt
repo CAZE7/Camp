@@ -1175,6 +1175,7 @@ Der SmartShunt kommt direkt in die Minusleitung der Aufbaubatterie: An seinen Ba
 ### Quellen
 - **Herstellerdatenblätter (BMS, Ladegeräte, SmartShunt):** Exakte BMS-Abschaltschwellen (OVP/UVP), Balancerströme, Ruhestrom-Messschwellen, Temperaturgrenzen und Ladeprofile stammen aus den jeweiligen Produktdatenblättern und sind nicht Teil des 12V-Planer-Rechenmodells.
 - **Absicherung und Leitungsabstand am Batteriepol:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
+- **DIN VDE 0100-721 (230-V-Anlagen in Caravans und Motorcaravans):** Schutzanforderungen für 230-V-Landstromanschlüsse, Ladegeräte und Steckdosen hinter Wechselrichtern in Freizeitfahrzeugen (Errichtung und Prüfung durch eine Elektrofachkraft).
 - **Smart-Shunt-Topologie im 12V-Planer:** Die LiFePO4-Vorlagen im 12V-Planer modellieren den Smart Shunt seriell zwischen Batterie-Minuspol und Minus-Sammelschiene, sodass sämtliche Lade- und Lastströme erfasst werden.
 
 ### Weiterführende Seiten
@@ -4347,7 +4348,7 @@ Das hängt von der einfachen Leitungslänge ab: Im Ducato L2H2 rechnet das Model
 
 ### Quellen
 - **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (L1H1 bis L4H2) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen unmittelbar aus demselben Rechenmodell wie der Schaltplan-, Dach- und Heizlast-Planer.
-- **DIN VDE 0298-4 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Schutzanforderungen für Caravans und Motorcaravans.
+- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Schutzanforderungen für Caravans und Motorcaravans.
 - **Praxisfragen aus DACH-Camper-Foren:** Wiederkehrende Einbaufragen aus DigiCamper und DucatoForum zu Doppelbatterien unter der Sitzkonsole, Batterietausch ohne Sitzausbau und Position von Werksladeboostern.
 
 ### Weiterführende Seiten
@@ -4477,7 +4478,7 @@ In der Regel nein: Durch die Euro-6-Lichtmaschinensteuerung mit Rekuperation fä
 
 ### Quellen
 - **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (VW T6/T6.1 KR und LR) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen direkt aus demselben Modell wie der Schaltplan-, Dach- und Heizlast-Planer.
-- **DIN VDE 0298-4 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Anforderungen an Caravans und Motorcaravans.
+- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Anforderungen an Caravans und Motorcaravans.
 - **Praxisfragen aus dem TX-Board:** Auswertung wiederkehrender T6/T6.1-Elektrikfragen (u. a. TX-Board-Threads zu Zweitbatterie, Kühlbox-Versorgung, Landstrom-/CTEK-Einführung und SmartShunt-Einbau unter dem Fahrersitz).
 
 ### Weiterführende Seiten
