@@ -4360,6 +4360,17 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   }
 }
 
+@media (max-height: 500px) {
+  .planner-dialog-backdrop {
+    padding: 0.25rem;
+  }
+
+  .planner-dialog {
+    max-height: calc(100dvh - 0.5rem) !important;
+    margin-bottom: 0;
+  }
+}
+
 /* L6 — Werkzeugleiste unter 400 px. Gemessen 360×740 und 390×844: Der
    Auto-verbinden-Knopf war rechts angeschnitten, und das Speicher-Häkchen
    schien darauf zu liegen.
