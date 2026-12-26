@@ -470,39 +470,45 @@ function PhonePartsList({
           </button>
         )}
       </div>
-      <ul
-        data-testid="phone-parts-list"
-        className="min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain"
-      >
-        {list.map((node) => {
-          const selected = selectedNodes.some((entry) => entry.id === node.id);
-          const typeLabel = labelOfType(node.type, 'Bauteil');
-          const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
-          return (
-            <li key={node.id}>
-              <button
-                type="button"
-                data-testid={`phone-part-${node.id}`}
-                aria-current={selected ? 'true' : undefined}
-                onClick={() => {
-                  setSelectedNodes([node]);
-                  setSelectedEdges([]);
-                  onOpenDetail();
-                }}
-                className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                  selected ? 'bg-accent' : ''
-                }`}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
-                  <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
-                </span>
-                <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <ul
+          data-testid="phone-parts-list"
+          className="min-h-0 flex-1 scroll-pb-6 divide-y divide-border overflow-y-auto overscroll-contain pb-6"
+        >
+          {list.map((node) => {
+            const selected = selectedNodes.some((entry) => entry.id === node.id);
+            const typeLabel = labelOfType(node.type, 'Bauteil');
+            const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
+            return (
+              <li key={node.id}>
+                <button
+                  type="button"
+                  data-testid={`phone-part-${node.id}`}
+                  aria-current={selected ? 'true' : undefined}
+                  onClick={() => {
+                    setSelectedNodes([node]);
+                    setSelectedEdges([]);
+                    onOpenDetail();
+                  }}
+                  className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                    selected ? 'bg-accent' : ''
+                  }`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
+                    <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
+                  </span>
+                  <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-surface-panel to-transparent"
+        />
+      </div>
       <p
         className="shrink-0 border-t border-border px-3 py-2 text-xs text-ink-soft"
         data-testid="phone-selection-hint"

@@ -349,4 +349,86 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
     expect(html).not.toContain('<h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>');
     expect(html).not.toContain('-W01 · Ende A');
   });
+
+  it('zeigt 24 V DC / 48 V DC, Betriebsmittelkennzeichen und Polarität auf parallelen Leitungen und Kabelmarkern', () => {
+    const html = buildPrintReportHtml({
+      ...input(),
+      bom: {
+        systemVoltageV: 24,
+        counts: { battery: 1, inverter: 1 },
+        cableLengths: { '25': 4 },
+        pipeLengths: {},
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e-plus',
+            fromNodeId: 'b1',
+            fromLabel: 'Aufbaubatterie',
+            fromDesignator: 'G1',
+            fromPolarity: '+',
+            toNodeId: 'inv1',
+            toLabel: 'Wechselrichter',
+            toDesignator: 'U1',
+            toPolarity: '+',
+            domain: 'DC_12V',
+            displayVoltageV: 24,
+            currentA: 60,
+            lengthM: 2,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 25,
+            recommendedCrossSectionMm2: 25,
+            undersized: false,
+            voltageDropPercent: 1.4,
+            hasDropError: false,
+            fuseLabel: '80 A MEGA',
+            fromTermination: 'Rohrkabelschuh 25 mm² M8',
+            toTermination: 'Rohrkabelschuh 25 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 25 mm² M8',
+            hasWarning: false,
+          },
+          {
+            wireId: '-W02',
+            edgeId: 'e-minus',
+            fromNodeId: 'b1',
+            fromLabel: 'Aufbaubatterie',
+            fromDesignator: 'G1',
+            fromPolarity: '-',
+            toNodeId: 'inv1',
+            toLabel: 'Wechselrichter',
+            toDesignator: 'U1',
+            toPolarity: '-',
+            domain: 'DC_12V',
+            displayVoltageV: 24,
+            currentA: 60,
+            lengthM: 2,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 25,
+            recommendedCrossSectionMm2: 25,
+            undersized: false,
+            voltageDropPercent: 1.4,
+            hasDropError: false,
+            fuseLabel: '—',
+            fromTermination: 'Rohrkabelschuh 25 mm² M8',
+            toTermination: 'Rohrkabelschuh 25 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 25 mm² M8',
+            hasWarning: false,
+          },
+        ],
+      },
+    });
+
+    expect(html).toContain('24 V DC');
+    expect(html).not.toContain('12 V DC');
+    expect(html).toContain('G1 Aufbaubatterie (+)');
+    expect(html).toContain('U1 Wechselrichter (+)');
+    expect(html).toContain('G1 Aufbaubatterie (-)');
+    expect(html).toContain('U1 Wechselrichter (-)');
+    expect(html).toContain('-W01 · Ende A (+)');
+    expect(html).toContain('-W01 · Ende B (+)');
+    expect(html).toContain('-W02 · Ende A (-)');
+    expect(html).toContain('-W02 · Ende B (-)');
+  });
 });

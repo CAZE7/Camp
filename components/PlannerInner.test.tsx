@@ -35,9 +35,17 @@ vi.mock('./planner/PlannerInspector', () => ({
 vi.mock('./planner/PlannerDashboard', () => ({
   PlannerDashboard: () => <div data-testid="planner-dashboard">PlannerDashboard</div>,
 }));
-vi.mock('./planner/FlowCanvas', () => ({
-  FlowCanvas: () => <div data-testid="flow-canvas">FlowCanvas</div>,
-}));
+vi.mock('./planner/FlowCanvas', async () => {
+  const { CanvasSearchBar } = await import('./planner/ui/CanvasSearchBar');
+  return {
+    FlowCanvas: () => (
+      <div data-testid="flow-canvas">
+        FlowCanvas
+        <CanvasSearchBar variant="slot" />
+      </div>
+    ),
+  };
+});
 vi.mock('./planner/ExpertPanel', () => ({
   ExpertPanel: () => <div data-testid="expert-panel">ExpertPanel</div>,
 }));

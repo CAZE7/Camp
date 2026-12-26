@@ -207,6 +207,8 @@ export type RuleId =
   | 'AMP-007-main-switch-ampacity'
   | 'AMP-008-transfer-switch-ampacity'
   | 'AMP-009-ac-input-limit'
+  | 'AMP-010-busbar-ampacity'
+  | 'AMP-011-shunt-ampacity'
   // Pass 4 — Spannungsfall & Energiebilanz
   | 'VDR-001-voltage-drop-edge'
   | 'VDR-002-voltage-drop-path'
@@ -317,6 +319,14 @@ export type ComponentBehavior =
   | { kind: 'PROTECTION'; device: ProtectionDevice }
   | { kind: 'MEASUREMENT'; measurement: 'shunt' | 'other' }
   | { kind: 'REFERENCE'; reference: 'chassis' | 'pe' }
+  | {
+      kind: 'TRANSFER_SWITCH';
+      /**
+       * Mechanisch/elektrisch verriegelte Umschaltung (`transferSwitch.data.interlocked`).
+       * `null` = nicht angegeben — kein stiller Rückgriff auf `true` (Regel M).
+       */
+      interlocked: boolean | null;
+    }
   | { kind: 'PASSIVE' }
   | { kind: 'NON_ELECTRICAL' }
   | { kind: 'UNKNOWN'; reason: string };
@@ -364,6 +374,8 @@ export interface FuseDevice {
   i2A?: number | null;
   /** Bemessungs-Abschaltvermögen (A) — explizit aus Datenblatt. */
   breakingCapacityA?: number | null;
+  /** Maximale DC-Nennspannung (V) — explizit aus Datenblatt (überschreibt Bauform-Tabelle). */
+  maxVoltageV?: number | null;
   /** Vorbelegung I²t (A²s) für die Selektivitätsprüfung (Datenblatt). */
   clearingI2tA2s?: number | null;
   preArcingI2tA2s?: number | null;

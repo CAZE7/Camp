@@ -23,6 +23,7 @@ import { siteUrl } from '@/lib/site';
 import { freigegebeneBilder, bildZuSchemaKnoten } from '@/lib/seo/bildSitemap';
 import { collectPageNormCitations, resolveNormCitations } from '@/lib/seo/normCatalog';
 import { pinCardsForPath } from '@/lib/seo/pinCards';
+import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
 import type { ContentSection, SeoPageContent } from '@/lib/seo/types';
 
@@ -57,6 +58,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
   const appCapabilities = calculatorId
     ? (pageByPath(page.path)?.webApplication ?? webApplicationForCalculator(calculatorId))
     : undefined;
+  const deepLink = toolDeepLinkByPath(page.path);
   // Dieselbe Liste wie die Bild-Sitemap. Mit leerer Liste bleibt der Graph
   // bitidentisch zum vorherigen Stand — kein Bild wird erfunden.
   const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
@@ -64,6 +66,8 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
   const articleImage =
     bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
   const articleCitations = collectPageNormCitations(page.sources);
+
+  const hasExtraWebApplication = extraNodes.some((node) => node['@type'] === 'WebApplication');
 
   return jsonLdGraph([
     webPageNode({
@@ -73,7 +77,9 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
       type: collectionId ? 'CollectionPage' : 'WebPage',
-      mainEntityId: collectionId ?? (hasCalculator ? pageNodeId(page.path, 'webapplication') : articleId),
+      mainEntityId:
+        collectionId ??
+        (hasCalculator || hasExtraWebApplication ? pageNodeId(page.path, 'webapplication') : articleId),
       ...(bildKnoten.length > 0 ? { images: bildKnoten } : {}),
       hasPartIds: [
         ...(articleId ? [articleId] : []),
@@ -125,6 +131,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
                   browserRequirements: appCapabilities.browserRequirements,
                 }
               : {}),
+            ...(deepLink ? { potentialAction: potentialActionInputForTool(deepLink) } : {}),
           }),
         ]
       : []),

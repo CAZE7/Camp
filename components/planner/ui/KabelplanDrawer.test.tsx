@@ -242,4 +242,74 @@ describe('KabelplanDrawer', () => {
 
     window.removeEventListener('show-bom-modal', bomListener);
   });
+
+  it('zeigt 24 V DC / 48 V DC im Filter, Betriebsmittelkennzeichen, Polarität und kumulierten Spannungsfall', () => {
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.setNodes([
+        {
+          id: 'bat-24',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: '24V LiFePO4', capacity: 200, nominalVoltage: 25.6 },
+        },
+        {
+          id: 'fuse-24',
+          type: 'fuse',
+          position: { x: 200, y: 0 },
+          data: { label: 'Verteiler', rating: 60 },
+        },
+        {
+          id: 'load-24',
+          type: 'consumer',
+          position: { x: 400, y: 0 },
+          data: { label: 'Heizung', watts: 512 },
+        },
+      ]);
+      store.setEdges([
+        {
+          id: 'e-hop1',
+          source: 'bat-24',
+          target: 'fuse-24',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: { edgeDomain: 'DC_12V', length: 4, crossSection: 4, fuseSize: 30, fuseType: 'midi' },
+        },
+        {
+          id: 'e-hop2',
+          source: 'fuse-24',
+          target: 'load-24',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 6, fuseSize: 30, fuseType: 'ato' },
+        },
+      ]);
+    });
+
+    render(<KabelplanDrawer />);
+
+    expect(screen.getByTestId('kabelplan-filter-DC_12V')).toHaveTextContent('24 V DC');
+    const hop1Row = screen.getByTestId('kabelplan-row-e-hop1');
+    expect(hop1Row).toHaveTextContent('G1');
+    expect(hop1Row).toHaveTextContent('F1');
+    expect(hop1Row).toHaveTextContent('(+)');
+
+    const hop2Row = screen.getByTestId('kabelplan-row-e-hop2');
+    // Kumulierter Drop über Hop 1 + Hop 2 überschreitet 3 %
+    expect(within(hop2Row).getByLabelText('Spannungsfall überschritten')).toBeInTheDocument();
+
+    act(() => {
+      usePlannerStore.getState().setNodes([
+        {
+          id: 'bat-48',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: '48V LiFePO4', capacity: 100, nominalVoltage: 51.2 },
+        },
+      ]);
+    });
+    expect(screen.getByTestId('kabelplan-filter-DC_12V')).toHaveTextContent('48 V DC');
+  });
 });

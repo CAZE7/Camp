@@ -2,7 +2,9 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
+import { CONTENT_PAGES } from '@/lib/seo/content';
 import { NORM_CATALOG } from '@/lib/seo/normCatalog';
+import { ELECTRICAL_CALCULATOR_DEEP_LINKS, toolDeepLinkTemplateUrl } from '@/lib/seo/toolDeepLinks';
 import type { SeoPageContent } from '@/lib/seo/types';
 import { siteNodeId, siteUrl } from '@/lib/site';
 import { buttonVariants } from '@/components/ui/button';
@@ -292,5 +294,31 @@ describe('SeoPage', () => {
         publisher: { '@type': 'Organization', name: isoNorm.publisher },
       },
     ]);
+  });
+
+  it('gibt WebApplication.potentialAction auf allen 5 kanonischen Rechnerseiten aus und lässt es auf /camper-elektrik/batterie/ weg', () => {
+    for (const spec of ELECTRICAL_CALCULATOR_DEEP_LINKS) {
+      const contentPage = CONTENT_PAGES.find((entry) => entry.path === spec.pagePath);
+      expect(contentPage, `Content-Seite fehlt für ${spec.pagePath}`).toBeDefined();
+      const graph = jsonLdFor(contentPage!);
+      const app = graph['@graph'].find((node) => node['@type'] === 'WebApplication');
+      expect(app, `WebApplication fehlt auf ${spec.pagePath}`).toBeDefined();
+      const action = app?.['potentialAction'] as {
+        '@type': string;
+        target: { '@type': string; urlTemplate: string; httpMethod: string; actionPlatform: string[] };
+      };
+      expect(action?.['@type']).toBe('UseAction');
+      expect(action?.target['@type']).toBe('EntryPoint');
+      expect(action?.target.urlTemplate).toBe(toolDeepLinkTemplateUrl(spec));
+      expect(action?.target.httpMethod).toBe('GET');
+      expect(action?.target.actionPlatform.length).toBeGreaterThan(0);
+    }
+
+    const secondaryBatteryPage = CONTENT_PAGES.find((entry) => entry.path === '/camper-elektrik/batterie/');
+    expect(secondaryBatteryPage).toBeDefined();
+    const secondaryGraph = jsonLdFor(secondaryBatteryPage!);
+    const secondaryApp = secondaryGraph['@graph'].find((node) => node['@type'] === 'WebApplication');
+    expect(secondaryApp).toBeDefined();
+    expect('potentialAction' in (secondaryApp ?? {})).toBe(false);
   });
 });
