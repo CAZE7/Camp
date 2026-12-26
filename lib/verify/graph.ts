@@ -447,7 +447,7 @@ export function edgeAcDevices(data: CableEdgeData | undefined): ProtectionDevice
   if (descriptor?.kind === 'rcbo') {
     const declared = descriptor.residualType;
     const residualType =
-      declared === 'AC' || declared === 'A' || declared === 'F' || declared === 'B' ? declared : 'A';
+      declared === 'AC' || declared === 'A' || declared === 'F' || declared === 'B' ? declared : null;
     devices.push({
       type: 'rcd',
       ratedResidualCurrentA: 0.03,

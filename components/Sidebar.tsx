@@ -300,9 +300,31 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
             aria-label="Hersteller filtern"
             className="mt-2 flex flex-wrap gap-1"
             data-testid="sidebar-brand-filters"
+            onKeyDown={(event) => {
+              if (
+                event.key !== 'ArrowRight' &&
+                event.key !== 'ArrowLeft' &&
+                event.key !== 'Home' &&
+                event.key !== 'End'
+              ) {
+                return;
+              }
+              const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
+              const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+              if (currentIndex === -1 || buttons.length === 0) return;
+              event.preventDefault();
+              let nextIndex = currentIndex;
+              if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % buttons.length;
+              else if (event.key === 'ArrowLeft')
+                nextIndex = (currentIndex - 1 + buttons.length) % buttons.length;
+              else if (event.key === 'Home') nextIndex = 0;
+              else if (event.key === 'End') nextIndex = buttons.length - 1;
+              buttons[nextIndex]?.focus();
+            }}
           >
             <button
               type="button"
+              tabIndex={!isBrandFiltered ? 0 : -1}
               aria-pressed={!isBrandFiltered}
               onClick={() => handleBrandSelect(null)}
               className={cn(
@@ -320,6 +342,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 <button
                   key={brand}
                   type="button"
+                  tabIndex={active ? 0 : -1}
                   aria-pressed={active}
                   onClick={() => handleBrandSelect(active ? null : brand)}
                   className={cn(

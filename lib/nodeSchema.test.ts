@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { isKnownNodeType, NODE_DATA_SCHEMA, sanitizeNodeDataBySchema } from './nodeSchema';
-import type { NodeDataRegistry } from '../components/nodes/types';
+import {
+  isKnownNodeType,
+  NODE_DATA_SCHEMA,
+  sanitizeNodeDataBySchema,
+  stripInstanceScopedNodeData,
+} from './nodeSchema';
+import type { CommonNodeData, NodeDataRegistry } from '../components/nodes/types';
 
 describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => {
   it('entfernt bekannte Felder mit falschem Laufzeit-Typ', () => {
@@ -437,5 +442,170 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
 
     const wrongType = sanitizeNodeDataBySchema('shunt', { label: 'SmartShunt', rating: '500 A' });
     expect(wrongType.removedFields).toEqual(['rating']);
+  });
+
+  describe('stripInstanceScopedNodeData (Schema-gesteuerte Klon-Bereinigung)', () => {
+    it('entfernt instanzgebundene Felder ohne Mutation der Eingabe und behält Hardware-Eigenschaften', () => {
+      const originalBattery = {
+        label: 'Aufbaubatterie',
+        designator: 'G1',
+        starterAutoLayoutX: 120,
+        starterAutoLayoutY: 240,
+        concurrentDevices: ['load-1'],
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        role: 'house',
+        presetId: 'liontron-12-200',
+        manufacturer: 'Liontron',
+        model: 'LX Smart BMS 12.8V 200Ah',
+        bankId: 'bank-house',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+        customFutureField: 'bleibt-erhalten',
+      };
+      const snapshot = structuredClone(originalBattery);
+
+      const stripped = stripInstanceScopedNodeData('battery', originalBattery);
+
+      expect(originalBattery).toEqual(snapshot);
+      expect(stripped).not.toBe(originalBattery);
+      expect(stripped).toEqual({
+        label: 'Aufbaubatterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        role: 'house',
+        presetId: 'liontron-12-200',
+        manufacturer: 'Liontron',
+        model: 'LX Smart BMS 12.8V 200Ah',
+        customFutureField: 'bleibt-erhalten',
+      });
+    });
+
+    it('entfernt acSourceId, concurrentDevices und assignedEdges je Bauteiltyp und behält Gerätewerte', () => {
+      expect(
+        stripInstanceScopedNodeData('inverter', {
+          label: 'Wechselrichter',
+          designator: 'U1',
+          continuousPower: 1600,
+          surgePower: 3000,
+          concurrentDevices: ['ac-1', 'ac-2'],
+          acSourceId: 'shore-1',
+          starterAutoLayoutX: 320,
+          starterAutoLayoutY: 480,
+          presetId: 'victron-multiplus-12-1600',
+          manufacturer: 'Victron Energy',
+          model: 'MultiPlus 12/1600',
+        })
+      ).toEqual({
+        label: 'Wechselrichter',
+        continuousPower: 1600,
+        surgePower: 3000,
+        presetId: 'victron-multiplus-12-1600',
+        manufacturer: 'Victron Energy',
+        model: 'MultiPlus 12/1600',
+      });
+
+      expect(
+        stripInstanceScopedNodeData('conduit', {
+          label: 'Leerrohr Dach',
+          designator: 'W0',
+          conduitType: 'M25',
+          assignedEdges: ['edge-1', 'edge-2'],
+          starterAutoLayoutX: 64,
+          starterAutoLayoutY: 128,
+        })
+      ).toEqual({
+        label: 'Leerrohr Dach',
+        conduitType: 'M25',
+      });
+
+      expect(
+        stripInstanceScopedNodeData('consumer230v', {
+          label: 'Kaffeemaschine',
+          designator: 'E2',
+          watts: 1200,
+          acSourceId: 'inv-1',
+          starterAutoLayoutX: 16,
+          starterAutoLayoutY: 32,
+        })
+      ).toEqual({
+        label: 'Kaffeemaschine',
+        watts: 1200,
+      });
+
+      expect(
+        stripInstanceScopedNodeData('acBatteryCharger', {
+          label: 'Landstrom-Ladegerät',
+          designator: 'G6',
+          amps: 30,
+          efficiency: 92,
+          acSourceId: 'shore-1',
+        })
+      ).toEqual({
+        label: 'Landstrom-Ladegerät',
+        amps: 30,
+        efficiency: 92,
+      });
+    });
+
+    it('entfernt gemeinsame instanzgebundene Felder auch bei unbekanntem oder fehlendem Bauteiltyp', () => {
+      const raw = {
+        label: 'Unbekannt',
+        designator: 'X9',
+        concurrentDevices: ['c1'],
+        starterAutoLayoutX: 10,
+        starterAutoLayoutY: 20,
+        watts: 50,
+      };
+      expect(stripInstanceScopedNodeData('unknownType', raw)).toEqual({
+        label: 'Unbekannt',
+        watts: 50,
+      });
+      expect(stripInstanceScopedNodeData(undefined, raw)).toEqual({
+        label: 'Unbekannt',
+        watts: 50,
+      });
+      expect(stripInstanceScopedNodeData(null, raw)).toEqual({
+        label: 'Unbekannt',
+        watts: 50,
+      });
+    });
+
+    it('klassifiziert alle instanzgebundenen Felder aus components/nodes/types.ts synchron im Schema', () => {
+      type CommonField = Exclude<keyof CommonNodeData, number>;
+      type DeclaredFields<K extends keyof NodeDataRegistry> = Array<
+        Exclude<keyof NodeDataRegistry[K], number>
+      >;
+
+      const commonInstanceScoped: CommonField[] = [
+        'designator',
+        'concurrentDevices',
+        'starterAutoLayoutX',
+        'starterAutoLayoutY',
+      ];
+      const typeSpecificInstanceScoped: { [K in keyof NodeDataRegistry]?: DeclaredFields<K> } = {
+        battery: ['bankId', 'bankTopology', 'bankSeries', 'bankParallel'],
+        consumer230v: ['acSourceId'],
+        acBatteryCharger: ['acSourceId'],
+        inverter: ['acSourceId'],
+        conduit: ['assignedEdges'],
+      };
+
+      for (const [nodeType, schema] of Object.entries(NODE_DATA_SCHEMA)) {
+        const expected = [
+          ...commonInstanceScoped,
+          ...(typeSpecificInstanceScoped[nodeType as keyof NodeDataRegistry] ?? []),
+        ].sort();
+        const actual = Object.entries(schema)
+          .filter(([, spec]) => spec.instanceScoped === true)
+          .map(([field]) => field)
+          .sort();
+
+        expect(actual, `instanceScoped-Klassifizierung weicht für "${nodeType}" ab`).toEqual(expected);
+      }
+    });
   });
 });

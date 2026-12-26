@@ -371,5 +371,26 @@ describe('Sidebar Component', () => {
       expect(brandGroup).toHaveTextContent('Blue Sea');
       expect(brandGroup).toHaveTextContent('Liontron');
     });
+
+    it('nutzt roving tabIndex und Pfeiltasten in der Hersteller-Filterleiste (ein Tab-Stopp)', () => {
+      render(<Sidebar />);
+      const brandGroup = screen.getByTestId('sidebar-brand-filters');
+      const buttons = Array.from(brandGroup.querySelectorAll<HTMLButtonElement>('button'));
+      expect(buttons.length).toBeGreaterThan(2);
+      expect(buttons[0]).toHaveAttribute('tabindex', '0');
+      for (const button of buttons.slice(1)) {
+        expect(button).toHaveAttribute('tabindex', '-1');
+      }
+
+      buttons[0]!.focus();
+      fireEvent.keyDown(brandGroup, { key: 'ArrowRight' });
+      expect(document.activeElement).toBe(buttons[1]);
+
+      fireEvent.keyDown(brandGroup, { key: 'End' });
+      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+
+      fireEvent.keyDown(brandGroup, { key: 'Home' });
+      expect(document.activeElement).toBe(buttons[0]);
+    });
   });
 });
