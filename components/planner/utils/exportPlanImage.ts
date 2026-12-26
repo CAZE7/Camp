@@ -1,6 +1,8 @@
 import { getNodesBounds, getViewportForBounds, type Node } from '@xyflow/react';
 
+import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { SITE_HOST } from '@/lib/site';
+import { formatSlashVoltageList } from '@/lib/voltageFormat';
 
 /**
  * Bild-Export des Plans (`Datei → Plan als Bild exportieren`).
@@ -20,7 +22,7 @@ type PlanExportFormat = 'png' | 'svg';
  * unten rechts, ohne den Plan zu überdecken.
  */
 export const PLAN_WATERMARK_TEXT = `Erstellt mit ${SITE_HOST}`;
-export const PLAN_WATERMARK_SUBTEXT = 'Kostenloser 12V/24V Online-Planer';
+export const PLAN_WATERMARK_SUBTEXT = `Kostenloser ${formatSlashVoltageList(SYSTEM_VOLTAGES)} Online-Planer`;
 
 /** Badge-Geometrie in Fluss-Koordinaten (unten rechts in den Plan-Bounds). */
 export function watermarkBadgeLayout(bounds: { x: number; y: number; width: number; height: number }): {

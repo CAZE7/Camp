@@ -439,18 +439,23 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     const dataset = buildHardwarePresetsDataset('abc1234');
     expect(dataset.dataset).toBe('hardware-presets');
     expect(dataset.pagePath).toBe('/planer/');
-    const expectedByMode = HARDWARE_PRESETS.reduce<Record<string, number>>((acc, preset) => {
-      acc[preset.mode] = (acc[preset.mode] ?? 0) + 1;
-      return acc;
-    }, {});
-    const expectedManufacturers = [...new Set(HARDWARE_PRESETS.map((preset) => preset.manufacturer))];
-    const expectedNodeTypes = [...new Set(HARDWARE_PRESETS.map((preset) => preset.type))];
+    const expectedByMode: Record<string, number> = {};
+    const expectedByManufacturer: Record<string, number> = {};
+    const expectedByNodeType: Record<string, number> = {};
+    for (const preset of HARDWARE_PRESETS) {
+      expectedByMode[preset.mode] = (expectedByMode[preset.mode] ?? 0) + 1;
+      expectedByManufacturer[preset.manufacturer] = (expectedByManufacturer[preset.manufacturer] ?? 0) + 1;
+      expectedByNodeType[preset.type] = (expectedByNodeType[preset.type] ?? 0) + 1;
+    }
 
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
     expect(dataset.summary.totalCount).toBeGreaterThanOrEqual(45);
     expect(dataset.summary.byMode).toEqual(expectedByMode);
-    expect(Object.keys(dataset.summary.byManufacturer)).toEqual(expectedManufacturers);
-    expect(Object.keys(dataset.summary.byNodeType)).toEqual(expectedNodeTypes);
+    expect(dataset.summary.byManufacturer).toEqual(expectedByManufacturer);
+    expect(Object.keys(dataset.summary.byManufacturer)).toEqual(
+      expect.arrayContaining(['Victron Energy', 'Renogy', 'Ective', 'Seaflo', 'Shurflo'])
+    );
+    expect(dataset.summary.byNodeType).toEqual(expectedByNodeType);
     expect(dataset.presets).toHaveLength(HARDWARE_PRESETS.length);
 
     for (const [index, live] of HARDWARE_PRESETS.entries()) {

@@ -13,20 +13,7 @@
  */
 
 import { SYSTEM_VOLTAGES } from '../cableSizing';
-
-/** Formatiert Systemspannungen als gekoppelte Vorsilbe (`12-V-, 24-V-, 48-V- und 230-V-`). */
-function formatHyphenatedVoltageList(
-  voltages: readonly number[],
-  conjunction: 'und' | 'oder' = 'und'
-): string {
-  if (voltages.length === 0) return '';
-  if (voltages.length === 1) return `${voltages[0]}-V-`;
-  const head = voltages
-    .slice(0, -1)
-    .map((voltage) => `${voltage}-V-`)
-    .join(', ');
-  return `${head} ${conjunction} ${voltages[voltages.length - 1]}-V-`;
-}
+import { formatHyphenatedVoltageList } from '../voltageFormat';
 
 const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
 

@@ -5,7 +5,9 @@ import { type FuseNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
+import { formatNumberDe } from './formatNumber';
 import { ElectricTerminal } from './ElectricTerminal';
+import { FUSE_TYPE_LABELS, isFuseType } from '../../lib/shortCircuit';
 
 /** 0 und negative Angaben sind fehlende Nennströme, keine Sicherung „0 A“. */
 function shownFuseRating(rating: unknown): number | null {
@@ -18,6 +20,13 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
+  const fuseTypeLabel = isFuseType(data.fuseType) ? FUSE_TYPE_LABELS[data.fuseType] : null;
+  const breakingCapacity =
+    typeof data.fuseBreakingCapacity === 'number' &&
+    Number.isFinite(data.fuseBreakingCapacity) &&
+    data.fuseBreakingCapacity > 0
+      ? data.fuseBreakingCapacity
+      : null;
 
   return (
     <div
@@ -64,6 +73,12 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
             {shownFuseRating(data.rating) !== null
               ? `Sicherung: ${shownFuseRating(data.rating)} A`
               : 'Sicherung: nicht angegeben'}
+          </div>
+        )}
+        {fuseTypeLabel !== null && <div data-testid="fuse-type">Bauform: {fuseTypeLabel}</div>}
+        {breakingCapacity !== null && (
+          <div data-testid="fuse-breaking-capacity">
+            Abschaltvermögen: {formatNumberDe(breakingCapacity)} A
           </div>
         )}
       </div>
