@@ -118,6 +118,9 @@ export interface PlannerState {
   setKabelplanOpen: (isOpen: boolean) => void;
   toggleKabelplan: () => void;
 
+  isCanvasSearchOpen: boolean;
+  setCanvasSearchOpen: (isOpen: boolean) => void;
+
   systemMessage: string | null;
   setSystemMessage: (msg: string | null) => void;
 

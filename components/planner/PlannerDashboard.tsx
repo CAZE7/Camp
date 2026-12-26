@@ -99,6 +99,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
     setFocusMode,
     isKabelplanOpen,
     toggleKabelplan,
+    isCanvasSearchOpen,
   } = usePlannerStore(
     useShallow((state) => ({
       viewMode: state.viewMode,
@@ -117,6 +118,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
       setFocusMode: state.setFocusMode,
       isKabelplanOpen: state.isKabelplanOpen,
       toggleKabelplan: state.toggleKabelplan,
+      isCanvasSearchOpen: state.isCanvasSearchOpen ?? false,
     }))
   );
 
@@ -240,6 +242,8 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         planView={planView}
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode(!focusMode)}
+        onSearch={actions.openSearch}
+        isSearchOpen={isCanvasSearchOpen}
         overflow={actions.overflow}
         openMenu={openMenu}
         onOpenMenu={setOpenMenu}

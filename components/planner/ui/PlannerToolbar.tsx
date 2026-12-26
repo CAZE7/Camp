@@ -13,6 +13,7 @@ import {
   Package,
   Redo2,
   ScanSearch,
+  Search,
   Undo2,
   Wand2,
   Zap,
@@ -30,6 +31,7 @@ import { PlannerMenuGroupList } from './PlannerMenuGroupList';
 import { computeTriggerAnchoredPosition, useClampedPopoverPosition } from './useClampedPopoverPosition';
 import { useDismissableLayer } from './useDismissableLayer';
 import { PLANNER_TEMPLATES } from '../templates';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
 /**
  * Werkzeugleiste: die primären Aktionen des Planers, dauerhaft sichtbar.
@@ -67,6 +69,10 @@ export interface PlannerToolbarProps {
   planView?: PlanView;
   focusMode: boolean;
   onToggleFocusMode: () => void;
+  /** Öffnet die schwebende Suche im Plan (`Strg+F`). */
+  onSearch?: () => void;
+  /** Zeigt an, ob die Plan-Suche aktuell geöffnet ist. */
+  isSearchOpen?: boolean;
   /** Überlauf `⋯` — sekundäre Aktionen, gleiche Quelle wie die Menüleiste. */
   overflow: PlannerMenuGroup[];
   openMenu: PlannerMenuId | 'more' | null;
@@ -367,6 +373,8 @@ export function PlannerToolbar({
   planView = 'detail',
   focusMode,
   onToggleFocusMode,
+  onSearch,
+  isSearchOpen = false,
   overflow,
   openMenu,
   onOpenMenu,
@@ -374,6 +382,13 @@ export function PlannerToolbar({
   leading,
 }: PlannerToolbarProps) {
   const domainCapabilities = getDomainCapabilities(viewMode);
+  const handleSearch = React.useCallback(() => {
+    if (onSearch) {
+      onSearch();
+      return;
+    }
+    window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+  }, [onSearch]);
   const moreButtonRef = React.useRef<HTMLButtonElement>(null);
   const closeMore = React.useCallback(
     (restoreFocus = false) => {
@@ -572,6 +587,15 @@ export function PlannerToolbar({
           </button>
         </div>
         {statusArea}
+        <ToolButton
+          label="Im Plan suchen"
+          hint="Strg+F"
+          icon={Search}
+          onClick={handleSearch}
+          active={isSearchOpen}
+          testId="action-search"
+          className="cad-toolbar__desktop-tool hidden md:inline-flex"
+        />
         <ToolButton
           label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
           icon={focusMode ? Minimize2 : Frame}

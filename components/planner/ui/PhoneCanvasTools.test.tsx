@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge } from '@xyflow/react';
 import { PhoneCanvasTools } from './PhoneCanvasTools';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlannerFlowNode } from '../../../store/slices/types';
 import type { Domain } from '../utils/domainFilter';
@@ -124,6 +125,7 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
 
     expect(screen.getByTestId('mobile-undo')).toBeInTheDocument();
     expect(screen.getByTestId('mobile-redo')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-search')).toBeInTheDocument();
     expect(screen.getByTestId('phone-viewmode-electric')).toBeInTheDocument();
     expect(screen.getByTestId('phone-viewmode-water')).toBeInTheDocument();
     expect(screen.getByTestId('phone-open-detail')).toBeInTheDocument();
@@ -228,5 +230,22 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
     expect(screen.getByTestId('mobile-redo')).toBeDisabled();
 
     usePlannerStore.setState({ readOnlyShare: false, canUndo: false, canRedo: false });
+  });
+
+  it('bietet einen 44×44-px-Suchknopf und löst OPEN_CANVAS_SEARCH_EVENT aus', () => {
+    const searchSpy = vi.fn();
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, searchSpy);
+    try {
+      renderPhoneCanvasTools();
+      const searchButton = screen.getByTestId('phone-search');
+      expect(searchButton).toHaveAttribute('aria-label', 'Im Plan suchen');
+      expect(searchButton.className).toContain('min-h-11');
+      expect(searchButton.className).toContain('min-w-11');
+
+      fireEvent.click(searchButton);
+      expect(searchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, searchSpy);
+    }
   });
 });

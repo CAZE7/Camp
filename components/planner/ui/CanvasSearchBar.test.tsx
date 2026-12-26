@@ -5,7 +5,11 @@ import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import type { PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { PLANNER_SHORTCUTS } from '../hooks/usePlannerActions';
-import { OPEN_CANVAS_SEARCH_EVENT, searchCanvasElements } from '../utils/canvasSearch';
+import {
+  CLOSE_CANVAS_SEARCH_EVENT,
+  OPEN_CANVAS_SEARCH_EVENT,
+  searchCanvasElements,
+} from '../utils/canvasSearch';
 import { CanvasSearchBar } from './CanvasSearchBar';
 
 const electricNodes: PlannerFlowNode[] = [
@@ -353,7 +357,7 @@ describe('CanvasSearchBar', () => {
     }
   });
 
-  it('shows "Keine Treffer im Plan" for zero-match queries and empty plans', async () => {
+  it('shows "Noch keine Bauteile im Plan" on empty plans before typing and "Keine Treffer im Plan" after a non-matching query', async () => {
     render(<CanvasSearchBar />);
     act(() => {
       window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
@@ -364,12 +368,51 @@ describe('CanvasSearchBar', () => {
     expect(screen.getByTestId('canvas-search-empty')).toHaveTextContent('Keine Treffer im Plan');
     expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('0 / 0');
 
-    // Empty plan state
+    // Empty plan state with blank query shows neutral message instead of zero-match error
     act(() => {
       usePlannerStore.setState({ nodes: [], edges: [] });
     });
     fireEvent.change(input, { target: { value: '' } });
+    expect(screen.getByTestId('canvas-search-empty')).toHaveTextContent('Noch keine Bauteile im Plan');
+    expect(screen.queryByTestId('canvas-search-counter')).not.toBeInTheDocument();
+
+    // Typing a non-matching query on an empty plan shows "Keine Treffer im Plan"
+    fireEvent.change(input, { target: { value: 'Batterie' } });
     expect(screen.getByTestId('canvas-search-empty')).toHaveTextContent('Keine Treffer im Plan');
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('0 / 0');
+  });
+
+  it('closes on CLOSE_CANVAS_SEARCH_EVENT and updates isCanvasSearchOpen in store', async () => {
+    render(<CanvasSearchBar />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    await screen.findByTestId('canvas-search-bar');
+    expect(usePlannerStore.getState().isCanvasSearchOpen).toBe(true);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(CLOSE_CANVAS_SEARCH_EVENT));
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    });
+    expect(usePlannerStore.getState().isCanvasSearchOpen).toBe(false);
+  });
+
+  it('anchors floating variant top-left on desktop/tablet and spans with horizontal insets on mobile', async () => {
+    render(<CanvasSearchBar />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const bar = await screen.findByTestId('canvas-search-bar');
+    expect(bar.className).toContain('absolute');
+    expect(bar.className).toContain('top-3');
+    expect(bar.className).toContain('inset-x-3');
+    expect(bar.className).toContain('md:left-3');
+    expect(bar.className).not.toContain('right-3');
   });
 
   it('registers Strg + F in PLANNER_SHORTCUTS', () => {

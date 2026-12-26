@@ -79,6 +79,8 @@ export type UiSlice = Pick<
   | 'isKabelplanOpen'
   | 'setKabelplanOpen'
   | 'toggleKabelplan'
+  | 'isCanvasSearchOpen'
+  | 'setCanvasSearchOpen'
   | 'systemMessage'
   | 'setSystemMessage'
   | 'season'
@@ -164,6 +166,9 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   isKabelplanOpen: false,
   setKabelplanOpen: (isOpen) => set({ isKabelplanOpen: isOpen }),
   toggleKabelplan: () => set((state) => ({ isKabelplanOpen: !state.isKabelplanOpen })),
+  isCanvasSearchOpen: false,
+  setCanvasSearchOpen: (isOpen) =>
+    set((state) => (state.isCanvasSearchOpen === isOpen ? state : { isCanvasSearchOpen: isOpen })),
   systemMessage: null,
   setSystemMessage: (msg) => set({ systemMessage: msg }),
   plannerErrors: [],

@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PlannerToolbar, type PlannerToolbarProps } from './PlannerToolbar';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
 const baseProps: PlannerToolbarProps = {
   busy: null,
@@ -302,5 +303,27 @@ describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
     const waterLabel = screen.getByText('Wasser');
     expect(electricLabel).toHaveClass('hidden', 'lg:inline');
     expect(waterLabel).toHaveClass('hidden', 'lg:inline');
+  });
+
+  it('bietet einen Suchknopf (Im Plan suchen, Strg+F), der onSearch oder OPEN_CANVAS_SEARCH_EVENT auslöst', () => {
+    const onSearch = vi.fn();
+    const { unmount } = render(<PlannerToolbar {...baseProps} onSearch={onSearch} isSearchOpen />);
+    const button = screen.getByTestId('action-search');
+    expect(button).toHaveAttribute('aria-label', 'Im Plan suchen');
+    expect(button).toHaveAttribute('title', 'Im Plan suchen (Strg+F)');
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button);
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const eventSpy = vi.fn();
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, eventSpy);
+    try {
+      renderToolbar();
+      fireEvent.click(screen.getByTestId('action-search'));
+      expect(eventSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, eventSpy);
+    }
   });
 });

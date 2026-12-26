@@ -29,7 +29,11 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
 import { ExpertPanel } from './planner/ExpertPanel';
 import type { OnboardingOutcome } from './planner/OnboardingWizard';
-import { OPEN_CANVAS_SEARCH_EVENT } from './planner/utils/canvasSearch';
+import {
+  CANVAS_SEARCH_STATE_EVENT,
+  CLOSE_CANVAS_SEARCH_EVENT,
+  OPEN_CANVAS_SEARCH_EVENT,
+} from './planner/utils/canvasSearch';
 import { ConfirmDialogHost } from './ui/ConfirmDialog';
 import { getPendingProjectImport, subscribeProjectImport } from './ui/projectImportEvents';
 import { ReadOnlyShareBanner } from './planner/ui/ReadOnlyShareBanner';
@@ -527,6 +531,17 @@ function PlannerShell() {
     };
   }, [focusMode]);
 
+  const canvasSearchOpenRef = useRef(false);
+
+  useEffect(() => {
+    const onSearchState = (event: Event) => {
+      const detail = (event as CustomEvent<{ open?: boolean }>).detail;
+      canvasSearchOpenRef.current = detail?.open === true;
+    };
+    window.addEventListener(CANVAS_SEARCH_STATE_EVENT, onSearchState);
+    return () => window.removeEventListener(CANVAS_SEARCH_STATE_EVENT, onSearchState);
+  }, []);
+
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
@@ -574,6 +589,15 @@ function PlannerShell() {
         // Vorrang — sonst würden zwei Ebenen gleichzeitig schließen.
         if (document.querySelector('[role="dialog"]')) return;
         const state = usePlannerStore.getState();
+        if (
+          canvasSearchOpenRef.current ||
+          state.isCanvasSearchOpen ||
+          document.querySelector('[data-testid="canvas-search-bar"]') !== null
+        ) {
+          event.preventDefault();
+          window.dispatchEvent(new CustomEvent(CLOSE_CANVAS_SEARCH_EVENT));
+          return;
+        }
         if (state.focusMode) {
           state.setFocusMode(false);
           return;

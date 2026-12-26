@@ -9,6 +9,10 @@ import { labelOfType } from '../../registry';
 
 /** Window CustomEvent name used to open or re-focus the canvas search bar. */
 export const OPEN_CANVAS_SEARCH_EVENT = 'planner-open-canvas-search';
+/** Window CustomEvent name used to close the canvas search bar (e.g. from global Escape). */
+export const CLOSE_CANVAS_SEARCH_EVENT = 'planner-close-canvas-search';
+/** Window CustomEvent name dispatched when the canvas search bar opens or closes. */
+export const CANVAS_SEARCH_STATE_EVENT = 'planner-canvas-search-state';
 
 export interface CanvasSearchMatch {
   id: string;

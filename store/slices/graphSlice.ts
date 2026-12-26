@@ -700,6 +700,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   // markiert sie als ausgewählt (ReactFlow-Highlight + Inspector) und passt die Ansicht ein.
   focusElement: (id, elementType) => {
     set((state) => {
+      const nextPlanView =
+        state.viewMode === 'electric' && state.planView === 'circuits' ? 'detail' : state.planView;
+      const planViewChanged = state.planView !== nextPlanView;
       if (elementType === 'edge') {
         const edges = withSelection(state.edges, id);
         const waterEdges = withSelection(state.waterEdges, id);
@@ -710,6 +713,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // Ist schon alles so, wie es sein soll (z. B. wiederholtes „Beheben“
         // an derselben Leitung), bleibt der Zustand unberührt.
         if (
+          !planViewChanged &&
           sameElements(state.edges, edges) &&
           sameElements(state.waterEdges, waterEdges) &&
           sameElements(state.nodes, nodes) &&
@@ -719,6 +723,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           return state;
         }
         return {
+          ...(planViewChanged ? { planView: nextPlanView } : {}),
           edges: keepIfSame(state.edges, edges),
           waterEdges: keepIfSame(state.waterEdges, waterEdges),
           nodes: keepIfSame(state.nodes, nodes),
@@ -733,6 +738,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       const selectedNodes = target ? [target] : [];
       const selectedEdges = state.selectedEdges.length === 0 ? state.selectedEdges : [];
       if (
+        !planViewChanged &&
         sameElements(state.nodes, nodes) &&
         sameElements(state.waterNodes, waterNodes) &&
         sameElements(state.edges, edges) &&
@@ -742,6 +748,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         return state;
       }
       return {
+        ...(planViewChanged ? { planView: nextPlanView } : {}),
         nodes: keepIfSame(state.nodes, nodes),
         waterNodes: keepIfSame(state.waterNodes, waterNodes),
         edges: keepIfSame(state.edges, edges),

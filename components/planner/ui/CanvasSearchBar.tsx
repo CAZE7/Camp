@@ -5,6 +5,8 @@ import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
+  CANVAS_SEARCH_STATE_EVENT,
+  CLOSE_CANVAS_SEARCH_EVENT,
   countSearchableElements,
   OPEN_CANVAS_SEARCH_EVENT,
   searchCanvasElements,
@@ -19,9 +21,9 @@ import {
  */
 type CanvasSearchBarProps = {
   /**
-   * `slot`: sitzt im koordinierten oberen Canvas-HUD-Raster neben den
-   * Modus-Schaltern (kein absolutes Überdecken anderer Panels).
-   * `floating` (Standard): eigenständig oben rechts verankert (z. B. in der
+   * `slot`: sitzt im koordinierten oberen Canvas-HUD-Raster linksbündig
+   * (kein absolutes Überdecken anderer Panels).
+   * `floating` (Standard): oben links verankert (z. B. in der
    * Stromkreise-Ansicht oder im isolierten Komponententest).
    */
   variant?: 'floating' | 'slot';
@@ -37,7 +39,18 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
 
   useEffect(() => {
     openRef.current = open;
+    usePlannerStore.getState().setCanvasSearchOpen?.(open);
+    window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open } }));
   }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (openRef.current) {
+        usePlannerStore.getState().setCanvasSearchOpen?.(false);
+        window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open: false } }));
+      }
+    };
+  }, []);
 
   const { viewMode, nodes, edges, waterNodes, waterEdges } = usePlannerStore(
     useShallow((state) => ({
@@ -79,8 +92,15 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
         focusInputAndSelect();
       });
     };
+    const handleCloseEvent = () => {
+      setOpen(false);
+    };
     window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
-    return () => window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
+    window.addEventListener(CLOSE_CANVAS_SEARCH_EVENT, handleCloseEvent);
+    return () => {
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
+      window.removeEventListener(CLOSE_CANVAS_SEARCH_EVENT, handleCloseEvent);
+    };
   }, [focusInputAndSelect]);
 
   const focusMatch = useCallback((match: CanvasSearchMatch | undefined, index: number) => {
@@ -140,7 +160,10 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
   if (!open) return null;
 
   const trimmedQuery = query.trim();
-  const showEmptyState = totalElements === 0 || (trimmedQuery.length > 0 && matches.length === 0);
+  const isEmptyPlanWithoutQuery = totalElements === 0 && trimmedQuery.length === 0;
+  const isNoMatchQuery = trimmedQuery.length > 0 && matches.length === 0;
+  const showEmptyState = isEmptyPlanWithoutQuery || isNoMatchQuery;
+  const emptyStateMessage = isEmptyPlanWithoutQuery ? 'Noch keine Bauteile im Plan' : 'Keine Treffer im Plan';
   const showResults = trimmedQuery.length > 0 && matches.length > 0;
   const counterText =
     matches.length > 0
@@ -151,8 +174,8 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
 
   const positionClass =
     variant === 'slot'
-      ? 'pointer-events-auto relative z-popover w-80 max-w-full rounded border border-rule-strong bg-surface-panel shadow-md'
-      : 'pointer-events-auto absolute top-3 right-3 z-popover w-80 max-w-[calc(100%-1.5rem)] rounded border border-rule-strong bg-surface-panel shadow-md';
+      ? 'pointer-events-auto relative z-popover w-full max-w-full rounded border border-rule-strong bg-surface-panel shadow-md md:w-80'
+      : 'pointer-events-auto absolute top-3 inset-x-3 z-popover max-w-[calc(100%-1.5rem)] rounded border border-rule-strong bg-surface-panel shadow-md md:right-auto md:left-3 md:w-80';
 
   return (
     <div
@@ -229,7 +252,7 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
           data-testid="canvas-search-results"
           role="listbox"
           aria-label="Suchergebnisse im Plan"
-          className="max-h-64 divide-y divide-rule overflow-y-auto"
+          className="max-h-48 divide-y divide-rule overflow-y-auto md:max-h-32 2xl:max-h-64"
         >
           {matches.map((match, index) => {
             const isActive = index === safeActiveIndex;
@@ -269,7 +292,7 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
 
       {showEmptyState && (
         <div data-testid="canvas-search-empty" className="px-3 py-2.5 text-xs text-muted-foreground">
-          Keine Treffer im Plan
+          {emptyStateMessage}
         </div>
       )}
     </div>

@@ -2,13 +2,24 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore as useFlowStore } from '@xyflow/react';
-import { ChevronLeft, ChevronRight, Droplets, Frame, Minimize2, Redo2, Undo2, Zap } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Droplets,
+  Frame,
+  Minimize2,
+  Redo2,
+  Search,
+  Undo2,
+  Zap,
+} from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { CanvasDisplayOptions } from './CanvasDisplayOptions';
 import { PlannerModeSwitch } from './PlannerModeSwitch';
 import { PlanViewSwitch } from './PlanViewSwitch';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import type { Domain } from '../utils/domainFilter';
 
 function LivePhoneZoomReadout() {
@@ -71,6 +82,7 @@ export function PhoneCanvasTools({
   const setBackboneGrouping = usePlannerStore((state) => state.setBackboneGrouping);
   const detailLevel = usePlannerStore((state) => state.detailLevel);
   const setDetailLevel = usePlannerStore((state) => state.setDetailLevel);
+  const isCanvasSearchOpen = usePlannerStore((state) => state.isCanvasSearchOpen ?? false);
   const [displayOpen, setDisplayOpen] = useState(false);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -228,6 +240,19 @@ export function PhoneCanvasTools({
             <Redo2 size={18} aria-hidden="true" />
           </button>
           <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
+          <button
+            type="button"
+            data-testid="phone-search"
+            onClick={() => window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT))}
+            aria-label="Im Plan suchen"
+            aria-pressed={isCanvasSearchOpen}
+            title="Im Plan suchen"
+            className={`cad-btn min-h-11 min-w-11 shrink-0 justify-center ${
+              isCanvasSearchOpen ? 'cad-btn--active' : 'cad-btn--line'
+            }`}
+          >
+            <Search size={18} aria-hidden="true" />
+          </button>
           {isCircuitsView ? (
             <>
               {areaTabs}
