@@ -1,0 +1,989 @@
+'use client';
+
+import type React from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { Copy, Download, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { AccessibleDialog } from '../ui/AccessibleDialog';
+import { Button } from '../ui/button';
+import { BUILTIN_COMPONENT_DEFAULTS } from '../../lib/domain/componentDefaults';
+import {
+  CUSTOM_PRESET_NODE_TYPES,
+  deriveSpecsSummary,
+  modeForCustomPresetType,
+  type CustomHardwarePreset,
+  type CustomPresetDraft,
+  type CustomPresetNodeType,
+} from '../../lib/domain/customPresets';
+import {
+  FUSED_BUSBAR_SLOTS,
+  readFusedBusbarSlot,
+  type FusedBusbarSlotNumber,
+} from '../../lib/domain/fusedBusbar';
+import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
+import { FUSE_TYPE_LABELS, FUSE_TYPES, isFuseType } from '../../lib/shortCircuit';
+import type { NodeDataPatch } from '../nodes/types';
+import { useCustomPresets } from './useCustomPresets';
+
+const TYPE_LABELS: Record<CustomPresetNodeType, string> = {
+  battery: 'Batterie',
+  mpptController: 'Solar-Laderegler (MPPT)',
+  dcdcCharger: 'Ladebooster (DC-DC)',
+  acBatteryCharger: '230-V-Ladegerät',
+  solar: 'Solarmodul',
+  inverter: 'Wechselrichter',
+  fusedBusbar: 'Sicherungsverteiler',
+  busbar: 'Sammelschiene',
+  shunt: 'Batteriemonitor (Shunt)',
+  fuse: 'Sicherung / Sicherungskasten',
+  mainSwitch: 'Batterie-Hauptschalter',
+  transferSwitch: 'Netzvorrangschaltung (ATS)',
+  pump: 'Wasserpumpe',
+};
+
+const VOLTAGE_OPTIONS = [12, 24, 48] as const;
+
+interface FormState {
+  type: CustomPresetNodeType;
+  label: string;
+  manufacturer: string;
+  model: string;
+  description: string;
+  supportedVoltages: Array<12 | 24 | 48>;
+  data: Record<string, unknown>;
+}
+
+function defaultDataForType(type: CustomPresetNodeType): Record<string, unknown> {
+  if (type === 'pump') return { watts: 90, kind: 'fresh' };
+  const defaults = (BUILTIN_COMPONENT_DEFAULTS as Readonly<Record<string, Record<string, unknown>>>)[type];
+  if (defaults) return { ...defaults };
+  return {};
+}
+
+function createEmptyForm(type: CustomPresetNodeType = 'battery'): FormState {
+  return {
+    type,
+    label: '',
+    manufacturer: '',
+    model: '',
+    description: '',
+    supportedVoltages: modeForCustomPresetType(type) === 'electric' ? [12] : [],
+    data: defaultDataForType(type),
+  };
+}
+
+function formFromRecord(record: CustomHardwarePreset): FormState {
+  return {
+    type: record.type,
+    label: record.label,
+    manufacturer: record.manufacturer,
+    model: record.model,
+    description: record.description,
+    supportedVoltages: record.supportedVoltages ? [...record.supportedVoltages] : [12],
+    data: { ...record.data },
+  };
+}
+
+function parseOptionalNumber(raw: string): number | undefined {
+  const trimmed = raw.trim().replace(',', '.');
+  if (trimmed === '') return undefined;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function numValue(data: Record<string, unknown>, key: string): string {
+  const val = data[key];
+  return typeof val === 'number' && Number.isFinite(val) ? String(val) : '';
+}
+
+function strValue(data: Record<string, unknown>, key: string): string {
+  const val = data[key];
+  return typeof val === 'string' ? val : '';
+}
+
+export interface CustomPresetManagerModalProps {
+  open: boolean;
+  onClose: () => void;
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
+}
+
+export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: CustomPresetManagerModalProps) {
+  const { presets, createPreset, updatePreset, duplicatePreset, removePreset, exportJson, importJson } =
+    useCustomPresets();
+
+  const [search, setSearch] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [form, setForm] = useState<FormState>(() => createEmptyForm('battery'));
+  const [feedback, setFeedback] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const selectedRecord = useMemo(
+    () => (selectedId ? (presets.find((p) => p.id === selectedId) ?? null) : null),
+    [presets, selectedId]
+  );
+
+  const filteredPresets = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return presets;
+    return presets.filter((preset) =>
+      [preset.label, preset.manufacturer, preset.model, preset.specsSummary, TYPE_LABELS[preset.type]]
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [presets, search]);
+
+  const selectRecord = (record: CustomHardwarePreset) => {
+    setSelectedId(record.id);
+    setForm(formFromRecord(record));
+    setFeedback(null);
+  };
+
+  const startNew = () => {
+    setSelectedId(null);
+    setForm(createEmptyForm('battery'));
+    setFeedback(null);
+  };
+
+  const updateDataField = (key: string, value: unknown) => {
+    setForm((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        [key]: value,
+      },
+    }));
+  };
+
+  const handleTypeChange = (nextType: CustomPresetNodeType) => {
+    setForm((prev) => ({
+      ...prev,
+      type: nextType,
+      supportedVoltages:
+        modeForCustomPresetType(nextType) === 'electric'
+          ? prev.supportedVoltages.length > 0
+            ? prev.supportedVoltages
+            : [12]
+          : [],
+      data: defaultDataForType(nextType),
+    }));
+  };
+
+  const toggleVoltage = (voltage: 12 | 24 | 48) => {
+    setForm((prev) => {
+      const exists = prev.supportedVoltages.includes(voltage);
+      const next = exists
+        ? prev.supportedVoltages.filter((v) => v !== voltage)
+        : [...prev.supportedVoltages, voltage].sort((a, b) => a - b);
+      return {
+        ...prev,
+        supportedVoltages: next.length > 0 ? next : [12],
+      };
+    });
+  };
+
+  const handleSave = (event: React.FormEvent) => {
+    event.preventDefault();
+    const label = form.label.trim();
+    if (!label) {
+      setFeedback({ tone: 'error', text: 'Bitte eine Bezeichnung für das Modell angeben.' });
+      return;
+    }
+
+    const mode = modeForCustomPresetType(form.type);
+    const cleanData: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(form.data)) {
+      if (v !== undefined && v !== '') {
+        cleanData[k] = v;
+      }
+    }
+
+    const draft: CustomPresetDraft = {
+      type: form.type,
+      label,
+      manufacturer: form.manufacturer.trim() || 'Eigenes Modell',
+      model: form.model.trim() || label,
+      description: form.description.trim() || `Eigenes Hardware-Modell (${TYPE_LABELS[form.type]}).`,
+      ...(mode === 'electric' ? { supportedVoltages: form.supportedVoltages } : {}),
+      data: cleanData as NodeDataPatch,
+    };
+
+    if (selectedRecord) {
+      const updated = updatePreset(selectedRecord.id, draft);
+      if (updated) {
+        setSelectedId(updated.id);
+        setForm(formFromRecord(updated));
+        setFeedback({ tone: 'info', text: `„${updated.label}“ aktualisiert.` });
+      }
+    } else {
+      const created = createPreset(draft);
+      setSelectedId(created.id);
+      setForm(formFromRecord(created));
+      setFeedback({ tone: 'info', text: `„${created.label}“ gespeichert.` });
+    }
+  };
+
+  const handleDuplicate = () => {
+    if (!selectedRecord) return;
+    const copy = duplicatePreset(selectedRecord.id);
+    if (copy) {
+      setSelectedId(copy.id);
+      setForm(formFromRecord(copy));
+      setFeedback({ tone: 'info', text: `Kopie „${copy.label}“ erstellt.` });
+    }
+  };
+
+  const handleDelete = () => {
+    if (!selectedRecord) return;
+    const removedLabel = selectedRecord.label;
+    removePreset(selectedRecord.id);
+    setSelectedId(null);
+    setForm(createEmptyForm('battery'));
+    setFeedback({ tone: 'info', text: `„${removedLabel}“ gelöscht.` });
+  };
+
+  const handleExport = () => {
+    const json = exportJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'eigene-modelle.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setFeedback({
+      tone: 'info',
+      text: `${presets.length} ${presets.length === 1 ? 'Modell' : 'Modelle'} als JSON exportiert.`,
+    });
+  };
+
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const result = importJson(text);
+      if (!result.ok) {
+        setFeedback({ tone: 'error', text: result.error });
+        return;
+      }
+      setFeedback({
+        tone: 'info',
+        text: `Import erfolgreich: ${result.importedCount} ${result.importedCount === 1 ? 'Modell' : 'Modelle'} übernommen.`,
+      });
+    } catch {
+      setFeedback({ tone: 'error', text: 'Datei konnte nicht gelesen werden.' });
+    }
+  };
+
+  const previewSummary = deriveSpecsSummary(form.type, form.data);
+
+  return (
+    <AccessibleDialog
+      open={open}
+      onClose={onClose}
+      hideHeader
+      title="Eigene Modelle verwalten"
+      ariaLabel="Eigene Modelle verwalten"
+      data-testid="custom-preset-manager-modal"
+      returnFocusRef={returnFocusRef}
+      className="w-full max-w-5xl"
+    >
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-semibold text-foreground">Eigene Modelle verwalten</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Eigene Hardware-Datenblätter anlegen, bearbeiten oder als JSON-Bibliothek austauschen.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            data-testid="custom-preset-import-input"
+            className="sr-only"
+            onChange={(event) => {
+              void handleImportFile(event);
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="custom-preset-import-btn"
+            onClick={() => fileInputRef.current?.click()}
+            className="gap-1.5"
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            JSON importieren
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="custom-preset-export-btn"
+            onClick={handleExport}
+            className="gap-1.5"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            JSON exportieren
+          </Button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Dialog schließen"
+            className="flex h-9 w-9 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {/* Feedback Banner */}
+      {feedback && (
+        <div
+          role={feedback.tone === 'error' ? 'alert' : 'status'}
+          data-testid="custom-preset-feedback"
+          className={cn(
+            'border-b px-5 py-2 text-xs font-medium',
+            feedback.tone === 'error'
+              ? 'border-destructive/30 bg-destructive/10 text-destructive'
+              : 'border-border bg-muted/50 text-foreground'
+          )}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {/* Two-Column Body */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[280px_1fr]">
+        {/* Left List */}
+        <div className="flex min-h-0 flex-col border-b border-border bg-muted/20 md:border-r md:border-b-0">
+          <div className="flex flex-col gap-2 border-b border-border p-3">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                data-testid="custom-preset-search"
+                placeholder="Eigene Modelle suchen..."
+                aria-label="Eigene Modelle suchen"
+                className="h-9 w-full rounded border border-border bg-card pr-2.5 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+              />
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              data-testid="custom-preset-new"
+              onClick={startNew}
+              className="w-full gap-1.5"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Neues Modell
+            </Button>
+          </div>
+
+          <div
+            data-testid="custom-preset-list"
+            className="flex-1 overflow-y-auto p-2"
+            role="listbox"
+            aria-label="Gespeicherte eigene Modelle"
+          >
+            {filteredPresets.length === 0 ? (
+              <p className="p-3 text-center text-xs text-muted-foreground">
+                {presets.length === 0
+                  ? 'Noch keine eigenen Modelle gespeichert. Lege rechts ein neues Datenblatt an.'
+                  : 'Keine eigenen Modelle für diesen Suchbegriff.'}
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1">
+                {filteredPresets.map((preset) => {
+                  const active = preset.id === selectedId;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      data-testid={`custom-preset-item-${preset.id}`}
+                      onClick={() => selectRecord(preset)}
+                      className={cn(
+                        'flex w-full flex-col gap-0.5 rounded border px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                        active
+                          ? 'border-primary bg-primary/10 text-foreground'
+                          : 'border-transparent bg-card text-foreground hover:border-border hover:bg-accent/50'
+                      )}
+                    >
+                      <span className="truncate text-xs font-semibold">{preset.label}</span>
+                      <span className="truncate text-[11px] text-muted-foreground">
+                        {preset.manufacturer} · {TYPE_LABELS[preset.type]}
+                      </span>
+                      <span className="truncate font-mono text-[10px] text-muted-foreground">
+                        {preset.specsSummary}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right Form */}
+        <form onSubmit={handleSave} className="flex min-h-0 flex-col">
+          <div className="flex-1 space-y-4 overflow-y-auto p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-foreground">
+                {selectedRecord ? `Modell bearbeiten: ${selectedRecord.label}` : 'Neues Modell anlegen'}
+              </h3>
+              <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                {previewSummary}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="flex flex-col">
+                <label htmlFor="cpm-type" className="mb-1 text-xs font-medium text-foreground">
+                  Komponententyp
+                </label>
+                <select
+                  id="cpm-type"
+                  data-testid="custom-preset-type"
+                  value={form.type}
+                  onChange={(e) => handleTypeChange(e.target.value as CustomPresetNodeType)}
+                  className="h-10 rounded border border-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                >
+                  {CUSTOM_PRESET_NODE_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {TYPE_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-col">
+                <label htmlFor="cpm-label" className="mb-1 text-xs font-medium text-foreground">
+                  Bezeichnung *
+                </label>
+                <input
+                  id="cpm-label"
+                  type="text"
+                  required
+                  data-testid="custom-preset-label"
+                  value={form.label}
+                  onChange={(e) => setForm((prev) => ({ ...prev, label: e.target.value }))}
+                  placeholder="z. B. Meine 280Ah LiFePO4"
+                  className="h-10 rounded border border-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col">
+                <label htmlFor="cpm-manufacturer" className="mb-1 text-xs font-medium text-foreground">
+                  Hersteller
+                </label>
+                <input
+                  id="cpm-manufacturer"
+                  type="text"
+                  data-testid="custom-preset-manufacturer"
+                  value={form.manufacturer}
+                  onChange={(e) => setForm((prev) => ({ ...prev, manufacturer: e.target.value }))}
+                  placeholder="z. B. Liontron, Votronic, Eigenbau"
+                  className="h-10 rounded border border-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col">
+                <label htmlFor="cpm-model" className="mb-1 text-xs font-medium text-foreground">
+                  Modellbezeichnung
+                </label>
+                <input
+                  id="cpm-model"
+                  type="text"
+                  data-testid="custom-preset-model"
+                  value={form.model}
+                  onChange={(e) => setForm((prev) => ({ ...prev, model: e.target.value }))}
+                  placeholder="z. B. EVE LF280K + JK BMS"
+                  className="h-10 rounded border border-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {modeForCustomPresetType(form.type) === 'electric' && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-foreground">Unterstützte Systemspannungen</span>
+                <div className="flex flex-wrap gap-2">
+                  {VOLTAGE_OPTIONS.map((v) => {
+                    const checked = form.supportedVoltages.includes(v);
+                    return (
+                      <label
+                        key={v}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleVoltage(v)}
+                          className="h-3.5 w-3.5 rounded border-border"
+                        />
+                        <span>{v} V</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col">
+              <label htmlFor="cpm-description" className="mb-1 text-xs font-medium text-foreground">
+                Kurzbeschreibung
+              </label>
+              <input
+                id="cpm-description"
+                type="text"
+                value={form.description}
+                onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+                placeholder="Optionale Notiz zum Einsatzbereich"
+                className="h-10 rounded border border-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+              />
+            </div>
+
+            {/* Type-specific datasheet fields */}
+            <div className="space-y-3 rounded border border-border bg-muted/20 p-3.5">
+              <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                Technische Daten ({TYPE_LABELS[form.type]})
+              </h4>
+
+              {form.type === 'battery' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <NumberField
+                    id="cpm-capacity"
+                    label="Kapazität (Ah)"
+                    value={numValue(form.data, 'capacity')}
+                    onChange={(v) => updateDataField('capacity', v)}
+                  />
+                  <div className="flex flex-col">
+                    <label htmlFor="cpm-chemistry" className="mb-1 text-xs font-medium text-foreground">
+                      Zellchemie
+                    </label>
+                    <select
+                      id="cpm-chemistry"
+                      value={strValue(form.data, 'chemistry') || 'LiFePO4'}
+                      onChange={(e) => updateDataField('chemistry', e.target.value)}
+                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground"
+                    >
+                      {BATTERY_CHEMISTRIES.map((chem) => (
+                        <option key={chem} value={chem}>
+                          {chem}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <NumberField
+                    id="cpm-nominalVoltage"
+                    label="Nennspannung (V)"
+                    value={numValue(form.data, 'nominalVoltage')}
+                    onChange={(v) => updateDataField('nominalVoltage', v)}
+                  />
+                  <NumberField
+                    id="cpm-bmsContDis"
+                    label="BMS Dauerentladung (A)"
+                    value={numValue(form.data, 'bmsContinuousDischarge')}
+                    onChange={(v) => updateDataField('bmsContinuousDischarge', v)}
+                  />
+                  <NumberField
+                    id="cpm-bmsPeakDis"
+                    label="BMS Peak-Entladung (A)"
+                    value={numValue(form.data, 'bmsPeakDischarge')}
+                    onChange={(v) => updateDataField('bmsPeakDischarge', v)}
+                  />
+                  <NumberField
+                    id="cpm-bmsContChg"
+                    label="BMS Dauer-Ladestrom (A)"
+                    value={numValue(form.data, 'bmsContinuousCharge')}
+                    onChange={(v) => updateDataField('bmsContinuousCharge', v)}
+                  />
+                </div>
+              )}
+
+              {form.type === 'mpptController' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <NumberField
+                    id="cpm-amps"
+                    label="Ladestrom (A)"
+                    value={numValue(form.data, 'amps')}
+                    onChange={(v) => updateDataField('amps', v)}
+                  />
+                  <NumberField
+                    id="cpm-maxPvVoltage"
+                    label="Max. PV-Spannung (V)"
+                    value={numValue(form.data, 'maxPvVoltage')}
+                    onChange={(v) => updateDataField('maxPvVoltage', v)}
+                  />
+                  <NumberField
+                    id="cpm-maxPvIsc"
+                    label="Max. PV-Isc (A)"
+                    value={numValue(form.data, 'maxPvIsc')}
+                    onChange={(v) => updateDataField('maxPvIsc', v)}
+                  />
+                  <NumberField
+                    id="cpm-efficiency"
+                    label="Wirkungsgrad (%)"
+                    value={numValue(form.data, 'efficiency')}
+                    onChange={(v) => updateDataField('efficiency', v)}
+                  />
+                  <NumberField
+                    id="cpm-startupOffset"
+                    label="Startspannungs-Offset (V)"
+                    value={numValue(form.data, 'startupVoltageOffset')}
+                    onChange={(v) => updateDataField('startupVoltageOffset', v)}
+                  />
+                </div>
+              )}
+
+              {form.type === 'dcdcCharger' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <NumberField
+                    id="cpm-dcdc-amps"
+                    label="Ladestrom (A)"
+                    value={numValue(form.data, 'amps')}
+                    onChange={(v) => updateDataField('amps', v)}
+                  />
+                  <NumberField
+                    id="cpm-dcdc-eff"
+                    label="Wirkungsgrad (%)"
+                    value={numValue(form.data, 'efficiency')}
+                    onChange={(v) => updateDataField('efficiency', v)}
+                  />
+                  <div className="flex flex-col">
+                    <label htmlFor="cpm-controlSignal" className="mb-1 text-xs font-medium text-foreground">
+                      Steuersignal
+                    </label>
+                    <select
+                      id="cpm-controlSignal"
+                      value={strValue(form.data, 'controlSignal') || 'dplus'}
+                      onChange={(e) => updateDataField('controlSignal', e.target.value)}
+                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground"
+                    >
+                      <option value="dplus">D+ Signal</option>
+                      <option value="ign">Zündplus (IGN)</option>
+                      <option value="voltage">Spannungserkennung</option>
+                      <option value="none">Kein Steuersignal</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {form.type === 'acBatteryCharger' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <NumberField
+                    id="cpm-acchg-amps"
+                    label="Ladestrom (A)"
+                    value={numValue(form.data, 'amps')}
+                    onChange={(v) => updateDataField('amps', v)}
+                  />
+                  <NumberField
+                    id="cpm-acchg-eff"
+                    label="Wirkungsgrad (%)"
+                    value={numValue(form.data, 'efficiency')}
+                    onChange={(v) => updateDataField('efficiency', v)}
+                  />
+                </div>
+              )}
+
+              {form.type === 'solar' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <NumberField
+                    id="cpm-solar-watts"
+                    label="Leistung (Wp)"
+                    value={numValue(form.data, 'watts')}
+                    onChange={(v) => updateDataField('watts', v)}
+                  />
+                  <NumberField
+                    id="cpm-solar-vmp"
+                    label="Vmp (V)"
+                    value={numValue(form.data, 'vmp')}
+                    onChange={(v) => updateDataField('vmp', v)}
+                  />
+                  <NumberField
+                    id="cpm-solar-amps"
+                    label="Imp (A)"
+                    value={numValue(form.data, 'amps')}
+                    onChange={(v) => updateDataField('amps', v)}
+                  />
+                  <NumberField
+                    id="cpm-solar-voc"
+                    label="Voc (V)"
+                    value={numValue(form.data, 'voc')}
+                    onChange={(v) => updateDataField('voc', v)}
+                  />
+                  <NumberField
+                    id="cpm-solar-isc"
+                    label="Isc (A)"
+                    value={numValue(form.data, 'isc')}
+                    onChange={(v) => updateDataField('isc', v)}
+                  />
+                </div>
+              )}
+
+              {form.type === 'inverter' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <NumberField
+                    id="cpm-inv-cont"
+                    label="Dauerleistung (W)"
+                    value={numValue(form.data, 'continuousPower')}
+                    onChange={(v) => {
+                      updateDataField('continuousPower', v);
+                      updateDataField('watts', v);
+                    }}
+                  />
+                  <NumberField
+                    id="cpm-inv-surge"
+                    label="Spitzenleistung (W)"
+                    value={numValue(form.data, 'surgePower')}
+                    onChange={(v) => updateDataField('surgePower', v)}
+                  />
+                  <NumberField
+                    id="cpm-inv-idle"
+                    label="Leerlaufverbrauch (W)"
+                    value={numValue(form.data, 'idleWatts')}
+                    onChange={(v) => updateDataField('idleWatts', v)}
+                  />
+                  <NumberField
+                    id="cpm-inv-eff"
+                    label="Wirkungsgrad (%)"
+                    value={numValue(form.data, 'efficiency')}
+                    onChange={(v) => updateDataField('efficiency', v)}
+                  />
+                  <NumberField
+                    id="cpm-inv-chg"
+                    label="Integrierter Lader (A)"
+                    value={numValue(form.data, 'chargerAmps')}
+                    onChange={(v) => updateDataField('chargerAmps', v)}
+                  />
+                  <NumberField
+                    id="cpm-inv-ats"
+                    label="Transferschalter (A)"
+                    value={numValue(form.data, 'transferSwitchAmps')}
+                    onChange={(v) => {
+                      updateDataField('transferSwitchAmps', v);
+                      updateDataField('hasTransferSwitch', v !== undefined && v > 0);
+                    }}
+                  />
+                </div>
+              )}
+
+              {form.type === 'fusedBusbar' && (
+                <div className="space-y-3">
+                  <NumberField
+                    id="cpm-fb-rating"
+                    label="Sammelschienen-Dauerstrom (A)"
+                    value={numValue(form.data, 'rating')}
+                    onChange={(v) => updateDataField('rating', v)}
+                  />
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {FUSED_BUSBAR_SLOTS.map((slotNum: FusedBusbarSlotNumber) => {
+                      const slot = readFusedBusbarSlot(form.data, slotNum);
+                      return (
+                        <div key={slotNum} className="space-y-2 rounded border border-border bg-card p-2.5">
+                          <div className="font-mono text-xs font-semibold text-foreground">
+                            Abgang F{slotNum}
+                          </div>
+                          <input
+                            type="text"
+                            aria-label={`Abgang F${slotNum} Bezeichnung`}
+                            value={slot.label}
+                            onChange={(e) => updateDataField(`slot${slotNum}Label`, e.target.value)}
+                            placeholder={`Abgang ${slotNum}`}
+                            className="h-8 w-full rounded border border-border bg-card px-2 text-xs text-foreground"
+                          />
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="number"
+                              min="1"
+                              max="1000"
+                              aria-label={`Abgang F${slotNum} Strom in A`}
+                              value={slot.rating ?? ''}
+                              onChange={(e) =>
+                                updateDataField(`slot${slotNum}Rating`, parseOptionalNumber(e.target.value))
+                              }
+                              className="h-8 w-full rounded border border-border bg-card px-2 text-xs text-foreground"
+                            />
+                            <select
+                              aria-label={`Abgang F${slotNum} Sicherungsbauform`}
+                              value={slot.fuseType ?? 'mega'}
+                              onChange={(e) => {
+                                if (isFuseType(e.target.value)) {
+                                  updateDataField(`slot${slotNum}FuseType`, e.target.value);
+                                }
+                              }}
+                              className="h-8 w-full rounded border border-border bg-card px-1.5 text-xs text-foreground"
+                            >
+                              {FUSE_TYPES.map((ft) => (
+                                <option key={ft} value={ft}>
+                                  {FUSE_TYPE_LABELS[ft]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {(form.type === 'busbar' || form.type === 'shunt' || form.type === 'mainSwitch') && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <NumberField
+                    id="cpm-rating"
+                    label="Maximaler Dauerstrom (A)"
+                    value={numValue(form.data, 'rating')}
+                    onChange={(v) => updateDataField('rating', v)}
+                  />
+                </div>
+              )}
+
+              {form.type === 'fuse' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <NumberField
+                    id="cpm-fuse-rating"
+                    label="Nennstrom (A)"
+                    value={numValue(form.data, 'rating')}
+                    onChange={(v) => updateDataField('rating', v)}
+                  />
+                  <div className="flex flex-col">
+                    <label htmlFor="cpm-fuse-type" className="mb-1 text-xs font-medium text-foreground">
+                      Bauform
+                    </label>
+                    <select
+                      id="cpm-fuse-type"
+                      value={strValue(form.data, 'fuseType') || 'midi'}
+                      onChange={(e) => {
+                        if (isFuseType(e.target.value)) {
+                          updateDataField('fuseType', e.target.value);
+                        }
+                      }}
+                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground"
+                    >
+                      {FUSE_TYPES.map((ft) => (
+                        <option key={ft} value={ft}>
+                          {FUSE_TYPE_LABELS[ft]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {form.type === 'transferSwitch' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <NumberField
+                    id="cpm-ats-amps"
+                    label="Nennstrom (A)"
+                    value={numValue(form.data, 'transferSwitchAmps')}
+                    onChange={(v) => updateDataField('transferSwitchAmps', v)}
+                  />
+                  <label className="mt-5 inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={form.data.interlocked !== false}
+                      onChange={(e) => updateDataField('interlocked', e.target.checked)}
+                      className="h-4 w-4 rounded border-border"
+                    />
+                    <span>Gegenseitig verriegelt</span>
+                  </label>
+                </div>
+              )}
+
+              {form.type === 'pump' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <NumberField
+                    id="cpm-pump-watts"
+                    label="Leistung (W)"
+                    value={numValue(form.data, 'watts')}
+                    onChange={(v) => updateDataField('watts', v)}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-3">
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="custom-preset-duplicate"
+                disabled={!selectedRecord}
+                onClick={handleDuplicate}
+                className="gap-1.5"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                Duplizieren
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="custom-preset-delete"
+                disabled={!selectedRecord}
+                onClick={handleDelete}
+                className="gap-1.5 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Löschen
+              </Button>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={onClose}>
+                Schließen
+              </Button>
+              <Button type="submit" size="sm" data-testid="custom-preset-save">
+                Speichern
+              </Button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </AccessibleDialog>
+  );
+}
+
+function NumberField({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: number | undefined) => void;
+}) {
+  return (
+    <div className="flex flex-col">
+      <label htmlFor={id} className="mb-1 text-xs font-medium text-foreground">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="number"
+        step="any"
+        value={value}
+        onChange={(e) => onChange(parseOptionalNumber(e.target.value))}
+        className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+      />
+    </div>
+  );
+}
