@@ -9,6 +9,7 @@ import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { pageByPath } from '@/lib/seo/inventory';
+import { resolveNormCitations } from '@/lib/seo/normCatalog';
 import {
   CAMPER_AUSBAUGUIDE_CHAPTERS,
   CAMPER_AUSBAUGUIDE_CTA,
@@ -105,7 +106,11 @@ export default function CamperAusbauguide() {
     // einem Stück. Die Reiseanimation bleibt dort, wo sie war — sie sucht
     // `#ausbau-page` und hängt an keiner Shell-Klasse.
     <PageShell variant="article" breadcrumbs={crumbs} mainClassName="flex flex-col">
-      <PageStructuredData path="/guides/camper-ausbauguide/" breadcrumbItems={crumbs} />
+      <PageStructuredData
+        path="/guides/camper-ausbauguide/"
+        breadcrumbItems={crumbs}
+        citations={resolveNormCitations('din-vde-0100-721')}
+      />
       <div id="ausbau-page" className="relative flex-1 overflow-hidden bg-paper px-4 pt-8 pb-24 sm:px-6">
         {/* GSAP-Animation als Hintergrundspur — nachgeladen, siehe Wrapper */}
         <RoadTripAnimationLazy />

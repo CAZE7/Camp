@@ -20,14 +20,14 @@ import {
   resolveConsumer230vEfficiency,
 } from './domain/converterEfficiency';
 import type { Edge, Node } from './domain/graph';
+import { isHeaterConsumer } from './domain/heater';
+import { DEFAULT_MPPT_EFFICIENCY } from './domain/solarDefaults';
 import { deriveBatteryBanks } from './electricalGraph/batteryBank';
 import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukertAh } from './peukert';
-import { safeText } from './safeText';
 import { solarVmpOf } from './solar';
 import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR, VDE_DOD_REFERENCE } from './vde-standards';
 
-/** Standard-MPPT-Wirkungsgrad, wenn kein expliziter Wert am Regler gepflegt ist. */
-export const DEFAULT_MPPT_EFFICIENCY = DEFAULT_CONVERTER_EFFICIENCY_FRACTION.mpptController;
+export { DEFAULT_MPPT_EFFICIENCY, isHeaterConsumer };
 
 /** Referenz-Systemspannung als sicherer Fallback bei fehlender Batterieangabe. */
 const FALLBACK_SYSTEM_VOLTAGE = 12.8;
@@ -98,6 +98,17 @@ export function getSolarYieldPreset(presetId: SolarYieldPresetId): SolarYieldPre
 
 export function defaultPresetForSeason(season: 'summer' | 'winter'): SolarYieldPresetId {
   return season === 'winter' ? 'winter_flat_roof' : 'summer_central_eu';
+}
+
+/**
+ * Relativer Solar-Ertragsfaktor eines Presets bezogen auf den Sommer-Referenzertrag
+ * (`summer_central_eu` = 1,0; `winter_flat_roof` = 0,15).
+ */
+export function solarFactorForPreset(presetId: SolarYieldPresetId): number {
+  const summerYield = getSolarYieldPreset('summer_central_eu').yieldKwhPerKwpDay;
+  const activeYield = getSolarYieldPreset(presetId).yieldKwhPerKwpDay;
+  if (!(summerYield > 0) || !(activeYield >= 0)) return 1;
+  return Math.min(1, activeYield / summerYield);
 }
 
 export interface EnergyBalanceScenario {
@@ -213,13 +224,6 @@ function readOptionalHours(value: unknown): number | undefined {
   const num = Number(value);
   if (!Number.isFinite(num) || num < 0) return undefined;
   return Math.min(24, num);
-}
-
-function isHeaterConsumer(node: Node): boolean {
-  const label = safeText((node.data as Record<string, unknown> | undefined)?.label).toLowerCase();
-  return (
-    node.type === 'heater' || label.includes('heiz') || label.includes('heater') || label.includes('autoterm')
-  );
 }
 
 function computeConsumption(
@@ -477,6 +481,7 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
   const drivingOverride = readOptionalHours(input.scenario.drivingHoursOverride);
   const shoreOverride = readOptionalHours(input.scenario.shoreHoursOverride);
   const shoreEnabled = input.scenario.shoreChargingEnabled !== false;
+  const hasShorePowerNode = input.nodes.some((n) => n.type === 'shorePower');
 
   let b2bDrivingAh = 0;
   let shoreAcAh = 0;
@@ -505,12 +510,13 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
       }
     } else if (node.type === 'inverter') {
       const chargerAmps = readNonNegativeNumber(data?.chargerAmps);
-      if (chargerAmps > 0) {
+      if (chargerAmps > 0 && hasShorePowerNode) {
         hasShoreCharger = true;
-        const nodeHours = readOptionalHours(data?.hours) ?? 0;
-        if (nodeHours > maxNodeShoreHours) maxNodeShoreHours = nodeHours;
+        // Dediziertes `shoreHours`-Feld nutzen — `data.hours` sind die Leerlauf-/Betriebsstunden des Wechselrichters.
+        const nodeShoreHours = readOptionalHours(data?.shoreHours) ?? 0;
+        if (nodeShoreHours > maxNodeShoreHours) maxNodeShoreHours = nodeShoreHours;
         if (shoreEnabled) {
-          const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeHours;
+          const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeShoreHours;
           shoreAcAh += (chargerAmps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
         }
       }

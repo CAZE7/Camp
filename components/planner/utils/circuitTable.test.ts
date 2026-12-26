@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { Node } from '@xyflow/react';
+import type { Edge, Node } from '@xyflow/react';
+import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { TEMPLATE_KASTENWAGEN } from '../templates';
 import {
   buildCircuitTableCsv,
@@ -122,14 +123,14 @@ describe('circuitTable', () => {
         data: { label: 'Kaffeemaschine', watts: 920, hours: 1 },
       },
     ];
-    const edges = [
+    const edges: Edge<CableEdgeData>[] = [
       {
         id: 'e-ac',
         source: 'inv1',
         target: 'c230',
         sourceHandle: 'plus',
         targetHandle: 'plus',
-        data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2 },
+        data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
       },
     ];
 
@@ -137,5 +138,91 @@ describe('circuitTable', () => {
     expect(table.rows).toHaveLength(1);
     // 920 / 12.8 / 0.92 = 78.125 → 78.13 Ah
     expect(table.rows[0]?.dailyAh).toBeCloseTo(78.13, 2);
+  });
+
+  it('wählt die nächstgelegene Zweigsicherung nach Graph-Abstand statt alphabetischer ID und warnt bei ungesichertem AC_230V-Kreis', () => {
+    const nodes: Node[] = [
+      { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie', capacity: 200 } },
+      {
+        id: 'fuse-0-main',
+        type: 'fuse',
+        position: { x: 100, y: 0 },
+        data: { label: 'Hauptsicherung', rating: 200, fuseType: 'classT' },
+      },
+      {
+        id: 'bus-pos',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus-Schiene', role: 'positive' },
+      },
+      {
+        id: 'fuse-branch-fridge',
+        type: 'fuse',
+        position: { x: 300, y: 0 },
+        data: { label: 'Zweigsicherung Kühlschrank', rating: 15, fuseType: 'ato' },
+      },
+      {
+        id: 'cons-fridge',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        data: { label: 'Kühlschrank', watts: 60, hours: 8 },
+      },
+      {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 200, y: 200 },
+        data: { label: 'Wechselrichter', continuousPower: 1200 },
+      },
+      {
+        id: 'cons-ac-unfused',
+        type: 'consumer230v',
+        position: { x: 400, y: 200 },
+        data: { label: 'Steckdose 230V', watts: 500, hours: 1 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat-1',
+        target: 'fuse-0-main',
+        data: { edgeDomain: 'DC_12V', crossSection: 50, length: 0.3 },
+      },
+      {
+        id: 'e2',
+        source: 'fuse-0-main',
+        target: 'bus-pos',
+        data: { edgeDomain: 'DC_12V', crossSection: 50, length: 0.5 },
+      },
+      {
+        id: 'e3',
+        source: 'bus-pos',
+        target: 'fuse-branch-fridge',
+        data: { edgeDomain: 'DC_12V', crossSection: 6, length: 1 },
+      },
+      {
+        id: 'e4',
+        source: 'fuse-branch-fridge',
+        target: 'cons-fridge',
+        data: { edgeDomain: 'DC_12V', crossSection: 4, length: 3 },
+      },
+      {
+        id: 'e5',
+        source: 'inv-1',
+        target: 'cons-ac-unfused',
+        data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 4 },
+      },
+    ];
+
+    const table = deriveCircuitTable(nodes, edges, { season: 'summer', plannerErrors: [] });
+    const fridge = table.rows.find((r) => r.consumerNodeId === 'cons-fridge');
+    expect(fridge?.fuseNodeId).toBe('fuse-branch-fridge');
+    expect(fridge?.fuseSizeA).toBe(15);
+    expect(fridge?.status).toBe('ok');
+
+    const ac = table.rows.find((r) => r.consumerNodeId === 'cons-ac-unfused');
+    expect(ac?.domain).toBe('AC_230V');
+    expect(ac?.fuseSizeA).toBeNull();
+    expect(ac?.status).toBe('warning');
+    expect(ac?.statusMessage).toBe('Keine Sicherung eingetragen');
   });
 });

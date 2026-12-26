@@ -6,7 +6,7 @@ import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converter
  * components/registry/hardwarePresets.ts
  *
  * Kuratierter, 100 % lokaler Hardware-Katalog mit realen Camper-Komponenten
- * (Victron Energy, Renogy, Ective, Seaflo, Shurflo).
+ * (Victron Energy, Renogy, Ective, Blue Sea Systems, Mennekes, Seaflo, Shurflo).
  *
  * Architekturregel:
  * Hardware-Modelle sind KEINE eigenen React-Flow-Knotentypen — alle
@@ -15,12 +15,32 @@ import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converter
  * Typen aus `BUILTIN_COMPONENT_SPECS`. Jeder Eintrag hier verweist auf einen
  * vorhandenen `PlannerNodeType` und liefert einen schemakonformen
  * `NodeDataPatch` mit Datenblattwerten + `presetId` / `manufacturer` / `model`.
+ *
+ * Regel M (keine geratenen Datenblattwerte):
+ * `neutralEarthBond`, `internalResistance` und `peukertExponent` werden nur
+ * gesetzt, wenn ein belegter Hersteller-Datenblattwert vorliegt. Modelle mit
+ * unpublizierten oder bloßen Obergrenzen (z. B. „≤ 20 mΩ“) lassen das Feld
+ * bewusst leer, damit Sicherheits- und Kurzschlussprüfungen ehrlich bleiben.
  */
 
 export type HardwarePresetNodeType = Extract<
   PlannerNodeType,
-  'battery' | 'mpptController' | 'dcdcCharger' | 'acBatteryCharger' | 'solar' | 'inverter' | 'pump'
+  | 'battery'
+  | 'mpptController'
+  | 'dcdcCharger'
+  | 'acBatteryCharger'
+  | 'solar'
+  | 'inverter'
+  | 'fuse'
+  | 'mainSwitch'
+  | 'busbar'
+  | 'shunt'
+  | 'transferSwitch'
+  | 'shorePower'
+  | 'pump'
 >;
+
+export type SupportedSystemVoltage = 12 | 24 | 48;
 
 export interface HardwarePreset {
   /** Eindeutige, stabile Preset-ID (wird als `node.data.presetId` persistiert). */
@@ -41,17 +61,25 @@ export interface HardwarePreset {
   description: string;
   /** Kompakte technische Eckdaten für die Katalogzeile und die Suche. */
   specsSummary: string;
-  /** Unterstützte Systemspannungen für Elektrik-Presets (z. B. `[12]` für 12-V-Modelle). */
-  supportedVoltages?: readonly (12 | 24 | 48)[];
+  /** Unterstützte Systemspannungen für Elektrik-Presets (z. B. `[12, 24]`). */
+  supportedVoltages?: readonly SupportedSystemVoltage[];
   /** Vorbelegte `node.data`-Felder inkl. Preset-Metadaten. */
   data: Readonly<NodeDataPatch>;
 }
 
-const makePreset = (
-  preset: Omit<HardwarePreset, 'data'> & { data: Readonly<NodeDataPatch> }
-): HardwarePreset => ({
+type ElectricPresetInput = Omit<HardwarePreset, 'data' | 'mode' | 'supportedVoltages'> & {
+  mode: 'electric';
+  supportedVoltages: readonly [SupportedSystemVoltage, ...SupportedSystemVoltage[]];
+  data: Readonly<NodeDataPatch>;
+};
+
+type WaterPresetInput = Omit<HardwarePreset, 'data' | 'mode' | 'supportedVoltages'> & {
+  mode: 'water';
+  data: Readonly<NodeDataPatch>;
+};
+
+const makePreset = (preset: ElectricPresetInput | WaterPresetInput): HardwarePreset => ({
   ...preset,
-  ...(preset.mode === 'electric' ? { supportedVoltages: preset.supportedVoltages ?? ([12] as const) } : {}),
   data: {
     presetId: preset.id,
     manufacturer: preset.manufacturer,
@@ -61,17 +89,19 @@ const makePreset = (
 });
 
 export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
-  // ── Batterien (LiFePO4 & AGM) ─────────────────────────────────────────────
+  // ── Batterien (LiFePO4 & AGM, 12 V / 24 V / 48 V) ─────────────────────────
   makePreset({
     id: 'victron-lifepo4-12-100-smart',
     type: 'battery',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron LiFePO4 12,8V 100Ah Smart',
     manufacturer: 'Victron Energy',
     model: 'LiFePO4 Battery 12,8V/100Ah Smart',
     category: 'Modelle: Batterien',
     description: '12,8-V-LiFePO4-Aufbaubatterie mit externem BMS und Bluetooth-Überwachung.',
     specsSummary: '100 Ah · LiFePO4 · 12,8 V · 200 A BMS',
+    // Peukert 1,05 laut Victron Lithium Battery Smart Handbuch; Ri im Datenblatt nicht ausgewiesen.
     data: {
       capacity: 100,
       chemistry: 'LiFePO4',
@@ -82,12 +112,14 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       bmsContinuousDischarge: 200,
       bmsPeakDischarge: 300,
       bmsContinuousCharge: 100,
+      peukertExponent: 1.05,
     },
   }),
   makePreset({
     id: 'victron-lifepo4-12-200-smart',
     type: 'battery',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron LiFePO4 12,8V 200Ah Smart',
     manufacturer: 'Victron Energy',
     model: 'LiFePO4 Battery 12,8V/200Ah Smart',
@@ -104,12 +136,38 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       bmsContinuousDischarge: 400,
       bmsPeakDischarge: 600,
       bmsContinuousCharge: 200,
+      peukertExponent: 1.05,
+    },
+  }),
+  makePreset({
+    id: 'victron-lifepo4-24-200-smart',
+    type: 'battery',
+    mode: 'electric',
+    supportedVoltages: [24],
+    label: 'Victron LiFePO4 25,6V 200Ah Smart',
+    manufacturer: 'Victron Energy',
+    model: 'LiFePO4 Battery 25,6V/200Ah Smart',
+    category: 'Modelle: Batterien',
+    description: '25,6-V-LiFePO4-Aufbaubatterie (5,12 kWh) mit externem BMS für 24-V-Bordnetze.',
+    specsSummary: '200 Ah · LiFePO4 · 25,6 V · 400 A BMS',
+    data: {
+      capacity: 200,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 25.6,
+      role: 'house',
+      hasInternalBms: false,
+      hasExternalBms: true,
+      bmsContinuousDischarge: 400,
+      bmsPeakDischarge: 600,
+      bmsContinuousCharge: 200,
+      peukertExponent: 1.05,
     },
   }),
   makePreset({
     id: 'renogy-core-12-100-lifepo4',
     type: 'battery',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Renogy Core 12V 100Ah LiFePO4',
     manufacturer: 'Renogy',
     model: 'Core 12V 100Ah LiFePO4',
@@ -132,6 +190,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'renogy-core-12-200-lifepo4',
     type: 'battery',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Renogy Core 12V 200Ah LiFePO4',
     manufacturer: 'Renogy',
     model: 'Core 12V 200Ah LiFePO4',
@@ -151,9 +210,56 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     },
   }),
   makePreset({
+    id: 'renogy-core-24-100-lifepo4',
+    type: 'battery',
+    mode: 'electric',
+    supportedVoltages: [24],
+    label: 'Renogy Core 24V 100Ah LiFePO4',
+    manufacturer: 'Renogy',
+    model: 'Core 24V 100Ah LiFePO4',
+    category: 'Modelle: Batterien',
+    description: 'Native 25,6-V-LiFePO4-Aufbaubatterie (2,56 kWh) mit integriertem 100-A-BMS.',
+    specsSummary: '100 Ah · LiFePO4 · 25,6 V · 100 A BMS',
+    data: {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 25.6,
+      role: 'house',
+      hasInternalBms: true,
+      hasExternalBms: false,
+      bmsContinuousDischarge: 100,
+      bmsPeakDischarge: 200,
+      bmsContinuousCharge: 50,
+    },
+  }),
+  makePreset({
+    id: 'renogy-core-48-100-lifepo4',
+    type: 'battery',
+    mode: 'electric',
+    supportedVoltages: [48],
+    label: 'Renogy Core 48V 100Ah LiFePO4',
+    manufacturer: 'Renogy',
+    model: 'Core 48V 100Ah LiFePO4',
+    category: 'Modelle: Batterien',
+    description: 'Native 51,2-V-LiFePO4-Aufbaubatterie (5,12 kWh) mit integriertem 100-A-BMS.',
+    specsSummary: '100 Ah · LiFePO4 · 51,2 V · 100 A BMS',
+    data: {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 51.2,
+      role: 'house',
+      hasInternalBms: true,
+      hasExternalBms: false,
+      bmsContinuousDischarge: 100,
+      bmsPeakDischarge: 200,
+      bmsContinuousCharge: 50,
+    },
+  }),
+  makePreset({
     id: 'ective-lc-100-lt-lifepo4',
     type: 'battery',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Ective LC 100 LT LiFePO4',
     manufacturer: 'Ective',
     model: 'LC 100 LT (100Ah LiFePO4)',
@@ -176,12 +282,14 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-agm-12-110',
     type: 'battery',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron AGM Deep Cycle 12V 110Ah',
     manufacturer: 'Victron Energy',
     model: 'AGM Deep Cycle 12V/110Ah',
     category: 'Modelle: Batterien',
     description: 'Wartungsfreie zyklenfeste 110-Ah-AGM-Versorgungsbatterie.',
     specsSummary: '110 Ah · AGM · 12 V',
+    // Peukert 1,25 laut Victron BMV/AGM-Dokumentation; exakter Ri nicht im Summenblatt ausgewiesen.
     data: {
       capacity: 110,
       chemistry: 'AGM',
@@ -189,18 +297,21 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       role: 'house',
       hasInternalBms: false,
       hasExternalBms: false,
+      peukertExponent: 1.25,
     },
   }),
   makePreset({
     id: 'ective-edc-120-agm',
     type: 'battery',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Ective EDC 120 Deep Cycle AGM',
     manufacturer: 'Ective',
     model: 'EDC 120 Deep Cycle AGM 120Ah',
     category: 'Modelle: Batterien',
     description: 'Robuste 120-Ah-AGM-Versorgungsbatterie für Camper-Einsteiger.',
-    specsSummary: '120 Ah · AGM · 12 V',
+    specsSummary: '120 Ah · AGM · 12 V · Ri 4,5 mΩ',
+    // Innenwiderstand 4,5 mΩ (25 °C, vollgeladen) laut Ective EDC 120 Datenblatt.
     data: {
       capacity: 120,
       chemistry: 'AGM',
@@ -208,6 +319,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       role: 'house',
       hasInternalBms: false,
       hasExternalBms: false,
+      internalResistance: 4.5,
     },
   }),
 
@@ -216,12 +328,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-smartsolar-mppt-75-15',
     type: 'mpptController',
     mode: 'electric',
+    supportedVoltages: [12, 24],
     label: 'Victron SmartSolar MPPT 75/15',
     manufacturer: 'Victron Energy',
     model: 'SmartSolar MPPT 75/15',
     category: 'Modelle: Ladetechnik',
-    description: 'Kompakter MPPT-Solarladeregler bis 75 V PV-Spannung und 15 A Ladestrom.',
-    specsSummary: '15 A · max. 75 V PV · 98 % Wirkungsgrad',
+    description: 'Kompakter 12/24-V-MPPT-Solarladeregler bis 75 V PV-Spannung und 15 A Ladestrom.',
+    specsSummary: '15 A · 12/24 V · max. 75 V PV · 98 % Wirkungsgrad',
     data: {
       amps: 15,
       maxPvVoltage: 75,
@@ -234,12 +347,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-smartsolar-mppt-100-20',
     type: 'mpptController',
     mode: 'electric',
+    supportedVoltages: [12, 24, 48],
     label: 'Victron SmartSolar MPPT 100/20',
     manufacturer: 'Victron Energy',
     model: 'SmartSolar MPPT 100/20',
     category: 'Modelle: Ladetechnik',
-    description: 'MPPT-Solarladeregler bis 100 V PV-Eingangsspannung und 20 A Ladestrom.',
-    specsSummary: '20 A · max. 100 V PV · 98 % Wirkungsgrad',
+    description: '12/24/48-V-MPPT-Solarladeregler bis 100 V PV-Eingangsspannung und 20 A Ladestrom.',
+    specsSummary: '20 A · 12/24/48 V · max. 100 V PV · 98 % Wirkungsgrad',
     data: {
       amps: 20,
       maxPvVoltage: 100,
@@ -252,12 +366,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-smartsolar-mppt-100-30',
     type: 'mpptController',
     mode: 'electric',
+    supportedVoltages: [12, 24],
     label: 'Victron SmartSolar MPPT 100/30',
     manufacturer: 'Victron Energy',
     model: 'SmartSolar MPPT 100/30',
     category: 'Modelle: Ladetechnik',
-    description: 'Beliebter 30-A-MPPT-Solarladeregler für mittlere Dachanlagen bis 100 V PV.',
-    specsSummary: '30 A · max. 100 V PV · 98 % Wirkungsgrad',
+    description: 'Beliebter 12/24-V-MPPT-Solarladeregler (30 A) für mittlere Dachanlagen bis 100 V PV.',
+    specsSummary: '30 A · 12/24 V · max. 100 V PV · 98 % Wirkungsgrad',
     data: {
       amps: 30,
       maxPvVoltage: 100,
@@ -270,12 +385,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-smartsolar-mppt-100-50',
     type: 'mpptController',
     mode: 'electric',
+    supportedVoltages: [12, 24],
     label: 'Victron SmartSolar MPPT 100/50',
     manufacturer: 'Victron Energy',
     model: 'SmartSolar MPPT 100/50',
     category: 'Modelle: Ladetechnik',
-    description: 'Leistungsstarker 50-A-MPPT-Solarladeregler bis 100 V PV-Spannung.',
-    specsSummary: '50 A · max. 100 V PV · 98 % Wirkungsgrad',
+    description: 'Leistungsstarker 12/24-V-MPPT-Solarladeregler (50 A) bis 100 V PV-Spannung.',
+    specsSummary: '50 A · 12/24 V · max. 100 V PV · 98 % Wirkungsgrad',
     data: {
       amps: 50,
       maxPvVoltage: 100,
@@ -285,15 +401,35 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     },
   }),
   makePreset({
+    id: 'victron-smartsolar-mppt-150-35',
+    type: 'mpptController',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Victron SmartSolar MPPT 150/35',
+    manufacturer: 'Victron Energy',
+    model: 'SmartSolar MPPT 150/35',
+    category: 'Modelle: Ladetechnik',
+    description: '12/24/48-V-MPPT-Solarladeregler (35 A) bis 150 V PV-Spannung für Reihenstrings.',
+    specsSummary: '35 A · 12/24/48 V · max. 150 V PV · 98 % Wirkungsgrad',
+    data: {
+      amps: 35,
+      maxPvVoltage: 150,
+      maxPvIsc: 40,
+      startupVoltageOffset: 5,
+      efficiency: 98,
+    },
+  }),
+  makePreset({
     id: 'renogy-rover-40a-mppt',
     type: 'mpptController',
     mode: 'electric',
+    supportedVoltages: [12, 24],
     label: 'Renogy Rover 40A MPPT',
     manufacturer: 'Renogy',
     model: 'Rover Li 40A MPPT',
     category: 'Modelle: Ladetechnik',
-    description: '40-A-MPPT-Solarladeregler mit 100 V max. PV-Eingangsspannung.',
-    specsSummary: '40 A · max. 100 V PV · 98 % Wirkungsgrad',
+    description: '12/24-V-MPPT-Solarladeregler (40 A) mit 100 V max. PV-Eingangsspannung.',
+    specsSummary: '40 A · 12/24 V · max. 100 V PV · 98 % Wirkungsgrad',
     data: {
       amps: 40,
       maxPvVoltage: 100,
@@ -306,12 +442,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'ective-sc-20-silent-mppt',
     type: 'mpptController',
     mode: 'electric',
+    supportedVoltages: [12, 24],
     label: 'Ective SC 20 Silent MPPT',
     manufacturer: 'Ective',
     model: 'SC 20 Silent MPPT',
     category: 'Modelle: Ladetechnik',
-    description: 'Lüfterloser 20-A-MPPT-Solarladeregler bis 100 V PV-Spannung.',
-    specsSummary: '20 A · max. 100 V PV · 98 % Wirkungsgrad',
+    description: 'Lüfterloser 12/24-V-MPPT-Solarladeregler (20 A) bis 100 V PV-Spannung.',
+    specsSummary: '20 A · 12/24 V · max. 100 V PV · 98 % Wirkungsgrad',
     data: {
       amps: 20,
       maxPvVoltage: 100,
@@ -324,12 +461,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-orion-tr-smart-12-12-30',
     type: 'dcdcCharger',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron Orion-Tr Smart 12/12-30A',
     manufacturer: 'Victron Energy',
     model: 'Orion-Tr Smart 12/12-30A',
     category: 'Modelle: Ladetechnik',
     description: '30-A-DC-DC-Ladebooster für intelligente Lichtmaschinen (Euro 6).',
-    specsSummary: '30 A · DC-DC · 87 % Wirkungsgrad',
+    specsSummary: '30 A · 12→12 V · 87 % Wirkungsgrad',
     data: {
       amps: 30,
       efficiency: 87,
@@ -341,12 +479,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-orion-xs-12-12-50',
     type: 'dcdcCharger',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron Orion XS 12/12-50A',
     manufacturer: 'Victron Energy',
     model: 'Orion XS 12/12-50A',
     category: 'Modelle: Ladetechnik',
     description: 'Hocheffizienter 50-A-DC-DC-Ladebooster mit konfigurierbarem Ladestrom.',
-    specsSummary: '50 A · DC-DC · 98,5 % Wirkungsgrad',
+    specsSummary: '50 A · 12→12 V · 98,5 % Wirkungsgrad',
     data: {
       amps: 50,
       efficiency: 98.5,
@@ -355,15 +494,70 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     },
   }),
   makePreset({
+    id: 'victron-orion-tr-smart-12-24-15',
+    type: 'dcdcCharger',
+    mode: 'electric',
+    supportedVoltages: [24],
+    label: 'Victron Orion-Tr Smart 12/24-15A',
+    manufacturer: 'Victron Energy',
+    model: 'Orion-Tr Smart 12/24-15A',
+    category: 'Modelle: Ladetechnik',
+    description: '15-A-DC-DC-Ladebooster von 12-V-Starterbatterie auf 24-V-Aufbaubatterie.',
+    specsSummary: '15 A · 12→24 V · 88 % Wirkungsgrad',
+    data: {
+      amps: 15,
+      efficiency: 88,
+      controlSignal: 'voltage',
+      dplusRequirement: 'Spannungserkennung ab Werk; bei Euro 6 Remote-Eingang (D+ / IGN) empfohlen',
+    },
+  }),
+  makePreset({
+    id: 'victron-orion-tr-smart-24-24-17',
+    type: 'dcdcCharger',
+    mode: 'electric',
+    supportedVoltages: [24],
+    label: 'Victron Orion-Tr Smart 24/24-17A',
+    manufacturer: 'Victron Energy',
+    model: 'Orion-Tr Smart 24/24-17A',
+    category: 'Modelle: Ladetechnik',
+    description: '17-A-DC-DC-Ladebooster für 24-V-Basisfahrzeuge (LKW / Expeditionsmobil).',
+    specsSummary: '17 A · 24→24 V · 89 % Wirkungsgrad',
+    data: {
+      amps: 17,
+      efficiency: 89,
+      controlSignal: 'voltage',
+      dplusRequirement: 'Spannungserkennung ab Werk; bei Euro 6 Remote-Eingang (D+ / IGN) empfohlen',
+    },
+  }),
+  makePreset({
+    id: 'victron-orion-tr-24-48-8-5',
+    type: 'dcdcCharger',
+    mode: 'electric',
+    supportedVoltages: [48],
+    label: 'Victron Orion-Tr 24/48-8,5A',
+    manufacturer: 'Victron Energy',
+    model: 'Orion-Tr 24/48-8,5A (400W)',
+    category: 'Modelle: Ladetechnik',
+    description: 'Galvanisch getrennter 400-W-DC-DC-Wandler zur Ladung einer 48-V-Aufbaubank.',
+    specsSummary: '8,5 A · 24→48 V · 89 % Wirkungsgrad',
+    data: {
+      amps: 8.5,
+      efficiency: 89,
+      controlSignal: 'ign',
+      dplusRequirement: 'Remote-Eingang (D+ / IGN) zur Freigabe bei laufendem Motor erforderlich',
+    },
+  }),
+  makePreset({
     id: 'renogy-dcdc-40a',
     type: 'dcdcCharger',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Renogy DC-DC 40A Ladebooster',
     manufacturer: 'Renogy',
     model: '12V 40A DC-DC On-Board Battery Charger',
     category: 'Modelle: Ladetechnik',
     description: '40-A-Ladebooster für LiFePO4-, AGM- und Gel-Aufbaubatterien.',
-    specsSummary: '40 A · DC-DC · 94 % Wirkungsgrad',
+    specsSummary: '40 A · 12→12 V · 94 % Wirkungsgrad',
     data: {
       amps: 40,
       efficiency: 94,
@@ -375,12 +569,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'ective-bb-30',
     type: 'dcdcCharger',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Ective BB 30 Ladebooster',
     manufacturer: 'Ective',
     model: 'BB 30 (30A DC-DC)',
     category: 'Modelle: Ladetechnik',
     description: '30-A-DC-DC-Ladebooster für die Fahrtladung über die Lichtmaschine.',
-    specsSummary: '30 A · DC-DC · 92 % Wirkungsgrad',
+    specsSummary: '30 A · 12→12 V · 92 % Wirkungsgrad',
     data: {
       amps: 30,
       efficiency: 92,
@@ -392,12 +587,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-bluesmart-ip22-12-15',
     type: 'acBatteryCharger',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron Blue Smart IP22 12/15',
     manufacturer: 'Victron Energy',
     model: 'Blue Smart IP22 Charger 12/15',
     category: 'Modelle: Ladetechnik',
     description: '230-V-Landstrom-Ladegerät mit 15 A Ladestrom und Bluetooth.',
-    specsSummary: '15 A · 230 V AC · 93 % Wirkungsgrad',
+    specsSummary: '15 A · 12 V · 230 V AC · 93 % Wirkungsgrad',
     data: {
       amps: 15,
       efficiency: 93,
@@ -407,38 +603,73 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-bluesmart-ip22-12-30',
     type: 'acBatteryCharger',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron Blue Smart IP22 12/30',
     manufacturer: 'Victron Energy',
     model: 'Blue Smart IP22 Charger 12/30',
     category: 'Modelle: Ladetechnik',
     description: '230-V-Landstrom-Ladegerät mit 30 A Ladestrom für größere Batteriebänke.',
-    specsSummary: '30 A · 230 V AC · 93 % Wirkungsgrad',
+    specsSummary: '30 A · 12 V · 230 V AC · 93 % Wirkungsgrad',
     data: {
       amps: 30,
       efficiency: 93,
     },
   }),
   makePreset({
+    id: 'victron-bluesmart-ip22-24-16',
+    type: 'acBatteryCharger',
+    mode: 'electric',
+    supportedVoltages: [24],
+    label: 'Victron Blue Smart IP22 24/16',
+    manufacturer: 'Victron Energy',
+    model: 'Blue Smart IP22 Charger 24/16',
+    category: 'Modelle: Ladetechnik',
+    description: '230-V-Landstrom-Ladegerät für 24-V-Batteriebänke mit 16 A Ladestrom.',
+    specsSummary: '16 A · 24 V · 230 V AC · 94 % Wirkungsgrad',
+    data: {
+      amps: 16,
+      efficiency: 94,
+    },
+  }),
+  makePreset({
+    id: 'victron-skylla-tg-48-25',
+    type: 'acBatteryCharger',
+    mode: 'electric',
+    supportedVoltages: [48],
+    label: 'Victron Skylla-TG 48/25',
+    manufacturer: 'Victron Energy',
+    model: 'Skylla-TG 48/25',
+    category: 'Modelle: Ladetechnik',
+    description: '230-V-Landstrom-Ladegerät für 48-V-Batteriebänke mit 25 A Ladestrom.',
+    specsSummary: '25 A · 48 V · 230 V AC · 90 % Wirkungsgrad',
+    data: {
+      amps: 25,
+      efficiency: 90,
+    },
+  }),
+  makePreset({
     id: 'ective-multiload-20',
     type: 'acBatteryCharger',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Ective Multiload 20Pro',
     manufacturer: 'Ective',
     model: 'Multiload 20Pro (20A)',
     category: 'Modelle: Ladetechnik',
     description: '20-A-Automatikladegerät für 230-V-Landstrom (LiFePO4 & AGM).',
-    specsSummary: '20 A · 230 V AC · 90 % Wirkungsgrad',
+    specsSummary: '20 A · 12 V · 230 V AC · 90 % Wirkungsgrad',
     data: {
       amps: 20,
       efficiency: 90,
     },
   }),
 
-  // ── Solarmodule ───────────────────────────────────────────────────────────
+  // ── Solarmodule (12 V / 24 V / 48 V via MPPT / Reihenschaltung) ───────────
   makePreset({
     id: 'victron-bluesolar-115w-mono',
     type: 'solar',
     mode: 'electric',
+    supportedVoltages: [12, 24, 48],
     label: 'Victron BlueSolar 115W Mono',
     manufacturer: 'Victron Energy',
     model: 'BlueSolar 115W-12V Mono',
@@ -458,6 +689,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-bluesolar-175w-mono',
     type: 'solar',
     mode: 'electric',
+    supportedVoltages: [12, 24, 48],
     label: 'Victron BlueSolar 175W Mono',
     manufacturer: 'Victron Energy',
     model: 'BlueSolar 175W-12V Mono',
@@ -477,6 +709,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'renogy-100w-mono',
     type: 'solar',
     mode: 'electric',
+    supportedVoltages: [12, 24, 48],
     label: 'Renogy 100W Mono',
     manufacturer: 'Renogy',
     model: '100W 12V Monocrystalline',
@@ -496,6 +729,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'renogy-200w-mono',
     type: 'solar',
     mode: 'electric',
+    supportedVoltages: [12, 24, 48],
     label: 'Renogy 200W Mono',
     manufacturer: 'Renogy',
     model: '200W 12V Monocrystalline',
@@ -515,6 +749,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'ective-msp-120-black',
     type: 'solar',
     mode: 'electric',
+    supportedVoltages: [12, 24, 48],
     label: 'Ective MSP 120 Black',
     manufacturer: 'Ective',
     model: 'MSP 120 Black (120W Mono)',
@@ -531,17 +766,18 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     },
   }),
 
-  // ── Wechselrichter ────────────────────────────────────────────────────────
+  // ── Wechselrichter (12 V / 24 V / 48 V) ───────────────────────────────────
   makePreset({
     id: 'victron-phoenix-12-500',
     type: 'inverter',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron Phoenix 12/500 VE.Direct',
     manufacturer: 'Victron Energy',
     model: 'Phoenix Inverter 12/500 VE.Direct',
     category: 'Modelle: Wechselrichter',
     description: 'Reiner Sinus-Wechselrichter (400 W Dauerleistung, 900 W Spitze).',
-    specsSummary: '400 W Dauer · 900 W Spitze · 6 W Leerlauf',
+    specsSummary: '400 W Dauer · 900 W Spitze · 12 V · 6 W Leerlauf',
     data: {
       continuousPower: 400,
       watts: 400,
@@ -555,12 +791,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-phoenix-12-1200',
     type: 'inverter',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron Phoenix 12/1200 VE.Direct',
     manufacturer: 'Victron Energy',
     model: 'Phoenix Inverter 12/1200 VE.Direct',
     category: 'Modelle: Wechselrichter',
     description: 'Reiner Sinus-Wechselrichter (1000 W Dauerleistung, 2200 W Spitze).',
-    specsSummary: '1000 W Dauer · 2200 W Spitze · 8 W Leerlauf',
+    specsSummary: '1000 W Dauer · 2200 W Spitze · 12 V · 8 W Leerlauf',
     data: {
       continuousPower: 1000,
       watts: 1000,
@@ -571,15 +808,58 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     },
   }),
   makePreset({
+    id: 'victron-phoenix-24-1200',
+    type: 'inverter',
+    mode: 'electric',
+    supportedVoltages: [24],
+    label: 'Victron Phoenix 24/1200 VE.Direct',
+    manufacturer: 'Victron Energy',
+    model: 'Phoenix Inverter 24/1200 VE.Direct',
+    category: 'Modelle: Wechselrichter',
+    description: '24-V-Sinus-Wechselrichter (1000 W Dauerleistung, 2200 W Spitze).',
+    specsSummary: '1000 W Dauer · 2200 W Spitze · 24 V · 9 W Leerlauf',
+    data: {
+      continuousPower: 1000,
+      watts: 1000,
+      surgePower: 2200,
+      idleWatts: 9,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
+    },
+  }),
+  makePreset({
+    id: 'victron-phoenix-48-1200',
+    type: 'inverter',
+    mode: 'electric',
+    supportedVoltages: [48],
+    label: 'Victron Phoenix 48/1200 VE.Direct',
+    manufacturer: 'Victron Energy',
+    model: 'Phoenix Inverter 48/1200 VE.Direct',
+    category: 'Modelle: Wechselrichter',
+    description: '48-V-Sinus-Wechselrichter (1000 W Dauerleistung, 2200 W Spitze).',
+    specsSummary: '1000 W Dauer · 2200 W Spitze · 48 V · 10 W Leerlauf',
+    data: {
+      continuousPower: 1000,
+      watts: 1000,
+      surgePower: 2200,
+      idleWatts: 10,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
+    },
+  }),
+  makePreset({
     id: 'victron-multiplus-12-1600-70',
     type: 'inverter',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron MultiPlus 12/1600/70',
     manufacturer: 'Victron Energy',
     model: 'MultiPlus 12/1600/70-16',
     category: 'Modelle: Wechselrichter',
-    description: 'Wechselrichter-Ladegerät-Kombi (1300 W Dauer, 2800 W Spitze, 70 A Lader, 16 A ATS).',
-    specsSummary: '1300 W Dauer · 70 A Lader · 16 A ATS',
+    description:
+      'Wechselrichter-Ladegerät-Kombi (1300 W Dauer, 2800 W Spitze, 70 A Lader, 16 A ATS, Erdungsrelais).',
+    specsSummary: '1300 W Dauer · 12 V · 70 A Lader · 16 A ATS',
+    // Integriertes automatisches Erdungsrelais (N-PE im Inselbetrieb) laut Victron MultiPlus Datenblatt.
     data: {
       continuousPower: 1300,
       watts: 1300,
@@ -592,18 +872,21 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       hasTransferSwitch: true,
       transferSwitchAmps: 16,
       acInputLimitAmps: 16,
+      neutralEarthBond: 'dynamic',
     },
   }),
   makePreset({
     id: 'victron-multiplus-12-2000-80',
     type: 'inverter',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron MultiPlus 12/2000/80',
     manufacturer: 'Victron Energy',
     model: 'MultiPlus 12/2000/80-32',
     category: 'Modelle: Wechselrichter',
-    description: 'Leistungsstarke MultiPlus-Kombi (1600 W Dauer, 3500 W Spitze, 80 A Lader, 32 A ATS).',
-    specsSummary: '1600 W Dauer · 80 A Lader · 32 A ATS',
+    description:
+      'Leistungsstarke MultiPlus-Kombi (1600 W Dauer, 3500 W Spitze, 80 A Lader, 32 A ATS, Erdungsrelais).',
+    specsSummary: '1600 W Dauer · 12 V · 80 A Lader · 32 A ATS',
     data: {
       continuousPower: 1600,
       watts: 1600,
@@ -616,19 +899,21 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       hasTransferSwitch: true,
       transferSwitchAmps: 32,
       acInputLimitAmps: 32,
+      neutralEarthBond: 'dynamic',
     },
   }),
   makePreset({
     id: 'victron-multiplus-12-3000-120-50',
     type: 'inverter',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Victron MultiPlus 12/3000/120-50',
     manufacturer: 'Victron Energy',
     model: 'MultiPlus 12/3000/120-50',
     category: 'Modelle: Wechselrichter',
     description:
-      'Hochleistungs-Wechselrichter-Ladegerät-Kombi (2400 W Dauer, 6000 W Spitze, 120 A Lader, 50 A ATS).',
-    specsSummary: '2400 W Dauer · 120 A Lader · 50 A ATS',
+      'Hochleistungs-Wechselrichter-Ladegerät-Kombi (2400 W Dauer, 6000 W Spitze, 120 A Lader, 50 A ATS, Erdungsrelais).',
+    specsSummary: '2400 W Dauer · 12 V · 120 A Lader · 50 A ATS',
     data: {
       continuousPower: 2400,
       watts: 2400,
@@ -641,19 +926,75 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       hasTransferSwitch: true,
       transferSwitchAmps: 50,
       acInputLimitAmps: 50,
+      neutralEarthBond: 'dynamic',
+    },
+  }),
+  makePreset({
+    id: 'victron-multiplus-24-3000-70-50',
+    type: 'inverter',
+    mode: 'electric',
+    supportedVoltages: [24],
+    label: 'Victron MultiPlus 24/3000/70-50',
+    manufacturer: 'Victron Energy',
+    model: 'MultiPlus 24/3000/70-50',
+    category: 'Modelle: Wechselrichter',
+    description:
+      '24-V-Wechselrichter-Ladegerät-Kombi (2400 W Dauer, 6000 W Spitze, 70 A Lader, 50 A ATS, Erdungsrelais).',
+    specsSummary: '2400 W Dauer · 24 V · 70 A Lader · 50 A ATS',
+    data: {
+      continuousPower: 2400,
+      watts: 2400,
+      surgePower: 6000,
+      idleWatts: 22,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
+      chargerAmps: 70,
+      chargerEfficiency: 90,
+      hasTransferSwitch: true,
+      transferSwitchAmps: 50,
+      acInputLimitAmps: 50,
+      neutralEarthBond: 'dynamic',
+    },
+  }),
+  makePreset({
+    id: 'victron-multiplus-ii-48-3000-35-32',
+    type: 'inverter',
+    mode: 'electric',
+    supportedVoltages: [48],
+    label: 'Victron MultiPlus-II 48/3000/35-32',
+    manufacturer: 'Victron Energy',
+    model: 'MultiPlus-II 48/3000/35-32',
+    category: 'Modelle: Wechselrichter',
+    description:
+      '48-V-Wechselrichter-Ladegerät-Kombi (2400 W Dauer, 5500 W Spitze, 35 A Lader, 32 A ATS, Erdungsrelais).',
+    specsSummary: '2400 W Dauer · 48 V · 35 A Lader · 32 A ATS',
+    data: {
+      continuousPower: 2400,
+      watts: 2400,
+      surgePower: 5500,
+      idleWatts: 11,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
+      chargerAmps: 35,
+      chargerEfficiency: 95,
+      hasTransferSwitch: true,
+      transferSwitchAmps: 32,
+      acInputLimitAmps: 32,
+      neutralEarthBond: 'dynamic',
     },
   }),
   makePreset({
     id: 'ective-ssi-15-1500w',
     type: 'inverter',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Ective SSI 15 1500W',
     manufacturer: 'Ective',
     model: 'SSI 15 (1500W Kombi)',
     category: 'Modelle: Wechselrichter',
     description:
       'Wechselrichter-Ladegerät-Kombi mit Netzvorrangschaltung (1500 W Dauer, 3000 W Spitze, 20 A Lader, 16 A ATS).',
-    specsSummary: '1500 W Dauer · 20 A Lader · 16 A ATS',
+    specsSummary: '1500 W Dauer · 12 V · 20 A Lader · 16 A ATS',
     data: {
       continuousPower: 1500,
       watts: 1500,
@@ -672,12 +1013,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'renogy-2000w-pure-sine',
     type: 'inverter',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Renogy 2000W Pure Sine Wave',
     manufacturer: 'Renogy',
     model: '2000W 12V Pure Sine Wave Inverter',
     category: 'Modelle: Wechselrichter',
     description: '2000-W-Sinuswechselrichter mit 4000 W Spitzenleistung.',
-    specsSummary: '2000 W Dauer · 4000 W Spitze · 20 W Leerlauf',
+    specsSummary: '2000 W Dauer · 4000 W Spitze · 12 V · 20 W Leerlauf',
     data: {
       continuousPower: 2000,
       watts: 2000,
@@ -691,12 +1033,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'ective-si-15-1500w',
     type: 'inverter',
     mode: 'electric',
+    supportedVoltages: [12],
     label: 'Ective SI 15 1500W',
     manufacturer: 'Ective',
     model: 'SI 15 (1500W Sinus)',
     category: 'Modelle: Wechselrichter',
     description: 'Reiner Sinuswechselrichter mit 1500 W Dauer- und 3000 W Spitzenleistung.',
-    specsSummary: '1500 W Dauer · 3000 W Spitze · 12 W Leerlauf',
+    specsSummary: '1500 W Dauer · 3000 W Spitze · 12 V · 12 W Leerlauf',
     data: {
       continuousPower: 1500,
       watts: 1500,
@@ -704,6 +1047,214 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       idleWatts: 12,
       // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
       efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
+    },
+  }),
+
+  // ── Schutz & Verteilung (Sicherungen, Hauptschalter, Busbars, Shunts, ATS, Landstrom) ──
+  makePreset({
+    id: 'bluesea-mrbf-150a',
+    type: 'fuse',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Blue Sea MRBF 150A Pol-Sicherung',
+    manufacturer: 'Blue Sea Systems',
+    model: 'MRBF Terminal Fuse 150A (5185)',
+    category: 'Modelle: Schutz & Verteilung',
+    description:
+      'Kompakte Batteriepol-Sicherung bis 58 V DC (AIC spannungsabhängig: 10 kA@14 V / 5 kA@32 V / 2 kA@58 V).',
+    specsSummary: '150 A · MRBF · bis 58 V DC',
+    data: {
+      rating: 150,
+      fuseType: 'mrbf',
+    },
+  }),
+  makePreset({
+    id: 'bluesea-class-t-200a',
+    type: 'fuse',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Blue Sea Class T 200A Hauptsicherung',
+    manufacturer: 'Blue Sea Systems',
+    model: 'Class T Fuse 200A (5117)',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Hochstrom-Hauptsicherung für LiFePO4-Bänke mit 20 kA Abschaltvermögen bis 160 V DC.',
+    specsSummary: '200 A · Class T · 20 kA AIC · bis 160 V DC',
+    data: {
+      rating: 200,
+      fuseType: 'classT',
+      fuseBreakingCapacity: 20_000,
+    },
+  }),
+  makePreset({
+    id: 'victron-mega-fuse-200a-32v',
+    type: 'fuse',
+    mode: 'electric',
+    supportedVoltages: [12, 24],
+    label: 'Victron MEGA-Fuse 200A / 32V',
+    manufacturer: 'Victron Energy',
+    model: 'MEGA-fuse 200A/32V',
+    category: 'Modelle: Schutz & Verteilung',
+    description:
+      'Hochstrom-Streifensicherung (200 A) für 12-V- und 24-V-Hauptleitungen (2 kA AIC @ 32 V DC).',
+    specsSummary: '200 A · MEGA · 12/24 V · 2 kA AIC',
+    data: {
+      rating: 200,
+      fuseType: 'mega',
+      fuseBreakingCapacity: 2_000,
+    },
+  }),
+  makePreset({
+    id: 'victron-midi-fuse-60a-32v',
+    type: 'fuse',
+    mode: 'electric',
+    supportedVoltages: [12, 24],
+    label: 'Victron MIDI-Fuse 60A / 32V',
+    manufacturer: 'Victron Energy',
+    model: 'MIDI-fuse 60A/32V',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'MIDI-Sicherung (60 A) für Ladebooster- und MPPT-Zuleitungen in 12/24-V-Anlagen.',
+    specsSummary: '60 A · MIDI · 12/24 V · 2 kA AIC',
+    data: {
+      rating: 60,
+      fuseType: 'midi',
+      fuseBreakingCapacity: 2_000,
+    },
+  }),
+  makePreset({
+    id: 'victron-battery-switch-275a',
+    type: 'mainSwitch',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Victron Battery Switch ON/OFF 275A',
+    manufacturer: 'Victron Energy',
+    model: 'Battery Switch ON/OFF 275A',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Batterie-Hauptschalter bis 48 V DC mit 275 A Dauerstrombelastbarkeit.',
+    specsSummary: '275 A Dauer · 12/24/48 V DC',
+    data: {
+      rating: 275,
+    },
+  }),
+  makePreset({
+    id: 'bluesea-m-series-6006-300a',
+    type: 'mainSwitch',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Blue Sea m-Series 6006 (300A)',
+    manufacturer: 'Blue Sea Systems',
+    model: 'm-Series Mini On-Off Battery Switch 6006',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Kompakter Batterie-Hauptschalter (300 A Dauerstrom, max. 48 V DC).',
+    specsSummary: '300 A Dauer · 12/24/48 V DC',
+    data: {
+      rating: 300,
+    },
+  }),
+  makePreset({
+    id: 'victron-lynx-power-in-1000a',
+    type: 'busbar',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Victron Lynx Power In (1000A)',
+    manufacturer: 'Victron Energy',
+    model: 'Lynx Power In M8/M10 (1000A)',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Modulare 1000-A-DC-Sammelschiene für 12-, 24- und 48-V-Systeme.',
+    specsSummary: '1000 A · 12/24/48 V DC · Plus-Schiene',
+    data: {
+      role: 'positive',
+      rating: 1000,
+    },
+  }),
+  makePreset({
+    id: 'bluesea-2301-busbar-150a',
+    type: 'busbar',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Blue Sea 2301 Common BusBar 150A',
+    manufacturer: 'Blue Sea Systems',
+    model: 'Common 150A BusBar (2301)',
+    category: 'Modelle: Schutz & Verteilung',
+    description: '150-A-Minus-Sammelschiene mit 10 Abgängen bis 48 V DC.',
+    specsSummary: '150 A · 12/24/48 V DC · Minus-Schiene',
+    data: {
+      role: 'negative',
+      rating: 150,
+    },
+  }),
+  makePreset({
+    id: 'victron-smartshunt-500a',
+    type: 'shunt',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Victron SmartShunt 500A/50mV',
+    manufacturer: 'Victron Energy',
+    model: 'SmartShunt 500A/50mV',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Bluetooth-Batteriemonitor (500 A Messbereich, 6,5–70 V DC) für 12/24/48-V-Systeme.',
+    specsSummary: '500 A · 6,5–70 V DC · Bluetooth',
+    data: {},
+  }),
+  makePreset({
+    id: 'victron-bmv-712-smart-500a',
+    type: 'shunt',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Victron BMV-712 Smart (500A)',
+    manufacturer: 'Victron Energy',
+    model: 'BMV-712 Smart (500A/50mV)',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Präzisions-Batteriemonitor mit Display und 500-A-Shunt (6,5–70 V DC).',
+    specsSummary: '500 A · 6,5–70 V DC · Display & Bluetooth',
+    data: {},
+  }),
+  makePreset({
+    id: 'victron-filax-2-16a',
+    type: 'transferSwitch',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Victron Filax 2 (16A ATS)',
+    manufacturer: 'Victron Energy',
+    model: 'Filax 2 Transfer Switch 230V/16A',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Ultraschnelle, gegeneinander verriegelte 230-V-Netzvorrangschaltung (16 A).',
+    specsSummary: '16 A · 230 V AC · verriegelt',
+    data: {
+      transferSwitchAmps: 16,
+      interlocked: true,
+    },
+  }),
+  makePreset({
+    id: 'ective-us-12-12a',
+    type: 'transferSwitch',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Ective US 12 Netzvorrangschaltung',
+    manufacturer: 'Ective',
+    model: 'US 12 (230V / 12A ATS)',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Automatische, gegeneinander verriegelte 230-V-Netzvorrangschaltung bis 12 A.',
+    specsSummary: '12 A · 230 V AC · verriegelt',
+    data: {
+      transferSwitchAmps: 12,
+      interlocked: true,
+    },
+  }),
+  makePreset({
+    id: 'mennekes-cee-16a-shore-rcd',
+    type: 'shorePower',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Mennekes CEE 16A Einspeisung + FI/LS',
+    manufacturer: 'Mennekes',
+    model: 'CEE 16A 230V Einspeisung mit FI/LS 30mA',
+    category: 'Modelle: Schutz & Verteilung',
+    description: 'Normgerechte 230-V-CEE-Landstromeinspeisung (16 A, TN-S, mit 30-mA-FI/LS).',
+    specsSummary: '16 A · 230 V AC · TN-S · FI 30 mA',
+    data: {
+      hasRcd: true,
+      rating: 16,
+      systemForm: 'TN-S',
     },
   }),
 
@@ -770,6 +1321,16 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
   }),
 ];
 
+const PRESET_BY_ID: ReadonlyMap<string, HardwarePreset> = new Map(
+  HARDWARE_PRESETS.map((preset) => [preset.id, preset])
+);
+
+/** Liefert das Hardware-Preset zu einer `presetId` (oder `undefined`). */
+export function getHardwarePreset(presetId: string | undefined): HardwarePreset | undefined {
+  if (!presetId) return undefined;
+  return PRESET_BY_ID.get(presetId);
+}
+
 /** Alle Hardware-Presets für die aktive Betriebsart (`electric` oder `water`). */
 export function listHardwarePresets(mode: PlannerMode): HardwarePreset[] {
   return HARDWARE_PRESETS.filter((preset) => preset.mode === mode);
@@ -787,4 +1348,106 @@ export function listPresetManufacturers(mode: PlannerMode): string[] {
     }
   }
   return out;
+}
+
+/**
+ * Kosmetische, Layout- und Plan-Kontext-Felder, die keine Abweichung vom
+ * hinterlegten Hardware-Modell (SKU) darstellen.
+ */
+const IGNORED_PRESET_COMPARISON_KEYS: ReadonlySet<string> = new Set([
+  'label',
+  'designator',
+  'starterAutoLayoutX',
+  'starterAutoLayoutY',
+  'presetId',
+  'manufacturer',
+  'model',
+  // Plan-Nutzungs- und Verschaltungskontext (ändert nicht die Hardware-SKU)
+  'hours',
+  'acSourceId',
+  'concurrentDevices',
+  'bankId',
+  'bankTopology',
+  'bankSeries',
+  'bankParallel',
+]);
+
+export interface PresetComparableNode {
+  type?: string | null;
+  data?: Record<string, unknown>;
+}
+
+export interface PresetFieldDrift {
+  field: string;
+  presetValue: unknown;
+  actualValue: unknown;
+}
+
+export interface PresetComparisonResult {
+  /** Aufgelöstes Referenz-Preset, falls `data.presetId` bekannt ist. */
+  preset: HardwarePreset | null;
+  /** `true`, sobald `data.presetId` am Knoten gesetzt ist (auch bei unbekannter ID). */
+  hasPresetId: boolean;
+  /** `true`, wenn der Knoten elektrisch von seinem Referenz-Preset abweicht. */
+  isModified: boolean;
+  /** Liste der abweichenden elektrischen Spezifikationsfelder. */
+  changedFields: readonly PresetFieldDrift[];
+}
+
+function presetValuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a === 'number' && typeof b === 'number') {
+    return Math.abs(a - b) < 1e-9;
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((entry, idx) => Object.is(entry, b[idx]));
+  }
+  return false;
+}
+
+/**
+ * Vergleicht die elektrischen Spezifikationsfelder eines Knotens dynamisch
+ * gegen sein referenziertes Hardware-Preset (`data.presetId`).
+ *
+ * Reine Funktion ohne Store-/Persistenz-Abhängigkeit — erkennt Drift sowohl
+ * nach Inspector-Edits als auch sofort beim Laden bestehender Pläne ohne
+ * Persistenz-Migration. Kosmetische Felder (`label`, `designator`,
+ * `starterAutoLayoutX/Y`) und Plan-Kontext (`hours`, `acSourceId`,
+ * `bankTopology`, …) werden ignoriert.
+ */
+export function compareNodeToPreset(node: PresetComparableNode | undefined): PresetComparisonResult {
+  const data = node?.data;
+  const rawPresetId = typeof data?.presetId === 'string' ? data.presetId.trim() : '';
+  if (!rawPresetId) {
+    return { preset: null, hasPresetId: false, isModified: false, changedFields: [] };
+  }
+
+  const preset = getHardwarePreset(rawPresetId);
+  if (!preset) {
+    return { preset: null, hasPresetId: true, isModified: false, changedFields: [] };
+  }
+
+  const changedFields: PresetFieldDrift[] = [];
+  if (node?.type && node.type !== preset.type) {
+    changedFields.push({ field: 'type', presetValue: preset.type, actualValue: node.type });
+  }
+
+  if (data) {
+    for (const [key, presetValue] of Object.entries(preset.data)) {
+      if (IGNORED_PRESET_COMPARISON_KEYS.has(key)) continue;
+      if (presetValue === undefined) continue;
+      const actualValue = data[key];
+      if (actualValue === undefined) continue;
+      if (!presetValuesEqual(presetValue, actualValue)) {
+        changedFields.push({ field: key, presetValue, actualValue });
+      }
+    }
+  }
+
+  return {
+    preset,
+    hasPresetId: true,
+    isModified: changedFields.length > 0,
+    changedFields,
+  };
 }
