@@ -4,8 +4,10 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { performAutoWiring } from '../../lib/autoWire';
 import { DEFAULT_CHARGE_WINDOW_HOURS } from '../../lib/batterySizing';
 import { SYSTEM_VOLTAGES, sizeCable } from '../../lib/cableSizing';
+import { evaluateConnection } from '../../lib/connectionRules';
 import {
   DERATE_FACTOR,
   FUSE_MAP,
@@ -13,11 +15,20 @@ import {
   VDE_AMPACITY,
   VDE_GROUP_FACTORS,
   VDE_SIZES,
+  selectFuseSize,
 } from '../../lib/electrical';
+import {
+  findAcBackfeedFindings,
+  isCombiTransferInverter,
+  isInterlockedTransferSwitch,
+} from '../../lib/electricalGraph/acSystem';
+import { DECLARABLE_BANK_TOPOLOGIES, deriveBatteryBanks } from '../../lib/electricalGraph/batteryBank';
 import { HEATER_CATALOG } from '../../lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
+import { pageByPath } from '../../lib/seo/inventory';
+import { webApplicationNode } from '../../lib/seo/jsonLd';
 import {
   ATTRIBUTE,
   EINSATZFAELLE,
@@ -26,6 +37,11 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
+import {
+  PLANNER_CAPABILITIES,
+  PLANNER_CAPABILITY_MANIFEST_FEATURES,
+  type PlannerCapabilityId,
+} from '../../lib/seo/plannerCapabilities';
 import { SITE_ORIGIN } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY } from '../../lib/solarSizing';
 import {
@@ -35,7 +51,23 @@ import {
   VDE_SOLAR_WINTER_REDUCTION,
 } from '../../lib/vde-standards';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
+import { buildConductionGraph } from '../../lib/verify/graph';
+import { buildPortGraph } from '../../lib/verify/topology';
+import WaterNode from '../../components/nodes/WaterNode';
+import { FlowCanvas } from '../../components/planner/FlowCanvas';
+import { useLiveValidation } from '../../components/planner/hooks/useLiveValidation';
 import { PLANNER_TEMPLATES, TEMPLATES_DICT } from '../../components/planner/templates';
+import { KabelplanDrawer } from '../../components/planner/ui/KabelplanDrawer';
+import {
+  type BomCableLugEntry,
+  bomToCsv,
+  bomToForumMarkdown,
+  bomToJson,
+  buildBom,
+  buildCableSchedule,
+} from '../../components/planner/utils/bom';
+import { exportPlanImage } from '../../components/planner/utils/exportPlanImage';
+import { buildPrintReportHtml } from '../../components/planner/utils/printReport';
 import {
   DATA_FILE_NAMES,
   DATA_SCHEMA_VERSION,
@@ -124,6 +156,64 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       expect(tool.features.length).toBeGreaterThan(0);
       expect(tool.datasets.length).toBeGreaterThan(0);
     }
+  });
+
+  it('hält capabilities.json, /planer/ WebApplication.featureList und PLANNER_CAPABILITIES exakt synchron', () => {
+    const cap = buildCapabilitiesDataset('abc1234');
+    const plannerTool = cap.tools.find((tool) => tool.id === 'wiring-planner');
+    const plannerPage = pageByPath('/planer/');
+
+    expect(plannerTool).toBeDefined();
+    expect(plannerPage?.webApplication).toBeDefined();
+    expect(PLANNER_CAPABILITIES).toHaveLength(15);
+    expect(new Set(PLANNER_CAPABILITIES.map((entry) => entry.id)).size).toBe(PLANNER_CAPABILITIES.length);
+
+    expect(plannerTool!.features).toEqual([...PLANNER_CAPABILITY_MANIFEST_FEATURES]);
+
+    const jsonLdNode = webApplicationNode({
+      path: plannerPage!.path,
+      name: plannerPage!.h1,
+      description: plannerPage!.description,
+      subCategory: 'Camper-Elektrik',
+      features: plannerPage!.webApplication!.features,
+      browserRequirements: plannerPage!.webApplication!.browserRequirements,
+    });
+    expect(jsonLdNode.featureList).toEqual([...PLANNER_CAPABILITY_MANIFEST_FEATURES]);
+    expect(jsonLdNode.featureList).toEqual(plannerTool!.features);
+  });
+
+  it('belegt jede katalogisierte Planer-Fähigkeit mit existierenden Implementierungssymbolen', () => {
+    const sampleLugEntry: BomCableLugEntry = {
+      crossSection: '6',
+      label: 'Rohrkabelschuh 6 mm²',
+      count: 2,
+    };
+    const backingSymbols: Record<PlannerCapabilityId, readonly unknown[]> = {
+      'interactive-schematic': [FlowCanvas],
+      'combi-inverter-ats': [isCombiTransferInverter, isInterlockedTransferSwitch],
+      'auto-wiring': [performAutoWiring],
+      'cable-fuse-sizing': [sizeCable, selectFuseSize],
+      'live-validation': [useLiveValidation],
+      'bom-summary': [buildBom],
+      'png-export-local-save': [exportPlanImage],
+      'kabelplan-drawer': [KabelplanDrawer],
+      'cable-lug-schedule': [buildCableSchedule, sampleLugEntry],
+      'workshop-print-packet': [buildPrintReportHtml],
+      'structured-bom-exports': [bomToJson, bomToCsv, bomToForumMarkdown],
+      'battery-bank-topologies': [DECLARABLE_BANK_TOPOLOGIES, deriveBatteryBanks],
+      'ac-backfeed-guard': [evaluateConnection, findAcBackfeedFindings],
+      'shared-chassis-conduction': [buildConductionGraph, buildPortGraph],
+      'water-system-planning': [WaterNode],
+    };
+
+    for (const capability of PLANNER_CAPABILITIES) {
+      const symbols = backingSymbols[capability.id];
+      expect(symbols.length, `Keine Belegsymbole für ${capability.id}`).toBeGreaterThan(0);
+      for (const symbol of symbols) {
+        expect(symbol, `Fehlendes Belegsymbol für ${capability.id}`).toBeDefined();
+      }
+    }
+    expect(DECLARABLE_BANK_TOPOLOGIES).toEqual(['single', 'series', 'parallel', 'series-parallel']);
   });
 
   it('cable-sizing-tables.json stimmt exakt mit lib/electrical.ts, lib/materials.ts und sizeCable() überein', () => {

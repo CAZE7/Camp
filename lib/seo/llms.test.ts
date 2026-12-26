@@ -13,6 +13,11 @@ import {
 } from './inventory';
 import { EINSATZFAELLE, GERAETE, PREISSTAND_LABEL } from './ladeboosterGeraete';
 import {
+  PLANNER_CAPABILITIES,
+  PLANNER_CAPABILITY_INTENT_KEYWORDS,
+  PLANNER_CAPABILITY_MANIFEST_FEATURES,
+} from './plannerCapabilities';
+import {
   CALCULATOR_DEEP_LINKS,
   generateLlmsFullTxt,
   generateLlmsTxt,
@@ -302,5 +307,31 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     const cableWithBase = withBase.find((entry) => entry.routePath === '/camper-elektrik/kabelquerschnitt/');
     expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/');
     expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/rss.xml');
+  });
+
+  it('spiegelt alle PLANNER_CAPABILITIES in /planer.md, llms-full.txt, llms.txt und /planer/ featureList', () => {
+    const llms = generateLlmsTxt('');
+    const llmsFull = generateLlmsFullTxt('');
+    const planerMd = generatePageMarkdownFiles('').find((entry) => entry.routePath === '/planer/');
+    const planerInventory = pageByPath('/planer/');
+
+    expect(planerMd, 'Markdown-Datei für /planer/ fehlt').toBeDefined();
+    expect(planerInventory?.webApplication?.features).toEqual(PLANNER_CAPABILITY_MANIFEST_FEATURES);
+
+    for (const capability of PLANNER_CAPABILITIES) {
+      expect(planerMd!.content, `Katalog-Fähigkeit "${capability.id}" fehlt in /planer.md`).toContain(
+        capability.staticDescription
+      );
+      expect(llmsFull, `Katalog-Fähigkeit "${capability.id}" fehlt in llms-full.txt`).toContain(
+        capability.staticDescription
+      );
+      if (capability.intentKeyword) {
+        expect(llms, `Intent-Stichwort für "${capability.id}" fehlt in llms.txt`).toContain(
+          capability.intentKeyword
+        );
+      }
+    }
+
+    expect(PLANNER_CAPABILITY_INTENT_KEYWORDS.length).toBeGreaterThanOrEqual(8);
   });
 });

@@ -20,6 +20,7 @@
 import { SYSTEM_VOLTAGES } from '../cableSizing';
 import { CONTENT_PAGES } from './content';
 import { queriesForPage } from './opportunities';
+import { PLANNER_CAPABILITY_MANIFEST_FEATURES } from './plannerCapabilities';
 import { STATIC_CONTENT_REVISIONS } from './staticRevisions';
 import { topicOf } from './topics';
 import type { CalculatorId, PageEntry, StructuredDataType, WebApplicationCapabilities } from './types';
@@ -228,15 +229,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     structuredData: ['WebPage', 'BreadcrumbList', 'WebApplication', 'FAQPage'],
     webApplication: {
       browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
-      features: [
-        `${ALL_SYSTEM_HYPHEN_UND}Schaltplan interaktiv im Browser zeichnen`,
-        'Kombi-Wechselrichter/Ladegerät und automatische Netzvorrangschaltung (ATS) konfigurieren und verdrahten',
-        'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
-        'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
-        'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
-        'Stückliste mit Bauteilen, Querschnitten und Leitungslängen erstellen',
-        'Schaltplan als PNG-Bild exportieren oder lokal im Browser speichern',
-      ],
+      features: PLANNER_CAPABILITY_MANIFEST_FEATURES,
     },
     ogImage: {
       path: '/og/elektrik-planung.png',
