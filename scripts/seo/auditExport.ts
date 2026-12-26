@@ -20,6 +20,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
+import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import { CONTENT_PAGES } from '../../lib/seo/content';
 import { normalizeContentRevision } from '../../lib/seo/contentRevision';
 import {
@@ -46,6 +47,7 @@ import {
   type Finding,
   type HeavyLibrary,
   checkCalculatorBundles,
+  checkCapabilityParity,
   checkContentRevisionTime,
   checkDataAlternateLink,
   checkEditorialMarkers,
@@ -119,6 +121,12 @@ const INITIAL_SCRIPT_BUDGETS: Record<string, number> = {
   '/tools/dach/': 1100 * 1024,
   '/ki-assistent/': 700 * 1024,
 };
+
+const CAPABILITY_PARITY_ROUTES = new Set<string>([
+  '/planer/',
+  '/beispiele/',
+  '/camper-elektrik/schaltplan-programme/',
+]);
 
 /** Wortzahl, unter der eine Inhaltsseite als dünn gilt (Hinweis, kein Fehler). */
 const WOERTER_MINDESTBESTAND = 300;
@@ -240,6 +248,9 @@ function main(): void {
     findings.push(...checkRssAlternateLink(page, html, expectedRssHref));
     findings.push(...checkDataAlternateLink(page, html, expectedDataHref));
     findings.push(...checkEditorialMarkers(page, html));
+    if (CAPABILITY_PARITY_ROUTES.has(path)) {
+      findings.push(...checkCapabilityParity(page, html));
+    }
     findings.push(...checkFontPreloads(page, html, technisch ? null : 4));
 
     const entry = pageByPath(path);
@@ -299,6 +310,7 @@ function main(): void {
               expectedH1: entry.h1,
               expectedDescription: entry.description,
               ...(expectedDateModified ? { expectedDateModified } : {}),
+              ...(path === '/beispiele/' ? { expectedItemListCount: PLANNER_TEMPLATES.length } : {}),
             }
           : {}),
         ...(expectedDeepLink
@@ -544,6 +556,7 @@ function main(): void {
     } else {
       const actual = readFileSync(target.file, 'utf8');
       findings.push(...checkLlmsArtifact(target.file, actual, target.expected, requiredLlmsUrls));
+      findings.push(...checkCapabilityParity(target.file, actual));
     }
   }
 
@@ -566,6 +579,9 @@ function main(): void {
           rule: 'markdown-drift',
           message: `${file} weicht vom deterministischen Generator-Stand ab. Mit "npm run seo:llms" neu erzeugen.`,
         });
+      }
+      if (CAPABILITY_PARITY_ROUTES.has(entry.routePath)) {
+        findings.push(...checkCapabilityParity(file, actual));
       }
     }
   }

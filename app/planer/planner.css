@@ -497,6 +497,21 @@
     border-radius: 8px;
   }
 
+  .react-flow__edgeupdater {
+    cursor: grab;
+  }
+
+  .react-flow__edgeupdater:active {
+    cursor: grabbing;
+  }
+
+  .react-flow__edge.selected .react-flow__edgeupdater:hover {
+    stroke: var(--wire-selected);
+    stroke-width: 2px;
+    stroke-dasharray: 4 3;
+    fill: color-mix(in srgb, var(--wire-selected) 16%, transparent);
+  }
+
   .react-flow__handle:focus-visible > div,
   .react-flow__handle.connecting > div,
   .react-flow__handle.tap-connect-selected > div {

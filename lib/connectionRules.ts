@@ -68,8 +68,10 @@ export interface ConnectionRulesInput {
   /** Knoten-Suche für Quelle/Ziel (aus beliebiger Map). */
   getNode: (id: string) => ConnectionNode | undefined;
   viewMode: ConnectionMode;
-  /** Kanten des aktiven Modus (für Duplikat-Prüfung). */
-  activeEdges: Pick<Edge, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>[];
+  /** Kanten des aktiven Modus (für Duplikat- und AC-Rückspeise-Prüfung). */
+  activeEdges: (Pick<Edge, 'source' | 'target' | 'sourceHandle' | 'targetHandle'> & { id?: string })[];
+  /** Optional: beim Umhängen einer bestehenden Kante diese Kante von Duplikat-/Backfeed-Prüfungen ausnehmen. */
+  ignoreEdgeId?: string;
 }
 
 export type ConnectionRejectionReason =
@@ -97,7 +99,9 @@ export type ConnectionEvaluation = { allowed: true } | { allowed: false; reason:
  * erst am Ende.
  */
 export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvaluation {
-  const { connection, getNode, viewMode, activeEdges } = input;
+  const { connection, getNode, viewMode, activeEdges, ignoreEdgeId } = input;
+  const effectiveEdges =
+    ignoreEdgeId !== undefined ? activeEdges.filter((edge) => edge.id !== ignoreEdgeId) : activeEdges;
 
   // ── 1. Existenzfragen: ohne zwei verschiedene bekannte Endpunkte geht nichts
   const sourceId = connection.source;
@@ -224,7 +228,7 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
   }
 
   // ── 6. Bereits vorhandene identische Verbindung nicht still akzeptieren.
-  const duplicate = activeEdges.some(
+  const duplicate = effectiveEdges.some(
     (edge) =>
       edge.source === connection.source &&
       edge.target === connection.target &&
@@ -239,7 +243,7 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
     const sourceDomain = getHandleDomain(sourceNode.type, connection.sourceHandle, 'source');
     const targetDomain = getHandleDomain(targetNode.type, connection.targetHandle, 'target');
     if (sourceDomain === 'AC_230V' && targetDomain === 'AC_230V') {
-      if (createsAcDualSourceBackfeed(connection, getNode, activeEdges)) {
+      if (createsAcDualSourceBackfeed(connection, getNode, effectiveEdges)) {
         return { allowed: false, reason: 'ac-dual-source-backfeed' };
       }
     }

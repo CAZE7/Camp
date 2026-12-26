@@ -14,6 +14,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     edges,
     waterEdges,
     viewMode,
+    planView,
     season,
     selectedNodes,
     selectedEdges,
@@ -25,6 +26,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     handleChangeFuseI2,
     handleChangeAcProtection,
     setEdgeIntent,
+    reconnectEdge,
     deleteSelected,
     updateNodeData,
     isInspectorOpen,
@@ -37,6 +39,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
       edges: state.edges,
       waterEdges: state.waterEdges,
       viewMode: state.viewMode,
+      planView: state.planView ?? 'detail',
       season: state.season,
       selectedNodes: state.selectedNodes,
       selectedEdges: state.selectedEdges,
@@ -48,6 +51,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
       handleChangeFuseI2: state.handleChangeFuseI2,
       handleChangeAcProtection: state.handleChangeAcProtection,
       setEdgeIntent: state.setEdgeIntent,
+      reconnectEdge: state.reconnectEdge,
       deleteSelected: state.deleteSelected,
       updateNodeData: state.updateNodeData,
       isInspectorOpen: state.isInspectorOpen,
@@ -122,6 +126,11 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
             onChangeFuseI2={handleChangeFuseI2}
             onChangeAcProtection={handleChangeAcProtection}
             onChangeIntent={handleChangeIntent}
+            onReconnectEdge={
+              readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
+                ? undefined
+                : reconnectEdge
+            }
             onDelete={deleteSelected}
             onUpdateNodeData={updateNodeData}
             edges={edges}

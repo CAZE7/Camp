@@ -4,11 +4,14 @@ import { requestConfirm } from './ui/ConfirmDialog';
 import { formatDeleteSelectionConfirmMessage } from './planner/utils/editCommands';
 import type React from 'react';
 import { useState } from 'react';
-import { type Edge } from '@xyflow/react';
+import { type Connection, type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
-import { Layers, Lock, MousePointerClick, RotateCcw, Trash2, Unlink } from 'lucide-react';
+import { BookmarkPlus, Layers, Lock, MousePointerClick, RotateCcw, Trash2, Unlink } from 'lucide-react';
+import { buildCustomPresetDraftFromNode, isCustomPresetNodeType } from '../lib/domain/customPresets';
+import { addCustomPresetToLibrary } from './sidebar/useCustomPresets';
 import { compareNodeToPreset } from './registry';
 import { type CableEdgeData } from './edges/CableEdge';
+import type { ReconnectEdgeResult } from '../store/slices/types';
 import { getSystemVoltage } from '../lib/vde-standards';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
@@ -18,12 +21,14 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  FusedBusbarInspector,
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
   RoofSolarInspector,
   RoofWindowInspector,
   ShorePowerInspector,
+  ShuntInspector,
   SolarInspector,
   TransferSwitchInspector,
   ComponentInfoInspector,
@@ -78,6 +83,8 @@ interface InspectorProps {
   onChangeIntent?: (id: string, intent: 'auto' | 'user' | 'locked') => void;
   /** AUDIT DOM-001: AC-Schutzorgan (LS/RCBO, Charakteristik, Icn). */
   onChangeAcProtection?: (id: string, acProtection: CableEdgeData['acProtection']) => void;
+  /** UX-009: Endpunkt einer Leitung zerstörungsfrei umhängen. */
+  onReconnectEdge?: (id: string, connection: Connection) => ReconnectEdgeResult;
 
   // data props
   edges?: Edge[];
@@ -334,8 +341,11 @@ function TypeSpecificInspector({
           edges={edges}
         />
       );
-    case 'busbar':
+    case 'fusedBusbar':
+      return <FusedBusbarInspector node={typedAs(node, 'fusedBusbar')} onUpdateNodeData={onUpdateNodeData} />;
     case 'shunt':
+      return <ShuntInspector node={typedAs(node, 'shunt')} onUpdateNodeData={onUpdateNodeData} />;
+    case 'busbar':
     case 'ground':
       return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
     case 'freshWaterTank':
@@ -380,6 +390,7 @@ const NodeInspector = ({
   readOnly?: boolean;
 }) => {
   const [label, setLabel] = useState(node.data?.label || '');
+  const [savedPresetNotice, setSavedPresetNotice] = useState<string | null>(null);
 
   // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> neues Label,
   // zur Render-Zeit statt in einem zweiten Commit.
@@ -387,7 +398,23 @@ const NodeInspector = ({
   if (syncedNode !== node) {
     setSyncedNode(node);
     setLabel(node.data?.label || '');
+    setSavedPresetNotice(null);
   }
+
+  const canSaveAsCustomPreset = isCustomPresetNodeType(node.type);
+
+  const handleSaveAsCustomPreset = () => {
+    const draft = buildCustomPresetDraftFromNode({
+      type: node.type,
+      data: {
+        ...(node.data as Record<string, unknown>),
+        label: label || node.data?.label,
+      },
+    });
+    if (!draft) return;
+    const saved = addCustomPresetToLibrary(draft);
+    setSavedPresetNotice(`„${saved.label}“ unter Eigene Modelle gespeichert.`);
+  };
 
   const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>) => setLabel(e.target.value);
   const commitLabel = () => {
@@ -494,6 +521,30 @@ const NodeInspector = ({
         />
       </fieldset>
 
+      {!readOnly && canSaveAsCustomPreset && (
+        <div className="flex flex-col gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="inspector-save-custom-preset"
+            onClick={handleSaveAsCustomPreset}
+            className="w-full gap-2"
+          >
+            <BookmarkPlus size={16} />
+            Als eigenes Modell speichern
+          </Button>
+          {savedPresetNotice && (
+            <p
+              role="status"
+              data-testid="inspector-save-custom-preset-feedback"
+              className="text-xs text-muted-foreground"
+            >
+              {savedPresetNotice}
+            </p>
+          )}
+        </div>
+      )}
+
       {!readOnly && (
         <Button
           variant="outline"
@@ -535,6 +586,7 @@ export default function Inspector({
   onChangeFuseI2,
   onChangeIntent,
   onChangeAcProtection,
+  onReconnectEdge,
   edges,
   nodes,
   chargingTimeStr,
@@ -620,6 +672,9 @@ export default function Inspector({
                 onChangeFuseI2={readOnly ? undefined : onChangeFuseI2}
                 onChangeAcProtection={readOnly ? undefined : onChangeAcProtection}
                 onChangeIntent={readOnly ? undefined : onChangeIntent}
+                onReconnectEdge={readOnly ? undefined : onReconnectEdge}
+                nodes={nodes}
+                edges={edges}
               />
             )}
           </fieldset>
