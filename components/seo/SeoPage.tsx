@@ -23,6 +23,7 @@ import { siteUrl } from '@/lib/site';
 import { freigegebeneBilder, bildZuSchemaKnoten } from '@/lib/seo/bildSitemap';
 import { collectPageNormCitations, resolveNormCitations } from '@/lib/seo/normCatalog';
 import { pinCardsForPath } from '@/lib/seo/pinCards';
+import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
 import type { ContentSection, SeoPageContent } from '@/lib/seo/types';
 
@@ -57,6 +58,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
   const appCapabilities = calculatorId
     ? (pageByPath(page.path)?.webApplication ?? webApplicationForCalculator(calculatorId))
     : undefined;
+  const deepLink = toolDeepLinkByPath(page.path);
   // Dieselbe Liste wie die Bild-Sitemap. Mit leerer Liste bleibt der Graph
   // bitidentisch zum vorherigen Stand — kein Bild wird erfunden.
   const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
@@ -122,6 +124,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
                   browserRequirements: appCapabilities.browserRequirements,
                 }
               : {}),
+            ...(deepLink ? { potentialAction: potentialActionInputForTool(deepLink) } : {}),
           }),
         ]
       : []),

@@ -526,6 +526,8 @@ export function checkStructuredData(
     expectedDateModified?: string;
     forbidDateModified?: boolean;
     expectedDatasetUrls?: readonly string[];
+    expectedPotentialActionUrlTemplate?: string;
+    forbidPotentialAction?: boolean;
   }
 ): Finding[] {
   const findings: Finding[] = [];
@@ -904,6 +906,75 @@ export function checkStructuredData(
         'json-ld-beschreibung',
         'WebApplication.description weicht von der Inventar-Beschreibung ab.'
       );
+    if (options.forbidPotentialAction && node['potentialAction'] !== undefined) {
+      add(
+        'fehler',
+        'json-ld-potential-action-verboten',
+        'Sekundäre WebApplication-Seite darf kein potentialAction ausgeben.'
+      );
+    }
+    if (options.expectedPotentialActionUrlTemplate) {
+      const action = node['potentialAction'];
+      if (!action || typeof action !== 'object' || Array.isArray(action)) {
+        add(
+          'fehler',
+          'json-ld-potential-action',
+          `WebApplication ohne potentialAction (erwartet urlTemplate "${options.expectedPotentialActionUrlTemplate}").`
+        );
+      } else {
+        const actionRecord = action as Record<string, unknown>;
+        if (actionRecord['@type'] !== 'UseAction') {
+          add(
+            'fehler',
+            'json-ld-potential-action',
+            'WebApplication.potentialAction muss @type="UseAction" tragen.'
+          );
+        }
+        const target = actionRecord['target'];
+        if (!target || typeof target !== 'object' || Array.isArray(target)) {
+          add(
+            'fehler',
+            'json-ld-potential-action',
+            'WebApplication.potentialAction ohne target (EntryPoint).'
+          );
+        } else {
+          const targetRecord = target as Record<string, unknown>;
+          if (targetRecord['@type'] !== 'EntryPoint') {
+            add(
+              'fehler',
+              'json-ld-potential-action',
+              'WebApplication.potentialAction.target muss @type="EntryPoint" tragen.'
+            );
+          }
+          if (targetRecord['urlTemplate'] !== options.expectedPotentialActionUrlTemplate) {
+            add(
+              'fehler',
+              'json-ld-potential-action',
+              `WebApplication.potentialAction.target.urlTemplate ist "${typeof targetRecord['urlTemplate'] === 'string' ? targetRecord['urlTemplate'] : ''}" (erwartet: "${options.expectedPotentialActionUrlTemplate}").`
+            );
+          }
+          if (targetRecord['httpMethod'] !== 'GET') {
+            add(
+              'fehler',
+              'json-ld-potential-action',
+              'WebApplication.potentialAction.target muss httpMethod="GET" tragen.'
+            );
+          }
+          const platforms = targetRecord['actionPlatform'];
+          const hasValidPlatforms =
+            Array.isArray(platforms) &&
+            platforms.length > 0 &&
+            platforms.every((item) => typeof item === 'string' && item.trim().length > 0);
+          if (!hasValidPlatforms) {
+            add(
+              'fehler',
+              'json-ld-potential-action',
+              'WebApplication.potentialAction.target ohne nicht-leeres actionPlatform.'
+            );
+          }
+        }
+      }
+    }
   }
 
   const techArticles = nodes.filter((node) => node['@type'] === 'TechArticle');

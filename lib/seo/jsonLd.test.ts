@@ -9,10 +9,12 @@ import {
   howToNode,
   pageNodeId,
   techArticleNode,
+  webApplicationNode,
   webPageNode,
 } from './jsonLd';
 import { LLMS_DATA_DATASETS } from './llms';
 import { NORM_CATALOG } from './normCatalog';
+import { DEFAULT_ACTION_PLATFORMS } from './toolDeepLinks';
 
 describe('breadcrumbNode', () => {
   it('names the BreadcrumbList from the same visible trail without invalid inLanguage', () => {
@@ -311,5 +313,45 @@ describe('dataCatalogNode', () => {
     expect((datasets[0]!['distribution'] as Record<string, unknown>)['contentUrl']).toBe(
       'https://12v-planer.de/Camp/data/capabilities.json'
     );
+  });
+});
+
+describe('webApplicationNode', () => {
+  it('lässt potentialAction weg, wenn keines übergeben wurde', () => {
+    const node = webApplicationNode({
+      path: '/elektrik-planung/',
+      name: 'Camper-Elektrik berechnen',
+      description: 'Beschreibung.',
+      browserRequirements: 'HTML5, JavaScript',
+      features: ['Querschnitt berechnen'],
+    });
+    expect(node['@type']).toBe('WebApplication');
+    expect('potentialAction' in node).toBe(false);
+  });
+
+  it('serialisiert potentialAction als Schema.org UseAction mit EntryPoint, urlTemplate, GET und actionPlatform', () => {
+    const urlTemplate = `${siteUrl('/tools/dach/')}?vehicle={vehicle}`;
+    const node = webApplicationNode({
+      path: '/tools/dach/',
+      name: 'Dach-Planer',
+      description: 'Solarpanels und Dachluken platzieren.',
+      browserRequirements: 'HTML5, JavaScript',
+      features: ['Dachbelegung prüfen'],
+      potentialAction: {
+        name: 'Dachbelegung für Fahrzeug planen',
+        urlTemplate,
+      },
+    });
+
+    expect(node['potentialAction']).toEqual({
+      '@type': 'UseAction',
+      name: 'Dachbelegung für Fahrzeug planen',
+      target: {
+        '@type': 'EntryPoint',
+        urlTemplate,
+        httpMethod: 'GET',
+        actionPlatform: [...DEFAULT_ACTION_PLATFORMS],
+      },
+    });
   });
 });
