@@ -12,8 +12,10 @@ import {
   isPresetCompatibleWithVoltage,
   matchesCatalogSearch,
   useComponentCatalog,
+  useCustomPresetCatalog,
   useHardwarePresetCatalog,
 } from './sidebar/catalog';
+import { deleteCustomPreset, renameCustomPreset } from '../lib/domain/customPresets';
 import { CategorySection } from './sidebar/CategorySection';
 import { SidebarSearch } from './sidebar/SidebarSearch';
 import { usePlannerStore } from '../store/usePlannerStore';
@@ -67,11 +69,23 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     ).length;
   }, [mode, systemVoltage]);
   const activeComponents = useComponentCatalog(mode);
+  const customPresets = useCustomPresetCatalog(mode);
   const hardwarePresets = useHardwarePresetCatalog(mode, {
     systemVoltage,
     includeIncompatible: showIncompatiblePresets,
   });
-  const manufacturers = useMemo(() => listPresetManufacturers(mode), [mode]);
+  const manufacturers = useMemo(() => {
+    const base = listPresetManufacturers(mode);
+    const seen = new Set(base);
+    const extras: string[] = [];
+    for (const preset of customPresets) {
+      if (preset.manufacturer && preset.manufacturer !== 'Eigenes Modell' && !seen.has(preset.manufacturer)) {
+        seen.add(preset.manufacturer);
+        extras.push(preset.manufacturer);
+      }
+    }
+    return [...base, ...extras];
+  }, [mode, customPresets]);
   const effectiveBrand = selectedBrand && manufacturers.includes(selectedBrand) ? selectedBrand : null;
   const isSearching = searchTerm.trim().length > 0;
   const isBrandFiltered = effectiveBrand !== null;
@@ -91,6 +105,10 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     mode === 'electric' && !isBrandFiltered
       ? deviceAssistant.filter((item) => matchesCatalogSearch(item, searchTerm))
       : [];
+  const filteredCustomPresets = customPresets.filter((item) => {
+    if (effectiveBrand && item.manufacturer !== effectiveBrand) return false;
+    return matchesCatalogSearch(item, searchTerm);
+  });
   const filteredPresets = hardwarePresets.filter((item) => {
     if (effectiveBrand && item.manufacturer !== effectiveBrand) return false;
     return matchesCatalogSearch(item, searchTerm);
@@ -114,12 +132,24 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
       ...previous,
       [`__preset:${category}`]: !(previous[`__preset:${category}`] ?? false),
     }));
+  const customPresetsOpen =
+    isSearching || isBrandFiltered || ('__custom' in manualOpen ? manualOpen.__custom === true : true);
   const devicesOpen = isSearching || (manualOpen.__devices ?? false);
   const hasAnyResult =
-    filteredComponents.length > 0 || filteredDevices.length > 0 || filteredPresets.length > 0;
-  const resultCount = filteredComponents.length + filteredDevices.length + filteredPresets.length;
+    filteredComponents.length > 0 ||
+    filteredDevices.length > 0 ||
+    filteredCustomPresets.length > 0 ||
+    filteredPresets.length > 0;
+  const resultCount =
+    filteredComponents.length +
+    filteredDevices.length +
+    filteredCustomPresets.length +
+    filteredPresets.length;
   const totalCatalogCount =
-    activeComponents.length + (mode === 'electric' ? deviceAssistant.length : 0) + hardwarePresets.length;
+    activeComponents.length +
+    (mode === 'electric' ? deviceAssistant.length : 0) +
+    customPresets.length +
+    hardwarePresets.length;
 
   const countMatchesFor = useCallback(
     (nextBrand: string | null, nextSearch: string): number => {
@@ -131,13 +161,17 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
         mode === 'electric' && !brandActive
           ? deviceAssistant.filter((item) => matchesCatalogSearch(item, nextSearch)).length
           : 0;
+      const customCount = customPresets.filter((item) => {
+        if (nextBrand && item.manufacturer !== nextBrand) return false;
+        return matchesCatalogSearch(item, nextSearch);
+      }).length;
       const presetsCount = hardwarePresets.filter((item) => {
         if (nextBrand && item.manufacturer !== nextBrand) return false;
         return matchesCatalogSearch(item, nextSearch);
       }).length;
-      return componentsCount + devicesCount + presetsCount;
+      return componentsCount + devicesCount + customCount + presetsCount;
     },
-    [activeComponents, hardwarePresets, mode]
+    [activeComponents, customPresets, hardwarePresets, mode]
   );
 
   const brandDisplayName = (brand: string) =>
@@ -266,9 +300,31 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
             aria-label="Hersteller filtern"
             className="mt-2 flex flex-wrap gap-1"
             data-testid="sidebar-brand-filters"
+            onKeyDown={(event) => {
+              if (
+                event.key !== 'ArrowRight' &&
+                event.key !== 'ArrowLeft' &&
+                event.key !== 'Home' &&
+                event.key !== 'End'
+              ) {
+                return;
+              }
+              const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
+              const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+              if (currentIndex === -1 || buttons.length === 0) return;
+              event.preventDefault();
+              let nextIndex = currentIndex;
+              if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % buttons.length;
+              else if (event.key === 'ArrowLeft')
+                nextIndex = (currentIndex - 1 + buttons.length) % buttons.length;
+              else if (event.key === 'Home') nextIndex = 0;
+              else if (event.key === 'End') nextIndex = buttons.length - 1;
+              buttons[nextIndex]?.focus();
+            }}
           >
             <button
               type="button"
+              tabIndex={!isBrandFiltered ? 0 : -1}
               aria-pressed={!isBrandFiltered}
               onClick={() => handleBrandSelect(null)}
               className={cn(
@@ -286,6 +342,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 <button
                   key={brand}
                   type="button"
+                  tabIndex={active ? 0 : -1}
                   aria-pressed={active}
                   onClick={() => handleBrandSelect(active ? null : brand)}
                   className={cn(
@@ -361,6 +418,26 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                   {showIncompatiblePresets ? 'Andere Spannungen ausblenden' : 'Andere Spannungen einblenden'}
                 </button>
               </div>
+            )}
+            {filteredCustomPresets.length > 0 && (
+              <CategorySection
+                title="Eigene Modelle"
+                items={filteredCustomPresets}
+                open={customPresetsOpen}
+                onToggle={() =>
+                  setManualOpen((previous) => ({
+                    ...previous,
+                    __custom: !('__custom' in previous ? previous.__custom : true),
+                  }))
+                }
+                onMobileAdd={onMobileAdd}
+                accent="preset"
+                selectedKey={selectedComponent}
+                onSelect={setSelectedComponent}
+                onNavigate={navigateRows}
+                onRenameCustomPreset={(id, nextLabel) => renameCustomPreset(id, nextLabel)}
+                onDeleteCustomPreset={(id) => deleteCustomPreset(id)}
+              />
             )}
             {presetCategories.map((category) => (
               <CategorySection

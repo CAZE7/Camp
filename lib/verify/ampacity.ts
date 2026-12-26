@@ -35,6 +35,7 @@ import {
   selectFuseSize,
 } from '../electrical';
 import { bankShortCircuitCurrentA, shortCircuitAtFuseA } from '../shortCircuit';
+import { busbarRoleOf } from '../domain/connectionPolicy';
 import type { Node } from '../domain/graph';
 import { mm2 } from '../units';
 import {
@@ -1731,8 +1732,28 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
 }
 
 // ============================================================================
-// AMP-010 — Strombelastbarkeit DC-Sammelschiene
+// AMP-010 — Strombelastbarkeit DC-Sammelschiene (ein- & zweipolig, inkl. Sicherungsplätze)
 // ============================================================================
+
+function poleCurrentSummary(
+  cables: readonly CableModel[],
+  nodeId: string
+): { currentA: number; hasUnknown: boolean } {
+  if (cables.length === 0) return { currentA: 0, hasUnknown: false };
+  if (cables.some((cable) => cable.currentA === null)) {
+    return { currentA: 0, hasUnknown: true };
+  }
+  const incomingSum = cables
+    .filter((cable) => cable.to.nodeId === nodeId)
+    .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+  const outgoingSum = cables
+    .filter((cable) => cable.from.nodeId === nodeId)
+    .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+  return {
+    currentA: Math.max(incomingSum, outgoingSum),
+    hasUnknown: false,
+  };
+}
 
 export function checkBusbarAmpacity(context: PassContext): CheckResult {
   const ruleId = 'AMP-010-busbar-ampacity' as const;
@@ -1747,7 +1768,47 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
     evaluated += 1;
     const entity = { kind: 'node' as const, id: busbar.id };
     const label = labelOfNode(context.graph, busbar.id);
-    const ratingA = parsePositiveRating((busbar.data as Record<string, unknown> | undefined)?.rating);
+    const data = busbar.data as Record<string, unknown> | undefined;
+    const ratingA = parsePositiveRating(data?.rating);
+    const role = busbarRoleOf(data);
+    const isFused = data?.fused === true;
+
+    if (isFused) {
+      const branchRatingA = parsePositiveRating(data?.branchFuseRating);
+      if (!Number.isFinite(branchRatingA)) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Abgesicherte Sammelschiene „${label}“: Nennstrom der integrierten Abgangssicherung fehlt — Abgangsschutz ist nicht prüfbar.`,
+            autoFixRemedy:
+              'Nennstrom der integrierten Abgangssicherung in Ampere im Inspektor eintragen (z. B. 100 A).',
+          })
+        );
+      }
+
+      const fuseSlots = parsePositiveRating(data?.fuseSlots);
+      if (Number.isFinite(fuseSlots)) {
+        const positiveOutgoing = cablesAt(context.graph, busbar.id).filter(
+          (cable) => isDcLike(cable) && cable.from.nodeId === busbar.id && cable.from.polarity === 'positive'
+        );
+        if (positiveOutgoing.length > fuseSlots) {
+          events.push(
+            auditEvent({
+              ruleId,
+              entity,
+              calculatedValue: positiveOutgoing.length,
+              allowedLimit: fuseSlots,
+              unit: 'Abgänge',
+              equation: 'N_Abgänge ≤ N_Sicherungsplätze',
+              message: `Abgesicherte Sammelschiene „${label}“: ${positiveOutgoing.length} positive DC-Abgänge überschreiten die ${fuseSlots} verfügbaren Sicherungsplätze.`,
+              autoFixRemedy: `Sicherungsplätze erhöhen, einen zweiten Verteiler ergänzen oder Abgänge auf maximal ${fuseSlots} reduzieren.`,
+            })
+          );
+        }
+      }
+    }
 
     if (!Number.isFinite(ratingA)) {
       events.push(
@@ -1757,18 +1818,40 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Sammelschiene „${label}“: zulässiger Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
           autoFixRemedy:
-            'Dauerstrom der Sammelschiene in Ampere laut Datenblatt im Inspektor eintragen (z. B. 250 A).',
+            'Dauerstrom der Sammelschiene in Ampere laut Datenblatt im Inspektor eintragen (z. B. 250 A oder 1000 A).',
         })
       );
       continue;
     }
 
-    const connected = cablesAt(context.graph, busbar.id).filter(
-      (cable) => cable.carrier === 'dc' || cable.carrier === 'solar'
-    );
+    const connected = cablesAt(context.graph, busbar.id).filter(isDcLike);
     if (connected.length === 0) continue;
 
-    if (connected.some((cable) => cable.currentA === null)) {
+    let railCurrentA: number;
+    let hasUnknown: boolean;
+
+    if (role === 'dual') {
+      const plusCables = connected.filter(
+        (cable) =>
+          (cable.from.nodeId === busbar.id && cable.from.polarity === 'positive') ||
+          (cable.to.nodeId === busbar.id && cable.to.polarity === 'positive')
+      );
+      const minusCables = connected.filter(
+        (cable) =>
+          (cable.from.nodeId === busbar.id && cable.from.polarity === 'negative') ||
+          (cable.to.nodeId === busbar.id && cable.to.polarity === 'negative')
+      );
+      const plusSummary = poleCurrentSummary(plusCables, busbar.id);
+      const minusSummary = poleCurrentSummary(minusCables, busbar.id);
+      hasUnknown = plusSummary.hasUnknown || minusSummary.hasUnknown;
+      railCurrentA = Math.max(plusSummary.currentA, minusSummary.currentA);
+    } else {
+      const summary = poleCurrentSummary(connected, busbar.id);
+      hasUnknown = summary.hasUnknown;
+      railCurrentA = summary.currentA;
+    }
+
+    if (hasUnknown) {
       events.push(
         auditEvent({
           ruleId,
@@ -1782,25 +1865,17 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
       continue;
     }
 
-    const incomingSum = connected
-      .filter((cable) => cable.to.nodeId === busbar.id)
-      .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
-    const outgoingSum = connected
-      .filter((cable) => cable.from.nodeId === busbar.id)
-      .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
-    const busbarCurrentA = Math.max(incomingSum, outgoingSum);
-
-    if (busbarCurrentA > ratingA + EPSILON_A) {
+    if (railCurrentA > ratingA + EPSILON_A) {
       events.push(
         auditEvent({
           ruleId,
           entity,
-          calculatedValue: busbarCurrentA,
+          calculatedValue: railCurrentA,
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,Schiene ≤ I_n,Schiene',
-          message: `Sammelschiene „${label}“: Dauerbetriebsstrom I_b = ${formatA(busbarCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Sammelschiene mit mindestens ${Math.ceil(busbarCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `Sammelschiene „${label}“: Dauerbetriebsstrom I_b = ${formatA(railCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
+          autoFixRemedy: `Sammelschiene mit mindestens ${Math.ceil(railCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
         })
       );
     }
@@ -1843,9 +1918,7 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
       continue;
     }
 
-    const connected = cablesAt(context.graph, shunt.id).filter(
-      (cable) => cable.carrier === 'dc' || cable.carrier === 'solar'
-    );
+    const connected = cablesAt(context.graph, shunt.id).filter(isDcLike);
     if (connected.length === 0) continue;
 
     const shuntModel = shuntModelById.get(shunt.id);

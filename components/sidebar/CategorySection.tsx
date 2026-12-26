@@ -13,6 +13,8 @@ interface CategorySectionProps {
   selectedKey?: string | null;
   onSelect?: (key: string) => void;
   onNavigate?: (direction: 1 | -1) => void;
+  onRenameCustomPreset?: (presetId: string, nextLabel: string) => void;
+  onDeleteCustomPreset?: (presetId: string) => void;
 }
 
 /**
@@ -37,6 +39,8 @@ export function CategorySection({
   selectedKey,
   onSelect,
   onNavigate,
+  onRenameCustomPreset,
+  onDeleteCustomPreset,
 }: CategorySectionProps) {
   if (items.length === 0) return null;
   return (
@@ -62,6 +66,8 @@ export function CategorySection({
                 selected={selectedKey === key}
                 onSelect={() => onSelect?.(key)}
                 onNavigate={onNavigate}
+                onRenameCustomPreset={onRenameCustomPreset}
+                onDeleteCustomPreset={onDeleteCustomPreset}
               />
             );
           })}

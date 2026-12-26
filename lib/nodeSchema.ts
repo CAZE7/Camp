@@ -145,8 +145,12 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   },
   busbar: {
     ...COMMON_FIELDS,
-    role: { type: 'string', enumValues: ['positive', 'negative'] },
+    role: { type: 'string', enumValues: ['positive', 'negative', 'dual'] },
     rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
+    fused: { type: 'boolean' },
+    fuseSlots: { type: 'number', min: 1, max: 24 },
+    branchFuseRating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
+    fuseType: { type: 'string', enumValues: FUSE_TYPES },
   },
   fuse: {
     ...COMMON_FIELDS,

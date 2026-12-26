@@ -6,7 +6,17 @@ import type React from 'react';
 import { useState } from 'react';
 import { type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
-import { Layers, Lock, MousePointerClick, RotateCcw, Trash2, Unlink } from 'lucide-react';
+import {
+  BookmarkPlus,
+  Check,
+  Layers,
+  Lock,
+  MousePointerClick,
+  RotateCcw,
+  Trash2,
+  Unlink,
+} from 'lucide-react';
+import { buildCustomPresetFromNode, saveCustomPreset } from '../lib/domain/customPresets';
 import { compareNodeToPreset } from './registry';
 import { type CableEdgeData } from './edges/CableEdge';
 import { getSystemVoltage } from '../lib/vde-standards';
@@ -24,6 +34,7 @@ import {
   RoofSolarInspector,
   RoofWindowInspector,
   ShorePowerInspector,
+  ShuntInspector,
   SolarInspector,
   TransferSwitchInspector,
   ComponentInfoInspector,
@@ -289,6 +300,8 @@ function TypeSpecificInspector({
       );
     case 'mainSwitch':
       return <MainSwitchInspector node={typedAs(node, 'mainSwitch')} onUpdateNodeData={onUpdateNodeData} />;
+    case 'shunt':
+      return <ShuntInspector node={typedAs(node, 'shunt')} onUpdateNodeData={onUpdateNodeData} />;
     case 'shorePower':
       return <ShorePowerInspector node={typedAs(node, 'shorePower')} onUpdateNodeData={onUpdateNodeData} />;
     case 'transferSwitch':
@@ -328,7 +341,6 @@ function TypeSpecificInspector({
         />
       );
     case 'busbar':
-    case 'shunt':
     case 'ground':
     case 'freshWaterTank':
     case 'grayWaterTank':
@@ -365,6 +377,11 @@ const NodeInspector = ({
   readOnly?: boolean;
 }) => {
   const [label, setLabel] = useState(node.data?.label || '');
+  const [savingPresetOpen, setSavingPresetOpen] = useState(false);
+  const [presetLabel, setPresetLabel] = useState(node.data?.label || '');
+  const [presetManufacturer, setPresetManufacturer] = useState(node.data?.manufacturer || '');
+  const [presetModel, setPresetModel] = useState(node.data?.model || '');
+  const [presetSavedMessage, setPresetSavedMessage] = useState<string | null>(null);
 
   // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> neues Label,
   // zur Render-Zeit statt in einem zweiten Commit.
@@ -372,6 +389,8 @@ const NodeInspector = ({
   if (syncedNode !== node) {
     setSyncedNode(node);
     setLabel(node.data?.label || '');
+    setSavingPresetOpen(false);
+    setPresetSavedMessage(null);
   }
 
   const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>) => setLabel(e.target.value);
@@ -393,6 +412,37 @@ const NodeInspector = ({
       manufacturer: undefined,
       model: undefined,
     });
+  };
+
+  const openSavePresetForm = () => {
+    const currentLabel = (label || node.data?.label || node.type || '').trim();
+    setPresetLabel(currentLabel);
+    setPresetManufacturer(typeof node.data?.manufacturer === 'string' ? node.data.manufacturer : '');
+    setPresetModel(typeof node.data?.model === 'string' ? node.data.model : currentLabel);
+    setPresetSavedMessage(null);
+    setSavingPresetOpen(true);
+  };
+
+  const handleSaveCustomPreset = (event: React.FormEvent) => {
+    event.preventDefault();
+    const effectiveLabel = presetLabel.trim();
+    if (!effectiveLabel || !node.type) return;
+    const preset = buildCustomPresetFromNode({
+      type: node.type,
+      data: { ...(node.data as Record<string, unknown>), label: effectiveLabel },
+      label: effectiveLabel,
+      manufacturer: presetManufacturer.trim() || undefined,
+      model: presetModel.trim() || undefined,
+    });
+    if (!preset) return;
+    saveCustomPreset(preset);
+    onUpdate?.(node.id, {
+      presetId: preset.id,
+      manufacturer: preset.manufacturer,
+      model: preset.model,
+    });
+    setSavingPresetOpen(false);
+    setPresetSavedMessage(`„${preset.label}“ unter Eigene Modelle gespeichert.`);
   };
 
   return (
@@ -480,24 +530,111 @@ const NodeInspector = ({
       </fieldset>
 
       {!readOnly && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            void requestConfirm(
-              `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`
-            ).then((ok) => {
-              if (ok) onDelete(node.id);
-            });
-          }}
-          // §10 (B6, Freigabe 2026-11-04): Statusfarbe wird nicht gefüllt — die
-          // Löschaktion behält Wort, Symbol und Rückfrage als benannten Weg und
-          // trägt die Fehlerfarbe als Umriss.
-          className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
-        >
-          <Trash2 size={16} />
-          Löschen
-        </Button>
+        <div className="flex flex-col gap-2 border-t border-border/70 pt-3">
+          {!savingPresetOpen ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="inspector-save-custom-preset"
+              onClick={openSavePresetForm}
+              className="w-full gap-2"
+            >
+              <BookmarkPlus size={16} aria-hidden="true" />
+              Als eigenes Modell speichern
+            </Button>
+          ) : (
+            <form
+              onSubmit={handleSaveCustomPreset}
+              data-testid="inspector-save-custom-preset-form"
+              className="flex flex-col gap-2 rounded border border-border bg-muted/30 p-2.5"
+            >
+              <p className="text-xs font-semibold text-foreground">Als eigenes Modell speichern</p>
+              <div className="flex flex-col">
+                <label htmlFor={`${node.id}-preset-label`} className="insp-field__label">
+                  Modellname
+                </label>
+                <input
+                  id={`${node.id}-preset-label`}
+                  type="text"
+                  required
+                  value={presetLabel}
+                  onChange={(e) => setPresetLabel(e.target.value)}
+                  className="insp-field__input min-h-9 text-xs"
+                  placeholder="z. B. Meine 200 Ah LiFePO4"
+                />
+              </div>
+              <div className="flex flex-col">
+                <label htmlFor={`${node.id}-preset-manufacturer`} className="insp-field__label">
+                  Hersteller (optional)
+                </label>
+                <input
+                  id={`${node.id}-preset-manufacturer`}
+                  type="text"
+                  value={presetManufacturer}
+                  onChange={(e) => setPresetManufacturer(e.target.value)}
+                  className="insp-field__input min-h-9 text-xs"
+                  placeholder="z. B. Victron Energy"
+                />
+              </div>
+              <div className="flex flex-col">
+                <label htmlFor={`${node.id}-preset-model`} className="insp-field__label">
+                  Modellbezeichnung (optional)
+                </label>
+                <input
+                  id={`${node.id}-preset-model`}
+                  type="text"
+                  value={presetModel}
+                  onChange={(e) => setPresetModel(e.target.value)}
+                  className="insp-field__input min-h-9 text-xs"
+                  placeholder="z. B. Lynx Distributor 1000A"
+                />
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <Button
+                  type="submit"
+                  size="sm"
+                  data-testid="inspector-save-custom-preset-submit"
+                  disabled={presetLabel.trim() === ''}
+                  className="flex-1"
+                >
+                  Speichern
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => setSavingPresetOpen(false)}>
+                  Abbrechen
+                </Button>
+              </div>
+            </form>
+          )}
+          {presetSavedMessage && (
+            <p
+              role="status"
+              data-testid="inspector-save-custom-preset-status"
+              className="flex items-center gap-1.5 text-xs font-medium text-foreground"
+            >
+              <Check size={14} aria-hidden="true" className="shrink-0 text-primary" />
+              <span>{presetSavedMessage}</span>
+            </p>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void requestConfirm(
+                `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`
+              ).then((ok) => {
+                if (ok) onDelete(node.id);
+              });
+            }}
+            // §10 (B6, Freigabe 2026-11-04): Statusfarbe wird nicht gefüllt — die
+            // Löschaktion behält Wort, Symbol und Rückfrage als benannten Weg und
+            // trägt die Fehlerfarbe als Umriss.
+            className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 size={16} />
+            Löschen
+          </Button>
+        </div>
       )}
     </div>
   );

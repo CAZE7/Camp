@@ -1194,7 +1194,7 @@ describe('ChargerInspector & SolarInspector — optionale Datenblattfelder (maxP
 
   it('zeigt vorkonfigurierte maxPvIsc- und startupVoltageOffset-Werte für alle MPPT-Presets', () => {
     const mpptPresets = HARDWARE_PRESETS.filter((preset) => preset.type === 'mpptController');
-    expect(mpptPresets.length).toBeGreaterThanOrEqual(6);
+    expect(mpptPresets.length).toBeGreaterThanOrEqual(8);
 
     for (const preset of mpptPresets) {
       const { unmount } = render(

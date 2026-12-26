@@ -351,5 +351,79 @@ describe('Sidebar Component', () => {
       expect(screen.getByText('Renogy Core 48V 100Ah LiFePO4')).toBeInTheDocument();
       expect(screen.queryByText('Victron LiFePO4 12,8V 100Ah Smart')).not.toBeInTheDocument();
     });
+
+    it('zeigt Eigene Modelle an und erlaubt Umbenennen und Löschen ohne verschachtelte Buttons', () => {
+      window.localStorage.setItem(
+        'camp-custom-hardware-presets-v1',
+        JSON.stringify([
+          {
+            id: 'custom:mein-lynx',
+            type: 'busbar',
+            mode: 'electric',
+            label: 'Mein Lynx Custom',
+            manufacturer: 'Victron Energy',
+            model: 'Lynx Custom',
+            specsSummary: 'Zweipolig (+/-) · 1000 A',
+            data: {
+              role: 'dual',
+              rating: 1000,
+              fused: true,
+              fuseSlots: 4,
+              branchFuseRating: 100,
+              fuseType: 'mega',
+            },
+            createdAt: '2026-01-01T00:00:00.000Z',
+          },
+        ])
+      );
+      try {
+        render(<Sidebar />);
+        expect(screen.getByRole('button', { name: /Eigene Modelle/i })).toBeInTheDocument();
+        expect(screen.getByText('Mein Lynx Custom')).toBeInTheDocument();
+
+        // Rename custom preset
+        fireEvent.click(screen.getByTestId('custom-preset-rename'));
+        const renameInput = screen.getByLabelText(/Neuer Name für Mein Lynx Custom/i);
+        fireEvent.change(renameInput, { target: { value: 'Mein Lynx 1000A' } });
+        fireEvent.click(screen.getByTestId('custom-preset-rename-confirm'));
+        expect(screen.getByText('Mein Lynx 1000A')).toBeInTheDocument();
+
+        // Delete custom preset
+        fireEvent.click(screen.getByTestId('custom-preset-delete'));
+        expect(screen.queryByText('Mein Lynx 1000A')).not.toBeInTheDocument();
+      } finally {
+        window.localStorage.removeItem('camp-custom-hardware-presets-v1');
+      }
+    });
+
+    it('zeigt DACH- und Verteilungs-Markenfilter wie Blue Sea, Votronic und Liontron an', () => {
+      render(<Sidebar />);
+      const brandGroup = screen.getByTestId('sidebar-brand-filters');
+      expect(brandGroup).toHaveTextContent('Victron');
+      expect(brandGroup).toHaveTextContent('Votronic');
+      expect(brandGroup).toHaveTextContent('Blue Sea');
+      expect(brandGroup).toHaveTextContent('Liontron');
+    });
+
+    it('nutzt roving tabIndex und Pfeiltasten in der Hersteller-Filterleiste (ein Tab-Stopp)', () => {
+      render(<Sidebar />);
+      const brandGroup = screen.getByTestId('sidebar-brand-filters');
+      const buttons = Array.from(brandGroup.querySelectorAll<HTMLButtonElement>('button'));
+      expect(buttons.length).toBeGreaterThan(2);
+      expect(buttons[0]).toHaveAttribute('tabindex', '0');
+      for (const button of buttons.slice(1)) {
+        expect(button).toHaveAttribute('tabindex', '-1');
+      }
+
+      buttons[0]!.focus();
+      fireEvent.keyDown(brandGroup, { key: 'ArrowRight' });
+      expect(document.activeElement).toBe(buttons[1]);
+
+      fireEvent.keyDown(brandGroup, { key: 'End' });
+      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+
+      fireEvent.keyDown(brandGroup, { key: 'Home' });
+      expect(document.activeElement).toBe(buttons[0]);
+    });
   });
 });

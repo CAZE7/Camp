@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import {
   Droplets,
   CookingPot,
@@ -18,6 +18,11 @@ import {
   type ComponentSpec,
   type HardwarePreset,
 } from '../registry';
+import {
+  loadCustomPresets,
+  subscribeCustomPresets,
+  type CustomHardwarePreset,
+} from '../../lib/domain/customPresets';
 import type { NodeDataPatch } from '../nodes/types';
 
 export type Comp = {
@@ -29,6 +34,8 @@ export type Comp = {
   watts?: number;
   /** Optionale Preset-ID für kuratierte Hardware-Modelle. */
   presetId?: string;
+  /** Kennzeichnet benutzerdefinierte lokale Modelle (Eigene Modelle). */
+  isCustomPreset?: boolean;
   /** Herstellername (für Suche und Markenfilter). */
   manufacturer?: string;
   /** Modellbezeichnung laut Datenblatt. */
@@ -127,6 +134,61 @@ export const useHardwarePresetCatalog = (
     }
     return result;
   }, [mode, systemVoltage, includeIncompatible]);
+};
+
+const EMPTY_CUSTOM_PRESETS: readonly CustomHardwarePreset[] = [];
+let cachedCustomPresetsRaw: string | null | undefined;
+let cachedCustomPresetsList: readonly CustomHardwarePreset[] = EMPTY_CUSTOM_PRESETS;
+
+function getCustomPresetsSnapshot(): readonly CustomHardwarePreset[] {
+  if (typeof window === 'undefined') return EMPTY_CUSTOM_PRESETS;
+  let raw: string | null;
+  try {
+    raw = window.localStorage.getItem('camp-custom-hardware-presets-v1');
+  } catch {
+    return EMPTY_CUSTOM_PRESETS;
+  }
+  if (raw === cachedCustomPresetsRaw) return cachedCustomPresetsList;
+  cachedCustomPresetsRaw = raw;
+  cachedCustomPresetsList = loadCustomPresets();
+  return cachedCustomPresetsList;
+}
+
+const getServerCustomPresetsSnapshot = (): readonly CustomHardwarePreset[] => EMPTY_CUSTOM_PRESETS;
+
+const toCustomPresetComp = (preset: CustomHardwarePreset): Comp => {
+  const spec = getComponentSpec(preset.type);
+  const watts = typeof preset.data.watts === 'number' ? preset.data.watts : undefined;
+  return {
+    type: preset.type,
+    label: preset.label,
+    category: 'Eigene Modelle',
+    description: `${preset.manufacturer} · ${preset.model}`,
+    icon: spec?.icon ?? Box,
+    ...(watts !== undefined ? { watts } : {}),
+    presetId: preset.id,
+    isCustomPreset: true,
+    manufacturer: preset.manufacturer,
+    model: preset.model,
+    specsSummary: preset.specsSummary,
+    data: preset.data as Readonly<NodeDataPatch>,
+  };
+};
+
+/**
+ * Benutzerdefinierte lokale Hardware-Modelle („Eigene Modelle“) für die
+ * aktive Betriebsart, reaktiv synchronisiert mit `localStorage`.
+ */
+export const useCustomPresetCatalog = (mode: 'electric' | 'water'): Comp[] => {
+  const allPresets = useSyncExternalStore(
+    subscribeCustomPresets,
+    getCustomPresetsSnapshot,
+    getServerCustomPresetsSnapshot
+  );
+  return React.useMemo(
+    () => allPresets.filter((preset) => preset.mode === mode).map(toCustomPresetComp),
+    [allPresets, mode]
+  );
 };
 
 /**

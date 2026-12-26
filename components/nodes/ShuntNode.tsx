@@ -61,7 +61,11 @@ const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
             <span>A</span>
           </div>
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}>
+          <div
+            data-testid="shunt-rating"
+            className="cursor-text font-mono text-[11px] tabular-nums"
+            onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}
+          >
             {ratingA !== null ? `Dauerstrom: ${ratingA} A` : 'Dauerstrom: nicht angegeben'}
           </div>
         )}

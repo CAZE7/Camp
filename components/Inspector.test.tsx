@@ -2,6 +2,7 @@ import { beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import Inspector from './Inspector';
+import type { PlannerFlowNode } from './nodes/types';
 import { type Edge } from '@xyflow/react';
 import { type CableEdgeData } from './edges/CableEdge';
 
@@ -340,6 +341,69 @@ describe('Inspector Component', () => {
       rerender(<Inspector selectedEdge={null} readOnly hideHeader />);
       expect(screen.queryByRole('heading', { name: 'Details' })).not.toBeInTheDocument();
       expect(screen.queryByTestId('inspector-readonly-badge')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('ShuntInspector, dual-pole Busbar & Eigene Modelle speichern', () => {
+    it('renders ShuntInspector with editable Nennstrom (A)', () => {
+      const onUpdateNode = vi.fn();
+      const shuntNode: PlannerFlowNode = {
+        id: 'shunt-1',
+        type: 'shunt',
+        position: { x: 0, y: 0 },
+        data: { label: 'SmartShunt 500A', rating: 500 },
+      };
+
+      render(<Inspector selectedNode={shuntNode} onUpdateNode={onUpdateNode} />);
+      const input = screen.getByLabelText(/Nennstrom \(A\)/i) as HTMLInputElement;
+      expect(input.value).toBe('500');
+
+      fireEvent.change(input, { target: { value: '1000' } });
+      expect(onUpdateNode).toHaveBeenCalledWith('shunt-1', { rating: 1000 });
+    });
+
+    it('supports dual-pole role and integrated fuse fields for busbars', () => {
+      const onUpdateNode = vi.fn();
+      const busbarNode: PlannerFlowNode = {
+        id: 'bus-1',
+        type: 'busbar',
+        position: { x: 0, y: 0 },
+        data: { label: 'Lynx Distributor', role: 'dual', rating: 1000, fused: true, fuseSlots: 4 },
+      };
+
+      render(<Inspector selectedNode={busbarNode} onUpdateNode={onUpdateNode} />);
+      const roleSelect = screen.getByLabelText(/Polarität \/ Rolle/i) as HTMLSelectElement;
+      expect(roleSelect.value).toBe('dual');
+      expect(screen.getByRole('option', { name: 'Zweipolig (+/-)' })).toBeInTheDocument();
+
+      const fusedCheckbox = screen.getByLabelText(/Integrierte Sicherungen/i) as HTMLInputElement;
+      expect(fusedCheckbox.checked).toBe(true);
+      expect((screen.getByLabelText(/Sicherungsplätze/i) as HTMLInputElement).value).toBe('4');
+
+      fireEvent.change(screen.getByLabelText(/Abgangssicherung \(A\)/i), { target: { value: '100' } });
+      expect(onUpdateNode).toHaveBeenCalledWith('bus-1', { branchFuseRating: 100 });
+    });
+
+    it('saves the selected node as a custom preset in localStorage', () => {
+      window.localStorage.removeItem('camp-custom-hardware-presets-v1');
+      const onUpdateNode = vi.fn();
+      const shuntNode: PlannerFlowNode = {
+        id: 'shunt-save',
+        type: 'shunt',
+        position: { x: 0, y: 0 },
+        data: { label: 'Mein Shunt 500A', rating: 500 },
+      };
+
+      render(<Inspector selectedNode={shuntNode} onUpdateNode={onUpdateNode} />);
+      fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
+      fireEvent.click(screen.getByTestId('inspector-save-custom-preset-submit'));
+
+      expect(screen.getByTestId('inspector-save-custom-preset-status')).toHaveTextContent(
+        '„Mein Shunt 500A“ unter Eigene Modelle gespeichert.'
+      );
+      const raw = window.localStorage.getItem('camp-custom-hardware-presets-v1');
+      expect(raw).toContain('Mein Shunt 500A');
+      window.localStorage.removeItem('camp-custom-hardware-presets-v1');
     });
   });
 

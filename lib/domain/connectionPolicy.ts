@@ -109,8 +109,8 @@ export function isConnectableNodeType(nodeType: string | undefined, mode: Connec
   return mode === 'water' ? WATER_NODE_TYPES.includes(nodeType) : ELECTRIC_NODE_TYPES.includes(nodeType);
 }
 
-/** Rolle einer Sammelschiene: Plus-, Minus-Schiene oder unbekannt. */
-export type BusbarRole = 'positive' | 'negative' | 'unknown';
+/** Rolle einer Sammelschiene: Plus-, Minus-, Zweipol-Schiene oder unbekannt. */
+export type BusbarRole = 'positive' | 'negative' | 'dual' | 'unknown';
 
 /**
  * Rolle einer Sammelschiene aus `data.role`, ersatzweise aus dem Label —
@@ -121,11 +121,12 @@ export type BusbarRole = 'positive' | 'negative' | 'unknown';
  * direkter Kurzschluss über die Batterie. Die Polaritätsregel sieht ihn
  * NICHT, weil beide Schienen denselben Handle-Namen tragen können
  * (`plus` an der Plus-Schiene → `plus` an der Minus-Schiene): gleicher Name,
- * entgegengesetzte Rolle.
+ * entgegengesetzte Rolle. Eine zweipolige Sammelschiene (`dual`, z. B.
+ * Lynx Distributor) führt dagegen beide Pole getrennt auf `plus` und `minus`.
  */
 export function busbarRoleOf(data: Record<string, unknown> | undefined): BusbarRole {
   const role = typeof data?.role === 'string' ? data.role : '';
-  if (role === 'positive' || role === 'negative') return role;
+  if (role === 'positive' || role === 'negative' || role === 'dual') return role;
   const label = typeof data?.label === 'string' ? data.label : '';
   if (/minus|negativ/i.test(label)) return 'negative';
   if (/plus|positiv/i.test(label)) return 'positive';
