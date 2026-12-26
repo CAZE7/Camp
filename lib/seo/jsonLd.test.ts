@@ -7,12 +7,15 @@ import {
   breadcrumbNode,
   dataCatalogNode,
   howToNode,
+  itemListNode,
   pageNodeId,
   techArticleNode,
+  webApplicationNode,
   webPageNode,
 } from './jsonLd';
 import { LLMS_DATA_DATASETS } from './llms';
 import { NORM_CATALOG } from './normCatalog';
+import { DEFAULT_ACTION_PLATFORMS } from './toolDeepLinks';
 
 describe('breadcrumbNode', () => {
   it('names the BreadcrumbList from the same visible trail without invalid inLanguage', () => {
@@ -276,7 +279,7 @@ describe('webPageNode', () => {
 });
 
 describe('dataCatalogNode', () => {
-  it('builds a single DataCatalog node with all nested Dataset and DataDownload entries including ladebooster-catalog.json and hardware-presets.json', () => {
+  it('builds a single DataCatalog node with all 8 nested Dataset and DataDownload entries including verification-rules.json and hardware-presets.json', () => {
     const node = dataCatalogNode({ basePath: '' });
     expect(node['@type']).toBe('DataCatalog');
     expect(node['@id']).toBe(siteNodeId('datacatalog', ''));
@@ -286,8 +289,10 @@ describe('dataCatalogNode', () => {
     expect(node['publisher']).toEqual({ '@id': siteNodeId('organization', '') });
 
     const datasets = node['dataset'] as Array<Record<string, unknown>>;
+    expect(datasets).toHaveLength(8);
     expect(datasets).toHaveLength(LLMS_DATA_DATASETS.length);
     expect(datasets.some((ds) => ds['url'] === siteUrl('/data/ladebooster-catalog.json', ''))).toBe(true);
+    expect(datasets.some((ds) => ds['url'] === siteUrl('/data/verification-rules.json', ''))).toBe(true);
     expect(datasets.some((ds) => ds['url'] === siteUrl('/data/hardware-presets.json', ''))).toBe(true);
     for (const [index, entry] of LLMS_DATA_DATASETS.entries()) {
       const ds = datasets[index]!;
@@ -312,5 +317,74 @@ describe('dataCatalogNode', () => {
     expect((datasets[0]!['distribution'] as Record<string, unknown>)['contentUrl']).toBe(
       'https://12v-planer.de/Camp/data/capabilities.json'
     );
+  });
+});
+
+describe('webApplicationNode', () => {
+  it('lässt potentialAction weg, wenn keines übergeben wurde', () => {
+    const node = webApplicationNode({
+      path: '/elektrik-planung/',
+      name: 'Camper-Elektrik berechnen',
+      description: 'Beschreibung.',
+      browserRequirements: 'HTML5, JavaScript',
+      features: ['Querschnitt berechnen'],
+    });
+    expect(node['@type']).toBe('WebApplication');
+    expect('potentialAction' in node).toBe(false);
+  });
+
+  it('serialisiert potentialAction als Schema.org UseAction mit EntryPoint, urlTemplate, GET und actionPlatform', () => {
+    const urlTemplate = `${siteUrl('/tools/dach/')}?vehicle={vehicle}`;
+    const node = webApplicationNode({
+      path: '/tools/dach/',
+      name: 'Dach-Planer',
+      description: 'Solarpanels und Dachluken platzieren.',
+      browserRequirements: 'HTML5, JavaScript',
+      features: ['Dachbelegung prüfen'],
+      potentialAction: {
+        name: 'Dachbelegung für Fahrzeug planen',
+        urlTemplate,
+      },
+    });
+
+    expect(node['potentialAction']).toEqual({
+      '@type': 'UseAction',
+      name: 'Dachbelegung für Fahrzeug planen',
+      target: {
+        '@type': 'EntryPoint',
+        urlTemplate,
+        httpMethod: 'GET',
+        actionPlatform: [...DEFAULT_ACTION_PLATFORMS],
+      },
+    });
+  });
+});
+
+describe('itemListNode', () => {
+  it('uses anchorId when provided and falls back to product-<id> otherwise', () => {
+    const node = itemListNode({
+      path: '/camper-elektrik/ladebooster/',
+      name: 'Ladebooster-Vergleich',
+      items: [
+        {
+          id: 'orion-30',
+          anchorId: 'p-orion-30',
+          name: 'Victron Orion-Tr Smart 30 A',
+          brand: 'Victron Energy',
+          klasse: '30 A',
+          attribute: [{ label: 'Ladestrom', wert: '30 A' }],
+        },
+        {
+          id: 'fallback-60',
+          name: 'Testgerät 60 A',
+          brand: 'Test',
+          klasse: '60 A',
+          attribute: [{ label: 'Ladestrom', wert: '60 A' }],
+        },
+      ],
+    });
+    const elements = node['itemListElement'] as Array<{ item: { '@id': string } }>;
+    expect(elements[0]?.item['@id']).toBe(pageNodeId('/camper-elektrik/ladebooster/', 'p-orion-30'));
+    expect(elements[1]?.item['@id']).toBe(pageNodeId('/camper-elektrik/ladebooster/', 'product-fallback-60'));
   });
 });

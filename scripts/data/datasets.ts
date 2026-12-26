@@ -55,7 +55,16 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
-import { CALCULATOR_DEEP_LINKS, LLMS_CALCULATION_DISCLAIMER } from '../../lib/seo/llms';
+import { LLMS_CALCULATION_DISCLAIMER, VERIFICATION_PASS_NAMES } from '../../lib/seo/llms';
+import {
+  CANONICAL_PLANNER_TEMPLATE_IDS,
+  EXAMPLE_PLANNER_TEMPLATE_ID,
+  TOOL_DEEP_LINKS,
+  toolDeepLinkById,
+  toolDeepLinkExampleUrl,
+  toolDeepLinkTemplateUrl,
+  type ToolDeepLinkId,
+} from '../../lib/seo/toolDeepLinks';
 import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, KWP_REFERENCE_WATTS } from '../../lib/solarSizing';
 import {
@@ -67,6 +76,17 @@ import {
   VDE_SOLAR_WINTER_REDUCTION,
 } from '../../lib/vde-standards';
 import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates } from '../../lib/vehicleTemplates';
+import { RULE_MATRIX } from '../../lib/verify/rules';
+import {
+  FINDING_KINDS,
+  INSTALLATION_CONTEXTS,
+  PROVENANCES,
+  SEVERITY_ORDER,
+  VERIFICATION_PROFILES,
+  type PassNumber,
+  type Provenance,
+  type VerificationSeverity,
+} from '../../lib/verify/types';
 import { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID, TEMPLATES_DICT } from '../../components/planner/templates';
 import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
@@ -89,6 +109,7 @@ export const DATA_FILE_NAMES = [
   'heater-catalog.json',
   'ladebooster-catalog.json',
   'templates.json',
+  'verification-rules.json',
   'hardware-presets.json',
 ] as const;
 
@@ -149,13 +170,11 @@ function datasetEntry(fileName: DataFileName, description: string) {
 
 export function buildCapabilitiesDataset(buildId: string) {
   const maxDesignCurrentA = roundTo(MAX_MODELED_AMPACITY_A * DERATE_FACTOR, 2);
-  const deepLinkById = new Map(CALCULATOR_DEEP_LINKS.map((spec) => [spec.id, spec]));
-  const deepLinkFor = (id: (typeof CALCULATOR_DEEP_LINKS)[number]['id']) => {
-    const spec = deepLinkById.get(id)!;
-    const basePageUrl = siteUrl(spec.pagePath);
+  const deepLinkFor = (id: ToolDeepLinkId) => {
+    const spec = toolDeepLinkById(id);
     return {
-      template: `${basePageUrl}${spec.queryTemplate}`,
-      exampleUrl: `${basePageUrl}${spec.exampleQuery}`,
+      template: toolDeepLinkTemplateUrl(spec),
+      exampleUrl: toolDeepLinkExampleUrl(spec),
       queryParams: [...spec.queryParams],
     };
   };
@@ -196,6 +215,10 @@ export function buildCapabilitiesDataset(buildId: string) {
       datasetEntry(
         'templates.json',
         'Kanonische Schaltplan-Vorlagen mit Metadaten, Deep-Links und vereinfachten Knoten- und Leitungszusammenfassungen.'
+      ),
+      datasetEntry(
+        'verification-rules.json',
+        `Alle ${RULE_MATRIX.length} deterministischen Prüfregeln des Planers über 5 Passes mit Normbezügen, Provenance, Schweregraden, formalen Tests und Modellgrenzen.`
       ),
       datasetEntry(
         'hardware-presets.json',
@@ -560,6 +583,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Heizlast-Rechner Camper',
         pagePath: '/tools/heizung/',
         pageUrl: siteUrl('/tools/heizung/'),
+        deepLink: deepLinkFor('heat-load'),
         datasetPath: '/data/heater-catalog.json',
         datasetUrl: siteUrl('/data/heater-catalog.json'),
         inputs: [
@@ -661,22 +685,41 @@ export function buildCapabilitiesDataset(buildId: string) {
     tools: [
       (() => {
         const page = pageByPath('/planer/');
+        const verificationSummary = summarizeVerificationRules();
+        const verificationFeature = `Live-Verifikation mit ${verificationSummary.totalRules} deterministischen Prüfregeln in ${verificationSummary.passes.length} Passes (${verificationSummary.passes.map((entry) => `Pass ${entry.pass}: ${entry.name} (${entry.ruleCount})`).join(', ')})`;
+        const rawFeatures = page?.webApplication?.features
+          ? [...page.webApplication.features]
+          : [
+              '12-V-, 24-V- und 230-V-Schaltplan interaktiv im Browser zeichnen',
+              'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
+              'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
+              'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
+            ];
+        const features = rawFeatures.map((feature) =>
+          feature.startsWith('Live-Prüfung') ? verificationFeature : feature
+        );
+        if (!features.includes(verificationFeature)) {
+          features.push(verificationFeature);
+        }
         return {
           id: 'wiring-planner',
           name: page?.h1 ?? 'Camper-Schaltplan kostenlos erstellen',
           pagePath: '/planer/',
           pageUrl: siteUrl('/planer/'),
+          deepLink: deepLinkFor('wiring-planner'),
           description:
             page?.description ??
             'Interaktiver Schaltplan-Editor für 12-V-, 24-V-, 48-V- und 230-V-Camper-Elektrik mit automatischer Verdrahtung, Querschnitts- und Sicherungsprüfung.',
-          features: page?.webApplication?.features
-            ? [...page.webApplication.features]
-            : [
-                '12-V-, 24-V- und 230-V-Schaltplan interaktiv im Browser zeichnen',
-                'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
-                'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
-                'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
-              ],
+          features,
+          verification: {
+            totalRules: verificationSummary.totalRules,
+            passes: verificationSummary.passes,
+            byGroup: verificationSummary.summary.byGroup,
+            bySeverity: verificationSummary.summary.bySeverity,
+            byProvenance: verificationSummary.summary.byProvenance,
+            datasetPath: '/data/verification-rules.json',
+            datasetUrl: siteUrl('/data/verification-rules.json'),
+          },
           datasets: [
             { path: '/data/cable-sizing-tables.json', url: siteUrl('/data/cable-sizing-tables.json') },
             {
@@ -684,6 +727,7 @@ export function buildCapabilitiesDataset(buildId: string) {
               url: siteUrl('/data/battery-solar-constants.json'),
             },
             { path: '/data/templates.json', url: siteUrl('/data/templates.json') },
+            { path: '/data/verification-rules.json', url: siteUrl('/data/verification-rules.json') },
             { path: '/data/hardware-presets.json', url: siteUrl('/data/hardware-presets.json') },
           ],
           modelLimits: [
@@ -700,6 +744,7 @@ export function buildCapabilitiesDataset(buildId: string) {
           name: page?.h1 ?? 'Dach-Planer',
           pagePath: '/tools/dach/',
           pageUrl: siteUrl('/tools/dach/'),
+          deepLink: deepLinkFor('roof-planner'),
           description:
             page?.description ??
             'Solarpanels, Dachluken und Kabeldurchlässe auf der Dachfläche platzieren, Belegung prüfen und die Gesamtleistung in Watt ablesen.',
@@ -1101,6 +1146,104 @@ export function buildTemplatesDataset(buildId: string) {
   };
 }
 
+const VERIFICATION_PASS_ORDER: readonly PassNumber[] = [1, 2, 3, 4, 5];
+
+function summarizeVerificationRules() {
+  const byPass: Record<string, number> = {};
+  for (const pass of VERIFICATION_PASS_ORDER) {
+    byPass[String(pass)] = 0;
+  }
+
+  const byGroup: Record<string, number> = {};
+  const bySeverity: Record<VerificationSeverity, number> = {
+    CRITICAL_SAFETY: 0,
+    CODE_VIOLATION: 0,
+    EFFICIENCY_WARNING: 0,
+  };
+  const byProvenance: Record<Provenance, number> = {
+    VERIFIED_NORM: 0,
+    VERIFIED_DATASHEET: 0,
+    MODEL_ASSUMPTION: 0,
+    UNVERIFIED: 0,
+    DERIVED: 0,
+  };
+
+  for (const rule of RULE_MATRIX) {
+    const passKey = String(rule.pass);
+    byPass[passKey] = (byPass[passKey] ?? 0) + 1;
+
+    const group = rule.id.split('-')[0] ?? rule.id;
+    byGroup[group] = (byGroup[group] ?? 0) + 1;
+
+    bySeverity[rule.severity] += 1;
+    byProvenance[rule.provenance] += 1;
+  }
+
+  const passes = VERIFICATION_PASS_ORDER.map((pass) => ({
+    pass,
+    name: VERIFICATION_PASS_NAMES[pass],
+    ruleCount: byPass[String(pass)] ?? 0,
+  }));
+
+  return {
+    totalRules: RULE_MATRIX.length,
+    passes,
+    summary: {
+      totalRules: RULE_MATRIX.length,
+      byPass,
+      byGroup,
+      bySeverity,
+      byProvenance,
+    },
+  };
+}
+
+export function buildVerificationRulesDataset(buildId: string) {
+  const { passes, summary } = summarizeVerificationRules();
+  const rules = RULE_MATRIX.map((rule) => ({
+    id: rule.id,
+    pass: rule.pass,
+    title: rule.title,
+    requirement: rule.requirement,
+    standard: rule.standard,
+    clause: rule.clause,
+    provenance: rule.provenance,
+    testProvenance: rule.testProvenance,
+    formalTest: rule.formalTest,
+    abortCriterion: rule.abortCriterion,
+    severity: rule.severity,
+    defaultKind: rule.defaultKind,
+    profile: rule.profile,
+    contexts: [...rule.contexts],
+    ...(rule.limitation !== undefined ? { limitation: rule.limitation } : {}),
+  }));
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'verification-rules',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Das Verifikationsmodell ist einleiterig: L/N/PE bzw. Plus/Minus sind als je eine Kante abgebildet; Aussagen zu einzelnen Leitern stützen sich auf deklarierte Felder.',
+      'Klauselnummern (`clause`) stehen nur dort, wo sie im Repository belegt sind; unbelegte Abschnitte bleiben bewusst `null` und werden nie erfunden.',
+      'Regeln mit `provenance: "MODEL_ASSUMPTION"` oder `"UNVERIFIED"` stellen dokumentierte Planer-Annahmen bzw. offene Prüfpunkte dar, keine Normzitate.',
+      'Die 230-V-Prüfung und Abnahme nach DIN VDE 0100-721 dürfen ausschließlich durch eine Elektrofachkraft erfolgen.',
+    ],
+    summary,
+    passes,
+    enums: {
+      severities: [...SEVERITY_ORDER],
+      findingKinds: [...FINDING_KINDS],
+      provenances: [...PROVENANCES],
+      profiles: [...VERIFICATION_PROFILES],
+      contexts: [...INSTALLATION_CONTEXTS],
+    },
+    rules,
+  };
+}
+
 export function buildHardwarePresetsDataset(buildId: string) {
   const byMode: Record<string, number> = {};
   const byManufacturer: Record<string, number> = {};
@@ -1158,6 +1301,7 @@ export function buildAllDatasets(buildId: string): Record<DataFileName, unknown>
     'heater-catalog.json': buildHeaterCatalogDataset(buildId),
     'ladebooster-catalog.json': buildLadeboosterCatalogDataset(buildId),
     'templates.json': buildTemplatesDataset(buildId),
+    'verification-rules.json': buildVerificationRulesDataset(buildId),
     'hardware-presets.json': buildHardwarePresetsDataset(buildId),
   };
 }
@@ -1340,6 +1484,126 @@ export function validateExportedDatasets(
             message: `${check.label} verlinkt nicht auf ${expectedUrl}.`,
           });
         }
+      }
+    }
+  }
+
+  // Parität der kanonischen Planer-Vorlagen-IDs zwischen lib/seo/toolDeepLinks.ts
+  // und components/planner/templates.ts (verhindert Drift ohne ADR-0008 zu verletzen).
+  const livePlannerTemplateIds = PLANNER_TEMPLATES.map((template) => template.id);
+  if (
+    CANONICAL_PLANNER_TEMPLATE_IDS.length !== livePlannerTemplateIds.length ||
+    CANONICAL_PLANNER_TEMPLATE_IDS.some((id, index) => id !== livePlannerTemplateIds[index])
+  ) {
+    findings.push({
+      severity: 'fehler',
+      file: join(dataDir, 'templates.json'),
+      rule: 'deep-link-vorlagen-drift',
+      message: `CANONICAL_PLANNER_TEMPLATE_IDS (${CANONICAL_PLANNER_TEMPLATE_IDS.join(', ')}) weicht von PLANNER_TEMPLATES (${livePlannerTemplateIds.join(', ')}) ab.`,
+    });
+  }
+  if (EXAMPLE_PLANNER_TEMPLATE_ID !== STARTER_TEMPLATE_ID) {
+    findings.push({
+      severity: 'fehler',
+      file: join(dataDir, 'templates.json'),
+      rule: 'deep-link-vorlagen-drift',
+      message: `EXAMPLE_PLANNER_TEMPLATE_ID ("${EXAMPLE_PLANNER_TEMPLATE_ID}") weicht von STARTER_TEMPLATE_ID ("${STARTER_TEMPLATE_ID}") ab.`,
+    });
+  }
+
+  // Parität der 8 Werkzeug-Deep-Links in capabilities.json und llms.txt sowie
+  // Gültigkeit der Beispiel-Parameter gegen die Laufzeit-Listen.
+  const validVehicleIds = new Set(vehicleTemplates.map((template) => template.id));
+  const validPlannerTemplateIds = new Set(livePlannerTemplateIds);
+  const capabilitiesRecord = parsedFiles.get('capabilities.json');
+  const capabilitiesFile = join(dataDir, 'capabilities.json');
+  const capabilityEntries = new Map<string, Record<string, unknown>>();
+  if (capabilitiesRecord) {
+    const calculators = Array.isArray(capabilitiesRecord['calculators'])
+      ? (capabilitiesRecord['calculators'] as unknown[])
+      : [];
+    const tools = Array.isArray(capabilitiesRecord['tools'])
+      ? (capabilitiesRecord['tools'] as unknown[])
+      : [];
+    for (const item of [...calculators, ...tools]) {
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const record = item as Record<string, unknown>;
+        if (typeof record['id'] === 'string') {
+          capabilityEntries.set(record['id'], record);
+        }
+      }
+    }
+  }
+
+  const llmsTxtContent = llmsChecks[0]?.content ?? null;
+  const llmsTxtFile = llmsChecks[0]?.file ?? join(outDir, 'llms.txt');
+
+  for (const spec of TOOL_DEEP_LINKS) {
+    const expectedTemplate = toolDeepLinkTemplateUrl(spec);
+    const expectedExample = toolDeepLinkExampleUrl(spec);
+
+    // Beispiel-Query gegen reale Laufzeit-Werte prüfen
+    const exampleParams = new URLSearchParams(spec.exampleQuery);
+    if (spec.id === 'wiring-planner') {
+      const templateParam = exampleParams.get('template');
+      if (!templateParam || !validPlannerTemplateIds.has(templateParam)) {
+        findings.push({
+          severity: 'fehler',
+          file: capabilitiesFile,
+          rule: 'deep-link-beispiel-ungueltig',
+          message: `Beispiel-Vorlage "${templateParam ?? ''}" für ${spec.id} existiert nicht in PLANNER_TEMPLATES.`,
+        });
+      }
+    }
+    if (spec.id === 'roof-planner' || spec.id === 'heat-load') {
+      const vehicleParam = exampleParams.get('vehicle');
+      if (!vehicleParam || !validVehicleIds.has(vehicleParam)) {
+        findings.push({
+          severity: 'fehler',
+          file: capabilitiesFile,
+          rule: 'deep-link-beispiel-ungueltig',
+          message: `Beispiel-Fahrzeug "${vehicleParam ?? ''}" für ${spec.id} existiert nicht in vehicleTemplates.`,
+        });
+      }
+    }
+
+    if (capabilitiesRecord) {
+      const entry = capabilityEntries.get(spec.id);
+      const deepLink =
+        entry &&
+        entry['deepLink'] &&
+        typeof entry['deepLink'] === 'object' &&
+        !Array.isArray(entry['deepLink'])
+          ? (entry['deepLink'] as Record<string, unknown>)
+          : null;
+      const queryParams = Array.isArray(deepLink?.['queryParams']) ? deepLink['queryParams'] : null;
+      const paramsMatch =
+        queryParams !== null &&
+        queryParams.length === spec.queryParams.length &&
+        spec.queryParams.every((param, index) => queryParams[index] === param);
+      if (
+        !deepLink ||
+        deepLink['template'] !== expectedTemplate ||
+        deepLink['exampleUrl'] !== expectedExample ||
+        !paramsMatch
+      ) {
+        findings.push({
+          severity: 'fehler',
+          file: capabilitiesFile,
+          rule: 'deep-link-capabilities-drift',
+          message: `capabilities.json: deepLink für "${spec.id}" fehlt oder weicht von lib/seo/toolDeepLinks.ts ab.`,
+        });
+      }
+    }
+
+    if (llmsTxtContent !== null) {
+      if (!llmsTxtContent.includes(expectedTemplate) || !llmsTxtContent.includes(expectedExample)) {
+        findings.push({
+          severity: 'fehler',
+          file: llmsTxtFile,
+          rule: 'llms-deep-link-fehlt',
+          message: `llms.txt enthält nicht Template und Beispiel-URL für "${spec.id}" (${expectedTemplate}).`,
+        });
       }
     }
   }

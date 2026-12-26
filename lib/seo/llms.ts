@@ -19,10 +19,18 @@ import {
 import { DERATE_FACTOR, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '../electrical';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
+import { RULE_MATRIX } from '../verify/rules';
+import type { PassNumber } from '../verify/types';
 import { CONTENT_PAGES } from './content';
 import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, PAGES, SITEMAP_ROUTES } from './inventory';
 import { ATTRIBUTE, EINSATZFAELLE, GERAETE, KLASSEN, PREISSTAND_LABEL } from './ladeboosterGeraete';
 import { flagshipStaticContentFor, type StaticPageLlmsContent } from './staticContent';
+import {
+  ELECTRICAL_CALCULATOR_DEEP_LINKS,
+  FLAGSHIP_TOOL_DEEP_LINKS,
+  toolDeepLinkExampleUrl,
+  toolDeepLinkTemplateUrl,
+} from './toolDeepLinks';
 import { topicOf } from './topics';
 import type {
   ContentLink,
@@ -124,6 +132,15 @@ function canonicalPages(): readonly PageEntry[] {
   return pages;
 }
 
+/** Kanonische Bezeichnungen der fünf Verifikations-Passes (konsistent mit `lib/verify/pipeline.ts`). */
+export const VERIFICATION_PASS_NAMES: Readonly<Record<PassNumber, string>> = {
+  1: 'Syntax & Konnektivität',
+  2: 'Domäne, Polarität & Topologie',
+  3: 'Ampazität & Schutz',
+  4: 'Spannungsfall & Energiebilanz',
+  5: 'Erdung & Personenschutz',
+};
+
 /** Maschinenlesbare Referenzdatensätze unter `/data/`, erzeugt durch `scripts/data/generate.ts`. */
 export const LLMS_DATA_DATASETS = [
   {
@@ -163,6 +180,11 @@ export const LLMS_DATA_DATASETS = [
       'Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.',
   },
   {
+    file: 'verification-rules.json',
+    label: 'Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)',
+    description: `Alle ${RULE_MATRIX.length} deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.`,
+  },
+  {
     file: 'hardware-presets.json',
     label: 'Hardware-Presets & Bauteilmodelle (hardware-presets.json)',
     description:
@@ -186,67 +208,8 @@ export function markdownPathForRoute(routePath: string): string {
   return `${normalized.replace(/\/+$/, '')}.md`;
 }
 
-/** Deep-Link-Spezifikation für die fünf eigenständigen Elektro-Rechner (konsistent mit `/data/capabilities.json`). */
-export const CALCULATOR_DEEP_LINKS = [
-  {
-    id: 'cable-sizing',
-    name: 'Kabelquerschnitt- & Sicherungsrechner',
-    pagePath: '/camper-elektrik/kabelquerschnitt/',
-    queryTemplate: '?currentA={currentA}&lengthM={lengthM}&systemVoltageV={systemVoltageV}',
-    exampleQuery: '?currentA=15&lengthM=6&systemVoltageV=12',
-    queryParams: ['currentA', 'lengthM', 'systemVoltageV'] as const,
-  },
-  {
-    id: 'voltage-drop',
-    name: 'Spannungsabfall-Rechner',
-    pagePath: '/rechner/spannungsabfall-12v/',
-    queryTemplate:
-      '?currentA={currentA}&lengthM={lengthM}&crossSectionMm2={crossSectionMm2}&systemVoltageV={systemVoltageV}',
-    exampleQuery: '?currentA=10&lengthM=5&crossSectionMm2=4&systemVoltageV=12',
-    queryParams: ['currentA', 'lengthM', 'crossSectionMm2', 'systemVoltageV'] as const,
-  },
-  {
-    id: 'battery-sizing',
-    name: 'Batteriekapazitäts-Rechner',
-    pagePath: '/rechner/batteriekapazitaet/',
-    queryTemplate:
-      '?dailyEnergyWh={dailyEnergyWh}&autonomyDays={autonomyDays}&systemVoltageV={systemVoltageV}&chemistry={chemistry}&reservePercent={reservePercent}',
-    exampleQuery: '?dailyEnergyWh=1000&autonomyDays=2&systemVoltageV=12&chemistry=LiFePO4&reservePercent=10',
-    queryParams: ['dailyEnergyWh', 'autonomyDays', 'systemVoltageV', 'chemistry', 'reservePercent'] as const,
-  },
-  {
-    id: 'solar-sizing',
-    name: 'Solaranlagen-Rechner',
-    pagePath: '/rechner/solaranlage/',
-    queryTemplate:
-      '?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}',
-    exampleQuery:
-      '?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10',
-    queryParams: [
-      'dailyEnergyWh',
-      'yieldKwhPerKwpDay',
-      'systemVoltageV',
-      'panelWatts',
-      'winterDesign',
-      'deratePercent',
-    ] as const,
-  },
-  {
-    id: 'inverter-sizing',
-    name: 'Wechselrichter-Rechner',
-    pagePath: '/rechner/wechselrichter/',
-    queryTemplate:
-      '?systemVoltageV={systemVoltageV}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}',
-    exampleQuery:
-      '?systemVoltageV=12&loads[0].watts=1000&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor',
-    queryParams: [
-      'systemVoltageV',
-      'loads[0].watts',
-      'loads[0].loadCategory',
-      'loads[0].surgeMultiplier',
-    ] as const,
-  },
-] as const;
+/** Deep-Link-Spezifikation für die fünf eigenständigen Elektro-Rechner (abgeleitet aus `lib/seo/toolDeepLinks.ts`). */
+export const CALCULATOR_DEEP_LINKS = ELECTRICAL_CALCULATOR_DEEP_LINKS;
 
 /** Gemeinsamer Vorspann mit aktuellem Systemüberblick und Rechengrundlagen. */
 function buildHeaderLines(basePath: string, mode: 'index' | 'full'): string[] {
@@ -283,10 +246,26 @@ function renderIntentRoutingSection(basePath: string): string[] {
   ];
 
   for (const spec of CALCULATOR_DEEP_LINKS) {
-    const pageUrl = siteUrl(spec.pagePath, basePath);
-    const exampleUrl = `${pageUrl}${spec.exampleQuery}`;
+    const templateUrl = toolDeepLinkTemplateUrl(spec, basePath);
+    const exampleUrl = toolDeepLinkExampleUrl(spec, basePath);
+    lines.push(`- **${spec.name}:** \`${templateUrl}\` — Beispiel: [${spec.name} öffnen](${exampleUrl})`);
+  }
+
+  lines.push(
+    '',
+    '### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)',
+    '',
+    `Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden — gültige Vorlagen-IDs stehen in [templates.json](${siteUrl('/data/templates.json', basePath)}), gültige Fahrzeug-IDs in [heater-catalog.json](${siteUrl('/data/heater-catalog.json', basePath)}):`
+  );
+
+  for (const spec of FLAGSHIP_TOOL_DEEP_LINKS) {
+    const templateUrl = toolDeepLinkTemplateUrl(spec, basePath);
+    const exampleUrl = toolDeepLinkExampleUrl(spec, basePath);
+    const sourceHint = spec.parameterSourceDataset
+      ? ` (Werte: [${spec.parameterSourceDataset}](${siteUrl(spec.parameterSourceDataset, basePath)}))`
+      : '';
     lines.push(
-      `- **${spec.name}:** \`${pageUrl}${spec.queryTemplate}\` — Beispiel: [${spec.name} öffnen](${exampleUrl})`
+      `- **${spec.name}:** \`${templateUrl}\`${sourceHint} — Beispiel: [${spec.name} öffnen](${exampleUrl})`
     );
   }
 
@@ -613,6 +592,43 @@ function renderStaticPageSummary(page: PageEntry, basePath: string): string[] {
   return lines;
 }
 
+/**
+ * Serialisiert die kompakte Übersichtstabelle aller Prüfregeln aus `RULE_MATRIX`
+ * (`lib/verify/rules.ts`) für den `/planer/`-Abschnitt in `llms-full.txt` und `/planer.md`.
+ *
+ * Unbelegte Klauseln (`clause: null`) werden nie erfunden, sondern klar als
+ * „ohne belegte Klausel“ gekennzeichnet. Ausführliche Felder (`formalTest`,
+ * `abortCriterion`, `limitation`) liegen vollständig in `/data/verification-rules.json`.
+ */
+function renderVerificationRulesSummary(basePath: string): string[] {
+  const datasetUrl = siteUrl('/data/verification-rules.json', basePath);
+  const headCells = ['Regel-ID', 'Pass', 'Titel', 'Norm / Klausel', 'Herkunft', 'Schweregrad'];
+  const lines: string[] = [
+    `### Elektrische Prüfregeln (${RULE_MATRIX.length} Checks in 5 Passes)`,
+    '',
+    `Kompakte Übersicht aller ${RULE_MATRIX.length} deterministischen Prüfregeln der Verifikations-Engine (Pass 1: ${VERIFICATION_PASS_NAMES[1]}, Pass 2: ${VERIFICATION_PASS_NAMES[2]}, Pass 3: ${VERIFICATION_PASS_NAMES[3]}, Pass 4: ${VERIFICATION_PASS_NAMES[4]}, Pass 5: ${VERIFICATION_PASS_NAMES[5]}). Vollständige Spezifikation inkl. formalem Test, Abbruchkriterium und Modellgrenzen: [verification-rules.json](${datasetUrl}).`,
+    '',
+    `| ${headCells.join(' | ')} |`,
+    `| ${headCells.map(() => '---').join(' | ')} |`,
+  ];
+
+  for (const rule of RULE_MATRIX) {
+    const standardClause =
+      rule.clause !== null ? `${rule.standard} (${rule.clause})` : `${rule.standard} — ohne belegte Klausel`;
+    const rowCells = [
+      `\`${rule.id}\``,
+      String(rule.pass),
+      rule.title,
+      standardClause,
+      rule.provenance,
+      rule.severity,
+    ].map((cell) => escapeTableCell(cell));
+    lines.push(`| ${rowCells.join(' | ')} |`);
+  }
+
+  return lines;
+}
+
 /** Serialisiert eine Flaggschiff-Statikseite inklusive Metadaten, Abschnitten, Tabellen und FAQs. */
 function renderFlagshipStaticPage(
   page: PageEntry,
@@ -634,6 +650,10 @@ function renderFlagshipStaticPage(
     for (const entry of content.faq) {
       lines.push('', `#### ${entry.question}`, '', resolveRichText(entry.answer, basePath));
     }
+  }
+
+  if (page.path === '/planer/') {
+    lines.push('', ...renderVerificationRulesSummary(basePath));
   }
 
   if (content.related && content.related.length > 0) {
