@@ -154,19 +154,30 @@ function bomBlock(bom: BomData): string {
         `<tr><td>${escapeHtml(item.label)} (Empfehlung)</td><td class="num">${item.count}</td><td>Stk</td></tr>`
     )
     .join('');
+  const conduits = (bom.conduits ?? [])
+    .map((entry) =>
+      entry.estimatedLengthM !== null
+        ? `<tr><td>${escapeHtml(entry.label)} (aus Kabelstrecken geschätzt)</td><td class="num">${formatFixedComma(entry.estimatedLengthM)}</td><td>m</td></tr>`
+        : `<tr><td>${escapeHtml(entry.label)}</td><td class="num">${entry.count}</td><td>Stk</td></tr>`
+    )
+    .join('');
   const pipes = Object.entries(bom.pipeLengths)
     .map(
       ([type, meters]) =>
         `<tr><td>${type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}</td><td class="num">${formatFixedComma(meters)}</td><td>m</td></tr>`
     )
     .join('');
-  const rows = components + fuses + cables + acCables + lugs + recommended + pipes;
+  const rows = components + fuses + cables + acCables + conduits + lugs + recommended + pipes;
   const assumptions = bom.lengthAssumptions
     .map((entry) => {
       const text =
         entry.source === 'fallback'
-          ? `${formatFixedComma(entry.meters)} m Platzhalter (keine Länge eingetragen, keine Route)`
-          : `${formatFixedComma(entry.meters)} m verwendet (eingetragen ${entry.storedM !== undefined ? formatFixedComma(entry.storedM) : '–'} m, geroutet ${entry.routedM !== undefined ? formatFixedComma(entry.routedM) : '–'} m${lengthsDiverge(entry) ? ', Abweichung > 10 %' : ''})`;
+          ? entry.meters === 0
+            ? 'keine Kabellängen vorhanden'
+            : `${formatFixedComma(entry.meters)} m Platzhalter (keine Länge eingetragen, keine Route)`
+          : entry.source === 'assumed' && entry.storedM === undefined && entry.routedM === undefined
+            ? `ca. ${formatFixedComma(entry.meters)} m (aus Kabelstrecken geschätzt)`
+            : `${formatFixedComma(entry.meters)} m verwendet (eingetragen ${entry.storedM !== undefined ? formatFixedComma(entry.storedM) : '–'} m, geroutet ${entry.routedM !== undefined ? formatFixedComma(entry.routedM) : '–'} m${lengthsDiverge(entry) ? ', Abweichung > 10 %' : ''})`;
       return `<li><strong>${escapeHtml(entry.label)}</strong>: ${escapeHtml(text)}</li>`;
     })
     .join('');
