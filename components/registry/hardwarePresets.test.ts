@@ -2,13 +2,19 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import {
   BUILTIN_COMPONENT_SPECS,
   HARDWARE_PRESETS,
+  compareNodeToPreset,
   componentCount,
   getComponentSpec,
+  getHardwarePreset,
   hasComponentSpec,
   listHardwarePresets,
   listPresetManufacturers,
 } from './index';
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
+import { internalResistanceMilliOhmOf } from '../../lib/shortCircuit';
+import { verificationOptions } from '../../lib/verify/context';
+import { buildConductionGraph } from '../../lib/verify/graph';
+import { checkIslandFaultLoop } from '../../lib/verify/protection';
 import { usePlannerStore } from '../../store/usePlannerStore';
 
 describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () => {
@@ -112,6 +118,7 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       hasTransferSwitch: true,
       transferSwitchAmps: 16,
       acInputLimitAmps: 16,
+      neutralEarthBond: 'dynamic',
     });
     const mp2000 = HARDWARE_PRESETS.find((p) => p.id === 'victron-multiplus-12-2000-80');
     expect(mp2000?.data).toMatchObject({
@@ -119,6 +126,7 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       hasTransferSwitch: true,
       transferSwitchAmps: 32,
       acInputLimitAmps: 32,
+      neutralEarthBond: 'dynamic',
     });
     const mp3000 = HARDWARE_PRESETS.find((p) => p.id === 'victron-multiplus-12-3000-120-50');
     expect(mp3000?.data).toMatchObject({
@@ -126,16 +134,110 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       chargerAmps: 120,
       hasTransferSwitch: true,
       transferSwitchAmps: 50,
+      neutralEarthBond: 'dynamic',
     });
+
+    // Schutz- und Verteilungs-Presets decken alle sechs erweiterten Typen ab
+    for (const protectionType of [
+      'fuse',
+      'mainSwitch',
+      'busbar',
+      'shunt',
+      'transferSwitch',
+      'shorePower',
+    ] as const) {
+      const matching = HARDWARE_PRESETS.filter((p) => p.type === protectionType);
+      expect(matching.length, `Fehlende Presets für ${protectionType}`).toBeGreaterThan(0);
+    }
 
     const pumps = listHardwarePresets('water').filter((p) => p.type === 'pump');
     expect(pumps.length).toBeGreaterThan(0);
 
     const electricPresets = listHardwarePresets('electric');
-    expect(electricPresets.length).toBeGreaterThanOrEqual(30);
+    expect(electricPresets.length).toBeGreaterThanOrEqual(45);
     for (const preset of electricPresets) {
-      expect(preset.supportedVoltages, `${preset.id}: supportedVoltages fehlt`).toEqual([12]);
+      expect(Array.isArray(preset.supportedVoltages), `${preset.id}: supportedVoltages fehlt`).toBe(true);
+      expect(preset.supportedVoltages?.length, `${preset.id}: supportedVoltages leer`).toBeGreaterThan(0);
     }
+
+    // Multi-Volt-Abdeckung: MPPTs & Solarmodule unterstützen mehrere Spannungen;
+    // native 24-V- und 48-V-Modelle existieren für Batterien, Wechselrichter, DC-DC und AC-Lader.
+    expect(mppts.every((p) => (p.supportedVoltages?.length ?? 0) >= 2)).toBe(true);
+    expect(panels.every((p) => p.supportedVoltages?.includes(24) && p.supportedVoltages?.includes(48))).toBe(
+      true
+    );
+    for (const nativeType of ['battery', 'inverter', 'dcdcCharger', 'acBatteryCharger'] as const) {
+      const ofType = electricPresets.filter((p) => p.type === nativeType);
+      expect(
+        ofType.some((p) => p.supportedVoltages?.includes(24)),
+        `${nativeType}: kein 24-V-Modell vorhanden`
+      ).toBe(true);
+      expect(
+        ofType.some((p) => p.supportedVoltages?.includes(48)),
+        `${nativeType}: kein 48-V-Modell vorhanden`
+      ).toBe(true);
+    }
+  });
+
+  it('nutzt verifizierte Datenblattwerte in NET-002 (MultiPlus) und Kurzschluss-Ri (Ective AGM)', () => {
+    const multiplus = getHardwarePreset('victron-multiplus-12-1600-70')!;
+    const nodes = [
+      { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie', capacity: 200 } },
+      {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 200, y: 0 },
+        data: { label: multiplus.label, ...multiplus.data },
+      },
+      { id: 'c1', type: 'consumer230v', position: { x: 400, y: 0 }, data: { label: 'Last 1', watts: 600 } },
+      { id: 'c2', type: 'consumer230v', position: { x: 400, y: 100 }, data: { label: 'Last 2', watts: 400 } },
+    ];
+    const edges = [
+      { id: 'e-dc', source: 'bat-1', target: 'inv-1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      {
+        id: 'e-ac1',
+        source: 'inv-1',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' as const },
+      },
+      {
+        id: 'e-ac2',
+        source: 'inv-1',
+        target: 'c2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' as const },
+      },
+    ];
+    const graph = buildConductionGraph(nodes, edges);
+    const result = checkIslandFaultLoop({
+      nodes,
+      edges,
+      graph,
+      options: verificationOptions(),
+    });
+    expect(result.ruleId).toBe('NET-002-island-fault-loop');
+    expect(result.events.some((event) => event.kind === 'UNVERIFIABLE')).toBe(false);
+
+    // Batterie mit verifiziertem Datenblatt-Ri nutzt diesen direkt statt der Faustformel
+    const agmPreset = getHardwarePreset('ective-edc-120-agm')!;
+    expect(agmPreset.data.internalResistance).toBe(4.5);
+    const agmNode = {
+      id: 'bat-agm',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: { label: agmPreset.label, ...agmPreset.data },
+    };
+    expect(internalResistanceMilliOhmOf(agmNode)).toBe(4.5);
+
+    // Regel M: Modelle ohne belegten Datenblattwert lassen das Feld bewusst leer
+    const phoenix = getHardwarePreset('victron-phoenix-12-500')!;
+    expect(phoenix.data.neutralEarthBond).toBeUndefined();
+    const victronSmart = getHardwarePreset('victron-lifepo4-12-100-smart')!;
+    expect(victronSmart.data.internalResistance).toBeUndefined();
+    expect(victronSmart.data.peukertExponent).toBe(1.05);
   });
 });
 
@@ -178,12 +280,77 @@ describe('Preset-Platzierung über Store (onCustomDrop & addNode)', () => {
     expect(placed.data.startupVoltageOffset).toBe(5);
     expect(placed.data.efficiency).toBe(98);
 
-    // Nachbearbeitung im Inspector darf nicht auf Preset-Defaults zurückspringen
+    // Nachbearbeitung im Inspector darf nicht auf Preset-Defaults zurückspringen,
+    // wird aber von compareNodeToPreset dynamisch als Drift erkannt.
+    expect(compareNodeToPreset(placed).isModified).toBe(false);
+
+    // Kosmetische Felder & Layout-Anker erzeugen keinen Drift
+    usePlannerStore.getState().updateNodeData(placed.id, {
+      label: 'Dach-MPPT',
+      designator: 'U1',
+      starterAutoLayoutX: 120,
+      starterAutoLayoutY: 80,
+    });
+    expect(compareNodeToPreset(usePlannerStore.getState().nodes[0]).isModified).toBe(false);
+
+    // Elektrische Änderung markiert Drift dynamisch, ohne presetId destruktiv zu löschen
     usePlannerStore.getState().updateNodeData(placed.id, { amps: 35, maxPvVoltage: 150 });
     const updated = usePlannerStore.getState().nodes[0]!;
     expect(updated.data.amps).toBe(35);
     expect(updated.data.maxPvVoltage).toBe(150);
     expect(updated.data.presetId).toBe('victron-smartsolar-mppt-100-30');
+
+    const drift = compareNodeToPreset(updated);
+    expect(drift.isModified).toBe(true);
+    expect(drift.preset?.id).toBe('victron-smartsolar-mppt-100-30');
+    expect(drift.changedFields.map((d) => d.field).sort()).toEqual(['amps', 'maxPvVoltage']);
+  });
+
+  it('compareNodeToPreset meldet bei frisch platzierten Presets keinen Drift und erkennt Drift in gespeicherten Altdaten', () => {
+    for (const preset of HARDWARE_PRESETS) {
+      usePlannerStore.setState({
+        viewMode: preset.mode,
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+      usePlannerStore
+        .getState()
+        .addNode(
+          preset.type,
+          preset.label,
+          { x: 100, y: 100 },
+          typeof preset.data.watts === 'number' ? preset.data.watts : undefined,
+          preset.data
+        );
+      const placedList =
+        preset.mode === 'water' ? usePlannerStore.getState().waterNodes : usePlannerStore.getState().nodes;
+      const comparison = compareNodeToPreset(placedList[0]);
+      expect(
+        comparison.isModified,
+        `${preset.id}: frisch platziertes Preset darf keinen Drift melden (${comparison.changedFields.map((f) => f.field).join(', ')})`
+      ).toBe(false);
+    }
+
+    // Gespeicherter Altplan ohne Persistenz-Migration: bereits editierte Batterie sofort erkannt
+    const savedEditedBattery = {
+      type: 'battery',
+      data: {
+        label: 'Aufbaubatterie',
+        presetId: 'victron-lifepo4-12-100-smart',
+        manufacturer: 'Victron Energy',
+        model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+        capacity: 150,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'house-bank',
+        bankTopology: 'parallel',
+      },
+    };
+    const savedDrift = compareNodeToPreset(savedEditedBattery);
+    expect(savedDrift.isModified).toBe(true);
+    expect(savedDrift.changedFields).toEqual([{ field: 'capacity', presetValue: 100, actualValue: 150 }]);
   });
 
   it('addNode übernimmt alle Solar- und Wechselrichter-Datenblattwerte ohne Default-Überschreibung', () => {
