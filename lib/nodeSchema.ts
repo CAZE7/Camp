@@ -302,6 +302,36 @@ function fieldIsValid(value: unknown, spec: NodeDataFieldSpec): boolean {
   }
 }
 
+export interface NumericFieldBounds {
+  readonly min: number | undefined;
+  readonly max: number | undefined;
+  readonly allowZero: boolean;
+}
+
+export function getNumericFieldBounds(
+  nodeType: string | null | undefined,
+  field: string
+): NumericFieldBounds | null {
+  const fieldSpec = nodeType ? NODE_DATA_SCHEMA[nodeType]?.[field] : undefined;
+  if (!fieldSpec || fieldSpec.type !== 'number') return null;
+  return {
+    min: fieldSpec.min,
+    max: fieldSpec.max,
+    allowZero: fieldSpec.allowZero !== false,
+  };
+}
+
+export function isNodeDataFieldValid(
+  nodeType: string | null | undefined,
+  field: string,
+  value: unknown
+): boolean {
+  if (value === undefined) return true;
+  const fieldSpec = nodeType ? NODE_DATA_SCHEMA[nodeType]?.[field] : undefined;
+  if (!fieldSpec) return true;
+  return fieldIsValid(value, fieldSpec);
+}
+
 /**
  * Prüft/entfernt bekannte Felder mit falschem Typ oder außerhalb `[min, max]` aus node.data.
  * Rückgabe: bereinigte Datenkopie + Namen der entfernten Felder (für Logs/Tests).

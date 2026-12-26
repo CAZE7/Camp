@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  getNumericFieldBounds,
   isKnownNodeType,
+  isNodeDataFieldValid,
   NODE_DATA_SCHEMA,
   sanitizeNodeDataBySchema,
   stripInstanceScopedNodeData,
@@ -426,6 +428,70 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     });
     expect(invalid.removedFields).toEqual(['chemistry']);
     expect(invalid.data.chemistry).toBeUndefined();
+  });
+
+  it('getNumericFieldBounds liefert [min, max, allowZero] für Zahlenfelder und null sonst', () => {
+    expect(getNumericFieldBounds('battery', 'capacity')).toEqual({
+      min: 0,
+      max: 100_000,
+      allowZero: true,
+    });
+    expect(getNumericFieldBounds('fuse', 'fuseBreakingCapacity')).toEqual({
+      min: 0,
+      max: 1_000_000,
+      allowZero: false,
+    });
+    expect(getNumericFieldBounds('battery', 'peukertExponent')).toEqual({
+      min: 1,
+      max: 2,
+      allowZero: true,
+    });
+    expect(getNumericFieldBounds('solar', 'tempCoefficient')).toEqual({
+      min: -2,
+      max: 0,
+      allowZero: true,
+    });
+
+    // Nicht-numerische Felder, unbekannte Felder und unbekannte Bauteiltypen → null
+    expect(getNumericFieldBounds('battery', 'chemistry')).toBeNull();
+    expect(getNumericFieldBounds('inverter', 'hasRcd')).toBeNull();
+    expect(getNumericFieldBounds('consumer', 'concurrentDevices')).toBeNull();
+    expect(getNumericFieldBounds('battery', 'unbekanntesFeld')).toBeNull();
+    expect(getNumericFieldBounds('warpDrive', 'watts')).toBeNull();
+    expect(getNumericFieldBounds(undefined, 'watts')).toBeNull();
+    expect(getNumericFieldBounds(null, 'watts')).toBeNull();
+  });
+
+  it('isNodeDataFieldValid prüft bekannte Felder inkl. Grenzen/allowZero und lässt Unbekanntes & undefined passieren', () => {
+    // Inklusive Grenzen
+    expect(isNodeDataFieldValid('battery', 'capacity', 0)).toBe(true);
+    expect(isNodeDataFieldValid('battery', 'capacity', 100_000)).toBe(true);
+    expect(isNodeDataFieldValid('battery', 'capacity', 100_001)).toBe(false);
+    expect(isNodeDataFieldValid('battery', 'capacity', -1)).toBe(false);
+    expect(isNodeDataFieldValid('battery', 'capacity', Number.NaN)).toBe(false);
+    expect(isNodeDataFieldValid('battery', 'capacity', Number.POSITIVE_INFINITY)).toBe(false);
+
+    // allowZero: false
+    expect(isNodeDataFieldValid('fuse', 'i2A', 0)).toBe(false);
+    expect(isNodeDataFieldValid('fuse', 'i2A', 100_000)).toBe(true);
+    expect(isNodeDataFieldValid('fuse', 'i2A', 100_001)).toBe(false);
+
+    // Enum, Boolean, StringArray
+    expect(isNodeDataFieldValid('busbar', 'role', 'positive')).toBe(true);
+    expect(isNodeDataFieldValid('busbar', 'role', 'neutral')).toBe(false);
+    expect(isNodeDataFieldValid('inverter', 'hasRcd', true)).toBe(true);
+    expect(isNodeDataFieldValid('inverter', 'hasRcd', 'ja')).toBe(false);
+    expect(isNodeDataFieldValid('consumer', 'concurrentDevices', ['a', 'b'])).toBe(true);
+    expect(isNodeDataFieldValid('consumer', 'concurrentDevices', [123])).toBe(false);
+
+    // undefined zum Leeren optionaler Felder ist immer erlaubt
+    expect(isNodeDataFieldValid('battery', 'nominalVoltage', undefined)).toBe(true);
+    expect(isNodeDataFieldValid('fuse', 'i2A', undefined)).toBe(true);
+
+    // Rule N: unbekannte Felder und unbekannte Bauteiltypen bleiben erlaubt
+    expect(isNodeDataFieldValid('battery', 'zukunftsFeld', { neu: true })).toBe(true);
+    expect(isNodeDataFieldValid('warpDrive', 'watts', 'unbegrenzt')).toBe(true);
+    expect(isNodeDataFieldValid(undefined, 'watts', -999)).toBe(true);
   });
 
   it('validiert shunt.rating im Bereich 0..10.000 A und entfernt ungültige Werte', () => {

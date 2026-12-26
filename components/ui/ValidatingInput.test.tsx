@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { ValidatingInput, COMMON_RULES, INPUT_ERROR_MESSAGES } from './ValidatingInput';
+import { ValidatingInput, COMMON_RULES, INPUT_ERROR_MESSAGES, buildSchemaRules } from './ValidatingInput';
 
 describe('ValidatingInput', () => {
   it('allows valid input and calls onValidChange', () => {
@@ -271,6 +271,53 @@ describe('ValidatingInput', () => {
 
     fireEvent.blur(input);
     expect(input.value).toBe('500');
+  });
+
+  it('buildSchemaRules erzwingt Schema-Obergrenzen, allowZero=false und strictlyPositive mit deutscher Fehlermeldung', () => {
+    const onValidChange = vi.fn();
+    render(
+      <ValidatingInput
+        value={200}
+        isFloat
+        onValidChange={onValidChange}
+        rules={buildSchemaRules('battery', 'capacity', 'Ah', { strictlyPositive: true })}
+        aria-label="capacity-input"
+      />
+    );
+    const input = screen.getByLabelText('capacity-input') as HTMLInputElement;
+
+    // 0 wird durch strictlyPositive abgelehnt
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(onValidChange).not.toHaveBeenCalled();
+    expect(screen.getByText('Wert muss größer als 0 sein.')).toBeInTheDocument();
+
+    // Exaktes Schema-Maximum (100.000 Ah) wird akzeptiert
+    fireEvent.change(input, { target: { value: '100000' } });
+    expect(onValidChange).toHaveBeenLastCalledWith(100_000);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Über Schema-Maximum wird mit formatiertem Limit abgelehnt
+    onValidChange.mockClear();
+    fireEvent.change(input, { target: { value: '100001' } });
+    expect(onValidChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Wert darf höchstens 100.000 Ah betragen.');
+  });
+
+  it('buildSchemaRules respektiert allowZero=false aus NODE_DATA_SCHEMA und gibt bei unbekanntem Feld leere Liste zurück', () => {
+    const fuseRules = buildSchemaRules('fuse', 'fuseBreakingCapacity', 'A');
+    expect(fuseRules.some((r) => !r.validate(0))).toBe(true);
+    expect(fuseRules.every((r) => r.validate(1_000_000))).toBe(true);
+    expect(fuseRules.some((r) => !r.validate(1_000_001))).toBe(true);
+
+    expect(buildSchemaRules('unknownType', 'watts', 'W')).toEqual([]);
+    expect(buildSchemaRules('battery', 'chemistry')).toEqual([]);
+  });
+
+  it('COMMON_RULES.maxPower erlaubt Leistungen zwischen 50.000 W und 100.000 W gemäß NODE_DATA_SCHEMA', () => {
+    expect(COMMON_RULES.maxPower.validate(75_000)).toBe(true);
+    expect(COMMON_RULES.maxPower.validate(100_000)).toBe(true);
+    expect(COMMON_RULES.maxPower.validate(100_001)).toBe(false);
+    expect(COMMON_RULES.maxPower.message).toContain('100.000 W');
   });
 
   it('merges caller aria-describedby with errorId when invalid and restores caller IDs on valid input or blur', () => {
