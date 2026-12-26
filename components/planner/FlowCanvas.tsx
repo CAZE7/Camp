@@ -43,6 +43,7 @@ import { useAppStore } from '../../lib/store';
 import { countPendingHandoffs, EMPTY_SIZING_HANDOFF } from '../../lib/sizingHandoff';
 import { handleDomain, type HandleType } from '../../lib/domain/handleDomains';
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
+import { SelectionArrangeBar } from './ui/SelectionArrangeBar';
 import { SizingHandoffBar } from './ui/SizingHandoffBar';
 import { useSequentialTapConnect } from './hooks/useSequentialTapConnect';
 import {
@@ -698,6 +699,8 @@ export function FlowCanvas() {
     selectedEdges,
     setSelectedNodes,
     setSelectedEdges,
+    alignSelectedNodes,
+    distributeSelectedNodes,
     highlightedNodeId,
     highlightedEdgeId,
     setHighlightedNodeId,
@@ -742,6 +745,8 @@ export function FlowCanvas() {
       selectedEdges: state.selectedEdges,
       setSelectedNodes: state.setSelectedNodes,
       setSelectedEdges: state.setSelectedEdges,
+      alignSelectedNodes: state.alignSelectedNodes,
+      distributeSelectedNodes: state.distributeSelectedNodes,
       highlightedNodeId: state.highlightedNodeId,
       highlightedEdgeId: state.highlightedEdgeId,
       setHighlightedNodeId: state.setHighlightedNodeId,
@@ -968,6 +973,14 @@ export function FlowCanvas() {
   const sizingHandoff = useAppStore((state) => state.sizingHandoff) ?? EMPTY_SIZING_HANDOFF;
   const hasPendingHandoff =
     countPendingHandoffs(sizingHandoff) > 0 || (calculatedSolarWatts > 0 && !handoffDismissed);
+  const arrangeableSelectedCount = useMemo(() => {
+    const domainNodes = viewMode === 'water' ? waterNodes : nodes;
+    const domainIds = new Set(domainNodes.map((node) => node.id));
+    return selectedNodes.filter((node) => domainIds.has(node.id) && !isPresentationOnlyNode(node)).length;
+  }, [viewMode, waterNodes, nodes, selectedNodes]);
+  const showSelectionArrangeBar = !phoneChrome && !readOnlyShare && arrangeableSelectedCount >= 2;
+  const showSizingHandoff =
+    viewMode === 'electric' && capabilities.canApplySizingHandoff && hasPendingHandoff;
 
   const handleApplySizingHandoff = React.useCallback(
     (options?: ApplySizingHandoffOptions) => {
@@ -1984,16 +1997,32 @@ export function FlowCanvas() {
                 </Panel>
               )}
 
-              {viewMode === 'electric' && capabilities.canApplySizingHandoff && hasPendingHandoff && (
-                <Panel position="bottom-center" className="mb-4 w-[min(36rem,calc(100vw-2rem))]">
-                  <SizingHandoffBar
-                    handoff={sizingHandoff}
-                    calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
-                    nodes={nodes}
-                    edges={edges}
-                    onApply={handleApplySizingHandoff}
-                    onDismiss={handleDismissSizingHandoff}
-                  />
+              {(showSelectionArrangeBar || showSizingHandoff) && (
+                <Panel
+                  position="bottom-center"
+                  className="pointer-events-none mb-4 flex flex-col items-center gap-2"
+                >
+                  {showSelectionArrangeBar && (
+                    <div className="pointer-events-auto">
+                      <SelectionArrangeBar
+                        selectedCount={arrangeableSelectedCount}
+                        onAlign={alignSelectedNodes}
+                        onDistribute={distributeSelectedNodes}
+                      />
+                    </div>
+                  )}
+                  {showSizingHandoff && (
+                    <div className="pointer-events-auto w-[min(36rem,calc(100vw-2rem))]">
+                      <SizingHandoffBar
+                        handoff={sizingHandoff}
+                        calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
+                        nodes={nodes}
+                        edges={edges}
+                        onApply={handleApplySizingHandoff}
+                        onDismiss={handleDismissSizingHandoff}
+                      />
+                    </div>
+                  )}
                 </Panel>
               )}
             </ReactFlow>

@@ -28,6 +28,9 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     setEdgeIntent,
     reconnectEdge,
     deleteSelected,
+    duplicateSelected,
+    alignSelectedNodes,
+    distributeSelectedNodes,
     updateNodeData,
     isInspectorOpen,
     toggleInspector,
@@ -53,6 +56,9 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
       setEdgeIntent: state.setEdgeIntent,
       reconnectEdge: state.reconnectEdge,
       deleteSelected: state.deleteSelected,
+      duplicateSelected: state.duplicateSelected,
+      alignSelectedNodes: state.alignSelectedNodes,
+      distributeSelectedNodes: state.distributeSelectedNodes,
       updateNodeData: state.updateNodeData,
       isInspectorOpen: state.isInspectorOpen,
       toggleInspector: state.toggleInspector,
@@ -122,6 +128,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
           <Inspector
             selectedEdge={selectedEdge}
             selectedNode={selectedNode}
+            selectedNodes={domainSelectedNodes}
             selectedNodesCount={domainSelectedNodes.length}
             selectedEdgesCount={domainSelectedEdges.length}
             onChangeLength={handleChangeLength}
@@ -137,6 +144,9 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
                 ? undefined
                 : reconnectEdge
             }
+            onAlign={alignSelectedNodes}
+            onDistribute={distributeSelectedNodes}
+            onDuplicate={duplicateSelected}
             onDelete={deleteSelected}
             onUpdateNodeData={updateNodeData}
             edges={edges}

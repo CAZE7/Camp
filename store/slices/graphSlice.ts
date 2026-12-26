@@ -1,9 +1,17 @@
 import { addEdge, applyNodeChanges, applyEdgeChanges } from '@xyflow/react';
 import type { Node, Edge } from '@xyflow/react';
-import { getLayoutedElements } from '../../components/planner/utils/layout';
+import { getLayoutedElements, getNodeLayoutSize } from '../../components/planner/utils/layout';
 import { collidingNodeIds, findNearestFreePosition } from '../../components/planner/utils/collision';
 import { PLANNER_SNAP_GRID } from '../../components/planner/grid';
 import { isPresentationOnlyNode } from '../../components/edges/utils/routableNodes';
+import {
+  computeAlignedPositions,
+  computeDistributedPositions,
+  type AlignMode,
+  type AlignRect,
+  type DistributeMode,
+  type SnappedPosition,
+} from '../../lib/planner/alignDistribute';
 import { normalizeLegacyChargerEdges, stripNodeMeasurement } from './persistence';
 import { applyAdvancedLayout } from '../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
 import {
@@ -107,6 +115,8 @@ export type GraphSlice = Pick<
   | 'duplicateSelected'
   | 'copySelected'
   | 'pasteClipboard'
+  | 'alignSelectedNodes'
+  | 'distributeSelectedNodes'
   | 'updateNodeData'
   | 'handleChangeLength'
   | 'handleChangeCrossSection'
@@ -336,6 +346,67 @@ function reportLockedMutation(
 }
 
 const lockedElectricalEdges = (edges: readonly Edge<CableEdgeData>[]) => edges.filter(isRouteLocked);
+
+function applyArrangedPositions(
+  current: PlannerState,
+  set: Parameters<PlannerSlice<GraphSlice>>[0],
+  isWater: boolean,
+  domainNodes: PlannerFlowNode[],
+  targets: Map<string, SnappedPosition>
+): void {
+  if (targets.size === 0) return;
+
+  const lockedByNode = new Map<string, Edge<CableEdgeData>[]>();
+  if (!isWater) {
+    for (const edge of lockedElectricalEdges(current.edges)) {
+      for (const endpointId of [edge.source, edge.target]) {
+        const list = lockedByNode.get(endpointId) ?? [];
+        list.push(edge);
+        lockedByNode.set(endpointId, list);
+      }
+    }
+  }
+
+  const blocked = new Map<string, { edge: Edge<CableEdgeData>; nodeId: string }>();
+  const movedPositions = new Map<string, SnappedPosition>();
+
+  for (const node of domainNodes) {
+    const target = targets.get(node.id);
+    if (!target) continue;
+    if (target.x === node.position.x && target.y === node.position.y) continue;
+    const protectingEdges = lockedByNode.get(node.id) ?? [];
+    if (protectingEdges.length > 0) {
+      for (const edge of protectingEdges) {
+        blocked.set(edge.id, { edge, nodeId: node.id });
+      }
+      continue;
+    }
+    movedPositions.set(node.id, target);
+  }
+
+  for (const { edge, nodeId } of blocked.values()) {
+    reportLockedMutation(current, edge, 'move', nodeId);
+  }
+
+  if (movedPositions.size === 0) return;
+
+  set((state) => {
+    const activeNodes = isWater ? state.waterNodes : state.nodes;
+    const nextNodes = activeNodes.map((node) => {
+      const nextPos = movedPositions.get(node.id);
+      if (!nextPos) return node;
+      return { ...node, position: nextPos };
+    });
+    const updatedById = new Map(nextNodes.map((node) => [node.id, node]));
+    const nextSelectedNodes = state.selectedNodes.map((node) => updatedById.get(node.id) ?? node);
+    return withHistory(
+      state,
+      isWater
+        ? { waterNodes: nextNodes, selectedNodes: nextSelectedNodes }
+        : { nodes: nextNodes, selectedNodes: nextSelectedNodes }
+    );
+  });
+}
 
 const isCableWaypoint = (point: unknown): point is CableWaypoint => {
   if (typeof point !== 'object' || point === null) return false;
@@ -856,6 +927,54 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const sources = current.clipboardNodes.filter((node) => !isPresentationOnlyNode(node));
     if (sources.length === 0) return;
     set((state) => commitClonedNodes(state, sources));
+  },
+  alignSelectedNodes: (mode: AlignMode) => {
+    const current = get();
+    if (current.readOnlyShare) return;
+    const isWater = current.viewMode === 'water';
+    const domainNodes = isWater ? current.waterNodes : current.nodes;
+    const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
+    const candidates = domainNodes.filter(
+      (node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node)
+    );
+    if (candidates.length < 2) return;
+
+    const rects: AlignRect[] = candidates.map((node) => {
+      const size = getNodeLayoutSize(node);
+      return {
+        id: node.id,
+        x: node.position.x,
+        y: node.position.y,
+        width: size.width,
+        height: size.height,
+      };
+    });
+    const targets = computeAlignedPositions(rects, mode, PLANNER_SNAP_GRID[0]);
+    applyArrangedPositions(current, set, isWater, domainNodes, targets);
+  },
+  distributeSelectedNodes: (mode: DistributeMode) => {
+    const current = get();
+    if (current.readOnlyShare) return;
+    const isWater = current.viewMode === 'water';
+    const domainNodes = isWater ? current.waterNodes : current.nodes;
+    const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
+    const candidates = domainNodes.filter(
+      (node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node)
+    );
+    if (candidates.length < 3) return;
+
+    const rects: AlignRect[] = candidates.map((node) => {
+      const size = getNodeLayoutSize(node);
+      return {
+        id: node.id,
+        x: node.position.x,
+        y: node.position.y,
+        width: size.width,
+        height: size.height,
+      };
+    });
+    const targets = computeDistributedPositions(rects, mode, PLANNER_SNAP_GRID[0]);
+    applyArrangedPositions(current, set, isWater, domainNodes, targets);
   },
   updateNodeData: (id, data) =>
     set((state) => {

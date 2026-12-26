@@ -66,6 +66,7 @@ import { deriveImportProjectTitle } from '../../../store/projectLibraryDb';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { isStarterPlan, PLANNER_TEMPLATES } from '../templates';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
+import { ALIGN_ACTIONS, DISTRIBUTE_ACTIONS } from '../ui/SelectionArrangeBar';
 import type { ValidationWarning } from './useLiveValidation';
 import { usePlannerFindingCounts } from './usePlannerValidation';
 import { requestAutoFit, requestFullFit } from '../../../lib/planner/viewportIntent';
@@ -215,8 +216,11 @@ export function usePlannerActions({
     canUndo,
     canRedo,
     hasSelectedNodes,
+    selectedArrangeableCount,
     hasSelection,
     canPaste,
+    alignSelectedNodes,
+    distributeSelectedNodes,
     autoWireSystem,
     onLayout,
     onLayoutV2,
@@ -244,9 +248,10 @@ export function usePlannerActions({
     useShallow((state) => {
       const domainNodes = state.viewMode === 'water' ? (state.waterNodes ?? []) : (state.nodes ?? []);
       const selectedIds = new Set((state.selectedNodes ?? []).map((node) => node.id));
-      const hasSelectedNodes = domainNodes.some(
+      const selectedArrangeableCount = domainNodes.filter(
         (node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node)
-      );
+      ).length;
+      const hasSelectedNodes = selectedArrangeableCount > 0;
       const hasSelection = (state.selectedNodes?.length ?? 0) > 0 || (state.selectedEdges?.length ?? 0) > 0;
       const canPaste =
         (state.clipboardNodes?.length ?? 0) > 0 &&
@@ -257,8 +262,11 @@ export function usePlannerActions({
         canUndo: state.canUndo,
         canRedo: state.canRedo,
         hasSelectedNodes,
+        selectedArrangeableCount,
         hasSelection,
         canPaste,
+        alignSelectedNodes: state.alignSelectedNodes,
+        distributeSelectedNodes: state.distributeSelectedNodes,
         autoWireSystem: state.autoWireSystem,
         onLayout: state.onLayout,
         onLayoutV2: state.onLayoutV2,
@@ -854,6 +862,26 @@ export function usePlannerActions({
             },
           ],
         },
+        {
+          label: 'Ausrichten',
+          items: ALIGN_ACTIONS.map(({ mode, label, menuTestId, icon }) => ({
+            label,
+            icon,
+            testId: menuTestId,
+            disabled: !capabilities.canMutatePlan || isCircuitsView || selectedArrangeableCount < 2,
+            run: () => alignSelectedNodes(mode),
+          })),
+        },
+        {
+          label: 'Verteilen',
+          items: DISTRIBUTE_ACTIONS.map(({ mode, label, menuTestId, icon }) => ({
+            label,
+            icon,
+            testId: menuTestId,
+            disabled: !capabilities.canMutatePlan || isCircuitsView || selectedArrangeableCount < 3,
+            run: () => distributeSelectedNodes(mode),
+          })),
+        },
       ],
       ansicht: [
         {
@@ -1135,6 +1163,7 @@ export function usePlannerActions({
       ],
     }),
     [
+      alignSelectedNodes,
       autoWireDisabled,
       backboneGrouping,
       capabilities,
@@ -1144,6 +1173,7 @@ export function usePlannerActions({
       canUndo,
       confirmLocalSave,
       detailLevel,
+      distributeSelectedNodes,
       exportDisabled,
       exportImage,
       exportSvg,
@@ -1173,6 +1203,7 @@ export function usePlannerActions({
       runLayoutV2,
       runOptimizeRouting,
       season,
+      selectedArrangeableCount,
       setDetailLevel,
       setFocusMode,
       setInspectorOpen,
