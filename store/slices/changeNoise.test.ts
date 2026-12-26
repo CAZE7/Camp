@@ -214,6 +214,31 @@ describe('focusElement — nur die geänderte Auswahl erzeugt neue Objekte', () 
     usePlannerStore.getState().focusElement('e1', 'edge');
     expect(usePlannerStore.getState()).toBe(second);
   });
+
+  it('wechselt aus der Stromkreise-Ansicht zurück in den Detailplan, bevor planner-focus-element gesendet wird', () => {
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits' });
+    let planViewAtEvent: string | undefined;
+    const onFocus = () => {
+      planViewAtEvent = usePlannerStore.getState().planView;
+    };
+    window.addEventListener('planner-focus-element', onFocus);
+    try {
+      usePlannerStore.getState().focusElement('a', 'node');
+      expect(usePlannerStore.getState().planView).toBe('detail');
+      expect(planViewAtEvent).toBe('detail');
+      expect(usePlannerStore.getState().selectedNodes.map((node) => node.id)).toEqual(['a']);
+
+      // Auch für Leitungen aus der Stromkreise-Ansicht
+      usePlannerStore.setState({ planView: 'circuits' });
+      planViewAtEvent = undefined;
+      usePlannerStore.getState().focusElement('e1', 'edge');
+      expect(usePlannerStore.getState().planView).toBe('detail');
+      expect(planViewAtEvent).toBe('detail');
+      expect(usePlannerStore.getState().selectedEdges.map((edge) => edge.id)).toEqual(['e1']);
+    } finally {
+      window.removeEventListener('planner-focus-element', onFocus);
+    }
+  });
 });
 
 /**

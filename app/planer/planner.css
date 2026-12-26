@@ -2716,12 +2716,13 @@ html.planner-root-active body {
   }
 }
 
-/* Am Tablet und auf 1024–1639-px-Laptops bleibt der Speicherzustand als
-   kompakter Punkt (der volle Satz steht weiter in `aria-label`), damit
-   Ausgabe-Gruppe (`Kabelplan`/`Export`) und beschriftete Bereichs-Tabs
+/* Am Tablet und bis 1859 px bleibt der Speicherzustand als kompakter Punkt
+   (der volle Satz steht weiter in `aria-label`), damit Ausgabe-Gruppe
+   (`Kabelplan`/`Export` ab 1440 px, alle Beschriftungen ab 1760 px),
+   Such-Knopf (`action-search`) und beschriftete Bereichs-Tabs
    (`Elektrik`/`Wasser`) auch bei „Ungespeichert“ + Prüfsiegel-Text + Warnchip
-   ohne Überlappung nebeneinander passen. Ab 1640 px klappt der Text wieder auf. */
-@media (min-width: 768px) and (max-width: 1639.98px) {
+   ohne Überlappung nebeneinander passen. Ab 1860 px klappt der Text wieder auf. */
+@media (min-width: 768px) and (max-width: 1859.98px) {
   .cad-toolbar [data-testid='save-indicator'] .cad-tb-explain {
     display: none;
   }
@@ -2801,6 +2802,20 @@ html.planner-root-active body {
     display: none;
   }
   .cad-toolbar .tb-label--kurz {
+    display: inline;
+  }
+}
+
+/* Bei 1280–1399 px reicht das Breitenbudget mit dem Such-Knopf in
+   `.cad-toolbar__status` nicht für „Vorlage laden“ + „Automatisch verbinden“ +
+   Ausgabe-Gruppe + Statuschips („Keine Hinweise“ + Prüfsiegel): `action-export`
+   lag unter `viewmode-electric`. „Vorlage“ bleibt in diesem Band kompakt,
+   während „Automatisch verbinden“ ausgeschrieben bleibt. */
+@media (min-width: 1280px) and (max-width: 1399.98px) {
+  .cad-toolbar [data-testid='action-templates'] .tb-label--mittel {
+    display: none;
+  }
+  .cad-toolbar [data-testid='action-templates'] .tb-label--kurz {
     display: inline;
   }
 }
@@ -4798,7 +4813,8 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 }
 
 .planner-phone-toolbar__primary .cad-btn[data-testid='mobile-undo'],
-.planner-phone-toolbar__primary .cad-btn[data-testid='mobile-redo'] {
+.planner-phone-toolbar__primary .cad-btn[data-testid='mobile-redo'],
+.planner-phone-toolbar__primary .cad-btn[data-testid='phone-search'] {
   width: 44px;
   padding-inline: 0;
 }

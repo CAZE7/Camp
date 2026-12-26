@@ -823,6 +823,40 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       expect(setFocusMode).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       expect(setSelectedEdges).not.toHaveBeenCalled();
+
+      // Erneut öffnen, Fokus auf die Zeichenfläche legen und global Escape drücken:
+      // schließt zuerst die Suchleiste, bevor Fokusmodus oder Auswahl betroffen sind.
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }));
+      });
+      const reopenedInput = await screen.findByTestId('canvas-search-input');
+      (reopenedInput as HTMLInputElement).blur();
+      expect(reopenedInput).not.toHaveFocus();
+
+      // Bei offenem Dialog hat der Dialog weiterhin Vorrang vor dem Schließen der Suche.
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      document.body.appendChild(modal);
+      try {
+        act(() => {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+        });
+        expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
+      } finally {
+        modal.remove();
+      }
+
+      const globalEscape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      act(() => {
+        document.dispatchEvent(globalEscape);
+      });
+      expect(globalEscape.defaultPrevented).toBe(true);
+      await waitFor(() => {
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      });
+      expect(setFocusMode).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      expect(setSelectedEdges).not.toHaveBeenCalled();
     } finally {
       plannerState.focusMode = false;
       plannerState.setFocusMode = previousSetFocusMode;

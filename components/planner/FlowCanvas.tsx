@@ -1929,8 +1929,8 @@ export function FlowCanvas() {
                   </div>
                 )}
 
-                <div className="pointer-events-none flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                  {!phoneChrome && viewMode === 'electric' && (
+                {!phoneChrome && viewMode === 'electric' && (
+                  <div className="pointer-events-none flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                     <div className="planner-canvas-hud__switches pointer-events-none flex min-w-0 flex-1 flex-col items-start">
                       <div className="pointer-events-auto">
                         <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
@@ -1955,10 +1955,11 @@ export function FlowCanvas() {
                             : 'Planung: Was gehört elektrisch zusammen?'}
                       </p>
                     </div>
-                  )}
-                  <div className="planner-canvas-hud__search pointer-events-none ml-auto flex max-w-full shrink-0 justify-end">
-                    <CanvasSearchBar variant="slot" />
                   </div>
+                )}
+
+                <div className="planner-canvas-hud__search pointer-events-none flex w-full max-w-full justify-start md:w-auto">
+                  <CanvasSearchBar variant="slot" />
                 </div>
               </Panel>
 

@@ -151,6 +151,7 @@ export interface PlannerActions {
   duplicateDisabled: boolean;
   openShortcuts: () => void;
   openCatalog: () => void;
+  openSearch: () => void;
   requestReset: () => void;
 }
 
@@ -839,6 +840,7 @@ export function usePlannerActions({
               label: 'Im Plan suchen',
               hint: 'Strg + F',
               icon: Search,
+              testId: 'action-search-menu',
               run: () => dispatchPlannerEvent(OPEN_CANVAS_SEARCH_EVENT),
             },
             {
@@ -1196,7 +1198,7 @@ export function usePlannerActions({
   const overflow = useMemo<PlannerMenuGroup[]>(
     () => [
       { label: 'Automatik', items: menus.werkzeuge[0]!.items },
-      { items: menus.werkzeuge[1]!.items },
+      { items: [menus.bearbeiten[2]!.items[1]!, ...menus.werkzeuge[1]!.items] },
       {
         label: 'Ausgabe',
         items: [
@@ -1311,6 +1313,7 @@ export function usePlannerActions({
     openWarnings,
     openShortcuts,
     openCatalog,
+    openSearch: () => dispatchPlannerEvent(OPEN_CANVAS_SEARCH_EVENT),
     requestReset,
     runOptimizeRouting,
     exportDisabled,

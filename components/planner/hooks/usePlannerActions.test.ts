@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { PLANNER_SHORTCUTS, usePlannerActions, type PlannerMenuGroup } from './usePlannerActions';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
   configureProjectLibraryForTests,
@@ -960,6 +961,33 @@ describe('usePlannerActions — Stromkreise-Ansicht (Canvas-Aktionen & Bildexpor
     expect(
       findItem(result.current.menus.werkzeuge, (i) => i.label === 'Hauptstromkreis hervorheben')?.disabled
     ).toBe(false);
+  });
+
+  it('stellt „Im Plan suchen“ im Überlaufmenü bereit und sendet OPEN_CANVAS_SEARCH_EVENT', () => {
+    const searchSpy = vi.fn();
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, searchSpy);
+    try {
+      const { result } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+      );
+
+      const overflowSearch = findItem(result.current.overflow, (i) => i.testId === 'action-search-menu');
+      expect(overflowSearch).toBeDefined();
+      expect(overflowSearch?.label).toBe('Im Plan suchen');
+      expect(overflowSearch?.hint).toBe('Strg + F');
+
+      act(() => {
+        overflowSearch?.run();
+      });
+      expect(searchSpy).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        result.current.openSearch();
+      });
+      expect(searchSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, searchSpy);
+    }
   });
 });
 

@@ -10,6 +10,7 @@ import {
   Frame,
   Minimize2,
   Redo2,
+  Search,
   SlidersHorizontal,
   Undo2,
   Zap,
@@ -23,6 +24,7 @@ import { CanvasDisplayOptions } from './CanvasDisplayOptions';
 import { PLANNER_MODES, PlannerModeSwitch } from './PlannerModeSwitch';
 import { PLAN_VIEWS, PlanViewSwitch } from './PlanViewSwitch';
 import { useDismissableLayer } from './useDismissableLayer';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import type { Domain } from '../utils/domainFilter';
 
 function LivePhoneZoomReadout() {
@@ -83,6 +85,7 @@ export function PhoneCanvasTools({
   const setBackboneGrouping = usePlannerStore((state) => state.setBackboneGrouping);
   const detailLevel = usePlannerStore((state) => state.detailLevel);
   const setDetailLevel = usePlannerStore((state) => state.setDetailLevel);
+  const isCanvasSearchOpen = usePlannerStore((state) => state.isCanvasSearchOpen ?? false);
   const isLandscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const [sheetOpen, setSheetOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -204,6 +207,25 @@ export function PhoneCanvasTools({
         <Droplets size={16} aria-hidden="true" />
       </button>
     </div>
+  );
+
+  const searchButton = (
+    <button
+      type="button"
+      data-testid="phone-search"
+      onClick={() => {
+        setSheetOpen(false);
+        window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+      }}
+      aria-label="Im Plan suchen"
+      aria-pressed={isCanvasSearchOpen}
+      title="Im Plan suchen"
+      className={`cad-btn min-h-11 min-w-11 shrink-0 justify-center ${
+        isCanvasSearchOpen ? 'cad-btn--active' : 'cad-btn--line'
+      }`}
+    >
+      <Search size={18} aria-hidden="true" />
+    </button>
   );
 
   const detailButton = (
@@ -340,6 +362,7 @@ export function PhoneCanvasTools({
           >
             <Redo2 size={18} aria-hidden="true" />
           </button>
+          {isLandscape && searchButton}
 
           {!isCircuitsView && (
             <button
@@ -465,6 +488,7 @@ export function PhoneCanvasTools({
                       </div>
                     </>
                   )}
+                  <div className="ml-auto shrink-0">{searchButton}</div>
                 </div>
 
                 {viewMode === 'electric' && (
