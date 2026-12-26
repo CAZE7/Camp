@@ -470,8 +470,10 @@ function checkPositiveToReference(graph: ConductionGraph): CheckResult {
 }
 
 /**
- * Findet gerichtete, ungeschützte Reihenverbindungen (Batterie+ → Batterie−)
- * zwischen gültigen Serien-Partnerbatterien über beliebig viele PASSIVE Knoten.
+ * Findet gerichtete Reihenverbindungen (Batterie+ → Batterie−) zwischen
+ * gültigen Serien-Partnerbatterien über DC_ELV-Leitungen (mit oder ohne
+ * Sicherung) sowie beliebig viele Durchführungen (PASSIVE, PROTECTION,
+ * MEASUREMENT).
  */
 function findSeriesBatteryTargets(
   graph: ConductionGraph,
@@ -489,7 +491,7 @@ function findSeriesBatteryTargets(
       if (seen.has(edge.to)) continue;
       if (edge.kind === 'cable') {
         const cable = edge.cableId === null ? null : graph.cableById.get(edge.cableId);
-        if (!cable || cable.domain !== 'DC_ELV' || cable.protections.length > 0) continue;
+        if (!cable || cable.domain !== 'DC_ELV') continue;
       }
       const port = portGraph.ports.get(edge.to);
       if (!port) continue;
@@ -505,7 +507,10 @@ function findSeriesBatteryTargets(
         }
         continue;
       }
-      if (behaviorOf(graph, port.nodeId).kind !== 'PASSIVE') continue;
+      const behaviorKind = behaviorOf(graph, port.nodeId).kind;
+      if (behaviorKind !== 'PASSIVE' && behaviorKind !== 'PROTECTION' && behaviorKind !== 'MEASUREMENT') {
+        continue;
+      }
       seen.add(edge.to);
       parent.set(edge.to, current);
       queue.push(edge.to);

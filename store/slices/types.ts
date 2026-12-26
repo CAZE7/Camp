@@ -14,6 +14,7 @@ import type {
   VoltageConflictPolicy,
 } from '../../lib/sizingHandoff';
 import type { ConnectionEvaluation, ConnectionRejectionReason } from '../../lib/connectionRules';
+import type { AlignMode, DistributeMode } from '../../lib/planner/alignDistribute';
 
 export type ReconnectEdgeResult =
   | { status: 'reconnected'; unlockedRoute: boolean }
@@ -277,6 +278,8 @@ export interface PlannerState {
   duplicateSelected: () => void;
   copySelected: () => void;
   pasteClipboard: () => void;
+  alignSelectedNodes: (mode: AlignMode) => void;
+  distributeSelectedNodes: (mode: DistributeMode) => void;
   updateNodeData: (id: string, data: NodeDataPatch) => void;
   handleChangeLength: (id: string, length: number) => void;
   handleChangeCrossSection: (id: string, crossSection: number) => void;

@@ -18,11 +18,12 @@ import type { HandleDomainValue, HandleType } from './handleDomains';
 
 export type StudBoltSize = 'M6' | 'M8' | 'M10';
 
-export type TerminalKind = 'stud' | 'ferrule' | 'unknown';
+export type TerminalKind = 'stud' | 'ferrule' | 'mc4' | 'unknown';
 
 export type TerminalSpec =
   | { readonly kind: 'stud'; readonly bolt: StudBoltSize }
   | { readonly kind: 'ferrule' }
+  | { readonly kind: 'mc4' }
   | { readonly kind: 'unknown'; readonly reason: string };
 
 export interface ResolveTerminalInput {
@@ -44,14 +45,15 @@ const STUD_ONLY_NODE_TYPES = new Set([
   'alternator',
 ]);
 
+const SOLAR_CONNECTOR_NODE_TYPES = new Set(['solar', 'roofSolar']);
+
 const SCREW_CLAMP_NODE_TYPES = new Set([
   'mpptController',
   'dcdcCharger',
   'acBatteryCharger',
+  'acCharger',
   'charger',
   'consumer',
-  'solar',
-  'roofSolar',
   'shorePower',
   'consumer230v',
 ]);
@@ -95,6 +97,10 @@ export function resolveTerminalSpec(input: ResolveTerminalInput): TerminalSpec {
     return { kind: 'stud', bolt: studBoltForCrossSection(crossSectionMm2) };
   }
 
+  if (SOLAR_CONNECTOR_NODE_TYPES.has(nodeType)) {
+    return { kind: 'mc4' };
+  }
+
   if (STUD_ONLY_NODE_TYPES.has(nodeType)) {
     return { kind: 'stud', bolt: studBoltForCrossSection(crossSectionMm2) };
   }
@@ -131,6 +137,9 @@ export function formatTerminalLabel(spec: TerminalSpec, crossSectionMm2: number)
   if (spec.kind === 'ferrule') {
     return `Aderendhülse ${csLabel} mm²`;
   }
+  if (spec.kind === 'mc4') {
+    return `MC4-Stecker ${csLabel} mm²`;
+  }
   return `Anschluss ${csLabel} mm² offen (am Gerät prüfen)`;
 }
 
@@ -139,14 +148,16 @@ export function terminalBucketKey(spec: TerminalSpec, crossSectionMm2: number): 
   const csKey = String(crossSectionMm2);
   if (spec.kind === 'stud') return `stud:${csKey}:${spec.bolt}`;
   if (spec.kind === 'ferrule') return `ferrule:${csKey}`;
+  if (spec.kind === 'mc4') return `mc4:${csKey}`;
   return `unknown:${csKey}`;
 }
 
-/** Sortierreihenfolge für Stücklisten-Anschlüsse (Bolzen → Aderendhülse → Offen). */
+/** Sortierreihenfolge für Stücklisten-Anschlüsse (Bolzen → Aderendhülse → MC4 → Offen). */
 export function terminalKindSortOrder(kind: TerminalKind): number {
   if (kind === 'stud') return 0;
   if (kind === 'ferrule') return 1;
-  return 2;
+  if (kind === 'mc4') return 2;
+  return 3;
 }
 
 /** Sortierreihenfolge für Bolzengrößen. */

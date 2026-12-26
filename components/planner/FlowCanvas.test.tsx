@@ -1886,4 +1886,39 @@ describe('FlowCanvas — Kontextmenü', () => {
     fireEvent.click(backboneBtn);
     expect(mockSetBackboneGrouping).not.toHaveBeenCalled();
   });
+
+  it('zeigt die schwebende Anordnungsleiste am Desktop ab 2 ausgewählten Bauteilen und führt Aktionen aus', () => {
+    const baseState = (usePlannerStore as unknown as { getState: () => PlannerState }).getState();
+    const mockAlign = vi.fn();
+    const mockDistribute = vi.fn();
+    const selectedNodes = [
+      { id: 'c1', type: 'consumer', position: { x: 16, y: 32 }, data: { label: 'Kühlschrank', watts: 45 } },
+      { id: 'c2', type: 'consumer', position: { x: 256, y: 96 }, data: { label: 'LED', watts: 15 } },
+      { id: 'c3', type: 'consumer', position: { x: 512, y: 16 }, data: { label: 'USB', watts: 20 } },
+    ] as PlannerState['nodes'];
+
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...baseState,
+        viewMode: 'electric',
+        planView: 'detail',
+        readOnlyShare: false,
+        nodes: selectedNodes,
+        selectedNodes,
+        alignSelectedNodes: mockAlign,
+        distributeSelectedNodes: mockDistribute,
+      }) as unknown as typeof usePlannerStore
+    );
+
+    render(<FlowCanvas />);
+
+    expect(screen.getByTestId('selection-arrange-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('selection-arrange-count')).toHaveTextContent('3 Bauteile ausgewählt');
+
+    fireEvent.click(screen.getByTestId('arrange-align-top'));
+    expect(mockAlign).toHaveBeenCalledWith('top');
+
+    fireEvent.click(screen.getByTestId('arrange-distribute-horizontal'));
+    expect(mockDistribute).toHaveBeenCalledWith('horizontal');
+  });
 });
