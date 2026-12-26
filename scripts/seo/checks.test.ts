@@ -256,6 +256,22 @@ describe('checkStructuredData', () => {
       description: 'Werkstatt für den Camper-Ausbau.',
       knowsAbout: ['Camper-Elektrik'],
       areaServed: [{ '@type': 'Country', name: 'Deutschland' }],
+      email: 'kontakt@12v-planer.de',
+      publishingPrinciples: `${ORIGIN}${BASE}/ueber-12v-planer/#methodik`,
+      correctionsPolicy: `${ORIGIN}${BASE}/ueber-12v-planer/#kontakt`,
+      contactPoint: {
+        '@type': 'ContactPoint',
+        contactType: 'editorial',
+        email: 'kontakt@12v-planer.de',
+        url: `${ORIGIN}${BASE}/impressum/`,
+        availableLanguage: 'de',
+      },
+      address: {
+        '@type': 'PostalAddress',
+        postalCode: '22547',
+        addressLocality: 'Hamburg',
+        addressCountry: 'DE',
+      },
     };
 
     const valid = graph([
@@ -398,7 +414,7 @@ describe('checkStructuredData', () => {
     ).toContain('json-ld-inlanguage-ungueltig');
   });
 
-  it('verlangt Fachkompetenz-Felder an Organization (knowsLanguage, description, knowsAbout, areaServed)', () => {
+  it('verlangt Fachkompetenz- und Vertrauensfelder an Organization und verbietet streetAddress', () => {
     const incompleteOrg = graph([
       {
         '@type': 'Organization',
@@ -407,7 +423,7 @@ describe('checkStructuredData', () => {
       },
     ]);
     const findings = checkStructuredData('f', incompleteOrg, { origin: ORIGIN, basePath: BASE });
-    expect(findings.filter((f) => f.rule === 'json-ld-organisation')).toHaveLength(4);
+    expect(findings.filter((f) => f.rule === 'json-ld-organisation')).toHaveLength(9);
 
     const completeOrg = graph([
       {
@@ -422,9 +438,58 @@ describe('checkStructuredData', () => {
           { '@type': 'Country', name: 'Österreich' },
           { '@type': 'Country', name: 'Schweiz' },
         ],
+        email: 'kontakt@12v-planer.de',
+        publishingPrinciples: `${ORIGIN}${BASE}/ueber-12v-planer/#methodik`,
+        correctionsPolicy: `${ORIGIN}${BASE}/ueber-12v-planer/#kontakt`,
+        contactPoint: {
+          '@type': 'ContactPoint',
+          contactType: 'editorial',
+          email: 'kontakt@12v-planer.de',
+          url: `${ORIGIN}${BASE}/impressum/`,
+          availableLanguage: 'de',
+        },
+        address: {
+          '@type': 'PostalAddress',
+          postalCode: '22547',
+          addressLocality: 'Hamburg',
+          addressCountry: 'DE',
+        },
       },
     ]);
     expect(checkStructuredData('f', completeOrg, { origin: ORIGIN, basePath: BASE })).toEqual([]);
+
+    const orgWithStreetAddress = graph([
+      {
+        '@type': 'Organization',
+        name: '12V-Planer',
+        url: `${ORIGIN}${BASE}/`,
+        knowsLanguage: 'de',
+        description: 'Werkstatt für den Camper-Ausbau.',
+        knowsAbout: ['Camper-Elektrik'],
+        areaServed: [{ '@type': 'Country', name: 'Deutschland' }],
+        email: 'kontakt@12v-planer.de',
+        publishingPrinciples: `${ORIGIN}${BASE}/ueber-12v-planer/#methodik`,
+        correctionsPolicy: `${ORIGIN}${BASE}/ueber-12v-planer/#kontakt`,
+        contactPoint: {
+          '@type': 'ContactPoint',
+          contactType: 'editorial',
+          email: 'kontakt@12v-planer.de',
+          url: `${ORIGIN}${BASE}/impressum/`,
+        },
+        address: {
+          '@type': 'PostalAddress',
+          streetAddress: 'Musterstraße 1',
+          postalCode: '22547',
+          addressLocality: 'Hamburg',
+          addressCountry: 'DE',
+        },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', orgWithStreetAddress, { origin: ORIGIN, basePath: BASE })
+        .filter((f) => f.rule === 'json-ld-organisation')
+        .map((f) => f.message)
+    ).toEqual([expect.stringContaining('streetAddress')]);
   });
 
   it('verlangt featureList, browserRequirements, Zuordnung, screenshot und dateModified an WebApplication', () => {
@@ -730,13 +795,17 @@ describe('checkStructuredData', () => {
     );
   });
 
-  it('akzeptiert Person als sharedSiteType und lehnt inLanguage auf Person ab', () => {
+  it('akzeptiert Person als sharedSiteType, verlangt Autor-Felder und lehnt inLanguage auf Person ab', () => {
     const validPerson = graph([
       {
         '@type': 'Person',
         '@id': `${ORIGIN}${BASE}/#author`,
         name: 'Jonas Rieckhoff',
         url: `${ORIGIN}${BASE}/ueber-12v-planer/#autor`,
+        jobTitle: 'Selbstausbauer und Betreiber von 12v-planer.de',
+        description: 'Selbstausbauer und Betreiber von 12v-planer.de.',
+        knowsLanguage: 'de',
+        knowsAbout: ['Camper-Selbstausbau', '12-V-Camper-Elektrik'],
         worksFor: { '@id': `${ORIGIN}${BASE}/#organization` },
       },
       {
@@ -755,12 +824,30 @@ describe('checkStructuredData', () => {
       })
     ).toEqual([]);
 
+    const incompletePerson = graph([
+      {
+        '@type': 'Person',
+        '@id': `${ORIGIN}${BASE}/#author`,
+        name: 'Jonas Rieckhoff',
+        url: `${ORIGIN}${BASE}/ueber-12v-planer/#autor`,
+      },
+    ]);
+    expect(
+      checkStructuredData('f', incompletePerson, { origin: ORIGIN, basePath: BASE }).filter(
+        (f) => f.rule === 'json-ld-person'
+      )
+    ).toHaveLength(4);
+
     const personWithInLanguage = graph([
       {
         '@type': 'Person',
         '@id': `${ORIGIN}${BASE}/#author`,
         name: 'Jonas Rieckhoff',
         url: `${ORIGIN}${BASE}/ueber-12v-planer/#autor`,
+        jobTitle: 'Selbstausbauer',
+        description: 'Beschreibung.',
+        knowsLanguage: 'de',
+        knowsAbout: ['12-V-Camper-Elektrik'],
         inLanguage: 'de-DE',
       },
     ]);

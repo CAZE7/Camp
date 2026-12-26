@@ -1,5 +1,5 @@
 import type { NodeDataPatch, PlannerNodeType } from '../nodes/types';
-import type { PlannerMode } from './componentRegistry';
+import { getComponentSpec, type PlannerMode } from './componentRegistry';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
 
 /**
@@ -2056,6 +2056,167 @@ export function getHardwarePreset(presetId: string | undefined): HardwarePreset 
   return PRESET_BY_ID.get(presetId);
 }
 
+/** Alias für `getHardwarePreset` zur eindeutigen ID-Auflösung. */
+export function getHardwarePresetById(presetId: string | undefined): HardwarePreset | undefined {
+  return getHardwarePreset(presetId);
+}
+
+/** Alle Hardware-Presets für einen bestimmten Knotentyp (stabile Reihenfolge). */
+export function listHardwarePresetsForType(nodeType: string | null | undefined): HardwarePreset[] {
+  if (!nodeType) return [];
+  return HARDWARE_PRESETS.filter((preset) => preset.type === nodeType);
+}
+
+/**
+ * Nutzer- und planungsbezogene Felder, die beim Wechsel eines Hardware-Modells
+ * niemals überschrieben oder gelöscht werden dürfen.
+ */
+const USER_OWNED_PRESET_SWAP_KEYS: ReadonlySet<string> = new Set([
+  'designator',
+  'starterAutoLayoutX',
+  'starterAutoLayoutY',
+  'role',
+  'bankId',
+  'bankTopology',
+  'bankSeries',
+  'bankParallel',
+  'hours',
+  'acSourceId',
+  'concurrentDevices',
+]);
+
+/**
+ * Datenblatt-Felder je Hardware-Preset-Typ, die beim Modellwechsel vollständig
+ * durch das neue Preset verwaltet werden. Felder, die das neue Preset nicht
+ * setzt, werden explizit auf `undefined` gesetzt, damit `updateNodeData`
+ * veraltete Werte (z. B. LiFePO4-BMS-Grenzen beim Wechsel auf AGM oder
+ * Kombi-Ladegerätefelder beim Wechsel auf einen reinen Wechselrichter) entfernt.
+ */
+export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType, readonly string[]>> = {
+  battery: [
+    'capacity',
+    'chemistry',
+    'nominalVoltage',
+    'hasInternalBms',
+    'hasExternalBms',
+    'bmsContinuousDischarge',
+    'bmsPeakDischarge',
+    'bmsContinuousCharge',
+    'internalResistance',
+    'peukertExponent',
+  ],
+  mpptController: ['amps', 'efficiency', 'maxPvVoltage', 'maxPvIsc', 'startupVoltageOffset'],
+  dcdcCharger: ['amps', 'efficiency', 'controlSignal', 'dplusRequirement'],
+  acBatteryCharger: ['amps', 'efficiency'],
+  solar: ['watts', 'vmp', 'amps', 'voc', 'isc', 'tempCoefficient'],
+  inverter: [
+    'continuousPower',
+    'watts',
+    'idleWatts',
+    'surgePower',
+    'efficiency',
+    'chargerAmps',
+    'chargerEfficiency',
+    'hasTransferSwitch',
+    'transferSwitchAmps',
+    'acInputLimitAmps',
+    'neutralEarthBond',
+  ],
+  pump: ['watts', 'kind', 'flowRateLpm', 'cutoffPressureBar', 'dailyDutyMinutes'],
+  electroblock: [
+    'amps',
+    'eblModel',
+    'efficiency',
+    'hasInternalShunt',
+    'hasInternalTrennrelais',
+    'shuntRouting',
+    'trennrelaisDisabled',
+    'trennrelaisMode',
+  ],
+  fusedBusbar: [
+    'rating',
+    'slot1FuseType',
+    'slot1Label',
+    'slot1Rating',
+    'slot2FuseType',
+    'slot2Label',
+    'slot2Rating',
+    'slot3FuseType',
+    'slot3Label',
+    'slot3Rating',
+    'slot4FuseType',
+    'slot4Label',
+    'slot4Rating',
+  ],
+  busbar: ['rating', 'fused', 'fuseSlots', 'branchFuseRating', 'fuseType'],
+  shunt: ['rating'],
+  mainSwitch: ['rating'],
+  fuse: ['rating', 'fuseType', 'fuseBreakingCapacity'],
+  transferSwitch: ['interlocked', 'transferSwitchAmps'],
+  shorePower: ['hasRcd', 'rating', 'systemForm'],
+};
+
+/**
+ * Erzeugt einen `NodeDataPatch`, der ein Hardware-Preset sauber auf einen
+ * bestehenden Knoten anwendet:
+ * - löscht veraltete Datenblatt-Felder des vorherigen Modells (`undefined`)
+ * - bewahrt nutzereigene Felder (`designator`, `role`, `bank*`, `hours`, `acSourceId`, …)
+ * - aktualisiert `label` nur, wenn das bisherige Label leer ist, dem
+ *   Bauteil-Standardnamen entspricht oder dem Namen des vorherigen Presets gleicht.
+ */
+export function buildHardwarePresetPatch(
+  preset: HardwarePreset,
+  currentData?: Record<string, unknown>,
+  defaultComponentLabel?: string
+): NodeDataPatch {
+  const patch: Record<string, unknown> = {};
+
+  for (const managedKey of PRESET_MANAGED_KEYS_BY_TYPE[preset.type]) {
+    patch[managedKey] = undefined;
+  }
+
+  for (const [key, value] of Object.entries(preset.data)) {
+    if (USER_OWNED_PRESET_SWAP_KEYS.has(key)) {
+      if (currentData && currentData[key] !== undefined) continue;
+    }
+    patch[key] = value;
+  }
+
+  patch.presetId = preset.id;
+  patch.manufacturer = preset.manufacturer;
+  patch.model = preset.model;
+
+  const currentLabel = typeof currentData?.label === 'string' ? currentData.label.trim() : '';
+  const resolvedDefaultLabel = (defaultComponentLabel ?? getComponentSpec(preset.type)?.label ?? '').trim();
+  const previousPresetId = typeof currentData?.presetId === 'string' ? currentData.presetId.trim() : '';
+  const previousPresetLabel = previousPresetId
+    ? (getHardwarePreset(previousPresetId)?.label.trim() ?? '')
+    : '';
+
+  const shouldUpdateLabel =
+    currentLabel === '' ||
+    (resolvedDefaultLabel !== '' && currentLabel === resolvedDefaultLabel) ||
+    (previousPresetLabel !== '' && currentLabel === previousPresetLabel);
+
+  if (shouldUpdateLabel) {
+    patch.label = preset.label;
+  }
+
+  return patch as NodeDataPatch;
+}
+
+/**
+ * Erzeugt den Patch zum Lösen eines Knotens von seinem verknüpften Hardware-Modell.
+ * Alle numerischen/elektrischen Werte bleiben unverändert erhalten.
+ */
+export function buildDetachHardwarePresetPatch(): NodeDataPatch {
+  return {
+    presetId: undefined,
+    manufacturer: undefined,
+    model: undefined,
+  };
+}
+
 /** Alle Hardware-Presets für die aktive Betriebsart (`electric` oder `water`). */
 export function listHardwarePresets(mode: PlannerMode): HardwarePreset[] {
   return HARDWARE_PRESETS.filter((preset) => preset.mode === mode);
@@ -2160,6 +2321,7 @@ export function compareNodeToPreset(node: PresetComparableNode | undefined): Pre
   if (data) {
     for (const [key, presetValue] of Object.entries(preset.data)) {
       if (IGNORED_PRESET_COMPARISON_KEYS.has(key)) continue;
+      if (key === 'role' && preset.type === 'battery') continue;
       if (presetValue === undefined) continue;
       const actualValue = data[key];
       if (actualValue === undefined) continue;
