@@ -20,6 +20,7 @@ import {
   LayoutTemplate,
   Share2,
   ChevronDown,
+  Cpu,
 } from 'lucide-react';
 import type { PlannerBusy, PlannerMenuGroup } from '../hooks/usePlannerActions';
 import type { PlannerMenuId } from '../hooks/usePlannerActions';
@@ -270,6 +271,22 @@ function TemplateMenuButton({
                 <span className="flex-1 truncate">{template.label}</span>
               </button>
             ))}
+            <div className="cad-menu__sep" role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="toolbar-template-ebl-wizard"
+              onClick={() => {
+                close(false);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('open-ebl-wizard'));
+                }
+              }}
+              className="cad-menu__item"
+            >
+              <Cpu className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              <span className="flex-1 truncate font-medium">EBL-Umrüstung planen</span>
+            </button>
             <Link
               href="/beispiele/"
               role="menuitem"

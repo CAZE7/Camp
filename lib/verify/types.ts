@@ -197,6 +197,8 @@ export type RuleId =
   | 'TOPO-004-ground-loop'
   | 'TOPO-005-fluid-electrical-bridge'
   | 'TOPO-006-dc-return-path'
+  | 'TOPO-007-ebl-trennrelais-loop'
+  | 'TOPO-008-ebl-internal-shunt-conflict'
   // Pass 3 — Ampazität & Schutz
   | 'AMP-001-ib-in-iz'
   | 'AMP-002-i2-vs-iz'
@@ -469,6 +471,17 @@ export interface ShuntModel {
   loadSide: PortRef | null;
 }
 
+/** Werks-Elektroblock (EBL) mit Trennrelais- und Shunt-Metadaten für Pass-2-Prüfungen. */
+export interface ElectroblockModel {
+  nodeId: string;
+  eblModel: string | null;
+  hasInternalTrennrelais: boolean;
+  trennrelaisDisabled: boolean;
+  trennrelaisMode: 'disabled' | 'booster-loop' | 'active';
+  hasInternalShunt: boolean;
+  shuntRouting: 'external' | 'internal';
+}
+
 /** Ein Bauteil im elektrischen Modell. */
 export interface CircuitComponent {
   nodeId: string;
@@ -501,6 +514,8 @@ export interface ConductionGraph {
   /** Kanten mit unbekanntem Handle (Kanten-ID → Handle). */
   unknownPorts: ReadonlyArray<{ edgeId: string; nodeId: string; handleId: string | null }>;
   shunts: readonly ShuntModel[];
+  /** Werks-Elektroblöcke (EBL) im Plan für Trennrelais- und Shunt-Prüfungen. */
+  electroblocks: readonly ElectroblockModel[];
   /** Abgeleitetes Batteriebank-Modell (eine Bank-Autorität für Pass 2 und Pass 3). */
   batteryBanks: BatteryBankModel;
   /** Batterieknoten nach ID (für Serien-Verbindungsprüfung `canConnectBatteriesInSeries`). */

@@ -133,6 +133,7 @@ export const CONSTRAINT_FIELD_MAP: Readonly<Record<string, readonly FieldSpec[]>
   ],
   dcdcCharger: [{ key: 'amps', target: 'continuousCurrent' }],
   acBatteryCharger: [{ key: 'amps', target: 'continuousCurrent' }],
+  electroblock: [{ key: 'amps', target: 'continuousCurrent' }],
   inverter: [
     { key: 'continuousPower', target: 'continuousPower' },
     { key: 'chargerAmps', target: 'maxChargeCurrent' },
@@ -170,6 +171,7 @@ export const COMPONENT_CONSTRAINT_DEFAULTS: Readonly<
   shorePower: { allowedDomains: ['AC_230V'], requiredProtection: 'rcd' },
   transferSwitch: { allowedDomains: ['AC_230V'], requiredProtection: 'rcd' },
   acBatteryCharger: { allowedDomains: ['AC_230V', 'DC_12V'], requiredProtection: 'fuse' },
+  electroblock: { allowedDomains: ['AC_230V', 'DC_12V'], requiredProtection: 'fuse' },
   charger: { allowedDomains: ['DC_12V', 'Solar'], requiredProtection: 'fuse' },
   mpptController: { allowedDomains: ['DC_12V', 'Solar'], requiredProtection: 'fuse' },
   dcdcCharger: { allowedDomains: ['DC_12V'], requiredProtection: 'fuse' },

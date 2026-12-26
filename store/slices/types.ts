@@ -392,7 +392,13 @@ export interface PlannerState {
    * Gibt `false` zurück, wenn die Liste leer ist oder fixierte Leitungen das
    * Ersetzen blockieren.
    */
-  applyCustomPlan: (nodes: PlannerFlowNode[], options?: { vehicleTemplateId?: string | null }) => boolean;
+  applyCustomPlan: (
+    nodes: PlannerFlowNode[],
+    options?: {
+      vehicleTemplateId?: string | null;
+      edges?: Edge<CableEdgeData>[];
+    }
+  ) => boolean;
   /**
    * Kumulierter Spannungsfall bis zu einem Knoten — in Volt (typsicher).
    * Aufrufer, die weiterhin mit `number` rechnen, funktionieren unverändert,

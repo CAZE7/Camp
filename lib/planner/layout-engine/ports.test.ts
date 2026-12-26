@@ -27,8 +27,8 @@ describe('Layout-Ports (Finding 2026-09-27)', () => {
   it('Seiten folgen der Konvention: Eingänge WEST, Ausgänge EAST, `ac_in` NORTH', () => {
     for (const spec of BUILTIN_COMPONENT_SPECS) {
       for (const port of portSpecsForKind(spec.id)) {
-        if (spec.id === 'inverter' && port.handle === 'ac_in') {
-          expect(port.side, 'Wechselrichter-Netzeingang liegt oben').toBe('NORTH');
+        if ((spec.id === 'inverter' || spec.id === 'electroblock') && port.handle === 'ac_in') {
+          expect(port.side, `${spec.id}-Netzeingang liegt oben`).toBe('NORTH');
         } else if (port.role === 'target') {
           expect(port.side, `${spec.id}:${port.handle} ist Eingang`).toBe('WEST');
         } else {

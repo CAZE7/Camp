@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   Battery,
   Cable,
+  Cpu,
   Earth,
   Gauge,
   Lightbulb,
@@ -32,6 +33,7 @@ type NodeSymbolKind =
   | 'inverter'
   | 'shore'
   | 'transferSwitch'
+  | 'electroblock'
   | 'shunt'
   | 'solar'
   | 'busbar'
@@ -205,6 +207,7 @@ const SYMBOLS: Record<
   inverter: { icon: Zap, dinIcon: DinInverterIcon, code: 'INV', dinCode: 'U1', tone: 'node-symbol--ac' },
   shore: { icon: PlugZap, code: 'AC IN', dinCode: 'X1', tone: 'node-symbol--ac' },
   transferSwitch: { icon: ArrowLeftRight, code: 'ATS', dinCode: 'K1', tone: 'node-symbol--ac' },
+  electroblock: { icon: Cpu, code: 'EBL', dinCode: 'A1', tone: 'node-symbol--measure' },
   shunt: { icon: Gauge, code: 'SHUNT', dinCode: 'R1', tone: 'node-symbol--measure' },
   solar: { icon: Sun, dinIcon: DinSolarIcon, code: 'PV', dinCode: 'G3', tone: 'node-symbol--solar' },
   busbar: { icon: Network, code: 'BUS', dinCode: 'W1', tone: 'node-symbol--measure' },

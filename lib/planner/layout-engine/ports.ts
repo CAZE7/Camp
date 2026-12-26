@@ -113,6 +113,13 @@ const PORTS_BY_KIND: Readonly<Record<string, readonly LayoutPortSpec[]>> = {
     spec('target', 'ac_inv_in', 'WEST', 1),
     spec('source', 'ac_out', 'EAST', 0),
   ],
+  electroblock: [
+    spec('target', 'ac_in', 'NORTH', 0),
+    spec('target', 'plus', 'WEST', 0),
+    spec('target', 'minus', 'WEST', 1),
+    spec('source', 'plus', 'EAST', 0),
+    spec('source', 'minus', 'EAST', 1),
+  ],
   consumer230v: [spec('target', 'plus', 'WEST', 0)],
   ground: [spec('target', 'minus', 'WEST', 0), spec('source', 'minus', 'EAST', 0)],
   mainSwitch: [spec('target', 'plus', 'WEST', 0), spec('source', 'plus', 'EAST', 0)],

@@ -288,6 +288,30 @@ export interface TransferSwitchNodeData extends CommonNodeData {
   interlocked?: boolean;
 }
 
+/** Werks-Elektroblock (EBL, z. B. Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355). */
+export interface ElectroblockNodeData extends CommonNodeData {
+  /** OEM-Modellbezeichnung (z. B. Schaudt EBL 227). */
+  eblModel?: string;
+  /** Nenn-Ladestrom des internen 230-V-Ladegeräts in A (z. B. 18 A). */
+  amps?: number;
+  /** Wirkungsgrad des internen Ladegeräts in Prozent (z. B. 88). */
+  efficiency?: number;
+  /** Besitzt das EBL ein internes Trennrelais zwischen Starter- und Aufbaubatterie? */
+  hasInternalTrennrelais?: boolean;
+  /** Ist das interne Trennrelais stillgelegt / gebrückt? */
+  trennrelaisDisabled?: boolean;
+  /** Betriebsart des internen Trennrelais bei Ladebooster-Umrüstung. */
+  trennrelaisMode?: 'disabled' | 'booster-loop' | 'active';
+  /** Besitzt das EBL einen internen Messshunt? */
+  hasInternalShunt?: boolean;
+  /** Messgrenze: externer Batteriemonitor oder interner EBL-Shunt. */
+  shuntRouting?: 'external' | 'internal';
+  /** Speisende 230-V-Quelle am Landstrom-Eingang. */
+  acSourceId?: string;
+  /** Tägliche Landstrom-Ladedauer in h/Tag. */
+  hours?: number;
+}
+
 export interface ShorePowerNodeData extends CommonNodeData {
   /** Vorhandensein eines 30-mA-RCD (DIN VDE 0100-721). */
   hasRcd?: boolean;
@@ -381,6 +405,7 @@ export interface NodeDataRegistry {
   inverter: InverterNodeData;
   shorePower: ShorePowerNodeData;
   transferSwitch: TransferSwitchNodeData;
+  electroblock: ElectroblockNodeData;
   shunt: ShuntNodeData;
   solar: SolarNodeData;
   roofSolar: RoofSolarNodeData;

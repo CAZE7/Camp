@@ -40,6 +40,7 @@ import { compareIds } from '../sortOrder';
 import { safeText } from '../safeText';
 import {
   AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
+  ELECTROBLOCK_AC_TARGET_HANDLES,
   INVERTER_AC_SOURCE_HANDLES,
   INVERTER_AC_TARGET_HANDLES,
   TRANSFER_SWITCH_AC_SOURCE_HANDLES,
@@ -127,6 +128,11 @@ export function acEndpointRole(
       ? 'consume'
       : 'pass';
   }
+  if (nodeType === 'electroblock') {
+    return handleType === 'target' && ELECTROBLOCK_AC_TARGET_HANDLES.includes(handleId ?? '')
+      ? 'consume'
+      : 'pass';
+  }
   if (nodeType === 'transferSwitch') {
     if (handleType === 'target' && TRANSFER_SWITCH_AC_TARGET_HANDLES.includes(handleId ?? '')) {
       return 'consume';
@@ -186,7 +192,7 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
       sources.push({ id: node.id, kind: 'transfer-switch', label: labelOfNode(node) });
       changeoverBoundaryIds.add(node.id);
     }
-    if (node.type === 'consumer230v' || node.type === 'acBatteryCharger') {
+    if (node.type === 'consumer230v' || node.type === 'acBatteryCharger' || node.type === 'electroblock') {
       loads.push({ id: node.id, label: labelOfNode(node), type: node.type });
     }
     // Der Wechselrichter zählt zusätzlich als Verbraucher SEINES Eingangs —
@@ -223,7 +229,7 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
   }
   for (const list of outgoing.values()) list.sort(compareIds);
 
-  const loadTypes = new Set(['consumer230v', 'acBatteryCharger']);
+  const loadTypes = new Set(['consumer230v', 'acBatteryCharger', 'electroblock']);
   const reachedBy = new Map<string, Set<string>>();
   const circuitMembers = new Map<string, { loads: Set<string>; distribution: Set<string> }>();
 

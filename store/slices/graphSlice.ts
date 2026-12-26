@@ -1678,6 +1678,24 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         ? (options.vehicleTemplateId ?? null)
         : current.vehicleTemplateId;
 
+    if (options?.edges) {
+      ++layoutV2Seq;
+      set((state) =>
+        withHistory(state, {
+          isLayoutPending: false,
+          nodes: planNodes,
+          edges: options.edges ?? [],
+          vehicleTemplateId: nextVehicleTemplateId,
+          electricalRevision: state.electricalRevision + 1,
+          selectedNodes: [],
+          selectedEdges: [],
+          autoStructurePending: false,
+          templateStructurePending: false,
+        })
+      );
+      return true;
+    }
+
     const wired = performAutoWiring(planNodes, [], { vehicleTemplateId: nextVehicleTemplateId });
     ++layoutV2Seq;
     set((state) =>

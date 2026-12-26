@@ -17,6 +17,7 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  ElectroblockInspector,
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
@@ -324,6 +325,14 @@ function TypeSpecificInspector({
           onChangeCableConditions={onChangeCableConditions}
           nodes={nodes}
           edges={edges}
+        />
+      );
+    case 'electroblock':
+      return (
+        <ElectroblockInspector
+          node={typedAs(node, 'electroblock')}
+          onUpdateNodeData={onUpdateNodeData}
+          nodes={nodes}
         />
       );
     case 'busbar':

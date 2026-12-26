@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, Cpu } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
@@ -300,48 +300,66 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
         <nav
           aria-label="Fortschritt"
           data-testid="onboarding-stepper"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-5 py-3 sm:gap-4"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-5 py-3 sm:gap-4"
         >
-          {WIZARD_STEPS.map((entry, index) => {
-            const isActive = step === entry.step;
-            const isCompleted = step > entry.step;
-            return (
-              <div
-                key={entry.step}
-                className="flex min-w-0 flex-1 items-center gap-2 last:flex-none sm:gap-3"
-              >
-                <button
-                  type="button"
-                  onClick={() => setStep(entry.step)}
-                  aria-current={isActive ? 'step' : undefined}
-                  className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-2 sm:gap-4">
+            {WIZARD_STEPS.map((entry, index) => {
+              const isActive = step === entry.step;
+              const isCompleted = step > entry.step;
+              return (
+                <div
+                  key={entry.step}
+                  className="flex min-w-0 flex-1 items-center gap-2 last:flex-none sm:gap-3"
                 >
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold ${
-                      isActive
-                        ? 'bg-primary text-primary-foreground'
-                        : isCompleted
-                          ? 'bg-moss text-on-signal'
-                          : 'bg-muted text-muted-foreground'
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => setStep(entry.step)}
+                    aria-current={isActive ? 'step' : undefined}
+                    className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
-                    {isCompleted ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : entry.step}
-                  </span>
-                  <span
-                    className={`truncate text-xs sm:text-sm ${
-                      isActive ? 'font-semibold text-foreground' : 'text-muted-foreground'
-                    }`}
-                  >
-                    <span className="sm:hidden">{entry.shortTitle}</span>
-                    <span className="hidden sm:inline">{entry.title}</span>
-                  </span>
-                </button>
-                {index < WIZARD_STEPS.length - 1 && (
-                  <div className="hidden h-px flex-1 bg-border sm:block" aria-hidden="true" />
-                )}
-              </div>
-            );
-          })}
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold ${
+                        isActive
+                          ? 'bg-primary text-primary-foreground'
+                          : isCompleted
+                            ? 'bg-moss text-on-signal'
+                            : 'bg-muted text-muted-foreground'
+                      }`}
+                    >
+                      {isCompleted ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : entry.step}
+                    </span>
+                    <span
+                      className={`truncate text-xs sm:text-sm ${
+                        isActive ? 'font-semibold text-foreground' : 'text-muted-foreground'
+                      }`}
+                    >
+                      <span className="sm:hidden">{entry.shortTitle}</span>
+                      <span className="hidden sm:inline">{entry.title}</span>
+                    </span>
+                  </button>
+                  {index < WIZARD_STEPS.length - 1 && (
+                    <div className="hidden h-px flex-1 bg-border sm:block" aria-hidden="true" />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="onboarding-open-ebl-wizard"
+            onClick={() => {
+              dismiss();
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('open-ebl-wizard'));
+              }
+            }}
+            className="shrink-0 gap-1.5 text-xs"
+          >
+            <Cpu className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+            EBL-Umrüstung planen
+          </Button>
         </nav>
       )}
 
