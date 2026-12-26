@@ -310,4 +310,68 @@ describe('ExpertPanel', () => {
     expect(screen.queryByText(/Aktuelle Empfehlung/)).not.toBeInTheDocument();
     expect(screen.queryByText(/230-V-Anlagen/)).not.toBeInTheDocument();
   });
+
+  it('rendert im phoneSheet-Modus als nicht-modales role="region"-Blatt ohne Backdrop und stellt Fokus bei Escape/Schließen wieder her', async () => {
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector(defaultPlannerStoreState) as typeof usePlannerStore
+    );
+
+    const { useState } = await import('react');
+    function PhoneHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <nav data-testid="planner-bottom-nav">
+            <button type="button" data-testid="nav-tab-bauteile" onClick={() => setOpen(false)}>
+              Bauteile
+            </button>
+          </nav>
+          {!open && (
+            <button
+              type="button"
+              data-testid="action-help"
+              onClick={() => window.dispatchEvent(new CustomEvent('planner-open-expert-panel'))}
+            >
+              Hilfe &amp; Fachwissen
+            </button>
+          )}
+          <ExpertPanel open={open} onOpenChange={setOpen} phoneSheet />
+        </div>
+      );
+    }
+
+    render(<PhoneHarness />);
+
+    const helpTrigger = screen.getByTestId('action-help');
+    helpTrigger.focus();
+    fireEvent.click(helpTrigger);
+
+    const sheet = screen.getByTestId('expert-panel-open');
+    expect(sheet).toHaveAttribute('role', 'region');
+    expect(sheet).toHaveAttribute('aria-label', 'Fachwissen');
+    expect(sheet).not.toHaveAttribute('aria-modal');
+    expect(document.querySelector('.planner-sheet-backdrop')).toBeNull();
+    expect(screen.getByTestId('planner-bottom-nav')).not.toHaveAttribute('inert');
+    expect(sheet).toHaveFocus();
+
+    // Escape closes and restores focus to the remounted action-help trigger.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
+    expect(screen.getByTestId('action-help')).toHaveFocus();
+
+    // Close button also restores focus to action-help.
+    fireEvent.click(screen.getByTestId('action-help'));
+    expect(screen.getByTestId('expert-panel-open')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('expert-panel-close'));
+    expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
+    expect(screen.getByTestId('action-help')).toHaveFocus();
+
+    // External close (e.g., bottom nav tab tap) closes without stealing focus to action-help.
+    fireEvent.click(screen.getByTestId('action-help'));
+    const bauteileTab = screen.getByTestId('nav-tab-bauteile');
+    bauteileTab.focus();
+    fireEvent.click(bauteileTab);
+    expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
+    expect(bauteileTab).toHaveFocus();
+  });
 });

@@ -34,13 +34,39 @@ function graphTopologyFingerprint(
   });
 }
 
-export function ExpertPanel() {
-  const [isOpen, setIsOpen] = useState(false);
+export interface ExpertPanelProps {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  phoneSheet?: boolean;
+}
+
+export function ExpertPanel({ open, onOpenChange, phoneSheet = false }: ExpertPanelProps = {}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isControlled = open !== undefined;
+  const isOpen = isControlled ? open : uncontrolledOpen;
   const [returnFocusTestId, setReturnFocusTestId] = useState<string | null>(null);
   const [autoWireSummary, setAutoWireSummary] = useState<ExpertAutoWireSummary | null>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
+  const shouldRestorePhoneFocusRef = useRef(false);
+  const prevOpenRef = useRef(isOpen);
   const dialogId = useId();
-  const closePanel = useCallback(() => setIsOpen(false), []);
+
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (!isControlled) {
+        setUncontrolledOpen(next);
+      }
+      onOpenChange?.(next);
+    },
+    [isControlled, onOpenChange]
+  );
+
+  const closePanel = useCallback(() => {
+    if (phoneSheet) {
+      shouldRestorePhoneFocusRef.current = true;
+    }
+    setOpen(false);
+  }, [phoneSheet, setOpen]);
   const dismissAutoWireSummary = useCallback(() => setAutoWireSummary(null), []);
 
   const hasSelection = usePlannerStore((s) => s.selectedNodes.length > 0);
@@ -73,19 +99,36 @@ export function ExpertPanel() {
     const openExpertPanel = () => {
       const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setReturnFocusTestId(active?.getAttribute('data-testid') ?? null);
-      setIsOpen(true);
+      shouldRestorePhoneFocusRef.current = false;
+      setOpen(true);
     };
     window.addEventListener('planner-open-expert-panel', openExpertPanel);
     return () => window.removeEventListener('planner-open-expert-panel', openExpertPanel);
-  }, []);
+  }, [setOpen]);
+
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = isOpen;
+    if (!wasOpen || isOpen || !phoneSheet || !shouldRestorePhoneFocusRef.current) return;
+    shouldRestorePhoneFocusRef.current = false;
+
+    const targetTestId = returnFocusTestId ?? 'action-help';
+    const escapedTestId =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(targetTestId)
+        : targetTestId.replace(/"/g, '\\"');
+    const target = document.querySelector<HTMLElement>(`[data-testid="${escapedTestId}"]`);
+    if (target) {
+      target.focus({ preventScroll: true });
+    }
+  }, [isOpen, phoneSheet, returnFocusTestId]);
 
   return (
     <div
       data-testid="expert-panel"
       data-open={isOpen ? 'true' : 'false'}
-      // Die Shell liest diesen Zustand: Auf dem Handy ersetzt das offene
-      // Expertenblatt die Ansicht (Spec §7, „genau eine Ebene“) — sonst bliebe
-      // die Ansicht darunter sichtbar und zwei Ebenen stünden nebeneinander.
+      // Auf dem Handy ersetzt das offene Expertenblatt die Ansicht (Spec §7,
+      // „genau eine Ebene“), ohne die Fußnavigation zu blockieren.
       {...{ [PHONE_EXPERT_OPEN_ATTRIBUTE]: isOpen ? 'true' : 'false' }}
       className={cn(
         // Kein `transition-all`: Ein Blatt, das seine Breite animiert, wirkt wie
@@ -103,7 +146,9 @@ export function ExpertPanel() {
         // oben an der Canvas-Kante gedeckelt (top-2) und das Blatt wächst
         // darin von unten, ohne die Decke zu durchbrechen.
         isOpen
-          ? 'planner-expert-panel--open pointer-events-none top-2 right-4 bottom-28 flex w-11/12 max-w-sm flex-col justify-end md:bottom-20'
+          ? phoneSheet
+            ? 'planner-expert-panel--open pointer-events-auto inset-0 flex flex-col'
+            : 'planner-expert-panel--open pointer-events-none top-2 right-4 bottom-28 flex w-11/12 max-w-sm flex-col justify-end md:bottom-20'
           : 'planner-expert-panel--closed right-4 bottom-20 w-auto max-w-xs md:bottom-16'
       )}
     >
@@ -113,6 +158,7 @@ export function ExpertPanel() {
           dialogId={dialogId}
           fabRef={fabRef}
           returnFocusTestId={returnFocusTestId}
+          phoneSheet={phoneSheet}
           onClose={closePanel}
           autoWireSummary={autoWireSummary}
           onDismissAutoWireSummary={dismissAutoWireSummary}
@@ -126,7 +172,8 @@ export function ExpertPanel() {
           type="button"
           onClick={() => {
             setReturnFocusTestId(null);
-            setIsOpen(true);
+            shouldRestorePhoneFocusRef.current = false;
+            setOpen(true);
           }}
           aria-haspopup="dialog"
           aria-expanded={isOpen}

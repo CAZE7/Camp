@@ -192,7 +192,7 @@
     .planner-expert-panel--closed {
       bottom: calc(5rem + env(safe-area-inset-bottom)) !important;
     }
-    .planner-expert-panel--open {
+    .planner-shell:not([data-phone-shell='true']) .planner-expert-panel--open {
       bottom: calc(7rem + env(safe-area-inset-bottom)) !important;
     }
     .planner-shell .planner-controls {
@@ -4657,28 +4657,30 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 }
 
 /*…… aber das OFFENE Expertenblatt („Hilfe & Fachwissen“ aus „Mehr“) ist auf
-   dem Handy eine eigene volle Ebene wie Katalog und Detail (Spec §7): Es
-   beginnt unter der Kopfzeile, endet über der Fußleiste und füllt die Breite.
-   Die Desktop-Karte (`bottom-28`, `w-11/12`) ließe in der 346-px-Fläche
-   0×0 px übrig — gemessen 375×667. */
+   dem Handy ein eigenes nicht-modales Arbeitsbereichs-Blatt wie Energiebilanz,
+   Katalog und Detail (Spec §7): Es liegt bündig (`inset: 0`) im Arbeitsbereich
+   zwischen Kopfzeile und Fußleiste, ohne äußeren Spalt und ohne Backdrop über
+   der Fußnavigation. */
 .planner-shell[data-phone-shell='true'] .planner-expert-panel--open {
   display: flex !important;
-  /* Eine Stufe über der Ansicht. Ein bloßes `z-index` am Panel genügt nicht:
-     Es sitzt in einem eigenen Stapelkontext der Canvas-Spalte, die Ansicht
-     daneben in einem anderen — deshalb wird die Ansicht hier aktiv
-     zurückgesetzt, solange das Expertenblatt offen ist (gemessen 375×667:
-     das Blatt lag unter der Ansicht und war nicht bedienbar). */
-  z-index: calc(var(--z-sheet) + 1);
-  top: calc(3rem + env(safe-area-inset-top) + 0.25rem) !important;
-  right: 0.25rem !important;
-  bottom: calc(var(--cad-nav-h, 3.5rem) + env(safe-area-inset-bottom) + 0.25rem) !important;
-  left: 0.25rem !important;
+  position: absolute !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
   width: auto !important;
   max-width: none !important;
+  height: auto !important;
+  z-index: var(--z-sheet);
 }
 
-.planner-shell[data-phone-shell='true'] .planner-expert-panel--open > div {
-  max-height: 100%;
+.planner-shell[data-phone-shell='true'] .planner-expert-panel--open > div,
+.planner-shell[data-phone-shell='true'] .planner-expert-panel--open [data-testid='expert-panel-open'] {
+  width: 100%;
+  height: 100% !important;
+  max-height: none !important;
+  border: 0;
+  border-radius: 0;
 }
 
 .planner-shell[data-phone-shell='true']:has(.planner-expert-panel--open) [data-testid='planner-phone-layer'] {
