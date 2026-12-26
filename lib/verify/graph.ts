@@ -669,6 +669,7 @@ export function buildConductionGraph(
     const isAc = edgeDomain === 'AC_230V';
     const crossSection = parseQuantity(data?.crossSection, mm2);
     const length = parseQuantity(data?.length, meters);
+    const lengthM = length === null ? null : toNumber(length);
 
     // Topologieabhängiger Betriebsstrom aus dem Stromfluss-Modell (eine
     // Rechnung pro Planlauf, gemeinsam mit UI/Live-Validierung gecacht).
@@ -695,19 +696,25 @@ export function buildConductionGraph(
 
     const cableProtections = protectionsOf(data, edge.id, isAc);
     if (!isAc) {
-      const slotEndpoint =
-        sourceNode.type === 'fusedBusbar'
-          ? { node: sourceNode, handleId: from.handleId }
-          : targetNode.type === 'fusedBusbar'
-            ? { node: targetNode, handleId: to.handleId }
-            : null;
-      if (slotEndpoint) {
+      const slotEndpoints: Array<{
+        node: Node;
+        handleId: string | null;
+        positionFromSourceM: number | null;
+      }> = [];
+      if (sourceNode.type === 'fusedBusbar') {
+        slotEndpoints.push({ node: sourceNode, handleId: from.handleId, positionFromSourceM: 0 });
+      }
+      if (targetNode.type === 'fusedBusbar') {
+        slotEndpoints.push({ node: targetNode, handleId: to.handleId, positionFromSourceM: lengthM });
+      }
+      const slotProtections: ProtectionPlacement[] = [];
+      for (const slotEndpoint of slotEndpoints) {
         const slot = readFusedBusbarSlotForHandle(
           slotEndpoint.node.data as Record<string, unknown> | undefined,
           slotEndpoint.handleId
         );
         if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
-          cableProtections.unshift({
+          slotProtections.push({
             device: {
               type: 'fuse',
               productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
@@ -718,10 +725,13 @@ export function buildConductionGraph(
             },
             host: 'node',
             hostId: slotEndpoint.node.id,
-            positionFromSourceM: 0,
+            positionFromSourceM: slotEndpoint.positionFromSourceM,
             assumedAtSource: false,
           });
         }
+      }
+      if (slotProtections.length > 0) {
+        cableProtections.unshift(...slotProtections);
       }
       if (cableProtections.length === 0) {
         const branchFuse = busbarBranchFusePlacement(sourceNode, from, isAc);
@@ -738,7 +748,7 @@ export function buildConductionGraph(
       sourceDomain: edgeDomain,
       carrier,
       ...(solarBasisVoltageV !== undefined ? { solarBasisVoltageV } : {}),
-      lengthM: length === null ? null : toNumber(length),
+      lengthM,
       lengthIsAssumption: data?.lengthIsAssumption === true,
       crossSectionMm2: crossSection === null ? null : toNumber(crossSection),
       currentA,
