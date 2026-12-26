@@ -122,6 +122,7 @@ export const CONSTRAINT_FIELD_MAP: Readonly<Record<string, readonly FieldSpec[]>
   ],
   busbar: [{ key: 'rating', target: 'continuousCurrent' }],
   mainSwitch: [{ key: 'rating', target: 'continuousCurrent' }],
+  shunt: [{ key: 'rating', target: 'continuousCurrent' }],
   fuse: [{ key: 'rating', target: 'preferredFuse' }],
   charger: [{ key: 'amps', target: 'continuousCurrent' }],
   mpptController: [

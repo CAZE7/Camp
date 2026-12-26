@@ -44,6 +44,7 @@ export const BUILTIN_COMPONENT_DEFAULTS = {
   consumer230v: { watts: 500, hours: 0.5 },
   fuse: { rating: 100 },
   mainSwitch: { rating: 250 },
+  shunt: { rating: 500 },
   shorePower: { hasRcd: false },
   transferSwitch: { transferSwitchAmps: 16, interlocked: true },
   electroblock: {

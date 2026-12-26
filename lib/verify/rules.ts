@@ -523,6 +523,46 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     limitation:
       'Modelliert den stationären Landstrom-Eingangsstrom als Summe aus 230-V-Durchleitungslast und Lade-Eingangsstrom; dynamische PowerAssist-Unterstützung aus der Batterie wird nicht simuliert.',
   },
+  {
+    id: 'AMP-010-busbar-ampacity',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit der DC-Sammelschiene',
+    requirement:
+      'Der maximale Dauerbetriebsstrom über eine DC-Sammelschiene darf deren Nennstrom (I_n,Schiene) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (DC-Sammelschiene / Verteiler)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_b,Schiene ≤ I_n,Schiene',
+    abortCriterion:
+      '∃ Sammelschiene mit I_b > I_n → FAIL (CODE_VIOLATION); fehlender Nennstrom oder unbestimmbarer DC-Strom → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell (Maximum aus eingehender und ausgehender DC-Stromsumme zur Vermeidung von Doppelzählung); kurzzeitige Anlaufspitzen und Gehäuse-Derating werden nicht gesondert modelliert.',
+  },
+  {
+    id: 'AMP-011-shunt-ampacity',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit des Batterie-Shunts',
+    requirement:
+      'Der maximale Dauerbetriebsstrom über den Batterie-Shunt darf dessen Nennstrom (I_n,Shunt) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Batteriemonitor / Messshunt)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_b,Shunt ≤ I_n,Shunt',
+    abortCriterion:
+      '∃ Shunt mit I_b > I_n → FAIL (CODE_VIOLATION); fehlender Nennstrom oder unbestimmbarer DC-Strom → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell an Batterie- und Lastseite des Shunts; kurzzeitige Überlastspitzen und thermisches Derating werden nicht gesondert modelliert.',
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 4 — Spannungsfall & Energiebilanz
