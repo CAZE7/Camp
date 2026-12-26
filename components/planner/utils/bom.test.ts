@@ -628,4 +628,222 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(afterEdit).not.toBe(first);
     expect(afterEdit).toHaveLength(32);
   });
+
+  it('deckt Komponenten-Typen, Längenannahmen, Masse-Rückleitung, Wasserrohre, CSV-Fallbacks und Forum-Markdown-Kürzung ab', () => {
+    const nodes: Node[] = [
+      { id: 'bat1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Aufbau', capacity: 200 } },
+      {
+        id: 'start1',
+        type: 'battery',
+        position: { x: 0, y: 100 },
+        data: { label: 'Starter', isStarter: true, capacity: 90 },
+      },
+      {
+        id: 'sw1',
+        type: 'mainSwitch',
+        position: { x: 100, y: 0 },
+        data: { label: 'Hauptschalter', switchType: 'selector' },
+      },
+      {
+        id: 'shunt1',
+        type: 'shunt',
+        position: { x: 150, y: 0 },
+        data: { label: 'SmartShunt 500A', maxCurrent: 500 },
+      },
+      {
+        id: 'bus1',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Sammelschiene', maxCurrent: 250 },
+      },
+      { id: 'sol1', type: 'solar', position: { x: 250, y: 0 }, data: { label: 'Solar 200W', watts: 200 } },
+      {
+        id: 'mppt1',
+        type: 'mpptController',
+        position: { x: 300, y: 0 },
+        data: { label: 'MPPT 100/30', maxCurrent: 30 },
+      },
+      {
+        id: 'inv1',
+        type: 'inverter',
+        position: { x: 350, y: 0 },
+        data: { label: 'WR 1200W', continuousPower: 1200 },
+      },
+      {
+        id: 'ats1',
+        type: 'transferSwitch',
+        position: { x: 400, y: 0 },
+        data: { label: 'NVS', maxCurrent: 16 },
+      },
+      {
+        id: 'shore1',
+        type: 'shorePower',
+        position: { x: 450, y: 0 },
+        data: { label: 'Landstrom', systemForm: 'TN-S' },
+      },
+      {
+        id: 'c-dc',
+        type: 'consumer',
+        position: { x: 500, y: 0 },
+        data: { label: 'Kühlbox', watts: 60, hours: 8, returnPath: 'chassis' },
+      },
+      {
+        id: 'c-ac',
+        type: 'consumer230v',
+        position: { x: 550, y: 0 },
+        data: { label: 'Steckdose', watts: 1000, hours: 1 },
+      },
+      { id: 'gnd1', type: 'ground', position: { x: 600, y: 0 }, data: { label: 'Karosseriemasse' } },
+      {
+        id: 'custom1',
+        type: 'unknownCustomWidget',
+        position: { x: 650, y: 0 },
+        data: { label: 'Sonderbauteil' },
+      },
+    ];
+
+    const edges: Edge<CableEdgeData>[] = [
+      // fallback length (weder length noch route)
+      {
+        id: 'e-fallback',
+        source: 'bat1',
+        target: 'sw1',
+        data: { crossSection: 50, fuseSize: 200, fuseType: 'mega' },
+      },
+      // assumed length > routed -> source='assumed'
+      {
+        id: 'e-assumed',
+        source: 'sw1',
+        target: 'bus1',
+        data: { crossSection: 35, length: 6.0, lengthIsAssumption: true },
+      },
+      // stored length weicht von Route ab
+      {
+        id: 'e-stored',
+        source: 'bus1',
+        target: 'inv1',
+        data: { crossSection: 25, length: 1.2, fuseSize: 150, fuseType: 'anl' },
+      },
+      // routed length (kein length-Feld, aber Route vorhanden)
+      {
+        id: 'e-routed',
+        source: 'sol1',
+        target: 'mppt1',
+        data: { edgeDomain: 'Solar', crossSection: 6, fuseSize: 20, fuseType: 'midi' },
+      },
+      // consumer mit chassis return
+      {
+        id: 'e-dc-c',
+        source: 'bus1',
+        target: 'c-dc',
+        data: { crossSection: 4, length: 3.0, fuseSize: 15, fuseType: 'ato' },
+      },
+      // AC-Leitung
+      {
+        id: 'e-ac-1',
+        source: 'shore1',
+        target: 'ats1',
+        data: {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2.5,
+          acProtection: { kind: 'rcbo', characteristic: 'B', poles: 2 },
+          fuseSize: 16,
+        },
+      },
+      {
+        id: 'e-ac-2',
+        source: 'ats1',
+        target: 'c-ac',
+        data: { edgeDomain: 'AC_230V', crossSection: 1.5, length: 4.0 },
+      },
+    ];
+
+    const routeLengths: Record<string, number> = {
+      'e-assumed': 4.5 * PX_PER_METER,
+      'e-stored': 5.0 * PX_PER_METER,
+      'e-routed': 6.2 * PX_PER_METER,
+    };
+
+    const bom = buildBom(
+      {
+        nodes,
+        edges,
+        waterNodes: [
+          { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { label: 'Frischwasser' } },
+        ],
+        waterEdges: [
+          { id: 'we1', source: 'w1', target: 'w2', data: { length: 3.5, pipeType: 'fresh' } },
+          { id: 'we2', source: 'w2', target: 'w3', data: { length: 2.0, pipeType: 'gray' } },
+        ],
+      },
+      (edgeId) => (routeLengths[edgeId] !== undefined ? { length: routeLengths[edgeId] } : undefined)
+    );
+
+    expect(bom.pipeLengths.fresh).toBeCloseTo(3.5, 1);
+    expect(bom.pipeLengths.gray).toBeCloseTo(2.0, 1);
+    expect(bom.acCableLengths?.['2.5']).toBeCloseTo(2.5, 1);
+    expect(bom.lengthAssumptions.some((a) => a.source === 'fallback')).toBe(true);
+    expect(bom.lengthAssumptions.some((a) => a.source === 'assumed')).toBe(true);
+    expect(bom.lengthAssumptions.some((a) => a.source === 'stored')).toBe(true);
+
+    // JSON deckt acCables, componentItems, cableSchedule, fuses, cableLugs, lengthAssumptions ab
+    const json = JSON.parse(bomToJson(bom)) as Record<string, unknown>;
+    expect(json.acCables).toBeDefined();
+    expect(json.lengthAssumptions).toBeDefined();
+
+    // CSV ohne componentItems (Fallback auf counts) + alle Laengenhinweis-Quellen + Wasserleitungen + Formelschutz
+    const bomWithoutItems = {
+      ...bom,
+      componentItems: undefined,
+      lengthAssumptions: [
+        ...bom.lengthAssumptions,
+        {
+          edgeId: 'e-r',
+          label: '=Route; "Test"',
+          meters: 4.2,
+          source: 'routed' as const,
+          storedM: 1.0,
+          routedM: 4.2,
+        },
+      ],
+    };
+    const csv = bomToCsv(bomWithoutItems, { planFingerprint: 'fp-12345678', documentStatus: 'Freigegeben' });
+    expect(csv).toContain('Abwasserrohr');
+    expect(csv).toContain('Frischwasserrohr');
+    expect(csv).toContain('Leitung_230V');
+    expect(csv).toContain('geroutete Länge');
+    expect(csv).toContain('Planungsannahme');
+    expect(csv).toContain('Platzhalter');
+    expect(csv).toContain('"\'=Route; ""Test"""');
+
+    // Forum-Markdown mit > 8 Warnungen, allen Severities, Rohren, AC-Kabeln und Planstand-Hash
+    const manyWarnings = [
+      { severity: 'critical' as const, message: 'Kritisch 1' },
+      { severity: 'error' as const, message: 'Fehler 2' },
+      { severity: 'warning' as const, message: 'Warnung 3' },
+      { severity: 'info' as const, message: 'Hinweis 4' },
+      { severity: 'warning' as const, message: 'Warnung 5' },
+      { severity: 'warning' as const, message: 'Warnung 6' },
+      { severity: 'warning' as const, message: 'Warnung 7' },
+      { severity: 'warning' as const, message: 'Warnung 8' },
+      { severity: 'info' as const, message: 'Hinweis 9' },
+      { severity: 'info' as const, message: 'Hinweis 10' },
+    ];
+    const md = bomToForumMarkdown(bom, {
+      metrics: computeForumMetrics(nodes, 'winter'),
+      warnings: manyWarnings,
+      shareUrl: 'https://camper-elektrik.de/planer/#plan=abc',
+      planFingerprint: 'abcdef1234567890',
+    });
+    expect(md).toContain('[KRITISCH] Kritisch 1');
+    expect(md).toContain('[KRITISCH] Fehler 2');
+    expect(md).toContain('[WARNUNG] Warnung 3');
+    expect(md).toContain('[HINWEIS] Hinweis 4');
+    expect(md).toContain('und 2 weitere Hinweise im Plan');
+    expect(md).toContain('Abwasserrohr');
+    expect(md).toContain('Frischwasserrohr');
+    expect(md).toContain('230 V 3G');
+    expect(md).toContain('`abcdef12`');
+  });
 });

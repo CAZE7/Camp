@@ -100,4 +100,186 @@ describe('circuitTable', () => {
     expect(csv48).toContain(';48 V DC;');
     expect(csv48).not.toContain(';12 V DC;');
   });
+
+  it('deckt Winterfaktor, getrennte/ungesicherte Verbraucher, Sicherungsknoten, AC-Schutzvarianten, Fehlerstufen und CSV-Sonderfälle ab', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 25.6 },
+      },
+      {
+        id: 'fuse1',
+        type: 'fuse',
+        position: { x: 100, y: 0 },
+        data: { label: 'Hauptsicherung', rating: 40, fuseType: 'midi' },
+      },
+      {
+        id: 'cons-heater',
+        type: 'consumer',
+        position: { x: 250, y: 0 },
+        data: { label: 'Diesel-Standheizung', watts: 40, hours: 6 },
+      },
+      {
+        id: 'cons-unfused',
+        type: 'consumer',
+        position: { x: 250, y: 80 },
+        data: { label: 'LED-Licht', watts: 0, hours: 0 },
+      },
+      {
+        id: 'cons-disconnected',
+        type: 'consumer',
+        position: { x: 250, y: 160 },
+        data: { label: 'Lose Last', watts: 50, hours: 2 },
+      },
+      {
+        id: 'shore1',
+        type: 'shorePower',
+        position: { x: 0, y: 240 },
+        data: { label: 'Landstrom', systemForm: 'TN-S' },
+      },
+      {
+        id: 'cons-ac-mcb',
+        type: 'consumer230v',
+        position: { x: 250, y: 240 },
+        data: { label: 'Steckdose "Küche"; 1', watts: 1150, hours: 1 },
+      },
+      {
+        id: 'cons-ac-none',
+        type: 'consumer230v',
+        position: { x: 250, y: 320 },
+        data: { label: '-Föhn', watts: 1500, hours: 0.5 },
+      },
+    ];
+
+    const edges = [
+      {
+        id: 'e-bat-fuse',
+        source: 'bat1',
+        target: 'fuse1',
+        data: { crossSection: 10, length: 0.5 },
+      },
+      {
+        id: 'e-fuse-heater',
+        source: 'fuse1',
+        target: 'cons-heater',
+        data: { crossSection: 4, length: 3 },
+      },
+      {
+        id: 'e-bat-unfused',
+        source: 'bat1',
+        target: 'cons-unfused',
+        data: { crossSection: 1.5, length: 2, fuseType: 'custom-unknown' },
+      },
+      {
+        id: 'e-ac-mcb',
+        source: 'shore1',
+        target: 'cons-ac-mcb',
+        data: {
+          edgeDomain: 'AC_230V' as const,
+          crossSection: 2.5,
+          length: 4,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb' as const, characteristic: 'B' as const, poles: 2 as const },
+        },
+      },
+      {
+        id: 'e-ac-none',
+        source: 'shore1',
+        target: 'cons-ac-none',
+        data: {
+          edgeDomain: 'AC_230V' as const,
+          crossSection: 2.5,
+          length: 3,
+        },
+      },
+    ];
+
+    const table = deriveCircuitTable(nodes, edges, {
+      season: 'winter',
+      plannerErrors: [
+        {
+          code: 'CABLE_OVERLOAD',
+          category: 'cable',
+          severity: 'critical',
+          message: 'Querschnitt zu klein',
+          nodeIds: ['cons-ac-none'],
+          edgeIds: [],
+        },
+        {
+          code: 'VOLTAGE_DROP_EXCEEDED',
+          category: 'voltage-drop',
+          severity: 'warning',
+          message: 'Spannungsfall erhöht',
+          nodeIds: [],
+          edgeIds: ['e-fuse-heater'],
+        },
+        {
+          code: 'PLAN_INCOMPLETE',
+          category: 'general',
+          severity: 'info',
+          message: 'Nur Hinweis',
+          nodeIds: ['cons-ac-mcb'],
+          edgeIds: [],
+        },
+      ],
+    });
+
+    const heaterRow = table.rows.find((r) => r.consumerNodeId === 'cons-heater');
+    expect(heaterRow).toBeDefined();
+    // Winter: 40 W * 6 h * 2 / 25.6 V = 18.75 -> ~18.8 Ah/Tag
+    expect(heaterRow?.dailyAh).toBeCloseTo(18.75, 1);
+    expect(heaterRow?.fuseSizeA).toBe(40);
+    expect(heaterRow?.fuseLabel).toContain('40 A');
+    expect(heaterRow?.status).toBe('warning');
+    expect(heaterRow?.statusMessage).toContain('Spannungsfall erhöht');
+
+    const unfusedRow = table.rows.find((r) => r.consumerNodeId === 'cons-unfused');
+    expect(unfusedRow?.dailyAh).toBe(0);
+    expect(unfusedRow?.status).toBe('warning');
+    expect(unfusedRow?.statusMessage).toContain('Keine Sicherung');
+
+    const disconnectedRow = table.rows.find((r) => r.consumerNodeId === 'cons-disconnected');
+    expect(disconnectedRow?.crossSectionMm2).toBeNull();
+    expect(disconnectedRow?.lengthM).toBeNull();
+    expect(disconnectedRow?.status).toBe('warning');
+    expect(disconnectedRow?.statusMessage).toContain('Nicht angeschlossen');
+
+    const acMcbRow = table.rows.find((r) => r.consumerNodeId === 'cons-ac-mcb');
+    expect(acMcbRow?.fuseLabel).toContain('16 A LS');
+    expect(acMcbRow?.status).toBe('ok');
+
+    const acNoneRow = table.rows.find((r) => r.consumerNodeId === 'cons-ac-none');
+    expect(acNoneRow?.status).toBe('error');
+    expect(acNoneRow?.statusMessage).toContain('Querschnitt zu klein');
+
+    expect(table.totals.errorCount).toBeGreaterThanOrEqual(1);
+    expect(table.totals.warningCount).toBeGreaterThanOrEqual(2);
+
+    // CSV inkl. Solar-Domäne, null-Zellen, Quotes, Semikolon und Formelschutz
+    const csv = buildCircuitTableCsv(
+      [
+        ...table.rows,
+        {
+          ...table.rows[0]!,
+          designator: 'F99',
+          consumerLabel: 'Solar-String',
+          domain: 'Solar',
+          crossSectionMm2: null,
+          lengthM: null,
+          currentA: null,
+          dailyAh: 0,
+          status: 'warning',
+          statusMessage: 'Prüfen',
+        },
+      ],
+      table.totals,
+      25.6
+    );
+    expect(csv).toContain(';Solar;');
+    expect(csv).toContain('"Steckdose ""Küche""; 1"');
+    expect(csv).toContain("'-Föhn");
+    expect(csv).toContain(';Prüfen');
+  });
 });

@@ -44,6 +44,15 @@ export default defineConfig({
           functions: 90,
           statements: 95,
         },
+        'components/planner/hooks/useLiveValidation.ts': {
+          branches: 85,
+        },
+        'components/planner/utils/bom.ts': {
+          branches: 85,
+        },
+        'components/planner/utils/circuitTable.ts': {
+          branches: 85,
+        },
       },
     },
   },

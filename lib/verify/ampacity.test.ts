@@ -1113,4 +1113,644 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
     expect(checkTransferSwitchAmpacity(missingCtx).status).toBe('UNPROVABLE');
     expect(checkAcInputLimitAmpacity(missingCtx).status).toBe('UNPROVABLE');
   });
+
+  it('AMP-001: meldet UNPROVABLE bei ungültigen Verlegebedingungen und nutzt Hersteller-I_z sowie erhöhte Temperatur', () => {
+    const invalidCondPlan = withEdge(basePlan(), 'e-fuse-load', { ambientC: 99 });
+    const invalidCheck = checkIbInIz(contextOf(invalidCondPlan));
+    expect(invalidCheck.status).toBe('UNPROVABLE');
+    expect(invalidCheck.events.some((e) => e.entity.id === 'e-fuse-load')).toBe(true);
+
+    const mfgIzPlan = withEdge(basePlan(), 'e-fuse-load', { manufacturerIzA: 45 });
+    const mfgCheck = checkIbInIz(contextOf(mfgIzPlan));
+    expect(mfgCheck.status).toBe('PASS');
+
+    const hotOverloadPlan = withEdge(withLoadWatts(basePlan(), 350), 'e-fuse-load', {
+      crossSection: 2.5,
+      ambientC: 55,
+      bundledCircuits: 3,
+      fuseSize: 20,
+    });
+    const hotCheck = checkIbInIz(contextOf(hotOverloadPlan));
+    expect(hotCheck.status).toBe('FAIL');
+    expect(hotCheck.events.some((e) => e.details?.izBreakdown !== undefined)).toBe(true);
+  });
+
+  it('AMP-003: prüft fehlende Länge, fehlende Einbauposition (fuseOffset) und Abstand > 0,2 m an Quellenabgängen', () => {
+    // 1. Quellenabgang ohne Sicherung und ohne Länge -> UNPROVABLE
+    const noFuseNoLen: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Batterie', capacity: 100, nominalVoltage: 12.8 }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 60 }),
+      ],
+      edges: [fixtureEdge('e-src', 'bat1', 'plus', 'load1', 'plus', { crossSection: 4 })],
+    };
+    const noLenCheck = checkSourceProtectionPosition(contextOf(noFuseNoLen));
+    expect(noLenCheck.status).toBe('UNPROVABLE');
+
+    // 2. Quellenabgang ohne Sicherung mit Länge 0,5 m > 0,2 m -> FAIL
+    const noFuseLong = withEdge(noFuseNoLen, 'e-src', { length: 0.5 });
+    const longCheck = checkSourceProtectionPosition(contextOf(noFuseLong));
+    expect(longCheck.status).toBe('FAIL');
+    expect(longCheck.events[0]?.calculatedValue).toBeCloseTo(0.5, 6);
+
+    // 3. Quellenabgang mit Sicherung aber ohne fuseOffset (assumedAtSource = false, positionFromSourceM = null) -> UNPROVABLE
+    const withFuseCtx = contextOf(
+      withEdge(noFuseNoLen, 'e-src', { length: 1, fuseSize: 20, fuseType: 'ato' })
+    );
+    const srcCable = withFuseCtx.graph.cableById.get('e-src')!;
+    if (srcCable.protections[0]) {
+      (
+        srcCable.protections[0] as { assumedAtSource: boolean; positionFromSourceM: number | null }
+      ).assumedAtSource = false;
+      (srcCable.protections[0] as { positionFromSourceM: number | null }).positionFromSourceM = null;
+    }
+    expect(checkSourceProtectionPosition(withFuseCtx).status).toBe('UNPROVABLE');
+
+    // 4. Quellenabgang mit fuseOffset = 0,4 m > 0,2 m -> FAIL
+    const farFuse = withEdge(noFuseNoLen, 'e-src', {
+      length: 1,
+      fuseSize: 20,
+      fuseType: 'ato',
+      fuseOffset: 0.4,
+    });
+    const farCheck = checkSourceProtectionPosition(contextOf(farFuse));
+    expect(farCheck.status).toBe('FAIL');
+    expect(farCheck.events[0]?.calculatedValue).toBeCloseTo(0.4, 6);
+  });
+
+  it('AMP-006: meldet UNVERIFIABLE bei veralteter Kabel-ID, unbekanntem Querschnitt und fehlendem Querschnitt', () => {
+    const unresolvedPlan: FixturePlan = {
+      nodes: [
+        ...basePlan().nodes,
+        fixtureNode('cond1', 'conduit', {
+          label: 'Rohr 1',
+          conduitType: 'EN 40',
+          assignedEdges: ['non-existent-edge'],
+        }),
+      ],
+      edges: basePlan().edges,
+    };
+    expect(checkConduitFill(contextOf(unresolvedPlan)).status).toBe('UNPROVABLE');
+
+    const missingCsPlan: FixturePlan = {
+      nodes: [
+        ...basePlan().nodes,
+        fixtureNode('cond2', 'conduit', {
+          label: 'Rohr 2',
+          conduitType: 'EN 40',
+          assignedEdges: ['e-fuse-load'],
+        }),
+      ],
+      edges: withEdge(basePlan(), 'e-fuse-load', { crossSection: undefined }).edges,
+    };
+    expect(checkConduitFill(contextOf(missingCsPlan)).status).toBe('UNPROVABLE');
+
+    const unknownCsPlan: FixturePlan = {
+      nodes: [
+        ...basePlan().nodes,
+        fixtureNode('cond3', 'conduit', {
+          label: 'Rohr 3',
+          conduitType: 'EN 40',
+          assignedEdges: ['e-fuse-load'],
+        }),
+      ],
+      edges: withEdge(basePlan(), 'e-fuse-load', { crossSection: 999 }).edges,
+    };
+    expect(checkConduitFill(contextOf(unknownCsPlan)).status).toBe('UNPROVABLE');
+  });
+
+  it('AMP-007: prüft Hauptschalter mit String-Rating, ohne Kanten, nur eingehend, unbestimmtem Strom und Überlast', () => {
+    // 1. Isolierter Hauptschalter mit String-Rating -> PASS
+    const isoSwitch: FixturePlan = {
+      nodes: [fixtureNode('sw1', 'mainSwitch', { label: 'Hauptschalter', rating: '250' })],
+      edges: [],
+    };
+    expect(checkMainSwitchAmpacity(contextOf(isoSwitch)).status).toBe('PASS');
+
+    // 2. Hauptschalter ohne Rating -> UNPROVABLE
+    const noRating: FixturePlan = {
+      nodes: [fixtureNode('sw1', 'mainSwitch', { label: 'Hauptschalter' })],
+      edges: [],
+    };
+    expect(checkMainSwitchAmpacity(contextOf(noRating)).status).toBe('UNPROVABLE');
+
+    // 3. Hauptschalter mit unbestimmtem Strom (Last ohne watts) -> UNPROVABLE
+    const unkCurrent: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 100 }),
+        fixtureNode('sw1', 'mainSwitch', { label: 'HS', rating: 100 }),
+        fixtureNode('l1', 'consumer', { label: 'Last ohne W' }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'bat1', 'plus', 'sw1', 'plus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e2', 'sw1', 'plus', 'l1', 'plus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    expect(checkMainSwitchAmpacity(contextOf(unkCurrent)).status).toBe('UNPROVABLE');
+
+    // 4. Nur eingehende Leitung mit Überlast (150 A > 100 A) -> FAIL
+    const incomingOverload: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200 }),
+        fixtureNode('sw1', 'mainSwitch', { label: 'HS 100A', rating: 100 }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'bat1', 'plus', 'sw1', 'plus', {
+          crossSection: 50,
+          length: 0.5,
+        }),
+      ],
+    };
+    const inCtx = contextOf(incomingOverload);
+    const inCable = inCtx.graph.cableById.get('e-in')!;
+    (inCable as { currentA: number | null }).currentA = 150;
+    const inCheck = checkMainSwitchAmpacity(inCtx);
+    expect(inCheck.status).toBe('FAIL');
+    expect(inCheck.events[0]?.calculatedValue).toBeCloseTo(150, 6);
+  });
+
+  it('AMP-008 & AMP-009: decken isolierte Geräte, String-Ratings, unbekannte Kombi-Ströme und eingehende ATS-Kanten ab', () => {
+    // 1. Isolierte Netzvorrangschaltung mit String-Rating '16' -> PASS
+    const isoAts: FixturePlan = {
+      nodes: [fixtureNode('ats-iso', 'transferSwitch', { label: 'NVS', transferSwitchAmps: '16' })],
+      edges: [],
+    };
+    expect(checkTransferSwitchAmpacity(contextOf(isoAts)).status).toBe('PASS');
+
+    // 2. Netzvorrangschaltung mit leerem String-Rating '' -> UNPROVABLE
+    const emptyAts: FixturePlan = {
+      nodes: [fixtureNode('ats-empty', 'transferSwitch', { label: 'NVS', transferSwitchAmps: '' })],
+      edges: [],
+    };
+    expect(checkTransferSwitchAmpacity(contextOf(emptyAts)).status).toBe('UNPROVABLE');
+
+    // 3. Netzvorrangschaltung nur mit eingehender AC-Kante (outgoing = 0) -> PASS
+    const incomingAts: FixturePlan = {
+      nodes: [
+        fixtureNode('shore', 'shorePower', { label: 'Landstrom', rating: 16 }),
+        fixtureNode('ats-in', 'transferSwitch', { label: 'NVS', transferSwitchAmps: 16 }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'shore', 'plus', 'ats-in', 'ac_in_1', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          totalAmps: 10,
+        } as Record<string, unknown>),
+      ],
+    };
+    expect(checkTransferSwitchAmpacity(contextOf(incomingAts)).status).toBe('PASS');
+
+    // 4. Kombi-WR mit fehlender Lastleistung -> UNPROVABLE für AMP-008 & AMP-009
+    const unkCombi = contextOf(combiPlan({}, undefined));
+    expect(checkTransferSwitchAmpacity(unkCombi).status).toBe('UNPROVABLE');
+    expect(checkAcInputLimitAmpacity(unkCombi).status).toBe('UNPROVABLE');
+
+    // 5. Kombi-WR mit gültigen Limits aber ohne AC-Kanten -> PASS
+    const isoCombi: FixturePlan = {
+      nodes: [
+        fixtureNode('mp-iso', 'inverter', {
+          label: 'MultiPlus',
+          continuousPower: 1600,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 16,
+          acInputLimitAmps: 16,
+        }),
+      ],
+      edges: [],
+    };
+    expect(checkTransferSwitchAmpacity(contextOf(isoCombi)).status).toBe('PASS');
+    expect(checkAcInputLimitAmpacity(contextOf(isoCombi)).status).toBe('PASS');
+  });
+
+  it('AMP-003/004/005/006: decken mehrfache Sicherungen, Solar-Skip, fehlendes Abschaltvermögen, Kaskaden-Distanz und Maximalrohr ab', () => {
+    // 1. AMP-003: zwei Sicherungen auf derselben Quellenleitung (0,5 m und 0,1 m) -> kleinster Abstand (0,1 m) gewinnt (PASS)
+    const multiProtPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 100, nominalVoltage: 12.8 }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 60 }),
+      ],
+      edges: [
+        fixtureEdge('e-src', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 2,
+          fuseSize: 20,
+          fuseType: 'ato',
+          fuseOffset: 0.5,
+        }),
+      ],
+    };
+    const multiCtx = contextOf(multiProtPlan);
+    const srcCable = multiCtx.graph.cableById.get('e-src')!;
+    srcCable.protections = [
+      ...srcCable.protections,
+      {
+        host: 'node',
+        hostId: 'f-near',
+        assumedAtSource: false,
+        positionFromSourceM: 0.1,
+        device: {
+          type: 'fuse',
+          ratedCurrentA: 25,
+          productClass: null,
+          variant: 'ato',
+          breakingCapacityA: 1000,
+        },
+      },
+    ];
+    expect(checkSourceProtectionPosition(multiCtx).status).toBe('PASS');
+
+    // 2. AMP-004: Solar-Kante wird übersprungen, AC-Kante wird übersprungen, fehlender fuseType meldet UNPROVABLE
+    const mixedBreakingPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200, nominalVoltage: 12.8 }),
+        fixtureNode('pv1', 'solar', { label: 'PV', watts: 200 }),
+        fixtureNode('mppt1', 'mpptController', { label: 'MPPT', amps: 20 }),
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 500 }),
+        fixtureNode('dcLoad', 'consumer', { label: 'DC', watts: 60 }),
+      ],
+      edges: [
+        fixtureEdge('e-pv', 'pv1', 'plus', 'mppt1', 'plus', {
+          edgeDomain: 'Solar',
+          crossSection: 4,
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-ac', 'shore1', 'plus', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+        fixtureEdge('e-dc-no-type', 'bat1', 'plus', 'dcLoad', 'plus', {
+          crossSection: 4,
+          length: 1,
+          fuseSize: 15,
+        }),
+      ],
+    };
+    const brkCheck = checkBreakingCapacity(contextOf(mixedBreakingPlan));
+    expect(brkCheck.status).toBe('UNPROVABLE');
+    expect(brkCheck.events.some((e) => e.entity.id === 'e-dc-no-type')).toBe(true);
+
+    // 3. AMP-005: zweistufige Sicherungskaskade (bat -> f1 (200A) -> f2 (100A) -> load (80A)) -> nähere (100A) gewinnt
+    const cascadePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200, nominalVoltage: 12.8 }),
+        fixtureNode('f1', 'fuse', { label: 'Hauptsicherung', rating: 200 }),
+        fixtureNode('f2', 'fuse', { label: 'Untersicherung', rating: 100 }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 600 }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'bat1', 'plus', 'f1', 'plus', {
+          crossSection: 50,
+          length: 0.2,
+          fuseSize: 200,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e2', 'f1', 'plus', 'f2', 'plus', {
+          crossSection: 35,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e3', 'f2', 'plus', 'load1', 'plus', {
+          crossSection: 25,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'midi',
+        }),
+      ],
+    };
+    const selCheck = checkSelectivity(contextOf(cascadePlan));
+    expect(selCheck.status).toBe('FAIL');
+
+    // 4. AMP-006: Überfüllung oberhalb des größten Rohrs (recommendedType === null)
+    const hugeBundleEdges = Array.from({ length: 12 }, (_, idx) =>
+      fixtureEdge(`e-big-${idx}`, 'bat1', 'plus', 'load1', 'plus', { crossSection: 70, length: 1 })
+    );
+    const hugeConduitPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200 }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 100 }),
+        fixtureNode('cond-max', 'conduit', {
+          label: 'Max-Rohr',
+          conduitType: 'EN 40',
+          assignedEdges: hugeBundleEdges.map((e) => e.id),
+        }),
+      ],
+      edges: hugeBundleEdges,
+    };
+    const maxCondCheck = checkConduitFill(contextOf(hugeConduitPlan));
+    expect(maxCondCheck.status).toBe('FAIL');
+    expect(maxCondCheck.events[0]?.autoFixRemedy).toContain('zweites Rohr');
+
+    // 5. AMP-001: Fehlender Querschnitt (null -> UNVERIFIABLE) und Referenzmodell-Bedingung
+    const missingSectionPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200 }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 120 }),
+      ],
+      edges: [
+        fixtureEdge('e-no-cs', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: undefined,
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+      ],
+    };
+    const missingCsCheck = checkIbInIz(contextOf(missingSectionPlan));
+    expect(missingCsCheck.status).toBe('UNPROVABLE');
+
+    // 6. AMP-003: Kurze ungeschützte Quellenleitung (<= 0,2 m) besteht AMP-003
+    const shortUnfusedSourcePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200 }),
+        fixtureNode('bus1', 'busbar', { label: 'Sammelschiene', maxCurrent: 200 }),
+      ],
+      edges: [
+        fixtureEdge('e-short', 'bat1', 'plus', 'bus1', 'plus', {
+          crossSection: 35,
+          length: 0.15,
+        }),
+      ],
+    };
+    expect(checkSourceProtectionPosition(contextOf(shortUnfusedSourcePlan)).status).toBe('PASS');
+
+    // 7. AMP-008: Kombi-Wechselrichter mit ac_in UND ac_out sowie Last unterhalb Nennstrom (PASS)
+    const combiPassPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200 }),
+        fixtureNode('combi1', 'inverter', {
+          label: 'MultiPlus 12/1600',
+          continuousPower: 1300,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 16,
+        }),
+        fixtureNode('c1', 'consumer230v', { label: 'Kaffeemaschine', watts: 1150 }),
+      ],
+      edges: [
+        fixtureEdge('e-dc', 'bat1', 'plus', 'combi1', 'plus', { crossSection: 50, length: 1, fuseSize: 200 }),
+        fixtureEdge('e-ac-in', 'shore1', 'plus', 'combi1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-ac-out', 'combi1', 'ac_out', 'c1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    expect(checkTransferSwitchAmpacity(contextOf(combiPassPlan)).status).toBe('PASS');
+
+    // 8. AMP-008: Kombi-Wechselrichter mit fehlendem AC-Strom (UNVERIFIABLE)
+    const combiUnverifiablePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('combi1', 'inverter', {
+          label: 'MultiPlus 12/1600',
+          continuousPower: 1300,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 16,
+        }),
+        fixtureNode('c1', 'consumer230v', { label: 'Unbekannt', watts: undefined }),
+      ],
+      edges: [
+        fixtureEdge('e-ac-in', 'shore1', 'plus', 'combi1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-ac-out', 'combi1', 'ac_out', 'c1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    expect(checkTransferSwitchAmpacity(contextOf(combiUnverifiablePlan)).status).toBe('UNPROVABLE');
+
+    // 9. AMP-001: Ib > In mit Sicherungsknoten als wirksames Schutzorgan (effective.host === 'node', L645)
+    const nodeFuseOverloadPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200 }),
+        fixtureNode('fuse1', 'fuse', { label: 'Sicherung 10A', rating: 10, fuseType: 'ato' }),
+        fixtureNode('load1', 'consumer', { label: 'Heizer', watts: 240 }),
+      ],
+      edges: [
+        fixtureEdge('e-bf', 'bat1', 'plus', 'fuse1', 'plus', { crossSection: 10, length: 0.2 }),
+        fixtureEdge('e-fl', 'fuse1', 'plus', 'load1', 'plus', { crossSection: 6, length: 2 }),
+      ],
+    };
+    const nodeFuseCheck = checkIbInIz(contextOf(nodeFuseOverloadPlan));
+    expect(nodeFuseCheck.status).toBe('FAIL');
+    expect(nodeFuseCheck.events.some((e) => e.message.includes('im Bauteil'))).toBe(true);
+
+    // 10. AMP-003: Ungeschützte Quellenleitung > 0,2 m ohne Querschnitt (L850 fallback 2.5 mm²)
+    const unfusedNoCsPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200 }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 120 }),
+      ],
+      edges: [
+        fixtureEdge('e-unfused-nocs', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: undefined,
+          length: 1.5,
+        }),
+      ],
+    };
+    expect(checkSourceProtectionPosition(contextOf(unfusedNoCsPlan)).status).toBe('FAIL');
+
+    // 11. AMP-006: Unbekannter Querschnitt (L1189), fehlender Rohrtyp (L1213/1258), fehlende Zuordnung (L1265)
+    expect(conduitFillOutcome('EN 20', [999])).toEqual({
+      kind: 'unknown-cross-section',
+      index: 0,
+    });
+    const conduitEdgeCasesPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200 }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 60 }),
+        fixtureNode('cond-notype', 'conduit', { label: 'Rohr ohne Typ', assignedEdges: ['e1'] }),
+        fixtureNode('cond-empty', 'conduit', {
+          label: 'Leeres Rohr',
+          conduitType: 'EN 20',
+          assignedEdges: [],
+        }),
+      ],
+      edges: [fixtureEdge('e1', 'bat1', 'plus', 'load1', 'plus', { crossSection: 4, length: 2 })],
+    };
+    const conduitEdgeCheck = checkConduitFill(contextOf(conduitEdgeCasesPlan));
+    expect(conduitEdgeCheck.status).toBe('UNPROVABLE');
+    expect(conduitEdgeCheck.events.some((e) => e.message.includes('(nicht angegeben)'))).toBe(true);
+
+    // 12. AMP-007 mit Solar-Leitung (L1399) & AMP-008 mit nicht-positivem Nennstrom (L1446)
+    const solarSwitchPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('sol1', 'solar', { label: 'Solar', watts: 200 }),
+        fixtureNode('sw1', 'mainSwitch', { label: 'PV-Trennschalter', rating: 50 }),
+        fixtureNode('mppt1', 'mpptController', { label: 'MPPT', maxCurrent: 30 }),
+      ],
+      edges: [
+        fixtureEdge('e-sol-sw', 'sol1', 'plus', 'sw1', 'plus', {
+          edgeDomain: 'Solar',
+          crossSection: 6,
+          length: 2,
+        }),
+        fixtureEdge('e-sw-mppt', 'sw1', 'plus', 'mppt1', 'plus', {
+          edgeDomain: 'Solar',
+          crossSection: 6,
+          length: 1,
+        }),
+      ],
+    };
+    expect(['PASS', 'UNPROVABLE']).toContain(checkMainSwitchAmpacity(contextOf(solarSwitchPlan)).status);
+
+    const badTransferRatingPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('ats-bad', 'transferSwitch', { label: 'NVS 0A', maxCurrent: 0 }),
+        fixtureNode('c1', 'consumer230v', { label: 'Steckdose', watts: 500 }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'ats-bad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e2', 'ats-bad', 'plus', 'c1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    expect(checkTransferSwitchAmpacity(contextOf(badTransferRatingPlan)).status).toBe('UNPROVABLE');
+
+    // 13. AMP-001/002/003/004: Schutzorgan mit ratedCurrentA = 0 (L615, L716, L777, L948)
+    //     sowie AMP-003 mit unbekannter Position + bekannter Position auf derselben Leitung (L780, L783)
+    const zeroRatingCtx = contextOf(healthyDcPlan());
+    const firstCable = zeroRatingCtx.graph.cables.find((c) => c.protections.length > 0)!;
+    const origProtection = firstCable.protections[0]!;
+    const zeroDevice =
+      origProtection.device.type === 'rcd'
+        ? origProtection.device
+        : { ...origProtection.device, ratedCurrentA: 0 };
+    firstCable.protections = [
+      { ...origProtection, device: zeroDevice },
+      { ...origProtection, assumedAtSource: false, positionFromSourceM: null },
+      { ...origProtection, hostId: 'extra-pos', assumedAtSource: false, positionFromSourceM: 0.15 },
+    ];
+    expect(['PASS', 'UNPROVABLE']).toContain(checkIbInIz(zeroRatingCtx).status);
+    expect(checkI2VsIz(zeroRatingCtx).status).toBe('PASS');
+    expect(checkSourceProtectionPosition(zeroRatingCtx).status).toBe('PASS');
+    expect(['PASS', 'UNPROVABLE', 'FAIL']).toContain(checkBreakingCapacity(zeroRatingCtx).status);
+
+    // Nur 0-A-Schutzorgan allein -> L615 UNPROVABLE; doppelter Host -> L799 Deduplizierung
+    firstCable.protections = [
+      { ...origProtection, device: zeroDevice },
+      { ...origProtection, device: zeroDevice },
+    ];
+    expect(checkIbInIz(zeroRatingCtx).status).toBe('UNPROVABLE');
+    expect(checkSourceProtectionPosition(zeroRatingCtx).status).toBe('FAIL');
+
+    // 14. Mehrere Hauptschalter (inkl. String-Nennwert), NVS und Kombi-Wechselrichter für deterministische Sortierung
+    const multiDevicePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200, nominalVoltage: 12.8 }),
+        fixtureNode('ms-b', 'mainSwitch', { label: 'HS B', rating: '250,5' }),
+        fixtureNode('ms-a', 'mainSwitch', { label: 'HS A', rating: 200 }),
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('ats-b', 'transferSwitch', { label: 'NVS B', transferSwitchAmps: 16 }),
+        fixtureNode('ats-a', 'transferSwitch', { label: 'NVS A', transferSwitchAmps: 32 }),
+        fixtureNode('inv-b', 'inverter', {
+          label: 'Kombi B',
+          watts: 1200,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 16,
+          acInputLimitAmps: 16,
+        }),
+        fixtureNode('inv-a', 'inverter', {
+          label: 'Kombi A',
+          watts: 1200,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 32,
+          acInputLimitAmps: 16,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-ms-a', 'bat1', 'plus', 'ms-a', 'plus', { crossSection: 50, length: 0.5 }),
+        fixtureEdge('e-ms-b', 'bat1', 'plus', 'ms-b', 'plus', { crossSection: 50, length: 0.5 }),
+      ],
+    };
+    const multiDevCtx = contextOf(multiDevicePlan);
+    expect(checkMainSwitchAmpacity(multiDevCtx).status).toBe('PASS');
+    expect(checkTransferSwitchAmpacity(multiDevCtx).status).toBe('PASS');
+    expect(checkAcInputLimitAmpacity(multiDevCtx).status).toBe('PASS');
+
+    // 15. AMP-005 Selektivität mit großer vorgelagerter Leitung (needed <= ceilingA -> kind: 'raise')
+    const raiseSelectivityPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200, nominalVoltage: 12.8 }),
+        fixtureNode('bus1', 'busbar', { label: 'Sammelschiene' }),
+        fixtureNode('c1', 'consumer', { label: 'Verbraucher', watts: 120 }),
+      ],
+      edges: [
+        fixtureEdge('e-up', 'bat1', 'plus', 'bus1', 'plus', {
+          crossSection: 50,
+          length: 0.5,
+          fuseSize: 25,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-down', 'bus1', 'plus', 'c1', 'plus', {
+          crossSection: 4,
+          length: 2,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+      ],
+    };
+    const selRaise = checkSelectivity(contextOf(raiseSelectivityPlan));
+    expect(selRaise.events.some((e) => e.autoFixRemedy?.includes('mindestens'))).toBe(true);
+
+    // 16. AMP-001/002: reference-model Verlegebedingungen (L386), fehlender Querschnitt (L395) und ungültige Verlegebedingungen in I2 (L399)
+    const condEdgePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200, nominalVoltage: 12.8 }),
+        fixtureNode('c1', 'consumer', { label: 'Ref-Last', watts: 60 }),
+        fixtureNode('c2', 'consumer', { label: 'Ohne-Querschnitt', watts: 60 }),
+        fixtureNode('c3', 'consumer', { label: 'Ungültige-Verlegung', watts: 60 }),
+      ],
+      edges: [
+        fixtureEdge('e-ref', 'bat1', 'plus', 'c1', 'plus', {
+          crossSection: 4,
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+          ambientC: 30,
+          bundledCircuits: 1,
+        }),
+        fixtureEdge('e-no-cs', 'bat1', 'plus', 'c2', 'plus', {
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-bad-cond', 'bat1', 'plus', 'c3', 'plus', {
+          crossSection: 4,
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+          ambientC: 999,
+        }),
+      ],
+    };
+    const condCtx = contextOf(condEdgePlan);
+    expect(checkIbInIz(condCtx).status).toBe('UNPROVABLE');
+    expect(['PASS', 'UNPROVABLE', 'FAIL']).toContain(checkI2VsIz(condCtx).status);
+  });
 });

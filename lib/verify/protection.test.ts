@@ -737,3 +737,487 @@ describe('NET-004-ac-backfeed — Rückspeiseschutz bei parallelen 230-V-Quellen
     expect(combiCheck.events).toEqual([]);
   });
 });
+
+describe('lib/verify/protection — erweiterte RCD-001/002/003/005/006 & GND-001 Sicherheitszweige', () => {
+  it('RCD-001: dedupliziert 300-mA-FI auf Versorgungspfad und meldet isolierten Überlimit-FI auf Kante', () => {
+    // 1. Überlimit-FI (300 mA) auf dem Versorgungspfad zum Verbraucher
+    const ctxPath = contextOf(shoreWithoutAnyRcd());
+    addRcd(ctxPath, 'e-shore-load', 0.3, 'A');
+    const pathCheck = checkRcdCoverage(ctxPath);
+    expect(pathCheck.status).toBe('FAIL');
+    expect(pathCheck.events.some((e) => e.calculatedValue === 300 && e.allowedLimit === 30)).toBe(true);
+
+    // 2. Isolierter Überlimit-FI auf einer separaten AC-Kante neben einem geschützten Verbraucher (Direktmeldung an Kante)
+    const isolatedPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 500 }),
+        fixtureNode('bus1', 'busbar', { label: 'AC-Verteiler' }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-load', 'shore1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-ac-iso', 'shore1', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const ctxIso = contextOf(isolatedPlan);
+    addRcd(ctxIso, 'e-ac-iso', 0.3, 'A');
+    const isoCheck = checkRcdCoverage(ctxIso);
+    expect(isoCheck.status).toBe('FAIL');
+    expect(isoCheck.events.some((e) => e.entity.kind === 'edge' && e.entity.id === 'e-ac-iso')).toBe(true);
+  });
+
+  it('RCD-002: prüft integrierten FI mit Herstellernachweis (Typ A/F), Typ-B-Abdeckung und leere Insel', () => {
+    // 1. Wechselrichter ohne AC-Verbraucher -> nicht bewertet (PASS)
+    const noLoadIsland: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Batterie', capacity: 100, nominalVoltage: 12.8 }),
+        fixtureNode('inv1', 'inverter', { label: 'WR', continuousPower: 1000, hasRcd: true }),
+      ],
+      edges: [fixtureEdge('e-dc', 'bat1', 'plus', 'inv1', 'plus', { crossSection: 25, length: 1 })],
+    };
+    expect(checkRcdType(contextOf(noLoadIsland)).evaluatedEntities).toBe(0);
+
+    // 2. Integrierter FI Typ A mit Herstellernachweis -> PASS
+    const provenA = islandWith({ hasRcd: true, rcdType: 'A', rcdProofNoSmoothDc: true, neutralBonded: true });
+    expect(checkRcdType(contextOf(provenA)).status).toBe('PASS');
+
+    // 3. Integrierter FI Typ F ohne Nachweis -> UNPROVABLE
+    const unprovenF = islandWith({ hasRcd: true, rcdType: 'F', rcdProofNoSmoothDc: false });
+    const fCheck = checkRcdType(contextOf(unprovenF));
+    expect(fCheck.status).toBe('UNPROVABLE');
+    expect(fCheck.events[0]?.message).toContain('Typ F ohne Herstellernachweis');
+
+    // 4. Integrierter FI ohne Typangabe, aber Leitung hat Typ-B-FI -> PASS
+    const unknownIntPlan = islandWith({ hasRcd: true });
+    const unknownIntCovered = contextOf(unknownIntPlan);
+    const invAcEdge = unknownIntPlan.edges.find((e) => e.source === 'inv1')!;
+    addRcd(unknownIntCovered, invAcEdge.id, 0.03, 'B');
+    expect(checkRcdType(unknownIntCovered).status).toBe('PASS');
+  });
+
+  it('RCD-003: meldet Abzweig vor dem FI und besteht, wenn alle Abzweige hinter dem FI liegen', () => {
+    // Plan mit Landstrom ohne integrierten FI, aber FI auf Zweig 1 und KEIN FI auf Zweig 2
+    const branchBeforeRcd: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', rating: 16, systemForm: 'TN-S' }),
+        fixtureNode('load1', 'consumer230v', { label: 'Geschützt', watts: 500 }),
+        fixtureNode('load2', 'consumer230v', { label: 'Vor FI', watts: 500 }),
+      ],
+      edges: [
+        fixtureEdge('e-prot', 'shore1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-unprot', 'shore1', 'plus', 'load2', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    };
+    const posCheck = checkRcdPosition(contextOf(branchBeforeRcd));
+    expect(posCheck.status).toBe('FAIL');
+    expect(posCheck.events.some((e) => e.entity.id === 'load2')).toBe(true);
+    expect(posCheck.events.some((e) => e.entity.id === 'load1')).toBe(false);
+
+    // Ohne jeden FI im Plan -> nicht anwendbar (0 ausgewertet)
+    expect(checkRcdPosition(contextOf(shoreWithoutAnyRcd())).evaluatedEntities).toBe(0);
+  });
+
+  it('RCD-004: meldet fehlende Polzahl bei DC-Sicherung, 1-poligen LS und fehlendes Schutzorgan', () => {
+    const noDev = checkTwoPoleSwitching(contextOf(shoreWithoutAnyRcd()));
+    expect(noDev.status).toBe('UNPROVABLE');
+
+    const onePole = checkTwoPoleSwitching(
+      contextOf(
+        shoreWith(
+          { rating: 16, hasRcd: true },
+          {
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 1 },
+          }
+        )
+      )
+    );
+    expect(onePole.status).toBe('FAIL');
+    expect(onePole.events[0]?.calculatedValue).toBe(1);
+
+    const unknownPoles = checkTwoPoleSwitching(
+      contextOf(
+        shoreWith(
+          { rating: 16, hasRcd: true },
+          { fuseSize: 16, acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 } }
+        )
+      )
+    );
+    expect(unknownPoles.status).toBe('UNPROVABLE');
+  });
+
+  it('RCD-005: meldet Abschaltvermögens-Fehler, breaking-capacity-reach und fehlendes Schutzorgan', () => {
+    // 1. Prospektiver Kurzschlussstrom > Icn (10 kA > 6 kA) -> CRITICAL_SAFETY breaking-capacity-fail
+    const highIkPlan = shoreWith(
+      { rating: 16, hasRcd: true, prospectiveIkA: 10_000 },
+      {
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 16,
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+      }
+    );
+    const ikFail = checkLoopImpedance(contextOf(highIkPlan));
+    expect(ikFail.status).toBe('FAIL');
+    expect(ikFail.events[0]?.autoFixRemedy).toContain('Abschaltvermögen');
+
+    // 2. Kein Schutzorgan auf AC-Leitung -> UNVERIFIABLE
+    const noProt = checkLoopImpedance(contextOf(shoreWithoutAnyRcd()));
+    expect(noProt.status).toBe('UNPROVABLE');
+
+    // 3. Sehr lange Leitung ohne vorgelagerten FI -> Schleifenimpedanz FAIL
+    const longLine = shoreWith(
+      { rating: 16, hasRcd: false },
+      {
+        crossSection: 1.5,
+        length: 80,
+        fuseSize: 16,
+        acProtection: { kind: 'mcb', characteristic: 'C', breakingCapacityKA: 6, poles: 2 },
+      }
+    );
+    const loopFail = checkLoopImpedance(contextOf(longLine));
+    expect(loopFail.status).toBe('FAIL');
+    expect(loopFail.events[0]?.autoFixRemedy).toContain('Leitungslänge');
+  });
+
+  it('RCD-006: erkennt nicht-selektive FI-Kaskade (30 mA → 30 mA) und akzeptiert Typ S bzw. 100 mA → 30 mA', () => {
+    const cascadePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+        fixtureNode('dist1', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 500 }),
+      ],
+      edges: [
+        fixtureEdge('e-up', 'shore1', 'plus', 'dist1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-down', 'dist1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+
+    // Nicht selektiv: 30 mA → 30 mA (Verhältnis 1:1 < 3:1)
+    const nonSelCtx = contextOf(cascadePlan);
+    addRcd(nonSelCtx, 'e-up', 0.03, 'A');
+    addRcd(nonSelCtx, 'e-down', 0.03, 'A');
+    const nonSelCheck = checkRcdSelectivity(nonSelCtx);
+    expect(nonSelCheck.status).toBe('FAIL');
+    expect(nonSelCheck.events[0]?.ruleId).toBe('RCD-006-rcd-selectivity');
+
+    // Selektiv per Verhältnis ≥ 3:1 (100 mA → 30 mA)
+    const ratioSelCtx = contextOf(cascadePlan);
+    addRcd(ratioSelCtx, 'e-up', 0.1, 'A');
+    addRcd(ratioSelCtx, 'e-down', 0.03, 'A');
+    expect(checkRcdSelectivity(ratioSelCtx).status).toBe('PASS');
+
+    // Selektiv per Typ S (selective: true)
+    const typeSCtx = contextOf(cascadePlan);
+    addRcd(typeSCtx, 'e-up', 0.03, 'A');
+    const upCable = typeSCtx.graph.cableById.get('e-up')!;
+    const upRcd = upCable.protections[0]!.device;
+    if (upRcd.type === 'rcd') {
+      (upRcd as { selective?: boolean }).selective = true;
+    }
+    addRcd(typeSCtx, 'e-down', 0.03, 'A');
+    expect(checkRcdSelectivity(typeSCtx).status).toBe('PASS');
+  });
+
+  it('GND-001: meldet fehlende Masseleitung bei 230-V-Anlage mit Massepunkt und fehlenden Querschnitt', () => {
+    const unbondedAc: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+        fixtureNode('gnd1', 'ground', { label: 'Fahrzeugmasse' }),
+      ],
+      edges: [],
+    };
+    const unbondedCheck = checkChassisBond(contextOf(unbondedAc));
+    expect(unbondedCheck.status).toBe('FAIL');
+    expect(unbondedCheck.events[0]?.allowedLimit).toBe(CHASSIS_BOND_MIN_MM2);
+
+    const missingCsBond: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Batterie', capacity: 100 }),
+        fixtureNode('gnd1', 'ground', { label: 'Fahrzeugmasse' }),
+      ],
+      edges: [fixtureEdge('e-gnd', 'bat1', 'minus', 'gnd1', 'minus', { length: 1 })],
+    };
+    expect(checkChassisBond(contextOf(missingCsBond)).status).toBe('UNPROVABLE');
+  });
+
+  it('RCD-001/002/003/005 & NET-003/004: decken getrennte Verbraucher, Typ-A-Kabel+Insel, breaking-capacity-reach und Verteiler-Rückspeisung ab', () => {
+    // 1. Getrennter 230-V-Verbraucher ohne Pfad zur Quelle + geschützter Verbraucher -> incomplete chain in RCD-001 & RCD-003
+    const disconnectedAc: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Angeschlossen', watts: 300 }),
+        fixtureNode('bus-orphan', 'busbar', { label: 'Insel-Verteiler' }),
+        fixtureNode('load-orphan', 'consumer230v', { label: 'Getrennt', watts: 300 }),
+      ],
+      edges: [
+        fixtureEdge('e-ok', 'shore1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-orphan', 'bus-orphan', 'plus', 'load-orphan', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    expect(checkRcdCoverage(contextOf(disconnectedAc)).status).toBe('UNPROVABLE');
+    expect(checkRcdPosition(contextOf(disconnectedAc)).status).toBe('PASS');
+
+    // 2. RCD-002: Kabel-FI Typ A + integrierter FI ohne Typangabe -> beide Lücken in uncovered
+    const bothUncovered = contextOf(islandWith({ hasRcd: true }));
+    const invAcEdge = islandWith({ hasRcd: true }).edges.find((e) => e.source === 'inv1')!;
+    addRcd(bothUncovered, invAcEdge.id, 0.03, 'A');
+    const bothCheck = checkRcdType(bothUncovered);
+    expect(bothCheck.status).toBe('UNPROVABLE');
+    expect(bothCheck.events[0]?.message).toContain('Leitung: A');
+    expect(bothCheck.events[0]?.message).toContain('integrierter FI ohne Typangabe');
+
+    // 3. RCD-005: breaking-capacity-reach im Grenzbereich (borderline + Icn = 0,15 kA ohne prospectiveIkA)
+    const lowIcnReach = shoreWith(
+      { rating: 16, hasRcd: false },
+      {
+        crossSection: 1.5,
+        length: 45,
+        fuseSize: 16,
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 0.15, poles: 2 },
+      }
+    );
+    const reachCheck = checkLoopImpedance(contextOf(lowIcnReach));
+    expect(reachCheck.status).toBe('UNPROVABLE');
+    expect(reachCheck.events[0]?.autoFixRemedy).toContain('Messwert');
+
+    // 4. NET-003: N-PE-Brücke vorhanden, aber weder integrierter FI noch Kabel-FI -> CRITICAL_SAFETY
+    const baseIsland = islandWith({ neutralEarthBond: 'always', hasRcd: false });
+    const bondedNoRcd: FixturePlan = {
+      nodes: baseIsland.nodes,
+      edges: baseIsland.edges.map((e) => ({ ...e, data: { ...e.data, acProtection: undefined } })),
+    };
+    const islandFail = checkIslandFaultLoop(contextOf(bondedNoRcd));
+    expect(islandFail.status).toBe('FAIL');
+
+    // 5. NET-004: Rückspeisung an einem 230-V-Verteilerknoten (busbar)
+    const distBackfeed: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1200 }),
+        fixtureNode('dist1', 'busbar', { label: 'AC-Verteiler' }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'dist1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e2', 'inv1', 'plus', 'dist1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const distCheck = checkAcBackfeed(contextOf(distBackfeed));
+    expect(distCheck.status).toBe('FAIL');
+    expect(distCheck.events.some((e) => e.message.includes('230-V-Verteilerknoten'))).toBe(true);
+
+    // 6. NET-003: neutralEarthBond='never' ohne FI (L1135 & islandHasRcd=false)
+    const neverNoRcdBase = islandWith({ neutralEarthBond: 'never', hasRcd: false });
+    const neverNoRcd: FixturePlan = {
+      nodes: neverNoRcdBase.nodes,
+      edges: neverNoRcdBase.edges.map((e) => ({ ...e, data: { ...e.data, acProtection: undefined } })),
+    };
+    const neverNoRcdCheck = checkIslandFaultLoop(contextOf(neverNoRcd));
+    expect(neverNoRcdCheck.status).toBe('FAIL');
+    expect(neverNoRcdCheck.events[0]?.autoFixRemedy).toContain('UND einen FI');
+
+    // 7. NET-004: Direkte Verbindung zweier AC-Quellen (finding.kind === 'source')
+    const directSourceBackfeed: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1200 }),
+      ],
+      edges: [
+        fixtureEdge('e-src', 'shore1', 'plus', 'inv1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const srcBackfeedCheck = checkAcBackfeed(contextOf(directSourceBackfeed));
+    expect(srcBackfeedCheck.status).toBe('FAIL');
+    expect(srcBackfeedCheck.events.some((e) => e.message.includes('230-V-Quelle'))).toBe(true);
+
+    // 8. RCD-002: Wechselrichter ohne angeschlossene AC-Last (islandLoads.length === 0)
+    //    sowie integrierter FI ohne Typangabe (integratedType === null)
+    const idleInverterPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200 }),
+        fixtureNode('inv-idle', 'inverter', { label: 'WR Leer', continuousPower: 1200, hasRcd: true }),
+      ],
+      edges: [
+        fixtureEdge('e-dc', 'bat1', 'plus', 'inv-idle', 'plus', {
+          crossSection: 25,
+          length: 1,
+          fuseSize: 150,
+        }),
+      ],
+    };
+    expect(checkRcdType(contextOf(idleInverterPlan)).status).toBe('PASS');
+
+    const unknownIntegratedTypeBase = islandWith({ neutralEarthBond: 'always', hasRcd: true });
+    const unknownIntegratedTypePlan: FixturePlan = {
+      nodes: unknownIntegratedTypeBase.nodes,
+      edges: unknownIntegratedTypeBase.edges.map((e) => ({
+        ...e,
+        data: { ...e.data, acProtection: undefined },
+      })),
+    };
+    const unknownTypeCheck = checkRcdType(contextOf(unknownIntegratedTypePlan));
+    expect(unknownTypeCheck.status).toBe('UNPROVABLE');
+    expect(unknownTypeCheck.events[0]?.message).toContain('integrierter FI ohne Typangabe');
+
+    // 9. RCD-003: Durchgeschleifter Verbraucher (isLoad-Abbruch) + unverbundener Verbraucher (not_applicable)
+    const chainedConsumerPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('c1', 'consumer230v', { label: 'Steckdose 1', watts: 500 }),
+        fixtureNode('c2', 'consumer230v', { label: 'Steckdose 2', watts: 500 }),
+        fixtureNode('c-unconnected', 'consumer230v', { label: 'Lose Steckdose', watts: 200 }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'c1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e2', 'c1', 'plus', 'c2', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    expect(checkRcdPosition(contextOf(chainedConsumerPlan)).status).toBe('PASS');
+
+    // 10. RCD-005: AC-Kante mit DC-Sicherung (device.type === 'fuse') sowie fail ohne breakingCapacityKA
+    const rcd005EdgeCases: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('c1', 'consumer230v', { label: 'Heizlüfter', watts: 2000 }),
+        fixtureNode('c2', 'consumer230v', { label: 'Kaffeemaschine', watts: 1200 }),
+      ],
+      edges: [
+        fixtureEdge('e-fuse-ac', 'shore1', 'plus', 'c1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-fail-no-bk', 'shore1', 'plus', 'c2', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 120,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'C', poles: 2 },
+        }),
+      ],
+    };
+    const rcd005Check = checkLoopImpedance(contextOf(rcd005EdgeCases));
+    expect(rcd005Check.status).toBe('FAIL');
+    expect(
+      rcd005Check.events.some((e) => e.entity.id === 'e-fail-no-bk' && e.severity === 'CRITICAL_SAFETY')
+    ).toBe(true);
+
+    // 11. RCD-005 mit fehlender Länge und fehlendem Querschnitt (L829, L830)
+    const rcd005MissingGeom: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('c1', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+      ],
+      edges: [
+        fixtureEdge('e-no-geom', 'shore1', 'plus', 'c1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: undefined,
+          length: undefined,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+    expect(checkLoopImpedance(contextOf(rcd005MissingGeom)).status).toBe('UNPROVABLE');
+
+    // 12. NET-002 ohne deklarierte Netzform (L1047) & NET-003 mit Kabel-FI bei hasRcd=false (L1161)
+    const noFormShore: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom ohne Netzform' }),
+        fixtureNode('c1', 'consumer230v', { label: 'Steckdose', watts: 500 }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'c1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    expect(checkPenForbidden(contextOf(noFormShore)).status).toBe('UNPROVABLE');
+
+    const islandCableRcdPlan = islandWith({ neutralEarthBond: 'always', hasRcd: false });
+    const islandCableRcdCtx = contextOf(islandCableRcdPlan);
+    const invAcOut = islandCableRcdPlan.edges.find((e) => e.source === 'inv1')!;
+    addRcd(islandCableRcdCtx, invAcOut.id, 0.03, 'B');
+    expect(checkIslandFaultLoop(islandCableRcdCtx).status).toBe('PASS');
+
+    // 13. RCD-002: Wechselrichter mit AC-Kante an Verteiler ohne Lasten (islandLoads.length === 0, L582)
+    const acBusOnlyPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('inv1', 'inverter', { label: 'WR', continuousPower: 1200, hasRcd: true }),
+        fixtureNode('bus1', 'busbar', { label: 'AC-Verteiler' }),
+      ],
+      edges: [
+        fixtureEdge('e-ac', 'inv1', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    expect(checkRcdType(contextOf(acBusOnlyPlan)).status).toBe('PASS');
+  });
+});

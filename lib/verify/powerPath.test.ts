@@ -308,4 +308,47 @@ describe('lib/verify/powerPath — Datenlücken und Randfälle', () => {
     );
     expect(() => runPass4(contextOf(plan))).not.toThrow();
   });
+
+  it('meldet kritischen kumulierten Spannungsfall (> 10 %) mit vollständigem voltageDropTrace über mehrere Hops', () => {
+    const longMultiHop: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'LiFePO4',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bus1', 'busbar', { label: 'Verteiler', polarity: 'plus' }),
+        fixtureNode('load1', 'consumer', { label: 'Heizung', watts: 240, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-1', 'bat1', 'plus', 'bus1', 'plus', {
+          crossSection: 1.5,
+          length: 5,
+          fuseSize: 25,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-2', 'bus1', 'plus', 'load1', 'plus', {
+          crossSection: 1.5,
+          length: 5,
+          fuseSize: 25,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-ret', 'load1', 'minus', 'bat1', 'minus', { crossSection: 1.5, length: 10 }),
+      ],
+    };
+    const check = checkVoltageDropPath(contextOf(longMultiHop));
+    expect(check.status).toBe('FAIL');
+    expect(check.events[0]?.details?.voltageDropTrace).toBeDefined();
+    expect(check.events[0]?.details?.voltageDropTrace?.lengthM).toBeCloseTo(10, 6);
+    expect(check.events[0]?.details?.voltageDropTrace?.crossSectionMm2).toBe(1.5);
+  });
+
+  it('meldet UNPROVABLE für VDR-002, wenn eine Zwischenleitung keinen Querschnitt oder keine Länge hat', () => {
+    const missingEdgeData = withEdge(healthyDcPlan(), 'e-fuse-load', { length: undefined });
+    const check = checkVoltageDropPath(contextOf(missingEdgeData));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+  });
 });

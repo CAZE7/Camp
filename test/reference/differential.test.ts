@@ -32,7 +32,7 @@ import {
   evaluateCableProtection,
   thermalCrossSectionFor,
 } from '../../lib/electrical';
-import { voltageDrop as productionVoltageDrop } from '../../lib/units';
+import { voltageDrop as productionVoltageDrop, volts } from '../../lib/units';
 import { copperResistivityAt, voltageDropVolts } from '../../lib/verify/physics';
 import {
   batteryShortCircuitCurrentA,
@@ -51,7 +51,25 @@ import {
 } from '../../lib/acProtection';
 import { peukertCapacityFactor } from '../../lib/peukert';
 import { sizeBattery } from '../../lib/batterySizing';
+import { renderHook } from '@testing-library/react';
+import type { Edge as ReactFlowEdge, Node as ReactFlowNode } from '@xyflow/react';
+
+import { evaluateDesignBudget } from '../../lib/autoWire/designBudget';
+import { sizeSolarArray } from '../../lib/solarSizing';
+import { effectiveSurgeMultiplier, sizeInverter, type InverterLoadCategory } from '../../lib/inverterSizing';
+import { calculateEnergyBalance, type SolarYieldPresetId } from '../../lib/energyBalance';
 import {
+  countPendingHandoffs,
+  effectiveSolarHandoff,
+  findUndersizedMpptControllers,
+  schematicSolarWattsOf,
+} from '../../lib/sizingHandoff';
+import { buildBom, computeForumMetrics } from '../../components/planner/utils/bom';
+import { deriveCircuitTable } from '../../components/planner/utils/circuitTable';
+import { useDashboardMetrics } from '../../components/planner/hooks/useDashboardMetrics';
+import type { CableEdgeData } from '../../components/edges/CableEdge';
+import {
+  solarArrayTopologyOf,
   solarColdVocOf,
   solarDesignCurrentOf,
   solarFuseFloorOf,
@@ -94,7 +112,24 @@ import {
   refMaxLoopImpedance,
   refProtectiveEarthCrossSection,
 } from './rm4-ac-protection';
-import { REF_DOD, REF_PEUKERT_K, refColdVoc, refPeukertFactor, refSizeBattery } from './rm5-energy';
+import {
+  REF_DOD,
+  REF_PEUKERT_K,
+  REF_SOLAR_YIELD_PRESETS,
+  refColdVoc,
+  refDailyConsumptionAh,
+  refDailyRechargeAh,
+  refEffectiveSurgeMultiplier,
+  refFiveDaySoc,
+  refMpptBatteryChargeCurrent,
+  refPeukertFactor,
+  refRequiredMpptAmps,
+  refScaledMppVoltage,
+  refSizeBattery,
+  refSizeInverter,
+  refSizeSolarArray,
+  refSolarStringMetrics,
+} from './rm5-energy';
 
 /** Toleranz: Gleitkomma-Rauschen, keine fachliche Toleranz. */
 const REL_EPS = 1e-9;
@@ -157,30 +192,6 @@ const ALLOWLIST: readonly AllowlistEntry[] = [
     expires: '2027-06-30',
     finding: 'K-1',
     tolerance: 0.01,
-    symmetric: false,
-  },
-  {
-    path: 'lib/autoWire/designBudget.ts#cableLimit ↔ lib/verify/ampacity.ts#AMP-001',
-    reason:
-      'Befund K-4 (offen, Freigabe ausstehend): Das Designbudget rechnet I_z = 0,7 · Tabelle und ignoriert die Verlegebedingungen der Kante. RM-2 bildet BEIDE Pfade nach; die Abweichung ist damit quantifiziert und nicht mehr still.',
-    expires: '2026-12-31',
-    finding: 'K-4',
-    // Die Abweichung ist keine Zahl, sondern ein anderes Bezugsmodell
-    // (Tabellenpauschale gegen kantenspezifische I_z). Sie wird nicht als
-    // Toleranz verglichen, sondern als Verhaltensunterschied festgehalten —
-    // deshalb 0 und `symmetric: false`; der eigene Test unten zeigt sie.
-    tolerance: 0,
-    symmetric: false,
-  },
-  {
-    path: 'lib/shortCircuit.ts#bankVoltage ↔ test/reference/rm3-shortcircuit.ts#refBankVoltage',
-    reason:
-      'Befund K-3 (offen, Freigabe ausstehend): bankVoltage nimmt den ersten Block. RM-3 liefert null bei uneinheitlicher Nennspannung. Beide Verhalten sind hier festgehalten, damit die Reparatur messbar bleibt.',
-    expires: '2026-12-31',
-    finding: 'K-3',
-    // Kein Toleranzfall: die beiden Modelle liefern strukturell verschiedene
-    // Ergebnisse (Zahl gegen null). Festgehalten in I-E-11, nicht hier.
-    tolerance: 0,
     symmetric: false,
   },
 ];
@@ -1085,5 +1096,541 @@ describe('RM-5 — Energie, Peukert, Solar: Produktiv ↔ Referenz', () => {
     } as unknown as Node;
     expect(solarIscOf(withDatasheet) as unknown as number).toBeCloseTo(11.5, 12);
     expect(solarFuseFloorOf(withDatasheet) as unknown as number).toBeCloseTo(11.5 * 1.5625, 12);
+  });
+});
+
+// ============================================================================
+// 6. K-3 & K-4 Bereinigung — keine offenen 2026-12-31-Allowlist-Einträge mehr
+// ============================================================================
+
+describe('K-3 & K-4 Bereinigung: Produktiv ↔ Referenz exakt ohne Allowlist', () => {
+  it('ALLOWLIST enthält keine ablaufenden 2026-12-31-Einträge mehr', () => {
+    expect(ALLOWLIST.filter((entry) => entry.expires === '2026-12-31')).toHaveLength(0);
+    expect(ALLOWLIST.filter((entry) => entry.finding === 'K-3' || entry.finding === 'K-4')).toHaveLength(0);
+  });
+
+  it('K-3: gemischte Hausbank-Spannungen (12,8 V + 25,6 V) liefern null wie RM-3', () => {
+    const mixedNodes = [
+      batteryNode('b1', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      batteryNode('b2', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 25.6 }),
+    ];
+    const mixedRefs = [
+      refBlock('b1', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      refBlock('b2', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 25.6 }),
+    ];
+    expect(bankShortCircuitCurrentA(mixedNodes)).toBeNull();
+    expect(refBankShortCircuitCurrent(mixedRefs, 12.8)).toBeNull();
+  });
+
+  it('K-4: designBudget.cableLimit stimmt unter erhöhter Temperatur & Häufung exakt mit RM-2 überein', () => {
+    const bat = {
+      id: 'bat1',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+    } as unknown as Node;
+    const load = {
+      id: 'c1',
+      type: 'consumer',
+      position: { x: 200, y: 0 },
+      data: { label: 'Verbraucher', watts: 300 },
+    } as unknown as Node;
+    const hotEdge = {
+      id: 'e-hot',
+      source: 'bat1',
+      target: 'c1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        edgeDomain: 'DC_12V' as const,
+        crossSection: 16,
+        length: 2,
+        fuseSize: 40,
+        ambientC: 60,
+        bundledCircuits: 3,
+      },
+    };
+    const budget = evaluateDesignBudget([bat, load], [hotEdge], volts(12.8));
+    const refIz = refCorrectedIz({ crossSectionMm2: 16, ambientC: 60, bundledCircuits: 3 });
+    expect(budget.cableLimit).not.toBeNull();
+    expect(budget.cableLimit!).toBeCloseTo(refIz.correctedIz, 9);
+  });
+});
+
+// ============================================================================
+// 7. RM-5 erweitert — 12/24/48-V-Solarstrings, MPPT-Ladestrom & Solar-Sizing
+// ============================================================================
+
+describe('RM-5 erweitert — Solar-Sizing & 12/24/48-V-Strings: Produktiv ↔ Referenz', () => {
+  it('sizeSolarArray stimmt über 12 V, 24 V und 48 V exakt mit RM-5 überein', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 150, max: 4000, noNaN: true }),
+        fc.double({ min: 1.0, max: 5.5, noNaN: true }),
+        fc.constantFrom(12, 24, 48),
+        fc.constantFrom(100, 150, 200, 400),
+        fc.boolean(),
+        fc.integer({ min: 0, max: 50 }),
+        (dailyEnergyWh, yieldKwhPerKwpDay, systemVoltageV, panelWatts, winterDesign, deratePercent) => {
+          const prod = sizeSolarArray({
+            dailyEnergyWh,
+            yieldKwhPerKwpDay,
+            systemVoltageV,
+            panelWatts,
+            winterDesign,
+            deratePercent,
+          });
+          const ref = refSizeSolarArray({
+            dailyEnergyWh,
+            yieldKwhPerKwpDay,
+            systemVoltageV,
+            panelWatts,
+            winterDesign,
+            deratePercent,
+          });
+          expect(prod.panelCount).toBe(ref.panelCount);
+          expect(prod.recommendedPeakWatts).toBe(ref.recommendedPeakWatts);
+          expect(prod.effectiveMppVoltageV).toBeCloseTo(ref.effectiveMppVoltageV, 9);
+          expect(closeTo(prod.expectedChargeCurrentA, ref.expectedChargeCurrentA)).toBe(true);
+          expect(closeTo(prod.coverageFactor, ref.coverageFactor)).toBe(true);
+          // Skalierte MPP-Spannung: 12 V -> 18 V, 24 V -> 36 V, 48 V -> 72 V
+          expect(prod.effectiveMppVoltageV).toBeCloseTo(refScaledMppVoltage(systemVoltageV), 9);
+        }
+      ),
+      { numRuns: 200, seed: 20261105 }
+    );
+  });
+
+  it('Mehr-Panel-Strings (1s2p, 2s1p, 4s1p) und MPPT-Batterieladestrom über 12/24/48 V', () => {
+    // 2s1p Reihenschaltung: Spannung verdoppelt sich, Strom bleibt bei einem Modul
+    const p1 = {
+      id: 's1',
+      type: 'solar',
+      position: { x: 0, y: 0 },
+      data: { watts: 200, vmp: 18 },
+    } as unknown as Node;
+    const p2 = {
+      id: 's2',
+      type: 'solar',
+      position: { x: 100, y: 0 },
+      data: { watts: 200, vmp: 18 },
+    } as unknown as Node;
+    const seriesEdges = [
+      {
+        id: 'e-ser',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'Solar' },
+      },
+    ];
+    const seriesTopo = solarArrayTopologyOf([p1, p2], seriesEdges);
+    const ref2s1p = refSolarStringMetrics({
+      panelWatts: 200,
+      seriesCount: 2,
+      parallelCount: 1,
+      panelVmpV: 18,
+    });
+    expect(Number(seriesTopo.arrayVmp)).toBeCloseTo(ref2s1p.stringVoltageV, 9);
+    expect(Number(seriesTopo.arrayImp)).toBeCloseTo(ref2s1p.stringCurrentA, 9);
+
+    // 4s1p für 48-V-Systeme (72 V String)
+    const p3 = {
+      id: 's3',
+      type: 'solar',
+      position: { x: 200, y: 0 },
+      data: { watts: 200, vmp: 18 },
+    } as unknown as Node;
+    const p4 = {
+      id: 's4',
+      type: 'solar',
+      position: { x: 300, y: 0 },
+      data: { watts: 200, vmp: 18 },
+    } as unknown as Node;
+    const fourSeriesEdges = [
+      {
+        id: 'e-1',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'Solar' },
+      },
+      {
+        id: 'e-2',
+        source: 's2',
+        target: 's3',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'Solar' },
+      },
+      {
+        id: 'e-3',
+        source: 's3',
+        target: 's4',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'Solar' },
+      },
+    ];
+    const fourTopo = solarArrayTopologyOf([p1, p2, p3, p4], fourSeriesEdges);
+    const ref4s1p = refSolarStringMetrics({
+      panelWatts: 200,
+      seriesCount: 4,
+      parallelCount: 1,
+      panelVmpV: 18,
+    });
+    expect(Number(fourTopo.arrayVmp)).toBeCloseTo(ref4s1p.stringVoltageV, 9);
+    expect(Number(fourTopo.arrayImp)).toBeCloseTo(ref4s1p.stringCurrentA, 9);
+
+    // Unabhängiger MPPT-Batterieladestrom I_Bat = P_PV * eta / U_Bat halbiert sich von 12 V -> 24 V -> 48 V
+    const i12 = refMpptBatteryChargeCurrent(800, 12.8, 0.95);
+    const i24 = refMpptBatteryChargeCurrent(800, 25.6, 0.95);
+    const i48 = refMpptBatteryChargeCurrent(800, 51.2, 0.95);
+    expect(i12 / i24).toBeCloseTo(2, 9);
+    expect(i24 / i48).toBeCloseTo(2, 9);
+  });
+});
+
+// ============================================================================
+// 8. RM-5 erweitert — Wechselrichter-Dimensionierung (lib/inverterSizing.ts)
+// ============================================================================
+
+describe('RM-5 erweitert — Wechselrichter-Sizing: Produktiv ↔ Referenz', () => {
+  it('sizeInverter und effectiveSurgeMultiplier stimmen über Lastkategorien und 12/24/48 V exakt', () => {
+    const categories: InverterLoadCategory[] = ['resistive', 'electronics', 'motor', 'pump', 'compressor'];
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            watts: fc.double({ min: 0, max: 2000, noNaN: true }),
+            loadCategory: fc.constantFrom(...categories),
+            surgeMultiplier: fc.option(fc.double({ min: 1, max: 10, noNaN: true }), { nil: undefined }),
+          }),
+          { minLength: 1, maxLength: 6 }
+        ),
+        fc.constantFrom(12, 24, 48),
+        fc.double({ min: 0.75, max: 0.96, noNaN: true }),
+        (loads, systemVoltageV, efficiency) => {
+          for (const load of loads) {
+            expect(effectiveSurgeMultiplier(load)).toBeCloseTo(refEffectiveSurgeMultiplier(load), 12);
+          }
+          const prod = sizeInverter({ loads, systemVoltageV, efficiency });
+          const ref = refSizeInverter({ loads, systemVoltageV, efficiency });
+          expect(closeTo(prod.continuousWatts, ref.continuousWatts)).toBe(true);
+          expect(closeTo(prod.peakSurgeWatts, ref.peakSurgeWatts)).toBe(true);
+          expect(closeTo(prod.floorVoltageV, ref.floorVoltageV)).toBe(true);
+          expect(closeTo(prod.dcInputAmps, ref.dcInputAmps)).toBe(true);
+          expect(closeTo(prod.peakDcInputAmps, ref.peakDcInputAmps)).toBe(true);
+        }
+      ),
+      { numRuns: 200, seed: 20261105 }
+    );
+  });
+});
+
+// ============================================================================
+// 9. RM-5 erweitert — Netto-Energiebilanz (lib/energyBalance.ts)
+// ============================================================================
+
+describe('RM-5 erweitert — Netto-Energiebilanz: Produktiv ↔ Referenz', () => {
+  it('Verbrauch (inkl. 2× Winter-Heizung & WR-Leerlauf), Ladung und 5-Tage-SoC stimmen exakt', () => {
+    const presetIds: SolarYieldPresetId[] = [
+      'summer_central_eu',
+      'transition_central_eu',
+      'winter_flat_roof',
+      'winter_southern_eu',
+    ];
+    for (const systemVoltage of [12.8, 25.6, 51.2]) {
+      for (const presetId of presetIds) {
+        const nodes: Node[] = [
+          {
+            id: 'bat1',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: 'Aufbau', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: systemVoltage },
+          },
+          {
+            id: 'c-fridge',
+            type: 'consumer',
+            position: { x: 100, y: 0 },
+            data: { label: 'Kühlbox', watts: 60, hours: 8 },
+          },
+          {
+            id: 'c-heat',
+            type: 'consumer',
+            position: { x: 100, y: 60 },
+            data: { label: 'Standheizung', watts: 40, hours: 5 },
+          },
+          {
+            id: 'c-ac',
+            type: 'consumer230v',
+            position: { x: 100, y: 120 },
+            data: { label: 'Kaffee', watts: 850, hours: 0.5 },
+          },
+          {
+            id: 'inv1',
+            type: 'inverter',
+            position: { x: 200, y: 0 },
+            data: { label: 'WR', continuousPower: 1200, idleWatts: 12, hours: 2 },
+          },
+          { id: 'sol1', type: 'solar', position: { x: 200, y: 60 }, data: { label: 'Solar', watts: 300 } },
+          {
+            id: 'mppt1',
+            type: 'mpptController',
+            position: { x: 200, y: 120 },
+            data: { label: 'MPPT', amps: 30, efficiency: 0.96 },
+          },
+          {
+            id: 'b2b1',
+            type: 'dcdcCharger',
+            position: { x: 300, y: 0 },
+            data: { label: 'B2B', amps: 30, hours: 1 },
+          },
+          {
+            id: 'ac1',
+            type: 'acBatteryCharger',
+            position: { x: 300, y: 60 },
+            data: { label: 'Lader', amps: 15, hours: 0 },
+          },
+        ];
+
+        const prod = calculateEnergyBalance({
+          nodes,
+          edges: [],
+          systemVoltage,
+          scenario: { solarPresetId: presetId },
+        });
+        const presetMeta = REF_SOLAR_YIELD_PRESETS[presetId]!;
+        const refCons = refDailyConsumptionAh({
+          dcConsumers: [
+            { watts: 60, hours: 8, isHeater: false },
+            { watts: 40, hours: 5, isHeater: true },
+          ],
+          acConsumers: [{ watts: 850, hours: 0.5 }],
+          inverters: [{ idleWatts: 12, hours: 2 }],
+          systemVoltageV: systemVoltage,
+          isWinter: presetMeta.isWinter,
+        });
+        const refRech = refDailyRechargeAh({
+          installedSolarWp: 300,
+          yieldKwhPerKwpDay: presetMeta.yieldKwhPerKwpDay,
+          mpptEfficiency: 0.96,
+          systemVoltageV: systemVoltage,
+          b2bAmpsHours: [{ amps: 30, hours: 1 }],
+          shoreAmpsHours: [{ amps: 15, hours: 0 }],
+        });
+        const refSoc = refFiveDaySoc({
+          nominalCapacityAh: 200,
+          netBalanceAh: refRech.totalAh - refCons.totalAh,
+          dodLimitPercent: 90,
+        });
+
+        expect(prod.consumption.dcConsumersAh, `${systemVoltage}V ${presetId}`).toBeCloseTo(refCons.dcAh, 9);
+        expect(prod.consumption.acConsumersAh, `${systemVoltage}V ${presetId}`).toBeCloseTo(refCons.acAh, 9);
+        expect(prod.consumption.inverterIdleAh, `${systemVoltage}V ${presetId}`).toBeCloseTo(
+          refCons.idleAh,
+          9
+        );
+        expect(prod.consumption.totalAh, `${systemVoltage}V ${presetId}`).toBeCloseTo(refCons.totalAh, 9);
+        expect(prod.recharge.solarAh, `${systemVoltage}V ${presetId}`).toBeCloseTo(refRech.solarAh, 9);
+        expect(prod.recharge.b2bDrivingAh, `${systemVoltage}V ${presetId}`).toBeCloseTo(refRech.b2bAh, 9);
+        expect(prod.recharge.totalAh, `${systemVoltage}V ${presetId}`).toBeCloseTo(refRech.totalAh, 9);
+        prod.fiveDaySoc.forEach((p, idx) => {
+          expect(p.endOfDaySocPercent, `${systemVoltage}V ${presetId} day ${idx + 1}`).toBeCloseTo(
+            refSoc.endOfDaySocPercents[idx]!,
+            9
+          );
+        });
+        expect(prod.firstDodBreachDay).toBe(refSoc.firstDodBreachDay);
+      }
+    }
+  });
+});
+
+// ============================================================================
+// 10. Höhere Planer-Module — BOM, Stromkreistabelle, Dashboard, Sizing-Handoff
+// ============================================================================
+
+describe('Höhere Module — BOM, CircuitTable, DashboardMetrics & SizingHandoff: Produktiv ↔ Referenz', () => {
+  it('BOM summiert DC-, Rückleitungs-, AC-Längen, Sicherungen und Forum-Ah/Tag exakt', () => {
+    const nodes: ReactFlowNode[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbau', capacity: 200, nominalVoltage: 25.6 },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Kühlbox', watts: 64, hours: 10 },
+      },
+      {
+        id: 'shore1',
+        type: 'shorePower',
+        position: { x: 0, y: 120 },
+        data: { label: 'Landstrom', systemForm: 'TN-S' },
+      },
+      {
+        id: 'c2',
+        type: 'consumer230v',
+        position: { x: 200, y: 120 },
+        data: { label: 'Steckdose', watts: 1000, hours: 1 },
+      },
+    ];
+    const edges: ReactFlowEdge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat1',
+        target: 'c1',
+        data: { edgeDomain: 'DC_12V', crossSection: 4, length: 3.5, fuseSize: 15, fuseType: 'ato' },
+      },
+      {
+        id: 'e2',
+        source: 'shore1',
+        target: 'c2',
+        data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 4.2, fuseSize: 16 },
+      },
+    ];
+    const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, () => undefined);
+    expect(bom.cableLengths['4']).toBeCloseTo(3.5, 9);
+    expect(bom.acCableLengths?.['2.5']).toBeCloseTo(4.2, 9);
+    expect(bom.fuses?.some((f) => f.ratingA === 15 && f.count === 1)).toBe(true);
+
+    const forum = computeForumMetrics(nodes);
+    const expectedWh = 64 * 10 + 1000 * 1;
+    expect(forum.dailyConsumptionWh).toBe(expectedWh);
+    expect(forum.nominalVoltage).toBeCloseTo(25.6, 9);
+  });
+
+  it('CircuitTable berechnet Tagesbedarf (inkl. 2× Winter-Heizung) und Summen konsistent zur Referenz', () => {
+    const nodes: ReactFlowNode[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbau', capacity: 200, nominalVoltage: 25.6 },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Kühlbox', watts: 64, hours: 8 },
+      },
+      {
+        id: 'c2',
+        type: 'consumer',
+        position: { x: 200, y: 80 },
+        data: { label: 'Standheizung', watts: 32, hours: 6 },
+      },
+    ];
+    const edges: ReactFlowEdge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat1',
+        target: 'c1',
+        data: { edgeDomain: 'DC_12V', crossSection: 4, length: 3, fuseSize: 10, fuseType: 'ato' },
+      },
+      {
+        id: 'e2',
+        source: 'bat1',
+        target: 'c2',
+        data: { edgeDomain: 'DC_12V', crossSection: 4, length: 4, fuseSize: 10, fuseType: 'ato' },
+      },
+    ];
+    const winterTable = deriveCircuitTable(nodes, edges, { season: 'winter', plannerErrors: [] });
+    const refCons = refDailyConsumptionAh({
+      dcConsumers: [
+        { watts: 64, hours: 8, isHeater: false },
+        { watts: 32, hours: 6, isHeater: true },
+      ],
+      acConsumers: [],
+      systemVoltageV: 25.6,
+      isWinter: true,
+    });
+    expect(winterTable.totals.totalDailyAh).toBeCloseTo(refCons.totalAh, 1);
+    expect(winterTable.totals.totalLengthM).toBeCloseTo(7, 9);
+    expect(winterTable.rows.every((r) => r.conductorCount === 2)).toBe(true);
+  });
+
+  it('useDashboardMetrics stimmt für Tagesverbrauch, Systemspannung und Solarertrag mit RM-5 überein', () => {
+    const nodes: ReactFlowNode[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbau', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 25.6 },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Kühlbox', watts: 64, hours: 8 },
+      },
+      { id: 'sol1', type: 'solar', position: { x: 200, y: 80 }, data: { label: 'Solar', watts: 400 } },
+    ];
+    const { result } = renderHook(() => useDashboardMetrics(nodes, [], 'summer', 0));
+    const refCons = refDailyConsumptionAh({
+      dcConsumers: [{ watts: 64, hours: 8 }],
+      acConsumers: [],
+      systemVoltageV: 25.6,
+      isWinter: false,
+    });
+    const refRech = refDailyRechargeAh({
+      installedSolarWp: 400,
+      yieldKwhPerKwpDay: REF_SOLAR_YIELD_PRESETS.summer_central_eu!.yieldKwhPerKwpDay,
+      systemVoltageV: 25.6,
+    });
+    expect(result.current.systemVoltage).toBeCloseTo(25.6, 9);
+    expect(result.current.dailyConsumptionAh).toBeCloseTo(refCons.totalAh, 9);
+    expect(result.current.energyBalance.consumption.totalAh).toBeCloseTo(refCons.totalAh, 9);
+    expect(result.current.energyBalance.recharge.solarAh).toBeCloseTo(refRech.solarAh, 9);
+  });
+
+  it('sizingHandoff: MPPT-Mindeststrom, Solar-Vorrang und Summenbildung stimmen mit RM-5 überein', () => {
+    for (const [solarWatts, voltage] of [
+      [300, 12],
+      [600, 24],
+      [1200, 48],
+    ] as const) {
+      const mpptNodes: Node[] = [
+        {
+          id: 'm-small',
+          type: 'mpptController',
+          position: { x: 0, y: 0 },
+          data: { label: 'Klein', amps: 15 },
+        },
+        { id: 'm-ok', type: 'mpptController', position: { x: 100, y: 0 }, data: { label: 'Groß', amps: 60 } },
+      ];
+      const findings = findUndersizedMpptControllers(mpptNodes, solarWatts, voltage);
+      const refAmps = refRequiredMpptAmps(solarWatts, voltage);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.nodeId).toBe('m-small');
+      expect(findings[0]?.requiredAmps).toBe(refAmps);
+    }
+
+    expect(
+      effectiveSolarHandoff({
+        solar: {
+          recommendedPeakWatts: 300,
+          panelWatts: 100,
+          panelCount: 3,
+          expectedChargeCurrentA: 16.7,
+          winterDesign: false,
+          updatedAt: 100,
+        },
+        roofSolar: { totalWatts: 400, panelCount: 2, updatedAt: 200 },
+      })
+    ).toEqual({ watts: 400, source: 'roofSolar' });
+    expect(
+      schematicSolarWattsOf([
+        { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 180 } },
+        { id: 's2', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 220 } },
+      ])
+    ).toBe(400);
+    expect(countPendingHandoffs({ roofSolar: { totalWatts: 400, panelCount: 2, updatedAt: 1 } })).toBe(1);
   });
 });
