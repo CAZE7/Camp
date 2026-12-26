@@ -607,5 +607,58 @@ describe('evaluateConnection — strukturierte Ablehnungsgründe', () => {
       const existing = [{ source: 'shore', target: 'tv', sourceHandle: 'plus', targetHandle: 'plus' }];
       expect(evalAc(conn('inv', 'tv2', 'plus', 'plus'), existing)).toEqual({ allowed: true });
     });
+
+    it('ignoreEdgeId schließt die verschobene Kante aus Duplikat- und AC-Backfeed-Prüfungen aus', () => {
+      const existing = [
+        { id: 'e-ac-1', source: 'shore', target: 'tv', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      // Ohne ignoreEdgeId gilt dieselbe Verbindung als Duplikat
+      expect(
+        evaluateConnection({
+          connection: conn('shore', 'tv', 'plus', 'plus'),
+          getNode: (id) => acNodes.get(id),
+          viewMode: 'electric',
+          activeEdges: existing,
+        })
+      ).toEqual({ allowed: false, reason: 'duplicate-edge' });
+
+      // Mit ignoreEdgeId wird die bewegte Kante beim Rückfall auf denselben Anschluss nicht blockiert
+      expect(
+        evaluateConnection({
+          connection: conn('shore', 'tv', 'plus', 'plus'),
+          getNode: (id) => acNodes.get(id),
+          viewMode: 'electric',
+          activeEdges: existing,
+          ignoreEdgeId: 'e-ac-1',
+        })
+      ).toEqual({ allowed: true });
+
+      // Umhängen einer AC-Leitung auf eine andere AC-Quelle (shore → tv wird zu inv → tv)
+      // darf keinen falschen ac-dual-source-backfeed gegen sich selbst auslösen
+      expect(
+        evaluateConnection({
+          connection: conn('inv', 'tv', 'plus', 'plus'),
+          getNode: (id) => acNodes.get(id),
+          viewMode: 'electric',
+          activeEdges: existing,
+          ignoreEdgeId: 'e-ac-1',
+        })
+      ).toEqual({ allowed: true });
+
+      // Besteht eine WEITERE AC-Quelle am selben Verbraucher, bleibt der echte Backfeed blockiert
+      const withSecondEdge = [
+        { id: 'e-ac-1', source: 'shore', target: 'tv2', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e-ac-2', source: 'shore', target: 'tv', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      expect(
+        evaluateConnection({
+          connection: conn('inv', 'tv', 'plus', 'plus'),
+          getNode: (id) => acNodes.get(id),
+          viewMode: 'electric',
+          activeEdges: withSecondEdge,
+          ignoreEdgeId: 'e-ac-1',
+        })
+      ).toEqual({ allowed: false, reason: 'ac-dual-source-backfeed' });
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { type Edge } from '@xyflow/react';
+import { type Connection, type Edge } from '@xyflow/react';
 import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorSection } from './InspectorSection';
 import { type CableEdgeData } from '../edges/CableEdge';
@@ -6,6 +6,10 @@ import { useCableRoute } from '../edges/utils/cableRouteStore';
 import { PX_PER_METER } from '../../lib/units';
 import { COMMON_RULES } from '../ui/ValidatingInput';
 import { FUSE_MAP } from '../../lib/electrical';
+import type { PlannerFlowNode } from '../nodes/types';
+import type { ReconnectEdgeResult } from '../../store/slices/types';
+import { connectionRejectionMessage } from '../planner/utils/connectionFeedback';
+import { decodeEndpointValue, encodeEndpointValue, listCompatibleEndpoints } from './edgeEndpoints';
 import {
   FUSE_BREAKING_CAPACITY_A,
   FUSE_TYPE_LABELS,
@@ -52,6 +56,10 @@ export interface EdgeInspectorProps {
   onChangeIntent?: (id: string, intent: 'auto' | 'user' | 'locked') => void;
   /** P0-3: auswählbare Verlegebedingungen (Temperatur, Bündelung, Leitungstyp). */
   onChangeCableConditions?: (id: string, patch: CableConditionPatch) => void;
+  /** UX-009: Zerstörungsfreies Umhängen von Quell- oder Zielanschluss. */
+  onReconnectEdge?: (id: string, connection: Connection) => ReconnectEdgeResult;
+  nodes?: PlannerFlowNode[];
+  edges?: Edge[];
 }
 
 /**
@@ -116,6 +124,9 @@ export function EdgeInspector({
   onChangeAcProtection,
   onChangeIntent,
   onChangeCableConditions,
+  onReconnectEdge,
+  nodes,
+  edges,
 }: EdgeInspectorProps) {
   // Die angezeigte Stufe kommt aus DERSELBEN Ableitung, die AutoWire und
   // Routing lesen (`edgeIntentOf`) — nicht aus einem zweiten Feldvergleich im
@@ -258,9 +269,107 @@ export function EdgeInspector({
   const hasAcProtectionControls = isAc && Boolean(onChangeAcProtection);
   const hasProtectionControls = hasDcProtectionControls || hasAcProtectionControls;
 
+  const canEditEndpoints = Boolean(onReconnectEdge && nodes && nodes.length > 0);
+  const sourceEndpointOptions = canEditEndpoints
+    ? listCompatibleEndpoints(edge, 'source', nodes ?? [], edges ?? [])
+    : [];
+  const targetEndpointOptions = canEditEndpoints
+    ? listCompatibleEndpoints(edge, 'target', nodes ?? [], edges ?? [])
+    : [];
+  const currentSourceValue = encodeEndpointValue(edge.source, edge.sourceHandle ?? null);
+  const currentTargetValue = encodeEndpointValue(edge.target, edge.targetHandle ?? null);
+
+  const handleEndpointSelect = (end: 'source' | 'target', encodedValue: string) => {
+    if (!onReconnectEdge) return;
+    const decoded = decodeEndpointValue(encodedValue);
+    if (!decoded) return;
+    const nextConnection: Connection =
+      end === 'source'
+        ? {
+            source: decoded.nodeId,
+            sourceHandle: decoded.handleId,
+            target: edge.target,
+            targetHandle: edge.targetHandle ?? null,
+          }
+        : {
+            source: edge.source,
+            sourceHandle: edge.sourceHandle ?? null,
+            target: decoded.nodeId,
+            targetHandle: decoded.handleId,
+          };
+    const result = onReconnectEdge(edge.id, nextConnection);
+    if (typeof window === 'undefined') return;
+    if (result.status === 'reconnected') {
+      window.dispatchEvent(
+        new CustomEvent('planner-action-feedback', {
+          detail: {
+            type: 'info',
+            message: result.unlockedRoute
+              ? 'Verbindung umgehängt. Die Routen-Fixierung wurde gelöst.'
+              : 'Verbindung umgehängt.',
+          },
+        })
+      );
+    } else if (result.status === 'rejected') {
+      window.dispatchEvent(
+        new CustomEvent('planner-action-feedback', {
+          detail: {
+            type: 'info',
+            message: connectionRejectionMessage(result.reason),
+          },
+        })
+      );
+    }
+  };
+
   return (
     <div className="flex flex-col space-y-4">
       <h3 className="text-sm font-semibold text-foreground">Kabel</h3>
+      {canEditEndpoints && (
+        <InspectorSection title="Anschlüsse" defaultOpen>
+          <div className="flex flex-col gap-3" data-testid="edge-endpoints-section">
+            <div className="flex flex-col">
+              <label className="insp-field__label" htmlFor="edge-source-endpoint">
+                Start (Ausgang)
+              </label>
+              <select
+                id="edge-source-endpoint"
+                data-testid="edge-source-endpoint"
+                value={currentSourceValue}
+                onChange={(event) => handleEndpointSelect('source', event.target.value)}
+                className="insp-field__input"
+              >
+                {sourceEndpointOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col">
+              <label className="insp-field__label" htmlFor="edge-target-endpoint">
+                Ziel (Eingang)
+              </label>
+              <select
+                id="edge-target-endpoint"
+                data-testid="edge-target-endpoint"
+                value={currentTargetValue}
+                onChange={(event) => handleEndpointSelect('target', event.target.value)}
+                className="insp-field__input"
+              >
+                {targetEndpointOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Länge, Querschnitt, Sicherung und Verlegebedingungen bleiben beim Umhängen erhalten.
+            </p>
+          </div>
+        </InspectorSection>
+      )}
       <InspectorSection title="Basisdaten" defaultOpen>
         <div className="flex flex-col gap-3">
           <InspectorNumberField

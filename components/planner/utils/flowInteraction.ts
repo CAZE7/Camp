@@ -18,6 +18,10 @@ export type PointerMode = 'coarse' | 'fine';
 export const TOUCH_CONNECTION_RADIUS = 40;
 export const MOUSE_CONNECTION_RADIUS = 20;
 
+/** Fangradius beim Umhängen bestehender Leitungen (Touch = Maus-Parität). */
+export const TOUCH_RECONNECT_RADIUS = 40;
+export const MOUSE_RECONNECT_RADIUS = 20;
+
 /** CSS-Selektor des dedizierten Drag-Griffs (siehe BaseNode). */
 export const NODE_DRAG_HANDLE_SELECTOR = '.node-drag-handle';
 
@@ -42,8 +46,10 @@ export type FlowInteractionProps = {
   zoomOnDoubleClick: boolean;
   preventScrolling: boolean;
   connectionRadius: number;
+  reconnectRadius: number;
   nodesDraggable: boolean;
   nodesConnectable: boolean;
+  edgesReconnectable: boolean;
   elementsSelectable: boolean;
   nodeDragThreshold: number;
   selectionOnDrag: boolean;
@@ -91,6 +97,7 @@ export function getFlowInteractionProps(
 
       // Große Fangzone: ein Finger ist ~10 mm breit, 20 px reichen nicht.
       connectionRadius: TOUCH_CONNECTION_RADIUS,
+      reconnectRadius: TOUCH_RECONNECT_RADIUS,
 
       // Nodes sind grundsätzlich beweglich — am Finger wie an der Maus am
       // Kartenkörper, nicht nur am schmalen Griff. Pannen bleibt ein Finger
@@ -98,6 +105,7 @@ export function getFlowInteractionProps(
       // Im schreibgeschützten Teilen-Modus bleiben Ziehen und Verbinden aus.
       nodesDraggable: !readOnly,
       nodesConnectable: !readOnly,
+      edgesReconnectable: !readOnly,
       elementsSelectable: true,
       requiresDragHandle: false,
 
@@ -138,11 +146,13 @@ export function getFlowInteractionProps(
 
     // Präziser Zeiger → kleinerer Fangradius, sonst „springen“ Verbindungen.
     connectionRadius: MOUSE_CONNECTION_RADIUS,
+    reconnectRadius: MOUSE_RECONNECT_RADIUS,
 
     // Maus: Node überall anfassen, kein Griff nötig (Drag-to-Connect via Handles).
     // Im schreibgeschützten Teilen-Modus bleiben Ziehen und Verbinden aus.
     nodesDraggable: !readOnly,
     nodesConnectable: !readOnly,
+    edgesReconnectable: !readOnly,
     elementsSelectable: true,
     requiresDragHandle: false,
     nodeDragThreshold: 1,
