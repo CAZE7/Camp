@@ -12,6 +12,7 @@ import {
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
   checkLlmsArtifact,
+  checkMarkdownNonStub,
   checkPage,
   checkSitemap,
   checkStructuredData,
@@ -1119,6 +1120,47 @@ describe('checkLlmsArtifact', () => {
       ['https://12v-planer.de/']
     );
     expect(findings.map((f) => f.rule)).toEqual(['llms-drift', 'llms-route-fehlt']);
+  });
+});
+
+describe('checkMarkdownNonStub', () => {
+  const metadataStub = [
+    '# Camper planen — erst der Plan, dann das Blech.',
+    '',
+    '- **URL:** https://12v-planer.de/',
+    '- **Titel:** Camper-Ausbau planen',
+    '- **Beschreibung:** Beschreibung.',
+    '- **Suchintention:** Überblick.',
+    '- **Seitenart:** start',
+    '- **Thema:** Start',
+    '',
+    '---',
+    '',
+    'Hinweis: Planungshilfe.',
+  ].join('\n');
+
+  it('lehnt Metadaten-Stubs für start- und pillar-Routen ab', () => {
+    expect(checkMarkdownNonStub('out/index.md', metadataStub, '/', 'start').map((f) => f.rule)).toEqual([
+      'markdown-stub',
+    ]);
+    expect(
+      checkMarkdownNonStub('out/guides.md', metadataStub, '/guides/', 'pillar').map((f) => f.rule)
+    ).toEqual(['markdown-stub']);
+  });
+
+  it('akzeptiert strukturierte start- und pillar-Markdown-Exporte mit ##- oder ###-Abschnitten', () => {
+    const withH3 = `${metadataStub.replace('\n---', '\n\n### Fokus-Themen\n\n- [Schaltplan](https://12v-planer.de/planer/)\n\n---')}`;
+    const withH2 = `${metadataStub.replace('\n---', '\n\n## Übersicht\n\nInhalt.\n\n---')}`;
+
+    expect(checkMarkdownNonStub('out/index.md', withH3, '/', 'start')).toEqual([]);
+    expect(checkMarkdownNonStub('out/guides.md', withH2, '/guides/', 'pillar')).toEqual([]);
+  });
+
+  it('verlangt keine Inhaltsabschnitte für rechtliches-Routen wie /impressum/ oder /datenschutz/', () => {
+    expect(checkMarkdownNonStub('out/impressum.md', metadataStub, '/impressum/', 'rechtliches')).toEqual([]);
+    expect(checkMarkdownNonStub('out/datenschutz.md', metadataStub, '/datenschutz/', 'rechtliches')).toEqual(
+      []
+    );
   });
 });
 

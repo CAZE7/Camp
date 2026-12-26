@@ -22,7 +22,7 @@ import { JSDOM } from 'jsdom';
 
 import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
 import { NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
-import type { CalculatorId } from '../../lib/seo/types';
+import type { CalculatorId, PageKind } from '../../lib/seo/types';
 import { DEPRECATED_SITE_HOSTS, SITE_HOST } from '../../lib/site';
 
 /** Kleinste und größte übliche Länge einer Beschreibung in Ergebnislisten. */
@@ -1412,6 +1412,33 @@ export function checkLlmsArtifact(
     }
   }
   return findings;
+}
+
+/** Seitenarten, deren statische `.md`-Exporte über den Metadaten-Block hinaus strukturierte Abschnitte (`##`/`###`) tragen müssen. */
+export const MARKDOWN_NON_STUB_KINDS: readonly PageKind[] = ['start', 'pillar'];
+
+/**
+ * Prüft, dass kanonische `start`- und `pillar`-Markdown-Exporte keine bloßen
+ * Metadaten-Stubs sind, sondern mindestens eine strukturierte `##`- oder
+ * `###`-Abschnittsüberschrift enthalten. Rechtliche Seiten (`rechtliches`)
+ * werden bewusst nicht beanstandet.
+ */
+export function checkMarkdownNonStub(
+  file: string,
+  markdown: string,
+  routePath: string,
+  kind: PageKind
+): Finding[] {
+  if (!MARKDOWN_NON_STUB_KINDS.includes(kind)) return [];
+  if (/^(?:##|###)\s+\S/m.test(markdown)) return [];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'markdown-stub',
+      message: `Statische Markdown-Datei für ${kind}-Route ${routePath} enthält nur Metadaten ohne strukturierte ##/###-Abschnitte. Inhalte in CONTENT_PAGES oder lib/seo/staticContent/index.ts registrieren.`,
+    },
+  ];
 }
 
 /** Alle `<link rel="preload" as="font" href="...">`-Adressen einer HTML-Seite. */

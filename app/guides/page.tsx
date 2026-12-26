@@ -1,6 +1,16 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowRight, BookOpen, CalendarCheck, Flame, Hammer, Ruler, ShieldCheck, Zap } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  CalendarCheck,
+  Flame,
+  Hammer,
+  Ruler,
+  ShieldCheck,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
 
 import { metadataForPage } from '@/app/seoMetadata';
 import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
@@ -10,6 +20,17 @@ import { PageShell } from '@/components/brand/PageShell';
 import { SiteSection } from '@/components/brand/SiteSection';
 import { buttonVariants } from '@/components/ui/button';
 import { pageByPath } from '@/lib/seo/inventory';
+import {
+  GUIDES_OVERVIEW_DISCLAIMER,
+  GUIDES_OVERVIEW_ITEMS,
+  GUIDES_OVERVIEW_LEAD,
+  GUIDES_OVERVIEW_ORDER_LEAD,
+  GUIDES_OVERVIEW_PRINCIPLES,
+  GUIDES_OVERVIEW_RECHNER_LINK,
+  GUIDES_OVERVIEW_TOPICS,
+  GUIDES_OVERVIEW_TOPICS_LEAD,
+  type GuidesTopicIconId,
+} from '@/lib/seo/staticContent/guidesOverview';
 
 /**
  * /guides/ — die Übersicht der Leitfäden.
@@ -28,61 +49,12 @@ export const metadata: Metadata = metadataForPage('/guides/');
 
 const PAGE = pageByPath('/guides/');
 
-const GUIDES = [
-  {
-    href: '/guides/ausbau-fahrplan/',
-    title: 'Ausbau-Fahrplan',
-    body: 'Vom Entkernen bis zum Möbelbau: die Reihenfolge der Gewerke, mit den Fehlern, die dich sonst zwei Schritte zurückwerfen. Der Einstieg, wenn du noch keinen Plan hast.',
-    index: '01',
-    meta: 'Reihenfolge',
-    facts: ['Vom Entkernen zum Möbelbau', 'Meilensteine'],
-    featured: true,
-  },
-  {
-    href: '/guides/camper-ausbauguide/',
-    title: 'Camper-Ausbauguide',
-    body: 'Wissen für den Ausbau: Karosserie, Dämmung, 12-V-Elektrik, Gas und TÜV — verständlich erklärt, mit Normbezug und Praxiswerten.',
-    index: '02',
-    meta: 'Technik',
-    facts: ['Karosserie', 'Dämmung', '12 V', 'TÜV'],
-  },
-  {
-    href: '/guides/holzausbau/',
-    title: 'Holzausbau im Camper',
-    body: 'Möbelbau in sechs Schritten: Unterkonstruktion, Wandverkleidung, Stauraum, Befestigung und Oberflächen — mit Materialwahl.',
-    index: '03',
-    meta: 'Möbelbau',
-    facts: ['6 Schritte', 'Materialwahl'],
-  },
-];
-
-/** Wohin es nach den Leitfäden geht — dieselben Ziele wie im Fuß. */
-const WEITER = [
-  {
-    href: '/camper-elektrik/',
-    title: 'Camper-Elektrik',
-    body: 'Das Thema von der Leitung bis zur Absicherung, Seite für Seite.',
-    icon: Zap,
-  },
-  {
-    href: '/camper-ausbau/',
-    title: 'Ausbau dokumentieren',
-    body: 'Ein realer Ausbau: Elektrik-Schritte, Tabelle und Rechenbeispiel.',
-    icon: Ruler,
-  },
-  {
-    href: '/heizung-daemmung/',
-    title: 'Heizung & Dämmung',
-    body: 'Heizlast, Dämmung und Heizsysteme — welche Leistung passt?',
-    icon: Flame,
-  },
-  {
-    href: '/wohnmobilzulassung/',
-    title: 'Wohnmobilzulassung',
-    body: 'TÜV, Nachweise für die 230-V-Anlage und Dokumente für die Abnahme.',
-    icon: ShieldCheck,
-  },
-];
+const TOPIC_ICONS: Readonly<Record<GuidesTopicIconId, LucideIcon>> = {
+  zap: Zap,
+  ruler: Ruler,
+  flame: Flame,
+  shieldCheck: ShieldCheck,
+};
 
 export default function GuidesOverview() {
   if (!PAGE) throw new Error('SEO-Inventar: /guides/ fehlt.');
@@ -97,19 +69,17 @@ export default function GuidesOverview() {
       <PageStructuredData
         path="/guides/"
         breadcrumbItems={crumbs}
-        collectionItems={GUIDES.map((guide) => ({ name: guide.title, path: guide.href }))}
+        collectionItems={GUIDES_OVERVIEW_ITEMS.map((guide) => ({ name: guide.title, path: guide.href }))}
       />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">
         <header className="border-b border-rule pb-6">
           <p className="kicker">RATGEBER // ÜBERSICHT</p>
           <h1 className="h1 mt-4 max-w-3xl">{PAGE.h1}</h1>
           <p className="prose-measure mt-6 text-base leading-relaxed text-ink-soft md:text-lg">
-            Drei Leitfäden für den Selbstausbau — in der Reihenfolge, in der du sie brauchst. Sie ordnen die
-            Arbeit, bevor sie ins Detail gehen: erst wann etwas passiert, dann wie.
+            {GUIDES_OVERVIEW_LEAD}
           </p>
           <p className="prose-measure mt-4 text-sm leading-relaxed text-ink-soft">
-            Alle Angaben bereiten die Entscheidung vor. Sie ersetzen keine Planung durch eine
-            Elektrofachkraft.
+            {GUIDES_OVERVIEW_DISCLAIMER}
           </p>
         </header>
 
@@ -117,11 +87,11 @@ export default function GuidesOverview() {
           id="reihenfolge"
           kicker="LESESTOFF // AUSBAU"
           title="In dieser Reihenfolge"
-          lead="Fahrplan zuerst: Wer die Reihenfolge kennt, stellt die Detailfragen zum richtigen Zeitpunkt — nicht mittendrin."
-          aside={<span className="panel-title">{GUIDES.length} LEITFÄDEN</span>}
+          lead={GUIDES_OVERVIEW_ORDER_LEAD}
+          aside={<span className="panel-title">{GUIDES_OVERVIEW_ITEMS.length} LEITFÄDEN</span>}
         >
           <ul className="grid gap-3 md:grid-cols-2">
-            {GUIDES.map((guide) => (
+            {GUIDES_OVERVIEW_ITEMS.map((guide) => (
               <li key={guide.href} className={guide.featured ? 'md:col-span-2' : undefined}>
                 <GuideCard
                   href={guide.href}
@@ -140,11 +110,11 @@ export default function GuidesOverview() {
           id="vertiefung"
           kicker="WEITER // THEMEN"
           title="Wohin die Guides führen"
-          lead="Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, einen Rechner oder ein Werkzeug."
+          lead={GUIDES_OVERVIEW_TOPICS_LEAD}
         >
           <ul className="grid gap-3 sm:grid-cols-2">
-            {WEITER.map((item) => {
-              const Icon = item.icon;
+            {GUIDES_OVERVIEW_TOPICS.map((item) => {
+              const Icon = TOPIC_ICONS[item.iconId];
               return (
                 <li key={item.href}>
                   <Link
@@ -170,10 +140,10 @@ export default function GuidesOverview() {
           <p className="mt-5 text-sm text-ink-soft">
             Zahlen statt Prosa:{' '}
             <Link
-              href="/rechner/"
+              href={GUIDES_OVERVIEW_RECHNER_LINK.href}
               className="font-semibold text-copper underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
             >
-              Zu den Rechnern
+              {GUIDES_OVERVIEW_RECHNER_LINK.label}
             </Link>
             .
           </p>
@@ -181,25 +151,11 @@ export default function GuidesOverview() {
 
         <SiteSection id="haltung" kicker="MASSSTAB // HALTUNG" title="Wie diese Guides geschrieben sind">
           <div className="prose-measure flex flex-col gap-4 text-sm leading-relaxed text-ink-soft">
-            <p>
-              <strong className="font-semibold text-ink">Reihenfolge vor Detail.</strong> Ein Ausbau scheitert
-              selten an einer fehlenden Zahl, sondern an einem Schritt, der zu früh kam: Die Verkleidung ist
-              zu, bevor die Leitung liegt. Die Guides nennen deshalb zuerst die Ordnung der Arbeit und
-              erklären das einzelne Gewerk danach.
-            </p>
-            <p>
-              <strong className="font-semibold text-ink">Konservativ gerechnet.</strong> Wo eine Annahme nötig
-              ist, steht die vorsichtige: lieber ein Querschnitt mehr als einer zu wenig, lieber eine
-              Sicherung unter der Kabelgrenze als darüber. Die Rechner im Werkzeugteil zeigen dieselbe Haltung
-              — und nennen die Annahme, die sie treffen.
-            </p>
-            <p>
-              <strong className="font-semibold text-ink">Mit klarer Grenze.</strong> Diese Seiten bereiten
-              Entscheidungen vor, sie treffen sie nicht. Für Landstrom-Anlagen (230 V) gehören Errichtung und
-              Prüfung in die Hände einer Elektrofachkraft; die Errichtung folgt DIN VDE 0100-721, die
-              Erstprüfung DIN VDE 0100-600. Die Berechnungen hier sind Näherungen und ersetzen diese Prüfung
-              nicht.
-            </p>
+            {GUIDES_OVERVIEW_PRINCIPLES.map((principle) => (
+              <p key={principle.heading}>
+                <strong className="font-semibold text-ink">{principle.heading}</strong> {principle.body}
+              </p>
+            ))}
           </div>
         </SiteSection>
 
@@ -227,7 +183,7 @@ export default function GuidesOverview() {
         <p className="caption-xs flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-rule pt-4 text-ink-soft">
           <span className="inline-flex items-center gap-1.5">
             <BookOpen className="h-4 w-4" aria-hidden="true" />
-            {GUIDES.length} Leitfäden
+            {GUIDES_OVERVIEW_ITEMS.length} Leitfäden
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Hammer className="h-4 w-4" aria-hidden="true" />
