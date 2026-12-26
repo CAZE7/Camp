@@ -6,10 +6,12 @@ import { InspectorField, InspectorNumberField } from './InspectorField';
 describe('InspectorField', () => {
   it('verbindet Label und Steuerelement über htmlFor und id', () => {
     render(
-      <InspectorField id="field-sample" label="Beispielwert">
-        <select id="field-sample" defaultValue="a">
-          <option value="a">Option A</option>
-        </select>
+      <InspectorField controlId="field-sample" label="Beispielwert">
+        {(fieldProps) => (
+          <select {...fieldProps} defaultValue="a">
+            <option value="a">Option A</option>
+          </select>
+        )}
       </InspectorField>
     );
 
@@ -18,37 +20,40 @@ describe('InspectorField', () => {
     expect(control).toHaveAttribute('id', 'field-sample');
   });
 
-  it('rendert optionalen Hilfetext nur wenn angegeben', () => {
+  it('rendert optionalen Hilfetext nur wenn angegeben und verknüpft aria-describedby', () => {
     const { rerender, container } = render(
-      <InspectorField id="field-help" label="Spannung (V)">
-        <input id="field-help" />
+      <InspectorField controlId="field-help" label="Spannung (V)">
+        {(fieldProps) => <input {...fieldProps} />}
       </InspectorField>
     );
 
     expect(container.querySelector('.insp-field__help')).toBeNull();
+    expect(screen.getByLabelText('Spannung (V)')).not.toHaveAttribute('aria-describedby');
 
     rerender(
-      <InspectorField id="field-help" label="Spannung (V)" help="Typisch 12,8 V bei LiFePO4.">
-        <input id="field-help" />
+      <InspectorField controlId="field-help" label="Spannung (V)" help="Typisch 12,8 V bei LiFePO4.">
+        {(fieldProps) => <input {...fieldProps} />}
       </InspectorField>
     );
 
     const help = screen.getByText('Typisch 12,8 V bei LiFePO4.');
     expect(help).toHaveClass('insp-field__help');
+    expect(help).toHaveAttribute('id', 'field-help-help');
+    expect(screen.getByLabelText('Spannung (V)')).toHaveAttribute('aria-describedby', 'field-help-help');
   });
 
-  it('übernimmt wrapperClassName und unterstützt JSX-Labels', () => {
+  it('übernimmt className und unterstützt JSX-Labels', () => {
     const { container } = render(
       <InspectorField
-        id="field-ik"
-        wrapperClassName="col-span-2 mt-2"
+        controlId="field-ik"
+        className="col-span-2 mt-2"
         label={
           <>
             Kurzschlussstrom I<sub>k</sub> (A)
           </>
         }
       >
-        <input id="field-ik" />
+        {(fieldProps) => <input {...fieldProps} />}
       </InspectorField>
     );
 
@@ -59,7 +64,7 @@ describe('InspectorField', () => {
 });
 
 describe('InspectorNumberField', () => {
-  it('koppelt Label mit ValidatingInput und setzt Standard-Klassen inkl. min-h-11', () => {
+  it('koppelt Label mit ValidatingInput, setzt min-h-11 und verknüpft aria-describedby', () => {
     const onValidChange = vi.fn();
     render(
       <InspectorNumberField
@@ -76,12 +81,15 @@ describe('InspectorNumberField', () => {
 
     const input = screen.getByLabelText('Leistung (W)') as HTMLInputElement;
     expect(input).toHaveAttribute('id', 'num-watts');
+    expect(input).toHaveAttribute('aria-describedby', 'num-watts-help');
     expect(input.value).toBe('120');
     expect(input).toHaveClass('insp-field__input', 'min-h-11');
-    expect(screen.getByText('Dauerleistung laut Typenschild.')).toHaveClass('insp-field__help');
+    const help = screen.getByText('Dauerleistung laut Typenschild.');
+    expect(help).toHaveClass('insp-field__help');
+    expect(help).toHaveAttribute('id', 'num-watts-help');
   });
 
-  it('leitet Validierungsregeln weiter und meldet Fehler bei ungültigen Werten', () => {
+  it('leitet Validierungsregeln weiter und kombiniert Hilfe- und Fehler-IDs in aria-describedby', () => {
     const onValidChange = vi.fn();
     render(
       <InspectorNumberField
@@ -91,6 +99,7 @@ describe('InspectorNumberField', () => {
         value={10}
         rules={[COMMON_RULES.strictlyPositive]}
         onValidChange={onValidChange}
+        help="Maximalstrom laut Datenblatt."
       />
     );
 
@@ -99,10 +108,12 @@ describe('InspectorNumberField', () => {
 
     expect(onValidChange).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(COMMON_RULES.strictlyPositive.message);
+    expect(input).toHaveAttribute('aria-describedby', 'num-amps-help num-amps-error');
 
     fireEvent.change(input, { target: { value: '25.5' } });
     expect(onValidChange).toHaveBeenCalledWith(25.5);
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(input).toHaveAttribute('aria-describedby', 'num-amps-help');
   });
 
   it('ruft onEmptyChange bei allowEmpty auf, wenn das Feld geleert wird', () => {
