@@ -248,6 +248,95 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     expect(applied).toBe(false);
     expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['b1', 'c1']);
   });
+
+  it('filtert Leitungen bei Null-Auswahl auf den Hauptstrang und erstellt einen individuellen Kernplan ohne Beispiel-Fallback', async () => {
+    const onComplete = vi.fn();
+    render(<OnboardingWizard onComplete={onComplete} />);
+
+    // Sekundäraktionen liegen im Scroll-Bereich, nicht in der klebrigen Fußleiste
+    const scrollBody = screen.getByTestId('onboarding-scroll-body');
+    const secondaryActions = screen.getByTestId('onboarding-secondary-actions');
+    const footerActions = screen.getByTestId('onboarding-actions');
+    expect(scrollBody).toContainElement(secondaryActions);
+    expect(
+      within(secondaryActions).getByRole('button', { name: 'Mit leerem Plan beginnen' })
+    ).toBeInTheDocument();
+    expect(
+      within(secondaryActions).getByRole('button', { name: 'Feste Vorlagen ansehen' })
+    ).toBeInTheDocument();
+    expect(
+      within(footerActions).queryByRole('button', { name: 'Mit leerem Plan beginnen' })
+    ).not.toBeInTheDocument();
+    expect(
+      within(footerActions).queryByRole('button', { name: 'Feste Vorlagen ansehen' })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+
+    const cableRuns = screen.getByTestId('onboarding-cable-runs');
+    expect(within(cableRuns).getByText('Batterie → Busbar (Hauptstrang)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('0,5 m')).toBeInTheDocument();
+    expect(
+      within(cableRuns).getByText('Weitere Leitungen erscheinen, sobald Quellen oder Geräte gewählt sind.')
+    ).toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Starter → Aufbau (Ladebooster)')).not.toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Dach → MPPT-Regler (Solar)')).not.toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Verbraucher-Abzweige')).not.toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Wechselrichter → Busbar')).not.toBeInTheDocument();
+
+    expect(screen.queryByRole('button', { name: 'Mit Beispielplan starten' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+
+    await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+    expect(onComplete).toHaveBeenCalledWith('custom');
+
+    const nodeIds = usePlannerStore
+      .getState()
+      .nodes.map((node) => node.id)
+      .sort();
+    expect(nodeIds).toEqual([
+      'auto-node:mainSwitch:Batterie-Hauptschalter',
+      'battery-1',
+      'busbar-minus',
+      'busbar-plus',
+      'fusebox-1',
+      'shunt-1',
+    ]);
+  });
+
+  it('blendet Leitungslängen in Schritt 3 selektiv passend zu gewählten Quellen, Geräten und Wechselrichter ein', () => {
+    render(<OnboardingWizard />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+    fireEvent.click(screen.getByLabelText('Solar'));
+    fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+
+    let cableRuns = screen.getByTestId('onboarding-cable-runs');
+    expect(within(cableRuns).getByText('Batterie → Busbar (Hauptstrang)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Dach → MPPT-Regler (Solar)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Verbraucher-Abzweige')).toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Starter → Aufbau (Ladebooster)')).not.toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Wechselrichter → Busbar')).not.toBeInTheDocument();
+    expect(
+      within(cableRuns).queryByText('Weitere Leitungen erscheinen, sobald Quellen oder Geräte gewählt sind.')
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück' }));
+    fireEvent.click(screen.getByLabelText('Solar'));
+    fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
+    fireEvent.click(screen.getByLabelText('Lichtmaschine mit Ladebooster'));
+    fireEvent.click(screen.getByLabelText(/230-V-Wechselrichter \(600 W\)/));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+
+    cableRuns = screen.getByTestId('onboarding-cable-runs');
+    expect(within(cableRuns).getByText('Batterie → Busbar (Hauptstrang)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Starter → Aufbau (Ladebooster)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Wechselrichter → Busbar')).toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Dach → MPPT-Regler (Solar)')).not.toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Verbraucher-Abzweige')).not.toBeInTheDocument();
+  });
 });
 
 describe('recommendedTemplateId', () => {
