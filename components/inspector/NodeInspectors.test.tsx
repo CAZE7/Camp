@@ -838,6 +838,43 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
     );
   });
 
+  it('zeigt fehlenden busbar.rating im ComponentInfoInspector leer statt stillem 250-A-Fallback', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const busbarNode = {
+      id: 'bus-legacy',
+      type: 'busbar',
+      position: { x: 0, y: 0 },
+      data: { label: 'Alt-Schiene' },
+    };
+    render(<ComponentInfoInspector node={busbarNode} onUpdateNodeData={onUpdateNodeData} />);
+
+    const input = screen.getByLabelText(/Maximaler Strom in Ampere/i) as HTMLInputElement;
+    expect(input.value).toBe('');
+
+    fireEvent.change(input, { target: { value: '300' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-legacy', { rating: 300 });
+  });
+
+  it('pflegt shunt.rating im ComponentInfoInspector mit strikt positiver Validierung', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const shuntNode = {
+      id: 'shunt-1',
+      type: 'shunt',
+      position: { x: 0, y: 0 },
+      data: { label: 'Smart Shunt' },
+    };
+    render(<ComponentInfoInspector node={shuntNode} onUpdateNodeData={onUpdateNodeData} />);
+
+    const input = screen.getByLabelText(/Dauerstrom \(A\)/i) as HTMLInputElement;
+    expect(input.value).toBe('');
+
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shunt-1', { rating: 500 });
+  });
+
   it('setzt shorePower.acCurrentA optional und prüft die Obergrenze (1000 A)', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
     render(<ShorePowerInspector node={shorePowerNode({})} onUpdateNodeData={onUpdateNodeData} />);

@@ -71,6 +71,7 @@ import {
   markInfeasibleSizing,
   sizeAcEdges,
 } from './autoWire/sizing';
+import { BUILTIN_COMPONENT_DEFAULTS } from './domain/componentDefaults';
 import {
   acSourceHandleFor,
   buildDictionaries,
@@ -295,7 +296,8 @@ export function performAutoWiring(
     'shunt',
     'Smart Shunt',
     280,
-    80
+    80,
+    { rating: BUILTIN_COMPONENT_DEFAULTS.shunt.rating }
   );
   const mainSwitchNode = findOrCreate(
     currentNodes,
