@@ -7,6 +7,7 @@ import {
   bomToForumMarkdown,
   bomToJson,
   buildBom,
+  buildCableSchedule,
   computeForumMetrics,
   csvCell,
   edgeLengthOf,
@@ -14,7 +15,11 @@ import {
   lengthsDiverge,
   FALLBACK_CABLE_METERS,
 } from './bom';
+import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
 import { PX_PER_METER } from '../../../lib/units';
+import { getSystemVoltage } from '../../../lib/vde-standards';
+import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
+import { ERROR_EDGE_Z_INDEX, markErrorEdgesZIndex } from './errorEdges';
 
 const battery: Node = { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } };
 const consumer: Node = {
@@ -1213,7 +1218,7 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
         targetHandle: 'plus',
         data: { edgeDomain: 'DC_12V', length: 1.2, crossSection: 10, fuseSize: 40, fuseType: 'midi' },
       } as Edge<CableEdgeData>,
-      // Solar 6 mm²: Solar (ferrule) → MPPT (ferrule)
+      // Solar 6 mm²: Solar (MC4) → MPPT (ferrule)
       {
         id: 'e-pv-mppt',
         source: 'pv',
@@ -1267,10 +1272,16 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     const actualLugTotal = (bom.cableLugs ?? []).reduce((sum, entry) => sum + entry.count, 0);
     expect(actualLugTotal).toBe(expectedFromSchedule + modeledReturnEnds);
 
+    // Solarmodul erhält MC4-Stecker, MPPT Aderendhülse
+    const pvMppt = schedule.find((r) => r.edgeId === 'e-pv-mppt');
+    expect(pvMppt?.fromTermination).toBe('MC4-Stecker 6 mm²');
+    expect(pvMppt?.toTermination).toBe('Aderendhülse 6 mm²');
+
     // Prüfe exakte Stückzahlen je Anschlussart bei 16 mm², 6 mm² und 2,5 mm²
     expect(bom.cableLugs?.find((l) => l.key === 'stud:16:M8')?.count).toBe(4);
     expect(bom.cableLugs?.find((l) => l.key === 'ferrule:16')?.count).toBe(4);
-    expect(bom.cableLugs?.find((l) => l.key === 'ferrule:6')?.count).toBe(4);
+    expect(bom.cableLugs?.find((l) => l.key === 'mc4:6')?.count).toBe(2);
+    expect(bom.cableLugs?.find((l) => l.key === 'ferrule:6')?.count).toBe(2);
     expect(bom.cableLugs?.find((l) => l.key === 'ferrule:2.5')?.count).toBe(6);
     expect(bom.cableLugs?.find((l) => l.key === 'unknown:2.5')?.count).toBe(6);
   });
@@ -1317,6 +1328,105 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(hop2?.fromPolarity).toBe('+');
     expect(hop2?.toDesignator).toBe('E1');
     expect(hop2?.toPolarity).toBe('+');
+  });
+
+  it('liefert auf einer 24-V-Kette (Batterie → Sammelschiene → Verbraucher) identischen kumulierten Spannungsfall und Fehlerstatus wie markErrorEdgesZIndex', () => {
+    const nodes: Node[] = [
+      {
+        id: 'b24',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '24V LiFePO4', nominalVoltage: 25.6, capacity: 200 },
+      },
+      { id: 'bus24', type: 'busbar', position: { x: 200, y: 0 }, data: { label: 'Plus-Schiene' } },
+      { id: 'load24', type: 'consumer', position: { x: 400, y: 0 }, data: { label: 'Kühlbox', watts: 512 } }, // 20 A bei 25,6 V
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      // Hop 1: 20 A, 4 m, 4 mm² → ΔU = 0,6897 V (2,69 % < 3 %)
+      {
+        id: 'e-bat-bus',
+        source: 'b24',
+        target: 'bus24',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 4, crossSection: 4, fuseSize: 30, fuseType: 'midi' },
+      } as Edge<CableEdgeData>,
+      // Hop 2: 20 A, 2 m, 6 mm² → eigener Drop 0,2299 V (0,90 %), kumuliert 0,9195 V (3,59 % > 3 %!)
+      {
+        id: 'e-bus-load',
+        source: 'bus24',
+        target: 'load24',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 6, fuseSize: 30, fuseType: 'ato' },
+      } as Edge<CableEdgeData>,
+    ];
+
+    const nodesMap = new Map(nodes.map((n) => [n.id, n]));
+    const sysV = getSystemVoltage(nodes);
+    const marked = markErrorEdgesZIndex(edges, nodes, (sourceId) =>
+      Number(relevantCumulativeDrop(sourceId, nodesMap, edges, nodes, sysV))
+    );
+    const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
+    const schedule = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+
+    const markedHop2 = marked.find((e) => e.id === 'e-bus-load');
+    const bomHop2 = bom.cableSchedule?.find((r) => r.edgeId === 'e-bus-load');
+    const schedHop2 = schedule.find((r) => r.edgeId === 'e-bus-load');
+
+    expect(markedHop2?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+    expect(bomHop2?.hasDropError).toBe(true);
+    expect(schedHop2?.hasDropError).toBe(true);
+    expect(bomHop2?.voltageDropPercent).toBe(schedHop2?.voltageDropPercent);
+    expect(bomHop2?.voltageDropPercent).toBeGreaterThan(3);
+  });
+
+  it('verwendet bei lengthIsAssumption (1 m Annahme, 8 m Route) dieselbe aufgelöste Länge in buildCableSchedule und evaluateCableEdge', () => {
+    const nodes: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Heizung', watts: 128 },
+      },
+    ];
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-assumed-8m',
+      source: 'b1',
+      target: 'c1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 1, lengthIsAssumption: true, crossSection: 1.5 },
+    } as Edge<CableEdgeData>;
+
+    const routePx = 8 * PX_PER_METER;
+    const schedule = buildCableSchedule(nodes, [edge], {
+      routeOf: (id) => (id === edge.id ? { length: routePx } : undefined),
+    });
+    const evaluation = evaluateCableEdge({
+      edge,
+      sourceNode: nodes[0],
+      targetNode: nodes[1],
+      nodes,
+      edges: [edge],
+      routeLengthPx: routePx,
+    });
+    const expectedDrop = hasVoltageDropError({ ...evaluation, cumulativeDropVolts: 0 });
+
+    const row = schedule[0]!;
+    expect(row.lengthM).toBe(8);
+    expect(evaluation.length).toBe(8);
+    expect(row.recommendedCrossSectionMm2).toBe(evaluation.recommendedCrossSection);
+    expect(row.undersized).toBe(true);
+    expect(evaluation.undersized).toBe(true);
+    expect(row.voltageDropPercent).toBe(Math.round(expectedDrop.totalDropPercentage * 100) / 100);
+    expect(row.hasDropError).toBe(true);
   });
 
   it('dimensioniert fehlende Querschnitte in buildBom über getSystemVoltage (24V/48V statt hardcoded 12V) und bewahrt persistierte Designatoren', () => {
