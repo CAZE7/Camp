@@ -2,6 +2,7 @@ import { beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import Inspector from './Inspector';
+import type { PlannerFlowNode } from './nodes/types';
 import { type Edge } from '@xyflow/react';
 import { type CableEdgeData } from './edges/CableEdge';
 
@@ -146,7 +147,7 @@ describe('Inspector Component', () => {
     };
 
     it('renders the node delete action as an outlined error button, not a filled one', () => {
-      render(<Inspector selectedNode={knoten} onDeleteNode={vi.fn()} />);
+      render(<Inspector selectedNode={knoten} onDelete={vi.fn()} />);
       loeschKnopfErwarten(screen.getByRole('button', { name: /^Löschen$/ }));
     });
 
@@ -156,15 +157,15 @@ describe('Inspector Component', () => {
     });
 
     it('keeps the destructive path named and confirmed', async () => {
-      const onDeleteNode = vi.fn();
-      render(<Inspector selectedNode={knoten} onDeleteNode={onDeleteNode} />);
+      const onDelete = vi.fn();
+      render(<Inspector selectedNode={knoten} onDelete={onDelete} />);
       fireEvent.click(screen.getByRole('button', { name: /^Löschen$/ }));
       // Die Rückfrage ist der benannte Weg; ohne sie wäre der Knopf gefährlich.
       // `requestConfirm` ist ein imperativer Modul-Dialog — in jsdom erscheint
       // kein role="dialog", geprüft wird deshalb der Aufruf selbst.
       await waitFor(() => expect(rückfrage).toHaveBeenCalledTimes(1));
       expect(rückfrage.mock.calls[0]?.[0]).toMatch(/wirklich löschen\?/);
-      expect(onDeleteNode).not.toHaveBeenCalled();
+      expect(onDelete).not.toHaveBeenCalled();
     });
 
     it('renders the multi-selection delete action as an outlined error button', () => {
@@ -298,36 +299,38 @@ describe('Inspector Component', () => {
     const allNodes = [shoreNode, inverterNode, consumer230vNode, acChargerNode];
 
     it('reicht nodes an Consumer230VInspector weiter und erlaubt acSourceId-Auswahl', () => {
-      const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={consumer230vNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+      const onUpdateNodeData = vi.fn();
+      render(
+        <Inspector selectedNode={consumer230vNode} nodes={allNodes} onUpdateNodeData={onUpdateNodeData} />
+      );
 
       const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
       expect(screen.getByRole('option', { name: /CEE Landstrom \(Landstrom\)/i })).toBeInTheDocument();
       expect(screen.getByRole('option', { name: /MultiPlus 1600 \(Wechselrichter\)/i })).toBeInTheDocument();
 
       fireEvent.change(select, { target: { value: 'inv-1' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('c230-1', { acSourceId: 'inv-1' });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('c230-1', { acSourceId: 'inv-1' });
     });
 
     it('reicht nodes an ChargerInspector (acBatteryCharger) weiter und bewahrt den Union-Typ', () => {
-      const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={acChargerNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+      const onUpdateNodeData = vi.fn();
+      render(<Inspector selectedNode={acChargerNode} nodes={allNodes} onUpdateNodeData={onUpdateNodeData} />);
 
       const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
       fireEvent.change(select, { target: { value: 'shore-1' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('achg-1', { acSourceId: 'shore-1' });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('achg-1', { acSourceId: 'shore-1' });
     });
 
     it('reicht nodes an InverterInspector weiter und schließt den eigenen Knoten als Quelle aus', () => {
-      const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={inverterNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+      const onUpdateNodeData = vi.fn();
+      render(<Inspector selectedNode={inverterNode} nodes={allNodes} onUpdateNodeData={onUpdateNodeData} />);
 
       const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
       expect(screen.getByRole('option', { name: /CEE Landstrom \(Landstrom\)/i })).toBeInTheDocument();
       expect(screen.queryByRole('option', { name: /MultiPlus 1600/i })).not.toBeInTheDocument();
 
       fireEvent.change(select, { target: { value: 'shore-1' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('inv-1', { acSourceId: 'shore-1' });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', { acSourceId: 'shore-1' });
     });
   });
 
@@ -340,6 +343,144 @@ describe('Inspector Component', () => {
       rerender(<Inspector selectedEdge={null} readOnly hideHeader />);
       expect(screen.queryByRole('heading', { name: 'Details' })).not.toBeInTheDocument();
       expect(screen.queryByTestId('inspector-readonly-badge')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('ShuntInspector, dual-pole Busbar & Eigene Modelle speichern', () => {
+    it('renders ShuntInspector with editable Nennstrom (A)', () => {
+      const onUpdateNode = vi.fn();
+      const shuntNode: PlannerFlowNode = {
+        id: 'shunt-1',
+        type: 'shunt',
+        position: { x: 0, y: 0 },
+        data: { label: 'SmartShunt 500A', rating: 500 },
+      };
+
+      render(<Inspector selectedNode={shuntNode} onUpdateNodeData={onUpdateNode} />);
+      const input = screen.getByLabelText(/Nennstrom \(A\)/i) as HTMLInputElement;
+      expect(input.value).toBe('500');
+
+      fireEvent.change(input, { target: { value: '1000' } });
+      expect(onUpdateNode).toHaveBeenCalledWith('shunt-1', { rating: 1000 });
+    });
+
+    it('supports dual-pole role and integrated fuse fields for busbars', () => {
+      const onUpdateNode = vi.fn();
+      const busbarNode: PlannerFlowNode = {
+        id: 'bus-1',
+        type: 'busbar',
+        position: { x: 0, y: 0 },
+        data: { label: 'Lynx Distributor', role: 'dual', rating: 1000, fused: true, fuseSlots: 4 },
+      };
+
+      render(<Inspector selectedNode={busbarNode} onUpdateNodeData={onUpdateNode} />);
+      const roleSelect = screen.getByLabelText(/Polarität \/ Rolle/i) as HTMLSelectElement;
+      expect(roleSelect.value).toBe('dual');
+      expect(screen.getByRole('option', { name: 'Zweipolig (+/-)' })).toBeInTheDocument();
+
+      const fusedCheckbox = screen.getByLabelText(/Integrierte Sicherungen/i) as HTMLInputElement;
+      expect(fusedCheckbox.checked).toBe(true);
+      expect((screen.getByLabelText(/Sicherungsplätze/i) as HTMLInputElement).value).toBe('4');
+
+      fireEvent.change(screen.getByLabelText(/Abgangssicherung \(A\)/i), { target: { value: '100' } });
+      expect(onUpdateNode).toHaveBeenCalledWith('bus-1', { branchFuseRating: 100 });
+    });
+
+    it('saves the selected node as a custom preset in localStorage', () => {
+      window.localStorage.removeItem('elektroplaner-custom-presets-v1');
+      const onUpdateNode = vi.fn();
+      const shuntNode: PlannerFlowNode = {
+        id: 'shunt-save',
+        type: 'shunt',
+        position: { x: 0, y: 0 },
+        data: { label: 'Mein Shunt 500A', rating: 500 },
+      };
+
+      render(<Inspector selectedNode={shuntNode} onUpdateNodeData={onUpdateNode} />);
+      fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
+      fireEvent.click(screen.getByTestId('inspector-save-custom-preset-submit'));
+
+      expect(screen.getByTestId('inspector-save-custom-preset-status')).toHaveTextContent(
+        '„Mein Shunt 500A“ unter Eigene Modelle gespeichert.'
+      );
+      const raw = window.localStorage.getItem('elektroplaner-custom-presets-v1');
+      expect(raw).toContain('Mein Shunt 500A');
+      window.localStorage.removeItem('elektroplaner-custom-presets-v1');
+    });
+  });
+
+  describe('Hardware-Preset-Drift (Abweichung, Zurücksetzen, Modellbezug lösen)', () => {
+    const stockMpptNode = {
+      id: 'mppt-1',
+      type: 'mpptController',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Mein Solarregler',
+        presetId: 'victron-smartsolar-mppt-100-30',
+        manufacturer: 'Victron Energy',
+        model: 'SmartSolar MPPT 100/30',
+        amps: 30,
+        maxPvVoltage: 100,
+        maxPvIsc: 35,
+        startupVoltageOffset: 5,
+        efficiency: 98,
+      },
+    };
+
+    const modifiedMpptNode = {
+      ...stockMpptNode,
+      data: {
+        ...stockMpptNode.data,
+        amps: 45,
+      },
+    };
+
+    it('zeigt bei unverändertem Preset normale Metadaten ohne Drift-Hinweis (auch bei geändertem Label)', () => {
+      render(<Inspector selectedNode={stockMpptNode} onUpdateNodeData={vi.fn()} />);
+
+      expect(screen.getByTestId('inspector-preset-meta')).toHaveTextContent(
+        'Victron Energy · SmartSolar MPPT 100/30'
+      );
+      expect(screen.queryByTestId('inspector-preset-modified')).not.toBeInTheDocument();
+    });
+
+    it('zeigt bei geänderten elektrischen Werten den Drift-Hinweis mit Zurücksetzen- und Lösen-Aktionen', () => {
+      const onUpdateNode = vi.fn();
+      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNodeData={onUpdateNode} />);
+
+      const banner = screen.getByTestId('inspector-preset-modified');
+      expect(banner).toHaveTextContent('Abweichend vom Modell');
+      expect(banner).toHaveTextContent('Victron Energy · SmartSolar MPPT 100/30');
+      expect(screen.queryByTestId('inspector-preset-meta')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('inspector-preset-reset'));
+      expect(onUpdateNode).toHaveBeenCalledWith(
+        'mppt-1',
+        expect.objectContaining({
+          presetId: 'victron-smartsolar-mppt-100-30',
+          manufacturer: 'Victron Energy',
+          model: 'SmartSolar MPPT 100/30',
+          amps: 30,
+          maxPvVoltage: 100,
+          maxPvIsc: 35,
+          efficiency: 98,
+        })
+      );
+
+      fireEvent.click(screen.getByTestId('inspector-preset-detach'));
+      expect(onUpdateNode).toHaveBeenCalledWith('mppt-1', {
+        presetId: undefined,
+        manufacturer: undefined,
+        model: undefined,
+      });
+    });
+
+    it('zeigt den Drift-Hinweis im Schreibschutz-Modus ohne Bearbeitungs-Buttons', () => {
+      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNodeData={vi.fn()} readOnly />);
+
+      expect(screen.getByTestId('inspector-preset-modified')).toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-preset-reset')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-preset-detach')).not.toBeInTheDocument();
     });
   });
 });

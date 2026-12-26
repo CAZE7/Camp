@@ -335,6 +335,9 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(within(list).getByTestId('phone-part-tank-1')).toHaveTextContent('Frischwassertank');
     expect(list.textContent).not.toContain('freshWaterTank');
     expect(screen.queryByTestId('phone-part-battery-1')).not.toBeInTheDocument();
+    expect(list.className).toContain('pb-6');
+    expect(list.className).toContain('scroll-pb-6');
+    expect(screen.getByTestId('phone-selection-hint')).toBeInTheDocument();
   });
 
   it('Prüfung: zeigt Befunde und springt über „Im Schaltplan zeigen“ zur Fläche', () => {

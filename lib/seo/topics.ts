@@ -187,6 +187,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Welche Verbraucher brauchen wie viel Strom — und wie groß muss die Batterie sein?',
   },
   {
+    id: 'kuehlschrank-12v',
+    label: '12-V-Kühlschrank',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/kuehlschrank-12v/',
+    role: 'cluster',
+    summary:
+      'Kompressor vs. Absorber auf 12 V: Kabelquerschnitt, Unterspannungs-Diagnose, AES/D+ und Umrüstung.',
+  },
+  {
     id: 'fehler',
     label: 'Elektrik-Fehler',
     parent: 'camper-elektrik',

@@ -4,10 +4,24 @@ import { requestConfirm } from './ui/ConfirmDialog';
 import { formatDeleteSelectionConfirmMessage } from './planner/utils/editCommands';
 import type React from 'react';
 import { useState } from 'react';
-import { type Edge } from '@xyflow/react';
+import { type Connection, type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
-import { Layers, Lock, MousePointerClick, Trash2 } from 'lucide-react';
+import {
+  BookmarkPlus,
+  Check,
+  Layers,
+  Lock,
+  MousePointerClick,
+  RotateCcw,
+  Trash2,
+  Unlink,
+} from 'lucide-react';
+import { buildCustomPresetDraftFromNode, isCustomPresetNodeType } from '../lib/domain/customPresets';
+import { addCustomPresetToLibrary } from './sidebar/useCustomPresets';
+import { compareNodeToPreset } from './registry';
 import { type CableEdgeData } from './edges/CableEdge';
+import type { ReconnectEdgeResult } from '../store/slices/types';
+import { getSystemVoltage } from '../lib/vde-standards';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
 import {
@@ -16,17 +30,25 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  FusedBusbarInspector,
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
   RoofSolarInspector,
   RoofWindowInspector,
   ShorePowerInspector,
+  ShuntInspector,
   SolarInspector,
   TransferSwitchInspector,
   ComponentInfoInspector,
 } from './inspector/NodeInspectors';
 import { WaterPipeInspector } from './inspector/WaterPipeInspector';
+import {
+  BoilerInspector,
+  WaterDeviceInspector,
+  WaterPumpInspector,
+  WaterTankInspector,
+} from './inspector/WaterNodeInspectors';
 import {
   type NodeDataPatch,
   type PlannerFlowNode,
@@ -49,11 +71,7 @@ interface InspectorProps {
   selectedEdge?: Edge<CableEdgeData> | null;
   selectedNodesCount?: number;
   selectedEdgesCount?: number;
-  // old names kept for backward-compat
-  onDeleteNode?: (nodeId: string) => void;
-  onUpdateNode?: (nodeId: string, data: NodeDataPatch) => void;
-
-  // planner-specific props (some callers use these names)
+  // planner-specific props
   onDelete?: (nodeId?: string) => void;
   onUpdateNodeData?: (nodeId: string, data: NodeDataPatch) => void;
   onChangeLength?: (id: string, length: number) => void;
@@ -70,6 +88,8 @@ interface InspectorProps {
   onChangeIntent?: (id: string, intent: 'auto' | 'user' | 'locked') => void;
   /** AUDIT DOM-001: AC-Schutzorgan (LS/RCBO, Charakteristik, Icn). */
   onChangeAcProtection?: (id: string, acProtection: CableEdgeData['acProtection']) => void;
+  /** UX-009: Endpunkt einer Leitung zerstörungsfrei umhängen. */
+  onReconnectEdge?: (id: string, connection: Connection) => ReconnectEdgeResult;
 
   // data props
   edges?: Edge[];
@@ -96,6 +116,7 @@ function RoutingLegend({ viewMode }: { viewMode: PlannerViewMode }) {
     viewMode === 'water'
       ? [
           { label: 'Frischwasser', stroke: PIPE_COLORS.fresh },
+          { label: 'Warmwasser', stroke: PIPE_COLORS.hot },
           { label: 'Abwasser', stroke: PIPE_COLORS.gray, dash: '10 6' },
         ]
       : [
@@ -238,6 +259,7 @@ const MultiSelectionSummary = ({
 function TypeSpecificInspector({
   node,
   onUpdateNodeData,
+  onChangeCableConditions,
   nodes,
   edges,
   chargingTimeStr,
@@ -245,6 +267,7 @@ function TypeSpecificInspector({
 }: {
   node: PlannerFlowNode;
   onUpdateNodeData?: (id: string, patch: NodeDataPatch) => void;
+  onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
   chargingTimeStr?: string;
@@ -276,9 +299,17 @@ function TypeSpecificInspector({
         />
       );
     case 'fuse':
-      return <FuseInspector node={typedAs(node, 'fuse')} onUpdateNodeData={onUpdateNodeData} />;
+      return (
+        <FuseInspector
+          node={typedAs(node, 'fuse')}
+          onUpdateNodeData={onUpdateNodeData}
+          systemVoltage={nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined}
+        />
+      );
     case 'mainSwitch':
       return <MainSwitchInspector node={typedAs(node, 'mainSwitch')} onUpdateNodeData={onUpdateNodeData} />;
+    case 'shunt':
+      return <ShuntInspector node={typedAs(node, 'shunt')} onUpdateNodeData={onUpdateNodeData} />;
     case 'shorePower':
       return <ShorePowerInspector node={typedAs(node, 'shorePower')} onUpdateNodeData={onUpdateNodeData} />;
     case 'transferSwitch':
@@ -309,19 +340,34 @@ function TypeSpecificInspector({
       return <RoofSolarInspector node={typedAs(node, 'roofSolar')} onUpdateNodeData={onUpdateNodeData} />;
     case 'conduit':
       return (
-        <ConduitInspector node={typedAs(node, 'conduit')} onUpdateNodeData={onUpdateNodeData} edges={edges} />
+        <ConduitInspector
+          node={typedAs(node, 'conduit')}
+          onUpdateNodeData={onUpdateNodeData}
+          onChangeCableConditions={onChangeCableConditions}
+          nodes={nodes}
+          edges={edges}
+        />
       );
+    case 'fusedBusbar':
+      return <FusedBusbarInspector node={typedAs(node, 'fusedBusbar')} onUpdateNodeData={onUpdateNodeData} />;
     case 'busbar':
-    case 'shunt':
     case 'ground':
+      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
     case 'freshWaterTank':
     case 'grayWaterTank':
+      return <WaterTankInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
     case 'pump':
+      return <WaterPumpInspector node={node} onUpdateNodeData={onUpdateNodeData} electricNodes={nodes} />;
+    case 'boiler':
+      return <BoilerInspector node={node} onUpdateNodeData={onUpdateNodeData} electricNodes={nodes} />;
     case 'accumulator':
     case 'preFilter':
+    case 'mixingValve':
+    case 'drinkingFilter':
+    case 'frostDrain':
     case 'sink':
     case 'shower':
-      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
+      return <WaterDeviceInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
     default:
       return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
   }
@@ -331,6 +377,7 @@ const NodeInspector = ({
   node,
   onDelete,
   onUpdate,
+  onChangeCableConditions,
   nodes,
   edges,
   chargingTimeStr,
@@ -340,6 +387,7 @@ const NodeInspector = ({
   node: PlannerFlowNode;
   onDelete: (nodeId: string) => void;
   onUpdate?: (nodeId: string, data: NodeDataPatch) => void;
+  onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
   chargingTimeStr?: string;
@@ -347,6 +395,11 @@ const NodeInspector = ({
   readOnly?: boolean;
 }) => {
   const [label, setLabel] = useState(node.data?.label || '');
+  const [savingPresetOpen, setSavingPresetOpen] = useState(false);
+  const [presetLabel, setPresetLabel] = useState(node.data?.label || '');
+  const [presetManufacturer, setPresetManufacturer] = useState(node.data?.manufacturer || '');
+  const [presetModel, setPresetModel] = useState(node.data?.model || '');
+  const [presetSavedMessage, setPresetSavedMessage] = useState<string | null>(null);
 
   // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> neues Label,
   // zur Render-Zeit statt in einem zweiten Commit.
@@ -354,11 +407,64 @@ const NodeInspector = ({
   if (syncedNode !== node) {
     setSyncedNode(node);
     setLabel(node.data?.label || '');
+    setSavingPresetOpen(false);
+    setPresetSavedMessage(null);
   }
+
+  const canSaveAsCustomPreset = isCustomPresetNodeType(node.type);
 
   const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>) => setLabel(e.target.value);
   const commitLabel = () => {
     if (onUpdate && label !== (node.data?.label || '')) onUpdate(node.id, { label });
+  };
+  const presetComparison = compareNodeToPreset(node);
+  const presetMetaText = [node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ');
+
+  const handleResetToPreset = () => {
+    if (!onUpdate || !presetComparison.preset) return;
+    onUpdate(node.id, { ...presetComparison.preset.data });
+  };
+
+  const handleDetachPreset = () => {
+    if (!onUpdate) return;
+    onUpdate(node.id, {
+      presetId: undefined,
+      manufacturer: undefined,
+      model: undefined,
+    });
+  };
+
+  const openSavePresetForm = () => {
+    const currentLabel = (label || node.data?.label || node.type || '').trim();
+    setPresetLabel(currentLabel);
+    setPresetManufacturer(typeof node.data?.manufacturer === 'string' ? node.data.manufacturer : '');
+    setPresetModel(typeof node.data?.model === 'string' ? node.data.model : currentLabel);
+    setPresetSavedMessage(null);
+    setSavingPresetOpen(true);
+  };
+
+  const handleSaveCustomPreset = (event: React.FormEvent) => {
+    event.preventDefault();
+    const effectiveLabel = presetLabel.trim();
+    if (!effectiveLabel || !node.type) return;
+    const baseDraft = buildCustomPresetDraftFromNode({
+      type: node.type,
+      data: { ...(node.data as Record<string, unknown>), label: effectiveLabel },
+    });
+    if (!baseDraft) return;
+    const saved = addCustomPresetToLibrary({
+      ...baseDraft,
+      label: effectiveLabel,
+      manufacturer: presetManufacturer.trim() || baseDraft.manufacturer,
+      model: presetModel.trim() || effectiveLabel,
+    });
+    onUpdate?.(node.id, {
+      presetId: saved.id,
+      manufacturer: saved.manufacturer,
+      model: saved.model,
+    });
+    setSavingPresetOpen(false);
+    setPresetSavedMessage(`„${saved.label}“ unter Eigene Modelle gespeichert.`);
   };
 
   return (
@@ -383,16 +489,61 @@ const NodeInspector = ({
             className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
             placeholder="Bezeichnung"
           />
-          {(node.data?.manufacturer || node.data?.model) && (
-            <p className="mt-1.5 font-mono text-xs text-muted-foreground" data-testid="inspector-preset-meta">
-              {[node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ')}
-            </p>
+          {presetComparison.isModified && presetComparison.preset ? (
+            <div
+              data-testid="inspector-preset-modified"
+              className="mt-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
+            >
+              <p className="leading-snug font-medium">
+                Abweichend vom Modell
+                {presetMetaText ? (
+                  <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
+                    {presetMetaText}
+                  </span>
+                ) : null}
+              </p>
+              <p className="mt-1 leading-snug text-muted-foreground">
+                Elektrische Werte wurden angepasst — in der Stückliste als angepasste Komponente geführt.
+              </p>
+              {!readOnly && onUpdate && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="inspector-preset-reset"
+                    onClick={handleResetToPreset}
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Auf Modellwerte zurücksetzen</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="inspector-preset-detach"
+                    onClick={handleDetachPreset}
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Modellbezug lösen</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            presetMetaText && (
+              <p
+                className="mt-1.5 font-mono text-xs text-muted-foreground"
+                data-testid="inspector-preset-meta"
+              >
+                {presetMetaText}
+              </p>
+            )
           )}
         </div>
 
         <TypeSpecificInspector
           node={node}
           onUpdateNodeData={readOnly ? () => {} : onUpdate}
+          onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
           nodes={nodes}
           edges={edges}
           chargingTimeStr={chargingTimeStr}
@@ -401,24 +552,117 @@ const NodeInspector = ({
       </fieldset>
 
       {!readOnly && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            void requestConfirm(
-              `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`
-            ).then((ok) => {
-              if (ok) onDelete(node.id);
-            });
-          }}
-          // §10 (B6, Freigabe 2026-11-04): Statusfarbe wird nicht gefüllt — die
-          // Löschaktion behält Wort, Symbol und Rückfrage als benannten Weg und
-          // trägt die Fehlerfarbe als Umriss.
-          className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
-        >
-          <Trash2 size={16} />
-          Löschen
-        </Button>
+        <div className="flex flex-col gap-2 border-t border-border/70 pt-3">
+          {canSaveAsCustomPreset &&
+            (!savingPresetOpen ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="inspector-save-custom-preset"
+                onClick={openSavePresetForm}
+                className="w-full gap-2"
+              >
+                <BookmarkPlus size={16} aria-hidden="true" />
+                Als eigenes Modell speichern
+              </Button>
+            ) : (
+              <form
+                onSubmit={handleSaveCustomPreset}
+                data-testid="inspector-save-custom-preset-form"
+                className="flex flex-col gap-2 rounded border border-border bg-muted/30 p-2.5"
+              >
+                <p className="text-xs font-semibold text-foreground">Als eigenes Modell speichern</p>
+                <div className="flex flex-col">
+                  <label htmlFor={`${node.id}-preset-label`} className="insp-field__label">
+                    Modellname
+                  </label>
+                  <input
+                    id={`${node.id}-preset-label`}
+                    type="text"
+                    required
+                    value={presetLabel}
+                    onChange={(e) => setPresetLabel(e.target.value)}
+                    className="insp-field__input min-h-9 text-xs"
+                    placeholder="z. B. Meine 200 Ah LiFePO4"
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <label htmlFor={`${node.id}-preset-manufacturer`} className="insp-field__label">
+                    Hersteller (optional)
+                  </label>
+                  <input
+                    id={`${node.id}-preset-manufacturer`}
+                    type="text"
+                    value={presetManufacturer}
+                    onChange={(e) => setPresetManufacturer(e.target.value)}
+                    className="insp-field__input min-h-9 text-xs"
+                    placeholder="z. B. Victron Energy"
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <label htmlFor={`${node.id}-preset-model`} className="insp-field__label">
+                    Modellbezeichnung (optional)
+                  </label>
+                  <input
+                    id={`${node.id}-preset-model`}
+                    type="text"
+                    value={presetModel}
+                    onChange={(e) => setPresetModel(e.target.value)}
+                    className="insp-field__input min-h-9 text-xs"
+                    placeholder="z. B. Lynx Distributor 1000A"
+                  />
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    data-testid="inspector-save-custom-preset-submit"
+                    disabled={presetLabel.trim() === ''}
+                    className="flex-1"
+                  >
+                    Speichern
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSavingPresetOpen(false)}
+                  >
+                    Abbrechen
+                  </Button>
+                </div>
+              </form>
+            ))}
+          {presetSavedMessage && (
+            <p
+              role="status"
+              data-testid="inspector-save-custom-preset-status"
+              className="flex items-center gap-1.5 text-xs font-medium text-foreground"
+            >
+              <Check size={14} aria-hidden="true" className="shrink-0 text-primary" />
+              <span>{presetSavedMessage}</span>
+            </p>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void requestConfirm(
+                `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`
+              ).then((ok) => {
+                if (ok) onDelete(node.id);
+              });
+            }}
+            // §10 (B6, Freigabe 2026-11-04): Statusfarbe wird nicht gefüllt — die
+            // Löschaktion behält Wort, Symbol und Rückfrage als benannten Weg und
+            // trägt die Fehlerfarbe als Umriss.
+            className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 size={16} />
+            Löschen
+          </Button>
+        </div>
       )}
     </div>
   );
@@ -429,8 +673,6 @@ export default function Inspector({
   selectedEdge,
   selectedNodesCount,
   selectedEdgesCount,
-  onDeleteNode,
-  onUpdateNode,
   onDelete,
   onUpdateNodeData,
   onChangeLength,
@@ -441,6 +683,7 @@ export default function Inspector({
   onChangeFuseI2,
   onChangeIntent,
   onChangeAcProtection,
+  onReconnectEdge,
   edges,
   nodes,
   chargingTimeStr,
@@ -454,6 +697,7 @@ export default function Inspector({
   const totalSelectedCount = resolvedNodesCount + resolvedEdgesCount;
   const isMultiSelection = totalSelectedCount > 1;
   const hasSelection = isMultiSelection || Boolean(selectedNode || selectedEdge);
+  const systemVoltage = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined;
 
   return (
     <div
@@ -490,14 +734,13 @@ export default function Inspector({
           node={selectedNode}
           onDelete={(id: string) => {
             if (readOnly) return;
-            if (onDeleteNode) return onDeleteNode(id);
-            if (onDelete) return onDelete(id);
+            onDelete?.(id);
           }}
           onUpdate={(id: string, data: NodeDataPatch) => {
             if (readOnly) return;
-            if (onUpdateNode) return onUpdateNode(id, data);
-            if (onUpdateNodeData) return onUpdateNodeData(id, data);
+            onUpdateNodeData?.(id, data);
           }}
+          onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
           nodes={nodes}
           edges={edges}
           chargingTimeStr={chargingTimeStr}
@@ -515,6 +758,7 @@ export default function Inspector({
             ) : (
               <EdgeInspector
                 edge={selectedEdge}
+                systemVoltage={systemVoltage}
                 onChangeLength={readOnly ? () => {} : onChangeLength || (() => {})}
                 onChangeFuseSize={readOnly ? undefined : onChangeFuseSize}
                 onChangeFuseOffset={readOnly ? undefined : onChangeFuseOffset}
@@ -523,6 +767,9 @@ export default function Inspector({
                 onChangeFuseI2={readOnly ? undefined : onChangeFuseI2}
                 onChangeAcProtection={readOnly ? undefined : onChangeAcProtection}
                 onChangeIntent={readOnly ? undefined : onChangeIntent}
+                onReconnectEdge={readOnly ? undefined : onReconnectEdge}
+                nodes={nodes}
+                edges={edges}
               />
             )}
           </fieldset>

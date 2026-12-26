@@ -177,6 +177,23 @@ describe('ExpertPanel', () => {
     expect(screen.getByText(/11,1 A/)).toBeInTheDocument();
   });
 
+  it('uses configured inverter efficiency (92%) for live cable current recommendation', () => {
+    const selectedState = {
+      selectedNodes: [{ id: '1', type: 'inverter', data: { continuousPower: 1000, efficiency: 92 } }],
+      nodes: [{ id: 'b1', type: 'battery', data: { nominalVoltage: 12.8, chemistry: 'LiFePO4' } }],
+      edges: [{ id: 'e1', source: 'b1', target: '1', data: { length: 2 } }],
+    };
+    vi.mocked(usePlannerStore).mockImplementation(withSelector(selectedState) as typeof usePlannerStore);
+
+    render(<ExpertPanel />);
+
+    const toggleBtn = screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i });
+    fireEvent.click(toggleBtn);
+
+    // I = 1000 / (12.8 * 0.9375 * 0.92) = 90.58 A → 90,6 A
+    expect(screen.getByText(/90,6 A/)).toBeInTheDocument();
+  });
+
   it('toggles tip sections', () => {
     const selectedState = {
       selectedNodes: [{ id: '1', type: 'battery', data: {} }],
@@ -285,5 +302,29 @@ describe('ExpertPanel', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Fachwissen' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i })).toHaveFocus();
+  });
+
+  it('zeigt im Wasserplan Wasser-Hinweise ohne Auto-Wire-Banner, 12-V-Empfehlungskarte oder 230-V-Warnung', () => {
+    const waterState = {
+      viewMode: 'water' as const,
+      selectedNodes: [{ id: 'pump-1', type: 'pump', data: { watts: 60 } }],
+      nodes: [],
+      edges: [{ id: 'e1', source: 'pump-1', target: '2', data: { length: 2 } }],
+    };
+    vi.mocked(usePlannerStore).mockImplementation(withSelector(waterState) as typeof usePlannerStore);
+    Object.assign(usePlannerStore, { getState: () => waterState });
+
+    render(<ExpertPanel />);
+    fireEvent(window, new CustomEvent('planner-auto-wired', { detail: { edgeCount: 4 } }));
+    fireEvent(window, new Event('planner-open-expert-panel'));
+
+    expect(screen.getByTestId('expert-panel-open')).toBeInTheDocument();
+    expect(screen.getByText('Wassersystem — Hilfe')).toBeInTheDocument();
+    expect(screen.getByTestId('expert-water-no-check')).toHaveTextContent(
+      'Der Wasserplan wird nicht fachlich geprüft'
+    );
+    expect(screen.queryByTestId('autowire-summary-banner')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aktuelle Empfehlung/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/230-V-Anlagen/)).not.toBeInTheDocument();
   });
 });

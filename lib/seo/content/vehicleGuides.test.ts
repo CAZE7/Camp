@@ -16,7 +16,16 @@ describe('Foren-gestützte Fahrzeug-Opportunities', () => {
   it('deckt alle fünf forum-research-Einträge (Ducato, VW T6/T6.1, Sprinter, Transit, Crafter/MAN TGE) ab', () => {
     expect(OPPORTUNITIES.find((entry) => entry.id === 'fahrzeug-spezifisch')).toBeUndefined();
 
-    const forumEntries = OPPORTUNITIES.filter((entry) => entry.source === 'forum-research');
+    const vehicleForumIds = new Set([
+      'fiat-ducato-elektrik',
+      'vw-t6-elektrik',
+      'mercedes-sprinter-elektrik',
+      'ford-transit-elektrik',
+      'vw-crafter-man-tge-elektrik',
+    ]);
+    const forumEntries = OPPORTUNITIES.filter(
+      (entry) => entry.source === 'forum-research' && vehicleForumIds.has(entry.id)
+    );
     expect(forumEntries).toHaveLength(5);
 
     const ducato = forumEntries.find((entry) => entry.id === 'fiat-ducato-elektrik');

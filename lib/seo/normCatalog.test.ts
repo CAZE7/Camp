@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { CONTENT_PAGES } from './content';
 import {
   collectPageNormCitations,
+  findCatalogedNormMentions,
+  findUnlinkedSourceNorms,
   NORM_CATALOG,
   NORM_PUBLISHER_ORIGINS,
   resolveNormCitations,
@@ -41,5 +44,64 @@ describe('normCatalog', () => {
       { normId: ['din-vde-0100-721', 'din-vde-0298-4'] },
     ]);
     expect(citations).toEqual([NORM_CATALOG['din-vde-0298-4'], NORM_CATALOG['din-vde-0100-721']]);
+  });
+
+  it('detects cataloged norm mentions while ignoring withdrawn historical norms and plain text', () => {
+    expect(
+      findCatalogedNormMentions(
+        'Mindest-Sicherung 1,5625 × Isc (NEC 690.8/690.9) und Prüfung nach DIN VDE 0100-600 / 0100-721.'
+      )
+    ).toEqual(['din-vde-0100-721', 'din-vde-0100-600', 'nec-690']);
+
+    expect(
+      findCatalogedNormMentions(
+        'Historisch ISO 10133:2000 §8.1 (zurückgezogen); keine Heizlastberechnung nach DIN EN 12831.'
+      )
+    ).toEqual([]);
+  });
+
+  it('flags sources mentioning cataloged norms without matching normId and passes linked sources', () => {
+    expect(
+      findUnlinkedSourceNorms([
+        {
+          label: 'Solar-Faktoren',
+          detail: 'Mindest-Sicherung 1,5625 × Isc (NEC 690.8/690.9).',
+        },
+        {
+          label: 'Historische Norm',
+          detail: 'ISO 13297:2020 Clause 12.1; historisch ISO 10133:2000 §8.1 (zurückgezogen).',
+          normId: 'iso-13297-2020',
+        },
+      ])
+    ).toEqual([{ sourceLabel: 'Solar-Faktoren', missingNormId: 'nec-690' }]);
+  });
+
+  it('verifies every CONTENT_PAGES entry links all cataloged norms referenced in sources and page text', () => {
+    const unlinkedSources: Array<{ path: string; sourceLabel: string; missingNormId: NormId }> = [];
+    const uncitedPageMentions: Array<{ path: string; missingNormId: NormId }> = [];
+
+    for (const page of CONTENT_PAGES) {
+      for (const finding of findUnlinkedSourceNorms(page.sources)) {
+        unlinkedSources.push({ path: page.path, ...finding });
+      }
+
+      const citedIds = new Set(collectPageNormCitations(page.sources).map((entry) => entry.id));
+      const pageText = JSON.stringify({
+        lead: page.lead,
+        sections: page.sections,
+        faq: page.faq,
+        sources: page.sources,
+        assumptions: page.assumptions,
+        limits: page.limits,
+      });
+      for (const normId of findCatalogedNormMentions(pageText)) {
+        if (!citedIds.has(normId)) {
+          uncitedPageMentions.push({ path: page.path, missingNormId: normId });
+        }
+      }
+    }
+
+    expect(unlinkedSources).toEqual([]);
+    expect(uncitedPageMentions).toEqual([]);
   });
 });

@@ -25,6 +25,7 @@ import {
 import { cableSizingFor } from '../../lib/cableConditions';
 import { getSystemVoltage } from '../../lib/vde-standards';
 import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
+import { wireIdForEdge } from '../../lib/domain/terminals';
 
 /** Wie lange ein angetipptes Kabel sein Label als Tooltip zeigt (Touch). */
 export const TAP_LABEL_TIMEOUT_MS = 5000;
@@ -560,6 +561,7 @@ const CableEdge = function ({
     electricalVersion,
     modelCurrent,
     dcSystemVoltage,
+    wireId,
   } = usePlannerStore(
     useShallow((state) => {
       const { nodesMap, waterNodesMap, totalWatts } = getDerivedSystemState(state.nodes, state.waterNodes);
@@ -586,6 +588,7 @@ const CableEdge = function ({
         // unbeteiligte Kanten daher auch nicht neu.
         modelCurrent: getCableCurrents(state.nodes, state.edges).byEdgeId.get(id)?.operatingCurrent ?? null,
         dcSystemVoltage: getSystemVoltage(state.nodes),
+        wireId: wireIdForEdge(state.edges, id),
       };
     })
   );
@@ -856,10 +859,20 @@ const CableEdge = function ({
     });
 
     // ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,56 × Isc —
-    // der Floor wird aus dem Panel-Endpunkt der Kante abgeleitet (0 bei Nicht-Solar).
+    // der Floor wird topologiebewusst über alle speisenden Parallel-Strings abgeleitet (0 bei Nicht-Solar).
     const fuseFloor =
       edgeDomain === 'Solar' && sourceNode && targetNode
-        ? solarEdgeFuseFloorOf(usePlannerStore.getState().nodes, { source, target })
+        ? solarEdgeFuseFloorOf(
+            usePlannerStore.getState().nodes,
+            {
+              id,
+              source,
+              target,
+              sourceHandle: resolvedSourceHandle,
+              targetHandle: resolvedTargetHandle,
+            },
+            usePlannerStore.getState().edges
+          )
         : undefined;
 
     // ELE-011: Die PRÜFUNG nutzt die zweistufige Grenze des verlegten
@@ -988,7 +1001,7 @@ const CableEdge = function ({
     ? `Querschnitt zu klein: verlegt ${crossSectionToken} mm², gefordert ${recommendedToken} mm² (Spannungsfall/Thermik)`
     : undefined;
   const labelTitle = labelCompact
-    ? [undersizedTitle, `Länge ${lengthToken} m`].filter(Boolean).join(' · ')
+    ? [wireId, undersizedTitle, `Länge ${lengthToken} m`].filter(Boolean).join(' · ')
     : undersizedTitle;
 
   return (
@@ -1125,6 +1138,11 @@ const CableEdge = function ({
                 Inspector). In der Kurzform (`labelCompact`) bleibt nur der
                 Querschnitt — Länge und Domain stehen dann im `title`. */}
             <span className="edge-label-main">
+              {!labelCompact && wireId && (
+                <span className="edge-label__wire-id" data-testid="edge-wire-id">
+                  {wireId}
+                </span>
+              )}
               {!labelCompact && (
                 <span className="edge-label__domain">
                   {edgeDomain === 'AC_230V'

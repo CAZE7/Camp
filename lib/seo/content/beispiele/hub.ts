@@ -1,36 +1,42 @@
 /**
  * lib/seo/content/beispiele/hub.ts — Übersicht `/beispiele/`.
  *
- * Die drei Karten sind die Vorlagen aus `PLANNER_TEMPLATES`. Die Deep-Links
- * sind dieselben `href`-Werte; ein Test hält das fest.
+ * Anzahl, Namen und Pfade der Übersicht kommen aus `PLANNER_TEMPLATES`
+ * (`lib/planner/templateCatalog.ts`). Die Deep-Links sind dieselben `href`-
+ * Werte; ein Test hält das fest.
  */
 
+import { SYSTEM_VOLTAGES } from '../../../cableSizing';
+import { PLANNER_TEMPLATES } from '../../../planner/templateCatalog';
+import { formatCompactVoltageList, formatHyphenatedVoltageList } from '../../../voltageFormat';
 import type { SeoPageContent } from '../../types';
+
+const TEMPLATE_COUNT = PLANNER_TEMPLATES.length;
+const COMPACT_DC_VOLTAGES = formatCompactVoltageList(SYSTEM_VOLTAGES);
+const DC_HYPHEN_VOLTAGES = formatHyphenatedVoltageList(SYSTEM_VOLTAGES);
 
 export const BEISPIELE_HUB: SeoPageContent = {
   path: '/beispiele/',
   slug: 'beispiele',
   topicId: 'beispiele',
   kind: 'cluster',
-  title: 'Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer',
+  title: `Camper-Schaltplan Beispiele: ${TEMPLATE_COUNT} Vorlagen | 12V-Planer`,
   absoluteTitle: true,
-  description:
-    'Drei echte Camper-Schaltplan-Beispiele: Wochenend-Camper, autarker Kastenwagen und großes Autark-Setup – mit Sicherungen, Querschnitten und Planer-Link.',
-  h1: 'Camper-Schaltplan: drei Beispiele zum Öffnen und Anpassen',
-  lead: 'Hier findest du drei vollständig verkabelte Camper-Schaltpläne aus dem 12V-Planer, vom Wochenend-Camper mit 100 Ah AGM bis zum Autark-Setup mit 200 Ah LiFePO4, 400 W Solar und Landstrom. Jedes Beispiel nennt Bauteile, Kabelquerschnitte, Leitungslängen und Sicherungen. Mit einem Klick öffnest du es im Planer und passt es an dein Fahrzeug an.',
+  description: `${TEMPLATE_COUNT} fertige Camper-Schaltplan-Vorlagen (${COMPACT_DC_VOLTAGES}, 230 V NVS & EBL) – mit Sicherungen, Querschnitten und direktem Planer-Link.`,
+  h1: `Camper-Schaltplan: ${TEMPLATE_COUNT} Beispiele zum Öffnen und Anpassen`,
+  lead: `Hier findest du ${TEMPLATE_COUNT} vollständig verkabelte Camper-Schaltpläne aus dem 12V-Planer — vom Wochenend-Camper mit 100 Ah AGM über ${DC_HYPHEN_VOLTAGES}Autark-Setups bis zu 230 V mit Netzvorrangschaltung und EBL-Nachrüstung. Jedes Beispiel nennt Bauteile, Kabelquerschnitte, Leitungslängen und Sicherungen. Mit einem Klick öffnest du es im Planer und passt es an dein Fahrzeug an.`,
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.6,
   contentRevision: '2026-12',
-  collection: [
-    { name: 'Wochenend-Camper', path: '/beispiele/wochenend-camper/' },
-    { name: 'Autarker Kastenwagen', path: '/beispiele/autarker-kastenwagen/' },
-    { name: 'Großes Autark-Setup', path: '/beispiele/grosses-autark-setup/' },
-  ],
+  collection: PLANNER_TEMPLATES.map((template) => ({
+    name: template.label,
+    path: template.detailPath ?? template.href,
+  })),
   sections: [
     {
       id: 'karten',
-      heading: 'Die drei Vorlagen',
+      heading: `Alle ${TEMPLATE_COUNT} Vorlagen`,
       subsections: [
         {
           heading: 'Wochenend-Camper',

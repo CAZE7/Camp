@@ -133,8 +133,8 @@ describe('useDashboardMetrics', () => {
     it('should apply winter reduction to solar amps', () => {
       const { result } = renderHook(() => useDashboardMetrics(solarNodes, emptyEdges, 'winter', 0));
       // Parallel totalSolarAmps = 10
-      // Winter reduction: 10 * 0.35 = 3.5
-      expect(result.current.totalSolarAmps).toBe(3.5);
+      // Winter preset (winter_flat_roof): 0.63 / 4.2 = 0.15 → 10 * 0.15 = 1.5
+      expect(result.current.totalSolarAmps).toBeCloseTo(1.5, 4);
     });
 
     it('should calculate 2s2p solar array voltage (2s) and current (2p) accurately', () => {
@@ -321,8 +321,8 @@ describe('Edge cases and error conditions', () => {
       { id: 'b1', type: 'battery', data: { capacity: 100, chemistry: 'LiFePO4' }, position: { x: 0, y: 0 } },
     ];
     const { result } = renderHook(() => useDashboardMetrics(nodes, [], 'winter', 120));
-    // Winter: 120 W × 0,35 / 18 V = 2,333 A → 100 / 2,333 × 1,15 = 49,29 h.
-    expect(result.current.chargingTimeStr).toBe('49.3 Stunden');
+    // Winter preset (15 %): 120 W × 0,15 / 18 V = 1,0 A → 100 / 1,0 × 1,15 = 115,0 h.
+    expect(result.current.chargingTimeStr).toBe('115.0 Stunden');
   });
 
   it('should handle series solar connection missing data properly', () => {
@@ -744,5 +744,89 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
     });
 
     expect(result.current.chargingTimeStr).toBe('Kein Ladegerät');
+  });
+
+  it('nutzt den Wirkungsgrad des verknüpften Wechselrichters (92 %) für den 230-V-Tagesverbrauch', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'inv1',
+        type: 'inverter',
+        data: { label: 'Inverter 92%', continuousPower: 1500, watts: 1500, efficiency: 92 },
+        position: { x: 200, y: 0 },
+      },
+      {
+        id: 'c230',
+        type: 'consumer230v',
+        data: { label: 'Kaffeemaschine', watts: 920, hours: 1 },
+        position: { x: 400, y: 0 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-ac',
+        source: 'inv1',
+        target: 'c230',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' },
+      },
+    ];
+
+    const { result } = renderHook(() => useDashboardMetrics(nodes, edges, 'summer', 0));
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    // 920 W * 1 h / 12.8 V / 0.92 = 78.125 Ah
+    expect(result.current.dailyConsumptionAh).toBeCloseTo(920 / 12.8 / 0.92, 4);
+  });
+
+  it('recalculates charging time and energyBalance after chargerAmps changes within debounce window', () => {
+    const initialNodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'mp1',
+        type: 'inverter',
+        data: {
+          label: 'Victron MultiPlus',
+          continuousPower: 1300,
+          chargerAmps: 35,
+        },
+        position: { x: 200, y: 0 },
+      },
+    ];
+
+    const { result, rerender } = renderHook(
+      ({ nodes }) => useDashboardMetrics(nodes, emptyEdges, 'summer', 0),
+      { initialProps: { nodes: initialNodes } }
+    );
+    // (100 / 35) * 1.15 = 3.2857 → 3.3 Stunden
+    expect(result.current.chargingTimeStr).toBe('3.3 Stunden');
+
+    const updatedNodes: Node[] = [
+      initialNodes[0]!,
+      {
+        ...initialNodes[1]!,
+        data: { ...initialNodes[1]!.data, chargerAmps: 70 },
+      },
+    ];
+    rerender({ nodes: updatedNodes });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    // (100 / 70) * 1.15 = 1.6428 → 1.6 Stunden
+    expect(result.current.chargingTimeStr).toBe('1.6 Stunden');
   });
 });

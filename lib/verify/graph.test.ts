@@ -192,6 +192,18 @@ describe('lib/verify/graph — Bauteilverhalten', () => {
     expect(componentBehavior(fixtureNode('g', 'ground'))).toMatchObject({ kind: 'REFERENCE' });
     expect(componentBehavior(fixtureNode('b', 'busbar'))).toMatchObject({ kind: 'PASSIVE' });
     expect(componentBehavior(fixtureNode('k', 'conduit'))).toMatchObject({ kind: 'PASSIVE' });
+    expect(componentBehavior(fixtureNode('ats1', 'transferSwitch', { interlocked: true }))).toEqual({
+      kind: 'TRANSFER_SWITCH',
+      interlocked: true,
+    });
+    expect(componentBehavior(fixtureNode('ats2', 'transferSwitch', { interlocked: false }))).toEqual({
+      kind: 'TRANSFER_SWITCH',
+      interlocked: false,
+    });
+    expect(componentBehavior(fixtureNode('ats3', 'transferSwitch'))).toEqual({
+      kind: 'TRANSFER_SWITCH',
+      interlocked: null,
+    });
     expect(componentBehavior(fixtureNode('w', 'pump'))).toMatchObject({ kind: 'NON_ELECTRICAL' });
     expect(componentBehavior(fixtureNode('r', 'roofWindow'))).toMatchObject({ kind: 'NON_ELECTRICAL' });
   });
@@ -248,9 +260,15 @@ describe('lib/verify/graph — Schutzorgane an Kanten', () => {
     expect(devices[1]).toMatchObject({
       type: 'rcd',
       ratedResidualCurrentA: 0.03,
-      residualType: 'A',
+      residualType: null,
       poles: 2,
     });
+    expect(
+      edgeAcDevices({
+        fuseSize: 10,
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'A' },
+      })[1]
+    ).toMatchObject({ type: 'rcd', residualType: 'A' });
     expect(
       edgeAcDevices({
         fuseSize: 10,

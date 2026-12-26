@@ -1425,6 +1425,196 @@ export function useLiveValidation(
       }
     }
 
+    // --- Rule AMP-010 / AMP-011: DC-Sammelschienen & Batterie-Shunts ---
+    const isDcOrSolarEdge = (edge: Edge<CableEdgeData>): boolean => {
+      const domain =
+        edge.data?.edgeDomain ??
+        edgeDomainOf(
+          nodeById.get(edge.source)?.type,
+          nodeById.get(edge.target)?.type,
+          edge.sourceHandle,
+          edge.targetHandle
+        );
+      return domain === 'DC_12V' || domain === 'Solar';
+    };
+
+    for (const busbar of nodes.filter((node) => node.type === 'busbar')) {
+      if (hasRuleWarningForNode('AMP-010-busbar-ampacity', busbar.id)) continue;
+      const constraints = resolveComponentConstraints({
+        type: busbar.type,
+        data: busbar.data as Record<string, unknown>,
+      });
+      const limitA = constraints.continuousCurrent;
+      const rejected = constraints.rejectedInputs?.find((entry) => entry.key === 'rating');
+      const label = nodeLabel(busbar, 'Sammelschiene');
+
+      if (limitA === undefined) {
+        warnings.push({
+          id: `busbar-rating-unknown-${busbar.id}`,
+          category: 'estimation',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+          title: 'Nennstrom der Sammelschiene nicht prüfbar',
+          focusId: busbar.id,
+          focusType: 'node',
+          ruleId: 'AMP-010-busbar-ampacity',
+          measuredValue: rejected ? `ungültige Eingabe (${rejected.raw})` : 'nicht angegeben',
+          expectedValue: 'Dauerstrom (A) eintragen',
+          unit: 'A',
+          source: 'Regel M: fehlender oder ungültiger Sammelschienen-Nennstrom ⇒ ungeprüft',
+          remedy:
+            'Zulässigen Dauerstrom laut Datenblatt (z. B. 250 A) im Inspektor der Sammelschiene eintragen.',
+          message: `Hinweis: An der Sammelschiene „${label}“ fehlt ein gültiger Dauerstrom (rating) — die DC-Belastbarkeit ist ungeprüft.`,
+        });
+        continue;
+      }
+
+      const dcEdges = edges.filter(
+        (edge) => (edge.source === busbar.id || edge.target === busbar.id) && isDcOrSolarEdge(edge)
+      );
+      if (dcEdges.length === 0) continue;
+
+      const currents = dcEdges.map((edge) => ({
+        edge,
+        current: currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null,
+      }));
+      if (currents.some((entry) => entry.current === null)) {
+        warnings.push({
+          id: `busbar-current-unknown-${busbar.id}`,
+          category: 'estimation',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+          title: 'DC-Strom an der Sammelschiene nicht bestimmbar',
+          focusId: busbar.id,
+          focusType: 'node',
+          ruleId: 'AMP-010-busbar-ampacity',
+          measuredValue: 'unbestimmt',
+          expectedValue: `max. ${limitA} A`,
+          unit: 'A',
+          source: 'Topologie-Strommodell (getCableCurrents)',
+          remedy: 'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
+          message: `Hinweis: Der DC-Betriebsstrom an der Sammelschiene „${label}“ ist nicht bestimmbar — Prüfung gegen ${limitA} A nicht möglich.`,
+        });
+        continue;
+      }
+
+      const incomingSum = currents
+        .filter((entry) => entry.edge.target === busbar.id)
+        .reduce((sum, entry) => sum + (entry.current ?? 0), 0);
+      const outgoingSum = currents
+        .filter((entry) => entry.edge.source === busbar.id)
+        .reduce((sum, entry) => sum + (entry.current ?? 0), 0);
+      const busbarCurrentA = Math.max(incomingSum, outgoingSum);
+
+      if (busbarCurrentA > limitA + 1e-9) {
+        warnings.push({
+          id: `busbar-overload-${busbar.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Sammelschiene überlastet',
+          focusId: busbar.id,
+          focusType: 'node',
+          ruleId: 'AMP-010-busbar-ampacity',
+          measuredValue: `${busbarCurrentA.toFixed(1)} A`,
+          expectedValue: `max. ${limitA} A`,
+          unit: 'A',
+          source: 'Topologie-Strommodell (getCableCurrents) vs. Sammelschienen-Nennstrom',
+          remedy: `Sammelschiene mit mindestens ${Math.ceil(busbarCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${limitA} A begrenzen.`,
+          message: `Kritisch: Die Sammelschiene „${label}“ führt ${busbarCurrentA.toFixed(1)} A Dauerstrom und überschreitet ihren Nennstrom von ${limitA} A.`,
+        });
+      }
+    }
+
+    for (const shunt of nodes.filter((node) => node.type === 'shunt')) {
+      if (hasRuleWarningForNode('AMP-011-shunt-ampacity', shunt.id)) continue;
+      const constraints = resolveComponentConstraints({
+        type: shunt.type,
+        data: shunt.data as Record<string, unknown>,
+      });
+      const limitA = constraints.continuousCurrent;
+      const rejected = constraints.rejectedInputs?.find((entry) => entry.key === 'rating');
+      const label = nodeLabel(shunt, 'Batteriemonitor (Shunt)');
+
+      if (limitA === undefined) {
+        warnings.push({
+          id: `shunt-rating-unknown-${shunt.id}`,
+          category: 'estimation',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+          title: 'Nennstrom des Batterie-Shunts nicht prüfbar',
+          focusId: shunt.id,
+          focusType: 'node',
+          ruleId: 'AMP-011-shunt-ampacity',
+          measuredValue: rejected ? `ungültige Eingabe (${rejected.raw})` : 'nicht angegeben',
+          expectedValue: 'Dauerstrom (A) eintragen',
+          unit: 'A',
+          source: 'Regel M: fehlender oder ungültiger Shunt-Nennstrom ⇒ ungeprüft',
+          remedy: 'Zulässigen Dauerstrom laut Datenblatt (z. B. 500 A) im Inspektor des Shunts eintragen.',
+          message: `Hinweis: Am Batteriemonitor (Shunt) „${label}“ fehlt ein gültiger Dauerstrom (rating) — die DC-Belastbarkeit ist ungeprüft.`,
+        });
+        continue;
+      }
+
+      const dcEdges = edges.filter(
+        (edge) => (edge.source === shunt.id || edge.target === shunt.id) && isDcOrSolarEdge(edge)
+      );
+      if (dcEdges.length === 0) continue;
+
+      const currents = dcEdges.map((edge) => ({
+        edge,
+        current: currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null,
+      }));
+      if (currents.some((entry) => entry.current === null)) {
+        warnings.push({
+          id: `shunt-current-unknown-${shunt.id}`,
+          category: 'estimation',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+          title: 'Batteriestrom am Shunt nicht bestimmbar',
+          focusId: shunt.id,
+          focusType: 'node',
+          ruleId: 'AMP-011-shunt-ampacity',
+          measuredValue: 'unbestimmt',
+          expectedValue: `max. ${limitA} A`,
+          unit: 'A',
+          source: 'Topologie-Strommodell (getCableCurrents)',
+          remedy: 'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
+          message: `Hinweis: Der Batteriestrom am Shunt „${label}“ ist nicht bestimmbar — Prüfung gegen ${limitA} A nicht möglich.`,
+        });
+        continue;
+      }
+
+      const batterySideSum = currents
+        .filter((entry) => entry.edge.target === shunt.id)
+        .reduce((sum, entry) => sum + (entry.current ?? 0), 0);
+      const loadSideSum = currents
+        .filter((entry) => entry.edge.source === shunt.id)
+        .reduce((sum, entry) => sum + (entry.current ?? 0), 0);
+      const shuntCurrentA = Math.max(batterySideSum, loadSideSum);
+
+      if (shuntCurrentA > limitA + 1e-9) {
+        warnings.push({
+          id: `shunt-overload-${shunt.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterie-Shunt überlastet',
+          focusId: shunt.id,
+          focusType: 'node',
+          ruleId: 'AMP-011-shunt-ampacity',
+          measuredValue: `${shuntCurrentA.toFixed(1)} A`,
+          expectedValue: `max. ${limitA} A`,
+          unit: 'A',
+          source: 'Topologie-Strommodell (getCableCurrents) vs. Shunt-Nennstrom',
+          remedy: `Shunt mit mindestens ${Math.ceil(shuntCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${limitA} A begrenzen.`,
+          message: `Kritisch: Der Batteriemonitor (Shunt) „${label}“ führt ${shuntCurrentA.toFixed(1)} A Dauerstrom und überschreitet seinen Nennstrom von ${limitA} A.`,
+        });
+      }
+    }
+
     // --- Rule E: DC-DC Charger Connection ---
     dcdcChargers.forEach((charger) => {
       const hasInput = (edgesByTarget.get(charger.id)?.length ?? 0) > 0;

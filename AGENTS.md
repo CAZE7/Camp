@@ -40,7 +40,9 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
   keine ungeordnete Iteration.
 - Gates (alle grün): `npm run routing:audit` (I1–I7 = 0, Fallback = 0) ·
   `npm run perf:edge-routing` (Render-Pfad Median ≤ 16 ms; Live-Pfad
-  Ratchet ≤ 300 ms — `LIVE_PATH_RATCHET_MS` nur begründet per ADR ändern) ·
+  Ratchet ≤ 300 ms — `LIVE_PATH_RATCHET_MS` nur begründet per ADR ändern;
+  sub-quadratisches Skalierungs-Gate 3×/1× < 4,5 für `validateFinalRouting`,
+  `measureRoutingQuality` und `nudgeOrthogonalPaths`) ·
   `npm run test:regression` (byte-exakte SVGs; Abweichung ⇒ begründen +
   Recapture im PR).
 - Routing schreibt nie `crossSection`, `fuseSize`, `edgeDomain`, `length`.
@@ -90,13 +92,15 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
   `npm run typecheck:tests` · `npm run lint` · `npm run format:check`
 - Datenschutz-Gate (CI-Parität): `PRIVACY_NOTICE_GATE=block npm run ci:verify-privacy-notice`
 - Workflow-/Shell-Lint (CI-Parität): `actionlint .github/workflows/*.yml` · `shellcheck scripts/git-hooks/pre-commit scripts/git-hooks/pre-push scripts/maintenance/cleanup-merged-branches.sh`
+- Workflow-/Merge-Queue- & Doku-Gate (CI-Parität): `npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts`
 - E2E: einmalig `npm run e2e:install`, dann `npm run e2e` (einzelner CI-Shard lokal: `npx playwright test --grep-invert "hält die Baseline" --shard=1/4`)
 - **Git-Hooks** (`core.hooksPath = scripts/git-hooks`, eingerichtet durch
   `postinstall` bzw. manuell via `node scripts/git-hooks/install-hooks.mjs`):
   - `pre-commit`: prüft Node.js 22+, Prettier + ESLint auf gestagten Dateien
     und `npm run typecheck` bei gestagten TS-Dateien.
   - `pre-push`: erzwingt Node.js 22+ (Fail-Fast) und startet `npm run check`,
-    `npm run routing:audit` sowie `npm run perf:edge-routing`.
+    `npm run routing:audit` sowie `npm run perf:edge-routing` (inkl.
+    sub-quadratischem Skalierungs-Gate 3×/1× < 4,5).
 - **Gate vor jedem Commit: `npm run check` grün** (lint + format + 2×
   typecheck + Coverage). CI-Reihenfolge: [`docs/CI.md`](docs/CI.md).
 

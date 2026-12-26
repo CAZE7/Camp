@@ -33,6 +33,7 @@ export const EDGE_DATA_SCHEMA: Record<string, EdgeDataFieldSpec> = {
   i2A: { type: 'number', min: 0, max: 100_000, allowZero: false },
   acProtection: { type: 'object' },
   fuseBreakingCapacity: { type: 'number', min: 0, max: 1_000_000 },
+  fuseMaxVoltageV: { type: 'number', min: 0, max: 1_500, allowZero: false },
   autoWired: { type: 'boolean' },
   intent: { type: 'string', enumValues: ['locked', 'user', 'required', 'auto', 'suggested'] },
   locked: { type: 'boolean' },

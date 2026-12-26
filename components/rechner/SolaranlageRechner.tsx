@@ -257,7 +257,7 @@ export function SolaranlageRechner() {
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">
-                  Erwarteter Ladestrom (MPP {formatFixedDe(state.result.effectiveMppVoltageV, 0)} V)
+                  Erwarteter MPPT-Ladestrom ({formatFixedDe(state.result.effectiveChargeVoltageV, 1)} V)
                 </dt>
                 <dd className="font-mono text-ink">
                   {formatFixedDe(state.result.expectedChargeCurrentA, 1)} A
