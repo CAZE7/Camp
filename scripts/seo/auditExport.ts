@@ -20,7 +20,6 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
-import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import { CONTENT_PAGES } from '../../lib/seo/content';
 import { normalizeContentRevision } from '../../lib/seo/contentRevision';
 import {
@@ -237,6 +236,17 @@ function main(): void {
   const expectedRssHref = `${SITE_BASE_PATH}/rss.xml`;
   const expectedDataHref = `${SITE_BASE_PATH}/data/capabilities.json`;
   const expectedDatasetUrls = DATA_FILE_NAMES.map((fileName) => siteUrl(`/data/${fileName}`));
+  const expectedSoftwareHelpUrls = [
+    siteUrl('/ueber-12v-planer/#methodik'),
+    siteUrl('/data/capabilities.json'),
+  ];
+  const expectedItemListCounts = new Map<string, number>();
+  for (const contentPage of CONTENT_PAGES) {
+    const list = contentPage.collection ?? contentPage.itemList;
+    if (list && list.length > 0) {
+      expectedItemListCounts.set(contentPage.path, list.length);
+    }
+  }
 
   for (const page of pages) {
     const html = readFileSync(page, 'utf8');
@@ -299,6 +309,7 @@ function main(): void {
       isCanonical && entry.contentRevision ? normalizeContentRevision(entry.contentRevision) : undefined;
     const expectedDeepLink = toolDeepLinkByPath(path);
     const hasWebApplication = entry?.structuredData.includes('WebApplication') ?? false;
+    const expectedItemListCount = expectedItemListCounts.get(path);
     findings.push(
       ...checkStructuredData(page, html, {
         origin: SITE_ORIGIN,
@@ -311,9 +322,10 @@ function main(): void {
               expectedH1: entry.h1,
               expectedDescription: entry.description,
               ...(expectedDateModified ? { expectedDateModified } : {}),
-              ...(path === '/beispiele/' ? { expectedItemListCount: PLANNER_TEMPLATES.length } : {}),
+              ...(expectedItemListCount !== undefined ? { expectedItemListCount } : {}),
             }
           : {}),
+        ...(hasWebApplication ? { expectedSoftwareHelpUrls } : {}),
         ...(expectedDeepLink
           ? { expectedPotentialActionUrlTemplate: toolDeepLinkTemplateUrl(expectedDeepLink, SITE_BASE_PATH) }
           : hasWebApplication

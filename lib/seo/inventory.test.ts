@@ -145,6 +145,18 @@ describe('Seiteninventar', () => {
     }
 
     expect(pageByPath('/guides/')?.structuredData).toEqual(['CollectionPage', 'BreadcrumbList', 'ItemList']);
+    for (const hubPath of [
+      '/rechner/',
+      '/camper-elektrik/',
+      '/heizung-daemmung/',
+      '/camper-elektrik/laden/',
+      '/wohnmobilzulassung/',
+    ] as const) {
+      expect(pageByPath(hubPath)?.structuredData, `Hub-Schema fehlt auf ${hubPath}`).toEqual(
+        expect.arrayContaining(['WebPage', 'BreadcrumbList', 'TechArticle', 'ItemList'])
+      );
+      expect(pageByPath(hubPath)?.structuredData).not.toContain('CollectionPage');
+    }
   });
 });
 
