@@ -102,23 +102,25 @@ describe('usePlannerStore', () => {
       expect(result.current.viewMode).toBe('water');
     });
 
-    it('keeps a selected component through a view-tab change and React Flow’s empty selection update', () => {
+    it('clears stale selection and handle tap state on a view-tab change', () => {
       const selected = { ...initialNodes[0]!, selected: true };
       usePlannerStore.setState({
         nodes: [selected, ...initialNodes.slice(1)],
         selectedNodes: [selected],
+        selectedEdges: [{ id: 'e1', source: 'battery', target: 'consumer' }],
+        highlightedNodeId: 'battery',
+        highlightedEdgeId: 'e1',
         firstTappedHandle: { nodeId: 'battery', handleId: 'plus', handleType: 'source' },
       });
       const { result } = renderHook(() => usePlannerStore());
 
       act(() => result.current.setViewMode('water'));
       expect(result.current.viewMode).toBe('water');
-      expect(result.current.selectedNodes.map((node) => node.id)).toEqual(['battery']);
-      expect(result.current.nodes.find((node) => node.id === 'battery')?.selected).toBe(true);
+      expect(result.current.selectedNodes).toEqual([]);
+      expect(result.current.selectedEdges).toEqual([]);
+      expect(result.current.highlightedNodeId).toBeNull();
+      expect(result.current.highlightedEdgeId).toBeNull();
       expect(result.current.firstTappedHandle).toBeNull();
-
-      act(() => result.current.onSelectionChange({ nodes: [], edges: [] }));
-      expect(result.current.selectedNodes.map((node) => node.id)).toEqual(['battery']);
     });
 
     it('restores the saved view mode when importing a project', () => {

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { PlannerBusy, PlannerMenuGroup } from '../hooks/usePlannerActions';
 import type { PlannerMenuId } from '../hooks/usePlannerActions';
+import { getDomainCapabilities } from '../../../store/plannerCapabilities';
 import type { PlanView } from '../../../store/slices/types';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
 import { PlannerMenuGroupList } from './PlannerMenuGroupList';
@@ -168,11 +169,14 @@ function OverflowMenu({
 function TemplateMenuButton({
   onLoadTemplate,
   disabled = false,
+  electricOnlyHint = false,
 }: {
   onLoadTemplate: (templateId: string) => void;
   disabled?: boolean;
+  electricOnlyHint?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
+  const isOpen = open && !disabled;
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
 
@@ -199,18 +203,22 @@ function TemplateMenuButton({
     menu.style.setProperty('--planner-template-left', `${left}px`);
   }, []);
 
-  useClampedPopoverPosition({ open, onPosition: place, observeScroll: true });
+  useClampedPopoverPosition({ open: isOpen, onPosition: place, observeScroll: true });
 
   React.useEffect(() => {
-    if (open) focusFirstMenuItem(menuRef.current);
-  }, [open]);
+    if (isOpen) focusFirstMenuItem(menuRef.current);
+  }, [isOpen]);
 
   useDismissableLayer({
-    open,
+    open: isOpen,
     refs: [menuRef, buttonRef],
     enableEscape: false,
     onDismiss: () => setOpen(false),
   });
+
+  const tooltip = electricOnlyHint
+    ? 'Nur im Elektrikplan verfügbar — Wasserpläne werden frei gezeichnet'
+    : 'Fertiges Setup laden und anpassen';
 
   return (
     <div className="relative">
@@ -223,22 +231,25 @@ function TemplateMenuButton({
         ref={buttonRef}
         type="button"
         data-testid="action-templates"
-        aria-label="Vorlage laden"
+        aria-label={electricOnlyHint ? 'Vorlage laden — nur im Elektrikplan verfügbar' : 'Vorlage laden'}
         aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? 'planner-template-menu' : undefined}
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? 'planner-template-menu' : undefined}
         disabled={disabled}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (disabled) return;
+          setOpen((value) => !value);
+        }}
         className="cad-btn cad-btn--line"
-        data-tooltip="Fertiges Setup laden und anpassen"
-        title="Fertiges Setup laden und anpassen"
+        data-tooltip={tooltip}
+        title={tooltip}
       >
         <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
         <span className="tb-label tb-label--kurz">Vorlage</span>
         <span className="tb-label tb-label--mittel">Vorlage laden</span>
         <ChevronDown className="cad-template-chevron h-3.5 w-3.5" aria-hidden="true" />
       </button>
-      {open &&
+      {isOpen &&
         createPortal(
           <div
             ref={menuRef}
@@ -362,6 +373,7 @@ export function PlannerToolbar({
   statusArea,
   leading,
 }: PlannerToolbarProps) {
+  const domainCapabilities = getDomainCapabilities(viewMode);
   const moreButtonRef = React.useRef<HTMLButtonElement>(null);
   const closeMore = React.useCallback(
     (restoreFocus = false) => {
@@ -411,7 +423,13 @@ export function PlannerToolbar({
           <>
             <span className="cad-toolbar__sep" aria-hidden="true" />
             <div className="cad-toolbar__group">
-              {onLoadTemplate && <TemplateMenuButton onLoadTemplate={onLoadTemplate} disabled={readOnly} />}
+              {onLoadTemplate && (
+                <TemplateMenuButton
+                  onLoadTemplate={onLoadTemplate}
+                  disabled={readOnly || !domainCapabilities.canLoadTemplates}
+                  electricOnlyHint={!domainCapabilities.canLoadTemplates}
+                />
+              )}
               {onShare && (
                 <ToolButton
                   label="Teilen: Link zum Plan kopieren"
@@ -475,13 +493,15 @@ export function PlannerToolbar({
           />
           {onToggleKabelplan && (
             <ToolButton
-              label={viewMode === 'water' ? 'Kabelplan — nur im Elektrikplan verfügbar' : 'Kabelplan'}
+              label={
+                !domainCapabilities.hasKabelplan ? 'Kabelplan — nur im Elektrikplan verfügbar' : 'Kabelplan'
+              }
               visibleLabel="Kabelplan"
               showLabel
               hint="Leitungsliste, Querschnitte und Kabelschuhe"
               icon={Cable}
-              active={isKabelplanOpen && viewMode === 'electric'}
-              disabled={viewMode === 'water'}
+              active={isKabelplanOpen && domainCapabilities.hasKabelplan}
+              disabled={!domainCapabilities.hasKabelplan}
               onClick={onToggleKabelplan}
               testId="action-kabelplan"
             />

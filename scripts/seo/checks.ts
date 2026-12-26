@@ -20,7 +20,10 @@
 
 import { JSDOM } from 'jsdom';
 
+import { SYSTEM_VOLTAGES } from '../../lib/cableSizing';
+import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
+import { LICENSE_ALLOWED_ORIGINS } from '../../lib/seo/datasetMeta';
 import { findUnlinkedSourceNorms, NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
 import type { CalculatorId, PageKind, SeoPageContent } from '../../lib/seo/types';
 import { DEPRECATED_SITE_HOSTS, SITE_HOST } from '../../lib/site';
@@ -526,6 +529,7 @@ export function checkStructuredData(
     expectedDateModified?: string;
     forbidDateModified?: boolean;
     expectedDatasetUrls?: readonly string[];
+    expectedItemListCount?: number;
     expectedPotentialActionUrlTemplate?: string;
     forbidPotentialAction?: boolean;
   }
@@ -582,6 +586,17 @@ export function checkStructuredData(
   const sharedSiteTypes = new Set(['WebSite', 'Organization', 'Person', 'DataCatalog']);
   const actualPageTypes = new Set(nodeTypes.flat().filter((type) => !sharedSiteTypes.has(type)));
   const citationAllowedOrigins = new Set([options.origin, ...NORM_PUBLISHER_ORIGINS]);
+  const licenseAllowedOrigins = new Set([options.origin, ...LICENSE_ALLOWED_ORIGINS]);
+  const nodeTypesOf = (record: Record<string, unknown>): string[] => {
+    const raw = record['@type'];
+    return Array.isArray(raw)
+      ? raw.map((entry) => (typeof entry === 'string' ? entry : ''))
+      : typeof raw === 'string'
+        ? [raw]
+        : [];
+  };
+  const isLicenseAllowed = (parentTypes: readonly string[], propKey: string): boolean =>
+    propKey === 'license' && (parentTypes.includes('DataCatalog') || parentTypes.includes('Dataset'));
   for (const [index, types] of nodeTypes.entries()) {
     if (types.length === 0) add('fehler', 'json-ld', `Knoten ${index + 1} ohne @type.`);
 
@@ -688,22 +703,30 @@ export function checkStructuredData(
         continue;
       }
       const allowNormOrigins = key === 'citation' && types.includes('TechArticle');
-      const visit = (item: unknown): void => {
+      const visit = (item: unknown, allowLicenseOrigin: boolean): void => {
         if (typeof item === 'string' && /^https?:\/\//i.test(item)) {
           try {
             const origin = new URL(item).origin;
-            const allowed = allowNormOrigins ? citationAllowedOrigins.has(origin) : origin === options.origin;
+            const allowed = allowNormOrigins
+              ? citationAllowedOrigins.has(origin)
+              : allowLicenseOrigin
+                ? licenseAllowedOrigins.has(origin)
+                : origin === options.origin;
             if (!allowed) add('fehler', 'json-ld-adresse', `${types[0] ?? 'Knoten'}: fremde Adresse ${item}`);
           } catch {
             add('fehler', 'json-ld-adresse', `${types[0] ?? 'Knoten'}: ungültige Adresse ${item}`);
           }
         } else if (Array.isArray(item)) {
-          item.forEach(visit);
+          item.forEach((entry) => visit(entry, allowLicenseOrigin));
         } else if (item && typeof item === 'object') {
-          Object.values(item as Record<string, unknown>).forEach(visit);
+          const record = item as Record<string, unknown>;
+          const nestedTypes = nodeTypesOf(record);
+          for (const [nestedKey, nestedValue] of Object.entries(record)) {
+            visit(nestedValue, isLicenseAllowed(nestedTypes, nestedKey));
+          }
         }
       };
-      visit(value);
+      visit(value, isLicenseAllowed(types, key));
     }
   }
 
@@ -772,6 +795,31 @@ export function checkStructuredData(
     }
   }
 
+  if (options.expectedItemListCount !== undefined) {
+    const itemLists = nodes.filter((node) => node['@type'] === 'ItemList');
+    if (itemLists.length === 0) {
+      add(
+        'fehler',
+        'json-ld-itemlist-anzahl',
+        `Kein ItemList-Knoten im JSON-LD gefunden (erwartet: ${options.expectedItemListCount} Einträge).`
+      );
+    }
+    for (const node of itemLists) {
+      const numberOfItems = node['numberOfItems'];
+      const elements = Array.isArray(node['itemListElement']) ? node['itemListElement'] : [];
+      if (
+        numberOfItems !== options.expectedItemListCount ||
+        elements.length !== options.expectedItemListCount
+      ) {
+        add(
+          'fehler',
+          'json-ld-itemlist-anzahl',
+          `ItemList nennt numberOfItems=${String(numberOfItems)} und ${elements.length} Einträge (erwartet: ${options.expectedItemListCount}).`
+        );
+      }
+    }
+  }
+
   const organizations = nodes.filter((node) => node['@type'] === 'Organization');
   for (const node of organizations) {
     const hasNonEmptyString = (val: unknown): boolean => typeof val === 'string' && val.trim().length > 0;
@@ -802,7 +850,7 @@ export function checkStructuredData(
   for (const node of dataCatalogs) {
     const isNonEmptyString = (val: unknown): val is string =>
       typeof val === 'string' && val.trim().length > 0;
-    for (const field of ['name', 'description', 'url', 'inLanguage']) {
+    for (const field of ['name', 'description', 'url', 'inLanguage', 'license']) {
       if (!isNonEmptyString(node[field])) {
         add('fehler', 'json-ld-datacatalog', `DataCatalog ohne ${field}.`);
       }
@@ -822,10 +870,18 @@ export function checkStructuredData(
       if (dataset['@type'] !== 'Dataset') {
         add('fehler', 'json-ld-datacatalog', `DataCatalog.dataset[${index}] hat nicht @type="Dataset".`);
       }
-      for (const field of ['name', 'description', 'url']) {
+      for (const field of ['name', 'description', 'url', 'license', 'version']) {
         if (!isNonEmptyString(dataset[field])) {
           add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne ${field}.`);
         }
+      }
+      const datasetDateModified = dataset['dateModified'];
+      if (typeof datasetDateModified !== 'string' || !isNormalizedContentRevision(datasetDateModified)) {
+        add(
+          'fehler',
+          'json-ld-datacatalog',
+          `Dataset[${index}] ohne gültiges dateModified (erwartet YYYY-MM-DD).`
+        );
       }
       const rawDistribution = dataset['distribution'];
       const distributions = Array.isArray(rawDistribution)
@@ -879,9 +935,35 @@ export function checkStructuredData(
 
   const applications = nodes.filter((node) => node['@type'] === 'WebApplication');
   for (const node of applications) {
-    for (const field of ['name', 'applicationCategory', 'operatingSystem', 'url']) {
-      if (!node[field]) add('fehler', 'json-ld-pflichtfeld', `WebApplication ohne ${field}.`);
+    for (const field of [
+      'name',
+      'applicationCategory',
+      'operatingSystem',
+      'url',
+      'publisher',
+      'author',
+      'isPartOf',
+      'mainEntityOfPage',
+    ]) {
+      const value = node[field];
+      const missing =
+        value === undefined || value === null || (typeof value === 'string' && value.trim().length === 0);
+      if (missing) add('fehler', 'json-ld-pflichtfeld', `WebApplication ohne ${field}.`);
     }
+    const screenshot = node['screenshot'];
+    const hasValidScreenshot =
+      (typeof screenshot === 'string' && screenshot.trim().length > 0) ||
+      (Array.isArray(screenshot) &&
+        screenshot.length > 0 &&
+        screenshot.every(
+          (item) =>
+            item !== null &&
+            typeof item === 'object' &&
+            !Array.isArray(item) &&
+            typeof (item as Record<string, unknown>)['url'] === 'string' &&
+            ((item as Record<string, unknown>)['url'] as string).trim().length > 0
+        ));
+    if (!hasValidScreenshot) add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne screenshot.');
     const features = node['featureList'];
     const hasValidFeatureList =
       Array.isArray(features) &&
@@ -892,6 +974,20 @@ export function checkStructuredData(
     if (typeof node['browserRequirements'] !== 'string' || node['browserRequirements'].trim().length === 0)
       add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne browserRequirements.');
     if (!node['offers']) add('hinweis', 'json-ld-angebot', 'WebApplication ohne offers (Preisangabe).');
+    if (options.expectedDateModified) {
+      const actual = node['dateModified'];
+      if (
+        typeof actual !== 'string' ||
+        !isNormalizedContentRevision(actual) ||
+        actual !== options.expectedDateModified
+      ) {
+        add(
+          'fehler',
+          'json-ld-date-modified',
+          `WebApplication.dateModified ist "${typeof actual === 'string' ? actual : ''}" (erwartet: "${options.expectedDateModified}").`
+        );
+      }
+    }
     if (options.expectedCanonical && node['url'] !== options.expectedCanonical)
       add(
         'fehler',
@@ -1624,6 +1720,69 @@ export function checkFontAssets(
 
 /** Roh-Redaktionsmarker, die in keiner ausgelieferten HTML-Datei oder Meta-Angabe vorkommen dürfen. */
 export const FORBIDDEN_EDITORIAL_MARKERS = ['[Erfahrung]', '[PRÜFEN]'] as const;
+
+const STALE_12V_24V_ONLY_PATTERNS: readonly RegExp[] = [
+  /\b12\s*-?\s*V-?\s+(?:und|oder)\s+24\s*-?\s*V(?![^.\n]{0,20}\b48\s*-?\s*V)/gi,
+  /\b12\s*V\s*\/\s*24\s*V(?!\s*\/\s*48\s*V)/gi,
+];
+
+const STALE_THREE_TEMPLATE_PATTERNS: readonly RegExp[] = [
+  /\b(?:drei|3)\s+(?:Vorlagen|Ausbaustufen|Beispiele|echte\s+Camper-Schaltplan-Beispiele|vollständig\s+verkabelte\s+Camper-Schaltpläne)\b/gi,
+];
+
+/**
+ * Prüft HTML- oder Markdown-/llms-Artefakte auf veraltete Fähigkeitsangaben,
+ * die den kanonischen `SYSTEM_VOLTAGES` (`lib/cableSizing.ts`) oder
+ * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`) widersprechen.
+ */
+export function checkCapabilityParity(
+  file: string,
+  content: string,
+  options: { checkStaleVoltages?: boolean; checkStaleTemplates?: boolean } = {}
+): Finding[] {
+  const { checkStaleVoltages = true, checkStaleTemplates = true } = options;
+  const findings: Finding[] = [];
+
+  if (checkStaleVoltages && SYSTEM_VOLTAGES.length > 2) {
+    const matched = new Set<string>();
+    for (const pattern of STALE_12V_24V_ONLY_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-voltage-parity',
+            message: `Veraltete Spannungsangabe "${snippet}" ohne 48 V gefunden (kanonisch: ${SYSTEM_VOLTAGES.join('/')} V).`,
+          });
+        }
+      }
+    }
+  }
+
+  if (checkStaleTemplates && PLANNER_TEMPLATES.length !== 3) {
+    const matched = new Set<string>();
+    for (const pattern of STALE_THREE_TEMPLATE_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-template-parity',
+            message: `Veraltete Vorlagen-Anzahl "${snippet}" gefunden (kanonisch: ${PLANNER_TEMPLATES.length} Vorlagen).`,
+          });
+        }
+      }
+    }
+  }
+
+  return findings;
+}
 
 /**
  * Prüft, dass keine rohen Redaktionsmarker (`[Erfahrung]`, `[PRÜFEN]`) im

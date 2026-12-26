@@ -139,7 +139,18 @@ export type UiSlice = Pick<
 export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   viewMode: 'electric',
   setViewMode: (mode) =>
-    set((state) => (state.viewMode === mode ? state : { viewMode: mode, firstTappedHandle: null })),
+    set((state) =>
+      state.viewMode === mode
+        ? state
+        : {
+            viewMode: mode,
+            firstTappedHandle: null,
+            selectedNodes: [],
+            selectedEdges: [],
+            highlightedNodeId: null,
+            highlightedEdgeId: null,
+          }
+    ),
   isSidebarOpen: true,
   setSidebarOpen: (isOpen) => set({ isSidebarOpen: isOpen }),
   toggleSidebar: () => set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),

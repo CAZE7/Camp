@@ -18,6 +18,7 @@
  */
 
 import { SYSTEM_VOLTAGES } from '../cableSizing';
+import { formatHyphenatedVoltageList, formatVoltageList } from '../voltageFormat';
 import { CONTENT_PAGES } from './content';
 import { queriesForPage } from './opportunities';
 import { STATIC_CONTENT_REVISIONS } from './staticRevisions';
@@ -25,31 +26,6 @@ import { topicOf } from './topics';
 import type { CalculatorId, PageEntry, StructuredDataType, WebApplicationCapabilities } from './types';
 
 const DEFAULT_BROWSER_REQUIREMENTS = 'HTML5, JavaScript';
-
-/** Formatiert Systemspannungen als lesbare Liste (`12 V, 24 V und 48 V`). */
-function formatVoltageList(voltages: readonly number[], conjunction: 'und' | 'oder' = 'und'): string {
-  if (voltages.length === 0) return '';
-  if (voltages.length === 1) return `${voltages[0]} V`;
-  const head = voltages
-    .slice(0, -1)
-    .map((voltage) => `${voltage} V`)
-    .join(', ');
-  return `${head} ${conjunction} ${voltages[voltages.length - 1]} V`;
-}
-
-/** Formatiert Systemspannungen als gekoppelte Vorsilbe (`12-V-, 24-V- und 48-V-`). */
-function formatHyphenatedVoltageList(
-  voltages: readonly number[],
-  conjunction: 'und' | 'oder' = 'und'
-): string {
-  if (voltages.length === 0) return '';
-  if (voltages.length === 1) return `${voltages[0]}-V-`;
-  const head = voltages
-    .slice(0, -1)
-    .map((voltage) => `${voltage}-V-`)
-    .join(', ');
-  return `${head} ${conjunction} ${voltages[voltages.length - 1]}-V-`;
-}
 
 const DC_VOLTAGES_UND = formatVoltageList(SYSTEM_VOLTAGES, 'und');
 const DC_VOLTAGES_ODER = formatVoltageList(SYSTEM_VOLTAGES, 'oder');

@@ -210,4 +210,33 @@ describe('BusbarNode Component', () => {
       expect(mockUpdateNodeData).not.toHaveBeenCalled();
     });
   });
+
+  describe('dual-pole and integrated fuses', () => {
+    it('renders dual-pole badge, fuse summary, rail indicators, and both plus/minus handles', () => {
+      render(
+        <BusbarNode
+          id="lynx-1"
+          data={{
+            label: 'Victron Lynx Distributor',
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            fuseSlots: 4,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+          }}
+          isConnectable={true}
+        />
+      );
+
+      expect(screen.getByTestId('busbar-role-badge')).toHaveTextContent('Zweipolig (+/-) · Abgesichert');
+      expect(screen.getByTestId('busbar-fuse-summary')).toHaveTextContent('Sicherungen: 4× 100 A MEGA');
+      expect(screen.getByTestId('busbar-dual-rails')).toBeInTheDocument();
+
+      const handles = screen.getAllByTestId('react-flow-handle');
+      expect(handles).toHaveLength(4);
+      expect(handles.filter((h) => h.getAttribute('id') === 'plus')).toHaveLength(2);
+      expect(handles.filter((h) => h.getAttribute('id') === 'minus')).toHaveLength(2);
+    });
+  });
 });
