@@ -2720,6 +2720,20 @@ html.planner-root-active body {
   }
 }
 
+/* Bei 1280–1399 px reicht das Breitenbudget mit dem Such-Knopf in
+   `.cad-toolbar__status` nicht für „Vorlage laden“ + „Automatisch verbinden“ +
+   Ausgabe-Gruppe + Statuschips („Keine Hinweise“ + Prüfsiegel): `action-export`
+   lag unter `viewmode-electric`. „Vorlage“ bleibt in diesem Band kompakt,
+   während „Automatisch verbinden“ ausgeschrieben bleibt. */
+@media (min-width: 1280px) and (max-width: 1399.98px) {
+  .cad-toolbar [data-testid='action-templates'] .tb-label--mittel {
+    display: none;
+  }
+  .cad-toolbar [data-testid='action-templates'] .tb-label--kurz {
+    display: inline;
+  }
+}
+
 @media (min-width: 1980px) {
   .cad-toolbar .cad-tb-explain {
     display: inline;
@@ -4778,10 +4792,21 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 }
 
 /* Flaches Querformat: EINE Zeile, waagerecht scrollbar (Spec §6.2). Im
-   Hochformat bricht die Zeile um — dort ist Scrollen nicht vorgesehen. */
+   Hochformat bricht die Zeile um — dort ist Scrollen nicht vorgesehen.
+   Mit dem zusätzlichen Such-Knopf (`phone-search`, 44 px) in der ersten Gruppe
+   rutschte `planner-mode-physisch` bei 852×393 unter den rechten Scroll-Pfeil.
+   Kompaktere Innenabstände und Trenner-Ränder gewinnen den Platz zurück, ohne
+   die 44-px-Trefferflächen zu verkleinern. */
 @media (orientation: landscape) and (max-height: 500px) {
   .planner-phone-toolbar > div:first-child {
     flex-wrap: nowrap;
+  }
+  .planner-phone-toolbar > div {
+    gap: 0.125rem;
+    padding-inline: 0.25rem;
+  }
+  .planner-phone-toolbar .cad-toolbar__sep {
+    margin-inline: 0.125rem;
   }
 }
 
