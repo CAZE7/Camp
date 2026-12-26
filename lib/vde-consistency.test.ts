@@ -107,9 +107,14 @@ describe('VDE-Konsistenz: keine hardcoded Magic-Numbers', () => {
       path.join(REPO_ROOT, 'components/planner/hooks/useDashboardMetrics.ts'),
       'utf-8'
     );
+    const houseBankHelper = fs.readFileSync(
+      path.join(REPO_ROOT, 'lib/electricalGraph/houseBankCapacity.ts'),
+      'utf-8'
+    );
     expect(content).toMatch(/resolveConsumer230vEfficiency/);
     expect(content).toMatch(/converterEfficiencyFraction/);
-    expect(content).toMatch(/VDE_BATTERY_DOD/);
+    expect(content).toMatch(/summarizeHouseBankCapacity/);
+    expect(houseBankHelper).toMatch(/VDE_BATTERY_DOD/);
     expect(content).toMatch(/VDE_SOLAR_WINTER_REDUCTION/);
     expect(content).toMatch(/VDE_SOLAR_VMP_VOLTAGE/);
     expect(content).toMatch(/VDE_CHARGE_DERATING_FACTOR/);

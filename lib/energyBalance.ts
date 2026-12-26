@@ -22,11 +22,10 @@ import {
 import type { Edge, Node } from './domain/graph';
 import { isHeaterConsumer } from './domain/heater';
 import { DEFAULT_MPPT_EFFICIENCY } from './domain/solarDefaults';
-import { deriveBatteryBanks } from './electricalGraph/batteryBank';
-import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukertAh } from './peukert';
+import { summarizeHouseBankCapacity } from './electricalGraph/houseBankCapacity';
 import { safeText } from './safeText';
 import { solarVmpOf } from './solar';
-import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR, VDE_DOD_REFERENCE } from './vde-standards';
+import { VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
 import {
   isElectricBoilerHeatSource,
   isLikelyElectricBoilerConsumer,
@@ -394,69 +393,11 @@ function computeBatteryStats(
   effectiveDod: number;
   batterySummary: string;
 } {
-  // Aufbaubatteriebänke über die gemeinsame Bank-Autorität ableiten
-  // (Starterbatterien sind dort als `role: 'starter'` strikt ausgeschlossen).
-  const bankModel = deriveBatteryBanks(nodes);
-  const houseBanks = bankModel.banks.filter((bank) => bank.role === 'house');
-  if (houseBanks.length === 0) {
-    return {
-      nominalCapacityAh: 0,
-      usableCapacityAh: 0,
-      effectiveDod: VDE_DOD_REFERENCE,
-      batterySummary: 'Keine Aufbaubatterie',
-    };
-  }
-
-  const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const averageSystemCurrentA = dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0;
-  const totalParallelStrings = houseBanks.reduce((sum, bank) => sum + Math.max(1, bank.parallelCount), 0);
-  const shareA = averageSystemCurrentA / totalParallelStrings;
-
-  let nominalCapacityAh = 0;
-  let usableCapacityAh = 0;
-  let weightedDodSum = 0;
-  const chemistries = new Set<string>();
-
-  for (const bank of houseBanks) {
-    const members = bank.batteryIds
-      .map((id) => nodeById.get(id))
-      .filter((node): node is Node => node !== undefined);
-    const bankCapacityAh = bank.capacityAh > 0 ? bank.capacityAh : 0;
-    const parallelCount = Math.max(1, bank.parallelCount);
-    const perStringCapacityAh = bankCapacityAh / parallelCount;
-
-    const memberChemistries = new Set<string>();
-    let minDod = Number.POSITIVE_INFINITY;
-    let maxExponent = 1;
-    for (const member of members) {
-      const data = member.data as Record<string, unknown> | undefined;
-      const memberChemistry = normalizeBatteryChemistry(data?.chemistry) ?? 'LiFePO4';
-      memberChemistries.add(memberChemistry);
-      const memberDod = VDE_BATTERY_DOD[memberChemistry] ?? VDE_DOD_REFERENCE;
-      if (memberDod < minDod) minDod = memberDod;
-      const memberExp = peukertExponentOf(data);
-      if (memberExp > maxExponent) maxExponent = memberExp;
-    }
-    const bankDod = Number.isFinite(minDod) ? minDod : VDE_DOD_REFERENCE;
-    const peukertExponent = maxExponent;
-
-    nominalCapacityAh += bankCapacityAh;
-    weightedDodSum += bankCapacityAh * bankDod;
-    usableCapacityAh +=
-      parallelCount * usableCapacityWithPeukertAh(perStringCapacityAh, bankDod, shareA, peukertExponent);
-
-    if (bankCapacityAh > 0) {
-      for (const chem of memberChemistries) {
-        chemistries.add(chem);
-      }
-    }
-  }
-
-  const effectiveDod = nominalCapacityAh > 0 ? weightedDodSum / nominalCapacityAh : VDE_DOD_REFERENCE;
-  const chemistryLabel =
-    chemistries.size === 1 ? Array.from(chemistries)[0]! : chemistries.size > 1 ? 'Mix' : 'LiFePO4';
-  const roundedCap = Math.round(nominalCapacityAh);
-  const batterySummary = roundedCap > 0 ? `${roundedCap} Ah ${chemistryLabel}` : 'Keine Aufbaubatterie';
+  const { nominalCapacityAh, usableCapacityAh, effectiveDod, batterySummary } = summarizeHouseBankCapacity(
+    nodes,
+    { averageSystemCurrentA }
+  );
 
   return {
     nominalCapacityAh,

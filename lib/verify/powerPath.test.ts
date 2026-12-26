@@ -625,4 +625,146 @@ describe('lib/verify/powerPath — Datenlücken und Randfälle', () => {
     expect(res85.status).toBe('FAIL');
     expect(res92.status).toBe('PASS');
   });
+
+  it('PWR-001: 4S 48 V 100 Ah LiFePO4 Bank scheitert bei 12.000 Wh Tagesbedarf statt Falsch-PASS (400 Ah)', () => {
+    const makeBat = (id: string) =>
+      fixtureNode(id, 'battery', {
+        label: `Block ${id}`,
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'bank-48v',
+        bankTopology: 'series',
+      });
+    const plan: FixturePlan = {
+      nodes: [
+        makeBat('b1'),
+        makeBat('b2'),
+        makeBat('b3'),
+        makeBat('b4'),
+        fixtureNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 100,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Dauerlast', watts: 500, hours: 24 }),
+      ],
+      edges: [],
+    };
+
+    const check = checkEnergyBalance(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    // 12.000 Wh / 51,2 V = 234,375 Ah Bedarf vs. 100 Ah Bank (~86,9 Ah nutzbar)
+    expect(check.events[0]?.calculatedValue).toBeCloseTo(12000 / 51.2, 2);
+    expect(Number(check.events[0]?.allowedLimit)).toBeLessThan(90);
+    expect(check.events[0]?.message).toContain('100 Ah');
+  });
+
+  it('PWR-001: 2S2P 24 V 100 Ah LiFePO4 Bank scheitert bei 6.000 Wh Tagesbedarf und teilt Peukert auf 2 Stränge', () => {
+    const sp = {
+      role: 'house',
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      bankId: 'bank-2s2p',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', { label: 'B1', ...sp }),
+        fixtureNode('b2', 'battery', { label: 'B2', ...sp }),
+        fixtureNode('b3', 'battery', { label: 'B3', ...sp }),
+        fixtureNode('b4', 'battery', { label: 'B4', ...sp }),
+        fixtureNode('load1', 'consumer', { label: 'Dauerlast', watts: 250, hours: 24 }),
+      ],
+      edges: [],
+    };
+
+    const check = checkEnergyBalance(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    // 6.000 Wh / 25,6 V = 234,375 Ah; 2S2P = 200 Ah, I = 9,77 A / 2 Stränge = 4,88 A ≤ C20 (5 A) → 180 Ah nutzbar
+    expect(check.events[0]?.calculatedValue).toBeCloseTo(6000 / 25.6, 2);
+    expect(check.events[0]?.allowedLimit).toBeCloseTo(180, 2);
+    expect(check.events[0]?.message).toContain('200 Ah');
+  });
+
+  it('PWR-001: 2S 24 V 100 Ah Bank und 4S 48 V 100 Ah AGM Bank rechnen mit vollem Strangstrom im Peukert-Modell', () => {
+    const plan2s: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', {
+          label: 'B1',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          bankId: 'bank-2s',
+          bankTopology: 'series',
+        }),
+        fixtureNode('b2', 'battery', {
+          label: 'B2',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          bankId: 'bank-2s',
+          bankTopology: 'series',
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 240, hours: 24 }), // 240 Ah @ 24 V → 10 A
+      ],
+      edges: [],
+    };
+    const check2s = checkEnergyBalance(contextOf(plan2s));
+    expect(check2s.status).toBe('FAIL');
+    // 100 * 0.5 * (5/10)^0.12 ≈ 46.008 Ah
+    expect(check2s.events[0]?.allowedLimit).toBeCloseTo(50 * Math.pow(0.5, 0.12), 2);
+
+    const agm4s = {
+      role: 'house',
+      capacity: 100,
+      chemistry: 'AGM',
+      nominalVoltage: 12,
+      bankId: 'bank-4s-agm',
+      bankTopology: 'series',
+    };
+    const plan4sAgm: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', { label: 'B1', ...agm4s }),
+        fixtureNode('b2', 'battery', { label: 'B2', ...agm4s }),
+        fixtureNode('b3', 'battery', { label: 'B3', ...agm4s }),
+        fixtureNode('b4', 'battery', { label: 'B4', ...agm4s }),
+        fixtureNode('load1', 'consumer', { label: 'Last 20 A', watts: 960, hours: 24 }), // 480 Ah @ 48 V → 20 A
+      ],
+      edges: [],
+    };
+    const check4sAgm = checkEnergyBalance(contextOf(plan4sAgm));
+    expect(check4sAgm.status).toBe('FAIL');
+    // 100 * 0.5 * (5/20)^0.12 ≈ 42.337 Ah
+    expect(check4sAgm.events[0]?.allowedLimit).toBeCloseTo(50 * Math.pow(5 / 20, 0.12), 2);
+  });
+
+  it('PWR-001: bleibt UNVERIFIABLE, wenn Aufbaubatterie keine gültige positive Kapazität hat', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', {
+          label: 'Aufbau ohne Ah',
+          role: 'house',
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 60, hours: 4 }),
+      ],
+      edges: [],
+    };
+    const check = checkEnergyBalance(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+    expect(check.events[0]?.message).toContain('keine Aufbaubatterie mit Kapazität');
+  });
 });

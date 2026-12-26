@@ -26,7 +26,7 @@
 import type { PassContext } from './context';
 import { auditEvent, checkOrNotApplicable, passedCheck } from './events';
 import { behaviorOf, labelOfNode } from './graph';
-import { normalizeBatteryChemistry, usableCapacityWithPeukertAh, peukertExponentOf } from '../peukert';
+import { summarizeHouseBankCapacity } from '../electricalGraph/houseBankCapacity';
 import {
   copperResistivityAt,
   voltageDropBudgetPercent,
@@ -38,7 +38,6 @@ import { buildPortGraph, type PortGraph } from './topology';
 import { nominalVoltageOfCable } from './graph';
 import { sortedCables } from './pathSearch';
 import { resolveConsumer230vEfficiency } from '../domain/converterEfficiency';
-import { VDE_BATTERY_DOD, VDE_DOD_REFERENCE } from '../vde-standards';
 import type { AuditEvent, CableModel, CheckResult, LoadClass } from './types';
 
 /** Lastklasse des Verbrauchers am Ende einer Leitung (sonst 'standard'). */
@@ -506,23 +505,11 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     );
   }
 
-  let capacityAh = 0;
-  let exponentK = 1;
-  let dod = VDE_DOD_REFERENCE;
-  let capacityKnown = false;
-  for (const battery of houseBatteries) {
-    const node = context.nodes.find((entry) => entry.id === battery.nodeId);
-    const data = node?.data as Record<string, unknown> | undefined;
-    const capacity = typeof data?.capacity === 'number' && data.capacity > 0 ? data.capacity : null;
-    if (capacity === null) continue;
-    capacityKnown = true;
-    capacityAh += capacity;
-    const chemistry = normalizeBatteryChemistry(data?.chemistry) ?? 'LiFePO4';
-    dod = Math.min(dod, VDE_BATTERY_DOD[chemistry] ?? VDE_DOD_REFERENCE);
-    exponentK = Math.max(exponentK, peukertExponentOf(data));
-  }
+  const initialBankSummary = summarizeHouseBankCapacity(context.nodes, {
+    bankModel: context.graph.batteryBanks,
+  });
 
-  if (!capacityKnown || capacityAh <= 0) {
+  if (initialBankSummary.houseBankCount === 0 || initialBankSummary.nominalCapacityAh <= 0) {
     events.push(
       auditEvent({
         ruleId,
@@ -582,7 +569,14 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
   evaluated += 1;
   const loadAh = dailyWh / context.graph.systemVoltageV;
   const referenceCurrentA = context.options.energyReferenceCurrentA ?? loadAh / 24;
-  const usableAh = usableCapacityWithPeukertAh(capacityAh, dod, referenceCurrentA, exponentK);
+  const bankSummary = summarizeHouseBankCapacity(context.nodes, {
+    bankModel: context.graph.batteryBanks,
+    averageSystemCurrentA: referenceCurrentA,
+  });
+  const capacityAh = bankSummary.nominalCapacityAh;
+  const usableAh = bankSummary.usableCapacityAh;
+  const dod = bankSummary.effectiveDod;
+  const exponentK = bankSummary.maxPeukertExponent;
   if (usableAh + 1e-9 < loadAh) {
     events.push(
       auditEvent({

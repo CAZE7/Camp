@@ -1611,4 +1611,70 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
       }),
     ]);
   });
+
+  it('meldet bankgenaue Kapazität in computeForumMetrics und bomToForumMarkdown für 2S, 4S, 2S2P und 4S AGM', () => {
+    const mkBat = (id: string, data: Record<string, unknown>): Node => ({
+      id,
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: {
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        ...data,
+      },
+    });
+
+    // 4S 48 V 100 Ah LiFePO4 + Starterbatterie (ausgeschlossen) → 48 V DC, 100 Ah (nicht 400 Ah)
+    const nodes4s: Node[] = [
+      mkBat('b1', { bankId: 'bank-4s', bankTopology: 'series' }),
+      mkBat('b2', { bankId: 'bank-4s', bankTopology: 'series' }),
+      mkBat('b3', { bankId: 'bank-4s', bankTopology: 'series' }),
+      mkBat('b4', { bankId: 'bank-4s', bankTopology: 'series' }),
+      mkBat('starter', { role: 'starter', capacity: 95, chemistry: 'AGM', nominalVoltage: 12 }),
+    ];
+    const metrics4s = computeForumMetrics(nodes4s);
+    expect(metrics4s.systemVoltage).toBe(48);
+    expect(metrics4s.batteryCapacityAh).toBe(100);
+    const bom4s = buildBom({ nodes: nodes4s, edges: [], waterNodes: [], waterEdges: [] }, noRoute);
+    const md4s = bomToForumMarkdown(bom4s, { metrics: metrics4s });
+    expect(md4s).toContain('Systemspannung: **48 V DC**');
+    expect(md4s).toContain('Aufbaubatterie: **100 Ah**');
+
+    // 2S2P 24 V 100 Ah LiFePO4 → 24 V DC, 200 Ah
+    const sp = {
+      bankId: 'bank-2s2p',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const metrics2s2p = computeForumMetrics([
+      mkBat('b1', sp),
+      mkBat('b2', sp),
+      mkBat('b3', sp),
+      mkBat('b4', sp),
+    ]);
+    expect(metrics2s2p.systemVoltage).toBe(24);
+    expect(metrics2s2p.batteryCapacityAh).toBe(200);
+
+    // 2S 24 V 100 Ah → 24 V DC, 100 Ah
+    const metrics2s = computeForumMetrics([
+      mkBat('b1', { bankId: 'bank-2s', bankTopology: 'series' }),
+      mkBat('b2', { bankId: 'bank-2s', bankTopology: 'series' }),
+    ]);
+    expect(metrics2s.systemVoltage).toBe(24);
+    expect(metrics2s.batteryCapacityAh).toBe(100);
+
+    // 4S 48 V 100 Ah AGM → 48 V DC, 100 Ah
+    const agm4s = { chemistry: 'AGM', nominalVoltage: 12, bankId: 'bank-4s-agm', bankTopology: 'series' };
+    const metrics4sAgm = computeForumMetrics([
+      mkBat('b1', agm4s),
+      mkBat('b2', agm4s),
+      mkBat('b3', agm4s),
+      mkBat('b4', agm4s),
+    ]);
+    expect(metrics4sAgm.systemVoltage).toBe(48);
+    expect(metrics4sAgm.batteryCapacityAh).toBe(100);
+  });
 });
