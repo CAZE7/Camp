@@ -876,7 +876,7 @@ test.describe('Auto-verbinden abbrechen', () => {
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     const text = await dialog.innerText();
     expect(text).not.toMatch(/AUTO-[A-Z0-9-]+|%20|auto-node:|ul248-classT|\bi2A\b/);
-    await dialog.getByRole('button', { name: 'Vorschlag verwerfen' }).click();
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
     await expect(dialog).toBeHidden();
     // Zurück in die Prüfansicht: dieselbe Zahl wie vor dem Abbruch.
     await page.getByTestId('nav-tab-pruefung').click();

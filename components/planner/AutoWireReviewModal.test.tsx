@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { AutoWireReviewModal } from './AutoWireReviewModal';
@@ -38,7 +38,7 @@ describe('AutoWireReviewModal', () => {
     expect(usePlannerStore.getState().edges).toBe(before.edges);
     expect(usePlannerStore.getState().historyPast).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Vorschlag auf den Plan anwenden' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vorschlag anwenden' }));
     expect(usePlannerStore.getState().autoWirePreview).toBeNull();
     expect(usePlannerStore.getState().historyPast).toHaveLength(1);
   });
@@ -47,7 +47,7 @@ describe('AutoWireReviewModal', () => {
     const before = usePlannerStore.getState();
     render(<AutoWireReviewModal />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Vorschlag verwerfen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
     expect(usePlannerStore.getState().autoWirePreview).toBeNull();
     expect(usePlannerStore.getState().nodes).toBe(before.nodes);
     expect(usePlannerStore.getState().edges).toBe(before.edges);
@@ -89,9 +89,7 @@ describe('AutoWireReviewModal — kritischer BMS-Konflikt', () => {
         .some((alert) => alert.textContent?.includes('Vorschlag ist fachlich nicht geeignet'))
     ).toBe(true);
     expect(screen.getByText(/Batterie kann die Last NICHT liefern/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Vorschlag auf den Plan anwenden' })).toHaveTextContent(
-      'Trotzdem anwenden'
-    );
+    expect(screen.getByRole('button', { name: 'Trotzdem anwenden' })).toHaveTextContent('Trotzdem anwenden');
   });
 });
 
@@ -273,5 +271,52 @@ describe('AutoWireReviewModal — Änderungen je Leitung', () => {
     expect(screen.getByTestId('autowire-edge-diff')).toHaveAttribute('hidden');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('macht Scroll-Container tastaturfokussierbar und erhält gültige ARIA-Semantik', () => {
+    render(<AutoWireReviewModal />);
+    const dialog = screen.getByRole('dialog', { name: 'Automatisch verbinden — Vorschlag prüfen' });
+
+    // Edge-diff scroll container ist per Tastatur erreichbar
+    const diffContainer = screen.getByTestId('autowire-edge-diff');
+    const diffScrollRegion = within(diffContainer).getByRole('region', { name: 'Änderungen je Leitung' });
+    expect(diffScrollRegion).toHaveAttribute('tabindex', '0');
+
+    // Konfliktliste behält ihre native list-Rolle auch bei kritischen Konflikten
+    const conflictsHeading = screen.getByRole('heading', { name: /Hinweise und Konflikte/ });
+    const conflictsSection = conflictsHeading.closest('section');
+    expect(conflictsSection).not.toBeNull();
+    const conflictsScrollRegion = within(conflictsSection!).getByRole('region', {
+      name: /Hinweise und Konflikte/,
+    });
+    expect(conflictsScrollRegion).toHaveAttribute('tabindex', '0');
+    const conflictList = within(conflictsScrollRegion).getByRole('list');
+    expect(conflictList.tagName).toBe('UL');
+    expect(conflictList).not.toHaveAttribute('role');
+    expect(within(conflictList).getAllByRole('listitem')).toHaveLength(1);
+
+    // Nur das kritische Banner trägt role="alert"
+    const alerts = within(dialog).getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent('Vorschlag ist fachlich nicht geeignet');
+
+    // Kennzahlen nutzen semantisches <dl>/<dt>/<dd> statt aria-label auf generischem <div>
+    const statList = dialog.querySelector('dl');
+    expect(statList).not.toBeNull();
+    const terms = Array.from(statList!.querySelectorAll('dt'));
+    const values = Array.from(statList!.querySelectorAll('dd'));
+    expect(terms.map((dt) => dt.textContent)).toEqual([
+      'Neue Leitungen',
+      'Geheilt',
+      'Entfernt',
+      'Konflikte / Fragen',
+    ]);
+    expect(values).toHaveLength(4);
+    for (const dt of terms) {
+      expect(dt).not.toHaveAttribute('aria-hidden');
+    }
+    for (const dd of values) {
+      expect(dd).not.toHaveAttribute('aria-label');
+    }
   });
 });
