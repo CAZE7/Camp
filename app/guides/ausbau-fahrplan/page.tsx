@@ -95,6 +95,25 @@ const StepModule = ({ step }: { step: AusbauFahrplanStep }) => (
         <p className="text-sm text-ink-soft">{step.kaufhilfe}</p>
       </div>
     )}
+
+    {step.links && step.links.length > 0 && (
+      <div className="mt-6 space-y-2 border-t border-rule pt-5">
+        <h3 className="kicker mb-2 text-ink">Weiterführende Anleitung</h3>
+        <ul className="space-y-2">
+          {step.links.map((link) => (
+            <li key={link.href}>
+              <Link
+                href={link.href}
+                className="inline-flex items-center text-sm font-medium text-copper hover:underline"
+              >
+                {link.label} →
+              </Link>
+              {link.description && <p className="mt-0.5 text-sm text-ink-soft">{link.description}</p>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
   </section>
 );
 

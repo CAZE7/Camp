@@ -72,11 +72,7 @@ interface InspectorProps {
   selectedEdge?: Edge<CableEdgeData> | null;
   selectedNodesCount?: number;
   selectedEdgesCount?: number;
-  // old names kept for backward-compat
-  onDeleteNode?: (nodeId: string) => void;
-  onUpdateNode?: (nodeId: string, data: NodeDataPatch) => void;
-
-  // planner-specific props (some callers use these names)
+  // planner-specific props
   onDelete?: (nodeId?: string) => void;
   onUpdateNodeData?: (nodeId: string, data: NodeDataPatch) => void;
   onChangeLength?: (id: string, length: number) => void;
@@ -686,8 +682,6 @@ export default function Inspector({
   selectedEdge,
   selectedNodesCount,
   selectedEdgesCount,
-  onDeleteNode,
-  onUpdateNode,
   onDelete,
   onUpdateNodeData,
   onChangeLength,
@@ -749,13 +743,11 @@ export default function Inspector({
           node={selectedNode}
           onDelete={(id: string) => {
             if (readOnly) return;
-            if (onDeleteNode) return onDeleteNode(id);
-            if (onDelete) return onDelete(id);
+            onDelete?.(id);
           }}
           onUpdate={(id: string, data: NodeDataPatch) => {
             if (readOnly) return;
-            if (onUpdateNode) return onUpdateNode(id, data);
-            if (onUpdateNodeData) return onUpdateNodeData(id, data);
+            onUpdateNodeData?.(id, data);
           }}
           onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
           nodes={nodes}
