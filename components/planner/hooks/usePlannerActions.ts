@@ -76,6 +76,8 @@ export interface PlannerMenuAction {
   label: string;
   /** Tastenkürzel als reine Anzeige — ausgeführt wird es von den echten Handlern. */
   hint?: string;
+  /** Optionaler Tooltip (z. B. Begründung für deaktivierte Einträge). */
+  title?: string;
   icon: ComponentType<{ className?: string }>;
   run: () => void;
   disabled?: boolean;
@@ -206,6 +208,7 @@ export function usePlannerActions({
     onLayoutV2,
     viewMode,
     setViewMode,
+    planView,
     season,
     setSeason,
     detailLevel,
@@ -247,6 +250,7 @@ export function usePlannerActions({
         onLayoutV2: state.onLayoutV2,
         viewMode: state.viewMode,
         setViewMode: state.setViewMode,
+        planView: state.planView ?? 'detail',
         season: state.season,
         setSeason: state.setSeason,
         detailLevel: state.detailLevel,
@@ -265,6 +269,7 @@ export function usePlannerActions({
     })
   );
   const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
   const exportInFlightRef = useRef(false);
@@ -384,7 +389,16 @@ export function usePlannerActions({
     dispatchPlannerEvent('planner-save');
   }, []);
 
+  const IMAGE_EXPORT_CIRCUITS_HINT = 'Nur im Schaltplan';
+  const IMAGE_EXPORT_CIRCUITS_TITLE =
+    'Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).';
+
   const exportImage = useCallback(async () => {
+    const current = usePlannerStore.getState();
+    if (current.viewMode === 'electric' && current.planView === 'circuits') {
+      onFeedback({ type: 'info', message: IMAGE_EXPORT_CIRCUITS_TITLE });
+      return;
+    }
     if (exportInFlightRef.current) return;
     exportInFlightRef.current = true;
     setBusy('export');
@@ -399,6 +413,11 @@ export function usePlannerActions({
   }, [onFeedback]);
 
   const exportSvg = useCallback(async () => {
+    const current = usePlannerStore.getState();
+    if (current.viewMode === 'electric' && current.planView === 'circuits') {
+      onFeedback({ type: 'info', message: IMAGE_EXPORT_CIRCUITS_TITLE });
+      return;
+    }
     if (exportInFlightRef.current) return;
     exportInFlightRef.current = true;
     setBusy('export');
@@ -628,12 +647,18 @@ export function usePlannerActions({
               label: 'Plan als Bild exportieren (PNG, für Foren)',
               icon: Camera,
               testId: 'action-export-image',
+              disabled: isCircuitsView,
+              hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
+              title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
               run: () => void exportImage(),
             },
             {
               label: 'Plan als Vektorgrafik exportieren (SVG)',
               icon: FileCode2,
               testId: 'action-export-svg',
+              disabled: isCircuitsView,
+              hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
+              title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
               run: () => void exportSvg(),
             },
             {
@@ -772,6 +797,7 @@ export function usePlannerActions({
               label: 'Gesamtübersicht',
               hint: 'Fit',
               icon: Maximize2,
+              disabled: isCircuitsView,
               run: () => requestFullFit(),
             },
             {
@@ -806,12 +832,14 @@ export function usePlannerActions({
               label: 'Mit Messwerten',
               icon: Ruler,
               checked: detailLevel === 'detail',
+              disabled: isCircuitsView,
               run: () => setDetailLevel('detail'),
             },
             {
               label: 'Übersichtlich (ohne Werte)',
               icon: Grid3x3,
               checked: detailLevel === 'overview',
+              disabled: isCircuitsView,
               run: () => setDetailLevel('overview'),
             },
           ],
@@ -860,7 +888,7 @@ export function usePlannerActions({
               icon: Network,
               hint: 'Leitungen bleiben, wie sie sind',
               testId: 'action-layout-v2-menu',
-              disabled: !capabilities.canMutatePlan,
+              disabled: !capabilities.canMutatePlan || isCircuitsView,
               run: () => void runLayoutV2(),
             },
             {
@@ -868,7 +896,7 @@ export function usePlannerActions({
               icon: Route,
               hint: 'Geräte bleiben stehen',
               testId: 'action-optimize-routing',
-              disabled: !capabilities.canMutatePlan || optimizeRoutingDisabled,
+              disabled: !capabilities.canMutatePlan || optimizeRoutingDisabled || isCircuitsView,
               run: runOptimizeRouting,
             },
           ],
@@ -881,7 +909,7 @@ export function usePlannerActions({
               icon: LayoutGrid,
               hint: 'einfache Raster-Ordnung',
               testId: 'action-layout',
-              disabled: !capabilities.canMutatePlan,
+              disabled: !capabilities.canMutatePlan || isCircuitsView,
               run: onLayout,
             },
           ],
@@ -893,12 +921,14 @@ export function usePlannerActions({
               label: 'Hauptstromkreis hervorheben',
               icon: ListTree,
               checked: trunkMode,
+              disabled: isCircuitsView,
               run: () => setTrunkMode(!trunkMode),
             },
             {
               label: 'Hauptstromkreis gruppieren',
               icon: ListTree,
               checked: backboneGrouping,
+              disabled: isCircuitsView,
               run: () => setBackboneGrouping(!backboneGrouping),
             },
           ],
@@ -1025,6 +1055,7 @@ export function usePlannerActions({
       focusMode,
       hasSelectedNodes,
       hasSelection,
+      isCircuitsView,
       isInspectorOpen,
       isSidebarOpen,
       onFeedback,
@@ -1077,6 +1108,7 @@ export function usePlannerActions({
             label: 'Gesamtübersicht',
             icon: Maximize2,
             testId: 'action-fit-view',
+            disabled: isCircuitsView,
             run: () => requestFullFit(),
           },
         ],
@@ -1118,6 +1150,7 @@ export function usePlannerActions({
             label: detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
             icon: Ruler,
             checked: detailLevel === 'detail',
+            disabled: isCircuitsView,
             run: () => setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail'),
           },
           {
@@ -1137,7 +1170,17 @@ export function usePlannerActions({
         ],
       },
     ],
-    [capabilities, detailLevel, menus, openOnboarding, requestReset, season, setDetailLevel, setSeason]
+    [
+      capabilities,
+      detailLevel,
+      isCircuitsView,
+      menus,
+      openOnboarding,
+      requestReset,
+      season,
+      setDetailLevel,
+      setSeason,
+    ]
   );
 
   return {

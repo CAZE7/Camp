@@ -41,9 +41,9 @@ const BASELINE_PX: Record<string, number> = {
   camper: 3285,
   solar: 3440,
   inverter: 3984,
-  // acdc: +24 px gegenüber 5918 px durch den zentrierten AC-Eingang (`ac_in` bei 50 %
-  // statt `plus` bei 30 %) am `acBatteryCharger` aus main (weiterhin 72 px kürzer als main).
-  acdc: 5942,
+  // acdc: 5942 → 5330 px nach Opt-in für Wechselrichter-ac_in (keine
+  // AutoWire-Kante shore-1 → inverter-1:ac_in an reinem Wechselrichter).
+  acdc: 5330,
   complex: 8430,
 };
 

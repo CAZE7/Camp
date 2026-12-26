@@ -158,6 +158,7 @@
       {
         "data": {
           "label": "Plus-Schiene",
+          "rating": 250,
           "role": "positive"
         },
         "id": "auto:0:plus-schiene",
@@ -170,6 +171,7 @@
       {
         "data": {
           "label": "Minus-Schiene",
+          "rating": 250,
           "role": "negative"
         },
         "id": "auto:1:minus-schiene",
@@ -181,7 +183,8 @@
       },
       {
         "data": {
-          "label": "Smart Shunt"
+          "label": "Smart Shunt",
+          "rating": 500
         },
         "id": "auto:2:smart-shunt",
         "position": {

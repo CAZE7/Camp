@@ -637,6 +637,43 @@ describe('checkStructuredData', () => {
     ).toContain('json-ld-datacatalog');
   });
 
+  it('prüft, dass same-page Fragment-@ids von ItemList-Product-Knoten im DOM existieren', () => {
+    const canonical = `${ORIGIN}${BASE}/camper-elektrik/ladebooster/`;
+    const itemListHtml = (fragment: string) =>
+      graph([
+        {
+          '@type': 'ItemList',
+          '@id': `${canonical}#itemlist`,
+          name: 'Ladebooster',
+          numberOfItems: 1,
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: 'Victron Orion 30 A',
+              item: {
+                '@type': 'Product',
+                '@id': `${canonical}#${fragment}`,
+                name: 'Victron Orion 30 A',
+              },
+            },
+          ],
+        },
+      ]) + '<article id="p-orion-30"><h3>Victron Orion 30 A</h3></article>';
+
+    const options = {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedTypes: ['ItemList'],
+      expectedCanonical: canonical,
+    };
+
+    expect(checkStructuredData('f', itemListHtml('p-orion-30'), options)).toEqual([]);
+    expect(checkStructuredData('f', itemListHtml('product-orion-30'), options).map((f) => f.rule)).toContain(
+      'json-ld-itemlist-anker'
+    );
+  });
+
   it('akzeptiert Person als sharedSiteType und lehnt inLanguage auf Person ab', () => {
     const validPerson = graph([
       {
@@ -743,6 +780,87 @@ describe('checkStructuredData', () => {
       checkStructuredData('f', normOriginOutsideCitation, { origin: ORIGIN, basePath: BASE }).map(
         (f) => f.rule
       )
+    ).toContain('json-ld-adresse');
+  });
+
+  it('prüft WebApplication.potentialAction auf kanonischen Werkzeugseiten und verbietet es auf Sekundärseiten', () => {
+    const urlTemplate = `${ORIGIN}${BASE}/tools/dach/?vehicle={vehicle}`;
+    const validApp = graph([
+      {
+        '@type': 'WebApplication',
+        url: `${ORIGIN}${BASE}/tools/dach/`,
+        name: 'Dach-Planer',
+        description: 'Dachbelegung planen.',
+        applicationCategory: 'UtilityApplication',
+        operatingSystem: 'All',
+        browserRequirements: 'HTML5, JavaScript',
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+        featureList: ['Dachbelegung prüfen'],
+        potentialAction: {
+          '@type': 'UseAction',
+          name: 'Dachbelegung für Fahrzeug planen',
+          target: {
+            '@type': 'EntryPoint',
+            urlTemplate,
+            httpMethod: 'GET',
+            actionPlatform: ['DesktopWebPlatform', 'MobileWebPlatform'],
+          },
+        },
+      },
+    ]);
+
+    expect(
+      checkStructuredData('f', validApp, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedPotentialActionUrlTemplate: urlTemplate,
+      })
+    ).toEqual([]);
+
+    expect(
+      checkStructuredData('f', validApp, {
+        origin: ORIGIN,
+        basePath: BASE,
+        forbidPotentialAction: true,
+      }).map((f) => f.rule)
+    ).toContain('json-ld-potential-action-verboten');
+
+    expect(
+      checkStructuredData('f', validApp, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedPotentialActionUrlTemplate: `${ORIGIN}${BASE}/tools/dach/?other={other}`,
+      }).map((f) => f.rule)
+    ).toContain('json-ld-potential-action');
+
+    const foreignUrlTemplateApp = graph([
+      {
+        '@type': 'WebApplication',
+        url: `${ORIGIN}${BASE}/tools/dach/`,
+        name: 'Dach-Planer',
+        description: 'Dachbelegung planen.',
+        applicationCategory: 'UtilityApplication',
+        operatingSystem: 'All',
+        browserRequirements: 'HTML5, JavaScript',
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+        featureList: ['Dachbelegung prüfen'],
+        potentialAction: {
+          '@type': 'UseAction',
+          target: {
+            '@type': 'EntryPoint',
+            urlTemplate: 'https://fremde-domain.test/tools/dach/?vehicle={vehicle}',
+            httpMethod: 'GET',
+            actionPlatform: ['DesktopWebPlatform'],
+          },
+        },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', foreignUrlTemplateApp, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedPotentialActionUrlTemplate: 'https://fremde-domain.test/tools/dach/?vehicle={vehicle}',
+      }).map((f) => f.rule)
     ).toContain('json-ld-adresse');
   });
 });

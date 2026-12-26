@@ -40,6 +40,7 @@ import {
   FUSE_BREAKING_CAPACITY_A,
   breakingCapacityAOf as breakingCapacityFromPlanTable,
   isFuseType,
+  maxVoltageVOfFuseType,
   type FuseType,
 } from '../shortCircuit';
 import type { FuseDevice, FuseProductClass, McbDevice, ProtectionDevice, Provenance } from './types';
@@ -223,6 +224,23 @@ export function breakingCapacityOf(device: ProtectionDevice, systemVoltageV?: nu
     return null;
   }
   return breakingCapacityFromPlanTable(repoType, device.breakingCapacityA, systemVoltageV);
+}
+
+/**
+ * Wirksame maximale DC-Nennspannung (V) einer Sicherung:
+ * explizites Datenblattfeld (`maxVoltageV` / `fuseMaxVoltageV`) schlägt
+ * die Bauform-Tabelle (`FUSE_SPECS`), sonst `null` (= nicht belegt).
+ */
+export function maxVoltageVOf(device: ProtectionDevice): number | null {
+  if (device.type !== 'fuse') return null;
+  if (
+    typeof device.maxVoltageV === 'number' &&
+    Number.isFinite(device.maxVoltageV) &&
+    device.maxVoltageV > 0
+  ) {
+    return device.maxVoltageV;
+  }
+  return device.variant && isFuseType(device.variant) ? maxVoltageVOfFuseType(device.variant) : null;
 }
 
 /** Abschaltvermögen der reinen Bauform-Tabelle (Reportzwecke/Doku). */
