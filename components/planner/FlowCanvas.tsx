@@ -35,6 +35,7 @@ import {
   NODE_TOUCH_MARGIN,
 } from './constants';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import type { ApplySizingHandoffOptions } from '../../store/slices/types';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { useAppStore } from '../../lib/store';
 import { countPendingHandoffs, EMPTY_SIZING_HANDOFF } from '../../lib/sizingHandoff';
@@ -962,34 +963,46 @@ export function FlowCanvas() {
   const hasPendingHandoff =
     countPendingHandoffs(sizingHandoff) > 0 || (calculatedSolarWatts > 0 && !handoffDismissed);
 
-  const handleApplySizingHandoff = React.useCallback(() => {
-    const planner = usePlannerStore.getState();
-    if (!selectPlannerCapabilities(planner).canApplySizingHandoff) return;
-    const result = planner.applySizingHandoff?.(sizingHandoff, handoffDismissed ? 0 : calculatedSolarWatts);
-    useAppStore.getState().clearSizingHandoff?.();
-    setHandoffDismissed(true);
-    if (!result) return;
-    if (result.undersizedMppt.length > 0) {
-      const first = result.undersizedMppt[0]!;
-      planner.setPlannerMessage?.({
-        type: 'error',
-        message: `Werte übernommen — Achtung: ${first.label} (${first.ratedAmps} A) ist unterdimensioniert (mind. ${first.requiredAmps} A).`,
-      });
-    } else if (result.appliedCount > 0) {
-      planner.setPlannerMessage?.({
-        type: 'success',
-        message:
-          result.appliedCount === 1
-            ? '1 Bauteil aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).'
-            : `${result.appliedCount} Bauteile aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).`,
-      });
-    } else {
-      planner.setPlannerMessage?.({
-        type: 'info',
-        message: 'Leitungsreferenz aus dem Rechner zur Kenntnis genommen.',
-      });
-    }
-  }, [calculatedSolarWatts, handoffDismissed, sizingHandoff]);
+  const handleApplySizingHandoff = React.useCallback(
+    (options?: ApplySizingHandoffOptions) => {
+      const planner = usePlannerStore.getState();
+      if (!selectPlannerCapabilities(planner).canApplySizingHandoff) return;
+      const result = planner.applySizingHandoff?.(
+        sizingHandoff,
+        handoffDismissed ? 0 : calculatedSolarWatts,
+        options
+      );
+      useAppStore.getState().clearSizingHandoff?.();
+      setHandoffDismissed(true);
+      if (!result) return;
+      if (result.undersizedMppt.length > 0) {
+        const first = result.undersizedMppt[0]!;
+        planner.setPlannerMessage?.({
+          type: 'error',
+          message: `Werte übernommen — Achtung: ${first.label} (${first.ratedAmps} A) ist unterdimensioniert (mind. ${first.requiredAmps} A).`,
+        });
+      } else if (result.appliedCount > 0) {
+        const nodeCount = result.updatedNodeIds.length + result.createdNodeIds.length;
+        const edgeCount = result.updatedEdgeIds.length;
+        const summary =
+          nodeCount > 0 && edgeCount > 0
+            ? `${nodeCount} Bauteil${nodeCount === 1 ? '' : 'e'} und ${edgeCount} Leitung${edgeCount === 1 ? '' : 'en'}`
+            : edgeCount > 0
+              ? `${edgeCount} Leitung${edgeCount === 1 ? '' : 'en'}`
+              : `${nodeCount} Bauteil${nodeCount === 1 ? '' : 'e'}`;
+        planner.setPlannerMessage?.({
+          type: 'success',
+          message: `${summary} aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).`,
+        });
+      } else {
+        planner.setPlannerMessage?.({
+          type: 'info',
+          message: 'Leitungsreferenz aus dem Rechner zur Kenntnis genommen.',
+        });
+      }
+    },
+    [calculatedSolarWatts, handoffDismissed, sizingHandoff]
+  );
 
   const handleDismissSizingHandoff = React.useCallback(() => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canApplySizingHandoff) return;
@@ -1835,6 +1848,7 @@ export function FlowCanvas() {
                     handoff={sizingHandoff}
                     calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
                     nodes={nodes}
+                    edges={edges}
                     onApply={handleApplySizingHandoff}
                     onDismiss={handleDismissSizingHandoff}
                   />

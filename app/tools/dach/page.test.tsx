@@ -404,4 +404,49 @@ describe('DachPanel non-drag position controls', () => {
     expect(nudgeNode).toHaveBeenNthCalledWith(3, 0, 5);
     expect(nudgeNode).toHaveBeenNthCalledWith(4, 5, 0);
   });
+
+  it('lists and counts queued inverter handoffs in DachPanel', () => {
+    const mockedStore = vi.mocked(useAppStore);
+    const prevImpl = mockedStore.getMockImplementation();
+    mockedStore.mockImplementation((selector) => {
+      const state = {
+        calculatedSolarWatts: 0,
+        sizingHandoff: {
+          inverter: {
+            continuousWatts: 2000,
+            peakSurgeWatts: 4000,
+            dcInputAmps: 180,
+            systemVoltageV: 12,
+            updatedAt: 1000,
+          },
+        },
+      };
+      return typeof selector === 'function' ? selector(state as never) : state;
+    });
+
+    try {
+      render(
+        <DachPanel
+          selectedNode={undefined}
+          updateSelectedNodeWatts={vi.fn()}
+          updateSelectedNodeWidth={vi.fn()}
+          updateSelectedNodeHeight={vi.fn()}
+          updateSelectedNodePosition={vi.fn()}
+          nudgeSelectedNode={vi.fn()}
+          totalRoofSolarWatts={400}
+          solarPanelCount={2}
+          vehicleId="ducato-l2h2"
+        />
+      );
+
+      expect(screen.getByText('Wechselrichter: 2000 W (12 V)')).toBeInTheDocument();
+      expect(screen.getByText(/Alle 2 Werte in Schaltplan übernehmen/i)).toBeInTheDocument();
+    } finally {
+      if (prevImpl) {
+        mockedStore.mockImplementation(prevImpl);
+      } else {
+        mockedStore.mockReset();
+      }
+    }
+  });
 });

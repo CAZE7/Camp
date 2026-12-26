@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  checkHandoffVoltageCompatibility,
   countPendingHandoffs,
+  countQueuedNonSolarHandoffs,
   effectiveSolarHandoff,
   findUndersizedMpptControllers,
   isHeaterConsumerNode,
+  listQueuedNonSolarHandoffs,
   readPersistedSchematicSolarWatts,
   sanitizeSizingHandoff,
   schematicSolarWattsOf,
   type SizingHandoffState,
 } from './sizingHandoff';
+import { effectiveCableCrossSectionHandoff, listEligibleDcCableEdges } from './sizingHandoffPlanner';
 import { PLANNER_STORAGE_KEY } from './storageKeys';
 
 describe('lib/sizingHandoff', () => {
@@ -150,6 +154,36 @@ describe('lib/sizingHandoff', () => {
       expect(sanitized.voltageDrop?.recommendedCrossSectionMm2).toBeNull();
       expect(sanitized.cable?.fuseA).toBeNull();
     });
+
+    it('preserves valid heater.supportedVoltages and strips invalid voltage arrays without dropping legacy heaters', () => {
+      const withVoltages = sanitizeSizingHandoff({
+        heater: {
+          heaterId: 'autoterm-4d',
+          heaterName: 'Autoterm Air 4D (Diesel)',
+          heaterClassKw: 4,
+          fuelType: 'Diesel',
+          heatLoadW: 3200,
+          electricWatts: 65,
+          supportedVoltages: [12, 24],
+          updatedAt: 100,
+        },
+      });
+      expect(withVoltages.heater?.supportedVoltages).toEqual([12, 24]);
+
+      const invalidVoltages = sanitizeSizingHandoff({
+        heater: {
+          heaterName: 'Truma Combi 4 (Gas)',
+          heaterClassKw: 4,
+          fuelType: 'Gas',
+          heatLoadW: 3000,
+          electricWatts: 55,
+          supportedVoltages: [-12, 'bad'],
+          updatedAt: 200,
+        },
+      });
+      expect(invalidVoltages.heater?.electricWatts).toBe(55);
+      expect(invalidVoltages.heater?.supportedVoltages).toBeUndefined();
+    });
   });
 
   describe('countPendingHandoffs & effectiveSolarHandoff', () => {
@@ -207,9 +241,9 @@ describe('lib/sizingHandoff', () => {
             winterDesign: false,
             updatedAt: 100,
           },
-          roofSolar: { totalWatts: 200, panelCount: 1, updatedAt: 200 },
+          roofSolar: { totalWatts: 200, panelCount: 1, vehicleId: 'ducato-l2h2', updatedAt: 200 },
         })
-      ).toEqual({ watts: 200, source: 'roofSolar' });
+      ).toEqual({ watts: 200, source: 'roofSolar', vehicleId: 'ducato-l2h2' });
       expect(
         effectiveSolarHandoff({
           solar: {
@@ -220,9 +254,273 @@ describe('lib/sizingHandoff', () => {
             winterDesign: false,
             updatedAt: 300,
           },
-          roofSolar: { totalWatts: 200, panelCount: 1, updatedAt: 200 },
+          roofSolar: { totalWatts: 200, panelCount: 1, vehicleId: 'ducato-l2h2', updatedAt: 200 },
         })
       ).toEqual({ watts: 300, source: 'solar' });
+    });
+
+    it('lists and counts all non-solar queued handoffs including inverter', () => {
+      expect(listQueuedNonSolarHandoffs(undefined)).toEqual([]);
+      expect(countQueuedNonSolarHandoffs(undefined)).toBe(0);
+
+      const state: SizingHandoffState = {
+        battery: {
+          recommendedNominalAh: 200,
+          chemistry: 'LiFePO4',
+          systemVoltageV: 12,
+          chargeCurrentA: 40,
+          dailyEnergyWh: 1200,
+          autonomyDays: 2,
+          updatedAt: 1,
+        },
+        inverter: {
+          continuousWatts: 1500,
+          peakSurgeWatts: 3000,
+          dcInputAmps: 150,
+          systemVoltageV: 24,
+          updatedAt: 2,
+        },
+        roofSolar: { totalWatts: 400, panelCount: 2, updatedAt: 3 },
+        heater: {
+          heaterName: 'Autoterm Air 4D (Diesel)',
+          heaterClassKw: 4,
+          fuelType: 'Diesel',
+          heatLoadW: 3200,
+          electricWatts: 65,
+          updatedAt: 4,
+        },
+        cable: {
+          currentA: 40,
+          lengthM: 3,
+          crossSectionMm2: 16,
+          fuseA: 50,
+          maxFuseA: 60,
+          voltageDropPercent: 1.5,
+          criterion: 'voltageDrop',
+          updatedAt: 5,
+        },
+        voltageDrop: {
+          currentA: 15,
+          lengthM: 4,
+          crossSectionMm2: 6,
+          dropV: 0.3,
+          dropPercent: 2.5,
+          recommendedCrossSectionMm2: 6,
+          verdict: 'ziel',
+          updatedAt: 6,
+        },
+      };
+
+      const items = listQueuedNonSolarHandoffs(state);
+      expect(items.map((i) => i.key)).toEqual(['battery', 'inverter', 'heater', 'cable', 'voltageDrop']);
+      expect(items[1]?.label).toBe('Wechselrichter: 1500 W (24 V)');
+      expect(countQueuedNonSolarHandoffs(state)).toBe(5);
+    });
+  });
+
+  describe('checkHandoffVoltageCompatibility', () => {
+    it('reports compatible on an empty schematic even for 24 V handoffs', () => {
+      const check = checkHandoffVoltageCompatibility(
+        {
+          battery: {
+            recommendedNominalAh: 200,
+            chemistry: 'LiFePO4',
+            systemVoltageV: 24,
+            chargeCurrentA: 40,
+            dailyEnergyWh: 2400,
+            autonomyDays: 2,
+            updatedAt: 1,
+          },
+        },
+        null
+      );
+      expect(check.compatible).toBe(true);
+      expect(check.hasExistingSchematicVoltage).toBe(false);
+    });
+
+    it('treats 12.8 V LiFePO4 schematic as compatible with 12 V handoffs', () => {
+      const check = checkHandoffVoltageCompatibility(
+        {
+          battery: {
+            recommendedNominalAh: 200,
+            chemistry: 'LiFePO4',
+            systemVoltageV: 12,
+            chargeCurrentA: 40,
+            dailyEnergyWh: 1200,
+            autonomyDays: 2,
+            updatedAt: 1,
+          },
+          inverter: {
+            continuousWatts: 1000,
+            peakSurgeWatts: 2000,
+            dcInputAmps: 100,
+            systemVoltageV: 12,
+            updatedAt: 2,
+          },
+        },
+        12.8
+      );
+      expect(check.compatible).toBe(true);
+      expect(check.conflicts).toEqual([]);
+      expect(check.targetVoltageV).toBeNull();
+    });
+
+    it('flags voltage conflicts for 24 V battery and inverter handoffs on a 12 V schematic', () => {
+      const check = checkHandoffVoltageCompatibility(
+        {
+          battery: {
+            recommendedNominalAh: 200,
+            chemistry: 'LiFePO4',
+            systemVoltageV: 24,
+            chargeCurrentA: 40,
+            dailyEnergyWh: 2400,
+            autonomyDays: 2,
+            updatedAt: 1,
+          },
+          inverter: {
+            continuousWatts: 2000,
+            peakSurgeWatts: 4000,
+            dcInputAmps: 95,
+            systemVoltageV: 24,
+            updatedAt: 2,
+          },
+        },
+        12.8
+      );
+      expect(check.compatible).toBe(false);
+      expect(check.targetVoltageV).toBe(24);
+      expect(check.conflicts.map((c) => c.source)).toEqual(['battery', 'inverter']);
+    });
+
+    it('falls back to numeric comparison for unknown voltage classes', () => {
+      const check = checkHandoffVoltageCompatibility(
+        {
+          inverter: {
+            continuousWatts: 1000,
+            peakSurgeWatts: 2000,
+            dcInputAmps: 10,
+            systemVoltageV: 96,
+            updatedAt: 1,
+          },
+        },
+        12.8
+      );
+      expect(check.compatible).toBe(false);
+      expect(check.conflicts[0]?.voltageClass).toBe('unknown');
+    });
+  });
+
+  describe('effectiveCableCrossSectionHandoff & listEligibleDcCableEdges', () => {
+    it('resolves cable vs voltageDrop cross-sections by recency and recommendation', () => {
+      expect(effectiveCableCrossSectionHandoff(undefined)).toBeNull();
+      expect(
+        effectiveCableCrossSectionHandoff({
+          voltageDrop: {
+            currentA: 10,
+            lengthM: 5,
+            crossSectionMm2: 2.5,
+            dropV: 0.7,
+            dropPercent: 5.8,
+            recommendedCrossSectionMm2: 6,
+            verdict: 'verstoss',
+            updatedAt: 200,
+          },
+        })
+      ).toMatchObject({ source: 'voltageDrop', crossSectionMm2: 6 });
+
+      expect(
+        effectiveCableCrossSectionHandoff({
+          voltageDrop: {
+            currentA: 10,
+            lengthM: 5,
+            crossSectionMm2: 70,
+            dropV: 2,
+            dropPercent: 16,
+            recommendedCrossSectionMm2: null,
+            verdict: 'kritisch',
+            updatedAt: 300,
+          },
+          cable: {
+            currentA: 40,
+            lengthM: 3,
+            crossSectionMm2: 16,
+            fuseA: 50,
+            maxFuseA: 60,
+            voltageDropPercent: 1.5,
+            criterion: 'voltageDrop',
+            updatedAt: 200,
+          },
+        })
+      ).toMatchObject({ source: 'voltageDrop', crossSectionMm2: 70 });
+
+      expect(
+        effectiveCableCrossSectionHandoff({
+          voltageDrop: {
+            currentA: 10,
+            lengthM: 5,
+            crossSectionMm2: 2.5,
+            dropV: 0.7,
+            dropPercent: 5.8,
+            recommendedCrossSectionMm2: 6,
+            verdict: 'verstoss',
+            updatedAt: 100,
+          },
+          cable: {
+            currentA: 40,
+            lengthM: 3,
+            crossSectionMm2: 16,
+            fuseA: 50,
+            maxFuseA: 60,
+            voltageDropPercent: 1.5,
+            criterion: 'voltageDrop',
+            updatedAt: 200,
+          },
+        })
+      ).toMatchObject({ source: 'cable', crossSectionMm2: 16, fuseA: 50 });
+    });
+
+    it('filters only DC_12V edges and formats readable labels with selection state', () => {
+      const nodes = [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { designator: 'G1.2', label: 'Akku' },
+        },
+        { id: 'bus-1', type: 'busbar', position: { x: 100, y: 0 }, data: { label: 'Plus Busbar' } },
+        { id: 'inv-1', type: 'inverter', position: { x: 200, y: 0 }, data: {} },
+        { id: 'ac-1', type: 'consumer230v', position: { x: 300, y: 0 }, data: { designator: 'E2' } },
+        { id: 'sol-1', type: 'solar', position: { x: 0, y: 100 }, data: { designator: 'G3' } },
+        { id: 'mppt-1', type: 'mpptController', position: { x: 100, y: 100 }, data: { designator: 'G4' } },
+      ];
+      const edges = [
+        {
+          id: 'e-dc-1',
+          source: 'bat-1',
+          target: 'bus-1',
+          selected: true,
+          data: { edgeDomain: 'DC_12V' as const, crossSection: 10 },
+        },
+        { id: 'e-dc-2', source: 'bus-1', target: 'inv-1', data: {} },
+        {
+          id: 'e-ac',
+          source: 'inv-1',
+          target: 'ac-1',
+          data: { edgeDomain: 'AC_230V' as const, crossSection: 1.5 },
+        },
+        {
+          id: 'e-sol',
+          source: 'sol-1',
+          target: 'mppt-1',
+          data: { edgeDomain: 'Solar' as const, crossSection: 6 },
+        },
+      ];
+
+      const eligible = listEligibleDcCableEdges(edges, nodes);
+      expect(eligible).toEqual([
+        { id: 'e-dc-1', label: 'G1.2 → Plus Busbar (10 mm²)', currentCrossSectionMm2: 10, selected: true },
+        { id: 'e-dc-2', label: 'Plus Busbar → inv-1', currentCrossSectionMm2: null, selected: false },
+      ]);
     });
   });
 

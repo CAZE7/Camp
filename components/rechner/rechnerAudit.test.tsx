@@ -567,4 +567,19 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
 
     useAppStore.getState().clearSizingHandoff();
   });
+
+  it('KabelquerschnittRechner und SpannungsabfallRechner nutzen präzise Kabel-/Hinweis-Übergabetexte', () => {
+    const { unmount } = render(<KabelquerschnittRechner />);
+    fireEvent.change(screen.getByLabelText(/Betriebsstrom/i), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText(/Leitungslänge/i), { target: { value: '4' } });
+    expect(screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).toBeInTheDocument();
+    expect(screen.getByText(/auf ein wählbares DC-Kabel im Schaltplan/i)).toBeInTheDocument();
+    unmount();
+
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText(/Betriebsstrom/i), { target: { value: '15' } });
+    fireEvent.change(screen.getByLabelText(/Leitungslänge/i), { target: { value: '4' } });
+    expect(screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).toBeInTheDocument();
+    expect(screen.getByText(/ohne DC-Kabel erscheint der Wert dort als Hinweis/i)).toBeInTheDocument();
+  });
 });
