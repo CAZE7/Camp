@@ -113,6 +113,7 @@ describe('generateLlmsTxt', () => {
     expect(output).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(output).toContain('https://12v-planer.de/data/templates.json');
     expect(output).toContain('https://12v-planer.de/data/verification-rules.json');
+    expect(output).toContain('https://12v-planer.de/data/hardware-presets.json');
   });
 });
 
@@ -220,7 +221,7 @@ describe('generateLlmsFullTxt', () => {
     }
   });
 
-  it('verlinkt alle sieben maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
+  it('verlinkt alle acht maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
     expect(full).toContain('## Maschinenlesbare Datensätze (JSON)');
     expect(full).toContain('https://12v-planer.de/data/capabilities.json');
     expect(full).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
@@ -229,12 +230,14 @@ describe('generateLlmsFullTxt', () => {
     expect(full).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(full).toContain('https://12v-planer.de/data/templates.json');
     expect(full).toContain('https://12v-planer.de/data/verification-rules.json');
+    expect(full).toContain('https://12v-planer.de/data/hardware-presets.json');
 
     const withBase = generateLlmsFullTxt('/Camp');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/capabilities.json');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/ladebooster-catalog.json');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/templates.json');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/verification-rules.json');
+    expect(withBase).toContain('https://12v-planer.de/Camp/data/hardware-presets.json');
   });
 
   it('exportiert alle 35 Prüfregeln aus RULE_MATRIX kompakt im /planer/-Abschnitt von llms-full.txt', () => {
