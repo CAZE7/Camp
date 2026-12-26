@@ -256,7 +256,7 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
       id: 'fahrzeug-leitfaeden',
       heading: 'Fahrzeugspezifische Leitfäden: Maße, Sitzkonsole und Kabelwege',
       body: [
-        'Die Rechenregeln gelten für jedes Fahrzeug — aber Batterieplatz, Kabeldurchführung, D+-Signal und Leitungslängen hängen direkt am Basisfahrzeug. Für die beiden häufigsten Ausbaubasen bündeln eigene Leitfäden Maße, Leitungslängen aus den Fahrzeugvorlagen und typische Einbau-Besonderheiten:',
+        'Die Rechenregeln gelten für jedes Fahrzeug — aber Batterieplatz, Kabeldurchführung, D+-Signal und Leitungslängen hängen direkt am Basisfahrzeug. Für die häufigsten Ausbaubasen bündeln eigene Leitfäden Maße, Leitungslängen aus den Fahrzeugvorlagen und typische Einbau-Besonderheiten:',
       ],
       links: [
         {
@@ -268,6 +268,16 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
           href: '/camper-elektrik/vw-t6/',
           label: 'VW T6 & T6.1 Elektrik planen (KR & LR)',
           description: 'Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung, SmartShunt und Booster.',
+        },
+        {
+          href: '/camper-elektrik/mercedes-sprinter/',
+          label: 'Mercedes Sprinter Elektrik planen (906, 907 & VS30)',
+          description: 'Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul und Leitungslängen L1–L4.',
+        },
+        {
+          href: '/camper-elektrik/ford-transit-crafter/',
+          label: 'Ford Transit, VW Crafter & MAN TGE Elektrik planen',
+          description: 'Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen sowie Crafter-/TGE-CAN-Bus.',
         },
       ],
     },
@@ -299,6 +309,8 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
     { href: '/camper-elektrik/netzvorrangschaltung/', label: 'Netzvorrangschaltung (NVS) planen' },
     { href: '/camper-elektrik/fiat-ducato/', label: 'Fiat Ducato Elektrik planen' },
     { href: '/camper-elektrik/vw-t6/', label: 'VW T6 & T6.1 Elektrik planen' },
+    { href: '/camper-elektrik/mercedes-sprinter/', label: 'Mercedes Sprinter Elektrik planen' },
+    { href: '/camper-elektrik/ford-transit-crafter/', label: 'Ford Transit, VW Crafter & MAN TGE Elektrik' },
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan zeichnen' },
     { href: '/camper-ausbau/', label: 'Ausbau dokumentieren' },
     { href: '/rechner/', label: 'Alle Rechner im Überblick' },

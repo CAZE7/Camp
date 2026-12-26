@@ -242,6 +242,16 @@ export const VW_T6_CONTENT: SeoPageContent = {
       label: 'Fiat Ducato Elektrik planen',
       description: 'Sitzkonsole, Leitungslängen L1–L4, D+ und EBL beim Kastenwagen.',
     },
+    {
+      href: '/camper-elektrik/mercedes-sprinter/',
+      label: 'Mercedes Sprinter Elektrik planen',
+      description: 'Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul und Leitungslängen L1–L4.',
+    },
+    {
+      href: '/camper-elektrik/ford-transit-crafter/',
+      label: 'Ford Transit, VW Crafter & MAN TGE Elektrik',
+      description: 'Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen und CAN-Bus-Ruhestrom.',
+    },
     { href: '/camper-elektrik/230v/', label: '230-V-Anlage im Camper' },
     { href: '/camper-elektrik/lifepo4/', label: 'LiFePO4 im Camper' },
     { href: '/planer/?template=wochenende', label: 'Wochenend-Camper im 12V-Planer öffnen' },

@@ -247,6 +247,24 @@ export const TOPICS: readonly Topic[] = [
       'T6 und T6.1 (KR/LR): Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung, SmartShunt und Booster.',
   },
   {
+    id: 'mercedes-sprinter',
+    label: 'Mercedes Sprinter Elektrik',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/mercedes-sprinter/',
+    role: 'cluster',
+    summary:
+      'Sprinter 906, 907 & VS30 (L1–L4): Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul, Massepunkte und Booster.',
+  },
+  {
+    id: 'ford-transit-crafter',
+    label: 'Ford Transit, VW Crafter & MAN TGE Elektrik',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/ford-transit-crafter/',
+    role: 'cluster',
+    summary:
+      'Ford Transit (Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3) sowie VW Crafter, MAN TGE & Grand California.',
+  },
+  {
     id: 'beispiele',
     label: 'Schaltplan-Beispiele',
     path: '/beispiele/',

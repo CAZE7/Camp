@@ -41,7 +41,7 @@ export const BEISPIELE_HUB: SeoPageContent = {
         {
           heading: 'Autarker Kastenwagen',
           body: [
-            'Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](/beispiele/autarker-kastenwagen/). [Im Planer öffnen](/planer/?template=kastenwagen). Fahrzeugdetails: [Fiat Ducato Elektrik planen](/camper-elektrik/fiat-ducato/).',
+            'Sprinter, Ducato, Transit und Crafter: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](/beispiele/autarker-kastenwagen/). [Im Planer öffnen](/planer/?template=kastenwagen). Fahrzeugdetails: [Fiat Ducato Elektrik planen](/camper-elektrik/fiat-ducato/), [Mercedes Sprinter Elektrik planen](/camper-elektrik/mercedes-sprinter/) und [Ford Transit, VW Crafter & MAN TGE](/camper-elektrik/ford-transit-crafter/).',
           ],
         },
         {
@@ -99,6 +99,8 @@ export const BEISPIELE_HUB: SeoPageContent = {
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen' },
     { href: '/camper-elektrik/fiat-ducato/', label: 'Fiat Ducato Elektrik planen' },
     { href: '/camper-elektrik/vw-t6/', label: 'VW T6 & T6.1 Elektrik planen' },
+    { href: '/camper-elektrik/mercedes-sprinter/', label: 'Mercedes Sprinter Elektrik planen' },
+    { href: '/camper-elektrik/ford-transit-crafter/', label: 'Ford Transit, VW Crafter & MAN TGE Elektrik' },
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan für den Camper aufbauen' },
     { href: '/camper-elektrik/schaltplan-programme/', label: 'Schaltplan-Programme im Vergleich' },
     { href: '/planer/', label: '12V-Planer öffnen' },
