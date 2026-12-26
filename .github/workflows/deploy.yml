@@ -127,12 +127,16 @@ jobs:
           PRIVACY_NOTICE_GATE: block
         run: npm run ci:verify-privacy-notice
 
-      - name: Organization.sameAs-Reziprozität prüfen (nicht blockierend)
+      - name: Organization.sameAs-Reziprozität prüfen
         # Prüft, ob NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY gesetzt ist und ob die
         # GitHub-Metadaten von CAZE7/Camp mit package.json übereinstimmen.
-        # Bewusst ohne continue-on-error: Das Skript meldet Warnungen über
-        # ::warning:: und $GITHUB_STEP_SUMMARY und beendet sich immer mit 0.
+        # Stufe ist Entscheidung des Betreibers: startet auf `warn`, bis die
+        # einmalige Metadaten-Synchronisierung und Pinterest-Verifizierung live
+        # sind, und wird danach auf `block` umgestellt. Externe HTTP-403/429-
+        # oder Netzwerkfehler (`inconclusive`) blockieren den Deploy nie.
+        # Bewusst ohne continue-on-error (scripts/ci/workflows.test.ts).
         env:
+          SAMEAS_RECIPROCITY_GATE: warn
           NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY: ${{ vars.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}

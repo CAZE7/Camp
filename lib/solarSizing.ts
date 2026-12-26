@@ -18,6 +18,7 @@
  * sichtbarer Eingabewert mit dokumentiertem Standard.
  */
 
+import { DEFAULT_MPPT_EFFICIENCY } from './domain/solarDefaults';
 import {
   VDE_CHARGE_DERATING_FACTOR,
   VDE_SOLAR_VMP_VOLTAGE,
@@ -52,6 +53,8 @@ export type SolarSizingInput = {
   winterDesign?: boolean;
   /** Verschattungs- oder Ausrichtungsabschlag in Prozent (0…70). */
   deratePercent?: number;
+  /** MPPT-Wirkungsgrad als Bruch (0 < η ≤ 1, Standard: `DEFAULT_MPPT_EFFICIENCY` = 0,95). */
+  mpptEfficiency?: number;
 };
 
 export type SolarSizingResult = {
@@ -73,7 +76,7 @@ export type SolarSizingResult = {
   systemVoltageV: number;
   /** Skalierte MPP-Bezugsspannung für die gewählte Systemspannung (V). */
   effectiveMppVoltageV: number;
-  /** Rechnerisch erwarteter Ladestrom bei MPP-Spannung (A). */
+  /** Rechnerisch erwarteter MPPT-Batterieladestrom bei Systemspannung (A). */
   expectedChargeCurrentA: number;
   /**
    * Faktor, um den der Tagesbedarf im gewählten Fall gedeckt ist (> 1 =
@@ -101,6 +104,7 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
     panelWatts = 100,
     winterDesign = false,
     deratePercent = 0,
+    mpptEfficiency = DEFAULT_MPPT_EFFICIENCY,
   } = input;
 
   assertPositive('Tagesbedarf', dailyEnergyWh);
@@ -109,6 +113,9 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
   assertPositive('Modulleistung', panelWatts);
   if (!(deratePercent >= 0 && deratePercent <= 70)) {
     throw new RangeError(`Abschlag muss zwischen 0 und 70 % liegen, war ${deratePercent}`);
+  }
+  if (!Number.isFinite(mpptEfficiency) || mpptEfficiency <= 0 || mpptEfficiency > 1) {
+    throw new RangeError(`MPPT-Wirkungsgrad muss zwischen 0 und 1 liegen, war ${mpptEfficiency}`);
   }
 
   const seasonFactor = winterDesign ? VDE_SOLAR_WINTER_REDUCTION : 1;
@@ -125,12 +132,11 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
   const panelCount = Math.max(1, Math.ceil(requiredPeakWatts / panelWatts));
   const recommendedPeakWatts = panelCount * panelWatts;
 
-  // Ladestrom: Leistung / skalierte MPP-Spannung. Bei 12 V gilt die
-  // Modell-MPP-Spannung (18 V); bei 24 V bzw. 48 V verdoppelt bzw.
-  // vervierfacht sich die String-MPP-Spannung (36 V / 72 V) und der Strom
-  // sinkt entsprechend.
+  // PV-String-Bezugsspannung (Vmp) für PV-seitige Anzeige erhalten; der tatsächliche
+  // Batterieladestrom hinter dem MPPT-Abwärtswandler ergibt sich aus Modulleistung ×
+  // MPPT-Wirkungsgrad geteilt durch die Systemspannung.
   const effectiveMppVoltageV = VDE_SOLAR_VMP_VOLTAGE * (systemVoltageV / 12);
-  const expectedChargeCurrentA = recommendedPeakWatts / effectiveMppVoltageV;
+  const expectedChargeCurrentA = (recommendedPeakWatts * mpptEfficiency) / systemVoltageV;
 
   const expectedYieldWh = (recommendedPeakWatts / KWP_REFERENCE_WATTS) * yieldWhPerKwpDay;
 

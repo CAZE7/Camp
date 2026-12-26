@@ -175,7 +175,7 @@ function buildSolaranlageSummary(): CalculatorSummary {
         value: `${formatDe(result.recommendedPeakWatts, 0)} Wp (${result.panelCount} × ${panelWatts} Wp)`,
       },
       { label: 'Rechnerischer Bedarf', value: `${formatDe(result.requiredPeakWatts, 0)} Wp` },
-      { label: 'Erwarteter Ladestrom (MPP)', value: `${formatDe(result.expectedChargeCurrentA, 1)} A` },
+      { label: 'Erwarteter Ladestrom (MPPT)', value: `${formatDe(result.expectedChargeCurrentA, 1)} A` },
     ],
   };
 }
