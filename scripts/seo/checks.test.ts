@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calculatorBundlesLoaded,
   checkCalculatorBundles,
+  checkCapabilityParity,
   checkContentRevisionTime,
   checkDataAlternateLink,
   checkEditorialMarkers,
@@ -1169,5 +1170,76 @@ describe('checkFontAssets', () => {
       'font-legacy-woff',
       'font-woff2-anzahl',
     ]);
+  });
+});
+
+describe('checkCapabilityParity', () => {
+  it('akzeptiert konsistente 12-V-, 24-V- und 48-V- sowie 7-Vorlagen-Texte', () => {
+    const clean =
+      '<h1>Camper-Schaltplan: 7 Beispiele zum Öffnen und Anpassen</h1>' +
+      '<p>Unterstützt 12 V, 24 V und 48 V sowie 12-V-, 24-V- und 48-V-Schaltpläne (12V/24V/48V). Alle 7 Vorlagen laden per Klick.</p>';
+    expect(checkCapabilityParity('out/planer/index.html', clean)).toEqual([]);
+  });
+
+  it('meldet veraltete 12-V-/24-V-only-Behauptungen', () => {
+    const staleHtml =
+      '<p>Für Systeme mit 12 V und 24 V sowie 12V- und 24V-Schaltplan (12V/24V) oder 12 V oder 24 V.</p>';
+    const findings = checkCapabilityParity('out/planer/index.html', staleHtml);
+    expect(findings.length).toBeGreaterThanOrEqual(4);
+    expect(findings.every((f) => f.rule === 'capability-voltage-parity')).toBe(true);
+  });
+
+  it('meldet veraltete 3-Vorlagen-Angaben', () => {
+    const staleTemplates =
+      '<title>Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer</title>' +
+      '<p>Die drei Ausbaustufen und drei Beispiele laden per Klick.</p>';
+    const findings = checkCapabilityParity('out/beispiele/index.html', staleTemplates);
+    expect(findings.length).toBeGreaterThanOrEqual(3);
+    expect(findings.every((f) => f.rule === 'capability-template-parity')).toBe(true);
+  });
+});
+
+describe('checkStructuredData expectedItemListCount', () => {
+  const buildCollectionHtml = (numberOfItems: number, actualItems: number) =>
+    `<!doctype html><html><head><script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          url: `${ORIGIN}${BASE}/beispiele/`,
+          name: 'Beispiele',
+          isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        },
+        {
+          '@type': 'ItemList',
+          name: 'Beispiele',
+          numberOfItems,
+          itemListElement: Array.from({ length: actualItems }, (_, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            name: `Vorlage ${index + 1}`,
+            url: `${ORIGIN}${BASE}/planer/?template=t-${index + 1}`,
+          })),
+        },
+      ],
+    })}</script></head><body></body></html>`;
+
+  it('akzeptiert eine ItemList mit passender Anzahl Einträge', () => {
+    expect(
+      checkStructuredData('out/beispiele/index.html', buildCollectionHtml(7, 7), {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedItemListCount: 7,
+      })
+    ).toEqual([]);
+  });
+
+  it('meldet Abweichungen zwischen ItemList.numberOfItems und erwarteter Vorlagenanzahl', () => {
+    const findings = checkStructuredData('out/beispiele/index.html', buildCollectionHtml(3, 3), {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedItemListCount: 7,
+    });
+    expect(findings.map((f) => f.rule)).toContain('json-ld-itemlist-anzahl');
   });
 });

@@ -4,7 +4,9 @@ import { ChevronDown } from 'lucide-react';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { RechnerLeiste } from '@/components/seo/RechnerLeiste';
 import { RichText } from '@/components/seo/RichText';
+import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { pageByPath } from '@/lib/seo/inventory';
+import { formatHyphenatedVoltageList } from '@/lib/voltageFormat';
 
 import {
   PLANER_FAQ,
@@ -26,6 +28,7 @@ if (!PLANER_SEITE) throw new Error('Route "/planer/" fehlt im SEO-Inventar.');
 
 /** Name der aktuellen Seite in der sichtbaren Brotkrume. */
 const PLANER_BROTKRUME = PLANER_SEITE.h1;
+const DC_HYPHEN_UND = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'und');
 
 /**
  * Statischer Inhalt unterhalb des Planers auf `/planer/` (siehe
@@ -63,9 +66,9 @@ export function PlanerSeoContent() {
           </h2>
           <p className="mt-3 max-w-3xl leading-relaxed text-muted-foreground">
             Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die
-            komplette 12V- und 24V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede
-            Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle
-            ihre Sicherung, jede Batterie ihre Energiebilanz. Die{' '}
+            komplette {DC_HYPHEN_UND}Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit.
+            Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede
+            Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die{' '}
             <Link
               href="/camper-elektrik/kabelquerschnitt/"
               className="underline underline-offset-2 hover:text-foreground"
@@ -158,8 +161,8 @@ export function PlanerSeoContent() {
           <p className="mt-3 max-w-3xl leading-relaxed text-muted-foreground">
             Beim ersten Besuch konfigurierst du deine Stromquellen und Geräte direkt im Einstiegs-Assistenten
             — der Planer verdrahtet daraus sofort deinen passenden 12V-Schaltplan. Alternativ liegt das
-            klassische Kastenwagen-Setup als Beispiel bereit, und die drei Ausbaustufen laden per Klick — auch
-            direkt aus dem Ratgeber heraus:
+            klassische Kastenwagen-Setup als Beispiel bereit, und alle {PLANNER_TEMPLATES.length} Vorlagen
+            laden per Klick — auch direkt aus dem Ratgeber heraus:
           </p>
           <div className="mt-6 grid gap-4 md:grid-cols-3">
             {PLANNER_TEMPLATES.map((template) => (

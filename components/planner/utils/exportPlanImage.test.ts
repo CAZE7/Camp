@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { exportPlanImage, PLAN_WATERMARK_TEXT, watermarkBadgeLayout } from './exportPlanImage';
+import {
+  exportPlanImage,
+  PLAN_WATERMARK_SUBTEXT,
+  PLAN_WATERMARK_TEXT,
+  watermarkBadgeLayout,
+} from './exportPlanImage';
 
 const toPngMock = vi.fn((..._args: unknown[]): Promise<string> => Promise.resolve(''));
 const toSvgMock = vi.fn((..._args: unknown[]): Promise<string> => Promise.resolve(''));
@@ -100,6 +105,8 @@ describe('exportPlanImage — Foren-Export mit Wasserzeichen', () => {
 
     expect(result.type).toBe('success');
     expect(badgeTextDuringCapture).toContain(PLAN_WATERMARK_TEXT);
+    expect(badgeTextDuringCapture).toContain(PLAN_WATERMARK_SUBTEXT);
+    expect(badgeTextDuringCapture).toContain('12V/24V/48V');
     expect(badgeTextDuringCapture).toContain('12v-planer.de');
     expect(document.querySelector('[data-plan-watermark]')).toBeNull();
     expect(clicks).toEqual(['12v-planer-schaltplan.png']);
