@@ -447,6 +447,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     const expectedNodeTypes = [...new Set(HARDWARE_PRESETS.map((preset) => preset.type))];
 
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
+    expect(dataset.summary.totalCount).toBeGreaterThanOrEqual(45);
     expect(dataset.summary.byMode).toEqual(expectedByMode);
     expect(Object.keys(dataset.summary.byManufacturer)).toEqual(expectedManufacturers);
     expect(Object.keys(dataset.summary.byNodeType)).toEqual(expectedNodeTypes);

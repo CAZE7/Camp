@@ -1,15 +1,17 @@
 /**
  * lib/seo/staticContent/index.ts — Zentraler Einstieg für die strukturierten
- * Inhalte der fünf Flaggschiff-Statikseiten (`/elektrik-planung/`, `/planer/`,
- * `/guides/ausbau-fahrplan/`, `/guides/camper-ausbauguide/`,
- * `/guides/holzausbau/`).
+ * Inhalte der sieben Flaggschiff-Statikseiten (`/elektrik-planung/`, `/planer/`,
+ * `/tools/dach/`, `/tools/heizung/`, `/guides/ausbau-fahrplan/`,
+ * `/guides/camper-ausbauguide/`, `/guides/holzausbau/`).
  */
 
 import type { ContentLink, ContentSection, FaqEntry, RichText } from '../types';
 
 import { ausbauFahrplanLlmsContent } from './ausbauFahrplan';
 import { camperAusbauguideLlmsContent } from './camperAusbauguide';
+import { dachLlmsContent } from './dach';
 import { elektrikPlanungLlmsContent } from './elektrikPlanung';
+import { heizungLlmsContent } from './heizung';
 import { holzausbauLlmsContent } from './holzausbau';
 import { planerLlmsContent } from './planer';
 
@@ -23,6 +25,8 @@ export interface StaticPageLlmsContent {
 const FLAGSHIP_BUILDERS: Readonly<Record<string, () => StaticPageLlmsContent>> = {
   '/elektrik-planung/': elektrikPlanungLlmsContent,
   '/planer/': planerLlmsContent,
+  '/tools/dach/': dachLlmsContent,
+  '/tools/heizung/': heizungLlmsContent,
   '/guides/ausbau-fahrplan/': ausbauFahrplanLlmsContent,
   '/guides/camper-ausbauguide/': camperAusbauguideLlmsContent,
   '/guides/holzausbau/': holzausbauLlmsContent,
