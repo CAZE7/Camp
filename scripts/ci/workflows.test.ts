@@ -159,9 +159,10 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
-  it('quality.yml prüft Lint, Format, Typecheck, Tests (mit Coverage), Perf-Gate und Build', () => {
+  it('quality.yml prüft Lint, Format, Typecheck, Tests (mit Coverage), Perf-Gate, Build und LLMs-Sync', () => {
     const workflow = readWorkflow('quality.yml');
-    const runs = allSteps(workflow).map((step) => step.run ?? '');
+    const steps = allSteps(workflow);
+    const runs = steps.map((step) => step.run ?? '');
     expect(runs.some((run) => run.includes('npm run lint'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run format:check'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run typecheck'))).toBe(true);
@@ -169,6 +170,11 @@ describe('GitHub-Actions-Workflows', () => {
     expect(runs.some((run) => run.includes('npm run perf:edge-routing'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run build'))).toBe(true);
     expect(runs.some((run) => run.includes('npm ci'))).toBe(true);
+    const llmsDiffStep = steps.find((step) =>
+      step.run?.includes('git diff --exit-code -- public/llms.txt public/llms-full.txt')
+    );
+    expect(llmsDiffStep, 'LLMs-Artefakt-Diff-Schritt fehlt in quality.yml').toBeDefined();
+    expect(llmsDiffStep?.['continue-on-error']).not.toBe(true);
   });
 
   it('quality.yml ist als wiederverwendbarer Workflow aufrufbar', () => {

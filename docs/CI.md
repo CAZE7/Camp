@@ -24,7 +24,7 @@ Der Auto-Merge-Workflow ist ein reines Steuerungs-Workflow (nur `gh`-Aufrufe, ke
 
 ```
 pull_request / merge_group ─► ci.yml ─────► quality.yml
-                                              ├─► quality (npm ci → lint → format → typecheck → test:coverage → perf:edge-routing → build)
+                                              ├─► quality (npm ci → lint → format → typecheck → test:coverage → perf:edge-routing → build → LLMs-Sync-Diff)
                                               ├─► workflow-lint (actionlint mit shellcheck + shellcheck auf Repo-Skripten)
                                               ├─► requirements-matrix-check
                                               ├─► e2e-build (./out einmalig bauen) ─► e2e-shard (4× parallel, --shard=1..4/4) ─► e2e (Aggregator)
@@ -122,7 +122,7 @@ und Workflow-Liste gemeinsam angepasst werden.
 - Keine verbotenen Lockfile-Manipulationen
 - `npm ci` ohne Fallback
 - `node-version-file: .nvmrc`
-- Quality Gate führt Lint, Format, Typechecks, Coverage-Tests, Perf-Gate und Build aus
+- Quality Gate führt Lint, Format, Typechecks, Coverage-Tests, Perf-Gate, Build und den blockierenden LLMs-Artefakt-Diff (`public/llms.txt`, `public/llms-full.txt`) aus
 - `run-visual`-Input steht in `quality.yml` auf `default: true`, wird in `ci.yml` nicht deaktiviert und in `deploy.yml` auf `false` gesetzt
 - Trigger-Entkoppelung (`ci.yml` triggert auf `pull_request`, `merge_group` und `workflow_dispatch`; kein redundanter `push`-Trigger)
 - Smoke-Check im Deploy-Job vorhanden
