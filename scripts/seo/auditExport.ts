@@ -27,7 +27,7 @@ import {
   generatePageMarkdownFiles,
   markdownPathForRoute,
 } from '../../lib/seo/llms';
-import { generateRssXml } from '../../lib/seo/rss';
+import { escapeXml, generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
@@ -580,6 +580,39 @@ function main(): void {
         message: `${rssFile} weicht vom deterministischen RSS-Generator ab. Mit "npm run seo:llms" neu erzeugen.`,
       });
     }
+
+    const rssItemLinks = new Set(
+      [...actualRss.matchAll(/<item>([\s\S]*?)<\/item>/g)]
+        .map((match) => /<link>([^<]+)<\/link>/.exec(match[1]!)?.[1])
+        .filter((link): link is string => link !== undefined)
+    );
+
+    const eligibleSitemapRoutes = SITEMAP_ROUTES.filter(
+      (route) => !EXCLUDED_INTERNAL_ROUTE_PREFIXES.some((prefix) => route.path.startsWith(prefix))
+    );
+    for (const route of eligibleSitemapRoutes) {
+      const entry = pageByPath(route.path);
+      const itemUrl = escapeXml(siteUrl(route.path, SITE_BASE_PATH));
+      const isForbidden = route.path === '/' || entry?.kind === 'start' || entry?.kind === 'rechtliches';
+      if (isForbidden) {
+        if (rssItemLinks.has(itemUrl)) {
+          findings.push({
+            severity: 'fehler',
+            file: rssFile,
+            rule: 'rss-verbotene-route',
+            message: `${route.path} darf nicht als <item> in ${rssFile} erscheinen.`,
+          });
+        }
+      } else if (!rssItemLinks.has(itemUrl)) {
+        findings.push({
+          severity: 'fehler',
+          file: rssFile,
+          rule: 'rss-abdeckung',
+          message: `Kanonische Sitemap-Route ${route.path} fehlt als <item> in ${rssFile}.`,
+        });
+      }
+    }
+    process.stdout.write(`rss: ${rssItemLinks.size} Einträge geprüft.\n`);
   }
 
   const dataFindings = validateExportedDatasets(OUT);

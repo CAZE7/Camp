@@ -1,20 +1,19 @@
 /**
- * lib/seo/rss.ts — Deterministischer RSS-2.0-Generator für kanonische Inhaltsseiten.
+ * lib/seo/rss.ts — Deterministischer RSS-2.0-Generator für kanonische Sitemap-Seiten.
  *
- * Erzeugt `/rss.xml` direkt aus `CONTENT_PAGES` und `SITEMAP_ROUTES`, mit
- * deterministischen `<pubDate>`- und `<lastBuildDate>`-Werten aus
- * `normalizeContentRevision` (`lib/seo/contentRevision.ts`) — ohne `new Date()`
- * oder Build-Zeitstempel.
+ * Erzeugt `/rss.xml` direkt aus `indexablePages()` und `SITEMAP_ROUTES` (ohne
+ * Startseite und rechtliche Pflichtseiten), mit deterministischen `<pubDate>`-
+ * und `<lastBuildDate>`-Werten aus `normalizeContentRevision`
+ * (`lib/seo/contentRevision.ts`) — ohne `new Date()` oder Build-Zeitstempel.
  *
  * Kein React, keine App-Importe, kein Dateisystemzugriff (ARCHITECTURE-RULES Rule A).
  */
 
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
-import { CONTENT_PAGES } from './content';
 import { normalizeContentRevision } from './contentRevision';
-import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, SITEMAP_ROUTES } from './inventory';
+import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, SITEMAP_ROUTES, indexablePages } from './inventory';
 import { topicOf } from './topics';
-import type { SeoPageContent } from './types';
+import type { PageEntry } from './types';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -58,19 +57,33 @@ export function isoDateToRfc822(isoDate: string): string {
   return `${weekday}, ${paddedDay} ${monthName} ${year} 00:00:00 GMT`;
 }
 
-/** Kanonische `CONTENT_PAGES`, deterministisch sortiert (neuester Stand zuerst, dann Pfad). */
-function canonicalFeedPages(): readonly { page: SeoPageContent; isoDate: string }[] {
+/** Kanonische, nicht-rechtliche Sitemap-Seiten, deterministisch sortiert (neuester Stand zuerst, dann Pfad). */
+export function canonicalFeedPages(
+  pages: readonly PageEntry[] = indexablePages()
+): readonly { page: PageEntry; isoDate: string }[] {
   const sitemapPathSet = new Set(
     SITEMAP_ROUTES.filter(
       (route) => !EXCLUDED_INTERNAL_ROUTE_PREFIXES.some((prefix) => route.path.startsWith(prefix))
     ).map((route) => route.path)
   );
 
-  return CONTENT_PAGES.filter((page) => sitemapPathSet.has(page.path))
-    .map((page) => ({
-      page,
-      isoDate: normalizeContentRevision(page.contentRevision),
-    }))
+  return pages
+    .filter(
+      (page) =>
+        sitemapPathSet.has(page.path) &&
+        page.path !== '/' &&
+        page.kind !== 'start' &&
+        page.kind !== 'rechtliches'
+    )
+    .map((page) => {
+      if (!page.contentRevision) {
+        throw new Error(`RSS-Feed-Seite ohne contentRevision: ${page.path}`);
+      }
+      return {
+        page,
+        isoDate: normalizeContentRevision(page.contentRevision),
+      };
+    })
     .sort((a, b) => {
       if (a.isoDate !== b.isoDate) return b.isoDate.localeCompare(a.isoDate, 'en');
       return a.page.path.localeCompare(b.page.path, 'en');
@@ -79,7 +92,7 @@ function canonicalFeedPages(): readonly { page: SeoPageContent; isoDate: string 
 
 /**
  * Erzeugt einen deterministischen RSS-2.0-Feed (`public/rss.xml`) aus allen
- * kanonischen `CONTENT_PAGES`.
+ * kanonischen, nicht-rechtlichen Sitemap-Seiten.
  */
 export function generateRssXml(basePath: string = SITE_BASE_PATH): string {
   const items = canonicalFeedPages();

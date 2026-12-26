@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import { siteUrl } from '../site';
-import { CONTENT_PAGES } from './content';
 import { normalizeContentRevision } from './contentRevision';
-import { escapeXml, generateRssXml, isoDateToRfc822 } from './rss';
+import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, SITEMAP_ROUTES, indexablePages } from './inventory';
+import { canonicalFeedPages, escapeXml, generateRssXml, isoDateToRfc822 } from './rss';
+
+function extractItemLinks(xml: string): string[] {
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((match) => {
+    const linkMatch = /<link>([^<]+)<\/link>/.exec(match[1]!);
+    return linkMatch?.[1] ?? '';
+  });
+}
 
 describe('escapeXml', () => {
   it('maskiert alle fünf XML-Sonderzeichen sicher', () => {
@@ -26,8 +33,30 @@ describe('isoDateToRfc822', () => {
   });
 });
 
+describe('canonicalFeedPages', () => {
+  it('wirft einen expliziten Fehler, wenn einer Feed-Seite contentRevision fehlt', () => {
+    const sample = indexablePages().find((page) => page.path === '/planer/');
+    expect(sample).toBeDefined();
+    const { contentRevision: _removed, ...withoutRevision } = sample!;
+    expect(() => canonicalFeedPages([withoutRevision])).toThrow(/contentRevision.*\/planer\//);
+  });
+});
+
 describe('generateRssXml', () => {
   const xml = generateRssXml('');
+  const itemLinks = extractItemLinks(xml);
+  const sitemapPathSet = new Set(
+    SITEMAP_ROUTES.filter(
+      (route) => !EXCLUDED_INTERNAL_ROUTE_PREFIXES.some((prefix) => route.path.startsWith(prefix))
+    ).map((route) => route.path)
+  );
+  const expectedFeedPages = indexablePages().filter(
+    (page) =>
+      sitemapPathSet.has(page.path) &&
+      page.path !== '/' &&
+      page.kind !== 'start' &&
+      page.kind !== 'rechtliches'
+  );
 
   it('erzeugt deterministisches, byte-identisches RSS 2.0 XML', () => {
     expect(generateRssXml('')).toBe(xml);
@@ -39,24 +68,57 @@ describe('generateRssXml', () => {
     );
   });
 
-  it('enthält jede kanonische CONTENT_PAGES-Seite mit deterministischem pubDate und korrekt maskiertem Text', () => {
-    const itemCount = (xml.match(/<item>/g) ?? []).length;
-    expect(itemCount).toBe(CONTENT_PAGES.length);
+  it('enthält alle 47 nicht-rechtlichen kanonischen Sitemap-Routen mit deterministischem pubDate', () => {
+    expect(expectedFeedPages).toHaveLength(47);
+    expect(itemLinks).toHaveLength(expectedFeedPages.length);
 
-    for (const page of CONTENT_PAGES) {
+    for (const page of expectedFeedPages) {
       const url = siteUrl(page.path, '');
+      expect(itemLinks).toContain(escapeXml(url));
       expect(xml).toContain(`<link>${escapeXml(url)}</link>`);
       expect(xml).toContain(`<guid isPermaLink="true">${escapeXml(url)}</guid>`);
       expect(xml).toContain(`<title>${escapeXml(page.title)}</title>`);
       expect(xml).toContain(
-        `<pubDate>${isoDateToRfc822(normalizeContentRevision(page.contentRevision))}</pubDate>`
+        `<pubDate>${isoDateToRfc822(normalizeContentRevision(page.contentRevision!))}</pubDate>`
       );
     }
 
-    const latestIso = CONTENT_PAGES.map((p) => normalizeContentRevision(p.contentRevision)).sort((a, b) =>
-      b.localeCompare(a, 'en')
-    )[0]!;
+    const latestIso = expectedFeedPages
+      .map((p) => normalizeContentRevision(p.contentRevision!))
+      .sort((a, b) => b.localeCompare(a, 'en'))[0]!;
     expect(xml).toContain(`<lastBuildDate>${isoDateToRfc822(latestIso)}</lastBuildDate>`);
+  });
+
+  it('enthält die 8 statischen Kern-Tools und -Guides im Feed', () => {
+    const flagshipPaths = [
+      '/elektrik-planung/',
+      '/planer/',
+      '/tools/dach/',
+      '/tools/heizung/',
+      '/guides/',
+      '/guides/ausbau-fahrplan/',
+      '/guides/camper-ausbauguide/',
+      '/guides/holzausbau/',
+    ];
+
+    for (const path of flagshipPaths) {
+      expect(itemLinks).toContain(escapeXml(siteUrl(path, '')));
+    }
+  });
+
+  it('schließt Startseite, Rechtliches, Weiterleitungen und noindex-Routen als Items aus', () => {
+    const excludedPaths = [
+      '/',
+      '/impressum/',
+      '/datenschutz/',
+      '/ueber-werft/',
+      '/ueber-elektroplaner/',
+      '/ki-assistent/',
+    ];
+
+    for (const path of excludedPaths) {
+      expect(itemLinks).not.toContain(escapeXml(siteUrl(path, '')));
+    }
   });
 
   it('berücksichtigt einen Basis-Pfad für Channel-Link, Self-Link und Item-URLs', () => {
@@ -64,5 +126,6 @@ describe('generateRssXml', () => {
     expect(withBase).toContain('<link>https://12v-planer.de/Camp/</link>');
     expect(withBase).toContain('href="https://12v-planer.de/Camp/rss.xml"');
     expect(withBase).toContain('<link>https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/</link>');
+    expect(withBase).toContain('<link>https://12v-planer.de/Camp/planer/</link>');
   });
 });
