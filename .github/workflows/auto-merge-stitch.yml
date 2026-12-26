@@ -1,0 +1,78 @@
+name: Auto-Merge Stitch-Bot-PRs
+
+# Aktiviert GitHub Auto-Merge (squash) für Pull Requests des
+# google-labs-stitch[bot], sofern sie aus demselben Repository stammen und
+# nicht im Entwurf (Draft) stehen.
+#
+# Repo-Invarianten (AGENTS.md K6 / scripts/ci/workflows.test.ts):
+#   - Top-Level `permissions: { contents: read }` (Least Privilege).
+#   - Schreibrechte liegen strikt auf dem Job: `pull-requests: write` für
+#     `gh pr merge --auto`, `contents: write` für `--delete-branch`.
+#   - Kein `actions/checkout` nötig (nur `gh` auf dem Runner), daher auch
+#     keine SHA-Pins / kein persist-credentials erforderlich — der
+#     workflow-übergreifende Write-Permission-Allowlist (nur Pages-Jobs in
+#     deploy.yml) bleibt unberührt, weil dieser Workflow kein
+#     `security-events`/kein `id-token` verlangt.
+#   - `timeout-minutes` ist gesetzt, damit ein hängender Lauf das Gate nicht
+#     blockiert.
+#   - Diese Datei ist 1:1 mit docs/ci/workflows/auto-merge-stitch.yml
+#     identisch (Byte-Spiegel, vom Workflow-Test geprüft).
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  enable-auto-merge:
+    name: Auto-Merge aktivieren
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event.pull_request.user.login == 'google-labs-stitch[bot]' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+    steps:
+      - name: Auto-Merge (squash) aktivieren
+        run: |
+          set -euo pipefail
+
+          echo "PR: ${PR_URL}"
+
+          # Aktuellen Status ermitteln: offen? + bereits aktives Auto-Merge?
+          PR_JSON="$(gh pr view "${PR_URL}" --json state,autoMergeRequest 2>/dev/null || true)"
+          STATE="$(printf '%s' "${PR_JSON}" | jq -r '.state // empty')"
+
+          if [ -z "${STATE}" ]; then
+            # PR nicht lesbar (z. B. schon geschlossen/verschmolzen oder
+            # Token ohne Leserechte) — kein Grund, den Lauf rot zu färben.
+            echo "PR-Status nicht lesbar — vermutlich bereits geschlossen/verschmolzen. Kein Fehler."
+            exit 0
+          fi
+
+          if [ "${STATE}" != "OPEN" ]; then
+            echo "PR ist nicht mehr offen (state=${STATE}) — nichts zu tun."
+            exit 0
+          fi
+
+          AUTO_METHOD="$(printf '%s' "${PR_JSON}" | jq -r '.autoMergeRequest.mergeMethod // empty')"
+          if [ -n "${AUTO_METHOD}" ]; then
+            echo "Auto-Merge ist bereits aktiv (Methode: ${AUTO_METHOD}) — übersprungen."
+            exit 0
+          fi
+
+          echo "Aktiviere Auto-Merge (squash) für ${PR_URL} ..."
+          if gh pr merge "${PR_URL}" --auto --squash --delete-branch; then
+            echo "Auto-Merge aktiviert."
+          else
+            # Temporär nicht greifend (z. B. noch laufende/rote Checks, die den
+            # Merge blockieren). Nicht rot färben: Ein erneuter `synchronize`-/
+            # `ready_for_review`-Lauf versucht es später erneut.
+            echo "Hinweis: Auto-Merge konnte in diesem Moment nicht aktiviert werden."
+            echo "Der Workflow wiederholt den Versuch bei synchronize / ready_for_review."
+          fi
