@@ -13,6 +13,7 @@ import {
   edgeLengthOf,
   getMemoizedCableSchedule,
   lengthsDiverge,
+  resolveDefaultDcFuseType,
   FALLBACK_CABLE_METERS,
 } from './bom';
 import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
@@ -1676,5 +1677,78 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     ]);
     expect(metrics4sAgm.systemVoltage).toBe(48);
     expect(metrics4sAgm.batteryCapacityAh).toBe(100);
+  });
+
+  it('wählt bei 48-V-Plänen (> 32 V) spannungsfeste Standard-Sicherungen (mrbf / ul248-classT) statt 32-V-ato/midi', () => {
+    const nodes48: Node[] = [
+      {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Renogy 48V 100Ah', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 51.2 },
+      },
+      {
+        id: 'fuse-inline',
+        type: 'fuse',
+        position: { x: 150, y: 0 },
+        data: { label: 'Zweigsicherung', rating: 30 },
+      },
+      {
+        id: 'load-1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Last 1', watts: 500 },
+      },
+      {
+        id: 'load-2',
+        type: 'consumer',
+        position: { x: 300, y: 120 },
+        data: { label: 'Last 2', watts: 2000 },
+      },
+    ];
+    const edges48: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-30',
+        source: 'bat-48',
+        target: 'load-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 1, crossSection: 6, fuseSize: 30 },
+      },
+      {
+        id: 'e-60',
+        source: 'bat-48',
+        target: 'load-2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 1, crossSection: 16, fuseSize: 60 },
+      },
+      {
+        id: 'e-150',
+        source: 'bat-48',
+        target: 'load-2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 1, crossSection: 35, fuseSize: 150 },
+      },
+    ];
+
+    const bom48 = buildBom({ nodes: nodes48, edges: edges48, waterNodes: [], waterEdges: [] }, noRoute);
+    expect(bom48.fuses?.some((f) => f.fuseType === 'ato' || f.fuseType === 'midi')).toBe(false);
+    expect(bom48.fuses?.find((f) => f.ratingA === 30)?.fuseType).toBe('mrbf');
+    expect(bom48.fuses?.find((f) => f.ratingA === 60)?.fuseType).toBe('mrbf');
+    expect(bom48.fuses?.find((f) => f.ratingA === 150)?.fuseType).toBe('ul248-classT');
+
+    // Direkter Helfer-Check: ≤ 32 V unverändert, 33–58 V → mrbf (< 125 A), > 58 V → ul248-classT
+    expect(resolveDefaultDcFuseType(undefined, 30, 12.8)).toBe('ato');
+    expect(resolveDefaultDcFuseType(undefined, 60, 25.6)).toBe('midi');
+    expect(resolveDefaultDcFuseType(undefined, 30, 51.2)).toBe('mrbf');
+    expect(resolveDefaultDcFuseType(undefined, 60, 51.2)).toBe('mrbf');
+    expect(resolveDefaultDcFuseType(undefined, 125, 51.2)).toBe('ul248-classT');
+    expect(resolveDefaultDcFuseType(undefined, 30, 72)).toBe('ul248-classT');
+    expect(resolveDefaultDcFuseType('mega', 60, 51.2)).toBe('mega');
   });
 });

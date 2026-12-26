@@ -224,6 +224,13 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 
 Den Kabelquerschnitt für 12 V im Camper berechnest du mit der Formel A = (2 · L · I) / (κ · ΔU). Für 10 A über 5 m einfacher Leitung und 0,36 V zulässigem Spannungsfall (3 % von 12 V) ergibt das mit der Kupferleitfähigkeit κ = 58 m/(Ω·mm²) den Wert A = (2 · 5 · 10) / (58 · 0,36) = 4,79 mm² — aufgerundet auf 6 mm² bleibt der tatsächliche Spannungsfall bei 0,287 V (2,4 %).
 
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA={currentA}&lengthM={lengthM}&systemVoltageV={systemVoltageV}`
+- **Beispiel:** [Kabelquerschnitt- & Sicherungsrechner öffnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA=15&lengthM=6&systemVoltageV=12)
+- **Unterstützte Parameter:** `currentA`, `lengthM`, `systemVoltageV`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+
 ### Kabelquerschnitt-Tabelle 12 V nach Ampere
 
 Ob eine geplante oder bereits verlegte Leitung die Grenze einhält, prüfst du im [Spannungsabfall-Rechner für 12 V](https://12v-planer.de/rechner/spannungsabfall-12v/): Strom, einfache Länge und Querschnitt eintragen und den Verlust in Volt und Prozent ablesen.

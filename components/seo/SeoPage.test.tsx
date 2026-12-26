@@ -320,5 +320,50 @@ describe('SeoPage', () => {
     const secondaryApp = secondaryGraph['@graph'].find((node) => node['@type'] === 'WebApplication');
     expect(secondaryApp).toBeDefined();
     expect('potentialAction' in (secondaryApp ?? {})).toBe(false);
+    expect(secondaryApp?.['softwareVersion']).toBeTruthy();
+    expect(secondaryApp?.['softwareHelp']).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          '@type': 'CreativeWork',
+          url: siteUrl('/ueber-12v-planer/#methodik'),
+        }),
+        expect.objectContaining({
+          '@type': 'CreativeWork',
+          url: siteUrl('/data/capabilities.json'),
+        }),
+      ])
+    );
+  });
+
+  it('gibt strukturiertes TechArticle.about und nicht-exklusives ItemList auf /rechner/ und den 4 Pillar-Hubs aus', () => {
+    const hubPaths = [
+      '/rechner/',
+      '/camper-elektrik/',
+      '/heizung-daemmung/',
+      '/camper-elektrik/laden/',
+      '/wohnmobilzulassung/',
+    ] as const;
+
+    for (const hubPath of hubPaths) {
+      const contentPage = CONTENT_PAGES.find((entry) => entry.path === hubPath);
+      expect(contentPage, `Content-Seite fehlt für ${hubPath}`).toBeDefined();
+      const graph = jsonLdFor(contentPage!);
+      const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
+      const article = graph['@graph'].find((node) => node['@type'] === 'TechArticle');
+      const itemList = graph['@graph'].find((node) => node['@type'] === 'ItemList');
+      expect(webPage, `WebPage fehlt auf ${hubPath}`).toBeDefined();
+      expect(article, `TechArticle fehlt auf ${hubPath}`).toBeDefined();
+      expect(itemList, `ItemList fehlt auf ${hubPath}`).toBeDefined();
+      expect(itemList?.['numberOfItems']).toBe(contentPage!.itemList?.length);
+      expect((itemList?.['numberOfItems'] as number) > 0).toBe(true);
+      const about = article?.['about'] as Record<string, unknown>;
+      expect(about?.['@type']).toBe('DefinedTerm');
+      expect(about?.['@id']).toBe(siteNodeId(`topic-${contentPage!.topicId}`));
+      expect(typeof about?.['name']).toBe('string');
+      expect(typeof about?.['description']).toBe('string');
+    }
+
+    const rechnerHub = CONTENT_PAGES.find((entry) => entry.path === '/rechner/')!;
+    expect(rechnerHub.itemList).toHaveLength(7);
   });
 });

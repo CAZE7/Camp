@@ -40,6 +40,15 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 - **Suchintention:** Solarpanels und Dachluken auf der Dachfläche platzieren und die Gesamtleistung ablesen.
 - **Seitenart:** werkzeug
 - **Thema:** Dachplanung
+- **Stand:** 2026-12
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/tools/dach/?vehicle={vehicle}`
+- **Beispiel:** [Dach-Planer öffnen](https://12v-planer.de/tools/dach/?vehicle=ducato-l2h2)
+- **Unterstützte Parameter:** `vehicle`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+- **Gültige Parameterwerte:** [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)
 
 ### Methodik der Dachplanung: Safe Zone, Belegung und Solarleistung
 
@@ -117,6 +126,15 @@ Alle gültig innerhalb der Safe Zone platzierten Solarmodule werden automatisch 
 - **Suchintention:** die nötige Heizleistung berechnen und zwischen einer 2-kW- und 4-kW-Standheizung wählen.
 - **Seitenart:** werkzeug
 - **Thema:** Heizlast
+- **Stand:** 2026-12
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}`
+- **Beispiel:** [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2)
+- **Unterstützte Parameter:** `vehicle`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+- **Gültige Parameterwerte:** [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)
 
 ### Thermodynamische Berechnungsgrundlage und Modellannahmen
 
@@ -194,6 +212,7 @@ Der Aufheizzuschlag multipliziert die stationäre Heizlast mit 1,3 (+30 % Leistu
 - **Suchintention:** die Reihenfolge der Gewerke beim Camper-Ausbau kennen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+- **Stand:** 2026-12
 
 Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
 
@@ -357,6 +376,7 @@ Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
 - **Suchintention:** den Camper-Ausbau von der Planung bis zur Zulassung strukturiert durchgehen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+- **Stand:** 2026-12
 
 ### Worum es in diesem Guide geht
 
@@ -483,6 +503,7 @@ Für die Umschreibung zum Wohnmobil prüft der TÜV je nach Fahrzeug und Prüfst
 - **Suchintention:** Möbelbau im Camper in sechs Schritten umsetzen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+- **Stand:** 2026-10
 
 Reihenfolge: entkernen, Kabel, Luken, Verankerung, Wasser, dann Holz.
 
@@ -536,6 +557,7 @@ Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Ca
 - **Suchintention:** die passenden Leitfäden für den Camper-Ausbau finden.
 - **Seitenart:** pillar
 - **Thema:** Ausbau
+- **Stand:** 2026-10
 
 Drei Leitfäden für den Selbstausbau — in der Reihenfolge, in der du sie brauchst. Sie ordnen die Arbeit, bevor sie ins Detail gehen: erst wann etwas passiert, dann wie. Alle Angaben bereiten die Entscheidung vor. Sie ersetzen keine Planung durch eine Elektrofachkraft.
 

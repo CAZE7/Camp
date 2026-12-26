@@ -395,6 +395,32 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
                     </select>
                   )}
                 </InspectorField>
+                <InspectorNumberField
+                  id={`${node.id}-fuseMaxVoltageV`}
+                  label="Max. DC-Spannung (V, Datenblatt, optional)"
+                  help="Maximale zulässige DC-Nennspannung laut Datenblatt (z. B. 58 V oder 70 V für 48-V-MEGA-Sicherungen) — überschreibt die 32-V-Standardgrenze der Bauform."
+                  isFloat
+                  min="0"
+                  allowEmpty
+                  value={busbar.data?.fuseMaxVoltageV ?? ''}
+                  placeholder="z. B. 58 oder 70"
+                  rules={buildSchemaRules('busbar', 'fuseMaxVoltageV', 'V')}
+                  onValidChange={(value) => onUpdateNodeData?.(node.id, { fuseMaxVoltageV: value })}
+                  onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseMaxVoltageV: undefined })}
+                />
+                <InspectorNumberField
+                  id={`${node.id}-fuseBreakingCapacity`}
+                  label="Abschaltvermögen (A, Datenblatt, optional)"
+                  help="Direktangabe des Abschaltvermögens in Ampere aus dem Datenblatt — überschreibt den Tabellen-Anker der Bauform."
+                  isFloat
+                  min="0"
+                  allowEmpty
+                  value={busbar.data?.fuseBreakingCapacity ?? ''}
+                  placeholder="z. B. 2000 (2 kA)"
+                  rules={buildSchemaRules('busbar', 'fuseBreakingCapacity', 'A')}
+                  onValidChange={(value) => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: value })}
+                  onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: undefined })}
+                />
               </div>
             )}
           </div>
@@ -441,7 +467,7 @@ export function FusedBusbarInspector({
 }) {
   const handleSlotPatch = (
     slot: FusedBusbarSlotNumber,
-    field: 'Rating' | 'FuseType' | 'Label',
+    field: 'Rating' | 'FuseType' | 'Label' | 'MaxVoltageV' | 'BreakingCapacityA',
     value: number | string | undefined
   ) => {
     onUpdateNodeData?.(node.id, { [`slot${slot}${field}`]: value });
@@ -534,6 +560,36 @@ export function FusedBusbarInspector({
                       ))}
                     </select>
                   </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <InspectorNumberField
+                    id={`${node.id}-slot${slotNum}MaxVoltageV`}
+                    label="Max. DC-Spannung (V)"
+                    help="Datenblatt-Spannungsgrenze (z. B. 58 V oder 70 V für 48-V-MEGA-Sicherungen)."
+                    isFloat
+                    min="0"
+                    allowEmpty
+                    value={slot.maxVoltageV ?? ''}
+                    placeholder="z. B. 58"
+                    rules={buildSchemaRules('fusedBusbar', `slot${slotNum}MaxVoltageV`, 'V')}
+                    onValidChange={(value) => handleSlotPatch(slotNum, 'MaxVoltageV', value)}
+                    onEmptyChange={() => handleSlotPatch(slotNum, 'MaxVoltageV', undefined)}
+                    inputClassName="min-h-10"
+                  />
+                  <InspectorNumberField
+                    id={`${node.id}-slot${slotNum}BreakingCapacityA`}
+                    label="Abschaltvermögen (A)"
+                    help="Datenblatt-Abschaltvermögen (AIC) in Ampere (z. B. 2000 für 2 kA)."
+                    isFloat
+                    min="0"
+                    allowEmpty
+                    value={slot.breakingCapacityA ?? ''}
+                    placeholder="z. B. 2000"
+                    rules={buildSchemaRules('fusedBusbar', `slot${slotNum}BreakingCapacityA`, 'A')}
+                    onValidChange={(value) => handleSlotPatch(slotNum, 'BreakingCapacityA', value)}
+                    onEmptyChange={() => handleSlotPatch(slotNum, 'BreakingCapacityA', undefined)}
+                    inputClassName="min-h-10"
+                  />
                 </div>
               </div>
             );

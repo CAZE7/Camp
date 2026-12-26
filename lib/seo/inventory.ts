@@ -496,13 +496,14 @@ export const TECHNICAL_PAGES: readonly string[] = ['/404/', '/_not-found/'];
 function structuredDataOf(
   hasFaq: boolean,
   hasCalculator: boolean,
-  isCollection: boolean
+  isCollection: boolean,
+  hasItemList: boolean
 ): StructuredDataType[] {
   const types: StructuredDataType[] = [isCollection ? 'CollectionPage' : 'WebPage', 'BreadcrumbList'];
   if (!isCollection) types.push('TechArticle');
   if (hasFaq) types.push('FAQPage');
   if (hasCalculator) types.push('WebApplication');
-  if (isCollection) types.push('ItemList');
+  if (isCollection || hasItemList) types.push('ItemList');
   return types;
 }
 
@@ -515,10 +516,12 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
   const primaryCalculator = calculators[0];
   const isLadeboosterPage = page.path === '/camper-elektrik/ladebooster/';
   const isCollection = (page.collection?.length ?? 0) > 0;
+  const hasItemList = (page.itemList?.length ?? 0) > 0;
   const types = structuredDataOf(
     (page.faq?.length ?? 0) > 0,
     hasCalculator || isLadeboosterPage,
-    isCollection
+    isCollection,
+    hasItemList
   );
   const webApplication = primaryCalculator
     ? webApplicationForCalculator(primaryCalculator)

@@ -39,6 +39,8 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
 - [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 39 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
 - [Hardware-Presets & Bauteilmodelle (hardware-presets.json)](https://12v-planer.de/data/hardware-presets.json): Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.
+- [Wasser-Prüfregeln & Hydraulik-Konstanten (water-rules.json)](https://12v-planer.de/data/water-rules.json): Alle 12 deterministischen Hydraulik- und Winterfestigkeitsregeln des Wasserplaners mit Rohr-Innendurchmessern (10–25 mm), Mindest-Abwasserverhältnis (70 %), Druckleitungs-Staffelung (v ≤ 2,0 m/s) und Energiebilanz-Kopplungsformel.
+- [EBL-Umrüstungs-Katalog & OEM-Modelle (ebl-retrofit-catalog.json)](https://12v-planer.de/data/ebl-retrofit-catalog.json): 6 OEM-Elektroblock-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) mit Serien-Ladeströmen, internem Trennrelais-/Shunt-Status, Nachrüstoptionen (LiFePO4, Ladebooster, Solar, Wechselrichter) und Herstellerhandbuch-Hinweisen.
 
 ---
 
@@ -54,6 +56,7 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 - **Suchintention:** Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.
 - **Seitenart:** start
 - **Thema:** Startseite
+- **Stand:** 2026-11
 
 Dach, Elektrik, Heizung und Sicherheit an einem Ort. Werkzeuge und Guides helfen dir, den Camper-Ausbau strukturiert vorzubereiten. Rechnerwerte unterstützen die Vorbereitung; fachliche Prüfung und Abnahme bleiben separat.
 
@@ -104,6 +107,7 @@ Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge,
 - **Suchintention:** eine 12-V-Leitung berechnen und die gesamte Anlage als Schaltplan zeichnen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
+- **Stand:** 2026-12
 - **Rechner:** kabelquerschnitt
 
 Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V- und 230-V-Anlage mit Stückliste.
@@ -244,8 +248,17 @@ Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrec
 - **Suchintention:** ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
+- **Stand:** 2026-12
 
 Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette 12-V-, 24-V- und 48-V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](https://12v-planer.de/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/planer/?template={template}`
+- **Beispiel:** [12V-Planer (Schaltplan-Editor) öffnen](https://12v-planer.de/planer/?template=kastenwagen)
+- **Unterstützte Parameter:** `template`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+- **Gültige Parameterwerte:** [/data/templates.json](https://12v-planer.de/data/templates.json)
 
 ### Camper-Schaltplan online zeichnen — so funktioniert der 12V-Planer
 
@@ -375,6 +388,38 @@ Kompakte Übersicht aller 39 deterministischen Prüfregeln der Verifikations-Eng
 | `NET-003-ac-model-scope` | 5 | 230-V-Modellgrenzen sind ausgewiesen | CAMP-Modellgrenze (ausdrücklich KEINE Normaussage) — ohne belegte Klausel | UNVERIFIED | EFFICIENCY_WARNING |
 | `NET-004-ac-backfeed` | 5 | Keine parallele 230-V-Einspeisung (Rückspeisungsgefahr) | CAMP-Modell (AC-Quellentrennung) + physikalische Rückspeisungsfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
 
+### Wasser-Prüfregeln (12 Hydraulik-Checks)
+
+Kompakte Übersicht aller 12 deterministischen Wasser-Prüfregeln (Rohr-Innendurchmesser 10/12/16/19/25 mm, Grauwasser/Frischwasser ≥ 70 %, Abwasser ≥ 19 mm, Druckleitung v ≤ 2,0 m/s). Vollständige Spezifikation inkl. Abhilfen, Fördermengen-Staffelung und Energiebilanz-Kopplung: [water-rules.json](https://12v-planer.de/data/water-rules.json).
+
+| Regel-ID | Titel | Kategorie | Schweregrad | Schwellenwert / Kriterium |
+| --- | --- | --- | --- | --- |
+| `WATER-ORDER-PREFILTER` | Vorfilter auf der Saugseite vor der Wasserpumpe | topology | warning | Reihenfolge: Frischwassertank → Vorfilter → Wasserpumpe |
+| `WATER-ORDER-ACCUMULATOR` | Druckausgleichsgefäß auf der Druckseite hinter der Pumpe | topology | warning | Reihenfolge: Wasserpumpe → Druckausgleichsgefäß |
+| `WATER-TANK-CAPACITY-MISSING` | Tankvolumen (Frisch- oder Abwassertank) fehlt | estimation | info | capacityLiters > 0 L |
+| `WATER-TANK-RATIO` | Abwassertank-Volumen mindestens 70 % des Frischwassertanks | topology | warning | Grauwasser / Frischwasser ≥ 70 % (Faktor 0.7) |
+| `WATER-PIPE-DIAMETER-MISSING` | Rohr-Innendurchmesser der Wasserleitung fehlt | estimation | info | innerDiameterMm ∈ {10, 12, 16, 19, 25} mm |
+| `WATER-PIPE-DIAMETER-FLOW` | Druckleitungs-Innendurchmesser passend zur Pumpen-Fördermenge | topology | warning | ≤ 10 L/min → ≥ 10 mm; > 10–15 L/min → ≥ 12 mm; > 15 L/min → ≥ 16 mm (v ≤ 2,0 m/s) |
+| `WATER-PIPE-DRAIN-DIAMETER` | Mindest-Innendurchmesser für drucklose Abwasserleitungen | topology | warning | Abwasserleitung ≥ 19 mm (empfohlen 25 mm) |
+| `WATER-PRESSURE-MISSING` | Druckangabe (Pumpen-Abschaltdruck oder Boiler-Maximaldruck) fehlt | estimation | info | cutoffPressureBar > 0 bar (Pumpe) und maxPressureBar > 0 bar (Boiler) |
+| `WATER-BOILER-OVERPRESSURE` | Pumpen-Abschaltdruck überschreitet Boiler-Maximaldruck | safety | critical | Pumpen-Abschaltdruck (bar) ≤ Boiler-Maximaldruck (bar) |
+| `WATER-HOT-SEPARATION` | Warmwassertrennung und Leitungskennzeichnung am Boiler | safety | critical | Boiler-Ausgang: pipeType = hot; Ziel ≠ freshWaterTank / grayWaterTank |
+| `WATER-FROST-DRAIN-MISSING` | Frostschutzventil für Winterfestigkeit fehlt | safety | warning | ≥ 1 Frostschutzventil bei Boiler oder (Pumpe + Frischwassertank) |
+| `WATER-ENERGY-DUPLICATE` | Mögliche Doppelzählung gekoppelter Wasser-Verbraucher im Elektrikplan | estimation | warning | syncToEnergyBalance = true ohne parallelen Pumpen-/Boiler-Verbraucher im Elektrikplan |
+
+### EBL-Umrüstungs-Katalog (6 OEM-Modelle)
+
+Überblick der 6 unterstützten Serien-Elektroblöcke für die LiFePO4- und Ladebooster-Nachrüstung (Steckverbinder-Pinouts und Brücken werden nie erfunden — maßgeblich ist stets das Herstellerhandbuch). Vollständiger Katalog inkl. Nachrüstoptionen und Hinweisen: [ebl-retrofit-catalog.json](https://12v-planer.de/data/ebl-retrofit-catalog.json), Starter-Vorlage: [EBL-Nachrüstung im Planer](https://12v-planer.de/planer/?template=ebl-retrofit).
+
+| Modell-ID | Hersteller | Modell | Ladestrom | Internes Trennrelais | Interner Shunt |
+| --- | --- | --- | --- | --- | --- |
+| `schaudt-ebl-99` | Schaudt / Lippert | Schaudt EBL 99 | 18 A | ja | ja |
+| `schaudt-ebl-119` | Schaudt / Lippert | Schaudt EBL 119 | 18 A | ja | ja |
+| `schaudt-ebl-211` | Schaudt / Lippert | Schaudt EBL 211 | 18 A | ja | nein |
+| `schaudt-ebl-227` | Schaudt / Lippert | Schaudt EBL 227 | 18 A | ja | ja |
+| `cbe-ds300` | CBE | CBE DS300 (+ CB516) | 16 A | ja | nein |
+| `nordelettronica-ne355` | Nordelettronica | Nordelettronica NE355 (+ NE287) | 17 A | ja | ja |
+
 ### Weiterführende Seiten
 - [Kabelquerschnitt im Camper richtig wählen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): warum Strom und Länge gemeinsam den Querschnitt bestimmen.
 - [Sicherungen und Schutzorgane im 12-V-Kreis](https://12v-planer.de/camper-elektrik/sicherungen/): welche Sicherung zu welcher Leitung gehört — und wo sie sitzt.
@@ -393,6 +438,15 @@ Kompakte Übersicht aller 39 deterministischen Prüfregeln der Verifikations-Eng
 - **Suchintention:** Solarpanels und Dachluken auf der Dachfläche platzieren und die Gesamtleistung ablesen.
 - **Seitenart:** werkzeug
 - **Thema:** Dachplanung
+- **Stand:** 2026-12
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/tools/dach/?vehicle={vehicle}`
+- **Beispiel:** [Dach-Planer öffnen](https://12v-planer.de/tools/dach/?vehicle=ducato-l2h2)
+- **Unterstützte Parameter:** `vehicle`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+- **Gültige Parameterwerte:** [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)
 
 ### Methodik der Dachplanung: Safe Zone, Belegung und Solarleistung
 
@@ -470,6 +524,15 @@ Alle gültig innerhalb der Safe Zone platzierten Solarmodule werden automatisch 
 - **Suchintention:** die nötige Heizleistung berechnen und zwischen einer 2-kW- und 4-kW-Standheizung wählen.
 - **Seitenart:** werkzeug
 - **Thema:** Heizlast
+- **Stand:** 2026-12
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}`
+- **Beispiel:** [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2)
+- **Unterstützte Parameter:** `vehicle`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+- **Gültige Parameterwerte:** [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)
 
 ### Thermodynamische Berechnungsgrundlage und Modellannahmen
 
@@ -547,6 +610,7 @@ Der Aufheizzuschlag multipliziert die stationäre Heizlast mit 1,3 (+30 % Leistu
 - **Suchintention:** die Reihenfolge der Gewerke beim Camper-Ausbau kennen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+- **Stand:** 2026-12
 
 Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
 
@@ -710,6 +774,7 @@ Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
 - **Suchintention:** den Camper-Ausbau von der Planung bis zur Zulassung strukturiert durchgehen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+- **Stand:** 2026-12
 
 ### Worum es in diesem Guide geht
 
@@ -836,6 +901,7 @@ Für die Umschreibung zum Wohnmobil prüft der TÜV je nach Fahrzeug und Prüfst
 - **Suchintention:** Möbelbau im Camper in sechs Schritten umsetzen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+- **Stand:** 2026-10
 
 Reihenfolge: entkernen, Kabel, Luken, Verankerung, Wasser, dann Holz.
 
@@ -889,6 +955,7 @@ Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Ca
 - **Suchintention:** die passenden Leitfäden für den Camper-Ausbau finden.
 - **Seitenart:** pillar
 - **Thema:** Ausbau
+- **Stand:** 2026-10
 
 Drei Leitfäden für den Selbstausbau — in der Reihenfolge, in der du sie brauchst. Sie ordnen die Arbeit, bevor sie ins Detail gehen: erst wann etwas passiert, dann wie. Alle Angaben bereiten die Entscheidung vor. Sie ersetzen keine Planung durch eine Elektrofachkraft.
 
@@ -928,6 +995,7 @@ Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, ei
 - **Suchintention:** Anbieterkennzeichnung und Kontaktweg finden.
 - **Seitenart:** rechtliches
 - **Thema:** Rechtliches
+- **Stand:** 2026-11
 
 ## Datenschutz
 
@@ -937,6 +1005,7 @@ Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, ei
 - **Suchintention:** nachlesen, welche Daten die Seite verarbeitet.
 - **Seitenart:** rechtliches
 - **Thema:** Rechtliches
+- **Stand:** 2026-12
 
 ---
 
@@ -1296,6 +1365,13 @@ Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an An
 - **Stand:** 2026-12
 
 Den Kabelquerschnitt für 12 V im Camper berechnest du mit der Formel A = (2 · L · I) / (κ · ΔU). Für 10 A über 5 m einfacher Leitung und 0,36 V zulässigem Spannungsfall (3 % von 12 V) ergibt das mit der Kupferleitfähigkeit κ = 58 m/(Ω·mm²) den Wert A = (2 · 5 · 10) / (58 · 0,36) = 4,79 mm² — aufgerundet auf 6 mm² bleibt der tatsächliche Spannungsfall bei 0,287 V (2,4 %).
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA={currentA}&lengthM={lengthM}&systemVoltageV={systemVoltageV}`
+- **Beispiel:** [Kabelquerschnitt- & Sicherungsrechner öffnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA=15&lengthM=6&systemVoltageV=12)
+- **Unterstützte Parameter:** `currentA`, `lengthM`, `systemVoltageV`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
 
 ### Kabelquerschnitt-Tabelle 12 V nach Ampere
 
@@ -3738,6 +3814,13 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 
 Strom, einfache Leitungslänge und Querschnitt eingeben, der Rechner zeigt den Spannungsabfall in Volt und Prozent und ob die Leitung im Zielbereich (1 %), an der Planungsgrenze (3 %) oder darüber liegt. Beispiel: Ein Kompressor-Kühlschrank mit 8 A an 4 m Leitung auf 2,5 mm² verliert 0,44 V (3,68 %), der Rechner empfiehlt 4 mm².
 
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/rechner/spannungsabfall-12v/?currentA={currentA}&lengthM={lengthM}&crossSectionMm2={crossSectionMm2}&systemVoltageV={systemVoltageV}`
+- **Beispiel:** [Spannungsabfall-Rechner öffnen](https://12v-planer.de/rechner/spannungsabfall-12v/?currentA=10&lengthM=5&crossSectionMm2=4&systemVoltageV=12)
+- **Unterstützte Parameter:** `currentA`, `lengthM`, `crossSectionMm2`, `systemVoltageV`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+
 ### Leitung bewerten
 
 Die Eingabe ist bewusst knapp: Betriebsstrom, einfache Länge und der Querschnitt, der verlegt ist oder verlegt werden soll. Das Ergebnis nennt den Verlust in Volt und Prozent, ordnet ihn ein und schlägt den Querschnitt vor, den die vollständige Bemessung wählen würde.
@@ -3846,6 +3929,13 @@ Zwei parallel gelegte Leitungen halbieren den Widerstand, aber Parallelschaltung
 
 Dieser Rechner beantwortet die Frage, wie groß die Aufbaubatterie sein muss: aus dem Tagesbedarf in Wattstunden, der gewünschten Zahl autarker Tage und der Chemie — inklusive der Verluste, die die Nennkapazität zur Wunschzahl machen.
 
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh={dailyEnergyWh}&autonomyDays={autonomyDays}&systemVoltageV={systemVoltageV}&chemistry={chemistry}&reservePercent={reservePercent}`
+- **Beispiel:** [Batteriekapazitäts-Rechner öffnen](https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh=1000&autonomyDays=2&systemVoltageV=12&chemistry=LiFePO4&reservePercent=10)
+- **Unterstützte Parameter:** `dailyEnergyWh`, `autonomyDays`, `systemVoltageV`, `chemistry`, `reservePercent`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+
 ### Tagesbedarf, Autarkie und Chemie eingeben
 
 Der Rechner erwartet vier Angaben: den Tagesbedarf in Wattstunden, die Zahl der autarken Tage, die Systemspannung und die Chemie. Optional sind ein Reservezuschlag und ein Dauerstrom — beide verändern das Ergebnis sichtbar und sind deshalb Eingaben, keine versteckten Annahmen.
@@ -3943,6 +4033,13 @@ Nein. Die Empfehlung deckt genau den eingegebenen Tagesbedarf über die angegebe
 - **Stand:** 2026-10
 
 Dieser Rechner beantwortet zwei Fragen in einer: Wie viel Modulleistung deckt meinen Tagesbedarf — und reicht die Fläche dafür im Winter überhaupt? Sommer- und Winterfall stehen dabei getrennt, weil sie unterschiedliche Antworten geben.
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}`
+- **Beispiel:** [Solaranlagen-Rechner öffnen](https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10)
+- **Unterstützte Parameter:** `dailyEnergyWh`, `yieldKwhPerKwpDay`, `systemVoltageV`, `panelWatts`, `winterDesign`, `deratePercent`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
 
 ### Tagesbedarf, Ertrag und Panelgröße eingeben
 
@@ -4045,6 +4142,13 @@ Weil eine Batterie nie die volle Energie aufnimmt, die ihr angeboten wird: Die l
 - **Stand:** 2026-12
 
 Dieser Rechner ermittelt die nötige Dauerleistung, die kurzzeitige Anlaufspitze (Peak Surge) und den geschätzten DC-Eingangsstrom für 12-V-, 24-V- und 48-V-Systeme — mit denselben Formeln, die der 12V-Planer nutzt.
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/rechner/wechselrichter/?systemVoltageV={systemVoltageV}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}`
+- **Beispiel:** [Wechselrichter-Rechner öffnen](https://12v-planer.de/rechner/wechselrichter/?systemVoltageV=12&loads[0].watts=1000&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor)
+- **Unterstützte Parameter:** `systemVoltageV`, `loads[0].watts`, `loads[0].loadCategory`, `loads[0].surgeMultiplier`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
 
 ### 230-V-Verbraucher und Systemspannung eingeben
 

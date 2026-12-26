@@ -337,6 +337,19 @@ describe('checkStructuredData', () => {
         applicationCategory: 'UtilityApplication',
         operatingSystem: 'All',
         browserRequirements: 'HTML5, JavaScript',
+        softwareVersion: '1.1.0',
+        softwareHelp: [
+          {
+            '@type': 'CreativeWork',
+            name: 'Methodik',
+            url: `${ORIGIN}${BASE}/ueber-12v-planer/#methodik`,
+          },
+          {
+            '@type': 'CreativeWork',
+            name: 'Spezifikation',
+            url: `${ORIGIN}${BASE}/data/capabilities.json`,
+          },
+        ],
         featureList: ['Querschnitt berechnen'],
         publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
         author: { '@id': `${ORIGIN}${BASE}/#author` },
@@ -515,6 +528,8 @@ describe('checkStructuredData', () => {
       expect.arrayContaining([
         expect.stringContaining('featureList'),
         expect.stringContaining('browserRequirements'),
+        expect.stringContaining('softwareVersion'),
+        expect.stringContaining('softwareHelp'),
         expect.stringContaining('publisher'),
         expect.stringContaining('author'),
         expect.stringContaining('isPartOf'),
@@ -538,6 +553,13 @@ describe('checkStructuredData', () => {
         publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
         mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
         dateModified: '2026-11-01',
+        about: {
+          '@type': 'DefinedTerm',
+          '@id': `${ORIGIN}${BASE}/#topic-artikel`,
+          name: 'Artikel-Thema',
+          description: 'Kurzbeschreibung des Themas.',
+          url: `${ORIGIN}${BASE}/artikel/`,
+        },
       },
     ]);
     expect(
@@ -668,7 +690,7 @@ describe('checkStructuredData', () => {
         '@type': 'DataCatalog',
         '@id': `${ORIGIN}${BASE}/#datacatalog`,
         name: '12V-Planer Referenzdatensätze (JSON)',
-        description: 'Maschinenlesbare JSON-Referenzdatensätze.',
+        description: 'Maschinenlesbare JSON-Referenzdatensätze: /data/capabilities.json.',
         url: datasetUrl,
         inLanguage: 'de-DE',
         license: spdxLicense,
@@ -681,6 +703,10 @@ describe('checkStructuredData', () => {
             license: spdxLicense,
             version: '1.1.0',
             dateModified: '2026-12-01',
+            includedInDataCatalog: { '@id': `${ORIGIN}${BASE}/#datacatalog` },
+            variableMeasured: ['Eingabeparameter'],
+            measurementTechnique: 'Build-Zeit-Ableitung aus TypeScript-Modulen',
+            keywords: ['12V-Planer', 'JSON-API'],
             distribution: {
               '@type': 'DataDownload',
               encodingFormat: 'application/json',
@@ -755,6 +781,10 @@ describe('checkStructuredData', () => {
         expect.stringContaining('DataCatalog ohne license'),
         expect.stringContaining('Dataset[0] ohne license'),
         expect.stringContaining('Dataset[0] ohne version'),
+        expect.stringContaining('Dataset[0] ohne nicht-leeres variableMeasured'),
+        expect.stringContaining('Dataset[0] ohne measurementTechnique'),
+        expect.stringContaining('Dataset[0] ohne nicht-leeres keywords'),
+        expect.stringContaining('Dataset[0] ohne gültiges includedInDataCatalog'),
         expect.stringContaining('Dataset[0] ohne gültiges dateModified'),
       ])
     );
@@ -1027,6 +1057,19 @@ describe('checkStructuredData', () => {
         applicationCategory: 'UtilityApplication',
         operatingSystem: 'All',
         browserRequirements: 'HTML5, JavaScript',
+        softwareVersion: '1.1.0',
+        softwareHelp: [
+          {
+            '@type': 'CreativeWork',
+            name: 'Methodik',
+            url: `${ORIGIN}${BASE}/ueber-12v-planer/#methodik`,
+          },
+          {
+            '@type': 'CreativeWork',
+            name: 'Spezifikation',
+            url: `${ORIGIN}${BASE}/data/capabilities.json`,
+          },
+        ],
         publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
         author: { '@id': `${ORIGIN}${BASE}/#author` },
         isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },

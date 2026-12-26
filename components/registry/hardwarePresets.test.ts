@@ -19,6 +19,7 @@ import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import { internalResistanceMilliOhmOf } from '../../lib/shortCircuit';
 import { verificationOptions } from '../../lib/verify/context';
 import { buildConductionGraph } from '../../lib/verify/graph';
+import { checkBreakingCapacity } from '../../lib/verify/ampacity';
 import { checkIslandFaultLoop } from '../../lib/verify/protection';
 import { usePlannerStore } from '../../store/usePlannerStore';
 
@@ -176,7 +177,18 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       fuseSlots: 4,
       fuseType: 'mega',
     });
-    expect(lynx?.supportedVoltages).toEqual([12, 24, 48]);
+    expect(lynx?.supportedVoltages).toEqual([12, 24]);
+
+    const lynxM10 = HARDWARE_PRESETS.find((p) => p.id === 'victron-lynx-distributor-m10');
+    expect(lynxM10?.supportedVoltages).toEqual([12, 24]);
+
+    const lynxM1048v = HARDWARE_PRESETS.find((p) => p.id === 'victron-lynx-distributor-m10-48v');
+    expect(lynxM1048v?.supportedVoltages).toEqual([48]);
+    expect(lynxM1048v?.data).toMatchObject({
+      slot1FuseType: 'mega',
+      slot1MaxVoltageV: 58,
+      slot1BreakingCapacityA: 2_000,
+    });
 
     const smartShunt = HARDWARE_PRESETS.find((p) => p.id === 'victron-smartshunt-500a');
     expect(smartShunt?.data).toMatchObject({ rating: 500 });
@@ -421,6 +433,94 @@ describe('Preset-Platzierung über Store (onCustomDrop & addNode)', () => {
     expect(placedInverter?.data.surgePower).toBe(2800);
     expect(placedInverter?.data.idleWatts).toBe(10);
   });
+
+  it('jedes für 48 V freigegebene Sicherungs-/Verteiler-Preset besteht AMP-004-breaking-capacity im 48-V-Plan', () => {
+    const presets48V = HARDWARE_PRESETS.filter(
+      (p) =>
+        p.supportedVoltages?.includes(48) &&
+        (p.type === 'fuse' || p.type === 'fusedBusbar' || (p.type === 'busbar' && p.data.fused === true))
+    );
+    expect(presets48V.length).toBeGreaterThanOrEqual(4);
+
+    for (const preset of presets48V) {
+      const batNode = {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '48V Batterie',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 51.2,
+          // 30 mΩ → Ik = 1707 A (< 2000 A AIC für 58-V-MRBF und 58-V-MEGA)
+          internalResistance: 30,
+        },
+      };
+      const targetNode = {
+        id: 'preset-node',
+        type: preset.type,
+        position: { x: 300, y: 0 },
+        data: { label: preset.label, ...preset.data },
+      };
+      const loadNode = {
+        id: 'load-48',
+        type: 'consumer',
+        position: { x: 600, y: 0 },
+        data: { label: '48V Last', watts: 1000, hours: 1 },
+      };
+      const edges =
+        preset.type === 'fusedBusbar'
+          ? [
+              {
+                id: 'e-in',
+                source: 'bat-48',
+                target: 'preset-node',
+                sourceHandle: 'plus',
+                targetHandle: 'plus',
+                data: { length: 0.5, crossSection: 25, fuseSize: 100, fuseType: 'classT', fuseOffset: 0.1 },
+              },
+              {
+                id: 'e-out',
+                source: 'preset-node',
+                target: 'load-48',
+                sourceHandle: 'slot-1-plus',
+                targetHandle: 'plus',
+                data: { length: 1.0, crossSection: 25 },
+              },
+            ]
+          : [
+              {
+                id: 'e-in',
+                source: 'bat-48',
+                target: 'preset-node',
+                sourceHandle: 'plus',
+                targetHandle: 'plus',
+                data: { length: 0.5, crossSection: 25, fuseSize: 100, fuseType: 'classT', fuseOffset: 0.1 },
+              },
+              {
+                id: 'e-out',
+                source: 'preset-node',
+                target: 'load-48',
+                sourceHandle: 'plus',
+                targetHandle: 'plus',
+                data: { length: 1.0, crossSection: 25 },
+              },
+            ];
+      const nodes = [batNode, targetNode, loadNode];
+      const graph = buildConductionGraph(nodes, edges);
+      const result = checkBreakingCapacity({
+        nodes,
+        edges,
+        graph,
+        options: verificationOptions({ profile: 'CAMP_MODEL', context: 'VEHICLE' }),
+      });
+      const violations = result.events.filter((e) => e.kind === 'VIOLATION' || e.kind === 'UNVERIFIABLE');
+      expect(
+        violations,
+        `${preset.id}: unerwartete AMP-004-Befunde im 48-V-Plan: ${violations.map((v) => v.message).join('; ')}`
+      ).toEqual([]);
+    }
+  });
 });
 
 describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardwarePresetById, buildHardwarePresetPatch)', () => {
@@ -581,6 +681,23 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
       presetId: agm.id,
     });
     expect('label' in customPatch).toBe(false);
+  });
+
+  it('löscht 48V-Slot-Datenblattwerte beim Wechsel vom 48V- auf den 12/24V-Lynx-Distributor', () => {
+    const lynx48v = getHardwarePresetById('victron-lynx-distributor-m10-48v')!;
+    const lynx12v = getHardwarePresetById('victron-lynx-distributor-m10')!;
+
+    const patch = buildHardwarePresetPatch(lynx12v, {
+      ...lynx48v.data,
+      label: lynx48v.label,
+    });
+
+    for (const slot of [1, 2, 3, 4] as const) {
+      expect(patch[`slot${slot}MaxVoltageV`]).toBeUndefined();
+      expect(`slot${slot}MaxVoltageV` in patch).toBe(true);
+      expect(patch[`slot${slot}BreakingCapacityA`]).toBeUndefined();
+      expect(`slot${slot}BreakingCapacityA` in patch).toBe(true);
+    }
   });
 
   it('buildDetachHardwarePresetPatch löscht nur Preset-Metadaten', () => {
