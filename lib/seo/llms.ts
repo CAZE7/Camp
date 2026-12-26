@@ -184,6 +184,12 @@ export const LLMS_DATA_DATASETS = [
     label: 'Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)',
     description: `Alle ${RULE_MATRIX.length} deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.`,
   },
+  {
+    file: 'hardware-presets.json',
+    label: 'Hardware-Presets & Bauteilmodelle (hardware-presets.json)',
+    description:
+      'Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.',
+  },
 ] as const;
 
 /** Einheitlicher Rechengrundlagen- und Sicherheitshinweis (genutzt in `llms.txt`, `llms-full.txt` und `/data/*.json`). */
