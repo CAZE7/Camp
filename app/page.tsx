@@ -20,6 +20,7 @@ import {
   HOME_RECOMMENDED_ORDER,
   HOME_SUBLEAD,
   HOME_TOOLS,
+  homeCollectionItems,
   type HomeToolIconId,
 } from '@/lib/seo/staticContent/home';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
@@ -77,7 +78,7 @@ export default function Home() {
       variant="article"
       mainClassName="container-page w-full px-4 pt-4 pb-24 md:px-5 md:pt-8 md:pb-12"
     >
-      <PageStructuredData path="/" />
+      <PageStructuredData path="/" collectionItems={homeCollectionItems()} />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3">
           <span className="panel-title border border-rule px-2 py-1">12V-PLANER // WERKSTATT</span>

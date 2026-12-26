@@ -108,6 +108,33 @@ export const HOME_GUIDES: readonly HomeGuideCard[] = [
   },
 ];
 
+export type HomeCollectionItem = {
+  readonly name: string;
+  readonly path: string;
+};
+
+/**
+ * Deduplizierte geordnete Liste aller auf der Startseite sichtbaren Werkzeuge,
+ * Schnellrechner und Leitfäden für `ItemList`-JSON-LD (`HOME_TOOLS`,
+ * `RECHNER_LEISTE`, `HOME_GUIDES`). Bei Mehrfachnennung bleibt der erste
+ * sichtbare Eintrag maßgeblich.
+ */
+export function homeCollectionItems(): readonly HomeCollectionItem[] {
+  const candidates: readonly HomeCollectionItem[] = [
+    ...HOME_TOOLS.map((tool) => ({ name: tool.title, path: tool.href })),
+    ...RECHNER_LEISTE.map((rechner) => ({ name: rechner.label, path: rechner.href })),
+    ...HOME_GUIDES.map((guide) => ({ name: guide.title, path: guide.href })),
+  ];
+  const seen = new Set<string>();
+  const unique: HomeCollectionItem[] = [];
+  for (const item of candidates) {
+    if (seen.has(item.path)) continue;
+    seen.add(item.path);
+    unique.push(item);
+  }
+  return unique;
+}
+
 export function homeLlmsContent(): {
   lead: RichText;
   sections: readonly ContentSection[];
