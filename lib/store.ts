@@ -12,7 +12,7 @@ import {
   sanitizeSizingHandoff,
   type SizingHandoffKey,
   type SizingHandoffState,
-} from './sizingHandoff';
+} from './sizingHandoffCore';
 
 export interface AppState {
   calculatedSolarWatts: number;

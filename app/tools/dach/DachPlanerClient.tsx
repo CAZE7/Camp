@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
+import { countQueuedNonSolarHandoffs } from '@/lib/sizingHandoff';
 import { readSavedVehicleTemplateId } from '@/lib/onboardingPlan';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { useDachNodes } from './hooks/useDachNodes';
@@ -128,14 +129,7 @@ function DachPlanerInner() {
     [nodes]
   );
 
-  const queuedOtherCount = useMemo(() => {
-    let count = 0;
-    if (sizingHandoff.battery) count += 1;
-    if (sizingHandoff.heater) count += 1;
-    if (sizingHandoff.cable) count += 1;
-    if (sizingHandoff.voltageDrop) count += 1;
-    return count;
-  }, [sizingHandoff]);
+  const queuedOtherCount = useMemo(() => countQueuedNonSolarHandoffs(sizingHandoff), [sizingHandoff]);
 
   const totalHandoffCount = queuedOtherCount + (totalRoofSolarWatts > 0 ? 1 : 0);
 

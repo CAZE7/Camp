@@ -192,6 +192,8 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   },
   inverter: {
     ...COMMON_FIELDS,
+    systemVoltageV: { type: 'number', allowZero: false, min: 0, max: 1_000 },
+    nominalVoltage: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     surgePower: { type: 'number', allowZero: true, min: 0, max: 100_000 },
     hasRcd: { type: 'boolean' },
     rcdType: { type: 'string', enumValues: ['AC', 'A', 'F', 'B'] },

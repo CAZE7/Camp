@@ -31,7 +31,12 @@ import { formatNumberDe } from '@/components/nodes/formatNumber';
 import { fieldIssue, HEIZUNG_BOUNDS, parseDecimal } from '@/components/rechner/inputBounds';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { assessHeizlast, type HeizlastReason } from '@/lib/heizlast';
-import { DEFAULT_HEATER, HEATER_CATALOG, type HeaterModel } from '@/lib/heaterCatalog';
+import {
+  DEFAULT_HEATER,
+  formatHeaterVoltageLabel,
+  HEATER_CATALOG,
+  type HeaterModel,
+} from '@/lib/heaterCatalog';
 import { useAppStore } from '@/lib/store';
 import { readSavedVehicleTemplateId } from '@/lib/onboardingPlan';
 
@@ -1094,16 +1099,16 @@ export function HeizungRechnerClient() {
         {calc?.ok && !notice && Q_total > 0 && (
           <div className="border border-rule bg-bone p-5">
             <SizingHandoffFooter
-              summary={`Übergibt ${(recommendedHeater ?? selectedHeater).name} (${Math.round((recommendedHeater ?? selectedHeater).maxPower / 1000)} kW, 40 W 12-V-Betrieb) bei ${formatNumberDe(Q_total, 0)} W Heizlast an den Schaltplan.`}
+              summary={`Übergibt ${selectedHeater.name} (${Math.round((selectedHeater.maxPower / 1000) * 10) / 10} kW, ${selectedHeater.electricWatts} W bei ${formatHeaterVoltageLabel(selectedHeater.supportedVoltages)}) bei ${formatNumberDe(Q_total, 0)} W Heizlast an den Schaltplan.`}
               onTransfer={() => {
-                const heater = recommendedHeater ?? selectedHeater;
                 useAppStore.getState().setSizingHandoff('heater', {
-                  heaterId: heater.id,
-                  heaterName: heater.name,
-                  heaterClassKw: Math.round((heater.maxPower / 1000) * 10) / 10,
-                  fuelType: heater.type,
+                  heaterId: selectedHeater.id,
+                  heaterName: selectedHeater.name,
+                  heaterClassKw: Math.round((selectedHeater.maxPower / 1000) * 10) / 10,
+                  fuelType: selectedHeater.type,
                   heatLoadW: Math.round(Q_total),
-                  electricWatts: 40,
+                  electricWatts: selectedHeater.electricWatts,
+                  supportedVoltages: [...selectedHeater.supportedVoltages],
                   updatedAt: Date.now(),
                 });
               }}
@@ -1120,14 +1125,14 @@ export function HeizungRechnerClient() {
               href="/planer/"
               onClick={() => {
                 if (!calc?.ok || notice || Q_total <= 0) return;
-                const heater = recommendedHeater ?? selectedHeater;
                 useAppStore.getState().setSizingHandoff('heater', {
-                  heaterId: heater.id,
-                  heaterName: heater.name,
-                  heaterClassKw: Math.round((heater.maxPower / 1000) * 10) / 10,
-                  fuelType: heater.type,
+                  heaterId: selectedHeater.id,
+                  heaterName: selectedHeater.name,
+                  heaterClassKw: Math.round((selectedHeater.maxPower / 1000) * 10) / 10,
+                  fuelType: selectedHeater.type,
                   heatLoadW: Math.round(Q_total),
-                  electricWatts: 40,
+                  electricWatts: selectedHeater.electricWatts,
+                  supportedVoltages: [...selectedHeater.supportedVoltages],
                   updatedAt: Date.now(),
                 });
               }}
