@@ -726,6 +726,52 @@ export const OPPORTUNITIES: readonly Opportunity[] = [
     action: 'keine',
     source: 'annahme',
   },
+
+  // ── 12-V-Kühlschrank & Kühlbox (Forenauswertung DACH) ────────────────────
+  {
+    id: 'kuehlschrank-12v-verkabeln',
+    query: 'kompressor kuehlschrank 12v camper kabelquerschnitt anschliessen',
+    intent: 'planung',
+    page: '/camper-elektrik/kuehlschrank-12v/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'forum-research',
+  },
+  {
+    id: 'kompressor-kuehlschrank-unterspannung',
+    query: 'kompressor kuehlschrank schaltet sich sporadisch aus unterspannung 12v',
+    intent: 'ratgeber',
+    page: '/camper-elektrik/kuehlschrank-12v/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'forum-research',
+  },
+  {
+    id: 'absorber-kuehlschrank-12v-aes-dplus',
+    query: 'absorber kuehlschrank kein 12v betrieb waehrend der fahrt d+ aes ebl',
+    intent: 'ratgeber',
+    page: '/camper-elektrik/kuehlschrank-12v/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'forum-research',
+  },
+  {
+    id: 'absorber-auf-kompressor-umruesten',
+    query: 'absorber kuehlschrank auf 12v kompressor umruesten verkabelung',
+    intent: 'planung',
+    page: '/camper-elektrik/kuehlschrank-12v/',
+    coverage: 'abgedeckt',
+    gap: null,
+    priority: 'P1',
+    action: 'keine',
+    source: 'forum-research',
+  },
 ];
 
 /** Queries zu einer Seite — Eingabe für das Inventar. */

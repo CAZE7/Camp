@@ -164,6 +164,11 @@ export const EBL_INTEGRATION_CONTENT: SeoPageContent = {
           label: 'LiFePO4 im Camper: BMS und Ladegrenzen',
           description: 'Ladeschlussspannung, Temperaturgrenzen und Entladetiefe.',
         },
+        {
+          href: '/camper-elektrik/kuehlschrank-12v/',
+          label: '12-V-Kühlschrank, D+ und AES am EBL',
+          description: 'Absorber-Relais, Kompressor-Zweig und Kabelquerschnitte im Überblick.',
+        },
       ],
     },
     {
@@ -366,6 +371,11 @@ export const EBL_INTEGRATION_CONTENT: SeoPageContent = {
       href: '/camper-elektrik/230v/',
       label: '230-V-Anlage und FI-Schutz',
       description: 'Landstrom, Schutzleiter und Prüfung nach DIN VDE 0100-721.',
+    },
+    {
+      href: '/camper-elektrik/kuehlschrank-12v/',
+      label: '12-V-Kühlschrank: Verkabelung, D+ & AES',
+      description: 'Kompressor vs. Absorber, EBL-Kühlschrankrelais und Umrüstung.',
     },
     {
       href: '/planer/?template=ebl-retrofit',
