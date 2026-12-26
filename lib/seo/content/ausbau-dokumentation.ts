@@ -148,15 +148,6 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
       ],
     },
     {
-      id: 'haeufige-fragen',
-      heading: 'Häufige Fragen',
-      body: [
-        'Muss ich jede Leitung fotografieren? Nicht jede einzelne, aber jede Hauptleitung, jede Sicherung und jede Verbindung vor dem Verschließen von Hohlräumen. Das reicht für die spätere Fehlersuche.',
-        'Welche Fotos braucht die TÜV-Abnahme? Fotos von der Hauptsicherung nahe dem Batteriepol, vom Schaltplan, von der 230-V-Einspeisung mit FI-Schutz und von der festen Verschraubung der Batterie.',
-        'Wie beschrifte ich Kabel am besten? Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an Anfang und Ende, plus Eintrag im Kabelverzeichnis.',
-      ],
-    },
-    {
       id: 'quellen',
       heading: 'Quellen',
       body: [
@@ -203,7 +194,23 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
       ],
     },
   ],
-  faq: [],
+  faq: [
+    {
+      question: 'Muss ich jede Leitung fotografieren?',
+      answer:
+        'Nicht jede einzelne, aber jede Hauptleitung, jede Sicherung und jede Verbindung vor dem Verschließen von Hohlräumen. Das reicht für die spätere Fehlersuche.',
+    },
+    {
+      question: 'Welche Fotos braucht die TÜV-Abnahme?',
+      answer:
+        'Fotos von der Hauptsicherung nahe dem Batteriepol, vom Schaltplan, von der 230-V-Einspeisung mit FI-Schutz und von der festen Verschraubung der Batterie.',
+    },
+    {
+      question: 'Wie beschrifte ich Kabel am besten?',
+      answer:
+        'Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an Anfang und Ende, plus Eintrag im Kabelverzeichnis.',
+    },
+  ],
   related: [
     {
       href: '/camper-elektrik/kabelquerschnitt/',
