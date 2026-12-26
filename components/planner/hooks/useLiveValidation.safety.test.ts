@@ -803,4 +803,146 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
       act(() => clearCableRoutes());
     });
   });
+
+  describe('Sammelschienen- & Shunt-Belastbarkeit (AMP-010, AMP-011)', () => {
+    it('meldet unbekannten Nennstrom, unbestimmten Strom und Überlast an Sammelschiene und Shunt', () => {
+      const nodes: Node[] = [
+        { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie', capacity: 200 } },
+        // Busbars: fehlendes/ungültiges Rating, unbestimmter Strom, Überlast
+        {
+          id: 'bus-no-rating',
+          type: 'busbar',
+          position: { x: 100, y: 0 },
+          data: { label: 'Schiene A', rating: 'abc' },
+        },
+        {
+          id: 'bus-no-current',
+          type: 'busbar',
+          position: { x: 100, y: 80 },
+          data: { label: 'Schiene B', rating: 100 },
+        },
+        {
+          id: 'bus-over',
+          type: 'busbar',
+          position: { x: 100, y: 160 },
+          data: { label: 'Schiene C', rating: 50 },
+        },
+        // Shunts: fehlendes Rating, unbestimmter Strom, Überlast
+        { id: 'shunt-no-rating', type: 'shunt', position: { x: 200, y: 0 }, data: { label: 'Shunt A' } },
+        {
+          id: 'shunt-no-current',
+          type: 'shunt',
+          position: { x: 200, y: 80 },
+          data: { label: 'Shunt B', rating: 100 },
+        },
+        {
+          id: 'shunt-over',
+          type: 'shunt',
+          position: { x: 200, y: 160 },
+          data: { label: 'Shunt C', rating: 50 },
+        },
+        // Verbraucher: einmal ohne Leistungsangabe, einmal 1200 W (100 A @ 12 V)
+        { id: 'load-unknown', type: 'consumer', position: { x: 320, y: 80 }, data: { label: 'Unbekannt' } },
+        {
+          id: 'load-heavy',
+          type: 'consumer',
+          position: { x: 320, y: 160 },
+          data: { label: 'Großlast', watts: 1200 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-b-u1',
+          source: 'bat',
+          target: 'bus-no-current',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1, crossSection: 16 },
+        },
+        {
+          id: 'e-b-u2',
+          source: 'bus-no-current',
+          target: 'load-unknown',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1, crossSection: 6 },
+        },
+        {
+          id: 'e-b-o1',
+          source: 'bat',
+          target: 'bus-over',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1, crossSection: 35 },
+        },
+        {
+          id: 'e-b-o2',
+          source: 'bus-over',
+          target: 'load-heavy',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1, crossSection: 35 },
+        },
+        {
+          id: 'e-s-u1',
+          source: 'load-unknown',
+          target: 'shunt-no-current',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 1, crossSection: 6 },
+        },
+        {
+          id: 'e-s-u2',
+          source: 'shunt-no-current',
+          target: 'bat',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 1, crossSection: 16 },
+        },
+        {
+          id: 'e-s-o1',
+          source: 'load-heavy',
+          target: 'shunt-over',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 1, crossSection: 35 },
+        },
+        {
+          id: 'e-s-o2',
+          source: 'shunt-over',
+          target: 'bat',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 1, crossSection: 35 },
+        },
+      ];
+
+      const report = emptyReport();
+      const warnings = renderHook(() => useLiveValidation(nodes, edges, report)).result.current;
+
+      expect(
+        warnings.some((w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-no-rating')
+      ).toBe(true);
+      expect(
+        warnings.some((w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-no-current')
+      ).toBe(true);
+      expect(
+        warnings.some(
+          (w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-over' && w.type === 'critical'
+        )
+      ).toBe(true);
+
+      expect(
+        warnings.some((w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-no-rating')
+      ).toBe(true);
+      expect(
+        warnings.some((w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-no-current')
+      ).toBe(true);
+      expect(
+        warnings.some(
+          (w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-over' && w.type === 'critical'
+        )
+      ).toBe(true);
+    });
+  });
 });

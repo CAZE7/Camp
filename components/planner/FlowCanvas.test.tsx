@@ -12,6 +12,7 @@ import { withSelector } from '../../test-helpers/reactflowMocks';
 import type { PlannerState } from '../../store/usePlannerStore';
 import { connectionRejectionMessage, sameHandleDirectionMessage } from './utils/connectionFeedback';
 import { PRESENTATION_ONLY_FLAG } from '../edges/utils/routableNodes';
+import { noteUserViewportChange, resetViewportIntentForTests } from '../../lib/planner/viewportIntent';
 
 type MockPanelProps = {
   children?: React.ReactNode;
@@ -37,6 +38,10 @@ type MockReactFlowProps = {
     node: { id: string; type?: string | null; data?: Record<string, unknown> }
   ) => void;
   onPaneContextMenu?: (event: React.MouseEvent | MouseEvent) => void;
+  onMoveStart?: (
+    event: MouseEvent | TouchEvent | null,
+    viewport: { x: number; y: number; zoom: number }
+  ) => void;
   className?: string;
   connectOnClick?: boolean;
   style?: React.CSSProperties;
@@ -57,6 +62,7 @@ let capturedOnConnectStart: MockReactFlowProps['onConnectStart'];
 let capturedOnConnectEnd: MockReactFlowProps['onConnectEnd'];
 let capturedOnNodeContextMenu: MockReactFlowProps['onNodeContextMenu'];
 let capturedOnPaneContextMenu: MockReactFlowProps['onPaneContextMenu'];
+let capturedOnMoveStart: MockReactFlowProps['onMoveStart'];
 /** DOM-DragEvent mit den Attributen, die der FlowCanvas-Handler liest. */
 type DragEventish = MouseEvent & {
   dataTransfer?: { dropEffect: string };
@@ -88,6 +94,8 @@ vi.mock('next/dynamic', async () => {
 
 // Mock React Flow
 const mockFitView = vi.fn();
+const mockGetNode = vi.fn();
+const mockSetCenter = vi.fn();
 let mockViewportZoom = 1;
 const mockScreenToFlowPosition = vi
   .fn()
@@ -104,8 +112,9 @@ vi.mock('@xyflow/react', async () => {
       screenToFlowPosition: mockScreenToFlowPosition,
       getViewport: () => ({ x: 0, y: 0, zoom: 1 }),
       setViewport: vi.fn(),
-      getNode: vi.fn(),
-      setCenter: vi.fn(),
+      getNode: mockGetNode,
+      setCenter: mockSetCenter,
+      zoomTo: vi.fn(),
     }),
     useStore: (selector: (state: { transform: [number, number, number] }) => unknown) =>
       selector({ transform: [0, 0, mockViewportZoom] }),
@@ -135,6 +144,7 @@ vi.mock('@xyflow/react', async () => {
       onConnectEnd,
       onNodeContextMenu,
       onPaneContextMenu,
+      onMoveStart,
       className,
       connectOnClick,
       style,
@@ -145,6 +155,7 @@ vi.mock('@xyflow/react', async () => {
       capturedOnConnectEnd = onConnectEnd;
       capturedOnNodeContextMenu = onNodeContextMenu;
       capturedOnPaneContextMenu = onPaneContextMenu;
+      capturedOnMoveStart = onMoveStart;
       return (
         <div
           data-testid="react-flow-mock"
@@ -1329,6 +1340,251 @@ describe('FlowCanvas — Stromkreise-Ansicht Desktop-Chrome', () => {
     }
     mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
   });
+
+  it('zeigt PlanViewSwitch im Mobile-Fokusmodus in der Stromkreise-Ansicht und blendet ihn bei sichtbarer PhoneCanvasTools aus', () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query.includes('max-width: 767') || query.includes('max-height: 500'),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    const baseCircuits = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      planView: 'circuits',
+      plannerMode: 'planung',
+      setPlanView: vi.fn(),
+      setPlannerMode: vi.fn(),
+      focusElement: vi.fn(),
+      electricalRevision: 1,
+      plannerErrors: [],
+    } as unknown as PlannerState;
+
+    const origGetState = usePlannerStore.getState;
+    try {
+      // Fokusmodus aus: PhoneCanvasTools stellt den Umschalter -> kein zweiter im Tabellenkopf
+      const nonFocusState = { ...baseCircuits, focusMode: false } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(nonFocusState));
+      usePlannerStore.getState = () => nonFocusState;
+      const { rerender } = render(<FlowCanvas />);
+      expect(screen.queryByTestId('plan-view-switch')).not.toBeInTheDocument();
+
+      // Fokusmodus an: PhoneCanvasTools ausgeblendet -> Tabellenkopf zeigt PlanViewSwitch
+      const focusState = { ...baseCircuits, focusMode: true } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(focusState));
+      usePlannerStore.getState = () => focusState;
+      rerender(<FlowCanvas />);
+      expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+      matchMediaSpy.mockRestore();
+    }
+  });
+});
+
+describe('FlowCanvas — Verzögerter Fokus (Jump-to-Canvas aus Stromkreise-Ansicht)', () => {
+  beforeEach(() => {
+    resetViewportIntentForTests();
+    mockGetNode.mockReset();
+    mockSetCenter.mockReset();
+  });
+
+  it('merkt sich planner-focus-element in der Stromkreise-Ansicht und zentriert nach Remount + Messung', async () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const circuitsState = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      planView: 'circuits',
+      setPlanView: vi.fn(),
+      focusElement: vi.fn(),
+      electricalRevision: 1,
+      plannerErrors: [],
+    } as unknown as PlannerState;
+    const detailState = {
+      ...circuitsState,
+      planView: 'detail',
+    } as unknown as PlannerState;
+
+    const origGetState = usePlannerStore.getState;
+    mockStore.mockImplementation((selector) => selector(circuitsState));
+    usePlannerStore.getState = () => circuitsState;
+    try {
+      const { rerender } = render(<FlowCanvas />);
+      expect(screen.getByTestId('circuit-table-view')).toBeInTheDocument();
+
+      // Fokus-Event während ReactFlow noch ungemountet ist
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('planner-focus-element', {
+            detail: { id: 'cons-fridge', elementType: 'node' },
+          })
+        );
+      });
+      expect(mockSetCenter).not.toHaveBeenCalled();
+
+      // Wechsel zurück auf Detailplan, ReactFlow mountet und misst den Knoten
+      mockGetNode.mockImplementation((id: string) =>
+        id === 'cons-fridge'
+          ? { id: 'cons-fridge', position: { x: 400, y: 200 }, measured: { width: 180, height: 100 } }
+          : undefined
+      );
+      mockStore.mockImplementation((selector) => selector(detailState));
+      usePlannerStore.getState = () => detailState;
+      rerender(<FlowCanvas />);
+
+      await waitFor(() => {
+        expect(mockSetCenter).toHaveBeenCalledWith(490, 250, { zoom: 1.15, duration: 450 });
+      });
+
+      // Warteschlange geleert: weiterer Rerender löst kein zweites setCenter aus
+      mockSetCenter.mockClear();
+      rerender(<FlowCanvas />);
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
+      expect(mockSetCenter).not.toHaveBeenCalled();
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
+
+  it('reiht Fokus auch ein, wenn getNode während Remount zunächst undefined liefert', async () => {
+    mockGetNode.mockReturnValueOnce(undefined).mockReturnValue({
+      id: '1',
+      position: { x: 100, y: 80 },
+      measured: { width: 200, height: 120 },
+    });
+
+    render(<FlowCanvas />);
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('planner-focus-element', {
+          detail: { id: '1', elementType: 'node' },
+        })
+      );
+    });
+    expect(mockSetCenter).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(mockSetCenter).toHaveBeenCalledWith(200, 140, { zoom: 1.15, duration: 450 });
+    });
+  });
+
+  it('bricht wartenden Fokus ab, wenn der Nutzer manuell schwenkt, zoomt oder zurück in Stromkreise wechselt', async () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const circuitsState = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      planView: 'circuits',
+      setPlanView: vi.fn(),
+      focusElement: vi.fn(),
+      electricalRevision: 1,
+      plannerErrors: [],
+    } as unknown as PlannerState;
+    const detailState = {
+      ...circuitsState,
+      planView: 'detail',
+    } as unknown as PlannerState;
+
+    const origGetState = usePlannerStore.getState;
+    try {
+      // Fall 1: Nutzer zoomt / verändert Viewport vor Flush
+      mockStore.mockImplementation((selector) => selector(circuitsState));
+      usePlannerStore.getState = () => circuitsState;
+      const { rerender, unmount } = render(<FlowCanvas />);
+
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('planner-focus-element', {
+            detail: { id: 'cons-fridge', elementType: 'node' },
+          })
+        );
+        noteUserViewportChange();
+      });
+
+      mockGetNode.mockReturnValue({
+        id: 'cons-fridge',
+        position: { x: 400, y: 200 },
+        measured: { width: 180, height: 100 },
+      });
+      mockStore.mockImplementation((selector) => selector(detailState));
+      usePlannerStore.getState = () => detailState;
+      rerender(<FlowCanvas />);
+
+      await new Promise((resolve) =>
+        window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))
+      );
+      expect(mockSetCenter).not.toHaveBeenCalled();
+      unmount();
+
+      // Fall 2: Nutzer schwenkt manuell (onMoveStart mit Event) während getNode noch undefined ist
+      resetViewportIntentForTests();
+      mockGetNode.mockReturnValue(undefined);
+      mockStore.mockImplementation((selector) => selector(detailState));
+      usePlannerStore.getState = () => detailState;
+      const view2 = render(<FlowCanvas />);
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('planner-focus-element', {
+            detail: { id: 'cons-fridge', elementType: 'node' },
+          })
+        );
+        capturedOnMoveStart?.(new MouseEvent('mousedown'), { x: 0, y: 0, zoom: 1 });
+      });
+      mockGetNode.mockReturnValue({
+        id: 'cons-fridge',
+        position: { x: 400, y: 200 },
+        measured: { width: 180, height: 100 },
+      });
+      await new Promise((resolve) =>
+        window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))
+      );
+      expect(mockSetCenter).not.toHaveBeenCalled();
+      view2.unmount();
+
+      // Fall 3: Nutzer wechselt zurück zu Stromkreise bevor Mount/Messung fertig ist
+      resetViewportIntentForTests();
+      mockGetNode.mockReturnValue(undefined);
+      mockStore.mockImplementation((selector) => selector(detailState));
+      usePlannerStore.getState = () => detailState;
+      const view3 = render(<FlowCanvas />);
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('planner-focus-element', {
+            detail: { id: 'cons-fridge', elementType: 'node' },
+          })
+        );
+      });
+      // Zurück in Stromkreise -> wartender Fokus wird verworfen
+      mockStore.mockImplementation((selector) => selector(circuitsState));
+      usePlannerStore.getState = () => circuitsState;
+      view3.rerender(<FlowCanvas />);
+
+      // Später erneut Detailplan ohne neuen Fokus-Aufruf -> kein setCenter
+      mockGetNode.mockReturnValue({
+        id: 'cons-fridge',
+        position: { x: 400, y: 200 },
+        measured: { width: 180, height: 100 },
+      });
+      mockStore.mockImplementation((selector) => selector(detailState));
+      usePlannerStore.getState = () => detailState;
+      view3.rerender(<FlowCanvas />);
+      await new Promise((resolve) =>
+        window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))
+      );
+      expect(mockSetCenter).not.toHaveBeenCalled();
+      view3.unmount();
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
 });
 
 describe('FlowCanvas — Schreibgeschützte Ansicht (readOnlyShare)', () => {
@@ -1454,5 +1710,15 @@ describe('FlowCanvas — Kontextmenü', () => {
     } finally {
       matchMediaSpy.mockRestore();
     }
+  });
+
+  it('rendert alle oberen Canvas-Steuerelemente in einem koordinierten pointer-events-none HUD-Container', () => {
+    const { container } = render(<FlowCanvas />);
+    const hud = container.querySelector('.planner-canvas-hud');
+    expect(hud).not.toBeNull();
+    expect(hud?.className).toContain('pointer-events-none');
+    expect(hud?.querySelector('[data-testid="plan-view-switch"]')).not.toBeNull();
+    expect(hud?.querySelector('[data-testid="planner-mode-planung"]')).not.toBeNull();
+    expect(hud?.querySelector('[data-testid="planner-mode-caption"]')).not.toBeNull();
   });
 });

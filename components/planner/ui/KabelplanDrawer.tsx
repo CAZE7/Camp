@@ -15,8 +15,14 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { VDE_SIZES } from '../../../lib/electrical';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { formatCrossSectionDe, getMemoizedCableSchedule, type CableScheduleRow } from '../utils/bom';
+import {
+  formatCrossSectionDe,
+  formatScheduleEndpoint,
+  getMemoizedCableSchedule,
+  type CableScheduleRow,
+} from '../utils/bom';
 import { requestBomModalOpen } from '../utils/modalEvents';
+import { getDisplaySystemVoltage } from '../utils/systemVoltageLabel';
 
 type KabelplanFilter = 'all' | 'DC_12V' | 'AC_230V' | 'Solar' | 'warnings';
 type SortKey =
@@ -181,9 +187,12 @@ export function KabelplanDrawer() {
 
   // Memoisierte Ableitung über `electricalRevision`: Positions-Drags auf dem Canvas
   // lösen keine Neuberechnung des Kabelplans aus (Befund B15).
-  const scheduleRows = useMemo(() => {
+  const { scheduleRows, displaySystemVoltage } = useMemo(() => {
     const state = usePlannerStore.getState();
-    return getMemoizedCableSchedule(state.nodes, state.edges, electricalRevision, plannerErrors);
+    return {
+      scheduleRows: getMemoizedCableSchedule(state.nodes, state.edges, electricalRevision, plannerErrors),
+      displaySystemVoltage: getDisplaySystemVoltage(state.nodes),
+    };
   }, [electricalRevision, plannerErrors]);
 
   const selectedEdgeId = selectedEdges.at(0)?.id ?? null;
@@ -269,7 +278,7 @@ export function KabelplanDrawer() {
 
   const filterOptions: ReadonlyArray<{ id: KabelplanFilter; label: string; isWarn?: boolean }> = [
     { id: 'all', label: 'Alle' },
-    { id: 'DC_12V', label: '12 V DC' },
+    { id: 'DC_12V', label: `${displaySystemVoltage} V DC` },
     { id: 'AC_230V', label: '230 V AC' },
     { id: 'Solar', label: 'Solar' },
     { id: 'warnings', label: `Warnungen (${warningCount})`, isWarn: true },
@@ -511,11 +520,31 @@ export function KabelplanDrawer() {
                       />
                       <span className={isSelected ? 'text-copper' : 'text-foreground'}>{row.wireId}</span>
                     </td>
-                    <td className="max-w-[12rem] truncate px-2 py-1 text-foreground" title={row.fromLabel}>
-                      {row.fromLabel}
+                    <td
+                      className="max-w-[14rem] truncate px-2 py-1 text-foreground"
+                      title={formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity)}
+                    >
+                      {row.fromDesignator && (
+                        <span className="mr-1 font-mono text-ink-soft">{row.fromDesignator}</span>
+                      )}
+                      <span>{row.fromLabel}</span>
+                      {row.fromPolarity && (
+                        <span className="ml-1 font-mono font-semibold text-ink-soft">
+                          ({row.fromPolarity})
+                        </span>
+                      )}
                     </td>
-                    <td className="max-w-[12rem] truncate px-2 py-1 text-foreground" title={row.toLabel}>
-                      {row.toLabel}
+                    <td
+                      className="max-w-[14rem] truncate px-2 py-1 text-foreground"
+                      title={formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity)}
+                    >
+                      {row.toDesignator && (
+                        <span className="mr-1 font-mono text-ink-soft">{row.toDesignator}</span>
+                      )}
+                      <span>{row.toLabel}</span>
+                      {row.toPolarity && (
+                        <span className="ml-1 font-mono font-semibold text-ink-soft">({row.toPolarity})</span>
+                      )}
                     </td>
                     <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-foreground tabular-nums">
                       {formatNumberDe(row.currentA, 1)} A
