@@ -10,7 +10,7 @@ Workflow-Test (`scripts/ci/workflows.test.ts`) prüft die 1:1-Übereinstimmung b
 
 ## 1. Aufbau
 
-Fünf Kern-Workflows, eine einzige Quelle für die Qualitätsprüfung:
+Sechs Kern-Workflows, eine einzige Quelle für die Qualitätsprüfung:
 
 | Datei                                     | Auslöser                                                               | Zweck                                                                                                          |
 | ----------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -18,6 +18,7 @@ Fünf Kern-Workflows, eine einzige Quelle für die Qualitätsprüfung:
 | `.github/workflows/ci.yml`                | Pull Request (alle Branches), `merge_group`, `workflow_dispatch`       | Pflicht-Check für PRs und GitHub Merge Queue (ohne redundante Doppelläufe bei Pushes)                          |
 | `.github/workflows/deploy.yml`            | Push auf den GitHub-Default-Branch, manuell                            | Pages-Build + Deploy + Smoke-Check, **nach** dem Quality Gate                                                  |
 | `.github/workflows/codeql.yml`            | Pull Request, Push auf `main`, wöchentlicher `schedule`, manuell       | Statische Sicherheitsanalyse (CodeQL SAST) für `javascript-typescript` & `actions`                             |
+| `.github/workflows/baselines.yml`         | `workflow_dispatch` (manuell)                                          | Nimmt Linux-Pixel-Baselines fail-fast neu auf, prüft generierte PNGs und lädt `pixel-baselines` strikt hoch    |
 | `.github/workflows/auto-merge-stitch.yml` | Pull Request (`opened`, `reopened`, `ready_for_review`, `synchronize`) | Aktiviert GitHub Auto-Merge (squash) für PRs des `google-labs-stitch[bot]` aus demselben Repo (nicht im Draft) |
 
 Der Auto-Merge-Workflow ist ein reines Steuerungs-Workflow (nur `gh`-Aufrufe, kein `actions/checkout`): Er setzt ausschließlich Job-Ebene `pull-requests: write` (für `gh pr merge --auto`) und `contents: write` (für `--delete-branch`), während das Top-Level strikt `contents: read` bleibt. Damit greift er nicht in die Write-Permission-Allowlist der Pages-Jobs (deploy.yml) ein. Er ist 1:1 mit `docs/ci/workflows/auto-merge-stitch.yml` identisch (vom Workflow-Test geprüft).
@@ -76,21 +77,22 @@ shellcheck \
 
 ## 2. Härtungen gegenüber dem Vorgängerstand
 
-| Vorher (`deploy.yml` / `ci.yml` alt)                                                  | Jetzt                                                              | Warum                                                                                                        |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `npm ci` mit 3 Retries, danach `rm -f package-lock.json && npm install`               | Nur `npm ci`                                                       | Der Fallback baute im Fehlerfall ein **anderes** Abhängigkeits-Set — der Build war nicht mehr reproduzierbar |
-| `NODE_VERSION: "20"` hartkodiert, `.nvmrc` sagte `22`                                 | `node-version-file: .nvmrc`                                        | CI und lokale Entwicklung liefen auf verschiedenen Major-Versionen                                           |
-| `workflow_dispatch` mit `skip_tests`                                                  | Kein Notausgang                                                    | „Deploy nur bei erfolgreicher Qualitätsprüfung“                                                              |
-| `if: always() && needs.test.result == 'skipped'` erlaubt                              | Kein `always()`                                                    | Übersprungene Tests galten als bestanden                                                                     |
-| Fehlender Lint/Format/Coverage im CI-Gate                                             | Vollständiges Gate (`npm run check`)                               | Lücken führten zu stillen Regressionen und Drift zwischen lokal und CI                                       |
-| Doppelläufe durch parallele `push` + `pull_request`-Trigger                           | `ci.yml` auf `pull_request`, `merge_group` und `workflow_dispatch` | Halbiert CI-Laufzeit und prüft Merge-Queue-Kombinationen vor dem Merge                                       |
-| Kein Smoke-Check nach Veröffentlichung                                                | Post-Deploy HTTP 200 Smoke-Check                                   | Sofortige Erkennung von Deployment- oder BasePath-Problemen                                                  |
-| Top-Level `pages: write`, `id-token: write`, `pull-requests: write` für **alle** Jobs | Top-Level `contents: read`, Schreibrechte nur in `build`/`deploy`  | Minimaler Berechtigungsumfang (Least Privilege)                                                              |
-| `actions/checkout` mit Standard-Credentials                                           | `persist-credentials: false`                                       | Kein GITHUB_TOKEN im Runner-Git-Config                                                                       |
-| Actions per Tag gepinnt (`@v4`, `@v5`)                                                | Strikt per 40-Zeichen Commit-SHA gepinnt                           | Schutz vor Supply-Chain-Manipulationen                                                                       |
-| Kein Zeitlimit                                                                        | `timeout-minutes: 30`                                              | Hängende Läufe blockieren das Gate nicht dauerhaft                                                           |
-| `branches-ignore: ["gh-pages"]` startete Runs auf jedem Agent-Branch                  | `on.push.branches` enthält nur den aktiven Default-Branch          | Vermeidet Skipped-Rauschen und unnötige Warteschlangen-Einträge                                              |
-| `pages-true` + `cancel-in-progress: true`                                             | gemeinsame Gruppe `pages`, `cancel-in-progress: false`             | Ein laufender Produktiv-Deploy wird bei einem neuen Merge nicht abgebrochen                                  |
+| Vorher (`deploy.yml` / `ci.yml` alt)                                                  | Jetzt                                                              | Warum                                                                                                         |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `npm ci` mit 3 Retries, danach `rm -f package-lock.json && npm install`               | Nur `npm ci`                                                       | Der Fallback baute im Fehlerfall ein **anderes** Abhängigkeits-Set — der Build war nicht mehr reproduzierbar  |
+| `NODE_VERSION: "20"` hartkodiert, `.nvmrc` sagte `22`                                 | `node-version-file: .nvmrc`                                        | CI und lokale Entwicklung liefen auf verschiedenen Major-Versionen                                            |
+| `workflow_dispatch` mit `skip_tests`                                                  | Kein Notausgang                                                    | „Deploy nur bei erfolgreicher Qualitätsprüfung“                                                               |
+| `if: always() && needs.test.result == 'skipped'` erlaubt                              | Kein `always()`                                                    | Übersprungene Tests galten als bestanden                                                                      |
+| Fehlender Lint/Format/Coverage im CI-Gate                                             | Vollständiges Gate (`npm run check`)                               | Lücken führten zu stillen Regressionen und Drift zwischen lokal und CI                                        |
+| Doppelläufe durch parallele `push` + `pull_request`-Trigger                           | `ci.yml` auf `pull_request`, `merge_group` und `workflow_dispatch` | Halbiert CI-Laufzeit und prüft Merge-Queue-Kombinationen vor dem Merge                                        |
+| Kein Smoke-Check nach Veröffentlichung                                                | Post-Deploy HTTP 200 Smoke-Check                                   | Sofortige Erkennung von Deployment- oder BasePath-Problemen                                                   |
+| Top-Level `pages: write`, `id-token: write`, `pull-requests: write` für **alle** Jobs | Top-Level `contents: read`, Schreibrechte nur in `build`/`deploy`  | Minimaler Berechtigungsumfang (Least Privilege)                                                               |
+| `actions/checkout` mit Standard-Credentials                                           | `persist-credentials: false`                                       | Kein GITHUB_TOKEN im Runner-Git-Config                                                                        |
+| Actions per Tag gepinnt (`@v4`, `@v5`)                                                | Strikt per 40-Zeichen Commit-SHA gepinnt                           | Schutz vor Supply-Chain-Manipulationen                                                                        |
+| Kein Zeitlimit                                                                        | `timeout-minutes: 30`                                              | Hängende Läufe blockieren das Gate nicht dauerhaft                                                            |
+| `branches-ignore: ["gh-pages"]` startete Runs auf jedem Agent-Branch                  | `on.push.branches` enthält nur den aktiven Default-Branch          | Vermeidet Skipped-Rauschen und unnötige Warteschlangen-Einträge                                               |
+| `pages-true` + `cancel-in-progress: true`                                             | gemeinsame Gruppe `pages`, `cancel-in-progress: false`             | Ein laufender Produktiv-Deploy wird bei einem neuen Merge nicht abgebrochen                                   |
+| `baselines.yml` mit `continue-on-error: true` und `if: always()` auf Upload           | Fail-Fast-Aufnahme, PNG-Prüfung, `if-no-files-found: error`        | Verhindert maskierte Playwright-/Hash-Fehler und das Hochladen leerer oder unvollständiger Baseline-Artefakte |
 
 ## 2.1 Pages-Deploy-Fix — Übergabe erforderlich
 
@@ -128,6 +130,7 @@ und Workflow-Liste gemeinsam angepasst werden.
 - Smoke-Check im Deploy-Job vorhanden
 - `quality.yml` enthält den blockierenden `workflow-lint`-Job (`actionlint` mit `shellcheck` + `shellcheck` für alle Repository-Shell-Skripte)
 - `codeql.yml` scannt `javascript-typescript` und `actions`, setzt `timeout-minutes > 0` und beschränkt `security-events: write` strikt auf den `analyze`-Job
+- `baselines.yml` verbietet `continue-on-error: true`, prüft generierte PNG-Snapshots vor dem Upload und erzwingt auf `actions/upload-artifact` `if-no-files-found: error` ohne `if: always()` (nur `Befund zusammenfassen` behält `if: always()`)
 - Minimale Berechtigungen und SHA-Pins auf allen Actions
 
 ### 3.2 Kaputtes Lockfile scheitert reproduzierbar
