@@ -2120,6 +2120,10 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   --edge-label-tone: var(--pipe-fresh);
 }
 
+.edge-label--water-hot {
+  --edge-label-tone: var(--de-pipe-hot);
+}
+
 .edge-label--water-gray {
   --edge-label-tone: var(--pipe-gray);
 }

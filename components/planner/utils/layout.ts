@@ -45,6 +45,10 @@ export const NODE_SIZE_BY_TYPE: Record<string, { width: number; height: number }
   pump: { width: 192, height: 54 },
   accumulator: { width: 192, height: 54 },
   preFilter: { width: 192, height: 54 },
+  boiler: { width: 192, height: 54 },
+  mixingValve: { width: 192, height: 54 },
+  drinkingFilter: { width: 192, height: 54 },
+  frostDrain: { width: 192, height: 54 },
   sink: { width: 192, height: 54 },
   shower: { width: 192, height: 54 },
 };
@@ -86,6 +90,10 @@ export const LAYOUT_TYPE_ORDER: Record<string, number> = {
   fuse: 24,
   conduit: 25,
   accumulator: 26,
+  frostDrain: 27,
+  boiler: 28,
+  mixingValve: 29,
+  drinkingFilter: 29,
 
   inverter: 30,
   transferSwitch: 32,

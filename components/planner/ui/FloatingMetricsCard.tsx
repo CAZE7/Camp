@@ -23,10 +23,11 @@ export function useEnergyBalanceState() {
   const [shoreEnabled, setShoreEnabled] = useState(false);
   const [shoreHoursOverride, setShoreHoursOverride] = useState<number>(2);
 
-  const { nodes, edges, season, viewMode } = usePlannerStore(
+  const { nodes, edges, waterNodes, season, viewMode } = usePlannerStore(
     useShallow((state) => ({
       nodes: state.nodes,
       edges: state.edges,
+      waterNodes: state.waterNodes,
       season: state.season,
       viewMode: state.viewMode,
     }))
@@ -43,13 +44,20 @@ export function useEnergyBalanceState() {
       ? parsedManualYield
       : undefined;
 
-  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts, {
-    solarPresetId: activePresetId,
-    manualYieldKwhPerKwpDay,
-    drivingHoursOverride,
-    shoreChargingEnabled: shoreEnabled,
-    shoreHoursOverride: shoreEnabled ? shoreHoursOverride : 0,
-  });
+  const metrics = useDashboardMetrics(
+    nodes,
+    edges,
+    season,
+    calculatedSolarWatts,
+    {
+      solarPresetId: activePresetId,
+      manualYieldKwhPerKwpDay,
+      drivingHoursOverride,
+      shoreChargingEnabled: shoreEnabled,
+      shoreHoursOverride: shoreEnabled ? shoreHoursOverride : 0,
+    },
+    waterNodes
+  );
 
   // Fallback für Unit-Tests, die useDashboardMetrics ohne energyBalance mocken.
   const balance: EnergyBalanceResult =
@@ -57,6 +65,7 @@ export function useEnergyBalanceState() {
     calculateEnergyBalance({
       nodes,
       edges,
+      waterNodes,
       systemVoltage: metrics.systemVoltage ?? 12.8,
       calculatedSolarWatts,
       scenario: {

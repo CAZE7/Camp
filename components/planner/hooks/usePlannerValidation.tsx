@@ -154,6 +154,8 @@ export function useComputePlannerValidation(): PlannerValidationState {
     typeof state.electricalRevision === 'number' ? null : state.edges
   );
   const viewMode = usePlannerStore((state) => state.viewMode);
+  const waterNodes = usePlannerStore((state) => state.waterNodes);
+  const waterEdges = usePlannerStore((state) => state.waterEdges);
   const waterWarning = usePlannerStore((state) => state.waterWarning);
   const lockedMutationErrors = usePlannerStore((state) => state.lockedMutationErrors);
   const autoWireReport = usePlannerStore((state) => state.autoWireReport);
@@ -194,11 +196,13 @@ export function useComputePlannerValidation(): PlannerValidationState {
         viewMode,
         nodes,
         edges,
+        waterNodes,
+        waterEdges,
         liveWarnings,
         lockedMutationErrors,
         waterWarning,
       }),
-    [viewMode, nodes, edges, liveWarnings, lockedMutationErrors, waterWarning]
+    [viewMode, nodes, edges, waterNodes, waterEdges, liveWarnings, lockedMutationErrors, waterWarning]
   );
   const routingView = viewMode === 'electric' ? routingStatus : null;
   const findingCounts = useMemo(

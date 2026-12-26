@@ -66,6 +66,10 @@ export const WATER_NODE_TYPES: readonly string[] = [
   'pump',
   'accumulator',
   'preFilter',
+  'boiler',
+  'mixingValve',
+  'drinkingFilter',
+  'frostDrain',
   'sink',
   'shower',
 ];

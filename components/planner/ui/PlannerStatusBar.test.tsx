@@ -142,19 +142,54 @@ describe('PlannerStatusBar', () => {
  * Bereich, den die Engine nicht prüft (nur TOPO-005, die Brücke zwischen
  * Elektrik und Fluidik). Jetzt steht dort ausdrücklich „keine Prüfung".
  */
-describe('PlannerStatusBar — AUD-019 Wassermodus ohne Prüfaussage', () => {
-  it('sagt im Wassermodus „keine Prüfung" statt „Keine Fehler"', () => {
-    const previous = usePlannerStore.getState().viewMode;
+describe('PlannerStatusBar — Wassermodus Hydraulik-Statuszeile', () => {
+  it('zeigt im Wassermodus Hydraulik-Zusammenfassung statt Elektrik-Status', () => {
+    const prev = usePlannerStore.getState();
     act(() => {
-      usePlannerStore.setState({ viewMode: 'water', waterNodes: [], waterEdges: [] });
+      usePlannerStore.setState({
+        viewMode: 'water',
+        waterNodes: [
+          {
+            id: 'fw',
+            type: 'freshWaterTank',
+            position: { x: 0, y: 0 },
+            data: { label: 'Frischwasser', capacityLiters: 100 },
+          },
+          {
+            id: 'gw',
+            type: 'grayWaterTank',
+            position: { x: 200, y: 0 },
+            data: { label: 'Grauwasser', capacityLiters: 80 },
+          },
+          {
+            id: 'b1',
+            type: 'boiler',
+            position: { x: 300, y: 0 },
+            data: { label: 'Boiler', boilerVolumeLiters: 10, maxPressureBar: 2.8 },
+          },
+          {
+            id: 'fd',
+            type: 'frostDrain',
+            position: { x: 400, y: 0 },
+            data: { label: 'FrostControl', frostDrainProtected: true },
+          },
+        ] as never,
+        waterEdges: [],
+      });
     });
     try {
       render(<PlannerStatusBar zoom={1} />);
-      expect(screen.getByTestId('statusbar-water-no-check')).toHaveTextContent('Wasser: keine Prüfung');
+      const summary = screen.getByTestId('statusbar-water-summary');
+      expect(summary).toHaveTextContent('Tankverhältnis 80 % (OK)');
+      expect(summary).toHaveTextContent('Frostschutzventil OK');
       expect(screen.queryByText('Keine Fehler')).not.toBeInTheDocument();
     } finally {
       act(() => {
-        usePlannerStore.setState({ viewMode: previous });
+        usePlannerStore.setState({
+          viewMode: prev.viewMode,
+          waterNodes: prev.waterNodes,
+          waterEdges: prev.waterEdges,
+        });
       });
     }
   });
@@ -166,7 +201,7 @@ describe('PlannerStatusBar — AUD-019 Wassermodus ohne Prüfaussage', () => {
     });
     try {
       render(<PlannerStatusBar zoom={1} />);
-      expect(screen.queryByTestId('statusbar-water-no-check')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('statusbar-water-summary')).not.toBeInTheDocument();
     } finally {
       act(() => {
         usePlannerStore.setState({ viewMode: previous });

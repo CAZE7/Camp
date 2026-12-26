@@ -222,6 +222,10 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       'preFilter',
       'sink',
       'shower',
+      'boiler',
+      'mixingValve',
+      'drinkingFilter',
+      'frostDrain',
     ];
     for (const key of allRegistryKeys) {
       expect(isKnownNodeType(key)).toBe(true);
@@ -411,5 +415,69 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     });
     expect(invalid.removedFields).toEqual(['chemistry']);
     expect(invalid.data.chemistry).toBeUndefined();
+  });
+
+  it('validiert Wasser-Dimensionierungsfelder (Tank, Pumpe, Boiler, Frostschutz) und verwirft ungültige Werte', () => {
+    const validPump = sanitizeNodeDataBySchema('pump', {
+      label: 'Seaflo 33',
+      watts: 90,
+      flowRateLpm: 11.3,
+      cutoffPressureBar: 3.1,
+      dailyDutyMinutes: 15,
+      syncToEnergyBalance: true,
+    });
+    expect(validPump.removedFields).toEqual([]);
+    expect(validPump.data).toMatchObject({
+      flowRateLpm: 11.3,
+      cutoffPressureBar: 3.1,
+      dailyDutyMinutes: 15,
+      syncToEnergyBalance: true,
+    });
+
+    const validBoiler = sanitizeNodeDataBySchema('boiler', {
+      label: 'Elgena KB6',
+      boilerVolumeLiters: 6,
+      boilerHeatSource: 'electric_12v',
+      maxPressureBar: 2.8,
+      watts: 200,
+      dailyDutyMinutes: 30,
+      syncToEnergyBalance: true,
+    });
+    expect(validBoiler.removedFields).toEqual([]);
+    expect(validBoiler.data.boilerHeatSource).toBe('electric_12v');
+
+    const validTank = sanitizeNodeDataBySchema('freshWaterTank', {
+      capacityLiters: 100,
+      kind: 'fresh',
+    });
+    expect(validTank.removedFields).toEqual([]);
+
+    const validFrost = sanitizeNodeDataBySchema('frostDrain', {
+      frostDrainProtected: true,
+    });
+    expect(validFrost.removedFields).toEqual([]);
+
+    const invalidWater = sanitizeNodeDataBySchema('boiler', {
+      capacityLiters: -10,
+      flowRateLpm: 0,
+      cutoffPressureBar: 25,
+      dailyDutyMinutes: 2000,
+      boilerVolumeLiters: -5,
+      boilerHeatSource: 'nuclear',
+      maxPressureBar: 0,
+      frostDrainProtected: 'ja',
+      syncToEnergyBalance: 1,
+    });
+    expect(invalidWater.removedFields.sort()).toEqual([
+      'boilerHeatSource',
+      'boilerVolumeLiters',
+      'capacityLiters',
+      'cutoffPressureBar',
+      'dailyDutyMinutes',
+      'flowRateLpm',
+      'frostDrainProtected',
+      'maxPressureBar',
+      'syncToEnergyBalance',
+    ]);
   });
 });

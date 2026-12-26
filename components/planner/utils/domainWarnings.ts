@@ -5,6 +5,28 @@ import {
   plannerErrorCategoryFromValidation,
 } from '../../../lib/planner/plannerError';
 import { isRouteLocked } from '../../../lib/electricalGraph/intent';
+import { verifyWaterPlan, type WaterFinding, type WaterPipeGraphEdge } from '../../../lib/water';
+import type { Node as DomainNode } from '../../../lib/domain/graph';
+
+function waterFindingToWarning(finding: WaterFinding): ValidationWarning {
+  return {
+    id: finding.id,
+    category: finding.category,
+    type: finding.severity,
+    severity: finding.severity,
+    status: finding.unverified ? 'incomplete' : 'violated',
+    title: finding.title,
+    message: finding.message,
+    ...(finding.focusId ? { focusId: finding.focusId, focusType: finding.focusType } : {}),
+    ruleId: finding.ruleId,
+    ...(finding.measuredValue !== undefined ? { measuredValue: finding.measuredValue } : {}),
+    ...(finding.expectedValue !== undefined ? { expectedValue: finding.expectedValue } : {}),
+    ...(finding.unit !== undefined ? { unit: finding.unit } : {}),
+    ...(finding.remedy !== undefined ? { remedy: finding.remedy } : {}),
+    ...(finding.unverified ? { unverified: true } : {}),
+    source: 'Wasserplan-Hydraulikprüfung (lib/water)',
+  };
+}
 
 /** Übersetzt einen Prüfbefund in den Store-Typ (eine Quelle für Zählung und Liste). */
 export function warningToPlannerError(w: ValidationWarning) {
@@ -63,6 +85,8 @@ export function buildDomainWarnings({
   viewMode = 'electric',
   nodes = EMPTY_NODES,
   edges = EMPTY_EDGES,
+  waterNodes = EMPTY_NODES,
+  waterEdges = EMPTY_EDGES,
   liveWarnings,
   lockedMutationErrors = EMPTY_LOCKED_ERRORS,
   waterWarning = null,
@@ -70,6 +94,13 @@ export function buildDomainWarnings({
   viewMode?: string;
   nodes?: ReadonlyArray<{ id: string; type?: string; data?: Record<string, unknown> }>;
   edges?: ReadonlyArray<{ id: string; data?: Record<string, unknown> }>;
+  waterNodes?: ReadonlyArray<{ id: string; type?: string; data?: Record<string, unknown> }>;
+  waterEdges?: ReadonlyArray<{
+    id: string;
+    source?: string;
+    target?: string;
+    data?: Record<string, unknown>;
+  }>;
   liveWarnings: readonly ValidationWarning[];
   lockedMutationErrors?: ReadonlyArray<{
     code: string;
@@ -80,19 +111,30 @@ export function buildDomainWarnings({
   }>;
   waterWarning?: string | null;
 }): ValidationWarning[] {
+  const waterReport =
+    waterNodes.length > 0 || waterEdges.length > 0
+      ? verifyWaterPlan({
+          waterNodes: waterNodes as readonly DomainNode[],
+          waterEdges: waterEdges.filter(
+            (e): e is WaterPipeGraphEdge => typeof e.source === 'string' && typeof e.target === 'string'
+          ),
+          electricNodes: nodes as readonly DomainNode[],
+        })
+      : null;
+
   if (viewMode === 'water') {
-    return waterWarning
-      ? [
-          {
-            id: 'water-flow-hint',
-            category: 'topology',
-            type: 'info',
-            title: 'Wasserfluss verbessern',
-            ruleId: 'WATER-FLOW-DIRECT',
-            message: `${waterWarning} Ergänze zwischen Pumpe und Entnahmestelle ein Druckausgleichsgefäß.`,
-          } satisfies ValidationWarning,
-        ]
-      : [];
+    const hydraulicWarnings = (waterReport?.findings ?? []).map(waterFindingToWarning);
+    if (waterWarning) {
+      hydraulicWarnings.unshift({
+        id: 'water-flow-hint',
+        category: 'topology',
+        type: 'info',
+        title: 'Wasserfluss verbessern',
+        ruleId: 'WATER-FLOW-DIRECT',
+        message: `${waterWarning} Ergänze zwischen Pumpe und Entnahmestelle ein Druckausgleichsgefäß.`,
+      } satisfies ValidationWarning);
+    }
+    return hydraulicWarnings;
   }
 
   const lockedMutationWarnings: ValidationWarning[] = lockedMutationErrors.flatMap((error) => {
@@ -156,11 +198,17 @@ export function buildDomainWarnings({
         });
     });
 
+  const duplicateWaterWarnings = (waterReport?.findings ?? [])
+    .filter((f) => f.ruleId === 'WATER-ENERGY-DUPLICATE')
+    .map(waterFindingToWarning);
+
   const seen = new Set<string>();
-  return [...liveWarnings, ...lockedMutationWarnings, ...supplemental].filter((w) => {
-    const key = warningDedupeKey(w);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return [...liveWarnings, ...lockedMutationWarnings, ...supplemental, ...duplicateWaterWarnings].filter(
+    (w) => {
+      const key = warningDedupeKey(w);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }
+  );
 }

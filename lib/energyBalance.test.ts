@@ -335,6 +335,86 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(disabled.recharge.shoreAcAh).toBe(0);
   });
 
+  it('übernimmt opt-in Wasserpumpen- und Elektro-Boiler-Lasten in die Energiebilanz und erkennt doppelte Verbraucher', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 'c1', type: 'consumer', position: pos, data: { label: 'Kühlbox', watts: 38.4, hours: 10 } }, // 30 Ah @ 12.8 V
+    ];
+    const waterNodes: Node[] = [
+      {
+        id: 'wp1',
+        type: 'pump',
+        position: pos,
+        data: { label: 'Seaflo 33', watts: 96, dailyDutyMinutes: 20, syncToEnergyBalance: true }, // 32 Wh = 2.5 Ah
+      },
+      {
+        id: 'wp-off',
+        type: 'pump',
+        position: pos,
+        data: { label: 'Reservepumpe', watts: 60, dailyDutyMinutes: 30, syncToEnergyBalance: false },
+      },
+      {
+        id: 'wb1',
+        type: 'boiler',
+        position: pos,
+        data: {
+          label: 'Elgena 12V Boiler',
+          boilerHeatSource: 'electric_12v',
+          watts: 128,
+          dailyDutyMinutes: 30,
+          syncToEnergyBalance: true,
+        }, // 64 Wh = 5.0 Ah
+      },
+      {
+        id: 'wb-diesel',
+        type: 'boiler',
+        position: pos,
+        data: {
+          label: 'Diesel-Boiler',
+          boilerHeatSource: 'diesel',
+          watts: 500,
+          dailyDutyMinutes: 60,
+          syncToEnergyBalance: true,
+        }, // nicht elektrisch → 0 Ah
+      },
+    ];
+
+    const withWater = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      waterNodes,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof' },
+    });
+
+    expect(withWater.consumption.waterLoadsAh).toBeCloseTo(7.5, 3);
+    expect(withWater.consumption.waterLoadsWh).toBeCloseTo(96, 2);
+    expect(withWater.consumption.totalAh).toBeCloseTo(37.5, 3);
+    expect(withWater.duplicateWaterLoads).toEqual([]);
+
+    // Doppelte Erfassung bei manuellem Pumpen-Verbraucher im Elektrikplan
+    const withDuplicate = calculateEnergyBalance({
+      nodes: [
+        ...nodes,
+        {
+          id: 'c-pump',
+          type: 'consumer',
+          position: pos,
+          data: { label: 'Wasserpumpe', watts: 90, hours: 0.3 },
+        },
+      ],
+      edges: emptyEdges,
+      waterNodes,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof' },
+    });
+    expect(withDuplicate.duplicateWaterLoads).toHaveLength(1);
+    expect(withDuplicate.duplicateWaterLoads[0]).toMatchObject({
+      waterNodeId: 'wp1',
+      matchingElectricNodeIds: ['c-pump'],
+    });
+  });
+
   it('nutzt deriveBatteryBanks für 2s-, 4s- und 2s2p-Bänke inkl. Peukert-Strangstrom', () => {
     const mkBat = (id: string, extra: Record<string, unknown>): Node => ({
       id,
