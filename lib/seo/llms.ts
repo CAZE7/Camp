@@ -21,6 +21,7 @@ import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
 import { RULE_MATRIX } from '../verify/rules';
 import type { PassNumber } from '../verify/types';
+import { formatVoltageList } from '../voltageFormat';
 import { CONTENT_PAGES } from './content';
 import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, PAGES, SITEMAP_ROUTES } from './inventory';
 import { ATTRIBUTE, EINSATZFAELLE, GERAETE, KLASSEN, PREISSTAND_LABEL } from './ladeboosterGeraete';
@@ -62,14 +63,7 @@ type LlmsSection = (typeof SECTION_ORDER)[number];
 
 /** Formatiert eine Liste unterstützter Systemspannungen als lesbaren Text. */
 function formatSystemVoltages(voltages: readonly number[]): string {
-  if (voltages.length === 0) return '';
-  if (voltages.length === 1) return `${voltages[0]} V`;
-  const head = voltages
-    .slice(0, -1)
-    .map((voltage) => `${voltage} V`)
-    .join(', ');
-  const tail = voltages[voltages.length - 1];
-  return `${head} und ${tail} V`;
+  return formatVoltageList(voltages, 'und');
 }
 
 /** Formatiert eine Zahl deutsch mit Komma ohne unnötige Nachkommastellen. */

@@ -20,6 +20,8 @@
 
 import { JSDOM } from 'jsdom';
 
+import { SYSTEM_VOLTAGES } from '../../lib/cableSizing';
+import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
 import { findUnlinkedSourceNorms, NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
 import type { CalculatorId, SeoPageContent } from '../../lib/seo/types';
@@ -526,6 +528,7 @@ export function checkStructuredData(
     expectedDateModified?: string;
     forbidDateModified?: boolean;
     expectedDatasetUrls?: readonly string[];
+    expectedItemListCount?: number;
     expectedPotentialActionUrlTemplate?: string;
     forbidPotentialAction?: boolean;
   }
@@ -767,6 +770,31 @@ export function checkStructuredData(
           'fehler',
           'json-ld-date-modified',
           `WebPage.dateModified ist "${typeof actual === 'string' ? actual : ''}" (erwartet: "${options.expectedDateModified}").`
+        );
+      }
+    }
+  }
+
+  if (options.expectedItemListCount !== undefined) {
+    const itemLists = nodes.filter((node) => node['@type'] === 'ItemList');
+    if (itemLists.length === 0) {
+      add(
+        'fehler',
+        'json-ld-itemlist-anzahl',
+        `Kein ItemList-Knoten im JSON-LD gefunden (erwartet: ${options.expectedItemListCount} Einträge).`
+      );
+    }
+    for (const node of itemLists) {
+      const numberOfItems = node['numberOfItems'];
+      const elements = Array.isArray(node['itemListElement']) ? node['itemListElement'] : [];
+      if (
+        numberOfItems !== options.expectedItemListCount ||
+        elements.length !== options.expectedItemListCount
+      ) {
+        add(
+          'fehler',
+          'json-ld-itemlist-anzahl',
+          `ItemList nennt numberOfItems=${String(numberOfItems)} und ${elements.length} Einträge (erwartet: ${options.expectedItemListCount}).`
         );
       }
     }
@@ -1597,6 +1625,69 @@ export function checkFontAssets(
 
 /** Roh-Redaktionsmarker, die in keiner ausgelieferten HTML-Datei oder Meta-Angabe vorkommen dürfen. */
 export const FORBIDDEN_EDITORIAL_MARKERS = ['[Erfahrung]', '[PRÜFEN]'] as const;
+
+const STALE_12V_24V_ONLY_PATTERNS: readonly RegExp[] = [
+  /\b12\s*-?\s*V-?\s+(?:und|oder)\s+24\s*-?\s*V(?![^.\n]{0,20}\b48\s*-?\s*V)/gi,
+  /\b12\s*V\s*\/\s*24\s*V(?!\s*\/\s*48\s*V)/gi,
+];
+
+const STALE_THREE_TEMPLATE_PATTERNS: readonly RegExp[] = [
+  /\b(?:drei|3)\s+(?:Vorlagen|Ausbaustufen|Beispiele|echte\s+Camper-Schaltplan-Beispiele|vollständig\s+verkabelte\s+Camper-Schaltpläne)\b/gi,
+];
+
+/**
+ * Prüft HTML- oder Markdown-/llms-Artefakte auf veraltete Fähigkeitsangaben,
+ * die den kanonischen `SYSTEM_VOLTAGES` (`lib/cableSizing.ts`) oder
+ * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`) widersprechen.
+ */
+export function checkCapabilityParity(
+  file: string,
+  content: string,
+  options: { checkStaleVoltages?: boolean; checkStaleTemplates?: boolean } = {}
+): Finding[] {
+  const { checkStaleVoltages = true, checkStaleTemplates = true } = options;
+  const findings: Finding[] = [];
+
+  if (checkStaleVoltages && SYSTEM_VOLTAGES.length > 2) {
+    const matched = new Set<string>();
+    for (const pattern of STALE_12V_24V_ONLY_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-voltage-parity',
+            message: `Veraltete Spannungsangabe "${snippet}" ohne 48 V gefunden (kanonisch: ${SYSTEM_VOLTAGES.join('/')} V).`,
+          });
+        }
+      }
+    }
+  }
+
+  if (checkStaleTemplates && PLANNER_TEMPLATES.length !== 3) {
+    const matched = new Set<string>();
+    for (const pattern of STALE_THREE_TEMPLATE_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-template-parity',
+            message: `Veraltete Vorlagen-Anzahl "${snippet}" gefunden (kanonisch: ${PLANNER_TEMPLATES.length} Vorlagen).`,
+          });
+        }
+      }
+    }
+  }
+
+  return findings;
+}
 
 /**
  * Prüft, dass keine rohen Redaktionsmarker (`[Erfahrung]`, `[PRÜFEN]`) im

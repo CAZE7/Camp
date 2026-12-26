@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { checkCapabilityParity } from '../../scripts/seo/checks';
 import { SYSTEM_VOLTAGES } from '../cableSizing';
+import { PLANNER_TEMPLATES } from '../planner/templateCatalog';
 import { siteUrl } from '../site';
 import { RULE_IDS, RULE_MATRIX } from '../verify/rules';
 import { CONTENT_PAGES } from './content';
@@ -61,8 +63,10 @@ describe('generateLlmsTxt', () => {
       expect(output).toContain(`${voltage} V`);
     }
     expect(output).toContain('12 V, 24 V und 48 V');
+    expect(output).toContain(`${PLANNER_TEMPLATES.length} Vorlagen`);
     expect(output).toContain('DIN VDE 0298-4');
     expect(output).toContain('llms-full.txt');
+    expect(checkCapabilityParity('public/llms.txt', output)).toEqual([]);
   });
 
   it('enthält jede kanonische Route aus SITEMAP_ROUTES inklusive / mit Titel und Beschreibung', () => {
@@ -269,6 +273,23 @@ describe('generateLlmsFullTxt', () => {
         expect(full).toContain(`[${link.label}](${link.href})`);
       }
     }
+  });
+
+  it('enthält keine veralteten 12-V-/24-V-only- oder 3-Vorlagen-Angaben und erkennt injizierte Abweichungen', () => {
+    expect(full).toContain('1,44 V bei 48 V');
+    expect(full).toContain('12 V, 24 V oder 48 V');
+    expect(full).toContain(`Alle ${PLANNER_TEMPLATES.length} Vorlagen`);
+    expect(checkCapabilityParity('public/llms-full.txt', full)).toEqual([]);
+
+    const injectedVoltageDrift = `${full}\nSystemspannung: 12 V und 24 V`;
+    expect(
+      checkCapabilityParity('public/llms-full.txt', injectedVoltageDrift).map((finding) => finding.rule)
+    ).toContain('capability-voltage-parity');
+
+    const injectedTemplateDrift = `${full}\nCamper-Schaltplan Beispiele: 3 Vorlagen`;
+    expect(
+      checkCapabilityParity('public/llms-full.txt', injectedTemplateDrift).map((finding) => finding.rule)
+    ).toContain('capability-template-parity');
   });
 });
 

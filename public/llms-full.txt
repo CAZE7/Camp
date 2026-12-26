@@ -2316,7 +2316,7 @@ Welches kostenlose Programm eignet sich für einen Camper-Schaltplan? Wenn Kabel
 | Wo es läuft | Browser | Browser | Browser | Browser und Desktop-App (Windows, macOS, Linux) | Desktop (Windows, macOS, Linux) |
 | Deutsch | ja | deutschsprachige Info-Seiten; Editor-Sprache nicht geprüft | ja | ja (Oberfläche umstellbar) | ja (Oberfläche umstellbar) |
 | Konto nötig | nein, Plan bleibt lokal im Browser | nein; Konto optional für benannte Projekte | nein, Speichern im Browser oder als JSON-Datei | nein („No sign-up required“) | keine Anmeldung bekannt, aber Installation nötig |
-| Systemspannung | 12 V und 24 V | 12, 24 und 48 V | 12, 24 und 48 V | beliebig (nur Zeichnung) | beliebig (Elektronik) |
+| Systemspannung | 12, 24 und 48 V | 12, 24 und 48 V | 12, 24 und 48 V | beliebig (nur Zeichnung) | beliebig (Elektronik) |
 | Kabelquerschnitt automatisch | ja, aus Spannungsabfall und Strombelastbarkeit (DIN VDE 0298-4) | ja, über 3-%-Spannungsfall-Regel, AWG oder mm² | nein; berechnet Spannungsfall je Ader aus deinem Querschnitt (eigener Querschnittsrechner separat) | nein | nein (nicht für Kfz-Verkabelung gedacht) |
 | Sicherung automatisch | ja | ja, Vorschlag mit 125 % Dauerlast, Typen Flach/MIDI/ANL/Class T | nein; meldet ungesicherte Pluspfade, rechnet aber keine Auslösung | nein | nein |
 | Weitere Prüfungen | Spannungsabfall (> 3 % Verstoß, > 4 % kritisch), Selektivität, Solar-Leerlaufspannung bei Kälte, 230-V-Kreis mit FI/RCD | markiert überlastete Leitungen, meldet Verschaltungsfehler | Kurzschlusspfade, Verpolung, fehlender Rückleiter | – | – |
@@ -2337,7 +2337,7 @@ Wenn du deinen Camper-Ausbau komplett planen willst, von der Batterie bis zum Ve
 
 #### VoltPlan
 
-Wenn du mit echten Herstellerkomponenten aus einem Katalog planen willst, 48 V brauchst oder ein Boot ausbaust. Gut ist auch der Lese-Link, mit dem andere den Plan samt Kabel- und Sicherungstabelle ohne Konto sehen. Die Bemessungsregeln lehnen sich laut VoltPlan an NEC- und ABYC-Werte an, also an US-Regelwerke.
+Wenn du mit echten Herstellerkomponenten aus einem Katalog planen willst oder ein Boot ausbaust. Gut ist auch der Lese-Link, mit dem andere den Plan samt Kabel- und Sicherungstabelle ohne Konto sehen. Die Bemessungsregeln lehnen sich laut VoltPlan an NEC- und ABYC-Werte an, also an US-Regelwerke.
 
 #### OCIP Stromlaufplaner
 
@@ -2371,7 +2371,7 @@ KiCad ist auf Elektronik-Schaltpläne und Platinenlayout ausgelegt (Windows, mac
 
 #### Was ist der Unterschied zwischen 12V-Planer und VoltPlan?
 
-Beide rechnen Querschnitt und Sicherung automatisch und sind kostenlos. Der 12V-Planer ist auf deutsche Camper-Ausbauten ausgelegt, mit DIN VDE 0298-4 für die Strombelastbarkeit und ISO 13297:2020 Clause 12.1 als Small-Craft-Referenz; 0,2 m ist eine planerinterne Planungsvorgabe, dazu Stückliste und Plan lokal im Browser. VoltPlan bietet einen Herstellerkatalog, 48 V und Bemessungsregeln nach NEC und ABYC.
+Beide rechnen Querschnitt und Sicherung für 12, 24 und 48 V automatisch und sind kostenlos. Der 12V-Planer ist auf deutsche Camper-Ausbauten ausgelegt, mit DIN VDE 0298-4 für die Strombelastbarkeit und ISO 13297:2020 Clause 12.1 als Small-Craft-Referenz; 0,2 m ist eine planerinterne Planungsvorgabe, dazu Stückliste und Plan lokal im Browser. VoltPlan bietet einen Herstellerkatalog und Bemessungsregeln nach NEC und ABYC.
 
 #### Ist der 12V-Planer dasselbe wie der Elektroplaner Camper?
 
@@ -2401,22 +2401,26 @@ Ja. Der 12V-Planer hieß früher Elektroplaner Camper. Die alte Adresse leitet d
 
 ---
 
-## Camper-Schaltplan: drei Beispiele zum Öffnen und Anpassen
+## Camper-Schaltplan: 7 Beispiele zum Öffnen und Anpassen
 
 - **URL:** https://12v-planer.de/beispiele/
-- **Titel:** Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer
-- **Beschreibung:** Drei echte Camper-Schaltplan-Beispiele: Wochenend-Camper, autarker Kastenwagen und großes Autark-Setup – mit Sicherungen, Querschnitten und Planer-Link.
+- **Titel:** Camper-Schaltplan Beispiele: 7 Vorlagen | 12V-Planer
+- **Beschreibung:** 7 fertige Camper-Schaltplan-Vorlagen (12, 24 und 48 V, 230 V NVS & EBL) – mit Sicherungen, Querschnitten und direktem Planer-Link.
 - **Thema:** Schaltplan-Beispiele
 - **Stand:** 2026-12
 
-Hier findest du drei vollständig verkabelte Camper-Schaltpläne aus dem 12V-Planer, vom Wochenend-Camper mit 100 Ah AGM bis zum Autark-Setup mit 200 Ah LiFePO4, 400 W Solar und Landstrom. Jedes Beispiel nennt Bauteile, Kabelquerschnitte, Leitungslängen und Sicherungen. Mit einem Klick öffnest du es im Planer und passt es an dein Fahrzeug an.
+Hier findest du 7 vollständig verkabelte Camper-Schaltpläne aus dem 12V-Planer — vom Wochenend-Camper mit 100 Ah AGM über 12-V-, 24-V- und 48-V-Autark-Setups bis zu 230 V mit Netzvorrangschaltung und EBL-Nachrüstung. Jedes Beispiel nennt Bauteile, Kabelquerschnitte, Leitungslängen und Sicherungen. Mit einem Klick öffnest du es im Planer und passt es an dein Fahrzeug an.
 
 ### Übersicht
 - [Wochenend-Camper](https://12v-planer.de/beispiele/wochenend-camper/)
 - [Autarker Kastenwagen](https://12v-planer.de/beispiele/autarker-kastenwagen/)
 - [Großes Autark-Setup](https://12v-planer.de/beispiele/grosses-autark-setup/)
+- [Autark 24 V](https://12v-planer.de/planer/?template=autark-24v)
+- [Expedition 48 V](https://12v-planer.de/planer/?template=autark-48v)
+- [230 V mit Netzvorrangschaltung](https://12v-planer.de/planer/?template=nvs-230v)
+- [EBL-Nachrüstung](https://12v-planer.de/planer/?template=ebl-retrofit)
 
-### Die drei Vorlagen
+### Alle 7 Vorlagen
 
 #### Wochenend-Camper
 
@@ -5122,7 +5126,7 @@ Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrec
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
 
-Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette 12V- und 24V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](https://12v-planer.de/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.
+Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette 12-V-, 24-V- und 48-V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](https://12v-planer.de/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.
 
 ### Camper-Schaltplan online zeichnen — so funktioniert der 12V-Planer
 
@@ -5159,7 +5163,7 @@ Die 230-V-Anlage nach DIN VDE 0100-721 führt und nimmt eine Elektrofachkraft ab
 
 Herleitung, Normgrenzen und Einzelrechner zu Querschnitt, Batteriekapazität und Solar stehen auf der Seite [Camper-Elektrik berechnen](https://12v-planer.de/elektrik-planung/) — der Planer oben wendet dieselben Regeln auf die ganze Anlage an.
 
-- 12V- und 24V-Schaltplan online zeichnen — kostenlos und ohne Anmeldung
+- 12-V-, 24-V- und 48-V-Schaltplan online zeichnen — kostenlos und ohne Anmeldung
 - Kabelquerschnitt berechnen aus Spannungsabfall und Strombelastbarkeit (DIN VDE 0298-4)
 - Sicherungen dimensionieren: Die Sicherung folgt der Leitung, nie umgekehrt
 - LiFePO4-, AGM- und Gel-Batterien mit Entladetiefe und Energiebilanz planen
@@ -5182,7 +5186,7 @@ Nein. Der Planer ist eine Web-Anwendung: Er öffnet sich im Browser, es gibt nic
 
 #### Wie berechnet der Planer den Kabelquerschnitt?
 
-Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 70 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
+Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 70 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
 
 #### Trennrelais oder Ladebooster — was gehört in den Schaltplan?
 
@@ -5194,7 +5198,7 @@ Jede Plusleitung wird unmittelbar an ihrer Quelle abgesichert — die Hauptsiche
 
 #### Für welche Fahrzeuge und Spannungen passt der Planer?
 
-Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit 12 V oder 24 V — also für die Bordnetzspannungen, mit denen im Fahrzeug tatsächlich gearbeitet wird. Der Planer kennt Bauteile und Rechenregeln, keine Fahrzeugdaten: Du gibst an, was du einbaust (Batteriekapazität, Ladeleistung, Verbraucher) und wo die Leitung liegt (Länge), nicht das Fahrzeugmodell. Fahrzeugspezifische Details wie Steckerbelegungen, D+-Signal oder Anschlussorte sind deshalb nicht Teil des Planers — dafür gilt die Werkstattliteratur des Herstellers.
+Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit 12 V, 24 V oder 48 V — also für die Bordnetzspannungen, mit denen im Fahrzeug tatsächlich gearbeitet wird. Der Planer kennt Bauteile und Rechenregeln, keine Fahrzeugdaten: Du gibst an, was du einbaust (Batteriekapazität, Ladeleistung, Verbraucher) und wo die Leitung liegt (Länge), nicht das Fahrzeugmodell. Fahrzeugspezifische Details wie Steckerbelegungen, D+-Signal oder Anschlussorte sind deshalb nicht Teil des Planers — dafür gilt die Werkstattliteratur des Herstellers.
 
 #### Bleibt mein Schaltplan privat, und was kostet der Planer?
 
