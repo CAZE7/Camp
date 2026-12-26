@@ -1327,6 +1327,112 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
   });
 });
 
+describe('lib/verify/ampacity — AMP-010 (Sammelschiene & integrierte Sicherungen) & AMP-011 (Shunt)', () => {
+  function dualBusbarPlan(
+    busbarData: Record<string, unknown>,
+    shuntData: Record<string, unknown>,
+    loadWatts = 640
+  ): FixturePlan {
+    return {
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('shunt', 'shunt', { label: 'SmartShunt', ...shuntData }),
+        fixtureNode('lynx', 'busbar', {
+          label: 'Victron Lynx Distributor',
+          role: 'dual',
+          rating: 1000,
+          fused: true,
+          fuseSlots: 4,
+          branchFuseRating: 60,
+          fuseType: 'mega',
+          ...busbarData,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlschrank & Verbraucher', watts: loadWatts }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-plus', 'bat', 'plus', 'lynx', 'plus', {
+          length: 0.4,
+          crossSection: 35,
+          fuseSize: 60,
+          fuseType: 'mega',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'shunt', 'minus', { length: 0.3, crossSection: 35 }),
+        fixtureEdge('e-shunt-lynx', 'shunt', 'minus', 'lynx', 'minus', { length: 0.3, crossSection: 35 }),
+        // Bewusst OHNE eigene edge.data.fuseSize: die integrierte Abgangssicherung des Lynx greift.
+        fixtureEdge('e-load-plus', 'lynx', 'plus', 'load1', 'plus', { length: 1.5, crossSection: 35 }),
+        fixtureEdge('e-load-minus', 'lynx', 'minus', 'load1', 'minus', { length: 1.5, crossSection: 35 }),
+      ],
+    };
+  }
+
+  it('AMP-010: zählt Plus- und Minus-Strom bei zweipoliger Sammelschiene nicht doppelt und nutzt integrierte Abgangssicherungen', () => {
+    // 640 W / 12,8 V = 50 A — bei 60 A Rating muss eine zweipolige Schiene bestehen (50 A ≤ 60 A, nicht 100 A!).
+    const plan = dualBusbarPlan({ rating: 60 }, { rating: 500 }, 640);
+    const ctx = contextOf(plan);
+
+    const busbarCheck = checkBusbarAmpacity(ctx);
+    expect(busbarCheck.status).toBe('PASS');
+    expect(busbarCheck.evaluatedEntities).toBe(1);
+
+    // Integrierte Abgangssicherung (100 A MEGA) sichert e-load-plus direkt ab → AMP-001 & AMP-003 bestehen.
+    expect(checkIbInIz(ctx).status).toBe('PASS');
+    expect(checkSourceProtectionPosition(ctx).status).toBe('PASS');
+  });
+
+  it('AMP-010: meldet FAIL bei Überlastung der Sammelschiene oder Überschreitung der Sicherungsplätze', () => {
+    // 640 W / 12,8 V = 50 A > 40 A Schienen-Nennstrom
+    const overloaded = checkBusbarAmpacity(contextOf(dualBusbarPlan({ rating: 40 }, { rating: 500 }, 640)));
+    expect(overloaded.status).toBe('FAIL');
+    expect(overloaded.events[0]!.ruleId).toBe('AMP-010-busbar-ampacity');
+    expect(overloaded.events[0]!.entity).toEqual({ kind: 'node', id: 'lynx' });
+
+    // 2 ausgehende Plus-Abgänge bei nur 1 Sicherungsplatz
+    const tooManyBranches = dualBusbarPlan({ rating: 1000, fuseSlots: 1 }, { rating: 500 }, 320);
+    tooManyBranches.nodes.push(fixtureNode('load2', 'consumer', { label: 'Heizung', watts: 120 }));
+    tooManyBranches.edges.push(
+      fixtureEdge('e-load2-plus', 'lynx', 'plus', 'load2', 'plus', { length: 1, crossSection: 35 }),
+      fixtureEdge('e-load2-minus', 'lynx', 'minus', 'load2', 'minus', { length: 1, crossSection: 35 })
+    );
+    const slotsCheck = checkBusbarAmpacity(contextOf(tooManyBranches));
+    expect(slotsCheck.status).toBe('FAIL');
+    expect(slotsCheck.events[0]!.message).toMatch(/Sicherungsplätze/);
+  });
+
+  it('AMP-010: meldet UNPROVABLE bei fehlendem Nennstrom oder fehlender Abgangssicherung einer abgesicherten Schiene', () => {
+    const missingRating = checkBusbarAmpacity(
+      contextOf(dualBusbarPlan({ rating: undefined }, { rating: 500 }, 640))
+    );
+    expect(missingRating.status).toBe('UNPROVABLE');
+    expect(missingRating.events[0]!.kind).toBe('UNVERIFIABLE');
+
+    const missingBranchFuse = checkBusbarAmpacity(
+      contextOf(dualBusbarPlan({ branchFuseRating: undefined }, { rating: 500 }, 640))
+    );
+    expect(missingBranchFuse.status).toBe('UNPROVABLE');
+    expect(missingBranchFuse.events[0]!.kind).toBe('UNVERIFIABLE');
+  });
+
+  it('AMP-011: besteht bei ausreichendem Shunt-Nennstrom, meldet FAIL bei Überlast und UNPROVABLE ohne Nennstrom', () => {
+    // 640 W / 12,8 V = 50 A
+    expect(checkShuntAmpacity(contextOf(dualBusbarPlan({}, { rating: 500 }, 640))).status).toBe('PASS');
+
+    const overloaded = checkShuntAmpacity(contextOf(dualBusbarPlan({}, { rating: 30 }, 640)));
+    expect(overloaded.status).toBe('FAIL');
+    expect(overloaded.events[0]!.ruleId).toBe('AMP-011-shunt-ampacity');
+    expect(overloaded.events[0]!.entity).toEqual({ kind: 'node', id: 'shunt' });
+
+    const missing = checkShuntAmpacity(contextOf(dualBusbarPlan({}, { rating: undefined }, 640)));
+    expect(missing.status).toBe('UNPROVABLE');
+    expect(missing.events[0]!.kind).toBe('UNVERIFIABLE');
+  });
+});
+
 describe('lib/verify/ampacity — AMP-010 (Dauerstrom DC-Sammelschiene) & AMP-011 (Batterie-Shunt)', () => {
   const dcBackbonePlan = (opts: {
     plusBusRating?: unknown;
