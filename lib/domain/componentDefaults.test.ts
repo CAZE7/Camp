@@ -23,7 +23,11 @@ describe('lib/domain/componentDefaults', () => {
     expect(getComponentDefaults('acBatteryCharger')).toEqual({ amps: 20 });
     expect(getComponentDefaults('charger')).toEqual({ amps: 10 });
     expect(getComponentDefaults('solar')).toEqual({ watts: 200, vmp: 18, amps: 11.1 });
-    expect(getComponentDefaults('inverter')).toEqual({ watts: 1000, continuousPower: 1000 });
+    expect(getComponentDefaults('inverter')).toEqual({
+      watts: 1000,
+      continuousPower: 1000,
+      hasTransferSwitch: false,
+    });
     expect(getComponentDefaults('consumer230v')).toEqual({ watts: 500, hours: 0.5 });
     expect(getComponentDefaults('fuse')).toEqual({ rating: 100 });
     expect(getComponentDefaults('mainSwitch')).toEqual({ rating: 250 });

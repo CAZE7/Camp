@@ -924,16 +924,12 @@ export function performAutoWiring(
     }
   }
 
-  // Landstrom → Wechselrichter-Eingang: Nur für Kombi-Wechselrichter mit
-  // integriertem Transferschalter (`hasTransferSwitch === true`) bzw. im
-  // Bestandsfall ohne ATS und ohne explizites `hasTransferSwitch: false`.
-  // Reine Wechselrichter mit ATS werden stattdessen über `transferSwitch:ac_inv_in`
-  // geführt.
+  // Landstrom → Wechselrichter-Eingang: Nur für explizite Kombi-Wechselrichter
+  // mit integriertem Transferschalter (`hasTransferSwitch === true`). Reine
+  // Wechselrichter erhalten keinen Landstrom-Durchgang auf `inverter:ac_in`.
   for (const inverter of orderedInverters) {
     if (shorePowers.length === 0) continue;
-    const allowShoreFeed =
-      isCombiTransferInverter(inverter) ||
-      (transferSwitches.length === 0 && inverter.data?.hasTransferSwitch !== false);
+    const allowShoreFeed = isCombiTransferInverter(inverter);
     if (!allowShoreFeed) continue;
     const feed = acSourceFor(inverter, false);
     if (!feed || feed.type !== 'shorePower') continue;

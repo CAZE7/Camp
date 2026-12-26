@@ -317,6 +317,14 @@ export type ComponentBehavior =
   | { kind: 'PROTECTION'; device: ProtectionDevice }
   | { kind: 'MEASUREMENT'; measurement: 'shunt' | 'other' }
   | { kind: 'REFERENCE'; reference: 'chassis' | 'pe' }
+  | {
+      kind: 'TRANSFER_SWITCH';
+      /**
+       * Mechanisch/elektrisch verriegelte Umschaltung (`transferSwitch.data.interlocked`).
+       * `null` = nicht angegeben — kein stiller Rückgriff auf `true` (Regel M).
+       */
+      interlocked: boolean | null;
+    }
   | { kind: 'PASSIVE' }
   | { kind: 'NON_ELECTRICAL' }
   | { kind: 'UNKNOWN'; reason: string };

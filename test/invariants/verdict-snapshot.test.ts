@@ -100,10 +100,15 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   acdc: {
+    // Nachgezogen nach Opt-in für Wechselrichter-ac_in (`hasTransferSwitch: false`
+    // Default, AutoWire speist nur noch explizite Kombi-WR an `ac_in`):
+    // Die fehlerhafte `shore-1 → inverter-1:ac_in`-Kante entfällt, damit entfällt
+    // der Fehlalarm `NET-002-island-fault-loop|UNVERIFIABLE` (acBatteryCharger am
+    // Landstrom) und `RCD-004-two-pole-switching|UNVERIFIABLE` sinkt 2 → 1.
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'b73d96b206ab8b53',
-    decisionRatio: 0.7037037037037037,
-    coverage: { passed: 15, failed: 4, unprovable: 8, notApplicable: 8 },
+    certificateHash: 'f7d28cd837765d21',
+    decisionRatio: 0.7307692307692307,
+    coverage: { passed: 15, failed: 4, unprovable: 7, notApplicable: 9 },
     eventCounts: {
       'AMP-001-ib-in-iz|VIOLATION': 9,
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
@@ -111,11 +116,10 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
       'AMP-005-selectivity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|VIOLATION': 1,
       'NET-001-pen-forbidden|UNVERIFIABLE': 1,
-      'NET-002-island-fault-loop|UNVERIFIABLE': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'RCD-001-rcd-deviation|VIOLATION': 2,
-      'RCD-004-two-pole-switching|UNVERIFIABLE': 2,
+      'RCD-004-two-pole-switching|UNVERIFIABLE': 1,
       'RCD-005-loop-impedance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
