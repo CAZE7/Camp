@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { SYSTEM_VOLTAGES } from '../cableSizing';
+import { HEATER_CATALOG } from '../heaterCatalog';
 import { siteUrl } from '../site';
+import { vehicleTemplates } from '../vehicleTemplates';
 import { CONTENT_PAGES } from './content';
 import { KABELQUERSCHNITT_CONTENT } from './content/kabelquerschnitt';
 import {
@@ -20,6 +22,9 @@ import {
   markdownPathForRoute,
   resolveRichText,
 } from './llms';
+import { flagshipStaticContentFor } from './staticContent';
+import { DACH_FAQ, SAFE_MARGIN_ROWS } from './staticContent/dach';
+import { HEIZUNG_FAQ, THERMO_CONSTANT_ROWS } from './staticContent/heizung';
 
 describe('resolveRichText', () => {
   it('löst interne Markdown-Links zu vollständigen siteUrl-Adressen auf', () => {
@@ -203,6 +208,61 @@ describe('generateLlmsFullTxt', () => {
     expect(withBase).toContain('https://12v-planer.de/Camp/guides/ausbau-fahrplan/');
   });
 
+  it('exportiert vollständige Abschnitte, Tabellen, 12 Fahrzeuge, 6 Heizgeräte und 10 FAQs für /tools/dach/ und /tools/heizung/', () => {
+    // /tools/dach/
+    expect(full).toContain('### Methodik der Dachplanung: Safe Zone, Belegung und Solarleistung');
+    expect(full).toContain('### Safe-Zone-Randabstände (SAFE_MARGINS)');
+    expect(full).toContain('### Fahrzeug-Dachmaße im Überblick');
+    expect(SAFE_MARGIN_ROWS).toHaveLength(4);
+    for (const row of SAFE_MARGIN_ROWS) {
+      expect(full).toContain(`| ${row.edge} | ${row.marginCm} cm |`);
+    }
+    expect(vehicleTemplates).toHaveLength(12);
+    for (const vehicle of vehicleTemplates) {
+      expect(full).toContain(`| ${vehicle.brand} ${vehicle.model} | ${vehicle.version} |`);
+    }
+    expect(DACH_FAQ).toHaveLength(5);
+    for (const entry of DACH_FAQ) {
+      expect(full).toContain(`#### ${entry.question}`);
+    }
+
+    // /tools/heizung/
+    expect(full).toContain('### Thermodynamische Berechnungsgrundlage und Modellannahmen');
+    expect(full).toContain('### Heizgeräte-Vergleich: Leistungsbereiche aller sechs Katalogmodelle');
+    expect(full).toContain('Q_total = (Q_trans + Q_luft) · Zuschlag');
+    expect(THERMO_CONSTANT_ROWS).toHaveLength(8);
+    for (const row of THERMO_CONSTANT_ROWS) {
+      expect(full).toContain(`| ${row.symbol} | ${row.value} |`);
+    }
+    expect(HEATER_CATALOG).toHaveLength(6);
+    for (const heater of HEATER_CATALOG) {
+      expect(full).toContain(
+        `| ${heater.name} | ${heater.type} | ${heater.minPower} W | ${heater.maxPower} W |`
+      );
+    }
+    expect(HEIZUNG_FAQ).toHaveLength(5);
+    for (const entry of HEIZUNG_FAQ) {
+      expect(full).toContain(`#### ${entry.question}`);
+    }
+
+    // Interne Links werden auch mit Basis-Pfad sauber aufgelöst
+    const withBase = generateLlmsFullTxt('/Camp');
+    expect(withBase).toContain('https://12v-planer.de/Camp/planer/');
+    expect(withBase).toContain('https://12v-planer.de/Camp/rechner/solaranlage/');
+    expect(withBase).toContain('https://12v-planer.de/Camp/heizung-daemmung/');
+    expect(withBase).toContain('https://12v-planer.de/Camp/heizung-daemmung/diesel-standheizung/');
+  });
+
+  it('deckt jede kanonische werkzeug-Route aus SITEMAP_ROUTES über flagshipStaticContentFor ab', () => {
+    const werkzeugRoutes = SITEMAP_ROUTES.filter((route) => pageByPath(route.path)?.kind === 'werkzeug');
+    expect(werkzeugRoutes.length).toBeGreaterThanOrEqual(4);
+    for (const route of werkzeugRoutes) {
+      const content = flagshipStaticContentFor(route.path);
+      expect(content, `flagshipStaticContentFor fehlt für Werkzeug-Route ${route.path}`).toBeDefined();
+      expect(content!.sections.length).toBeGreaterThan(0);
+    }
+  });
+
   it('löst alle internen Markdown-Links auf und enthält keine rohen HTML-Tags', () => {
     expect(full).not.toMatch(/\]\(\/[^)]*\)/);
     expect(full).not.toMatch(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/);
@@ -302,5 +362,49 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     const cableWithBase = withBase.find((entry) => entry.routePath === '/camper-elektrik/kabelquerschnitt/');
     expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/');
     expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/rss.xml');
+  });
+
+  it('exportiert /tools/dach.md und /tools/heizung.md mit vollständigen Abschnitten, Tabellen und 10 FAQs', () => {
+    const files = generatePageMarkdownFiles('');
+    const dachMd = files.find((entry) => entry.routePath === '/tools/dach/');
+    const heizungMd = files.find((entry) => entry.routePath === '/tools/heizung/');
+
+    expect(dachMd?.markdownPath).toBe('/tools/dach.md');
+    expect(dachMd?.content).toContain('### Methodik der Dachplanung: Safe Zone, Belegung und Solarleistung');
+    expect(dachMd?.content).toContain('### Safe-Zone-Randabstände (SAFE_MARGINS)');
+    expect(dachMd?.content).toContain('### Fahrzeug-Dachmaße im Überblick');
+    for (const vehicle of vehicleTemplates) {
+      expect(dachMd?.content).toContain(`| ${vehicle.brand} ${vehicle.model} | ${vehicle.version} |`);
+    }
+    for (const entry of DACH_FAQ) {
+      expect(dachMd?.content).toContain(`#### ${entry.question}`);
+    }
+
+    expect(heizungMd?.markdownPath).toBe('/tools/heizung.md');
+    expect(heizungMd?.content).toContain('### Thermodynamische Berechnungsgrundlage und Modellannahmen');
+    expect(heizungMd?.content).toContain(
+      '### Heizgeräte-Vergleich: Leistungsbereiche aller sechs Katalogmodelle'
+    );
+    for (const row of THERMO_CONSTANT_ROWS) {
+      expect(heizungMd?.content).toContain(`| ${row.symbol} | ${row.value} |`);
+    }
+    for (const heater of HEATER_CATALOG) {
+      expect(heizungMd?.content).toContain(
+        `| ${heater.name} | ${heater.type} | ${heater.minPower} W | ${heater.maxPower} W |`
+      );
+    }
+    for (const entry of HEIZUNG_FAQ) {
+      expect(heizungMd?.content).toContain(`#### ${entry.question}`);
+    }
+
+    const withBase = generatePageMarkdownFiles('/Camp');
+    const dachWithBase = withBase.find((entry) => entry.routePath === '/tools/dach/');
+    const heizungWithBase = withBase.find((entry) => entry.routePath === '/tools/heizung/');
+    expect(dachWithBase?.content).toContain('https://12v-planer.de/Camp/planer/');
+    expect(dachWithBase?.content).toContain('https://12v-planer.de/Camp/rechner/solaranlage/');
+    expect(heizungWithBase?.content).toContain('https://12v-planer.de/Camp/heizung-daemmung/');
+    expect(heizungWithBase?.content).toContain(
+      'https://12v-planer.de/Camp/heizung-daemmung/diesel-standheizung/'
+    );
   });
 });
