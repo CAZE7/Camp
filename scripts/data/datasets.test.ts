@@ -456,6 +456,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       expect.arrayContaining(['Victron Energy', 'Renogy', 'Ective', 'Seaflo', 'Shurflo'])
     );
     expect(dataset.summary.byNodeType).toEqual(expectedByNodeType);
+    expect(dataset.summary.byNodeType.electroblock).toBe(6);
     expect(dataset.presets).toHaveLength(HARDWARE_PRESETS.length);
 
     for (const [index, live] of HARDWARE_PRESETS.entries()) {
