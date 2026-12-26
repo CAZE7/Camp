@@ -9,7 +9,6 @@ import {
 } from '@/components/nodes/types';
 import { type Node, type Edge } from '@xyflow/react';
 import { getSystemVoltage } from '../utils/voltage';
-import { safeText } from '../../../lib/safeText'; // AUDIT T1
 import {
   isStarterBatteryNode,
   VDE_INVERTER_EFFICIENCY,
@@ -29,6 +28,8 @@ import { solarArrayTopologyOf, solarVmpOf } from '../../../lib/solar';
 import {
   calculateEnergyBalance,
   defaultPresetForSeason,
+  isHeaterConsumer,
+  solarFactorForPreset,
   type EnergyBalanceResult,
   type EnergyBalanceScenario,
 } from '@/lib/energyBalance';
@@ -70,7 +71,9 @@ export function useDashboardMetrics(
           n.data?.vmp !== prev.data?.vmp ||
           n.data?.continuousPower !== prev.data?.continuousPower ||
           n.data?.idleWatts !== prev.data?.idleWatts ||
-          n.data?.idleW !== prev.data?.idleW
+          n.data?.idleW !== prev.data?.idleW ||
+          n.data?.chargerAmps !== prev.data?.chargerAmps ||
+          n.data?.shoreHours !== prev.data?.shoreHours
         );
       });
 
@@ -129,10 +132,18 @@ export function useDashboardMetrics(
 
     const autarkyStr = calculateAutarky(usableCapacityAh, dailyConsumptionAh);
 
+    const rawSolarFactor = solarFactorForPreset(solarPresetId);
+    const solarFactor =
+      Number.isFinite(rawSolarFactor) && rawSolarFactor >= 0
+        ? rawSolarFactor
+        : season === 'winter'
+          ? VDE_SOLAR_WINTER_REDUCTION
+          : 1;
+
     const { totalSolarAmps, totalSolarVoltage, seasonalSolarWatts } = calculateSolarMetrics(
       categories.solarNodes,
       debouncedEdges,
-      season
+      solarFactor
     );
 
     const chargingTimeStr = calculateChargingTime(
@@ -142,7 +153,7 @@ export function useDashboardMetrics(
       calculatedSolarWatts,
       nominalCapacityAh,
       categories.solarNodes.length,
-      season,
+      solarFactor,
       sysVoltage
     );
 
@@ -265,11 +276,7 @@ function calculateDailyConsumption(
     let consumption = (w / sysVoltage) * h;
 
     // Seasonal adjustment only for heaters
-    const label = safeText(n.data?.label).toLowerCase();
-    const isHeater =
-      n.type === 'heater' || label.includes('heiz') || label.includes('heater') || label.includes('autoterm');
-
-    if (isHeater && season === 'winter') {
+    if (isHeaterConsumer(n) && season === 'winter') {
       consumption *= 2;
     }
 
@@ -317,7 +324,7 @@ function calculateAutarky(usableCapacityAh: number, dailyConsumptionAh: number):
   return `${Math.floor(autarkyHours / 24)} Tage / ${Math.floor(autarkyHours % 24)} Stunden`;
 }
 
-function calculateSolarMetrics(solarNodes: Node[], edges: Edge[], season: 'summer' | 'winter') {
+function calculateSolarMetrics(solarNodes: Node[], edges: Edge[], solarFactor: number) {
   let totalSolarAmps = 0;
   let totalSolarVoltage = 0;
   let rawSolarWatts = 0;
@@ -349,16 +356,13 @@ function calculateSolarMetrics(solarNodes: Node[], edges: Edge[], season: 'summe
     totalSolarVoltage = maxStringV;
   }
 
-  // Winterreduktion zentral aus VDE_SOLAR_WINTER_REDUCTION (0.35 = 35% Ertrag)
-  const winterFactor = season === 'winter' ? VDE_SOLAR_WINTER_REDUCTION : 1;
-  if (season === 'winter') {
-    totalSolarAmps *= winterFactor;
-  }
+  // Saison-/Preset-Faktor konsistent zum aktiven Preset in lib/energyBalance.ts
+  totalSolarAmps *= solarFactor;
 
   return {
     totalSolarAmps,
     totalSolarVoltage,
-    seasonalSolarWatts: rawSolarWatts * winterFactor,
+    seasonalSolarWatts: rawSolarWatts * solarFactor,
   };
 }
 
@@ -369,7 +373,7 @@ function calculateChargingTime(
   calculatedSolarWatts: number,
   nominalCapacityAh: number,
   solarNodesCount: number,
-  season: 'summer' | 'winter',
+  solarFactor: number,
   sysVoltage: number
 ): string {
   const mpptControllers = chargers.filter((c) => c.type === 'mpptController');
@@ -388,8 +392,7 @@ function calculateChargingTime(
     totalChargerAmps += rawAmps;
   }
 
-  const winterFactor = season === 'winter' ? VDE_SOLAR_WINTER_REDUCTION : 1;
-  const fallbackPvWatts = calculatedSolarWatts > 0 ? calculatedSolarWatts * winterFactor : 0;
+  const fallbackPvWatts = calculatedSolarWatts > 0 ? calculatedSolarWatts * solarFactor : 0;
   const availablePvWatts = solarNodesCount > 0 ? seasonalSolarWatts : fallbackPvWatts;
 
   // K2: MPPT-Laderegler und PV-Module bilden EINEN gemeinsamen Ladepfad.

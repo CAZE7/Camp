@@ -1,15 +1,15 @@
 # 12V-Planer — Schaltplan und Elektrik für den Camper-Ausbau
 
-12V-Planer ist ein statischer Web-Planer für die Elektrik im Camper: Bauteile
-per Klick oder Ziehen auf die Zeichenfläche, Leitungen automatisch
-verlegen lassen — und Querschnitte, Sicherungen und Spannungsfall rechnen
-sich nach konservativen VDE-Modellen selbst nach. Der Planer braucht kein
-Konto und speichert Pläne lokal im Browser (`localStorage`); die Anwendung
-wird als statischer Export ausgeliefert. Der optionale KI-Assistent ist in der
-aktuellen Auslieferung nicht konfiguriert und würde bei Aktivierung einen
-separaten Server-Endpunkt benötigen. **Für wen:** Menschen, die ihren
-Camper selbst ausbauen und wissen wollen, ob ihr Plan trägt — nicht für
-Elektrofachkräfte, die eine normgerechte Fachplanung erstellen. Die
+12V-Planer ist ein statischer Web-Planer für die Elektrik im Camper
+(12 V, 24 V und 48 V DC sowie 230 V AC): Bauteile per Klick oder Ziehen auf die
+Zeichenfläche, Leitungen automatisch verlegen lassen — und Querschnitte,
+Sicherungen und Spannungsfall rechnen sich nach konservativen VDE-Modellen
+selbst nach. Der Planer braucht kein Konto und speichert Pläne lokal im Browser
+(`localStorage`); die Anwendung wird als statischer Export ausgeliefert. Der
+optionale KI-Assistent ist in der aktuellen Auslieferung nicht konfiguriert und
+würde bei Aktivierung einen separaten Server-Endpunkt benötigen. **Für wen:**
+Menschen, die ihren Camper selbst ausbauen und wissen wollen, ob ihr Plan trägt
+— nicht für Elektrofachkräfte, die eine normgerechte Fachplanung erstellen. Die
 Vorschläge sind bewusst konservativ und ersetzen keine Abnahme durch eine
 Fachkraft.
 
@@ -23,9 +23,11 @@ dieses PR; die Zahlen im Abschnitt „Qualitätsstand“ sind mit Datum belegt.
 
 **Demo:** [12v-planer.de](https://12v-planer.de/) ·
 Planer direkt: [12v-planer.de/planer](https://12v-planer.de/planer/) ·
-KI-Index (`llms.txt`): [12v-planer.de/llms.txt](https://12v-planer.de/llms.txt)
-(Quelle: `public/llms.txt` — maschinenlesbarer Index der 12V-Planer-Werkzeuge,
-Guides und Rechengrundlagen)
+KI-Index (`llms.txt`): [12v-planer.de/llms.txt](https://12v-planer.de/llms.txt) ·
+Volltext (`llms-full.txt`): [12v-planer.de/llms-full.txt](https://12v-planer.de/llms-full.txt) ·
+Referenzdatensätze (`/data/*.json`): [capabilities.json](https://12v-planer.de/data/capabilities.json)
+(Quellen: `public/llms.txt`, `public/llms-full.txt` und 6 Build-Zeit-Datensätze
+unter `public/data/*.json` aus `scripts/data/datasets.ts`)
 
 ---
 
@@ -84,25 +86,52 @@ mit Migration).
 
 ## Funktionen (verifiziert)
 
-| Funktion                                                        | Wo im Code                                           | Beleg                                                                            |
-| --------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Bauteil-Katalog mit Suche und Kategorien                        | `components/Sidebar.tsx`, `components/registry/`     | `Sidebar.test.tsx`, `componentRegistry.test.tsx`                                 |
-| Schaltplan mit Zoom, Pan, Auswahl, Minimap                      | `components/planner/FlowCanvas.tsx`                  | `FlowCanvas.test.tsx`                                                            |
-| Automatische Verdrahtung (Backbone, Sicherungen, Querschnitte)  | `lib/autoWire.ts`                                    | `autoWire.test.ts`, `vde-properties.test.ts`                                     |
-| Querschnitt nach Strombelastbarkeit **und** Spannungsfall       | `lib/electrical.ts`, `lib/vde-standards.ts`          | `electrical.test.ts`, `vde-standards.test.ts`                                    |
-| Sicherungsauswahl, die nie über die Kabelgrenze geht            | `lib/electrical.ts` (`selectFuseSize`)               | Gesetz G1 in `vde-properties.test.ts`                                            |
-| Live-Prüfung mit Warn-Center (RCD, Überlast, Leerrohr-Füllgrad) | `components/planner/hooks/useLiveValidation.ts`      | `useLiveValidation.test.ts`                                                      |
-| Orthogonales Kabel-Routing mit Hindernisvermeidung              | `components/edges/utils/routeAll.ts` (globaler Pass) | `routeAll.test.ts`, `pathfinding.test.ts`, 15 Szenarien in `scripts/regression/` |
-| Stückliste mit Bauteilen und Leitungslängen                     | `components/planner/BOMModal.tsx`                    | E2E `planner-flow.spec.ts`                                                       |
-| Bild-Export des Plans (PNG)                                     | `components/planner/PlannerDashboard.tsx`            | `PlannerDashboard.test.tsx`                                                      |
-| Undo/Redo, Auto-Layout, Vorlagen                                | `store/usePlannerStore.ts`                           | `usePlannerStore.test.ts`                                                        |
-| Wassermodus (Tanks, Pumpe, Entnahmestellen)                     | `components/nodes/WaterNode.tsx`                     | `WaterPipeEdge.test.tsx`                                                         |
-| Dachplaner und Heizlast-Rechner                                 | `app/tools/dach/`, `app/tools/heizung/`              | `page.test.tsx`, `validation.test.ts`                                            |
-| Bedienung auf Handy, Tablet und Desktop                         | `components/PlannerInner.tsx`                        | `PlannerInner.test.tsx`, E2E `responsive.spec.ts`                                |
-| Vollbild-Anwendungsroute ohne Site-Chrome                       | `app/planer/page.tsx`                                | `app/planer/page.test.tsx`, E2E `planner-flow.spec.ts`                           |
-| SEO-Inventar mit Linkgraph- und Export-Gates                    | `lib/seo/`, `scripts/seo/`                           | `scripts/seo/*.test.ts`, Export-Audit innerhalb von `npm run build`              |
-| Barrierefreiheit: axe-Gate über 9 Seiten × 4 Viewports          | `tests/e2e/a11y.spec.ts`                             | 36 axe-Läufe gegen den gebauten Export, critical/serious = Fail                  |
-| Pixel-Baselines je Route, Viewport und Theme                    | `tests/e2e/visual*.spec.ts`                          | 76 Baseline-Vergleiche, Pflege per `--update-snapshots`                          |
+| Funktion                                                                             | Wo im Code                                                           | Beleg                                                                              |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Bauteil-Katalog mit Suche und Kategorien                                             | `components/Sidebar.tsx`, `components/registry/`                     | `Sidebar.test.tsx`, `componentRegistry.test.tsx`                                   |
+| Schaltplan mit Zoom, Pan, Auswahl, Minimap (12 V / 24 V / 48 V DC & 230 V AC)        | `components/planner/FlowCanvas.tsx`                                  | `FlowCanvas.test.tsx`                                                              |
+| Automatische Verdrahtung (Backbone, Sicherungen, Querschnitte)                       | `lib/autoWire.ts`                                                    | `autoWire.test.ts`, `vde-properties.test.ts`                                       |
+| Explizite Batteriebänke (`single`, `series`, `parallel`, `series-parallel`)          | `lib/electricalGraph/batteryBank.ts`                                 | `batteryBank.test.ts`                                                              |
+| Querschnitt nach Strombelastbarkeit **und** Spannungsfall (12 V / 24 V / 48 V)       | `lib/electrical.ts`, `lib/vde-standards.ts`, `lib/cableSizing.ts`    | `electrical.test.ts`, `vde-standards.test.ts`, `cableSizing.test.ts`               |
+| Sicherungsauswahl, die nie über die Kabelgrenze geht                                 | `lib/electrical.ts` (`selectFuseSize`)                               | Gesetz G1 in `vde-properties.test.ts`                                              |
+| Live-Prüfung mit Warn-Center (RCD, Überlast, Leerrohr-Füllgrad)                      | `components/planner/hooks/useLiveValidation.ts`                      | `useLiveValidation.test.ts`                                                        |
+| Orthogonales Kabel-Routing mit Hindernisvermeidung                                   | `components/edges/utils/routeAll.ts` (globaler Pass)                 | `routeAll.test.ts`, `pathfinding.test.ts`, 15 Szenarien in `scripts/regression/`   |
+| Stückliste, **Kabelplan & Anschlüsse** sowie Kabelschuh-Bedarf                       | `components/planner/BOMModal.tsx`, `components/planner/utils/bom.ts` | `BOMModal.test.tsx`, `bom.test.ts`, E2E `planner-flow.spec.ts`                     |
+| Bild-Export des Plans (PNG)                                                          | `components/planner/PlannerDashboard.tsx`                            | `PlannerDashboard.test.tsx`                                                        |
+| Undo/Redo, Auto-Layout und **7 Starter-Vorlagen**                                    | `store/usePlannerStore.ts`, `components/planner/templates.ts`        | `usePlannerStore.test.ts`, `templates.test.ts`                                     |
+| Wassermodus (Tanks, Pumpe, Entnahmestellen)                                          | `components/nodes/WaterNode.tsx`                                     | `WaterPipeEdge.test.tsx`                                                           |
+| Dachplaner, Heizlast- und 5 eigenständige Elektro-Rechner (12 V / 24 V / 48 V)       | `app/tools/dach/`, `app/tools/heizung/`, `app/rechner/`              | `page.test.tsx`, `validation.test.ts`                                              |
+| Bedienung auf Handy, Tablet und Desktop                                              | `components/PlannerInner.tsx`                                        | `PlannerInner.test.tsx`, E2E `responsive.spec.ts`                                  |
+| Vollbild-Anwendungsroute ohne Site-Chrome                                            | `app/planer/page.tsx`                                                | `app/planer/page.test.tsx`, E2E `planner-flow.spec.ts`                             |
+| Maschinenlesbare Endpunkte: `llms.txt`, `llms-full.txt`, 6 `/data/*.json`-Datensätze | `scripts/seo/generateLlms.ts`, `scripts/data/datasets.ts`            | `scripts/seo/*.test.ts`, `scripts/data/*.test.ts`, Export-Audit in `npm run build` |
+| Barrierefreiheit: axe-Gate über 9 Seiten × 4 Viewports                               | `tests/e2e/a11y.spec.ts`                                             | 36 axe-Läufe gegen den gebauten Export, critical/serious = Fail                    |
+| Pixel-Baselines je Route, Viewport und Theme                                         | `tests/e2e/visual*.spec.ts`                                          | 76 Baseline-Vergleiche, Pflege per `--update-snapshots`                            |
+
+### Starter-Vorlagen (7)
+
+`components/planner/templates.ts` stellt sieben sofort nutzbare Schaltplan-Vorlagen
+bereit (jeweils auch per Deep-Link `/planer/?template=...` aufrufbar):
+
+1. **Wochenend-Camper** (`minimalist`) — 12 V Minicamper/Bulli ohne 230 V
+2. **Autarker Kastenwagen** (`kastenwagen`) — 100 Ah LiFePO4, 200 W Solar, 30 A Ladebooster, 500 W Wechselrichter
+3. **Großes Autark-Setup** (`autark`) — 200 Ah LiFePO4, 400 W Solar, Landstrom, Standheizung, 600 W Wechselrichter
+4. **Autark 24 V** (`autark-24v`) — 24-V-Bordnetz mit 200 Ah LiFePO4 (25,6 V) und 1200 W Wechselrichter
+5. **Expedition 48 V** (`autark-48v`) — 48-V-Bordnetz mit 100 Ah LiFePO4 (51,2 V), 800 W Solar und 2000 W Wechselrichter
+6. **230 V mit Netzvorrangschaltung** (`nvs-230v`) — Landstrom (TN-S, 30-mA-FI), vorgelagertes Ladegerät und verriegelte 16-A-NVS
+7. **EBL-Nachrüstung** (`ebl-retrofit`) — Serien-Wohnmobil mit Elektroblock (Schaudt EBL / CBE DS300), LiFePO4, Ladebooster und Solar
+
+### Maschinenlesbare Referenzdatensätze (`/data/*.json`)
+
+`npm run build` generiert neben `public/llms.txt` und `public/llms-full.txt`
+sechs statische JSON-Datensätze direkt aus `lib/` und `components/`
+(`scripts/data/datasets.ts`):
+
+- `/data/capabilities.json` — Rechner-Spezifikationen, Parameter, Grenzen, Formeln und Deep-Links
+- `/data/cable-sizing-tables.json` — DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Sicherungen und 12-/24-/48-V-Referenztabellen
+- `/data/battery-solar-constants.json` — DoD, Peukert-Exponenten, Solar-Winterfaktor, MPP-Spannung und Wechselrichter-Kennwerte
+- `/data/heater-catalog.json` — Standheizungs-Katalog, Fahrzeugvorlagen und Heizlast-Konstanten
+- `/data/ladebooster-catalog.json` — Ladebooster-Katalog (30–120 A) mit Vergleichsattributen und Hersteller-Links
+- `/data/templates.json` — Kanonische Starter-Schaltpläne mit Metadaten und Deep-Links
 
 ---
 

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { pageByPath } from '@/lib/seo/inventory';
-import { siteUrl } from '@/lib/site';
+import { siteNodeId, siteUrl } from '@/lib/site';
 
 import { ELEKTRIK_FAQ, PAGE_DESCRIPTION, PAGE_H1 } from './electricContent';
 import { buildElektrikPlanungJsonLd, serializeJsonLd } from './structuredData';
@@ -29,8 +29,9 @@ describe('buildElektrikPlanungJsonLd', () => {
     });
   });
 
-  it('beschreibt die Anwendung mit Kategorie, System und kostenlosem Angebot', () => {
+  it('beschreibt die Anwendung mit Kategorie, System, Zuordnung, Stand, Vorschaubild und kostenlosem Angebot', () => {
     const application = byType('WebApplication')[0]!;
+    const pageEntry = pageByPath('/elektrik-planung/')!;
 
     expect(application['name']).toBe(PAGE_H1);
     expect(application['applicationCategory']).toBe('UtilityApplication');
@@ -38,6 +39,14 @@ describe('buildElektrikPlanungJsonLd', () => {
     expect(application['browserRequirements']).toBe('HTML5, JavaScript');
     expect(application['isAccessibleForFree']).toBe(true);
     expect(application['offers']).toEqual({ '@type': 'Offer', price: '0', priceCurrency: 'EUR' });
+    expect(application['publisher']).toEqual({ '@id': siteNodeId('organization') });
+    expect(application['author']).toEqual({ '@id': siteNodeId('author') });
+    expect(application['isPartOf']).toEqual({ '@id': siteNodeId('website') });
+    expect(application['mainEntityOfPage']).toEqual({
+      '@id': `${siteUrl('/elektrik-planung/')}#webpage`,
+    });
+    expect(application['dateModified']).toBe(normalizeContentRevision(pageEntry.contentRevision!));
+    expect(application['screenshot']).toBe(siteUrl(pageEntry.ogImage!.path));
   });
 
   it('führt jede Frage genau einmal als Question mit Antwort', () => {
@@ -103,10 +112,15 @@ describe('mit Basis-Pfad der Auslieferung', () => {
       const module = await import('./structuredData');
       const graph = module.buildElektrikPlanungJsonLd();
       const page = graph['@graph'].find((node) => node['@type'] === 'WebPage')!;
+      const application = graph['@graph'].find((node) => node['@type'] === 'WebApplication')!;
 
       expect(page['@id']).toBe('https://12v-planer.de/Camp/elektrik-planung/#webpage');
       expect(page['url']).toBe('https://12v-planer.de/Camp/elektrik-planung/');
       expect(page['isPartOf']).toEqual({ '@id': 'https://12v-planer.de/Camp/#website' });
+      expect(application['screenshot']).toBe('https://12v-planer.de/Camp/og/elektrik-planung.png');
+      expect(application['mainEntityOfPage']).toEqual({
+        '@id': 'https://12v-planer.de/Camp/elektrik-planung/#webpage',
+      });
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();

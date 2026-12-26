@@ -362,19 +362,19 @@ export function buildVehicleOnboardingPlan(selection: OnboardingSelection): Buil
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 260, y: 560 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
     {
       id: 'busbar-plus',
       type: 'busbar',
       position: { x: 420, y: 360 },
-      data: { label: 'Plus Busbar', role: 'positive' },
+      data: { label: 'Plus Busbar', role: 'positive', rating: 250 },
     },
     {
       id: 'busbar-minus',
       type: 'busbar',
       position: { x: 420, y: 540 },
-      data: { label: 'Minus Busbar', role: 'negative' },
+      data: { label: 'Minus Busbar', role: 'negative', rating: 250 },
     },
     {
       id: 'fusebox-1',

@@ -246,6 +246,14 @@ describe('Sidebar Component', () => {
       expect(usePlannerStore.getState().plannerMessage).toBeNull();
     });
 
+    it('bricht lange Katalog-Kategorien wie „Modelle: Wechselrichter“ mehrzeilig um statt mit Ellipsis abzuschneiden', () => {
+      render(<Sidebar />);
+      const heading = screen.getByText('Modelle: Wechselrichter');
+      expect(heading.className).not.toContain('truncate');
+      expect(heading.className).toContain('whitespace-normal');
+      expect(heading.className).toContain('break-words');
+    });
+
     it('entprellt Suchergebnis-Ankündigungen um 300 ms', () => {
       vi.useFakeTimers();
       try {
@@ -274,13 +282,16 @@ describe('Sidebar Component', () => {
       }
     });
 
-    it('blendet 12-V-Presets im 24-V- und 48-V-Plan standardmäßig aus und zeigt beim Einblenden ein 12-V-Abzeichen', () => {
-      // 12V default: no mismatch notice
+    it('zeigt passende Multi-Volt- und 24-/48-V-Presets standardmäßig an und blendet Modelle anderer Spannung mit dynamischem Hinweis aus', () => {
+      // 12V default: compatible 12V presets visible, native 24V/48V models hidden behind dynamic notice
       const { unmount } = render(<Sidebar />);
-      expect(screen.queryByTestId('sidebar-voltage-preset-notice')).not.toBeInTheDocument();
+      const notice12 = screen.getByTestId('sidebar-voltage-preset-notice');
+      expect(notice12).toHaveTextContent(/Modelle anderer Spannung für 12-V-Plan ausgeblendet/);
+      const toggle12 = screen.getByTestId('sidebar-toggle-incompatible-presets');
+      expect(toggle12).toHaveTextContent('Andere Spannungen einblenden');
       unmount();
 
-      // 24V plan (25.6V LiFePO4): 12V-only presets hidden by default
+      // 24V plan (25.6V LiFePO4): native 24V batteries & multi-voltage MPPTs visible by default
       usePlannerStore.setState({
         nodes: [
           {
@@ -292,23 +303,145 @@ describe('Sidebar Component', () => {
         ] as never,
       });
 
-      render(<Sidebar />);
+      const { unmount: unmount24 } = render(<Sidebar />);
       expect(screen.getByTestId('sidebar-voltage-preset-notice')).toHaveTextContent(
-        '12-V-Modelle für 24-V-Plan ausgeblendet'
+        /Modelle anderer Spannung für 24-V-Plan ausgeblendet/
       );
-      expect(screen.queryByRole('button', { name: /Modelle: Batterien/ })).not.toBeInTheDocument();
-
-      // Toggle visible -> presets appear with 12 V mismatch badge
-      const toggleBtn = screen.getByTestId('sidebar-toggle-12v-presets');
-      expect(toggleBtn).toHaveTextContent('12-V-Modelle einblenden');
-      fireEvent.click(toggleBtn);
-      expect(toggleBtn).toHaveTextContent('12-V-Modelle ausblenden');
-
+      // Native 24V batteries & multi-voltage MPPTs appear without toggling
       fireEvent.click(screen.getByRole('button', { name: /Modelle: Batterien/ }));
+      expect(screen.getByText('Victron LiFePO4 25,6V 200Ah Smart')).toBeInTheDocument();
+      expect(screen.queryByText('Victron LiFePO4 12,8V 100Ah Smart')).not.toBeInTheDocument();
+
+      // Toggle visible -> incompatible 12V/48V presets appear with dynamic voltage mismatch badges
+      const toggleBtn = screen.getByTestId('sidebar-toggle-incompatible-presets');
+      expect(toggleBtn).toHaveTextContent('Andere Spannungen einblenden');
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveTextContent('Andere Spannungen ausblenden');
+
       expect(screen.getByText('Victron LiFePO4 12,8V 100Ah Smart')).toBeInTheDocument();
+      expect(screen.getByText('Renogy Core 48V 100Ah LiFePO4')).toBeInTheDocument();
       const badges = screen.getAllByTestId('preset-voltage-mismatch-badge');
       expect(badges.length).toBeGreaterThan(0);
-      expect(badges[0]).toHaveTextContent('12 V');
+      expect(badges.some((b) => b.textContent === '12 V')).toBe(true);
+      const badge48 = badges.find((b) => b.textContent === '48 V');
+      expect(badge48).toBeDefined();
+      expect(badge48).toHaveAttribute(
+        'title',
+        'Dieses Hardware-Modell ist für 48 V ausgelegt und weicht von der aktuellen Systemspannung ab.'
+      );
+      unmount24();
+
+      // 48V plan (51.2V LiFePO4): native 48V batteries, inverters & multi-voltage presets visible by default
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'bat-48',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: '48V LiFePO4', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 51.2 },
+          },
+        ] as never,
+      });
+
+      render(<Sidebar />);
+      expect(screen.getByTestId('sidebar-voltage-preset-notice')).toHaveTextContent(
+        /Modelle anderer Spannung für 48-V-Plan ausgeblendet/
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Modelle: Batterien/ }));
+      expect(screen.getByText('Renogy Core 48V 100Ah LiFePO4')).toBeInTheDocument();
+      expect(screen.queryByText('Victron LiFePO4 12,8V 100Ah Smart')).not.toBeInTheDocument();
+    });
+
+    it('zeigt Eigene Modelle an und erlaubt Umbenennen und Löschen ohne verschachtelte Buttons', () => {
+      window.localStorage.setItem(
+        'elektroplaner-custom-presets-v1',
+        JSON.stringify([
+          {
+            id: 'custom:mein-lynx',
+            type: 'busbar',
+            mode: 'electric',
+            label: 'Mein Lynx Custom',
+            manufacturer: 'Victron Energy',
+            model: 'Lynx Custom',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
+            specsSummary: 'Zweipolig (+/-) · 1000 A',
+            supportedVoltages: [12, 24, 48],
+            data: {
+              role: 'dual',
+              rating: 1000,
+              fused: true,
+              fuseSlots: 4,
+              branchFuseRating: 100,
+              fuseType: 'mega',
+            },
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ])
+      );
+      try {
+        render(<Sidebar />);
+        expect(screen.getByRole('button', { name: /Eigene Modelle/i })).toBeInTheDocument();
+        expect(screen.getByText('Mein Lynx Custom')).toBeInTheDocument();
+
+        // Rename custom preset
+        fireEvent.click(screen.getByTestId('custom-preset-rename'));
+        const renameInput = screen.getByLabelText(/Neuer Name für Mein Lynx Custom/i);
+        fireEvent.change(renameInput, { target: { value: 'Mein Lynx 1000A' } });
+        fireEvent.click(screen.getByTestId('custom-preset-rename-confirm'));
+        expect(screen.getByText('Mein Lynx 1000A')).toBeInTheDocument();
+
+        // Delete custom preset
+        fireEvent.click(screen.getByTestId('custom-preset-delete'));
+        expect(screen.queryByText('Mein Lynx 1000A')).not.toBeInTheDocument();
+      } finally {
+        window.localStorage.removeItem('elektroplaner-custom-presets-v1');
+      }
+    });
+
+    it('zeigt DACH- und Verteilungs-Markenfilter wie Blue Sea, Votronic und Liontron an', () => {
+      render(<Sidebar />);
+      const brandGroup = screen.getByTestId('sidebar-brand-filters');
+      expect(brandGroup).toHaveTextContent('Victron');
+      expect(brandGroup).toHaveTextContent('Votronic');
+      expect(brandGroup).toHaveTextContent('Blue Sea');
+      expect(brandGroup).toHaveTextContent('Liontron');
+    });
+
+    it('hält die Hersteller-Filterleiste über Roving-Tabindex bei genau einem Tab-Stopp und navigiert per Pfeiltasten', () => {
+      render(<Sidebar />);
+      const group = screen.getByTestId('sidebar-brand-filters');
+      const buttons = Array.from(group.querySelectorAll('button'));
+      expect(buttons.length).toBeGreaterThan(2);
+
+      // Standardmäßig ist nur „Alle“ im Tab-Fokusfluss
+      expect(buttons[0]).toHaveAttribute('tabindex', '0');
+      for (const btn of buttons.slice(1)) {
+        expect(btn).toHaveAttribute('tabindex', '-1');
+      }
+
+      // Pfeiltasten + Home/End verschieben den Fokus zyklisch
+      buttons[0]!.focus();
+      fireEvent.keyDown(group, { key: 'ArrowRight' });
+      expect(document.activeElement).toBe(buttons[1]);
+
+      fireEvent.keyDown(group, { key: 'ArrowLeft' });
+      expect(document.activeElement).toBe(buttons[0]);
+
+      fireEvent.keyDown(group, { key: 'ArrowLeft' });
+      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+
+      fireEvent.keyDown(group, { key: 'Home' });
+      expect(document.activeElement).toBe(buttons[0]);
+
+      fireEvent.keyDown(group, { key: 'End' });
+      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+
+      // Aktiver Hersteller übernimmt den einzelnen Tab-Stopp
+      fireEvent.click(buttons[1]!);
+      expect(buttons[0]).toHaveAttribute('tabindex', '-1');
+      expect(buttons[1]).toHaveAttribute('tabindex', '0');
     });
   });
 });

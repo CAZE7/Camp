@@ -4,6 +4,7 @@ import {
   defaultPresetForSeason,
   getSolarYieldPreset,
   SOLAR_YIELD_PRESETS,
+  solarFactorForPreset,
 } from './energyBalance';
 import type { Edge, Node } from './domain/graph';
 import { VDE_CHARGE_DERATING_FACTOR, VDE_INVERTER_EFFICIENCY } from './vde-standards';
@@ -24,6 +25,9 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(winterFlat.yieldKwhPerKwpDay / summer.yieldKwhPerKwpDay).toBeCloseTo(0.15, 2);
     expect(defaultPresetForSeason('summer')).toBe('summer_central_eu');
     expect(defaultPresetForSeason('winter')).toBe('winter_flat_roof');
+    expect(solarFactorForPreset('summer_central_eu')).toBe(1);
+    expect(solarFactorForPreset('winter_flat_roof')).toBeCloseTo(0.15, 4);
+    expect(solarFactorForPreset('transition_central_eu')).toBeCloseTo(2.0 / 4.2, 4);
   });
 
   it('Sommer-Überschuss: selbsttragend mit 100 % End-of-Day-SoC an allen 5 Tagen', () => {
@@ -287,9 +291,10 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(result.consumption.inverterIdleWh).toBeCloseTo(240, 2);
   });
 
-  it('berücksichtigt Kombi-Wechselrichter chargerAmps in shoreAcAh und respektiert shoreChargingEnabled / shoreHoursOverride', () => {
+  it('berücksichtigt Kombi-Wechselrichter chargerAmps in shoreAcAh nur mit shorePower-Knoten und shoreHours / shoreHoursOverride', () => {
     const nodes: Node[] = [
       { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'sp1', type: 'shorePower', position: pos, data: { label: 'Landstrom 230V' } },
       {
         id: 'mp',
         type: 'inverter',
@@ -298,7 +303,8 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
           label: 'Victron MultiPlus 12/1600/70',
           continuousPower: 1300,
           chargerAmps: 70,
-          hours: 2,
+          hours: 12,
+          shoreHours: 2,
           idleWatts: 10,
         },
       },
@@ -333,6 +339,47 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(disabled.assumptions.hasShoreCharger).toBe(true);
     expect(disabled.assumptions.shoreHours).toBe(0);
     expect(disabled.recharge.shoreAcAh).toBe(0);
+  });
+
+  it('erzeugt keine Phantom-Landstromladung für autarken MultiPlus (35 A, 12 h Leerlauf) ohne shorePower-Knoten', () => {
+    const offGridNodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      {
+        id: 'mp',
+        type: 'inverter',
+        position: pos,
+        data: {
+          label: 'Victron MultiPlus 12/800/35',
+          continuousPower: 700,
+          chargerAmps: 35,
+          hours: 12,
+          idleWatts: 8,
+        },
+      },
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 40, hours: 10 } },
+    ];
+
+    const offGrid = calculateEnergyBalance({
+      nodes: offGridNodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof', shoreChargingEnabled: true },
+    });
+    expect(offGrid.recharge.shoreAcAh).toBe(0);
+    expect(offGrid.assumptions.hasShoreCharger).toBe(false);
+    expect(offGrid.assumptions.shoreHours).toBe(0);
+    // Leerlaufstunden des Wechselrichters zählen weiterhin zum Verbrauch (8 W * 12 h = 96 Wh)
+    expect(offGrid.consumption.inverterIdleWh).toBeCloseTo(96, 2);
+
+    // Auch mit shorePower-Knoten darf data.hours (Leerlauf) ohne shoreHours keine Landstromladung erzeugen
+    const withShoreNodeOnly = calculateEnergyBalance({
+      nodes: [...offGridNodes, { id: 'sp1', type: 'shorePower', position: pos, data: { label: 'CEE' } }],
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof', shoreChargingEnabled: true },
+    });
+    expect(withShoreNodeOnly.recharge.shoreAcAh).toBe(0);
+    expect(withShoreNodeOnly.assumptions.shoreHours).toBe(0);
   });
 
   it('nutzt deriveBatteryBanks für 2s-, 4s- und 2s2p-Bänke inkl. Peukert-Strangstrom', () => {

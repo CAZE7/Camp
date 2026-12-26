@@ -29,7 +29,6 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
 import { ExpertPanel } from './planner/ExpertPanel';
 import type { OnboardingOutcome } from './planner/OnboardingWizard';
-import { CanvasSearchBar } from './planner/ui/CanvasSearchBar';
 import { OPEN_CANVAS_SEARCH_EVENT } from './planner/utils/canvasSearch';
 import { ConfirmDialogHost } from './ui/ConfirmDialog';
 import { getPendingProjectImport, subscribeProjectImport } from './ui/projectImportEvents';
@@ -643,6 +642,23 @@ function PlannerShell() {
     usePlannerStore.getState().setInspectorOpen(true);
   };
 
+  useEffect(() => {
+    const openEdgeEndpoints = () => {
+      setActiveTab('inspector');
+      usePlannerStore.getState().setInspectorOpen(true);
+      window.requestAnimationFrame(() => {
+        const select =
+          document.getElementById('edge-target-endpoint') ?? document.getElementById('edge-source-endpoint');
+        if (select instanceof HTMLElement) {
+          select.focus();
+          select.scrollIntoView({ block: 'nearest' });
+        }
+      });
+    };
+    window.addEventListener('planner-open-edge-endpoints', openEdgeEndpoints);
+    return () => window.removeEventListener('planner-open-edge-endpoints', openEdgeEndpoints);
+  }, []);
+
   /**
    * „Bauteile hinzufügen" aus der Schrittleiste (UX-Reset 2026-09).
    *
@@ -875,7 +891,6 @@ function PlannerShell() {
                 </ErrorBoundary>
               </React.Suspense>
             </div>
-            <CanvasSearchBar />
             {/*
               Handy-Ansichten über der FLÄCHE (Spec §5, §7) — nicht über der
               ganzen Shell: Der Bezug ist dieser relative Block, also bleiben

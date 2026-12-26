@@ -7,12 +7,17 @@ import {
   breadcrumbNode,
   dataCatalogNode,
   howToNode,
+  itemListNode,
   pageNodeId,
   techArticleNode,
+  webApplicationNode,
   webPageNode,
 } from './jsonLd';
+import { normalizeContentRevision } from './contentRevision';
+import { DATA_CATALOG_LICENSE_URL, DATA_CATALOG_REVISION, DATA_SCHEMA_VERSION } from './datasetMeta';
 import { LLMS_DATA_DATASETS } from './llms';
 import { NORM_CATALOG } from './normCatalog';
+import { DEFAULT_ACTION_PLATFORMS } from './toolDeepLinks';
 
 describe('breadcrumbNode', () => {
   it('names the BreadcrumbList from the same visible trail without invalid inLanguage', () => {
@@ -275,19 +280,97 @@ describe('webPageNode', () => {
   });
 });
 
+describe('webApplicationNode', () => {
+  it('emits attribution, site/page references, normalized dateModified, and screenshot URL or ImageObject list', () => {
+    const withUrl = webApplicationNode({
+      path: '/planer/',
+      name: 'Camper-Schaltplan kostenlos erstellen',
+      description: 'Interaktiver Schaltplan-Editor.',
+      subCategory: 'Elektroplanung',
+      browserRequirements: 'HTML5, JavaScript',
+      features: ['Schaltplan zeichnen'],
+      dateModified: '2026-12',
+      screenshot: siteUrl('/og/elektrik-planung.png'),
+    });
+
+    expect(withUrl).toEqual({
+      '@type': 'WebApplication',
+      '@id': pageNodeId('/planer/', 'webapplication'),
+      url: siteUrl('/planer/'),
+      name: 'Camper-Schaltplan kostenlos erstellen',
+      description: 'Interaktiver Schaltplan-Editor.',
+      applicationCategory: 'UtilityApplication',
+      applicationSubCategory: 'Elektroplanung',
+      operatingSystem: 'All',
+      browserRequirements: 'HTML5, JavaScript',
+      inLanguage: 'de-DE',
+      mainEntityOfPage: { '@id': pageNodeId('/planer/', 'webpage') },
+      isPartOf: { '@id': siteNodeId('website') },
+      author: { '@id': siteNodeId('author') },
+      publisher: { '@id': siteNodeId('organization') },
+      dateModified: '2026-12-01',
+      screenshot: siteUrl('/og/elektrik-planung.png'),
+      isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+      featureList: ['Schaltplan zeichnen'],
+    });
+
+    const imageObject = {
+      '@type': 'ImageObject',
+      url: siteUrl('/bilder/planer-1200.avif'),
+      contentUrl: siteUrl('/bilder/planer-1200.avif'),
+    };
+    const withImages = webApplicationNode({
+      path: '/planer/',
+      name: 'Camper-Schaltplan kostenlos erstellen',
+      description: 'Interaktiver Schaltplan-Editor.',
+      pageId: pageNodeId('/planer/', 'custom-page'),
+      dateModified: '2026-12-15',
+      screenshot: [imageObject],
+    });
+    expect(withImages['mainEntityOfPage']).toEqual({ '@id': pageNodeId('/planer/', 'custom-page') });
+    expect(withImages['dateModified']).toBe('2026-12-15');
+    expect(withImages['screenshot']).toEqual([imageObject]);
+
+    const minimal = webApplicationNode({
+      path: '/planer/',
+      name: 'Camper-Schaltplan kostenlos erstellen',
+      description: 'Interaktiver Schaltplan-Editor.',
+      screenshot: [],
+    });
+    expect('dateModified' in minimal).toBe(false);
+    expect('screenshot' in minimal).toBe(false);
+
+    expect(() =>
+      webApplicationNode({
+        path: '/planer/',
+        name: 'Camper-Schaltplan kostenlos erstellen',
+        description: 'Interaktiver Schaltplan-Editor.',
+        dateModified: '2026-13',
+      })
+    ).toThrow(RangeError);
+  });
+});
+
 describe('dataCatalogNode', () => {
-  it('builds a single DataCatalog node with all nested Dataset and DataDownload entries including ladebooster-catalog.json', () => {
+  it('builds a single DataCatalog node with SPDX license and all 8 nested Dataset entries (including verification-rules.json and hardware-presets.json) with license, version, and dateModified', () => {
     const node = dataCatalogNode({ basePath: '' });
+    const expectedDateModified = normalizeContentRevision(DATA_CATALOG_REVISION);
     expect(node['@type']).toBe('DataCatalog');
     expect(node['@id']).toBe(siteNodeId('datacatalog', ''));
     expect(node['url']).toBe(siteUrl('/data/capabilities.json', ''));
     expect(node['inLanguage']).toBe('de-DE');
+    expect(node['license']).toBe(DATA_CATALOG_LICENSE_URL);
+    expect('dateModified' in node).toBe(false);
     expect(node['isPartOf']).toEqual({ '@id': siteNodeId('website', '') });
     expect(node['publisher']).toEqual({ '@id': siteNodeId('organization', '') });
 
     const datasets = node['dataset'] as Array<Record<string, unknown>>;
+    expect(datasets).toHaveLength(8);
     expect(datasets).toHaveLength(LLMS_DATA_DATASETS.length);
     expect(datasets.some((ds) => ds['url'] === siteUrl('/data/ladebooster-catalog.json', ''))).toBe(true);
+    expect(datasets.some((ds) => ds['url'] === siteUrl('/data/verification-rules.json', ''))).toBe(true);
+    expect(datasets.some((ds) => ds['url'] === siteUrl('/data/hardware-presets.json', ''))).toBe(true);
     for (const [index, entry] of LLMS_DATA_DATASETS.entries()) {
       const ds = datasets[index]!;
       const expectedUrl = siteUrl(`/data/${entry.file}`, '');
@@ -295,6 +378,9 @@ describe('dataCatalogNode', () => {
       expect(ds['name']).toBe(entry.label);
       expect(ds['description']).toBe(entry.description);
       expect(ds['url']).toBe(expectedUrl);
+      expect(ds['license']).toBe(DATA_CATALOG_LICENSE_URL);
+      expect(ds['version']).toBe(DATA_SCHEMA_VERSION);
+      expect(ds['dateModified']).toBe(expectedDateModified);
       expect(ds['isAccessibleForFree']).toBe(true);
       expect(ds['distribution']).toEqual({
         '@type': 'DataDownload',
@@ -311,5 +397,74 @@ describe('dataCatalogNode', () => {
     expect((datasets[0]!['distribution'] as Record<string, unknown>)['contentUrl']).toBe(
       'https://12v-planer.de/Camp/data/capabilities.json'
     );
+  });
+});
+
+describe('webApplicationNode', () => {
+  it('lässt potentialAction weg, wenn keines übergeben wurde', () => {
+    const node = webApplicationNode({
+      path: '/elektrik-planung/',
+      name: 'Camper-Elektrik berechnen',
+      description: 'Beschreibung.',
+      browserRequirements: 'HTML5, JavaScript',
+      features: ['Querschnitt berechnen'],
+    });
+    expect(node['@type']).toBe('WebApplication');
+    expect('potentialAction' in node).toBe(false);
+  });
+
+  it('serialisiert potentialAction als Schema.org UseAction mit EntryPoint, urlTemplate, GET und actionPlatform', () => {
+    const urlTemplate = `${siteUrl('/tools/dach/')}?vehicle={vehicle}`;
+    const node = webApplicationNode({
+      path: '/tools/dach/',
+      name: 'Dach-Planer',
+      description: 'Solarpanels und Dachluken platzieren.',
+      browserRequirements: 'HTML5, JavaScript',
+      features: ['Dachbelegung prüfen'],
+      potentialAction: {
+        name: 'Dachbelegung für Fahrzeug planen',
+        urlTemplate,
+      },
+    });
+
+    expect(node['potentialAction']).toEqual({
+      '@type': 'UseAction',
+      name: 'Dachbelegung für Fahrzeug planen',
+      target: {
+        '@type': 'EntryPoint',
+        urlTemplate,
+        httpMethod: 'GET',
+        actionPlatform: [...DEFAULT_ACTION_PLATFORMS],
+      },
+    });
+  });
+});
+
+describe('itemListNode', () => {
+  it('uses anchorId when provided and falls back to product-<id> otherwise', () => {
+    const node = itemListNode({
+      path: '/camper-elektrik/ladebooster/',
+      name: 'Ladebooster-Vergleich',
+      items: [
+        {
+          id: 'orion-30',
+          anchorId: 'p-orion-30',
+          name: 'Victron Orion-Tr Smart 30 A',
+          brand: 'Victron Energy',
+          klasse: '30 A',
+          attribute: [{ label: 'Ladestrom', wert: '30 A' }],
+        },
+        {
+          id: 'fallback-60',
+          name: 'Testgerät 60 A',
+          brand: 'Test',
+          klasse: '60 A',
+          attribute: [{ label: 'Ladestrom', wert: '60 A' }],
+        },
+      ],
+    });
+    const elements = node['itemListElement'] as Array<{ item: { '@id': string } }>;
+    expect(elements[0]?.item['@id']).toBe(pageNodeId('/camper-elektrik/ladebooster/', 'p-orion-30'));
+    expect(elements[1]?.item['@id']).toBe(pageNodeId('/camper-elektrik/ladebooster/', 'product-fallback-60'));
   });
 });

@@ -83,6 +83,7 @@ export function ValidatingInput({
   allowEmpty = false,
   onEmptyChange,
   className,
+  'aria-describedby': ariaDescribedBy,
   ...props
 }: ValidatingInputProps) {
   const [localValue, setLocalValue] = useState(String(value));
@@ -228,6 +229,12 @@ export function ValidatingInput({
     props.onBlur?.(e);
   };
 
+  const callerDescribedByIds = ariaDescribedBy ? ariaDescribedBy.trim().split(/\s+/).filter(Boolean) : [];
+  const mergedDescribedByIds = error
+    ? Array.from(new Set([...callerDescribedByIds, errorId]))
+    : callerDescribedByIds;
+  const mergedDescribedBy = mergedDescribedByIds.length > 0 ? mergedDescribedByIds.join(' ') : undefined;
+
   return (
     <div className="flex w-full flex-col">
       <input
@@ -255,6 +262,7 @@ export function ValidatingInput({
         }}
         onBlur={handleBlur}
         aria-invalid={error ? 'true' : undefined}
+        aria-describedby={mergedDescribedBy}
         aria-errormessage={error ? errorId : undefined}
         className={`min-h-11 ${className || ''} ${error ? 'border-signal bg-signal/5 focus:border-signal focus:ring-signal' : ''}`}
       />
