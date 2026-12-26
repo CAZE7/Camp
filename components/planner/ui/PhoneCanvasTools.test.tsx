@@ -248,4 +248,31 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
       window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, searchSpy);
     }
   });
+
+  it('sperrt Hauptstromkreis in der Einlinien-Ansicht und nennt Detailplan in der Moduszeile', () => {
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'single-line',
+      readOnlyShare: false,
+      backboneGrouping: true,
+    });
+    renderPhoneCanvasTools();
+
+    expect(screen.getByTestId('planner-mode-caption')).toHaveTextContent('Detailplan');
+    expect(screen.getByTestId('phone-zoom-in')).not.toBeDisabled();
+    expect(screen.getByTestId('phone-zoom-out')).not.toBeDisabled();
+    expect(screen.getByTestId('mobile-overview')).not.toBeDisabled();
+    expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('phone-display-toggle'));
+    const displayOptions = screen.getByTestId('phone-display-options');
+    const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+    expect(backboneBtn).toBeDisabled();
+    expect(backboneBtn.getAttribute('aria-label')).toContain('Hauptstromkreis');
+    expect(displayOptions).toHaveTextContent('Nur im Detailplan verfügbar');
+
+    fireEvent.click(backboneBtn);
+    expect(usePlannerStore.getState().backboneGrouping).toBe(true);
+    expect(screen.getByRole('button', { name: '12V' })).not.toBeDisabled();
+  });
 });

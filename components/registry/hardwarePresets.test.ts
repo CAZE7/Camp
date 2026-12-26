@@ -104,12 +104,15 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
     }
 
     const inverters = HARDWARE_PRESETS.filter((p) => p.type === 'inverter');
-    expect(inverters.length).toBeGreaterThan(0);
+    expect(inverters.length).toBeGreaterThanOrEqual(12);
     for (const inverter of inverters) {
       expect(typeof inverter.data.continuousPower).toBe('number');
       expect(typeof inverter.data.watts).toBe('number');
       expect(typeof inverter.data.idleWatts).toBe('number');
       expect(typeof inverter.data.surgePower).toBe('number');
+      expect(typeof inverter.data.efficiency).toBe('number');
+      expect(inverter.data.efficiency as number).toBeGreaterThan(0);
+      expect(inverter.data.efficiency as number).toBeLessThanOrEqual(100);
     }
 
     const mp1600 = HARDWARE_PRESETS.find((p) => p.id === 'victron-multiplus-12-1600-70');

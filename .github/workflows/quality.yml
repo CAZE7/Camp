@@ -180,8 +180,11 @@ jobs:
         run: npm run test:gates
 
       - name: Perf-Gate Kanten-Routing (WP-11 / #400)
-        # Harter Budget-Check: Median ≤ 16 ms Main-Thread pro Frame am
-        # 100+-Kanten-Referenzplan (Begründung: docs/adr/0012-perf-budget-16ms-pro-frame.md).
+        # Harter Budget-Check (isoliert ohne V8-Coverage): Median ≤ 16 ms
+        # Main-Thread pro Frame am 100+-Kanten-Referenzplan (Begründung:
+        # docs/adr/0012-perf-budget-16ms-pro-frame.md), Live-Pfad-Ratchet
+        # sowie sub-quadratisches Skalierungs-Gate (3x/1x < 4.5 für
+        # validateFinalRouting, measureRoutingQuality, nudgeOrthogonalPaths).
         # Überschreitung ⇒ Exit-Code 1 ⇒ Gate rot.
         run: npm run perf:edge-routing
 

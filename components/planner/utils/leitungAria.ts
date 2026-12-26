@@ -61,19 +61,40 @@ function findNode(id: string, context?: LeitungAriaContext): Node | undefined {
   return context?.nodes?.find((node) => node.id === id);
 }
 
-function isGrayWaterPipe(data: Record<string, unknown>, sourceNode: Node | undefined): boolean {
-  if (data.pipeType === 'gray') return true;
-  if (data.pipeType === 'fresh') return false;
-  return sourceNode?.type === 'sink' || sourceNode?.type === 'shower' || sourceNode?.type === 'grayWaterTank';
+function resolveWaterPipeKind(
+  data: Record<string, unknown>,
+  sourceNode: Node | undefined
+): 'fresh' | 'hot' | 'gray' {
+  if (data.pipeType === 'gray') return 'gray';
+  if (data.pipeType === 'hot') return 'hot';
+  if (data.pipeType === 'fresh') return 'fresh';
+  if (sourceNode?.type === 'sink' || sourceNode?.type === 'shower' || sourceNode?.type === 'grayWaterTank') {
+    return 'gray';
+  }
+  if (sourceNode?.type === 'boiler' || sourceNode?.type === 'mixingValve') {
+    return 'hot';
+  }
+  return 'fresh';
 }
 
 function waterPipeName(edge: Edge, context?: LeitungAriaContext): string {
   const data = (edge.data ?? {}) as Record<string, unknown>;
   const sourceNode = findNode(edge.source, context);
-  const baseName = isGrayWaterPipe(data, sourceNode) ? 'Abwasser-Rohr' : 'Frischwasser-Rohr';
+  const kind = resolveWaterPipeKind(data, sourceNode);
+  const baseName =
+    kind === 'gray' ? 'Abwasser-Rohr' : kind === 'hot' ? 'Warmwasser-Rohr' : 'Frischwasser-Rohr';
+  const diameter =
+    typeof data.innerDiameterMm === 'number' &&
+    Number.isFinite(data.innerDiameterMm) &&
+    data.innerDiameterMm > 0
+      ? `${data.innerDiameterMm} mm`
+      : null;
   const length =
-    typeof data.length === 'number' && Number.isFinite(data.length) && data.length > 0 ? data.length : null;
-  const label = length !== null ? `${baseName}, ${length.toFixed(1).replace('.', ',')} Meter` : baseName;
+    typeof data.length === 'number' && Number.isFinite(data.length) && data.length > 0
+      ? `${data.length.toFixed(1).replace('.', ',')} Meter`
+      : null;
+  const parts = [baseName, diameter, length].filter(Boolean);
+  const label = parts.join(', ');
   return edge.selected ? `${label} — ausgewählt` : label;
 }
 

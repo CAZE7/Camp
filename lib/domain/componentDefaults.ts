@@ -12,6 +12,8 @@
  * auseinanderdriften.
  */
 
+import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from './converterEfficiency';
+
 /** Übliche MPP-Betriebsspannung (V) zur Ableitung des Solar-Arbeitsstroms. */
 export const DEFAULT_SOLAR_VOLTAGE = 18;
 
@@ -46,22 +48,37 @@ export const BUILTIN_COMPONENT_DEFAULTS = {
     slot4Label: '12V Verbraucher',
   },
   consumer: { watts: 50, hours: 2 },
-  mpptController: { amps: 30 },
-  dcdcCharger: { amps: 30 },
-  acBatteryCharger: { amps: 20 },
-  charger: { amps: 10 },
+  mpptController: { amps: 30, efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.mpptController },
+  dcdcCharger: { amps: 30, efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.dcdcCharger },
+  acBatteryCharger: { amps: 20, efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.acBatteryCharger },
+  charger: { amps: 10, efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.charger },
   solar: {
     watts: DEFAULT_SOLAR_WATTS,
     vmp: DEFAULT_SOLAR_VOLTAGE,
     amps: solarAmpsForWatts(DEFAULT_SOLAR_WATTS),
   },
-  inverter: { watts: 1000, continuousPower: 1000, hasTransferSwitch: false },
+  inverter: {
+    watts: 1000,
+    continuousPower: 1000,
+    efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
+    hasTransferSwitch: false,
+  },
   consumer230v: { watts: 500, hours: 0.5 },
   fuse: { rating: 100 },
   mainSwitch: { rating: 250 },
   shunt: { rating: 500 },
   shorePower: { hasRcd: false },
   transferSwitch: { transferSwitchAmps: 16, interlocked: true },
+  electroblock: {
+    eblModel: 'Schaudt EBL 227',
+    amps: 18,
+    efficiency: 88,
+    hasInternalTrennrelais: true,
+    trennrelaisDisabled: false,
+    trennrelaisMode: 'active',
+    hasInternalShunt: true,
+    shuntRouting: 'external',
+  },
   conduit: { conduitType: 'EN 20' },
 } as const satisfies Record<string, Readonly<Record<string, unknown>>>;
 

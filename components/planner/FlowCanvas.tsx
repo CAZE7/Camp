@@ -1877,8 +1877,28 @@ export function FlowCanvas() {
               >
                 {!phoneChrome && viewMode === 'electric' && (
                   <div className="pointer-events-none flex flex-wrap items-start justify-between gap-2">
-                    <div className="planner-canvas-hud__switches pointer-events-auto">
+                    <div className="planner-canvas-hud__switches pointer-events-auto flex flex-col items-start gap-1.5">
                       <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} />
+                      {isSingleLineView && (
+                        <div
+                          role="status"
+                          data-testid="single-line-view-notice"
+                          className="flex flex-wrap items-center gap-2 border border-rule-strong bg-surface-raised px-2.5 py-1 font-sans text-xs text-ink-soft"
+                        >
+                          <span>
+                            <strong className="font-medium text-ink">Einlinien-Übersicht:</strong>{' '}
+                            Detailbearbeitung im Detailplan.
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="single-line-return-to-detail"
+                            onClick={() => handleSelectPlanView('detail')}
+                            className="cad-btn cad-btn--line min-h-8 shrink-0 px-2.5 text-xs font-medium text-ink"
+                          >
+                            Zum Detailplan
+                          </button>
+                        </div>
+                      )}
                     </div>
                     <div className="planner-canvas-hud__tools pointer-events-none ml-auto flex flex-wrap items-center justify-end gap-2">
                       <div className="pointer-events-auto relative z-popover">
@@ -1888,7 +1908,18 @@ export function FlowCanvas() {
                           trunkMode={trunkMode}
                           onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
                           backboneGrouping={backboneGrouping}
-                          onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
+                          onToggleBackboneGrouping={() => {
+                            if (
+                              !selectPlannerCapabilities(usePlannerStore.getState()).canToggleBackboneGrouping
+                            ) {
+                              return;
+                            }
+                            setBackboneGrouping(!backboneGrouping);
+                          }}
+                          backboneGroupingDisabled={!capabilities.canToggleBackboneGrouping}
+                          backboneGroupingDisabledReason={
+                            isSingleLineView ? 'Nur im Detailplan verfügbar' : undefined
+                          }
                           detailLevel={detailLevel}
                           onSelectDetailLevel={setDetailLevel}
                         />

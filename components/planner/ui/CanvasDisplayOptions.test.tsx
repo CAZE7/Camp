@@ -86,6 +86,35 @@ describe('CanvasDisplayOptions', () => {
     fireEvent.click(screen.getByTestId('detail-level-overview'));
     expect(handlers.onSelectDetailLevel).toHaveBeenCalledWith('overview');
   });
+
+  it('sperrt Hauptstromkreis mit Hinweis und lässt Domänenfilter sowie Detailgrad aktiv', () => {
+    const handlers = props();
+    render(
+      <CanvasDisplayOptions
+        {...handlers}
+        variant="flow"
+        backboneGroupingDisabled
+        backboneGroupingDisabledReason="Nur im Detailplan verfügbar"
+      />
+    );
+
+    const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+    expect(backboneBtn).toBeDisabled();
+    expect(backboneBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
+    expect(backboneBtn).toHaveAttribute('aria-label', 'Hauptstromkreis — Nur im Detailplan verfügbar');
+    expect(screen.getByTestId('backbone-grouping-disabled-note')).toHaveTextContent(
+      'Nur im Detailplan verfügbar'
+    );
+
+    fireEvent.click(backboneBtn);
+    expect(handlers.onToggleBackboneGrouping).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '12V' }));
+    expect(handlers.onToggleDomain).toHaveBeenCalledWith('DC_12V');
+
+    fireEvent.click(screen.getByTestId('detail-level-overview'));
+    expect(handlers.onSelectDetailLevel).toHaveBeenCalledWith('overview');
+  });
 });
 
 describe('CanvasDisplayOptions · Mehrfach-Umschalter und Schließen', () => {

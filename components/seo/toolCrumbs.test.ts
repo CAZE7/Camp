@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { pageByPath } from '@/lib/seo/inventory';
 
 import { DACH_CRUMBS, HEIZUNG_CRUMBS } from './toolCrumbs';
