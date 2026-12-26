@@ -313,6 +313,12 @@ export interface PlannerState {
   /** Speichert den deterministisch ermittelten Startweg für eine gesperrte Alt-Kante ohne Snapshot. */
   captureLockedWaypoints: (id: string, lockedWaypoints: readonly CableWaypoint[]) => void;
   /**
+   * Aktualisiert die manuell gezogenen Wegpunkte einer Leitung, normalisiert
+   * kollineare Zwischenpunkte, fixiert die Leitung (`intent: 'locked'`,
+   * `locked: true`) und schreibt genau einen Undo-Schritt.
+   */
+  setEdgeLockedWaypoints: (id: string, lockedWaypoints: readonly CableWaypoint[]) => void;
+  /**
    * AUDIT DOM-001: AC-Schutzorgan an einer AC-Kante ändern
    * (Bauform/Charakteristik/Abschaltvermögen nach IEC 60898-1).
    * `undefined` setzt das Feld zurück (kein Stempel mehr).

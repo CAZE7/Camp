@@ -4,6 +4,7 @@ import { getLayoutedElements, getNodeLayoutSize } from '../../components/planner
 import { collidingNodeIds, findNearestFreePosition } from '../../components/planner/utils/collision';
 import { PLANNER_SNAP_GRID } from '../../components/planner/grid';
 import { isPresentationOnlyNode } from '../../components/edges/utils/routableNodes';
+import { normalizeLockedWaypoints } from '../../components/edges/utils/segmentDrag';
 import {
   computeAlignedPositions,
   computeDistributedPositions,
@@ -128,6 +129,7 @@ export type GraphSlice = Pick<
   | 'handleChangeFuseI2'
   | 'setEdgeIntent'
   | 'captureLockedWaypoints'
+  | 'setEdgeLockedWaypoints'
   | 'handleChangeAcProtection'
   | 'evaluateConnection'
   | 'isValidConnection'
@@ -1428,6 +1430,31 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         };
       });
       return changed ? { edges, electricalRevision: state.electricalRevision + 1 } : state;
+    }),
+  setEdgeLockedWaypoints: (id, lockedWaypoints) =>
+    set((state) => {
+      if (state.readOnlyShare) return state;
+      if (!validLockedWaypoints(lockedWaypoints)) return state;
+      const normalized = normalizeLockedWaypoints(lockedWaypoints);
+      if (!validLockedWaypoints(normalized)) return state;
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: state.edges.map((edge) => {
+            if (edge.id !== id) return edge;
+            const previousData = edge.data ?? {};
+            const nextData = {
+              ...previousData,
+              intent: 'locked' as const,
+              locked: true,
+              autoWired: false,
+              lockedWaypoints: normalized.map((point) => ({ x: point.x, y: point.y })),
+            };
+            if (JSON.stringify(previousData) === JSON.stringify(nextData)) return edge;
+            return { ...edge, data: nextData };
+          }),
+        })
+      );
     }),
   handleChangeAcProtection: (id, acProtection) =>
     set((state) =>

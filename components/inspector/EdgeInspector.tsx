@@ -1,4 +1,6 @@
 import { type Connection, type Edge } from '@xyflow/react';
+import { RotateCcw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorReadOnlyContext, InspectorSection, useInspectorReadOnly } from './InspectorSection';
 import { type CableEdgeData } from '../edges/CableEdge';
@@ -273,6 +275,8 @@ export function EdgeInspector({
 
   const showFuseSize = Boolean(onChangeFuseSize) || isReadOnly;
   const showIntent = Boolean(onChangeIntent) || isReadOnly;
+  const hasLockedWaypoints =
+    Array.isArray(edge.data?.lockedWaypoints) && edge.data.lockedWaypoints.length >= 2;
   const showFuseOffset =
     !isAc && edge.data?.fuseSize !== undefined && (Boolean(onChangeFuseOffset) || isReadOnly);
   const showFuseType =
@@ -487,6 +491,19 @@ export function EdgeInspector({
                   {INTENT_CHOICES.find((choice) => choice.value === selectedIntent)?.hint}
                 </p>
               </fieldset>
+              {hasLockedWaypoints && !isReadOnly && onChangeIntent && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="edge-reset-route"
+                  onClick={() => onChangeIntent(edge.id, 'auto')}
+                  className="w-full gap-2"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Verlauf zurücksetzen
+                </Button>
+              )}
             </div>
           </InspectorSection>
         )}
