@@ -70,7 +70,7 @@ export function healthyDcPlan(): FixturePlan {
   return {
     nodes: [
       houseBattery(),
-      fixtureNode('shunt1', 'shunt', { label: 'Shunt' }),
+      fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
       fixtureNode('fuse1', 'fuse', { label: 'Sicherungskasten', rating: 20, fuseType: 'ato' }),
       fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 100, hours: 4 }),
       fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),

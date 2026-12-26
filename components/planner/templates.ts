@@ -167,8 +167,18 @@ export const TEMPLATE_ALLROUNDER = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster', amps: 30 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 440 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 620 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 440 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 620 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -386,8 +396,18 @@ export const TEMPLATE_AUTARK = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -635,7 +655,7 @@ export const TEMPLATE_KASTENWAGEN = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 620 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
   ] as Node[],
   edges: [
@@ -718,7 +738,7 @@ export const TEMPLATE_AUTARK_24V = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 688 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
     {
       id: 'charger-1',
@@ -732,8 +752,18 @@ export const TEMPLATE_AUTARK_24V = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster 24V', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -979,7 +1009,7 @@ export const TEMPLATE_AUTARK_48V = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 688 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
     {
       id: 'charger-1',
@@ -993,8 +1023,18 @@ export const TEMPLATE_AUTARK_48V = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster 48V', amps: 15 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -1225,8 +1265,18 @@ export const TEMPLATE_NVS_230V = {
       position: { x: 380, y: 60 },
       data: { label: '230-V-Ladegerät 20 A', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 340 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 520 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 340 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 520 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'inverter-1',
       type: 'inverter',
@@ -1416,7 +1466,7 @@ export const TEMPLATE_EBL_RETROFIT = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 688 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
     {
       id: 'charger-1',
@@ -1436,8 +1486,18 @@ export const TEMPLATE_EBL_RETROFIT = {
       position: { x: 380, y: 420 },
       data: { label: '230V LiFePO4-Ladegerät (20A)', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 640, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 640, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 640, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 640, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',

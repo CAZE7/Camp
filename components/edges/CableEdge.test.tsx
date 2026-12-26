@@ -1265,4 +1265,148 @@ describe('CableEdge — 2s Solar-String und 48V ohne falsche Fehler', () => {
     expect(queryByText(/Gesamt-Drop/)).toBeNull();
     expect(queryByText(/Querschnitt zu klein/)).toBeNull();
   });
+
+  it('rendert die passende wireId (-W02) im Kantenlabel und respektiert labelCompact und labelHidden', () => {
+    const nodes: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 25.6 },
+      },
+      { id: 'c1', type: 'consumer', position: { x: 250, y: 0 }, data: { label: 'Kühlschrank', watts: 60 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-first',
+        source: 'b1',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 4, fuseSize: 10, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-second',
+        source: 'b1',
+        target: 'c1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length: 2, crossSection: 4, edgeDomain: 'DC_12V' },
+      },
+    ];
+    act(() => {
+      usePlannerStore.setState({ nodes, edges });
+    });
+    mockReactFlow({
+      getNode: vi.fn((id: string) => nodes.find((n) => n.id === id) ?? null),
+      getNodes: vi.fn().mockReturnValue(nodes),
+    });
+
+    const { getByTestId, queryByTestId, rerender } = renderEdge(
+      <CableEdge
+        id="e-second"
+        source="b1"
+        target="c1"
+        sourceX={0}
+        sourceY={0}
+        targetX={250}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="minus"
+        targetHandle="minus"
+        data={{ length: 2, crossSection: 4, edgeDomain: 'DC_12V' }}
+      />
+    );
+
+    expect(getByTestId('edge-wire-id')).toHaveTextContent('-W02');
+
+    // labelCompact: wireId wird nicht im kompakten Chip gerendert, bleibt aber im Tooltip
+    act(() => {
+      publishCableRoutes(
+        new Map([
+          [
+            'e-second',
+            {
+              path: 'M 0,0 L 250,0',
+              waypoints: [
+                { x: 0, y: 0 },
+                { x: 250, y: 0 },
+              ],
+              labelX: 125,
+              labelY: 0,
+              offsetX: 0,
+              offsetY: 0,
+              length: 250,
+              bends: 0,
+              crossings: 0,
+              usedSearch: 'astar',
+              labelCompact: true,
+            },
+          ],
+        ])
+      );
+    });
+    rerender(
+      <CableEdge
+        id="e-second"
+        source="b1"
+        target="c1"
+        sourceX={0}
+        sourceY={0}
+        targetX={250}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="minus"
+        targetHandle="minus"
+        data={{ length: 2, crossSection: 4, edgeDomain: 'DC_12V' }}
+      />
+    );
+    expect(queryByTestId('edge-wire-id')).toBeNull();
+
+    // labelHidden: gar kein Label-Chip
+    act(() => {
+      publishCableRoutes(
+        new Map([
+          [
+            'e-second',
+            {
+              path: 'M 0,0 L 250,0',
+              waypoints: [
+                { x: 0, y: 0 },
+                { x: 250, y: 0 },
+              ],
+              labelX: 125,
+              labelY: 0,
+              offsetX: 0,
+              offsetY: 0,
+              length: 250,
+              bends: 0,
+              crossings: 0,
+              usedSearch: 'astar',
+              labelHidden: true,
+            },
+          ],
+        ])
+      );
+    });
+    rerender(
+      <CableEdge
+        id="e-second"
+        source="b1"
+        target="c1"
+        sourceX={0}
+        sourceY={0}
+        targetX={250}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="minus"
+        targetHandle="minus"
+        data={{ length: 2, crossSection: 4, edgeDomain: 'DC_12V' }}
+      />
+    );
+    expect(queryByTestId('edge-label-renderer')).toBeNull();
+  });
 });

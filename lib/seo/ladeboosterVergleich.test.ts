@@ -129,9 +129,22 @@ describe('ItemList — dieselben Geräte wie das sichtbare HTML', () => {
     expect(JSON.stringify(node)).not.toContain('nicht belegt');
   });
 
-  it('ist im Inventar genau einmal angekündigt', () => {
+  it('verwendet die gerenderten #p-*-Anker als Product-@id für alle neun Geräte', () => {
+    const eintraege = node['itemListElement'] as Array<{ item: { '@id': string } }>;
+    expect(eintraege).toHaveLength(GERAETE.length);
+    for (const [index, geraet] of GERAETE.entries()) {
+      expect(items[index]?.anchorId).toBe(geraetAnker(geraet.id));
+      expect(eintraege[index]?.item['@id']).toBe(`https://12v-planer.de${PFAD}#${geraetAnker(geraet.id)}`);
+    }
+    expect(JSON.stringify(node)).not.toContain('#product-');
+  });
+
+  it('ist im Inventar genau einmal angekündigt und registriert den Ladestrom-Rechner als WebApplication', () => {
     const eintrag = pageByPath(PFAD);
     expect(eintrag).toBeDefined();
     expect(eintrag?.structuredData.filter((t) => t === 'ItemList')).toHaveLength(1);
+    expect(eintrag?.structuredData.filter((t) => t === 'WebApplication')).toHaveLength(1);
+    expect(eintrag?.webApplication?.browserRequirements).toBe('HTML5, JavaScript');
+    expect(eintrag?.webApplication?.features.length).toBeGreaterThan(0);
   });
 });
