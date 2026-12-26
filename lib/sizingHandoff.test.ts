@@ -223,6 +223,51 @@ describe('lib/sizingHandoff', () => {
           roofSolar: { totalWatts: 200, panelCount: 1, updatedAt: 200 },
         })
       ).toEqual({ watts: 300, source: 'solar' });
+
+      // Einzelquellen: nur roofSolar bzw. nur solar
+      expect(
+        effectiveSolarHandoff({
+          roofSolar: { totalWatts: 220, panelCount: 2, updatedAt: 50 },
+        })
+      ).toEqual({ watts: 220, source: 'roofSolar' });
+      expect(
+        effectiveSolarHandoff({
+          solar: {
+            recommendedPeakWatts: 360,
+            panelWatts: 180,
+            panelCount: 2,
+            expectedChargeCurrentA: 20,
+            winterDesign: true,
+            updatedAt: 50,
+          },
+        })
+      ).toEqual({ watts: 360, source: 'solar' });
+
+      // Zählt voltageDrop und cable mit
+      expect(
+        countPendingHandoffs({
+          voltageDrop: {
+            currentA: 10,
+            lengthM: 4,
+            crossSectionMm2: 4,
+            dropV: 0.35,
+            dropPercent: 2.7,
+            recommendedCrossSectionMm2: 4,
+            verdict: 'ziel',
+            updatedAt: 10,
+          },
+          cable: {
+            currentA: 10,
+            lengthM: 4,
+            crossSectionMm2: 4,
+            fuseA: 15,
+            maxFuseA: 25,
+            voltageDropPercent: 2.7,
+            criterion: 'voltageDrop',
+            updatedAt: 11,
+          },
+        })
+      ).toBe(2);
     });
   });
 
