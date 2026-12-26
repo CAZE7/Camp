@@ -308,6 +308,7 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       fuseType: 'classT',
       i2A: 160,
       fuseBreakingCapacity: 20_000,
+      fuseMaxVoltageV: 160,
     });
     expect(valid.removedFields).toEqual([]);
     expect(valid.data).toEqual({
@@ -315,21 +316,29 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       fuseType: 'classT',
       i2A: 160,
       fuseBreakingCapacity: 20_000,
+      fuseMaxVoltageV: 160,
     });
 
     const invalidZeroAndUnknown = sanitizeNodeDataBySchema('fuse', {
       fuseType: 'glass',
       i2A: 0,
       fuseBreakingCapacity: 0,
+      fuseMaxVoltageV: 0,
     });
-    expect(invalidZeroAndUnknown.removedFields.sort()).toEqual(['fuseBreakingCapacity', 'fuseType', 'i2A']);
+    expect(invalidZeroAndUnknown.removedFields.sort()).toEqual([
+      'fuseBreakingCapacity',
+      'fuseMaxVoltageV',
+      'fuseType',
+      'i2A',
+    ]);
     expect(invalidZeroAndUnknown.data).toEqual({});
 
     const outOfRange = sanitizeNodeDataBySchema('fuse', {
       i2A: 100_001,
       fuseBreakingCapacity: 1_000_001,
+      fuseMaxVoltageV: 1_501,
     });
-    expect(outOfRange.removedFields.sort()).toEqual(['fuseBreakingCapacity', 'i2A']);
+    expect(outOfRange.removedFields.sort()).toEqual(['fuseBreakingCapacity', 'fuseMaxVoltageV', 'i2A']);
   });
 
   it('validiert loadClass an consumer und consumer230v sowie acSourceId an acBatteryCharger und consumer230v', () => {
