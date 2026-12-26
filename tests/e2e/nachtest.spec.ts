@@ -394,7 +394,7 @@ for (const viewport of MOBILE_VIEWPORTS) {
       const preview = page.getByRole('dialog', { name: /Automatisch verbinden/ });
       await expect(preview).toBeVisible();
       await expectWithinViewport(page, preview, 'Auto-verbinden-Vorschau');
-      await page.getByRole('button', { name: 'Vorschlag auf den Plan anwenden' }).click();
+      await preview.getByRole('button', { name: /^(Vorschlag|Trotzdem) anwenden$/ }).click();
       await expect(preview).toBeHidden();
       await expect.poll(async () => edgeCount(page)).toBeGreaterThan(0);
       await showCanvas(page);

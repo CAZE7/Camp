@@ -227,9 +227,12 @@ export function AutoWireReviewModal() {
       description="Auto-Wire hat einen Vorschlag berechnet. Prüfe die Änderungen vor der Übernahme."
       className="min-h-0 max-w-2xl min-w-0"
     >
-      <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-4 pt-2 text-sm">
+      <div
+        tabIndex={0}
+        className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-4 pt-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
         {/* Kennzahlen */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat icon={Zap} tone={{ color: 'var(--ok)' }} label="Neue Leitungen" value={summary.safeNew} />
           <Stat icon={Wrench} tone={{ color: 'var(--warn-info)' }} label="Geheilt" value={summary.healed} />
           <Stat
@@ -244,7 +247,7 @@ export function AutoWireReviewModal() {
             label="Konflikte / Fragen"
             value={summary.warnings + summary.critical + summary.questions}
           />
-        </div>
+        </dl>
 
         {conditionedEdges > 0 && (
           <p className="aw-section text-xs" data-testid="autowire-condition-note">
@@ -257,7 +260,7 @@ export function AutoWireReviewModal() {
 
         {/* P0-Nachlauf: Vorher/Nachher je Leitung mit Begründung. */}
         {diff && (
-          <section aria-labelledby="aw-diff-heading" className="aw-section">
+          <section className="aw-section">
             <button
               type="button"
               onClick={() => setShowDiff((value) => !value)}
@@ -280,7 +283,12 @@ export function AutoWireReviewModal() {
                 <p className="mt-2 text-xs opacity-80">Der Vorschlag enthält keine Leitungen.</p>
               )}
               {diff.consistent && diff.rows.length > 0 && (
-                <div className="mt-2 max-h-64 overflow-auto">
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-labelledby="aw-diff-heading"
+                  className="mt-2 max-h-64 overflow-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
                   <table className="w-full border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-border">
@@ -413,7 +421,7 @@ export function AutoWireReviewModal() {
 
         {/* Konflikte */}
         {preview.report.conflicts.length > 0 && (
-          <section aria-labelledby="aw-conflicts-heading" className="space-y-2">
+          <section className="space-y-2">
             <h3
               id="aw-conflicts-heading"
               className="flex items-center gap-2 font-semibold"
@@ -422,11 +430,18 @@ export function AutoWireReviewModal() {
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
               Hinweise und Konflikte ({preview.report.conflicts.length})
             </h3>
-            <ul className="max-h-64 space-y-2 overflow-auto pr-1" role={hasCritical ? 'alert' : undefined}>
-              {preview.report.conflicts.map((conflict, i) => (
-                <ConflictItem key={`${conflict.ruleId}-${i}`} conflict={conflict} />
-              ))}
-            </ul>
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby="aw-conflicts-heading"
+              className="max-h-64 overflow-auto pr-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <ul className="space-y-2">
+                {preview.report.conflicts.map((conflict, i) => (
+                  <ConflictItem key={`${conflict.ruleId}-${i}`} conflict={conflict} />
+                ))}
+              </ul>
+            </div>
           </section>
         )}
 
@@ -449,14 +464,10 @@ export function AutoWireReviewModal() {
 
         {/* Aktionen */}
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <Button variant="outline" onClick={handleCancel} aria-label="Vorschlag verwerfen">
+          <Button variant="outline" onClick={handleCancel}>
             Abbrechen
           </Button>
-          <Button
-            variant={hasCritical ? 'destructive' : 'default'}
-            onClick={handleApply}
-            aria-label="Vorschlag auf den Plan anwenden"
-          >
+          <Button variant={hasCritical ? 'destructive' : 'default'} onClick={handleApply}>
             {hasCritical ? 'Trotzdem anwenden' : 'Vorschlag anwenden'}
           </Button>
         </div>
@@ -481,17 +492,11 @@ function Stat({
       className="rounded border border-border p-2 text-center"
       style={{ background: 'color-mix(in srgb, var(--surface-panel, white) 60%, transparent)' }}
     >
-      <div
-        className="flex items-center justify-center gap-1 text-xs font-semibold"
-        style={tone}
-        aria-hidden="true"
-      >
-        <Icon className="h-3.5 w-3.5" />
+      <dt className="flex items-center justify-center gap-1 text-xs font-semibold" style={tone}>
+        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
         {label}
-      </div>
-      <div className="mt-0.5 text-xl font-bold text-foreground" aria-label={`${value} ${label}`}>
-        {value}
-      </div>
+      </dt>
+      <dd className="mt-0.5 text-xl font-bold text-foreground">{value}</dd>
     </div>
   );
 }
