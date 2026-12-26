@@ -310,8 +310,7 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     title: 'EBL-Trennrelais parallel zum Ladebooster aktiv',
     requirement:
       'Bei Einbau eines DC-DC-Ladeboosters an einem Werks-Elektroblock (EBL) muss das interne Trennrelais stillgelegt oder der Booster in die Starter-Zuleitung eingeschleift werden.',
-    standard:
-      'Herstellervorgabe (EBL-/Ladebooster-Einbauanleitung, z. B. Schaudt/CBE/Nordelettronica); physische Steckerbelegung laut Herstellerhandbuch',
+    standard: 'Herstellervorgabe (EBL-/Booster-Handbuch)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
@@ -331,7 +330,7 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     title: 'Konflikt mit internem EBL-Messshunt',
     requirement:
       'Bei einem EBL mit internem Messshunt dürfen externe Batteriemonitore, Wechselrichter oder direkte Ladekreise nicht zu widersprüchlicher oder umgangener Strommessung führen.',
-    standard: 'Herstellervorgabe (EBL-Shunt-Messgrenze); physische Steckerbelegung laut Herstellerhandbuch',
+    standard: 'Herstellervorgabe (EBL-Shunt-Handbuch)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',

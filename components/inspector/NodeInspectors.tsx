@@ -2391,52 +2391,44 @@ export function ElectroblockInspector({
             </div>
           )}
 
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-amps`}>
-              Interner 230-V-Lader (A)
-            </label>
-            <ValidatingInput
-              isFloat
-              id={`${node.id}-amps`}
-              min="1"
-              max="80"
-              value={node.data?.amps ?? 18}
-              onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
-              rules={[COMMON_RULES.strictlyPositive, { validate: (v) => v <= 80, message: 'Max. 80 A' }]}
-              className="insp-field__input min-h-11"
-            />
-            <p className="insp-field__help">
-              Typisch 16–20 A bei serienmäßigen Wohnmobil-EBLs (z. B. Schaudt LAS 1218).
-            </p>
-          </div>
+          <InspectorNumberField
+            isFloat
+            id={`${node.id}-amps`}
+            label="Interner 230-V-Lader (A)"
+            help="Typisch 16–20 A bei serienmäßigen Wohnmobil-EBLs (z. B. Schaudt LAS 1218)."
+            min="1"
+            max="80"
+            value={node.data?.amps ?? 18}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
+            rules={[COMMON_RULES.strictlyPositive, { validate: (v) => v <= 80, message: 'Max. 80 A' }]}
+          />
 
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-trennrelaisMode`}>
-              Internes Trennrelais
-            </label>
-            <select
-              id={`${node.id}-trennrelaisMode`}
-              value={trennrelaisMode}
-              onChange={(e) => {
-                const next = e.target.value as 'active' | 'disabled' | 'bypassed';
-                onUpdateNodeData?.(node.id, {
-                  trennrelaisMode: next,
-                  trennrelaisDisabled: next === 'disabled' || next === 'bypassed',
-                });
-              }}
-              className="insp-field__input min-h-11"
-            >
-              {EBL_TRENNRELAIS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            <p className="insp-field__help">
-              Bei Nachrüstung eines DC-DC-Ladeboosters muss das interne Trennrelais deaktiviert oder per
-              Bypass umgangen werden, um Rückspeiseschleifen zu verhindern.
-            </p>
-          </div>
+          <InspectorField
+            controlId={`${node.id}-trennrelaisMode`}
+            label="Internes Trennrelais"
+            help="Bei Nachrüstung eines DC-DC-Ladeboosters muss das interne Trennrelais deaktiviert oder per Bypass umgangen werden, um Rückspeiseschleifen zu verhindern."
+          >
+            {(fieldProps) => (
+              <select
+                {...fieldProps}
+                value={trennrelaisMode}
+                onChange={(e) => {
+                  const next = e.target.value as 'active' | 'disabled' | 'bypassed';
+                  onUpdateNodeData?.(node.id, {
+                    trennrelaisMode: next,
+                    trennrelaisDisabled: next === 'disabled' || next === 'bypassed',
+                  });
+                }}
+                className="insp-field__input min-h-11"
+              >
+                {EBL_TRENNRELAIS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </InspectorField>
 
           <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-rule bg-paper/40 px-2.5 py-2 text-xs text-foreground">
             <input
@@ -2448,31 +2440,30 @@ export function ElectroblockInspector({
             <span>EBL besitzt internen Mess-Shunt</span>
           </label>
 
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-shuntRouting`}>
-              Minus- / Shunt-Führung
-            </label>
-            <select
-              id={`${node.id}-shuntRouting`}
-              value={shuntRouting}
-              onChange={(e) =>
-                onUpdateNodeData?.(node.id, {
-                  shuntRouting: e.target.value as 'external' | 'ebl_internal',
-                })
-              }
-              className="insp-field__input min-h-11"
-            >
-              {EBL_SHUNT_ROUTING_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            <p className="insp-field__help">
-              Bei externem SmartShunt gehören alle Minus-Rückleiter auf die Lastseite des externen Shunts,
-              damit kein Strom am Mess-Shunt vorbeifließt.
-            </p>
-          </div>
+          <InspectorField
+            controlId={`${node.id}-shuntRouting`}
+            label="Minus- / Shunt-Führung"
+            help="Bei externem SmartShunt gehören alle Minus-Rückleiter auf die Lastseite des externen Shunts, damit kein Strom am Mess-Shunt vorbeifließt."
+          >
+            {(fieldProps) => (
+              <select
+                {...fieldProps}
+                value={shuntRouting}
+                onChange={(e) =>
+                  onUpdateNodeData?.(node.id, {
+                    shuntRouting: e.target.value as 'external' | 'ebl_internal',
+                  })
+                }
+                className="insp-field__input min-h-11"
+              >
+                {EBL_SHUNT_ROUTING_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </InspectorField>
         </div>
       </InspectorSection>
 
