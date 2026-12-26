@@ -23,7 +23,6 @@ import {
   type PhoneView,
 } from './planner/ui/PlannerPhoneShell';
 import { PhoneCanvasTools } from './planner/ui/PhoneCanvasTools';
-import { PHONE_EXPERT_OPEN_ATTRIBUTE } from './planner/ui/breakpoints';
 
 import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
@@ -643,6 +642,13 @@ function PlannerShell() {
     setActiveTab(phoneChrome ? 'inspector' : 'canvas');
   };
 
+  /**
+   * Ist das Expertenblatt offen? Auf dem Handy ist es ein nicht-modales
+   * Arbeitsbereichs-Blatt (Spec §7) — die Shell steuert Öffnen und Schließen
+   * direkt, damit jeder Fußtab es in einem Tippen schließen kann.
+   */
+  const [expertOpen, setExpertOpen] = useState(false);
+
   const closePanels = () => setActiveTab('canvas');
 
   /**
@@ -657,17 +663,20 @@ function PlannerShell() {
    */
   const openPhoneCatalog = () => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+    setExpertOpen(false);
     setActiveTab('sidebar');
     usePlannerStore.getState().setSidebarOpen(true);
     window.requestAnimationFrame(() => document.getElementById('component-search')?.focus());
   };
   const openPhoneDetail = () => {
+    setExpertOpen(false);
     setActiveTab('inspector');
     usePlannerStore.getState().setInspectorOpen(true);
   };
 
   useEffect(() => {
     const openEdgeEndpoints = () => {
+      setExpertOpen(false);
       setActiveTab('inspector');
       usePlannerStore.getState().setInspectorOpen(true);
       window.requestAnimationFrame(() => {
@@ -695,6 +704,7 @@ function PlannerShell() {
   useEffect(() => {
     const openCatalog = () => {
       if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+      setExpertOpen(false);
       setActiveTab('sidebar');
       usePlannerStore.getState().setSidebarOpen(true);
       window.requestAnimationFrame(() => {
@@ -739,27 +749,6 @@ function PlannerShell() {
   const entryMessage = entryNotice ? { type: entryNotice.type, message: entryNotice.message } : null;
   /** Katalog/Detail sind auf dem Handy volle Ebenen (Spec §7) — dann schweigt die Ansicht. */
   const sheetOpen = activeTab !== 'canvas';
-  /**
-   * Ist das Expertenblatt offen? Auf dem Handy ist es eine eigene volle Ebene
-   * (Spec §7) — dann schweigt die Ansicht darunter. Der Zustand liegt im
-   * `ExpertPanel` selbst; beobachtet wird sein DOM-Merkmal, statt denselben
-   * Zustand ein zweites Mal zu halten.
-   */
-  const [expertOpen, setExpertOpen] = useState(false);
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const sync = () =>
-      setExpertOpen(document.querySelector(`[${PHONE_EXPERT_OPEN_ATTRIBUTE}='true']`) !== null);
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: [PHONE_EXPERT_OPEN_ATTRIBUTE],
-    });
-    return () => observer.disconnect();
-  }, []);
   const activeDomainList = usePlannerStore((state) => state.activeDomains);
   const toggleDomain = usePlannerStore((state) => state.toggleDomain);
   const activeDomains = useMemo(() => new Set(activeDomainList), [activeDomainList]);
@@ -873,7 +862,7 @@ function PlannerShell() {
               Fläche (Spec §6.2) und nur in der Ansicht „Schaltplan“ — sonst
               wäre sie hinter Katalog/Detail eine zweite, unsichtbare Leiste.
               Bei offenem Fokusmodus entfällt sie wie Kopf und Fuß. */}
-          {phoneChrome && phoneView === 'schaltplan' && !focusMode && (
+          {phoneChrome && phoneView === 'schaltplan' && !focusMode && !expertOpen && (
             <PhoneCanvasTools
               onFitView={() => requestFullFit()}
               onOpenDetail={openPhoneDetail}
@@ -884,7 +873,7 @@ function PlannerShell() {
           {/*
             `inert` + `aria-hidden` gehören auf DIE FLÄCHE, nicht auf den
             Workspace und nicht auf die Shell: Liegt eine Handy-Ansicht ODER
-            eine volle Ebene (Katalog, Detail) darüber, ist die Zeichenfläche
+            eine volle Ebene (Katalog, Detail, Fachwissen) darüber, ist die Zeichenfläche
             unsichtbar und nicht bedienbar (Spec §5/§7) — die Ebene selbst bleibt Geschwister dieses Blocks
             und damit anklickbar. (Lag `inert` auf dem Workspace, ignorierte
             der Browser jeden Klick in der Ebene; `pointer-events: none` auf
@@ -895,8 +884,12 @@ function PlannerShell() {
             <div
               data-testid="planner-canvas-surface"
               className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
-              inert={phoneChrome && (phoneView !== 'schaltplan' || sheetOpen) ? true : undefined}
-              aria-hidden={phoneChrome && (phoneView !== 'schaltplan' || sheetOpen) ? true : undefined}
+              inert={
+                phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen) ? true : undefined
+              }
+              aria-hidden={
+                phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen) ? true : undefined
+              }
             >
               <React.Suspense fallback={<CanvasSkeleton />}>
                 {/* Fehlergrenze: Ein Werfen in einer Node-/Routing-Komponente
@@ -928,7 +921,7 @@ function PlannerShell() {
                 Detail — läge es im `inert`-Block der Fläche, wäre es
                 unsichtbar und nicht bedienbar; als Karte in der 346-px-Fläche
                 blieb davon 0×0 px (im Browser gemessen 2026-11-10). */}
-            <ExpertPanel />
+            <ExpertPanel open={expertOpen} onOpenChange={setExpertOpen} phoneSheet={phoneChrome} />
             {phoneChrome && !expertOpen && phoneView !== 'schaltplan' && !sheetOpen && (
               <PlannerPhoneLayer
                 view={phoneView}
@@ -1024,6 +1017,7 @@ function PlannerShell() {
           // genau die gewählte Ansicht sichtbar (Spec §7, „eine Ebene“).
           onSelectView={(view) => {
             closePanels();
+            setExpertOpen(false);
             setPhoneView(view);
           }}
         />
