@@ -2334,8 +2334,10 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
    erhalten; die Ausgabe-Gruppe erscheint dort erst ab 1120 px (bis dahin über
    das `⋯`-Menü erreichbar).
    Textbeschriftungen (`.tool-btn__label`) klappen zweistufig auf:
-   ab 1440 px die primären Ausgaben (`Kabelplan`, `Export`), ab 1640 px alle
-   übrigen (`Teilen`, `Prüfung`, `Stückliste`).
+   ab 1440 px die primären Ausgaben (`Kabelplan`, `Export`), ab 1760 px alle
+   übrigen (`Teilen`, `Prüfung`, `Stückliste`), damit auch bei vollem Plan
+   („Ungespeichert“ + Prüfsiegel-Text + Befund-Chip) kein Überlapp mit dem
+   Bereichs-Umschalter entsteht.
    Die Beschriftung bleibt in jedem Fall im `aria-label` und als Tooltip. */
 @media (min-width: 1024px) {
   .cad-toolbar__desktop-group {
@@ -2351,6 +2353,36 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   .cad-toolbar__desktop-group,
   .cad-toolbar__desktop-group-sep {
     display: none;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 899.98px) and (pointer: fine) {
+  .cad-toolbar {
+    padding-inline: 0.375rem;
+    gap: 0.25rem;
+  }
+
+  .cad-toolbar__actions,
+  .cad-toolbar__status,
+  .cad-toolbar__actions .cad-toolbar__group {
+    gap: 0.125rem;
+  }
+
+  .cad-toolbar__actions .cad-toolbar__sep {
+    margin-inline: 0.125rem;
+  }
+
+  .cad-toolbar__actions .tool-btn,
+  .cad-toolbar__status .tool-btn,
+  .cad-toolbar__views button {
+    min-width: 36px;
+    padding-inline: 0.375rem;
+    justify-content: center;
+  }
+
+  .cad-toolbar [data-testid='action-templates'],
+  .cad-toolbar [data-testid='action-autowire'] {
+    padding-inline: 0.4375rem;
   }
 }
 
@@ -2381,7 +2413,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   }
 }
 
-@media (min-width: 1640px) {
+@media (min-width: 1760px) {
   .cad-toolbar .tool-btn__label {
     display: inline;
   }
@@ -2684,12 +2716,12 @@ html.planner-root-active body {
   }
 }
 
-/* Am Tablet und auf 1024–1439-px-Laptops bleibt der Speicherzustand als
+/* Am Tablet und auf 1024–1639-px-Laptops bleibt der Speicherzustand als
    kompakter Punkt (der volle Satz steht weiter in `aria-label`), damit
-   Ausgabe-Gruppe (`action-export`) und beschriftete Bereichs-Tabs
-   (`Elektrik`/`Wasser`) auch bei „Ungespeichert“ + Warnchip ohne Überlappung
-   nebeneinander passen. Ab 1440 px klappt der Text wieder auf. */
-@media (min-width: 768px) and (max-width: 1439.98px) {
+   Ausgabe-Gruppe (`Kabelplan`/`Export`) und beschriftete Bereichs-Tabs
+   (`Elektrik`/`Wasser`) auch bei „Ungespeichert“ + Prüfsiegel-Text + Warnchip
+   ohne Überlappung nebeneinander passen. Ab 1640 px klappt der Text wieder auf. */
+@media (min-width: 768px) and (max-width: 1639.98px) {
   .cad-toolbar [data-testid='save-indicator'] .cad-tb-explain {
     display: none;
   }
@@ -2746,14 +2778,25 @@ html.planner-root-active body {
   }
 }
 
-/* Tablet- und Laptop-Breitenbudget (768–1279 px): Sobald ab 768 px die
-   Desktop-Werkzeuge und Bereichs-Tabs (Elektrik/Wasser) erscheinen und ab
-   1024 px die Ausgabe-Gruppe (Prüfung/Stückliste/Kabelplan/Export) hinzukommt,
-   bleiben „Vorlage“ und „Auto“ kompakt, damit kein horizontaler Überlauf
-   gegen `.cad-toolbar__status` entsteht. Ab 1280 px klappen die vollen
-   Beschriftungen auf. Steht nach `@media (min-width: 520px)` wegen gleicher
-   Spezifität. */
-@media (min-width: 768px) and (max-width: 1279.98px) {
+/* Tablet-Breitenbudget (768–1023 px): „Vorlage“ bleibt kompakt (als eigenes
+   Wort in `aria-label="Vorlage laden"`, WCAG 2.5.3 konform), während
+   „Automatisch verbinden“ seinen kanonischen Namen behält. */
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .cad-toolbar [data-testid='action-templates'] .tb-label--mittel {
+    display: none;
+  }
+  .cad-toolbar [data-testid='action-templates'] .tb-label--kurz {
+    display: inline;
+  }
+}
+
+/* Laptop-Breitenbudget (1024–1279 px): Mit sichtbarer Ausgabe-Gruppe
+   (Prüfung/Stückliste/Kabelplan/Export) und beschrifteten Bereichs-Tabs
+   (Elektrik/Wasser) bleiben „Vorlage“ und „Auto“ kompakt, damit kein
+   horizontaler Überlauf gegen `.cad-toolbar__status` entsteht. Ab 1280 px
+   klappen die vollen Beschriftungen auf. Steht nach `@media (min-width: 520px)`
+   wegen gleicher Spezifität. */
+@media (min-width: 1024px) and (max-width: 1279.98px) {
   .cad-toolbar .tb-label--mittel {
     display: none;
   }

@@ -8,7 +8,9 @@ const VIEWPORTS = [
   { width: 1024, height: 800 },
   { width: 1280, height: 900 },
   { width: 1440, height: 900 },
+  { width: 1536, height: 900 },
   { width: 1640, height: 900 },
+  { width: 1760, height: 900 },
 ] as const;
 
 test.describe('Werkzeugleiste — Breakpoints & Beschriftungsstufen', () => {
@@ -71,8 +73,8 @@ test.describe('Werkzeugleiste — Breakpoints & Beschriftungsstufen', () => {
       if (width <= 900) {
         const autowire = page.getByTestId('action-autowire');
         await expect(autowire).toBeVisible();
-        await expect(autowire.locator('.tb-label--kurz')).toBeVisible();
-        await expect(autowire.locator('.tb-label--mittel')).toBeHidden();
+        await expect(autowire.locator('.tb-label--mittel')).toBeVisible();
+        await expect(autowire.locator('.tb-label--kurz')).toBeHidden();
 
         const templates = page.getByTestId('action-templates');
         await expect(templates.locator('.tb-label--kurz')).toBeVisible();
@@ -92,7 +94,7 @@ test.describe('Werkzeugleiste — Breakpoints & Beschriftungsstufen', () => {
         await expect(exportButton).toBeVisible();
       }
 
-      if (width === 1440) {
+      if (width === 1440 || width === 1640) {
         await expect(kabelplanButton.locator('.tool-btn__label')).toBeVisible();
         await expect(exportButton.locator('.tool-btn__label')).toBeVisible();
         await expect(shareButton.locator('.tool-btn__label')).toBeHidden();
@@ -100,7 +102,7 @@ test.describe('Werkzeugleiste — Breakpoints & Beschriftungsstufen', () => {
         await expect(bomButton.locator('.tool-btn__label')).toBeHidden();
       }
 
-      if (width === 1640) {
+      if (width === 1760) {
         await expect(shareButton.locator('.tool-btn__label')).toBeVisible();
         await expect(checkButton.locator('.tool-btn__label')).toBeVisible();
         await expect(bomButton.locator('.tool-btn__label')).toBeVisible();
