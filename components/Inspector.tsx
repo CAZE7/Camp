@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import {
   BookmarkPlus,
   Check,
+  CopyPlus,
   Layers,
   Lock,
   MousePointerClick,
@@ -16,6 +17,9 @@ import {
   Trash2,
   Unlink,
 } from 'lucide-react';
+import type { AlignMode, DistributeMode } from '../lib/planner/alignDistribute';
+import { isPresentationOnlyNode } from './edges/utils/routableNodes';
+import { ALIGN_ACTIONS, DISTRIBUTE_ACTIONS } from './planner/ui/SelectionArrangeBar';
 import { buildCustomPresetDraftFromNode, isCustomPresetNodeType } from '../lib/domain/customPresets';
 import { addCustomPresetToLibrary } from './sidebar/useCustomPresets';
 import {
@@ -78,9 +82,13 @@ function typedAs<K extends PlannerNodeType>(node: PlannerFlowNode, _type: K): Ty
 interface InspectorProps {
   selectedNode?: PlannerFlowNode | null;
   selectedEdge?: Edge<CableEdgeData> | null;
+  selectedNodes?: PlannerFlowNode[];
   selectedNodesCount?: number;
   selectedEdgesCount?: number;
   // planner-specific props
+  onAlign?: (mode: AlignMode) => void;
+  onDistribute?: (mode: DistributeMode) => void;
+  onDuplicate?: () => void;
   onDelete?: (nodeId?: string) => void;
   onUpdateNodeData?: (nodeId: string, data: NodeDataPatch) => void;
   onChangeLength?: (id: string, length: number) => void;
@@ -196,17 +204,26 @@ const MultiSelectionSummary = ({
   edgesCount,
   viewMode,
   readOnly,
+  onAlign,
+  onDistribute,
+  onDuplicate,
   onDelete,
 }: {
   nodesCount: number;
   edgesCount: number;
   viewMode: PlannerViewMode;
   readOnly: boolean;
+  onAlign?: (mode: AlignMode) => void;
+  onDistribute?: (mode: DistributeMode) => void;
+  onDuplicate?: () => void;
   onDelete?: () => void;
 }) => {
   const totalCount = nodesCount + edgesCount;
   const edgeSingular = viewMode === 'water' ? 'Rohr' : 'Leitung';
   const edgePlural = viewMode === 'water' ? 'Rohre' : 'Leitungen';
+  const canAlign = !readOnly && nodesCount >= 2 && Boolean(onAlign);
+  const canDistribute = !readOnly && nodesCount >= 3 && Boolean(onDistribute);
+  const showArrange = !readOnly && nodesCount >= 2 && (Boolean(onAlign) || Boolean(onDistribute));
 
   return (
     <div
@@ -220,7 +237,9 @@ const MultiSelectionSummary = ({
         <div>
           <p className="font-semibold text-foreground">{totalCount} Elemente ausgewählt</p>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Einzelnes Element auswählen, um dessen Einstellungen zu bearbeiten.
+            {showArrange
+              ? 'Bauteile gemeinsam ausrichten, verteilen oder verwalten.'
+              : 'Einzelnes Element auswählen, um dessen Einstellungen zu bearbeiten.'}
           </p>
         </div>
       </div>
@@ -246,20 +265,86 @@ const MultiSelectionSummary = ({
         </div>
       </dl>
 
-      {!readOnly && onDelete && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            void requestConfirm(formatDeleteSelectionConfirmMessage(totalCount)).then((ok) => {
-              if (ok) onDelete();
-            });
-          }}
-          className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
-        >
-          <Trash2 size={16} />
-          {totalCount} Elemente löschen
-        </Button>
+      {showArrange && onAlign && (
+        <section className="space-y-2 border-t border-border pt-3" aria-label="Ausrichten">
+          <h3 className="font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+            Ausrichten
+          </h3>
+          <div className="grid grid-cols-3 gap-1.5">
+            {ALIGN_ACTIONS.map(({ mode, label, icon: Icon }) => (
+              <button
+                key={mode}
+                type="button"
+                data-testid={`inspector-align-${mode}`}
+                title={label}
+                aria-label={label}
+                disabled={!canAlign}
+                onClick={() => onAlign(mode)}
+                className="flex min-h-9 items-center justify-center rounded border border-border bg-surface-raised text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {showArrange && onDistribute && (
+        <section className="space-y-2 border-t border-border pt-3" aria-label="Verteilen">
+          <h3 className="font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+            Verteilen
+          </h3>
+          <div className="grid grid-cols-2 gap-1.5">
+            {DISTRIBUTE_ACTIONS.map(({ mode, label, shortLabel, icon: Icon }) => (
+              <button
+                key={mode}
+                type="button"
+                data-testid={`inspector-distribute-${mode}`}
+                title={canDistribute ? label : `${label} (mind. 3 Bauteile auswählen)`}
+                aria-label={label}
+                disabled={!canDistribute}
+                onClick={() => onDistribute(mode)}
+                className="flex min-h-9 items-center justify-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{shortLabel}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!readOnly && (onDuplicate || onDelete) && (
+        <div className="space-y-2 border-t border-border pt-3">
+          {onDuplicate && nodesCount >= 1 && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="inspector-multi-duplicate"
+              onClick={onDuplicate}
+              className="w-full gap-2"
+            >
+              <CopyPlus size={16} aria-hidden="true" />
+              Duplizieren
+            </Button>
+          )}
+          {onDelete && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="inspector-multi-delete"
+              onClick={() => {
+                void requestConfirm(formatDeleteSelectionConfirmMessage(totalCount)).then((ok) => {
+                  if (ok) onDelete();
+                });
+              }}
+              className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              {totalCount} Elemente löschen
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -712,8 +797,12 @@ const NodeInspector = ({
 export default function Inspector({
   selectedNode,
   selectedEdge,
+  selectedNodes,
   selectedNodesCount,
   selectedEdgesCount,
+  onAlign,
+  onDistribute,
+  onDuplicate,
   onDelete,
   onUpdateNodeData,
   onChangeLength,
@@ -733,7 +822,13 @@ export default function Inspector({
   readOnly = false,
   hideHeader = false,
 }: InspectorProps) {
-  const resolvedNodesCount = selectedNodesCount ?? (selectedNode ? 1 : 0);
+  const arrangeableSelectedNodes = selectedNodes
+    ? selectedNodes.filter((node) => !isPresentationOnlyNode(node))
+    : undefined;
+  const resolvedNodesCount =
+    arrangeableSelectedNodes !== undefined
+      ? arrangeableSelectedNodes.length
+      : (selectedNodesCount ?? (selectedNode ? 1 : 0));
   const resolvedEdgesCount = selectedEdgesCount ?? (selectedEdge ? 1 : 0);
   const totalSelectedCount = resolvedNodesCount + resolvedEdgesCount;
   const isMultiSelection = totalSelectedCount > 1;
@@ -772,6 +867,9 @@ export default function Inspector({
             edgesCount={resolvedEdgesCount}
             viewMode={viewMode}
             readOnly={readOnly}
+            onAlign={onAlign}
+            onDistribute={onDistribute}
+            onDuplicate={onDuplicate}
             onDelete={onDelete ? () => onDelete() : undefined}
           />
         ) : selectedNode ? (
