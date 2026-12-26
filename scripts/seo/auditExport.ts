@@ -30,6 +30,7 @@ import {
 } from '../../lib/seo/llms';
 import { generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
+import { homeCollectionItems } from '../../lib/seo/staticContent/home';
 import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
@@ -240,7 +241,7 @@ function main(): void {
     siteUrl('/ueber-12v-planer/#methodik'),
     siteUrl('/data/capabilities.json'),
   ];
-  const expectedItemListCounts = new Map<string, number>();
+  const expectedItemListCounts = new Map<string, number>([['/', homeCollectionItems().length]]);
   for (const contentPage of CONTENT_PAGES) {
     const list = contentPage.collection ?? contentPage.itemList;
     if (list && list.length > 0) {

@@ -2,12 +2,17 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import {
   BUILTIN_COMPONENT_SPECS,
   HARDWARE_PRESETS,
+  PRESET_MANAGED_KEYS_BY_TYPE,
+  buildDetachHardwarePresetPatch,
+  buildHardwarePresetPatch,
   compareNodeToPreset,
   componentCount,
   getComponentSpec,
   getHardwarePreset,
+  getHardwarePresetById,
   hasComponentSpec,
   listHardwarePresets,
+  listHardwarePresetsForType,
   listPresetManufacturers,
 } from './index';
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
@@ -415,5 +420,174 @@ describe('Preset-Platzierung über Store (onCustomDrop & addNode)', () => {
     expect(placedInverter?.data.watts).toBe(1300);
     expect(placedInverter?.data.surgePower).toBe(2800);
     expect(placedInverter?.data.idleWatts).toBe(10);
+  });
+});
+
+describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardwarePresetById, buildHardwarePresetPatch)', () => {
+  it('listHardwarePresetsForType liefert Presets für alle unterstützten Typen und [] für nicht unterstützte', () => {
+    for (const type of [
+      'battery',
+      'mpptController',
+      'dcdcCharger',
+      'acBatteryCharger',
+      'solar',
+      'inverter',
+      'pump',
+    ] as const) {
+      const presets = listHardwarePresetsForType(type);
+      expect(presets.length, `Fehlende Presets für ${type}`).toBeGreaterThan(0);
+      expect(presets.every((preset) => preset.type === type)).toBe(true);
+    }
+
+    expect(listHardwarePresetsForType('consumer')).toEqual([]);
+    expect(listHardwarePresetsForType('ground')).toEqual([]);
+    expect(listHardwarePresetsForType(undefined)).toEqual([]);
+    expect(listHardwarePresetsForType(null)).toEqual([]);
+  });
+
+  it('getHardwarePresetById löst bekannte IDs auf und gibt undefined für unbekannte zurück', () => {
+    const preset = getHardwarePresetById('victron-lifepo4-12-200-smart');
+    expect(preset?.id).toBe('victron-lifepo4-12-200-smart');
+    expect(preset?.manufacturer).toBe('Victron Energy');
+    expect(getHardwarePresetById('does-not-exist')).toBeUndefined();
+    expect(getHardwarePresetById(undefined)).toBeUndefined();
+  });
+
+  it('PRESET_MANAGED_KEYS_BY_TYPE deckt sämtliche Datenblatt-Schlüssel aller HARDWARE_PRESETS ab', () => {
+    const ignored = new Set(['presetId', 'manufacturer', 'model', 'role']);
+    for (const preset of HARDWARE_PRESETS) {
+      const managed = new Set(PRESET_MANAGED_KEYS_BY_TYPE[preset.type]);
+      for (const key of Object.keys(preset.data)) {
+        if (ignored.has(key)) continue;
+        expect(
+          managed.has(key),
+          `${preset.id} (${preset.type}): Schlüssel "${key}" fehlt in PRESET_MANAGED_KEYS_BY_TYPE`
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('löscht veraltete BMS-Felder beim Wechsel von LiFePO4 auf AGM und bewahrt Nutzerfelder', () => {
+    const lifepo4 = getHardwarePresetById('victron-lifepo4-12-200-smart')!;
+    const agm = getHardwarePresetById('victron-agm-12-110')!;
+
+    const currentNodeData: Record<string, unknown> = {
+      ...lifepo4.data,
+      label: lifepo4.label,
+      designator: 'G1',
+      starterAutoLayoutX: 120,
+      starterAutoLayoutY: 240,
+      role: 'starter',
+      bankId: 'bank-main',
+      bankTopology: 'parallel',
+      bankSeries: 1,
+      bankParallel: 2,
+      hours: 8,
+      acSourceId: 'shore-1',
+      concurrentDevices: ['c-1'],
+    };
+
+    const patch = buildHardwarePresetPatch(agm, currentNodeData);
+
+    // Neue AGM-Daten und Metadaten gesetzt
+    expect(patch.presetId).toBe('victron-agm-12-110');
+    expect(patch.manufacturer).toBe('Victron Energy');
+    expect(patch.model).toBe('AGM Deep Cycle 12V/110Ah');
+    expect(patch.capacity).toBe(110);
+    expect(patch.chemistry).toBe('AGM');
+    expect(patch.nominalVoltage).toBe(12);
+    expect(patch.hasInternalBms).toBe(false);
+    expect(patch.hasExternalBms).toBe(false);
+
+    // Veraltete LiFePO4-BMS-Felder explizit als undefined zum Löschen markiert
+    expect(patch.bmsContinuousDischarge).toBeUndefined();
+    expect('bmsContinuousDischarge' in patch).toBe(true);
+    expect(patch.bmsPeakDischarge).toBeUndefined();
+    expect('bmsPeakDischarge' in patch).toBe(true);
+    expect(patch.bmsContinuousCharge).toBeUndefined();
+    expect('bmsContinuousCharge' in patch).toBe(true);
+    expect(patch.internalResistance).toBeUndefined();
+    expect('internalResistance' in patch).toBe(true);
+
+    // Nutzerfelder bleiben unberührt (nicht im Patch enthalten)
+    for (const preservedKey of [
+      'designator',
+      'starterAutoLayoutX',
+      'starterAutoLayoutY',
+      'role',
+      'bankId',
+      'bankTopology',
+      'bankSeries',
+      'bankParallel',
+      'hours',
+      'acSourceId',
+      'concurrentDevices',
+    ]) {
+      expect(preservedKey in patch, `Nutzerfeld ${preservedKey} darf nicht überschrieben werden`).toBe(false);
+    }
+
+    // Label entsprach dem vorherigen Preset → wird auf das neue Preset aktualisiert
+    expect(patch.label).toBe(agm.label);
+
+    // Starter-Batterie mit übernommenem AGM-Preset gilt nicht als Drift
+    const swappedNode = {
+      type: 'battery',
+      data: {
+        ...currentNodeData,
+        ...patch,
+      },
+    };
+    expect(compareNodeToPreset(swappedNode).isModified).toBe(false);
+  });
+
+  it('löscht veraltete Kombi-Felder beim Wechsel von MultiPlus auf reinen Wechselrichter', () => {
+    const multiplus = getHardwarePresetById('victron-multiplus-12-1600-70')!;
+    const phoenix = getHardwarePresetById('victron-phoenix-12-500')!;
+
+    const patch = buildHardwarePresetPatch(phoenix, {
+      ...multiplus.data,
+      label: multiplus.label,
+    });
+
+    expect(patch.continuousPower).toBe(400);
+    expect(patch.chargerAmps).toBeUndefined();
+    expect('chargerAmps' in patch).toBe(true);
+    expect(patch.hasTransferSwitch).toBeUndefined();
+    expect('hasTransferSwitch' in patch).toBe(true);
+    expect(patch.transferSwitchAmps).toBeUndefined();
+    expect('transferSwitchAmps' in patch).toBe(true);
+    expect(patch.acInputLimitAmps).toBeUndefined();
+    expect('acInputLimitAmps' in patch).toBe(true);
+    expect(patch.neutralEarthBond).toBeUndefined();
+    expect('neutralEarthBond' in patch).toBe(true);
+  });
+
+  it('aktualisiert label nur bei leerem, Standard- oder vorherigem Preset-Label und bewahrt eigene Namen', () => {
+    const agm = getHardwarePresetById('victron-agm-12-110')!;
+    const lifepo4 = getHardwarePresetById('victron-lifepo4-12-200-smart')!;
+    const defaultBatteryLabel = getComponentSpec('battery')?.label ?? 'Batterie';
+
+    // 1. Leeres Label → aktualisieren
+    expect(buildHardwarePresetPatch(lifepo4, { label: '' }).label).toBe(lifepo4.label);
+    // 2. Standard-Label des Bauteiltyps → aktualisieren
+    expect(buildHardwarePresetPatch(lifepo4, { label: defaultBatteryLabel }).label).toBe(lifepo4.label);
+    // 3. Vorheriges Preset-Label → aktualisieren
+    expect(buildHardwarePresetPatch(lifepo4, { label: agm.label, presetId: agm.id }).label).toBe(
+      lifepo4.label
+    );
+    // 4. Benutzerdefiniertes Label → unverändert bewahren
+    const customPatch = buildHardwarePresetPatch(lifepo4, {
+      label: 'Unterm Beifahrersitz',
+      presetId: agm.id,
+    });
+    expect('label' in customPatch).toBe(false);
+  });
+
+  it('buildDetachHardwarePresetPatch löscht nur Preset-Metadaten', () => {
+    expect(buildDetachHardwarePresetPatch()).toEqual({
+      presetId: undefined,
+      manufacturer: undefined,
+      model: undefined,
+    });
   });
 });

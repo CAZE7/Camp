@@ -821,19 +821,20 @@ export function checkStructuredData(
     }
   }
 
+  const hasNonEmptyString = (val: unknown): val is string => typeof val === 'string' && val.trim().length > 0;
+  const hasNonEmptyList = (val: unknown): boolean =>
+    Array.isArray(val) &&
+    val.length > 0 &&
+    val.every((item) =>
+      typeof item === 'string'
+        ? item.trim().length > 0
+        : Boolean(
+            item && typeof item === 'object' && hasNonEmptyString((item as Record<string, unknown>)['name'])
+          )
+    );
+
   const organizations = nodes.filter((node) => node['@type'] === 'Organization');
   for (const node of organizations) {
-    const hasNonEmptyString = (val: unknown): boolean => typeof val === 'string' && val.trim().length > 0;
-    const hasNonEmptyList = (val: unknown): boolean =>
-      Array.isArray(val) &&
-      val.length > 0 &&
-      val.every((item) =>
-        typeof item === 'string'
-          ? item.trim().length > 0
-          : Boolean(
-              item && typeof item === 'object' && hasNonEmptyString((item as Record<string, unknown>)['name'])
-            )
-      );
     if (!hasNonEmptyString(node['knowsLanguage']) && !hasNonEmptyList(node['knowsLanguage']))
       add('fehler', 'json-ld-organisation', 'Organization ohne knowsLanguage.');
     if (!hasNonEmptyString(node['description']))
@@ -842,6 +843,65 @@ export function checkStructuredData(
       add('fehler', 'json-ld-organisation', 'Organization ohne nicht-leeres knowsAbout.');
     if (!hasNonEmptyString(node['areaServed']) && !hasNonEmptyList(node['areaServed']))
       add('fehler', 'json-ld-organisation', 'Organization ohne areaServed.');
+    if (!hasNonEmptyString(node['email'])) add('fehler', 'json-ld-organisation', 'Organization ohne email.');
+    if (!hasNonEmptyString(node['publishingPrinciples']))
+      add('fehler', 'json-ld-organisation', 'Organization ohne publishingPrinciples.');
+    if (!hasNonEmptyString(node['correctionsPolicy']))
+      add('fehler', 'json-ld-organisation', 'Organization ohne correctionsPolicy.');
+
+    const rawContact = node['contactPoint'];
+    const contact =
+      rawContact && typeof rawContact === 'object' && !Array.isArray(rawContact)
+        ? (rawContact as Record<string, unknown>)
+        : undefined;
+    if (
+      !contact ||
+      contact['@type'] !== 'ContactPoint' ||
+      !hasNonEmptyString(contact['contactType']) ||
+      !hasNonEmptyString(contact['email']) ||
+      !hasNonEmptyString(contact['url'])
+    ) {
+      add(
+        'fehler',
+        'json-ld-organisation',
+        'Organization ohne vollständiges contactPoint (ContactPoint mit contactType, email, url).'
+      );
+    }
+
+    const rawAddress = node['address'];
+    const address =
+      rawAddress && typeof rawAddress === 'object' && !Array.isArray(rawAddress)
+        ? (rawAddress as Record<string, unknown>)
+        : undefined;
+    if (
+      !address ||
+      address['@type'] !== 'PostalAddress' ||
+      !hasNonEmptyString(address['postalCode']) ||
+      !hasNonEmptyString(address['addressLocality']) ||
+      !hasNonEmptyString(address['addressCountry'])
+    ) {
+      add(
+        'fehler',
+        'json-ld-organisation',
+        'Organization ohne vollständige Ortsebene-Adresse (PostalAddress mit postalCode, addressLocality, addressCountry).'
+      );
+    } else if ('streetAddress' in address && address['streetAddress'] !== undefined) {
+      add(
+        'fehler',
+        'json-ld-organisation',
+        'Organization.address darf keine streetAddress tragen (nur Ortsebene).'
+      );
+    }
+  }
+
+  const persons = nodes.filter((node) => node['@type'] === 'Person');
+  for (const node of persons) {
+    if (!hasNonEmptyString(node['jobTitle'])) add('fehler', 'json-ld-person', 'Person ohne jobTitle.');
+    if (!hasNonEmptyString(node['description'])) add('fehler', 'json-ld-person', 'Person ohne description.');
+    if (!hasNonEmptyString(node['knowsLanguage']) && !hasNonEmptyList(node['knowsLanguage']))
+      add('fehler', 'json-ld-person', 'Person ohne knowsLanguage.');
+    if (!hasNonEmptyList(node['knowsAbout']))
+      add('fehler', 'json-ld-person', 'Person ohne nicht-leeres knowsAbout.');
   }
 
   const dataCatalogs = nodes.filter((node) => node['@type'] === 'DataCatalog');

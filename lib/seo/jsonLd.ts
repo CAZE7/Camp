@@ -24,7 +24,8 @@
  *     Maschinenfassung etwas anderes als die Seite.
  */
 
-import { SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
+import { ORGANIZATION_SAME_AS, SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
+import { SITE_LEGAL, isPlaceholderText, type SiteLegal } from '@/lib/siteLegal';
 
 import { normalizeContentRevision } from './contentRevision';
 import { DATA_CATALOG_LICENSE_URL, DATA_CATALOG_REVISION, DATA_SCHEMA_VERSION } from './datasetMeta';
@@ -59,6 +60,123 @@ export const publisherRef = (): { '@id': string } => ({ '@id': siteNodeId('organ
 
 /** Verweis auf den benannten Autor (`Person`), den das Wurzel-Layout beschreibt. */
 export const authorRef = (): { '@id': string } => ({ '@id': siteNodeId('author') });
+
+function parsePostalCodeAndCity(
+  postalCodeAndCity: string
+): { postalCode: string; addressLocality: string } | undefined {
+  if (isPlaceholderText(postalCodeAndCity)) return undefined;
+  const match = /^\s*(\d{5})\s+(.+?)\s*$/.exec(postalCodeAndCity);
+  if (!match) return undefined;
+  return { postalCode: match[1]!, addressLocality: match[2]! };
+}
+
+/**
+ * Beschreibung der Organisation (`#organization`) im Wurzel-Graphen.
+ *
+ * Alle Kontakt-, Orts- und Redaktionsangaben stammen ausschließlich aus
+ * `SITE_LEGAL` (`lib/siteLegal.ts`) und `/ueber-12v-planer/` (`#methodik`,
+ * `#kontakt`). Die Straßenanschrift wird bewusst NICHT site-weit emittiert
+ * (nur Ortsebene), und Platzhalterwerte in `SITE_LEGAL` unterdrücken
+ * `email`, `contactPoint` und `address`.
+ */
+export function organizationNode(input?: { legal?: SiteLegal; basePath?: string }): JsonLdNode {
+  const legal = input?.legal ?? SITE_LEGAL;
+  const basePath = input?.basePath;
+  const trimmedEmail = legal.email.trim();
+  const hasEmail = !isPlaceholderText(legal.email) && trimmedEmail.length > 0;
+  const cityAddress = parsePostalCodeAndCity(legal.postalCodeAndCity);
+
+  return {
+    '@type': 'Organization',
+    '@id': siteNodeId('organization', basePath),
+    name: SITE_NAME,
+    // Frühere Bezeichnung und Adresse (Namensbrücke für Suchmaschinen).
+    alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
+    description:
+      'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan nach DIN-VDE-Modellen inkl. Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
+    url: siteUrl('/', basePath),
+    founder: { '@id': siteNodeId('author', basePath) },
+    knowsLanguage: 'de',
+    knowsAbout: [
+      'Camper-Elektrik 12 V, 24 V, 48 V und 230 V',
+      'Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatische Netzvorrangschaltung (ATS)',
+      'DIN VDE 0100-721',
+      'DIN VDE 0298-4',
+      'Kabelquerschnitt- und Spannungsfallberechnung',
+      'LiFePO4- und AGM-Batterieauslegung',
+      'Solaranlagen und MPPT-Laderegler für Wohnmobile',
+      'Camper-Heizlast und Dämmung',
+      'Wohnmobil-Dachplanung und Selbstausbau',
+    ],
+    areaServed: [
+      { '@type': 'Country', name: 'Deutschland' },
+      { '@type': 'Country', name: 'Österreich' },
+      { '@type': 'Country', name: 'Schweiz' },
+    ],
+    sameAs: [...ORGANIZATION_SAME_AS],
+    publishingPrinciples: siteUrl('/ueber-12v-planer/#methodik', basePath),
+    correctionsPolicy: siteUrl('/ueber-12v-planer/#kontakt', basePath),
+    ...(hasEmail
+      ? {
+          email: trimmedEmail,
+          contactPoint: {
+            '@type': 'ContactPoint',
+            contactType: 'editorial',
+            email: trimmedEmail,
+            url: siteUrl('/impressum/', basePath),
+            availableLanguage: 'de',
+          },
+        }
+      : {}),
+    ...(cityAddress
+      ? {
+          address: {
+            '@type': 'PostalAddress',
+            postalCode: cityAddress.postalCode,
+            addressLocality: cityAddress.addressLocality,
+            addressCountry: 'DE',
+          },
+        }
+      : {}),
+    logo: {
+      '@type': 'ImageObject',
+      url: siteUrl('/og/12v-planer-mark.png', basePath),
+      width: 512,
+      height: 512,
+    },
+  };
+}
+
+/**
+ * Beschreibung des benannten Autors (`#author`) im Wurzel-Graphen.
+ *
+ * Rolle, Kurzbeschreibung und Themenfelder entsprechen den veröffentlichten
+ * Angaben unter `/ueber-12v-planer/#autor` und `SITE_LEGAL.providerName`.
+ */
+export function personNode(input?: { legal?: SiteLegal; basePath?: string }): JsonLdNode {
+  const legal = input?.legal ?? SITE_LEGAL;
+  const basePath = input?.basePath;
+
+  return {
+    '@type': 'Person',
+    '@id': siteNodeId('author', basePath),
+    name: legal.providerName,
+    url: siteUrl('/ueber-12v-planer/#autor', basePath),
+    jobTitle: 'Selbstausbauer und Betreiber von 12v-planer.de',
+    description:
+      'Selbstausbauer und Betreiber von 12v-planer.de; Praxiserfahrung aus dem eigenen Ausbau eines Ducato L2H2 mit 12-V-System, LiFePO4, Ladebooster und Solaranlage.',
+    knowsLanguage: 'de',
+    knowsAbout: [
+      'Camper-Selbstausbau',
+      '12-V-Camper-Elektrik',
+      'Kabelquerschnitt',
+      'LiFePO4-Batterien',
+      'Ladebooster',
+      'Camper-Solaranlagen',
+    ],
+    worksFor: { '@id': siteNodeId('organization', basePath) },
+  };
+}
 
 /**
  * Beschreibung einer Seite. `mainEntity` ist das, was der Nutzer auf dieser

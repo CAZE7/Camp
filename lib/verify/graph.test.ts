@@ -515,4 +515,94 @@ describe('lib/verify/graph — Randfälle der Modellbildung', () => {
     expect(graph.cableById.get('e-bat-fuse')?.currentA).toBeNull();
     expect(graph.cableById.get('e-bat-fuse')?.currentSource).toContain('nicht bestimmbar');
   });
+
+  it('setzt positionFromSourceM von fusedBusbar-Slot-Sicherungen abhängig vom Endpunkt', () => {
+    const nodes = [
+      houseBattery('bat1'),
+      fixtureNode('bus1', 'fusedBusbar', {
+        label: 'Lynx Distributor 1',
+        rating: 1000,
+        slot1Rating: 100,
+        slot1FuseType: 'mega',
+        slot2Rating: 60,
+        slot2FuseType: 'mega',
+      }),
+      fixtureNode('bus2', 'fusedBusbar', {
+        label: 'Lynx Distributor 2',
+        rating: 1000,
+        slot1Rating: 80,
+        slot1FuseType: 'mega',
+      }),
+      fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 4 }),
+    ];
+    const edges = [
+      // Zielseitige fusedBusbar mit bekannter Länge (3,0 m)
+      fixtureEdge('e-bat-bus1', 'bat1', 'plus', 'bus1', 'slot-1-plus', { length: 3, crossSection: 50 }),
+      // Zielseitige fusedBusbar ohne Längenangabe -> positionFromSourceM: null
+      fixtureEdge('e-bat-bus1-nolength', 'bat1', 'plus', 'bus1', 'slot-2-plus', { crossSection: 50 }),
+      // Minus-Slot darf keine Sicherung erzeugen
+      fixtureEdge('e-bat-bus1-minus', 'bat1', 'minus', 'bus1', 'slot-1-minus', {
+        length: 3,
+        crossSection: 50,
+      }),
+      // Quellseitige fusedBusbar (Lastabgang) -> positionFromSourceM: 0
+      fixtureEdge('e-bus1-load', 'bus1', 'slot-2-plus', 'load1', 'plus', { length: 2.5, crossSection: 16 }),
+      // Kaskadierte fusedBusbar -> fusedBusbar: beide Slot-Sicherungen mit 0 und lengthM
+      fixtureEdge('e-bus1-bus2', 'bus1', 'slot-1-plus', 'bus2', 'slot-1-plus', {
+        length: 1.5,
+        crossSection: 35,
+      }),
+    ];
+
+    const graph = buildConductionGraph(nodes, edges);
+
+    expect(graph.cableById.get('e-bat-bus1')?.protections).toMatchObject([
+      {
+        host: 'node',
+        hostId: 'bus1',
+        positionFromSourceM: 3,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 100, variant: 'mega' },
+      },
+    ]);
+
+    expect(graph.cableById.get('e-bat-bus1-nolength')?.protections).toMatchObject([
+      {
+        host: 'node',
+        hostId: 'bus1',
+        positionFromSourceM: null,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 60, variant: 'mega' },
+      },
+    ]);
+
+    expect(graph.cableById.get('e-bat-bus1-minus')?.protections).toEqual([]);
+
+    expect(graph.cableById.get('e-bus1-load')?.protections).toMatchObject([
+      {
+        host: 'node',
+        hostId: 'bus1',
+        positionFromSourceM: 0,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 60, variant: 'mega' },
+      },
+    ]);
+
+    expect(graph.cableById.get('e-bus1-bus2')?.protections).toMatchObject([
+      {
+        host: 'node',
+        hostId: 'bus1',
+        positionFromSourceM: 0,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 100, variant: 'mega' },
+      },
+      {
+        host: 'node',
+        hostId: 'bus2',
+        positionFromSourceM: 1.5,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 80, variant: 'mega' },
+      },
+    ]);
+  });
 });
