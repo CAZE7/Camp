@@ -12,6 +12,7 @@
  */
 import type { Edge, Node } from '@xyflow/react';
 import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
+import { readFusedBusbarSlots } from '../../../lib/domain/fusedBusbar';
 import { analyzeConduitAssignments, estimateConduitLength } from '../../../lib/conduitAssignments';
 import {
   formatHandlePolarityLabel,
@@ -35,7 +36,7 @@ import { getCableRoute } from '../../edges/utils/cableRouteStore';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
 import { designatorMapFor, resolvedDesignator } from '../../nodes/designatorModel';
 import { formatFixedComma } from '../../nodes/formatNumber';
-import { getComponentSpec } from '../../registry';
+import { compareNodeToPreset, getComponentSpec } from '../../registry';
 import { getDisplaySystemVoltage, normalizeDisplayVoltage } from './systemVoltageLabel';
 
 /** Woher eine Stücklisten-Länge kommt (AUDIT L1). */
@@ -116,6 +117,8 @@ export interface BomComponentItem {
   manufacturer?: string;
   model?: string;
   presetId?: string;
+  /** `true`, wenn der Knoten elektrisch von seinem Ursprungs-Preset abweicht. */
+  customized?: boolean;
   count: number;
 }
 
@@ -669,18 +672,29 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     const presetId = trimmedString(data?.presetId);
     const manufacturer = trimmedString(data?.manufacturer);
     const model = trimmedString(data?.model);
-    const key = presetId
-      ? `preset:${presetId}`
-      : manufacturer || model
-        ? `model:${typeKey}:${manufacturer ?? ''}:${model ?? ''}`
-        : `type:${typeKey}`;
+    const presetComparison = compareNodeToPreset(node);
+    const isModifiedPreset = presetComparison.isModified;
+    const driftSignature = isModifiedPreset
+      ? presetComparison.changedFields
+          .map((drift) => `${drift.field}=${String(drift.actualValue)}`)
+          .sort()
+          .join(',')
+      : '';
+    const key = isModifiedPreset
+      ? `custom:${typeKey}:${presetId ?? ''}:${driftSignature}`
+      : presetId
+        ? `preset:${presetId}`
+        : manufacturer || model
+          ? `model:${typeKey}:${manufacturer ?? ''}:${model ?? ''}`
+          : `type:${typeKey}`;
     const existing = componentBuckets.get(key);
     if (existing) {
       existing.count += 1;
       return;
     }
-    const label =
-      manufacturer && model
+    const label = isModifiedPreset
+      ? `${info.label} (angepasst)`
+      : manufacturer && model
         ? `${manufacturer} ${model}`
         : model
           ? model
@@ -692,9 +706,10 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       type: typeKey,
       label,
       purpose: info.purpose,
-      ...(manufacturer ? { manufacturer } : {}),
-      ...(model ? { model } : {}),
-      ...(presetId ? { presetId } : {}),
+      ...(!isModifiedPreset && manufacturer ? { manufacturer } : {}),
+      ...(!isModifiedPreset && model ? { model } : {}),
+      ...(!isModifiedPreset && presetId ? { presetId } : {}),
+      ...(isModifiedPreset ? { customized: true } : {}),
       count: 1,
     });
   };
@@ -722,6 +737,16 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       addComponentItem(key, node);
       return;
     }
+    if (node.type === 'fusedBusbar') {
+      counts[node.type] = (counts[node.type] || 0) + 1;
+      addComponentItem(node.type, node);
+      for (const slot of readFusedBusbarSlots(node.data as Record<string, unknown> | undefined)) {
+        if (slot.fuseType && slot.rating !== null) {
+          addFuse(slot.fuseType, slot.rating);
+        }
+      }
+      return;
+    }
     if (node.type === 'conduit') {
       const rawType = typeof node.data?.conduitType === 'string' ? node.data.conduitType.trim() : '';
       const key = rawType !== '' ? `conduit:${rawType}` : 'conduit';
@@ -738,7 +763,10 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   // besitzt (Kupfer-Rückleiter je einpolig gezeichnetem DC-Zweig) oder über einen
   // Karosserie-Massepunkt ohne Minus-Sammelschiene zurückführt (kein blindes ×2!).
   const dedicatedReturnNode = nodes.find(
-    (node) => node.type === 'shunt' || (node.type === 'busbar' && nodesWithDcMinusEdge.has(node.id))
+    (node) =>
+      node.type === 'shunt' ||
+      node.type === 'fusedBusbar' ||
+      (node.type === 'busbar' && nodesWithDcMinusEdge.has(node.id))
   );
   const hasDedicatedMinusReturn = dedicatedReturnNode !== undefined;
   const hasChassisGround = nodes.some((node) => node.type === 'ground');
@@ -1028,6 +1056,7 @@ export function bomToJson(bom: BomData): string {
     ...(item.manufacturer ? { manufacturer: item.manufacturer } : {}),
     ...(item.model ? { model: item.model } : {}),
     ...(item.presetId ? { presetId: item.presetId } : {}),
+    ...(item.customized ? { customized: true } : {}),
   }));
   const cableSchedule = (bom.cableSchedule ?? []).map((row) => ({
     wireId: row.wireId,

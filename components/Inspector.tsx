@@ -6,7 +6,10 @@ import type React from 'react';
 import { useState } from 'react';
 import { type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
-import { Layers, Lock, MousePointerClick, Trash2 } from 'lucide-react';
+import { BookmarkPlus, Layers, Lock, MousePointerClick, RotateCcw, Trash2, Unlink } from 'lucide-react';
+import { buildCustomPresetDraftFromNode, isCustomPresetNodeType } from '../lib/domain/customPresets';
+import { addCustomPresetToLibrary } from './sidebar/useCustomPresets';
+import { compareNodeToPreset } from './registry';
 import { type CableEdgeData } from './edges/CableEdge';
 import { getSystemVoltage } from '../lib/vde-standards';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
@@ -17,12 +20,14 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  FusedBusbarInspector,
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
   RoofSolarInspector,
   RoofWindowInspector,
   ShorePowerInspector,
+  ShuntInspector,
   SolarInspector,
   TransferSwitchInspector,
   ComponentInfoInspector,
@@ -326,8 +331,11 @@ function TypeSpecificInspector({
           edges={edges}
         />
       );
-    case 'busbar':
+    case 'fusedBusbar':
+      return <FusedBusbarInspector node={typedAs(node, 'fusedBusbar')} onUpdateNodeData={onUpdateNodeData} />;
     case 'shunt':
+      return <ShuntInspector node={typedAs(node, 'shunt')} onUpdateNodeData={onUpdateNodeData} />;
+    case 'busbar':
     case 'ground':
     case 'freshWaterTank':
     case 'grayWaterTank':
@@ -364,6 +372,7 @@ const NodeInspector = ({
   readOnly?: boolean;
 }) => {
   const [label, setLabel] = useState(node.data?.label || '');
+  const [savedPresetNotice, setSavedPresetNotice] = useState<string | null>(null);
 
   // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> neues Label,
   // zur Render-Zeit statt in einem zweiten Commit.
@@ -371,11 +380,43 @@ const NodeInspector = ({
   if (syncedNode !== node) {
     setSyncedNode(node);
     setLabel(node.data?.label || '');
+    setSavedPresetNotice(null);
   }
+
+  const canSaveAsCustomPreset = isCustomPresetNodeType(node.type);
+
+  const handleSaveAsCustomPreset = () => {
+    const draft = buildCustomPresetDraftFromNode({
+      type: node.type,
+      data: {
+        ...(node.data as Record<string, unknown>),
+        label: label || node.data?.label,
+      },
+    });
+    if (!draft) return;
+    const saved = addCustomPresetToLibrary(draft);
+    setSavedPresetNotice(`„${saved.label}“ unter Eigene Modelle gespeichert.`);
+  };
 
   const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>) => setLabel(e.target.value);
   const commitLabel = () => {
     if (onUpdate && label !== (node.data?.label || '')) onUpdate(node.id, { label });
+  };
+  const presetComparison = compareNodeToPreset(node);
+  const presetMetaText = [node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ');
+
+  const handleResetToPreset = () => {
+    if (!onUpdate || !presetComparison.preset) return;
+    onUpdate(node.id, { ...presetComparison.preset.data });
+  };
+
+  const handleDetachPreset = () => {
+    if (!onUpdate) return;
+    onUpdate(node.id, {
+      presetId: undefined,
+      manufacturer: undefined,
+      model: undefined,
+    });
   };
 
   return (
@@ -400,10 +441,54 @@ const NodeInspector = ({
             className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
             placeholder="Bezeichnung"
           />
-          {(node.data?.manufacturer || node.data?.model) && (
-            <p className="mt-1.5 font-mono text-xs text-muted-foreground" data-testid="inspector-preset-meta">
-              {[node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ')}
-            </p>
+          {presetComparison.isModified && presetComparison.preset ? (
+            <div
+              data-testid="inspector-preset-modified"
+              className="mt-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
+            >
+              <p className="leading-snug font-medium">
+                Abweichend vom Modell
+                {presetMetaText ? (
+                  <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
+                    {presetMetaText}
+                  </span>
+                ) : null}
+              </p>
+              <p className="mt-1 leading-snug text-muted-foreground">
+                Elektrische Werte wurden angepasst — in der Stückliste als angepasste Komponente geführt.
+              </p>
+              {!readOnly && onUpdate && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="inspector-preset-reset"
+                    onClick={handleResetToPreset}
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Auf Modellwerte zurücksetzen</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="inspector-preset-detach"
+                    onClick={handleDetachPreset}
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Modellbezug lösen</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            presetMetaText && (
+              <p
+                className="mt-1.5 font-mono text-xs text-muted-foreground"
+                data-testid="inspector-preset-meta"
+              >
+                {presetMetaText}
+              </p>
+            )
           )}
         </div>
 
@@ -417,6 +502,30 @@ const NodeInspector = ({
           calculatedSolarWatts={calculatedSolarWatts}
         />
       </fieldset>
+
+      {!readOnly && canSaveAsCustomPreset && (
+        <div className="flex flex-col gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="inspector-save-custom-preset"
+            onClick={handleSaveAsCustomPreset}
+            className="w-full gap-2"
+          >
+            <BookmarkPlus size={16} />
+            Als eigenes Modell speichern
+          </Button>
+          {savedPresetNotice && (
+            <p
+              role="status"
+              data-testid="inspector-save-custom-preset-feedback"
+              className="text-xs text-muted-foreground"
+            >
+              {savedPresetNotice}
+            </p>
+          )}
+        </div>
+      )}
 
       {!readOnly && (
         <Button
