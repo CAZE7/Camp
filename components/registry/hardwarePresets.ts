@@ -1637,6 +1637,9 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '11,3 L/min · 3,1 bar · 12 V · 96 W',
     data: {
       watts: 96,
+      flowRateLpm: 11.3,
+      cutoffPressureBar: 3.1,
+      dailyDutyMinutes: 15,
       kind: 'fresh',
     },
   }),
@@ -1652,6 +1655,9 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '11,3 L/min · 3,8 bar · 12 V · 90 W',
     data: {
       watts: 90,
+      flowRateLpm: 11.3,
+      cutoffPressureBar: 3.8,
+      dailyDutyMinutes: 15,
       kind: 'fresh',
     },
   }),
@@ -1667,6 +1673,9 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '18,9 L/min · 4,2 bar · 12 V · 180 W',
     data: {
       watts: 180,
+      flowRateLpm: 18.9,
+      cutoffPressureBar: 4.2,
+      dailyDutyMinutes: 15,
       kind: 'fresh',
     },
   }),
@@ -1682,6 +1691,9 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '7,0 L/min · 1,4 bar · 12 V · 60 W',
     data: {
       watts: 60,
+      flowRateLpm: 7.0,
+      cutoffPressureBar: 1.4,
+      dailyDutyMinutes: 15,
       kind: 'fresh',
     },
   }),

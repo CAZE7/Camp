@@ -1542,9 +1542,9 @@ Bei Teilverschattung auf dem Camperdach (Dachluke, Markise, Baum) kehrt sich der
 | Betriebsspannung Vmp (STC) | 36,0 V | 18,0 V |
 | Kalt-Leerlaufspannung Voc (-20 °C) | 50,9 V | 25,5 V |
 | Kombinierter Betriebsstrom Imp | 5,5 A | 11,0 A |
-| Kombinierter Kurzschlussstrom Isc | 6,94 A | 13,89 A |
-| Stringkabel-Bemessungsstrom (1,25 × Isc) | 8,68 A | 17,36 A |
-| Mindest-Stringsicherung (1,5625 × Isc) | 10,9 A | 21,7 A |
+| Kombinierter Kurzschlussstrom Isc | 6,88 A | 13,75 A |
+| Stringkabel-Bemessungsstrom (1,25 × Isc) | 8,59 A | 17,19 A |
+| Mindest-Stringsicherung (1,5625 × Isc) | 10,7 A | 21,5 A |
 | Reserve zur MPPT-Startspannung (Vbat + 5 V) | hoch (17,8 V über 18,2 V) | knapp (-0,2 V zu 18,2 V) |
 
 Hinweis zur Tabelle: Berechnet mit dem NsMp-Topologie-Solver des 12V-Planers (Isc-Fallback 1,25 × Imp, Temperaturkoeffizient -0,35 %/K ab 25 °C STC, Stringkabel 1,25 × Isc, Sicherungs-Untergrenze 1,5625 × Isc).
@@ -3002,7 +3002,7 @@ Nein. Die Empfehlung deckt genau den eingegebenen Tagesbedarf über die angegebe
 
 - **URL:** https://12v-planer.de/rechner/solaranlage/
 - **Titel:** Solaranlage für den Camper berechnen
-- **Beschreibung:** Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und Modulstrom — mit Sommer- und Winterrechnung.
+- **Beschreibung:** Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und MPPT-Ladestrom — mit Sommer- und Winterrechnung.
 - **Thema:** Solar
 - **Stand:** 2026-10
 
@@ -3022,7 +3022,7 @@ Vier Angaben treiben die Rechnung: der Tagesbedarf in Wattstunden, der spezifisc
 
 ### Die Formel
 
-Der Rechner rundet anschließend auf ganze Panels auf — eine halbe Platte gibt es nicht. Die Angabe „Modulstrom" ergibt sich aus der installierten Leistung geteilt durch die MPP-Spannung von 18 V je 12-V-Modul. Der tatsächliche Ladestrom in die Batterie ist bei 13,8 V höher (400 Wp ≈ 29 A); die Reglerauslegung orientiert sich am Modulstrom.
+Der Rechner rundet anschließend auf ganze Panels auf — eine halbe Platte gibt es nicht. Der erwartete MPPT-Ladestrom auf der Batterieseite ergibt sich aus der installierten Modulleistung mal 95 % Reglerwirkungsgrad geteilt durch die nominale Batteriespannung (12,8 V bei 12-V-Systemen, 400 Wp ≈ 30 A); die Reglerauslegung orientiert sich an diesem batterieseitigen Ausgangsstrom.
 
 **Formel:** `P_erf = (Bedarf_Wh / Ertrag_Wh_je_kWp) · 1000 Wp · 1,15`
 
@@ -3034,10 +3034,10 @@ Das ist keine Schwäche des Rechners, sondern die Physik: Im Winter steht die So
 
 *Modellrechnung für 1 000 Wh Tagesbedarf am 12-V-Bordnetz, 100-Wp-Panels, Ertrag 3,0 kWh/kWp/Tag*
 
-| Jahreszeit | Nötige Leistung | Empfehlung | Modulstrom (bei 18 V) |
+| Jahreszeit | Nötige Leistung | Empfehlung | MPPT-Ladestrom (12,8 V) |
 | --- | --- | --- | --- |
-| Sommer | 383 Wp | 400 Wp (4 Panels) | 32 A |
-| Winter | 1095 Wp | 1100 Wp (11 Panels) | 87 A |
+| Sommer | 383 Wp | 400 Wp (4 Panels) | 30 A |
+| Winter | 1095 Wp | 1100 Wp (11 Panels) | 82 A |
 
 Hinweis zur Tabelle: Der Winterfall fordert das 2,9-Fache der Sommerleistung — auf den meisten Camper-Dächern ist das nicht unterzubringen.
 
@@ -3087,7 +3087,7 @@ Weil eine Batterie nie die volle Energie aufnimmt, die ihr angeboten wird: Die l
 - Keine mechanische Prüfung der Dachfläche.
 
 ### Quellen
-- **Modellwerte:** Winterertrag 35 % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %), MPP-Spannung 18 V je 12-V-Modul, Ladezeit-Aufschlag 1,15 — Modellwerte im 12V-Planer.
+- **Modellwerte:** Winterertrag 35 % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %), Batterie-Nennspannung 12,8 V je 12-V-Stufe, MPPT-Wirkungsgrad 95 %, Ladezeit-Aufschlag 1,15 — Modellwerte im 12V-Planer.
 - **Ertragsstandard:** 3,0 kWh/kWp/Tag ist ein dokumentierter Eingabestandard im 12V-Planer, kein Messwert für einen konkreten Standort.
 
 ### Weiterführende Seiten
@@ -4971,6 +4971,8 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 
 # Statische Seiten und Werkzeuge
 
+---
+
 ## Camper planen — erst der Plan, dann das Blech.
 
 - **URL:** https://12v-planer.de/
@@ -4979,6 +4981,45 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 - **Suchintention:** Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.
 - **Seitenart:** start
 - **Thema:** Startseite
+
+Dach, Elektrik, Heizung und Sicherheit an einem Ort. Werkzeuge und Guides helfen dir, den Camper-Ausbau strukturiert vorzubereiten. Rechnerwerte unterstützen die Vorbereitung; fachliche Prüfung und Abnahme bleiben separat.
+
+### Fokus-Themen
+
+Empfohlene Reihenfolge: Fahrplan lesen → Dach planen → Schaltplan zeichnen → Heizlast prüfen.
+
+> **Warnung:** 230 V nur als Planungshilfe: Der Planer rechnet 230 V einleiterig: Strom, Querschnitt, Schutzorgan und Spannungsfall einer Leitung. Nicht abgebildet sind getrennte L/N/PE-Leiter, zweipolige Trennung, die Umschaltung zwischen Landstrom und Wechselrichter, der Schutz gegen Rückspeisung und der PE-Anschluss zur Karosserie. Diese Punkte weist der Prüfbericht als „nicht überprüfbar“ aus — Planung und Abnahme der 230-V-Anlage gehören in die Hände einer Elektrofachkraft.
+
+- [Schaltplan](https://12v-planer.de/planer/): 12 V- und 230 V-Anlage zeichnen, verkabeln, Stückliste erzeugen.
+- [Dach-Planer](https://12v-planer.de/tools/dach/): Solarpanels und Dachluken auf dem Fahrzeug platzieren, Gesamt-Watt ablesen.
+- [Heizlast](https://12v-planer.de/tools/heizung/): Benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur.
+- [Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Reihenfolge und Meilensteine für den Ausbau. Starte hier, wenn du keinen Plan hast. (Starte hier)
+
+### Direkt rechnen
+
+Sechs Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.
+
+- [Kabelquerschnitt](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Querschnitt und Sicherung aus Strom und Leitungslänge bestimmen.
+- [Batteriekapazität](https://12v-planer.de/rechner/batteriekapazitaet/): Tagesbedarf, Autarkietage und Entladetiefe in Ah umrechnen.
+- [Solaranlage](https://12v-planer.de/rechner/solaranlage/): Modulleistung und Panelanzahl aus Bedarf und Jahreszeit.
+- [Spannungsabfall](https://12v-planer.de/rechner/spannungsabfall-12v/): Bewerten, welche Spannung eine vorhandene Leitung verliert.
+- [Heizlast](https://12v-planer.de/tools/heizung/): Benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur.
+- [Dachbelegung](https://12v-planer.de/tools/dach/): Panels und Dachluken platzieren, Gesamtleistung ablesen.
+
+### Wissen für den Ausbau
+
+Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge, in der du sie brauchst.
+
+- [Camper-Ausbauguide](https://12v-planer.de/guides/camper-ausbauguide/): Wissen: Karosserie, Dämmung, Elektrik, Gas und TÜV — mit Normbezug und Praxiswerten. (Technik: Karosserie, Dämmung, 12 V, TÜV)
+- [Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Die Reihenfolge der Gewerke: was kommt wann, und welche Fehler dich zwei Schritte zurückwerfen. (Reihenfolge: Vom Entkernen zum Möbelbau)
+- [Holzausbau in sechs Schritten](https://12v-planer.de/guides/holzausbau/): Sechs Schritte für den Möbelbau. (Möbelbau: 6 Schritte)
+- [Ausbau-Dokumentation](https://12v-planer.de/camper-ausbau/): Der eigene Camper: Elektrik-Schritte, Tabelle, Rechenbeispiel. (Praxis: Rechenbeispiel)
+- [Zur Guides-Übersicht](https://12v-planer.de/guides/): Alle Leitfäden gesammelt in der empfohlenen Reihenfolge.
+
+### Weiterführende Seiten
+- [Planer öffnen](https://12v-planer.de/planer/): Vom Überblick zum eigenen Schaltplan — Bauteile verbinden und Stückliste dokumentieren.
+- [Alle Rechner im Überblick](https://12v-planer.de/rechner/): Kabelquerschnitt, Batteriekapazität, Solaranlage, Spannungsabfall, Heizlast und Dachbelegung.
+- [Guides für den Camper-Ausbau](https://12v-planer.de/guides/): Leitfäden zu Reihenfolge, Technik mit Normbezug und Möbelbau.
 
 ---
 
@@ -5753,6 +5794,8 @@ Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Ca
 - [Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Der Ausbau-Fahrplan ordnet die Gewerke.
 - [Schaltplan zeichnen](https://12v-planer.de/planer/): Der Schaltplan rechnet die Elektrik daraus.
 
+---
+
 ## Guides für den Camper-Ausbau
 
 - **URL:** https://12v-planer.de/guides/
@@ -5761,6 +5804,36 @@ Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Ca
 - **Suchintention:** die passenden Leitfäden für den Camper-Ausbau finden.
 - **Seitenart:** pillar
 - **Thema:** Ausbau
+
+Drei Leitfäden für den Selbstausbau — in der Reihenfolge, in der du sie brauchst. Sie ordnen die Arbeit, bevor sie ins Detail gehen: erst wann etwas passiert, dann wie. Alle Angaben bereiten die Entscheidung vor. Sie ersetzen keine Planung durch eine Elektrofachkraft.
+
+### In dieser Reihenfolge
+
+Fahrplan zuerst: Wer die Reihenfolge kennt, stellt die Detailfragen zum richtigen Zeitpunkt — nicht mittendrin.
+
+- [01 Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Vom Entkernen bis zum Möbelbau: die Reihenfolge der Gewerke, mit den Fehlern, die dich sonst zwei Schritte zurückwerfen. Der Einstieg, wenn du noch keinen Plan hast. (Reihenfolge: Vom Entkernen zum Möbelbau, Meilensteine)
+- [02 Camper-Ausbauguide](https://12v-planer.de/guides/camper-ausbauguide/): Wissen für den Ausbau: Karosserie, Dämmung, 12-V-Elektrik, Gas und TÜV — verständlich erklärt, mit Normbezug und Praxiswerten. (Technik: Karosserie, Dämmung, 12 V, TÜV)
+- [03 Holzausbau im Camper](https://12v-planer.de/guides/holzausbau/): Möbelbau in sechs Schritten: Unterkonstruktion, Wandverkleidung, Stauraum, Befestigung und Oberflächen — mit Materialwahl. (Möbelbau: 6 Schritte, Materialwahl)
+
+### Wohin die Guides führen
+
+Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, einen Rechner oder ein Werkzeug.
+
+- [Camper-Elektrik](https://12v-planer.de/camper-elektrik/): Das Thema von der Leitung bis zur Absicherung, Seite für Seite.
+- [Ausbau dokumentieren](https://12v-planer.de/camper-ausbau/): Ein realer Ausbau: Elektrik-Schritte, Tabelle und Rechenbeispiel.
+- [Heizung & Dämmung](https://12v-planer.de/heizung-daemmung/): Heizlast, Dämmung und Heizsysteme — welche Leistung passt?
+- [Wohnmobilzulassung](https://12v-planer.de/wohnmobilzulassung/): TÜV, Nachweise für die 230-V-Anlage und Dokumente für die Abnahme.
+- [Zu den Rechnern](https://12v-planer.de/rechner/): Zahlen statt Prosa: alle Einzelrechner für Elektrik, Heizlast und Dachbelegung.
+
+### Wie diese Guides geschrieben sind
+
+- **Reihenfolge vor Detail:** Ein Ausbau scheitert selten an einer fehlenden Zahl, sondern an einem Schritt, der zu früh kam: Die Verkleidung ist zu, bevor die Leitung liegt. Die Guides nennen deshalb zuerst die Ordnung der Arbeit und erklären das einzelne Gewerk danach.
+- **Konservativ gerechnet:** Wo eine Annahme nötig ist, steht die vorsichtige: lieber ein Querschnitt mehr als einer zu wenig, lieber eine Sicherung unter der Kabelgrenze als darüber. Die Rechner im Werkzeugteil zeigen dieselbe Haltung — und nennen die Annahme, die sie treffen.
+- **Mit klarer Grenze:** Diese Seiten bereiten Entscheidungen vor, sie treffen sie nicht. Für Landstrom-Anlagen (230 V) gehören Errichtung und Prüfung in die Hände einer Elektrofachkraft; die Errichtung folgt DIN VDE 0100-721, die Erstprüfung DIN VDE 0100-600. Die Berechnungen hier sind Näherungen und ersetzen diese Prüfung nicht.
+
+### Weiterführende Seiten
+- [Planer öffnen](https://12v-planer.de/planer/): Den Fahrplan in einen Schaltplan übersetzen: Bauteile verbinden und Querschnitt, Absicherung und Stückliste ablesen.
+- [Fahrplan lesen](https://12v-planer.de/guides/ausbau-fahrplan/): Der Einstieg in die Reihenfolge der Gewerke.
 
 ## Impressum
 

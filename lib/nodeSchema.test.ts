@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  getNumericFieldBounds,
   isKnownNodeType,
+  isNodeDataFieldValid,
   NODE_DATA_SCHEMA,
   sanitizeNodeDataBySchema,
   stripInstanceScopedNodeData,
@@ -228,6 +230,10 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       'preFilter',
       'sink',
       'shower',
+      'boiler',
+      'mixingValve',
+      'drinkingFilter',
+      'frostDrain',
     ];
     for (const key of allRegistryKeys) {
       expect(isKnownNodeType(key)).toBe(true);
@@ -428,6 +434,70 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     expect(invalid.data.chemistry).toBeUndefined();
   });
 
+  it('validiert Wasser-Dimensionierungsfelder (Tank, Pumpe, Boiler, Frostschutz) und verwirft ungültige Werte', () => {
+    const validPump = sanitizeNodeDataBySchema('pump', {
+      label: 'Seaflo 33',
+      watts: 90,
+      flowRateLpm: 11.3,
+      cutoffPressureBar: 3.1,
+      dailyDutyMinutes: 15,
+      syncToEnergyBalance: true,
+    });
+    expect(validPump.removedFields).toEqual([]);
+    expect(validPump.data).toMatchObject({
+      flowRateLpm: 11.3,
+      cutoffPressureBar: 3.1,
+      dailyDutyMinutes: 15,
+      syncToEnergyBalance: true,
+    });
+
+    const validBoiler = sanitizeNodeDataBySchema('boiler', {
+      label: 'Elgena KB6',
+      boilerVolumeLiters: 6,
+      boilerHeatSource: 'electric_12v',
+      maxPressureBar: 2.8,
+      watts: 200,
+      dailyDutyMinutes: 30,
+      syncToEnergyBalance: true,
+    });
+    expect(validBoiler.removedFields).toEqual([]);
+    expect(validBoiler.data.boilerHeatSource).toBe('electric_12v');
+
+    const validTank = sanitizeNodeDataBySchema('freshWaterTank', {
+      capacityLiters: 100,
+      kind: 'fresh',
+    });
+    expect(validTank.removedFields).toEqual([]);
+
+    const validFrost = sanitizeNodeDataBySchema('frostDrain', {
+      frostDrainProtected: true,
+    });
+    expect(validFrost.removedFields).toEqual([]);
+
+    const invalidWater = sanitizeNodeDataBySchema('boiler', {
+      capacityLiters: -10,
+      flowRateLpm: 0,
+      cutoffPressureBar: 25,
+      dailyDutyMinutes: 2000,
+      boilerVolumeLiters: -5,
+      boilerHeatSource: 'nuclear',
+      maxPressureBar: 0,
+      frostDrainProtected: 'ja',
+      syncToEnergyBalance: 1,
+    });
+    expect(invalidWater.removedFields.sort()).toEqual([
+      'boilerHeatSource',
+      'boilerVolumeLiters',
+      'capacityLiters',
+      'cutoffPressureBar',
+      'dailyDutyMinutes',
+      'flowRateLpm',
+      'frostDrainProtected',
+      'maxPressureBar',
+      'syncToEnergyBalance',
+    ]);
+  });
+
   it('validiert shorePower.rcdType (AC, A, F, B) und verwirft ungültige Werte', () => {
     for (const rcdType of ['AC', 'A', 'F', 'B'] as const) {
       const valid = sanitizeNodeDataBySchema('shorePower', { hasRcd: true, rcdType });
@@ -442,6 +512,70 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     const invalidType = sanitizeNodeDataBySchema('shorePower', { hasRcd: true, rcdType: 30 });
     expect(invalidType.removedFields).toEqual(['rcdType']);
     expect(invalidType.data.rcdType).toBeUndefined();
+  });
+
+  it('getNumericFieldBounds liefert [min, max, allowZero] für Zahlenfelder und null sonst', () => {
+    expect(getNumericFieldBounds('battery', 'capacity')).toEqual({
+      min: 0,
+      max: 100_000,
+      allowZero: true,
+    });
+    expect(getNumericFieldBounds('fuse', 'fuseBreakingCapacity')).toEqual({
+      min: 0,
+      max: 1_000_000,
+      allowZero: false,
+    });
+    expect(getNumericFieldBounds('battery', 'peukertExponent')).toEqual({
+      min: 1,
+      max: 2,
+      allowZero: true,
+    });
+    expect(getNumericFieldBounds('solar', 'tempCoefficient')).toEqual({
+      min: -2,
+      max: 0,
+      allowZero: true,
+    });
+
+    // Nicht-numerische Felder, unbekannte Felder und unbekannte Bauteiltypen → null
+    expect(getNumericFieldBounds('battery', 'chemistry')).toBeNull();
+    expect(getNumericFieldBounds('inverter', 'hasRcd')).toBeNull();
+    expect(getNumericFieldBounds('consumer', 'concurrentDevices')).toBeNull();
+    expect(getNumericFieldBounds('battery', 'unbekanntesFeld')).toBeNull();
+    expect(getNumericFieldBounds('warpDrive', 'watts')).toBeNull();
+    expect(getNumericFieldBounds(undefined, 'watts')).toBeNull();
+    expect(getNumericFieldBounds(null, 'watts')).toBeNull();
+  });
+
+  it('isNodeDataFieldValid prüft bekannte Felder inkl. Grenzen/allowZero und lässt Unbekanntes & undefined passieren', () => {
+    // Inklusive Grenzen
+    expect(isNodeDataFieldValid('battery', 'capacity', 0)).toBe(true);
+    expect(isNodeDataFieldValid('battery', 'capacity', 100_000)).toBe(true);
+    expect(isNodeDataFieldValid('battery', 'capacity', 100_001)).toBe(false);
+    expect(isNodeDataFieldValid('battery', 'capacity', -1)).toBe(false);
+    expect(isNodeDataFieldValid('battery', 'capacity', Number.NaN)).toBe(false);
+    expect(isNodeDataFieldValid('battery', 'capacity', Number.POSITIVE_INFINITY)).toBe(false);
+
+    // allowZero: false
+    expect(isNodeDataFieldValid('fuse', 'i2A', 0)).toBe(false);
+    expect(isNodeDataFieldValid('fuse', 'i2A', 100_000)).toBe(true);
+    expect(isNodeDataFieldValid('fuse', 'i2A', 100_001)).toBe(false);
+
+    // Enum, Boolean, StringArray
+    expect(isNodeDataFieldValid('busbar', 'role', 'positive')).toBe(true);
+    expect(isNodeDataFieldValid('busbar', 'role', 'neutral')).toBe(false);
+    expect(isNodeDataFieldValid('inverter', 'hasRcd', true)).toBe(true);
+    expect(isNodeDataFieldValid('inverter', 'hasRcd', 'ja')).toBe(false);
+    expect(isNodeDataFieldValid('consumer', 'concurrentDevices', ['a', 'b'])).toBe(true);
+    expect(isNodeDataFieldValid('consumer', 'concurrentDevices', [123])).toBe(false);
+
+    // undefined zum Leeren optionaler Felder ist immer erlaubt
+    expect(isNodeDataFieldValid('battery', 'nominalVoltage', undefined)).toBe(true);
+    expect(isNodeDataFieldValid('fuse', 'i2A', undefined)).toBe(true);
+
+    // Rule N: unbekannte Felder und unbekannte Bauteiltypen bleiben erlaubt
+    expect(isNodeDataFieldValid('battery', 'zukunftsFeld', { neu: true })).toBe(true);
+    expect(isNodeDataFieldValid('warpDrive', 'watts', 'unbegrenzt')).toBe(true);
+    expect(isNodeDataFieldValid(undefined, 'watts', -999)).toBe(true);
   });
 
   it('validiert shunt.rating im Bereich 0..10.000 A und entfernt ungültige Werte', () => {

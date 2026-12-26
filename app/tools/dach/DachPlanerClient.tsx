@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
+import { countQueuedNonSolarHandoffs } from '@/lib/sizingHandoff';
 import { readSavedVehicleTemplateId } from '@/lib/onboardingPlan';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { useDachNodes } from './hooks/useDachNodes';
@@ -128,14 +129,7 @@ function DachPlanerInner() {
     [nodes]
   );
 
-  const queuedOtherCount = useMemo(() => {
-    let count = 0;
-    if (sizingHandoff.battery) count += 1;
-    if (sizingHandoff.heater) count += 1;
-    if (sizingHandoff.cable) count += 1;
-    if (sizingHandoff.voltageDrop) count += 1;
-    return count;
-  }, [sizingHandoff]);
+  const queuedOtherCount = useMemo(() => countQueuedNonSolarHandoffs(sizingHandoff), [sizingHandoff]);
 
   const totalHandoffCount = queuedOtherCount + (totalRoofSolarWatts > 0 ? 1 : 0);
 
@@ -262,15 +256,9 @@ function DachPlanerInner() {
       {/* Sub-Header mit Titel + Watt-KPI */}
       <div className="border-b border-rule bg-bone px-5 py-3">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Link href="/" className="inline-flex min-h-11 items-center text-sm text-ink-soft hover:text-ink">
-              ← Zurück
-            </Link>
-            <span aria-hidden="true" className="h-6 w-px bg-rule" />
-            <h1 className={cn('font-display text-xl font-semibold text-ink md:text-2xl', outfit.className)}>
-              Dach-Planer
-            </h1>
-          </div>
+          <h1 className={cn('font-display text-xl font-semibold text-ink md:text-2xl', outfit.className)}>
+            Dach-Planer
+          </h1>
           <div className="flex items-center gap-4">
             <div className="text-right">
               <p className="kicker text-ink-soft">Solarleistung gesamt</p>

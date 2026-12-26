@@ -110,11 +110,13 @@ export function solarOperatingImpOf(node: Node | undefined): Amps {
 }
 
 /**
- * Imp-Näherung: watts / Vmp (18 V MPP-Spannung eines 12-V-System-Panels).
- * Identisch zur bisherigen calculateEdgeCurrent-Priorität 2 — nur zentral.
+ * Imp-Näherung / Betriebsstrom eines Panels:
+ * Delegiert an `solarOperatingImpOf` (Datenblatt `amps` > `watts / solarVmpOf(node)`),
+ * sodass 36-V- und Hochvolt-Module nicht pauschal durch 18 V geteilt werden.
+ * Ohne `vmp`/`voltage`/`amps` bleibt der Fallback `VDE_SOLAR_VMP_VOLTAGE` (18 V).
  */
 export function solarImpOf(node: Node | undefined): Amps {
-  return amps(solarWattsOf(node) / VDE_SOLAR_VMP_VOLTAGE);
+  return solarOperatingImpOf(node);
 }
 
 /**
@@ -625,13 +627,148 @@ export function solarDropBasisVoltageOf(context?: SolarDropBasisContext): Volts 
   return topology.arrayVmp > 0 ? topology.arrayVmp : VDE_SOLAR_VMP_VOLTAGE;
 }
 
+function edgePolarityOf(
+  edge: Partial<Pick<Edge, 'sourceHandle' | 'targetHandle'>>
+): 'plus' | 'minus' | 'series' | null {
+  const pS = handlePolarityOf(edge.sourceHandle);
+  const pT = handlePolarityOf(edge.targetHandle);
+  if (pS && pT) {
+    return pS === pT ? pS : 'series';
+  }
+  return pS ?? pT;
+}
+
+const isPvFusePassthroughType = (type: string | undefined): boolean =>
+  isSolarType(type) || type === 'conduit' || type === 'fuse' || type === 'busbar';
+
+function matchesTargetEdge(
+  candidate: Edge,
+  target: Pick<Edge, 'source' | 'target'> & Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>
+): boolean {
+  if (target.id !== undefined) return candidate.id === target.id;
+  const sameOrder = candidate.source === target.source && candidate.target === target.target;
+  const reverseOrder = candidate.source === target.target && candidate.target === target.source;
+  if (!sameOrder && !reverseOrder) return false;
+  if (target.sourceHandle !== undefined || target.targetHandle !== undefined) {
+    if (sameOrder) {
+      return (
+        (candidate.sourceHandle ?? null) === (target.sourceHandle ?? null) &&
+        (candidate.targetHandle ?? null) === (target.targetHandle ?? null)
+      );
+    }
+    return (
+      (candidate.sourceHandle ?? null) === (target.targetHandle ?? null) &&
+      (candidate.targetHandle ?? null) === (target.sourceHandle ?? null)
+    );
+  }
+  return true;
+}
+
 /**
- * Mindest-Sicherungsstrom für eine konkrete Kante:
- * Solar-Kante (Panel-Endpunkt) → 1,5625 × Isc des Panels,
- * sonst 0 (kein Solar-Sonderfaktor).
+ * Mindest-Sicherungsstrom für eine konkrete Kante (1,5625 × Σ Isc):
+ *
+ * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
+ * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
+ * (`busbar`) bis zum MPPT-/Laderegler, gruppiert alle speisenden Panels nach
+ * ihrem Serien-String (`solarArrayTopologyOf`) und summiert `Isc` über alle
+ * parallelen Strings auf dieser Kante.
+ *
+ * Ohne `edges` (oder ohne verbundenen Sink) bleibt der sichere Einzel-Endpunkt-
+ * Fallback (`solarPanelEndOf` → `solarFuseFloorOf`).
  */
-export function solarEdgeFuseFloorOf(nodes: Node[], edge: Pick<Edge, 'source' | 'target'>): Amps {
+export function solarEdgeFuseFloorOf(
+  nodes: readonly Node[],
+  edge: Pick<Edge, 'source' | 'target'> & Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>,
+  edges?: readonly Edge[]
+): Amps {
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const panel = solarPanelEndOf(byId.get(edge.source), byId.get(edge.target));
-  return panel ? solarFuseFloorOf(panel) : amps(0);
+  const fallback = (): Amps => {
+    const panel = solarPanelEndOf(byId.get(edge.source), byId.get(edge.target));
+    return panel ? solarFuseFloorOf(panel) : amps(0);
+  };
+
+  if (!edges || edges.length === 0) {
+    return fallback();
+  }
+
+  const topology = solarArrayTopologyOf(nodes, edges);
+  const sourceNode = byId.get(edge.source);
+  const targetNode = byId.get(edge.target);
+
+  // Serielle Panel↔Panel-Kante innerhalb desselben Strings trägt genau den String-Isc.
+  const queriedPolarity = edgePolarityOf(edge);
+  if (queriedPolarity === 'series' && isSolarType(sourceNode?.type) && isSolarType(targetNode?.type)) {
+    const str = topology.stringByPanelId.get(edge.source);
+    if (str && str.panels.some((p) => p.id === edge.target)) {
+      return amps(str.isc * SOLAR_FUSE_ISC_FACTOR);
+    }
+  }
+
+  const excludedEdgeIds = new Set<string>();
+  for (const candidate of edges) {
+    if (matchesTargetEdge(candidate, edge)) {
+      excludedEdgeIds.add(candidate.id);
+    }
+  }
+  if (excludedEdgeIds.size === 0) {
+    return fallback();
+  }
+
+  // Bei Zweileiter-Plänen (plus + minus) Kanten der Gegenpolarität ausblenden,
+  // damit der Rückleiter keinen Umweg am getesteten Kabel vorbei bildet.
+  const oppositePolarity = queriedPolarity === 'plus' ? 'minus' : queriedPolarity === 'minus' ? 'plus' : null;
+
+  const adj = new Map<string, Array<{ edgeId: string; other: string }>>();
+  for (const e of edges) {
+    if (oppositePolarity !== null && edgePolarityOf(e) === oppositePolarity) continue;
+    const s = adj.get(e.source);
+    if (s) s.push({ edgeId: e.id, other: e.target });
+    else adj.set(e.source, [{ edgeId: e.id, other: e.target }]);
+    const t = adj.get(e.target);
+    if (t) t.push({ edgeId: e.id, other: e.source });
+    else adj.set(e.target, [{ edgeId: e.id, other: e.source }]);
+  }
+
+  const canReachSink = (startPanelId: string, skipExcluded: boolean): boolean => {
+    const visited = new Set<string>([startPanelId]);
+    const queue = [startPanelId];
+    while (queue.length > 0) {
+      const id = queue.shift()!;
+      for (const link of adj.get(id) ?? []) {
+        if (skipExcluded && excludedEdgeIds.has(link.edgeId)) continue;
+        if (visited.has(link.other)) continue;
+        const nextNode = byId.get(link.other);
+        if (!nextNode) continue;
+        if (!isPvFusePassthroughType(nextNode.type)) {
+          return true;
+        }
+        visited.add(link.other);
+        queue.push(link.other);
+      }
+    }
+    return false;
+  };
+
+  const panels = solarPanelsOf(nodes);
+  const feedingStrings = new Map<string, SolarStringTopology>();
+  let anyPanelReachesSink = false;
+
+  for (const panel of panels) {
+    if (!canReachSink(panel.id, false)) continue;
+    anyPanelReachesSink = true;
+    if (!canReachSink(panel.id, true)) {
+      const str = topology.stringByPanelId.get(panel.id);
+      if (str) feedingStrings.set(str.id, str);
+    }
+  }
+
+  if (!anyPanelReachesSink) {
+    return fallback();
+  }
+
+  let totalIsc = 0;
+  for (const str of feedingStrings.values()) {
+    totalIsc += str.isc;
+  }
+  return amps(totalIsc * SOLAR_FUSE_ISC_FACTOR);
 }

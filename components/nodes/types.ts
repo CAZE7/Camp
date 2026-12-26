@@ -3,6 +3,7 @@ import type { DcdcControlSignal } from '../../lib/alternator';
 import type { InverterLoadCategory } from '../../lib/inverterSizing';
 import type { FuseType } from '../../lib/shortCircuit';
 import type { LoadClass } from '../../lib/verify/types';
+import type { BoilerHeatSource, WaterPipeType } from '../../lib/water';
 
 /**
  * Typmodell der Planer-Nodes (AGENTS.md M6-3).
@@ -264,6 +265,10 @@ export type GroundNodeData = CommonNodeData;
 export interface InverterNodeData extends CommonNodeData {
   /** Dauerleistung in W (Basis der DC-Eingangsstrom-Berechnung, ELE-006). */
   continuousPower?: number;
+  /** Ausgelegte DC-Eingangsspannung des Wechselrichters in V (z. B. 12, 24, 48). */
+  systemVoltageV?: number;
+  /** Nennspannung für die Bordnetzebenen-Prüfung (`resolveComponentConstraints`). */
+  nominalVoltage?: number;
   /** Optionaler Wechselrichter-Wirkungsgrad in Prozent (wenn konfiguriert). */
   efficiency?: number;
   /** Kurzzeitige Spitzenleistung (Anlaufstrom/Surge) des Wechselrichters in W. */
@@ -365,10 +370,28 @@ export interface ConduitNodeData extends CommonNodeData {
   assignedEdges?: string[];
 }
 
-/** Wasser-Bauteile (Frisch-/Abwassertank, Pumpe, Entnahmestellen …). */
+/** Wasser-Bauteile (Frisch-/Abwassertank, Pumpe, Boiler, Mischventil, Entnahmestellen …). */
 export interface WaterNodeData extends CommonNodeData {
-  /** Farbkodierung: Frisch- vs. Grauwasser. */
-  kind?: 'fresh' | 'gray';
+  /** Farbkodierung: Frisch-, Warm- oder Grauwasser. */
+  kind?: WaterPipeType;
+  /** Tankvolumen in Litern (Frisch- / Abwassertank). */
+  capacityLiters?: number;
+  /** Fördermenge der Wasserpumpe in L/min. */
+  flowRateLpm?: number;
+  /** Abschaltdruck der Wasserpumpe in bar. */
+  cutoffPressureBar?: number;
+  /** Tägliche Laufzeit in Minuten/Tag (Pumpe oder elektrischer Boiler). */
+  dailyDutyMinutes?: number;
+  /** Opt-in: Last in die elektrische Energiebilanz übernehmen. */
+  syncToEnergyBalance?: boolean;
+  /** Boiler-Volumen in Litern. */
+  boilerVolumeLiters?: number;
+  /** Wärmequelle des Boilers. */
+  boilerHeatSource?: BoilerHeatSource;
+  /** Maximal zulässiger Betriebsdruck in bar (z. B. Boiler, Druckausgleichsgefäß). */
+  maxPressureBar?: number;
+  /** Frostschutz-Status (automatisches/manuelles Ablassventil aktiv). */
+  frostDrainProtected?: boolean;
 }
 
 /** Resize-Callback der Dachplanung. */
@@ -444,6 +467,10 @@ export interface NodeDataRegistry {
   pump: WaterNodeData;
   accumulator: WaterNodeData;
   preFilter: WaterNodeData;
+  boiler: WaterNodeData;
+  mixingValve: WaterNodeData;
+  drinkingFilter: WaterNodeData;
+  frostDrain: WaterNodeData;
   sink: WaterNodeData;
   shower: WaterNodeData;
 }
