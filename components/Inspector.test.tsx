@@ -348,7 +348,7 @@ describe('Inspector Component', () => {
 
   describe('ShuntInspector, dual-pole Busbar & Eigene Modelle speichern', () => {
     it('renders ShuntInspector with editable Nennstrom (A)', () => {
-      const onUpdateNode = vi.fn();
+      const onUpdateNodeData = vi.fn();
       const shuntNode: PlannerFlowNode = {
         id: 'shunt-1',
         type: 'shunt',
@@ -356,16 +356,16 @@ describe('Inspector Component', () => {
         data: { label: 'SmartShunt 500A', rating: 500 },
       };
 
-      render(<Inspector selectedNode={shuntNode} onUpdateNode={onUpdateNode} />);
+      render(<Inspector selectedNode={shuntNode} onUpdateNodeData={onUpdateNodeData} />);
       const input = screen.getByLabelText(/Nennstrom \(A\)/i) as HTMLInputElement;
       expect(input.value).toBe('500');
 
       fireEvent.change(input, { target: { value: '1000' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('shunt-1', { rating: 1000 });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('shunt-1', { rating: 1000 });
     });
 
     it('supports dual-pole role and integrated fuse fields for busbars', () => {
-      const onUpdateNode = vi.fn();
+      const onUpdateNodeData = vi.fn();
       const busbarNode: PlannerFlowNode = {
         id: 'bus-1',
         type: 'busbar',
@@ -373,7 +373,7 @@ describe('Inspector Component', () => {
         data: { label: 'Lynx Distributor', role: 'dual', rating: 1000, fused: true, fuseSlots: 4 },
       };
 
-      render(<Inspector selectedNode={busbarNode} onUpdateNode={onUpdateNode} />);
+      render(<Inspector selectedNode={busbarNode} onUpdateNodeData={onUpdateNodeData} />);
       const roleSelect = screen.getByLabelText(/Polarität \/ Rolle/i) as HTMLSelectElement;
       expect(roleSelect.value).toBe('dual');
       expect(screen.getByRole('option', { name: 'Zweipolig (+/-)' })).toBeInTheDocument();
@@ -383,12 +383,12 @@ describe('Inspector Component', () => {
       expect((screen.getByLabelText(/Sicherungsplätze/i) as HTMLInputElement).value).toBe('4');
 
       fireEvent.change(screen.getByLabelText(/Abgangssicherung \(A\)/i), { target: { value: '100' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('bus-1', { branchFuseRating: 100 });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { branchFuseRating: 100 });
     });
 
     it('saves the selected node as a custom preset in localStorage', () => {
       window.localStorage.removeItem('elektroplaner-custom-presets-v1');
-      const onUpdateNode = vi.fn();
+      const onUpdateNodeData = vi.fn();
       const shuntNode: PlannerFlowNode = {
         id: 'shunt-save',
         type: 'shunt',
@@ -396,7 +396,7 @@ describe('Inspector Component', () => {
         data: { label: 'Mein Shunt 500A', rating: 500 },
       };
 
-      render(<Inspector selectedNode={shuntNode} onUpdateNode={onUpdateNode} />);
+      render(<Inspector selectedNode={shuntNode} onUpdateNodeData={onUpdateNodeData} />);
       fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
       fireEvent.click(screen.getByTestId('inspector-save-custom-preset-submit'));
 
@@ -436,7 +436,7 @@ describe('Inspector Component', () => {
     };
 
     it('zeigt bei unverändertem Preset normale Metadaten ohne Drift-Hinweis (auch bei geändertem Label)', () => {
-      render(<Inspector selectedNode={stockMpptNode} onUpdateNode={vi.fn()} />);
+      render(<Inspector selectedNode={stockMpptNode} onUpdateNodeData={vi.fn()} />);
 
       expect(screen.getByTestId('inspector-preset-meta')).toHaveTextContent(
         'Victron Energy · SmartSolar MPPT 100/30'
@@ -445,8 +445,8 @@ describe('Inspector Component', () => {
     });
 
     it('zeigt bei geänderten elektrischen Werten den Drift-Hinweis mit Zurücksetzen- und Lösen-Aktionen', () => {
-      const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNode={onUpdateNode} />);
+      const onUpdateNodeData = vi.fn();
+      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNodeData={onUpdateNodeData} />);
 
       const banner = screen.getByTestId('inspector-preset-modified');
       expect(banner).toHaveTextContent('Abweichend vom Modell');
@@ -454,7 +454,7 @@ describe('Inspector Component', () => {
       expect(screen.queryByTestId('inspector-preset-meta')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId('inspector-preset-reset'));
-      expect(onUpdateNode).toHaveBeenCalledWith(
+      expect(onUpdateNodeData).toHaveBeenCalledWith(
         'mppt-1',
         expect.objectContaining({
           presetId: 'victron-smartsolar-mppt-100-30',
@@ -468,7 +468,7 @@ describe('Inspector Component', () => {
       );
 
       fireEvent.click(screen.getByTestId('inspector-preset-detach'));
-      expect(onUpdateNode).toHaveBeenCalledWith('mppt-1', {
+      expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', {
         presetId: undefined,
         manufacturer: undefined,
         model: undefined,
@@ -476,7 +476,7 @@ describe('Inspector Component', () => {
     });
 
     it('zeigt den Drift-Hinweis im Schreibschutz-Modus ohne Bearbeitungs-Buttons', () => {
-      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNode={vi.fn()} readOnly />);
+      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNodeData={vi.fn()} readOnly />);
 
       expect(screen.getByTestId('inspector-preset-modified')).toBeInTheDocument();
       expect(screen.queryByTestId('inspector-preset-reset')).not.toBeInTheDocument();
