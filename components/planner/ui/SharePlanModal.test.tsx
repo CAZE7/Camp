@@ -96,4 +96,56 @@ describe('SharePlanModal', () => {
     expect(copyStatus.textContent).toBe('Forum-Zusammenfassung in die Zwischenablage kopiert.');
     expect(document.activeElement).toBe(copyMarkdownBtn);
   });
+
+  it('wertet im Wasserplan Warnungen und Forum-Markdown mit viewMode water aus', async () => {
+    usePlannerStore.setState({
+      viewMode: 'water',
+      waterWarning: null,
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Aufbaubatterie', capacity: 200 },
+        },
+        {
+          id: 'inv-1',
+          type: 'inverter',
+          position: { x: 240, y: 0 },
+          data: { label: 'Wechselrichter', watts: 2000 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-crit',
+          source: 'bat-1',
+          target: 'inv-1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', crossSection: 1.5, length: 2 },
+        },
+      ],
+      waterNodes: [
+        {
+          id: 'tank-1',
+          type: 'freshWaterTank',
+          position: { x: 0, y: 0 },
+          data: { label: 'Frischwassertank', liters: 100 },
+        },
+      ],
+      waterEdges: [],
+    });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const preview = await screen.findByTestId('share-markdown-preview');
+    expect(preview.textContent).toContain('### Camper-Wasserplan');
+    expect(preview.textContent).toContain('Der Wasserplan wird nicht fachlich geprüft');
+    expect(preview.textContent).not.toContain('### Camper-Elektrikplan');
+    expect(preview.textContent).not.toContain('Systemspannung:');
+    expect(screen.queryByTestId('share-warnings-badge')).not.toBeInTheDocument();
+  });
 });

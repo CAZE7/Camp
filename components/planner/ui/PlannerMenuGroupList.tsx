@@ -13,9 +13,10 @@ export interface PlannerMenuGroupListProps {
  * headings, `menuitem` / `menuitemcheckbox` roles, checkmarks, and shortcut hints.
  */
 export function PlannerMenuGroupList({ groups, onClose }: PlannerMenuGroupListProps) {
+  const visibleGroups = groups.filter((group) => group.items.length > 0);
   return (
     <>
-      {groups.map((group, index) => (
+      {visibleGroups.map((group, index) => (
         <React.Fragment key={group.label ?? `g${index}`}>
           {index > 0 && <div className="cad-menu__sep" role="separator" />}
           {group.label && (

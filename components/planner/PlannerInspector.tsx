@@ -58,13 +58,19 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
 
   const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts);
 
-  const selectedEdgeId = selectedEdges.at(0)?.id ?? null;
-  const selectedNodeId = selectedNodes.at(0)?.id ?? null;
+  const domainEdges = viewMode === 'water' ? (waterEdges ?? []) : edges;
+  const domainNodes = viewMode === 'water' ? waterNodes : nodes;
+  const domainEdgeIds = new Set(domainEdges.map((e) => e.id));
+  const domainNodeIds = new Set(domainNodes.map((n) => n.id));
 
-  const selectedEdge =
-    edges.find((e) => e.id === selectedEdgeId) || waterEdges?.find((e) => e.id === selectedEdgeId) || null;
-  const selectedNode =
-    nodes.find((n) => n.id === selectedNodeId) || waterNodes.find((n) => n.id === selectedNodeId) || null;
+  const domainSelectedEdges = selectedEdges.filter((e) => domainEdgeIds.has(e.id));
+  const domainSelectedNodes = selectedNodes.filter((n) => domainNodeIds.has(n.id));
+
+  const selectedEdgeId = domainSelectedEdges.at(0)?.id ?? null;
+  const selectedNodeId = domainSelectedNodes.at(0)?.id ?? null;
+
+  const selectedEdge = domainEdges.find((e) => e.id === selectedEdgeId) ?? null;
+  const selectedNode = domainNodes.find((n) => n.id === selectedNodeId) ?? null;
 
   const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts);
   const handleChangeIntent = React.useCallback(
@@ -112,8 +118,8 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
           <Inspector
             selectedEdge={selectedEdge}
             selectedNode={selectedNode}
-            selectedNodesCount={selectedNodes.length}
-            selectedEdgesCount={selectedEdges.length}
+            selectedNodesCount={domainSelectedNodes.length}
+            selectedEdgesCount={domainSelectedEdges.length}
             onChangeLength={handleChangeLength}
             onChangeFuseSize={handleChangeFuseSize}
             onChangeFuseOffset={handleChangeFuseOffset}

@@ -48,6 +48,87 @@ export const READ_ONLY_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Obj
   canResetPlan: false,
 });
 
+export type PlannerViewMode = 'electric' | 'water';
+
+/**
+ * Domänen-Fähigkeitsvertrag (Elektrik vs. Wasser).
+ *
+ * Alle Desktop- und Mobil-Oberflächen (Werkzeugleiste, Menüleiste, Überlauf,
+ * Fachwissen-Panel, Teilen-Dialog, Handy-Werkzeuge) leiten daraus ab, welche
+ * Aktionen, Darstellungsoptionen und Prüfhinweise zur aktiven Domäne gehören.
+ */
+export interface PlannerDomainCapabilities {
+  /** Aktive Planungsdomäne. */
+  viewMode: PlannerViewMode;
+  /** Elektrische Vorlagen laden (Toolbar, Menü, `loadTemplateAsync`). */
+  canLoadTemplates: boolean;
+  /** Automatisch verbinden (Auto-Wire) und Auto-Wire-Zusammenfassung. */
+  canAutoWire: boolean;
+  /** Kabelwege optimieren (Elektrik-Kabelrouting). */
+  canOptimizeRouting: boolean;
+  /** Elektrische Struktur-Optionen (Hauptstromkreis hervorheben/gruppieren). */
+  hasStructureOptions: boolean;
+  /** Saison-Auswahl (Sommer/Winter für Solar-Energiebilanz). */
+  hasSeasonSelection: boolean;
+  /** Bauteilkarten-Detailgrad (Messwerte ein-/ausblenden). */
+  hasCardDetailLevel: boolean;
+  /** Kabelplan-Ansicht (Leitungsliste, Querschnitte und Kabelschuhe). */
+  hasKabelplan: boolean;
+  /** Elektrische Darstellungsoptionen und Arbeitsmodus-Untertitel. */
+  hasElectricDisplayControls: boolean;
+  /** Fachliche Elektro-Prüfung, 12-V-Empfehlungskarte und 230-V-Warnhinweis. */
+  hasElectricalVerification: boolean;
+}
+
+export interface PlannerDomainCapabilityState {
+  viewMode?: PlannerViewMode;
+}
+
+export const ELECTRIC_DOMAIN_CAPABILITIES: Readonly<PlannerDomainCapabilities> = Object.freeze({
+  viewMode: 'electric',
+  canLoadTemplates: true,
+  canAutoWire: true,
+  canOptimizeRouting: true,
+  hasStructureOptions: true,
+  hasSeasonSelection: true,
+  hasCardDetailLevel: true,
+  hasKabelplan: true,
+  hasElectricDisplayControls: true,
+  hasElectricalVerification: true,
+});
+
+export const WATER_DOMAIN_CAPABILITIES: Readonly<PlannerDomainCapabilities> = Object.freeze({
+  viewMode: 'water',
+  canLoadTemplates: false,
+  canAutoWire: false,
+  canOptimizeRouting: false,
+  hasStructureOptions: false,
+  hasSeasonSelection: false,
+  hasCardDetailLevel: false,
+  hasKabelplan: false,
+  hasElectricDisplayControls: false,
+  hasElectricalVerification: false,
+});
+
+/**
+ * Liefert den eingefrorenen Domänen-Fähigkeitsvertrag für `'electric' | 'water'`.
+ * Referenziell stabil und fehlertolerant gegenüber fehlendem `viewMode`.
+ */
+export function getDomainCapabilities(
+  viewMode: PlannerViewMode | null | undefined
+): PlannerDomainCapabilities {
+  return viewMode === 'water' ? WATER_DOMAIN_CAPABILITIES : ELECTRIC_DOMAIN_CAPABILITIES;
+}
+
+/**
+ * Zustand-Selektor für den Domänen-Fähigkeitsvertrag des Planers.
+ */
+export function selectDomainCapabilities(
+  state: PlannerDomainCapabilityState | null | undefined
+): PlannerDomainCapabilities {
+  return getDomainCapabilities(state?.viewMode);
+}
+
 /**
  * Zustand-Selektor für den Fähigkeitsvertrag des Planers.
  *

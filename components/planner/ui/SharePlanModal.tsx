@@ -100,8 +100,9 @@ export function SharePlanModal() {
   const forumMarkdown = useMemo(() => {
     if (!snapshot || snapshot.empty) return '';
     return bomToForumMarkdown(snapshot.bom, {
+      viewMode: snapshot.viewMode,
       shareUrl: snapshot.roUrl,
-      metrics: snapshot.metrics,
+      metrics: snapshot.viewMode === 'water' ? undefined : snapshot.metrics,
       warnings: snapshot.warnings,
       hasCriticalFindings: snapshot.hasCriticalFindings,
       planFingerprint: snapshot.planFingerprint,
