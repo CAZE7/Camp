@@ -40,6 +40,7 @@ import { flagshipStaticContentFor, type StaticPageLlmsContent } from './staticCo
 import {
   ELECTRICAL_CALCULATOR_DEEP_LINKS,
   FLAGSHIP_TOOL_DEEP_LINKS,
+  toolDeepLinkByPath,
   toolDeepLinkExampleUrl,
   toolDeepLinkTemplateUrl,
 } from './toolDeepLinks';
@@ -746,6 +747,33 @@ function renderLadeboosterVergleich(basePath: string): string[] {
   return lines;
 }
 
+/** Serialisiert den Deep-Link- und Parameter-Abschnitt für kanonische Werkzeug- und Rechnerseiten. */
+function renderToolDeepLinkSection(pagePath: string, basePath: string): string[] {
+  const spec = toolDeepLinkByPath(pagePath);
+  if (!spec) return [];
+
+  const templateUrl = toolDeepLinkTemplateUrl(spec, basePath);
+  const exampleUrl = toolDeepLinkExampleUrl(spec, basePath);
+  const capabilitiesUrl = siteUrl('/data/capabilities.json', basePath);
+  const paramsList = spec.queryParams.map((param) => `\`${param}\``).join(', ');
+
+  const lines: string[] = [
+    '### Direktaufruf & URL-Parameter (Deep-Link)',
+    '',
+    `- **URL-Vorlage:** \`${templateUrl}\``,
+    `- **Beispiel:** [${spec.name} öffnen](${exampleUrl})`,
+    `- **Unterstützte Parameter:** ${paramsList}`,
+    `- **Parameter-Spezifikation:** [capabilities.json](${capabilitiesUrl})`,
+  ];
+
+  if (spec.parameterSourceDataset) {
+    const datasetUrl = siteUrl(spec.parameterSourceDataset, basePath);
+    lines.push(`- **Gültige Parameterwerte:** [${spec.parameterSourceDataset}](${datasetUrl})`);
+  }
+
+  return lines;
+}
+
 /** Serialisiert eine vollständige `SeoPageContent`-Seite als Markdown. */
 function renderContentPage(page: SeoPageContent, basePath: string): string[] {
   const topic = topicOf(page.topicId);
@@ -760,6 +788,11 @@ function renderContentPage(page: SeoPageContent, basePath: string): string[] {
     '',
     resolveRichText(page.lead, basePath),
   ];
+
+  const deepLinkSection = renderToolDeepLinkSection(page.path, basePath);
+  if (deepLinkSection.length > 0) {
+    lines.push('', ...deepLinkSection);
+  }
 
   if (page.collection && page.collection.length > 0) {
     lines.push('', '### Übersicht');
@@ -830,6 +863,9 @@ function renderStaticPageSummary(page: PageEntry, basePath: string): string[] {
     `- **Seitenart:** ${page.kind}`,
     `- **Thema:** ${topic.label}`,
   ];
+  if (page.contentRevision) {
+    lines.push(`- **Stand:** ${page.contentRevision}`);
+  }
   if (page.calculators && page.calculators.length > 0) {
     lines.push(`- **Rechner:** ${page.calculators.join(', ')}`);
   }
@@ -951,6 +987,11 @@ function renderFlagshipStaticPage(
 
   if (content.lead) {
     lines.push('', resolveRichText(content.lead, basePath));
+  }
+
+  const deepLinkSection = renderToolDeepLinkSection(page.path, basePath);
+  if (deepLinkSection.length > 0) {
+    lines.push('', ...deepLinkSection);
   }
 
   for (const section of content.sections) {
