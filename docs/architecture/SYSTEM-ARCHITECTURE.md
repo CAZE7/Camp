@@ -108,27 +108,26 @@ Camp beantwortet vier verschiedene Fragen, und fast jeder Fehler der Vergangenhe
 
 Jede fachliche Entscheidung hat **exakt eine** authoritative Quelle. Abweichende Duplikate sind ein Architekturverstoß.
 
-| Entscheidung                                           | Single Source of Truth                                                 | Durchsetzung                                          |
-| ------------------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------- |
-| Physikalische Einheiten & Umrechnung                   | `lib/units.ts` (`PX_PER_METER = 100`, branded types)                   | Rule B, `lib/units.test.ts`                           |
-| VDE-Normtabellen (Ampacity, Querschnitte, Sicherungen) | `lib/electrical.ts`, `lib/vde-standards.ts`                            | `lib/electrical.test.ts`, `lib/vde-*.test.ts`         |
-| Stromberechnung (DC)                                   | `calculateEdgeCurrent` in `lib/vde-standards.ts`                       | Rule: keine zweite Stromquelle                        |
-| Stromberechnung (AC)                                   | `acCurrentA` in `lib/autoWire/sizing.ts`                               | AUDIT ELE-009 (zweiter Pfad entfernt)                 |
-| Kabelgeometrie                                         | Globaler Routing-Pass `routeAllCables` / `useCableRoute`               | Rule G, `scripts/routing/architecture.test.ts`        |
-| Kollisions- & Abstandsmodell                           | `lib/routing/rules/collision.ts`                                       | Rule H                                                |
-| Routing-Tokens (Abstände)                              | `lib/routing/tokens.ts`                                                | Rule E, `lib/routing/tokens.test.ts`                  |
-| Verbindungsregeln                                      | `lib/connectionRules.ts` (`isConnectionAllowed`)                       | Rule: Connection Validation blockiert beim Connect    |
-| Bauteildaten & Registry                                | `components/registry/componentRegistry.ts` + `NodeDataRegistry`        | `componentRegistry.test.tsx`                          |
-| Laufzeit-Schema für `node.data`                        | `lib/nodeSchema.ts`                                                    | `lib/nodeSchema.test.ts`, `DOM-004`                   |
-| Laufzeit-Schema für `edge.data`                        | `lib/edgeSchema.ts`                                                    | `lib/edgeSchema.test.ts`                              |
-| Persistenz & Migration                                 | `store/slices/persistence.ts` (`PLANNER_STORAGE_VERSION = 1`)          | `persistence.test.ts`                                 |
-| Determinismus                                          | Sortierung über Edge-ID, keine `Math.random`                           | Rule K, `goldenMaster.test.ts`, `regression.test.ts`  |
-| Absicht / Verbindlichkeit einer Kante                  | `lib/electricalGraph/intent.ts`                                        | `intent.test.ts`, E1–E2                               |
-| Batteriebänke & Spannungsebenen                        | `lib/electricalGraph/batteryBank.ts`, `powerSystem.ts`                 | `batteryBank.test.ts`, `powerSystem.test.ts`          |
-| Komponentengrenzen                                     | `lib/electricalGraph/constraints.ts`                                   | `constraints.test.ts`                                 |
-| Design-Budget / Strombudget                            | `lib/electricalGraph/currentBudget.ts`, `lib/autoWire/designBudget.ts` | `currentBudget.test.ts`, `designBudget`               |
-| Architekturregeln (erzwungen)                          | `docs/ai/ARCHITECTURE-RULES.md` + `scripts/architecture/`              | `libBoundary.test.ts`, `routing/architecture.test.ts` |
-| Design-Tokens (Farben, Abstände UI)                    | `app/dark-engineering.css`                                             | `designTokens.test.ts` (216 Tests)                    |
+| Entscheidung                                           | Single Source of Truth                                                 | Durchsetzung                                                                        |
+| ------------------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Physikalische Einheiten & Umrechnung                   | `lib/units.ts` (`PX_PER_METER = 100`, branded types)                   | Rule B, `lib/units.test.ts`                                                         |
+| VDE-Normtabellen (Ampacity, Querschnitte, Sicherungen) | `lib/electrical.ts`, `lib/vde-standards.ts`                            | `lib/electrical.test.ts`, `lib/vde-*.test.ts`                                       |
+| Stromberechnung (DC & AC)                              | `getCableCurrents` in `lib/electricalGraph/currentFlow.ts`             | Rule: keine zweite Stromquelle (`docsIntegrity.test.ts`, `vde-consistency.test.ts`) |
+| Kabelgeometrie                                         | Globaler Routing-Pass `routeAllCables` / `useCableRoute`               | Rule G, `scripts/routing/architecture.test.ts`                                      |
+| Kollisions- & Abstandsmodell                           | `lib/routing/rules/collision.ts`                                       | Rule H                                                                              |
+| Routing-Tokens (Abstände)                              | `lib/routing/tokens.ts`                                                | Rule E, `lib/routing/tokens.test.ts`                                                |
+| Verbindungsregeln                                      | `lib/connectionRules.ts` (`isConnectionAllowed`)                       | Rule: Connection Validation blockiert beim Connect                                  |
+| Bauteildaten & Registry                                | `components/registry/componentRegistry.ts` + `NodeDataRegistry`        | `componentRegistry.test.tsx`                                                        |
+| Laufzeit-Schema für `node.data`                        | `lib/nodeSchema.ts`                                                    | `lib/nodeSchema.test.ts`, `DOM-004`                                                 |
+| Laufzeit-Schema für `edge.data`                        | `lib/edgeSchema.ts`                                                    | `lib/edgeSchema.test.ts`                                                            |
+| Persistenz & Migration                                 | `store/slices/persistence.ts` (`PLANNER_STORAGE_VERSION = 1`)          | `persistence.test.ts`                                                               |
+| Determinismus                                          | Sortierung über Edge-ID, keine `Math.random`                           | Rule K, `goldenMaster.test.ts`, `regression.test.ts`                                |
+| Absicht / Verbindlichkeit einer Kante                  | `lib/electricalGraph/intent.ts`                                        | `intent.test.ts`, E1–E2                                                             |
+| Batteriebänke & Spannungsebenen                        | `lib/electricalGraph/batteryBank.ts`, `powerSystem.ts`                 | `batteryBank.test.ts`, `powerSystem.test.ts`                                        |
+| Komponentengrenzen                                     | `lib/electricalGraph/constraints.ts`                                   | `constraints.test.ts`                                                               |
+| Design-Budget / Strombudget                            | `lib/electricalGraph/currentBudget.ts`, `lib/autoWire/designBudget.ts` | `currentBudget.test.ts`, `designBudget`                                             |
+| Architekturregeln (erzwungen)                          | `docs/ai/ARCHITECTURE-RULES.md` + `scripts/architecture/`              | `libBoundary.test.ts`, `routing/architecture.test.ts`                               |
+| Design-Tokens (Farben, Abstände UI)                    | `app/dark-engineering.css`                                             | `designTokens.test.ts` (216 Tests)                                                  |
 
 ---
 

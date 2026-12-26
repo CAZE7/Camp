@@ -126,7 +126,7 @@ Die folgenden Regeln ergänzen A–N. Sie sind Teil der `ENGINEERING-CONSTITUTIO
 
 ### Rule S-1 — Eine Stromquelle. **(Konvention, testgestützt)**
 
-Es gibt genau eine Stromquelle für Dimensionierung, Anzeige und Validierung: `calculateEdgeCurrent` (DC) bzw. `acCurrentA` (AC). Nie einen zweiten Strompfad bauen. `I_B ≤ I_n ≤ I_z` per Konstruktion (ein `DERATE_FACTOR` für Sizing + Sicherung).
+Es gibt genau eine Stromquelle für Dimensionierung, Anzeige und Validierung: `getCableCurrents` in `lib/electricalGraph/currentFlow.ts` (DC **und** AC). Nie einen zweiten Strompfad bauen. `I_B ≤ I_n ≤ I_z` per Konstruktion (ein `DERATE_FACTOR` für Sizing + Sicherung).
 
 - Verweis: `ELECTRICAL-CONTEXT.md` §5.2; AUDIT ELE-009 (zweiter AC-Pfad entfernt).
 
