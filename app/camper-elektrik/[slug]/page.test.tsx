@@ -21,7 +21,9 @@ describe('Themenseite /camper-elektrik/[slug]/', () => {
     expect(slugs).toContain('powerstation-oder-festverbau');
     expect(slugs).toContain('fiat-ducato');
     expect(slugs).toContain('vw-t6');
+    expect(slugs).toContain('mercedes-sprinter');
+    expect(slugs).toContain('ford-transit-crafter');
     expect(slugs).toContain('kuehlschrank-12v');
-    expect(slugs.length).toBe(24);
+    expect(slugs.length).toBe(26);
   });
 });
