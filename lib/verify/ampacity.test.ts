@@ -11,6 +11,8 @@ import {
   checkMainSwitchAmpacity,
   checkTransferSwitchAmpacity,
   checkAcInputLimitAmpacity,
+  checkBusbarAmpacity,
+  checkShuntAmpacity,
   checkSelectivity,
   checkSourceProtectionPosition,
   conduitFillOutcome,
@@ -63,13 +65,16 @@ describe('lib/verify/ampacity — der gesunde Plan besteht alle sechs Prüfungen
       'AMP-007-main-switch-ampacity',
       'AMP-008-transfer-switch-ampacity',
       'AMP-009-ac-input-limit',
+      'AMP-010-busbar-ampacity',
+      'AMP-011-shunt-ampacity',
     ]);
     for (const check of checks) {
       if (
         check.ruleId === 'AMP-006-conduit-fill' ||
         check.ruleId === 'AMP-007-main-switch-ampacity' ||
         check.ruleId === 'AMP-008-transfer-switch-ampacity' ||
-        check.ruleId === 'AMP-009-ac-input-limit'
+        check.ruleId === 'AMP-009-ac-input-limit' ||
+        check.ruleId === 'AMP-010-busbar-ampacity'
       )
         continue;
       expect(check.status, check.ruleId).toBe('PASS');
@@ -80,6 +85,8 @@ describe('lib/verify/ampacity — der gesunde Plan besteht alle sechs Prüfungen
     expect(byRule(checks, 'AMP-007-main-switch-ampacity').evaluatedEntities).toBe(0);
     expect(byRule(checks, 'AMP-008-transfer-switch-ampacity').evaluatedEntities).toBe(0);
     expect(byRule(checks, 'AMP-009-ac-input-limit').evaluatedEntities).toBe(0);
+    expect(byRule(checks, 'AMP-010-busbar-ampacity').evaluatedEntities).toBe(0);
+    expect(byRule(checks, 'AMP-011-shunt-ampacity').evaluatedEntities).toBe(1);
   });
 });
 
@@ -477,12 +484,94 @@ describe('lib/verify/ampacity — AMP-006 (Leerrohr-Füllgrad)', () => {
     expect(check.status).toBe('PASS');
     expect(check.evaluatedEntities).toBe(0);
   });
+
+  it('meldet eine Häufungs-Warnung, wenn mehrere Stromkreise im Leerrohr einzeln (n = 1) bewertet werden', () => {
+    const plan = basePlan();
+    plan.nodes = [
+      ...plan.nodes,
+      fixtureNode('load2', 'consumer', { label: 'LED', watts: 18, hours: 4 }),
+      fixtureNode('k-bundle', 'conduit', {
+        label: 'Hauptkanal',
+        conduitType: 'EN 32',
+        assignedEdges: ['e-fuse-load', 'e-fuse-load2'],
+      }),
+    ];
+    plan.edges = [
+      ...plan.edges,
+      {
+        id: 'e-fuse-load2',
+        source: 'fuse1',
+        target: 'load2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 2.5, fuseSize: 10 },
+      },
+    ];
+
+    const check = checkConduitFill(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    const bundlingEvent = check.events.find((e) => e.unit === 'Stromkreise');
+    expect(bundlingEvent).toBeDefined();
+    expect(bundlingEvent?.severity).toBe('EFFICIENCY_WARNING');
+    expect(bundlingEvent?.calculatedValue).toBe(2);
+    expect(bundlingEvent?.allowedLimit).toBe(1);
+    expect(bundlingEvent?.counterexample).toEqual(['e-fuse-load', 'e-fuse-load2']);
+  });
+
+  it('bleibt still, wenn Plus- und Minusleitung desselben Stromkreises im Leerrohr liegen', () => {
+    const plan = withConduit('EN 40', ['e-fuse-load', 'e-shunt-load']);
+    const check = checkConduitFill(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
+
+  it('bleibt still, wenn gebündelte Kabel im Leerrohr bereits eine Häufungsabwertung tragen', () => {
+    const plan = basePlan();
+    plan.nodes = [
+      ...plan.nodes,
+      fixtureNode('load2', 'consumer', { label: 'LED', watts: 18, hours: 4 }),
+      fixtureNode('k-bundle-ok', 'conduit', {
+        label: 'Hauptkanal',
+        conduitType: 'EN 32',
+        assignedEdges: ['e-fuse-load', 'e-fuse-load2'],
+      }),
+    ];
+    plan.edges = [
+      ...plan.edges.map((edge) =>
+        edge.id === 'e-fuse-load'
+          ? {
+              ...edge,
+              data: { ...edge.data, installationCondition: 'custom', bundledCircuits: 2 },
+            }
+          : edge
+      ),
+      {
+        id: 'e-fuse-load2',
+        source: 'fuse1',
+        target: 'load2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V',
+          length: 2,
+          crossSection: 2.5,
+          fuseSize: 10,
+          installationCondition: 'custom',
+          bundledCircuits: 2,
+        },
+      },
+    ];
+
+    const check = checkConduitFill(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
 });
 
 describe('lib/verify/ampacity — Robustheit', () => {
   it('läuft auch auf einem leeren Plan ohne Befund', () => {
     const checks = runPass3(contextOf({ nodes: [], edges: [] }));
-    expect(checks).toHaveLength(9);
+    expect(checks).toHaveLength(11);
     for (const check of checks) {
       expect(check.events, check.ruleId).toEqual([]);
       expect(check.evaluatedEntities, check.ruleId).toBe(0);
@@ -1112,5 +1201,132 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
     );
     expect(checkTransferSwitchAmpacity(missingCtx).status).toBe('UNPROVABLE');
     expect(checkAcInputLimitAmpacity(missingCtx).status).toBe('UNPROVABLE');
+  });
+});
+
+describe('lib/verify/ampacity — AMP-010 (Dauerstrom DC-Sammelschiene) & AMP-011 (Batterie-Shunt)', () => {
+  const dcBackbonePlan = (opts: {
+    plusBusRating?: unknown;
+    minusBusRating?: unknown;
+    shuntRating?: unknown;
+    loadWatts?: number | undefined;
+  }): FixturePlan => ({
+    nodes: [
+      fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        internalResistance: 15,
+      }),
+      fixtureNode('bus-plus', 'busbar', {
+        label: 'Plus Busbar',
+        role: 'positive',
+        ...(opts.plusBusRating !== undefined ? { rating: opts.plusBusRating } : {}),
+      }),
+      fixtureNode('shunt1', 'shunt', {
+        label: 'Smart Shunt',
+        ...(opts.shuntRating !== undefined ? { rating: opts.shuntRating } : {}),
+      }),
+      fixtureNode('bus-minus', 'busbar', {
+        label: 'Minus Busbar',
+        role: 'negative',
+        ...(opts.minusBusRating !== undefined ? { rating: opts.minusBusRating } : {}),
+      }),
+      fixtureNode('load1', 'consumer', {
+        label: 'Großverbraucher',
+        ...(opts.loadWatts !== undefined ? { watts: opts.loadWatts } : {}),
+        hours: 1,
+      }),
+    ],
+    edges: [
+      fixtureEdge('e-bat-plus', 'bat1', 'plus', 'bus-plus', 'plus', {
+        crossSection: 35,
+        length: 0.5,
+        fuseSize: 150,
+        fuseType: 'classT',
+      }),
+      fixtureEdge('e-plus-load', 'bus-plus', 'plus', 'load1', 'plus', {
+        crossSection: 35,
+        length: 1.0,
+        fuseSize: 150,
+        fuseType: 'classT',
+      }),
+      fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 35, length: 0.3 }),
+      fixtureEdge('e-shunt-minus', 'shunt1', 'minus', 'bus-minus', 'minus', {
+        crossSection: 35,
+        length: 0.3,
+      }),
+      fixtureEdge('e-minus-load', 'bus-minus', 'minus', 'load1', 'minus', { crossSection: 35, length: 1.0 }),
+    ],
+  });
+
+  it('AMP-010 & AMP-011: bestehen innerhalb des Nennstroms ohne Doppelzählung von Ein- und Ausgang', () => {
+    // 1200 W / 12 V = 100 A. Mit 120 A Nennstrom wäre eine Doppelzählung (200 A) fälschlich FAIL.
+    const ctx = contextOf(
+      dcBackbonePlan({ plusBusRating: 120, minusBusRating: 120, shuntRating: 120, loadWatts: 1200 })
+    );
+    const busCheck = checkBusbarAmpacity(ctx);
+    expect(busCheck.status).toBe('PASS');
+    expect(busCheck.evaluatedEntities).toBe(2);
+    expect(busCheck.events).toEqual([]);
+
+    const shuntCheck = checkShuntAmpacity(ctx);
+    expect(shuntCheck.status).toBe('PASS');
+    expect(shuntCheck.evaluatedEntities).toBe(1);
+    expect(shuntCheck.events).toEqual([]);
+  });
+
+  it('AMP-010 & AMP-011: melden VIOLATION bei Überlastung von Sammelschiene und Shunt', () => {
+    // 1200 W / 12 V = 100 A > 80 A
+    const ctx = contextOf(
+      dcBackbonePlan({ plusBusRating: 80, minusBusRating: 80, shuntRating: 80, loadWatts: 1200 })
+    );
+    const busCheck = checkBusbarAmpacity(ctx);
+    expect(busCheck.status).toBe('FAIL');
+    expect(busCheck.events).toHaveLength(2);
+    for (const ev of busCheck.events) {
+      expect(ev.ruleId).toBe('AMP-010-busbar-ampacity');
+      expect(ev.kind).toBe('VIOLATION');
+      expect(ev.calculatedValue).toBeCloseTo(100, 1);
+      expect(ev.allowedLimit).toBe(80);
+      expect(ev.autoFixRemedy).toContain('100 A');
+    }
+
+    const shuntCheck = checkShuntAmpacity(ctx);
+    expect(shuntCheck.status).toBe('FAIL');
+    expect(shuntCheck.events).toHaveLength(1);
+    expect(shuntCheck.events[0]!.ruleId).toBe('AMP-011-shunt-ampacity');
+    expect(shuntCheck.events[0]!.kind).toBe('VIOLATION');
+    expect(shuntCheck.events[0]!.calculatedValue).toBeCloseTo(100, 1);
+    expect(shuntCheck.events[0]!.allowedLimit).toBe(80);
+  });
+
+  it('AMP-010 & AMP-011: melden UNVERIFIABLE bei fehlendem oder ungültigem Nennstrom (Regel M)', () => {
+    const ctx = contextOf(
+      dcBackbonePlan({ plusBusRating: undefined, minusBusRating: 0, shuntRating: undefined, loadWatts: 600 })
+    );
+    const busCheck = checkBusbarAmpacity(ctx);
+    expect(busCheck.status).toBe('UNPROVABLE');
+    expect(busCheck.events).toHaveLength(2);
+    expect(busCheck.events.every((ev) => ev.kind === 'UNVERIFIABLE')).toBe(true);
+
+    const shuntCheck = checkShuntAmpacity(ctx);
+    expect(shuntCheck.status).toBe('UNPROVABLE');
+    expect(shuntCheck.events).toHaveLength(1);
+    expect(shuntCheck.events[0]!.kind).toBe('UNVERIFIABLE');
+  });
+
+  it('AMP-010 & AMP-011: melden UNVERIFIABLE bei nicht bestimmbarem Kabelstrom', () => {
+    const ctx = contextOf(
+      dcBackbonePlan({ plusBusRating: 250, minusBusRating: 250, shuntRating: 500, loadWatts: undefined })
+    );
+    const busCheck = checkBusbarAmpacity(ctx);
+    expect(busCheck.status).toBe('UNPROVABLE');
+    expect(busCheck.events.every((ev) => ev.kind === 'UNVERIFIABLE')).toBe(true);
+
+    const shuntCheck = checkShuntAmpacity(ctx);
+    expect(shuntCheck.status).toBe('UNPROVABLE');
+    expect(shuntCheck.events[0]!.kind).toBe('UNVERIFIABLE');
   });
 });

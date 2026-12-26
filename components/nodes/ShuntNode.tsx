@@ -7,10 +7,18 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { ElectricTerminal } from './ElectricTerminal';
 
+/** 0 und negative Angaben sind fehlende Dauerströme, kein Shunt „0 A“. */
+function shownShuntRating(rating: unknown): number | null {
+  const numeric =
+    typeof rating === 'number' ? rating : typeof rating === 'string' ? Number(rating) : Number.NaN;
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+
 const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<ShuntNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
+  const ratingA = shownShuntRating(data.rating);
 
   return (
     <div
@@ -38,6 +46,25 @@ const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         <div>Batteriemonitor</div>
+        {editingField === 'rating' ? (
+          <div className="flex items-center gap-1">
+            <span>Dauerstrom:</span>
+            <input
+              autoFocus
+              type="text"
+              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
+              value={tempValue}
+              onChange={(e) => setTempValue(e.target.value)}
+              onBlur={handleBlur}
+              onKeyDown={handleKeyDown}
+            />
+            <span>A</span>
+          </div>
+        ) : (
+          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}>
+            {ratingA !== null ? `Dauerstrom: ${ratingA} A` : 'Dauerstrom: nicht angegeben'}
+          </div>
+        )}
       </div>
       <ElectricTerminal
         nodeType="shunt"

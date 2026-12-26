@@ -12,6 +12,7 @@
  */
 import type { Edge, Node } from '@xyflow/react';
 import { calculateCrossSection, getEdgeDomain } from '../../../lib/electrical';
+import { analyzeConduitAssignments, estimateConduitLength } from '../../../lib/conduitAssignments';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import type { PlannerError } from '../../../lib/planner/plannerError';
 import { PX_PER_METER } from '../../../lib/units';
@@ -81,6 +82,16 @@ export interface BomRecommendedEntry {
   reason: string;
 }
 
+/** Nach Rohrtyp gruppierte Leerrohrposition in der Stückliste. */
+export interface BomConduitEntry {
+  key: string;
+  conduitType: string | null;
+  label: string;
+  count: number;
+  estimatedLengthM: number | null;
+  lengthSource: 'assigned-cables' | 'missing';
+}
+
 /** Nach Hersteller/Modell gruppierte Bauteilposition in der Stückliste. */
 export interface BomComponentItem {
   key: string;
@@ -138,6 +149,8 @@ export interface BomData {
   chassisGroundReturnCount?: number;
   /** Summe der Wasserleitungslängen (m) je Rohrtyp. */
   pipeLengths: Record<string, number>;
+  /** Nach Rohrtyp gruppierte Leerrohre mit abgeleiteter Längenannahme. */
+  conduits?: BomConduitEntry[];
   /** Längen, die nicht aus dem Plan selbst stammen oder sich widersprechen. */
   lengthAssumptions: LengthAssumption[];
   /** Benötigte Sicherungseinsätze und Schutzorgane nach Bauform und Nennstrom (M5). */
@@ -250,6 +263,14 @@ export function componentTypeInfo(type: string): { label: string; purpose: strin
     return {
       label: `${spec?.label ?? 'Batterie-Hauptschalter'} (${ratingLabel})`,
       purpose: spec?.purpose ?? 'Trennt das Bordnetz zentral hinter der Hauptsicherung von der Batterie.',
+    };
+  }
+  if (type.startsWith('conduit:')) {
+    const conduitType = type.slice('conduit:'.length);
+    const spec = getComponentSpec('conduit');
+    return {
+      label: `${spec?.label ?? 'Leerrohr'} (${conduitType})`,
+      purpose: spec?.purpose ?? 'Schützt und bündelt Leitungen im Fahrzeug.',
     };
   }
   const spec = getComponentSpec(type);
@@ -599,6 +620,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   };
 
   const counts: Record<string, number> = {};
+  const conduitNodes: Array<{ node: Node; conduitType: string | null; key: string }> = [];
   [...nodes, ...waterNodes].forEach((node) => {
     if (!node.type) return;
     if (node.type === 'fuse') {
@@ -623,6 +645,14 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       const key = Number.isFinite(rating) && rating > 0 ? `mainSwitch:${Math.round(rating)} A` : 'mainSwitch';
       counts[key] = (counts[key] || 0) + 1;
       addComponentItem(key, node);
+      return;
+    }
+    if (node.type === 'conduit') {
+      const rawType = typeof node.data?.conduitType === 'string' ? node.data.conduitType.trim() : '';
+      const key = rawType !== '' ? `conduit:${rawType}` : 'conduit';
+      counts[key] = (counts[key] || 0) + 1;
+      addComponentItem(key, node);
+      conduitNodes.push({ node, conduitType: rawType !== '' ? rawType : null, key });
       return;
     }
     counts[node.type] = (counts[node.type] || 0) + 1;
@@ -651,6 +681,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   };
 
   const currents = getCableCurrents([...nodes], [...edges]).byEdgeId;
+  const resolvedEdgeLengthById = new Map<string, EdgeLength>();
 
   edges.forEach((edge) => {
     const isAc = edge.data?.edgeDomain === 'AC_230V';
@@ -662,6 +693,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       FALLBACK_CABLE_METERS,
       edge.data?.lengthIsAssumption === true
     );
+    resolvedEdgeLengthById.set(edge.id, length);
     if (!cs) {
       if (isAc) {
         cs = 2.5;
@@ -790,6 +822,53 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         ]
       : [];
 
+  const presentEdgeIds = new Set(edges.map((edge) => edge.id));
+  const conduitBuckets = new Map<string, BomConduitEntry>();
+  for (const { node, conduitType, key } of conduitNodes) {
+    const analysis = analyzeConduitAssignments(node.data?.assignedEdges, presentEdgeIds);
+    const estimate = estimateConduitLength(analysis.validEdgeIds, (edgeId) => {
+      const resolved = resolvedEdgeLengthById.get(edgeId);
+      return resolved && resolved.source !== 'fallback' ? resolved.meters : null;
+    });
+    const nodeLabel =
+      typeof node.data?.label === 'string' && node.data.label.trim() !== ''
+        ? node.data.label.trim()
+        : 'Leerrohr';
+    const displayLabel = conduitType ? `${nodeLabel} (${conduitType})` : nodeLabel;
+    if (estimate.meters !== null) {
+      lengthAssumptions.push({
+        label: `${displayLabel} (aus Kabelstrecken geschätzt)`,
+        meters: estimate.meters,
+        source: 'assumed',
+      });
+    } else {
+      lengthAssumptions.push({
+        label: `${displayLabel} (keine Kabellängen vorhanden)`,
+        meters: 0,
+        source: 'fallback',
+      });
+    }
+
+    const existing = conduitBuckets.get(key);
+    if (existing) {
+      existing.count += 1;
+      if (estimate.meters !== null) {
+        existing.estimatedLengthM = (existing.estimatedLengthM ?? 0) + estimate.meters;
+        existing.lengthSource = 'assigned-cables';
+      }
+    } else {
+      conduitBuckets.set(key, {
+        key,
+        conduitType,
+        label: componentTypeInfo(key).label,
+        count: 1,
+        estimatedLengthM: estimate.meters,
+        lengthSource: estimate.meters !== null ? 'assigned-cables' : 'missing',
+      });
+    }
+  }
+  const conduits = [...conduitBuckets.values()].sort((a, b) => a.key.localeCompare(b.key));
+
   const componentItems = [...componentBuckets.values()];
   const cableSchedule = buildCableSchedule(nodes, edges, { routeOf });
 
@@ -801,6 +880,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     ...(Object.keys(dcReturnLengths).length > 0 ? { dcReturnLengths } : {}),
     ...(chassisGroundReturnCount > 0 ? { chassisGroundReturnCount } : {}),
     pipeLengths,
+    ...(conduits.length > 0 ? { conduits } : {}),
     lengthAssumptions,
     ...(fuses.length > 0 ? { fuses } : {}),
     ...(cableLugs.length > 0 ? { cableLugs } : {}),
@@ -871,6 +951,13 @@ export function bomToJson(bom: BomData): string {
     label: item.label,
     count: item.count,
   }));
+  const conduits = (bom.conduits ?? []).map((entry) => ({
+    conduitType: entry.conduitType,
+    label: entry.label,
+    count: entry.count,
+    estimatedLengthM: entry.estimatedLengthM !== null ? Number(entry.estimatedLengthM.toFixed(1)) : null,
+    lengthSource: entry.lengthSource,
+  }));
   const assumptions = bom.lengthAssumptions.map((entry) => ({
     route: entry.label,
     usedMeters: Number(entry.meters.toFixed(1)),
@@ -884,6 +971,7 @@ export function bomToJson(bom: BomData): string {
       ...(acCables.length > 0 ? { acCables } : {}),
       components,
       ...(componentItems.length > 0 ? { componentItems } : {}),
+      ...(conduits.length > 0 ? { conduits } : {}),
       ...(cableSchedule.length > 0 ? { cableSchedule } : {}),
       ...(fuses.length > 0 ? { fuses } : {}),
       ...(cableLugs.length > 0 ? { cableLugs } : {}),
@@ -998,12 +1086,29 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
       'Summe der Strecken',
     ]);
   });
+  (bom.conduits ?? []).forEach((entry) => {
+    push([
+      'Leerrohr',
+      entry.label,
+      entry.count,
+      entry.estimatedLengthM !== null ? 'm' : 'Stk',
+      '',
+      entry.estimatedLengthM !== null ? entry.estimatedLengthM.toFixed(1) : '',
+      entry.lengthSource === 'assigned-cables'
+        ? 'aus Kabelstrecken geschätzt'
+        : 'keine Kabellängen vorhanden',
+    ]);
+  });
   bom.lengthAssumptions.forEach((entry) => {
     const source =
       entry.source === 'fallback'
-        ? 'Platzhalter (keine Länge eingetragen, keine Route)'
+        ? entry.meters === 0
+          ? 'keine Kabellängen vorhanden'
+          : 'Platzhalter (keine Länge eingetragen, keine Route)'
         : entry.source === 'assumed'
-          ? 'Planungsannahme (weicht von Route ab)'
+          ? entry.storedM === undefined && entry.routedM === undefined
+            ? 'aus Kabelstrecken geschätzt'
+            : 'Planungsannahme (weicht von Route ab)'
           : entry.source === 'routed'
             ? 'geroutete Länge (weicht von Eintrag ab)'
             : 'eingetragen (weicht von Route ab)';
@@ -1141,7 +1246,8 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
   const dcReturn = bom.dcReturnLengths ?? {};
   const acEntries = bom.acCableLengths ? sortedCableEntries(bom.acCableLengths) : [];
   const pipeEntries = Object.entries(bom.pipeLengths);
-  if (dcEntries.length > 0 || acEntries.length > 0 || pipeEntries.length > 0) {
+  const conduitEntries = bom.conduits ?? [];
+  if (dcEntries.length > 0 || acEntries.length > 0 || pipeEntries.length > 0 || conduitEntries.length > 0) {
     lines.push('');
     lines.push('**Kabel & Leitungen:**');
     for (const [crossSection, meters] of dcEntries) {
@@ -1154,6 +1260,13 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
     }
     for (const [crossSection, meters] of acEntries) {
       lines.push(`- 230 V 3G ${formatCrossSectionDe(crossSection)} mm²: ca. ${formatFixedComma(meters)} m`);
+    }
+    for (const entry of conduitEntries) {
+      const lengthSuffix =
+        entry.estimatedLengthM !== null
+          ? `ca. ${formatFixedComma(entry.estimatedLengthM)} m (aus Kabelstrecken geschätzt)`
+          : `${entry.count}× (Länge offen)`;
+      lines.push(`- ${entry.label}: ${lengthSuffix}`);
     }
     for (const [pipeType, meters] of pipeEntries) {
       const label = pipeType === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr';
