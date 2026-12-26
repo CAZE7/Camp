@@ -490,6 +490,7 @@ export function buildCableSchedule(
       routeLengthPx: routed?.length,
       operatingCurrent: currentsByEdgeId.get(edge.id)?.operatingCurrent ?? 0,
       dcSystemVoltage: Number(dcSystemVoltage),
+      resolvedLengthMeters: lengthInfo.meters,
     });
     const domain = evaluation.edgeDomain;
     const cumulativeDropVolts = resolveCumulativeDropVolts(edge.source);
