@@ -28,6 +28,10 @@ import { obstaclesExcluding, crossingSegmentsExcluding } from '../components/edg
 import { polarityPathOffset } from '../components/edges/utils/pathUtils';
 import { routeAllCables, type RouteEdgeRef } from '../components/edges/utils/routeAll';
 import type { RoutableNode } from '../components/edges/utils/nodeGeometry';
+import { nudgeOrthogonalPaths, type NudgePath } from '../components/edges/utils/nudge';
+import { validateFinalRouting } from '../lib/routing/finalValidation';
+import { measureRoutingQuality } from '../lib/routing/quality';
+import { buildTiledReferencePlan } from './tiledReferencePlan';
 
 interface BenchEdge {
   id: string;
@@ -299,6 +303,103 @@ function livePathGate(): boolean {
   return passed;
 }
 
-if (!perfGate() || !livePathGate()) {
+/**
+ * Sub-quadratisches Skalierungs-Gate: 1x (36 Knoten / 134 Kanten) vs. 3x
+ * (108 Knoten / 402 Kanten) gekachelte Referenzpläne.
+ *
+ * Läuft bewusst hier im isolierten, uninstrumentierten `tsx`-Benchmark statt
+ * im parallelen V8-Coverage-Testlauf (`npm run test:coverage`), damit
+ * Coverage-Instrumentation und parallele Worker keine falsch-roten
+ * Verhältnis-Ausreißer erzeugen. Eine quadratische Regression (9x bei 3x Plan)
+ * überschreitet weiterhin das harte Limit von 4.5x und setzt Exit-Code 1.
+ */
+const SCALING_MAX_RATIO = 4.5;
+const SCALING_VALIDATION_SAMPLES = 11;
+const SCALING_QUALITY_SAMPLES = 11;
+const SCALING_NUDGE_SAMPLES = 5;
+
+function medianMs(fn: () => void, runs: number, warmups = 2): number {
+  for (let w = 0; w < warmups; w++) fn();
+  const samples: number[] = [];
+  for (let i = 0; i < runs; i++) {
+    const start = performance.now();
+    fn();
+    samples.push(performance.now() - start);
+  }
+  samples.sort((a, b) => a - b);
+  return samples[Math.floor(samples.length / 2)]!;
+}
+
+function scalingGate(): boolean {
+  const plan1x = buildTiledReferencePlan(1);
+  const plan3x = buildTiledReferencePlan(3);
+
+  const report1x = validateFinalRouting(plan1x.routed, plan1x.rects);
+  const report3x = validateFinalRouting(plan3x.routed, plan3x.rects);
+
+  const nudgePaths1x: NudgePath[] = plan1x.routed.map((e) => ({ id: e.id, waypoints: e.waypoints }));
+  const nudgePaths3x: NudgePath[] = plan3x.routed.map((e) => ({ id: e.id, waypoints: e.waypoints }));
+  const obstacles1x = plan1x.rects.map(({ x, y, width, height }) => ({ x, y, width, height }));
+  const obstacles3x = plan3x.rects.map(({ x, y, width, height }) => ({ x, y, width, height }));
+
+  const checks: Array<{ name: string; runs: number; fn1x: () => void; fn3x: () => void }> = [
+    {
+      name: 'validateFinalRouting',
+      runs: SCALING_VALIDATION_SAMPLES,
+      fn1x: () => {
+        validateFinalRouting(plan1x.routed, plan1x.rects);
+      },
+      fn3x: () => {
+        validateFinalRouting(plan3x.routed, plan3x.rects);
+      },
+    },
+    {
+      name: 'measureRoutingQuality',
+      runs: SCALING_QUALITY_SAMPLES,
+      fn1x: () => {
+        measureRoutingQuality(plan1x.routed, plan1x.rects, report1x);
+      },
+      fn3x: () => {
+        measureRoutingQuality(plan3x.routed, plan3x.rects, report3x);
+      },
+    },
+    {
+      name: 'nudgeOrthogonalPaths',
+      runs: SCALING_NUDGE_SAMPLES,
+      fn1x: () => {
+        nudgeOrthogonalPaths(nudgePaths1x, { obstacles: obstacles1x });
+      },
+      fn3x: () => {
+        nudgeOrthogonalPaths(nudgePaths3x, { obstacles: obstacles3x });
+      },
+    },
+  ];
+
+  console.log(
+    `\nPerf-Gate Skalierung (1x N=${plan1x.rects.length} E=${plan1x.routed.length} vs. ` +
+      `3x N=${plan3x.rects.length} E=${plan3x.routed.length}, Limit < ${SCALING_MAX_RATIO}x):`
+  );
+
+  let allPassed = true;
+  for (const check of checks) {
+    const t1x = medianMs(check.fn1x, check.runs);
+    const t3x = medianMs(check.fn3x, check.runs);
+    const ratio = t1x > 0 ? t3x / t1x : Number.POSITIVE_INFINITY;
+    const passed = ratio < SCALING_MAX_RATIO;
+    if (!passed) allPassed = false;
+    console.log(
+      `  ${check.name.padEnd(22)} 1x ${t1x.toFixed(2)} ms  3x ${t3x.toFixed(2)} ms  ` +
+        `3x/1x ${ratio.toFixed(2)}x (< ${SCALING_MAX_RATIO}x, n=${check.runs})  → ` +
+        (passed ? 'OK' : 'ÜBERSCHRITTEN')
+    );
+  }
+
+  return allPassed;
+}
+
+const perfOk = perfGate();
+const liveOk = livePathGate();
+const scalingOk = scalingGate();
+if (!perfOk || !liveOk || !scalingOk) {
   process.exitCode = 1;
 }

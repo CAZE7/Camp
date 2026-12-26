@@ -308,4 +308,42 @@ describe('lib/verify/powerPath — Datenlücken und Randfälle', () => {
     );
     expect(() => runPass4(contextOf(plan))).not.toThrow();
   });
+
+  it('PWR-001: berücksichtigt den Wirkungsgrad des speisenden Wechselrichters (92 % statt starr 85 %)', () => {
+    // 100 Ah LiFePO4 → ~90 Ah nutzbar (≈ 1152 Wh @ 12,8 V).
+    // 1000 Wh AC-Last: bei 85 % = 1176,5 Wh (> 1152 Wh → FAIL), bei 92 % = 1087,0 Wh (< 1152 Wh → PASS).
+    const makeAcPlan = (efficiency: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbau',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 1500,
+          efficiency,
+        }),
+        fixtureNode('ac1', 'consumer230v', {
+          label: 'Kaffeemaschine',
+          watts: 1000,
+          hours: 1,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-ac', 'inv1', 'plus', 'ac1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    });
+
+    const res85 = checkEnergyBalance(contextOf(makeAcPlan(85)));
+    const res92 = checkEnergyBalance(contextOf(makeAcPlan(92)));
+    expect(res85.status).toBe('FAIL');
+    expect(res92.status).toBe('PASS');
+  });
 });

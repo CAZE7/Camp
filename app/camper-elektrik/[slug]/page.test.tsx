@@ -5,7 +5,7 @@ import { generateStaticParams } from './page';
 /**
  * `/camper-elektrik/ladebooster/` hat eine eigene statische Route unter
  * `app/camper-elektrik/ladebooster/page.tsx`, damit `LadeboosterVergleich`
- * und `app/ladebooster-vergleich.css` nicht auf den übrigen 23 Themenseiten
+ * und `app/ladebooster-vergleich.css` nicht auf den übrigen 24 Themenseiten
  * mitgebündelt werden.
  */
 describe('Themenseite /camper-elektrik/[slug]/', () => {
@@ -21,6 +21,7 @@ describe('Themenseite /camper-elektrik/[slug]/', () => {
     expect(slugs).toContain('powerstation-oder-festverbau');
     expect(slugs).toContain('fiat-ducato');
     expect(slugs).toContain('vw-t6');
-    expect(slugs.length).toBe(23);
+    expect(slugs).toContain('kuehlschrank-12v');
+    expect(slugs.length).toBe(24);
   });
 });

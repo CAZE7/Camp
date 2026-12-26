@@ -179,23 +179,97 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     expect(buttons).toHaveLength(PLANNER_TEMPLATES.length);
 
     for (const button of buttons) {
-      const name = button.getAttribute('aria-label') ?? '';
-      const [label, suffix] = name.split(', ');
-      expect(PLANNER_TEMPLATES.map((template) => template.label)).toContain(label);
-      expect(suffix === undefined || suffix === 'empfohlen').toBe(true);
-
-      const describedBy = button.getAttribute('aria-describedby');
-      expect(describedBy).toBeTruthy();
-      const description = document.getElementById(describedBy!);
-      expect(description?.textContent).toBe(
-        PLANNER_TEMPLATES.find((template) => template.label === label)?.description
-      );
-      expect(name).not.toContain(description?.textContent ?? '@unmoeglich@');
+      expect(button).not.toHaveAttribute('aria-label');
+      expect(button).not.toHaveAttribute('aria-describedby');
     }
 
-    expect(
-      buttons.find((button) => button.getAttribute('aria-label') === 'Expedition 48 V, empfohlen')
-    ).toBeDefined();
+    for (const template of PLANNER_TEMPLATES) {
+      const expectedName =
+        template.id === 'autark-48v'
+          ? `${template.label} Empfohlen ${template.description}`
+          : `${template.label} ${template.description}`;
+      const button = within(step).getByRole('button', { name: expectedName });
+      expect(button).toBeInTheDocument();
+    }
+  });
+
+  it('unterstützt Roving-tabIndex und Pfeil-/Home-/End-Tasten in der Systemspannungs-Radiogroup', () => {
+    render(<OnboardingWizard />);
+
+    const card12v = screen.getByTestId('voltage-card-12v');
+    const card24v = screen.getByTestId('voltage-card-24v');
+    const card48v = screen.getByTestId('voltage-card-48v');
+
+    expect(card12v).toHaveAttribute('tabindex', '0');
+    expect(card24v).toHaveAttribute('tabindex', '-1');
+    expect(card48v).toHaveAttribute('tabindex', '-1');
+
+    card12v.focus();
+    fireEvent.keyDown(card12v, { key: 'ArrowRight' });
+    expect(card24v).toHaveAttribute('aria-checked', 'true');
+    expect(card24v).toHaveAttribute('tabindex', '0');
+    expect(card12v).toHaveAttribute('tabindex', '-1');
+    expect(card24v).toHaveFocus();
+
+    fireEvent.keyDown(card24v, { key: 'ArrowDown' });
+    expect(card48v).toHaveAttribute('aria-checked', 'true');
+    expect(card48v).toHaveAttribute('tabindex', '0');
+    expect(card48v).toHaveFocus();
+
+    // Wraparound am Ende -> 12 V
+    fireEvent.keyDown(card48v, { key: 'ArrowRight' });
+    expect(card12v).toHaveAttribute('aria-checked', 'true');
+    expect(card12v).toHaveFocus();
+
+    // Wraparound am Anfang -> 48 V
+    fireEvent.keyDown(card12v, { key: 'ArrowLeft' });
+    expect(card48v).toHaveAttribute('aria-checked', 'true');
+    expect(card48v).toHaveFocus();
+
+    fireEvent.keyDown(card48v, { key: 'ArrowUp' });
+    expect(card24v).toHaveAttribute('aria-checked', 'true');
+    expect(card24v).toHaveFocus();
+
+    fireEvent.keyDown(card24v, { key: 'Home' });
+    expect(card12v).toHaveAttribute('aria-checked', 'true');
+    expect(card12v).toHaveFocus();
+
+    fireEvent.keyDown(card12v, { key: 'End' });
+    expect(card48v).toHaveAttribute('aria-checked', 'true');
+    expect(card48v).toHaveFocus();
+  });
+
+  it('macht den scrollbaren Dialogkörper tastaturfokussierbar und benennt ihn als Region', () => {
+    render(<OnboardingWizard />);
+
+    const bodyRegion = screen.getByRole('region', { name: 'Inhalt des Einrichtungsassistenten' });
+    expect(bodyRegion).toHaveAttribute('tabindex', '0');
+    expect(bodyRegion.className).toContain('overflow-y-auto');
+  });
+
+  it('vermeidet doppelte Schrittnummern im Stepper und ergänzt abgeschlossene Schritte für Screenreader', () => {
+    render(<OnboardingWizard />);
+
+    const stepper = screen.getByTestId('onboarding-stepper');
+    const stepButtons = within(stepper).getAllByRole('button');
+    expect(stepButtons).toHaveLength(3);
+
+    for (const button of stepButtons) {
+      const badge = button.firstElementChild;
+      expect(badge).toHaveAttribute('aria-hidden', 'true');
+      const mobileLabel = button.querySelector('.sm\\:hidden');
+      expect(mobileLabel?.querySelector('.sr-only')?.textContent).toMatch(/^[1-3]\. $/);
+      expect(button.textContent).not.toContain('(abgeschlossen)');
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+
+    const updatedButtons = within(stepper).getAllByRole('button');
+    expect(updatedButtons[0]?.textContent).toContain('(abgeschlossen)');
+    expect(updatedButtons[1]?.textContent).toContain('(abgeschlossen)');
+    expect(updatedButtons[2]?.textContent).not.toContain('(abgeschlossen)');
+    expect(updatedButtons[2]).toHaveAttribute('aria-current', 'step');
   });
 
   it('bewegt den Fokus beim Ansichts- und Schrittwechsel auf die neue Überschrift statt auf BODY', () => {
@@ -284,14 +358,18 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
     usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [], vehicleTemplateId: null });
   });
 
-  it('nennt die Modellgrenze, sobald Landstrom oder Wechselrichter gewählt wird', () => {
+  it('nennt die Modellgrenze in einer persistenten Live-Region, sobald Landstrom oder Wechselrichter gewählt wird', () => {
     render(<OnboardingWizard />);
     fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
+
+    const liveRegion = screen.getByRole('status');
+    expect(liveRegion).toHaveAttribute('aria-live', 'polite');
+    expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
     expect(screen.queryByTestId('onboarding-ac-scope-note')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Landstrom vom Campingplatz'));
 
-    const note = screen.getByTestId('onboarding-ac-scope-note');
+    const note = within(liveRegion).getByTestId('onboarding-ac-scope-note');
     expect(note).toBeInTheDocument();
     expect(note.textContent).toContain(AC_230V_PRODUCT_SCOPE_NOTE);
     expect(note.textContent).toContain('Umschaltung');
