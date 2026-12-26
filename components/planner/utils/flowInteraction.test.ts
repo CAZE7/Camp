@@ -109,9 +109,21 @@ describe('getFlowInteractionProps (readOnly mode)', () => {
     const roTouch = getFlowInteractionProps('coarse', { readOnly: true });
     expect(roTouch.nodesDraggable).toBe(false);
     expect(roTouch.nodesConnectable).toBe(false);
+    expect(roTouch.edgesReconnectable).toBe(false);
     expect(roTouch.elementsSelectable).toBe(true);
     expect(roTouch.deleteKeyCode).toBeNull();
     expect(roTouch.panOnDrag).toBe(true);
     expect(roTouch.zoomOnPinch).toBe(true);
+  });
+
+  it('scales reconnectRadius by pointer class and disables edgesReconnectable in readOnly mode', () => {
+    const touch = getFlowInteractionProps('coarse');
+    const mouse = getFlowInteractionProps('fine');
+    const roMouse = getFlowInteractionProps('fine', { readOnly: true });
+
+    expect(touch.edgesReconnectable).toBe(true);
+    expect(mouse.edgesReconnectable).toBe(true);
+    expect(roMouse.edgesReconnectable).toBe(false);
+    expect(touch.reconnectRadius).toBeGreaterThan(mouse.reconnectRadius);
   });
 });

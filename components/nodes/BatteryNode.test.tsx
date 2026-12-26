@@ -134,4 +134,55 @@ describe('BatteryNode Component', () => {
     expect(starterBadge).toHaveTextContent('Starterbatterie');
     expect(starterBadge).toHaveAttribute('data-battery-role', 'starter');
   });
+
+  it('renders bankId, bankTopology, and BMS limits when configured', () => {
+    const { rerender } = render(
+      <BatteryNode
+        id="bat-bank"
+        data={{
+          bankId: 'house-main',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 3,
+          bmsContinuousDischarge: 150,
+          bmsContinuousCharge: 100,
+        }}
+      />
+    );
+    expect(screen.getByTestId('battery-bank-id')).toHaveTextContent('Bank: house-main');
+    expect(screen.getByTestId('battery-bank-topology')).toHaveTextContent(
+      'Verschaltung: Reihe-Parallel (2S3P)'
+    );
+    expect(screen.getByTestId('battery-bms-discharge')).toHaveTextContent('BMS Entladen: 150 A');
+    expect(screen.getByTestId('battery-bms-charge')).toHaveTextContent('BMS Laden: 100 A');
+
+    rerender(<BatteryNode id="bat-bank" data={{ bankTopology: 'parallel' }} />);
+    expect(screen.queryByTestId('battery-bank-id')).not.toBeInTheDocument();
+    expect(screen.getByTestId('battery-bank-topology')).toHaveTextContent('Verschaltung: Parallel');
+    expect(screen.queryByTestId('battery-bms-discharge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('battery-bms-charge')).not.toBeInTheDocument();
+
+    rerender(<BatteryNode id="bat-bank" data={{ bankTopology: 'series' }} />);
+    expect(screen.getByTestId('battery-bank-topology')).toHaveTextContent('Verschaltung: Reihe');
+
+    rerender(<BatteryNode id="bat-bank" data={{ bankTopology: 'single' }} />);
+    expect(screen.getByTestId('battery-bank-topology')).toHaveTextContent('Verschaltung: Einzeln');
+  });
+
+  it('omits bankId, bankTopology, and BMS limits when absent or non-positive', () => {
+    render(
+      <BatteryNode
+        id="bat-empty"
+        data={{
+          bankId: '   ',
+          bmsContinuousDischarge: 0,
+          bmsContinuousCharge: -10,
+        }}
+      />
+    );
+    expect(screen.queryByTestId('battery-bank-id')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('battery-bank-topology')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('battery-bms-discharge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('battery-bms-charge')).not.toBeInTheDocument();
+  });
 });

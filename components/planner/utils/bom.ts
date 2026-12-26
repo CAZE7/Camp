@@ -12,6 +12,7 @@
  */
 import type { Edge, Node } from '@xyflow/react';
 import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
+import { readFusedBusbarSlots } from '../../../lib/domain/fusedBusbar';
 import { analyzeConduitAssignments, estimateConduitLength } from '../../../lib/conduitAssignments';
 import {
   formatHandlePolarityLabel,
@@ -736,6 +737,16 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       addComponentItem(key, node);
       return;
     }
+    if (node.type === 'fusedBusbar') {
+      counts[node.type] = (counts[node.type] || 0) + 1;
+      addComponentItem(node.type, node);
+      for (const slot of readFusedBusbarSlots(node.data as Record<string, unknown> | undefined)) {
+        if (slot.fuseType && slot.rating !== null) {
+          addFuse(slot.fuseType, slot.rating);
+        }
+      }
+      return;
+    }
     if (node.type === 'conduit') {
       const rawType = typeof node.data?.conduitType === 'string' ? node.data.conduitType.trim() : '';
       const key = rawType !== '' ? `conduit:${rawType}` : 'conduit';
@@ -752,7 +763,10 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   // besitzt (Kupfer-Rückleiter je einpolig gezeichnetem DC-Zweig) oder über einen
   // Karosserie-Massepunkt ohne Minus-Sammelschiene zurückführt (kein blindes ×2!).
   const dedicatedReturnNode = nodes.find(
-    (node) => node.type === 'shunt' || (node.type === 'busbar' && nodesWithDcMinusEdge.has(node.id))
+    (node) =>
+      node.type === 'shunt' ||
+      node.type === 'fusedBusbar' ||
+      (node.type === 'busbar' && nodesWithDcMinusEdge.has(node.id))
   );
   const hasDedicatedMinusReturn = dedicatedReturnNode !== undefined;
   const hasChassisGround = nodes.some((node) => node.type === 'ground');
@@ -1272,6 +1286,8 @@ export interface ForumMarkdownWarning {
 }
 
 export interface ForumMarkdownOptions {
+  /** Aktive Planungsdomäne für Überschrift und Prüfhinweis. */
+  viewMode?: 'electric' | 'water';
   /** Schreibgeschützter Teilen-Link (`#plan=...&view=ro`). */
   shareUrl?: string | null;
   /** Elektrische Eckdaten des Plans. */
@@ -1338,20 +1354,28 @@ export function computeForumMetrics(
  * damit Nutzer ihren Stand zur Fehlersuche im Forum teilen können.
  */
 export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions = {}): string {
+  const isWater = options.viewMode === 'water';
   const warnings = options.warnings ?? [];
   const criticalCount = warnings.filter((w) => w.severity === 'critical' || w.severity === 'error').length;
-  const isDraft = options.hasCriticalFindings === true || criticalCount > 0;
+  const isDraft = !isWater && (options.hasCriticalFindings === true || criticalCount > 0);
   const lines: string[] = [];
 
-  lines.push(isDraft ? '### Camper-Elektrikplan (Entwurf)' : '### Camper-Elektrikplan');
-  if (isDraft) {
+  if (isWater) {
+    lines.push('### Camper-Wasserplan');
     lines.push(
-      '> **Entwurf:** Der Plan enthält noch offene kritische Befunde — bitte vor der Umsetzung prüfen.'
+      '> **Hinweis:** Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach Herstellerangaben selbst auslegen.'
     );
+  } else {
+    lines.push(isDraft ? '### Camper-Elektrikplan (Entwurf)' : '### Camper-Elektrikplan');
+    if (isDraft) {
+      lines.push(
+        '> **Entwurf:** Der Plan enthält noch offene kritische Befunde — bitte vor der Umsetzung prüfen.'
+      );
+    }
   }
 
-  // Elektrische Eckdaten
-  const metrics = options.metrics;
+  // Elektrische Eckdaten (nur im Elektrikplan)
+  const metrics = isWater ? undefined : options.metrics;
   const metricParts: string[] = [];
   if (metrics?.systemVoltage) metricParts.push(`Systemspannung: **${metrics.systemVoltage} V DC**`);
   if (metrics?.batteryCapacityAh) metricParts.push(`Aufbaubatterie: **${metrics.batteryCapacityAh} Ah**`);

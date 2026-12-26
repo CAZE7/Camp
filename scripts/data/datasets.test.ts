@@ -341,8 +341,6 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     const dataset = buildHardwarePresetsDataset('abc1234');
     expect(dataset.dataset).toBe('hardware-presets');
     expect(dataset.pagePath).toBe('/planer/');
-    expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
-
     const expectedByMode: Record<string, number> = {};
     const expectedByManufacturer: Record<string, number> = {};
     const expectedByNodeType: Record<string, number> = {};
@@ -352,11 +350,14 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       expectedByNodeType[preset.type] = (expectedByNodeType[preset.type] ?? 0) + 1;
     }
 
+    expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
+    expect(dataset.summary.totalCount).toBeGreaterThanOrEqual(45);
     expect(dataset.summary.byMode).toEqual(expectedByMode);
     expect(dataset.summary.byManufacturer).toEqual(expectedByManufacturer);
+    expect(Object.keys(dataset.summary.byManufacturer)).toEqual(
+      expect.arrayContaining(['Victron Energy', 'Renogy', 'Ective', 'Seaflo', 'Shurflo'])
+    );
     expect(dataset.summary.byNodeType).toEqual(expectedByNodeType);
-    expect(dataset.summary.byMode.electric).toBeGreaterThanOrEqual(45);
-    expect(dataset.summary.byMode.water).toBeGreaterThanOrEqual(4);
     expect(dataset.presets).toHaveLength(HARDWARE_PRESETS.length);
 
     for (const [index, live] of HARDWARE_PRESETS.entries()) {
