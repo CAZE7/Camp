@@ -21,7 +21,7 @@ import { getCableRoute } from '../../edges/utils/cableRouteStore';
 import { edgeDropInputs, hasVoltageDropError } from '../../edges/utils/voltageDrop';
 import { designatorMapFor } from '../../nodes/designators';
 import { formatFixedComma } from '../../nodes/formatNumber';
-import { getComponentSpec } from '../../registry';
+import { compareNodeToPreset, getComponentSpec } from '../../registry';
 import { normalizeDisplayVoltage } from './systemVoltageLabel';
 
 /** Woher eine Stücklisten-Länge kommt (AUDIT L1). */
@@ -89,6 +89,8 @@ export interface BomComponentItem {
   manufacturer?: string;
   model?: string;
   presetId?: string;
+  /** `true`, wenn der Knoten elektrisch von seinem Ursprungs-Preset abweicht. */
+  customized?: boolean;
   count: number;
 }
 
@@ -567,18 +569,29 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     const presetId = trimmedString(data?.presetId);
     const manufacturer = trimmedString(data?.manufacturer);
     const model = trimmedString(data?.model);
-    const key = presetId
-      ? `preset:${presetId}`
-      : manufacturer || model
-        ? `model:${typeKey}:${manufacturer ?? ''}:${model ?? ''}`
-        : `type:${typeKey}`;
+    const presetComparison = compareNodeToPreset(node);
+    const isModifiedPreset = presetComparison.isModified;
+    const driftSignature = isModifiedPreset
+      ? presetComparison.changedFields
+          .map((drift) => `${drift.field}=${String(drift.actualValue)}`)
+          .sort()
+          .join(',')
+      : '';
+    const key = isModifiedPreset
+      ? `custom:${typeKey}:${presetId ?? ''}:${driftSignature}`
+      : presetId
+        ? `preset:${presetId}`
+        : manufacturer || model
+          ? `model:${typeKey}:${manufacturer ?? ''}:${model ?? ''}`
+          : `type:${typeKey}`;
     const existing = componentBuckets.get(key);
     if (existing) {
       existing.count += 1;
       return;
     }
-    const label =
-      manufacturer && model
+    const label = isModifiedPreset
+      ? `${info.label} (angepasst)`
+      : manufacturer && model
         ? `${manufacturer} ${model}`
         : model
           ? model
@@ -590,9 +603,10 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       type: typeKey,
       label,
       purpose: info.purpose,
-      ...(manufacturer ? { manufacturer } : {}),
-      ...(model ? { model } : {}),
-      ...(presetId ? { presetId } : {}),
+      ...(!isModifiedPreset && manufacturer ? { manufacturer } : {}),
+      ...(!isModifiedPreset && model ? { model } : {}),
+      ...(!isModifiedPreset && presetId ? { presetId } : {}),
+      ...(isModifiedPreset ? { customized: true } : {}),
       count: 1,
     });
   };
@@ -839,6 +853,7 @@ export function bomToJson(bom: BomData): string {
     ...(item.manufacturer ? { manufacturer: item.manufacturer } : {}),
     ...(item.model ? { model: item.model } : {}),
     ...(item.presetId ? { presetId: item.presetId } : {}),
+    ...(item.customized ? { customized: true } : {}),
   }));
   const cableSchedule = (bom.cableSchedule ?? []).map((row) => ({
     wireId: row.wireId,
