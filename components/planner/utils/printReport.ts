@@ -15,7 +15,13 @@
  */
 import { formatFixedComma } from '../../nodes/formatNumber';
 import type { BomData } from './bom';
-import { componentTypeInfo, formatCrossSectionDe, lengthsDiverge, sortedCableEntries } from './bom';
+import {
+  componentTypeInfo,
+  formatCrossSectionDe,
+  formatScheduleEndpoint,
+  lengthsDiverge,
+  sortedCableEntries,
+} from './bom';
 import type { ReleaseAssessment } from './releaseStatus';
 import type { VerificationSummary } from './verificationWarnings';
 import { toPlainGerman } from './plainGerman';
@@ -187,13 +193,22 @@ function cableScheduleBlock(bom: BomData): string {
   if (schedule.length === 0) return '';
   const rows = schedule
     .map((row) => {
+      const dcVoltage = row.displayVoltageV ?? bom.systemVoltageV;
       const domainLabel =
-        row.domain === 'AC_230V' ? '230 V AC' : row.domain === 'Solar' ? 'Solar' : '12 V DC';
+        row.domain === 'AC_230V'
+          ? '230 V AC'
+          : row.domain === 'Solar'
+            ? 'Solar'
+            : dcVoltage !== undefined
+              ? `${dcVoltage} V DC`
+              : 'DC';
+      const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
+      const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
       const dropText = `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %${row.hasDropError ? ' (!)' : ''}`;
       return `<tr>
         <td class="mono"><strong>${escapeHtml(row.wireId)}</strong></td>
-        <td>${escapeHtml(row.fromLabel)}</td>
-        <td>${escapeHtml(row.toLabel)}</td>
+        <td>${escapeHtml(fromText)}</td>
+        <td>${escapeHtml(toText)}</td>
         <td>${escapeHtml(domainLabel)}</td>
         <td class="num mono">${escapeHtml(formatFixedComma(row.currentA))} A</td>
         <td class="num mono">${escapeHtml(formatFixedComma(row.lengthM))} m</td>
@@ -232,14 +247,22 @@ function cableMarkersBlock(bom: BomData): string {
   const cards = schedule
     .map((row) => {
       const cs = `${formatCrossSectionDe(row.crossSectionMm2)} mm²`;
+      const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
+      const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
+      const endAHeader = row.fromPolarity
+        ? `${row.wireId} · Ende A (${row.fromPolarity})`
+        : `${row.wireId} · Ende A`;
+      const endBHeader = row.toPolarity
+        ? `${row.wireId} · Ende B (${row.toPolarity})`
+        : `${row.wireId} · Ende B`;
       const endA = `<div class="marker-strip">
-        <div class="marker-id">${escapeHtml(row.wireId)} · Ende A</div>
-        <div class="marker-route">${escapeHtml(row.fromLabel)} → ${escapeHtml(row.toLabel)}</div>
+        <div class="marker-id">${escapeHtml(endAHeader)}</div>
+        <div class="marker-route">${escapeHtml(fromText)} → ${escapeHtml(toText)}</div>
         <div class="marker-meta">${escapeHtml(cs)} · ${escapeHtml(row.fromTermination)}</div>
       </div>`;
       const endB = `<div class="marker-strip">
-        <div class="marker-id">${escapeHtml(row.wireId)} · Ende B</div>
-        <div class="marker-route">${escapeHtml(row.toLabel)} ← ${escapeHtml(row.fromLabel)}</div>
+        <div class="marker-id">${escapeHtml(endBHeader)}</div>
+        <div class="marker-route">${escapeHtml(toText)} ← ${escapeHtml(fromText)}</div>
         <div class="marker-meta">${escapeHtml(cs)} · ${escapeHtml(row.toTermination)}</div>
       </div>`;
       return `<div class="marker-pair">${endA}${endB}</div>`;

@@ -220,6 +220,8 @@ export interface FuseNodeData extends CommonNodeData {
   i2A?: number;
   /** Abschaltvermögen (AIC) in A laut Produktdatenblatt — überschreibt den Bauform-Anker. */
   fuseBreakingCapacity?: number;
+  /** Maximale DC-Nennspannung (V) laut Produktdatenblatt — überschreibt die Bauform-Spannungsgrenze. */
+  fuseMaxVoltageV?: number;
 }
 
 export interface MainSwitchNodeData extends CommonNodeData {
@@ -227,9 +229,11 @@ export interface MainSwitchNodeData extends CommonNodeData {
   rating?: number;
 }
 
-// Batteriemonitor/Massepunkt führen keine über die Basis hinaus deklarierten
-// Felder; eigene Aliase halten die Registry explizit.
-export type ShuntNodeData = CommonNodeData;
+export interface ShuntNodeData extends CommonNodeData {
+  /** Zulässiger Dauerstrom des Batteriemonitors / Shunts in A. */
+  rating?: number;
+}
+// Massepunkt führt keine über die Basis hinaus deklarierten Felder; eigener Alias hält die Registry explizit.
 export type GroundNodeData = CommonNodeData;
 
 /** AUDIT AC-001: Wechselrichter-Daten — FI am AC-Ausgang ist pflegbar. */

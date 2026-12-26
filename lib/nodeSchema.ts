@@ -158,6 +158,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     fuseType: { type: 'string', enumValues: FUSE_TYPES },
     i2A: { type: 'number', allowZero: false, min: 0, max: 100_000 },
     fuseBreakingCapacity: { type: 'number', allowZero: false, min: 0, max: 1_000_000 },
+    fuseMaxVoltageV: { type: 'number', allowZero: false, min: 0, max: 1_500 },
   },
   mainSwitch: { ...COMMON_FIELDS, rating: { type: 'number', allowZero: true, min: 0, max: 10_000 } },
   charger: {
@@ -258,7 +259,10 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   },
   roofWindow: { ...ROOF_NODE_FIELDS },
   roofBackground: { ...ROOF_NODE_FIELDS },
-  shunt: { ...COMMON_FIELDS },
+  shunt: {
+    ...COMMON_FIELDS,
+    rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
+  },
   ground: { ...COMMON_FIELDS },
   conduit: { ...COMMON_FIELDS, conduitType: { type: 'string' }, assignedEdges: { type: 'stringArray' } },
   freshWaterTank: { ...WATER_NODE_FIELDS },
