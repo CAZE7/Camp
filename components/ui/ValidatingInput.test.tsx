@@ -319,4 +319,67 @@ describe('ValidatingInput', () => {
     expect(COMMON_RULES.maxPower.validate(100_001)).toBe(false);
     expect(COMMON_RULES.maxPower.message).toContain('100.000 W');
   });
+
+  it('merges caller aria-describedby with errorId when invalid and restores caller IDs on valid input or blur', () => {
+    const onValidChange = vi.fn();
+    render(
+      <div>
+        <ValidatingInput
+          id="charger-1-maxPvIsc"
+          value={30}
+          isFloat
+          onValidChange={onValidChange}
+          rules={[COMMON_RULES.positive]}
+          aria-label="Max. PV-Kurzschlussstrom"
+          aria-describedby="charger-1-maxPvIsc-help"
+        />
+        <p id="charger-1-maxPvIsc-help">Hilfetext</p>
+      </div>
+    );
+
+    const input = screen.getByLabelText('Max. PV-Kurzschlussstrom');
+    expect(input).not.toHaveAttribute('aria-invalid');
+    expect(input).not.toHaveAttribute('aria-errormessage');
+    expect(input).toHaveAttribute('aria-describedby', 'charger-1-maxPvIsc-help');
+
+    fireEvent.change(input, { target: { value: '-5' } });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAttribute('aria-errormessage', 'charger-1-maxPvIsc-error');
+    expect(input).toHaveAttribute('aria-describedby', 'charger-1-maxPvIsc-help charger-1-maxPvIsc-error');
+    expect(document.getElementById('charger-1-maxPvIsc-error')).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '35' } });
+    expect(input).not.toHaveAttribute('aria-invalid');
+    expect(input).not.toHaveAttribute('aria-errormessage');
+    expect(input).toHaveAttribute('aria-describedby', 'charger-1-maxPvIsc-help');
+
+    fireEvent.change(input, { target: { value: '-1' } });
+    expect(input).toHaveAttribute('aria-describedby', 'charger-1-maxPvIsc-help charger-1-maxPvIsc-error');
+    fireEvent.blur(input);
+    expect(input).not.toHaveAttribute('aria-invalid');
+    expect(input).toHaveAttribute('aria-describedby', 'charger-1-maxPvIsc-help');
+  });
+
+  it('sets only errorId in aria-describedby when no caller aria-describedby is provided', () => {
+    render(
+      <ValidatingInput
+        id="plain-input"
+        value={10}
+        onValidChange={vi.fn()}
+        rules={[COMMON_RULES.positive]}
+        aria-label="plain-input"
+      />
+    );
+
+    const input = screen.getByLabelText('plain-input');
+    expect(input).not.toHaveAttribute('aria-describedby');
+
+    fireEvent.change(input, { target: { value: '-2' } });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAttribute('aria-errormessage', 'plain-input-error');
+    expect(input).toHaveAttribute('aria-describedby', 'plain-input-error');
+
+    fireEvent.change(input, { target: { value: '5' } });
+    expect(input).not.toHaveAttribute('aria-describedby');
+  });
 });
