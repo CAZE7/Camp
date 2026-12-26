@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { ValidatingInput } from '../ui/ValidatingInput';
 
 export interface InspectorFieldControlProps {
   id: string;
@@ -129,5 +130,50 @@ export function InspectorField({
       {renderedHelps}
       {afterHelp}
     </div>
+  );
+}
+
+export interface InspectorNumberFieldProps extends Omit<
+  React.ComponentProps<typeof ValidatingInput>,
+  'id' | 'className'
+> {
+  id: string;
+  label: React.ReactNode;
+  help?: InspectorFieldHelp;
+  /** Zusätzliche Ausgaben oder Warnkarten direkt unterhalb des Eingabefelds. */
+  footer?: React.ReactNode;
+  wrapperClassName?: string;
+  inputClassName?: string;
+}
+
+/**
+ * Numerisches Inspector-Feld auf Basis von `ValidatingInput` (`min-h-11` kommt
+ * dort zentral) im einheitlichen `InspectorField`-Rahmen inkl. `aria-describedby`.
+ */
+export function InspectorNumberField({
+  id,
+  label,
+  help,
+  footer,
+  wrapperClassName,
+  inputClassName,
+  'aria-describedby': ariaDescribedBy,
+  ...inputProps
+}: InspectorNumberFieldProps) {
+  return (
+    <InspectorField controlId={id} label={label} help={help} className={wrapperClassName} afterHelp={footer}>
+      {(controlProps) => {
+        const mergedDescribedBy =
+          [ariaDescribedBy, controlProps['aria-describedby']].filter(Boolean).join(' ') || undefined;
+        return (
+          <ValidatingInput
+            {...inputProps}
+            id={controlProps.id}
+            aria-describedby={mergedDescribedBy}
+            className={cn('insp-field__input', inputClassName)}
+          />
+        );
+      }}
+    </InspectorField>
   );
 }

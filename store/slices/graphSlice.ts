@@ -12,12 +12,12 @@ import {
   stampStarterAutoLayoutAnchor,
   TEMPLATES_DICT,
 } from '../../components/planner/templates';
-import { designatorMapFor, nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
+import { nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
 import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
 import { evaluateConnection as evaluateConnectionRule } from '../../lib/connectionRules'; // ARCH-002
 import { allowedPoleForNode, busbarRoleOf, handlePolarity } from '../../lib/domain/connectionPolicy';
-import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
+import { sanitizeNodeDataBySchema, stripInstanceScopedNodeData } from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
@@ -213,7 +213,7 @@ function cloneNodeForClipboard(node: PlannerFlowNode): PlannerFlowNode {
   const clone: PlannerFlowNode = {
     ...stripped,
     position: { x: stripped.position.x, y: stripped.position.y },
-    data: structuredClone(stripped.data ?? {}),
+    data: structuredClone(stripInstanceScopedNodeData(stripped.type, stripped.data ?? {})),
   };
   delete clone.selected;
   delete clone.dragging;
@@ -549,7 +549,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         const remaining = state.edges.filter(
           (e) => !deletedNodeIds.has(e.source) && !deletedNodeIds.has(e.target)
         );
-        const prunedNodes = pruneConduitNodes(newNodes, remaining);
+        const normalizedNodes =
+          newNodes.length !== state.nodes.length ? nodesWithUniqueDesignators(newNodes) : newNodes;
+        const prunedNodes = pruneConduitNodes(normalizedNodes, remaining);
         return withHistory(state, {
           nodes: prunedNodes,
           edges: remaining,
@@ -773,7 +775,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       const filterNode = (n: Node) => !nodeIdsSet.has(n.id);
       const filterEdge = (e: Edge) =>
         !nodeIdsSet.has(e.source) && !nodeIdsSet.has(e.target) && !edgeIdsSet.has(e.id);
-      const nextNodes = state.nodes.filter(filterNode);
+      const filteredNodes = state.nodes.filter(filterNode);
+      const nextNodes =
+        filteredNodes.length !== state.nodes.length ? nodesWithUniqueDesignators(filteredNodes) : state.nodes;
+      const filteredWaterNodes = state.waterNodes.filter(filterNode);
+      const nextWaterNodes =
+        filteredWaterNodes.length !== state.waterNodes.length
+          ? nodesWithUniqueDesignators(filteredWaterNodes)
+          : state.waterNodes;
       const nextEdges = state.edges.filter((edge) =>
         isRouteLocked(edge) ? !nodeIdsSet.has(edge.source) && !nodeIdsSet.has(edge.target) : filterEdge(edge)
       );
@@ -782,14 +791,17 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         prunedNodes.length !== state.nodes.length ||
         prunedNodes !== nextNodes ||
         nextEdges.length !== state.edges.length;
+      const retainedById = new Map([...prunedNodes, ...nextWaterNodes].map((node) => [node.id, node]));
       return withHistory(state, {
         nodes: prunedNodes,
         // Defense in depth: even if an endpoint slips into `nodeIdsSet`, a
         // locked connection is never silently removed with it.
         edges: nextEdges,
-        waterNodes: state.waterNodes.filter(filterNode),
+        waterNodes: nextWaterNodes,
         waterEdges: state.waterEdges.filter(filterEdge),
-        selectedNodes: state.selectedNodes.filter((node) => protectedNodeIds.has(node.id)),
+        selectedNodes: state.selectedNodes
+          .filter((node) => protectedNodeIds.has(node.id))
+          .map((node) => retainedById.get(node.id) ?? node),
         selectedEdges: state.selectedEdges.filter((edge) => protectedEdgeIds.has(edge.id)),
         ...(electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {}),
       });
@@ -1843,38 +1855,38 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
     }
 
-    const peers = get().viewMode === 'water' ? get().waterNodes : get().nodes;
-    const designator = designatorMapFor([...peers, { id: newNode.id, type: newNode.type }]).get(newNode.id);
-    if (designator) newNode.data = { ...newNode.data, designator };
-
     const { viewMode } = get();
     if (viewMode === 'water') {
       set((state) => {
         if (!shouldSelect) {
-          return withHistory(state, { waterNodes: state.waterNodes.concat(newNode) });
+          return withHistory(state, {
+            waterNodes: nodesWithUniqueDesignators(state.waterNodes.concat(newNode)),
+          });
         }
-        const waterNodes = withoutSelection(state.waterNodes).concat(newNode);
+        const waterNodes = nodesWithUniqueDesignators(withoutSelection(state.waterNodes).concat(newNode));
         const waterEdges = withoutSelection(state.waterEdges);
+        const addedNode = waterNodes[waterNodes.length - 1] ?? newNode;
         return withHistory(state, {
           waterNodes,
           waterEdges,
-          selectedNodes: [newNode],
+          selectedNodes: [addedNode],
           selectedEdges: state.selectedEdges.length === 0 ? state.selectedEdges : [],
         });
       });
     } else {
       set((state) => {
         if (!shouldSelect) {
-          const nodes = state.nodes.concat(newNode);
+          const nodes = nodesWithUniqueDesignators(state.nodes.concat(newNode));
           return withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 });
         }
-        const nodes = withoutSelection(state.nodes).concat(newNode);
+        const nodes = nodesWithUniqueDesignators(withoutSelection(state.nodes).concat(newNode));
         const edges = withoutSelection(state.edges);
+        const addedNode = nodes[nodes.length - 1] ?? newNode;
         return withHistory(state, {
           nodes,
           edges,
           electricalRevision: state.electricalRevision + 1,
-          selectedNodes: [newNode],
+          selectedNodes: [addedNode],
           selectedEdges: state.selectedEdges.length === 0 ? state.selectedEdges : [],
         });
       });
@@ -1906,10 +1918,6 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         position: freePosition,
         data: { label, ...extraData },
       };
-      const designator = designatorMapFor([...nextNodes, { id: newNode.id, type: newNode.type }]).get(
-        newNode.id
-      );
-      if (designator) newNode.data = { ...newNode.data, designator };
       return newNode;
     };
 
@@ -2058,6 +2066,10 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         nextNodes = nextNodes.concat(created);
         createdNodeIds.push(created.id);
       }
+    }
+
+    if (createdNodeIds.length > 0) {
+      nextNodes = nodesWithUniqueDesignators(nextNodes);
     }
 
     set((state) => withHistoryIfChanged(state, withElectricalRevisionIfChanged(state, { nodes: nextNodes })));

@@ -47,19 +47,33 @@ export interface NodeDataFieldSpec {
   min?: number;
   /** Obere Schranke inklusive (nur für 'number'). */
   max?: number;
+  /** true = Instanzgebundene Referenz/Kennung; wird beim Klonen/Einfügen entfernt. */
+  instanceScoped?: boolean;
 }
 
 /** Felder, die JEDE Bauteilart haben darf (CommonNodeData). */
 const COMMON_FIELDS: Record<string, NodeDataFieldSpec> = {
   label: { type: 'string' },
   /** Laufende Anlagenkennung (G1, G1.2, …). Anzeige, keine elektrische Größe. */
-  designator: { type: 'string' },
+  designator: { type: 'string', instanceScoped: true },
   /** Kontrollierter Anker des letzten automatischen Starter-Layouts (X-Koordinate). */
-  starterAutoLayoutX: { type: 'number', allowZero: true, min: -1_000_000, max: 1_000_000 },
+  starterAutoLayoutX: {
+    type: 'number',
+    allowZero: true,
+    min: -1_000_000,
+    max: 1_000_000,
+    instanceScoped: true,
+  },
   /** Kontrollierter Anker des letzten automatischen Starter-Layouts (Y-Koordinate). */
-  starterAutoLayoutY: { type: 'number', allowZero: true, min: -1_000_000, max: 1_000_000 },
+  starterAutoLayoutY: {
+    type: 'number',
+    allowZero: true,
+    min: -1_000_000,
+    max: 1_000_000,
+    instanceScoped: true,
+  },
   watts: { type: 'number', allowZero: true, min: 0, max: 100_000 },
-  concurrentDevices: { type: 'stringArray' },
+  concurrentDevices: { type: 'stringArray', instanceScoped: true },
   continuousPower: { type: 'number', allowZero: true, min: 0, max: 100_000 },
   presetId: { type: 'string' },
   manufacturer: { type: 'string' },
@@ -111,16 +125,17 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     peukertExponent: { type: 'number', min: 1, max: 2 },
     // ── V2: EXPLIZITES BANK-MODELL (lib/electricalGraph/batteryBank.ts) ──
     /** Zugehörigkeit zu einer Batteriebank (frei wählbarer Name). */
-    bankId: { type: 'string' },
+    bankId: { type: 'string', instanceScoped: true },
     /** Verschaltung der Bank. Fehlt sie bei mehreren Akkus: Rückfrage. */
     bankTopology: {
       type: 'string',
       enumValues: ['single', 'series', 'parallel', 'series-parallel'],
+      instanceScoped: true,
     },
     /** Stränge in Reihe (nur `series-parallel`). */
-    bankSeries: { type: 'number', min: 1, max: 64 },
+    bankSeries: { type: 'number', min: 1, max: 64, instanceScoped: true },
     /** Parallele Stränge (nur `series-parallel`). */
-    bankParallel: { type: 'number', min: 1, max: 64 },
+    bankParallel: { type: 'number', min: 1, max: 64, instanceScoped: true },
     /** Nennstrom der Lichtmaschine in A (nur Starterbatterie). */
     alternatorAmps: { type: 'number', allowZero: false, min: 0, max: 1_000 },
     /** Fahrzeug-Grundlast in A (Default 20 A bei Auslassung). */
@@ -170,7 +185,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     amps: { type: 'number', allowZero: true, min: 0, max: 10_000 },
     efficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
     /** Speisende 230-V-Quelle (s. consumer230v.acSourceId). */
-    acSourceId: { type: 'string' },
+    acSourceId: { type: 'string', instanceScoped: true },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
   },
   consumer: {
@@ -189,7 +204,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
       min: INVERTER_SURGE_MULTIPLIER_MIN,
       max: INVERTER_SURGE_MULTIPLIER_MAX,
     },
-    acSourceId: { type: 'string' },
+    acSourceId: { type: 'string', instanceScoped: true },
   },
   inverter: {
     ...COMMON_FIELDS,
@@ -201,7 +216,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     idleWatts: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
     /** Landstrom-Quelle am AC-Eingang (s. consumer230v.acSourceId). */
-    acSourceId: { type: 'string' },
+    acSourceId: { type: 'string', instanceScoped: true },
     chargerAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     chargerEfficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
     hasTransferSwitch: { type: 'boolean' },
@@ -258,7 +273,11 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
   },
   ground: { ...COMMON_FIELDS },
-  conduit: { ...COMMON_FIELDS, conduitType: { type: 'string' }, assignedEdges: { type: 'stringArray' } },
+  conduit: {
+    ...COMMON_FIELDS,
+    conduitType: { type: 'string' },
+    assignedEdges: { type: 'stringArray', instanceScoped: true },
+  },
   freshWaterTank: { ...WATER_NODE_FIELDS },
   grayWaterTank: { ...WATER_NODE_FIELDS },
   pump: { ...WATER_NODE_FIELDS },
@@ -318,4 +337,22 @@ export function sanitizeNodeDataBySchema(
     out[key] = value;
   }
   return { data: out, removedFields };
+}
+
+/**
+ * Entfernt alle im Schema mit `instanceScoped: true` markierten Felder aus einer
+ * `node.data`-Kopie (z. B. beim Duplizieren/Einfügen), ohne das Eingabeobjekt zu
+ * mutieren. Hardware-Eigenschaften und unbekannte Felder bleiben erhalten.
+ */
+export function stripInstanceScopedNodeData(
+  nodeType: string | null | undefined,
+  data: Record<string, unknown>
+): Record<string, unknown> {
+  const spec = (nodeType ? NODE_DATA_SCHEMA[nodeType] : undefined) ?? COMMON_FIELDS;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (spec[key]?.instanceScoped) continue;
+    out[key] = value;
+  }
+  return out;
 }
