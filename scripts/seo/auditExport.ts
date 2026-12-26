@@ -31,6 +31,7 @@ import {
 } from '../../lib/seo/llms';
 import { generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
+import { homeCollectionItems } from '../../lib/seo/staticContent/home';
 import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
@@ -299,6 +300,12 @@ function main(): void {
       isCanonical && entry.contentRevision ? normalizeContentRevision(entry.contentRevision) : undefined;
     const expectedDeepLink = toolDeepLinkByPath(path);
     const hasWebApplication = entry?.structuredData.includes('WebApplication') ?? false;
+    const expectedItemListCount =
+      path === '/'
+        ? homeCollectionItems().length
+        : path === '/beispiele/'
+          ? PLANNER_TEMPLATES.length
+          : undefined;
     findings.push(
       ...checkStructuredData(page, html, {
         origin: SITE_ORIGIN,
@@ -311,7 +318,7 @@ function main(): void {
               expectedH1: entry.h1,
               expectedDescription: entry.description,
               ...(expectedDateModified ? { expectedDateModified } : {}),
-              ...(path === '/beispiele/' ? { expectedItemListCount: PLANNER_TEMPLATES.length } : {}),
+              ...(expectedItemListCount !== undefined ? { expectedItemListCount } : {}),
             }
           : {}),
         ...(expectedDeepLink
