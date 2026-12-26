@@ -44,6 +44,12 @@ import {
 } from './inspector/NodeInspectors';
 import { WaterPipeInspector } from './inspector/WaterPipeInspector';
 import {
+  BoilerInspector,
+  WaterDeviceInspector,
+  WaterPumpInspector,
+  WaterTankInspector,
+} from './inspector/WaterNodeInspectors';
+import {
   type NodeDataPatch,
   type PlannerFlowNode,
   type PlannerNodeType,
@@ -114,6 +120,7 @@ function RoutingLegend({ viewMode }: { viewMode: PlannerViewMode }) {
     viewMode === 'water'
       ? [
           { label: 'Frischwasser', stroke: PIPE_COLORS.fresh },
+          { label: 'Warmwasser', stroke: PIPE_COLORS.hot },
           { label: 'Abwasser', stroke: PIPE_COLORS.gray, dash: '10 6' },
         ]
       : [
@@ -349,14 +356,22 @@ function TypeSpecificInspector({
       return <FusedBusbarInspector node={typedAs(node, 'fusedBusbar')} onUpdateNodeData={onUpdateNodeData} />;
     case 'busbar':
     case 'ground':
+      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
     case 'freshWaterTank':
     case 'grayWaterTank':
+      return <WaterTankInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
     case 'pump':
+      return <WaterPumpInspector node={node} onUpdateNodeData={onUpdateNodeData} electricNodes={nodes} />;
+    case 'boiler':
+      return <BoilerInspector node={node} onUpdateNodeData={onUpdateNodeData} electricNodes={nodes} />;
     case 'accumulator':
     case 'preFilter':
+    case 'mixingValve':
+    case 'drinkingFilter':
+    case 'frostDrain':
     case 'sink':
     case 'shower':
-      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
+      return <WaterDeviceInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
     default:
       return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
   }
