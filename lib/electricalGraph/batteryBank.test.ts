@@ -163,17 +163,88 @@ describe('V2-BANK — explizites Batteriebank-Modell', () => {
           bankTopology: 'series-parallel',
           bankSeries: 2,
           bankParallel: 2,
+          bmsContinuousCharge: 50,
           bmsContinuousDischarge: 100,
         }),
-        battery('b2', { bankId: 'matrix', bankTopology: 'series-parallel', bmsContinuousDischarge: 100 }),
-        battery('b3', { bankId: 'matrix', bankTopology: 'series-parallel', bmsContinuousDischarge: 100 }),
-        battery('b4', { bankId: 'matrix', bankTopology: 'series-parallel', bmsContinuousDischarge: 100 }),
+        battery('b2', {
+          bankId: 'matrix',
+          bankTopology: 'series-parallel',
+          bmsContinuousCharge: 50,
+          bmsContinuousDischarge: 100,
+        }),
+        battery('b3', {
+          bankId: 'matrix',
+          bankTopology: 'series-parallel',
+          bmsContinuousCharge: 50,
+          bmsContinuousDischarge: 100,
+        }),
+        battery('b4', {
+          bankId: 'matrix',
+          bankTopology: 'series-parallel',
+          bmsContinuousCharge: 50,
+          bmsContinuousDischarge: 100,
+        }),
       ],
       'matrix'
     );
     expect(bank.nominalVoltage).toBe(volts(25.6));
     expect(bank.capacityAh).toBe(200);
+    expect(bank.maxChargeCurrent).toBe(amps(100));
     expect(bank.maxDischargeCurrent).toBe(amps(200));
+  });
+
+  it('series-parallel mit unvollständigen BMS-Grenzen hält fehlende Bank-Stromgrenzen zurück', () => {
+    const missingDischarge = bankOf(
+      [
+        battery('b1', {
+          bankId: 'matrix',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+          bmsContinuousCharge: 50,
+          bmsContinuousDischarge: 100,
+        }),
+        battery('b2', { bankId: 'matrix', bankTopology: 'series-parallel', bmsContinuousCharge: 50 }),
+        battery('b3', { bankId: 'matrix', bankTopology: 'series-parallel', bmsContinuousCharge: 50 }),
+        battery('b4', { bankId: 'matrix', bankTopology: 'series-parallel', bmsContinuousCharge: 50 }),
+      ],
+      'matrix'
+    );
+    expect(missingDischarge.maxDischargeCurrent).toBeUndefined();
+    expect(missingDischarge.maxChargeCurrent).toBe(amps(100));
+
+    const missingCharge = bankOf(
+      [
+        battery('b1', {
+          bankId: 'matrix',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+          bmsContinuousCharge: 50,
+          bmsContinuousDischarge: 100,
+        }),
+        battery('b2', {
+          bankId: 'matrix',
+          bankTopology: 'series-parallel',
+          bmsContinuousCharge: 50,
+          bmsContinuousDischarge: 80,
+        }),
+        battery('b3', {
+          bankId: 'matrix',
+          bankTopology: 'series-parallel',
+          bmsContinuousDischarge: 100,
+        }),
+        battery('b4', {
+          bankId: 'matrix',
+          bankTopology: 'series-parallel',
+          bmsContinuousCharge: 50,
+          bmsContinuousDischarge: 100,
+        }),
+      ],
+      'matrix'
+    );
+    expect(missingCharge.maxChargeCurrent).toBeUndefined();
+    expect(missingCharge.maxDischargeCurrent).toBe(amps(160));
   });
 
   it('eine deklarierte Reihenzahl muss der Mitgliederzahl entsprechen', () => {

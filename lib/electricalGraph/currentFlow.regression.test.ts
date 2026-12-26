@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Node, Edge } from '@xyflow/react';
 import { performAutoWiring } from '../autoWire';
-import { computeCableCurrents, type CableCurrentModel } from './currentFlow';
+import { computeCableCurrents, getCableCurrents, type CableCurrentModel } from './currentFlow';
 
 type PlanNode = Node;
 type PlanEdge = Edge;
@@ -173,6 +173,64 @@ describe('Auftrag §15 — Regresstests des Strommodells', () => {
     expect(i1 + i2).toBeCloseTo(10, 2);
     // Die Lastkante trägt die Last genau einmal.
     expect(currentOf(nodes, edges, 'Plus-Schiene', 'Last 10A')).toBeCloseTo(10, 2);
+  });
+
+  it('B2 — als parallel deklarierte Bank, aber in Reihe verdrahtet ⇒ Mismatch-Hinweis', () => {
+    const nodes: PlanNode[] = [
+      node('bat1', 'battery', {
+        label: 'Batterie 1',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'parallel',
+      }),
+      node('bat2', 'battery', {
+        label: 'Batterie 2',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'parallel',
+      }),
+      node('bar', 'busbar', { label: 'Plus-Schiene' }),
+      node('bar-', 'busbar', { label: 'Minus-Schiene' }),
+      node('c1', 'consumer', { label: 'Last 10A', watts: 120 }),
+    ];
+    const seriesWiredEdges: PlanEdge[] = [
+      edge('e-series', 'bat1', 'bat2', 'plus', 'minus'),
+      edge('e-bat2-bar', 'bat2', 'bar', 'plus', 'plus'),
+      edge('e-bat1-bar-', 'bat1', 'bar-', 'minus', 'minus'),
+      edge('e-bar-c1', 'bar', 'c1', 'plus', 'plus'),
+      edge('e-c1-bar-', 'c1', 'bar-', 'minus', 'minus'),
+    ];
+
+    const mismatchModel = getCableCurrents(
+      nodes as Parameters<typeof getCableCurrents>[0],
+      seriesWiredEdges as Parameters<typeof getCableCurrents>[1]
+    );
+    expect(
+      mismatchModel.notes.some(
+        (note) =>
+          note.includes('Bank „haus“') &&
+          note.includes('deklariert Parallel') &&
+          note.includes('2 Batterien in Reihe')
+      )
+    ).toBe(true);
+
+    const parallelWiredEdges: PlanEdge[] = [
+      edge('e-bat1-bar', 'bat1', 'bar', 'plus', 'plus'),
+      edge('e-bat1-bar-', 'bat1', 'bar-', 'minus', 'minus'),
+      edge('e-bat2-bar', 'bat2', 'bar', 'plus', 'plus'),
+      edge('e-bat2-bar-', 'bat2', 'bar-', 'minus', 'minus'),
+      edge('e-bar-c1', 'bar', 'c1', 'plus', 'plus'),
+      edge('e-c1-bar-', 'c1', 'bar-', 'minus', 'minus'),
+    ];
+    const cleanModel = getCableCurrents(
+      nodes as Parameters<typeof getCableCurrents>[0],
+      parallelWiredEdges as Parameters<typeof getCableCurrents>[1]
+    );
+    expect(cleanModel.notes.some((note) => note.includes('deklariert Parallel'))).toBe(false);
   });
 
   it('H — dasselbe Plan 100× ⇒ bit-identisches Modell (kein Zustand, keine Race)', () => {
