@@ -548,3 +548,161 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
     await expect(helpTrigger).toBeFocused();
   });
 });
+
+const FOCUS_VISIBILITY_ROUTES = [
+  '/',
+  '/beispiele/',
+  '/guides/ausbau-fahrplan/',
+  '/camper-elektrik/',
+  '/heizung-daemmung/diesel-standheizung/',
+] as const;
+
+test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2.2 SC 2.4.11)', () => {
+  test('berechnet scrollPaddingTop = 65px auf html im hellen Schema', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/');
+    const scrollPaddingTop = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingTop
+    );
+    expect(scrollPaddingTop).toBe('65px');
+  });
+
+  test('berechnet scrollPaddingTop = 65px auf html im dunklen Schema', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('/');
+    const scrollPaddingTop = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingTop
+    );
+    expect(scrollPaddingTop).toBe('65px');
+  });
+
+  test('setzt kein scrollPaddingTop auf /planer/ ohne sticky SiteHeader', async ({ page }) => {
+    await page.goto('/planer/');
+    const scrollPaddingTop = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingTop
+    );
+    expect(scrollPaddingTop).toBe('auto');
+  });
+
+  for (const route of FOCUS_VISIBILITY_ROUTES) {
+    test(`Shift+Tab vom Footer verdeckt keine fokussierten Elemente unter SiteHeader (${route})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(route);
+      await expect(page.getByRole('banner')).toBeVisible();
+      await expect(page.getByRole('contentinfo')).toBeVisible();
+
+      const lastFooterFocusable = page
+        .getByRole('contentinfo')
+        .locator('a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])')
+        .last();
+      await lastFooterFocusable.scrollIntoViewIfNeeded();
+      await lastFooterFocusable.focus();
+
+      const obscured: Array<{ label: string; top: number; headerBottom: number }> = [];
+      let checked = 0;
+      let reachedHeader = false;
+
+      for (let step = 0; step < 150; step += 1) {
+        await page.keyboard.press('Shift+Tab');
+        const info = await page.evaluate(() => {
+          const active = document.activeElement;
+          const header = document.querySelector('header.sticky');
+          if (!active || !header) return null;
+          if (header.contains(active)) {
+            return { inHeader: true, isBody: false, visible: false, top: 0, headerBottom: 0, label: '' };
+          }
+          if (active === document.body || active === document.documentElement) {
+            return { inHeader: false, isBody: true, visible: false, top: 0, headerBottom: 0, label: '' };
+          }
+          const rect = active.getBoundingClientRect();
+          const headerRect = header.getBoundingClientRect();
+          const label =
+            active.getAttribute('aria-label') || active.textContent?.trim().slice(0, 60) || active.tagName;
+          return {
+            inHeader: false,
+            isBody: false,
+            visible: rect.width > 0 && rect.height > 0,
+            top: rect.top,
+            headerBottom: headerRect.bottom,
+            label,
+          };
+        });
+
+        if (!info || info.isBody) break;
+        if (info.inHeader) {
+          reachedHeader = true;
+          break;
+        }
+        if (info.visible) {
+          checked += 1;
+          if (info.top < info.headerBottom - 0.5) {
+            obscured.push({ label: info.label, top: info.top, headerBottom: info.headerBottom });
+          }
+        }
+      }
+
+      expect(checked).toBeGreaterThan(0);
+      expect(reachedHeader).toBe(true);
+      expect(
+        obscured,
+        obscured
+          .map((o) => `${o.label}: top=${o.top.toFixed(1)} < headerBottom=${o.headerBottom.toFixed(1)}`)
+          .join('\n')
+      ).toEqual([]);
+    });
+  }
+
+  test('Mobilnavigation schließt mit Escape und gibt Fokus an den Menü-Toggle zurück', async ({ page }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width >= 640, 'Mobilnavigation ist nur unter 640 px (sm) aktiv.');
+
+    await page.goto('/');
+    const toggle = page.getByRole('banner').locator('button[aria-controls="site-mobile-nav"]');
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-label', 'Menü öffnen');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAttribute('aria-controls', 'site-mobile-nav');
+
+    await toggle.click();
+    const mobileNav = page.locator('#site-mobile-nav');
+    await expect(mobileNav).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toHaveAttribute('aria-label', 'Menü schließen');
+
+    await page.keyboard.press('Tab');
+    await expect.poll(() => mobileNav.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(mobileNav).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAttribute('aria-label', 'Menü öffnen');
+    await expect(toggle).toBeFocused();
+  });
+
+  test('Tab hinter dem letzten Link der Mobilnavigation fokussiert <main> und schließt #site-mobile-nav', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width >= 640, 'Mobilnavigation ist nur unter 640 px (sm) aktiv.');
+
+    await page.goto('/');
+    const toggle = page.getByRole('banner').locator('button[aria-controls="site-mobile-nav"]');
+    await toggle.click();
+
+    const mobileNav = page.locator('#site-mobile-nav');
+    await expect(mobileNav).toBeVisible();
+
+    const lastLink = mobileNav.getByRole('link', { name: 'Planer öffnen' });
+    await lastLink.focus();
+    await expect(lastLink).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    await expect(mobileNav).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    const focusedInMain = await page.evaluate(() => Boolean(document.activeElement?.closest('main')));
+    expect(focusedInMain).toBe(true);
+  });
+});
