@@ -1,4 +1,5 @@
 import type { Node } from '../domain/graph'; // ARCH-001
+import { readFusedBusbarSlotForHandle } from '../domain/fusedBusbar';
 import { VDE_SIZES, calculateCrossSection, isFuseFeasible, crossSectionForFuse } from '../electrical';
 import { getCableCurrents } from '../electricalGraph/currentFlow';
 import {
@@ -38,7 +39,13 @@ import {
   solarFuseFloorOf,
   solarPanelEndOf,
 } from '../solar'; // ELE-007
-import { breakingCapacityAOf, isFuseType, shortCircuitAtFuseA, type FuseType } from '../shortCircuit'; // DOM-002
+import {
+  breakingCapacityAOf,
+  isFuseType,
+  isFuseTypeRatedForVoltage,
+  shortCircuitAtFuseA,
+  type FuseType,
+} from '../shortCircuit'; // DOM-002
 
 // lib/autoWire/sizing.ts — Spannungsfall, Querschnitt- und Sicherungsdimensionierung (M6-6).
 
@@ -405,10 +412,24 @@ export function applyFuseSizes(
     // vorgelagerte Hauptsicherung (Batterie → Hauptschalter) geschützt. Eine
     // zweite identische Sicherung direkt hinter dem Schalter wäre doppelt und
     // würde eine falsche AMP-005-Selektivitätsverletzung erzeugen.
-    if (sourceNode?.type === 'mainSwitch' && targetNode?.type === 'busbar') {
+    if (
+      sourceNode?.type === 'mainSwitch' &&
+      (targetNode?.type === 'busbar' || targetNode?.type === 'fusedBusbar')
+    ) {
       delete edge.data.fuseSize;
       delete edge.data.fuseType;
       continue;
+    }
+    if (sourceNode?.type === 'fusedBusbar') {
+      const slot = readFusedBusbarSlotForHandle(
+        sourceNode.data as Record<string, unknown> | undefined,
+        edge.sourceHandle
+      );
+      if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
+        edge.data.fuseSize = slot.rating;
+        if (slot.fuseType) edge.data.fuseType = slot.fuseType;
+        continue;
+      }
     }
     const I = currentFromMap(currentsByEdgeId, edge.id);
     // AUDIT ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,56 × Isc
@@ -484,7 +505,7 @@ export function applyFuseSizes(
   for (let pass = 0; pass < 4; pass++) {
     let raised = false;
     for (const node of nodes) {
-      if (node.type !== 'busbar' && node.type !== 'fuse') continue;
+      if (node.type !== 'busbar' && node.type !== 'fusedBusbar' && node.type !== 'fuse') continue;
       const downstreamEdges = plusOutgoingBySource.get(node.id);
       if (!downstreamEdges) continue;
       let maxDownstreamFuse = 0;
@@ -512,7 +533,12 @@ export function applyFuseSizes(
       }
       for (const upstream of upstreamEdges) {
         const srcNode = nodeMap.get(upstream.source);
-        if (srcNode?.type !== 'battery' && srcNode?.type !== 'busbar' && srcNode?.type !== 'fuse') {
+        if (
+          srcNode?.type !== 'battery' &&
+          srcNode?.type !== 'busbar' &&
+          srcNode?.type !== 'fusedBusbar' &&
+          srcNode?.type !== 'fuse'
+        ) {
           continue;
         }
         if (!upstream.data) upstream.data = {};
@@ -551,7 +577,11 @@ export function applyFuseSizes(
     if (!edge.sourceHandle?.includes('plus')) continue;
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
-    if (sourceNode?.type !== 'mainSwitch' || targetNode?.type !== 'busbar') continue;
+    if (
+      sourceNode?.type !== 'mainSwitch' ||
+      (targetNode?.type !== 'busbar' && targetNode?.type !== 'fusedBusbar')
+    )
+      continue;
     const incoming = plusIncomingByTarget.get(sourceNode.id);
     if (!incoming || incoming.length === 0) continue;
     let maxUpstreamCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
@@ -753,11 +783,15 @@ export function applyFuseTypes(dcEdges: CableEdge[], nodes: Node[], sysVoltage: 
       Number(data.fuseSize) > 30
         ? ['mega', 'anl', 'mrbf', 'classT']
         : ['ato', 'mega', 'anl', 'mrbf', 'classT'];
-    const nominees = [...base].sort(
-      (a, b) =>
-        (breakingCapacityAOf(a, undefined, sysVoltage) ?? 0) -
-        (breakingCapacityAOf(b, undefined, sysVoltage) ?? 0)
-    );
+    // Nur Bauformen berücksichtigen, deren DC-Spannungsfestigkeit die
+    // Systemspannung trägt (z. B. kein 32-V-ATO/MEGA/ANL auf 48-V-Systemen).
+    const nominees = base
+      .filter((t) => isFuseTypeRatedForVoltage(t, sysVoltage))
+      .sort(
+        (a, b) =>
+          (breakingCapacityAOf(a, undefined, sysVoltage) ?? 0) -
+          (breakingCapacityAOf(b, undefined, sysVoltage) ?? 0)
+      );
     data.fuseType =
       nominees.find((t) => (breakingCapacityAOf(t, undefined, sysVoltage) ?? 0) >= ik) ?? 'classT';
   }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calculatorBundlesLoaded,
   checkCalculatorBundles,
+  checkCapabilityParity,
   checkContentRevisionTime,
   checkDataAlternateLink,
   checkEditorialMarkers,
@@ -12,9 +13,11 @@ import {
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
   checkLlmsArtifact,
+  checkMarkdownNonStub,
   checkPage,
   checkSitemap,
   checkStructuredData,
+  checkUnlinkedSourceNorms,
   exportFileCandidates,
   heavyLibrariesLoaded,
   internalLinkTargets,
@@ -317,6 +320,12 @@ describe('checkStructuredData', () => {
         operatingSystem: 'All',
         browserRequirements: 'HTML5, JavaScript',
         featureList: ['Querschnitt berechnen'],
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/seite/#webpage` },
+        screenshot: `${ORIGIN}${BASE}/og/12v-planer.png`,
+        dateModified: '2026-12-01',
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
       },
       {
@@ -418,8 +427,8 @@ describe('checkStructuredData', () => {
     expect(checkStructuredData('f', completeOrg, { origin: ORIGIN, basePath: BASE })).toEqual([]);
   });
 
-  it('verlangt featureList und browserRequirements an WebApplication', () => {
-    const missingCapabilities = graph([
+  it('verlangt featureList, browserRequirements, Zuordnung, screenshot und dateModified an WebApplication', () => {
+    const missingFields = graph([
       {
         '@type': 'WebApplication',
         name: 'Rechner',
@@ -430,13 +439,23 @@ describe('checkStructuredData', () => {
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
       },
     ]);
-    const findings = checkStructuredData('f', missingCapabilities, { origin: ORIGIN, basePath: BASE });
+    const findings = checkStructuredData('f', missingFields, {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedDateModified: '2026-12-01',
+    });
     expect(findings.filter((f) => f.rule === 'json-ld-pflichtfeld').map((f) => f.message)).toEqual(
       expect.arrayContaining([
         expect.stringContaining('featureList'),
         expect.stringContaining('browserRequirements'),
+        expect.stringContaining('publisher'),
+        expect.stringContaining('author'),
+        expect.stringContaining('isPartOf'),
+        expect.stringContaining('mainEntityOfPage'),
+        expect.stringContaining('screenshot'),
       ])
     );
+    expect(findings.map((f) => f.rule)).toContain('json-ld-date-modified');
   });
 
   it('prüft TechArticle-Knoten auf Pflichtfelder (inkl. author), dateModified und Übereinstimmung mit H1, Beschreibung und Canonical', () => {
@@ -574,8 +593,9 @@ describe('checkStructuredData', () => {
     ).toContain('json-ld-date-modified-verboten');
   });
 
-  it('akzeptiert DataCatalog als sharedSiteType und prüft Pflichtfelder sowie verschachtelte Datasets', () => {
+  it('akzeptiert DataCatalog als sharedSiteType und prüft Pflichtfelder sowie verschachtelte Datasets inkl. license, version und dateModified', () => {
     const datasetUrl = `${ORIGIN}${BASE}/data/capabilities.json`;
+    const spdxLicense = 'https://spdx.org/licenses/ISC.html';
     const validCatalog = graph([
       {
         '@type': 'DataCatalog',
@@ -584,12 +604,16 @@ describe('checkStructuredData', () => {
         description: 'Maschinenlesbare JSON-Referenzdatensätze.',
         url: datasetUrl,
         inLanguage: 'de-DE',
+        license: spdxLicense,
         dataset: [
           {
             '@type': 'Dataset',
             name: 'capabilities.json',
             description: 'Übersicht aller Rechner und Werkzeuge.',
             url: datasetUrl,
+            license: spdxLicense,
+            version: '1.1.0',
+            dateModified: '2026-12-01',
             distribution: {
               '@type': 'DataDownload',
               encodingFormat: 'application/json',
@@ -616,6 +640,15 @@ describe('checkStructuredData', () => {
       })
     ).toEqual([]);
 
+    // Non-canonical route: top-level DataCatalog has no dateModified while nested Dataset keeps its dateModified.
+    expect(
+      checkStructuredData('f', validCatalog, {
+        origin: ORIGIN,
+        basePath: BASE,
+        forbidDateModified: true,
+      })
+    ).toEqual([]);
+
     expect(
       checkStructuredData('f', validCatalog, {
         origin: ORIGIN,
@@ -629,12 +662,72 @@ describe('checkStructuredData', () => {
       {
         '@type': 'DataCatalog',
         name: 'Kaputt',
-        dataset: [{ '@type': 'Dataset', name: 'Ohne Distribution' }],
+        description: 'Ohne Lizenz.',
+        url: datasetUrl,
+        inLanguage: 'de-DE',
+        dataset: [
+          {
+            '@type': 'Dataset',
+            name: 'Ohne Metadaten',
+            description: 'Beschreibung.',
+            url: datasetUrl,
+            distribution: {
+              '@type': 'DataDownload',
+              encodingFormat: 'application/json',
+              contentUrl: datasetUrl,
+            },
+          },
+        ],
       },
     ]);
-    expect(
-      checkStructuredData('f', brokenCatalog, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
-    ).toContain('json-ld-datacatalog');
+    const brokenMessages = checkStructuredData('f', brokenCatalog, { origin: ORIGIN, basePath: BASE })
+      .filter((f) => f.rule === 'json-ld-datacatalog')
+      .map((f) => f.message);
+    expect(brokenMessages).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('DataCatalog ohne license'),
+        expect.stringContaining('Dataset[0] ohne license'),
+        expect.stringContaining('Dataset[0] ohne version'),
+        expect.stringContaining('Dataset[0] ohne gültiges dateModified'),
+      ])
+    );
+  });
+
+  it('prüft, dass same-page Fragment-@ids von ItemList-Product-Knoten im DOM existieren', () => {
+    const canonical = `${ORIGIN}${BASE}/camper-elektrik/ladebooster/`;
+    const itemListHtml = (fragment: string) =>
+      graph([
+        {
+          '@type': 'ItemList',
+          '@id': `${canonical}#itemlist`,
+          name: 'Ladebooster',
+          numberOfItems: 1,
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: 'Victron Orion 30 A',
+              item: {
+                '@type': 'Product',
+                '@id': `${canonical}#${fragment}`,
+                name: 'Victron Orion 30 A',
+              },
+            },
+          ],
+        },
+      ]) + '<article id="p-orion-30"><h3>Victron Orion 30 A</h3></article>';
+
+    const options = {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedTypes: ['ItemList'],
+      expectedCanonical: canonical,
+    };
+
+    expect(checkStructuredData('f', itemListHtml('p-orion-30'), options)).toEqual([]);
+    expect(checkStructuredData('f', itemListHtml('product-orion-30'), options).map((f) => f.rule)).toContain(
+      'json-ld-itemlist-anker'
+    );
   });
 
   it('akzeptiert Person als sharedSiteType und lehnt inLanguage auf Person ab', () => {
@@ -743,6 +836,185 @@ describe('checkStructuredData', () => {
       checkStructuredData('f', normOriginOutsideCitation, { origin: ORIGIN, basePath: BASE }).map(
         (f) => f.rule
       )
+    ).toContain('json-ld-adresse');
+  });
+
+  it('lässt kuratierte SPDX-Lizenz-URLs nur auf DataCatalog.license und Dataset.license zu', () => {
+    const datasetUrl = `${ORIGIN}${BASE}/data/capabilities.json`;
+    const spdxLicense = 'https://spdx.org/licenses/ISC.html';
+
+    const unknownLicenseOrigin = graph([
+      {
+        '@type': 'DataCatalog',
+        name: 'Katalog',
+        description: 'Beschreibung.',
+        url: datasetUrl,
+        inLanguage: 'de-DE',
+        license: 'https://fremde-lizenz.test/ISC.html',
+        dataset: [
+          {
+            '@type': 'Dataset',
+            name: 'capabilities.json',
+            description: 'Beschreibung.',
+            url: datasetUrl,
+            license: 'https://fremde-lizenz.test/ISC.html',
+            version: '1.1.0',
+            dateModified: '2026-12-01',
+            distribution: {
+              '@type': 'DataDownload',
+              encodingFormat: 'application/json',
+              contentUrl: datasetUrl,
+            },
+          },
+        ],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', unknownLicenseOrigin, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-adresse');
+
+    const spdxOnDatasetUrl = graph([
+      {
+        '@type': 'DataCatalog',
+        name: 'Katalog',
+        description: 'Beschreibung.',
+        url: datasetUrl,
+        inLanguage: 'de-DE',
+        license: spdxLicense,
+        dataset: [
+          {
+            '@type': 'Dataset',
+            name: 'capabilities.json',
+            description: 'Beschreibung.',
+            url: spdxLicense,
+            license: spdxLicense,
+            version: '1.1.0',
+            dateModified: '2026-12-01',
+            distribution: {
+              '@type': 'DataDownload',
+              encodingFormat: 'application/json',
+              contentUrl: datasetUrl,
+            },
+          },
+        ],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', spdxOnDatasetUrl, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-adresse');
+
+    const spdxOutsideCatalog = graph([
+      {
+        '@type': 'WebApplication',
+        name: 'Rechner',
+        description: 'Beschreibung.',
+        url: `${ORIGIN}${BASE}/rechner/`,
+        applicationCategory: 'UtilityApplication',
+        operatingSystem: 'All',
+        browserRequirements: 'HTML5, JavaScript',
+        featureList: ['Rechnen'],
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/rechner/#webpage` },
+        screenshot: `${ORIGIN}${BASE}/og/12v-planer.png`,
+        license: spdxLicense,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', spdxOutsideCatalog, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-adresse');
+  });
+
+  it('prüft WebApplication.potentialAction auf kanonischen Werkzeugseiten und verbietet es auf Sekundärseiten', () => {
+    const urlTemplate = `${ORIGIN}${BASE}/tools/dach/?vehicle={vehicle}`;
+    const validApp = graph([
+      {
+        '@type': 'WebApplication',
+        url: `${ORIGIN}${BASE}/tools/dach/`,
+        name: 'Dach-Planer',
+        description: 'Dachbelegung planen.',
+        applicationCategory: 'UtilityApplication',
+        operatingSystem: 'All',
+        browserRequirements: 'HTML5, JavaScript',
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/tools/dach/#webpage` },
+        screenshot: `${ORIGIN}${BASE}/og/12v-planer.png`,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+        featureList: ['Dachbelegung prüfen'],
+        potentialAction: {
+          '@type': 'UseAction',
+          name: 'Dachbelegung für Fahrzeug planen',
+          target: {
+            '@type': 'EntryPoint',
+            urlTemplate,
+            httpMethod: 'GET',
+            actionPlatform: ['DesktopWebPlatform', 'MobileWebPlatform'],
+          },
+        },
+      },
+    ]);
+
+    expect(
+      checkStructuredData('f', validApp, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedPotentialActionUrlTemplate: urlTemplate,
+      })
+    ).toEqual([]);
+
+    expect(
+      checkStructuredData('f', validApp, {
+        origin: ORIGIN,
+        basePath: BASE,
+        forbidPotentialAction: true,
+      }).map((f) => f.rule)
+    ).toContain('json-ld-potential-action-verboten');
+
+    expect(
+      checkStructuredData('f', validApp, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedPotentialActionUrlTemplate: `${ORIGIN}${BASE}/tools/dach/?other={other}`,
+      }).map((f) => f.rule)
+    ).toContain('json-ld-potential-action');
+
+    const foreignUrlTemplateApp = graph([
+      {
+        '@type': 'WebApplication',
+        url: `${ORIGIN}${BASE}/tools/dach/`,
+        name: 'Dach-Planer',
+        description: 'Dachbelegung planen.',
+        applicationCategory: 'UtilityApplication',
+        operatingSystem: 'All',
+        browserRequirements: 'HTML5, JavaScript',
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/tools/dach/#webpage` },
+        screenshot: `${ORIGIN}${BASE}/og/12v-planer.png`,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+        featureList: ['Dachbelegung prüfen'],
+        potentialAction: {
+          '@type': 'UseAction',
+          target: {
+            '@type': 'EntryPoint',
+            urlTemplate: 'https://fremde-domain.test/tools/dach/?vehicle={vehicle}',
+            httpMethod: 'GET',
+            actionPlatform: ['DesktopWebPlatform'],
+          },
+        },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', foreignUrlTemplateApp, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedPotentialActionUrlTemplate: 'https://fremde-domain.test/tools/dach/?vehicle={vehicle}',
+      }).map((f) => f.rule)
     ).toContain('json-ld-adresse');
   });
 });
@@ -1122,6 +1394,47 @@ describe('checkLlmsArtifact', () => {
   });
 });
 
+describe('checkMarkdownNonStub', () => {
+  const metadataStub = [
+    '# Camper planen — erst der Plan, dann das Blech.',
+    '',
+    '- **URL:** https://12v-planer.de/',
+    '- **Titel:** Camper-Ausbau planen',
+    '- **Beschreibung:** Beschreibung.',
+    '- **Suchintention:** Überblick.',
+    '- **Seitenart:** start',
+    '- **Thema:** Start',
+    '',
+    '---',
+    '',
+    'Hinweis: Planungshilfe.',
+  ].join('\n');
+
+  it('lehnt Metadaten-Stubs für start- und pillar-Routen ab', () => {
+    expect(checkMarkdownNonStub('out/index.md', metadataStub, '/', 'start').map((f) => f.rule)).toEqual([
+      'markdown-stub',
+    ]);
+    expect(
+      checkMarkdownNonStub('out/guides.md', metadataStub, '/guides/', 'pillar').map((f) => f.rule)
+    ).toEqual(['markdown-stub']);
+  });
+
+  it('akzeptiert strukturierte start- und pillar-Markdown-Exporte mit ##- oder ###-Abschnitten', () => {
+    const withH3 = `${metadataStub.replace('\n---', '\n\n### Fokus-Themen\n\n- [Schaltplan](https://12v-planer.de/planer/)\n\n---')}`;
+    const withH2 = `${metadataStub.replace('\n---', '\n\n## Übersicht\n\nInhalt.\n\n---')}`;
+
+    expect(checkMarkdownNonStub('out/index.md', withH3, '/', 'start')).toEqual([]);
+    expect(checkMarkdownNonStub('out/guides.md', withH2, '/guides/', 'pillar')).toEqual([]);
+  });
+
+  it('verlangt keine Inhaltsabschnitte für rechtliches-Routen wie /impressum/ oder /datenschutz/', () => {
+    expect(checkMarkdownNonStub('out/impressum.md', metadataStub, '/impressum/', 'rechtliches')).toEqual([]);
+    expect(checkMarkdownNonStub('out/datenschutz.md', metadataStub, '/datenschutz/', 'rechtliches')).toEqual(
+      []
+    );
+  });
+});
+
 describe('checkFontPreloads', () => {
   it('akzeptiert genau 4 eindeutige WOFF2-Schrift-Preloads', () => {
     const html =
@@ -1169,5 +1482,120 @@ describe('checkFontAssets', () => {
       'font-legacy-woff',
       'font-woff2-anzahl',
     ]);
+  });
+});
+
+describe('checkCapabilityParity', () => {
+  it('akzeptiert konsistente 12-V-, 24-V- und 48-V- sowie 7-Vorlagen-Texte', () => {
+    const clean =
+      '<h1>Camper-Schaltplan: 7 Beispiele zum Öffnen und Anpassen</h1>' +
+      '<p>Unterstützt 12 V, 24 V und 48 V sowie 12-V-, 24-V- und 48-V-Schaltpläne (12V/24V/48V). Alle 7 Vorlagen laden per Klick.</p>';
+    expect(checkCapabilityParity('out/planer/index.html', clean)).toEqual([]);
+  });
+
+  it('meldet veraltete 12-V-/24-V-only-Behauptungen', () => {
+    const staleHtml =
+      '<p>Für Systeme mit 12 V und 24 V sowie 12V- und 24V-Schaltplan (12V/24V) oder 12 V oder 24 V.</p>';
+    const findings = checkCapabilityParity('out/planer/index.html', staleHtml);
+    expect(findings.length).toBeGreaterThanOrEqual(4);
+    expect(findings.every((f) => f.rule === 'capability-voltage-parity')).toBe(true);
+  });
+
+  it('meldet veraltete 3-Vorlagen-Angaben', () => {
+    const staleTemplates =
+      '<title>Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer</title>' +
+      '<p>Die drei Ausbaustufen und drei Beispiele laden per Klick.</p>';
+    const findings = checkCapabilityParity('out/beispiele/index.html', staleTemplates);
+    expect(findings.length).toBeGreaterThanOrEqual(3);
+    expect(findings.every((f) => f.rule === 'capability-template-parity')).toBe(true);
+  });
+});
+
+describe('checkStructuredData expectedItemListCount', () => {
+  const buildCollectionHtml = (numberOfItems: number, actualItems: number) =>
+    `<!doctype html><html><head><script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          url: `${ORIGIN}${BASE}/beispiele/`,
+          name: 'Beispiele',
+          isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        },
+        {
+          '@type': 'ItemList',
+          name: 'Beispiele',
+          numberOfItems,
+          itemListElement: Array.from({ length: actualItems }, (_, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            name: `Vorlage ${index + 1}`,
+            url: `${ORIGIN}${BASE}/planer/?template=t-${index + 1}`,
+          })),
+        },
+      ],
+    })}</script></head><body></body></html>`;
+
+  it('akzeptiert eine ItemList mit passender Anzahl Einträge', () => {
+    expect(
+      checkStructuredData('out/beispiele/index.html', buildCollectionHtml(7, 7), {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedItemListCount: 7,
+      })
+    ).toEqual([]);
+  });
+
+  it('meldet Abweichungen zwischen ItemList.numberOfItems und erwarteter Vorlagenanzahl', () => {
+    const findings = checkStructuredData('out/beispiele/index.html', buildCollectionHtml(3, 3), {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedItemListCount: 7,
+    });
+    expect(findings.map((f) => f.rule)).toContain('json-ld-itemlist-anzahl');
+  });
+});
+
+describe('checkUnlinkedSourceNorms', () => {
+  it('meldet Quellen mit katalogisierter Norm ohne normId und ignoriert zurückgezogene Normen', () => {
+    const findings = checkUnlinkedSourceNorms([
+      {
+        path: '/camper-elektrik/test/',
+        sources: [
+          {
+            label: 'Solar-Faktoren',
+            detail: 'Mindest-Sicherung 1,5625 × Isc (NEC 690.8/690.9).',
+          },
+          {
+            label: 'Historisch',
+            detail: 'ISO 13297:2020 und historisch ISO 10133:2000 §8.1.',
+            normId: 'iso-13297-2020',
+          },
+        ],
+      },
+    ]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'fehler',
+      file: '/camper-elektrik/test/',
+      rule: 'norm-citation-fehlt',
+    });
+    expect(findings[0]?.message).toContain('nec-690');
+  });
+
+  it('lässt vollständig verlinkte Quellen ohne Befund durch', () => {
+    const findings = checkUnlinkedSourceNorms([
+      {
+        path: '/camper-elektrik/sauber/',
+        sources: [
+          {
+            label: 'DIN VDE 0100-600 & DIN VDE 0100-721',
+            detail: 'Erstprüfung und Schutzanforderungen für Caravans.',
+            normId: ['din-vde-0100-600', 'din-vde-0100-721'],
+          },
+        ],
+      },
+    ]);
+    expect(findings).toEqual([]);
   });
 });

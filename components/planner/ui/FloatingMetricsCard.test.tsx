@@ -204,17 +204,33 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     render(<FloatingMetricsCard />);
     fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
 
-    // Manuellen Ertrag aktivieren
-    fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));
+    // Selbsttragend-Badge nutzt kontraststarke surface-panel-Fläche statt bg-moss/15
+    const selfSustainingBadge = screen.getByText('Autarkie: Selbsttragend');
+    expect(selfSustainingBadge).toHaveClass('bg-surface-panel', 'border-moss/40', 'text-moss');
+    expect(selfSustainingBadge).not.toHaveClass('bg-moss/15');
+
+    // Manuellen Ertrag aktivieren (aria-expanded für Disclosure)
+    const manualToggle = screen.getByRole('button', { name: 'Manuell' });
+    expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(manualToggle);
+    expect(screen.getByRole('button', { name: 'Preset' })).toHaveAttribute('aria-expanded', 'true');
     const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
     fireEvent.change(manualInput, { target: { value: '0.5' } });
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,50 kWh/kWp/Tag');
 
-    // Landstrom aktivieren und auf 4 h/Tag setzen → wieder selbsttragend
-    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom aktivieren' });
+    // Defizit-Badge nutzt kontraststarke surface-panel-Fläche statt bg-signal/15
+    const deficitBadge = screen.getByText(/Autarkie: .* Tage/);
+    expect(deficitBadge).toHaveClass('bg-surface-panel', 'border-signal/40', 'text-signal');
+    expect(deficitBadge).not.toHaveClass('bg-signal/15');
+
+    // Landstrom aktivieren: Accessible Name enthält sichtbaren Text („Aus“ / „Aktiv“, WCAG 2.5.3)
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom Aus' });
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(shoreSwitch).toHaveTextContent('Aus');
     fireEvent.click(shoreSwitch);
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
+    expect(shoreSwitch).toHaveTextContent('Aktiv');
     fireEvent.change(screen.getByLabelText('Landstrom'), { target: { value: '4' } });
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
   });

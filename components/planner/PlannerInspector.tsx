@@ -14,6 +14,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     edges,
     waterEdges,
     viewMode,
+    planView,
     season,
     selectedNodes,
     selectedEdges,
@@ -25,6 +26,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     handleChangeFuseI2,
     handleChangeAcProtection,
     setEdgeIntent,
+    reconnectEdge,
     deleteSelected,
     updateNodeData,
     isInspectorOpen,
@@ -37,6 +39,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
       edges: state.edges,
       waterEdges: state.waterEdges,
       viewMode: state.viewMode,
+      planView: state.planView ?? 'detail',
       season: state.season,
       selectedNodes: state.selectedNodes,
       selectedEdges: state.selectedEdges,
@@ -48,6 +51,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
       handleChangeFuseI2: state.handleChangeFuseI2,
       handleChangeAcProtection: state.handleChangeAcProtection,
       setEdgeIntent: state.setEdgeIntent,
+      reconnectEdge: state.reconnectEdge,
       deleteSelected: state.deleteSelected,
       updateNodeData: state.updateNodeData,
       isInspectorOpen: state.isInspectorOpen,
@@ -58,15 +62,21 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
 
   const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts);
 
-  const selectedEdgeId = selectedEdges.at(0)?.id ?? null;
-  const selectedNodeId = selectedNodes.at(0)?.id ?? null;
+  const domainEdges = viewMode === 'water' ? (waterEdges ?? []) : edges;
+  const domainNodes = viewMode === 'water' ? waterNodes : nodes;
+  const domainEdgeIds = new Set(domainEdges.map((e) => e.id));
+  const domainNodeIds = new Set(domainNodes.map((n) => n.id));
 
-  const selectedEdge =
-    edges.find((e) => e.id === selectedEdgeId) || waterEdges?.find((e) => e.id === selectedEdgeId) || null;
-  const selectedNode =
-    nodes.find((n) => n.id === selectedNodeId) || waterNodes.find((n) => n.id === selectedNodeId) || null;
+  const domainSelectedEdges = selectedEdges.filter((e) => domainEdgeIds.has(e.id));
+  const domainSelectedNodes = selectedNodes.filter((n) => domainNodeIds.has(n.id));
 
-  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts);
+  const selectedEdgeId = domainSelectedEdges.at(0)?.id ?? null;
+  const selectedNodeId = domainSelectedNodes.at(0)?.id ?? null;
+
+  const selectedEdge = domainEdges.find((e) => e.id === selectedEdgeId) ?? null;
+  const selectedNode = domainNodes.find((n) => n.id === selectedNodeId) ?? null;
+
+  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts, undefined, waterNodes);
   const handleChangeIntent = React.useCallback(
     (id: string, intent: 'auto' | 'user' | 'locked') => {
       const waypoints = intent === 'locked' ? getCableRoute(id)?.waypoints : undefined;
@@ -112,8 +122,8 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
           <Inspector
             selectedEdge={selectedEdge}
             selectedNode={selectedNode}
-            selectedNodesCount={selectedNodes.length}
-            selectedEdgesCount={selectedEdges.length}
+            selectedNodesCount={domainSelectedNodes.length}
+            selectedEdgesCount={domainSelectedEdges.length}
             onChangeLength={handleChangeLength}
             onChangeFuseSize={handleChangeFuseSize}
             onChangeFuseOffset={handleChangeFuseOffset}
@@ -122,6 +132,11 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
             onChangeFuseI2={handleChangeFuseI2}
             onChangeAcProtection={handleChangeAcProtection}
             onChangeIntent={handleChangeIntent}
+            onReconnectEdge={
+              readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
+                ? undefined
+                : reconnectEdge
+            }
             onDelete={deleteSelected}
             onUpdateNodeData={updateNodeData}
             edges={edges}

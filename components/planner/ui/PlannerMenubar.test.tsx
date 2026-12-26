@@ -88,4 +88,30 @@ describe('PlannerMenubar', () => {
     fireEvent.click(phoneProjects);
     expect(onOpenProjects).not.toHaveBeenCalled();
   });
+
+  it('omits empty menu groups without rendering dangling separators', () => {
+    const menusWithEmptyGroup: PlannerMenus = {
+      ...menus,
+      planung: [
+        { items: [{ label: 'Prüfung öffnen', icon: DummyIcon, run: vi.fn() }] },
+        { label: 'Vorlage laden', items: [] },
+        { label: 'Jahreszeit', items: [] },
+      ],
+    };
+    render(
+      <PlannerMenubar
+        menus={menusWithEmptyGroup}
+        projectName="Wasserplan"
+        openMenu="planung"
+        onOpenMenu={vi.fn()}
+        status={<span>Gespeichert</span>}
+      />
+    );
+
+    const dropdown = screen.getByRole('menu', { name: 'Menü' });
+    expect(within(dropdown).getByRole('menuitem', { name: 'Prüfung öffnen' })).toBeInTheDocument();
+    expect(within(dropdown).queryByText('Vorlage laden')).not.toBeInTheDocument();
+    expect(within(dropdown).queryByText('Jahreszeit')).not.toBeInTheDocument();
+    expect(within(dropdown).queryByRole('separator')).not.toBeInTheDocument();
+  });
 });

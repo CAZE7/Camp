@@ -107,6 +107,9 @@ const actionSpies = vi.hoisted(() => ({
   runAutoWire: vi.fn(),
   runLayoutV2: vi.fn().mockResolvedValue({ applied: true }),
   runOptimizeRouting: vi.fn(),
+  exportDisabled: false,
+  autoWireDisabled: false,
+  layoutDisabled: false,
   optimizeRoutingDisabled: false,
   runCheck: vi.fn(),
   runGridLayout: vi.fn(),
@@ -163,6 +166,10 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     planState.detailLevel = 'detail';
     planState.season = 'summer';
     planState.focusMode = false;
+    actionSpies.exportDisabled = false;
+    actionSpies.autoWireDisabled = false;
+    actionSpies.layoutDisabled = false;
+    actionSpies.optimizeRoutingDisabled = false;
     actionSpies.copyDisabled = false;
     actionSpies.pasteDisabled = false;
     actionSpies.duplicateDisabled = false;
@@ -335,6 +342,9 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(within(list).getByTestId('phone-part-tank-1')).toHaveTextContent('Frischwassertank');
     expect(list.textContent).not.toContain('freshWaterTank');
     expect(screen.queryByTestId('phone-part-battery-1')).not.toBeInTheDocument();
+    expect(list.className).toContain('pb-6');
+    expect(list.className).toContain('scroll-pb-6');
+    expect(screen.getByTestId('phone-selection-hint')).toBeInTheDocument();
   });
 
   it('Prüfung: zeigt Befunde und springt über „Im Schaltplan zeigen“ zur Fläche', () => {
@@ -467,6 +477,15 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Winter Flachdach' }));
     expect(within(sheet).getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
 
+    // WCAG 2.5.3: Accessible Name des Landstrom-Schalters enthält den sichtbaren Zustandstext
+    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom Aus' });
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(shoreSwitch).toHaveTextContent('Aus');
+    fireEvent.click(shoreSwitch);
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(within(sheet).getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
+    expect(shoreSwitch).toHaveTextContent('Aktiv');
+
     fireEvent.click(screen.getByTestId('phone-energy-balance-close'));
     expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
     expect(screen.getByTestId('phone-energy-balance')).toBeInTheDocument();
@@ -592,5 +611,27 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     }
     expect(screen.getByTestId('phone-onboarding')).toBeDisabled();
     planState.readOnlyShare = false;
+  });
+
+  it('Mehr: übernimmt die gemeinsamen Sperrzustände für Export, Auto-Wire, Layout und Kabeloptimierung', () => {
+    actionSpies.exportDisabled = true;
+    actionSpies.autoWireDisabled = true;
+    actionSpies.layoutDisabled = true;
+    actionSpies.optimizeRoutingDisabled = true;
+
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    for (const testId of [
+      'action-autowire',
+      'action-layout-v2-menu',
+      'action-optimize-routing',
+      'action-layout',
+      'action-export-image',
+      'action-export-svg',
+    ]) {
+      expect(screen.getByTestId(testId)).toBeDisabled();
+    }
   });
 });

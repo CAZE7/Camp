@@ -214,7 +214,23 @@ for (const size of SIZES) {
       await expectInert(page, false);
       const tools = page.getByTestId('phone-canvas-toolbar');
       await expect(tools).toBeVisible();
-      for (const id of ['mobile-undo', 'mobile-redo', 'phone-zoom-in', 'phone-zoom-out', 'mobile-overview']) {
+      for (const id of ['mobile-undo', 'mobile-redo', 'mobile-overview']) {
+        const control = page.getByTestId(id);
+        await expect(control, id).toBeVisible();
+        const box = await boxOf(control);
+        expect(box.height, `${id} zu flach`).toBeGreaterThanOrEqual(44);
+      }
+      const sheetToggle = (await page
+        .getByTestId('phone-controls-toggle')
+        .isVisible()
+        .catch(() => false))
+        ? page.getByTestId('phone-controls-toggle')
+        : page.getByTestId('phone-display-toggle');
+      await expect(sheetToggle).toBeVisible();
+      expect((await boxOf(sheetToggle)).height, 'sheet-toggle zu flach').toBeGreaterThanOrEqual(44);
+      await sheetToggle.click();
+      await expect(page.getByTestId('phone-controls-sheet')).toBeVisible();
+      for (const id of ['phone-zoom-in', 'phone-zoom-out']) {
         const control = page.getByTestId(id);
         await expect(control, id).toBeVisible();
         const box = await boxOf(control);
@@ -226,6 +242,8 @@ for (const size of SIZES) {
       const zoomLabel = page.getByTestId('phone-zoom');
       await expect(zoomLabel).toBeVisible();
       await expect(zoomLabel).toHaveText(/^\d+\s%$/);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('phone-controls-sheet')).toHaveCount(0);
       // Die Werkzeugzone liegt IM Fluss über der Fläche, nicht darüber.
       const toolsBox = await boxOf(tools);
       const canvasBox = await boxOf(page.getByTestId('planner-canvas-column'));
@@ -304,6 +322,14 @@ for (const size of SIZES) {
       await openFreshPlanner(page);
       await page.getByTestId('nav-tab-schaltplan').click();
 
+      const sheetToggle = (await page
+        .getByTestId('phone-controls-toggle')
+        .isVisible()
+        .catch(() => false))
+        ? page.getByTestId('phone-controls-toggle')
+        : page.getByTestId('phone-display-toggle');
+      await expect(sheetToggle).toBeVisible();
+      await sheetToggle.click();
       const toggle = page.getByTestId('phone-focus-toggle');
       await expect(toggle).toBeVisible();
       await toggle.click();

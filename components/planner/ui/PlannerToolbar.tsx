@@ -13,6 +13,7 @@ import {
   Package,
   Redo2,
   ScanSearch,
+  Search,
   Undo2,
   Wand2,
   Zap,
@@ -20,11 +21,18 @@ import {
   LayoutTemplate,
   Share2,
   ChevronDown,
+  Cpu,
 } from 'lucide-react';
 import type { PlannerBusy, PlannerMenuGroup } from '../hooks/usePlannerActions';
 import type { PlannerMenuId } from '../hooks/usePlannerActions';
+import { getDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import type { PlanView } from '../../../store/slices/types';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
+import { PlannerMenuGroupList } from './PlannerMenuGroupList';
+import { computeTriggerAnchoredPosition, useClampedPopoverPosition } from './useClampedPopoverPosition';
+import { useDismissableLayer } from './useDismissableLayer';
 import { PLANNER_TEMPLATES } from '../templates';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
 /**
  * Werkzeugleiste: die primären Aktionen des Planers, dauerhaft sichtbar.
@@ -43,13 +51,15 @@ export interface PlannerToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onAutoWire: () => void;
+  /** Sperrt „Automatisch verbinden“ über den gemeinsamen Fähigkeitsvertrag. */
+  autoWireDisabled?: boolean;
   onCheck: () => void;
   onBom: () => void;
   isKabelplanOpen?: boolean;
   onToggleKabelplan?: () => void;
   onExport: () => void;
-  /** Plan enthält keine Bauteile in der aktiven Ansicht — sperrt den Bildexport. */
-  isEmpty?: boolean;
+  /** Sperrt den Bildexport über den gemeinsamen Fähigkeitsvertrag. */
+  exportDisabled?: boolean;
   /** Kopiert den teilbaren Plan-Link in die Zwischenablage. */
   onShare?: () => void;
   /** Lädt eine Vorlage aus `PLANNER_TEMPLATES`. */
@@ -58,8 +68,14 @@ export interface PlannerToolbarProps {
   readOnly?: boolean;
   viewMode: 'electric' | 'water';
   onSelectViewMode: (mode: 'electric' | 'water') => void;
+  /** Aktive Elektrik-Darstellungsart (Detailplan, Einlinien, Stromkreise). */
+  planView?: PlanView;
   focusMode: boolean;
   onToggleFocusMode: () => void;
+  /** Öffnet die schwebende Suche im Plan (`Strg+F`). */
+  onSearch?: () => void;
+  /** Zeigt an, ob die Plan-Suche aktuell geöffnet ist. */
+  isSearchOpen?: boolean;
   /** Überlauf `⋯` — sekundäre Aktionen, gleiche Quelle wie die Menüleiste. */
   overflow: PlannerMenuGroup[];
   openMenu: PlannerMenuId | 'more' | null;
@@ -124,15 +140,17 @@ function OverflowMenu({
   onClose: (restoreFocus?: boolean) => void;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
+
   React.useEffect(() => {
     focusFirstMenuItem(ref.current);
-    const onPointerDown = (event: MouseEvent) => {
-      const menuRegion = ref.current?.parentElement;
-      if (menuRegion && !menuRegion.contains(event.target as Node)) onClose();
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [onClose]);
+  }, []);
+
+  useDismissableLayer({
+    open: true,
+    refs: [() => ref.current?.parentElement ?? null],
+    enableEscape: false,
+    onDismiss: () => onClose(),
+  });
 
   return (
     <div
@@ -146,44 +164,7 @@ function OverflowMenu({
       aria-label="Weitere Aktionen"
       onKeyDown={(event) => handleMenuKeyDown(event, onClose)}
     >
-      {groups.map((group, index) => (
-        <React.Fragment key={group.label ?? `g${index}`}>
-          {index > 0 && <div className="cad-menu__sep" role="separator" />}
-          {group.label && (
-            <p className="cad-menu__label" role="presentation">
-              {group.label}
-            </p>
-          )}
-          {group.items.map((item) => {
-            const Icon = item.icon;
-            const checkable = item.checked !== undefined;
-            return (
-              <button
-                key={item.label}
-                type="button"
-                role={checkable ? 'menuitemcheckbox' : 'menuitem'}
-                aria-checked={checkable ? item.checked : undefined}
-                {...(item.testId ? { 'data-testid': item.testId } : {})}
-                disabled={item.disabled}
-                onClick={() => {
-                  item.run();
-                  onClose(true);
-                }}
-                className={`cad-menu__item ${item.danger ? 'text-destructive' : ''}`}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 text-left whitespace-normal">{item.label}</span>
-                {item.checked && (
-                  <span className="cad-menu__check" aria-hidden="true">
-                    ◆
-                  </span>
-                )}
-                {item.hint && <span className="cad-menu__hint">{item.hint}</span>}
-              </button>
-            );
-          })}
-        </React.Fragment>
-      ))}
+      <PlannerMenuGroupList groups={groups} onClose={onClose} />
     </div>
   );
 }
@@ -197,11 +178,14 @@ function OverflowMenu({
 function TemplateMenuButton({
   onLoadTemplate,
   disabled = false,
+  electricOnlyHint = false,
 }: {
   onLoadTemplate: (templateId: string) => void;
   disabled?: boolean;
+  electricOnlyHint?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
+  const isOpen = open && !disabled;
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
 
@@ -215,41 +199,35 @@ function TemplateMenuButton({
   // Baum war deshalb unsichtbar, obwohl es im DOM stand. Es hängt jetzt am
   // `body`; die Lage kommt aus den gemessenen Koordinaten des Auslösers.
   // Unter 768 px übernimmt `planner-toolbar-sheet` (Blatt über der Fußleiste).
-  React.useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const trigger = buttonRef.current;
-      const menu = menuRef.current;
-      if (!trigger || !menu) return;
-      const rect = trigger.getBoundingClientRect();
-      const margin = 8;
-      const maxLeft = Math.max(margin, window.innerWidth - menu.offsetWidth - margin);
-      menu.style.setProperty('--planner-template-top', `${Math.round(rect.bottom + 4)}px`);
-      menu.style.setProperty(
-        '--planner-template-left',
-        `${Math.round(Math.min(Math.max(rect.left, margin), maxLeft))}px`
-      );
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    focusFirstMenuItem(menuRef.current);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [open]);
+  const place = React.useCallback(() => {
+    const trigger = buttonRef.current;
+    const menu = menuRef.current;
+    if (!trigger || !menu) return;
+    const { top, left } = computeTriggerAnchoredPosition({
+      triggerRect: trigger.getBoundingClientRect(),
+      menuWidth: menu.offsetWidth,
+      viewportWidth: window.innerWidth,
+    });
+    menu.style.setProperty('--planner-template-top', `${top}px`);
+    menu.style.setProperty('--planner-template-left', `${left}px`);
+  }, []);
+
+  useClampedPopoverPosition({ open: isOpen, onPosition: place, observeScroll: true });
 
   React.useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [open]);
+    if (isOpen) focusFirstMenuItem(menuRef.current);
+  }, [isOpen]);
+
+  useDismissableLayer({
+    open: isOpen,
+    refs: [menuRef, buttonRef],
+    enableEscape: false,
+    onDismiss: () => setOpen(false),
+  });
+
+  const tooltip = electricOnlyHint
+    ? 'Nur im Elektrikplan verfügbar — Wasserpläne werden frei gezeichnet'
+    : 'Fertiges Setup laden und anpassen';
 
   return (
     <div className="relative">
@@ -262,22 +240,25 @@ function TemplateMenuButton({
         ref={buttonRef}
         type="button"
         data-testid="action-templates"
-        aria-label="Vorlage laden"
+        aria-label={electricOnlyHint ? 'Vorlage laden — nur im Elektrikplan verfügbar' : 'Vorlage laden'}
         aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? 'planner-template-menu' : undefined}
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? 'planner-template-menu' : undefined}
         disabled={disabled}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (disabled) return;
+          setOpen((value) => !value);
+        }}
         className="cad-btn cad-btn--line"
-        data-tooltip="Fertiges Setup laden und anpassen"
-        title="Fertiges Setup laden und anpassen"
+        data-tooltip={tooltip}
+        title={tooltip}
       >
         <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
         <span className="tb-label tb-label--kurz">Vorlage</span>
         <span className="tb-label tb-label--mittel">Vorlage laden</span>
         <ChevronDown className="cad-template-chevron h-3.5 w-3.5" aria-hidden="true" />
       </button>
-      {open &&
+      {isOpen &&
         createPortal(
           <div
             ref={menuRef}
@@ -309,6 +290,22 @@ function TemplateMenuButton({
                 <span className="flex-1 truncate">{template.label}</span>
               </button>
             ))}
+            <div className="cad-menu__sep" role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="toolbar-template-ebl-wizard"
+              onClick={() => {
+                close(false);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('open-ebl-wizard'));
+                }
+              }}
+              className="cad-menu__item"
+            >
+              <Cpu className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              <span className="flex-1 truncate font-medium">EBL-Umrüstung planen</span>
+            </button>
             <Link
               href="/beispiele/"
               role="menuitem"
@@ -327,17 +324,30 @@ function TemplateMenuButton({
 function AutoWireButton({
   busy,
   viewMode,
+  planView = 'detail',
   onAutoWire,
   disabled = false,
   className = '',
 }: {
   busy: PlannerBusy;
   viewMode: 'electric' | 'water';
+  planView?: PlanView;
   onAutoWire: () => void;
   disabled?: boolean;
   className?: string;
 }) {
   const water = viewMode === 'water';
+  const singleLine = !water && planView === 'single-line';
+  const tooltip = water
+    ? 'Nur im Elektrikplan — Wasserleitungen verbindest du von Hand'
+    : singleLine
+      ? 'Nur im Detailplan verfügbar'
+      : 'Vorschlag berechnen, prüfen und erst nach Bestätigung übernehmen';
+  const ariaLabel = water
+    ? 'Automatisch verbinden — nur im Elektrikplan verfügbar'
+    : singleLine
+      ? 'Automatisch verbinden — nur im Detailplan verfügbar'
+      : 'Automatisch verbinden';
   return (
     <button
       type="button"
@@ -349,18 +359,10 @@ function AutoWireButton({
       // (Spezifikation §16.2) — „Auto“, „Auto-verbinden“ und „Vorschlag
       // prüfen“ sind als sichtbare Namen verworfen. Der Review-Dialog erklärt
       // den Vorschlag selbst, der Knopf muss ihn nicht vorwegnehmen.
-      aria-label={water ? 'Automatisch verbinden — nur im Elektrikplan verfügbar' : 'Automatisch verbinden'}
+      aria-label={ariaLabel}
       className={`cad-btn cad-btn--primary min-h-11 shrink-0 whitespace-nowrap ${className}`}
-      data-tooltip={
-        water
-          ? 'Nur im Elektrikplan — Wasserleitungen verbindest du von Hand'
-          : 'Vorschlag berechnen, prüfen und erst nach Bestätigung übernehmen'
-      }
-      title={
-        water
-          ? 'Nur im Elektrikplan — Wasserleitungen verbindest du von Hand'
-          : 'Vorschlag berechnen, prüfen und erst nach Bestätigung übernehmen'
-      }
+      data-tooltip={tooltip}
+      title={tooltip}
     >
       {busy === 'wire' ? (
         <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -381,25 +383,42 @@ export function PlannerToolbar({
   onUndo,
   onRedo,
   onAutoWire,
+  autoWireDisabled = false,
   onCheck,
   onBom,
   isKabelplanOpen = false,
   onToggleKabelplan,
   onExport,
-  isEmpty = false,
+  exportDisabled = false,
   onShare,
   onLoadTemplate,
   readOnly = false,
   viewMode,
   onSelectViewMode,
+  planView = 'detail',
   focusMode,
   onToggleFocusMode,
+  onSearch,
+  isSearchOpen = false,
   overflow,
   openMenu,
   onOpenMenu,
   statusArea,
   leading,
 }: PlannerToolbarProps) {
+  const capabilities = selectPlannerCapabilities({
+    readOnlyShare: readOnly,
+    viewMode,
+    planView,
+  });
+  const domainCapabilities = getDomainCapabilities(viewMode);
+  const handleSearch = React.useCallback(() => {
+    if (onSearch) {
+      onSearch();
+      return;
+    }
+    window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+  }, [onSearch]);
   const moreButtonRef = React.useRef<HTMLButtonElement>(null);
   const closeMore = React.useCallback(
     (restoreFocus = false) => {
@@ -449,7 +468,13 @@ export function PlannerToolbar({
           <>
             <span className="cad-toolbar__sep" aria-hidden="true" />
             <div className="cad-toolbar__group">
-              {onLoadTemplate && <TemplateMenuButton onLoadTemplate={onLoadTemplate} disabled={readOnly} />}
+              {onLoadTemplate && (
+                <TemplateMenuButton
+                  onLoadTemplate={onLoadTemplate}
+                  disabled={readOnly || !domainCapabilities.canLoadTemplates}
+                  electricOnlyHint={!domainCapabilities.canLoadTemplates}
+                />
+              )}
               {onShare && (
                 <ToolButton
                   label="Teilen: Link zum Plan kopieren"
@@ -488,7 +513,13 @@ export function PlannerToolbar({
                 (`usePlannerActions.menus.werkzeuge`) und sind damit über
                 Menüleiste → Werkzeuge UND `⋯` erreichbar.
               */}
-          <AutoWireButton busy={busy} viewMode={viewMode} onAutoWire={onAutoWire} disabled={readOnly} />
+          <AutoWireButton
+            busy={busy}
+            viewMode={viewMode}
+            planView={planView}
+            onAutoWire={onAutoWire}
+            disabled={autoWireDisabled || !capabilities.canEditDetailTopology}
+          />
         </div>
 
         <span className="cad-toolbar__sep cad-toolbar__desktop-group-sep" aria-hidden="true" />
@@ -513,24 +544,37 @@ export function PlannerToolbar({
           />
           {onToggleKabelplan && (
             <ToolButton
-              label={viewMode === 'water' ? 'Kabelplan — nur im Elektrikplan verfügbar' : 'Kabelplan'}
+              label={
+                !domainCapabilities.hasKabelplan ? 'Kabelplan — nur im Elektrikplan verfügbar' : 'Kabelplan'
+              }
               visibleLabel="Kabelplan"
               showLabel
               hint="Leitungsliste, Querschnitte und Kabelschuhe"
               icon={Cable}
-              active={isKabelplanOpen && viewMode === 'electric'}
-              disabled={viewMode === 'water'}
+              active={isKabelplanOpen && domainCapabilities.hasKabelplan}
+              disabled={!domainCapabilities.hasKabelplan}
               onClick={onToggleKabelplan}
               testId="action-kabelplan"
             />
           )}
           <ToolButton
-            label="Plan als Bild exportieren"
+            label={
+              viewMode === 'electric' && planView === 'circuits'
+                ? 'Export — Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien)'
+                : 'Export: Plan als Bild exportieren'
+            }
             visibleLabel="Export"
             showLabel
+            hint={
+              viewMode === 'electric' && planView === 'circuits'
+                ? 'Nur in Schaltplan-Ansicht verfügbar'
+                : undefined
+            }
             icon={busy === 'export' ? Loader2 : Camera}
             iconClassName={busy === 'export' ? 'animate-spin motion-reduce:animate-none' : undefined}
-            disabled={busy === 'export' || isEmpty}
+            disabled={
+              exportDisabled || busy === 'export' || (viewMode === 'electric' && planView === 'circuits')
+            }
             onClick={onExport}
             testId="action-export"
           />
@@ -581,6 +625,15 @@ export function PlannerToolbar({
           </button>
         </div>
         {statusArea}
+        <ToolButton
+          label="Im Plan suchen"
+          hint="Strg+F"
+          icon={Search}
+          onClick={handleSearch}
+          active={isSearchOpen}
+          testId="action-search"
+          className="hidden lg:inline-flex"
+        />
         <ToolButton
           label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
           icon={focusMode ? Minimize2 : Frame}

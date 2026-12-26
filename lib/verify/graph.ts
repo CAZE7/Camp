@@ -42,7 +42,17 @@ import {
   getSystemVoltage,
   isStarterBatteryNode,
 } from '../vde-standards';
-import { AC_BATTERY_CHARGER_AC_TARGET_HANDLES, type HandleDomainValue } from '../domain/handleDomains';
+import {
+  FUSED_BUSBAR_ALL_HANDLES,
+  FUSED_BUSBAR_MINUS_HANDLES,
+  FUSED_BUSBAR_PLUS_HANDLES,
+  readFusedBusbarSlotForHandle,
+} from '../domain/fusedBusbar';
+import {
+  AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
+  ELECTROBLOCK_AC_TARGET_HANDLES,
+  type HandleDomainValue,
+} from '../domain/handleDomains';
 
 import { productClassOfFuseType } from './deviceClasses';
 import type {
@@ -51,6 +61,7 @@ import type {
   ComponentBehavior,
   ConductionGraph,
   DomainClass,
+  ElectroblockModel,
   InstallationContext,
   LoadClass,
   Polarity,
@@ -76,6 +87,10 @@ export const FLUID_NODE_TYPES: readonly string[] = [
   'pump',
   'accumulator',
   'preFilter',
+  'boiler',
+  'mixingValve',
+  'drinkingFilter',
+  'frostDrain',
   'sink',
   'shower',
 ];
@@ -95,9 +110,11 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   battery: ['plus', 'minus'],
   shunt: ['minus'],
   busbar: ['plus', 'minus'],
+  fusedBusbar: FUSED_BUSBAR_ALL_HANDLES,
   mpptController: ['plus', 'minus'],
   dcdcCharger: ['plus', 'minus'],
   acBatteryCharger: ['ac_in', 'plus', 'minus'],
+  electroblock: ['ac_in', 'plus', 'minus'],
   solar: ['plus', 'minus'],
   roofSolar: ['plus', 'minus'],
   charger: ['plus', 'minus'],
@@ -115,6 +132,10 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   pump: ['in', 'out'],
   accumulator: ['in', 'out'],
   preFilter: ['in', 'out'],
+  boiler: ['in', 'out'],
+  mixingValve: ['in', 'out'],
+  drinkingFilter: ['in', 'out'],
+  frostDrain: ['in', 'out'],
   sink: ['in', 'out'],
   shower: ['in', 'out'],
   roofWindow: [],
@@ -208,6 +229,7 @@ export function componentBehavior(node: Node): ComponentBehavior {
       };
     }
     case 'acBatteryCharger':
+    case 'electroblock':
       return {
         kind: 'CONVERTER',
         inputDomain: 'AC_LV',
@@ -245,9 +267,14 @@ export function componentBehavior(node: Node): ComponentBehavior {
       return { kind: 'MEASUREMENT', measurement: 'shunt' };
     case 'ground':
       return { kind: 'REFERENCE', reference: 'chassis' };
-    case 'busbar':
-    case 'mainSwitch':
     case 'transferSwitch':
+      return {
+        kind: 'TRANSFER_SWITCH',
+        interlocked: typeof data?.interlocked === 'boolean' ? data.interlocked : null,
+      };
+    case 'busbar':
+    case 'fusedBusbar':
+    case 'mainSwitch':
     case 'conduit':
       // Leerrohr, Hauptschalter und Sammelschiene FÜHREN weiter, sie unterbrechen
       // im geschlossenen Zustand nicht: PASSIVE heißt „verbindet, ohne selbst Quelle/Last zu sein“.
@@ -280,6 +307,7 @@ function fuseNodeDevice(data: Record<string, unknown> | undefined): ProtectionDe
     ratedCurrentA: rating ?? 0,
     i2A: numberField(data, 'i2A'),
     breakingCapacityA: numberField(data, 'fuseBreakingCapacity'),
+    maxVoltageV: numberField(data, 'fuseMaxVoltageV'),
   };
 }
 
@@ -314,8 +342,8 @@ export function portKey(nodeId: string, handleId: string | null, role: PortRole)
   return `${nodeId}::${role}::${handleId ?? '(ohne-handle)'}`;
 }
 
-const PLUS_LIKE = new Set(['plus', 'ac_out', 'L', 'ac', 'output']);
-const MINUS_LIKE = new Set(['minus', 'output_n']);
+const PLUS_LIKE = new Set(['plus', 'ac_out', 'L', 'ac', 'output', ...FUSED_BUSBAR_PLUS_HANDLES]);
+const MINUS_LIKE = new Set(['minus', 'output_n', ...FUSED_BUSBAR_MINUS_HANDLES]);
 const NEUTRAL_LIKE = new Set(['N', 'neutral', 'n']);
 
 /**
@@ -338,9 +366,10 @@ export function polarityOfHandle(nodeType: string, handleId: string | null, role
       nodeType === 'shorePower' || nodeType === 'consumer230v' || nodeType === 'transferSwitch';
     const isInverterOutput = nodeType === 'inverter' && role === 'source' && handleId !== 'minus';
     const isAcChargerInput =
-      nodeType === 'acBatteryCharger' &&
-      role === 'target' &&
-      AC_BATTERY_CHARGER_AC_TARGET_HANDLES.includes(handleId);
+      (nodeType === 'acBatteryCharger' &&
+        role === 'target' &&
+        AC_BATTERY_CHARGER_AC_TARGET_HANDLES.includes(handleId)) ||
+      (nodeType === 'electroblock' && role === 'target' && ELECTROBLOCK_AC_TARGET_HANDLES.includes(handleId));
     return isAcSide || isInverterOutput || isAcChargerInput ? 'line' : 'positive';
   }
   if (MINUS_LIKE.has(handleId)) return 'negative';
@@ -408,6 +437,7 @@ export function edgeOvercurrentDevice(data: CableEdgeData | undefined): Protecti
     ratedCurrentA: size,
     i2A: numberField(data, 'i2A'),
     breakingCapacityA: typeof data?.fuseBreakingCapacity === 'number' ? data.fuseBreakingCapacity : null,
+    maxVoltageV: numberField(data, 'fuseMaxVoltageV'),
   };
 }
 
@@ -441,7 +471,7 @@ export function edgeAcDevices(data: CableEdgeData | undefined): ProtectionDevice
   if (descriptor?.kind === 'rcbo') {
     const declared = descriptor.residualType;
     const residualType =
-      declared === 'AC' || declared === 'A' || declared === 'F' || declared === 'B' ? declared : 'A';
+      declared === 'AC' || declared === 'A' || declared === 'F' || declared === 'B' ? declared : null;
     devices.push({
       type: 'rcd',
       ratedResidualCurrentA: 0.03,
@@ -451,6 +481,40 @@ export function edgeAcDevices(data: CableEdgeData | undefined): ProtectionDevice
     });
   }
   return devices;
+}
+
+/**
+ * Integrierte Abgangssicherung einer abgesicherten Sammelschiene (`busbar` mit `fused: true`).
+ *
+ * Wirkt am positiven DC-Ausgang der Schiene (`positionFromSourceM: 0`), sofern die
+ * angeschlossene Leitung kein eigenes `edge.data.fuseSize` definiert. Fehlt
+ * `branchFuseRating`, bleibt `ratedCurrentA = 0` → AMP-001/AMP-010 melden UNVERIFIABLE.
+ */
+function busbarBranchFusePlacement(
+  sourceNode: Node,
+  from: PortRef,
+  isAc: boolean
+): ProtectionPlacement | null {
+  if (isAc || sourceNode.type !== 'busbar' || from.polarity !== 'positive') return null;
+  const sourceData = sourceNode.data as Record<string, unknown> | undefined;
+  if (sourceData?.fused !== true) return null;
+  const rating = numberField(sourceData, 'branchFuseRating');
+  const variant = sourceData.fuseType;
+  const repoVariant: FuseType | null = isFuseType(variant) ? variant : null;
+  return {
+    device: {
+      type: 'fuse',
+      productClass: repoVariant ? productClassOfFuseType(repoVariant) : null,
+      variant: repoVariant,
+      ratedCurrentA: rating !== null && rating > 0 ? rating : 0,
+      i2A: null,
+      breakingCapacityA: null,
+    },
+    host: 'node',
+    hostId: sourceNode.id,
+    positionFromSourceM: 0,
+    assumedAtSource: true,
+  };
 }
 
 /** Alle Schutzorgane einer Leitung mit Einbauort. */
@@ -629,6 +693,42 @@ export function buildConductionGraph(
           )
         : undefined;
 
+    const cableProtections = protectionsOf(data, edge.id, isAc);
+    if (!isAc) {
+      const slotEndpoint =
+        sourceNode.type === 'fusedBusbar'
+          ? { node: sourceNode, handleId: from.handleId }
+          : targetNode.type === 'fusedBusbar'
+            ? { node: targetNode, handleId: to.handleId }
+            : null;
+      if (slotEndpoint) {
+        const slot = readFusedBusbarSlotForHandle(
+          slotEndpoint.node.data as Record<string, unknown> | undefined,
+          slotEndpoint.handleId
+        );
+        if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
+          cableProtections.unshift({
+            device: {
+              type: 'fuse',
+              productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
+              variant: slot.fuseType,
+              ratedCurrentA: slot.rating,
+              i2A: null,
+              breakingCapacityA: null,
+            },
+            host: 'node',
+            hostId: slotEndpoint.node.id,
+            positionFromSourceM: 0,
+            assumedAtSource: false,
+          });
+        }
+      }
+      if (cableProtections.length === 0) {
+        const branchFuse = busbarBranchFusePlacement(sourceNode, from, isAc);
+        if (branchFuse) cableProtections.push(branchFuse);
+      }
+    }
+
     const cable: CableModel = {
       edgeId: edge.id,
       from,
@@ -644,7 +744,7 @@ export function buildConductionGraph(
       currentA,
       currentSource,
       currentExplanation: explanation,
-      protections: protectionsOf(data, edge.id, isAc),
+      protections: cableProtections,
     };
     cables.push(cable);
 
@@ -716,6 +816,38 @@ export function buildConductionGraph(
       loadSide: shuntSides.get(node.id)?.loadSide ?? null,
     }));
 
+  const electroblocks: ElectroblockModel[] = nodeList
+    .filter((node) => node.type === 'electroblock')
+    .map((node) => {
+      const data = node.data as Record<string, unknown> | undefined;
+      const hasInternalTrennrelais = data?.hasInternalTrennrelais !== false;
+      const rawMode = stringField(data, 'trennrelaisMode');
+      const normalizedMode = rawMode === 'bypassed' ? 'booster-loop' : rawMode;
+      const trennrelaisDisabled =
+        data?.trennrelaisDisabled === true ||
+        normalizedMode === 'disabled' ||
+        normalizedMode === 'booster-loop';
+      const trennrelaisMode: ElectroblockModel['trennrelaisMode'] =
+        normalizedMode === 'disabled' || normalizedMode === 'booster-loop' || normalizedMode === 'active'
+          ? normalizedMode
+          : trennrelaisDisabled
+            ? 'disabled'
+            : 'active';
+      const hasInternalShunt = data?.hasInternalShunt === true;
+      const rawShuntRouting = stringField(data, 'shuntRouting');
+      const shuntRouting: ElectroblockModel['shuntRouting'] =
+        rawShuntRouting === 'internal' || rawShuntRouting === 'ebl_internal' ? 'internal' : 'external';
+      return {
+        nodeId: node.id,
+        eblModel: stringField(data, 'eblModel'),
+        hasInternalTrennrelais,
+        trennrelaisDisabled,
+        trennrelaisMode,
+        hasInternalShunt,
+        shuntRouting,
+      };
+    });
+
   return {
     components,
     cables,
@@ -726,6 +858,7 @@ export function buildConductionGraph(
     unmodeledComponents,
     unknownPorts,
     shunts,
+    electroblocks,
     batteryBanks,
     batteryNodes,
     systemVoltageV,

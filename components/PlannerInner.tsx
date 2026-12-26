@@ -23,14 +23,16 @@ import {
   type PhoneView,
 } from './planner/ui/PlannerPhoneShell';
 import { PhoneCanvasTools } from './planner/ui/PhoneCanvasTools';
-import { PHONE_EXPERT_OPEN_ATTRIBUTE } from './planner/ui/breakpoints';
 
 import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
 import { ExpertPanel } from './planner/ExpertPanel';
 import type { OnboardingOutcome } from './planner/OnboardingWizard';
-import { CanvasSearchBar } from './planner/ui/CanvasSearchBar';
-import { OPEN_CANVAS_SEARCH_EVENT } from './planner/utils/canvasSearch';
+import {
+  CANVAS_SEARCH_STATE_EVENT,
+  CLOSE_CANVAS_SEARCH_EVENT,
+  OPEN_CANVAS_SEARCH_EVENT,
+} from './planner/utils/canvasSearch';
 import { ConfirmDialogHost } from './ui/ConfirmDialog';
 import { getPendingProjectImport, subscribeProjectImport } from './ui/projectImportEvents';
 import { ReadOnlyShareBanner } from './planner/ui/ReadOnlyShareBanner';
@@ -103,6 +105,11 @@ const DynamicOnboardingWizard = dynamic(
   { ssr: false, loading: () => null }
 );
 
+const DynamicEblRetrofitWizard = dynamic(
+  () => import('./planner/EblRetrofitWizard').then((mod) => mod.EblRetrofitWizard),
+  { ssr: false, loading: () => null }
+);
+
 const DynamicProjectLibraryModal = dynamic(
   () => import('./planner/ui/ProjectLibraryModal').then((mod) => mod.ProjectLibraryModal),
   { ssr: false, loading: () => null }
@@ -142,6 +149,25 @@ function SharePlanModalShell() {
   }, [mounted]);
 
   return mounted ? <DynamicSharePlanModal /> : null;
+}
+
+function EblRetrofitWizardShell() {
+  const [open, setOpen] = useState(false);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const onOpen = () => {
+      const active = document.activeElement;
+      returnFocusRef.current = active instanceof HTMLElement ? active : null;
+      setOpen(true);
+    };
+    window.addEventListener('open-ebl-wizard', onOpen);
+    return () => window.removeEventListener('open-ebl-wizard', onOpen);
+  }, []);
+
+  return open ? (
+    <DynamicEblRetrofitWizard open={open} onClose={() => setOpen(false)} returnFocusRef={returnFocusRef} />
+  ) : null;
 }
 
 export function ShortcutOverlayShell() {
@@ -528,6 +554,17 @@ function PlannerShell() {
     };
   }, [focusMode]);
 
+  const canvasSearchOpenRef = useRef(false);
+
+  useEffect(() => {
+    const onSearchState = (event: Event) => {
+      const detail = (event as CustomEvent<{ open?: boolean }>).detail;
+      canvasSearchOpenRef.current = detail?.open === true;
+    };
+    window.addEventListener(CANVAS_SEARCH_STATE_EVENT, onSearchState);
+    return () => window.removeEventListener(CANVAS_SEARCH_STATE_EVENT, onSearchState);
+  }, []);
+
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
@@ -575,6 +612,15 @@ function PlannerShell() {
         // Vorrang — sonst würden zwei Ebenen gleichzeitig schließen.
         if (document.querySelector('[role="dialog"]')) return;
         const state = usePlannerStore.getState();
+        if (
+          canvasSearchOpenRef.current ||
+          state.isCanvasSearchOpen ||
+          document.querySelector('[data-testid="canvas-search-bar"]') !== null
+        ) {
+          event.preventDefault();
+          window.dispatchEvent(new CustomEvent(CLOSE_CANVAS_SEARCH_EVENT));
+          return;
+        }
         if (state.focusMode) {
           state.setFocusMode(false);
           return;
@@ -620,6 +666,13 @@ function PlannerShell() {
     setActiveTab(phoneChrome ? 'inspector' : 'canvas');
   };
 
+  /**
+   * Ist das Expertenblatt offen? Auf dem Handy ist es ein nicht-modales
+   * Arbeitsbereichs-Blatt (Spec §7) — die Shell steuert Öffnen und Schließen
+   * direkt, damit jeder Fußtab es in einem Tippen schließen kann.
+   */
+  const [expertOpen, setExpertOpen] = useState(false);
+
   const closePanels = () => setActiveTab('canvas');
 
   /**
@@ -634,14 +687,34 @@ function PlannerShell() {
    */
   const openPhoneCatalog = () => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+    setExpertOpen(false);
     setActiveTab('sidebar');
     usePlannerStore.getState().setSidebarOpen(true);
     window.requestAnimationFrame(() => document.getElementById('component-search')?.focus());
   };
   const openPhoneDetail = () => {
+    setExpertOpen(false);
     setActiveTab('inspector');
     usePlannerStore.getState().setInspectorOpen(true);
   };
+
+  useEffect(() => {
+    const openEdgeEndpoints = () => {
+      setExpertOpen(false);
+      setActiveTab('inspector');
+      usePlannerStore.getState().setInspectorOpen(true);
+      window.requestAnimationFrame(() => {
+        const select =
+          document.getElementById('edge-target-endpoint') ?? document.getElementById('edge-source-endpoint');
+        if (select instanceof HTMLElement) {
+          select.focus();
+          select.scrollIntoView({ block: 'nearest' });
+        }
+      });
+    };
+    window.addEventListener('planner-open-edge-endpoints', openEdgeEndpoints);
+    return () => window.removeEventListener('planner-open-edge-endpoints', openEdgeEndpoints);
+  }, []);
 
   /**
    * „Bauteile hinzufügen" aus der Schrittleiste (UX-Reset 2026-09).
@@ -655,6 +728,7 @@ function PlannerShell() {
   useEffect(() => {
     const openCatalog = () => {
       if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+      setExpertOpen(false);
       setActiveTab('sidebar');
       usePlannerStore.getState().setSidebarOpen(true);
       window.requestAnimationFrame(() => {
@@ -699,27 +773,6 @@ function PlannerShell() {
   const entryMessage = entryNotice ? { type: entryNotice.type, message: entryNotice.message } : null;
   /** Katalog/Detail sind auf dem Handy volle Ebenen (Spec §7) — dann schweigt die Ansicht. */
   const sheetOpen = activeTab !== 'canvas';
-  /**
-   * Ist das Expertenblatt offen? Auf dem Handy ist es eine eigene volle Ebene
-   * (Spec §7) — dann schweigt die Ansicht darunter. Der Zustand liegt im
-   * `ExpertPanel` selbst; beobachtet wird sein DOM-Merkmal, statt denselben
-   * Zustand ein zweites Mal zu halten.
-   */
-  const [expertOpen, setExpertOpen] = useState(false);
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const sync = () =>
-      setExpertOpen(document.querySelector(`[${PHONE_EXPERT_OPEN_ATTRIBUTE}='true']`) !== null);
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: [PHONE_EXPERT_OPEN_ATTRIBUTE],
-    });
-    return () => observer.disconnect();
-  }, []);
   const activeDomainList = usePlannerStore((state) => state.activeDomains);
   const toggleDomain = usePlannerStore((state) => state.toggleDomain);
   const activeDomains = useMemo(() => new Set(activeDomainList), [activeDomainList]);
@@ -769,6 +822,7 @@ function PlannerShell() {
       <ProjectImportDialogShell />
       <ProjectLibraryModalShell />
       <SharePlanModalShell />
+      <EblRetrofitWizardShell />
       <ShortcutOverlayShell />
       {focusMode && (
         <button
@@ -832,7 +886,7 @@ function PlannerShell() {
               Fläche (Spec §6.2) und nur in der Ansicht „Schaltplan“ — sonst
               wäre sie hinter Katalog/Detail eine zweite, unsichtbare Leiste.
               Bei offenem Fokusmodus entfällt sie wie Kopf und Fuß. */}
-          {phoneChrome && phoneView === 'schaltplan' && !focusMode && (
+          {phoneChrome && phoneView === 'schaltplan' && !focusMode && !expertOpen && (
             <PhoneCanvasTools
               onFitView={() => requestFullFit()}
               onOpenDetail={openPhoneDetail}
@@ -843,7 +897,7 @@ function PlannerShell() {
           {/*
             `inert` + `aria-hidden` gehören auf DIE FLÄCHE, nicht auf den
             Workspace und nicht auf die Shell: Liegt eine Handy-Ansicht ODER
-            eine volle Ebene (Katalog, Detail) darüber, ist die Zeichenfläche
+            eine volle Ebene (Katalog, Detail, Fachwissen) darüber, ist die Zeichenfläche
             unsichtbar und nicht bedienbar (Spec §5/§7) — die Ebene selbst bleibt Geschwister dieses Blocks
             und damit anklickbar. (Lag `inert` auf dem Workspace, ignorierte
             der Browser jeden Klick in der Ebene; `pointer-events: none` auf
@@ -854,8 +908,12 @@ function PlannerShell() {
             <div
               data-testid="planner-canvas-surface"
               className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
-              inert={phoneChrome && (phoneView !== 'schaltplan' || sheetOpen) ? true : undefined}
-              aria-hidden={phoneChrome && (phoneView !== 'schaltplan' || sheetOpen) ? true : undefined}
+              inert={
+                phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen) ? true : undefined
+              }
+              aria-hidden={
+                phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen) ? true : undefined
+              }
             >
               <React.Suspense fallback={<CanvasSkeleton />}>
                 {/* Fehlergrenze: Ein Werfen in einer Node-/Routing-Komponente
@@ -875,7 +933,6 @@ function PlannerShell() {
                 </ErrorBoundary>
               </React.Suspense>
             </div>
-            <CanvasSearchBar />
             {/*
               Handy-Ansichten über der FLÄCHE (Spec §5, §7) — nicht über der
               ganzen Shell: Der Bezug ist dieser relative Block, also bleiben
@@ -888,7 +945,7 @@ function PlannerShell() {
                 Detail — läge es im `inert`-Block der Fläche, wäre es
                 unsichtbar und nicht bedienbar; als Karte in der 346-px-Fläche
                 blieb davon 0×0 px (im Browser gemessen 2026-11-10). */}
-            <ExpertPanel />
+            <ExpertPanel open={expertOpen} onOpenChange={setExpertOpen} phoneSheet={phoneChrome} />
             {phoneChrome && !expertOpen && phoneView !== 'schaltplan' && !sheetOpen && (
               <PlannerPhoneLayer
                 view={phoneView}
@@ -984,6 +1041,7 @@ function PlannerShell() {
           // genau die gewählte Ansicht sichtbar (Spec §7, „eine Ebene“).
           onSelectView={(view) => {
             closePanels();
+            setExpertOpen(false);
             setPhoneView(view);
           }}
         />

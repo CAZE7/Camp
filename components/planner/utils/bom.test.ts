@@ -513,6 +513,222 @@ describe('bomToForumMarkdown', () => {
     expect(md48).not.toContain('12 V DC');
     expect(md48).not.toContain('12-V-Gerät');
   });
+
+  it('rechnet 24-V-Leitungsquerschnitt (statt 12-V-25-mm²), AC-Querschnitt, Hochstrom-Kanten-Sicherungen (200 A → Class T) und PV-Rückleitung (6 m)', () => {
+    const nodes24: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '24V Batterie', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 24 },
+      },
+      {
+        id: 'c-30a',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        // 720 W @ 24 V (30 A Nennstrom): bei 5 m → 10 mm² bei 24 V (statt 25 mm² bei 12 V)
+        data: { label: 'DC-Verbraucher 30A', watts: 720 },
+      },
+      {
+        id: 'c-40a',
+        type: 'consumer',
+        position: { x: 400, y: 80 },
+        // 960 W @ 24 V = 40 A → bei 5 m: 16 mm² (VDE-Thermik) statt 25 mm² (12-V-Spannungsfall)
+        data: { label: 'DC-Verbraucher 40A', watts: 960 },
+      },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 200, y: 120 },
+        data: { label: 'Wechselrichter', continuousPower: 2000 },
+      },
+      {
+        id: 'ac1',
+        type: 'consumer230v',
+        position: { x: 400, y: 160 },
+        data: { label: 'Steckdose', watts: 500 },
+      },
+      {
+        id: 's1',
+        type: 'solar',
+        position: { x: 0, y: 200 },
+        data: { label: 'Solar 400W', watts: 400, vmp: 36 },
+      },
+      {
+        id: 'mppt',
+        type: 'mpptController',
+        position: { x: 200, y: 200 },
+        data: { label: 'MPPT 100/30', amps: 30 },
+      },
+      {
+        id: 'shunt',
+        type: 'shunt',
+        position: { x: 100, y: 300 },
+        data: { label: 'SmartShunt' },
+      },
+    ];
+    const edges24: Edge<CableEdgeData>[] = [
+      // 24 V, 720 W, 5 m ohne gespeicherten Querschnitt → 10 mm² statt 25 mm²; 60 A ohne fuseType → MIDI
+      {
+        id: 'e-dc-30a',
+        source: 'b1',
+        target: 'c-30a',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 5, fuseSize: 60 } as CableEdgeData,
+      },
+      // 24 V, 40 A, 5 m ohne gespeicherten Querschnitt → 16 mm² statt 25 mm²; 200 A ohne fuseType → Class T
+      {
+        id: 'e-dc-40a',
+        source: 'b1',
+        target: 'c-40a',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 5, fuseSize: 200 } as CableEdgeData,
+      },
+      // AC-Kante ohne gespeicherten Querschnitt → über calculateCrossSection('AC_230V') (1,5 mm² statt hardcoded 2,5 mm²)
+      {
+        id: 'e-ac',
+        source: 'inv',
+        target: 'ac1',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'AC_230V', length: 3 } as CableEdgeData,
+      },
+      // PV-Plus-Kabel 6 m ohne PV-Minus-Kante
+      {
+        id: 'e-pv-plus',
+        source: 's1',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'Solar', length: 6, crossSection: 6 } as CableEdgeData,
+      },
+      // DC-seitige Minuskante am MPPT darf PV-Rückleitung nicht unterdrücken
+      {
+        id: 'e-mppt-dc-minus',
+        source: 'mppt',
+        target: 'shunt',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 6 } as CableEdgeData,
+      },
+    ];
+
+    const bom = buildBom({ nodes: nodes24, edges: edges24, waterNodes: [], waterEdges: [] }, noRoute);
+    expect(bom.cableLengths['10']).toBe(5);
+    expect(bom.cableLengths['16']).toBe(5);
+    expect(bom.cableLengths['25']).toBeUndefined();
+    expect(bom.acCableLengths?.['1.5']).toBe(3);
+    expect(bom.fuses?.find((f) => f.ratingA === 60)?.fuseType).toBe('midi');
+    expect(bom.fuses?.find((f) => f.ratingA === 200)?.fuseType).toBe('ul248-classT');
+    expect(bom.dcReturnLengths?.['6']).toBe(6);
+  });
+
+  it('computeForumMetrics im Winter entspricht calculateEnergyBalance (2x Heizung, WR-Wirkungsgrad, WR-Leerlauf)', () => {
+    const winterNodes: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'c-heat',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        // 60 W * 8 h = 480 Wh → Winter 2x = 960 Wh
+        data: { label: 'Autoterm Standheizung', watts: 60, hours: 8 },
+      },
+      {
+        id: 'c-ac',
+        type: 'consumer230v',
+        position: { x: 200, y: 100 },
+        // 420 W * 2 h = 840 Wh → / 0.85 = 988.235 Wh
+        data: { label: 'Kaffeemaschine', watts: 420, hours: 2 },
+      },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 100, y: 100 },
+        // 12 W * 4 h = 48 Wh
+        data: { label: 'Wechselrichter', continuousPower: 1200, idleWatts: 12, hours: 4 },
+      },
+    ];
+
+    // 960 + 988.235 + 48 = 1996.235 → 1996 Wh/Tag
+    const metricsWinter = computeForumMetrics(winterNodes, 'winter');
+    expect(metricsWinter.dailyConsumptionWh).toBe(1996);
+  });
+});
+
+describe('buildBom — Durchmesser-gruppierte Wasserleitungen, Schellen & Fittings', () => {
+  it('gruppiert fresh/hot/gray nach Innendurchmesser, zählt Schellen/Fittings und exportiert nach JSON & CSV', () => {
+    const waterNodes: Node[] = [
+      {
+        id: 'fw',
+        type: 'freshWaterTank',
+        position: { x: 0, y: 0 },
+        data: { label: 'Frischwasser', capacityLiters: 100 },
+      },
+      { id: 'p1', type: 'pump', position: { x: 100, y: 0 }, data: { label: 'Pumpe' } },
+      { id: 'b1', type: 'boiler', position: { x: 200, y: 0 }, data: { label: 'Boiler' } },
+      { id: 's1', type: 'sink', position: { x: 300, y: 0 }, data: { label: 'Spüle' } },
+      { id: 'gw', type: 'grayWaterTank', position: { x: 400, y: 0 }, data: { label: 'Grauwasser' } },
+    ];
+    const waterEdges: Edge[] = [
+      {
+        id: 'we1',
+        source: 'fw',
+        target: 'p1',
+        data: { pipeType: 'fresh', innerDiameterMm: 12, length: 1.5 },
+      },
+      {
+        id: 'we2',
+        source: 'p1',
+        target: 'b1',
+        data: { pipeType: 'fresh', innerDiameterMm: 12, length: 2.0 },
+      },
+      { id: 'we3', source: 'b1', target: 's1', data: { pipeType: 'hot', innerDiameterMm: 12, length: 2.5 } },
+      { id: 'we4', source: 's1', target: 'gw', data: { pipeType: 'gray', innerDiameterMm: 25, length: 3.0 } },
+    ];
+
+    const bom = buildBom({ nodes: [], edges: [], waterNodes, waterEdges }, noRoute);
+    expect(bom.pipeLengths).toEqual({ fresh: 3.5, hot: 2.5, gray: 3.0 });
+    expect(bom.waterPipes).toEqual([
+      expect.objectContaining({ pipeType: 'fresh', innerDiameterMm: 12, meters: 3.5, segmentCount: 2 }),
+      expect.objectContaining({ pipeType: 'hot', innerDiameterMm: 12, meters: 2.5, segmentCount: 1 }),
+      expect.objectContaining({ pipeType: 'gray', innerDiameterMm: 25, meters: 3.0, segmentCount: 1 }),
+    ]);
+    // 3 Strecken à Ø 12 mm → 6 Schellen, 6 Fittings; 1 Strecke à Ø 25 mm → 2 Schellen, 2 Fittings
+    expect(bom.waterFittings).toEqual([
+      expect.objectContaining({ innerDiameterMm: 12, clampCount: 6, fittingCount: 6 }),
+      expect.objectContaining({ innerDiameterMm: 25, clampCount: 2, fittingCount: 2 }),
+    ]);
+
+    const json = JSON.parse(bomToJson(bom)) as {
+      waterPipes: Array<{ pipeType: string; innerDiameterMm: number; length: number }>;
+      waterFittings: Array<{ innerDiameterMm: number; clampCount: number; fittingCount: number }>;
+    };
+    expect(json.waterPipes).toHaveLength(3);
+    expect(json.waterFittings).toHaveLength(2);
+
+    const csv = bomToCsv(bom, { planFingerprint: 'water-fp', documentStatus: 'Geprüft' });
+    const lines = csv
+      .replace(/^\uFEFF/, '')
+      .trimEnd()
+      .split('\r\n');
+    expect(lines.some((l) => l.includes('Warmwasserschlauch') && l.includes('12 mm'))).toBe(true);
+    expect(lines.some((l) => l.includes('Wasserzubehoer') && l.includes('Schlauchschellen'))).toBe(true);
+    for (const line of lines) {
+      expect(line.split(';')).toHaveLength(BOM_CSV_HEADER.length);
+    }
+  });
 });
 
 describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisierung', () => {
@@ -627,5 +843,662 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     const afterEdit = getMemoizedCableSchedule(draggedNodes, edges, 102, []);
     expect(afterEdit).not.toBe(first);
     expect(afterEdit).toHaveLength(32);
+  });
+
+  it('deckt Komponenten-Typen, Längenannahmen, Masse-Rückleitung, Wasserrohre, CSV-Fallbacks und Forum-Markdown-Kürzung ab', () => {
+    const nodes: Node[] = [
+      { id: 'bat1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Aufbau', capacity: 200 } },
+      {
+        id: 'start1',
+        type: 'battery',
+        position: { x: 0, y: 100 },
+        data: { label: 'Starter', isStarter: true, capacity: 90 },
+      },
+      {
+        id: 'sw1',
+        type: 'mainSwitch',
+        position: { x: 100, y: 0 },
+        data: { label: 'Hauptschalter', switchType: 'selector' },
+      },
+      {
+        id: 'shunt1',
+        type: 'shunt',
+        position: { x: 150, y: 0 },
+        data: { label: 'SmartShunt 500A', maxCurrent: 500 },
+      },
+      {
+        id: 'bus1',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Sammelschiene', maxCurrent: 250 },
+      },
+      { id: 'sol1', type: 'solar', position: { x: 250, y: 0 }, data: { label: 'Solar 200W', watts: 200 } },
+      {
+        id: 'mppt1',
+        type: 'mpptController',
+        position: { x: 300, y: 0 },
+        data: { label: 'MPPT 100/30', maxCurrent: 30 },
+      },
+      {
+        id: 'inv1',
+        type: 'inverter',
+        position: { x: 350, y: 0 },
+        data: { label: 'WR 1200W', continuousPower: 1200 },
+      },
+      {
+        id: 'ats1',
+        type: 'transferSwitch',
+        position: { x: 400, y: 0 },
+        data: { label: 'NVS', maxCurrent: 16 },
+      },
+      {
+        id: 'shore1',
+        type: 'shorePower',
+        position: { x: 450, y: 0 },
+        data: { label: 'Landstrom', systemForm: 'TN-S' },
+      },
+      {
+        id: 'c-dc',
+        type: 'consumer',
+        position: { x: 500, y: 0 },
+        data: { label: 'Kühlbox', watts: 60, hours: 8, returnPath: 'chassis' },
+      },
+      {
+        id: 'c-ac',
+        type: 'consumer230v',
+        position: { x: 550, y: 0 },
+        data: { label: 'Steckdose', watts: 1000, hours: 1 },
+      },
+      { id: 'gnd1', type: 'ground', position: { x: 600, y: 0 }, data: { label: 'Karosseriemasse' } },
+      {
+        id: 'custom1',
+        type: 'unknownCustomWidget',
+        position: { x: 650, y: 0 },
+        data: { label: 'Sonderbauteil' },
+      },
+    ];
+
+    const edges: Edge<CableEdgeData>[] = [
+      // fallback length (weder length noch route)
+      {
+        id: 'e-fallback',
+        source: 'bat1',
+        target: 'sw1',
+        data: { crossSection: 50, fuseSize: 200, fuseType: 'mega' },
+      },
+      // assumed length > routed -> source='assumed'
+      {
+        id: 'e-assumed',
+        source: 'sw1',
+        target: 'bus1',
+        data: { crossSection: 35, length: 6.0, lengthIsAssumption: true },
+      },
+      // stored length weicht von Route ab
+      {
+        id: 'e-stored',
+        source: 'bus1',
+        target: 'inv1',
+        data: { crossSection: 25, length: 1.2, fuseSize: 150, fuseType: 'anl' },
+      },
+      // routed length (kein length-Feld, aber Route vorhanden)
+      {
+        id: 'e-routed',
+        source: 'sol1',
+        target: 'mppt1',
+        data: { edgeDomain: 'Solar', crossSection: 6, fuseSize: 20, fuseType: 'midi' },
+      },
+      // consumer mit chassis return
+      {
+        id: 'e-dc-c',
+        source: 'bus1',
+        target: 'c-dc',
+        data: { crossSection: 4, length: 3.0, fuseSize: 15, fuseType: 'ato' },
+      },
+      // AC-Leitung
+      {
+        id: 'e-ac-1',
+        source: 'shore1',
+        target: 'ats1',
+        data: {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2.5,
+          acProtection: { kind: 'rcbo', characteristic: 'B', poles: 2 },
+          fuseSize: 16,
+        },
+      },
+      {
+        id: 'e-ac-2',
+        source: 'ats1',
+        target: 'c-ac',
+        data: { edgeDomain: 'AC_230V', crossSection: 1.5, length: 4.0 },
+      },
+    ];
+
+    const routeLengths: Record<string, number> = {
+      'e-assumed': 4.5 * PX_PER_METER,
+      'e-stored': 5.0 * PX_PER_METER,
+      'e-routed': 6.2 * PX_PER_METER,
+    };
+
+    const bom = buildBom(
+      {
+        nodes,
+        edges,
+        waterNodes: [
+          { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { label: 'Frischwasser' } },
+        ],
+        waterEdges: [
+          { id: 'we1', source: 'w1', target: 'w2', data: { length: 3.5, pipeType: 'fresh' } },
+          { id: 'we2', source: 'w2', target: 'w3', data: { length: 2.0, pipeType: 'gray' } },
+        ],
+      },
+      (edgeId) => (routeLengths[edgeId] !== undefined ? { length: routeLengths[edgeId] } : undefined)
+    );
+
+    expect(bom.pipeLengths.fresh).toBeCloseTo(3.5, 1);
+    expect(bom.pipeLengths.gray).toBeCloseTo(2.0, 1);
+    expect(bom.acCableLengths?.['2.5']).toBeCloseTo(2.5, 1);
+    expect(bom.lengthAssumptions.some((a) => a.source === 'fallback')).toBe(true);
+    expect(bom.lengthAssumptions.some((a) => a.source === 'assumed')).toBe(true);
+    expect(bom.lengthAssumptions.some((a) => a.source === 'stored')).toBe(true);
+
+    // JSON deckt acCables, componentItems, cableSchedule, fuses, cableLugs, lengthAssumptions ab
+    const json = JSON.parse(bomToJson(bom)) as Record<string, unknown>;
+    expect(json.acCables).toBeDefined();
+    expect(json.lengthAssumptions).toBeDefined();
+
+    // CSV ohne componentItems (Fallback auf counts) + alle Laengenhinweis-Quellen + Wasserleitungen + Formelschutz
+    const bomWithoutItems = {
+      ...bom,
+      componentItems: undefined,
+      lengthAssumptions: [
+        ...bom.lengthAssumptions,
+        {
+          edgeId: 'e-r',
+          label: '=Route; "Test"',
+          meters: 4.2,
+          source: 'routed' as const,
+          storedM: 1.0,
+          routedM: 4.2,
+        },
+      ],
+    };
+    const csv = bomToCsv(bomWithoutItems, { planFingerprint: 'fp-12345678', documentStatus: 'Freigegeben' });
+    expect(csv).toContain('Abwasserschlauch / -rohr');
+    expect(csv).toContain('Frischwasserschlauch (Kalt)');
+    expect(csv).toContain('Wasserzubehoer');
+    expect(csv).toContain('Leitung_230V');
+    expect(csv).toContain('geroutete Länge');
+    expect(csv).toContain('Planungsannahme');
+    expect(csv).toContain('Platzhalter');
+    expect(csv).toContain('"\'=Route; ""Test"""');
+
+    // Legacy-Fallback ohne waterPipes-Array: pipeLengths -> Abwasserrohr / Frischwasserrohr
+    const legacyCsv = bomToCsv(
+      { ...bomWithoutItems, waterPipes: undefined },
+      { planFingerprint: 'fp-12345678', documentStatus: 'Freigegeben' }
+    );
+    expect(legacyCsv).toContain('Abwasserrohr');
+    expect(legacyCsv).toContain('Frischwasserrohr');
+
+    // Forum-Markdown mit > 8 Warnungen, allen Severities, Rohren, AC-Kabeln und Planstand-Hash
+    const manyWarnings = [
+      { severity: 'critical' as const, message: 'Kritisch 1' },
+      { severity: 'error' as const, message: 'Fehler 2' },
+      { severity: 'warning' as const, message: 'Warnung 3' },
+      { severity: 'info' as const, message: 'Hinweis 4' },
+      { severity: 'warning' as const, message: 'Warnung 5' },
+      { severity: 'warning' as const, message: 'Warnung 6' },
+      { severity: 'warning' as const, message: 'Warnung 7' },
+      { severity: 'warning' as const, message: 'Warnung 8' },
+      { severity: 'info' as const, message: 'Hinweis 9' },
+      { severity: 'info' as const, message: 'Hinweis 10' },
+    ];
+    const md = bomToForumMarkdown(bom, {
+      metrics: computeForumMetrics(nodes, 'winter'),
+      warnings: manyWarnings,
+      shareUrl: 'https://camper-elektrik.de/planer/#plan=abc',
+      planFingerprint: 'abcdef1234567890',
+    });
+    expect(md).toContain('[KRITISCH] Kritisch 1');
+    expect(md).toContain('[KRITISCH] Fehler 2');
+    expect(md).toContain('[WARNUNG] Warnung 3');
+    expect(md).toContain('[HINWEIS] Hinweis 4');
+    expect(md).toContain('und 2 weitere Hinweise im Plan');
+    expect(md).toContain('Abwasserschlauch / -rohr');
+    expect(md).toContain('Frischwasserschlauch (Kalt)');
+    expect(md).toContain('230 V 3G');
+    expect(md).toContain('`abcdef12`');
+
+    const legacyMd = bomToForumMarkdown({ ...bom, waterPipes: undefined });
+    expect(legacyMd).toContain('Abwasserrohr');
+    expect(legacyMd).toContain('Frischwasserrohr');
+  });
+
+  it('trennt elektrisch geänderte Preset-Knoten aus dem Stock-SKU-Bucket und markiert sie als angepasst', () => {
+    const stockBat: Node = {
+      id: 'b-stock',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Aufbaubatterie 1',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        presetId: 'victron-lifepo4-12-100-smart',
+        manufacturer: 'Victron Energy',
+        model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+      },
+    };
+    const editedBat: Node = {
+      id: 'b-edited',
+      type: 'battery',
+      position: { x: 200, y: 0 },
+      data: {
+        ...stockBat.data,
+        label: 'Aufbaubatterie 2',
+        capacity: 180,
+      },
+    };
+
+    const bom = buildBom(
+      {
+        nodes: [stockBat, editedBat],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    const stockItem = bom.componentItems?.find((item) => item.key === 'preset:victron-lifepo4-12-100-smart');
+    expect(stockItem).toMatchObject({
+      count: 1,
+      presetId: 'victron-lifepo4-12-100-smart',
+      manufacturer: 'Victron Energy',
+      model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+    });
+
+    const customItem = bom.componentItems?.find((item) => item.customized === true);
+    expect(customItem).toBeDefined();
+    expect(customItem?.key).not.toBe('preset:victron-lifepo4-12-100-smart');
+    expect(customItem?.presetId).toBeUndefined();
+    expect(customItem?.manufacturer).toBeUndefined();
+    expect(customItem?.model).toBeUndefined();
+    expect(customItem?.label).toBe('Batterie (angepasst)');
+    expect(customItem?.count).toBe(1);
+
+    // Ein Plan mit ausschließlich editiertem Preset darf den Original-SKU nicht im CSV/JSON exportieren
+    const editedOnlyBom = buildBom(
+      { nodes: [editedBat], edges: [], waterNodes: [], waterEdges: [] },
+      noRoute
+    );
+    const json = JSON.parse(bomToJson(editedOnlyBom)) as {
+      componentItems?: Array<{ label: string; presetId?: string; customized?: boolean }>;
+    };
+    expect(json.componentItems).toHaveLength(1);
+    expect(json.componentItems?.[0]).toMatchObject({
+      label: 'Batterie (angepasst)',
+      customized: true,
+    });
+    expect(json.componentItems?.[0]?.presetId).toBeUndefined();
+
+    const csv = bomToCsv(editedOnlyBom, { planFingerprint: 'fp-drift', documentStatus: 'Entwurf' });
+    expect(csv).toContain('Batterie (angepasst)');
+    expect(csv).not.toContain('LiFePO4 Battery 12,8V/100Ah Smart');
+  });
+
+  it('leitet bom.cableLugs exakt aus den Kabelplan-Leitungsenden ab (DC, Solar, 3-adrig AC und modellierte Rückleitung)', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 25.6 },
+      },
+      { id: 'shunt', type: 'shunt', position: { x: 120, y: 120 }, data: { label: 'Shunt' } },
+      { id: 'bus', type: 'busbar', position: { x: 200, y: 0 }, data: { label: 'Plus-Schiene' } },
+      { id: 'mppt', type: 'mpptController', position: { x: 200, y: 120 }, data: { label: 'MPPT 100/50' } },
+      { id: 'pv', type: 'solar', position: { x: 0, y: 120 }, data: { label: 'Solar 400Wp', watts: 400 } },
+      { id: 'dcdc', type: 'dcdcCharger', position: { x: 200, y: 240 }, data: { label: 'Booster 30A' } },
+      {
+        id: 'acchg',
+        type: 'acBatteryCharger',
+        position: { x: 200, y: 360 },
+        data: { label: 'Ladegerät 30A' },
+      },
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 360 }, data: { label: 'Landstrom' } },
+      { id: 'ats', type: 'transferSwitch', position: { x: 100, y: 460 }, data: { label: 'Netzvorrang' } },
+      {
+        id: 'acload',
+        type: 'consumer230v',
+        position: { x: 300, y: 460 },
+        data: { label: 'Steckdose', watts: 500 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      // DC 16 mm²: Busbar (stud M8) → MPPT (ferrule), plus + minus explizit
+      {
+        id: 'e-bus-mppt-plus',
+        source: 'bus',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 16, fuseSize: 50, fuseType: 'midi' },
+      } as Edge<CableEdgeData>,
+      {
+        id: 'e-bus-mppt-minus',
+        source: 'mppt',
+        target: 'shunt',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 16 },
+      } as Edge<CableEdgeData>,
+      // DC 16 mm² einpolig: Busbar (stud M8) → dcdcCharger (ferrule) + modellierte Rückleitung (dcdc ferrule + shunt stud M8)
+      {
+        id: 'e-bus-dcdc',
+        source: 'bus',
+        target: 'dcdc',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16, fuseSize: 40, fuseType: 'midi' },
+      } as Edge<CableEdgeData>,
+      // DC 10 mm²: acBatteryCharger (ferrule) → Busbar (stud M8)
+      {
+        id: 'e-acchg-bus',
+        source: 'acchg',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1.2, crossSection: 10, fuseSize: 40, fuseType: 'midi' },
+      } as Edge<CableEdgeData>,
+      // Solar 6 mm²: Solar (ferrule) → MPPT (ferrule)
+      {
+        id: 'e-pv-mppt',
+        source: 'pv',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'Solar', length: 4, crossSection: 6 },
+      } as Edge<CableEdgeData>,
+      // AC 2,5 mm² (3-adrig): Shore (ferrule ×3) → transferSwitch (unknown ×3)
+      {
+        id: 'e-shore-ats',
+        source: 'shore',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_shore_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5, fuseSize: 16 },
+      } as Edge<CableEdgeData>,
+      // AC 2,5 mm² (3-adrig): transferSwitch (unknown ×3) → consumer230v (ferrule ×3)
+      {
+        id: 'e-ats-acload',
+        source: 'ats',
+        target: 'acload',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 3, crossSection: 2.5, fuseSize: 16 },
+      } as Edge<CableEdgeData>,
+    ];
+
+    const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
+    const schedule = bom.cableSchedule ?? [];
+    expect(schedule).toHaveLength(edges.length);
+
+    // mpptController, dcdcCharger, acBatteryCharger erhalten bei >= 10 mm² keine M8-Rohrkabelschuhe
+    const busMppt = schedule.find((r) => r.edgeId === 'e-bus-mppt-plus');
+    expect(busMppt?.fromTermination).toBe('Rohrkabelschuh 16 mm² M8');
+    expect(busMppt?.toTermination).toBe('Aderendhülse 16 mm²');
+    const busDcdc = schedule.find((r) => r.edgeId === 'e-bus-dcdc');
+    expect(busDcdc?.toTermination).toBe('Aderendhülse 16 mm²');
+    const acChgBus = schedule.find((r) => r.edgeId === 'e-acchg-bus');
+    expect(acChgBus?.fromTermination).toBe('Aderendhülse 10 mm²');
+    expect(acChgBus?.toTermination).toBe('Rohrkabelschuh 10 mm² M8');
+
+    // transferSwitch wird nach Regel M als offen gemeldet (kein Rohrkabelschuh)
+    const shoreAts = schedule.find((r) => r.edgeId === 'e-shore-ats');
+    expect(shoreAts?.toTermination).toContain('offen');
+    expect(shoreAts?.toTermination).not.toContain('Rohrkabelschuh');
+
+    // Exakte Summe aller Kabelplan-Enden (DC/Solar = 1 je Ende, AC = 3 je Ende, + 4 für die 2 modellierten Rückleitungen)
+    const expectedFromSchedule = schedule.reduce((sum, row) => sum + (row.domain === 'AC_230V' ? 6 : 2), 0);
+    const modeledReturnEnds = 4; // e-bus-dcdc (einpolig mit Shunt) + e-pv-mppt (einpolig Solar ohne PV-Minus)
+    const actualLugTotal = (bom.cableLugs ?? []).reduce((sum, entry) => sum + entry.count, 0);
+    expect(actualLugTotal).toBe(expectedFromSchedule + modeledReturnEnds);
+
+    // Prüfe exakte Stückzahlen je Anschlussart bei 16 mm², 6 mm² und 2,5 mm²
+    expect(bom.cableLugs?.find((l) => l.key === 'stud:16:M8')?.count).toBe(4);
+    expect(bom.cableLugs?.find((l) => l.key === 'ferrule:16')?.count).toBe(4);
+    expect(bom.cableLugs?.find((l) => l.key === 'ferrule:6')?.count).toBe(4);
+    expect(bom.cableLugs?.find((l) => l.key === 'ferrule:2.5')?.count).toBe(6);
+    expect(bom.cableLugs?.find((l) => l.key === 'unknown:2.5')?.count).toBe(6);
+  });
+
+  it('propagiert kumulierten Spannungsfall entlang mehrstufiger Zweige identisch zu CableEdge/errorEdges', () => {
+    const nodes: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12.8 },
+      },
+      { id: 'f1', type: 'fuse', position: { x: 200, y: 0 }, data: { label: 'Sicherung', rating: 60 } },
+      { id: 'c1', type: 'consumer', position: { x: 400, y: 0 }, data: { label: 'Heizung', watts: 256 } }, // 20 A bei 12,8 V
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      // Hop 1: 20 A, 3 m, 4 mm² → ΔU = (20 * 6) / (56 * 4) = 0,5357 V (4,19 %)
+      {
+        id: 'e-hop1',
+        source: 'b1',
+        target: 'f1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 3, crossSection: 4, fuseSize: 30, fuseType: 'midi' },
+      } as Edge<CableEdgeData>,
+      // Hop 2: 20 A, 1 m, 6 mm² → eigener Drop 0,119 V (0,93 %), aber kumuliert 0,655 V (5,12 % > 3 %!)
+      {
+        id: 'e-hop2',
+        source: 'f1',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 6, fuseSize: 30, fuseType: 'ato' },
+      } as Edge<CableEdgeData>,
+    ];
+
+    const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
+    const hop2 = bom.cableSchedule?.find((row) => row.edgeId === 'e-hop2');
+    expect(hop2).toBeDefined();
+    // Ohne kumulierten Vorschalt-Drop wären es nur 0,93 % (kein Fehler); mit Vorschalt-Drop > 5 % (Fehler!)
+    expect(hop2?.voltageDropPercent).toBeGreaterThan(5);
+    expect(hop2?.hasDropError).toBe(true);
+    expect(hop2?.fromDesignator).toBe('F1');
+    expect(hop2?.fromPolarity).toBe('+');
+    expect(hop2?.toDesignator).toBe('E1');
+    expect(hop2?.toPolarity).toBe('+');
+  });
+
+  it('dimensioniert fehlende Querschnitte in buildBom über getSystemVoltage (24V/48V statt hardcoded 12V) und bewahrt persistierte Designatoren', () => {
+    const makePlan = (nominalVoltage: number) => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie', nominalVoltage },
+        },
+        {
+          id: 'load1',
+          type: 'consumer',
+          position: { x: 200, y: 0 },
+          data: { label: 'Heizlüfter', watts: 600 },
+        },
+        {
+          id: 'custom1',
+          type: 'customLegacyLoad',
+          position: { x: 200, y: 120 },
+          data: { label: 'Speziallast', designator: 'X9' },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e1',
+          source: 'b1',
+          target: 'load1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', length: 5 }, // kein crossSection → Sizing über getSystemVoltage
+        } as Edge<CableEdgeData>,
+        {
+          id: 'e2',
+          source: 'b1',
+          target: 'custom1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+        } as Edge<CableEdgeData>,
+      ];
+      return buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
+    };
+
+    const bom12 = makePlan(12.8);
+    const bom24 = makePlan(25.6);
+    const bom48 = makePlan(51.2);
+
+    expect(bom12.systemVoltageV).toBe(12);
+    expect(bom24.systemVoltageV).toBe(24);
+    expect(bom48.systemVoltageV).toBe(48);
+    expect(bom24.cableSchedule?.[0]?.displayVoltageV).toBe(24);
+    expect(bom48.cableSchedule?.[0]?.displayVoltageV).toBe(48);
+    // Persistierter Designator für unbekannten Typ bleibt über resolvedDesignator erhalten
+    expect(bom24.cableSchedule?.[1]?.toDesignator).toBe('X9');
+    // Bei gleicher Leistung & Länge braucht 48 V einen kleineren Querschnitt als 24 V und 12 V
+    expect(bom48.cableSchedule![0]!.crossSectionMm2).toBeLessThan(bom24.cableSchedule![0]!.crossSectionMm2);
+    expect(bom24.cableSchedule![0]!.crossSectionMm2).toBeLessThan(bom12.cableSchedule![0]!.crossSectionMm2);
+  });
+
+  it('gruppiert Leerrohre nach conduitType, schätzt Längen aus zugeordneten Kabeln und dokumentiert Annahmen', () => {
+    const conduitA: Node = {
+      id: 'k1',
+      type: 'conduit',
+      position: { x: 100, y: 0 },
+      data: { label: 'Hauptkanal', conduitType: 'EN 20', assignedEdges: ['e1', 'e2'] },
+    };
+    const conduitB: Node = {
+      id: 'k2',
+      type: 'conduit',
+      position: { x: 150, y: 0 },
+      data: { label: 'Seitenkanal', conduitType: 'EN 20', assignedEdges: ['e1'] },
+    };
+    const conduitEmpty: Node = {
+      id: 'k3',
+      type: 'conduit',
+      position: { x: 200, y: 0 },
+      data: { label: 'Reserve', conduitType: 'EN 32', assignedEdges: [] },
+    };
+    const e1 = cable('e1', { length: 2.5, crossSection: 6 });
+    const e2 = cable('e2', { length: 4.0, crossSection: 2.5 });
+
+    const bom = buildBom(
+      {
+        nodes: [battery, consumer, conduitA, conduitB, conduitEmpty],
+        edges: [e1, e2],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    expect(bom.counts['conduit:EN 20']).toBe(2);
+    expect(bom.counts['conduit:EN 32']).toBe(1);
+    expect(bom.conduits).toEqual([
+      {
+        key: 'conduit:EN 20',
+        conduitType: 'EN 20',
+        label: 'Leerrohr (EN 20)',
+        count: 2,
+        estimatedLengthM: 6.5, // 4.0 m + 2.5 m
+        lengthSource: 'assigned-cables',
+      },
+      {
+        key: 'conduit:EN 32',
+        conduitType: 'EN 32',
+        label: 'Leerrohr (EN 32)',
+        count: 1,
+        estimatedLengthM: null,
+        lengthSource: 'missing',
+      },
+    ]);
+    expect(bom.lengthAssumptions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Hauptkanal (EN 20) (aus Kabelstrecken geschätzt)',
+          meters: 4.0,
+          source: 'assumed',
+        }),
+        expect.objectContaining({
+          label: 'Reserve (EN 32) (keine Kabellängen vorhanden)',
+          meters: 0,
+          source: 'fallback',
+        }),
+      ])
+    );
+
+    const csv = bomToCsv(bom, { planFingerprint: 'fp-conduit', documentStatus: 'Entwurf' });
+    expect(csv).toContain('Leerrohr;Leerrohr (EN 20);2;m;;6.5;aus Kabelstrecken geschätzt');
+    expect(csv).toContain('Leerrohr;Leerrohr (EN 32);1;Stk;;;keine Kabellängen vorhanden');
+
+    const md = bomToForumMarkdown(bom);
+    expect(md).toContain('Leerrohr (EN 20): ca. 6,5 m (aus Kabelstrecken geschätzt)');
+    expect(md).toContain('Leerrohr (EN 32): 1× (Länge offen)');
+
+    const json = JSON.parse(bomToJson(bom)) as {
+      conduits?: Array<{ conduitType: string | null; estimatedLengthM: number | null }>;
+    };
+    expect(json.conduits).toEqual([
+      expect.objectContaining({ conduitType: 'EN 20', estimatedLengthM: 6.5 }),
+      expect.objectContaining({ conduitType: 'EN 32', estimatedLengthM: null }),
+    ]);
+
+    // Leerrohr ohne Typ/Label, Fallback-Kabellänge sowie Zusammenführung von fehlender + geschätzter Länge
+    const untypedFirst: Node = {
+      id: 'k-untyped-1',
+      type: 'conduit',
+      position: { x: 250, y: 0 },
+      data: { label: '   ', assignedEdges: ['e-fallback'] },
+    };
+    const untypedSecond: Node = {
+      id: 'k-untyped-2',
+      type: 'conduit',
+      position: { x: 280, y: 0 },
+      data: { label: 'Nachgerüstet', assignedEdges: ['e1'] },
+    };
+    const untypedThird: Node = {
+      id: 'k-untyped-3',
+      type: 'conduit',
+      position: { x: 310, y: 0 },
+      data: { label: 'Leer', assignedEdges: [] },
+    };
+    const eFallback = cable('e-fallback', { crossSection: 2.5 });
+    const bomUntyped = buildBom(
+      {
+        nodes: [battery, consumer, untypedFirst, untypedSecond, untypedThird],
+        edges: [e1, eFallback],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+    expect(bomUntyped.counts.conduit).toBe(3);
+    expect(bomUntyped.conduits).toEqual([
+      expect.objectContaining({
+        key: 'conduit',
+        conduitType: null,
+        count: 3,
+        estimatedLengthM: 2.5,
+        lengthSource: 'assigned-cables',
+      }),
+    ]);
   });
 });

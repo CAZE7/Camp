@@ -1578,11 +1578,13 @@ describe('autoWire — behobene Audit-Fehler', () => {
     expect(userEdge.data?.edgeDomain).toBe('DC_12V');
   });
 
-  it('versorgt jeden Wechselrichter mit Landstrom-Eingang', () => {
+  it('versorgt nur explizite Kombi-Wechselrichter (hasTransferSwitch: true) mit Landstrom-Eingang', () => {
     const out = performAutoWiring([
       n('b1', 'battery', { label: 'Aufbau', capacity: 200, chemistry: 'LiFePO4' }),
-      n('i1', 'inverter', { label: 'WR1', watts: 1000 }),
-      n('i2', 'inverter', { label: 'WR2', watts: 1000 }),
+      n('i1', 'inverter', { label: 'Kombi 1', watts: 1000, hasTransferSwitch: true }),
+      n('i2', 'inverter', { label: 'Kombi 2', watts: 1000, hasTransferSwitch: true }),
+      n('i3', 'inverter', { label: 'Standalone', watts: 1000 }),
+      n('i4', 'inverter', { label: 'Standalone Explizit', watts: 1000, hasTransferSwitch: false }),
       n('sp1', 'shorePower', { label: 'Landstrom' }),
     ])!;
     expect(out.edges.some((x) => x.source === 'sp1' && x.target === 'i1' && x.targetHandle === 'ac_in')).toBe(
@@ -1590,6 +1592,12 @@ describe('autoWire — behobene Audit-Fehler', () => {
     );
     expect(out.edges.some((x) => x.source === 'sp1' && x.target === 'i2' && x.targetHandle === 'ac_in')).toBe(
       true
+    );
+    expect(out.edges.some((x) => x.source === 'sp1' && x.target === 'i3' && x.targetHandle === 'ac_in')).toBe(
+      false
+    );
+    expect(out.edges.some((x) => x.source === 'sp1' && x.target === 'i4' && x.targetHandle === 'ac_in')).toBe(
+      false
     );
   });
 });

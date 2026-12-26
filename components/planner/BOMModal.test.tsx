@@ -315,6 +315,7 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Dialog schließen' })).toHaveFocus());
 
     const copyMdBtn = screen.getByTestId('bom-copy-markdown');
+    await waitFor(() => expect(copyMdBtn).not.toBeDisabled());
     copyMdBtn.focus();
     fireEvent.click(copyMdBtn);
     await waitFor(() =>

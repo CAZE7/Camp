@@ -38,7 +38,12 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { track } from '@/components/analytics/Analytics';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectPlannerCapabilities, type PlannerCapabilities } from '../../../store/plannerCapabilities';
+import {
+  selectDomainCapabilities,
+  selectPlannerCapabilities,
+  selectPlannerContentCapabilities,
+  type PlannerCapabilities,
+} from '../../../store/plannerCapabilities';
 import { useAppStore } from '../../../lib/store';
 import type { LayoutV2Outcome, PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
 import type { Edge } from '@xyflow/react';
@@ -51,6 +56,11 @@ import { requestConfirm } from '../../ui/ConfirmDialog';
 import { requestProjectImportChoice } from '../../ui/projectImportEvents';
 import { useOptimizeRoutingCommand } from '../ui/optimizeRoutingCommand';
 import { downloadTextFile, pickTextFile } from '../utils/fileIO';
+import {
+  extractUsedCustomPresets,
+  loadCustomPresets,
+  mergeImportedCustomPresets,
+} from '../../../lib/domain/customPresets';
 import { parsePlannerProject, projectFileName, serializePlannerProject } from '../../../store/projectFile';
 import { deriveImportProjectTitle } from '../../../store/projectLibraryDb';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
@@ -76,6 +86,8 @@ export interface PlannerMenuAction {
   label: string;
   /** Tastenkürzel als reine Anzeige — ausgeführt wird es von den echten Handlern. */
   hint?: string;
+  /** Optionaler Tooltip (z. B. Begründung für deaktivierte Einträge). */
+  title?: string;
   icon: ComponentType<{ className?: string }>;
   run: () => void;
   disabled?: boolean;
@@ -125,6 +137,9 @@ export interface PlannerActions {
   openWarnings: () => void;
   /** Kabelwege optimieren — dieselbe Sperrbedingung wie der Menüeintrag. */
   runOptimizeRouting: () => void;
+  exportDisabled: boolean;
+  autoWireDisabled: boolean;
+  layoutDisabled: boolean;
   optimizeRoutingDisabled: boolean;
   /** „Am Raster ausrichten“ (bestehender `onLayout`, ohne ELK). */
   runGridLayout: () => void;
@@ -136,6 +151,7 @@ export interface PlannerActions {
   duplicateDisabled: boolean;
   openShortcuts: () => void;
   openCatalog: () => void;
+  openSearch: () => void;
   requestReset: () => void;
 }
 
@@ -206,6 +222,7 @@ export function usePlannerActions({
     onLayoutV2,
     viewMode,
     setViewMode,
+    planView,
     season,
     setSeason,
     detailLevel,
@@ -247,6 +264,7 @@ export function usePlannerActions({
         onLayoutV2: state.onLayoutV2,
         viewMode: state.viewMode,
         setViewMode: state.setViewMode,
+        planView: state.planView ?? 'detail',
         season: state.season,
         setSeason: state.setSeason,
         detailLevel: state.detailLevel,
@@ -265,6 +283,11 @@ export function usePlannerActions({
     })
   );
   const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const domainCapabilities = usePlannerStore(selectDomainCapabilities);
+  const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
+  const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
+  const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const SINGLE_LINE_ONLY_DETAIL_TOOLTIP = 'Nur im Detailplan verfügbar';
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
   const exportInFlightRef = useRef(false);
@@ -299,11 +322,12 @@ export function usePlannerActions({
   }, []);
 
   const runAutoWire = useCallback(() => {
-    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+    const current = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(current).canEditDetailTopology) return;
     // N1 (Nachtest): Im Wasserplan erklärt die Aktion sich, statt einen
     // Elektro-Vorschlag zu öffnen. Der Store-Guard in `previewAutoWire`
     // bleibt die harte Grenze; hier kommt nur die sichtbare Rückmeldung.
-    if (usePlannerStore.getState().viewMode === 'water') {
+    if (current.viewMode === 'water') {
       onFeedback({
         type: 'info',
         message:
@@ -313,10 +337,23 @@ export function usePlannerActions({
     }
     flashBusy('wire');
     autoWireSystem();
+    const after = usePlannerStore.getState();
+    if (!after.autoWirePreview && after.nodes.length > 0) {
+      const hasBattery = after.nodes.some((node) => node.type === 'battery');
+      const incompleteError = after.plannerErrors?.find((err) => err.code === 'PLAN_INCOMPLETE');
+      if (incompleteError || !hasBattery) {
+        onFeedback({
+          type: 'info',
+          message:
+            incompleteError?.message ??
+            'Bitte zuerst eine Batterie platzieren, bevor Komponenten verbunden werden.',
+        });
+      }
+    }
   }, [autoWireSystem, flashBusy, onFeedback]);
 
   const runLayoutV2 = useCallback(async () => {
-    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canRunAutoLayout) return;
     setBusy('layoutV2');
     let outcome: LayoutV2Outcome;
     try {
@@ -367,8 +404,19 @@ export function usePlannerActions({
   const openBom = useCallback(() => requestBomModalOpen(), []);
   const openWarnings = runCheck;
   const openShortcuts = useCallback(() => dispatchPlannerEvent('open-shortcut-overlay'), []);
+  const runGridLayout = useCallback(() => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canRunAutoLayout) return;
+    onLayout();
+  }, [onLayout]);
+
+  const toggleBackboneGrouping = useCallback(() => {
+    const state = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(state).canToggleBackboneGrouping) return;
+    setBackboneGrouping(!state.backboneGrouping);
+  }, [setBackboneGrouping]);
+
   const openCatalog = useCallback(() => {
-    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
     dispatchPlannerEvent('planner-open-catalog');
   }, []);
   const requestReset = useCallback(() => {
@@ -384,7 +432,16 @@ export function usePlannerActions({
     dispatchPlannerEvent('planner-save');
   }, []);
 
+  const IMAGE_EXPORT_CIRCUITS_HINT = 'Nur im Schaltplan';
+  const IMAGE_EXPORT_CIRCUITS_TITLE =
+    'Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).';
+
   const exportImage = useCallback(async () => {
+    const current = usePlannerStore.getState();
+    if (current.viewMode === 'electric' && current.planView === 'circuits') {
+      onFeedback({ type: 'info', message: IMAGE_EXPORT_CIRCUITS_TITLE });
+      return;
+    }
     if (exportInFlightRef.current) return;
     exportInFlightRef.current = true;
     setBusy('export');
@@ -399,6 +456,11 @@ export function usePlannerActions({
   }, [onFeedback]);
 
   const exportSvg = useCallback(async () => {
+    const current = usePlannerStore.getState();
+    if (current.viewMode === 'electric' && current.planView === 'circuits') {
+      onFeedback({ type: 'info', message: IMAGE_EXPORT_CIRCUITS_TITLE });
+      return;
+    }
     if (exportInFlightRef.current) return;
     exportInFlightRef.current = true;
     setBusy('export');
@@ -438,6 +500,14 @@ export function usePlannerActions({
     async (templateId: string) => {
       const current = usePlannerStore.getState();
       if (!selectPlannerCapabilities(current).canMutatePlan) return;
+      if (!selectDomainCapabilities(current).canLoadTemplates) {
+        onFeedback({
+          type: 'info',
+          message:
+            'Vorlagen gibt es nur für den Elektrikplan. Wechsle in den Elektrikplan, um eine Vorlage zu laden.',
+        });
+        return;
+      }
       const template = PLANNER_TEMPLATES.find((entry) => entry.id === templateId);
       const hasOwnPlan =
         current.waterNodes.length > 0 ||
@@ -458,6 +528,7 @@ export function usePlannerActions({
       // (siehe Graph-Slice) — kein Review-Dialog, keine zweite Automatik.
       const latest = usePlannerStore.getState();
       if (!selectPlannerCapabilities(latest).canMutatePlan) return;
+      if (!selectDomainCapabilities(latest).canLoadTemplates) return;
       const applied = latest.applyTemplate(templateId);
       setHasOnboarded(true);
       if (!applied) {
@@ -500,6 +571,10 @@ export function usePlannerActions({
    */
   const saveProject = useCallback(() => {
     const state = usePlannerStore.getState();
+    const usedCustomPresets = extractUsedCustomPresets(
+      [...state.nodes, ...state.waterNodes],
+      loadCustomPresets()
+    );
     const text = serializePlannerProject({
       viewMode: state.viewMode,
       season: state.season,
@@ -507,6 +582,7 @@ export function usePlannerActions({
       edges: state.edges,
       waterNodes: state.waterNodes,
       waterEdges: state.waterEdges,
+      ...(usedCustomPresets.length > 0 ? { customPresets: usedCustomPresets } : {}),
     });
     downloadTextFile(projectFileName(), text, 'application/json');
     onFeedback({ type: 'success', message: 'Projektdatei gespeichert.' });
@@ -537,6 +613,9 @@ export function usePlannerActions({
         message: `Projektdatei „${picked.name}“ nicht geöffnet: ${result.errors.join(' ')} Der aktuelle Plan bleibt unverändert.`,
       });
       return;
+    }
+    if (result.plan.customPresets && result.plan.customPresets.length > 0) {
+      mergeImportedCustomPresets(result.plan.customPresets);
     }
     const state = usePlannerStore.getState();
     const hasContent = state.nodes.length + state.waterNodes.length > 0;
@@ -609,7 +688,12 @@ export function usePlannerActions({
      eine Wahrheit). Sie wird im Menümodell gebraucht und deshalb VOR `menus`
      gelesen — der `⋯`-Eintrag und der Menüleisten-Eintrag sind derselbe
      Datensatz und dürfen nie unterschiedlich gesperrt sein. */
-  const { disabled: optimizeRoutingDisabled, run: runOptimizeRouting } = useOptimizeRoutingCommand();
+  const { disabled: optimizeRoutingCommandDisabled, run: runOptimizeRouting } = useOptimizeRoutingCommand();
+  const exportDisabled = !contentCapabilities.canExportPlan || busy === 'export' || isCircuitsView;
+  const autoWireDisabled = !contentCapabilities.canAutoWirePlan || busy !== null;
+  const layoutDisabled = !contentCapabilities.canLayoutPlan || isCircuitsView;
+  const optimizeRoutingDisabled =
+    !contentCapabilities.canOptimizeRoutingPlan || optimizeRoutingCommandDisabled || isCircuitsView;
 
   const menus = useMemo<PlannerMenus>(
     () => ({
@@ -628,12 +712,18 @@ export function usePlannerActions({
               label: 'Plan als Bild exportieren (PNG, für Foren)',
               icon: Camera,
               testId: 'action-export-image',
+              disabled: exportDisabled,
+              hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
+              title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
               run: () => void exportImage(),
             },
             {
               label: 'Plan als Vektorgrafik exportieren (SVG)',
               icon: FileCode2,
               testId: 'action-export-svg',
+              disabled: exportDisabled,
+              hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
+              title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
               run: () => void exportSvg(),
             },
             {
@@ -750,6 +840,7 @@ export function usePlannerActions({
               label: 'Im Plan suchen',
               hint: 'Strg + F',
               icon: Search,
+              testId: 'action-search-menu',
               run: () => dispatchPlannerEvent(OPEN_CANVAS_SEARCH_EVENT),
             },
             {
@@ -772,6 +863,7 @@ export function usePlannerActions({
               label: 'Gesamtübersicht',
               hint: 'Fit',
               icon: Maximize2,
+              disabled: isCircuitsView,
               run: () => requestFullFit(),
             },
             {
@@ -799,32 +891,42 @@ export function usePlannerActions({
             },
           ],
         },
-        {
-          label: 'Bauteilkarten',
-          items: [
-            {
-              label: 'Mit Messwerten',
-              icon: Ruler,
-              checked: detailLevel === 'detail',
-              run: () => setDetailLevel('detail'),
-            },
-            {
-              label: 'Übersichtlich (ohne Werte)',
-              icon: Grid3x3,
-              checked: detailLevel === 'overview',
-              run: () => setDetailLevel('overview'),
-            },
-          ],
-        },
+        ...(domainCapabilities.hasCardDetailLevel
+          ? [
+              {
+                label: 'Bauteilkarten',
+                items: [
+                  {
+                    label: 'Mit Messwerten',
+                    icon: Ruler,
+                    checked: detailLevel === 'detail',
+                    disabled: isCircuitsView,
+                    run: () => setDetailLevel('detail'),
+                  },
+                  {
+                    label: 'Übersichtlich (ohne Werte)',
+                    icon: Grid3x3,
+                    checked: detailLevel === 'overview',
+                    disabled: isCircuitsView,
+                    run: () => setDetailLevel('overview'),
+                  },
+                ],
+              },
+            ]
+          : []),
         {
           label: 'Panels',
           items: [
             {
               label: 'Komponentenpalette',
               icon: PanelRight,
-              checked: capabilities.canMutatePlan && isSidebarOpen,
-              disabled: !capabilities.canMutatePlan,
-              run: () => setSidebarOpen(!isSidebarOpen),
+              checked: capabilities.canUseComponentPalette && isSidebarOpen,
+              disabled: !capabilities.canUseComponentPalette,
+              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
+              run: () => {
+                if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
+                setSidebarOpen(!isSidebarOpen);
+              },
             },
             {
               label: 'Eigenschaften',
@@ -850,25 +952,32 @@ export function usePlannerActions({
             {
               label: 'Automatisch verbinden',
               icon: Wand2,
-              hint: 'Übernahme erst nach Bestätigung',
+              hint: !domainCapabilities.canAutoWire
+                ? 'nur im Elektrikplan'
+                : isSingleLineView
+                  ? 'Nur im Detailplan'
+                  : 'Übernahme erst nach Bestätigung',
+              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
               testId: 'action-autowire-menu',
-              disabled: !capabilities.canMutatePlan,
+              disabled: autoWireDisabled,
               run: runAutoWire,
             },
             {
               label: 'Anordnung anpassen',
               icon: Network,
               hint: 'Leitungen bleiben, wie sie sind',
+              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
               testId: 'action-layout-v2-menu',
-              disabled: !capabilities.canMutatePlan,
+              disabled: layoutDisabled,
               run: () => void runLayoutV2(),
             },
             {
               label: 'Kabelwege optimieren',
               icon: Route,
-              hint: 'Geräte bleiben stehen',
+              hint: domainCapabilities.canOptimizeRouting ? 'Geräte bleiben stehen' : 'nur im Elektrikplan',
+              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
               testId: 'action-optimize-routing',
-              disabled: !capabilities.canMutatePlan || optimizeRoutingDisabled,
+              disabled: optimizeRoutingDisabled,
               run: runOptimizeRouting,
             },
           ],
@@ -880,29 +989,37 @@ export function usePlannerActions({
               label: 'Am Raster ausrichten',
               icon: LayoutGrid,
               hint: 'einfache Raster-Ordnung',
+              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
               testId: 'action-layout',
-              disabled: !capabilities.canMutatePlan,
-              run: onLayout,
+              disabled: layoutDisabled,
+              run: runGridLayout,
             },
           ],
         },
-        {
-          label: 'Struktur',
-          items: [
-            {
-              label: 'Hauptstromkreis hervorheben',
-              icon: ListTree,
-              checked: trunkMode,
-              run: () => setTrunkMode(!trunkMode),
-            },
-            {
-              label: 'Hauptstromkreis gruppieren',
-              icon: ListTree,
-              checked: backboneGrouping,
-              run: () => setBackboneGrouping(!backboneGrouping),
-            },
-          ],
-        },
+        ...(domainCapabilities.hasStructureOptions
+          ? [
+              {
+                label: 'Struktur',
+                items: [
+                  {
+                    label: 'Hauptstromkreis hervorheben',
+                    icon: ListTree,
+                    checked: trunkMode,
+                    disabled: isCircuitsView,
+                    run: () => setTrunkMode(!trunkMode),
+                  },
+                  {
+                    label: 'Hauptstromkreis gruppieren',
+                    icon: ListTree,
+                    checked: backboneGrouping,
+                    disabled: !capabilities.canToggleBackboneGrouping,
+                    title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
+                    run: toggleBackboneGrouping,
+                  },
+                ],
+              },
+            ]
+          : []),
       ],
       planung: [
         {
@@ -911,38 +1028,47 @@ export function usePlannerActions({
             {
               label: 'Bauteil hinzufügen …',
               icon: Plus,
-              disabled: !capabilities.canMutatePlan,
+              disabled: !capabilities.canUseComponentPalette,
+              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
               run: openCatalog,
             },
           ],
         },
-        {
-          label: 'Vorlage laden',
-          items: PLANNER_TEMPLATES.map((template) => ({
-            label: template.label,
-            icon: LayoutTemplate,
-            testId: `action-template-${template.id}`,
-            disabled: !capabilities.canMutatePlan,
-            run: () => loadTemplate(template.id),
-          })),
-        },
-        {
-          label: 'Jahreszeit',
-          items: [
-            {
-              label: 'Sommer',
-              icon: Sun,
-              checked: season === 'summer',
-              run: () => setSeason('summer'),
-            },
-            {
-              label: 'Winter',
-              icon: Snowflake,
-              checked: season === 'winter',
-              run: () => setSeason('winter'),
-            },
-          ],
-        },
+        ...(domainCapabilities.canLoadTemplates
+          ? [
+              {
+                label: 'Vorlage laden',
+                items: PLANNER_TEMPLATES.map((template) => ({
+                  label: template.label,
+                  icon: LayoutTemplate,
+                  testId: `action-template-${template.id}`,
+                  disabled: !capabilities.canMutatePlan,
+                  run: () => loadTemplate(template.id),
+                })),
+              },
+            ]
+          : []),
+        ...(domainCapabilities.hasSeasonSelection
+          ? [
+              {
+                label: 'Jahreszeit',
+                items: [
+                  {
+                    label: 'Sommer',
+                    icon: Sun,
+                    checked: season === 'summer',
+                    run: () => setSeason('summer'),
+                  },
+                  {
+                    label: 'Winter',
+                    icon: Snowflake,
+                    checked: season === 'winter',
+                    run: () => setSeason('winter'),
+                  },
+                ],
+              },
+            ]
+          : []),
       ],
       hilfe: [
         {
@@ -1009,13 +1135,16 @@ export function usePlannerActions({
       ],
     }),
     [
+      autoWireDisabled,
       backboneGrouping,
       capabilities,
+      domainCapabilities,
       canPaste,
       canRedo,
       canUndo,
       confirmLocalSave,
       detailLevel,
+      exportDisabled,
       exportImage,
       exportSvg,
       sharePlan,
@@ -1025,10 +1154,12 @@ export function usePlannerActions({
       focusMode,
       hasSelectedNodes,
       hasSelection,
+      isCircuitsView,
+      isSingleLineView,
       isInspectorOpen,
       isSidebarOpen,
+      layoutDisabled,
       onFeedback,
-      onLayout,
       openBom,
       openCatalog,
       openOnboarding,
@@ -1038,10 +1169,10 @@ export function usePlannerActions({
       requestReset,
       runAutoWire,
       runCheck,
+      runGridLayout,
       runLayoutV2,
       runOptimizeRouting,
       season,
-      setBackboneGrouping,
       setDetailLevel,
       setFocusMode,
       setInspectorOpen,
@@ -1049,6 +1180,7 @@ export function usePlannerActions({
       setSidebarOpen,
       setTrunkMode,
       setViewMode,
+      toggleBackboneGrouping,
       trunkMode,
       viewMode,
     ]
@@ -1066,7 +1198,7 @@ export function usePlannerActions({
   const overflow = useMemo<PlannerMenuGroup[]>(
     () => [
       { label: 'Automatik', items: menus.werkzeuge[0]!.items },
-      { items: menus.werkzeuge[1]!.items },
+      { items: [menus.bearbeiten[2]!.items[1]!, ...menus.werkzeuge[1]!.items] },
       {
         label: 'Ausgabe',
         items: [
@@ -1077,6 +1209,7 @@ export function usePlannerActions({
             label: 'Gesamtübersicht',
             icon: Maximize2,
             testId: 'action-fit-view',
+            disabled: isCircuitsView,
             run: () => requestFullFit(),
           },
         ],
@@ -1091,35 +1224,44 @@ export function usePlannerActions({
           },
         ],
       },
-      {
-        label: 'Jahreszeit',
-        items: [
-          {
-            label: 'Sommer',
-            icon: Sun,
-            checked: season === 'summer',
-            run: () => setSeason('summer'),
-          },
-          {
-            label: 'Winter',
-            icon: Snowflake,
-            checked: season === 'winter',
-            run: () => setSeason('winter'),
-          },
-        ],
-      },
+      ...(domainCapabilities.hasSeasonSelection
+        ? [
+            {
+              label: 'Jahreszeit',
+              items: [
+                {
+                  label: 'Sommer',
+                  icon: Sun,
+                  checked: season === 'summer',
+                  run: () => setSeason('summer'),
+                },
+                {
+                  label: 'Winter',
+                  icon: Snowflake,
+                  checked: season === 'winter',
+                  run: () => setSeason('winter'),
+                },
+              ],
+            },
+          ]
+        : []),
       {
         // Kein doppeltes „Neuen leeren Plan starten“: Es steht genau einmal in
         // der Chrome (Datei-Menü) und einmal hier im `⋯` — nie beide gleichzeitig
         // sichtbar, weil immer nur EIN Menü offen ist (Overlay-Manager §16.1).
         label: 'Darstellung',
         items: [
-          {
-            label: detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
-            icon: Ruler,
-            checked: detailLevel === 'detail',
-            run: () => setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail'),
-          },
+          ...(domainCapabilities.hasCardDetailLevel
+            ? [
+                {
+                  label: detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
+                  icon: Ruler,
+                  checked: detailLevel === 'detail',
+                  disabled: isCircuitsView,
+                  run: () => setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail'),
+                },
+              ]
+            : []),
           {
             label: 'Einführung erneut öffnen',
             icon: Info,
@@ -1137,7 +1279,18 @@ export function usePlannerActions({
         ],
       },
     ],
-    [capabilities, detailLevel, menus, openOnboarding, requestReset, season, setDetailLevel, setSeason]
+    [
+      capabilities,
+      detailLevel,
+      domainCapabilities,
+      isCircuitsView,
+      menus,
+      openOnboarding,
+      requestReset,
+      season,
+      setDetailLevel,
+      setSeason,
+    ]
   );
 
   return {
@@ -1160,10 +1313,14 @@ export function usePlannerActions({
     openWarnings,
     openShortcuts,
     openCatalog,
+    openSearch: () => dispatchPlannerEvent(OPEN_CANVAS_SEARCH_EVENT),
     requestReset,
     runOptimizeRouting,
+    exportDisabled,
+    autoWireDisabled,
+    layoutDisabled,
     optimizeRoutingDisabled,
-    runGridLayout: onLayout,
+    runGridLayout,
     copySelected: () => {
       executePlannerEditCommand('copy', { onFeedback });
     },

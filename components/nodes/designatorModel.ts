@@ -21,8 +21,10 @@ export const NODE_TYPE_DESIGNATOR_BASE: Readonly<Record<string, string>> = {
   inverter: 'U1',
   shorePower: 'X1',
   transferSwitch: 'K1',
+  electroblock: 'A1',
   shunt: 'R1',
   busbar: 'W1',
+  fusedBusbar: 'W2',
   conduit: 'W0',
 };
 

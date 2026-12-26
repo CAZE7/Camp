@@ -121,7 +121,9 @@ export const CONSTRAINT_FIELD_MAP: Readonly<Record<string, readonly FieldSpec[]>
     { key: 'bmsContinuousCharge', target: 'maxChargeCurrent' },
   ],
   busbar: [{ key: 'rating', target: 'continuousCurrent' }],
+  fusedBusbar: [{ key: 'rating', target: 'continuousCurrent' }],
   mainSwitch: [{ key: 'rating', target: 'continuousCurrent' }],
+  shunt: [{ key: 'rating', target: 'continuousCurrent' }],
   fuse: [{ key: 'rating', target: 'preferredFuse' }],
   charger: [{ key: 'amps', target: 'continuousCurrent' }],
   mpptController: [
@@ -132,6 +134,7 @@ export const CONSTRAINT_FIELD_MAP: Readonly<Record<string, readonly FieldSpec[]>
   ],
   dcdcCharger: [{ key: 'amps', target: 'continuousCurrent' }],
   acBatteryCharger: [{ key: 'amps', target: 'continuousCurrent' }],
+  electroblock: [{ key: 'amps', target: 'continuousCurrent' }],
   inverter: [
     { key: 'continuousPower', target: 'continuousPower' },
     { key: 'chargerAmps', target: 'maxChargeCurrent' },
@@ -158,6 +161,7 @@ export const COMPONENT_CONSTRAINT_DEFAULTS: Readonly<
 > = {
   battery: { allowedDomains: ['DC_12V'], requiredProtection: 'fuse' },
   busbar: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
+  fusedBusbar: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
   mainSwitch: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
   shunt: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
   fuse: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
@@ -169,6 +173,7 @@ export const COMPONENT_CONSTRAINT_DEFAULTS: Readonly<
   shorePower: { allowedDomains: ['AC_230V'], requiredProtection: 'rcd' },
   transferSwitch: { allowedDomains: ['AC_230V'], requiredProtection: 'rcd' },
   acBatteryCharger: { allowedDomains: ['AC_230V', 'DC_12V'], requiredProtection: 'fuse' },
+  electroblock: { allowedDomains: ['AC_230V', 'DC_12V'], requiredProtection: 'fuse' },
   charger: { allowedDomains: ['DC_12V', 'Solar'], requiredProtection: 'fuse' },
   mpptController: { allowedDomains: ['DC_12V', 'Solar'], requiredProtection: 'fuse' },
   dcdcCharger: { allowedDomains: ['DC_12V'], requiredProtection: 'fuse' },

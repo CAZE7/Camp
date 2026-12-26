@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildConductionGraph } from './graph';
+import { buildConductionGraph, portKey } from './graph';
 import {
   fixtureEdge,
   fixtureNode,
@@ -10,7 +10,7 @@ import {
   withEdge,
   type FixturePlan,
 } from './planFixtures';
-import { runPass1, runPass2 } from './topology';
+import { buildPortGraph, runPass1, runPass2 } from './topology';
 import type { CheckResult, RuleId } from './types';
 
 function runPlan(plan: FixturePlan): { pass1: CheckResult[]; pass2: CheckResult[]; all: CheckResult[] } {
@@ -790,5 +790,199 @@ describe('lib/verify/topology — Port-Graph-Invarianten', () => {
     const plan = withEdge(healthyDcPlan(), 'e-fuse-load', { crossSection: undefined });
     const graph = buildConductionGraph(plan.nodes, plan.edges);
     expect(graph.cableById.get('e-fuse-load')?.crossSectionMm2).toBeNull();
+  });
+
+  it('trennt ac_shore_in und ac_inv_in im Port-Graph bei verriegelter transferSwitch, koppelt aber beide auf ac_out', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-inv', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-out', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const graph = buildConductionGraph(plan.nodes, plan.edges);
+    const portGraph = buildPortGraph(graph);
+    const shoreIn = portKey('ats1', 'ac_shore_in', 'target');
+    const invIn = portKey('ats1', 'ac_inv_in', 'target');
+    const acOut = portKey('ats1', 'ac_out', 'source');
+
+    const seriesNeighbors = (key: string): string[] =>
+      (portGraph.adjacency.get(key) ?? []).filter((e) => e.kind === 'series').map((e) => e.to);
+
+    expect(seriesNeighbors(shoreIn)).toEqual([acOut]);
+    expect(seriesNeighbors(invIn)).toEqual([acOut]);
+    expect(seriesNeighbors(acOut).sort()).toEqual([invIn, shoreIn].sort());
+  });
+
+  it('behält bei nicht verriegelter oder unbestimmter transferSwitch die konservative Kopplung bei', () => {
+    for (const atsData of [
+      { label: 'ATS offen', transferSwitchAmps: 16, interlocked: false },
+      { label: 'ATS unbekannt', transferSwitchAmps: 16 },
+    ]) {
+      const plan: FixturePlan = {
+        nodes: [
+          fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+          fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+          fixtureNode('ats1', 'transferSwitch', atsData),
+          fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+        ],
+        edges: [
+          fixtureEdge('e-shore', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+          fixtureEdge('e-inv', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+          fixtureEdge('e-out', 'ats1', 'ac_out', 'load1', 'plus', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+        ],
+      };
+      const graph = buildConductionGraph(plan.nodes, plan.edges);
+      const portGraph = buildPortGraph(graph);
+      const shoreIn = portKey('ats1', 'ac_shore_in', 'target');
+      const invIn = portKey('ats1', 'ac_inv_in', 'target');
+
+      const shoreSeries = (portGraph.adjacency.get(shoreIn) ?? [])
+        .filter((e) => e.kind === 'series')
+        .map((e) => e.to);
+      expect(shoreSeries).toContain(invIn);
+    }
+  });
+});
+
+describe('lib/verify/topology — 24V/48V-Reihenbänke, Dual-Ground-Shunt-Bypass & 48V mit 32V-Sicherungen', () => {
+  it('akzeptiert gültige 24-V- (2s) und 48-V-Reihenbatteriebänke (4s) ohne Topologie-Fehler', () => {
+    const makeSeriesBank = (count: 2 | 4): FixturePlan => {
+      const batteries = Array.from({ length: count }, (_, idx) =>
+        fixtureNode(`b${idx + 1}`, 'battery', {
+          label: `Block ${idx + 1}`,
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: `bank-${count}s`,
+          bankTopology: 'series',
+          bankSeries: count,
+          bankParallel: 1,
+        })
+      );
+      const seriesLinks = Array.from({ length: count - 1 }, (_, idx) =>
+        fixtureEdge(`e-link-${idx + 1}`, `b${idx + 1}`, 'plus', `b${idx + 2}`, 'minus', {
+          crossSection: 35,
+          length: 0.3,
+        })
+      );
+      return {
+        nodes: [
+          ...batteries,
+          fixtureNode('shunt1', 'shunt', { label: 'SmartShunt' }),
+          fixtureNode('load1', 'consumer', { label: 'Verbraucher', watts: 120, hours: 2 }),
+        ],
+        edges: [
+          ...seriesLinks,
+          fixtureEdge('e-plus', `b${count}`, 'plus', 'load1', 'plus', {
+            crossSection: 6,
+            length: 1,
+            fuseSize: 20,
+            fuseType: count === 4 ? 'classT' : 'mrbf',
+          }),
+          fixtureEdge('e-bat-shunt', 'b1', 'minus', 'shunt1', 'minus', { crossSection: 35, length: 0.3 }),
+          fixtureEdge('e-shunt-load', 'shunt1', 'minus', 'load1', 'minus', { crossSection: 6, length: 1 }),
+        ],
+      };
+    };
+
+    for (const count of [2, 4] as const) {
+      const plan = makeSeriesBank(count);
+      const graph = buildConductionGraph(plan.nodes, plan.edges);
+      const { pass2 } = runPlan(plan);
+      expect(graph.systemVoltageV).toBeCloseTo(count * 12.8, 1);
+      expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('PASS');
+      expect(checkFor(pass2, 'TOPO-002-shunt-direct-bypass').status).toBe('PASS');
+      expect(checkFor(pass2, 'TOPO-003-shunt-cut').status).toBe('PASS');
+      expect(checkFor(pass2, 'TOPO-006-dc-return-path').status).toBe('PASS');
+    }
+  });
+
+  it('erkennt Dual-Ground-Shunt-Bypass über zwei Fahrzeugmasse-Knoten', () => {
+    const bypassPlan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('shunt1', 'shunt', { label: 'SmartShunt' }),
+        fixtureNode('gnd-bat', 'ground', { label: 'Masse Batterie' }),
+        fixtureNode('gnd-load', 'ground', { label: 'Masse Verbraucher' }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 1,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 16, length: 0.3 }),
+        // Batterie-Minus direkt an Fahrzeugmasse UND Last-Minus an Fahrzeugmasse -> umgeht den Shunt
+        fixtureEdge('e-bat-gnd', 'bat1', 'minus', 'gnd-bat', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-load-gnd', 'load1', 'minus', 'gnd-load', 'minus', { crossSection: 4, length: 1 }),
+      ],
+    };
+    const { pass2 } = runPlan(bypassPlan);
+    const shuntCheck = checkFor(pass2, 'TOPO-003-shunt-cut');
+    expect(shuntCheck.status).toBe('FAIL');
+    expect(shuntCheck.events.length).toBeGreaterThan(0);
+  });
+
+  it('meldet 48-V-System mit 32-V-bewerteten ATO/MIDI/MEGA-Sicherungen in der Gesamtprüfung', () => {
+    const plan48v: FixturePlan = {
+      nodes: [
+        fixtureNode('bat48', 'battery', {
+          label: '48V LiFePO4',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 51.2,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'DC-Last', watts: 200, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-plus', 'bat48', 'plus', 'load1', 'plus', {
+          crossSection: 6,
+          length: 1,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-minus', 'bat48', 'minus', 'load1', 'minus', { crossSection: 6, length: 1 }),
+      ],
+    };
+    const graph = buildConductionGraph(plan48v.nodes, plan48v.edges);
+    const { pass2 } = runPlan(plan48v);
+    expect(graph.systemVoltageV).toBeCloseTo(51.2, 1);
+    expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('PASS');
+    expect(checkFor(pass2, 'TOPO-006-dc-return-path').status).toBe('PASS');
   });
 });

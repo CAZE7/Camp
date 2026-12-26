@@ -41,6 +41,16 @@ test.describe('Auto-Verbinden ist auffindbar, keine Schrittleiste', () => {
       ? page.getByTestId('planner-phone-view').getByTestId('action-autowire')
       : page.getByTestId('action-autowire').first();
     await expect(button).toBeVisible();
+    // Im leeren Plan sperrt der gemeinsame Fähigkeitsvertrag die Aktion.
+    await expect(button).toBeDisabled();
+
+    // Sobald ein Bauteil im Plan liegt, wird derselbe Knopf aktivierbar.
+    await addComponent(page, 'battery');
+    await showCanvas(page);
+    if (phone) {
+      await page.getByTestId('nav-tab-mehr').click();
+    }
+    await expect(button).toBeVisible();
     await expect(button).toBeEnabled();
 
     // Die Schrittleiste ist ersatzlos entfernt. Geprüft wird über ihre

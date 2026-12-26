@@ -470,6 +470,7 @@ describe('PlannerDashboard - Action Buttons', () => {
   });
 
   it('löst Auto-Wire über den Knopf in der Werkzeugleiste aus', () => {
+    mockState.nodes = [{ id: 'battery-1', type: 'battery', data: {} }];
     renderDashboard();
 
     fireEvent.click(screen.getByTestId('action-autowire'));
@@ -495,6 +496,7 @@ describe('PlannerDashboard - Action Buttons', () => {
   });
 
   it('calls onLayout with no args when clicking Aufräumen', () => {
+    mockState.nodes = [{ id: 'battery-1', type: 'battery', data: {} }];
     renderDashboard();
 
     // UX-Reset: „Aufräumen" ist keine Toolbar-Aktion mehr (drei Layout-Begriffe
@@ -512,6 +514,7 @@ describe('PlannerDashboard - Action Buttons', () => {
    * Test verankert die Verdrahtung, damit er es bleibt.
    */
   it('calls onLayoutV2 when clicking Strukturieren (ELK) and reports the engine', async () => {
+    mockState.nodes = [{ id: 'battery-1', type: 'battery', data: {} }];
     renderDashboard();
 
     openMoreMenu();
@@ -522,6 +525,7 @@ describe('PlannerDashboard - Action Buttons', () => {
   });
 
   it('reports the Dagre fallback honestly instead of claiming ELK', async () => {
+    mockState.nodes = [{ id: 'battery-1', type: 'battery', data: {} }];
     mockOnLayoutV2.mockResolvedValueOnce({ applied: true, engine: 'dagre' });
     renderDashboard();
 
@@ -557,6 +561,7 @@ describe('PlannerDashboard - Action Buttons', () => {
    * „Automatik“ (Menüleiste → Werkzeuge und ⋯).
    */
   it('bietet in der Leiste genau eine Automatikaktion an und ordnet den Plan über das Menü', async () => {
+    mockState.nodes = [{ id: 'battery-1', type: 'battery', data: {} }];
     renderDashboard();
 
     // Nutzer-Rückmeldung 2026-10-26: „Vorschlag prüfen“, „Plan automatisch
@@ -601,6 +606,32 @@ describe('PlannerDashboard - Action Buttons', () => {
     expect(button).toBeInTheDocument();
     expect(button).not.toHaveClass('cad-autowire-phone');
     expect(button).toHaveTextContent('Automatisch verbinden');
+  });
+
+  it('sperrt Export, Auto-Wire, Layout und Kabeloptimierung auf leerem Plan konsistent in Toolbar, Menüleiste und Überlauf', () => {
+    mockState.nodes = [];
+    renderDashboard();
+
+    expect(screen.getByTestId('action-export')).toBeDisabled();
+    expect(screen.getByTestId('action-autowire')).toBeDisabled();
+
+    openMenu('datei');
+    expect(screen.getByTestId('action-export-image')).toBeDisabled();
+    expect(screen.getByTestId('action-export-svg')).toBeDisabled();
+
+    openMenu('werkzeuge');
+    expect(screen.getByTestId('action-autowire-menu')).toBeDisabled();
+    expect(screen.getByTestId('action-layout-v2-menu')).toBeDisabled();
+    expect(screen.getByTestId('action-layout')).toBeDisabled();
+    expect(screen.getByTestId('action-optimize-routing')).toBeDisabled();
+
+    openMoreMenu();
+    expect(screen.getByTestId('action-export-image')).toBeDisabled();
+    expect(screen.getByTestId('action-autowire-menu')).toBeDisabled();
+    expect(screen.getByTestId('action-layout-v2-menu')).toBeDisabled();
+    expect(screen.getByTestId('action-layout')).toBeDisabled();
+    expect(screen.getByTestId('action-optimize-routing')).toBeDisabled();
+    openMoreMenu();
   });
 });
 
@@ -784,6 +815,9 @@ describe('PlannerDashboard - Image Export', () => {
     // Regressionstest: der Export-Fehler war vorher NUR ein console.error —
     // für Nutzer unsichtbar. Jetzt erscheint eine role=alert-Meldung, und
     // console.error wird bewusst nicht mehr verwendet.
+    mockState.nodes = [
+      { id: 'battery-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } } as never,
+    ];
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const mockReactFlowElem = document.createElement('div');
     mockReactFlowElem.className = 'react-flow';

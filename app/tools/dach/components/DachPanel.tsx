@@ -10,7 +10,7 @@ import { DecimalInput } from '@/components/ui/DecimalInput';
 import { type RoofNodeData } from '@/components/nodes/types';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
-import { readPersistedSchematicSolarWatts } from '@/lib/sizingHandoff';
+import { listQueuedNonSolarHandoffs, readPersistedSchematicSolarWatts } from '@/lib/sizingHandoff';
 import { track } from '@/components/analytics/Analytics';
 import { Sun, Home, Check, ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 
@@ -62,34 +62,7 @@ export function DachPanel({
   const isSynced =
     schematicSolarWatts !== null && totalRoofSolarWatts > 0 && schematicSolarWatts === totalRoofSolarWatts;
 
-  const queuedItems = useMemo(() => {
-    const items: Array<{ key: string; label: string }> = [];
-    if (sizingHandoff.battery) {
-      items.push({
-        key: 'battery',
-        label: `Batterie: ${Math.round(sizingHandoff.battery.recommendedNominalAh)} Ah ${sizingHandoff.battery.chemistry}`,
-      });
-    }
-    if (sizingHandoff.heater) {
-      items.push({
-        key: 'heater',
-        label: `Heizung: ${sizingHandoff.heater.heaterClassKw} kW Standheizung`,
-      });
-    }
-    if (sizingHandoff.cable) {
-      items.push({
-        key: 'cable',
-        label: `Kabel: ${sizingHandoff.cable.crossSectionMm2.toFixed(1).replace('.', ',')} mm²`,
-      });
-    }
-    if (sizingHandoff.voltageDrop) {
-      items.push({
-        key: 'voltageDrop',
-        label: `Spannungsfall: ${sizingHandoff.voltageDrop.crossSectionMm2.toFixed(1).replace('.', ',')} mm²`,
-      });
-    }
-    return items;
-  }, [sizingHandoff]);
+  const queuedItems = useMemo(() => listQueuedNonSolarHandoffs(sizingHandoff), [sizingHandoff]);
 
   const totalValuesToTransfer = queuedItems.length + (totalRoofSolarWatts > 0 ? 1 : 0);
 

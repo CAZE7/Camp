@@ -197,6 +197,8 @@ export type RuleId =
   | 'TOPO-004-ground-loop'
   | 'TOPO-005-fluid-electrical-bridge'
   | 'TOPO-006-dc-return-path'
+  | 'TOPO-007-ebl-trennrelais-loop'
+  | 'TOPO-008-ebl-internal-shunt-conflict'
   // Pass 3 — Ampazität & Schutz
   | 'AMP-001-ib-in-iz'
   | 'AMP-002-i2-vs-iz'
@@ -207,6 +209,8 @@ export type RuleId =
   | 'AMP-007-main-switch-ampacity'
   | 'AMP-008-transfer-switch-ampacity'
   | 'AMP-009-ac-input-limit'
+  | 'AMP-010-busbar-ampacity'
+  | 'AMP-011-shunt-ampacity'
   // Pass 4 — Spannungsfall & Energiebilanz
   | 'VDR-001-voltage-drop-edge'
   | 'VDR-002-voltage-drop-path'
@@ -317,6 +321,14 @@ export type ComponentBehavior =
   | { kind: 'PROTECTION'; device: ProtectionDevice }
   | { kind: 'MEASUREMENT'; measurement: 'shunt' | 'other' }
   | { kind: 'REFERENCE'; reference: 'chassis' | 'pe' }
+  | {
+      kind: 'TRANSFER_SWITCH';
+      /**
+       * Mechanisch/elektrisch verriegelte Umschaltung (`transferSwitch.data.interlocked`).
+       * `null` = nicht angegeben — kein stiller Rückgriff auf `true` (Regel M).
+       */
+      interlocked: boolean | null;
+    }
   | { kind: 'PASSIVE' }
   | { kind: 'NON_ELECTRICAL' }
   | { kind: 'UNKNOWN'; reason: string };
@@ -364,6 +376,8 @@ export interface FuseDevice {
   i2A?: number | null;
   /** Bemessungs-Abschaltvermögen (A) — explizit aus Datenblatt. */
   breakingCapacityA?: number | null;
+  /** Maximale DC-Nennspannung (V) — explizit aus Datenblatt (überschreibt Bauform-Tabelle). */
+  maxVoltageV?: number | null;
   /** Vorbelegung I²t (A²s) für die Selektivitätsprüfung (Datenblatt). */
   clearingI2tA2s?: number | null;
   preArcingI2tA2s?: number | null;
@@ -388,8 +402,8 @@ export interface RcdDevice {
   type: 'rcd';
   /** Bemessungsdifferenzstrom IΔn in A (z. B. 0,03). */
   ratedResidualCurrentA: number;
-  /** Fehlerstromtyp nach IEC 60755/61008/61009 (AC/A/F/B). */
-  residualType: 'AC' | 'A' | 'F' | 'B';
+  /** Fehlerstromtyp nach IEC 60755/61008/61009 (AC/A/F/B); `null` = im Plan nicht angegeben. */
+  residualType: 'AC' | 'A' | 'F' | 'B' | null;
   poles?: 1 | 2 | null;
   /** Selektiv (zeitverzögert, Typ S)? */
   selective?: boolean | null;
@@ -457,6 +471,17 @@ export interface ShuntModel {
   loadSide: PortRef | null;
 }
 
+/** Werks-Elektroblock (EBL) mit Trennrelais- und Shunt-Metadaten für Pass-2-Prüfungen. */
+export interface ElectroblockModel {
+  nodeId: string;
+  eblModel: string | null;
+  hasInternalTrennrelais: boolean;
+  trennrelaisDisabled: boolean;
+  trennrelaisMode: 'disabled' | 'booster-loop' | 'active';
+  hasInternalShunt: boolean;
+  shuntRouting: 'external' | 'internal';
+}
+
 /** Ein Bauteil im elektrischen Modell. */
 export interface CircuitComponent {
   nodeId: string;
@@ -489,6 +514,8 @@ export interface ConductionGraph {
   /** Kanten mit unbekanntem Handle (Kanten-ID → Handle). */
   unknownPorts: ReadonlyArray<{ edgeId: string; nodeId: string; handleId: string | null }>;
   shunts: readonly ShuntModel[];
+  /** Werks-Elektroblöcke (EBL) im Plan für Trennrelais- und Shunt-Prüfungen. */
+  electroblocks: readonly ElectroblockModel[];
   /** Abgeleitetes Batteriebank-Modell (eine Bank-Autorität für Pass 2 und Pass 3). */
   batteryBanks: BatteryBankModel;
   /** Batterieknoten nach ID (für Serien-Verbindungsprüfung `canConnectBatteriesInSeries`). */

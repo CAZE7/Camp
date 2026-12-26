@@ -207,26 +207,11 @@
           "autoWired": true,
           "crossSection": 2.5,
           "edgeDomain": "AC_230V",
-          "fuseSize": 7.5,
-          "length": 2,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-ac-13",
-        "source": "shore-1",
-        "sourceHandle": "plus",
-        "target": "inverter-1",
-        "targetHandle": "ac_in"
-      },
-      {
-        "data": {
-          "autoWired": true,
-          "crossSection": 2.5,
-          "edgeDomain": "AC_230V",
           "fuseSize": 5,
           "length": 2,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-ac-14",
+        "id": "e-auto-ac-13",
         "source": "shore-1",
         "sourceHandle": "plus",
         "target": "accharger-1",
@@ -249,6 +234,7 @@
       {
         "data": {
           "label": "Plus-Schiene",
+          "rating": 250,
           "role": "positive"
         },
         "id": "auto:0:plus-schiene",
@@ -261,6 +247,7 @@
       {
         "data": {
           "label": "Minus-Schiene",
+          "rating": 250,
           "role": "negative"
         },
         "id": "auto:1:minus-schiene",
@@ -284,7 +271,8 @@
       },
       {
         "data": {
-          "label": "Smart Shunt"
+          "label": "Smart Shunt",
+          "rating": 500
         },
         "id": "auto:3:smart-shunt",
         "position": {
@@ -395,8 +383,7 @@
       "e-auto-8": 147.06,
       "e-auto-9": 147.06,
       "e-auto-ac-12": 5.22,
-      "e-auto-ac-13": 5.22,
-      "e-auto-ac-14": 1.55
+      "e-auto-ac-13": 1.55
     },
     "systemVoltage": 12.8
   },
@@ -698,8 +685,8 @@
     },
     "e-auto-8": {
       "bends": 8,
-      "crossings": 3,
-      "length": 1207.2,
+      "crossings": 2,
+      "length": 1191.2,
       "usedSearch": "astar",
       "waypoints": [
         {
@@ -724,14 +711,14 @@
         },
         {
           "x": 302,
-          "y": 38
+          "y": 46
         },
         {
-          "x": 621,
-          "y": 38
+          "x": 666,
+          "y": 46
         },
         {
-          "x": 621,
+          "x": 666,
           "y": 204
         },
         {
@@ -793,38 +780,6 @@
       ]
     },
     "e-auto-ac-13": {
-      "bends": 4,
-      "crossings": 1,
-      "length": 596,
-      "usedSearch": "astar",
-      "waypoints": [
-        {
-          "x": 272,
-          "y": 96
-        },
-        {
-          "x": 366,
-          "y": 96
-        },
-        {
-          "x": 366,
-          "y": 14
-        },
-        {
-          "x": 653,
-          "y": 14
-        },
-        {
-          "x": 653,
-          "y": 120
-        },
-        {
-          "x": 680,
-          "y": 120
-        }
-      ]
-    },
-    "e-auto-ac-14": {
       "bends": 2,
       "crossings": 1,
       "length": 132,
@@ -835,11 +790,11 @@
           "y": 96
         },
         {
-          "x": 332,
+          "x": 356,
           "y": 96
         },
         {
-          "x": 332,
+          "x": 356,
           "y": 120
         },
         {
