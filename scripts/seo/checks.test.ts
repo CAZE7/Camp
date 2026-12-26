@@ -318,6 +318,12 @@ describe('checkStructuredData', () => {
         operatingSystem: 'All',
         browserRequirements: 'HTML5, JavaScript',
         featureList: ['Querschnitt berechnen'],
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/seite/#webpage` },
+        screenshot: `${ORIGIN}${BASE}/og/12v-planer.png`,
+        dateModified: '2026-12-01',
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
       },
       {
@@ -419,8 +425,8 @@ describe('checkStructuredData', () => {
     expect(checkStructuredData('f', completeOrg, { origin: ORIGIN, basePath: BASE })).toEqual([]);
   });
 
-  it('verlangt featureList und browserRequirements an WebApplication', () => {
-    const missingCapabilities = graph([
+  it('verlangt featureList, browserRequirements, Zuordnung, screenshot und dateModified an WebApplication', () => {
+    const missingFields = graph([
       {
         '@type': 'WebApplication',
         name: 'Rechner',
@@ -431,13 +437,23 @@ describe('checkStructuredData', () => {
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
       },
     ]);
-    const findings = checkStructuredData('f', missingCapabilities, { origin: ORIGIN, basePath: BASE });
+    const findings = checkStructuredData('f', missingFields, {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedDateModified: '2026-12-01',
+    });
     expect(findings.filter((f) => f.rule === 'json-ld-pflichtfeld').map((f) => f.message)).toEqual(
       expect.arrayContaining([
         expect.stringContaining('featureList'),
         expect.stringContaining('browserRequirements'),
+        expect.stringContaining('publisher'),
+        expect.stringContaining('author'),
+        expect.stringContaining('isPartOf'),
+        expect.stringContaining('mainEntityOfPage'),
+        expect.stringContaining('screenshot'),
       ])
     );
+    expect(findings.map((f) => f.rule)).toContain('json-ld-date-modified');
   });
 
   it('prüft TechArticle-Knoten auf Pflichtfelder (inkl. author), dateModified und Übereinstimmung mit H1, Beschreibung und Canonical', () => {
@@ -575,8 +591,9 @@ describe('checkStructuredData', () => {
     ).toContain('json-ld-date-modified-verboten');
   });
 
-  it('akzeptiert DataCatalog als sharedSiteType und prüft Pflichtfelder sowie verschachtelte Datasets', () => {
+  it('akzeptiert DataCatalog als sharedSiteType und prüft Pflichtfelder sowie verschachtelte Datasets inkl. license, version und dateModified', () => {
     const datasetUrl = `${ORIGIN}${BASE}/data/capabilities.json`;
+    const spdxLicense = 'https://spdx.org/licenses/ISC.html';
     const validCatalog = graph([
       {
         '@type': 'DataCatalog',
@@ -585,12 +602,16 @@ describe('checkStructuredData', () => {
         description: 'Maschinenlesbare JSON-Referenzdatensätze.',
         url: datasetUrl,
         inLanguage: 'de-DE',
+        license: spdxLicense,
         dataset: [
           {
             '@type': 'Dataset',
             name: 'capabilities.json',
             description: 'Übersicht aller Rechner und Werkzeuge.',
             url: datasetUrl,
+            license: spdxLicense,
+            version: '1.1.0',
+            dateModified: '2026-12-01',
             distribution: {
               '@type': 'DataDownload',
               encodingFormat: 'application/json',
@@ -617,6 +638,15 @@ describe('checkStructuredData', () => {
       })
     ).toEqual([]);
 
+    // Non-canonical route: top-level DataCatalog has no dateModified while nested Dataset keeps its dateModified.
+    expect(
+      checkStructuredData('f', validCatalog, {
+        origin: ORIGIN,
+        basePath: BASE,
+        forbidDateModified: true,
+      })
+    ).toEqual([]);
+
     expect(
       checkStructuredData('f', validCatalog, {
         origin: ORIGIN,
@@ -630,12 +660,35 @@ describe('checkStructuredData', () => {
       {
         '@type': 'DataCatalog',
         name: 'Kaputt',
-        dataset: [{ '@type': 'Dataset', name: 'Ohne Distribution' }],
+        description: 'Ohne Lizenz.',
+        url: datasetUrl,
+        inLanguage: 'de-DE',
+        dataset: [
+          {
+            '@type': 'Dataset',
+            name: 'Ohne Metadaten',
+            description: 'Beschreibung.',
+            url: datasetUrl,
+            distribution: {
+              '@type': 'DataDownload',
+              encodingFormat: 'application/json',
+              contentUrl: datasetUrl,
+            },
+          },
+        ],
       },
     ]);
-    expect(
-      checkStructuredData('f', brokenCatalog, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
-    ).toContain('json-ld-datacatalog');
+    const brokenMessages = checkStructuredData('f', brokenCatalog, { origin: ORIGIN, basePath: BASE })
+      .filter((f) => f.rule === 'json-ld-datacatalog')
+      .map((f) => f.message);
+    expect(brokenMessages).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('DataCatalog ohne license'),
+        expect.stringContaining('Dataset[0] ohne license'),
+        expect.stringContaining('Dataset[0] ohne version'),
+        expect.stringContaining('Dataset[0] ohne gültiges dateModified'),
+      ])
+    );
   });
 
   it('prüft, dass same-page Fragment-@ids von ItemList-Product-Knoten im DOM existieren', () => {
@@ -784,6 +837,94 @@ describe('checkStructuredData', () => {
     ).toContain('json-ld-adresse');
   });
 
+  it('lässt kuratierte SPDX-Lizenz-URLs nur auf DataCatalog.license und Dataset.license zu', () => {
+    const datasetUrl = `${ORIGIN}${BASE}/data/capabilities.json`;
+    const spdxLicense = 'https://spdx.org/licenses/ISC.html';
+
+    const unknownLicenseOrigin = graph([
+      {
+        '@type': 'DataCatalog',
+        name: 'Katalog',
+        description: 'Beschreibung.',
+        url: datasetUrl,
+        inLanguage: 'de-DE',
+        license: 'https://fremde-lizenz.test/ISC.html',
+        dataset: [
+          {
+            '@type': 'Dataset',
+            name: 'capabilities.json',
+            description: 'Beschreibung.',
+            url: datasetUrl,
+            license: 'https://fremde-lizenz.test/ISC.html',
+            version: '1.1.0',
+            dateModified: '2026-12-01',
+            distribution: {
+              '@type': 'DataDownload',
+              encodingFormat: 'application/json',
+              contentUrl: datasetUrl,
+            },
+          },
+        ],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', unknownLicenseOrigin, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-adresse');
+
+    const spdxOnDatasetUrl = graph([
+      {
+        '@type': 'DataCatalog',
+        name: 'Katalog',
+        description: 'Beschreibung.',
+        url: datasetUrl,
+        inLanguage: 'de-DE',
+        license: spdxLicense,
+        dataset: [
+          {
+            '@type': 'Dataset',
+            name: 'capabilities.json',
+            description: 'Beschreibung.',
+            url: spdxLicense,
+            license: spdxLicense,
+            version: '1.1.0',
+            dateModified: '2026-12-01',
+            distribution: {
+              '@type': 'DataDownload',
+              encodingFormat: 'application/json',
+              contentUrl: datasetUrl,
+            },
+          },
+        ],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', spdxOnDatasetUrl, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-adresse');
+
+    const spdxOutsideCatalog = graph([
+      {
+        '@type': 'WebApplication',
+        name: 'Rechner',
+        description: 'Beschreibung.',
+        url: `${ORIGIN}${BASE}/rechner/`,
+        applicationCategory: 'UtilityApplication',
+        operatingSystem: 'All',
+        browserRequirements: 'HTML5, JavaScript',
+        featureList: ['Rechnen'],
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/rechner/#webpage` },
+        screenshot: `${ORIGIN}${BASE}/og/12v-planer.png`,
+        license: spdxLicense,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', spdxOutsideCatalog, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-adresse');
+  });
+
   it('prüft WebApplication.potentialAction auf kanonischen Werkzeugseiten und verbietet es auf Sekundärseiten', () => {
     const urlTemplate = `${ORIGIN}${BASE}/tools/dach/?vehicle={vehicle}`;
     const validApp = graph([
@@ -795,6 +936,11 @@ describe('checkStructuredData', () => {
         applicationCategory: 'UtilityApplication',
         operatingSystem: 'All',
         browserRequirements: 'HTML5, JavaScript',
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/tools/dach/#webpage` },
+        screenshot: `${ORIGIN}${BASE}/og/12v-planer.png`,
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
         featureList: ['Dachbelegung prüfen'],
         potentialAction: {
@@ -843,6 +989,11 @@ describe('checkStructuredData', () => {
         applicationCategory: 'UtilityApplication',
         operatingSystem: 'All',
         browserRequirements: 'HTML5, JavaScript',
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/tools/dach/#webpage` },
+        screenshot: `${ORIGIN}${BASE}/og/12v-planer.png`,
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
         featureList: ['Dachbelegung prüfen'],
         potentialAction: {

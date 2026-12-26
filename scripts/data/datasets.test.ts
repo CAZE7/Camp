@@ -342,7 +342,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.dataset).toBe('hardware-presets');
     expect(dataset.pagePath).toBe('/planer/');
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
-    expect(dataset.summary.totalCount).toBeGreaterThan(0);
+    expect(dataset.summary.totalCount).toBeGreaterThanOrEqual(45);
 
     const expectedByMode: Record<string, number> = {};
     const expectedByManufacturer: Record<string, number> = {};
