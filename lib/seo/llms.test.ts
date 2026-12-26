@@ -36,6 +36,7 @@ import {
   markdownPathForRoute,
   resolveRichText,
 } from './llms';
+import { resolveNormCitations } from './normCatalog';
 import {
   PLANNER_CAPABILITIES,
   PLANNER_CAPABILITY_INTENT_KEYWORDS,
@@ -208,8 +209,29 @@ describe('generateLlmsFullTxt', () => {
         expect(full).toContain(`#### ${faq.question}`);
       }
       for (const source of page.sources ?? []) {
-        expect(full).toContain(`**${source.label}:**`);
+        const expectedPrefix = `- **${source.label}:** ${resolveRichText(source.detail, '')}`;
+        const norms = resolveNormCitations(source.normId);
+        if (norms.length > 0) {
+          const expectedLinks = norms
+            .map((norm) => `[${norm.code} (${norm.publisher})](${norm.url})`)
+            .join(' · ');
+          expect(full, `Norm-Zitate fehlen für ${page.path} (${source.label})`).toContain(
+            `${expectedPrefix} — ${expectedLinks}\n`
+          );
+        } else {
+          expect(full, `Quelle ohne normId verändert für ${page.path} (${source.label})`).toContain(
+            `${expectedPrefix}\n`
+          );
+        }
       }
+    }
+
+    // Externe Norm-URLs bleiben auch mit Basis-Pfad unverändert (kein /Camp-Präfix)
+    const withBase = generateLlmsFullTxt('/Camp');
+    const cableNorms = resolveNormCitations(['din-vde-0298-4', 'din-en-1648', 'din-iso-6722']);
+    for (const norm of cableNorms) {
+      expect(withBase).toContain(`[${norm.code} (${norm.publisher})](${norm.url})`);
+      expect(withBase).not.toContain(`/Camp${norm.url}`);
     }
   });
 
@@ -561,10 +583,51 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       expect(entry!.content).not.toMatch(/\]\(\/[^)]*\)/);
     }
 
+    for (const page of CONTENT_PAGES) {
+      const md = byRoute.get(page.path);
+      expect(md, `Markdown-Datei fehlt für Inhaltsseite ${page.path}`).toBeDefined();
+      for (const source of page.sources ?? []) {
+        const expectedPrefix = `- **${source.label}:** ${resolveRichText(source.detail, '')}`;
+        const norms = resolveNormCitations(source.normId);
+        if (norms.length > 0) {
+          const expectedLinks = norms
+            .map((norm) => `[${norm.code} (${norm.publisher})](${norm.url})`)
+            .join(' · ');
+          expect(md!.content, `Norm-Links fehlen in ${md!.markdownPath} (${source.label})`).toContain(
+            `${expectedPrefix} — ${expectedLinks}\n`
+          );
+        } else {
+          expect(
+            md!.content,
+            `Quelle ohne normId verändert in ${md!.markdownPath} (${source.label})`
+          ).toContain(`${expectedPrefix}\n`);
+        }
+      }
+    }
+
+    // Multi-Norm-Quelle (/ueber-12v-planer/ mit 9 deduplizierten Norm-Links)
+    const aboutMd = byRoute.get('/ueber-12v-planer/');
+    const aboutPage = CONTENT_PAGES.find((page) => page.path === '/ueber-12v-planer/');
+    const multiNormSource = aboutPage?.sources?.find((source) => Array.isArray(source.normId));
+    expect(multiNormSource).toBeDefined();
+    const resolvedMultiNorms = resolveNormCitations(multiNormSource!.normId);
+    expect(resolvedMultiNorms.length).toBeGreaterThanOrEqual(9);
+    const multiNormLine = aboutMd!.content
+      .split('\n')
+      .find((line) => line.startsWith(`- **${multiNormSource!.label}:**`));
+    expect(multiNormLine).toBeDefined();
+    for (const norm of resolvedMultiNorms) {
+      const expectedLink = `[${norm.code} (${norm.publisher})](${norm.url})`;
+      expect(multiNormLine!.split(expectedLink).length - 1).toBe(1);
+    }
+
     const withBase = generatePageMarkdownFiles('/Camp');
     const cableWithBase = withBase.find((entry) => entry.routePath === '/camper-elektrik/kabelquerschnitt/');
     expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/');
     expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/rss.xml');
+    for (const norm of resolveNormCitations(['din-vde-0298-4', 'din-en-1648', 'din-iso-6722'])) {
+      expect(cableWithBase?.content).toContain(`[${norm.code} (${norm.publisher})](${norm.url})`);
+    }
 
     const planerMd = byRoute.get('/planer/');
     expect(planerMd?.markdownPath).toBe('/planer.md');
