@@ -342,16 +342,18 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.dataset).toBe('hardware-presets');
     expect(dataset.pagePath).toBe('/planer/');
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
-    expect(dataset.summary.totalCount).toBe(37);
-    expect(dataset.summary.byMode).toEqual({ electric: 33, water: 4 });
+    expect(dataset.summary.totalCount).toBe(63);
+    expect(dataset.summary.byMode).toEqual({ electric: 59, water: 4 });
     expect(Object.keys(dataset.summary.byManufacturer)).toEqual([
       'Victron Energy',
       'Renogy',
       'Ective',
+      'Blue Sea Systems',
+      'Mennekes',
       'Seaflo',
       'Shurflo',
     ]);
-    expect(Object.keys(dataset.summary.byNodeType)).toHaveLength(7);
+    expect(Object.keys(dataset.summary.byNodeType)).toHaveLength(13);
     expect(dataset.presets).toHaveLength(HARDWARE_PRESETS.length);
 
     for (const [index, live] of HARDWARE_PRESETS.entries()) {
