@@ -52,9 +52,11 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
 
   const faqEntries = page.faq ?? [];
   const collection = page.collection ?? [];
-  const collectionId = collection.length > 0 ? pageNodeId(page.path, 'itemlist') : undefined;
-  const articleId = collectionId ? undefined : pageNodeId(page.path, 'article');
-  const topicLabel = topicOf(page.topicId).label;
+  const isCollection = collection.length > 0;
+  const itemListEntries = isCollection ? collection : (page.itemList ?? []);
+  const itemListId = itemListEntries.length > 0 ? pageNodeId(page.path, 'itemlist') : undefined;
+  const articleId = isCollection ? undefined : pageNodeId(page.path, 'article');
+  const topic = topicOf(page.topicId);
   const appCapabilities = calculatorId
     ? (pageByPath(page.path)?.webApplication ?? webApplicationForCalculator(calculatorId))
     : undefined;
@@ -76,16 +78,18 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       description: page.description,
       dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
-      type: collectionId ? 'CollectionPage' : 'WebPage',
-      mainEntityId:
-        collectionId ??
-        (hasCalculator || hasExtraWebApplication ? pageNodeId(page.path, 'webapplication') : articleId),
+      type: isCollection ? 'CollectionPage' : 'WebPage',
+      mainEntityId: isCollection
+        ? itemListId
+        : hasCalculator || hasExtraWebApplication
+          ? pageNodeId(page.path, 'webapplication')
+          : articleId,
       ...(bildKnoten.length > 0 ? { images: bildKnoten } : {}),
       hasPartIds: [
         ...(articleId ? [articleId] : []),
         ...(faqEntries.length > 0 ? [pageNodeId(page.path, 'faq')] : []),
         pageNodeId(page.path, 'breadcrumb'),
-        ...(collectionId || extraNodes.some((node) => node['@type'] === 'ItemList')
+        ...(itemListId || extraNodes.some((node) => node['@type'] === 'ItemList')
           ? [pageNodeId(page.path, 'itemlist')]
           : []),
       ],
@@ -100,7 +104,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
             datePublished: page.contentRevision,
             dateModified: page.contentRevision,
             image: articleImage,
-            about: topicLabel,
+            about: topic,
             pageId,
             ...(articleCitations.length > 0 ? { citations: articleCitations } : {}),
           }),
@@ -136,7 +140,9 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
         ]
       : []),
     ...(faqEntries.length > 0 ? [faqNode({ path: page.path, entries: faqEntries, pageId })] : []),
-    ...(collectionId ? [collectionItemListNode({ path: page.path, name: page.h1, items: collection })] : []),
+    ...(itemListId
+      ? [collectionItemListNode({ path: page.path, name: page.h1, items: itemListEntries })]
+      : []),
     ...extraNodes,
   ]);
 }

@@ -153,47 +153,177 @@ export const LLMS_DATA_DATASETS = [
     label: 'Rechner-Spezifikationen & Übersicht (capabilities.json)',
     description:
       'Alle Rechner, Eingabeparameter, Einheiten, gültige Bereiche, Formeln, Modellgrenzen, Sicherheitshinweise und Links zu allen JSON-Datensätzen.',
+    variableMeasured: [
+      'Rechner-Eingabeparameter',
+      'Gültige Wertebereiche',
+      'Einheiten',
+      'Deep-Link-URL-Templates',
+      'Modellgrenzen',
+    ],
+    measurementTechnique:
+      'Deterministische Ableitung aus den TypeScript-Rechner- und Deep-Link-Spezifikationen des 12V-Planers zur Build-Zeit',
+    keywords: [
+      '12V-Planer',
+      'Rechner-Spezifikation',
+      'JSON-API',
+      'Deep-Links',
+      'Camper-Elektrik',
+      'Heizlast',
+      'Dachplanung',
+    ],
   },
   {
     file: 'cable-sizing-tables.json',
     label: 'Kabelquerschnitt- & VDE-Tabellen (cable-sizing-tables.json)',
     description:
       'DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating (0,7), Sicherungszuordnung, Häufungsfaktoren, Kupferleitfähigkeit und vorberechnete 12-V-, 24-V- und 48-V-Referenztabellen.',
+    variableMeasured: [
+      'Kabelquerschnitt (mm²)',
+      'Strombelastbarkeit nach DIN VDE 0298-4 (A)',
+      'Design-Strombelastbarkeit mit Derating 0,7 (A)',
+      'Sicherungsnennstrom (A)',
+      'Häufungsfaktor',
+      'Spannungsfall (V, %)',
+      'Kupferleitfähigkeit (m/(Ω·mm²))',
+    ],
+    measurementTechnique:
+      'Norm-Tabellenwerte nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) mit 0,7-Derating sowie analytische Spannungsfall- und Leitungsberechnung für 12 V, 24 V und 48 V',
+    keywords: [
+      'DIN VDE 0298-4',
+      'Kabelquerschnitt',
+      'Spannungsfall',
+      'Strombelastbarkeit',
+      'Sicherung',
+      '12 V',
+      '24 V',
+      '48 V',
+    ],
   },
   {
     file: 'battery-solar-constants.json',
     label: 'Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)',
     description:
       'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.',
+    variableMeasured: [
+      'Entladetiefe DoD (%)',
+      'Peukert-Exponent',
+      'Ladezeit-Derating-Faktor',
+      'Solar-Winterfaktor',
+      'MPP-Nennspannung (V)',
+      'Standard-Solarertrag (kWh/kWp/Tag)',
+      'Wechselrichter-Wirkungsgrad',
+      'Anlaufstrom-Faktor',
+    ],
+    measurementTechnique:
+      'Kuratierte physikalische Modellkonstanten für LiFePO4, AGM, Gel und Nassblei sowie Solar- und Wechselrichter-Auslegungsfaktoren aus dem 12V-Planer-Rechenkern',
+    keywords: ['LiFePO4', 'AGM', 'Gel', 'Peukert', 'Entladetiefe', 'Solaranlage', 'MPPT', 'Wechselrichter'],
   },
   {
     file: 'heater-catalog.json',
     label: 'Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)',
     description:
       'Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.',
+    variableMeasured: [
+      'Heizleistung (W)',
+      'Stromaufnahme (A)',
+      'Kraftstoffverbrauch (l/h)',
+      'Fahrzeug-Oberfläche (m²)',
+      'Referenz-Außentemperatur (°C)',
+      'Wärmedurchgangskoeffizient U-Wert (W/(m²·K))',
+    ],
+    measurementTechnique:
+      'Hersteller-Datenblattwerte für Camper-Standheizungen und Fahrzeugvorlagen kombiniert mit vereinfachter U-Wert- und Lüftungswärmeverlust-Berechnung',
+    keywords: [
+      'Standheizung',
+      'Diesel-Standheizung',
+      'Heizlast',
+      'Camper-Dämmung',
+      'U-Wert',
+      'Fahrzeugvorlagen',
+    ],
   },
   {
     file: 'ladebooster-catalog.json',
     label: 'Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)',
     description:
       'Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.',
+    variableMeasured: [
+      'Nenn-Ladestrom (A)',
+      'Leistungsklasse',
+      'Galvanische Trennung',
+      'Spannungsbereich',
+      'Wirkungsgrad',
+      'Abmessungen und Gewicht',
+    ],
+    measurementTechnique:
+      'Redaktionelle Auswertung von Herstellerdatenblättern und Handbüchern für 9 DC-DC-Ladebooster (30–120 A) ohne maschinelle Preis- oder Bewertungsversprechen',
+    keywords: ['Ladebooster', 'DC-DC-Lader', 'Euro 6', 'Lichtmaschine', 'LiFePO4', 'Camper-Laden'],
   },
   {
     file: 'templates.json',
     label: 'Schaltplan-Vorlagen (templates.json)',
     description:
       'Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.',
+    variableMeasured: [
+      'Systemspannung (V)',
+      'Bauteilanzahl',
+      'Leitungsanzahl',
+      'Leitungsquerschnitte (mm²)',
+      'Sicherungsgrößen (A)',
+      'Planer-Deep-Link',
+    ],
+    measurementTechnique:
+      'Deterministische Serialisierung der kanonischen 12V-, 24V-, 48V- und 230V-Schaltplan-Vorlagen des 12V-Planers',
+    keywords: ['Schaltplan-Vorlagen', 'Camper-Schaltplan', '12 V', '24 V', '48 V', 'NVS', 'EBL-Nachrüstung'],
   },
   {
     file: 'verification-rules.json',
     label: 'Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)',
     description: `Alle ${RULE_MATRIX.length} deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.`,
+    variableMeasured: [
+      'Prüfregel-ID',
+      'Verifikations-Pass (1–5)',
+      'Schweregrad',
+      'Norm- und Klauselbezug',
+      'Herkunft (Provenance)',
+      'Formales Prüfkriterium',
+    ],
+    measurementTechnique:
+      'Direkter Export der deterministischen 5-Pass-Verifikationsmatrix (RULE_MATRIX) aus dem elektrischen Prüfmodul des 12V-Planers',
+    keywords: [
+      'Prüfregeln',
+      'DIN VDE 0100-721',
+      'DIN VDE 0298-4',
+      'ISO 13297',
+      'RCD',
+      'Ampazität',
+      'Schaltplan-Prüfung',
+    ],
   },
   {
     file: 'hardware-presets.json',
     label: 'Hardware-Presets & Bauteilmodelle (hardware-presets.json)',
     description:
       'Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.',
+    variableMeasured: [
+      'Nennspannung (V)',
+      'Nennkapazität (Ah)',
+      'Nennstrom (A)',
+      'Nennleistung (W)',
+      'Leerlaufspannung Voc (V)',
+      'MPP-Spannung Vmp (V)',
+    ],
+    measurementTechnique:
+      'Kuratierte Herstellerdatenblatt-Presets realer Camper-Komponenten (Victron Energy, Renogy, Ective, Seaflo, Shurflo) aus der Bauteil-Registry',
+    keywords: [
+      'Hardware-Presets',
+      'Victron Energy',
+      'Renogy',
+      'Ective',
+      'Seaflo',
+      'Shurflo',
+      'Bauteil-Datenblätter',
+    ],
   },
   {
     file: 'water-rules.json',
