@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { SlidersHorizontal, X } from 'lucide-react';
 import { useMediaQuery } from '../hooks/useMediaCapabilities';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlannerDetailLevel } from '../../../store/slices/types';
 import { DOMAINS, DOMAIN_COLORS, DOMAIN_LABELS, type Domain } from '../utils/domainFilter';
+import { useDismissableLayer } from './useDismissableLayer';
 
 /**
  * Breite, ab der die offene Chip-Reihe neben dem Modus-Umschalter Platz hat.
@@ -215,21 +216,11 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
     if (!compact) setOpen(false);
   }
 
-  useEffect(() => {
-    if (!open) return;
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!popoverRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('pointerdown', closeOnOutsidePointer);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [open]);
+  useDismissableLayer({
+    open,
+    refs: [popoverRef],
+    onDismiss: () => setOpen(false),
+  });
 
   if (!compact) {
     return (

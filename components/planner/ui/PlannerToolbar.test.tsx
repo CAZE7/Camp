@@ -67,7 +67,7 @@ describe('Vorlagenmenü der Werkzeugleiste', () => {
     fireEvent.click(trigger);
     expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
 
-    fireEvent.mouseDown(document.body);
+    fireEvent.pointerDown(document.body);
 
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
   });
