@@ -483,9 +483,19 @@ export function ExpertPanelDrawer({
       nodeType = 'charger';
     }
     if (
-      ['freshWaterTank', 'grayWaterTank', 'pump', 'accumulator', 'preFilter', 'sink', 'shower'].includes(
-        nodeType
-      )
+      [
+        'freshWaterTank',
+        'grayWaterTank',
+        'pump',
+        'accumulator',
+        'preFilter',
+        'boiler',
+        'mixingValve',
+        'drinkingFilter',
+        'frostDrain',
+        'sink',
+        'shower',
+      ].includes(nodeType)
     ) {
       nodeType = 'water';
     }
