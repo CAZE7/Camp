@@ -228,9 +228,11 @@ export interface MainSwitchNodeData extends CommonNodeData {
   rating?: number;
 }
 
-// Batteriemonitor/Massepunkt führen keine über die Basis hinaus deklarierten
-// Felder; eigene Aliase halten die Registry explizit.
-export type ShuntNodeData = CommonNodeData;
+export interface ShuntNodeData extends CommonNodeData {
+  /** Zulässiger Dauerstrom des Batteriemonitors / Shunts in A. */
+  rating?: number;
+}
+// Massepunkt führt keine über die Basis hinaus deklarierten Felder; eigener Alias hält die Registry explizit.
 export type GroundNodeData = CommonNodeData;
 
 /** AUDIT AC-001: Wechselrichter-Daten — FI am AC-Ausgang ist pflegbar. */

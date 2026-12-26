@@ -27,6 +27,7 @@ describe('lib/domain/componentDefaults', () => {
     expect(getComponentDefaults('consumer230v')).toEqual({ watts: 500, hours: 0.5 });
     expect(getComponentDefaults('fuse')).toEqual({ rating: 100 });
     expect(getComponentDefaults('mainSwitch')).toEqual({ rating: 250 });
+    expect(getComponentDefaults('shunt')).toEqual({ rating: 500 });
     expect(getComponentDefaults('shorePower')).toEqual({ hasRcd: false });
     expect(getComponentDefaults('transferSwitch')).toEqual({ transferSwitchAmps: 16, interlocked: true });
     expect(getComponentDefaults('conduit')).toEqual({ conduitType: 'EN 20' });
@@ -46,7 +47,6 @@ describe('lib/domain/componentDefaults', () => {
   });
 
   it('returns undefined for types without defaults or prototype keys', () => {
-    expect(getComponentDefaults('shunt')).toBeUndefined();
     expect(getComponentDefaults('ground')).toBeUndefined();
     expect(getComponentDefaults('pump')).toBeUndefined();
     expect(getComponentDefaults('toString')).toBeUndefined();
