@@ -223,11 +223,32 @@ describe('GitHub-Actions-Workflows', () => {
     expect(deployQualityJob?.with?.['run-visual']).toBe(false);
   });
 
-  it('ci.yml triggert nur auf PRs und workflow_dispatch zur Vermeidung von Doppelläufen (D07)', () => {
+  it('ci.yml triggert auf PRs, merge_group und workflow_dispatch ohne push-Doppelläufe (D07)', () => {
     const workflow = readWorkflow('ci.yml');
     expect(workflow.on).toHaveProperty('pull_request');
+    expect(workflow.on).toHaveProperty('merge_group');
     expect(workflow.on).toHaveProperty('workflow_dispatch');
     expect(workflow.on).not.toHaveProperty('push');
+  });
+
+  it('quality.yml/requirements-matrix-check schützt github.event.pull_request für merge_group-Läufe', () => {
+    const quality = readWorkflow('quality.yml');
+    const matrixJob = quality.jobs['requirements-matrix-check'];
+    expect(matrixJob, 'requirements-matrix-check fehlt in quality.yml').toBeDefined();
+
+    const steps = matrixJob?.steps ?? [];
+    const baselineStep = steps.find((step) => step.id === 'matrix-baseline');
+    expect(baselineStep, 'matrix-baseline-Schritt fehlt in requirements-matrix-check').toBeDefined();
+    expect(baselineStep?.if).toBe("github.event_name == 'pull_request'");
+
+    for (const step of steps) {
+      if (step.id === 'matrix-baseline') continue;
+      const serialized = JSON.stringify(step);
+      expect(
+        serialized,
+        `Schritt "${step.name ?? ''}" darf außerhalb von pull_request nicht auf github.event.pull_request zugreifen`
+      ).not.toContain('github.event.pull_request');
+    }
   });
 
   it('Deploy hängt transitiv am Quality Gate', () => {

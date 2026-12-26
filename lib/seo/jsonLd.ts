@@ -28,7 +28,10 @@ import { SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
 import { normalizeContentRevision } from './contentRevision';
 import { LLMS_DATA_DATASETS } from './llms';
 import type { NormEntry } from './normCatalog';
+import { DEFAULT_ACTION_PLATFORMS, type WebApplicationPotentialActionInput } from './toolDeepLinks';
 import type { FaqEntry, StructuredDataType } from './types';
+
+export type { WebApplicationPotentialActionInput };
 
 export type JsonLdNode = Record<string, unknown>;
 
@@ -116,6 +119,7 @@ export function itemListNode(input: {
   name: string;
   items: readonly {
     id: string;
+    anchorId?: string;
     name: string;
     brand: string;
     klasse: string;
@@ -133,7 +137,7 @@ export function itemListNode(input: {
       name: item.name,
       item: {
         '@type': 'Product',
-        '@id': pageNodeId(input.path, `product-${item.id}`),
+        '@id': pageNodeId(input.path, item.anchorId ?? `product-${item.id}`),
         name: item.name,
         brand: { '@type': 'Brand', name: item.brand },
         category: `Ladebooster ${item.klasse}`,
@@ -225,8 +229,21 @@ export function webApplicationNode(input: {
   subCategory?: string;
   features?: readonly string[];
   browserRequirements?: string;
+  potentialAction?: WebApplicationPotentialActionInput;
 }): JsonLdNode {
   const url = siteUrl(input.path);
+  const potentialAction = input.potentialAction
+    ? {
+        '@type': 'UseAction',
+        ...(input.potentialAction.name ? { name: input.potentialAction.name } : {}),
+        target: {
+          '@type': 'EntryPoint',
+          urlTemplate: input.potentialAction.urlTemplate,
+          httpMethod: input.potentialAction.httpMethod ?? 'GET',
+          actionPlatform: [...(input.potentialAction.actionPlatform ?? DEFAULT_ACTION_PLATFORMS)],
+        },
+      }
+    : undefined;
   return {
     '@type': 'WebApplication',
     '@id': pageNodeId(input.path, 'webapplication'),
@@ -241,6 +258,7 @@ export function webApplicationNode(input: {
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
     ...(input.features && input.features.length > 0 ? { featureList: [...input.features] } : {}),
+    ...(potentialAction ? { potentialAction } : {}),
   };
 }
 

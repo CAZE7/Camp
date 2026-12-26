@@ -882,7 +882,9 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
 .planner-shell--focus .planner-expert-panel,
 .planner-shell--focus .de-hud-card,
 .planner-shell--focus .planner-mode-switch-panel,
-.planner-shell--focus .planner-display-options-panel {
+.planner-shell--focus .planner-display-options-panel,
+.planner-shell--focus .planner-canvas-hud__switches,
+.planner-shell--focus .planner-canvas-hud__tools {
   display: none !important;
 }
 
@@ -1486,8 +1488,9 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   gap: 0.5rem;
   /* Rechts 1.75rem (28 px) Luft für den auf der Panelkante zentrierten
      Umschalter (.planner-sidebar-toggle--open ragt 22 px hinein), damit
-     Kategorie-Zähler wie „SCHUTZ & EINBAU 3“ nie verdeckt werden. */
-  padding-inline: 0.75rem 1.75rem;
+     Kategorie-Zähler wie „SCHUTZ & EINBAU 3“ nie verdeckt werden.
+     Vertikal 0.5rem Innenabstand für ausgewogenen Zweizeiler-Umbruch. */
+  padding: 0.5rem 1.75rem 0.5rem 0.75rem;
   border: 0;
   background: transparent;
   color: var(--text-med);
@@ -1498,6 +1501,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   font-size: 0.75rem; /* 12 px – Lesbarkeits-Untergrenze */
   font-weight: 600;
+  line-height: 1.35;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
@@ -2136,6 +2140,15 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
+}
+
+.edge-label__wire-id {
+  flex: 0 0 auto;
+  color: var(--text-med);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .edge-label__domain {
@@ -4516,6 +4529,8 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 .planner-shell[data-phone-shell='true'] .planner-minimap,
 .planner-shell[data-phone-shell='true'] .planner-mode-switch-panel,
 .planner-shell[data-phone-shell='true'] .planner-display-options-panel,
+.planner-shell[data-phone-shell='true'] .planner-canvas-hud__switches,
+.planner-shell[data-phone-shell='true'] .planner-canvas-hud__tools,
 .planner-shell[data-phone-shell='true'] .planner-mobile-history,
 .planner-shell[data-phone-shell='true'] .planner-expert-panel {
   display: none !important;
@@ -4597,12 +4612,10 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   color: var(--chrome-error);
 }
 
-/* Der Meldungsplatz im Fluss ist höchstens 4,5 rem hoch; längerer Text
-   scrollt in der Meldung statt die Ansicht zusammenzudrücken (Spec §5.3). */
+/* Der Meldungsplatz im Fluss wächst auf Hochformat-Handys mit dem Text, damit
+   die Einstiegsmeldung vollständig ohne Abschneiden lesbar bleibt. */
 .planner-message-slot--phone > * {
-  max-height: 4.5rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  flex-shrink: 0;
 }
 
 /* Übergang der Ansichten: nur Deckkraft, höchstens 150 ms — und nur, wenn
@@ -4669,6 +4682,8 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
      scrollt der Text in der Meldung“). */
   .planner-message-slot--phone > * {
     max-height: 3rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .planner-phone-toolbar-wrap {
@@ -4968,15 +4983,28 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   outline-offset: 1px;
 }
 
+/* Koordinierte obere Canvas-HUD-Leiste: ersetzt die unabhängigen top-center-
+   und top-right-Panels sowie die absolut positionierte Suchleiste durch eine
+   gemeinsame, zweizeilige Raster-/Flex-Struktur ohne Überlappungen. Leerräume
+   bleiben `pointer-events: none`, damit der Plan darunter verschiebbar bleibt. */
+.planner-shell .planner-canvas-hud {
+  inset-inline: 0;
+  top: 0;
+  width: 100%;
+  margin: 0 !important;
+  pointer-events: none;
+}
 /* Moduszeile: Gruppe und Erklärzeile bilden eine Einheit, die Erklärzeile
    sitzt ohne eigenen Rahmen darunter. */
-.planner-shell .planner-mode-switch-panel > div > [role='group'] {
+.planner-shell .planner-mode-switch-panel > div > [role='group'],
+.planner-shell .planner-canvas-hud__switches [role='group'] {
   border-color: var(--rule-strong);
   background: var(--surface-raised);
 }
 /* Die Modusknöpfe tragen Satzschrift statt Maßschrift: „Planung“,
    „Physisch“, „Prüfung“ sind Wörter, keine Messwerte. */
-.planner-shell .planner-mode-switch-panel .cad-btn {
+.planner-shell .planner-mode-switch-panel .cad-btn,
+.planner-shell .planner-canvas-hud__switches .cad-btn {
   font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
 }
 /* Der Erklärsatz ist Beiwerk, kein zweiter Dialog: keine eigene Kante. Er
@@ -4994,7 +5022,8 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 }
 /* Aktiver Modus: Akzent als 2-px-Unterkante plus Tint — dieselbe Sprache wie
    der offene Menüpunkt der Menüleiste, nicht ein gefüllter Primärknopf. */
-.planner-mode-switch-panel .cad-btn--active {
+.planner-mode-switch-panel .cad-btn--active,
+.planner-shell .planner-canvas-hud__switches .cad-btn--active {
   border-color: var(--rule-strong);
   background: color-mix(in srgb, var(--oxide) 12%, var(--surface-raised));
   box-shadow: inset 0 -2px 0 var(--oxide);
