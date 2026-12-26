@@ -1,10 +1,11 @@
 'use client';
 
 import type React from 'react';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import { BadgeCheck, ChevronDown, Info, ShieldAlert, ShieldQuestion, X } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import type { VerificationSummary } from '../utils/verificationWarnings';
+import { computeChromeAnchoredTop, useClampedPopoverPosition } from './useClampedPopoverPosition';
 
 /**
  * Prüfsiegel — der Bericht der Verifikations-Engine, sichtbar neben der
@@ -65,6 +66,12 @@ const PASS_STATUS_LABEL = {
   NOT_APPLIED: 'kommt in diesem Plan nicht vor',
 } as const;
 
+const VERIFICATION_CHROME_SELECTOR = [
+  '[data-testid="planner-toolbar"]',
+  '[data-testid="readonly-share-banner"]',
+  '[data-testid="planner-message-slot"]',
+].join(', ');
+
 function Stat({ value, label, hint }: { value: number; label: string; hint: string }) {
   return (
     <div className="rounded border border-border bg-card px-2 py-1.5" title={hint}>
@@ -89,49 +96,28 @@ export function VerificationSeal({ summary, nextStep }: VerificationSealProps) {
   // Dynamische Verankerung unter dem Auslöser und allen sichtbaren Leisten
   // (Werkzeugleiste, ReadOnlyShareBanner, PlannerMessageSlot), analog zu
   // `TemplateMenuButton`. Unter 768 px übernimmt das mobile Blatt-Layout.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const trigger = buttonRef.current;
-      const panel = panelRef.current;
-      if (!trigger || !panel) return;
-      let anchorBottom = trigger.getBoundingClientRect().bottom;
-      const chromeSelectors = [
-        '[data-testid="planner-toolbar"]',
-        '[data-testid="readonly-share-banner"]',
-        '[data-testid="planner-message-slot"]',
-      ];
-      for (const selector of chromeSelectors) {
-        const elements = document.querySelectorAll<HTMLElement>(selector);
-        for (const el of elements) {
-          const rect = el.getBoundingClientRect();
-          if (rect.height > 0 && rect.bottom > anchorBottom) {
-            anchorBottom = rect.bottom;
-          }
-        }
-      }
-      panel.style.setProperty('--planner-verification-top', `${Math.round(anchorBottom + 6)}px`);
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    const mutationObserver = new MutationObserver(place);
-    mutationObserver.observe(document.body, { childList: true, subtree: true, attributes: true });
-    let resizeObserver: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(place);
-      const chromeTargets = document.querySelectorAll<HTMLElement>(
-        '[data-testid="planner-toolbar"], [data-testid="readonly-share-banner"], [data-testid="planner-message-slot"]'
-      );
-      chromeTargets.forEach((el) => resizeObserver?.observe(el));
-    }
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-      mutationObserver.disconnect();
-      resizeObserver?.disconnect();
-    };
-  }, [open]);
+  const place = useCallback(() => {
+    const trigger = buttonRef.current;
+    const panel = panelRef.current;
+    if (!trigger || !panel) return;
+    const chromeRects = Array.from(
+      document.querySelectorAll<HTMLElement>(VERIFICATION_CHROME_SELECTOR),
+      (el) => el.getBoundingClientRect()
+    );
+    const top = computeChromeAnchoredTop({
+      triggerBottom: trigger.getBoundingClientRect().bottom,
+      chromeRects,
+    });
+    panel.style.setProperty('--planner-verification-top', `${top}px`);
+  }, []);
+
+  useClampedPopoverPosition({
+    open,
+    onPosition: place,
+    observeScroll: true,
+    observeMutations: true,
+    resizeObserverSelector: VERIFICATION_CHROME_SELECTOR,
+  });
 
   return (
     <div className="relative">

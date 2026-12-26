@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   BATTERY_RI_MILLIOHM_AT_100AH,
   FUSE_BREAKING_CAPACITY_A,
+  FUSE_SPECS,
   bankEquivalentRiMilliOhm,
   bankShortCircuitCurrentA,
   batteryShortCircuitCurrentA,
@@ -9,6 +10,8 @@ import {
   cableLoopResistanceOhm,
   internalResistanceMilliOhmOf,
   isFuseType,
+  isFuseTypeRatedForVoltage,
+  maxVoltageVOfFuseType,
   shortCircuitAtFuseA,
 } from './shortCircuit';
 import { VDE_SOLAR_VMP_VOLTAGE } from './vde-standards';
@@ -297,6 +300,41 @@ describe('DOM-002 — Abschaltvermögen der Sicherung', () => {
   it('isFuseType trennt Bauform-Strings von Freitext', () => {
     expect(isFuseType('mrbf')).toBe(true);
     expect(isFuseType('ATO')).toBe(false);
+  });
+
+  it('32-V-Bauformen (ATO/MIDI/MEGA/ANL) liefern bei 51,2 V ehrlich null und bleiben bei 12,8 V / 25,6 V unverändert', () => {
+    for (const ft of ['ato', 'midi', 'mega', 'anl'] as const) {
+      expect(maxVoltageVOfFuseType(ft)).toBe(32);
+      expect(isFuseTypeRatedForVoltage(ft, 12.8)).toBe(true);
+      expect(isFuseTypeRatedForVoltage(ft, 25.6)).toBe(true);
+      expect(isFuseTypeRatedForVoltage(ft, 32)).toBe(true);
+      expect(isFuseTypeRatedForVoltage(ft, 51.2)).toBe(false);
+      expect(breakingCapacityAOf(ft, undefined, 12.8)).toBe(FUSE_BREAKING_CAPACITY_A[ft]);
+      expect(breakingCapacityAOf(ft, undefined, 25.6)).toBe(FUSE_BREAKING_CAPACITY_A[ft]);
+      expect(breakingCapacityAOf(ft, undefined, 51.2)).toBeNull();
+    }
+  });
+
+  it('48-V-fähige Bauformen (MRBF bis 58 V, Class T bis 160 V) und Hilfsfunktionen verhalten sich katalogkonform', () => {
+    expect(FUSE_SPECS.mrbf.maxVoltageV).toBe(58);
+    expect(FUSE_SPECS.classT.maxVoltageV).toBe(160);
+    expect(maxVoltageVOfFuseType('mrbf')).toBe(58);
+    expect(maxVoltageVOfFuseType('classT')).toBe(160);
+    expect(maxVoltageVOfFuseType('unknown')).toBeNull();
+
+    expect(isFuseTypeRatedForVoltage('mrbf', 51.2)).toBe(true);
+    expect(isFuseTypeRatedForVoltage('mrbf', 60)).toBe(false);
+    expect(isFuseTypeRatedForVoltage('classT', 51.2)).toBe(true);
+    expect(isFuseTypeRatedForVoltage('classT', 165)).toBe(false);
+    expect(isFuseTypeRatedForVoltage('unknown', 12.8)).toBe(false);
+    expect(isFuseTypeRatedForVoltage('mrbf', 0)).toBe(false);
+
+    expect(breakingCapacityAOf('mrbf', undefined, 51.2)).toBe(2000);
+    expect(breakingCapacityAOf('mrbf', undefined, 60)).toBeNull();
+    expect(breakingCapacityAOf('classT', undefined, 51.2)).toBe(20000);
+    expect(breakingCapacityAOf('classT', undefined, 165)).toBeNull();
+    // Expliziter Datenblattwert überschreibt die Tabelle auch bei 51,2 V
+    expect(breakingCapacityAOf('mega', 5000, 51.2)).toBe(5000);
   });
 });
 

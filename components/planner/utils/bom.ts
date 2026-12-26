@@ -11,18 +11,32 @@
  *    zuordnen, aus dem sie stammt.
  */
 import type { Edge, Node } from '@xyflow/react';
-import { calculateCrossSection, getEdgeDomain } from '../../../lib/electrical';
+import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
+import { analyzeConduitAssignments, estimateConduitLength } from '../../../lib/conduitAssignments';
+import {
+  formatHandlePolarityLabel,
+  formatTerminalLabel,
+  formatWireId,
+  resolveTerminalSpec,
+  studBoltSortOrder,
+  terminalBucketKey,
+  terminalKindSortOrder,
+  type StudBoltSize,
+  type TerminalKind,
+  type TerminalSpec,
+} from '../../../lib/domain/terminals';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
+import { calculateEnergyBalance, defaultPresetForSeason } from '../../../lib/energyBalance';
 import type { PlannerError } from '../../../lib/planner/plannerError';
 import { PX_PER_METER } from '../../../lib/units';
 import { getSystemVoltage, isStarterBatteryNode } from '../../../lib/vde-standards';
 import type { CableEdgeData } from '../../edges/CableEdge';
 import { getCableRoute } from '../../edges/utils/cableRouteStore';
-import { edgeDropInputs, hasVoltageDropError } from '../../edges/utils/voltageDrop';
-import { designatorMapFor } from '../../nodes/designators';
+import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
+import { designatorMapFor, resolvedDesignator } from '../../nodes/designatorModel';
 import { formatFixedComma } from '../../nodes/formatNumber';
 import { getComponentSpec } from '../../registry';
-import { normalizeDisplayVoltage } from './systemVoltageLabel';
+import { getDisplaySystemVoltage, normalizeDisplayVoltage } from './systemVoltageLabel';
 
 /** Woher eine Stücklisten-Länge kommt (AUDIT L1). */
 export type LengthSource = 'stored' | 'assumed' | 'routed' | 'fallback';
@@ -65,11 +79,14 @@ export interface BomFuseEntry {
   count: number;
 }
 
-/** Kabelschuhe / Aderendhülsen passend zu den DC-Leitungsenden (M5). */
+/** Kabelschuhe / Aderendhülsen direkt aus den Kabelplan-Leitungsenden abgeleitet (M5). */
 export interface BomCableLugEntry {
+  key?: string;
   crossSection: string;
   label: string;
   count: number;
+  kind?: TerminalKind;
+  bolt?: StudBoltSize;
 }
 
 /** Ergänzendes Installationsmaterial für einen vollständigen Aufbau (M5). */
@@ -78,6 +95,16 @@ export interface BomRecommendedEntry {
   label: string;
   count: number;
   reason: string;
+}
+
+/** Nach Rohrtyp gruppierte Leerrohrposition in der Stückliste. */
+export interface BomConduitEntry {
+  key: string;
+  conduitType: string | null;
+  label: string;
+  count: number;
+  estimatedLengthM: number | null;
+  lengthSource: 'assigned-cables' | 'missing';
 }
 
 /** Nach Hersteller/Modell gruppierte Bauteilposition in der Stückliste. */
@@ -99,10 +126,13 @@ export interface CableScheduleRow {
   fromNodeId: string;
   fromLabel: string;
   fromDesignator?: string;
+  fromPolarity?: string;
   toNodeId: string;
   toLabel: string;
   toDesignator?: string;
+  toPolarity?: string;
   domain: 'DC_12V' | 'AC_230V' | 'Solar';
+  displayVoltageV?: number;
   currentA: number;
   lengthM: number;
   lengthSource: LengthSource;
@@ -117,12 +147,16 @@ export interface CableScheduleRow {
   fuseType?: string;
   fromTermination: string;
   toTermination: string;
+  fromTerminal?: TerminalSpec;
+  toTerminal?: TerminalSpec;
   terminationSummary: string;
   hasWarning: boolean;
   warningReason?: string;
 }
 
 export interface BomData {
+  /** Anzeige-Systemspannung (12 / 24 / 48 V) aus `getDisplaySystemVoltage`. */
+  systemVoltageV?: number;
   /** Anzahl je Bauteiltyp. */
   counts: Record<string, number>;
   /** Nach Hersteller/Modell bzw. Typ gruppierte Bauteilpositionen. */
@@ -137,6 +171,8 @@ export interface BomData {
   chassisGroundReturnCount?: number;
   /** Summe der Wasserleitungslängen (m) je Rohrtyp. */
   pipeLengths: Record<string, number>;
+  /** Nach Rohrtyp gruppierte Leerrohre mit abgeleiteter Längenannahme. */
+  conduits?: BomConduitEntry[];
   /** Längen, die nicht aus dem Plan selbst stammen oder sich widersprechen. */
   lengthAssumptions: LengthAssumption[];
   /** Benötigte Sicherungseinsätze und Schutzorgane nach Bauform und Nennstrom (M5). */
@@ -168,6 +204,12 @@ export function formatCrossSectionDe(crossSection: string | number): string {
   return String(crossSection).replace('.', ',');
 }
 
+/** Formatiert einen Kabelplan-Endpunkt inkl. Betriebsmittelkennzeichen und Polarität. */
+export function formatScheduleEndpoint(label: string, designator?: string, polarity?: string): string {
+  const withDesignator = designator ? `${designator} ${label}` : label;
+  return polarity ? `${withDesignator} (${polarity})` : withDesignator;
+}
+
 const FUSE_TYPE_LABELS: Readonly<Record<string, { label: string; order: number }>> = {
   'ul248-classT': { label: 'Class-T-Sicherung', order: 1 },
   classT: { label: 'Class-T-Sicherung', order: 1 },
@@ -182,6 +224,22 @@ const FUSE_TYPE_LABELS: Readonly<Record<string, { label: string; order: number }
 
 function fuseTypeMeta(fuseType: string): { label: string; order: number } {
   return FUSE_TYPE_LABELS[fuseType] ?? { label: `Sicherung (${fuseType})`, order: 9 };
+}
+
+/**
+ * Bestimmt die Standard-Sicherungsbauform für DC-Sicherungen, wenn am Bauteil
+ * oder an der Kante keine explizite `fuseType` gepflegt ist:
+ * - ≥ 125 A: Class T (`ul248-classT`)
+ * - > 40 A: MIDI (`midi`)
+ * - ≤ 40 A: ATO (`ato`)
+ */
+export function resolveDefaultDcFuseType(explicitFuseType: unknown, ratingA: number): string {
+  if (typeof explicitFuseType === 'string' && explicitFuseType !== '') {
+    return explicitFuseType;
+  }
+  if (ratingA >= 125) return 'ul248-classT';
+  if (ratingA > 40) return 'midi';
+  return 'ato';
 }
 
 function isDistributorFuseNode(node: Node, plusOutCount: number): boolean {
@@ -251,6 +309,14 @@ export function componentTypeInfo(type: string): { label: string; purpose: strin
       purpose: spec?.purpose ?? 'Trennt das Bordnetz zentral hinter der Hauptsicherung von der Batterie.',
     };
   }
+  if (type.startsWith('conduit:')) {
+    const conduitType = type.slice('conduit:'.length);
+    const spec = getComponentSpec('conduit');
+    return {
+      label: `${spec?.label ?? 'Leerrohr'} (${conduitType})`,
+      purpose: spec?.purpose ?? 'Schützt und bündelt Leitungen im Fahrzeug.',
+    };
+  }
   const spec = getComponentSpec(type);
   if (spec) return { label: spec.label, purpose: spec.purpose };
   return { label: type, purpose: 'Unbekannter Bauteiltyp aus einem älteren Plan.' };
@@ -269,47 +335,10 @@ const FUSE_SHORT_LABELS: Readonly<Record<string, string>> = {
   mcb: 'LS',
 };
 
-const STUD_TERMINAL_NODE_TYPES = new Set([
-  'battery',
-  'shunt',
-  'busbar',
-  'ground',
-  'mainSwitch',
-  'inverter',
-  'alternator',
-]);
-
 function trimmedString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function terminationForEnd(
-  node: Node | undefined,
-  crossSectionMm2: number,
-  domain: 'DC_12V' | 'AC_230V' | 'Solar'
-): string {
-  const csLabel = formatCrossSectionDe(crossSectionMm2);
-  if (domain === 'AC_230V') {
-    return `Aderendhülse ${csLabel} mm²`;
-  }
-  const nodeType = node?.type ?? '';
-  const isHighCurrentFuse =
-    nodeType === 'fuse' && (Number(node?.data?.rating) >= 60 || crossSectionMm2 >= 10);
-  if (STUD_TERMINAL_NODE_TYPES.has(nodeType) || isHighCurrentFuse || crossSectionMm2 >= 10) {
-    const bolt =
-      crossSectionMm2 >= 35 && STUD_TERMINAL_NODE_TYPES.has(nodeType)
-        ? 'M10'
-        : crossSectionMm2 >= 10
-          ? 'M8'
-          : 'M6';
-    return `Rohrkabelschuh ${csLabel} mm² ${bolt}`;
-  }
-  if (crossSectionMm2 >= 6 && (nodeType === 'fuse' || nodeType === 'dcdcCharger')) {
-    return `Rohrkabelschuh ${csLabel} mm² M6`;
-  }
-  return `Aderendhülse ${csLabel} mm²`;
 }
 
 function formatScheduleFuseLabel(
@@ -381,6 +410,20 @@ export function buildCableSchedule(
   const edgesList = [...edges];
   const nodesMap = new Map(nodesList.map((n) => [n.id, n]));
   const designators = designatorMapFor(nodesList.map((n) => ({ id: n.id, type: n.type ?? null })));
+  const dcSystemVoltage = getSystemVoltage(nodesList);
+  const displayVoltageV = getDisplaySystemVoltage(nodesList);
+  const currentsByEdgeId = getCableCurrents(nodesList, edgesList).byEdgeId;
+  const dropCache = new Map<string, number>();
+  const resolveCumulativeDropVolts = (sourceNodeId: string): number => {
+    if (pathDropVoltsOf) return pathDropVoltsOf(sourceNodeId);
+    const cached = dropCache.get(sourceNodeId);
+    if (cached !== undefined) return cached;
+    const computed = Number(
+      relevantCumulativeDrop(sourceNodeId, nodesMap, edgesList, nodesList, dcSystemVoltage)
+    );
+    dropCache.set(sourceNodeId, computed);
+    return computed;
+  };
   const errorByEdgeId = new Map<string, PlannerError>();
   for (const err of plannerErrors) {
     if (err.severity === 'info') continue;
@@ -399,12 +442,9 @@ export function buildCableSchedule(
   };
 
   return edgesList.map((edge, index) => {
-    const wireId = `-W${String(index + 1).padStart(2, '0')}`;
+    const wireId = formatWireId(index);
     const sourceNode = nodesMap.get(edge.source);
     const targetNode = nodesMap.get(edge.target);
-    const domain: 'DC_12V' | 'AC_230V' | 'Solar' =
-      edge.data?.edgeDomain ??
-      getEdgeDomain(sourceNode?.type, targetNode?.type, edge.sourceHandle, edge.targetHandle);
 
     const routed = routeOf(edge.id);
     const lengthIsAssumption = edge.data?.lengthIsAssumption === true;
@@ -415,17 +455,58 @@ export function buildCableSchedule(
       lengthIsAssumption
     );
 
-    const dropInputs = edgeDropInputs(edge, sourceNode, targetNode, nodesList, edgesList, routed?.length);
-    const cumulativeDropVolts = pathDropVoltsOf ? pathDropVoltsOf(edge.source) : 0;
+    const evaluation = evaluateCableEdge({
+      edge,
+      sourceNode,
+      targetNode,
+      nodes: nodesList,
+      edges: edgesList,
+      routeLengthPx: routed?.length,
+      operatingCurrent: currentsByEdgeId.get(edge.id)?.operatingCurrent ?? 0,
+      dcSystemVoltage: Number(dcSystemVoltage),
+    });
+    const domain = evaluation.edgeDomain;
+    const cumulativeDropVolts = resolveCumulativeDropVolts(edge.source);
     const { totalDropPercentage, hasDropError } = hasVoltageDropError({
-      ...dropInputs,
-      length: lengthInfo.meters,
+      isAC: evaluation.isAC,
+      I: evaluation.I,
+      length: evaluation.length,
+      crossSection: evaluation.crossSection,
+      sysVoltage: evaluation.sysVoltage,
       cumulativeDropVolts,
     });
 
     const fuse = formatScheduleFuseLabel(edge, sourceNode, domain);
-    const fromTermination = terminationForEnd(sourceNode, dropInputs.crossSection, domain);
-    const toTermination = terminationForEnd(targetNode, dropInputs.crossSection, domain);
+    const fromDesignator = resolvedDesignator(
+      designators,
+      edge.source,
+      sourceNode?.data as { designator?: unknown } | undefined
+    );
+    const toDesignator = resolvedDesignator(
+      designators,
+      edge.target,
+      targetNode?.data as { designator?: unknown } | undefined
+    );
+    const fromPolarity = formatHandlePolarityLabel(edge.sourceHandle, domain);
+    const toPolarity = formatHandlePolarityLabel(edge.targetHandle, domain);
+    const fromTerminal = resolveTerminalSpec({
+      nodeType: sourceNode?.type,
+      handleId: edge.sourceHandle,
+      handleType: 'source',
+      domain,
+      crossSectionMm2: evaluation.crossSection,
+      nodeData: sourceNode?.data as Record<string, unknown> | undefined,
+    });
+    const toTerminal = resolveTerminalSpec({
+      nodeType: targetNode?.type,
+      handleId: edge.targetHandle,
+      handleType: 'target',
+      domain,
+      crossSectionMm2: evaluation.crossSection,
+      nodeData: targetNode?.data as Record<string, unknown> | undefined,
+    });
+    const fromTermination = formatTerminalLabel(fromTerminal, evaluation.crossSection);
+    const toTermination = formatTerminalLabel(toTerminal, evaluation.crossSection);
     const terminationSummary =
       fromTermination === toTermination ? fromTermination : `${fromTermination} / ${toTermination}`;
 
@@ -435,10 +516,13 @@ export function buildCableSchedule(
     if (hasDropError) {
       warningReasons.push(`Spannungsfall ${totalDropPercentage.toFixed(2).replace('.', ',')} %`);
     }
-    if (dropInputs.undersized) {
+    if (evaluation.undersized) {
       warningReasons.push(
-        `Querschnitt zu klein (empfohlen ${formatCrossSectionDe(dropInputs.recommendedCrossSection)} mm²)`
+        `Querschnitt zu klein (empfohlen ${formatCrossSectionDe(evaluation.recommendedCrossSection)} mm²)`
       );
+    }
+    if (fromTerminal.kind === 'unknown' || toTerminal.kind === 'unknown') {
+      warningReasons.push('Anschlussart am Gerät prüfen');
     }
     if (lengthInfo.source === 'fallback') {
       warningReasons.push('Länge fehlt (Platzhalter)');
@@ -453,18 +537,21 @@ export function buildCableSchedule(
       edgeId: edge.id,
       fromNodeId: edge.source,
       fromLabel: labelOf(edge.source),
-      ...(designators.get(edge.source) ? { fromDesignator: designators.get(edge.source) } : {}),
+      ...(fromDesignator ? { fromDesignator } : {}),
+      ...(fromPolarity ? { fromPolarity } : {}),
       toNodeId: edge.target,
       toLabel: labelOf(edge.target),
-      ...(designators.get(edge.target) ? { toDesignator: designators.get(edge.target) } : {}),
+      ...(toDesignator ? { toDesignator } : {}),
+      ...(toPolarity ? { toPolarity } : {}),
       domain,
-      currentA: Math.round(dropInputs.I * 10) / 10,
+      ...(domain === 'DC_12V' ? { displayVoltageV } : {}),
+      currentA: Math.round(evaluation.I * 10) / 10,
       lengthM: Math.round(lengthInfo.meters * 100) / 100,
       lengthSource: lengthInfo.source,
       lengthIsAssumption,
-      crossSectionMm2: dropInputs.crossSection,
-      recommendedCrossSectionMm2: dropInputs.recommendedCrossSection,
-      undersized: dropInputs.undersized,
+      crossSectionMm2: evaluation.crossSection,
+      recommendedCrossSectionMm2: evaluation.recommendedCrossSection,
+      undersized: evaluation.undersized,
       voltageDropPercent: Math.round(totalDropPercentage * 100) / 100,
       hasDropError,
       fuseLabel: fuse.fuseLabel,
@@ -472,6 +559,8 @@ export function buildCableSchedule(
       ...(fuse.fuseType !== undefined ? { fuseType: fuse.fuseType } : {}),
       fromTermination,
       toTermination,
+      fromTerminal,
+      toTerminal,
       terminationSummary,
       hasWarning: warningReasons.length > 0,
       ...(warningReasons.length > 0 ? { warningReason: warningReasons[0] } : {}),
@@ -526,16 +615,29 @@ export function getMemoizedCableSchedule(
 /** Berechnet die Stückliste aus einem Planstand. Deterministisch. */
 export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute): BomData {
   const { nodes, edges, waterNodes, waterEdges } = input;
+  const nodesMap = new Map(nodes.map((n) => [n.id, n]));
   const plusOutCountByNode = new Map<string, number>();
-  const nodesWithMinusEdge = new Set<string>();
+  const nodesWithDcMinusEdge = new Set<string>();
+  const nodesWithPvMinusEdge = new Set<string>();
+
+  const isPvEdge = (edge: Edge<CableEdgeData>): boolean => {
+    if (edge.data?.edgeDomain === 'Solar') return true;
+    const srcType = nodesMap.get(edge.source)?.type;
+    return srcType === 'solar' || srcType === 'roofSolar';
+  };
 
   for (const edge of edges) {
     if (edge.data?.edgeDomain !== 'AC_230V') {
       if (edge.sourceHandle === 'plus' || edge.sourceHandle === undefined) {
         plusOutCountByNode.set(edge.source, (plusOutCountByNode.get(edge.source) ?? 0) + 1);
       }
-      if (edge.sourceHandle === 'minus') nodesWithMinusEdge.add(edge.source);
-      if (edge.targetHandle === 'minus') nodesWithMinusEdge.add(edge.target);
+      const pvEdge = isPvEdge(edge);
+      if (edge.sourceHandle === 'minus') {
+        (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).add(edge.source);
+      }
+      if (edge.targetHandle === 'minus') {
+        (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).add(edge.target);
+      }
     }
   }
 
@@ -598,6 +700,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   };
 
   const counts: Record<string, number> = {};
+  const conduitNodes: Array<{ node: Node; conduitType: string | null; key: string }> = [];
   [...nodes, ...waterNodes].forEach((node) => {
     if (!node.type) return;
     if (node.type === 'fuse') {
@@ -607,12 +710,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         counts.inlineFuseHolder = (counts.inlineFuseHolder || 0) + 1;
         addComponentItem('inlineFuseHolder', node);
         const rating = Number(node.data?.rating);
-        const fuseType =
-          typeof node.data?.fuseType === 'string' && node.data.fuseType !== ''
-            ? node.data.fuseType
-            : rating >= 125
-              ? 'ul248-classT'
-              : 'midi';
+        const fuseType = resolveDefaultDcFuseType(node.data?.fuseType, rating);
         addFuse(fuseType, rating);
         return;
       }
@@ -624,6 +722,14 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       addComponentItem(key, node);
       return;
     }
+    if (node.type === 'conduit') {
+      const rawType = typeof node.data?.conduitType === 'string' ? node.data.conduitType.trim() : '';
+      const key = rawType !== '' ? `conduit:${rawType}` : 'conduit';
+      counts[key] = (counts[key] || 0) + 1;
+      addComponentItem(key, node);
+      conduitNodes.push({ node, conduitType: rawType !== '' ? rawType : null, key });
+      return;
+    }
     counts[node.type] = (counts[node.type] || 0) + 1;
     addComponentItem(node.type, node);
   });
@@ -631,29 +737,48 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   // M10: Prüfen, ob das System eine eigene Minus-Sammelschiene / Shunt-Rückführung
   // besitzt (Kupfer-Rückleiter je einpolig gezeichnetem DC-Zweig) oder über einen
   // Karosserie-Massepunkt ohne Minus-Sammelschiene zurückführt (kein blindes ×2!).
-  const hasDedicatedMinusReturn = nodes.some(
-    (node) => node.type === 'shunt' || (node.type === 'busbar' && nodesWithMinusEdge.has(node.id))
+  const dedicatedReturnNode = nodes.find(
+    (node) => node.type === 'shunt' || (node.type === 'busbar' && nodesWithDcMinusEdge.has(node.id))
   );
+  const hasDedicatedMinusReturn = dedicatedReturnNode !== undefined;
   const hasChassisGround = nodes.some((node) => node.type === 'ground');
+
+  const cableSchedule = buildCableSchedule(nodes, edges, { routeOf });
+  const scheduleByEdgeId = new Map(cableSchedule.map((row) => [row.edgeId, row]));
 
   const cableLengths: Record<string, number> = {};
   const acCableLengths: Record<string, number> = {};
   const dcReturnLengths: Record<string, number> = {};
-  const lugConductorCounts = new Map<string, number>();
+  const lugBuckets = new Map<string, BomCableLugEntry>();
+  const addLug = (spec: TerminalSpec, crossSectionMm2: number, count: number) => {
+    if (count <= 0) return;
+    const key = terminalBucketKey(spec, crossSectionMm2);
+    const existing = lugBuckets.get(key);
+    if (existing) {
+      existing.count += count;
+      return;
+    }
+    lugBuckets.set(key, {
+      key,
+      crossSection: String(crossSectionMm2),
+      label: formatTerminalLabel(spec, crossSectionMm2),
+      count,
+      kind: spec.kind,
+      ...(spec.kind === 'stud' ? { bolt: spec.bolt } : {}),
+    });
+  };
   let chassisGroundReturnCount = 0;
 
-  const nodesMap = new Map(nodes.map((n) => [n.id, n]));
   const lengthAssumptions: LengthAssumption[] = [];
   const labelOf = (id: string): string => {
     const data = nodesMap.get(id)?.data;
     return typeof data?.label === 'string' && data.label !== '' ? data.label : id;
   };
 
-  const currents = getCableCurrents([...nodes], [...edges]).byEdgeId;
-
+  const resolvedEdgeLengthById = new Map<string, EdgeLength>();
   edges.forEach((edge) => {
-    const isAc = edge.data?.edgeDomain === 'AC_230V';
-    let cs = edge.data?.crossSection;
+    const scheduleRow = scheduleByEdgeId.get(edge.id);
+    const isAc = scheduleRow ? scheduleRow.domain === 'AC_230V' : edge.data?.edgeDomain === 'AC_230V';
     const routed = routeOf(edge.id);
     const length = edgeLengthOf(
       routed?.length,
@@ -661,15 +786,15 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       FALLBACK_CABLE_METERS,
       edge.data?.lengthIsAssumption === true
     );
-    if (!cs) {
-      if (isAc) {
-        cs = 2.5;
-      } else {
-        const I = currents.get(edge.id)?.operatingCurrent ?? 0;
-        cs = calculateCrossSection(I, length.meters, undefined, 'DC_12V');
-      }
+    resolvedEdgeLengthById.set(edge.id, length);
+    const cs = scheduleRow?.crossSectionMm2 ?? edge.data?.crossSection ?? (isAc ? 2.5 : 1.5);
+    const crossSection = String(cs);
+
+    if (scheduleRow) {
+      const coresPerEnd = scheduleRow.domain === 'AC_230V' ? 3 : 1;
+      if (scheduleRow.fromTerminal) addLug(scheduleRow.fromTerminal, cs, coresPerEnd);
+      if (scheduleRow.toTerminal) addLug(scheduleRow.toTerminal, cs, coresPerEnd);
     }
-    const crossSection = String(cs || 2.5);
 
     if (isAc) {
       acCableLengths[crossSection] = (acCableLengths[crossSection] || 0) + length.meters;
@@ -684,7 +809,6 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       }
     } else {
       cableLengths[crossSection] = (cableLengths[crossSection] || 0) + length.meters;
-      lugConductorCounts.set(crossSection, (lugConductorCounts.get(crossSection) ?? 0) + 1);
 
       // Zweig-Sicherungen auf Kanten (nicht doppelt zählen, wenn Quelle bereits
       // eine Einzelsicherung `inlineFuseNodeIds` ist).
@@ -692,8 +816,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       const sourceNode = nodesMap.get(edge.source);
       const targetNode = nodesMap.get(edge.target);
       if (edgeFuseA > 0 && !inlineFuseNodeIds.has(edge.source)) {
-        const edgeFuseType =
-          typeof edge.data?.fuseType === 'string' && edge.data.fuseType !== '' ? edge.data.fuseType : 'ato';
+        const edgeFuseType = resolveDefaultDcFuseType(edge.data?.fuseType, edgeFuseA);
         addFuse(edgeFuseType, edgeFuseA);
         // Dauerplus-Abgang direkt an der Batterie (vor Hauptschalter, außerhalb
         // des Sicherungskastens) benötigt einen eigenen fliegenden Sicherungshalter.
@@ -703,9 +826,13 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         }
       }
 
-      // M10: Einpolig gezeichnete DC-Endgeräte (nur Pluskante im Schaltbild,
-      // keine Minuskante am Zielknoten):
+      // M10: Einpolig gezeichnete DC- und PV-Zweige (nur Pluskante im Schaltbild,
+      // keine passende Minuskante am Zielknoten — PV- und DC-Seite getrennt prüfen):
       const isPlusEdge = edge.sourceHandle !== 'minus' && edge.targetHandle !== 'minus';
+      const pvEdge = isPvEdge(edge);
+      const targetHasMinusReturn = targetNode
+        ? (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).has(targetNode.id)
+        : false;
       if (
         isPlusEdge &&
         targetNode &&
@@ -714,11 +841,32 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         targetNode.type !== 'busbar' &&
         targetNode.type !== 'ground' &&
         targetNode.type !== 'shunt' &&
-        !nodesWithMinusEdge.has(targetNode.id)
+        !targetHasMinusReturn
       ) {
-        if (hasDedicatedMinusReturn) {
+        if (pvEdge || hasDedicatedMinusReturn) {
           dcReturnLengths[crossSection] = (dcReturnLengths[crossSection] || 0) + length.meters;
-          lugConductorCounts.set(crossSection, (lugConductorCounts.get(crossSection) ?? 0) + 1);
+          const returnDomain = scheduleRow?.domain ?? 'DC_12V';
+          const returnSourceNode = pvEdge ? sourceNode : dedicatedReturnNode;
+          if (returnSourceNode) {
+            const targetMinusTerminal = resolveTerminalSpec({
+              nodeType: targetNode.type,
+              handleId: 'minus',
+              handleType: 'target',
+              domain: returnDomain,
+              crossSectionMm2: cs,
+              nodeData: targetNode.data as Record<string, unknown> | undefined,
+            });
+            const returnBusTerminal = resolveTerminalSpec({
+              nodeType: returnSourceNode.type,
+              handleId: 'minus',
+              handleType: 'source',
+              domain: returnDomain,
+              crossSectionMm2: cs,
+              nodeData: returnSourceNode.data as Record<string, unknown> | undefined,
+            });
+            addLug(targetMinusTerminal, cs, 1);
+            addLug(returnBusTerminal, cs, 1);
+          }
         } else if (hasChassisGround) {
           chassisGroundReturnCount += 1;
         }
@@ -759,20 +907,13 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     return b.ratingA - a.ratingA;
   });
 
-  const cableLugs: BomCableLugEntry[] = [...lugConductorCounts.entries()]
-    .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([crossSection, conductorCount]) => {
-      const mm2 = Number(crossSection);
-      const formattedCs = formatCrossSectionDe(crossSection);
-      return {
-        crossSection,
-        label:
-          mm2 >= 6
-            ? `Rohrkabelschuhe ${formattedCs} mm² (M8/M10 passend zum Bolzen)`
-            : `Aderendhülsen / Flachsteckhülsen ${formattedCs} mm²`,
-        count: conductorCount * 2,
-      };
-    });
+  const cableLugs: BomCableLugEntry[] = [...lugBuckets.values()].sort((a, b) => {
+    const csDiff = Number(a.crossSection) - Number(b.crossSection);
+    if (csDiff !== 0) return csDiff;
+    const kindDiff = terminalKindSortOrder(a.kind ?? 'unknown') - terminalKindSortOrder(b.kind ?? 'unknown');
+    if (kindDiff !== 0) return kindDiff;
+    return studBoltSortOrder(a.bolt) - studBoltSortOrder(b.bolt);
+  });
 
   const hasHouseBattery = nodes.some((node) => node.type === 'battery' && !isStarterBatteryNode(node));
   const hasMainSwitch = nodes.some((node) => node.type === 'mainSwitch');
@@ -789,10 +930,57 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         ]
       : [];
 
+  const presentEdgeIds = new Set(edges.map((edge) => edge.id));
+  const conduitBuckets = new Map<string, BomConduitEntry>();
+  for (const { node, conduitType, key } of conduitNodes) {
+    const analysis = analyzeConduitAssignments(node.data?.assignedEdges, presentEdgeIds);
+    const estimate = estimateConduitLength(analysis.validEdgeIds, (edgeId) => {
+      const resolved = resolvedEdgeLengthById.get(edgeId);
+      return resolved && resolved.source !== 'fallback' ? resolved.meters : null;
+    });
+    const nodeLabel =
+      typeof node.data?.label === 'string' && node.data.label.trim() !== ''
+        ? node.data.label.trim()
+        : 'Leerrohr';
+    const displayLabel = conduitType ? `${nodeLabel} (${conduitType})` : nodeLabel;
+    if (estimate.meters !== null) {
+      lengthAssumptions.push({
+        label: `${displayLabel} (aus Kabelstrecken geschätzt)`,
+        meters: estimate.meters,
+        source: 'assumed',
+      });
+    } else {
+      lengthAssumptions.push({
+        label: `${displayLabel} (keine Kabellängen vorhanden)`,
+        meters: 0,
+        source: 'fallback',
+      });
+    }
+
+    const existing = conduitBuckets.get(key);
+    if (existing) {
+      existing.count += 1;
+      if (estimate.meters !== null) {
+        existing.estimatedLengthM = (existing.estimatedLengthM ?? 0) + estimate.meters;
+        existing.lengthSource = 'assigned-cables';
+      }
+    } else {
+      conduitBuckets.set(key, {
+        key,
+        conduitType,
+        label: componentTypeInfo(key).label,
+        count: 1,
+        estimatedLengthM: estimate.meters,
+        lengthSource: estimate.meters !== null ? 'assigned-cables' : 'missing',
+      });
+    }
+  }
+  const conduits = [...conduitBuckets.values()].sort((a, b) => a.key.localeCompare(b.key));
+
   const componentItems = [...componentBuckets.values()];
-  const cableSchedule = buildCableSchedule(nodes, edges, { routeOf });
 
   return {
+    ...(nodes.length > 0 ? { systemVoltageV: getDisplaySystemVoltage(nodes) } : {}),
     counts,
     ...(componentItems.length > 0 ? { componentItems } : {}),
     cableLengths,
@@ -800,6 +988,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     ...(Object.keys(dcReturnLengths).length > 0 ? { dcReturnLengths } : {}),
     ...(chassisGroundReturnCount > 0 ? { chassisGroundReturnCount } : {}),
     pipeLengths,
+    ...(conduits.length > 0 ? { conduits } : {}),
     lengthAssumptions,
     ...(fuses.length > 0 ? { fuses } : {}),
     ...(cableLugs.length > 0 ? { cableLugs } : {}),
@@ -844,7 +1033,11 @@ export function bomToJson(bom: BomData): string {
     wireId: row.wireId,
     edgeId: row.edgeId,
     from: row.fromLabel,
+    ...(row.fromDesignator ? { fromDesignator: row.fromDesignator } : {}),
+    ...(row.fromPolarity ? { fromPolarity: row.fromPolarity } : {}),
     to: row.toLabel,
+    ...(row.toDesignator ? { toDesignator: row.toDesignator } : {}),
+    ...(row.toPolarity ? { toPolarity: row.toPolarity } : {}),
     domain: row.domain,
     currentA: row.currentA,
     lengthM: Number(row.lengthM.toFixed(1)),
@@ -870,6 +1063,13 @@ export function bomToJson(bom: BomData): string {
     label: item.label,
     count: item.count,
   }));
+  const conduits = (bom.conduits ?? []).map((entry) => ({
+    conduitType: entry.conduitType,
+    label: entry.label,
+    count: entry.count,
+    estimatedLengthM: entry.estimatedLengthM !== null ? Number(entry.estimatedLengthM.toFixed(1)) : null,
+    lengthSource: entry.lengthSource,
+  }));
   const assumptions = bom.lengthAssumptions.map((entry) => ({
     route: entry.label,
     usedMeters: Number(entry.meters.toFixed(1)),
@@ -883,6 +1083,7 @@ export function bomToJson(bom: BomData): string {
       ...(acCables.length > 0 ? { acCables } : {}),
       components,
       ...(componentItems.length > 0 ? { componentItems } : {}),
+      ...(conduits.length > 0 ? { conduits } : {}),
       ...(cableSchedule.length > 0 ? { cableSchedule } : {}),
       ...(fuses.length > 0 ? { fuses } : {}),
       ...(cableLugs.length > 0 ? { cableLugs } : {}),
@@ -970,9 +1171,11 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
   (bom.cableSchedule ?? []).forEach((row) => {
     const dropText = `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %`;
     const details = `${row.currentA} A · ΔU ${dropText} · Sicherung ${row.fuseLabel} · ${row.terminationSummary}`;
+    const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
+    const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
     push([
       'Kabelplan',
-      `${row.wireId} ${row.fromLabel} → ${row.toLabel}`,
+      `${row.wireId} ${fromText} → ${toText}`,
       '',
       'm',
       row.crossSectionMm2,
@@ -981,7 +1184,15 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
     ]);
   });
   (bom.cableLugs ?? []).forEach((lug) => {
-    push(['Anschlussmaterial', lug.label, lug.count, 'Stk', lug.crossSection, '', '2 je DC-Leitung']);
+    push([
+      'Anschlussmaterial',
+      lug.label,
+      lug.count,
+      'Stk',
+      lug.crossSection,
+      '',
+      'Aus Kabelplan abgeleitet',
+    ]);
   });
   (bom.recommendedItems ?? []).forEach((item) => {
     push(['Empfehlung', item.label, item.count, 'Stk', '', '', 'Praxisempfehlung']);
@@ -997,12 +1208,29 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
       'Summe der Strecken',
     ]);
   });
+  (bom.conduits ?? []).forEach((entry) => {
+    push([
+      'Leerrohr',
+      entry.label,
+      entry.count,
+      entry.estimatedLengthM !== null ? 'm' : 'Stk',
+      '',
+      entry.estimatedLengthM !== null ? entry.estimatedLengthM.toFixed(1) : '',
+      entry.lengthSource === 'assigned-cables'
+        ? 'aus Kabelstrecken geschätzt'
+        : 'keine Kabellängen vorhanden',
+    ]);
+  });
   bom.lengthAssumptions.forEach((entry) => {
     const source =
       entry.source === 'fallback'
-        ? 'Platzhalter (keine Länge eingetragen, keine Route)'
+        ? entry.meters === 0
+          ? 'keine Kabellängen vorhanden'
+          : 'Platzhalter (keine Länge eingetragen, keine Route)'
         : entry.source === 'assumed'
-          ? 'Planungsannahme (weicht von Route ab)'
+          ? entry.storedM === undefined && entry.routedM === undefined
+            ? 'aus Kabelstrecken geschätzt'
+            : 'Planungsannahme (weicht von Route ab)'
           : entry.source === 'routed'
             ? 'geroutete Länge (weicht von Eintrag ab)'
             : 'eingetragen (weicht von Route ab)';
@@ -1054,7 +1282,6 @@ export function computeForumMetrics(
   let batteryCapacityAh = 0;
   let solarWatts = 0;
   let inverterWatts = 0;
-  let dailyConsumptionWh = 0;
 
   for (const node of nodes) {
     const data = (node.data ?? {}) as Record<string, unknown>;
@@ -1067,14 +1294,16 @@ export function computeForumMetrics(
     } else if (node.type === 'inverter') {
       const w = Number(data.continuousPower ?? data.watts);
       if (Number.isFinite(w) && w > 0) inverterWatts = Math.max(inverterWatts, w);
-    } else if (node.type === 'consumer' || node.type === 'consumer230v') {
-      const w = Number(data.watts);
-      const h = Number(data.hours);
-      if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
-        dailyConsumptionWh += w * h;
-      }
     }
   }
+
+  const balance = calculateEnergyBalance({
+    nodes,
+    edges: [],
+    systemVoltage: nominalVoltage,
+    scenario: { solarPresetId: defaultPresetForSeason(season) },
+  });
+  const dailyConsumptionWh = balance.consumption.totalWh;
 
   return {
     systemVoltage,
@@ -1140,7 +1369,8 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
   const dcReturn = bom.dcReturnLengths ?? {};
   const acEntries = bom.acCableLengths ? sortedCableEntries(bom.acCableLengths) : [];
   const pipeEntries = Object.entries(bom.pipeLengths);
-  if (dcEntries.length > 0 || acEntries.length > 0 || pipeEntries.length > 0) {
+  const conduitEntries = bom.conduits ?? [];
+  if (dcEntries.length > 0 || acEntries.length > 0 || pipeEntries.length > 0 || conduitEntries.length > 0) {
     lines.push('');
     lines.push('**Kabel & Leitungen:**');
     for (const [crossSection, meters] of dcEntries) {
@@ -1153,6 +1383,13 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
     }
     for (const [crossSection, meters] of acEntries) {
       lines.push(`- 230 V 3G ${formatCrossSectionDe(crossSection)} mm²: ca. ${formatFixedComma(meters)} m`);
+    }
+    for (const entry of conduitEntries) {
+      const lengthSuffix =
+        entry.estimatedLengthM !== null
+          ? `ca. ${formatFixedComma(entry.estimatedLengthM)} m (aus Kabelstrecken geschätzt)`
+          : `${entry.count}× (Länge offen)`;
+      lines.push(`- ${entry.label}: ${lengthSuffix}`);
     }
     for (const [pipeType, meters] of pipeEntries) {
       const label = pipeType === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr';

@@ -384,6 +384,7 @@ export const SOLARTASCHE_UND_VERSCHALTUNG_CONTENT: SeoPageContent = {
     {
       label: 'NsMp-Topologie und Solar-Faktoren',
       detail: `Reihen-/Parallelvergleich aus dem Solar-Modell im 12V-Planer: Kalt-Voc bei ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C mit ${fmt(SOLAR_VOC_TEMP_COEFF_PER_KELVIN * 100, 2)} %/K ab ${SOLAR_STC_TEMPERATURE_C} °C, Isc-Fallback ${fmt(SOLAR_ISC_IMPFALLBACK_FACTOR, 2)} × Imp, Stringkabel ${fmt(SOLAR_CABLE_ISC_FACTOR, 2)} × Isc, Mindest-Sicherung ${fmt(SOLAR_FUSE_ISC_FACTOR, 4)} × Isc (NEC 690.8/690.9), MPPT-Startoffset +${fmt(startupOffsetV, 0)} V.`,
+      normId: 'nec-690',
     },
     {
       label: 'Leitungsbemessung für Solartaschen',

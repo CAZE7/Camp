@@ -1,15 +1,18 @@
 import { type Edge } from '@xyflow/react';
+import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorSection } from './InspectorSection';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { useCableRoute } from '../edges/utils/cableRouteStore';
 import { PX_PER_METER } from '../../lib/units';
-import { ValidatingInput, COMMON_RULES } from '../ui/ValidatingInput';
+import { COMMON_RULES } from '../ui/ValidatingInput';
 import { FUSE_MAP } from '../../lib/electrical';
 import {
   FUSE_BREAKING_CAPACITY_A,
   FUSE_TYPE_LABELS,
   FUSE_TYPES,
   isFuseType,
+  isFuseTypeRatedForVoltage,
+  maxVoltageVOfFuseType,
   type FuseType,
 } from '../../lib/shortCircuit';
 import { edgeIntentOf } from '../../lib/electricalGraph/intent';
@@ -33,6 +36,8 @@ import {
 
 export interface EdgeInspectorProps {
   edge: Edge<CableEdgeData>;
+  /** Aktive DC-Systemspannung (V) zur Kennzeichnung der Sicherungs-Spannungsfestigkeit. */
+  systemVoltage?: number;
   onChangeLength: (id: string, length: number) => void;
   onChangeFuseSize?: (id: string, fuseSize: number) => void;
   /** AUDIT ELE-004: Position der Sicherung ab Batteriepol (m). */
@@ -83,8 +88,26 @@ const FUSE_TYPE_SHORT_LABELS: Record<FuseType, string> = {
   classT: 'Class T',
 };
 
+function formatFuseTypeOption(ft: FuseType, systemVoltage?: number): string {
+  const maxV = maxVoltageVOfFuseType(ft);
+  const rating =
+    ft === 'mrbf'
+      ? `bis ${maxV} V DC · ≈ 10 kA @ 12 V / 5 kA @ 24 V / 2 kA @ 48 V`
+      : `bis ${maxV} V DC · ≈ ${(FUSE_BREAKING_CAPACITY_A[ft] / 1000).toLocaleString('de-DE')} kA`;
+  const incompatible =
+    typeof systemVoltage === 'number' &&
+    Number.isFinite(systemVoltage) &&
+    systemVoltage > 0 &&
+    !isFuseTypeRatedForVoltage(ft, systemVoltage);
+  const suffix = incompatible
+    ? ` — nicht für ${systemVoltage.toLocaleString('de-DE', { maximumFractionDigits: 1 })} V geeignet`
+    : '';
+  return `${FUSE_TYPE_LABELS[ft]} (${rating})${suffix}`;
+}
+
 export function EdgeInspector({
   edge,
+  systemVoltage,
   onChangeLength,
   onChangeFuseSize,
   onChangeFuseOffset,
@@ -240,73 +263,59 @@ export function EdgeInspector({
       <h3 className="text-sm font-semibold text-foreground">Kabel</h3>
       <InspectorSection title="Basisdaten" defaultOpen>
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor="length-input">
-              Länge (m)
-            </label>
-            <ValidatingInput
-              id="length-input"
-              min="0.1"
-              step="0.1"
-              isFloat={true}
-              value={edge.data?.length ?? lengthEstimateM ?? 3}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => onChangeLength(edge.id, val)}
-              className="insp-field__input"
-            />
-            {typeof edge.data?.length !== 'number' && (
-              <p className="insp-field__help">
-                Aus dem Kabelweg geschätzt — ein eigener Wert überschreibt die Schätzung dauerhaft.
-              </p>
-            )}
-            {typeof edge.data?.length === 'number' && edge.data.lengthIsAssumption === true && (
-              <p className="insp-field__help">
-                Planungsannahme aus der Vorlage (kein Messwert) — nach dem Verlegen den echten Wert eintragen.
-              </p>
-            )}
-          </div>
+          <InspectorNumberField
+            id="length-input"
+            label="Länge (m)"
+            help={
+              typeof edge.data?.length !== 'number'
+                ? 'Aus dem Kabelweg geschätzt — ein eigener Wert überschreibt die Schätzung dauerhaft.'
+                : edge.data.lengthIsAssumption === true
+                  ? 'Planungsannahme aus der Vorlage (kein Messwert) — nach dem Verlegen den echten Wert eintragen.'
+                  : undefined
+            }
+            min="0.1"
+            step="0.1"
+            isFloat={true}
+            value={edge.data?.length ?? lengthEstimateM ?? 3}
+            rules={[COMMON_RULES.strictlyPositive]}
+            onValidChange={(val) => onChangeLength(edge.id, val)}
+          />
           {!isAc && onChangeFuseSize && (
-            <div className="flex flex-col">
-              <label className="insp-field__label" htmlFor="fuse-input">
-                Sicherung (A)
-              </label>
-              <ValidatingInput
-                isFloat
-                id="fuse-input"
-                min="0"
-                value={edge.data?.fuseSize ?? 0}
-                rules={[COMMON_RULES.positive]}
-                onValidChange={(val) => onChangeFuseSize(edge.id, val)}
-                className="insp-field__input"
-              />
-              {maxFuse > 0 && (
-                <p className="insp-field__help">
-                  Empfohlen: max. {maxFuse} A für {storedCs} mm²
-                  {hasOwnConditions ? ' (gewählte Verlegebedingungen)' : ''}.
-                </p>
-              )}
-            </div>
+            <InspectorNumberField
+              id="fuse-input"
+              label="Sicherung (A)"
+              help={
+                maxFuse > 0 ? (
+                  <>
+                    Empfohlen: max. {maxFuse} A für {storedCs} mm²
+                    {hasOwnConditions ? ' (gewählte Verlegebedingungen)' : ''}.
+                  </>
+                ) : undefined
+              }
+              isFloat
+              min="0"
+              value={edge.data?.fuseSize ?? 0}
+              rules={[COMMON_RULES.positive]}
+              onValidChange={(val) => onChangeFuseSize(edge.id, val)}
+            />
           )}
           {isAc && onChangeFuseSize && (
-            <div className="flex flex-col">
-              <label className="insp-field__label" htmlFor="ac-fuse-input">
-                Bemessungsstrom In (A)
-              </label>
-              <ValidatingInput
-                isFloat
-                id="ac-fuse-input"
-                min="1"
-                value={edge.data?.fuseSize ?? 0}
-                rules={[COMMON_RULES.positive]}
-                onValidChange={(val) => onChangeFuseSize(edge.id, val)}
-                className="insp-field__input"
-              />
-              {maxFuse > 0 && (
-                <p className="insp-field__help">
-                  Empfohlen: max. {maxFuse} A für {storedCs} mm².
-                </p>
-              )}
-            </div>
+            <InspectorNumberField
+              id="ac-fuse-input"
+              label="Bemessungsstrom In (A)"
+              help={
+                maxFuse > 0 ? (
+                  <>
+                    Empfohlen: max. {maxFuse} A für {storedCs} mm².
+                  </>
+                ) : undefined
+              }
+              isFloat
+              min="1"
+              value={edge.data?.fuseSize ?? 0}
+              rules={[COMMON_RULES.positive]}
+              onValidChange={(val) => onChangeFuseSize(edge.id, val)}
+            />
           )}
         </div>
       </InspectorSection>
@@ -317,7 +326,12 @@ export function EdgeInspector({
             zu erklären — jeder Auto-Wire-Lauf konnte sie einsammeln. */}
             <fieldset className="flex flex-col">
               <legend className="insp-field__label">Verbindlichkeit</legend>
-              <div role="radiogroup" aria-label="Verbindlichkeit" className="flex gap-1">
+              <div
+                role="radiogroup"
+                aria-label="Verbindlichkeit"
+                aria-describedby="edge-intent-help"
+                className="flex gap-1"
+              >
                 {INTENT_CHOICES.map((choice) => (
                   <button
                     key={choice.value}
@@ -333,7 +347,7 @@ export function EdgeInspector({
                   </button>
                 ))}
               </div>
-              <p className="insp-field__help">
+              <p id="edge-intent-help" className="insp-field__help">
                 {INTENT_CHOICES.find((choice) => choice.value === selectedIntent)?.hint}
               </p>
             </fieldset>
@@ -346,87 +360,91 @@ export function EdgeInspector({
             {/* AUDIT ELE-004: Position der Sicherung — ohne diese Angabe gilt eine
             vorhandene Sicherung als „am Pol sitzend" (≤ 20 cm ungeschützt). */}
             {!isAc && onChangeFuseOffset && edge.data?.fuseSize !== undefined && (
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor="fuse-offset-input">
-                  Abstand Sicherung → Batteriepol (m)
-                </label>
-                <ValidatingInput
-                  id="fuse-offset-input"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  isFloat={true}
-                  value={edge.data?.fuseOffset ?? 0}
-                  rules={[COMMON_RULES.positive]}
-                  onValidChange={(val) => onChangeFuseOffset(edge.id, val)}
-                  className="insp-field__input"
-                />
-                <p className="insp-field__help">
-                  Die Hauptsicherung soll möglichst direkt am Batteriepol sitzen — ungeschützte Strecke ≤ 0,2
-                  m (planerinterne Planungsvorgabe; historisch ISO 10133:2000 §8.1 = 200 mm, aktuell ISO
-                  13297:2020 Clause 12.1 = 175 mm; ABYC E-11: 7 in = 178 mm).
-                </p>
-              </div>
+              <InspectorNumberField
+                id="fuse-offset-input"
+                label="Abstand Sicherung → Batteriepol (m)"
+                help="Die Hauptsicherung soll möglichst direkt am Batteriepol sitzen — ungeschützte Strecke ≤ 0,2 m (planerinterne Planungsvorgabe; historisch ISO 10133:2000 §8.1 = 200 mm, aktuell ISO 13297:2020 Clause 12.1 = 175 mm; ABYC E-11: 7 in = 178 mm)."
+                min="0"
+                max="1"
+                step="0.05"
+                isFloat={true}
+                value={edge.data?.fuseOffset ?? 0}
+                rules={[COMMON_RULES.positive]}
+                onValidChange={(val) => onChangeFuseOffset(edge.id, val)}
+              />
             )}
             {/* AUDIT DOM-002: Bauform → typisches Abschaltvermögen (kA) für den
             Kurzschluss-Check der Live-Validierung. Ohne Bauform bleibt der
             Check offen und meldet sich als Hinweis. */}
             {!isAc && onChangeFuseType && edge.data?.fuseSize !== undefined && (
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor="fuse-type-select">
-                  Sicherungs-Bauform
-                </label>
-                <select
-                  id="fuse-type-select"
-                  value={isFuseType(edge.data?.fuseType) ? edge.data?.fuseType : ''}
-                  onChange={(e) =>
-                    onChangeFuseType(edge.id, e.target.value === '' ? undefined : e.target.value)
+              <InspectorField
+                controlId="fuse-type-select"
+                label="Sicherungs-Bauform"
+                help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig bis 58 V). Standard-ATO/MIDI/MEGA/ANL gelten nur bis 32 V DC."
+                afterHelp={(() => {
+                  const selectedType = isFuseType(edge.data?.fuseType) ? edge.data.fuseType : null;
+                  const explicitMaxV =
+                    typeof edge.data?.fuseMaxVoltageV === 'number' &&
+                    Number.isFinite(edge.data.fuseMaxVoltageV) &&
+                    edge.data.fuseMaxVoltageV > 0
+                      ? edge.data.fuseMaxVoltageV
+                      : null;
+                  const effectiveMaxV =
+                    explicitMaxV ?? (selectedType ? maxVoltageVOfFuseType(selectedType) : null);
+                  if (
+                    selectedType &&
+                    effectiveMaxV !== null &&
+                    typeof systemVoltage === 'number' &&
+                    Number.isFinite(systemVoltage) &&
+                    systemVoltage > effectiveMaxV
+                  ) {
+                    return (
+                      <p className="mt-1 text-xs text-destructive" role="alert">
+                        {FUSE_TYPE_LABELS[selectedType]} ist nur bis {effectiveMaxV} V DC zugelassen — nicht
+                        geeignet für {systemVoltage.toLocaleString('de-DE', { maximumFractionDigits: 1 })} V
+                        (Lichtbogengefahr). Für 48-V-Systeme MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V /
+                        20 kA) wählen.
+                      </p>
+                    );
                   }
-                  className="insp-field__input"
-                >
-                  <option value="">— nicht angegeben —</option>
-                  {FUSE_TYPES.map((ft) => (
-                    <option key={ft} value={ft}>
-                      {FUSE_TYPE_LABELS[ft]} (
-                      {ft === 'mrbf'
-                        ? '≈ 10 kA @ 12 V / 5 kA @ 24 V'
-                        : `≈ ${(FUSE_BREAKING_CAPACITY_A[ft] / 1000).toLocaleString('de-DE')} kA`}
-                      )
-                    </option>
-                  ))}
-                </select>
-                <p className="insp-field__help">
-                  Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF
-                  spannungsabhängig). Danach prüft der Planer, ob die Sicherung den geschätzten
-                  Kurzschlussstrom der Batteriebank trennen kann.
-                </p>
-              </div>
+                  return null;
+                })()}
+              >
+                {(fieldProps) => (
+                  <select
+                    {...fieldProps}
+                    value={isFuseType(edge.data?.fuseType) ? edge.data?.fuseType : ''}
+                    onChange={(e) =>
+                      onChangeFuseType(edge.id, e.target.value === '' ? undefined : e.target.value)
+                    }
+                    className="insp-field__input"
+                  >
+                    <option value="">— nicht angegeben —</option>
+                    {FUSE_TYPES.map((ft) => (
+                      <option key={ft} value={ft}>
+                        {formatFuseTypeOption(ft, systemVoltage)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </InspectorField>
             )}
             {/* I₂-Koordination nach IEC 60364-4-43 §433.1: Für Bauformen ohne
             belegte Produktnorm (MIDI/MEGA/ANL/MRBF) ist der Datenblattwert die
             einzige ehrliche Grundlage — ohne ihn bleibt der Punkt offen. */}
             {!isAc && onChangeFuseI2 && edge.data?.fuseSize !== undefined && (
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor="fuse-i2-input">
-                  Prüfstrom I₂ (A, Datenblatt)
-                </label>
-                <ValidatingInput
-                  isFloat
-                  id="fuse-i2-input"
-                  min="0"
-                  allowEmpty
-                  value={edge.data?.i2A ?? ''}
-                  rules={[COMMON_RULES.positive]}
-                  onValidChange={(val) => onChangeFuseI2(edge.id, val)}
-                  onEmptyChange={() => onChangeFuseI2(edge.id, 0)}
-                  className="insp-field__input"
-                />
-                <p className="insp-field__help">
-                  Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO
-                  und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen
-                  — der Planer erfindet keinen Wert.
-                </p>
-              </div>
+              <InspectorNumberField
+                id="fuse-i2-input"
+                label="Prüfstrom I₂ (A, Datenblatt)"
+                help="Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen — der Planer erfindet keinen Wert."
+                isFloat
+                min="0"
+                allowEmpty
+                value={edge.data?.i2A ?? ''}
+                rules={[COMMON_RULES.positive]}
+                onValidChange={(val) => onChangeFuseI2(edge.id, val)}
+                onEmptyChange={() => onChangeFuseI2(edge.id, 0)}
+              />
             )}
             {/* AUDIT DOM-001: Die AC-„Sicherung" war ein Zahlenfeld ohne Bauform;
             jetzt LS/RCBO + Charakteristik (B/C) + Icn — mit Mehrleiter-
@@ -505,58 +523,56 @@ export function EdgeInspector({
                       </select>
                     </div>
 
-                    <div className="flex flex-col">
-                      <label className="insp-field__label" htmlFor="ac-poles-select">
-                        Polzahl
-                      </label>
-                      <select
-                        id="ac-poles-select"
-                        value={acPoles === '' ? '' : String(acPoles)}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          updateAcProtection({
-                            poles: value === '' ? undefined : value === '1' ? 1 : 2,
-                          });
-                        }}
-                        className="insp-field__input"
-                      >
-                        <option value="">— nicht angegeben —</option>
-                        <option value="1">1-polig (nur L)</option>
-                        <option value="2">2-polig (L+N)</option>
-                      </select>
-                      <p className="insp-field__help">
-                        Für die Landstrom-Einspeisung sind zwei Pole (L und N gemeinsam) erforderlich. Ohne
-                        Angabe bleibt die Polzahl unbekannt.
-                      </p>
-                    </div>
-
-                    {acKind === 'rcbo' && (
-                      <div className="flex flex-col">
-                        <label className="insp-field__label" htmlFor="ac-residual-select">
-                          Fehlerstromtyp
-                        </label>
+                    <InspectorField
+                      controlId="ac-poles-select"
+                      label="Polzahl"
+                      help="Für die Landstrom-Einspeisung sind zwei Pole (L und N gemeinsam) erforderlich. Ohne Angabe bleibt die Polzahl unbekannt."
+                    >
+                      {(fieldProps) => (
                         <select
-                          id="ac-residual-select"
-                          value={acResidual}
+                          {...fieldProps}
+                          value={acPoles === '' ? '' : String(acPoles)}
                           onChange={(event) => {
                             const value = event.target.value;
                             updateAcProtection({
-                              residualType: value === '' ? undefined : (value as 'AC' | 'A' | 'F' | 'B'),
+                              poles: value === '' ? undefined : value === '1' ? 1 : 2,
                             });
                           }}
                           className="insp-field__input"
                         >
                           <option value="">— nicht angegeben —</option>
-                          <option value="A">A (Standard)</option>
-                          <option value="AC">AC</option>
-                          <option value="F">F</option>
-                          <option value="B">B (glatte Gleichfehlerströme)</option>
+                          <option value="1">1-polig (nur L)</option>
+                          <option value="2">2-polig (L+N)</option>
                         </select>
-                        <p className="insp-field__help">
-                          Typ B ist für Wechselrichter-Inseln die belegte Wahl; Typ A/F braucht einen
-                          Herstellernachweis, Typ AC ist unzureichend.
-                        </p>
-                      </div>
+                      )}
+                    </InspectorField>
+
+                    {acKind === 'rcbo' && (
+                      <InspectorField
+                        controlId="ac-residual-select"
+                        label="Fehlerstromtyp"
+                        help="Typ B ist für Wechselrichter-Inseln die belegte Wahl; Typ A/F braucht einen Herstellernachweis, Typ AC ist unzureichend."
+                      >
+                        {(fieldProps) => (
+                          <select
+                            {...fieldProps}
+                            value={acResidual}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              updateAcProtection({
+                                residualType: value === '' ? undefined : (value as 'AC' | 'A' | 'F' | 'B'),
+                              });
+                            }}
+                            className="insp-field__input"
+                          >
+                            <option value="">— nicht angegeben —</option>
+                            <option value="A">A (Standard)</option>
+                            <option value="AC">AC</option>
+                            <option value="F">F</option>
+                            <option value="B">B (glatte Gleichfehlerströme)</option>
+                          </select>
+                        )}
+                      </InspectorField>
                     )}
                   </>
                 )}
@@ -583,7 +599,11 @@ export function EdgeInspector({
                     )}
                   </div>
                 )}
-                <p className="insp-field__help" data-testid="edge-230v-scope-note">
+                <p
+                  className="insp-field__help"
+                  data-testid="edge-230v-scope-note"
+                  data-standalone-note="true"
+                >
                   Modellgrenze (230 V): Diese Felder beschreiben EIN Schutzorgan im einleiterigen Modell.
                   Zweipolige Trennung als reales Gerät, Umschaltung, Rückspeiseschutz und der PE-Anschluss zur
                   Karosserie sind nicht modelliert und nicht überprüfbar. {QUALIFIED_PERSONNEL_NOTICE}
@@ -600,90 +620,82 @@ export function EdgeInspector({
         <div className="flex flex-col gap-3">
           {onChangeCableConditions ? (
             <>
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor="cable-condition-select">
-                  Einbausituation
-                </label>
-                <select
-                  id="cable-condition-select"
-                  value={conditionFields.installationCondition ?? 'reference'}
-                  onChange={(event) =>
-                    patchConditions(
-                      event.target.value === 'reference'
-                        ? { reset: true }
-                        : { installationCondition: event.target.value }
-                    )
-                  }
-                  className="insp-field__input"
-                >
-                  {Object.values(CABLE_INSTALLATION_CONDITIONS).map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.label}
-                    </option>
-                  ))}
-                  <option value="custom">Eigene Werte (Temperatur / Bündelung / Leitungstyp)</option>
-                  <option value="datasheet">Herstellerangabe I_z aus Datenblatt</option>
-                </select>
-                <p className="insp-field__help">
-                  {cableConditions?.label ?? '—'} ·{' '}
-                  {cableConditions?.assessment === 'manufacturer-data'
-                    ? 'Herstellerangabe hinterlegt'
-                    : cableConditions?.assessment === 'assumption-based'
-                      ? 'mit Annahmen bewertet'
-                      : 'rechnerisch mit Referenzmodell bewertet'}
-                  . Grundlage: hinterlegte Tabellenwerte — keine normgeprüfte Auslegung.
-                </p>
-                {/* AUD-003: Der Nutzer muss erfahren, WOHER die Tabelle kommt.
-                    „Referenzmodell" allein sagt nicht, dass es eine
-                    Hausinstallationstabelle ist und keine geprüfte
-                    Fahrzeugleitungs-Tabelle. Ohne diesen Satz wirkt die
-                    Zahl fahrzeugspezifisch, obwohl sie es nicht ist. */}
-                {cableConditions?.assessment !== 'manufacturer-data' && (
-                  <p className="insp-field__help" data-testid="cable-ampacity-basis">
-                    Die Tabelle gilt für Hausinstallation (DIN VDE 0298-4, Verlegeart B2) — nicht für
-                    Fahrzeugleitungen nach ISO 6722 / FLRY. Für eine belegte Auslegung die Herstellerangabe
-                    I_z aus dem Kabel-Datenblatt eintragen.
-                  </p>
+              <InspectorField
+                controlId="cable-condition-select"
+                label="Einbausituation"
+                help={[
+                  <>
+                    {cableConditions?.label ?? '—'} ·{' '}
+                    {cableConditions?.assessment === 'manufacturer-data'
+                      ? 'Herstellerangabe hinterlegt'
+                      : cableConditions?.assessment === 'assumption-based'
+                        ? 'mit Annahmen bewertet'
+                        : 'rechnerisch mit Referenzmodell bewertet'}
+                    . Grundlage: hinterlegte Tabellenwerte — keine normgeprüfte Auslegung.
+                  </>,
+                  /* AUD-003: Der Nutzer muss erfahren, WOHER die Tabelle kommt.
+                     „Referenzmodell" allein sagt nicht, dass es eine
+                     Hausinstallationstabelle ist und keine geprüfte
+                     Fahrzeugleitungs-Tabelle. Ohne diesen Satz wirkt die
+                     Zahl fahrzeugspezifisch, obwohl sie es nicht ist. */
+                  cableConditions?.assessment !== 'manufacturer-data' && {
+                    testId: 'cable-ampacity-basis',
+                    content:
+                      'Die Tabelle gilt für Hausinstallation (DIN VDE 0298-4, Verlegeart B2) — nicht für Fahrzeugleitungen nach ISO 6722 / FLRY. Für eine belegte Auslegung die Herstellerangabe I_z aus dem Kabel-Datenblatt eintragen.',
+                  },
+                ]}
+              >
+                {(fieldProps) => (
+                  <select
+                    {...fieldProps}
+                    value={conditionFields.installationCondition ?? 'reference'}
+                    onChange={(event) =>
+                      patchConditions(
+                        event.target.value === 'reference'
+                          ? { reset: true }
+                          : { installationCondition: event.target.value }
+                      )
+                    }
+                    className="insp-field__input"
+                  >
+                    {Object.values(CABLE_INSTALLATION_CONDITIONS).map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
+                    <option value="custom">Eigene Werte (Temperatur / Bündelung / Leitungstyp)</option>
+                    <option value="datasheet">Herstellerangabe I_z aus Datenblatt</option>
+                  </select>
                 )}
-              </div>
+              </InspectorField>
 
               {(conditionFields.installationCondition === 'custom' ||
                 conditionFields.installationCondition === 'datasheet') && (
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="flex flex-col">
-                    <label className="insp-field__label" htmlFor="cable-ambient-input">
-                      Umgebung (°C)
-                    </label>
-                    <ValidatingInput
-                      id="cable-ambient-input"
-                      isFloat
-                      step="1"
-                      value={conditionFields.ambientC ?? 30}
-                      rules={[
-                        { validate: (v) => v > -40 && v < 90, message: 'Temperatur zwischen −40 und 90 °C.' },
-                      ]}
-                      onValidChange={(val) => patchConditions({ ambientC: val })}
-                      className="insp-field__input"
-                    />
-                  </div>
-                  <div className="flex flex-col">
-                    <label className="insp-field__label" htmlFor="cable-bundle-input">
-                      Stromkreise im Bündel (1–9)
-                    </label>
-                    <ValidatingInput
-                      id="cable-bundle-input"
-                      step="1"
-                      value={conditionFields.bundledCircuits ?? 1}
-                      rules={[
-                        {
-                          validate: (v) => Number.isInteger(v) && v >= 1 && v <= 9,
-                          message: 'Ganze Zahl 1…9.',
-                        },
-                      ]}
-                      onValidChange={(val) => patchConditions({ bundledCircuits: val })}
-                      className="insp-field__input"
-                    />
-                  </div>
+                  <InspectorNumberField
+                    id="cable-ambient-input"
+                    label="Umgebung (°C)"
+                    isFloat
+                    step="1"
+                    value={conditionFields.ambientC ?? 30}
+                    rules={[
+                      { validate: (v) => v > -40 && v < 90, message: 'Temperatur zwischen −40 und 90 °C.' },
+                    ]}
+                    onValidChange={(val) => patchConditions({ ambientC: val })}
+                  />
+                  <InspectorNumberField
+                    id="cable-bundle-input"
+                    label="Stromkreise im Bündel (1–9)"
+                    step="1"
+                    value={conditionFields.bundledCircuits ?? 1}
+                    rules={[
+                      {
+                        validate: (v) => Number.isInteger(v) && v >= 1 && v <= 9,
+                        message: 'Ganze Zahl 1…9.',
+                      },
+                    ]}
+                    onValidChange={(val) => patchConditions({ bundledCircuits: val })}
+                  />
                   <div className="col-span-2 flex flex-col">
                     <label className="insp-field__label" htmlFor="cable-insulation-select">
                       Fahrzeugleitung
@@ -702,20 +714,16 @@ export function EdgeInspector({
                     </select>
                   </div>
                   {conditionFields.installationCondition === 'datasheet' && (
-                    <div className="col-span-2 flex flex-col">
-                      <label className="insp-field__label" htmlFor="cable-datasheet-iz">
-                        I_z laut Datenblatt (A)
-                      </label>
-                      <ValidatingInput
-                        id="cable-datasheet-iz"
-                        isFloat
-                        step="1"
-                        value={conditionFields.manufacturerIzA ?? 0}
-                        rules={[COMMON_RULES.strictlyPositive]}
-                        onValidChange={(val) => patchConditions({ manufacturerIzA: val })}
-                        className="insp-field__input"
-                      />
-                    </div>
+                    <InspectorNumberField
+                      id="cable-datasheet-iz"
+                      label="I_z laut Datenblatt (A)"
+                      wrapperClassName="col-span-2"
+                      isFloat
+                      step="1"
+                      value={conditionFields.manufacturerIzA ?? 0}
+                      rules={[COMMON_RULES.strictlyPositive]}
+                      onValidChange={(val) => patchConditions({ manufacturerIzA: val })}
+                    />
                   )}
                 </div>
               )}
