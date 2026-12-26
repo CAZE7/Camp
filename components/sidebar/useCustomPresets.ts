@@ -8,6 +8,7 @@ import {
   exportCustomPresetsJson,
   importCustomPresetsJson,
   loadCustomPresets,
+  renameCustomPreset,
   saveCustomPresets,
   updateCustomPreset,
   type CustomHardwarePreset,
@@ -130,6 +131,12 @@ export function useCustomPresets() {
     }
   }, []);
 
+  const renamePreset = useCallback((id: string, nextLabel: string): void => {
+    const current = getSnapshot();
+    const next = renameCustomPreset(current, id, nextLabel);
+    commitPresets(next);
+  }, []);
+
   const exportJson = useCallback((): string => {
     return exportCustomPresetsJson(getSnapshot());
   }, []);
@@ -148,6 +155,7 @@ export function useCustomPresets() {
     updatePreset,
     duplicatePreset,
     removePreset,
+    renamePreset,
     exportJson,
     importJson,
   };

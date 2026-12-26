@@ -205,9 +205,17 @@ export type AcBatteryChargerNodeData = ChargerNodeData & {
 };
 
 export interface BusbarNodeData extends CommonNodeData {
-  role?: 'positive' | 'negative';
+  role?: 'positive' | 'negative' | 'dual';
   /** Nennstrom der Schiene in A. */
   rating?: number;
+  /** Integrierte Abgangssicherungen (z. B. Lynx Distributor / Sicherungsverteiler). */
+  fused?: boolean;
+  /** Anzahl der integrierten Sicherungsplätze (z. B. 4 beim Lynx Distributor). */
+  fuseSlots?: number;
+  /** Standard-Nennstrom der integrierten Abgangssicherungen in A. */
+  branchFuseRating?: number;
+  /** Bauform der integrierten Abgangssicherungen (z. B. mega, midi, ato). */
+  fuseType?: FuseType;
 }
 
 export interface FusedBusbarNodeData extends CommonNodeData {
