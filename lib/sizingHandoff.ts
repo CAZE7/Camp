@@ -10,6 +10,7 @@
 import type { BatteryChemistry } from './batterySizing';
 import type { CableSizing, VoltageDropResult } from './cableSizing';
 import type { Node } from './domain/graph';
+import { isHeaterConsumer } from './domain/heater';
 import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY } from './storageKeys';
 
 export interface BatteryHandoff {
@@ -335,9 +336,9 @@ export function effectiveSolarHandoff(
   return null;
 }
 
-/** Summe der Solarleistung aller `solar`-Knoten im Schaltplan (`null`, wenn kein Modul vorhanden). */
+/** Summe der Solarleistung aller `solar`- und `roofSolar`-Knoten im Schaltplan (`null`, wenn kein Modul vorhanden). */
 export function schematicSolarWattsOf(nodes: readonly Node[]): number | null {
-  const solarNodes = nodes.filter((n) => n.type === 'solar');
+  const solarNodes = nodes.filter((n) => n.type === 'solar' || n.type === 'roofSolar');
   if (solarNodes.length === 0) return null;
   return solarNodes.reduce((sum, n) => {
     const w = typeof n.data?.watts === 'number' && Number.isFinite(n.data.watts) ? n.data.watts : 0;
@@ -368,9 +369,7 @@ export function readPersistedSchematicSolarWatts(storage?: Pick<Storage, 'getIte
 
 /** Prüft, ob ein `consumer`-Knoten eine Standheizung darstellt. */
 export function isHeaterConsumerNode(node: Pick<Node, 'type' | 'data'>): boolean {
-  if (node.type !== 'consumer') return false;
-  const label = typeof node.data?.label === 'string' ? node.data.label : '';
-  return /heizung|heater/i.test(label);
+  return isHeaterConsumer(node);
 }
 
 export interface UndersizedMpptFinding {
@@ -381,8 +380,9 @@ export interface UndersizedMpptFinding {
 }
 
 /**
- * Findet MPPT-Laderegler im Schaltplan, deren Nenn-Ladestrom (`data.amps`)
- * für die übernommene Solarleistung bei der Systemspannung nicht ausreicht.
+ * Findet MPPT-Laderegler im Schaltplan, deren (gemeinsamer) Nenn-Ladestrom
+ * (`data.amps`) für die übernommene Solarleistung bei der Systemspannung nicht
+ * ausreicht.
  */
 export function findUndersizedMpptControllers(
   nodes: readonly Node[],
@@ -397,12 +397,24 @@ export function findUndersizedMpptControllers(
   ) {
     return [];
   }
+  const mpptNodes = nodes.filter((node) => node.type === 'mpptController');
+  if (mpptNodes.length === 0) return [];
+
   const requiredAmps = Math.ceil((solarWatts / systemVoltageV) * 10) / 10;
-  const findings: UndersizedMpptFinding[] = [];
-  for (const node of nodes) {
-    if (node.type !== 'mpptController') continue;
+  const totalRatedAmps = mpptNodes.reduce((sum, node) => {
     const rated = typeof node.data?.amps === 'number' && Number.isFinite(node.data.amps) ? node.data.amps : 0;
-    if (rated < requiredAmps) {
+    return sum + Math.max(0, rated);
+  }, 0);
+
+  if (totalRatedAmps >= requiredAmps) {
+    return [];
+  }
+
+  const perControllerRequiredAmps = Math.ceil((requiredAmps / mpptNodes.length) * 10) / 10;
+  const findings: UndersizedMpptFinding[] = [];
+  for (const node of mpptNodes) {
+    const rated = typeof node.data?.amps === 'number' && Number.isFinite(node.data.amps) ? node.data.amps : 0;
+    if (rated < perControllerRequiredAmps) {
       const label =
         typeof node.data?.label === 'string' && node.data.label.trim().length > 0
           ? node.data.label
@@ -411,7 +423,7 @@ export function findUndersizedMpptControllers(
         nodeId: node.id,
         label,
         ratedAmps: rated,
-        requiredAmps,
+        requiredAmps: perControllerRequiredAmps,
       });
     }
   }

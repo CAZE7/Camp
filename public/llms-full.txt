@@ -3031,8 +3031,8 @@ Das ist keine Schwäche des Rechners, sondern die Physik: Im Winter steht die So
 
 | Jahreszeit | Nötige Leistung | Empfehlung | Modulstrom (bei 18 V) |
 | --- | --- | --- | --- |
-| Sommer | 383 Wp | 400 Wp (4 Panels) | 22 A |
-| Winter | 1095 Wp | 1100 Wp (11 Panels) | 61 A |
+| Sommer | 383 Wp | 400 Wp (4 Panels) | 32 A |
+| Winter | 1095 Wp | 1100 Wp (11 Panels) | 87 A |
 
 Hinweis zur Tabelle: Der Winterfall fordert das 2,9-Fache der Sommerleistung — auf den meisten Camper-Dächern ist das nicht unterzubringen.
 
