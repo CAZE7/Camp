@@ -2323,12 +2323,15 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   }
 }
 
-/* Ausgabe-Gruppe (Prüfung/Kabelplan/Stückliste/Export): Ab 1024 px als kompakte
+/* Ausgabe-Gruppe (Prüfung/Stückliste/Kabelplan/Export): Ab 1024 px als kompakte
    Symbol-Knöpfe sichtbar, gekoppelt an `.cad-toolbar__desktop-group-sep`,
    damit zwischen 768 und 1023 px keine doppelten Trenner erscheinen.
-   Mit dem zusätzlichen Knopf „Kabelplan" klappen die Textbeschriftungen
-   (`.tool-btn__label`) erst ab 1760 px auf, damit bei 1640 px kein Überlapp
-   mit dem Bereichs-Umschalter entsteht.
+   Auf groben Zeigern (`pointer: coarse`) bleiben die 44-px-Touch-Ziele
+   erhalten; die Ausgabe-Gruppe erscheint dort erst ab 1120 px (bis dahin über
+   das `⋯`-Menü erreichbar).
+   Textbeschriftungen (`.tool-btn__label`) klappen zweistufig auf:
+   ab 1440 px die primären Ausgaben (`Kabelplan`, `Export`), ab 1640 px alle
+   übrigen (`Teilen`, `Prüfung`, `Stückliste`).
    Die Beschriftung bleibt in jedem Fall im `aria-label` und als Tooltip. */
 @media (min-width: 1024px) {
   .cad-toolbar__desktop-group {
@@ -2340,7 +2343,41 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   }
 }
 
-@media (min-width: 1760px) {
+@media (pointer: coarse) and (max-width: 1119.98px) {
+  .cad-toolbar__desktop-group,
+  .cad-toolbar__desktop-group-sep {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1159.98px) and (pointer: fine) {
+  .cad-toolbar__actions {
+    gap: 0.125rem;
+  }
+
+  .cad-toolbar__actions .cad-toolbar__group {
+    gap: 0.125rem;
+  }
+
+  .cad-toolbar__actions .cad-toolbar__sep {
+    margin-inline: 0.125rem;
+  }
+
+  .cad-toolbar__actions .tool-btn {
+    min-width: 36px;
+    padding-inline: 0.375rem;
+    justify-content: center;
+  }
+}
+
+@media (min-width: 1440px) {
+  .cad-toolbar [data-testid='action-kabelplan'] .tool-btn__label,
+  .cad-toolbar [data-testid='action-export'] .tool-btn__label {
+    display: inline;
+  }
+}
+
+@media (min-width: 1640px) {
   .cad-toolbar .tool-btn__label {
     display: inline;
   }
@@ -2705,13 +2742,14 @@ html.planner-root-active body {
   }
 }
 
-/* Laptop-Breitenbudget (1024–1279 px): Mit sichtbarer Ausgabe-Gruppe
-   (Prüfung/Stückliste/Export) und beschrifteten Bereichs-Tabs (Elektrik/Wasser)
+/* Tablet- und Laptop-Breitenbudget (768–1279 px): Sobald ab 768 px die
+   Desktop-Werkzeuge und Bereichs-Tabs (Elektrik/Wasser) erscheinen und ab
+   1024 px die Ausgabe-Gruppe (Prüfung/Stückliste/Kabelplan/Export) hinzukommt,
    bleiben „Vorlage“ und „Auto“ kompakt, damit kein horizontaler Überlauf
    gegen `.cad-toolbar__status` entsteht. Ab 1280 px klappen die vollen
    Beschriftungen auf. Steht nach `@media (min-width: 520px)` wegen gleicher
    Spezifität. */
-@media (min-width: 1024px) and (max-width: 1279.98px) {
+@media (min-width: 768px) and (max-width: 1279.98px) {
   .cad-toolbar .tb-label--mittel {
     display: none;
   }
