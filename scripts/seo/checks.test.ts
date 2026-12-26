@@ -15,6 +15,7 @@ import {
   checkPage,
   checkSitemap,
   checkStructuredData,
+  checkUnlinkedSourceNorms,
   exportFileCandidates,
   heavyLibrariesLoaded,
   internalLinkTargets,
@@ -1287,5 +1288,49 @@ describe('checkFontAssets', () => {
       'font-legacy-woff',
       'font-woff2-anzahl',
     ]);
+  });
+});
+
+describe('checkUnlinkedSourceNorms', () => {
+  it('meldet Quellen mit katalogisierter Norm ohne normId und ignoriert zurückgezogene Normen', () => {
+    const findings = checkUnlinkedSourceNorms([
+      {
+        path: '/camper-elektrik/test/',
+        sources: [
+          {
+            label: 'Solar-Faktoren',
+            detail: 'Mindest-Sicherung 1,5625 × Isc (NEC 690.8/690.9).',
+          },
+          {
+            label: 'Historisch',
+            detail: 'ISO 13297:2020 und historisch ISO 10133:2000 §8.1.',
+            normId: 'iso-13297-2020',
+          },
+        ],
+      },
+    ]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'fehler',
+      file: '/camper-elektrik/test/',
+      rule: 'norm-citation-fehlt',
+    });
+    expect(findings[0]?.message).toContain('nec-690');
+  });
+
+  it('lässt vollständig verlinkte Quellen ohne Befund durch', () => {
+    const findings = checkUnlinkedSourceNorms([
+      {
+        path: '/camper-elektrik/sauber/',
+        sources: [
+          {
+            label: 'DIN VDE 0100-600 & DIN VDE 0100-721',
+            detail: 'Erstprüfung und Schutzanforderungen für Caravans.',
+            normId: ['din-vde-0100-600', 'din-vde-0100-721'],
+          },
+        ],
+      },
+    ]);
+    expect(findings).toEqual([]);
   });
 });

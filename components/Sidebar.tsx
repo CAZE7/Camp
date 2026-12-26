@@ -405,17 +405,17 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
               >
                 <p className="leading-snug">
                   {showIncompatiblePresets
-                    ? `12-V-Modelle für ${systemVoltage}-V-Plan eingeblendet`
-                    : `12-V-Modelle für ${systemVoltage}-V-Plan ausgeblendet`}
+                    ? `${incompatiblePresetCount} ${incompatiblePresetCount === 1 ? 'Modell' : 'Modelle'} anderer Spannung für ${systemVoltage}-V-Plan eingeblendet`
+                    : `${incompatiblePresetCount} ${incompatiblePresetCount === 1 ? 'Modell' : 'Modelle'} anderer Spannung für ${systemVoltage}-V-Plan ausgeblendet`}
                 </p>
                 <button
                   type="button"
-                  data-testid="sidebar-toggle-12v-presets"
+                  data-testid="sidebar-toggle-incompatible-presets"
                   aria-pressed={showIncompatiblePresets}
                   onClick={() => setShowIncompatiblePresets((previous) => !previous)}
                   className="mt-1 font-semibold text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
-                  {showIncompatiblePresets ? '12-V-Modelle ausblenden' : '12-V-Modelle einblenden'}
+                  {showIncompatiblePresets ? 'Andere Spannungen ausblenden' : 'Andere Spannungen einblenden'}
                 </button>
               </div>
             )}
@@ -461,15 +461,19 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 data-testid="sidebar-voltage-preset-notice"
                 className="mb-2 w-full rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-left text-xs text-foreground"
               >
-                <p className="leading-snug">12-V-Modelle für {systemVoltage}-V-Plan ausgeblendet</p>
+                <p className="leading-snug">
+                  {incompatiblePresetCount} {incompatiblePresetCount === 1 ? 'Modell' : 'Modelle'} anderer
+                  Spannung für {systemVoltage}
+                  -V-Plan ausgeblendet
+                </p>
                 <button
                   type="button"
-                  data-testid="sidebar-toggle-12v-presets"
+                  data-testid="sidebar-toggle-incompatible-presets"
                   aria-pressed={false}
                   onClick={() => setShowIncompatiblePresets(true)}
                   className="mt-1 font-semibold text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
-                  12-V-Modelle einblenden
+                  Andere Spannungen einblenden
                 </button>
               </div>
             )}
