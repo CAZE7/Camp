@@ -1,19 +1,26 @@
 /**
  * scripts/seo/generateLlms.ts — Schreibt `public/llms.txt`, `public/llms-full.txt`,
- * `public/.well-known/llms.txt`, `public/rss.xml` sowie eine statische `.md`-Datei
- * je kanonischer Route deterministisch aus dem SEO-Inventar und `CONTENT_PAGES`.
+ * die themenspezifischen `public/llms-*.txt`-Pakete, `public/.well-known/llms.txt`,
+ * `public/rss.xml` sowie eine statische `.md`-Datei je kanonischer Route
+ * deterministisch aus dem SEO-Inventar und `CONTENT_PAGES`.
  *
  * Aufruf:
  * - `npm run seo:llms` (erzeugt Dateien; läuft außerdem automatisch am Anfang von `npm run build`)
- * - `npm run seo:llms:check` (`--check`: vergleicht `public/llms.txt` und `public/llms-full.txt`
- *   schreibfrei im Speicher gegen den eingecheckten Stand auf der Platte)
+ * - `npm run seo:llms:check` (`--check`: vergleicht `public/llms.txt`, `public/llms-full.txt`
+ *   und alle `public/llms-*.txt`-Pakete schreibfrei im Speicher gegen den eingecheckten Stand)
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { generateLlmsFullTxt, generateLlmsTxt, generatePageMarkdownFiles } from '../../lib/seo/llms';
+import {
+  generateLlmsFullTxt,
+  generateLlmsTopicBundles,
+  generateLlmsTxt,
+  generatePageMarkdownFiles,
+  LLMS_TOPIC_BUNDLES,
+} from '../../lib/seo/llms';
 import { generateRssXml } from '../../lib/seo/rss';
 
 const PUBLIC_DIR = 'public';
@@ -43,15 +50,21 @@ function isEnoentError(error: unknown): boolean {
 }
 
 /**
- * Prüft `public/llms.txt` und `public/llms-full.txt` schreibfrei gegen die
- * deterministisch im Speicher erzeugten Inhalte. Ignorierte Build-Artefakte
- * (`public/.well-known/`, `public/rss.xml`, `public/**\/*.md`) bleiben bewusst
- * unberührt, weil nur die beiden eingecheckten LLMs-Dateien von CI geprüft werden.
+ * Prüft `public/llms.txt`, `public/llms-full.txt` und alle themenspezifischen
+ * `public/llms-*.txt`-Pakete schreibfrei gegen die deterministisch im Speicher
+ * erzeugten Inhalte. Ignorierte Build-Artefakte (`public/.well-known/`,
+ * `public/rss.xml`, `public/**\/*.md`) bleiben bewusst unberührt, weil nur die
+ * eingecheckten LLMs-Dateien von CI geprüft werden.
  */
 export function checkLlmsArtifacts(publicDir: string = PUBLIC_DIR): LlmsCheckResult {
+  const topicBundles = generateLlmsTopicBundles();
   const expectedFiles: readonly { path: string; content: string }[] = [
     { path: join(publicDir, 'llms.txt'), content: generateLlmsTxt() },
     { path: join(publicDir, 'llms-full.txt'), content: generateLlmsFullTxt() },
+    ...topicBundles.map((bundle) => ({
+      path: join(publicDir, bundle.fileName),
+      content: bundle.content,
+    })),
   ];
 
   const issues: LlmsArtifactIssue[] = [];
@@ -89,6 +102,7 @@ export function writeLlmsArtifacts(
 
   const llmsTxt = generateLlmsTxt();
   const llmsFullTxt = generateLlmsFullTxt();
+  const topicBundles = generateLlmsTopicBundles();
   const rssXml = generateRssXml();
   const markdownFiles = generatePageMarkdownFiles();
 
@@ -99,6 +113,13 @@ export function writeLlmsArtifacts(
 
   writeFileSync(indexPath, llmsTxt, 'utf8');
   writeFileSync(fullPath, llmsFullTxt, 'utf8');
+
+  const bundleLogs: string[] = [];
+  for (const bundle of topicBundles) {
+    const bundlePath = join(publicDir, bundle.fileName);
+    writeFileSync(bundlePath, bundle.content, 'utf8');
+    bundleLogs.push(`${bundlePath} (${Buffer.byteLength(bundle.content, 'utf8')} B)`);
+  }
 
   mkdirSync(dirname(wellKnownPath), { recursive: true });
   writeFileSync(wellKnownPath, llmsTxt, 'utf8');
@@ -111,7 +132,7 @@ export function writeLlmsArtifacts(
   }
 
   stdout(
-    `llms: ${indexPath} (${Buffer.byteLength(llmsTxt, 'utf8')} B), ${wellKnownPath} (byte-identisch), ${fullPath} (${Buffer.byteLength(llmsFullTxt, 'utf8')} B), ${rssPath} (${Buffer.byteLength(rssXml, 'utf8')} B), ${markdownFiles.length} Markdown-Seiten\n`
+    `llms: ${indexPath} (${Buffer.byteLength(llmsTxt, 'utf8')} B), ${wellKnownPath} (byte-identisch), ${fullPath} (${Buffer.byteLength(llmsFullTxt, 'utf8')} B), ${bundleLogs.join(', ')}, ${rssPath} (${Buffer.byteLength(rssXml, 'utf8')} B), ${markdownFiles.length} Markdown-Seiten\n`
   );
 }
 
@@ -143,7 +164,12 @@ export function runGenerateLlms(
       return 1;
     }
 
-    stdout(`llms:check OK (${join(publicDir, 'llms.txt')}, ${join(publicDir, 'llms-full.txt')})\n`);
+    const checkedPaths = [
+      join(publicDir, 'llms.txt'),
+      join(publicDir, 'llms-full.txt'),
+      ...LLMS_TOPIC_BUNDLES.map((bundle) => join(publicDir, bundle.fileName)),
+    ];
+    stdout(`llms:check OK (${checkedPaths.join(', ')})\n`);
     return 0;
   }
 
