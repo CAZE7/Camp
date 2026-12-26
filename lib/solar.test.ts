@@ -10,6 +10,7 @@ import {
   solarArrayTopologyOf,
   solarColdVocOf,
   solarDropBasisVoltageOf,
+  solarEdgeFuseFloorOf,
   solarTempCoefficientPerKelvin,
   solarDesignCurrentOf,
   solarFuseFloorOf,
@@ -37,9 +38,15 @@ const edge = (source: string, target: string): Edge => ({
 });
 
 describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
-  it('Imp-Näherung bleibt watts / 18 V (Vmp), konsistent zur Anzeige', () => {
-    // 200 W / 18 V = 11,11 A — derselbe Wert wie bisher calculateEdgeCurrent.
+  it('Imp-Näherung respektiert panel.vmp / amps und fällt ohne Angaben auf 18 V zurück', () => {
+    // Ohne vmp/voltage/amps bleibt der 18-V-Fallback erhalten (200 W / 18 V = 11,11 A).
     expect(solarImpOf(panel('p', { watts: 200 }))).toBeCloseTo(200 / 18, 10);
+    // 400-W-Panel mit 36 V Vmp → 11,11 A Imp, Isc-Fallback 1,25 × Imp = 13,89 A (nicht 27,78 A).
+    const panel36V = panel('p36', { watts: 400, vmp: 36 });
+    expect(solarImpOf(panel36V)).toBeCloseTo(400 / 36, 10);
+    expect(solarIscOf(panel36V)).toBeCloseTo((400 / 36) * SOLAR_ISC_IMPFALLBACK_FACTOR, 10);
+    // Explizite Datenblatt-Ampere gewinnen vor watts / vmp.
+    expect(solarImpOf(panel('pAmps', { watts: 400, vmp: 36, amps: 10.5 }))).toBeCloseTo(10.5, 10);
   });
 
   it('Isc: Datenblattwert gewinnt; ohne wird konservativ 1,25 × Imp geschätzt', () => {
@@ -351,6 +358,79 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
       const topo = solarArrayTopologyOf(nodes, edges);
       expect(topo.byMpptId.get('m1')?.totalWatts).toBe(175);
       expect(topo.byMpptId.get('m2')?.totalWatts).toBe(175);
+    });
+
+    it('solarEdgeFuseFloorOf summiert Isc paralleler Strings, traversiert Leerrohre/Sicherungen/Sammelschienen und schützt vor Doppelzählung in Reihe', () => {
+      const p1 = panel('p1', { watts: 200, isc: 10 });
+      const p2 = panel('p2', { watts: 200, isc: 10 });
+      const conduit: Node = { id: 'c1', type: 'conduit', position: { x: 100, y: 0 }, data: {} };
+      const fuse: Node = { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: {} };
+      const pvBus: Node = { id: 'bus', type: 'busbar', position: { x: 120, y: 0 }, data: {} };
+      const mppt = mpptNode('m1');
+      const bat: Node = { id: 'b1', type: 'battery', position: { x: 300, y: 0 }, data: {} };
+
+      // 1) Parallel-Homerun (2 × 10 A Isc über Panel-zu-Panel) → 1,5625 × 20 A = 31,25 A
+      const parEdges = [
+        wiredEdge('par', 'p1', 'plus', 'p2', 'plus'),
+        wiredEdge('home', 'p2', 'plus', 'm1', 'plus'),
+      ];
+      expect(solarEdgeFuseFloorOf([p1, p2, mppt], parEdges[0]!, parEdges)).toBeCloseTo(15.625, 4);
+      expect(solarEdgeFuseFloorOf([p1, p2, mppt], parEdges[1]!, parEdges)).toBeCloseTo(31.25, 4);
+
+      // 2) Hinter Leerrohr und Sicherung (kein direkter Panel-Endpunkt) → 15,625 A statt 0 A
+      const conduitEdges = [
+        wiredEdge('e1', 'p1', 'plus', 'c1', 'in'),
+        wiredEdge('e2', 'c1', 'out', 'f1', 'in'),
+        wiredEdge('e3', 'f1', 'out', 'm1', 'plus'),
+      ];
+      expect(solarEdgeFuseFloorOf([p1, conduit, fuse, mppt], conduitEdges[1]!, conduitEdges)).toBeCloseTo(
+        15.625,
+        4
+      );
+      expect(solarEdgeFuseFloorOf([p1, conduit, fuse, mppt], conduitEdges[2]!, conduitEdges)).toBeCloseTo(
+        15.625,
+        4
+      );
+
+      // 3) Parallele Strings über PV-Sammelschiene → 31,25 A auf Sammelleitung, 15,625 A je Strang
+      const busEdges = [
+        wiredEdge('b1', 'p1', 'plus', 'bus', 'in'),
+        wiredEdge('b2', 'p2', 'plus', 'bus', 'in'),
+        wiredEdge('b3', 'bus', 'out', 'm1', 'plus'),
+        wiredEdge('dc', 'm1', 'out', 'b1', 'plus'),
+      ];
+      expect(solarEdgeFuseFloorOf([p1, p2, pvBus, mppt, bat], busEdges[0]!, busEdges)).toBeCloseTo(15.625, 4);
+      expect(solarEdgeFuseFloorOf([p1, p2, pvBus, mppt, bat], busEdges[2]!, busEdges)).toBeCloseTo(31.25, 4);
+      // DC-Batterieseite nach MPPT liefert 0 A (kein Solar-Floor)
+      expect(solarEdgeFuseFloorOf([p1, p2, pvBus, mppt, bat], busEdges[3]!, busEdges)).toBe(0);
+
+      // 4) 2s1p Reihenschaltung: kein doppelter Isc auf Serien- oder Sammelkabel
+      const seriesEdges = [
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('s2', 'p2', 'plus', 'm1', 'plus'),
+      ];
+      expect(solarEdgeFuseFloorOf([p1, p2, mppt], seriesEdges[0]!, seriesEdges)).toBeCloseTo(15.625, 4);
+      expect(solarEdgeFuseFloorOf([p1, p2, mppt], seriesEdges[1]!, seriesEdges)).toBeCloseTo(15.625, 4);
+
+      // 5) 2s2p Zweileiter-Plan (plus + minus Rückleiter): beide Sammelleitungen tragen 2 × String-Isc
+      const p3 = panel('p3', { watts: 200, isc: 10 });
+      const p4 = panel('p4', { watts: 200, isc: 10 });
+      const twoWire2s2p = [
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('s2', 'p3', 'plus', 'p4', 'minus'),
+        wiredEdge('par-p', 'p2', 'plus', 'p4', 'plus'),
+        wiredEdge('par-m', 'p1', 'minus', 'p3', 'minus'),
+        wiredEdge('m-p', 'p4', 'plus', 'm1', 'plus'),
+        wiredEdge('m-m', 'p3', 'minus', 'm1', 'minus'),
+      ];
+      const nodes2s2p = [p1, p2, p3, p4, mppt];
+      expect(solarEdgeFuseFloorOf(nodes2s2p, twoWire2s2p[4]!, twoWire2s2p)).toBeCloseTo(31.25, 4);
+      expect(solarEdgeFuseFloorOf(nodes2s2p, twoWire2s2p[5]!, twoWire2s2p)).toBeCloseTo(31.25, 4);
+      expect(solarEdgeFuseFloorOf(nodes2s2p, twoWire2s2p[0]!, twoWire2s2p)).toBeCloseTo(15.625, 4);
+
+      // 6) Sicherer Einzel-Endpunkt-Fallback ohne `edges`
+      expect(solarEdgeFuseFloorOf([p1, mppt], { source: 'p1', target: 'm1' })).toBeCloseTo(15.625, 4);
+      expect(solarEdgeFuseFloorOf([conduit, mppt], { source: 'c1', target: 'm1' })).toBe(0);
     });
   });
 });
