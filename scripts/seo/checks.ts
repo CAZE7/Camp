@@ -23,8 +23,8 @@ import { JSDOM } from 'jsdom';
 import { SYSTEM_VOLTAGES } from '../../lib/cableSizing';
 import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
-import { NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
-import type { CalculatorId } from '../../lib/seo/types';
+import { findUnlinkedSourceNorms, NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
+import type { CalculatorId, SeoPageContent } from '../../lib/seo/types';
 import { DEPRECATED_SITE_HOSTS, SITE_HOST } from '../../lib/site';
 
 /** Kleinste und größte übliche Länge einer Beschreibung in Ergebnislisten. */
@@ -1703,6 +1703,27 @@ export function checkEditorialMarkers(file: string, html: string): Finding[] {
         file,
         rule: 'redaktionsmarker',
         message: `Roher Redaktionsmarker "${marker}" im ausgelieferten HTML oder in Meta-Tags gefunden.`,
+      });
+    }
+  }
+  return findings;
+}
+
+/**
+ * Prüft alle `sources`-Einträge der Inhaltsseiten auf Nennungen aktiver
+ * Normen aus `NORM_CATALOG`, denen die zugehörige `normId` fehlt.
+ */
+export function checkUnlinkedSourceNorms(
+  pages: readonly Pick<SeoPageContent, 'path' | 'sources'>[]
+): Finding[] {
+  const findings: Finding[] = [];
+  for (const page of pages) {
+    for (const unlinked of findUnlinkedSourceNorms(page.sources)) {
+      findings.push({
+        severity: 'fehler',
+        file: page.path,
+        rule: 'norm-citation-fehlt',
+        message: `Quelle "${unlinked.sourceLabel}" nennt katalogisierte Norm "${unlinked.missingNormId}" ohne normId.`,
       });
     }
   }

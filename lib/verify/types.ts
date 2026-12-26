@@ -400,8 +400,8 @@ export interface RcdDevice {
   type: 'rcd';
   /** Bemessungsdifferenzstrom IΔn in A (z. B. 0,03). */
   ratedResidualCurrentA: number;
-  /** Fehlerstromtyp nach IEC 60755/61008/61009 (AC/A/F/B). */
-  residualType: 'AC' | 'A' | 'F' | 'B';
+  /** Fehlerstromtyp nach IEC 60755/61008/61009 (AC/A/F/B); `null` = im Plan nicht angegeben. */
+  residualType: 'AC' | 'A' | 'F' | 'B' | null;
   poles?: 1 | 2 | null;
   /** Selektiv (zeitverzögert, Typ S)? */
   selective?: boolean | null;

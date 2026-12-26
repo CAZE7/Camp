@@ -4,6 +4,7 @@ import { checkCapabilityParity } from '../../scripts/seo/checks';
 import { SYSTEM_VOLTAGES } from '../cableSizing';
 import { PLANNER_TEMPLATES } from '../planner/templateCatalog';
 import { siteUrl } from '../site';
+import { RULE_IDS, RULE_MATRIX } from '../verify/rules';
 import { CONTENT_PAGES } from './content';
 import { KABELQUERSCHNITT_CONTENT } from './content/kabelquerschnitt';
 import {
@@ -115,6 +116,7 @@ describe('generateLlmsTxt', () => {
     expect(output).toContain('https://12v-planer.de/data/heater-catalog.json');
     expect(output).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(output).toContain('https://12v-planer.de/data/templates.json');
+    expect(output).toContain('https://12v-planer.de/data/verification-rules.json');
   });
 });
 
@@ -222,7 +224,7 @@ describe('generateLlmsFullTxt', () => {
     }
   });
 
-  it('verlinkt alle sechs maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
+  it('verlinkt alle sieben maschinenlesbaren JSON-Referenzdatensätze auch in llms-full.txt', () => {
     expect(full).toContain('## Maschinenlesbare Datensätze (JSON)');
     expect(full).toContain('https://12v-planer.de/data/capabilities.json');
     expect(full).toContain('https://12v-planer.de/data/cable-sizing-tables.json');
@@ -230,11 +232,22 @@ describe('generateLlmsFullTxt', () => {
     expect(full).toContain('https://12v-planer.de/data/heater-catalog.json');
     expect(full).toContain('https://12v-planer.de/data/ladebooster-catalog.json');
     expect(full).toContain('https://12v-planer.de/data/templates.json');
+    expect(full).toContain('https://12v-planer.de/data/verification-rules.json');
 
     const withBase = generateLlmsFullTxt('/Camp');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/capabilities.json');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/ladebooster-catalog.json');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/templates.json');
+    expect(withBase).toContain('https://12v-planer.de/Camp/data/verification-rules.json');
+  });
+
+  it('exportiert alle 35 Prüfregeln aus RULE_MATRIX kompakt im /planer/-Abschnitt von llms-full.txt', () => {
+    expect(full).toContain(`### Elektrische Prüfregeln (${RULE_MATRIX.length} Checks in 5 Passes)`);
+    expect(full).toContain('[verification-rules.json](https://12v-planer.de/data/verification-rules.json)');
+    for (const ruleId of RULE_IDS) {
+      expect(full, `Regel-ID ${ruleId} fehlt in llms-full.txt`).toContain(`\`${ruleId}\``);
+    }
+    expect(full).toContain('ohne belegte Klausel');
   });
 
   it('exportiert den strukturierten Ladebooster-Vergleich mit 9 Geräten, 4 Einsatzfällen und 12 Quellenlinks', () => {
@@ -337,5 +350,26 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     const cableWithBase = withBase.find((entry) => entry.routePath === '/camper-elektrik/kabelquerschnitt/');
     expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/');
     expect(cableWithBase?.content).toContain('https://12v-planer.de/Camp/rss.xml');
+
+    const planerMd = byRoute.get('/planer/');
+    expect(planerMd?.markdownPath).toBe('/planer.md');
+    expect(planerMd?.content).toContain(
+      '[verification-rules.json](https://12v-planer.de/data/verification-rules.json)'
+    );
+    for (const ruleId of RULE_IDS) {
+      expect(planerMd?.content, `Regel-ID ${ruleId} fehlt in /planer.md`).toContain(`\`${ruleId}\``);
+    }
+    const rulesSectionStart = planerMd!.content.indexOf('### Elektrische Prüfregeln');
+    const relatedSectionStart = planerMd!.content.indexOf('### Weiterführende Seiten');
+    expect(rulesSectionStart).toBeGreaterThan(-1);
+    expect(relatedSectionStart).toBeGreaterThan(rulesSectionStart);
+    const rulesSectionBytes = Buffer.byteLength(
+      planerMd!.content.slice(rulesSectionStart, relatedSectionStart),
+      'utf8'
+    );
+    expect(rulesSectionBytes).toBeLessThan(8192);
+
+    const planerWithBase = withBase.find((entry) => entry.routePath === '/planer/');
+    expect(planerWithBase?.content).toContain('https://12v-planer.de/Camp/data/verification-rules.json');
   });
 });

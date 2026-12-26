@@ -8,6 +8,7 @@ import {
   decideSameAsReciprocity,
   fetchGithubRepoMetadata,
   readCanonicalPackageMetadata,
+  reciprocityGateModeFromEnv,
   runSameAsReciprocityCheck,
   type CanonicalPackageMetadata,
 } from './verifySameAsReciprocity';
@@ -167,7 +168,168 @@ describe('fetchGithubRepoMetadata & runSameAsReciprocityCheck', () => {
       { id: 'github-repo-metadata', label: 'GitHub', status: 'ok', summary: 'OK' },
     ]);
     expect(decision.exitCode).toBe(0);
+    expect(decision.mode).toBe('warn');
     expect(decision.annotations).toEqual([]);
     expect(decision.summary).toContain('✅ OK');
+  });
+});
+
+describe('reciprocityGateModeFromEnv', () => {
+  it('verwendet standardmäßig warn', () => {
+    expect(reciprocityGateModeFromEnv({})).toEqual({ mode: 'warn', notice: null });
+    expect(reciprocityGateModeFromEnv({ SAMEAS_RECIPROCITY_GATE: '' })).toEqual({
+      mode: 'warn',
+      notice: null,
+    });
+    expect(reciprocityGateModeFromEnv({ SAMEAS_RECIPROCITY_GATE: 'warn' })).toEqual({
+      mode: 'warn',
+      notice: null,
+    });
+  });
+
+  it('erkennt block unabhängig von Groß-/Kleinschreibung und Leerzeichen', () => {
+    expect(reciprocityGateModeFromEnv({ SAMEAS_RECIPROCITY_GATE: 'block' })).toEqual({
+      mode: 'block',
+      notice: null,
+    });
+    expect(reciprocityGateModeFromEnv({ SAMEAS_RECIPROCITY_GATE: ' BLOCK ' })).toEqual({
+      mode: 'block',
+      notice: null,
+    });
+  });
+
+  it('fällt bei unbekanntem Gate-Wert auf warn zurück und gibt einen Hinweis aus', () => {
+    const result = reciprocityGateModeFromEnv({ SAMEAS_RECIPROCITY_GATE: 'strict' });
+    expect(result.mode).toBe('warn');
+    expect(result.notice).toContain('SAMEAS_RECIPROCITY_GATE');
+    expect(result.notice).toContain('strict');
+    expect(result.notice).toContain('warn | block');
+  });
+});
+
+describe('SAMEAS_RECIPROCITY_GATE (warn vs. block)', () => {
+  it('warn-Modus belässt bestätigte Drift bei Exit-Code 0 mit ::warning::-Annotationen', () => {
+    const decision = decideSameAsReciprocity(
+      [
+        {
+          id: 'pinterest-domain-verify',
+          label: 'Pinterest',
+          status: 'warn',
+          summary: 'Token fehlt',
+          warningTitle: 'Pinterest-Domain-Verifizierung fehlt',
+          warningMessage: 'NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY ist leer.',
+        },
+        { id: 'github-repo-metadata', label: 'GitHub', status: 'ok', summary: 'OK' },
+      ],
+      'warn'
+    );
+    expect(decision.exitCode).toBe(0);
+    expect(decision.mode).toBe('warn');
+    expect(decision.annotations).toEqual([
+      '::warning title=Pinterest-Domain-Verifizierung fehlt::NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY ist leer.',
+    ]);
+    expect(decision.summary).toContain('SAMEAS_RECIPROCITY_GATE=warn');
+  });
+
+  it('block-Modus liefert Exit-Code 1 bei bestätigter GitHub-Metadaten-Drift', async () => {
+    const mockFetch: typeof fetch = () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ description: '', homepage: '', topics: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+    const decision = await runSameAsReciprocityCheck({
+      canonical: CANONICAL,
+      pinterestVerifyToken: 'valid-token',
+      fetchImpl: mockFetch,
+      mode: 'block',
+    });
+
+    expect(decision.exitCode).toBe(1);
+    expect(decision.mode).toBe('block');
+    expect(decision.annotations).toHaveLength(1);
+    expect(decision.annotations[0]).toMatch(/^::error title=GitHub-Metadaten-Drift/);
+    expect(decision.summary).toContain('Deploy gestoppt');
+    expect(decision.summary).toContain('SAMEAS_RECIPROCITY_GATE=block');
+  });
+
+  it('block-Modus liefert Exit-Code 1 bei leerem NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY', async () => {
+    const mockFetch: typeof fetch = () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            description: CANONICAL.description,
+            homepage: CANONICAL.homepage,
+            topics: CANONICAL.keywords,
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        )
+      );
+
+    const decision = await runSameAsReciprocityCheck({
+      canonical: CANONICAL,
+      pinterestVerifyToken: '',
+      fetchImpl: mockFetch,
+      mode: 'block',
+    });
+
+    expect(decision.exitCode).toBe(1);
+    expect(decision.annotations).toHaveLength(1);
+    expect(decision.annotations[0]).toMatch(/^::error title=Pinterest-Domain-Verifizierung fehlt::/);
+    expect(decision.summary).toContain('Deploy gestoppt');
+  });
+
+  it('block-Modus liefert Exit-Code 0, wenn alle Prüfungen OK sind (trotz manuellem external-profiles-Hinweis)', async () => {
+    const mockFetch: typeof fetch = () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            description: CANONICAL.description,
+            homepage: CANONICAL.homepage,
+            topics: CANONICAL.keywords,
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        )
+      );
+
+    const decision = await runSameAsReciprocityCheck({
+      canonical: CANONICAL,
+      pinterestVerifyToken: 'valid-token',
+      fetchImpl: mockFetch,
+      mode: 'block',
+    });
+
+    expect(decision.exitCode).toBe(0);
+    expect(decision.annotations).toEqual([]);
+    expect(decision.summary).not.toContain('Deploy gestoppt');
+  });
+
+  it('block-Modus bleibt bei Exit-Code 0 bei HTTP 403, HTTP 429 und Netzwerkfehlern (inconclusive)', async () => {
+    const responses: Array<typeof fetch> = [
+      () => Promise.resolve(new Response('Forbidden', { status: 403 })),
+      () => Promise.resolve(new Response('Too Many Requests', { status: 429 })),
+      () => Promise.reject(new Error('ETIMEDOUT')),
+    ];
+
+    for (const fetchImpl of responses) {
+      const decision = await runSameAsReciprocityCheck({
+        canonical: CANONICAL,
+        pinterestVerifyToken: 'valid-token',
+        fetchImpl,
+        mode: 'block',
+      });
+      expect(decision.exitCode).toBe(0);
+      expect(decision.annotations).toEqual([]);
+      expect(decision.summary).toContain('ℹ️ Nicht prüfbar');
+      expect(decision.summary).not.toContain('Deploy gestoppt');
+    }
   });
 });
