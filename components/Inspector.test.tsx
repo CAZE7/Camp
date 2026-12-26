@@ -483,4 +483,214 @@ describe('Inspector Component', () => {
       expect(screen.queryByTestId('inspector-preset-detach')).not.toBeInTheDocument();
     });
   });
+
+  describe('Inline Hardware-Modell-Picker (HardwarePresetPicker)', () => {
+    it.each([
+      ['battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'AGM' }],
+      ['mpptController', { label: 'Solarregler', amps: 20 }],
+      ['dcdcCharger', { label: 'Ladebooster', amps: 30 }],
+      ['acBatteryCharger', { label: 'Landstrom-Ladegerät', amps: 15 }],
+      ['solar', { label: 'Solarmodul', watts: 200 }],
+      ['inverter', { label: 'Wechselrichter', continuousPower: 1000 }],
+      ['pump', { label: 'Druckwasserpumpe', watts: 60 }],
+    ] as const)('rendert den Hardware-Modell-Picker für Typ "%s"', (type, data) => {
+      const node: PlannerFlowNode = {
+        id: `node-${type}`,
+        type,
+        position: { x: 0, y: 0 },
+        data,
+      };
+      render(<Inspector selectedNode={node} onUpdateNodeData={vi.fn()} />);
+
+      expect(screen.getByTestId('hardware-preset-picker')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-preset-picker-toggle')).toBeInTheDocument();
+    });
+
+    it.each(['consumer', 'consumer230v', 'ground'] as const)(
+      'blendet den Hardware-Modell-Picker für nicht unterstützten Typ "%s" aus',
+      (type) => {
+        const node: PlannerFlowNode = {
+          id: `node-${type}`,
+          type,
+          position: { x: 0, y: 0 },
+          data: { label: 'Test-Knoten' },
+        };
+        render(<Inspector selectedNode={node} onUpdateNodeData={vi.fn()} />);
+
+        expect(screen.queryByTestId('hardware-preset-picker')).not.toBeInTheDocument();
+      }
+    );
+
+    it('filtert nach Hersteller, Modell und specsSummary und wählt ein Modell per Klick oder Tastatur aus', () => {
+      const onUpdateNodeData = vi.fn();
+      const batteryNode: PlannerFlowNode = {
+        id: 'bat-picker',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Meine Aufbaubatterie',
+          designator: 'G1',
+          capacity: 100,
+          chemistry: 'AGM',
+          role: 'house',
+        },
+      };
+
+      render(<Inspector selectedNode={batteryNode} onUpdateNodeData={onUpdateNodeData} />);
+
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      const searchInput = screen.getByTestId('hardware-preset-search');
+      expect(searchInput).toBeInTheDocument();
+
+      // Filtern nach specsSummary ("400 A BMS" trifft Victron 200Ah Smart)
+      fireEvent.change(searchInput, { target: { value: '400 A BMS' } });
+      expect(screen.getByTestId('hardware-preset-option-victron-lifepo4-12-200-smart')).toBeInTheDocument();
+      expect(screen.queryByTestId('hardware-preset-option-victron-agm-12-110')).not.toBeInTheDocument();
+
+      // Tastatur-Auswahl mit Enter
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+
+      expect(onUpdateNodeData).toHaveBeenCalledWith(
+        'bat-picker',
+        expect.objectContaining({
+          presetId: 'victron-lifepo4-12-200-smart',
+          manufacturer: 'Victron Energy',
+          model: 'LiFePO4 Battery 12,8V/200Ah Smart',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bmsContinuousDischarge: 400,
+          bmsPeakDischarge: 600,
+          bmsContinuousCharge: 200,
+        })
+      );
+      // Benutzerdefiniertes Label und Nutzer-Rolle bleiben unberührt
+      const patch = onUpdateNodeData.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect('label' in patch).toBe(false);
+      expect('role' in patch).toBe(false);
+      expect('designator' in patch).toBe(false);
+      // Dropdown schließt nach Auswahl
+      expect(screen.queryByTestId('hardware-preset-listbox')).not.toBeInTheDocument();
+    });
+
+    it('unterstützt ArrowDown / Escape Navigation und zeigt specsSummary + "Vom Modell lösen" bei aktivem Modell', () => {
+      const onUpdateNodeData = vi.fn();
+      const lifepo4Node: PlannerFlowNode = {
+        id: 'bat-active',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron LiFePO4 12,8V 200Ah Smart',
+          presetId: 'victron-lifepo4-12-200-smart',
+          manufacturer: 'Victron Energy',
+          model: 'LiFePO4 Battery 12,8V/200Ah Smart',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          hasInternalBms: false,
+          hasExternalBms: true,
+          bmsContinuousDischarge: 400,
+          bmsPeakDischarge: 600,
+          bmsContinuousCharge: 200,
+          peukertExponent: 1.05,
+        },
+      };
+
+      render(<Inspector selectedNode={lifepo4Node} onUpdateNodeData={onUpdateNodeData} />);
+
+      expect(screen.getByTestId('inspector-preset-meta')).toHaveTextContent(
+        'Victron Energy · LiFePO4 Battery 12,8V/200Ah Smart'
+      );
+      expect(screen.getByTestId('hardware-preset-specs-summary')).toHaveTextContent(
+        '200 Ah · LiFePO4 · 12,8 V · 400 A BMS'
+      );
+
+      // Öffnen, ArrowDown drücken, Escape schließt wieder
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      const searchInput = screen.getByTestId('hardware-preset-search');
+      fireEvent.keyDown(searchInput, { key: 'ArrowDown' });
+      fireEvent.keyDown(searchInput, { key: 'Escape' });
+      expect(screen.queryByTestId('hardware-preset-listbox')).not.toBeInTheDocument();
+
+      // Vom Modell lösen entfernt nur Metadaten
+      fireEvent.click(screen.getByTestId('inspector-preset-detach'));
+      expect(onUpdateNodeData).toHaveBeenCalledWith('bat-active', {
+        presetId: undefined,
+        manufacturer: undefined,
+        model: undefined,
+      });
+    });
+
+    it('zeigt das "Angepasst"-Badge bei manuellem Drift und erlaubt Zuweisung einer Wasserpumpe', () => {
+      const onUpdateNodeData = vi.fn();
+      const driftedBattery: PlannerFlowNode = {
+        id: 'bat-drift',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron LiFePO4 12,8V 200Ah Smart',
+          presetId: 'victron-lifepo4-12-200-smart',
+          manufacturer: 'Victron Energy',
+          model: 'LiFePO4 Battery 12,8V/200Ah Smart',
+          capacity: 250,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        },
+      };
+
+      const { rerender } = render(
+        <Inspector selectedNode={driftedBattery} onUpdateNodeData={onUpdateNodeData} />
+      );
+      expect(screen.getByTestId('hardware-preset-adapted-badge')).toHaveTextContent('Angepasst');
+
+      // Wechsel auf Pumpe im Wasser-Modus
+      const pumpNode: PlannerFlowNode = {
+        id: 'pump-1',
+        type: 'pump',
+        position: { x: 0, y: 0 },
+        data: { label: 'Druckpumpe' },
+      };
+      rerender(<Inspector selectedNode={pumpNode} onUpdateNodeData={onUpdateNodeData} viewMode="water" />);
+
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      fireEvent.change(screen.getByTestId('hardware-preset-search'), { target: { value: 'Seaflo' } });
+      const firstSeaflo = screen.getAllByRole('option')[0]!;
+      fireEvent.click(firstSeaflo);
+
+      expect(onUpdateNodeData).toHaveBeenCalledWith(
+        'pump-1',
+        expect.objectContaining({
+          manufacturer: 'Seaflo',
+          kind: 'fresh',
+        })
+      );
+      const pumpPatch = onUpdateNodeData.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+      expect(typeof pumpPatch.watts).toBe('number');
+    });
+
+    it('sperrt Picker-Toggle und Lösen-Button im Schreibschutz-Modus', () => {
+      const batteryNode: PlannerFlowNode = {
+        id: 'bat-ro',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron AGM Deep Cycle 12V 110Ah',
+          presetId: 'victron-agm-12-110',
+          manufacturer: 'Victron Energy',
+          model: 'AGM Deep Cycle 12V/110Ah',
+          capacity: 110,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+        },
+      };
+
+      render(<Inspector selectedNode={batteryNode} onUpdateNodeData={vi.fn()} readOnly />);
+
+      expect(screen.queryByTestId('hardware-preset-picker-toggle')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-preset-detach')).not.toBeInTheDocument();
+      expect(screen.getByTestId('inspector-preset-meta')).toHaveTextContent(
+        'Victron Energy · AGM Deep Cycle 12V/110Ah'
+      );
+    });
+  });
 });

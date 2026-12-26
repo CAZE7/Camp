@@ -872,6 +872,26 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         return valid;
       };
 
+      const applyNodeDataPatch = (
+        currentData: Record<string, unknown>,
+        validPatch: Record<string, unknown>
+      ): { nextData: Record<string, unknown>; changedKeys: string[] } => {
+        const nextData: Record<string, unknown> = { ...currentData };
+        const changedKeys: string[] = [];
+        for (const [key, value] of Object.entries(validPatch)) {
+          if (value === undefined) {
+            if (Object.prototype.hasOwnProperty.call(nextData, key)) {
+              delete nextData[key];
+              changedKeys.push(key);
+            }
+          } else {
+            nextData[key] = value;
+            changedKeys.push(key);
+          }
+        }
+        return { nextData, changedKeys };
+      };
+
       let electricChanged = false;
       let appliedBusbarRole = false;
       const appliedKeys = new Set<string>();
@@ -880,25 +900,25 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       const nextNodes = state.nodes.map((n) => {
         if (n.id !== id) return n;
         const validPatch = filterValidPatch(n.type, rawPatch);
-        const keys = Object.keys(validPatch);
-        if (keys.length === 0) return n;
+        const { nextData, changedKeys } = applyNodeDataPatch(n.data as Record<string, unknown>, validPatch);
+        if (changedKeys.length === 0) return n;
         electricChanged = true;
-        for (const key of keys) appliedKeys.add(key);
-        if (n.type === 'busbar' && Object.prototype.hasOwnProperty.call(validPatch, 'role')) {
+        for (const key of changedKeys) appliedKeys.add(key);
+        if (n.type === 'busbar' && changedKeys.includes('role')) {
           appliedBusbarRole = true;
         }
-        return { ...n, data: { ...n.data, ...validPatch } };
+        return { ...n, data: nextData };
       });
 
       let waterChanged = false;
       const nextWaterNodes = state.waterNodes.map((n) => {
         if (n.id !== id) return n;
         const validPatch = filterValidPatch(n.type, rawPatch);
-        const keys = Object.keys(validPatch);
-        if (keys.length === 0) return n;
+        const { nextData, changedKeys } = applyNodeDataPatch(n.data as Record<string, unknown>, validPatch);
+        if (changedKeys.length === 0) return n;
         waterChanged = true;
-        for (const key of keys) appliedKeys.add(key);
-        return { ...n, data: { ...n.data, ...validPatch } };
+        for (const key of changedKeys) appliedKeys.add(key);
+        return { ...n, data: nextData };
       });
 
       if (!electricChanged && !waterChanged) return state;
@@ -931,6 +951,10 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         }
       }
 
+      const coalesceKey = appliedKeys.has('presetId')
+        ? undefined
+        : `node-data:${id}:${Array.from(appliedKeys).sort().join('+')}`;
+
       return withHistoryIfChanged(
         state,
         withElectricalRevisionIfChanged(state, {
@@ -940,7 +964,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         }),
         // N4 (Nachtest): Tippen in einem Feld = EIN Verlaufsschritt,
         // nicht einer pro Tastendruck (Schlüssel: Bauteil + Feldmenge).
-        `node-data:${id}:${Array.from(appliedKeys).sort().join('+')}`
+        // Modellwechsel (`presetId`) werden nie zusammengefasst, damit jeder
+        // Wechsel sauber einzeln rückgängig gemacht werden kann.
+        coalesceKey
       );
     }),
   handleChangeLength: (id, length) =>

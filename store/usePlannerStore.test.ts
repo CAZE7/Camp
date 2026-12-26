@@ -1381,4 +1381,128 @@ describe('usePlannerStore', () => {
       expect(new Set(consumerDesignators).size).toBe(consumerDesignators.length);
     });
   });
+
+  describe('updateNodeData: undefined-Felder entfernen & Hardware-Modellwechsel mit Undo', () => {
+    it('entfernt als undefined übergebene Schlüssel aus node.data, bewahrt Kanten/Position/Kennung und stellt per Undo exakt wieder her', () => {
+      const wiredBattery: Node = {
+        id: 'bat-wired',
+        type: 'battery',
+        position: { x: 160, y: 220 },
+        data: {
+          label: 'Victron LiFePO4 12,8V 200Ah Smart',
+          designator: 'G1',
+          presetId: 'victron-lifepo4-12-200-smart',
+          manufacturer: 'Victron Energy',
+          model: 'LiFePO4 Battery 12,8V/200Ah Smart',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          role: 'house',
+          hasInternalBms: false,
+          hasExternalBms: true,
+          bmsContinuousDischarge: 400,
+          bmsPeakDischarge: 600,
+          bmsContinuousCharge: 200,
+          peukertExponent: 1.05,
+        },
+      };
+      const wiredEdge: Edge = {
+        id: 'e-bat-fuse-locked',
+        source: 'bat-wired',
+        target: 'fuse-box',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 1.25, crossSection: 35, fuseSize: 150, intent: 'locked' },
+      };
+
+      usePlannerStore.setState({
+        nodes: [wiredBattery, initialNodes[1]!],
+        edges: [wiredEdge],
+        historyPast: [],
+        historyFuture: [],
+        canUndo: false,
+        canRedo: false,
+      });
+
+      const revisionBefore = usePlannerStore.getState().electricalRevision;
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bat-wired', {
+          presetId: 'victron-agm-12-110',
+          manufacturer: 'Victron Energy',
+          model: 'AGM Deep Cycle 12V/110Ah',
+          label: 'Victron AGM Deep Cycle 12V 110Ah',
+          capacity: 110,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          hasInternalBms: false,
+          hasExternalBms: false,
+          bmsContinuousDischarge: undefined,
+          bmsPeakDischarge: undefined,
+          bmsContinuousCharge: undefined,
+          internalResistance: undefined,
+          peukertExponent: 1.25,
+        });
+      });
+
+      const afterSwap = usePlannerStore.getState();
+      const swappedNode = afterSwap.nodes.find((n) => n.id === 'bat-wired')!;
+
+      // Veraltete BMS-Schlüssel vollständig entfernt (nicht als undefined-Eintrag vorhanden)
+      expect('bmsContinuousDischarge' in swappedNode.data).toBe(false);
+      expect('bmsPeakDischarge' in swappedNode.data).toBe(false);
+      expect('bmsContinuousCharge' in swappedNode.data).toBe(false);
+      expect('internalResistance' in swappedNode.data).toBe(false);
+
+      // Neue AGM-Werte übernommen
+      expect(swappedNode.data.presetId).toBe('victron-agm-12-110');
+      expect(swappedNode.data.capacity).toBe(110);
+      expect(swappedNode.data.chemistry).toBe('AGM');
+      expect(swappedNode.data.nominalVoltage).toBe(12);
+
+      // Position, Kennung, Rolle und verbundene (auch fixierte) Kanten bleiben erhalten
+      expect(swappedNode.position).toEqual({ x: 160, y: 220 });
+      expect(swappedNode.data.designator).toBe('G1');
+      expect(swappedNode.data.role).toBe('house');
+      expect(afterSwap.edges).toEqual([wiredEdge]);
+
+      // Genau ein atomarer Undo-Schritt und erhöhte electricalRevision
+      expect(afterSwap.historyPast).toHaveLength(1);
+      expect(afterSwap.electricalRevision).toBe(revisionBefore + 1);
+
+      // Undo stellt alle vorherigen Datenblatt-Felder und Metadaten exakt wieder her
+      act(() => {
+        usePlannerStore.getState().undo();
+      });
+
+      const afterUndo = usePlannerStore.getState();
+      const restoredNode = afterUndo.nodes.find((n) => n.id === 'bat-wired')!;
+      expect(restoredNode.data).toEqual(wiredBattery.data);
+      expect(afterUndo.edges).toEqual([wiredEdge]);
+    });
+
+    it('erzeugt keinen Phantom-Undo-Schritt, wenn ausschließlich bereits fehlende Felder als undefined übergeben werden', () => {
+      usePlannerStore.setState({
+        nodes: [initialNodes[0]!],
+        edges: [],
+        historyPast: [],
+        historyFuture: [],
+        canUndo: false,
+      });
+
+      const revisionBefore = usePlannerStore.getState().electricalRevision;
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('battery', {
+          bmsContinuousDischarge: undefined,
+          presetId: undefined,
+        });
+      });
+
+      const state = usePlannerStore.getState();
+      expect(state.historyPast).toHaveLength(0);
+      expect(state.electricalRevision).toBe(revisionBefore);
+    });
+  });
 });
