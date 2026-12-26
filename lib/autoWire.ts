@@ -37,6 +37,7 @@
  */
 
 import type { Node } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
+import { pruneConduitNodes } from './conduitAssignments';
 import { getBaseBatteryVoltage, getSystemVoltage, isStarterBatteryLabel } from './vde-standards';
 import {
   addWatts,
@@ -70,6 +71,7 @@ import {
   markInfeasibleSizing,
   sizeAcEdges,
 } from './autoWire/sizing';
+import { BUILTIN_COMPONENT_DEFAULTS } from './domain/componentDefaults';
 import {
   acSourceHandleFor,
   buildDictionaries,
@@ -294,7 +296,8 @@ export function performAutoWiring(
     'shunt',
     'Smart Shunt',
     280,
-    80
+    80,
+    { rating: BUILTIN_COMPONENT_DEFAULTS.shunt.rating }
   );
   const mainSwitchNode = findOrCreate(
     currentNodes,
@@ -924,16 +927,12 @@ export function performAutoWiring(
     }
   }
 
-  // Landstrom → Wechselrichter-Eingang: Nur für Kombi-Wechselrichter mit
-  // integriertem Transferschalter (`hasTransferSwitch === true`) bzw. im
-  // Bestandsfall ohne ATS und ohne explizites `hasTransferSwitch: false`.
-  // Reine Wechselrichter mit ATS werden stattdessen über `transferSwitch:ac_inv_in`
-  // geführt.
+  // Landstrom → Wechselrichter-Eingang: Nur für explizite Kombi-Wechselrichter
+  // mit integriertem Transferschalter (`hasTransferSwitch === true`). Reine
+  // Wechselrichter erhalten keinen Landstrom-Durchgang auf `inverter:ac_in`.
   for (const inverter of orderedInverters) {
     if (shorePowers.length === 0) continue;
-    const allowShoreFeed =
-      isCombiTransferInverter(inverter) ||
-      (transferSwitches.length === 0 && inverter.data?.hasTransferSwitch !== false);
+    const allowShoreFeed = isCombiTransferInverter(inverter);
     if (!allowShoreFeed) continue;
     const feed = acSourceFor(inverter, false);
     if (!feed || feed.type !== 'shorePower') continue;
@@ -1082,6 +1081,7 @@ export function performAutoWiring(
     if (isFuseType(previous.fuseType)) edge.data.fuseType = previous.fuseType;
     if (Number(previous.fuseBreakingCapacity) > 0)
       edge.data.fuseBreakingCapacity = previous.fuseBreakingCapacity;
+    if (Number(previous.fuseMaxVoltageV) > 0) edge.data.fuseMaxVoltageV = previous.fuseMaxVoltageV;
     if (previous.acProtection !== undefined) edge.data.acProtection = previous.acProtection;
   }
 
@@ -1145,5 +1145,6 @@ export function performAutoWiring(
     autoCreatedNodeIds
   );
 
-  return { nodes: currentNodes, edges: allEdges, report: conflicts.report() };
+  const prunedNodes = pruneConduitNodes(currentNodes, allEdges);
+  return { nodes: prunedNodes, edges: allEdges, report: conflicts.report() };
 }

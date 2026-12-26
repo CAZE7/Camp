@@ -22,6 +22,13 @@ Alle fünf eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parame
 - **Solaranlagen-Rechner:** `https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}` — Beispiel: [Solaranlagen-Rechner öffnen](https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10)
 - **Wechselrichter-Rechner:** `https://12v-planer.de/rechner/wechselrichter/?systemVoltageV={systemVoltageV}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}` — Beispiel: [Wechselrichter-Rechner öffnen](https://12v-planer.de/rechner/wechselrichter/?systemVoltageV=12&loads[0].watts=1000&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor)
 
+### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)
+
+Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden — gültige Vorlagen-IDs stehen in [templates.json](https://12v-planer.de/data/templates.json), gültige Fahrzeug-IDs in [heater-catalog.json](https://12v-planer.de/data/heater-catalog.json):
+- **Heizlast-Rechner Camper:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2)
+- **12V-Planer (Schaltplan-Editor):** `https://12v-planer.de/planer/?template={template}` (Werte: [/data/templates.json](https://12v-planer.de/data/templates.json)) — Beispiel: [12V-Planer (Schaltplan-Editor) öffnen](https://12v-planer.de/planer/?template=kastenwagen)
+- **Dach-Planer:** `https://12v-planer.de/tools/dach/?vehicle={vehicle}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Dach-Planer öffnen](https://12v-planer.de/tools/dach/?vehicle=ducato-l2h2)
+
 ## Einstieg
 - [Camper-Ausbau planen: Elektrik, Dach und Heizlast](https://12v-planer.de/): Werkstatt für den Camper-Ausbau: Schaltplan mit Kabelquerschnitt und Absicherung, Dachbelegung, Heizlast und die Reihenfolge der Gewerke. ([Markdown](https://12v-planer.de/index.md))
 
@@ -59,7 +66,7 @@ Alle fünf eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parame
 - [VW T6 & T6.1 Elektrik: Zweitbatterie, Landstrom & Kabel](https://12v-planer.de/camper-elektrik/vw-t6/): VW T6 und T6.1 Elektrik planen: Zweitbatterie unter dem Fahrersitz, Landstrom- und CTEK-Kabeleinführung, SmartShunt, Euro-6-Ladebooster und Maße KR/LR. ([Markdown](https://12v-planer.de/camper-elektrik/vw-t6.md))
 
 ## Beispiele
-- [Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer](https://12v-planer.de/beispiele/): Drei echte Camper-Schaltplan-Beispiele: Wochenend-Camper, autarker Kastenwagen und großes Autark-Setup – mit Sicherungen, Querschnitten und Planer-Link. ([Markdown](https://12v-planer.de/beispiele.md))
+- [Camper-Schaltplan Beispiele: 7 Vorlagen | 12V-Planer](https://12v-planer.de/beispiele/): 7 fertige Camper-Schaltplan-Vorlagen (12, 24 und 48 V, 230 V NVS & EBL) – mit Sicherungen, Querschnitten und direktem Planer-Link. ([Markdown](https://12v-planer.de/beispiele.md))
 - [Wochenend-Camper Schaltplan: Beispiel mit 100 Ah AGM](https://12v-planer.de/beispiele/wochenend-camper/): Schaltplan für den Wochenend-Camper ohne 230 V: 100 Ah AGM, 25-A-Hauptsicherung am Pol, Sicherungskasten, LED, USB und Kühlbox – im 12V-Planer öffnen. ([Markdown](https://12v-planer.de/beispiele/wochenend-camper.md))
 - [Kastenwagen-Schaltplan: LiFePO4, Solar & Ladebooster](https://12v-planer.de/beispiele/autarker-kastenwagen/): Kastenwagen-Schaltplan: 100 Ah LiFePO4, 200 W Solar mit 30-A-MPPT, 30-A-Ladebooster und 500-W-Wechselrichter – mit Querschnitten und Sicherungen. ([Markdown](https://12v-planer.de/beispiele/autarker-kastenwagen.md))
 - [Autark-Schaltplan mit Landstrom, 400 W Solar & 200 Ah](https://12v-planer.de/beispiele/grosses-autark-setup/): Großes Autark-Setup als Schaltplan: 200 Ah LiFePO4, 400 W Solar, 20-A-Booster, 16-A-Landstrom, Standheizung und 600-W-Wechselrichter mit FI/LS. ([Markdown](https://12v-planer.de/beispiele/grosses-autark-setup.md))
@@ -68,7 +75,7 @@ Alle fünf eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parame
 - [Rechner für Camper-Elektrik, Solar und Heizlast](https://12v-planer.de/rechner/): Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solar, Wechselrichter, Heizlast und Dach. ([Markdown](https://12v-planer.de/rechner.md))
 - [Spannungsabfall-Rechner 12 V online: Leitung sofort prüfen](https://12v-planer.de/rechner/spannungsabfall-12v/): Spannungsabfall-Rechner für 12 V: Strom, Länge und Querschnitt eingeben, Ergebnis in Volt und Prozent, Einordnung 1/3/4 % und Querschnittsempfehlung. ([Markdown](https://12v-planer.de/rechner/spannungsabfall-12v.md))
 - [Batteriekapazität für den Camper berechnen](https://12v-planer.de/rechner/batteriekapazitaet/): Batteriekapazität berechnen: Tagesbedarf, Autarkietage, Entladetiefe und Peukert-Effekt ergeben die nötige Nennkapazität in Ah — mit Beispielrechnung. ([Markdown](https://12v-planer.de/rechner/batteriekapazitaet.md))
-- [Solaranlage für den Camper berechnen](https://12v-planer.de/rechner/solaranlage/): Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und Modulstrom — mit Sommer- und Winterrechnung. ([Markdown](https://12v-planer.de/rechner/solaranlage.md))
+- [Solaranlage für den Camper berechnen](https://12v-planer.de/rechner/solaranlage/): Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und MPPT-Ladestrom — mit Sommer- und Winterrechnung. ([Markdown](https://12v-planer.de/rechner/solaranlage.md))
 - [Wechselrichter-Größe für den Camper berechnen](https://12v-planer.de/rechner/wechselrichter/): Wechselrichter berechnen: Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V ermitteln. ([Markdown](https://12v-planer.de/rechner/wechselrichter.md))
 
 ## Heizung
@@ -90,6 +97,8 @@ Alle fünf eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parame
 - [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.
 - [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
+- [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 37 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
+- [Hardware-Presets & Bauteilmodelle (hardware-presets.json)](https://12v-planer.de/data/hardware-presets.json): Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.
 
 ## Über das Projekt
 - [Über 12V-Planer: Projekt, Methodik und Grenzen](https://12v-planer.de/ueber-12v-planer/): 12V-Planer ist ein kostenloses Planungswerkzeug für den Camper-Ausbau: was es rechnet, worauf es sich stützt und wo die Grenzen liegen. ([Markdown](https://12v-planer.de/ueber-12v-planer.md))

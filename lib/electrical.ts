@@ -510,7 +510,7 @@ export function voltageDropBudgetVolts(domain: 'DC_12V' | 'AC_230V', nominalVolt
       `voltageDropBudgetVolts: Nennspannung ${nominalVoltage} V ist ungültig (muss endlich und > 0 sein)`
     );
   }
-  const nominal = nominalVoltage ?? (domain === 'AC_230V' ? AC_NOMINAL_VOLTAGE : DC_NOMINAL_VOLTAGE);
+  const nominal = domain === 'AC_230V' ? AC_NOMINAL_VOLTAGE : (nominalVoltage ?? DC_NOMINAL_VOLTAGE);
   return (nominal * voltageDropLimitPercent(domain)) / 100;
 }
 

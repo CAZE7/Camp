@@ -63,7 +63,7 @@ describe('graphSlice · addNode component defaults', () => {
       ['acBatteryCharger', { amps: 20 }],
       ['charger', { amps: 10 }],
       ['solar', { watts: 200, vmp: 18, amps: 11.1 }],
-      ['inverter', { watts: 1000, continuousPower: 1000 }],
+      ['inverter', { watts: 1000, continuousPower: 1000, hasTransferSwitch: false }],
       ['consumer230v', { watts: 500, hours: 0.5 }],
       ['fuse', { rating: 100 }],
       ['mainSwitch', { rating: 250 }],

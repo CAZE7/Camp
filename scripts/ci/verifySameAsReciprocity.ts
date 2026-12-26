@@ -9,11 +9,17 @@
  *   2. Stimmen `description`, `homepage` und `topics` des GitHub-Repositories
  *      (`CAZE7/Camp`) mit `package.json` überein?
  *
- * Bewusst **nicht blockierend**: Der Wächter beendet sich immer mit Exit-Code 0
- * und meldet Abweichungen über GitHub-Actions-Annotationen (`::warning::`)
- * sowie eine Markdown-Tabelle in `$GITHUB_STEP_SUMMARY`. HTTP 403, Rate-Limits
- * (HTTP 429) oder Netzwerkfehler externer Hosts werden als nicht prüfbarer
- * Hinweis (`inconclusive`) protokolliert, nie als Deploy-Fehler.
+ * Stufe — konfigurierbar über `SAMEAS_RECIPROCITY_GATE`:
+ *   - `warn` (Default im Skript): meldet Abweichungen über GitHub-Actions-
+ *     Annotationen (`::warning::`) sowie eine Markdown-Tabelle in
+ *     `$GITHUB_STEP_SUMMARY` und beendet sich mit Exit-Code `0`.
+ *   - `block`: stoppt den Deploy mit Exit-Code `1` (und `::error::`), sobald
+ *     mindestens eine bestätigte Abweichung (`status: 'warn'`) vorliegt
+ *     (z. B. GitHub-Metadaten-Drift oder leeres `NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY`).
+ *
+ * HTTP 403, Rate-Limits (HTTP 429), Netzwerkfehler externer Hosts sowie manuelle
+ * Profilprüfungen (Reddit / Pinterest) werden stets als `inconclusive`
+ * protokolliert und bleiben auch im `block`-Modus bei Exit-Code `0`.
  *
  * Aufruf (CI):    npx tsx scripts/ci/verifySameAsReciprocity.ts
  * Aufruf (lokal): npm run ci:verify-sameas-reciprocity
@@ -29,6 +35,12 @@ export const RECIPROCITY_DOC_PATH = 'docs/seo/SAMEAS-RECIPROCITY.md';
 export const DEFAULT_GITHUB_REPO = 'CAZE7/Camp';
 
 export type CheckStatus = 'ok' | 'warn' | 'inconclusive';
+
+/**
+ * `warn` meldet, `block` stoppt den Deploy bei bestätigter Drift (`status: 'warn'`).
+ * Default ist `warn` — ein unbekannter Wert fällt auf `warn` zurück und meldet das.
+ */
+export type ReciprocityGateMode = 'warn' | 'block';
 
 export type ReciprocityCheckItem = {
   id: 'pinterest-domain-verify' | 'github-repo-metadata' | 'external-profiles';
@@ -57,11 +69,27 @@ export type FetchGithubRepoResult =
   | { kind: 'inconclusive'; statusCode?: number; reason: string };
 
 export type ReciprocityDecision = {
-  exitCode: 0;
+  exitCode: 0 | 1;
+  mode: ReciprocityGateMode;
   items: ReciprocityCheckItem[];
   annotations: string[];
   summary: string;
 };
+
+/** Liest die Gate-Stufe aus der Umgebung; Unbekanntes fällt auf `warn` (mit Hinweis). */
+export function reciprocityGateModeFromEnv(env: Readonly<Record<string, string | undefined>> = process.env): {
+  mode: ReciprocityGateMode;
+  /** Nur gesetzt, wenn der Env-Wert nicht erkannt wurde. */
+  notice: string | null;
+} {
+  const raw = (env.SAMEAS_RECIPROCITY_GATE ?? '').trim().toLowerCase();
+  if (raw === 'block') return { mode: 'block', notice: null };
+  if (raw === '' || raw === 'warn') return { mode: 'warn', notice: null };
+  return {
+    mode: 'warn',
+    notice: `SAMEAS_RECIPROCITY_GATE='${raw}' ist unbekannt (erwartet: warn | block) — gemeldet wird mit 'warn'.`,
+  };
+}
 
 /** Normalisiert Topics/Keywords für einen eindeutigen Mengenvergleich. */
 export function normalizeTopics(entries: readonly string[]): string[] {
@@ -297,12 +325,26 @@ export async function fetchGithubRepoMetadata(params: {
   }
 }
 
-/** Übersetzt alle Einzelprüfungen in Annotationen, Markdown-Summary und Exit-Code 0. */
-export function decideSameAsReciprocity(items: readonly ReciprocityCheckItem[]): ReciprocityDecision {
+/**
+ * Übersetzt alle Einzelprüfungen + Gate-Stufe in Annotationen, Markdown-Summary
+ * und Exit-Code.
+ *
+ * Exit-Code `1` entsteht ausschließlich bei `mode === 'block'` und mindestens
+ * einem bestätigten Befund (`status === 'warn'`). `inconclusive`-Einträge
+ * (HTTP 403/429, Netzwerkfehler, manuelle Profilprüfungen) bleiben bei `0`.
+ */
+export function decideSameAsReciprocity(
+  items: readonly ReciprocityCheckItem[],
+  mode: ReciprocityGateMode = 'warn'
+): ReciprocityDecision {
+  const hasConfirmedDrift = items.some((item) => item.status === 'warn');
+  const shouldBlock = mode === 'block' && hasConfirmedDrift;
+  const annotationLevel = shouldBlock ? 'error' : 'warning';
+
   const annotations: string[] = [];
   for (const item of items) {
     if (item.status === 'warn' && item.warningTitle && item.warningMessage) {
-      annotations.push(`::warning title=${item.warningTitle}::${item.warningMessage}`);
+      annotations.push(`::${annotationLevel} title=${item.warningTitle}::${item.warningMessage}`);
     }
   }
 
@@ -315,29 +357,37 @@ export function decideSameAsReciprocity(items: readonly ReciprocityCheckItem[]):
   const rows = items
     .map((item) => `| ${item.label} | ${iconFor(item.status)} | ${item.summary} |`)
     .join('\n');
+  const consequence = !hasConfirmedDrift
+    ? ''
+    : shouldBlock
+      ? '\n🛑 **Deploy gestoppt** (`SAMEAS_RECIPROCITY_GATE=block`): bestätigte Reziprozitäts-Abweichung beheben und erneut deployen.\n'
+      : '\n⚠️ Deploy läuft weiter (`SAMEAS_RECIPROCITY_GATE=warn`) — schaltbar auf `SAMEAS_RECIPROCITY_GATE=block`, sobald GitHub-Metadaten und Pinterest-Verifizierung synchronisiert sind.\n';
   const summary =
     `### Organization.sameAs Reziprozität\n\n` +
     `| Prüfung | Status | Details |\n` +
     `| --- | --- | --- |\n` +
-    `${rows}\n`;
+    `${rows}\n${consequence}`;
 
   return {
-    exitCode: 0,
+    exitCode: shouldBlock ? 1 : 0,
+    mode,
     items: [...items],
     annotations,
     summary,
   };
 }
 
-/** Führt die vollständige nicht-blockierende Reziprozitätsprüfung aus. */
+/** Führt die vollständige Reziprozitätsprüfung aus. */
 export async function runSameAsReciprocityCheck(params: {
   canonical: CanonicalPackageMetadata;
   sameAs?: readonly string[];
   pinterestVerifyToken?: string | null;
   githubToken?: string | null;
   fetchImpl?: typeof fetch;
+  mode?: ReciprocityGateMode;
 }): Promise<ReciprocityDecision> {
   const sameAs = params.sameAs ?? ORGANIZATION_SAME_AS;
+  const mode = params.mode ?? 'warn';
   const pinterestCheck = checkPinterestDomainVerify({
     sameAs,
     verifyToken: params.pinterestVerifyToken,
@@ -370,10 +420,11 @@ export async function runSameAsReciprocityCheck(params: {
         : 'Keine weiteren externen Profile in `Organization.sameAs`.',
   };
 
-  return decideSameAsReciprocity([pinterestCheck, githubCheck, externalNotice]);
+  return decideSameAsReciprocity([pinterestCheck, githubCheck, externalNotice], mode);
 }
 
 async function main(): Promise<void> {
+  const { mode, notice } = reciprocityGateModeFromEnv();
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
   const canonical = readCanonicalPackageMetadata(join(repoRoot, 'package.json'));
   const targetRepo = process.env.GITHUB_REPOSITORY?.trim() || canonical.repo;
@@ -383,8 +434,12 @@ async function main(): Promise<void> {
     sameAs: ORGANIZATION_SAME_AS,
     pinterestVerifyToken: process.env.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY ?? '',
     githubToken: process.env.GITHUB_TOKEN ?? '',
+    mode,
   });
 
+  if (notice) {
+    console.log(`[sameas-reciprocity] ${notice}`);
+  }
   for (const item of decision.items) {
     console.log(`[sameas-reciprocity] [${item.status.toUpperCase()}] ${item.label}: ${item.summary}`);
   }

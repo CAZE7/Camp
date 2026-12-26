@@ -101,9 +101,15 @@ export function buildPortGraph(graph: ConductionGraph): PortGraph {
       continue;
     }
 
-    if (behavior.kind !== 'PASSIVE' && behavior.kind !== 'PROTECTION' && behavior.kind !== 'MEASUREMENT') {
+    if (
+      behavior.kind !== 'PASSIVE' &&
+      behavior.kind !== 'PROTECTION' &&
+      behavior.kind !== 'MEASUREMENT' &&
+      behavior.kind !== 'TRANSFER_SWITCH'
+    ) {
       continue;
     }
+    const isInterlockedTransferSwitch = behavior.kind === 'TRANSFER_SWITCH' && behavior.interlocked === true;
     const groups = new Map<string, Map<PortKey, PortRef>>();
     for (const port of component.ports) {
       const key = walkPolarity(port);
@@ -118,6 +124,15 @@ export function buildPortGraph(graph: ConductionGraph): PortGraph {
           const a = sorted[i];
           const b = sorted[j];
           if (!a || !b) continue;
+          if (isInterlockedTransferSwitch) {
+            const pairAllowed =
+              a.handleId === b.handleId ||
+              (a.handleId === 'ac_shore_in' && b.handleId === 'ac_out') ||
+              (a.handleId === 'ac_out' && b.handleId === 'ac_shore_in') ||
+              (a.handleId === 'ac_inv_in' && b.handleId === 'ac_out') ||
+              (a.handleId === 'ac_out' && b.handleId === 'ac_inv_in');
+            if (!pairAllowed) continue;
+          }
           link(a.key, { to: b.key, kind: 'series', cableId: null });
           link(b.key, { to: a.key, kind: 'series', cableId: null });
         }

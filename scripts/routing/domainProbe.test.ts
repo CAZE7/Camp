@@ -140,9 +140,9 @@ describe('domainProbe — Referenzpläne (Ratchet)', () => {
     camper: { mixedPairs: 0, crossing: 0, tooClose: 0 },
     solar: { mixedPairs: 0, crossing: 0, tooClose: 0 },
     inverter: { mixedPairs: 9, crossing: 0, tooClose: 0 },
-    // Nachgezogen nach Entfernung der ungültigen Minus→Sicherungskasten-Kante
-    // (Sicherungskasten ist einpolig Plus): Σ mixedPairs 86→80, crossing 12→11, tooClose 8→6, gap 12→14 px.
-    acdc: { mixedPairs: 33, crossing: 2, tooClose: 0 },
+    // Nachgezogen nach Opt-in für Wechselrichter-ac_in (keine AutoWire-Kante
+    // shore-1 → inverter-1:ac_in an reinem Wechselrichter): Σ mixedPairs 80→69, crossing 11→10, tooClose 6.
+    acdc: { mixedPairs: 22, crossing: 1, tooClose: 0 },
     complex: { mixedPairs: 38, crossing: 9, tooClose: 6 },
   };
 
@@ -160,7 +160,7 @@ describe('domainProbe — Referenzpläne (Ratchet)', () => {
     const rows = Object.keys(GOLDEN_PLANS).map(probePlan);
     const sum = (key: 'mixedPairs' | 'crossing' | 'tooClose'): number =>
       rows.reduce((acc, row) => acc + (row?.[key] ?? 0), 0);
-    expect([sum('mixedPairs'), sum('crossing'), sum('tooClose')]).toEqual([80, 11, 6]);
+    expect([sum('mixedPairs'), sum('crossing'), sum('tooClose')]).toEqual([69, 10, 6]);
   });
 
   it('benennt das engste Paar der Referenzpläne', () => {

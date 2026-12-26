@@ -12,6 +12,7 @@ import {
   bomToForumMarkdown,
   bomToJson,
   formatCrossSectionDe,
+  formatScheduleEndpoint,
   LENGTH_DIVERGENCE_TOLERANCE,
   componentTypeInfo,
   sortedCableEntries,
@@ -138,6 +139,7 @@ export function BOMModal() {
   const fuseEntries = bomData.fuses ?? [];
   const lugEntries = bomData.cableLugs ?? [];
   const recommendedEntries = bomData.recommendedItems ?? [];
+  const conduitEntries = useMemo(() => bomData.conduits ?? [], [bomData.conduits]);
   const pipeEntries = useMemo(() => Object.entries(bomData.pipeLengths), [bomData.pipeLengths]);
   const lengthAssumptions: LengthAssumption[] = bomData.lengthAssumptions;
   const inventedLengths = lengthAssumptions.filter((entry) => entry.source === 'fallback');
@@ -478,7 +480,8 @@ export function BOMModal() {
                             {row.wireId}
                           </td>
                           <td className="px-2.5 py-1.5 break-words">
-                            {row.fromLabel} → {row.toLabel}
+                            {formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity)} →{' '}
+                            {formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity)}
                           </td>
                           <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap tabular-nums">
                             {fmtMeters(row.lengthM)} m · {formatCrossSectionDe(row.crossSectionMm2)} mm²
@@ -502,12 +505,17 @@ export function BOMModal() {
                 </h3>
                 <ul className="divide-y divide-border rounded-lg border border-border">
                   {lugEntries.map((lug) => (
-                    <li key={lug.crossSection} className="flex min-w-0 gap-3 p-3">
+                    <li
+                      key={lug.key ?? `${lug.crossSection}:${lug.label}`}
+                      className="flex min-w-0 gap-3 p-3"
+                    >
                       <span className="min-w-10 shrink-0 font-mono font-bold">{lug.count} ×</span>
                       <span className="min-w-0 break-words">
                         <strong>{lug.label}</strong>
                         <span className="block text-sm text-muted-foreground">
-                          2 Anschlüsse je DC-Leitung gerechnet; Lochdurchmesser (M6/M8/M10) am Bauteil prüfen.
+                          {lug.kind === 'unknown'
+                            ? 'Anschlussart am Bauteil prüfen und passendes Anschlussmaterial ergänzen.'
+                            : 'Direkt aus den Leitungsenden im Kabelplan abgeleitet (inkl. 3-adriger AC-Enden und modellierter Minus-Rückleitungen).'}
                         </span>
                       </span>
                     </li>
@@ -518,6 +526,29 @@ export function BOMModal() {
                       <span className="min-w-0 break-words">
                         <strong>{item.label}</strong>
                         <span className="block text-sm text-muted-foreground">{item.reason}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {conduitEntries.length > 0 && (
+              <section aria-labelledby="bom-conduits" data-testid="bom-conduits">
+                <h3 id="bom-conduits" className="mb-2 font-semibold">
+                  Leerrohre
+                </h3>
+                <ul className="divide-y divide-border rounded-lg border border-border">
+                  {conduitEntries.map((entry) => (
+                    <li key={entry.key} className="flex min-w-0 gap-3 p-3">
+                      <span className="min-w-10 shrink-0 font-mono font-bold">{entry.count} ×</span>
+                      <span className="min-w-0 break-words">
+                        <strong>{entry.label}</strong>
+                        <span className="block text-sm text-muted-foreground">
+                          {entry.estimatedLengthM !== null
+                            ? `ca. ${fmtMeters(entry.estimatedLengthM)} m (aus zugeordneten Kabelstrecken geschätzt; Montageweg und Reserve prüfen)`
+                            : 'Länge nicht bestimmbar — keine zugeordneten Kabel mit bekannter Länge.'}
+                        </span>
                       </span>
                     </li>
                   ))}
@@ -580,9 +611,19 @@ export function BOMModal() {
                     <li key={`${entry.label}-${entry.source}`} className="min-w-0 break-words">
                       <span className="font-medium">{entry.label}</span>:{' '}
                       {entry.source === 'fallback' ? (
+                        entry.meters === 0 ? (
+                          <em>keine Kabellängen vorhanden (Länge vor Kauf am Fahrzeug messen)</em>
+                        ) : (
+                          <>
+                            {fmtMeters(entry.meters)} m{' '}
+                            <em>(Platzhalter — Länge im Leitungs-Inspektor eintragen)</em>
+                          </>
+                        )
+                      ) : entry.source === 'assumed' &&
+                        entry.storedM === undefined &&
+                        entry.routedM === undefined ? (
                         <>
-                          {fmtMeters(entry.meters)} m{' '}
-                          <em>(Platzhalter — Länge im Leitungs-Inspektor eintragen)</em>
+                          ca. {fmtMeters(entry.meters)} m <em>(aus zugeordneten Kabelstrecken geschätzt)</em>
                         </>
                       ) : (
                         <>

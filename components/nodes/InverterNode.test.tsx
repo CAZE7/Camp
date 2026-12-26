@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { useNodes } from '@xyflow/react';
+import { useEdges, useNodes } from '@xyflow/react';
 import InverterNode from './InverterNode';
 import { asDivProps, type MockHandleProps } from '../../test-helpers/reactflowMocks';
+
+const mockUpdateNodeInternals = vi.fn();
 
 // Mock reactflow
 vi.mock('@xyflow/react', async () => {
@@ -21,12 +23,16 @@ vi.mock('@xyflow/react', async () => {
       Bottom: 'bottom',
     },
     useNodes: vi.fn(),
+    useEdges: vi.fn(),
+    useUpdateNodeInternals: () => mockUpdateNodeInternals,
   };
 });
 
 describe('InverterNode Component', () => {
   beforeEach(() => {
     vi.mocked(useNodes).mockReturnValue([]);
+    vi.mocked(useEdges).mockReturnValue([]);
+    mockUpdateNodeInternals.mockClear();
   });
 
   it('renders default label when no label is provided', () => {
@@ -96,26 +102,59 @@ describe('InverterNode Component', () => {
     expect(mainDiv.className).not.toContain('ring-[color:var(--accent-line)]');
   });
 
-  it('renders Handle components with correct props', () => {
+  it('renders 3 handles without ac_in or top-input label on default standalone inverters', () => {
     render(<InverterNode id="1" data={{}} isConnectable={true} />);
     const handles = screen.getAllByTestId('react-flow-handle');
-    expect(handles).toHaveLength(4);
-
-    // Target AC in (Landstrom)
-    expect(handles[0]).toHaveAttribute('type', 'target');
-    expect(handles[0]).toHaveAttribute('id', 'ac_in');
+    expect(handles).toHaveLength(3);
+    expect(screen.queryByText('230-V-Eingang oben')).not.toBeInTheDocument();
 
     // Target plus (12V DC)
-    expect(handles[1]).toHaveAttribute('type', 'target');
-    expect(handles[1]).toHaveAttribute('id', 'plus');
+    expect(handles[0]).toHaveAttribute('type', 'target');
+    expect(handles[0]).toHaveAttribute('id', 'plus');
 
     // Target minus
-    expect(handles[2]).toHaveAttribute('type', 'target');
-    expect(handles[2]).toHaveAttribute('id', 'minus');
+    expect(handles[1]).toHaveAttribute('type', 'target');
+    expect(handles[1]).toHaveAttribute('id', 'minus');
 
     // Source plus (230V AC out)
-    expect(handles[3]).toHaveAttribute('type', 'source');
-    expect(handles[3]).toHaveAttribute('id', 'plus');
+    expect(handles[2]).toHaveAttribute('type', 'source');
+    expect(handles[2]).toHaveAttribute('id', 'plus');
+  });
+
+  it('renders 4 handles including ac_in and top-input label on combi inverters', () => {
+    const { rerender } = render(
+      <InverterNode id="1" data={{ hasTransferSwitch: true }} isConnectable={true} />
+    );
+    let handles = screen.getAllByTestId('react-flow-handle');
+    expect(handles).toHaveLength(4);
+    expect(handles[0]).toHaveAttribute('type', 'target');
+    expect(handles[0]).toHaveAttribute('id', 'ac_in');
+    expect(screen.getByText('230-V-Eingang oben')).toBeInTheDocument();
+
+    rerender(<InverterNode id="1" data={{ chargerAmps: 70 }} isConnectable={true} />);
+    handles = screen.getAllByTestId('react-flow-handle');
+    expect(handles).toHaveLength(4);
+    expect(handles[0]).toHaveAttribute('type', 'target');
+    expect(handles[0]).toHaveAttribute('id', 'ac_in');
+    expect(screen.getByText('230-V-Eingang oben')).toBeInTheDocument();
+  });
+
+  it('keeps ac_in handle mounted on standalone inverters when an existing edge targets ac_in', () => {
+    vi.mocked(useEdges).mockReturnValue([
+      {
+        id: 'e-legacy-ac-in',
+        source: 'shore-1',
+        target: '1',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+      },
+    ]);
+    render(<InverterNode id="1" data={{ hasTransferSwitch: false }} isConnectable={true} />);
+    const handles = screen.getAllByTestId('react-flow-handle');
+    expect(handles).toHaveLength(4);
+    expect(handles[0]).toHaveAttribute('type', 'target');
+    expect(handles[0]).toHaveAttribute('id', 'ac_in');
+    expect(screen.getByText('230-V-Eingang oben')).toBeInTheDocument();
   });
 
   it('zeigt die dynamische Systemspannung (12 V, 24 V, 48 V) als Eingangsspannung an', () => {
