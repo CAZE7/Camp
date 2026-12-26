@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { PlannerBusy, PlannerMenuGroup } from '../hooks/usePlannerActions';
 import type { PlannerMenuId } from '../hooks/usePlannerActions';
+import type { PlanView } from '../../../store/slices/types';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
 import { PLANNER_TEMPLATES } from '../templates';
 
@@ -58,6 +59,8 @@ export interface PlannerToolbarProps {
   readOnly?: boolean;
   viewMode: 'electric' | 'water';
   onSelectViewMode: (mode: 'electric' | 'water') => void;
+  /** Aktive Elektrik-Darstellungsart (Detailplan, Einlinien, Stromkreise). */
+  planView?: PlanView;
   focusMode: boolean;
   onToggleFocusMode: () => void;
   /** Überlauf `⋯` — sekundäre Aktionen, gleiche Quelle wie die Menüleiste. */
@@ -165,6 +168,7 @@ function OverflowMenu({
                 aria-checked={checkable ? item.checked : undefined}
                 {...(item.testId ? { 'data-testid': item.testId } : {})}
                 disabled={item.disabled}
+                title={item.title}
                 onClick={() => {
                   item.run();
                   onClose(true);
@@ -392,6 +396,7 @@ export function PlannerToolbar({
   readOnly = false,
   viewMode,
   onSelectViewMode,
+  planView = 'detail',
   focusMode,
   onToggleFocusMode,
   overflow,
@@ -525,12 +530,21 @@ export function PlannerToolbar({
             />
           )}
           <ToolButton
-            label="Plan als Bild exportieren"
+            label={
+              viewMode === 'electric' && planView === 'circuits'
+                ? 'Export — Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien)'
+                : 'Plan als Bild exportieren'
+            }
             visibleLabel="Export"
             showLabel
+            hint={
+              viewMode === 'electric' && planView === 'circuits'
+                ? 'Nur in Schaltplan-Ansicht verfügbar'
+                : undefined
+            }
             icon={busy === 'export' ? Loader2 : Camera}
             iconClassName={busy === 'export' ? 'animate-spin motion-reduce:animate-none' : undefined}
-            disabled={busy === 'export' || isEmpty}
+            disabled={busy === 'export' || isEmpty || (viewMode === 'electric' && planView === 'circuits')}
             onClick={onExport}
             testId="action-export"
           />

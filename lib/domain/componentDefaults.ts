@@ -46,6 +46,7 @@ export const BUILTIN_COMPONENT_DEFAULTS = {
     watts: 1000,
     continuousPower: 1000,
     efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
+    hasTransferSwitch: false,
   },
   consumer230v: { watts: 500, hours: 0.5 },
   fuse: { rating: 100 },

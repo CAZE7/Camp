@@ -27,6 +27,7 @@ describe('lib/domain/componentDefaults', () => {
       watts: 1000,
       continuousPower: 1000,
       efficiency: 85,
+      hasTransferSwitch: false,
     });
     expect(getComponentDefaults('consumer230v')).toEqual({ watts: 500, hours: 0.5 });
     expect(getComponentDefaults('fuse')).toEqual({ rating: 100 });

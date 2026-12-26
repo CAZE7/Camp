@@ -38,6 +38,8 @@ import {
   FUSE_TYPE_LABELS,
   FUSE_TYPES,
   isFuseType,
+  isFuseTypeRatedForVoltage,
+  maxVoltageVOfFuseType,
   type FuseType,
 } from '../../lib/shortCircuit';
 import type { LoadClass } from '../../lib/verify/types';
@@ -1060,10 +1062,28 @@ export function ChargerInspector({
 export function FuseInspector({
   node,
   onUpdateNodeData,
+  systemVoltage,
 }: {
   node: InspectorNode<'fuse'>;
   onUpdateNodeData?: InspectorUpdate;
+  /** Aktive DC-Systemspannung (V) zur Kennzeichnung der Sicherungs-Spannungsfestigkeit. */
+  systemVoltage?: number;
 }) {
+  const selectedFuseType = isFuseType(node.data?.fuseType) ? node.data.fuseType : null;
+  const explicitMaxV =
+    typeof node.data?.fuseMaxVoltageV === 'number' &&
+    Number.isFinite(node.data.fuseMaxVoltageV) &&
+    node.data.fuseMaxVoltageV > 0
+      ? node.data.fuseMaxVoltageV
+      : null;
+  const effectiveMaxV = explicitMaxV ?? (selectedFuseType ? maxVoltageVOfFuseType(selectedFuseType) : null);
+  const isUnderRated =
+    selectedFuseType !== null &&
+    effectiveMaxV !== null &&
+    typeof systemVoltage === 'number' &&
+    Number.isFinite(systemVoltage) &&
+    systemVoltage > effectiveMaxV;
+
   return (
     <div className="flex flex-col">
       <InspectorSection title="Elektrisch" defaultOpen>
@@ -1085,12 +1105,22 @@ export function FuseInspector({
           <InspectorField
             controlId={`${node.id}-fuseType`}
             label="Sicherungs-Bauform"
-            help="Abschaltvermögen der Bauform nach Hersteller-Datenblatt. Ohne Bauform oder Datenblattwert bleibt die Kurzschluss-Prüfung offen."
+            help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Standard-ATO/MIDI/MEGA/ANL bis 32 V DC; MRBF bis 58 V; Class T bis 160 V). Ohne Bauform oder Datenblattwert bleibt die Kurzschluss-Prüfung offen."
+            afterHelp={
+              isUnderRated && selectedFuseType && effectiveMaxV !== null && systemVoltage !== undefined ? (
+                <p className="mt-1 text-xs text-destructive" role="alert">
+                  {FUSE_TYPE_LABELS[selectedFuseType]} ist nur bis {effectiveMaxV} V DC zugelassen — nicht
+                  geeignet für {systemVoltage.toLocaleString('de-DE', { maximumFractionDigits: 1 })} V
+                  (Lichtbogengefahr). Für 48-V-Systeme MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA)
+                  wählen oder Datenblatt-Spannung eintragen.
+                </p>
+              ) : undefined
+            }
           >
             {(fieldProps) => (
               <select
                 {...fieldProps}
-                value={isFuseType(node.data?.fuseType) ? node.data.fuseType : ''}
+                value={selectedFuseType ?? ''}
                 onChange={(event) => {
                   const value = event.target.value;
                   onUpdateNodeData?.(node.id, {
@@ -1100,15 +1130,26 @@ export function FuseInspector({
                 className="insp-field__input min-h-11"
               >
                 <option value="">— nicht angegeben —</option>
-                {FUSE_TYPES.map((ft) => (
-                  <option key={ft} value={ft}>
-                    {FUSE_TYPE_LABELS[ft]} (
-                    {ft === 'mrbf'
-                      ? '≈ 10 kA @ 12 V / 5 kA @ 24 V'
-                      : `≈ ${(FUSE_BREAKING_CAPACITY_A[ft] / 1000).toLocaleString('de-DE')} kA`}
-                    )
-                  </option>
-                ))}
+                {FUSE_TYPES.map((ft) => {
+                  const maxV = maxVoltageVOfFuseType(ft);
+                  const rating =
+                    ft === 'mrbf'
+                      ? `bis ${maxV} V DC · ≈ 10 kA @ 12 V / 5 kA @ 24 V / 2 kA @ 48 V`
+                      : `bis ${maxV} V DC · ≈ ${(FUSE_BREAKING_CAPACITY_A[ft] / 1000).toLocaleString('de-DE')} kA`;
+                  const incompatible =
+                    typeof systemVoltage === 'number' &&
+                    Number.isFinite(systemVoltage) &&
+                    systemVoltage > 0 &&
+                    !isFuseTypeRatedForVoltage(ft, systemVoltage);
+                  const suffix = incompatible
+                    ? ` — nicht für ${systemVoltage.toLocaleString('de-DE', { maximumFractionDigits: 1 })} V geeignet`
+                    : '';
+                  return (
+                    <option key={ft} value={ft}>
+                      {`${FUSE_TYPE_LABELS[ft]} (${rating})${suffix}`}
+                    </option>
+                  );
+                })}
               </select>
             )}
           </InspectorField>
@@ -1148,6 +1189,26 @@ export function FuseInspector({
                 rules={[COMMON_RULES.strictlyPositive]}
                 onValidChange={(val) => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: val })}
                 onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: undefined })}
+                className="insp-field__input min-h-11"
+              />
+            )}
+          </InspectorField>
+          <InspectorField
+            controlId={`${node.id}-fuseMaxVoltageV`}
+            label="Max. DC-Spannung (V, Datenblatt, optional)"
+            help="Maximale zulässige DC-Nennspannung laut Datenblatt (z. B. für Spezial-58-V-MIDI oder 70-V-MEGA) — überschreibt die 32-V-Standardgrenze der Bauform."
+          >
+            {(fieldProps) => (
+              <ValidatingInput
+                {...fieldProps}
+                isFloat
+                min="0"
+                allowEmpty
+                value={node.data?.fuseMaxVoltageV ?? ''}
+                placeholder="z. B. 58 oder 70"
+                rules={[COMMON_RULES.strictlyPositive]}
+                onValidChange={(val) => onUpdateNodeData?.(node.id, { fuseMaxVoltageV: val })}
+                onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseMaxVoltageV: undefined })}
                 className="insp-field__input min-h-11"
               />
             )}

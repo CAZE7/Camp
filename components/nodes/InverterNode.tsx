@@ -1,6 +1,6 @@
 'use client';
-import React, { useContext, useMemo } from 'react';
-import { Position, useNodes, type Node } from '@xyflow/react';
+import React, { useContext, useEffect, useMemo, useRef } from 'react';
+import { Position, useEdges, useNodes, useUpdateNodeInternals, type Node } from '@xyflow/react';
 import { type InverterNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { type CommonNodeData } from './types';
@@ -18,6 +18,8 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
 
   // v12: `useNodes` ist über den NODE-Typ generisch, nicht über die Datenform.
   const nodes = useNodes<Node<CommonNodeData>>();
+  const edges = useEdges();
+  const updateNodeInternals = useUpdateNodeInternals();
   const dcInputVoltage = useMemo(() => getDisplaySystemVoltage(nodes), [nodes]);
 
   const overloadStats = useMemo(() => {
@@ -51,6 +53,18 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       : 0;
   const isCombi = chargerAmps > 0 || data.hasTransferSwitch === true;
   const resolvedEfficiency = resolveConverterEfficiency('inverter', data.efficiency);
+  const hasConnectedAcInEdge = useMemo(
+    () => edges.some((edge) => edge.target === id && edge.targetHandle === 'ac_in'),
+    [edges, id]
+  );
+  const showAcIn = isCombi || hasConnectedAcInEdge;
+
+  const prevShowAcInRef = useRef(showAcIn);
+  useEffect(() => {
+    if (prevShowAcInRef.current === showAcIn) return;
+    prevShowAcInRef.current = showAcIn;
+    updateNodeInternals(id);
+  }, [id, showAcIn, updateNodeInternals]);
   const hasRcd = data.hasRcd === true;
   const rcdStatus = hasRcd ? 'ok' : 'missing';
   const rcdLabel = hasRcd
@@ -99,7 +113,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         <div>{dcInputVoltage} V Eingang / 230 V Ausgang</div>
-        <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>
+        {showAcIn && <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>}
         <div>Effizienz: {formatNumberDe(resolvedEfficiency.percent)}%</div>
         {overloadStats.continuousPower > 0 && (
           <div>Leistung: {formatNumberDe(overloadStats.continuousPower)} W</div>
@@ -129,13 +143,15 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       )}
 
-      <ElectricTerminal
-        nodeType="inverter"
-        type="target"
-        position={Position.Top}
-        id="ac_in"
-        isConnectable={isConnectable}
-      />
+      {showAcIn && (
+        <ElectricTerminal
+          nodeType="inverter"
+          type="target"
+          position={Position.Top}
+          id="ac_in"
+          isConnectable={isConnectable}
+        />
+      )}
       <ElectricTerminal
         nodeType="inverter"
         type="target"
