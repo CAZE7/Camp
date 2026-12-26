@@ -1,13 +1,18 @@
 import type { NodeDataPatch, PlannerNodeType } from '../nodes/types';
 import type { PlannerMode } from './componentRegistry';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
+import type {
+  HardwarePresetManufacturer,
+  HardwarePresetNodeType as DomainHardwarePresetNodeType,
+} from '../../lib/domain/hardwarePresetMetadata';
 
 /**
  * components/registry/hardwarePresets.ts
  *
  * Kuratierter, 100 % lokaler Hardware-Katalog mit realen Camper-Komponenten
- * (Victron Energy, Renogy, Ective, Liontron, Supervolt, Votronic, Büttner,
- * Blue Sea Systems, Mennekes, Seaflo, Shurflo).
+ * (Victron Energy, Renogy, Ective, Votronic, Büttner, Liontron, Supervolt,
+ * Blue Sea Systems, Mennekes, Schaudt / Lippert, CBE, Nordelettronica,
+ * Seaflo, Shurflo).
  *
  * Architekturregel:
  * Hardware-Modelle sind KEINE eigenen React-Flow-Knotentypen — alle
@@ -24,24 +29,7 @@ import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converter
  * bewusst leer, damit Sicherheits- und Kurzschlussprüfungen ehrlich bleiben.
  */
 
-export type HardwarePresetNodeType = Extract<
-  PlannerNodeType,
-  | 'battery'
-  | 'mpptController'
-  | 'dcdcCharger'
-  | 'acBatteryCharger'
-  | 'solar'
-  | 'inverter'
-  | 'electroblock'
-  | 'fusedBusbar'
-  | 'fuse'
-  | 'mainSwitch'
-  | 'busbar'
-  | 'shunt'
-  | 'transferSwitch'
-  | 'shorePower'
-  | 'pump'
->;
+export type HardwarePresetNodeType = Extract<PlannerNodeType, DomainHardwarePresetNodeType>;
 
 export type SupportedSystemVoltage = 12 | 24 | 48;
 
@@ -54,8 +42,8 @@ export interface HardwarePreset {
   mode: PlannerMode;
   /** Anzeigename in der Palette und als Start-Label auf dem Canvas. */
   label: string;
-  /** Herstellername (für Suche, Markenfilter und Inspector-Metadaten). */
-  manufacturer: string;
+  /** Kanonischer Herstellername (für Suche, Markenfilter und Inspector-Metadaten). */
+  manufacturer: HardwarePresetManufacturer;
   /** Modellbezeichnung laut Datenblatt. */
   model: string;
   /** Gruppierung in der Sidebar (standardmäßig eingeklappt). */
@@ -1265,7 +1253,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-lynx-distributor-m10',
     type: 'fusedBusbar',
     mode: 'electric',
-    label: 'Victron Lynx Distributor',
+    label: 'Victron Lynx Distributor (M10)',
     manufacturer: 'Victron Energy',
     model: 'Lynx Distributor (M10, 1000 A)',
     category: 'Modelle: Schutz & Verteilung',
@@ -1293,7 +1281,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'fusedBusbar',
     mode: 'electric',
     label: 'Blue Sea SafetyHub 150',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'SafetyHub 150 Fuse Block (7748)',
     category: 'Modelle: Schutz & Verteilung',
     description: 'Kompakter zweipoliger Sicherungsverteiler bis 200 A mit 4 MIDI-Hochstromabgängen.',
@@ -1320,7 +1308,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'busbar',
     mode: 'electric',
     label: 'Blue Sea PowerBar 600A',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'PowerBar 600A BusBar (2104)',
     category: 'Modelle: Schutz & Verteilung',
     description: 'Hochstrom-Sammelschiene aus verzinntem Kupfer für bis zu 600 A Dauerstrom.',
@@ -1335,7 +1323,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'busbar',
     mode: 'electric',
     label: 'Blue Sea DualBus Plus 150A',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'DualBus Plus 150A (2722)',
     category: 'Modelle: Schutz & Verteilung',
     description: 'Kompakte 150-A-Sammelschiene mit isolierter Abdeckung für Nebenverteiler.',
@@ -1395,7 +1383,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'mainSwitch',
     mode: 'electric',
     label: 'Blue Sea m-Series 6006 (300A)',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'm-Series Mini On-Off 6006 (300 A)',
     category: 'Modelle: Schutz & Verteilung',
     description: 'Kompakter Batterie-Hauptschalter mit 300 A Dauerstrombelastbarkeit.',
@@ -1425,7 +1413,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'fuse',
     mode: 'electric',
     label: 'Blue Sea ST Blade 12-fach',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'ST Blade Fuse Block 12 Circuits (5026)',
     category: 'Modelle: Schutz & Verteilung',
     description: '12-fach ATO/ATC-Sicherungskasten bis 100 A Gesamtstrom (30 A je Abgang).',
@@ -1441,7 +1429,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'fuse',
     mode: 'electric',
     label: 'Blue Sea MRBF Polsicherung 250A',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'MRBF Terminal Fuse Block + 250A',
     category: 'Modelle: Schutz & Verteilung',
     description: 'Kompakte Hochstrom-Polsicherung direkt am Batteriepol (10 kA @ 14 V).',
@@ -1540,21 +1528,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     },
   }),
   makePreset({
-    id: 'bluesea-m-series-6006-300a',
-    type: 'mainSwitch',
-    mode: 'electric',
-    supportedVoltages: [12, 24, 48],
-    label: 'Blue Sea m-Series 6006 (300A)',
-    manufacturer: 'Blue Sea Systems',
-    model: 'm-Series Mini On-Off Battery Switch 6006',
-    category: 'Modelle: Schutz & Verteilung',
-    description: 'Kompakter Batterie-Hauptschalter (300 A Dauerstrom, max. 48 V DC).',
-    specsSummary: '300 A Dauer · 12/24/48 V DC',
-    data: {
-      rating: 300,
-    },
-  }),
-  makePreset({
     id: 'victron-lynx-power-in-1000a',
     type: 'busbar',
     mode: 'electric',
@@ -1622,7 +1595,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'transferSwitch',
     mode: 'electric',
     supportedVoltages: [12, 24, 48],
-    label: 'Ective US 12 Netzvorrangschaltung',
+    label: 'Ective US 12 (12A ATS)',
     manufacturer: 'Ective',
     model: 'US 12 (230V / 12A ATS)',
     category: 'Modelle: Schutz & Verteilung',
@@ -1909,7 +1882,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-lynx-distributor-1000',
     type: 'busbar',
     mode: 'electric',
-    label: 'Victron Lynx Distributor',
+    label: 'Victron Lynx Distributor (1000A)',
     manufacturer: 'Victron Energy',
     model: 'Lynx Distributor (1000 A · 4× MEGA)',
     category: 'Modelle: Schutz & Verteilung',
@@ -2014,10 +1987,19 @@ const PRESET_BY_ID: ReadonlyMap<string, HardwarePreset> = new Map(
   HARDWARE_PRESETS.map((preset) => [preset.id, preset])
 );
 
-/** Liefert das Hardware-Preset zu einer `presetId` (oder `undefined`). */
+/**
+ * Rückwärtskompatible Aliase für entfernte Duplikat-IDs aus gespeicherten
+ * Nutzerplänen oder geteilten Links.
+ */
+const RETIRED_PRESET_ID_ALIASES: Readonly<Record<string, string>> = {
+  'bluesea-m-series-6006-300a': 'blue-sea-m-series-6006',
+};
+
+/** Liefert das Hardware-Preset zu einer `presetId` (inkl. rückwärtskompatibler Aliase) oder `undefined`. */
 export function getHardwarePreset(presetId: string | undefined): HardwarePreset | undefined {
   if (!presetId) return undefined;
-  return PRESET_BY_ID.get(presetId);
+  const canonicalId = RETIRED_PRESET_ID_ALIASES[presetId] ?? presetId;
+  return PRESET_BY_ID.get(canonicalId);
 }
 
 /** Alle Hardware-Presets für die aktive Betriebsart (`electric` oder `water`). */

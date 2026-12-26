@@ -16,6 +16,7 @@ import {
   MIN_STANDARD_CROSS_SECTION_MM2,
   SYSTEM_VOLTAGES,
 } from '../cableSizing';
+import { formatHardwarePresetDatasetDescription } from '../domain/hardwarePresetMetadata';
 import { DERATE_FACTOR, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '../electrical';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
@@ -182,8 +183,7 @@ export const LLMS_DATA_DATASETS = [
   {
     file: 'hardware-presets.json',
     label: 'Hardware-Presets & Bauteilmodelle (hardware-presets.json)',
-    description:
-      'Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.',
+    description: formatHardwarePresetDatasetDescription(),
   },
 ] as const;
 

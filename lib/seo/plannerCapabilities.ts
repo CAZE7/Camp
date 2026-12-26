@@ -13,6 +13,11 @@
  */
 
 import { SYSTEM_VOLTAGES } from '../cableSizing';
+import {
+  formatHardwarePresetIntentKeyword,
+  formatHardwarePresetManifestLabel,
+  formatHardwarePresetStaticDescription,
+} from '../domain/hardwarePresetMetadata';
 import { formatHyphenatedVoltageList } from '../voltageFormat';
 
 const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
@@ -33,7 +38,12 @@ export type PlannerCapabilityId =
   | 'battery-bank-topologies'
   | 'ac-backfeed-guard'
   | 'shared-chassis-conduction'
-  | 'water-system-planning';
+  | 'water-system-planning'
+  | 'ebl-retrofit-wizard'
+  | 'fused-busbar-distribution'
+  | 'custom-hardware-presets'
+  | 'conduit-bundling'
+  | 'single-line-mode';
 
 export interface PlannerCapability {
   /** Stabile Kennung für Paritäts- und Belegprüfungen. */
@@ -47,9 +57,8 @@ export interface PlannerCapability {
 }
 
 /**
- * Vollständiger Katalog der ausgelieferten `/planer/`-Funktionen:
- * die 8 bestehenden Kernfunktionen gefolgt von den 8 ergänzten Werkstätten-,
- * Topologie-, Export- und Wasserplanungsfunktionen in deterministischer Reihenfolge.
+ * Vollständiger Katalog der ausgelieferten `/planer/`-Funktionen in
+ * deterministischer Reihenfolge.
  */
 export const PLANNER_CAPABILITIES: readonly PlannerCapability[] = [
   {
@@ -60,11 +69,9 @@ export const PLANNER_CAPABILITIES: readonly PlannerCapability[] = [
   },
   {
     id: 'hardware-presets',
-    manifestLabel:
-      'Kuratierte Hardware-Presets mit Datenblattwerten für Victron Energy, Renogy, Ective, Seaflo und Shurflo',
-    staticDescription:
-      'Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo',
-    intentKeyword: 'kuratierte Hardware-Presets (Victron Energy, Renogy, Ective, Seaflo, Shurflo)',
+    manifestLabel: formatHardwarePresetManifestLabel(),
+    staticDescription: formatHardwarePresetStaticDescription(),
+    intentKeyword: formatHardwarePresetIntentKeyword(),
   },
   {
     id: 'combi-inverter-ats',
@@ -158,10 +165,51 @@ export const PLANNER_CAPABILITIES: readonly PlannerCapability[] = [
   {
     id: 'water-system-planning',
     manifestLabel:
-      'Wassermodus mit Frischwasser-, Grauwassertank, Druckpumpe, Ausgleichsbehälter und Vorfilter',
+      'Wassermodus mit 12 deterministischen Hydraulik- und Winterfestigkeitsprüfungen, Rohrquerschnitt-Auslegung, durchmesserabhängiger Wasser-Stückliste und Pumpen-/Boiler-Energiebilanz-Sync',
     staticDescription:
-      'Wassermodus für die Camper-Wasseranlage mit Frischwassertank, Grauwassertank, Druckpumpe, Ausgleichsbehälter und Vorfilter',
-    intentKeyword: 'Wassermodus für die Camper-Wasseranlage',
+      'Wassermodus für die Camper-Wasseranlage mit Frisch- und Grauwassertank, Druckpumpe, Ausgleichsbehälter, Vorfilter, 12 deterministischen Hydraulik- und Winterfestigkeitsprüfungen, Rohrquerschnitt-Auslegung, durchmesserabhängiger Wasser-Stückliste sowie Pumpen- und Boiler-Energiebilanz-Synchronisierung',
+    intentKeyword:
+      'Wassermodus mit 12 Hydraulik- und Winterfestigkeitsprüfungen, Rohrdimensionierung und Energiebilanz-Sync',
+  },
+  {
+    id: 'ebl-retrofit-wizard',
+    manifestLabel:
+      'Geführter EBL-Umrüstungs-Assistent für 6 Werks-EBL-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) mit TOPO-007- und TOPO-008-Prüfungen',
+    staticDescription:
+      'Geführter EBL-Umrüstungs-Assistent für sechs Werks-Elektroblöcke (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) inklusive LiFePO4-, Ladebooster-, Shunt- und Solar-Konfiguration sowie automatischer TOPO-007- (Trennrelais-Schleife) und TOPO-008-Prüfung (interner EBL-Shunt)',
+    intentKeyword:
+      'EBL-Umrüstungs-Assistent (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355, TOPO-007/TOPO-008)',
+  },
+  {
+    id: 'fused-busbar-distribution',
+    manifestLabel:
+      'Zweipolige DC-Sicherungsverteiler (fusedBusbar) mit AMP-010-Sammelschienen- und AMP-011-Shunt-Dauerstromprüfungen',
+    staticDescription:
+      'Zweipolige DC-Sicherungsverteiler (fusedBusbar, z. B. Victron Lynx Distributor oder Blue Sea SafetyHub) mit getrennten Plus-/Minus-Abgängen, Einzelplatz-Absicherung sowie AMP-010-Sammelschienen- und AMP-011-Shunt-Dauerstromprüfungen',
+    intentKeyword: 'zweipolige DC-Sicherungsverteiler mit AMP-010/AMP-011-Dauerstromprüfung',
+  },
+  {
+    id: 'custom-hardware-presets',
+    manifestLabel:
+      'Eigene Hardware-Preset-Bibliothek zum Anlegen, Bearbeiten und JSON-Import/-Export nutzerdefinierter Bauteile',
+    staticDescription:
+      'Eigene Hardware-Preset-Bibliothek (Custom Presets) zum lokalen Anlegen, Duplizieren, Bearbeiten sowie schema-validierten JSON-Export und -Import eigener Geräte- und Datenblattmodelle',
+    intentKeyword: 'eigene Hardware-Preset-Bibliothek (Custom Presets)',
+  },
+  {
+    id: 'conduit-bundling',
+    manifestLabel:
+      'Leerrohr-Bündelung mit Stromkreis-Zählung, Querschnitt-Abgleich und automatischer Stücklisten-Längenschätzung',
+    staticDescription:
+      'Leerrohr-Bündelung mit Zählung eigenständiger belasteter Stromkreise (Plus/Minus als ein Kreis), Häufungsfaktor- und Füllgrad-Abgleich sowie automatischer Leerrohr-Längenschätzung in der Stückliste',
+    intentKeyword: 'Leerrohr-Bündelung mit Stromkreis-Zählung und Stücklisten-Längenschätzung',
+  },
+  {
+    id: 'single-line-mode',
+    manifestLabel: 'Einstrich-Ansicht (Single-Line-Modus) für übersichtliche Darstellung großer Schaltpläne',
+    staticDescription:
+      'Umschaltbare Einstrich-Ansicht (Single-Line-Modus) für eine kompakte, übersichtliche Darstellung größerer Camper-Schaltpläne ohne Verlust der hinterlegten Detail-Topologie',
+    intentKeyword: 'Einstrich-Ansicht (Single-Line-Modus)',
   },
 ] as const;
 

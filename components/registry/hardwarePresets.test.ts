@@ -11,6 +11,11 @@ import {
   listPresetManufacturers,
 } from './index';
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
+import {
+  HARDWARE_PRESET_MANUFACTURERS,
+  HARDWARE_PRESET_MANUFACTURER_ALIASES,
+  HARDWARE_PRESET_NODE_TYPES,
+} from '../../lib/domain/hardwarePresetMetadata';
 import { internalResistanceMilliOhmOf } from '../../lib/shortCircuit';
 import { verificationOptions } from '../../lib/verify/context';
 import { buildConductionGraph } from '../../lib/verify/graph';
@@ -33,6 +38,59 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       expect(spec?.mode, `${preset.id}: Mode stimmt nicht mit Spec überein`).toBe(preset.mode);
       expect(spec?.selectable, `${preset.id}: zeigt auf nicht-auswählbaren Typ`).not.toBe(false);
     }
+  });
+
+  it('hält Hersteller, Knotentypen und Labels exakt synchron mit lib/domain/hardwarePresetMetadata', () => {
+    expect(HARDWARE_PRESETS).toHaveLength(96);
+
+    const liveManufacturers = new Set<string>(HARDWARE_PRESETS.map((preset) => preset.manufacturer));
+    const canonicalManufacturers = new Set<string>(HARDWARE_PRESET_MANUFACTURERS);
+    expect([...liveManufacturers].sort()).toEqual([...canonicalManufacturers].sort());
+
+    for (const alias of Object.keys(HARDWARE_PRESET_MANUFACTURER_ALIASES)) {
+      expect(liveManufacturers.has(alias), `Veralteter Hersteller-Alias darf nicht vorkommen: ${alias}`).toBe(
+        false
+      );
+    }
+    expect(liveManufacturers.has('Blue Sea')).toBe(false);
+
+    const liveNodeTypes = new Set<string>(HARDWARE_PRESETS.map((preset) => preset.type));
+    const canonicalNodeTypes = new Set<string>(HARDWARE_PRESET_NODE_TYPES);
+    expect([...liveNodeTypes].sort()).toEqual([...canonicalNodeTypes].sort());
+
+    const labels = HARDWARE_PRESETS.map((preset) => preset.label);
+    const seenLabels = new Set<string>();
+    const duplicateLabels: string[] = [];
+    for (const label of labels) {
+      if (seenLabels.has(label)) duplicateLabels.push(label);
+      seenLabels.add(label);
+    }
+    expect(duplicateLabels, `Doppelte Preset-Labels gefunden: ${duplicateLabels.join(', ')}`).toEqual([]);
+  });
+
+  it('löst die entfernte Duplikat-ID bluesea-m-series-6006-300a rückwärtskompatibel auf blue-sea-m-series-6006 auf', () => {
+    expect(HARDWARE_PRESETS.some((preset) => preset.id === 'bluesea-m-series-6006-300a')).toBe(false);
+
+    const canonical = getHardwarePreset('blue-sea-m-series-6006');
+    const viaRetiredAlias = getHardwarePreset('bluesea-m-series-6006-300a');
+    expect(canonical).toBeDefined();
+    expect(canonical?.manufacturer).toBe('Blue Sea Systems');
+    expect(viaRetiredAlias).toBe(canonical);
+
+    const legacySavedNode = {
+      type: 'mainSwitch',
+      data: {
+        label: 'Blue Sea m-Series 6006 (300A)',
+        presetId: 'bluesea-m-series-6006-300a',
+        manufacturer: 'Blue Sea Systems',
+        model: 'm-Series Mini On-Off Battery Switch 6006',
+        rating: 300,
+      },
+    };
+    const comparison = compareNodeToPreset(legacySavedNode);
+    expect(comparison.hasPresetId).toBe(true);
+    expect(comparison.preset?.id).toBe('blue-sea-m-series-6006');
+    expect(comparison.isModified).toBe(false);
   });
 
   it('jedes Preset besteht sanitizeNodeDataBySchema ohne entfernte Felder', () => {
@@ -177,7 +235,7 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
     expect(smartShunt?.data).toMatchObject({ rating: 500 });
     expect(smartShunt?.supportedVoltages).toEqual([12, 24, 48]);
 
-    const brands = new Set(electricPresets.map((p) => p.manufacturer));
+    const brands = new Set<string>(electricPresets.map((p) => p.manufacturer));
     for (const requiredBrand of [
       'Victron Energy',
       'Votronic',

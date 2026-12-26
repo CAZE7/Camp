@@ -14,7 +14,7 @@ Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · RSS-F
 - [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
 - [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 39 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
-- [Hardware-Presets & Bauteilmodelle (hardware-presets.json)](https://12v-planer.de/data/hardware-presets.json): Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.
+- [Hardware-Presets & Bauteilmodelle (hardware-presets.json)](https://12v-planer.de/data/hardware-presets.json): Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter, Elektroblöcke (EBL), Sicherungsverteiler, Sammelschienen, Shunts, Hauptschalter, Sicherungen, Netzvorrangschaltungen (ATS), Landstromeinspeisungen und Wasserpumpen von Victron Energy, Renogy, Ective, Votronic, Büttner, Liontron, Supervolt, Blue Sea Systems, Mennekes, Schaudt / Lippert, CBE, Nordelettronica, Seaflo und Shurflo.
 
 ---
 
@@ -4263,7 +4263,7 @@ Nein. Wenn das interne Trennrelais parallel zum Ladebooster schließt, überbrü
 ### Modellannahmen
 - Gerechnet wird mit 12 V Nennspannung, Kupfer (κ = 58 m/(Ω·mm²) bei 20 °C), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.
 - Leitungslängen in der Tabelle sind einfache Strecken; das Modell verdoppelt sie intern für Hin- und Rückleitung.
-- Die Vorlage „EBL-Nachrüstung“ modelliert den vorhandenen Elektroblock als 12-V-Sicherungsverteilung ohne herstellerspezifische Steuerlogik.
+- Der geführte EBL-Umrüstungs-Assistent im Planer unterstützt sechs Werks-EBL-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) inklusive Trennrelais- und Shunt-Prüfungen (TOPO-007/TOPO-008); physische Stecker-Pinbelegungen und interne Brücken folgen weiterhin dem Herstellerhandbuch.
 
 ### Grenzen
 - Herstellerspezifische Pinbelegungen, D+-Eingänge und interne Brücken einzelner EBL-Baureihen (Schaudt, CBE, Nordelettronica, Lippert) ersetzt diese Seite nicht — maßgeblich ist immer das jeweilige Werkshandbuch.
@@ -5676,7 +5676,7 @@ Die 230-V-Anlage nach DIN VDE 0100-721 führt und nimmt eine Elektrofachkraft ab
 Herleitung, Normgrenzen und Einzelrechner zu Querschnitt, Batteriekapazität und Solar stehen auf der Seite [Camper-Elektrik berechnen](https://12v-planer.de/elektrik-planung/) — der Planer oben wendet dieselben Regeln auf die ganze Anlage an.
 
 - 12-V-, 24-V-, 48-V- und 230-V-Schaltplan online zeichnen — kostenlos, ohne Anmeldung und lokal im Browser
-- Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo
+- Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter, Elektroblöcke (EBL), Sicherungsverteiler, Sammelschienen, Shunts, Hauptschalter, Sicherungen, Netzvorrangschaltungen (ATS), Landstromeinspeisungen und Wasserpumpen von Victron Energy, Renogy, Ective, Votronic, Büttner, Liontron, Supervolt, Blue Sea Systems, Mennekes, Schaudt / Lippert, CBE, Nordelettronica, Seaflo und Shurflo
 - Wechselrichter, Kombi-Wechselrichter/Ladegerät, automatische Netzvorrangschaltung (ATS) und 230-V-Kreis mit FI/RCD-Schutz planen
 - Automatische Verdrahtung von Batterie, Shunt, Sammelschiene (Busbar, Prinzip Lynx Distributor), Sicherungskasten, MPPT-Solarregler und Ladebooster (Ladebooster statt Trennrelais: geregelte Ladung der Bordbatterie während der Fahrt)
 - Kabelquerschnitt berechnen aus Spannungsabfall und Strombelastbarkeit (DIN VDE 0298-4) sowie Sicherungen dimensionieren: Die Sicherung folgt der Leitung, nie umgekehrt
@@ -5690,7 +5690,12 @@ Herleitung, Normgrenzen und Einzelrechner zu Querschnitt, Batteriekapazität und
 - LiFePO4-, AGM- und Gel-Batteriebänke explizit als Einzel-, Reihen-, Parallel- und Reihen-Parallel-Verschaltung mit abgeleiteter Bankspannung, Kapazität und Energiebilanz modellieren
 - AC-Rückspeisungsschutz (Backfeed-Wächter) in Verdrahtungsregeln und Live-Prüfung gegen unverriegelte 230-V-Doppeleinspeisung aus Landstrom und Wechselrichter
 - Gemeinsame Karosseriemasse-Leitung im Fahrzeugkontext zur Modellierung von Rückleiterpfaden über mehrere Massepunkte
-- Wassermodus für die Camper-Wasseranlage mit Frischwassertank, Grauwassertank, Druckpumpe, Ausgleichsbehälter und Vorfilter
+- Wassermodus für die Camper-Wasseranlage mit Frisch- und Grauwassertank, Druckpumpe, Ausgleichsbehälter, Vorfilter, 12 deterministischen Hydraulik- und Winterfestigkeitsprüfungen, Rohrquerschnitt-Auslegung, durchmesserabhängiger Wasser-Stückliste sowie Pumpen- und Boiler-Energiebilanz-Synchronisierung
+- Geführter EBL-Umrüstungs-Assistent für sechs Werks-Elektroblöcke (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) inklusive LiFePO4-, Ladebooster-, Shunt- und Solar-Konfiguration sowie automatischer TOPO-007- (Trennrelais-Schleife) und TOPO-008-Prüfung (interner EBL-Shunt)
+- Zweipolige DC-Sicherungsverteiler (fusedBusbar, z. B. Victron Lynx Distributor oder Blue Sea SafetyHub) mit getrennten Plus-/Minus-Abgängen, Einzelplatz-Absicherung sowie AMP-010-Sammelschienen- und AMP-011-Shunt-Dauerstromprüfungen
+- Eigene Hardware-Preset-Bibliothek (Custom Presets) zum lokalen Anlegen, Duplizieren, Bearbeiten sowie schema-validierten JSON-Export und -Import eigener Geräte- und Datenblattmodelle
+- Leerrohr-Bündelung mit Zählung eigenständiger belasteter Stromkreise (Plus/Minus als ein Kreis), Häufungsfaktor- und Füllgrad-Abgleich sowie automatischer Leerrohr-Längenschätzung in der Stückliste
+- Umschaltbare Einstrich-Ansicht (Single-Line-Modus) für eine kompakte, übersichtliche Darstellung größerer Camper-Schaltpläne ohne Verlust der hinterlegten Detail-Topologie
 
 ### Häufige Fragen
 
