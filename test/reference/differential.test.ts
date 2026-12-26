@@ -1191,6 +1191,7 @@ describe('RM-5 erweitert — Solar-Sizing & 12/24/48-V-Strings: Produktiv ↔ Re
           expect(prod.panelCount).toBe(ref.panelCount);
           expect(prod.recommendedPeakWatts).toBe(ref.recommendedPeakWatts);
           expect(prod.effectiveMppVoltageV).toBeCloseTo(ref.effectiveMppVoltageV, 9);
+          expect(prod.effectiveChargeVoltageV).toBeCloseTo(ref.effectiveChargeVoltageV, 9);
           expect(closeTo(prod.expectedChargeCurrentA, ref.expectedChargeCurrentA)).toBe(true);
           expect(closeTo(prod.coverageFactor, ref.coverageFactor)).toBe(true);
           // Skalierte MPP-Spannung: 12 V -> 18 V, 24 V -> 36 V, 48 V -> 72 V

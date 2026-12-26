@@ -27,7 +27,7 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
   title: 'Solaranlage für den Camper berechnen',
   absoluteTitle: true,
   description:
-    'Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und Modulstrom — mit Sommer- und Winterrechnung.',
+    'Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und MPPT-Ladestrom — mit Sommer- und Winterrechnung.',
   h1: 'Solaranlage berechnen',
   lead: 'Dieser Rechner beantwortet zwei Fragen in einer: Wie viel Modulleistung deckt meinen Tagesbedarf — und reicht die Fläche dafür im Winter überhaupt? Sommer- und Winterfall stehen dabei getrennt, weil sie unterschiedliche Antworten geben.',
   priority: 'P0',
@@ -79,7 +79,7 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
         caption: `Der Faktor ${VDE_CHARGE_DERATING_FACTOR} ist der Ladezeit-Aufschlag des Modells (CC/CV, Wärme, Alterung).`,
       },
       body: [
-        'Der Rechner rundet anschließend auf ganze Panels auf — eine halbe Platte gibt es nicht. Die Angabe „Modulstrom" ergibt sich aus der installierten Leistung geteilt durch die MPP-Spannung von 18 V je 12-V-Modul. Der tatsächliche Ladestrom in die Batterie ist bei 13,8 V höher (400 Wp ≈ 29 A); die Reglerauslegung orientiert sich am Modulstrom.',
+        'Der Rechner rundet anschließend auf ganze Panels auf — eine halbe Platte gibt es nicht. Der erwartete MPPT-Ladestrom auf der Batterieseite ergibt sich aus der installierten Modulleistung mal 95 % Reglerwirkungsgrad geteilt durch die nominale Batteriespannung (12,8 V bei 12-V-Systemen, 400 Wp ≈ 30 A); die Reglerauslegung orientiert sich an diesem batterieseitigen Ausgangsstrom.',
       ],
     },
     {
@@ -88,7 +88,7 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
       table: {
         caption:
           'Modellrechnung für 1 000 Wh Tagesbedarf am 12-V-Bordnetz, 100-Wp-Panels, Ertrag 3,0 kWh/kWp/Tag',
-        head: ['Jahreszeit', 'Nötige Leistung', 'Empfehlung', 'Modulstrom (bei 18 V)'],
+        head: ['Jahreszeit', 'Nötige Leistung', 'Empfehlung', 'MPPT-Ladestrom (12,8 V)'],
         rows: [
           [
             'Sommer',
@@ -178,7 +178,7 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
     {
       label: 'Modellwerte',
       detail:
-        'Winterertrag 35 % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %), MPP-Spannung 18 V je 12-V-Modul, Ladezeit-Aufschlag 1,15 — Modellwerte im 12V-Planer.',
+        'Winterertrag 35 % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %), Batterie-Nennspannung 12,8 V je 12-V-Stufe, MPPT-Wirkungsgrad 95 %, Ladezeit-Aufschlag 1,15 — Modellwerte im 12V-Planer.',
     },
     {
       label: 'Ertragsstandard',

@@ -221,7 +221,8 @@ export function SpannungsabfallRechner() {
             )}
 
             <SizingHandoffFooter
-              summary={`Merkt ${formatFixedDe(section, 1)} mm² (${formatFixedDe(state.result.dropPercent, 2)} % ΔU) als Leitungsreferenz für den Schaltplan vor.`}
+              primaryLabel="Für Schaltplan-Kabel vormerken"
+              summary={`Übernimmt ${formatFixedDe(state.result.recommendedCrossSectionMm2 ?? section, 1)} mm² (${formatFixedDe(state.result.dropPercent, 2)} % ΔU) auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
               onTransfer={() => {
                 if (current === null || length === null) return;
                 useAppStore.getState().setSizingHandoff('voltageDrop', {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, CheckCircle2 } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
@@ -109,6 +109,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousFocusKeyRef = useRef(`${view}-${step}`);
+  const voltageButtonRefs = useRef<Partial<Record<SystemVoltage, HTMLButtonElement | null>>>({});
 
   const focusKey = `${view}-${step}`;
   useEffect(() => {
@@ -284,6 +285,34 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     else if (step === 2) setStep(1);
   };
 
+  const handleVoltageKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    let nextIndex: number;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        nextIndex = (currentIndex + 1) % SYSTEM_VOLTAGES.length;
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        nextIndex = (currentIndex - 1 + SYSTEM_VOLTAGES.length) % SYSTEM_VOLTAGES.length;
+        break;
+      case 'Home':
+        nextIndex = 0;
+        break;
+      case 'End':
+        nextIndex = SYSTEM_VOLTAGES.length - 1;
+        break;
+      default:
+        return;
+    }
+
+    const nextVoltage = SYSTEM_VOLTAGES[nextIndex];
+    if (nextVoltage === undefined) return;
+    event.preventDefault();
+    setSystemVoltage(nextVoltage);
+    voltageButtonRefs.current[nextVoltage]?.focus();
+  };
+
   const showAcScopeNote = Boolean(sources.landstrom) || inverterEnabled;
 
   return (
@@ -317,6 +346,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                   className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <span
+                    aria-hidden="true"
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold ${
                       isActive
                         ? 'bg-primary text-primary-foreground'
@@ -332,9 +362,13 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                       isActive ? 'font-semibold text-foreground' : 'text-muted-foreground'
                     }`}
                   >
-                    <span className="sm:hidden">{entry.shortTitle}</span>
+                    <span className="sm:hidden">
+                      <span className="sr-only">{entry.step}. </span>
+                      {entry.shortTitle}
+                    </span>
                     <span className="hidden sm:inline">{entry.title}</span>
                   </span>
+                  {isCompleted && <span className="sr-only"> (abgeschlossen)</span>}
                 </button>
                 {index < WIZARD_STEPS.length - 1 && (
                   <div className="hidden h-px flex-1 bg-border sm:block" aria-hidden="true" />
@@ -345,7 +379,12 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
         </nav>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Inhalt des Einrichtungsassistenten"
+        className="min-h-0 flex-1 overflow-y-auto p-5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+      >
         {view === 'wizard' ? (
           <>
             {step === 1 && (
@@ -423,17 +462,22 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                     className="grid grid-cols-1 gap-3 sm:grid-cols-3"
                     data-testid="onboarding-voltage-grid"
                   >
-                    {SYSTEM_VOLTAGES.map((voltage) => {
+                    {SYSTEM_VOLTAGES.map((voltage, index) => {
                       const option = getVoltageOption(voltage);
                       const isSelected = systemVoltage === voltage;
                       return (
                         <button
                           key={voltage}
+                          ref={(element) => {
+                            voltageButtonRefs.current[voltage] = element;
+                          }}
                           type="button"
                           role="radio"
                           aria-checked={isSelected}
+                          tabIndex={isSelected ? 0 : -1}
                           data-testid={`voltage-card-${voltage}v`}
                           onClick={() => setSystemVoltage(voltage)}
+                          onKeyDown={(event) => handleVoltageKeyDown(event, index)}
                           className={`flex min-h-11 items-start gap-3 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                             isSelected
                               ? 'border-2 border-primary bg-primary/8'
@@ -540,17 +584,21 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
 
                     {/* AUD-002: Wer Landstrom oder Wechselrichter plant, plant 230 V.
                         Die Modellgrenze gehört an diese Entscheidung, nicht erst in den Prüfbericht. */}
-                    {showAcScopeNote && (
-                      <p
-                        className="rounded-md border border-border bg-accent p-3 text-xs leading-relaxed text-foreground"
-                        data-testid="onboarding-ac-scope-note"
-                      >
-                        <strong className="font-semibold">
-                          {sources.landstrom ? 'Landstrom bedeutet 230 V:' : 'Wechselrichter bedeutet 230 V:'}
-                        </strong>{' '}
-                        {AC_230V_PRODUCT_SCOPE_NOTE}
-                      </p>
-                    )}
+                    <div role="status" aria-live="polite" aria-atomic="true">
+                      {showAcScopeNote && (
+                        <p
+                          className="rounded-md border border-border bg-accent p-3 text-xs leading-relaxed text-foreground"
+                          data-testid="onboarding-ac-scope-note"
+                        >
+                          <strong className="font-semibold">
+                            {sources.landstrom
+                              ? 'Landstrom bedeutet 230 V:'
+                              : 'Wechselrichter bedeutet 230 V:'}
+                          </strong>{' '}
+                          {AC_230V_PRODUCT_SCOPE_NOTE}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   {/* Rechte Spalte: DC-Geräte */}
@@ -795,10 +843,6 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                     key={template.id}
                     disabled={!capabilities.canMutatePlan}
                     onClick={() => void handleApplyTemplate(template.id)}
-                    aria-label={
-                      template.id === recommendedId ? `${template.label}, empfohlen` : template.label
-                    }
-                    aria-describedby={`onboarding-template-desc-${template.id}`}
                     className={`flex min-h-11 w-full flex-col items-start gap-1 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                       template.id === recommendedId
                         ? 'border-moss bg-moss/10 ring-1 ring-moss'
@@ -815,13 +859,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                           </span>
                         </>
                       )}
-                    </span>
-                    <span
-                      id={`onboarding-template-desc-${template.id}`}
-                      className="text-sm text-muted-foreground"
-                    >
-                      {template.desc}
-                    </span>
+                    </span>{' '}
+                    <span className="text-sm text-muted-foreground">{template.desc}</span>
                   </button>
                 ))}
             </div>

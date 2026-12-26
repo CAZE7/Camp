@@ -241,12 +241,23 @@ export const REF_DEFAULT_YIELD_KWH_PER_KWP_DAY = 3.0;
 /** Bezugsleistung für kWp [W]. */
 export const REF_KWP_WATTS = 1000;
 
+/** Nominale 12-V-Batteriespannung für MPPT-Ladestromberechnung [V] (LiFePO4 4s). */
+export const REF_DEFAULT_SYSTEM_VOLTAGE_V = 12.8;
+
 /** Skalierte MPP-Bezugsspannung für 12 V (18 V), 24 V (36 V) und 48 V (72 V). */
 export function refScaledMppVoltage(systemVoltageV: number): number {
   if (!(systemVoltageV > 0)) {
     throw new RangeError(`refScaledMppVoltage: Systemspannung > 0 (${systemVoltageV})`);
   }
   return REF_SOLAR_VMP_V * (systemVoltageV / 12);
+}
+
+/** Skalierte nominale Batteriespannung für 12 V (12,8 V), 24 V (25,6 V) und 48 V (51,2 V). */
+export function refScaledChargeVoltage(systemVoltageV: number): number {
+  if (!(systemVoltageV > 0)) {
+    throw new RangeError(`refScaledChargeVoltage: Systemspannung > 0 (${systemVoltageV})`);
+  }
+  return REF_DEFAULT_SYSTEM_VOLTAGE_V * (systemVoltageV / 12);
 }
 
 /**
@@ -317,6 +328,7 @@ export interface RefSolarSizingResult {
   recommendedPeakWatts: number;
   panelCount: number;
   effectiveMppVoltageV: number;
+  effectiveChargeVoltageV: number;
   expectedChargeCurrentA: number;
   coverageFactor: number;
 }
@@ -350,9 +362,10 @@ export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingRes
   const panelCount = Math.max(1, Math.ceil(requiredPeakWatts / panelWatts));
   const recommendedPeakWatts = panelCount * panelWatts;
   const effectiveMppVoltageV = refScaledMppVoltage(systemVoltageV);
+  const effectiveChargeVoltageV = refScaledChargeVoltage(systemVoltageV);
   const expectedChargeCurrentA = refMpptBatteryChargeCurrent(
     recommendedPeakWatts,
-    systemVoltageV,
+    effectiveChargeVoltageV,
     mpptEfficiency
   );
   const expectedYieldWh = (recommendedPeakWatts / REF_KWP_WATTS) * yieldWhPerKwpDay;
@@ -364,6 +377,7 @@ export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingRes
     recommendedPeakWatts,
     panelCount,
     effectiveMppVoltageV,
+    effectiveChargeVoltageV,
     expectedChargeCurrentA,
     coverageFactor: expectedYieldWh / (dailyEnergyWh * REF_CHARGE_DERATING_FACTOR),
   };

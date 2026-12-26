@@ -8,7 +8,11 @@ import type { PlannerError } from '../../lib/planner/plannerError';
 import type { PlannerOverlay, PlannerOverlayId } from '../../components/planner/ui/overlayRoute';
 import type { PlannerMessage } from '../../components/planner/ui/PlannerMessageSlot';
 import type { Domain } from '../../lib/domain/plannerDomains';
-import type { SizingHandoffState, UndersizedMpptFinding } from '../../lib/sizingHandoff';
+import type {
+  SizingHandoffState,
+  UndersizedMpptFinding,
+  VoltageConflictPolicy,
+} from '../../lib/sizingHandoff';
 import type { ConnectionEvaluation, ConnectionRejectionReason } from '../../lib/connectionRules';
 
 export type ReconnectEdgeResult =
@@ -19,11 +23,22 @@ export type ReconnectEdgeResult =
 
 export type { PlannerFlowNode };
 
+export interface ApplySizingHandoffOptions {
+  /** Umgang mit Spannungskonflikten (Standard bei Konflikt: `'keep-schematic'`). */
+  voltagePolicy?: VoltageConflictPolicy;
+  /** Optionale DC-Zielkante für Kabelquerschnitt-/Spannungsfall-Übergaben. */
+  targetEdgeId?: string | null;
+}
+
 export interface SizingHandoffApplyResult {
   appliedCount: number;
   updatedNodeIds: string[];
   createdNodeIds: string[];
+  updatedEdgeIds: string[];
   undersizedMppt: UndersizedMpptFinding[];
+  voltageConflict: boolean;
+  appliedVoltagePolicy: VoltageConflictPolicy | null;
+  preservedVehicleId: string | null;
 }
 
 /** Wasserleitung mit ihrer Datenform (Rohrtyp, Länge). */
@@ -397,7 +412,8 @@ export interface PlannerState {
    */
   applySizingHandoff: (
     handoff: SizingHandoffState,
-    fallbackCalculatedSolarWatts?: number
+    fallbackCalculatedSolarWatts?: number,
+    options?: ApplySizingHandoffOptions
   ) => SizingHandoffApplyResult;
   /** Lädt eine offizielle Vorlage über den Auto-Wire-Pfad; `false`, wenn sie nicht ersetzt werden durfte. */
   applyTemplate: (templateId: string) => boolean;

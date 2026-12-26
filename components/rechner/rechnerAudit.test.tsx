@@ -286,14 +286,12 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
 
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
-    // 400 Wp * 0,95 / 12 V = 31,7 A (MPPT-Batterieladestrom); MPP-String-Bezugsspannung bleibt 18 V
-    expect(status().textContent).toContain('31,7 A');
-    expect(status().textContent).toContain('MPP 18 V');
+    expect(status().textContent).toContain('29,7 A');
+    expect(status().textContent).toContain('MPPT-Ladestrom (12,8 V)');
 
     fireEvent.change(select, { target: { value: '48' } });
-    // 400 Wp * 0,95 / 48 V = 7,9 A; MPP-String-Bezugsspannung skaliert auf 72 V
-    expect(status().textContent).toContain('7,9 A');
-    expect(status().textContent).toContain('MPP 72 V');
+    expect(status().textContent).toContain('7,4 A');
+    expect(status().textContent).toContain('MPPT-Ladestrom (51,2 V)');
     expect(status().textContent).toContain('48 V');
     expect(status().textContent).toContain('1,44 V');
   });
@@ -566,5 +564,20 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(handoff?.updatedAt).toBeGreaterThan(0);
 
     useAppStore.getState().clearSizingHandoff();
+  });
+
+  it('KabelquerschnittRechner und SpannungsabfallRechner nutzen präzise Kabel-/Hinweis-Übergabetexte', () => {
+    const { unmount } = render(<KabelquerschnittRechner />);
+    fireEvent.change(screen.getByLabelText(/Betriebsstrom/i), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText(/Leitungslänge/i), { target: { value: '4' } });
+    expect(screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).toBeInTheDocument();
+    expect(screen.getByText(/auf ein wählbares DC-Kabel im Schaltplan/i)).toBeInTheDocument();
+    unmount();
+
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText(/Betriebsstrom/i), { target: { value: '15' } });
+    fireEvent.change(screen.getByLabelText(/Leitungslänge/i), { target: { value: '4' } });
+    expect(screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).toBeInTheDocument();
+    expect(screen.getByText(/ohne DC-Kabel erscheint der Wert dort als Hinweis/i)).toBeInTheDocument();
   });
 });

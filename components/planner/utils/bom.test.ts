@@ -667,6 +667,70 @@ describe('bomToForumMarkdown', () => {
   });
 });
 
+describe('buildBom — Durchmesser-gruppierte Wasserleitungen, Schellen & Fittings', () => {
+  it('gruppiert fresh/hot/gray nach Innendurchmesser, zählt Schellen/Fittings und exportiert nach JSON & CSV', () => {
+    const waterNodes: Node[] = [
+      {
+        id: 'fw',
+        type: 'freshWaterTank',
+        position: { x: 0, y: 0 },
+        data: { label: 'Frischwasser', capacityLiters: 100 },
+      },
+      { id: 'p1', type: 'pump', position: { x: 100, y: 0 }, data: { label: 'Pumpe' } },
+      { id: 'b1', type: 'boiler', position: { x: 200, y: 0 }, data: { label: 'Boiler' } },
+      { id: 's1', type: 'sink', position: { x: 300, y: 0 }, data: { label: 'Spüle' } },
+      { id: 'gw', type: 'grayWaterTank', position: { x: 400, y: 0 }, data: { label: 'Grauwasser' } },
+    ];
+    const waterEdges: Edge[] = [
+      {
+        id: 'we1',
+        source: 'fw',
+        target: 'p1',
+        data: { pipeType: 'fresh', innerDiameterMm: 12, length: 1.5 },
+      },
+      {
+        id: 'we2',
+        source: 'p1',
+        target: 'b1',
+        data: { pipeType: 'fresh', innerDiameterMm: 12, length: 2.0 },
+      },
+      { id: 'we3', source: 'b1', target: 's1', data: { pipeType: 'hot', innerDiameterMm: 12, length: 2.5 } },
+      { id: 'we4', source: 's1', target: 'gw', data: { pipeType: 'gray', innerDiameterMm: 25, length: 3.0 } },
+    ];
+
+    const bom = buildBom({ nodes: [], edges: [], waterNodes, waterEdges }, noRoute);
+    expect(bom.pipeLengths).toEqual({ fresh: 3.5, hot: 2.5, gray: 3.0 });
+    expect(bom.waterPipes).toEqual([
+      expect.objectContaining({ pipeType: 'fresh', innerDiameterMm: 12, meters: 3.5, segmentCount: 2 }),
+      expect.objectContaining({ pipeType: 'hot', innerDiameterMm: 12, meters: 2.5, segmentCount: 1 }),
+      expect.objectContaining({ pipeType: 'gray', innerDiameterMm: 25, meters: 3.0, segmentCount: 1 }),
+    ]);
+    // 3 Strecken à Ø 12 mm → 6 Schellen, 6 Fittings; 1 Strecke à Ø 25 mm → 2 Schellen, 2 Fittings
+    expect(bom.waterFittings).toEqual([
+      expect.objectContaining({ innerDiameterMm: 12, clampCount: 6, fittingCount: 6 }),
+      expect.objectContaining({ innerDiameterMm: 25, clampCount: 2, fittingCount: 2 }),
+    ]);
+
+    const json = JSON.parse(bomToJson(bom)) as {
+      waterPipes: Array<{ pipeType: string; innerDiameterMm: number; length: number }>;
+      waterFittings: Array<{ innerDiameterMm: number; clampCount: number; fittingCount: number }>;
+    };
+    expect(json.waterPipes).toHaveLength(3);
+    expect(json.waterFittings).toHaveLength(2);
+
+    const csv = bomToCsv(bom, { planFingerprint: 'water-fp', documentStatus: 'Geprüft' });
+    const lines = csv
+      .replace(/^\uFEFF/, '')
+      .trimEnd()
+      .split('\r\n');
+    expect(lines.some((l) => l.includes('Warmwasserschlauch') && l.includes('12 mm'))).toBe(true);
+    expect(lines.some((l) => l.includes('Wasserzubehoer') && l.includes('Schlauchschellen'))).toBe(true);
+    for (const line of lines) {
+      expect(line.split(';')).toHaveLength(BOM_CSV_HEADER.length);
+    }
+  });
+});
+
 describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisierung', () => {
   it('gruppiert Hardware-Presets nach Hersteller/Modell und erzeugt Kabelplan mit Anschlüssen', () => {
     const victronBat1: Node = {
@@ -961,13 +1025,22 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
       ],
     };
     const csv = bomToCsv(bomWithoutItems, { planFingerprint: 'fp-12345678', documentStatus: 'Freigegeben' });
-    expect(csv).toContain('Abwasserrohr');
-    expect(csv).toContain('Frischwasserrohr');
+    expect(csv).toContain('Abwasserschlauch / -rohr');
+    expect(csv).toContain('Frischwasserschlauch (Kalt)');
+    expect(csv).toContain('Wasserzubehoer');
     expect(csv).toContain('Leitung_230V');
     expect(csv).toContain('geroutete Länge');
     expect(csv).toContain('Planungsannahme');
     expect(csv).toContain('Platzhalter');
     expect(csv).toContain('"\'=Route; ""Test"""');
+
+    // Legacy-Fallback ohne waterPipes-Array: pipeLengths -> Abwasserrohr / Frischwasserrohr
+    const legacyCsv = bomToCsv(
+      { ...bomWithoutItems, waterPipes: undefined },
+      { planFingerprint: 'fp-12345678', documentStatus: 'Freigegeben' }
+    );
+    expect(legacyCsv).toContain('Abwasserrohr');
+    expect(legacyCsv).toContain('Frischwasserrohr');
 
     // Forum-Markdown mit > 8 Warnungen, allen Severities, Rohren, AC-Kabeln und Planstand-Hash
     const manyWarnings = [
@@ -993,10 +1066,14 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(md).toContain('[WARNUNG] Warnung 3');
     expect(md).toContain('[HINWEIS] Hinweis 4');
     expect(md).toContain('und 2 weitere Hinweise im Plan');
-    expect(md).toContain('Abwasserrohr');
-    expect(md).toContain('Frischwasserrohr');
+    expect(md).toContain('Abwasserschlauch / -rohr');
+    expect(md).toContain('Frischwasserschlauch (Kalt)');
     expect(md).toContain('230 V 3G');
     expect(md).toContain('`abcdef12`');
+
+    const legacyMd = bomToForumMarkdown({ ...bom, waterPipes: undefined });
+    expect(legacyMd).toContain('Abwasserrohr');
+    expect(legacyMd).toContain('Frischwasserrohr');
   });
 
   it('trennt elektrisch geänderte Preset-Knoten aus dem Stock-SKU-Bucket und markiert sie als angepasst', () => {
