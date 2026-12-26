@@ -519,3 +519,70 @@ describe('UX-009: Anschlüsse im EdgeInspector umhängen', () => {
     }
   });
 });
+
+describe('EdgeInspector — DC-Spannungsfestigkeit der Sicherungs-Bauform', () => {
+  const dcEdge48V = (extra: Partial<CableEdgeData> = {}): Edge<CableEdgeData> => ({
+    id: 'edge-48v',
+    source: 'b4',
+    target: 'bus1',
+    data: {
+      length: 1.5,
+      crossSection: 25,
+      fuseSize: 100,
+      edgeDomain: 'DC_12V',
+      fuseType: 'anl',
+      ...extra,
+    },
+  });
+
+  it('zeigt DC-Spannungsgrenzen (inkl. MRBF 48-V-Band) und warnt bei 32-V-Sicherung auf 51,2 V', () => {
+    render(
+      <EdgeInspector
+        edge={dcEdge48V({ fuseType: 'anl' })}
+        systemVoltage={51.2}
+        onChangeLength={vi.fn()}
+        onChangeFuseType={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Schutz & Normdaten/i }));
+    const select = screen.getByLabelText(/Sicherungs-Bauform/i) as HTMLSelectElement;
+    const optionTexts = Array.from(select.options).map((o) => o.text);
+
+    expect(optionTexts.find((t) => t.includes('ANL'))).toContain('bis 32 V DC');
+    expect(optionTexts.find((t) => t.includes('ANL'))).toContain('nicht für 51,2 V geeignet');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).toContain('bis 58 V DC');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).toContain('2 kA @ 48 V');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).not.toContain('nicht für');
+    expect(optionTexts.find((t) => t.includes('Class T'))).toContain('bis 160 V DC');
+    expect(optionTexts.find((t) => t.includes('Class T'))).not.toContain('nicht für');
+
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('32 V DC');
+    expect(alert.textContent).toContain('51,2 V');
+    expect(alert.textContent).toMatch(/MRBF|Class T/);
+  });
+
+  it('zeigt keine Spannungswarnung bei MRBF/Class T oder expliziter Datenblatt-Spannung ≥ 51,2 V', () => {
+    const { rerender } = render(
+      <EdgeInspector
+        edge={dcEdge48V({ fuseType: 'classT' })}
+        systemVoltage={51.2}
+        onChangeLength={vi.fn()}
+        onChangeFuseType={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Schutz & Normdaten/i }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    rerender(
+      <EdgeInspector
+        edge={dcEdge48V({ fuseType: 'mega', fuseMaxVoltageV: 70 })}
+        systemVoltage={51.2}
+        onChangeLength={vi.fn()}
+        onChangeFuseType={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});

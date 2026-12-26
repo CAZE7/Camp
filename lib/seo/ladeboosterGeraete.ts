@@ -480,6 +480,7 @@ export const geraetAnker = (id: string): string => `p-${id}`;
 
 export type LadeboosterItemListEntry = {
   id: string;
+  anchorId: string;
   name: string;
   brand: string;
   klasse: string;
@@ -494,6 +495,7 @@ export type LadeboosterItemListEntry = {
 export function buildLadeboosterItemListItems(): LadeboosterItemListEntry[] {
   return GERAETE.map((g) => ({
     id: g.id,
+    anchorId: geraetAnker(g.id),
     name: `${g.brand} ${g.name}`,
     brand: g.brand,
     klasse: g.stromLabel,

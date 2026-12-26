@@ -367,21 +367,21 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
   {
     id: 'AMP-004-breaking-capacity',
     pass: 3,
-    title: 'Abschaltvermögen ≥ prospektiver Kurzschlussstrom',
+    title: 'Abschaltvermögen ≥ I_k & DC-Spannungsfestigkeit',
     requirement:
-      'Das Bemessungs-Abschaltvermögen des Schutzorgans muss den prospektiven Kurzschlussstrom an seinem Einbauort beherrschen.',
+      'Das Schutzorgan muss für die DC-Systemspannung zugelassen sein (U_max,DC ≥ U_sys, Lichtbogenlöschung) und den prospektiven Kurzschlussstrom an seinem Einbauort sicher abschalten (I_cn ≥ I_k).',
     standard: 'Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts)',
     clause: null,
     provenance: 'VERIFIED_DATASHEET',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: '∀ Schutzorgan: I_cn ≥ I_k(fuseOffset)',
-    abortCriterion: '∃ Schutzorgan mit I_cn < I_k → FAIL (CRITICAL_SAFETY)',
+    formalTest: '∀ Schutzorgan: U_max,DC ≥ U_sys ∧ I_cn(U_sys) ≥ I_k(fuseOffset)',
+    abortCriterion: '∃ Schutzorgan mit U_max,DC < U_sys ∨ I_cn < I_k → FAIL (CRITICAL_SAFETY)',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'I_k ist eine Schätzung (Bank-Innenwiderstand, reine Parallelschaltung, 20 °C); Datenblattwerte des konkreten Produkts schlagen die Tabelle.',
+      'I_k ist eine Schätzung (Bank-Innenwiderstand nach Topologie, 20 °C); Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Datenblattwerte des konkreten Produkts (`fuseBreakingCapacity`, `fuseMaxVoltageV`) schlagen die Tabelle.',
   },
   {
     id: 'AMP-005-selectivity',

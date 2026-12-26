@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Layers, Lock, MousePointerClick, Trash2 } from 'lucide-react';
 import { type CableEdgeData } from './edges/CableEdge';
 import type { ReconnectEdgeResult } from '../store/slices/types';
+import { getSystemVoltage } from '../lib/vde-standards';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
 import {
@@ -281,7 +282,13 @@ function TypeSpecificInspector({
         />
       );
     case 'fuse':
-      return <FuseInspector node={typedAs(node, 'fuse')} onUpdateNodeData={onUpdateNodeData} />;
+      return (
+        <FuseInspector
+          node={typedAs(node, 'fuse')}
+          onUpdateNodeData={onUpdateNodeData}
+          systemVoltage={nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined}
+        />
+      );
     case 'mainSwitch':
       return <MainSwitchInspector node={typedAs(node, 'mainSwitch')} onUpdateNodeData={onUpdateNodeData} />;
     case 'shorePower':
@@ -469,6 +476,7 @@ export default function Inspector({
   const totalSelectedCount = resolvedNodesCount + resolvedEdgesCount;
   const isMultiSelection = totalSelectedCount > 1;
   const hasSelection = isMultiSelection || Boolean(selectedNode || selectedEdge);
+  const systemVoltage = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined;
 
   return (
     <div
@@ -531,6 +539,7 @@ export default function Inspector({
             ) : (
               <EdgeInspector
                 edge={selectedEdge}
+                systemVoltage={systemVoltage}
                 onChangeLength={readOnly ? () => {} : onChangeLength || (() => {})}
                 onChangeFuseSize={readOnly ? undefined : onChangeFuseSize}
                 onChangeFuseOffset={readOnly ? undefined : onChangeFuseOffset}
