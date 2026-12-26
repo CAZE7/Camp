@@ -20,6 +20,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
+import { CONTENT_PAGES } from '../../lib/seo/content';
 import { normalizeContentRevision } from '../../lib/seo/contentRevision';
 import {
   generateLlmsFullTxt,
@@ -60,6 +61,7 @@ import {
   checkRssAlternateLink,
   checkSitemap,
   checkStructuredData,
+  checkUnlinkedSourceNorms,
   exportFileCandidates,
   internalLinkTargets,
   metaContent,
@@ -602,6 +604,7 @@ function main(): void {
   );
 
   findings.push(...checkFontAssets(OUT, listExportPaths(OUT)));
+  findings.push(...checkUnlinkedSourceNorms(CONTENT_PAGES));
 
   if (!existsSync(join(OUT, '.nojekyll'))) {
     findings.push({
