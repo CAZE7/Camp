@@ -146,7 +146,7 @@ describe('Inspector Component', () => {
     };
 
     it('renders the node delete action as an outlined error button, not a filled one', () => {
-      render(<Inspector selectedNode={knoten} onDeleteNode={vi.fn()} />);
+      render(<Inspector selectedNode={knoten} onDelete={vi.fn()} />);
       loeschKnopfErwarten(screen.getByRole('button', { name: /^Löschen$/ }));
     });
 
@@ -156,15 +156,15 @@ describe('Inspector Component', () => {
     });
 
     it('keeps the destructive path named and confirmed', async () => {
-      const onDeleteNode = vi.fn();
-      render(<Inspector selectedNode={knoten} onDeleteNode={onDeleteNode} />);
+      const onDelete = vi.fn();
+      render(<Inspector selectedNode={knoten} onDelete={onDelete} />);
       fireEvent.click(screen.getByRole('button', { name: /^Löschen$/ }));
       // Die Rückfrage ist der benannte Weg; ohne sie wäre der Knopf gefährlich.
       // `requestConfirm` ist ein imperativer Modul-Dialog — in jsdom erscheint
       // kein role="dialog", geprüft wird deshalb der Aufruf selbst.
       await waitFor(() => expect(rückfrage).toHaveBeenCalledTimes(1));
       expect(rückfrage.mock.calls[0]?.[0]).toMatch(/wirklich löschen\?/);
-      expect(onDeleteNode).not.toHaveBeenCalled();
+      expect(onDelete).not.toHaveBeenCalled();
     });
 
     it('renders the multi-selection delete action as an outlined error button', () => {
@@ -298,36 +298,38 @@ describe('Inspector Component', () => {
     const allNodes = [shoreNode, inverterNode, consumer230vNode, acChargerNode];
 
     it('reicht nodes an Consumer230VInspector weiter und erlaubt acSourceId-Auswahl', () => {
-      const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={consumer230vNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+      const onUpdateNodeData = vi.fn();
+      render(
+        <Inspector selectedNode={consumer230vNode} nodes={allNodes} onUpdateNodeData={onUpdateNodeData} />
+      );
 
       const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
       expect(screen.getByRole('option', { name: /CEE Landstrom \(Landstrom\)/i })).toBeInTheDocument();
       expect(screen.getByRole('option', { name: /MultiPlus 1600 \(Wechselrichter\)/i })).toBeInTheDocument();
 
       fireEvent.change(select, { target: { value: 'inv-1' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('c230-1', { acSourceId: 'inv-1' });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('c230-1', { acSourceId: 'inv-1' });
     });
 
     it('reicht nodes an ChargerInspector (acBatteryCharger) weiter und bewahrt den Union-Typ', () => {
-      const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={acChargerNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+      const onUpdateNodeData = vi.fn();
+      render(<Inspector selectedNode={acChargerNode} nodes={allNodes} onUpdateNodeData={onUpdateNodeData} />);
 
       const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
       fireEvent.change(select, { target: { value: 'shore-1' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('achg-1', { acSourceId: 'shore-1' });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('achg-1', { acSourceId: 'shore-1' });
     });
 
     it('reicht nodes an InverterInspector weiter und schließt den eigenen Knoten als Quelle aus', () => {
-      const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={inverterNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+      const onUpdateNodeData = vi.fn();
+      render(<Inspector selectedNode={inverterNode} nodes={allNodes} onUpdateNodeData={onUpdateNodeData} />);
 
       const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
       expect(screen.getByRole('option', { name: /CEE Landstrom \(Landstrom\)/i })).toBeInTheDocument();
       expect(screen.queryByRole('option', { name: /MultiPlus 1600/i })).not.toBeInTheDocument();
 
       fireEvent.change(select, { target: { value: 'shore-1' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('inv-1', { acSourceId: 'shore-1' });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', { acSourceId: 'shore-1' });
     });
   });
 
