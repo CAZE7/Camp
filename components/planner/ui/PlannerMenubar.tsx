@@ -53,9 +53,10 @@ function MenuGroupList({
   groups: PlannerMenuGroup[];
   onClose: (restoreFocus?: boolean) => void;
 }) {
+  const visibleGroups = groups.filter((group) => group.items.length > 0);
   return (
     <>
-      {groups.map((group, index) => (
+      {visibleGroups.map((group, index) => (
         <React.Fragment key={group.label ?? `g${index}`}>
           {index > 0 && <div className="cad-menu__sep" role="separator" />}
           {group.label && (

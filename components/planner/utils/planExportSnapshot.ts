@@ -64,11 +64,11 @@ export function buildPlanExportSnapshot(
     sharedValidation.verificationSummary.planFingerprintHash === rawSummary.planFingerprintHash
       ? sharedValidation.domainWarnings
       : buildDomainWarnings({
-          viewMode: 'electric',
+          viewMode,
           nodes,
           edges,
-          liveWarnings: verificationWarnings(report),
-          lockedMutationErrors,
+          liveWarnings: viewMode === 'electric' ? verificationWarnings(report) : [],
+          lockedMutationErrors: viewMode === 'electric' ? lockedMutationErrors : [],
           waterWarning,
         });
   const summary = componentCount > 0 ? rawSummary : null;
@@ -83,6 +83,6 @@ export function buildPlanExportSnapshot(
     empty,
     viewMode,
     planFingerprint: assessment.planFingerprintHash ?? 'kein-planstand',
-    hasCriticalFindings: !assessment.canExportDocument && !empty,
+    hasCriticalFindings: viewMode === 'electric' && !assessment.canExportDocument && !empty,
   };
 }

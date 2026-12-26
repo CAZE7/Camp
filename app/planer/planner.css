@@ -1719,6 +1719,12 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
 .cad-statusbar__ok {
   color: var(--ok);
 }
+.cad-statusbar__note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-med);
+}
 
 /* --- 6. Bottom-Sheet (Handy) --------------------------------------------- */
 .cad-sheet {

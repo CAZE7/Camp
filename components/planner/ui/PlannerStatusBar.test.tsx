@@ -150,7 +150,10 @@ describe('PlannerStatusBar — AUD-019 Wassermodus ohne Prüfaussage', () => {
     });
     try {
       render(<PlannerStatusBar zoom={1} />);
-      expect(screen.getByTestId('statusbar-water-no-check')).toHaveTextContent('Wasser: keine Prüfung');
+      const waterNotice = screen.getByTestId('statusbar-water-no-check');
+      expect(waterNotice).toHaveTextContent('Wasser: keine Prüfung');
+      expect(waterNotice).toHaveClass('cad-statusbar__note');
+      expect(waterNotice).not.toHaveClass('cad-statusbar__opt');
       expect(screen.queryByText('Keine Fehler')).not.toBeInTheDocument();
     } finally {
       act(() => {

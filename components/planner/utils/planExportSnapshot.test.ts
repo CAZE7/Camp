@@ -121,12 +121,18 @@ describe('buildPlanExportSnapshot', () => {
       message: 'Veraltete Warnung',
     };
 
-    const waterSnapshot = buildPlanExportSnapshot(state, {
-      verificationSummary: summary,
-      domainWarnings: [sharedWarning],
-    });
+    const waterSnapshot = buildPlanExportSnapshot(
+      { ...state, waterWarning: 'Pumpe direkt an Spüle angeschlossen.' },
+      {
+        verificationSummary: summary,
+        domainWarnings: [sharedWarning],
+      }
+    );
     expect(waterSnapshot.viewMode).toBe('water');
+    expect(waterSnapshot.hasCriticalFindings).toBe(false);
     expect(waterSnapshot.warnings.map((w) => w.message)).not.toContain('Veraltete Warnung');
+    expect(waterSnapshot.warnings).toHaveLength(1);
+    expect(waterSnapshot.warnings[0]?.message).toContain('Pumpe direkt an Spüle angeschlossen.');
 
     const staleElectricSnapshot = buildPlanExportSnapshot(
       { ...state, viewMode: 'electric' },

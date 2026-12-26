@@ -1029,6 +1029,8 @@ export interface ForumMarkdownWarning {
 }
 
 export interface ForumMarkdownOptions {
+  /** Aktive Planungsdomäne für Überschrift und Prüfhinweis. */
+  viewMode?: 'electric' | 'water';
   /** Schreibgeschützter Teilen-Link (`#plan=...&view=ro`). */
   shareUrl?: string | null;
   /** Elektrische Eckdaten des Plans. */
@@ -1094,20 +1096,28 @@ export function computeForumMetrics(
  * damit Nutzer ihren Stand zur Fehlersuche im Forum teilen können.
  */
 export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions = {}): string {
+  const isWater = options.viewMode === 'water';
   const warnings = options.warnings ?? [];
   const criticalCount = warnings.filter((w) => w.severity === 'critical' || w.severity === 'error').length;
-  const isDraft = options.hasCriticalFindings === true || criticalCount > 0;
+  const isDraft = !isWater && (options.hasCriticalFindings === true || criticalCount > 0);
   const lines: string[] = [];
 
-  lines.push(isDraft ? '### Camper-Elektrikplan (Entwurf)' : '### Camper-Elektrikplan');
-  if (isDraft) {
+  if (isWater) {
+    lines.push('### Camper-Wasserplan');
     lines.push(
-      '> **Entwurf:** Der Plan enthält noch offene kritische Befunde — bitte vor der Umsetzung prüfen.'
+      '> **Hinweis:** Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach Herstellerangaben selbst auslegen.'
     );
+  } else {
+    lines.push(isDraft ? '### Camper-Elektrikplan (Entwurf)' : '### Camper-Elektrikplan');
+    if (isDraft) {
+      lines.push(
+        '> **Entwurf:** Der Plan enthält noch offene kritische Befunde — bitte vor der Umsetzung prüfen.'
+      );
+    }
   }
 
-  // Elektrische Eckdaten
-  const metrics = options.metrics;
+  // Elektrische Eckdaten (nur im Elektrikplan)
+  const metrics = isWater ? undefined : options.metrics;
   const metricParts: string[] = [];
   if (metrics?.systemVoltage) metricParts.push(`Systemspannung: **${metrics.systemVoltage} V DC**`);
   if (metrics?.batteryCapacityAh) metricParts.push(`Aufbaubatterie: **${metrics.batteryCapacityAh} Ah**`);

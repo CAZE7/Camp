@@ -38,7 +38,11 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { track } from '@/components/analytics/Analytics';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectPlannerCapabilities, type PlannerCapabilities } from '../../../store/plannerCapabilities';
+import {
+  selectDomainCapabilities,
+  selectPlannerCapabilities,
+  type PlannerCapabilities,
+} from '../../../store/plannerCapabilities';
 import { useAppStore } from '../../../lib/store';
 import type { LayoutV2Outcome, PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
 import type { Edge } from '@xyflow/react';
@@ -265,6 +269,7 @@ export function usePlannerActions({
     })
   );
   const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const domainCapabilities = usePlannerStore(selectDomainCapabilities);
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
   const exportInFlightRef = useRef(false);
@@ -438,6 +443,14 @@ export function usePlannerActions({
     async (templateId: string) => {
       const current = usePlannerStore.getState();
       if (!selectPlannerCapabilities(current).canMutatePlan) return;
+      if (!selectDomainCapabilities(current).canLoadTemplates) {
+        onFeedback({
+          type: 'info',
+          message:
+            'Vorlagen gibt es nur für den Elektrikplan. Wechsle in den Elektrikplan, um eine Vorlage zu laden.',
+        });
+        return;
+      }
       const template = PLANNER_TEMPLATES.find((entry) => entry.id === templateId);
       const hasOwnPlan =
         current.waterNodes.length > 0 ||
@@ -458,6 +471,7 @@ export function usePlannerActions({
       // (siehe Graph-Slice) — kein Review-Dialog, keine zweite Automatik.
       const latest = usePlannerStore.getState();
       if (!selectPlannerCapabilities(latest).canMutatePlan) return;
+      if (!selectDomainCapabilities(latest).canLoadTemplates) return;
       const applied = latest.applyTemplate(templateId);
       setHasOnboarded(true);
       if (!applied) {
@@ -799,23 +813,27 @@ export function usePlannerActions({
             },
           ],
         },
-        {
-          label: 'Bauteilkarten',
-          items: [
-            {
-              label: 'Mit Messwerten',
-              icon: Ruler,
-              checked: detailLevel === 'detail',
-              run: () => setDetailLevel('detail'),
-            },
-            {
-              label: 'Übersichtlich (ohne Werte)',
-              icon: Grid3x3,
-              checked: detailLevel === 'overview',
-              run: () => setDetailLevel('overview'),
-            },
-          ],
-        },
+        ...(domainCapabilities.hasCardDetailLevel
+          ? [
+              {
+                label: 'Bauteilkarten',
+                items: [
+                  {
+                    label: 'Mit Messwerten',
+                    icon: Ruler,
+                    checked: detailLevel === 'detail',
+                    run: () => setDetailLevel('detail'),
+                  },
+                  {
+                    label: 'Übersichtlich (ohne Werte)',
+                    icon: Grid3x3,
+                    checked: detailLevel === 'overview',
+                    run: () => setDetailLevel('overview'),
+                  },
+                ],
+              },
+            ]
+          : []),
         {
           label: 'Panels',
           items: [
@@ -850,9 +868,11 @@ export function usePlannerActions({
             {
               label: 'Automatisch verbinden',
               icon: Wand2,
-              hint: 'Übernahme erst nach Bestätigung',
+              hint: domainCapabilities.canAutoWire
+                ? 'Übernahme erst nach Bestätigung'
+                : 'nur im Elektrikplan',
               testId: 'action-autowire-menu',
-              disabled: !capabilities.canMutatePlan,
+              disabled: !capabilities.canMutatePlan || !domainCapabilities.canAutoWire,
               run: runAutoWire,
             },
             {
@@ -866,9 +886,12 @@ export function usePlannerActions({
             {
               label: 'Kabelwege optimieren',
               icon: Route,
-              hint: 'Geräte bleiben stehen',
+              hint: domainCapabilities.canOptimizeRouting ? 'Geräte bleiben stehen' : 'nur im Elektrikplan',
               testId: 'action-optimize-routing',
-              disabled: !capabilities.canMutatePlan || optimizeRoutingDisabled,
+              disabled:
+                !capabilities.canMutatePlan ||
+                !domainCapabilities.canOptimizeRouting ||
+                optimizeRoutingDisabled,
               run: runOptimizeRouting,
             },
           ],
@@ -886,23 +909,27 @@ export function usePlannerActions({
             },
           ],
         },
-        {
-          label: 'Struktur',
-          items: [
-            {
-              label: 'Hauptstromkreis hervorheben',
-              icon: ListTree,
-              checked: trunkMode,
-              run: () => setTrunkMode(!trunkMode),
-            },
-            {
-              label: 'Hauptstromkreis gruppieren',
-              icon: ListTree,
-              checked: backboneGrouping,
-              run: () => setBackboneGrouping(!backboneGrouping),
-            },
-          ],
-        },
+        ...(domainCapabilities.hasStructureOptions
+          ? [
+              {
+                label: 'Struktur',
+                items: [
+                  {
+                    label: 'Hauptstromkreis hervorheben',
+                    icon: ListTree,
+                    checked: trunkMode,
+                    run: () => setTrunkMode(!trunkMode),
+                  },
+                  {
+                    label: 'Hauptstromkreis gruppieren',
+                    icon: ListTree,
+                    checked: backboneGrouping,
+                    run: () => setBackboneGrouping(!backboneGrouping),
+                  },
+                ],
+              },
+            ]
+          : []),
       ],
       planung: [
         {
@@ -916,33 +943,41 @@ export function usePlannerActions({
             },
           ],
         },
-        {
-          label: 'Vorlage laden',
-          items: PLANNER_TEMPLATES.map((template) => ({
-            label: template.label,
-            icon: LayoutTemplate,
-            testId: `action-template-${template.id}`,
-            disabled: !capabilities.canMutatePlan,
-            run: () => loadTemplate(template.id),
-          })),
-        },
-        {
-          label: 'Jahreszeit',
-          items: [
-            {
-              label: 'Sommer',
-              icon: Sun,
-              checked: season === 'summer',
-              run: () => setSeason('summer'),
-            },
-            {
-              label: 'Winter',
-              icon: Snowflake,
-              checked: season === 'winter',
-              run: () => setSeason('winter'),
-            },
-          ],
-        },
+        ...(domainCapabilities.canLoadTemplates
+          ? [
+              {
+                label: 'Vorlage laden',
+                items: PLANNER_TEMPLATES.map((template) => ({
+                  label: template.label,
+                  icon: LayoutTemplate,
+                  testId: `action-template-${template.id}`,
+                  disabled: !capabilities.canMutatePlan,
+                  run: () => loadTemplate(template.id),
+                })),
+              },
+            ]
+          : []),
+        ...(domainCapabilities.hasSeasonSelection
+          ? [
+              {
+                label: 'Jahreszeit',
+                items: [
+                  {
+                    label: 'Sommer',
+                    icon: Sun,
+                    checked: season === 'summer',
+                    run: () => setSeason('summer'),
+                  },
+                  {
+                    label: 'Winter',
+                    icon: Snowflake,
+                    checked: season === 'winter',
+                    run: () => setSeason('winter'),
+                  },
+                ],
+              },
+            ]
+          : []),
       ],
       hilfe: [
         {
@@ -1011,6 +1046,7 @@ export function usePlannerActions({
     [
       backboneGrouping,
       capabilities,
+      domainCapabilities,
       canPaste,
       canRedo,
       canUndo,
@@ -1091,35 +1127,43 @@ export function usePlannerActions({
           },
         ],
       },
-      {
-        label: 'Jahreszeit',
-        items: [
-          {
-            label: 'Sommer',
-            icon: Sun,
-            checked: season === 'summer',
-            run: () => setSeason('summer'),
-          },
-          {
-            label: 'Winter',
-            icon: Snowflake,
-            checked: season === 'winter',
-            run: () => setSeason('winter'),
-          },
-        ],
-      },
+      ...(domainCapabilities.hasSeasonSelection
+        ? [
+            {
+              label: 'Jahreszeit',
+              items: [
+                {
+                  label: 'Sommer',
+                  icon: Sun,
+                  checked: season === 'summer',
+                  run: () => setSeason('summer'),
+                },
+                {
+                  label: 'Winter',
+                  icon: Snowflake,
+                  checked: season === 'winter',
+                  run: () => setSeason('winter'),
+                },
+              ],
+            },
+          ]
+        : []),
       {
         // Kein doppeltes „Neuen leeren Plan starten“: Es steht genau einmal in
         // der Chrome (Datei-Menü) und einmal hier im `⋯` — nie beide gleichzeitig
         // sichtbar, weil immer nur EIN Menü offen ist (Overlay-Manager §16.1).
         label: 'Darstellung',
         items: [
-          {
-            label: detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
-            icon: Ruler,
-            checked: detailLevel === 'detail',
-            run: () => setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail'),
-          },
+          ...(domainCapabilities.hasCardDetailLevel
+            ? [
+                {
+                  label: detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
+                  icon: Ruler,
+                  checked: detailLevel === 'detail',
+                  run: () => setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail'),
+                },
+              ]
+            : []),
           {
             label: 'Einführung erneut öffnen',
             icon: Info,
@@ -1137,7 +1181,17 @@ export function usePlannerActions({
         ],
       },
     ],
-    [capabilities, detailLevel, menus, openOnboarding, requestReset, season, setDetailLevel, setSeason]
+    [
+      capabilities,
+      detailLevel,
+      domainCapabilities,
+      menus,
+      openOnboarding,
+      requestReset,
+      season,
+      setDetailLevel,
+      setSeason,
+    ]
   );
 
   return {

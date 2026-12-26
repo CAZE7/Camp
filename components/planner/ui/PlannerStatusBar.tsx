@@ -127,7 +127,7 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
           reine Zeichenfläche; die Leiste sagt das jetzt statt zu beruhigen. */}
       {viewMode === 'water' ? (
         <span
-          className="cad-statusbar__opt"
+          className="cad-statusbar__note"
           data-testid="statusbar-water-no-check"
           title="Der Wasserplan wird nicht fachlich geprüft. Druck, Durchfluss und Querschnitte musst du selbst auslegen; die Prüfregeln gelten für die Elektrik."
         >

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { PlannerBusy, PlannerMenuGroup } from '../hooks/usePlannerActions';
 import type { PlannerMenuId } from '../hooks/usePlannerActions';
+import { getDomainCapabilities } from '../../../store/plannerCapabilities';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
 import { PLANNER_TEMPLATES } from '../templates';
 
@@ -146,44 +147,46 @@ function OverflowMenu({
       aria-label="Weitere Aktionen"
       onKeyDown={(event) => handleMenuKeyDown(event, onClose)}
     >
-      {groups.map((group, index) => (
-        <React.Fragment key={group.label ?? `g${index}`}>
-          {index > 0 && <div className="cad-menu__sep" role="separator" />}
-          {group.label && (
-            <p className="cad-menu__label" role="presentation">
-              {group.label}
-            </p>
-          )}
-          {group.items.map((item) => {
-            const Icon = item.icon;
-            const checkable = item.checked !== undefined;
-            return (
-              <button
-                key={item.label}
-                type="button"
-                role={checkable ? 'menuitemcheckbox' : 'menuitem'}
-                aria-checked={checkable ? item.checked : undefined}
-                {...(item.testId ? { 'data-testid': item.testId } : {})}
-                disabled={item.disabled}
-                onClick={() => {
-                  item.run();
-                  onClose(true);
-                }}
-                className={`cad-menu__item ${item.danger ? 'text-destructive' : ''}`}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 text-left whitespace-normal">{item.label}</span>
-                {item.checked && (
-                  <span className="cad-menu__check" aria-hidden="true">
-                    ◆
-                  </span>
-                )}
-                {item.hint && <span className="cad-menu__hint">{item.hint}</span>}
-              </button>
-            );
-          })}
-        </React.Fragment>
-      ))}
+      {groups
+        .filter((group) => group.items.length > 0)
+        .map((group, index) => (
+          <React.Fragment key={group.label ?? `g${index}`}>
+            {index > 0 && <div className="cad-menu__sep" role="separator" />}
+            {group.label && (
+              <p className="cad-menu__label" role="presentation">
+                {group.label}
+              </p>
+            )}
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const checkable = item.checked !== undefined;
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  role={checkable ? 'menuitemcheckbox' : 'menuitem'}
+                  aria-checked={checkable ? item.checked : undefined}
+                  {...(item.testId ? { 'data-testid': item.testId } : {})}
+                  disabled={item.disabled}
+                  onClick={() => {
+                    item.run();
+                    onClose(true);
+                  }}
+                  className={`cad-menu__item ${item.danger ? 'text-destructive' : ''}`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 text-left whitespace-normal">{item.label}</span>
+                  {item.checked && (
+                    <span className="cad-menu__check" aria-hidden="true">
+                      ◆
+                    </span>
+                  )}
+                  {item.hint && <span className="cad-menu__hint">{item.hint}</span>}
+                </button>
+              );
+            })}
+          </React.Fragment>
+        ))}
     </div>
   );
 }
@@ -197,11 +200,14 @@ function OverflowMenu({
 function TemplateMenuButton({
   onLoadTemplate,
   disabled = false,
+  electricOnlyHint = false,
 }: {
   onLoadTemplate: (templateId: string) => void;
   disabled?: boolean;
+  electricOnlyHint?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
+  const isOpen = open && !disabled;
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
 
@@ -216,7 +222,7 @@ function TemplateMenuButton({
   // `body`; die Lage kommt aus den gemessenen Koordinaten des Auslösers.
   // Unter 768 px übernimmt `planner-toolbar-sheet` (Blatt über der Fußleiste).
   React.useLayoutEffect(() => {
-    if (!open) return;
+    if (!isOpen) return;
     const place = () => {
       const trigger = buttonRef.current;
       const menu = menuRef.current;
@@ -238,10 +244,10 @@ function TemplateMenuButton({
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [open]);
+  }, [isOpen]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!isOpen) return;
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
@@ -249,7 +255,11 @@ function TemplateMenuButton({
     };
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [open]);
+  }, [isOpen]);
+
+  const tooltip = electricOnlyHint
+    ? 'Nur im Elektrikplan verfügbar — Wasserpläne werden frei gezeichnet'
+    : 'Fertiges Setup laden und anpassen';
 
   return (
     <div className="relative">
@@ -262,22 +272,25 @@ function TemplateMenuButton({
         ref={buttonRef}
         type="button"
         data-testid="action-templates"
-        aria-label="Vorlage laden"
+        aria-label={electricOnlyHint ? 'Vorlage laden — nur im Elektrikplan verfügbar' : 'Vorlage laden'}
         aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? 'planner-template-menu' : undefined}
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? 'planner-template-menu' : undefined}
         disabled={disabled}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (disabled) return;
+          setOpen((value) => !value);
+        }}
         className="cad-btn cad-btn--line"
-        data-tooltip="Fertiges Setup laden und anpassen"
-        title="Fertiges Setup laden und anpassen"
+        data-tooltip={tooltip}
+        title={tooltip}
       >
         <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
         <span className="tb-label tb-label--kurz">Vorlage</span>
         <span className="tb-label tb-label--mittel">Vorlage laden</span>
         <ChevronDown className="cad-template-chevron h-3.5 w-3.5" aria-hidden="true" />
       </button>
-      {open &&
+      {isOpen &&
         createPortal(
           <div
             ref={menuRef}
@@ -400,6 +413,7 @@ export function PlannerToolbar({
   statusArea,
   leading,
 }: PlannerToolbarProps) {
+  const domainCapabilities = getDomainCapabilities(viewMode);
   const moreButtonRef = React.useRef<HTMLButtonElement>(null);
   const closeMore = React.useCallback(
     (restoreFocus = false) => {
@@ -449,7 +463,13 @@ export function PlannerToolbar({
           <>
             <span className="cad-toolbar__sep" aria-hidden="true" />
             <div className="cad-toolbar__group">
-              {onLoadTemplate && <TemplateMenuButton onLoadTemplate={onLoadTemplate} disabled={readOnly} />}
+              {onLoadTemplate && (
+                <TemplateMenuButton
+                  onLoadTemplate={onLoadTemplate}
+                  disabled={readOnly || !domainCapabilities.canLoadTemplates}
+                  electricOnlyHint={!domainCapabilities.canLoadTemplates}
+                />
+              )}
               {onShare && (
                 <ToolButton
                   label="Teilen: Link zum Plan kopieren"
@@ -513,13 +533,15 @@ export function PlannerToolbar({
           />
           {onToggleKabelplan && (
             <ToolButton
-              label={viewMode === 'water' ? 'Kabelplan — nur im Elektrikplan verfügbar' : 'Kabelplan'}
+              label={
+                !domainCapabilities.hasKabelplan ? 'Kabelplan — nur im Elektrikplan verfügbar' : 'Kabelplan'
+              }
               visibleLabel="Kabelplan"
               showLabel
               hint="Leitungsliste, Querschnitte und Kabelschuhe"
               icon={Cable}
-              active={isKabelplanOpen && viewMode === 'electric'}
-              disabled={viewMode === 'water'}
+              active={isKabelplanOpen && domainCapabilities.hasKabelplan}
+              disabled={!domainCapabilities.hasKabelplan}
               onClick={onToggleKabelplan}
               testId="action-kabelplan"
             />
