@@ -4,13 +4,14 @@ import { requestConfirm } from './ui/ConfirmDialog';
 import { formatDeleteSelectionConfirmMessage } from './planner/utils/editCommands';
 import type React from 'react';
 import { useState } from 'react';
-import { type Edge } from '@xyflow/react';
+import { type Connection, type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
 import { BookmarkPlus, Layers, Lock, MousePointerClick, RotateCcw, Trash2, Unlink } from 'lucide-react';
 import { buildCustomPresetDraftFromNode, isCustomPresetNodeType } from '../lib/domain/customPresets';
 import { addCustomPresetToLibrary } from './sidebar/useCustomPresets';
 import { compareNodeToPreset } from './registry';
 import { type CableEdgeData } from './edges/CableEdge';
+import type { ReconnectEdgeResult } from '../store/slices/types';
 import { getSystemVoltage } from '../lib/vde-standards';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
@@ -76,6 +77,8 @@ interface InspectorProps {
   onChangeIntent?: (id: string, intent: 'auto' | 'user' | 'locked') => void;
   /** AUDIT DOM-001: AC-Schutzorgan (LS/RCBO, Charakteristik, Icn). */
   onChangeAcProtection?: (id: string, acProtection: CableEdgeData['acProtection']) => void;
+  /** UX-009: Endpunkt einer Leitung zerstörungsfrei umhängen. */
+  onReconnectEdge?: (id: string, connection: Connection) => ReconnectEdgeResult;
 
   // data props
   edges?: Edge[];
@@ -568,6 +571,7 @@ export default function Inspector({
   onChangeFuseI2,
   onChangeIntent,
   onChangeAcProtection,
+  onReconnectEdge,
   edges,
   nodes,
   chargingTimeStr,
@@ -653,6 +657,9 @@ export default function Inspector({
                 onChangeFuseI2={readOnly ? undefined : onChangeFuseI2}
                 onChangeAcProtection={readOnly ? undefined : onChangeAcProtection}
                 onChangeIntent={readOnly ? undefined : onChangeIntent}
+                onReconnectEdge={readOnly ? undefined : onReconnectEdge}
+                nodes={nodes}
+                edges={edges}
               />
             )}
           </fieldset>
