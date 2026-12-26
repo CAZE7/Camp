@@ -23,6 +23,7 @@ import { designatorMapFor } from '../../nodes/designators';
 import { formatFixedComma } from '../../nodes/formatNumber';
 import { getComponentSpec } from '../../registry';
 import { normalizeDisplayVoltage } from './systemVoltageLabel';
+import { formatCableWireId } from './wireId';
 
 /** Woher eine Stücklisten-Länge kommt (AUDIT L1). */
 export type LengthSource = 'stored' | 'assumed' | 'routed' | 'fallback';
@@ -399,7 +400,7 @@ export function buildCableSchedule(
   };
 
   return edgesList.map((edge, index) => {
-    const wireId = `-W${String(index + 1).padStart(2, '0')}`;
+    const wireId = formatCableWireId(index);
     const sourceNode = nodesMap.get(edge.source);
     const targetNode = nodesMap.get(edge.target);
     const domain: 'DC_12V' | 'AC_230V' | 'Solar' =

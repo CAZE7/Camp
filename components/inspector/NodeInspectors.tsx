@@ -1179,6 +1179,34 @@ export function ShorePowerInspector({
               0100-721).
             </div>
           )}
+          {node.data?.hasRcd && (
+            <div className="flex flex-col">
+              <label className="insp-field__label" htmlFor={`${node.id}-rcdType`}>
+                FI-Typ (RCD)
+              </label>
+              <select
+                id={`${node.id}-rcdType`}
+                value={node.data?.rcdType ?? ''}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  onUpdateNodeData?.(node.id, {
+                    rcdType: value === '' ? undefined : (value as 'AC' | 'A' | 'F' | 'B'),
+                  });
+                }}
+                className="insp-field__input"
+              >
+                <option value="">— nicht angegeben —</option>
+                <option value="A">A (Standard)</option>
+                <option value="AC">AC</option>
+                <option value="F">F</option>
+                <option value="B">B (glatte Gleichfehlerströme)</option>
+              </select>
+              <p className="insp-field__help">
+                Fehlerstromtyp des 30-mA-RCD am Landstromanschluss (z. B. Typ A als Standard oder Typ B bei
+                möglichen glatten Gleichfehlerströmen).
+              </p>
+            </div>
+          )}
           <div>
             {/*
               ELEC-003: `rating` ist die modellierte Absicherung des

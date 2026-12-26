@@ -14,15 +14,44 @@ const BATTERY_INLINE_OPTIONS = {
   enumFields: { chemistry: BATTERY_CHEMISTRIES },
 } as const;
 
+function positiveFiniteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function positiveSafeInt(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function formatBankTopology(data: BatteryNodeData): string | null {
+  switch (data.bankTopology) {
+    case 'single':
+      return 'Einzeln';
+    case 'parallel':
+      return 'Parallel';
+    case 'series':
+      return 'Reihe';
+    case 'series-parallel': {
+      const series = positiveSafeInt(data.bankSeries);
+      const parallel = positiveSafeInt(data.bankParallel);
+      return series !== null && parallel !== null
+        ? `Reihe-Parallel (${series}S${parallel}P)`
+        : 'Reihe-Parallel';
+    }
+    default:
+      return null;
+  }
+}
+
 const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BatteryNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
     useInlineNodeEditing(id, BATTERY_INLINE_OPTIONS);
   const designators = useContext(DesignatorContext);
-  const nominalVoltage =
-    typeof data.nominalVoltage === 'number' && Number.isFinite(data.nominalVoltage) && data.nominalVoltage > 0
-      ? data.nominalVoltage
-      : null;
+  const nominalVoltage = positiveFiniteNumber(data.nominalVoltage);
   const batteryRole = data.role === 'starter' || data.role === 'house' ? data.role : null;
+  const bankId = typeof data.bankId === 'string' && data.bankId.trim() !== '' ? data.bankId.trim() : null;
+  const bankTopologyLabel = formatBankTopology(data);
+  const bmsContinuousDischarge = positiveFiniteNumber(data.bmsContinuousDischarge);
+  const bmsContinuousCharge = positiveFiniteNumber(data.bmsContinuousCharge);
 
   return (
     <div
@@ -119,6 +148,22 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
           >
             Chemie: {data.chemistry || 'LiFePO4'}{' '}
           </div>
+        )}
+        {bankId !== null && (
+          <div data-testid="battery-bank-id" className="truncate" title={bankId}>
+            Bank: {bankId}
+          </div>
+        )}
+        {bankTopologyLabel !== null && (
+          <div data-testid="battery-bank-topology">Verschaltung: {bankTopologyLabel}</div>
+        )}
+        {bmsContinuousDischarge !== null && (
+          <div data-testid="battery-bms-discharge">
+            BMS Entladen: {formatNumberDe(bmsContinuousDischarge)} A
+          </div>
+        )}
+        {bmsContinuousCharge !== null && (
+          <div data-testid="battery-bms-charge">BMS Laden: {formatNumberDe(bmsContinuousCharge)} A</div>
         )}
       </div>
       <ElectricTerminal

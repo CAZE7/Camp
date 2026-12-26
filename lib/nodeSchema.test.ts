@@ -120,7 +120,7 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
         'neutralEarthBond',
         'acSourceId',
       ],
-      shorePower: ['hasRcd', 'rating', 'systemForm', 'acCurrentA', 'prospectiveIkA'],
+      shorePower: ['hasRcd', 'rcdType', 'rating', 'systemForm', 'acCurrentA', 'prospectiveIkA'],
       solar: ['watts', 'voltage', 'amps', 'voc', 'isc', 'tempCoefficient'],
       roofSolar: ['width', 'height', 'watts', 'voc', 'isc', 'tempCoefficient'],
     };
@@ -411,5 +411,21 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     });
     expect(invalid.removedFields).toEqual(['chemistry']);
     expect(invalid.data.chemistry).toBeUndefined();
+  });
+
+  it('validiert shorePower.rcdType (AC, A, F, B) und verwirft ungültige Werte', () => {
+    for (const rcdType of ['AC', 'A', 'F', 'B'] as const) {
+      const valid = sanitizeNodeDataBySchema('shorePower', { hasRcd: true, rcdType });
+      expect(valid.removedFields).toEqual([]);
+      expect(valid.data.rcdType).toBe(rcdType);
+    }
+
+    const invalidString = sanitizeNodeDataBySchema('shorePower', { hasRcd: true, rcdType: 'C' });
+    expect(invalidString.removedFields).toEqual(['rcdType']);
+    expect(invalidString.data.rcdType).toBeUndefined();
+
+    const invalidType = sanitizeNodeDataBySchema('shorePower', { hasRcd: true, rcdType: 30 });
+    expect(invalidType.removedFields).toEqual(['rcdType']);
+    expect(invalidType.data.rcdType).toBeUndefined();
   });
 });

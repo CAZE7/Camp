@@ -4,6 +4,14 @@ import { Position } from '@xyflow/react';
 import { type DcdcChargerNodeData, type PlannerNodeProps } from './types';
 import { ChargerNodeShell } from './ChargerNodeShell';
 import { ElectricTerminal } from './ElectricTerminal';
+import { isDcdcControlSignal, type DcdcControlSignal } from '../../lib/alternator';
+
+const DCDC_CONTROL_SIGNAL_LABELS: Record<DcdcControlSignal, string> = {
+  dplus: 'D+ (Lichtmaschine)',
+  ign: 'Zündplus (IGN)',
+  voltage: 'Spannungserkennung',
+  none: 'Kein Steuersignal',
+};
 
 const DcdcChargerNode = function ({
   id,
@@ -11,6 +19,12 @@ const DcdcChargerNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<DcdcChargerNodeData>) {
+  const extraMetrics = isDcdcControlSignal(data.controlSignal) ? (
+    <div data-testid="dcdc-control-signal">
+      Steuersignal: {DCDC_CONTROL_SIGNAL_LABELS[data.controlSignal]}
+    </div>
+  ) : null;
+
   return (
     <ChargerNodeShell
       id={id}
@@ -18,6 +32,7 @@ const DcdcChargerNode = function ({
       selected={selected}
       symbolKind="dcdcCharger"
       defaultLabel="Ladebooster (DC-DC)"
+      extraMetrics={extraMetrics}
     >
       <ElectricTerminal
         nodeType="dcdcCharger"
