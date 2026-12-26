@@ -339,8 +339,6 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
 
   it('hardware-presets.json stimmt exakt mit components/registry/hardwarePresets.ts überein', () => {
     const dataset = buildHardwarePresetsDataset('abc1234');
-    expect(dataset.dataset).toBe('hardware-presets');
-    expect(dataset.pagePath).toBe('/planer/');
     const expectedByMode: Record<string, number> = {};
     const expectedByManufacturer: Record<string, number> = {};
     const expectedByNodeType: Record<string, number> = {};
@@ -350,6 +348,8 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       expectedByNodeType[preset.type] = (expectedByNodeType[preset.type] ?? 0) + 1;
     }
 
+    expect(dataset.dataset).toBe('hardware-presets');
+    expect(dataset.pagePath).toBe('/planer/');
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
     expect(dataset.summary.totalCount).toBeGreaterThanOrEqual(45);
     expect(dataset.summary.byMode).toEqual(expectedByMode);

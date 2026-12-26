@@ -14,7 +14,11 @@
  * - Legt alle aktiven Modellannahmen explizit offen (Regel M).
  */
 
-import { normalizeEfficiency } from './alternator';
+import {
+  converterEfficiencyFraction,
+  DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
+  resolveConsumer230vEfficiency,
+} from './domain/converterEfficiency';
 import type { Edge, Node } from './domain/graph';
 import { isHeaterConsumer } from './domain/heater';
 import { DEFAULT_MPPT_EFFICIENCY } from './domain/solarDefaults';
@@ -22,12 +26,7 @@ import { deriveBatteryBanks } from './electricalGraph/batteryBank';
 import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukertAh } from './peukert';
 import { safeText } from './safeText';
 import { solarVmpOf } from './solar';
-import {
-  VDE_BATTERY_DOD,
-  VDE_CHARGE_DERATING_FACTOR,
-  VDE_DOD_REFERENCE,
-  VDE_INVERTER_EFFICIENCY,
-} from './vde-standards';
+import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR, VDE_DOD_REFERENCE } from './vde-standards';
 import {
   isElectricBoilerHeatSource,
   isLikelyElectricBoilerConsumer,
@@ -251,16 +250,19 @@ function readOptionalHours(value: unknown): number | undefined {
 
 function computeConsumption(
   nodes: readonly Node[],
+  edges: readonly Edge[],
   waterNodes: readonly Node[],
   sysVoltage: number,
   isWinter: boolean
 ): {
   breakdown: DailyConsumptionBreakdown;
   winterHeaterFactorApplied: boolean;
+  effectiveInverterEfficiency: number;
   duplicateWaterLoads: DuplicateWaterLoadNotice[];
 } {
   let dcConsumersAh = 0;
   let acConsumersAh = 0;
+  let rawAcConsumersWh = 0;
   let inverterIdleAh = 0;
   let waterLoadsAh = 0;
   let maxAcHours = 0;
@@ -293,7 +295,9 @@ function computeConsumption(
       if (watts > 0 && hours > maxAcHours) {
         maxAcHours = hours;
       }
-      acConsumersAh += ((watts / sysVoltage) * hours) / VDE_INVERTER_EFFICIENCY;
+      const inverterEff = resolveConsumer230vEfficiency(node, nodes, edges).fraction;
+      rawAcConsumersWh += watts * hours;
+      acConsumersAh += ((watts / sysVoltage) * hours) / inverterEff;
     } else if (node.type === 'inverter') {
       inverters.push(node);
     }
@@ -307,6 +311,27 @@ function computeConsumption(
     const activeHours =
       explicitHours !== undefined ? explicitHours : maxAcHours > 0 ? Math.min(24, maxAcHours) : 24;
     inverterIdleAh += (idleWatts * activeHours) / sysVoltage;
+  }
+
+  let effectiveInverterEfficiency = DEFAULT_CONVERTER_EFFICIENCY_FRACTION.inverter;
+  const acConsumersWh = acConsumersAh * sysVoltage;
+  if (rawAcConsumersWh > 0 && acConsumersWh > 0) {
+    effectiveInverterEfficiency = rawAcConsumersWh / acConsumersWh;
+  } else if (inverters.length > 0) {
+    let weightedSum = 0;
+    let totalPower = 0;
+    let fallbackSum = 0;
+    for (const inv of inverters) {
+      const data = inv.data as Record<string, unknown> | undefined;
+      const eff = converterEfficiencyFraction('inverter', data?.efficiency);
+      const power = readNonNegativeNumber(data?.continuousPower ?? data?.watts);
+      fallbackSum += eff;
+      if (power > 0) {
+        weightedSum += power * eff;
+        totalPower += power;
+      }
+    }
+    effectiveInverterEfficiency = totalPower > 0 ? weightedSum / totalPower : fallbackSum / inverters.length;
   }
 
   const duplicateWaterLoads: DuplicateWaterLoadNotice[] = [];
@@ -346,7 +371,7 @@ function computeConsumption(
       dcConsumersAh,
       dcConsumersWh: dcConsumersAh * sysVoltage,
       acConsumersAh,
-      acConsumersWh: acConsumersAh * sysVoltage,
+      acConsumersWh,
       inverterIdleAh,
       inverterIdleWh: inverterIdleAh * sysVoltage,
       waterLoadsAh,
@@ -355,6 +380,7 @@ function computeConsumption(
       totalWh: totalAh * sysVoltage,
     },
     winterHeaterFactorApplied,
+    effectiveInverterEfficiency,
     duplicateWaterLoads,
   };
 }
@@ -449,8 +475,7 @@ function computeMpptEfficiency(nodes: readonly Node[]): number {
   for (const node of nodes) {
     if (node.type !== 'mpptController') continue;
     const data = node.data as Record<string, unknown> | undefined;
-    const rawEff = readNonNegativeNumber(data?.efficiency);
-    const eff = normalizeEfficiency(rawEff > 0 ? rawEff : undefined, DEFAULT_MPPT_EFFICIENCY);
+    const eff = converterEfficiencyFraction('mpptController', data?.efficiency);
     const amps = readNonNegativeNumber(data?.amps);
     mpptCount += 1;
     fallbackEffSum += eff;
@@ -505,8 +530,9 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
   const {
     breakdown: consumption,
     winterHeaterFactorApplied,
+    effectiveInverterEfficiency,
     duplicateWaterLoads,
-  } = computeConsumption(input.nodes, input.waterNodes ?? [], sysVoltage, preset.isWinter);
+  } = computeConsumption(input.nodes, input.edges, input.waterNodes ?? [], sysVoltage, preset.isWinter);
 
   const battery = computeBatteryStats(input.nodes, consumption.totalAh);
   const dodLimitPercent = Math.round(battery.effectiveDod * 100);
@@ -657,7 +683,7 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
       isManualYield,
       installedSolarWp,
       mpptEfficiency,
-      inverterEfficiency: VDE_INVERTER_EFFICIENCY,
+      inverterEfficiency: effectiveInverterEfficiency,
       chargeDeratingFactor: VDE_CHARGE_DERATING_FACTOR,
       drivingHours: effectiveDrivingHours,
       shoreHours: effectiveShoreHours,

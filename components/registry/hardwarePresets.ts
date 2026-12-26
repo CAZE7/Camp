@@ -1,5 +1,6 @@
 import type { NodeDataPatch, PlannerNodeType } from '../nodes/types';
 import type { PlannerMode } from './componentRegistry';
+import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
 
 /**
  * components/registry/hardwarePresets.ts
@@ -968,6 +969,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 400,
       surgePower: 900,
       idleWatts: 6,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -986,6 +989,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 1000,
       surgePower: 2200,
       idleWatts: 8,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -1004,6 +1009,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 1000,
       surgePower: 2200,
       idleWatts: 9,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -1022,6 +1029,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 1000,
       surgePower: 2200,
       idleWatts: 10,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -1042,6 +1051,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 1300,
       surgePower: 2800,
       idleWatts: 10,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 70,
       chargerEfficiency: 90,
       hasTransferSwitch: true,
@@ -1067,6 +1078,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 1600,
       surgePower: 3500,
       idleWatts: 11,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 80,
       chargerEfficiency: 90,
       hasTransferSwitch: true,
@@ -1092,6 +1105,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 2400,
       surgePower: 6000,
       idleWatts: 20,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 120,
       chargerEfficiency: 90,
       hasTransferSwitch: true,
@@ -1117,6 +1132,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 2400,
       surgePower: 6000,
       idleWatts: 22,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 70,
       chargerEfficiency: 90,
       hasTransferSwitch: true,
@@ -1142,6 +1159,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 2400,
       surgePower: 5500,
       idleWatts: 11,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 35,
       chargerEfficiency: 95,
       hasTransferSwitch: true,
@@ -1167,6 +1186,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 1500,
       surgePower: 3000,
       idleWatts: 15,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 20,
       chargerEfficiency: 88,
       hasTransferSwitch: true,
@@ -1190,6 +1211,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 2000,
       surgePower: 4000,
       idleWatts: 20,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -1208,6 +1231,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       watts: 1500,
       surgePower: 3000,
       idleWatts: 12,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -1229,6 +1254,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       hasTransferSwitch: true,
       transferSwitchAmps: 16,
       acInputLimitAmps: 16,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
 
