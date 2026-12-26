@@ -552,7 +552,10 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
 test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`Schalter-Name, Zielgrößen, Abstand und Badge-Kontrast (${colorScheme})`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme });
+      // reducedMotion deaktiviert die 150-ms-transition-colors (globals.css),
+      // damit axe-core nach Preset-Wechseln stets den Ruhezustand statt eines
+      // Zwischenframes der Farbinterpolation misst.
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await page.goto('/planer/?template=kastenwagen');
       await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
       await expect(page.locator('.react-flow__node').first()).toBeAttached({ timeout: 30_000 });
