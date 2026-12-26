@@ -487,20 +487,20 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 3,
     title: 'Dauerstrom-Belastbarkeit der DC-Sammelschiene',
     requirement:
-      'Der maximale Dauerbetriebsstrom über eine DC-Sammelschiene darf deren Nennstrom (I_n,Schiene) nicht überschreiten.',
-    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (DC-Sammelschiene / Verteiler)',
+      'Der maximale Dauerbetriebsstrom über eine DC-Sammelschiene oder einen Sicherungsverteiler darf deren Nennstrom (I_n,Schiene) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (DC-Sammelschiene / Sicherungsverteiler)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'I_b,Schiene ≤ I_n,Schiene',
     abortCriterion:
-      '∃ Sammelschiene mit I_b > I_n → FAIL (CODE_VIOLATION); fehlender Nennstrom oder unbestimmbarer DC-Strom → UNPROVABLE',
+      '∃ Sammelschiene / Sicherungsverteiler mit I_b > I_n → FAIL (CODE_VIOLATION); fehlender Nennstrom oder unbestimmbarer DC-Strom → UNPROVABLE',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell (Maximum aus eingehender und ausgehender DC-Stromsumme zur Vermeidung von Doppelzählung); kurzzeitige Anlaufspitzen und Gehäuse-Derating werden nicht gesondert modelliert.',
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell (Maximum aus eingehender und ausgehender DC-Stromsumme zur Vermeidung von Doppelzählung); kurzzeitige Anlaufspitzen und Gehäuse-Derating werden nicht gesondert modelliert. Einzelne Abgangssicherungen eines Sicherungsverteilers werden zusätzlich über AMP-001 bis AMP-005 geprüft.',
   },
   {
     id: 'AMP-011-shunt-ampacity',

@@ -351,6 +351,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     }
 
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
+    expect(dataset.summary.totalCount).toBeGreaterThanOrEqual(45);
     expect(dataset.summary.byMode).toEqual(expectedByMode);
     expect(dataset.summary.byManufacturer).toEqual(expectedByManufacturer);
     expect(Object.keys(dataset.summary.byManufacturer)).toEqual(
