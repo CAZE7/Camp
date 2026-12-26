@@ -37,6 +37,7 @@
  */
 
 import type { Node } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
+import { pruneConduitNodes } from './conduitAssignments';
 import { getBaseBatteryVoltage, getSystemVoltage, isStarterBatteryLabel } from './vde-standards';
 import {
   addWatts,
@@ -1145,5 +1146,6 @@ export function performAutoWiring(
     autoCreatedNodeIds
   );
 
-  return { nodes: currentNodes, edges: allEdges, report: conflicts.report() };
+  const prunedNodes = pruneConduitNodes(currentNodes, allEdges);
+  return { nodes: prunedNodes, edges: allEdges, report: conflicts.report() };
 }
