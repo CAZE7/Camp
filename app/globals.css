@@ -331,6 +331,8 @@
     --z-popover: 30;
     --z-sheet: 40;
     --z-toast: 50;
+    /* Höhe des sticky SiteHeader: h-12 (48 px) + 1 px border-b. */
+    --site-header-height: 3.0625rem;
     --sidebar: var(--surface-panel);
     --sidebar-foreground: var(--text-high);
     --sidebar-primary: var(--text-high);
@@ -522,6 +524,7 @@
     --z-popover: 30;
     --z-sheet: 40;
     --z-toast: 50;
+    --site-header-height: 3.0625rem;
 
     /* shadcn-Rollen, die in dunkel andere Fascen/Werte brauchen.
        Der Primärknopf bleibt der Akzent — in dunkel das hellere Oxid. */
@@ -645,6 +648,9 @@
   html {
     @apply font-sans;
     scroll-behavior: smooth;
+    /* WCAG 2.2 SC 2.4.11 (Technik C43): hält fokussierte Elemente samt
+       2-px-Umriss + 2-px-Offset sauber unter dem sticky SiteHeader. */
+    scroll-padding-top: calc(var(--site-header-height) + 1rem);
   }
 
   body {
@@ -1051,7 +1057,7 @@
   /* `SiteHeader` ist `sticky top-0` und 48 px hoch (zzgl. 1 px Rand). Der
      Assistent liegt mit --z-toast darüber; startete das Fenster bei 16 px, sind
      Logo und „Menü öffnen" unter ihm nicht mehr erreichbar (375 px, 02.11.2026). */
-  top: calc(3.0625rem + max(0rem, env(safe-area-inset-top)));
+  top: calc(var(--site-header-height) + max(0rem, env(safe-area-inset-top)));
   right: max(1rem, env(safe-area-inset-right));
   bottom: max(1rem, env(safe-area-inset-bottom));
   left: max(1rem, env(safe-area-inset-left));
