@@ -246,7 +246,8 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
                 isFloat
                 id={`${node.id}-rating`}
                 min="1"
-                value={busbar.data?.rating || 250}
+                placeholder="z. B. 250"
+                value={busbar.data?.rating ?? ''}
                 rules={[COMMON_RULES.strictlyPositive]}
                 onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
                 className="insp-field__input min-h-11"
@@ -300,6 +301,37 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
                   {activeNotice}
                 </p>
               )}
+            </div>
+          </div>
+        </InspectorSection>
+      </div>
+    );
+  }
+  if (node.type === 'shunt') {
+    const shunt = node as unknown as TypedNode<'shunt'>;
+    return (
+      <div className="space-y-3">
+        <p className="insp-note">{COMPONENT_HELP.shunt}</p>
+        <InspectorSection title="Elektrisch" defaultOpen>
+          <div className="flex flex-col gap-3">
+            <div>
+              <label htmlFor={`${node.id}-rating`} className="insp-field__label">
+                Dauerstrom (A)
+              </label>
+              <ValidatingInput
+                isFloat
+                id={`${node.id}-rating`}
+                min="1"
+                placeholder="z. B. 500"
+                value={shunt.data?.rating ?? ''}
+                rules={[COMMON_RULES.strictlyPositive]}
+                onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
+                className="insp-field__input min-h-11"
+              />
+              <p className="insp-field__help">
+                Zulässiger Dauerstrom des Messwiderstands (Shunt) laut Datenblatt (z. B. 300 A oder 500 A).
+                Muss mindestens dem maximalen Batteriestrom entsprechen.
+              </p>
             </div>
           </div>
         </InspectorSection>
