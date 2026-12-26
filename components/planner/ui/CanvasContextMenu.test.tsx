@@ -6,9 +6,13 @@ import { CanvasContextMenu } from './CanvasContextMenu';
 const store = vi.hoisted(() => ({
   nodes: [] as Node[],
   waterNodes: [] as Node[],
+  viewMode: 'electric' as 'electric' | 'water',
+  planView: 'detail' as 'detail' | 'single-line' | 'circuits',
+  readOnlyShare: false,
   onNodesChange: vi.fn(),
   onWaterNodesChange: vi.fn(),
   focusElement: vi.fn(),
+  setInspectorOpen: vi.fn(),
   setSelectedNodes: vi.fn(),
   setSelectedEdges: vi.fn(),
   deleteSelected: vi.fn(),
@@ -33,6 +37,9 @@ describe('CanvasContextMenu', () => {
       { id: 'battery-1', type: 'battery', position: { x: 32, y: 48 }, data: { label: 'Batterie' } },
     ];
     store.waterNodes = [];
+    store.viewMode = 'electric';
+    store.planView = 'detail';
+    store.readOnlyShare = false;
   });
 
   it('offers an undoable, one-tap nudge alternative to dragging a node', () => {
@@ -251,5 +258,57 @@ describe('CanvasContextMenu', () => {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: origHeight });
     }
+  });
+
+  it('offers Verbindung umhängen for electric edges, focuses the edge, opens inspector, and dispatches endpoint focus event', () => {
+    const onClose = vi.fn();
+    const openSpy = vi.fn();
+    window.addEventListener('planner-open-edge-endpoints', openSpy);
+    try {
+      render(
+        <CanvasContextMenu
+          state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-42', label: 'Leitung' }}
+          onClose={onClose}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Verbindung umhängen' }));
+
+      expect(store.focusElement).toHaveBeenCalledWith('edge-42', 'edge');
+      expect(store.setInspectorOpen).toHaveBeenCalledWith(true);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('planner-open-edge-endpoints', openSpy);
+    }
+  });
+
+  it('hides Verbindung umhängen for nodes, panes, readOnlyShare, and single-line view', () => {
+    const { rerender } = render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verbindung umhängen' })).not.toBeInTheDocument();
+
+    store.planView = 'single-line';
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-42', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verbindung umhängen' })).not.toBeInTheDocument();
+
+    store.planView = 'detail';
+    store.readOnlyShare = true;
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-42', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verbindung umhängen' })).not.toBeInTheDocument();
   });
 });

@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectDomainCapabilities } from '../../store/plannerCapabilities';
 import { calculateCrossSection, calculateMaxFuse } from '../../lib/electrical';
 import { verificationReportFor } from './utils/verificationWarnings';
 import { useCableRouteFinalValidation } from '../edges/utils/cableRouteStore';
@@ -452,6 +453,7 @@ export function ExpertPanelDrawer({
   const [expandedTip, setExpandedTip] = useState<number | null>(0);
 
   // Read-only subscription to selection state
+  const domainCapabilities = usePlannerStore(selectDomainCapabilities);
   const selectedNodes = usePlannerStore((s) => s.selectedNodes);
   const edges = usePlannerStore((s) => s.edges);
   const nodes = usePlannerStore((s) => s.nodes);
@@ -471,6 +473,9 @@ export function ExpertPanelDrawer({
   }, [autoWireSummary, edges, nodes, routingValidation]);
 
   const currentKnowledge = useMemo(() => {
+    if (!domainCapabilities.hasElectricalVerification) {
+      return EXPERT_KNOWLEDGE.water ?? DEFAULT_TIP;
+    }
     const firstSelected = selectedNodes.at(0);
     if (!firstSelected) return DEFAULT_TIP;
     let nodeType = firstSelected.type;
@@ -489,7 +494,7 @@ export function ExpertPanelDrawer({
     }
 
     return EXPERT_KNOWLEDGE[nodeType] || DEFAULT_TIP;
-  }, [selectedNodes]);
+  }, [domainCapabilities.hasElectricalVerification, selectedNodes]);
 
   // Reset expanded tip when the knowledge context changes
   // AUDIT T1 (react-hooks/set-state-in-effect): zur Render-Zeit statt in einem
@@ -530,7 +535,7 @@ export function ExpertPanelDrawer({
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-black break-words text-bone">{currentKnowledge.title}</h3>
           <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-bone/80 uppercase">
-            Fachwissen &amp; Normen
+            {domainCapabilities.hasElectricalVerification ? 'Fachwissen & Normen' : 'Wasserplan · Hilfe'}
           </p>
         </div>
         <button
@@ -557,7 +562,7 @@ export function ExpertPanelDrawer({
       </div>
 
       {/* Automatische Verbindung Zusammenfassung (grün nur ohne offene Fehler) */}
-      {autoWireSummary && autoWireSummary.topology === currentTopology && (
+      {domainCapabilities.canAutoWire && autoWireSummary && autoWireSummary.topology === currentTopology && (
         <div
           data-testid="autowire-summary-banner"
           className={`mx-4 mt-4 ui-animate-fade-in rounded border p-3.5 ${
@@ -612,10 +617,11 @@ export function ExpertPanelDrawer({
       )}
 
       {/* Dynamic Calculation Card */}
-      {(() => {
-        const first = selectedNodes.at(0);
-        return first ? <LiveRecommendationCard node={first} nodes={nodes} edges={edges} /> : null;
-      })()}
+      {domainCapabilities.hasElectricalVerification &&
+        (() => {
+          const first = selectedNodes.at(0);
+          return first ? <LiveRecommendationCard node={first} nodes={nodes} edges={edges} /> : null;
+        })()}
 
       {/* Tip Accordion */}
       <div data-testid="expert-sheet-body" className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -689,14 +695,28 @@ export function ExpertPanelDrawer({
 
       {/* Footer */}
       <div className="shrink-0 border-t border-rule bg-paper px-5 py-3">
-        {currentKnowledge === DEFAULT_TIP ? (
-          <p className="text-xs font-medium text-ink-soft">Wähle eine Komponente für passende Tipps.</p>
+        {domainCapabilities.hasElectricalVerification ? (
+          <>
+            {currentKnowledge === DEFAULT_TIP ? (
+              <p className="text-xs font-medium text-ink-soft">Wähle eine Komponente für passende Tipps.</p>
+            ) : (
+              <p className="text-xs font-medium text-ink-soft">Tipps zur ausgewählten Komponente.</p>
+            )}
+            <p className="mt-1 text-xs font-semibold text-signal">
+              230-V-Anlagen müssen von einer Elektrofachkraft geprüft und angeschlossen werden.
+            </p>
+          </>
         ) : (
-          <p className="text-xs font-medium text-ink-soft">Tipps zur ausgewählten Komponente.</p>
+          <>
+            <p className="text-xs font-medium text-ink-soft">
+              Hinweise zum Wassersystem (Frisch- und Abwasser).
+            </p>
+            <p className="mt-1 text-xs font-semibold text-ink-soft" data-testid="expert-water-no-check">
+              Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach
+              Herstellerangaben selbst auslegen.
+            </p>
+          </>
         )}
-        <p className="mt-1 text-xs font-semibold text-signal">
-          230-V-Anlagen müssen von einer Elektrofachkraft geprüft und angeschlossen werden.
-        </p>
       </div>
     </AccessibleDialog>
   );

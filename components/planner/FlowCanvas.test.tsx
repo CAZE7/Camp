@@ -33,6 +33,28 @@ type MockReactFlowProps = {
   }) => void;
   onConnectStart?: () => void;
   onConnectEnd?: (event: MouseEvent, connectionState: Record<string, unknown>) => void;
+  edgesReconnectable?: boolean;
+  reconnectRadius?: number;
+  onReconnectStart?: (
+    event: React.MouseEvent,
+    edge: Record<string, unknown>,
+    handleType: 'source' | 'target'
+  ) => void;
+  onReconnect?: (
+    oldEdge: Record<string, unknown>,
+    newConnection: {
+      source: string;
+      target: string;
+      sourceHandle: string | null;
+      targetHandle: string | null;
+    }
+  ) => void;
+  onReconnectEnd?: (
+    event: MouseEvent | TouchEvent,
+    edge: Record<string, unknown>,
+    handleType: 'source' | 'target',
+    connectionState: Record<string, unknown>
+  ) => void;
   onNodeContextMenu?: (
     event: React.MouseEvent,
     node: { id: string; type?: string | null; data?: Record<string, unknown> }
@@ -60,6 +82,11 @@ let lastNodesProp: CapturedNode[] = [];
 let capturedOnConnect: MockReactFlowProps['onConnect'];
 let capturedOnConnectStart: MockReactFlowProps['onConnectStart'];
 let capturedOnConnectEnd: MockReactFlowProps['onConnectEnd'];
+let capturedEdgesReconnectable: MockReactFlowProps['edgesReconnectable'];
+let capturedReconnectRadius: MockReactFlowProps['reconnectRadius'];
+let capturedOnReconnectStart: MockReactFlowProps['onReconnectStart'];
+let capturedOnReconnect: MockReactFlowProps['onReconnect'];
+let capturedOnReconnectEnd: MockReactFlowProps['onReconnectEnd'];
 let capturedOnNodeContextMenu: MockReactFlowProps['onNodeContextMenu'];
 let capturedOnPaneContextMenu: MockReactFlowProps['onPaneContextMenu'];
 let capturedOnMoveStart: MockReactFlowProps['onMoveStart'];
@@ -142,6 +169,11 @@ vi.mock('@xyflow/react', async () => {
       onConnect,
       onConnectStart,
       onConnectEnd,
+      edgesReconnectable,
+      reconnectRadius,
+      onReconnectStart,
+      onReconnect,
+      onReconnectEnd,
       onNodeContextMenu,
       onPaneContextMenu,
       onMoveStart,
@@ -153,6 +185,11 @@ vi.mock('@xyflow/react', async () => {
       capturedOnConnect = onConnect;
       capturedOnConnectStart = onConnectStart;
       capturedOnConnectEnd = onConnectEnd;
+      capturedEdgesReconnectable = edgesReconnectable;
+      capturedReconnectRadius = reconnectRadius;
+      capturedOnReconnectStart = onReconnectStart;
+      capturedOnReconnect = onReconnect;
+      capturedOnReconnectEnd = onReconnectEnd;
       capturedOnNodeContextMenu = onNodeContextMenu;
       capturedOnPaneContextMenu = onPaneContextMenu;
       capturedOnMoveStart = onMoveStart;
@@ -1709,6 +1746,100 @@ describe('FlowCanvas — Kontextmenü', () => {
       expect(screen.queryByRole('menuitem', { name: 'Duplizieren' })).not.toBeInTheDocument();
     } finally {
       matchMediaSpy.mockRestore();
+    }
+  });
+
+  it('wires edgesReconnectable and onReconnect* on ReactFlow and disables them in readOnlyShare and single-line view', () => {
+    const mockReconnectEdge = vi.fn().mockReturnValue({ status: 'reconnected', unlockedRoute: true });
+    const mockEvaluateConnection = vi.fn().mockReturnValue({ allowed: false, reason: 'ac-dc-mismatch' });
+    const feedbackSpy = vi.fn();
+    window.addEventListener('planner-action-feedback', feedbackSpy);
+
+    try {
+      const baseState = (usePlannerStore as unknown as { getState: () => PlannerState }).getState();
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector({
+          ...baseState,
+          planView: 'detail',
+          readOnlyShare: false,
+          reconnectEdge: mockReconnectEdge,
+          evaluateConnection: mockEvaluateConnection,
+        }) as unknown as typeof usePlannerStore
+      );
+
+      const { rerender } = render(<FlowCanvas />);
+      expect(capturedEdgesReconnectable).toBe(true);
+      expect(capturedReconnectRadius).toBeGreaterThan(0);
+      expect(capturedOnReconnect).toBeTypeOf('function');
+
+      // Valid reconnect (locked edge unlocked)
+      act(() => {
+        capturedOnReconnectStart?.({} as React.MouseEvent, { id: 'e-1', source: '1', target: '2' }, 'target');
+        capturedOnReconnect?.(
+          { id: 'e-1', source: '1', target: '2' },
+          { source: '1', target: '3', sourceHandle: 'plus', targetHandle: 'plus' }
+        );
+      });
+      expect(mockReconnectEdge).toHaveBeenCalledWith('e-1', {
+        source: '1',
+        target: '3',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+      });
+      const lastEvent = feedbackSpy.mock.calls.at(-1)?.[0] as CustomEvent<{ message: string }>;
+      expect(lastEvent.detail.message).toMatch(/Fixierung wurde gelöst/i);
+
+      // Invalid drop triggers domain rejection message
+      act(() => {
+        capturedOnReconnectStart?.({} as React.MouseEvent, { id: 'e-1', source: '1', target: '2' }, 'target');
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-1', source: '1', target: '2' },
+          'target',
+          {
+            fromNode: { id: '1' },
+            fromHandle: { id: 'plus', type: 'source' },
+            toNode: { id: 'ac-1' },
+            toHandle: { id: 'plus', type: 'target' },
+          }
+        );
+      });
+      expect(mockEvaluateConnection).toHaveBeenCalledWith(
+        { source: '1', target: 'ac-1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { ignoreEdgeId: 'e-1' }
+      );
+      const rejectionEvent = feedbackSpy.mock.calls.at(-1)?.[0] as CustomEvent<{ message: string }>;
+      expect(rejectionEvent.detail.message).toBe(connectionRejectionMessage('ac-dc-mismatch'));
+
+      // Disabled in single-line view
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector({
+          ...baseState,
+          planView: 'single-line',
+          readOnlyShare: false,
+          reconnectEdge: mockReconnectEdge,
+          evaluateConnection: mockEvaluateConnection,
+        }) as unknown as typeof usePlannerStore
+      );
+      rerender(<FlowCanvas />);
+      expect(capturedEdgesReconnectable).toBe(false);
+      expect(capturedOnReconnect).toBeUndefined();
+
+      // Disabled in readOnlyShare
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector({
+          ...baseState,
+          planView: 'detail',
+          readOnlyShare: true,
+          reconnectEdge: mockReconnectEdge,
+          evaluateConnection: mockEvaluateConnection,
+        }) as unknown as typeof usePlannerStore
+      );
+      rerender(<FlowCanvas />);
+      expect(capturedEdgesReconnectable).toBe(false);
+      expect(capturedOnReconnect).toBeUndefined();
+    } finally {
+      window.removeEventListener('planner-action-feedback', feedbackSpy);
     }
   });
 

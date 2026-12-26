@@ -1,5 +1,11 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2026-12-25 — Zweipolige Sammelschienen, Shunt-Nennströme (AMP-010/AMP-011) & Eigene Modelle
+
+**Anlass:** Neue Verifikationsregeln `AMP-010-busbar-ampacity` (inkl. `role: 'dual'` und integrierter Zweigsicherungen) und `AMP-011-shunt-ampacity`. `TEMPLATE_AUTARK` (Basis für `knownPlans/complex.json`) trägt nun explizit `rating: 250` an `busbar-plus` und `busbar-minus`, damit der Standardplan keine behebbaren Datenlücken ausweist.
+
+**Baseline-Diff (`knownPlans/complex.json`, `test/invariants/verdict-snapshot.test.ts`):** Bewusst besser, weil `busbar-plus` und `busbar-minus` im Autark-Standardplan jetzt belegte Nennströme (250 A) führen (`AMP-010-busbar-ampacity` bestanden, `complex` `decisionRatio` 23/28 → 24/28). AutoWire-Kanten, Elektrik- und Routing-Ergebnisse bleiben byte-identisch.
+
 ## LEDGER 2026-12-13 (2) — P1: ELE-012 — Sub-1,5-mm²: keine Sicherungsaussage (Safety-Review ELE-011)
 
 **Anlass:** Fokussierte Pre-Merge-Safety-Review der ELE-011-Funktion

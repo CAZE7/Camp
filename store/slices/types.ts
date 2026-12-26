@@ -13,7 +13,13 @@ import type {
   UndersizedMpptFinding,
   VoltageConflictPolicy,
 } from '../../lib/sizingHandoff';
-import type { ConnectionEvaluation } from '../../lib/connectionRules';
+import type { ConnectionEvaluation, ConnectionRejectionReason } from '../../lib/connectionRules';
+
+export type ReconnectEdgeResult =
+  | { status: 'reconnected'; unlockedRoute: boolean }
+  | { status: 'unchanged' }
+  | { status: 'rejected'; reason: ConnectionRejectionReason }
+  | { status: 'blocked'; reason: 'read-only' | 'not-found' };
 
 export type { PlannerFlowNode };
 
@@ -315,7 +321,10 @@ export interface PlannerState {
    * Bewertet eine geplante Verbindung gegen den aktiven Modus, Knoten und
    * Kanten und liefert bei Ablehnung den konkreten Regelgrund.
    */
-  evaluateConnection: (connection: Connection | Edge<CableEdgeData>) => ConnectionEvaluation;
+  evaluateConnection: (
+    connection: Connection | Edge<CableEdgeData>,
+    options?: { ignoreEdgeId?: string }
+  ) => ConnectionEvaluation;
   /**
    * v12: React Flow prüft mit `IsValidConnection<EdgeType>` — der Callback
    * bekommt beim Verschieben eines Kantenendes die bestehende Kante statt
@@ -323,6 +332,12 @@ export interface PlannerState {
    */
   isValidConnection: (connection: Connection | Edge<CableEdgeData>) => boolean;
   onConnect: (connection: Connection) => void;
+  /**
+   * Hängt eine bestehende elektrische oder Wasser-Leitung zerstörungsfrei an
+   * einen neuen Quell- oder Zielanschluss um (UX-009). Behält Kanten-ID und
+   * konfigurierte Kabeldaten bei und erzeugt bei No-Op keinen History-Eintrag.
+   */
+  reconnectEdge: (edgeId: string, newConnection: Connection) => ReconnectEdgeResult;
   autoWireSystem: () => void;
   /**
    * AUTO-WIRE-REVIEW (Spec #29): Berechnet den Auto-Wire-Vorschlag, wendet

@@ -47,6 +47,7 @@ vi.mock('../utils/fileIO', async (importOriginal) => {
 describe('usePlannerActions — Automatisch verbinden (B-11)', () => {
   beforeEach(() => {
     usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({ viewMode: 'electric' });
   });
 
   it('runs the electric auto-wire only in the electric view', () => {
@@ -96,6 +97,7 @@ describe('usePlannerActions — Automatisch verbinden (B-11)', () => {
 describe('usePlannerActions — Vorlage laden ohne nativen Dialog', () => {
   beforeEach(() => {
     usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({ viewMode: 'electric' });
     vi.clearAllMocks();
     requestConfirm.mockResolvedValue(false);
   });
@@ -160,6 +162,56 @@ describe('usePlannerActions — Vorlage laden ohne nativen Dialog', () => {
     await waitFor(() =>
       expect(onFeedback).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }))
     );
+  });
+
+  it('verweigert Vorlage laden im Wasserplan und verändert den versteckten Elektrikplan nicht', async () => {
+    ownPlan();
+    const beforeNodes = usePlannerStore.getState().nodes;
+    const beforeEdges = usePlannerStore.getState().edges;
+    usePlannerStore.setState({ viewMode: 'water' });
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    act(() => {
+      result.current.loadTemplate('autark');
+    });
+
+    await waitFor(() => expect(onFeedback).toHaveBeenCalledTimes(1));
+    const feedback = onFeedback.mock.calls[0]?.[0] as { type: string; message: string } | null | undefined;
+    expect(feedback?.type).toBe('info');
+    expect(feedback?.message).toContain('Elektrikplan');
+    expect(requestConfirm).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().nodes).toBe(beforeNodes);
+    expect(usePlannerStore.getState().edges).toBe(beforeEdges);
+    expect(usePlannerStore.getState().viewMode).toBe('water');
+  });
+
+  it('blendet elektrische Menü- und Überlaufgruppen im Wasserplan aus und sperrt Kabelwege optimieren', () => {
+    usePlannerStore.setState({ viewMode: 'water' });
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    const groupLabels = (groups: PlannerMenuGroup[]) => groups.map((g) => g.label).filter(Boolean);
+    expect(groupLabels(result.current.menus.ansicht)).not.toContain('Bauteilkarten');
+    expect(groupLabels(result.current.menus.werkzeuge)).not.toContain('Struktur');
+    expect(groupLabels(result.current.menus.planung)).not.toContain('Vorlage laden');
+    expect(groupLabels(result.current.menus.planung)).not.toContain('Jahreszeit');
+    expect(groupLabels(result.current.overflow)).not.toContain('Jahreszeit');
+
+    const overflowLabels = result.current.overflow.flatMap((g) => g.items.map((i) => i.label));
+    expect(overflowLabels).not.toContain('Messwerte ausblenden');
+    expect(overflowLabels).not.toContain('Messwerte einblenden');
+
+    const optimizeItem = result.current.menus.werkzeuge
+      .flatMap((g) => g.items)
+      .find((item) => item.testId === 'action-optimize-routing');
+    expect(optimizeItem?.disabled).toBe(true);
+    expect(result.current.optimizeRoutingDisabled).toBe(true);
+    usePlannerStore.setState({ viewMode: 'electric' });
   });
 });
 

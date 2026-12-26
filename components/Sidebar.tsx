@@ -63,7 +63,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   const listRef = useRef<HTMLDivElement>(null);
   const searchAnnounceTimerRef = useRef<number | null>(null);
   const planNodes = usePlannerStore((state) => state.nodes ?? []);
-  const { presets: customPresetRecords } = useCustomPresets();
+  const { presets: customPresetRecords, removePreset, renamePreset } = useCustomPresets();
   const systemVoltage = useMemo(
     () => (mode === 'electric' ? getDisplaySystemVoltage(planNodes) : 12),
     [mode, planNodes]
@@ -95,7 +95,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     for (const preset of customPresetRecords) {
       if (preset.mode !== mode) continue;
       const m = preset.manufacturer.trim();
-      if (m && !seen.has(m)) {
+      if (m && m !== 'Eigenes Modell' && !seen.has(m)) {
         seen.add(m);
         merged.push(m);
       }
@@ -507,6 +507,8 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                         selected={selectedComponent === key}
                         onSelect={() => setSelectedComponent(key)}
                         onNavigate={navigateRows}
+                        onRenameCustomPreset={renamePreset}
+                        onDeleteCustomPreset={removePreset}
                       />
                     );
                   })}

@@ -5,7 +5,7 @@ import { useStore as useFlowStore } from '@xyflow/react';
 import { ChevronLeft, ChevronRight, Droplets, Frame, Minimize2, Redo2, Undo2, Zap } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { CanvasDisplayOptions } from './CanvasDisplayOptions';
 import { PlannerModeSwitch } from './PlannerModeSwitch';
 import { PlanViewSwitch } from './PlanViewSwitch';
@@ -56,6 +56,7 @@ export function PhoneCanvasTools({
   const canUndo = usePlannerStore((state) => state.canUndo);
   const canRedo = usePlannerStore((state) => state.canRedo);
   const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const domainCapabilities = usePlannerStore(selectDomainCapabilities);
   const viewMode = usePlannerStore((state) => state.viewMode);
   const setViewMode = usePlannerStore((state) => state.setViewMode);
   const plannerMode = usePlannerStore((state) => state.plannerMode);
@@ -77,6 +78,7 @@ export function PhoneCanvasTools({
   const selectionCount = usePlannerStore((state) => state.selectedNodes.length + state.selectedEdges.length);
 
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const showElectricDisplayControls = !isCircuitsView && domainCapabilities.hasElectricDisplayControls;
 
   const updateScrollCues = useCallback(() => {
     const el = toolbarRef.current;
@@ -281,16 +283,18 @@ export function PhoneCanvasTools({
               Ebene, dieselbe Store-Auswahl, nur ohne Gestenrisiko.
             */}
               {detailButton}
-              <button
-                type="button"
-                data-testid="phone-display-toggle"
-                aria-expanded={displayOpen}
-                aria-controls="phone-display-options"
-                onClick={() => setDisplayOpen((open) => !open)}
-                className="cad-btn cad-btn--line min-h-11 shrink-0"
-              >
-                Darstellung
-              </button>
+              {domainCapabilities.hasElectricDisplayControls && (
+                <button
+                  type="button"
+                  data-testid="phone-display-toggle"
+                  aria-expanded={displayOpen}
+                  aria-controls="phone-display-options"
+                  onClick={() => setDisplayOpen((open) => !open)}
+                  className="cad-btn cad-btn--line min-h-11 shrink-0"
+                >
+                  Darstellung
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="phone-focus-toggle"
@@ -312,10 +316,14 @@ export function PhoneCanvasTools({
         {!isCircuitsView && (
           <div className="flex items-center gap-1 border-t border-rule px-2 py-1">
             {areaTabs}
-            <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
-            <div className="min-w-0 shrink-0">
-              <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
-            </div>
+            {domainCapabilities.hasElectricDisplayControls && (
+              <>
+                <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
+                <div className="min-w-0 shrink-0">
+                  <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -325,7 +333,7 @@ export function PhoneCanvasTools({
           </div>
         )}
 
-        {!isCircuitsView && (
+        {showElectricDisplayControls && (
           <p
             data-testid="planner-mode-caption"
             title={caption}
@@ -336,7 +344,7 @@ export function PhoneCanvasTools({
           </p>
         )}
 
-        {!isCircuitsView && displayOpen && (
+        {showElectricDisplayControls && displayOpen && (
           <div
             id="phone-display-options"
             data-testid="phone-display-options"
