@@ -1003,9 +1003,10 @@ function buildFlowNet(
             supply,
           };
         }
-      case 'electroblock':
+      case 'electroblock': {
         // AC-Netz: Last (230-V-Eingang des internen Ladegeräts).
-        // DC-Netz: 12-V-Verteilungsblock (Durchleitung zu Aufbau-Verbrauchern).
+        // DC-Netz: 12-V-Verteilungsblock; bei anliegendem Landstrom an `ac_in`
+        // speist das interne Ladegerät zusätzlich mit `data.amps` ins DC-Netz.
         if (kind === 'ac') {
           return {
             ...base,
@@ -1017,15 +1018,18 @@ function buildFlowNet(
             supply: null,
           };
         }
+        const amps = numberField(node.data as Record<string, unknown>, 'amps');
+        const supply = hasAcInConnection(node.id) && amps !== null && amps > 0 ? amps : null;
         return {
           ...base,
           nodeId: node.id,
           isFlexibleSource: false,
-          isFixedSource: false,
+          isFixedSource: supply !== null,
           isSink: false,
           loadDemand: null,
-          supply: null,
+          supply,
         };
+      }
       case 'acBatteryCharger':
         // AC-Netz: Last (Eingangsseite). DC-Netz: fixe Quelle (Ladestrom).
         if (kind === 'ac') {

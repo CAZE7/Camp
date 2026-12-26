@@ -604,8 +604,8 @@ describe('RM-2 — Belastbarkeit und Sicherungskoordination', () => {
     // mitwachsen.
     expect(thermalCrossSectionFor(16.1001)).toEqual({ status: 'within-model', crossSectionMm2: 4 });
     expect(thermalCrossSectionFor(16.11)).toEqual({ status: 'within-model', crossSectionMm2: 4 });
-    // 120,4 A ist die letzte Stufe (0,7 · 172 = 120,4); darüber ist der Rand.
-    expect(thermalCrossSectionFor(120.400000001).status).toBe('outside-model');
+    // 205,8 A ist die letzte Stufe (0,7 · 294 = 205,8); darüber ist der Rand.
+    expect(thermalCrossSectionFor(205.800000001).status).toBe('outside-model');
   });
 
   it('exakt tragende Kante: 11,55 A wählt 1,5 mm² (beide Seiten)', () => {
@@ -626,9 +626,9 @@ describe('RM-2 — Belastbarkeit und Sicherungskoordination', () => {
     expect(() => refCorrectedIz({ crossSectionMm2: 2.5, ambientC: 70 })).toThrow(RangeError);
   });
 
-  it('Modellgrenze: oberhalb 120,4 A gibt es keine Tabellenstufe', () => {
-    const reference = refThermalCrossSection(120.400000001);
-    const production = thermalCrossSectionFor(120.400000001);
+  it('Modellgrenze: oberhalb 205,8 A gibt es keine Tabellenstufe', () => {
+    const reference = refThermalCrossSection(205.800000001);
+    const production = thermalCrossSectionFor(205.800000001);
     expect(reference.status).toBe('outside-model');
     expect(production.status).toBe('outside-model');
     if (reference.status === 'outside-model' && production.status === 'outside-model') {
@@ -678,8 +678,8 @@ describe('RM-2 — Belastbarkeit und Sicherungskoordination', () => {
   });
 
   it('`assessCableSelection` und RM-2 stimmen bei der Modellgrenze überein', () => {
-    const selection = assessCableSelection(174.6, 3, undefined, 'DC_12V');
-    const reference = refThermalCrossSection(174.6);
+    const selection = assessCableSelection(250, 3, undefined, 'DC_12V');
+    const reference = refThermalCrossSection(250);
     expect(selection.beyondModeledRange).toBe(true);
     expect(reference.status).toBe('outside-model');
   });

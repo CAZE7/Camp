@@ -311,6 +311,12 @@ export type ComponentBehavior =
        * „kein FI“ zu unterstellen.
        */
       hasIntegratedRcd?: boolean | null;
+      /**
+       * Elektroblock (EBL): Die 12-V-Schiene ist intern galvanisch durchverbunden
+       * (Plus↔Plus, Minus↔Minus), während der 230-V-AC-Eingang (`ac_in`)
+       * galvanisch getrennt bleibt.
+       */
+      dcPassThrough?: boolean;
     }
   | {
       kind: 'LOAD';

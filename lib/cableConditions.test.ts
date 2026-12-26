@@ -127,11 +127,11 @@ describe('Verlegebedingungen verändern Querschnitt, I_z und Sicherung', () => {
     expect(conditions.basis.length).toBeGreaterThan(0);
   });
 
-  it('oberhalb der Modellgrenze: outside-model statt „70 mm² reicht"', () => {
+  it('oberhalb der Modellgrenze: outside-model statt „185 mm² reicht"', () => {
     const conditions = resolveCableConditions({ installationCondition: 'engine-bay' });
     const choice = thermalCrossSectionForConditions(200, conditions);
     expect(choice.status).toBe('outside-model');
-    expect(choice.maximumModeledCurrentA).toBeCloseTo(VDE_AMPACITY[70]! * 0.5, 6);
+    expect(choice.maximumModeledCurrentA).toBeCloseTo(VDE_AMPACITY[185]! * 0.5, 6);
   });
 });
 

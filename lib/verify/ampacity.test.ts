@@ -747,18 +747,18 @@ describe('lib/verify/ampacity — Datenlücken und Randfälle', () => {
   });
 
   it('schlägt beim letzten Normquerschnitt keinen größeren mehr vor', () => {
-    // 70 mm² ist der größte Eintrag BEIDER Tabellen: Die Abhilfe kann nur
+    // 185 mm² ist der größte Eintrag BEIDER Tabellen: Die Abhilfe kann nur
     // noch den Strom senken — ein „nächster Normquerschnitt“ existiert nicht.
-    const plan = withEdge(withLoadWatts(basePlan(), 2000), 'e-fuse-load', { crossSection: 70, length: 3 });
+    const plan = withEdge(withLoadWatts(basePlan(), 3000), 'e-fuse-load', { crossSection: 185, length: 3 });
     const amp1 = checkIbInIz(contextOf(plan));
     const overload = amp1.events.find(
       (event) =>
         event.message.includes('überschreitet die korrigierte Belastbarkeit') &&
         typeof event.allowedLimit === 'number' &&
-        Math.abs(event.allowedLimit - 172 * 0.7) < 1e-6
+        Math.abs(event.allowedLimit - 294 * 0.7) < 1e-6
     );
     expect(overload).toBeDefined();
-    expect(overload?.allowedLimit).toBeCloseTo(172 * 0.7, 6);
+    expect(overload?.allowedLimit).toBeCloseTo(294 * 0.7, 6);
     expect(overload?.autoFixRemedy).not.toContain('mm² erhöhen');
   });
 
@@ -957,10 +957,10 @@ describe('lib/verify/ampacity — Datenlücken und Randfälle', () => {
   });
 
   it('schlägt die Vergrößerung vor, wenn die vorgelagerte Leitung sie trägt', () => {
-    // 100 A nachgelagert, vorgelagert auf 95 mm²: 95 mm² steht nicht in
+    // 100 A nachgelagert, vorgelagert auf 240 mm²: 240 mm² steht nicht in
     // VDE_AMPACITY ⇒ I_z nicht bestimmbar ⇒ die Grenze ist UNBEKANNT und wird
     // nicht erfunden; die Vorgabe bleibt die reine Verhältnisrechnung.
-    const unknown = checkSelectivity(contextOf(equalCascade(95)));
+    const unknown = checkSelectivity(contextOf(equalCascade(240)));
     expect(unknown.events[0]?.autoFixRemedy).toContain('mindestens 160,0 A');
     expect(unknown.events[0]?.autoFixRemedy).toContain('nicht zugeordnet');
   });
@@ -1010,12 +1010,12 @@ describe('lib/verify/ampacity — Datenlücken und Randfälle', () => {
  * des §433.1, die die Karte gerade prüft.
  */
 describe('lib/verify/ampacity — Abhilfe bei thermischer Sättigung', () => {
-  /** 70 mm², 2000 W am 12-V-Strang: I_b = 166,7 A > I_z = 120,4 A, Sicherung 160 A. */
+  /** 185 mm², 3000 W am 12-V-Strang: I_b = 250,0 A > I_z = 205,8 A, Sicherung 250 A. */
   const saturatedPlan = (): FixturePlan =>
-    withEdge(withLoadWatts(basePlan(), 2000), 'e-fuse-load', {
-      crossSection: 70,
+    withEdge(withLoadWatts(basePlan(), 3000), 'e-fuse-load', {
+      crossSection: 185,
       length: 3,
-      fuseSize: 160,
+      fuseSize: 250,
       fuseType: 'anl',
     });
 
@@ -1034,10 +1034,10 @@ describe('lib/verify/ampacity — Abhilfe bei thermischer Sättigung', () => {
 
   it('nennt bei I_n > I_z keine Sicherung unter dem Betriebsstrom', () => {
     const remedy = remedyOf(saturatedPlan(), 'I_n > I_z');
-    // Der Altbefund: „Sicherung auf ≤ 100 A verringern“ bei I_b = 166,7 A —
+    // Der Altbefund: „Sicherung auf ≤ 200 A verringern“ bei I_b = 250,0 A —
     // I_b > I_n, im Betrieb eine auslösende Anlage.
-    expect(remedy).not.toContain('Sicherung auf ≤ 100 A verringern');
-    expect(remedy).toContain('I_b = 166,7 A');
+    expect(remedy).not.toContain('Sicherung auf ≤ 200 A verringern');
+    expect(remedy).toContain('I_b = 250,0 A');
     expect(remedy).toContain('Bedingung (1)');
   });
 
@@ -1053,7 +1053,7 @@ describe('lib/verify/ampacity — Abhilfe bei thermischer Sättigung', () => {
 
   it('nennt im Sättigungsfall einen Zielwert und die drei Auswege', () => {
     const overload = remedyOf(saturatedPlan(), 'I_b ≤ I_n');
-    expect(overload).toContain('≤ 120,4 A');
+    expect(overload).toContain('≤ 205,8 A');
     for (const exit of ['Systemspannung erhöhen', 'höher gespannten Strang verlagern', 'parallele Abgänge']) {
       expect(overload, exit).toContain(exit);
     }

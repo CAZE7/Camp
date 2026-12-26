@@ -84,15 +84,16 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   inverter: {
+    // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) kann AutoWire
+    // die Hauptsicherung selektiv über 100 A anheben (AMP-005|VIOLATION 1 → 0).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '614b22c1c1c1e898',
-    decisionRatio: 0.8076923076923077,
-    coverage: { passed: 19, failed: 2, unprovable: 5, notApplicable: 13 },
+    certificateHash: '644392792b3362b0',
+    decisionRatio: 0.7692307692307693,
+    coverage: { passed: 19, failed: 1, unprovable: 6, notApplicable: 13 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
-      'AMP-005-selectivity|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'RCD-001-rcd-deviation|VIOLATION': 1,
@@ -100,17 +101,13 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   acdc: {
-    // Nachgezogen nach Opt-in für Wechselrichter-ac_in (`hasTransferSwitch: false`
-    // Default, AutoWire speist nur noch explizite Kombi-WR an `ac_in`):
-    // Die fehlerhafte `shore-1 → inverter-1:ac_in`-Kante entfällt, damit entfällt
-    // der Fehlalarm `NET-002-island-fault-loop|UNVERIFIABLE` (acBatteryCharger am
-    // Landstrom) und `RCD-004-two-pole-switching|UNVERIFIABLE` sinkt 2 → 1.
+    // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) trägt der
+    // 152-A-Hauptstrang 120 mm² mit passender Sicherung (AMP-001|VIOLATION 9 → 0).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '241ce59f811bcff6',
+    certificateHash: '09b9adca324f9473',
     decisionRatio: 0.75,
-    coverage: { passed: 17, failed: 4, unprovable: 7, notApplicable: 11 },
+    coverage: { passed: 18, failed: 3, unprovable: 7, notApplicable: 11 },
     eventCounts: {
-      'AMP-001-ib-in-iz|VIOLATION': 9,
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|UNVERIFIABLE': 1,

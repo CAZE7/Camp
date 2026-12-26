@@ -229,6 +229,13 @@ export function componentBehavior(node: Node): ComponentBehavior {
       };
     }
     case 'acBatteryCharger':
+      return {
+        kind: 'CONVERTER',
+        inputDomain: 'AC_LV',
+        outputDomain: 'DC_ELV',
+        efficiency: numberField(data, 'efficiency'),
+        continuousPowerW: null,
+      };
     case 'electroblock':
       return {
         kind: 'CONVERTER',
@@ -236,6 +243,7 @@ export function componentBehavior(node: Node): ComponentBehavior {
         outputDomain: 'DC_ELV',
         efficiency: numberField(data, 'efficiency'),
         continuousPowerW: null,
+        dcPassThrough: true,
       };
     case 'charger':
     case 'mpptController':
