@@ -4228,6 +4228,12 @@ html.planner-root-active body {
   }
 }
 
+/* Strompfad-Statuskachel ist rein lesend (`role="status"`): sie darf niemals
+   Pointer-/Touch-Treffer auf dahinterliegende Bauteil-Anschlüsse blockieren. */
+.planner-shell .react-flow__panel.planner-circuit-trace-panel {
+  pointer-events: none;
+}
+
 /* Desktop-Strompfad: deterministischer Platz unterhalb der MiniMap/Controls
    (ab md) mit 12 px Rand links, damit weder MiniMap noch Controls noch
    „Hilfe & Fachwissen“ überdeckt werden. */
@@ -4310,14 +4316,13 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 }
 
 /* L4 — Strompfad-Kachel auf dem Handy (Hochformat).
-   Gemessen 390×844: Modus-Beschriftung y 165–208, Kachel y 185, die
-   „React Flow“-Attribution (y ≈ 169, z-index über dem Panel) darüber.
-   Die Kachel rückt deshalb unter den Modus-Block (7rem ≈ 112 px in der
-   Canvas-Spalte ⇒ y ≈ 217). Nur Hochformat: Im flachen Querformat gelten
-   weiter die knapperen Werte der Blöcke „Flaches Querformat“. */
+   In der kompakten Handy-Hülle liegen Modus-Umschalter und Erklärung oberhalb
+   der Zeichenfläche in `PhoneCanvasTools` (nicht mehr im Canvas), sodass die
+   Statuskachel oben am Canvas-Rand (`0.35rem`) frei liegt, statt bei `7rem`
+   mitten über Bauteilkarten und deren Anschlüsse zu schneiden. */
 @media (max-width: 767px) and (orientation: portrait) {
   .react-flow__panel:has([data-testid='circuit-trace-info']) {
-    top: 7rem !important;
+    top: 0.35rem !important;
     right: 0.35rem !important;
     bottom: auto !important;
     left: 0.35rem !important;
