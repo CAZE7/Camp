@@ -219,3 +219,24 @@ describe('Lighthouse-Gate — Befund dokumentiert, Budget unverändert', () => {
     expect(gate).toContain('TEST-005');
   });
 });
+
+describe('docs/CI.md — Repository Ruleset & Merge Queue auf main', () => {
+  const ciDoc = readFileSync(join(REPO_ROOT, 'docs', 'CI.md'), 'utf8');
+
+  it('referenziert den abgelösten Feature-Branch nicht mehr als aktiven Ziel-Branch', () => {
+    expect(ciDoc).not.toContain('feature/react-flow-cable-editor-7322653268250495059');
+    expect(ciDoc).not.toContain('feature%2Freact-flow-cable-editor-7322653268250495059');
+  });
+
+  it('dokumentiert das admin-inklusive Repository-Ruleset mit Merge Queue und exakten Check-Namen für main', () => {
+    expect(ciDoc).toContain('repos/CAZE7/Camp/rulesets');
+    expect(ciDoc).toContain('~DEFAULT_BRANCH');
+    expect(ciDoc).toContain('"bypass_actors": []');
+    expect(ciDoc).toContain('"merge_queue"');
+    expect(ciDoc).toContain('"grouping_strategy": "ALLGREEN"');
+    expect(ciDoc).toContain('"strict_required_status_checks_policy": true');
+    expect(ciDoc).toContain('Quality Gate / Typecheck, Tests & Build');
+    expect(ciDoc).toContain('Quality Gate / End-to-End (Playwright)');
+    expect(ciDoc).toContain('merge_group');
+  });
+});
