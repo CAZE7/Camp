@@ -1049,6 +1049,120 @@ describe('NET-004-ac-backfeed — Rückspeiseschutz bei parallelen 230-V-Quellen
     expect(combiCheck.status).toBe('PASS');
     expect(combiCheck.events).toEqual([]);
   });
+
+  it('meldet CRITICAL_SAFETY VIOLATION bei geteiltem ATS-Eingang (ac_shore_in / ac_inv_in inkl. getrennter Sicherungen) und Rückspeisung auf ac_out', () => {
+    const baseNodes = [
+      fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+      fixtureNode('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+      fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+    ];
+
+    // 1. Zwei Quellen auf ats1:ac_shore_in
+    const sharedShorePlan: FixturePlan = {
+      nodes: baseNodes,
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e2', 'inv1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e3', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const sharedShoreCheck = checkAcBackfeed(contextOf(sharedShorePlan));
+    expect(sharedShoreCheck.status).toBe('FAIL');
+    expect(
+      sharedShoreCheck.events.some(
+        (event) =>
+          event.ruleId === 'NET-004-ac-backfeed' &&
+          event.entity.id === 'ats1' &&
+          event.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+
+    // 2. Zwei Quellen über getrennte Sicherungen auf ats1:ac_inv_in
+    const sharedInvViaFusesPlan: FixturePlan = {
+      nodes: [
+        ...baseNodes,
+        fixtureNode('fuse1', 'fuse', { label: 'LS Landstrom' }),
+        fixtureNode('fuse2', 'fuse', { label: 'LS WR' }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'fuse1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e2', 'fuse1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e3', 'inv1', 'plus', 'fuse2', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e4', 'fuse2', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e5', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const sharedInvCheck = checkAcBackfeed(contextOf(sharedInvViaFusesPlan));
+    expect(sharedInvCheck.status).toBe('FAIL');
+    expect(
+      sharedInvCheck.events.some(
+        (event) =>
+          event.ruleId === 'NET-004-ac-backfeed' &&
+          event.entity.id === 'ats1' &&
+          event.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+
+    // 3. Externe Quelle rückgespeist auf ats1:ac_out
+    const acOutBackfeedPlan: FixturePlan = {
+      nodes: baseNodes,
+      edges: [
+        fixtureEdge('e1', 'shore1', 'plus', 'ats1', 'ac_out', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e2', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const acOutCheck = checkAcBackfeed(contextOf(acOutBackfeedPlan));
+    expect(acOutCheck.status).toBe('FAIL');
+    expect(
+      acOutCheck.events.some(
+        (event) =>
+          event.ruleId === 'NET-004-ac-backfeed' &&
+          event.entity.id === 'ats1' &&
+          event.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+  });
 });
 
 describe('lib/verify/protection — erweiterte RCD-001/002/003/005/006 & GND-001 Sicherheitszweige', () => {
