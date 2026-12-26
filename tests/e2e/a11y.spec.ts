@@ -513,7 +513,7 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
     await expect(trigger).toBeFocused();
   });
 
-  test('Mobiles Fachwissen-Blatt setzt Fokus, fängt Tab ein und gibt Fokus bei Escape zurück', async ({
+  test('Mobiles Fachwissen-Blatt öffnet als nicht-modales Blatt ohne inert auf Kopf/Fuß und gibt Fokus bei Escape zurück', async ({
     page,
   }) => {
     const width = page.viewportSize()?.width ?? 0;
@@ -529,22 +529,18 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
     await helpTrigger.focus();
     await page.keyboard.press('Enter');
 
-    const dialog = page.getByTestId('expert-panel-open');
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toHaveAttribute('role', 'dialog');
-    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const sheet = page.getByTestId('expert-panel-open');
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveAttribute('role', 'region');
+    await expect(sheet).not.toHaveAttribute('aria-modal', 'true');
+    await expect(page.getByTestId('planner-bottom-nav')).not.toHaveAttribute('inert');
+    await expect(page.getByTestId('planner-phone-header')).not.toHaveAttribute('inert');
+    await expect(page.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
 
-    await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-
-    await dialog.focus();
-    await page.keyboard.press('Shift+Tab');
-    const trappedAfterShiftTab = await dialog.evaluate(
-      (el) => el.contains(document.activeElement) && document.activeElement !== el
-    );
-    expect(trappedAfterShiftTab).toBe(true);
+    await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 
     await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await expect(sheet).toHaveCount(0);
     await expect(helpTrigger).toBeFocused();
   });
 });

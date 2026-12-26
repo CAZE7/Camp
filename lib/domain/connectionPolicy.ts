@@ -53,6 +53,7 @@ export const ELECTRIC_NODE_TYPES: readonly string[] = [
   'inverter',
   'shorePower',
   'transferSwitch',
+  'electroblock',
   'consumer',
   'consumer230v',
   'fuse',
@@ -68,6 +69,10 @@ export const WATER_NODE_TYPES: readonly string[] = [
   'pump',
   'accumulator',
   'preFilter',
+  'boiler',
+  'mixingValve',
+  'drinkingFilter',
+  'frostDrain',
   'sink',
   'shower',
 ];

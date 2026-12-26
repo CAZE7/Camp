@@ -67,6 +67,8 @@ export function buildPlanExportSnapshot(
           viewMode,
           nodes,
           edges,
+          waterNodes,
+          waterEdges,
           liveWarnings: viewMode === 'electric' ? verificationWarnings(report) : [],
           lockedMutationErrors: viewMode === 'electric' ? lockedMutationErrors : [],
           waterWarning,

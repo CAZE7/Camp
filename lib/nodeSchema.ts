@@ -31,6 +31,7 @@ import {
   INVERTER_SURGE_MULTIPLIER_MIN,
 } from './inverterSizing';
 import { FUSE_TYPES } from './shortCircuit';
+import { BOILER_HEAT_SOURCES, WATER_PIPE_TYPES } from './water';
 
 const LOAD_CLASS_VALUES = ['charging', 'sensitive', 'standard', 'safety'] as const;
 const NEUTRAL_EARTH_BOND_VALUES = ['always', 'dynamic', 'never'] as const;
@@ -82,7 +83,25 @@ const COMMON_FIELDS: Record<string, NodeDataFieldSpec> = {
 
 const WATER_NODE_FIELDS: Record<string, NodeDataFieldSpec> = {
   ...COMMON_FIELDS,
-  kind: { type: 'string', enumValues: ['fresh', 'gray'] },
+  kind: { type: 'string', enumValues: WATER_PIPE_TYPES },
+  /** Tankvolumen in Litern (Frisch-/Abwassertank). */
+  capacityLiters: { type: 'number', allowZero: false, min: 0, max: 2_000 },
+  /** Fördermenge der Wasserpumpe in L/min. */
+  flowRateLpm: { type: 'number', allowZero: false, min: 0, max: 100 },
+  /** Abschaltdruck der Wasserpumpe in bar. */
+  cutoffPressureBar: { type: 'number', allowZero: false, min: 0, max: 15 },
+  /** Tägliche Laufzeit in Minuten/Tag (für Energiebilanz-Kopplung). */
+  dailyDutyMinutes: { type: 'number', allowZero: true, min: 0, max: 1_440 },
+  /** Opt-in: Wasserpumpe oder E-Boiler in die elektrische Energiebilanz übernehmen. */
+  syncToEnergyBalance: { type: 'boolean' },
+  /** Boiler-Speichervolumen in Litern. */
+  boilerVolumeLiters: { type: 'number', allowZero: false, min: 0, max: 200 },
+  /** Wärmequelle des Boilers (12 V, 230 V, Gas, Diesel, Motorwärme, Kombi). */
+  boilerHeatSource: { type: 'string', enumValues: BOILER_HEAT_SOURCES },
+  /** Maximal zulässiger Betriebsdruck in bar (z. B. Boiler-Druckgrenze). */
+  maxPressureBar: { type: 'number', allowZero: false, min: 0, max: 15 },
+  /** Frostschutz-Entleerungsstatus (automatisches/aktives Frostschutzventil). */
+  frostDrainProtected: { type: 'boolean' },
 };
 
 const ROOF_NODE_FIELDS: Record<string, NodeDataFieldSpec> = {
@@ -228,6 +247,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   },
   inverter: {
     ...COMMON_FIELDS,
+    efficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
     systemVoltageV: { type: 'number', allowZero: false, min: 0, max: 1_000 },
     nominalVoltage: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     surgePower: { type: 'number', allowZero: true, min: 0, max: 100_000 },
@@ -258,6 +278,19 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     ...COMMON_FIELDS,
     transferSwitchAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     interlocked: { type: 'boolean' },
+  },
+  electroblock: {
+    ...COMMON_FIELDS,
+    eblModel: { type: 'string' },
+    amps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    efficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
+    hasInternalTrennrelais: { type: 'boolean' },
+    trennrelaisDisabled: { type: 'boolean' },
+    trennrelaisMode: { type: 'string', enumValues: ['disabled', 'booster-loop', 'active'] },
+    hasInternalShunt: { type: 'boolean' },
+    shuntRouting: { type: 'string', enumValues: ['external', 'internal'] },
+    acSourceId: { type: 'string' },
+    hours: { type: 'number', allowZero: true, min: 0, max: 24 },
   },
   solar: {
     ...COMMON_FIELDS,
@@ -293,6 +326,10 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   pump: { ...WATER_NODE_FIELDS },
   accumulator: { ...WATER_NODE_FIELDS },
   preFilter: { ...WATER_NODE_FIELDS },
+  boiler: { ...WATER_NODE_FIELDS },
+  mixingValve: { ...WATER_NODE_FIELDS },
+  drinkingFilter: { ...WATER_NODE_FIELDS },
+  frostDrain: { ...WATER_NODE_FIELDS },
   sink: { ...WATER_NODE_FIELDS },
   shower: { ...WATER_NODE_FIELDS },
 };

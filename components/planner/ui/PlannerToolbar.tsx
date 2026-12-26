@@ -20,10 +20,11 @@ import {
   LayoutTemplate,
   Share2,
   ChevronDown,
+  Cpu,
 } from 'lucide-react';
 import type { PlannerBusy, PlannerMenuGroup } from '../hooks/usePlannerActions';
 import type { PlannerMenuId } from '../hooks/usePlannerActions';
-import { getDomainCapabilities } from '../../../store/plannerCapabilities';
+import { getDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import type { PlanView } from '../../../store/slices/types';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
 import { PlannerMenuGroupList } from './PlannerMenuGroupList';
@@ -281,6 +282,22 @@ function TemplateMenuButton({
                 <span className="flex-1 truncate">{template.label}</span>
               </button>
             ))}
+            <div className="cad-menu__sep" role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="toolbar-template-ebl-wizard"
+              onClick={() => {
+                close(false);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('open-ebl-wizard'));
+                }
+              }}
+              className="cad-menu__item"
+            >
+              <Cpu className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              <span className="flex-1 truncate font-medium">EBL-Umrüstung planen</span>
+            </button>
             <Link
               href="/beispiele/"
               role="menuitem"
@@ -299,17 +316,30 @@ function TemplateMenuButton({
 function AutoWireButton({
   busy,
   viewMode,
+  planView = 'detail',
   onAutoWire,
   disabled = false,
   className = '',
 }: {
   busy: PlannerBusy;
   viewMode: 'electric' | 'water';
+  planView?: PlanView;
   onAutoWire: () => void;
   disabled?: boolean;
   className?: string;
 }) {
   const water = viewMode === 'water';
+  const singleLine = !water && planView === 'single-line';
+  const tooltip = water
+    ? 'Nur im Elektrikplan — Wasserleitungen verbindest du von Hand'
+    : singleLine
+      ? 'Nur im Detailplan verfügbar'
+      : 'Vorschlag berechnen, prüfen und erst nach Bestätigung übernehmen';
+  const ariaLabel = water
+    ? 'Automatisch verbinden — nur im Elektrikplan verfügbar'
+    : singleLine
+      ? 'Automatisch verbinden — nur im Detailplan verfügbar'
+      : 'Automatisch verbinden';
   return (
     <button
       type="button"
@@ -321,18 +351,10 @@ function AutoWireButton({
       // (Spezifikation §16.2) — „Auto“, „Auto-verbinden“ und „Vorschlag
       // prüfen“ sind als sichtbare Namen verworfen. Der Review-Dialog erklärt
       // den Vorschlag selbst, der Knopf muss ihn nicht vorwegnehmen.
-      aria-label={water ? 'Automatisch verbinden — nur im Elektrikplan verfügbar' : 'Automatisch verbinden'}
+      aria-label={ariaLabel}
       className={`cad-btn cad-btn--primary min-h-11 shrink-0 whitespace-nowrap ${className}`}
-      data-tooltip={
-        water
-          ? 'Nur im Elektrikplan — Wasserleitungen verbindest du von Hand'
-          : 'Vorschlag berechnen, prüfen und erst nach Bestätigung übernehmen'
-      }
-      title={
-        water
-          ? 'Nur im Elektrikplan — Wasserleitungen verbindest du von Hand'
-          : 'Vorschlag berechnen, prüfen und erst nach Bestätigung übernehmen'
-      }
+      data-tooltip={tooltip}
+      title={tooltip}
     >
       {busy === 'wire' ? (
         <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -373,6 +395,11 @@ export function PlannerToolbar({
   statusArea,
   leading,
 }: PlannerToolbarProps) {
+  const capabilities = selectPlannerCapabilities({
+    readOnlyShare: readOnly,
+    viewMode,
+    planView,
+  });
   const domainCapabilities = getDomainCapabilities(viewMode);
   const moreButtonRef = React.useRef<HTMLButtonElement>(null);
   const closeMore = React.useCallback(
@@ -468,7 +495,13 @@ export function PlannerToolbar({
                 (`usePlannerActions.menus.werkzeuge`) und sind damit über
                 Menüleiste → Werkzeuge UND `⋯` erreichbar.
               */}
-          <AutoWireButton busy={busy} viewMode={viewMode} onAutoWire={onAutoWire} disabled={readOnly} />
+          <AutoWireButton
+            busy={busy}
+            viewMode={viewMode}
+            planView={planView}
+            onAutoWire={onAutoWire}
+            disabled={!capabilities.canEditDetailTopology}
+          />
         </div>
 
         <span className="cad-toolbar__sep cad-toolbar__desktop-group-sep" aria-hidden="true" />

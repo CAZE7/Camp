@@ -3,6 +3,7 @@ import type { DcdcControlSignal } from '../../lib/alternator';
 import type { InverterLoadCategory } from '../../lib/inverterSizing';
 import type { FuseType } from '../../lib/shortCircuit';
 import type { LoadClass } from '../../lib/verify/types';
+import type { BoilerHeatSource, WaterPipeType } from '../../lib/water';
 
 /**
  * Typmodell der Planer-Nodes (AGENTS.md M6-3).
@@ -317,6 +318,30 @@ export interface TransferSwitchNodeData extends CommonNodeData {
   interlocked?: boolean;
 }
 
+/** Werks-Elektroblock (EBL, z. B. Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355). */
+export interface ElectroblockNodeData extends CommonNodeData {
+  /** OEM-Modellbezeichnung (z. B. Schaudt EBL 227). */
+  eblModel?: string;
+  /** Nenn-Ladestrom des internen 230-V-Ladegeräts in A (z. B. 18 A). */
+  amps?: number;
+  /** Wirkungsgrad des internen Ladegeräts in Prozent (z. B. 88). */
+  efficiency?: number;
+  /** Besitzt das EBL ein internes Trennrelais zwischen Starter- und Aufbaubatterie? */
+  hasInternalTrennrelais?: boolean;
+  /** Ist das interne Trennrelais stillgelegt / gebrückt? */
+  trennrelaisDisabled?: boolean;
+  /** Betriebsart des internen Trennrelais bei Ladebooster-Umrüstung. */
+  trennrelaisMode?: 'disabled' | 'booster-loop' | 'active';
+  /** Besitzt das EBL einen internen Messshunt? */
+  hasInternalShunt?: boolean;
+  /** Messgrenze: externer Batteriemonitor oder interner EBL-Shunt. */
+  shuntRouting?: 'external' | 'internal';
+  /** Speisende 230-V-Quelle am Landstrom-Eingang. */
+  acSourceId?: string;
+  /** Tägliche Landstrom-Ladedauer in h/Tag. */
+  hours?: number;
+}
+
 export interface ShorePowerNodeData extends CommonNodeData {
   /** Vorhandensein eines 30-mA-RCD (DIN VDE 0100-721). */
   hasRcd?: boolean;
@@ -345,10 +370,28 @@ export interface ConduitNodeData extends CommonNodeData {
   assignedEdges?: string[];
 }
 
-/** Wasser-Bauteile (Frisch-/Abwassertank, Pumpe, Entnahmestellen …). */
+/** Wasser-Bauteile (Frisch-/Abwassertank, Pumpe, Boiler, Mischventil, Entnahmestellen …). */
 export interface WaterNodeData extends CommonNodeData {
-  /** Farbkodierung: Frisch- vs. Grauwasser. */
-  kind?: 'fresh' | 'gray';
+  /** Farbkodierung: Frisch-, Warm- oder Grauwasser. */
+  kind?: WaterPipeType;
+  /** Tankvolumen in Litern (Frisch- / Abwassertank). */
+  capacityLiters?: number;
+  /** Fördermenge der Wasserpumpe in L/min. */
+  flowRateLpm?: number;
+  /** Abschaltdruck der Wasserpumpe in bar. */
+  cutoffPressureBar?: number;
+  /** Tägliche Laufzeit in Minuten/Tag (Pumpe oder elektrischer Boiler). */
+  dailyDutyMinutes?: number;
+  /** Opt-in: Last in die elektrische Energiebilanz übernehmen. */
+  syncToEnergyBalance?: boolean;
+  /** Boiler-Volumen in Litern. */
+  boilerVolumeLiters?: number;
+  /** Wärmequelle des Boilers. */
+  boilerHeatSource?: BoilerHeatSource;
+  /** Maximal zulässiger Betriebsdruck in bar (z. B. Boiler, Druckausgleichsgefäß). */
+  maxPressureBar?: number;
+  /** Frostschutz-Status (automatisches/manuelles Ablassventil aktiv). */
+  frostDrainProtected?: boolean;
 }
 
 /** Resize-Callback der Dachplanung. */
@@ -413,6 +456,7 @@ export interface NodeDataRegistry {
   inverter: InverterNodeData;
   shorePower: ShorePowerNodeData;
   transferSwitch: TransferSwitchNodeData;
+  electroblock: ElectroblockNodeData;
   shunt: ShuntNodeData;
   solar: SolarNodeData;
   roofSolar: RoofSolarNodeData;
@@ -423,6 +467,10 @@ export interface NodeDataRegistry {
   pump: WaterNodeData;
   accumulator: WaterNodeData;
   preFilter: WaterNodeData;
+  boiler: WaterNodeData;
+  mixingValve: WaterNodeData;
+  drinkingFilter: WaterNodeData;
+  frostDrain: WaterNodeData;
   sink: WaterNodeData;
   shower: WaterNodeData;
 }

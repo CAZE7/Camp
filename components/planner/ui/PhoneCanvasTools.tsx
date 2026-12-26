@@ -91,6 +91,7 @@ export function PhoneCanvasTools({
   const [canScrollRight, setCanScrollRight] = useState(false);
   const selectionCount = usePlannerStore((state) => state.selectedNodes.length + state.selectedEdges.length);
 
+  const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
   const showElectricDisplayControls = !isCircuitsView && domainCapabilities.hasElectricDisplayControls;
   const canOpenSheet = isLandscape ? showElectricDisplayControls : true;
@@ -152,12 +153,15 @@ export function PhoneCanvasTools({
     }
   }, []);
 
-  const caption =
+  const baseCaption =
     plannerMode === 'physisch'
       ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
       : plannerMode === 'pruefung'
         ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
         : 'Planung: Was gehört elektrisch zusammen?';
+  const caption = isSingleLineView
+    ? `Einlinien-Übersicht: Detailbearbeitung im Detailplan. ${baseCaption}`
+    : baseCaption;
 
   const activeModeShort = PLANNER_MODES.find((entry) => entry.mode === plannerMode)?.short ?? 'Plan';
   const activeViewShort = PLAN_VIEWS.find((entry) => entry.view === planView)?.short ?? 'Detail';
@@ -263,6 +267,33 @@ export function PhoneCanvasTools({
     >
       {focusMode ? <Minimize2 size={18} aria-hidden="true" /> : <Frame size={18} aria-hidden="true" />}
     </button>
+  );
+
+  const displayOptions = (
+    <div
+      id="phone-display-options"
+      data-testid="phone-display-options"
+      className="border-t border-border p-2"
+    >
+      <CanvasDisplayOptions
+        variant="flow"
+        activeDomains={activeDomains}
+        onToggleDomain={onToggleDomain}
+        trunkMode={trunkMode}
+        onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
+        backboneGrouping={backboneGrouping}
+        onToggleBackboneGrouping={() => {
+          if (!selectPlannerCapabilities(usePlannerStore.getState()).canToggleBackboneGrouping) return;
+          setBackboneGrouping(!backboneGrouping);
+        }}
+        backboneGroupingDisabled={!capabilities.canToggleBackboneGrouping}
+        backboneGroupingDisabledReason={
+          isSingleLineView ? 'Nur im Detailplan verfügbar — Einlinien nutzt Funktionszonen' : undefined
+        }
+        detailLevel={detailLevel}
+        onSelectDetailLevel={setDetailLevel}
+      />
+    </div>
   );
 
   return (
@@ -418,23 +449,7 @@ export function PhoneCanvasTools({
                     >
                       {caption}
                     </p>
-                    <div
-                      id="phone-display-options"
-                      data-testid="phone-display-options"
-                      className="border-t border-border p-2"
-                    >
-                      <CanvasDisplayOptions
-                        variant="flow"
-                        activeDomains={activeDomains}
-                        onToggleDomain={onToggleDomain}
-                        trunkMode={trunkMode}
-                        onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
-                        backboneGrouping={backboneGrouping}
-                        onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
-                        detailLevel={detailLevel}
-                        onSelectDetailLevel={setDetailLevel}
-                      />
-                    </div>
+                    {displayOptions}
                   </>
                 )}
               </>
@@ -475,23 +490,7 @@ export function PhoneCanvasTools({
                     >
                       {caption}
                     </p>
-                    <div
-                      id="phone-display-options"
-                      data-testid="phone-display-options"
-                      className="border-t border-border p-2"
-                    >
-                      <CanvasDisplayOptions
-                        variant="flow"
-                        activeDomains={activeDomains}
-                        onToggleDomain={onToggleDomain}
-                        trunkMode={trunkMode}
-                        onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
-                        backboneGrouping={backboneGrouping}
-                        onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
-                        detailLevel={detailLevel}
-                        onSelectDetailLevel={setDetailLevel}
-                      />
-                    </div>
+                    {displayOptions}
                   </>
                 )}
               </>
