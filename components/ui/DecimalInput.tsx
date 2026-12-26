@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import type * as React from 'react';
 import { Input } from './input';
 
 /**
@@ -22,24 +22,26 @@ export function normalizeDecimalInput(raw: string): string {
   return raw;
 }
 
-export const DecimalInput = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(
-  // `type`/`inputMode` des Aufrufers werden bewusst geschluckt: Ein
-  // vergessenes `type="number"` an einer Verwendungsstelle darf den
-  // Komma-Fix nicht wieder aushebeln.
-  function DecimalInput({ onChange, type: _ignoredType, inputMode: _ignoredInputMode, ...props }, ref) {
-    return (
-      <Input
-        ref={ref}
-        {...props}
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
-        onChange={(event) => {
-          const normalized = normalizeDecimalInput(event.currentTarget.value);
-          if (normalized !== event.currentTarget.value) event.currentTarget.value = normalized;
-          onChange?.(event);
-        }}
-      />
-    );
-  }
-);
+// `type`/`inputMode` des Aufrufers werden bewusst geschluckt: Ein
+// vergessenes `type="number"` an einer Verwendungsstelle darf den
+// Komma-Fix nicht wieder aushebeln.
+export function DecimalInput({
+  onChange,
+  type: _ignoredType,
+  inputMode: _ignoredInputMode,
+  ...props
+}: React.ComponentProps<'input'>) {
+  return (
+    <Input
+      {...props}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      onChange={(event) => {
+        const normalized = normalizeDecimalInput(event.currentTarget.value);
+        if (normalized !== event.currentTarget.value) event.currentTarget.value = normalized;
+        onChange?.(event);
+      }}
+    />
+  );
+}
