@@ -648,8 +648,13 @@
   html {
     @apply font-sans;
     scroll-behavior: smooth;
-    /* WCAG 2.2 SC 2.4.11 (Technik C43): hält fokussierte Elemente samt
-       2-px-Umriss + 2-px-Offset sauber unter dem sticky SiteHeader. */
+  }
+
+  /* WCAG 2.2 SC 2.4.11 (Technik C43): hält fokussierte Elemente samt
+     2-px-Umriss + 2-px-Offset sauber unter dem sticky SiteHeader — nur auf
+     Seiten mit sticky SiteHeader, damit /planer/ (h-dvh-App-Shell ohne
+     SiteHeader ab y = 0) beim Fokussieren nicht unerwartet nach unten scrollt. */
+  html:has(header.sticky) {
     scroll-padding-top: calc(var(--site-header-height) + 1rem);
   }
 

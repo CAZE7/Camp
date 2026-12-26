@@ -576,6 +576,14 @@ test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2
     expect(scrollPaddingTop).toBe('65px');
   });
 
+  test('setzt kein scrollPaddingTop auf /planer/ ohne sticky SiteHeader', async ({ page }) => {
+    await page.goto('/planer/');
+    const scrollPaddingTop = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingTop
+    );
+    expect(scrollPaddingTop).toBe('auto');
+  });
+
   for (const route of FOCUS_VISIBILITY_ROUTES) {
     test(`Shift+Tab vom Footer verdeckt keine fokussierten Elemente unter SiteHeader (${route})`, async ({
       page,

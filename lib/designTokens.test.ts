@@ -1208,13 +1208,19 @@ describe('WCAG 2.2 SC 2.4.11 — SiteHeader-Höhentoken & scroll-padding-top', (
     expect(darkTokens.get('site-header-height')).toBe('3.0625rem');
   });
 
-  it('setzt scroll-padding-top auf html und nutzt var(--site-header-height) in .chat-window', () => {
-    let htmlScrollPaddingTop: string | null = null;
+  it('setzt scroll-padding-top nur bei sticky SiteHeader und nutzt var(--site-header-height) in .chat-window', () => {
+    let unconditionalHtmlScrollPaddingTop: string | null = null;
+    let stickyHeaderScrollPaddingTop: string | null = null;
     let chatWindowTop: string | null = null;
     ast.walkRules((rule) => {
       if (rule.selector === 'html') {
         rule.walkDecls('scroll-padding-top', (decl) => {
-          htmlScrollPaddingTop = decl.value.trim();
+          unconditionalHtmlScrollPaddingTop = decl.value.trim();
+        });
+      }
+      if (rule.selector === 'html:has(header.sticky)') {
+        rule.walkDecls('scroll-padding-top', (decl) => {
+          stickyHeaderScrollPaddingTop = decl.value.trim();
         });
       }
       if (rule.selector === '.chat-window') {
@@ -1225,7 +1231,8 @@ describe('WCAG 2.2 SC 2.4.11 — SiteHeader-Höhentoken & scroll-padding-top', (
         });
       }
     });
-    expect(htmlScrollPaddingTop).toBe('calc(var(--site-header-height) + 1rem)');
+    expect(unconditionalHtmlScrollPaddingTop).toBeNull();
+    expect(stickyHeaderScrollPaddingTop).toBe('calc(var(--site-header-height) + 1rem)');
     expect(chatWindowTop).toBe('calc(var(--site-header-height) + max(0rem, env(safe-area-inset-top)))');
   });
 });
