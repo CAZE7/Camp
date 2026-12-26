@@ -116,6 +116,9 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
                     : calculatorId === 'wechselrichter'
                       ? 'Wechselrichterauslegung'
                       : 'Leitungsbemessung',
+            pageId,
+            dateModified: page.contentRevision,
+            screenshot: articleImage,
             ...(appCapabilities
               ? {
                   features: appCapabilities.features,

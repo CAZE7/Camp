@@ -16,9 +16,10 @@
  *     stehen aber bewusst NICHT im Schema: Ein beobachteter Straßenpreis mit
  *     Stand-Datum würde als maschinelle Zusage veralten. Deshalb kein `Offer`,
  *     kein `Review`, kein `aggregateRating` und keine fremde URL als Seitenadresse.
- *     `sameAs` an der Organisation und kuratierte Norm-Herausgeber in
- *     `TechArticle.citation` sind die einzigen dokumentierten Ausnahmen in
- *     `json-ld-adresse`.
+ *     `sameAs` an der Organisation, kuratierte Norm-Herausgeber in
+ *     `TechArticle.citation` und kuratierte SPDX-Lizenz-URLs in
+ *     `DataCatalog.license` / `Dataset.license` sind die einzigen dokumentierten
+ *     Ausnahmen in `json-ld-adresse`.
  *   - Texte kommen aus derselben Quelle wie die Anzeige; sonst beschreibt die
  *     Maschinenfassung etwas anderes als die Seite.
  */
@@ -26,6 +27,7 @@
 import { SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
 
 import { normalizeContentRevision } from './contentRevision';
+import { DATA_CATALOG_LICENSE_URL, DATA_CATALOG_REVISION, DATA_SCHEMA_VERSION } from './datasetMeta';
 import { LLMS_DATA_DATASETS } from './llms';
 import type { NormEntry } from './normCatalog';
 import type { FaqEntry, StructuredDataType } from './types';
@@ -225,8 +227,19 @@ export function webApplicationNode(input: {
   subCategory?: string;
   features?: readonly string[];
   browserRequirements?: string;
+  pageId?: string;
+  /** Redaktioneller Stand (`YYYY-MM` oder `YYYY-MM-DD`), normiert auf `YYYY-MM-DD`. */
+  dateModified?: string;
+  /** Vorschaubild(er) als absolute URL derselben Origin oder als `ImageObject`-Knoten. */
+  screenshot?: string | readonly JsonLdNode[];
 }): JsonLdNode {
   const url = siteUrl(input.path);
+  const screenshot =
+    typeof input.screenshot === 'string'
+      ? input.screenshot.trim() || undefined
+      : input.screenshot && input.screenshot.length > 0
+        ? [...input.screenshot]
+        : undefined;
   return {
     '@type': 'WebApplication',
     '@id': pageNodeId(input.path, 'webapplication'),
@@ -238,6 +251,12 @@ export function webApplicationNode(input: {
     operatingSystem: 'All',
     ...(input.browserRequirements ? { browserRequirements: input.browserRequirements } : {}),
     inLanguage: 'de-DE',
+    mainEntityOfPage: { '@id': input.pageId ?? pageNodeId(input.path, 'webpage') },
+    isPartOf: websiteRef(),
+    author: authorRef(),
+    publisher: publisherRef(),
+    ...(input.dateModified ? { dateModified: normalizeContentRevision(input.dateModified) } : {}),
+    ...(screenshot ? { screenshot } : {}),
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
     ...(input.features && input.features.length > 0 ? { featureList: [...input.features] } : {}),
@@ -366,6 +385,7 @@ export function dataCatalogNode(input?: {
 }): JsonLdNode {
   const datasets = input?.datasets ?? LLMS_DATA_DATASETS;
   const basePath = input?.basePath;
+  const datasetDateModified = normalizeContentRevision(DATA_CATALOG_REVISION);
 
   return {
     '@type': 'DataCatalog',
@@ -375,6 +395,7 @@ export function dataCatalogNode(input?: {
       'Maschinenlesbare JSON-Referenzdatensätze für Camper-Elektrik (DIN VDE 0298-4), Batterie-, Solar-, Wechselrichter- und Heizlast-Konstanten sowie kanonische Schaltplan-Vorlagen.',
     url: siteUrl('/data/capabilities.json', basePath),
     inLanguage: 'de-DE',
+    license: DATA_CATALOG_LICENSE_URL,
     isPartOf: { '@id': siteNodeId('website', basePath) },
     publisher: { '@id': siteNodeId('organization', basePath) },
     dataset: datasets.map((entry) => {
@@ -387,6 +408,9 @@ export function dataCatalogNode(input?: {
         description: entry.description,
         url,
         inLanguage: 'de-DE',
+        license: DATA_CATALOG_LICENSE_URL,
+        version: DATA_SCHEMA_VERSION,
+        dateModified: datasetDateModified,
         isAccessibleForFree: true,
         creator: { '@id': siteNodeId('organization', basePath) },
         distribution: {

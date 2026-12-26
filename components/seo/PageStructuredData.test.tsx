@@ -37,4 +37,33 @@ describe('PageStructuredData', () => {
     expect(article?.['author']).toEqual({ '@id': siteNodeId('author') });
     expect(article?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
   });
+
+  it('gibt WebApplication mit Zuordnung, mainEntityOfPage, dateModified und screenshot aus', () => {
+    const page = pageByPath('/planer/')!;
+    const { container } = render(
+      <PageStructuredData
+        path="/planer/"
+        breadcrumbItems={[
+          { name: 'Startseite', path: '/' },
+          { name: page.h1, path: page.path },
+        ]}
+      />
+    );
+
+    const script = container.querySelector('script[type="application/ld+json"]');
+    expect(script).not.toBeNull();
+    const graph = JSON.parse(script!.textContent ?? '{}') as {
+      '@graph': Array<Record<string, unknown>>;
+    };
+    const app = graph['@graph'].find((node) => node['@type'] === 'WebApplication');
+    expect(app).toBeDefined();
+
+    const expectedDate = normalizeContentRevision(page.contentRevision!);
+    expect(app?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
+    expect(app?.['author']).toEqual({ '@id': siteNodeId('author') });
+    expect(app?.['isPartOf']).toEqual({ '@id': siteNodeId('website') });
+    expect(app?.['mainEntityOfPage']).toEqual({ '@id': `${siteUrl('/planer/')}#webpage` });
+    expect(app?.['dateModified']).toBe(expectedDate);
+    expect(app?.['screenshot']).toBe(siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path));
+  });
 });

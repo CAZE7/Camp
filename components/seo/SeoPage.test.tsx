@@ -183,6 +183,19 @@ describe('SeoPage', () => {
     const customGraph = jsonLdFor(mitEigenemOgBild);
     const customArticle = customGraph['@graph'].find((node) => node['@type'] === 'TechArticle');
     expect(customArticle?.['image']).toBe(siteUrl('/og/elektrik-planung.png'));
+
+    const mitRechner: SeoPageContent = {
+      ...mitEigenemOgBild,
+      sections: [{ id: 'rechner', heading: 'Rechner', calculator: 'spannungsabfall' }],
+    };
+    const appGraph = jsonLdFor(mitRechner);
+    const webApp = appGraph['@graph'].find((node) => node['@type'] === 'WebApplication');
+    expect(webApp?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
+    expect(webApp?.['author']).toEqual({ '@id': siteNodeId('author') });
+    expect(webApp?.['isPartOf']).toEqual({ '@id': siteNodeId('website') });
+    expect(webApp?.['mainEntityOfPage']).toEqual({ '@id': `${siteUrl(mitRechner.path)}#webpage` });
+    expect(webApp?.['dateModified']).toBe('2026-10-01');
+    expect(webApp?.['screenshot']).toBe(siteUrl('/og/elektrik-planung.png'));
   });
 
   it('rendert auf zugeordneten Seiten eine 1000×1500-Merkkarte mit lazy-loading und data-pin-description', () => {
