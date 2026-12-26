@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Node } from '@xyflow/react';
 import { usePlannerStore } from '../usePlannerStore';
+import { migratePlannerPersisted } from './persistence';
 
 /**
  * Statische Regression (2026-09-26, „object recreation“ / „onNodesChange“):
@@ -270,5 +271,46 @@ describe('Aktionen ohne Wirkung erzeugen keinen Zustand', () => {
     const state = usePlannerStore.getState();
     expect(state.nodes.map((node) => node.id)).toEqual(['a']);
     expect(state.historyPast.length).toBeGreaterThan(0);
+  });
+
+  it('updateNodeData lehnt bekannte Felder außerhalb NODE_DATA_SCHEMA ab — Zustand und Verlauf bleiben identisch (Rule Q)', () => {
+    const before = usePlannerStore.getState();
+    usePlannerStore.getState().updateNodeData('a', { capacity: 100_001 });
+    expect(usePlannerStore.getState()).toBe(before);
+    expect(usePlannerStore.getState().historyPast).toHaveLength(0);
+
+    // Auch bei Wasser-Knoten
+    usePlannerStore.getState().updateNodeData('w1', { kind: 'salt' as never });
+    expect(usePlannerStore.getState()).toBe(before);
+    expect(usePlannerStore.getState().historyPast).toHaveLength(0);
+  });
+
+  it('updateNodeData filtert gemischte Patches: gültige Felder werden übernommen, ungültige bleiben unverändert (Rule M)', () => {
+    usePlannerStore.getState().updateNodeData('a', { capacity: 200 });
+    const afterValid = usePlannerStore.getState();
+    expect(afterValid.nodes[0]?.data?.capacity).toBe(200);
+
+    usePlannerStore.getState().updateNodeData('a', { label: 'Aufbau', capacity: 999_999 });
+    const afterMixed = usePlannerStore.getState();
+    expect(afterMixed.nodes[0]?.data?.label).toBe('Aufbau');
+    expect(afterMixed.nodes[0]?.data?.capacity).toBe(200);
+  });
+
+  it('updateNodeData lässt unbekannte Felder und unbekannte Bauteiltypen passieren (Rule N)', () => {
+    usePlannerStore.setState({
+      nodes: [nodeA, { id: 'future-1', type: 'warpDrive', position: { x: 200, y: 0 }, data: {} }],
+    });
+
+    usePlannerStore.getState().updateNodeData('a', { futureMetric: 42 });
+    expect((usePlannerStore.getState().nodes[0]?.data as Record<string, unknown>)?.futureMetric).toBe(42);
+
+    usePlannerStore.getState().updateNodeData('future-1', { watts: 'unlimited' });
+    expect((usePlannerStore.getState().nodes[1]?.data as Record<string, unknown>)?.watts).toBe('unlimited');
+  });
+
+  it('updateNodeData am exakten Schema-Maximum überlebt Persistenz-Reload (migratePlannerPersisted)', () => {
+    usePlannerStore.getState().updateNodeData('a', { capacity: 100_000 });
+    const persisted = migratePlannerPersisted({ nodes: usePlannerStore.getState().nodes }, 2);
+    expect(persisted.nodes?.[0]?.data?.capacity).toBe(100_000);
   });
 });

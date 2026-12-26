@@ -247,7 +247,8 @@ function SizingResult({
       </dl>
 
       <SizingHandoffFooter
-        summary={`Merkt ${formatFixedComma(sizing.crossSectionMm2, 1)} mm²${sizing.fuseA !== null ? ` · ${formatFixedComma(sizing.fuseA, 0)} A Sicherung` : ''} für den Schaltplan vor.`}
+        primaryLabel="Für Schaltplan-Kabel vormerken"
+        summary={`Übernimmt ${formatFixedComma(sizing.crossSectionMm2, 1)} mm²${sizing.fuseA !== null ? ` · ${formatFixedComma(sizing.fuseA, 0)} A Sicherung` : ''} auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
         onTransfer={() => {
           useAppStore.getState().setSizingHandoff('cable', {
             currentA,
