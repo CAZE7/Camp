@@ -29,7 +29,13 @@ describe('PlannerMenuGroupList', () => {
       },
       {
         items: [
-          { label: 'Exportieren', icon: DummyIcon, run: runFirst, disabled: true },
+          {
+            label: 'Exportieren',
+            icon: DummyIcon,
+            run: runFirst,
+            disabled: true,
+            title: 'Nur in Schaltplan-Ansicht verfügbar',
+          },
           { label: 'Löschen', icon: DummyIcon, run: runDanger, danger: true, testId: 'item-delete' },
         ],
       },
@@ -56,6 +62,7 @@ describe('PlannerMenuGroupList', () => {
 
     const exportBtn = screen.getByRole('menuitem', { name: 'Exportieren' });
     expect(exportBtn).toBeDisabled();
+    expect(exportBtn).toHaveAttribute('title', 'Nur in Schaltplan-Ansicht verfügbar');
     fireEvent.click(exportBtn);
     expect(runFirst).not.toHaveBeenCalled();
 

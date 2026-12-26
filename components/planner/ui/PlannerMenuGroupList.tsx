@@ -34,6 +34,7 @@ export function PlannerMenuGroupList({ groups, onClose }: PlannerMenuGroupListPr
                 aria-checked={checkable ? item.checked : undefined}
                 {...(item.testId ? { 'data-testid': item.testId } : {})}
                 disabled={item.disabled}
+                title={item.title}
                 onClick={() => {
                   item.run();
                   onClose(true);

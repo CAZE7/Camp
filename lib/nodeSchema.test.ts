@@ -102,6 +102,7 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
         'smartAlternator',
       ],
       busbar: ['role', 'rating'],
+      shunt: ['rating'],
       fuse: ['rating', 'fuseType', 'i2A', 'fuseBreakingCapacity'],
       charger: ['amps', 'efficiency'],
       mpptController: ['amps', 'efficiency', 'maxPvVoltage'],
@@ -307,6 +308,7 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       fuseType: 'classT',
       i2A: 160,
       fuseBreakingCapacity: 20_000,
+      fuseMaxVoltageV: 160,
     });
     expect(valid.removedFields).toEqual([]);
     expect(valid.data).toEqual({
@@ -314,21 +316,29 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       fuseType: 'classT',
       i2A: 160,
       fuseBreakingCapacity: 20_000,
+      fuseMaxVoltageV: 160,
     });
 
     const invalidZeroAndUnknown = sanitizeNodeDataBySchema('fuse', {
       fuseType: 'glass',
       i2A: 0,
       fuseBreakingCapacity: 0,
+      fuseMaxVoltageV: 0,
     });
-    expect(invalidZeroAndUnknown.removedFields.sort()).toEqual(['fuseBreakingCapacity', 'fuseType', 'i2A']);
+    expect(invalidZeroAndUnknown.removedFields.sort()).toEqual([
+      'fuseBreakingCapacity',
+      'fuseMaxVoltageV',
+      'fuseType',
+      'i2A',
+    ]);
     expect(invalidZeroAndUnknown.data).toEqual({});
 
     const outOfRange = sanitizeNodeDataBySchema('fuse', {
       i2A: 100_001,
       fuseBreakingCapacity: 1_000_001,
+      fuseMaxVoltageV: 1_501,
     });
-    expect(outOfRange.removedFields.sort()).toEqual(['fuseBreakingCapacity', 'i2A']);
+    expect(outOfRange.removedFields.sort()).toEqual(['fuseBreakingCapacity', 'fuseMaxVoltageV', 'i2A']);
   });
 
   it('validiert loadClass an consumer und consumer230v sowie acSourceId an acBatteryCharger und consumer230v', () => {
@@ -411,5 +421,21 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     });
     expect(invalid.removedFields).toEqual(['chemistry']);
     expect(invalid.data.chemistry).toBeUndefined();
+  });
+
+  it('validiert shunt.rating im Bereich 0..10.000 A und entfernt ungültige Werte', () => {
+    const valid = sanitizeNodeDataBySchema('shunt', { label: 'SmartShunt', rating: 500 });
+    expect(valid.removedFields).toEqual([]);
+    expect(valid.data.rating).toBe(500);
+
+    const invalid = sanitizeNodeDataBySchema('shunt', { label: 'SmartShunt', rating: -10 });
+    expect(invalid.removedFields).toEqual(['rating']);
+    expect(invalid.data.rating).toBeUndefined();
+
+    const tooLarge = sanitizeNodeDataBySchema('shunt', { label: 'SmartShunt', rating: 20_000 });
+    expect(tooLarge.removedFields).toEqual(['rating']);
+
+    const wrongType = sanitizeNodeDataBySchema('shunt', { label: 'SmartShunt', rating: '500 A' });
+    expect(wrongType.removedFields).toEqual(['rating']);
   });
 });
