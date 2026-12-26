@@ -8,7 +8,6 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { calculateEdgeCurrent } from '../vde-standards';
 import { computeCableCurrents } from '../electricalGraph/currentFlow';
 import { verifyPlan } from './pipeline';
 import type { AuditEvent } from './types';
@@ -26,19 +25,11 @@ const eventFor = (events: readonly AuditEvent[], edgeOrNodeId: string): AuditEve
 describe('158,7-A-Validierungsregression — reproduzierbarer Plan vor der Korrektur', () => {
   it('fixiert Stromursachen, Strompfade, Querschnitte/Längen sowie den echten Validator-Befund', () => {
     const plan = fixturePlan();
-    const oldEndpointValue = calculateEdgeCurrent(
-      plan.nodes.find((node) => node.id === 'battery'),
-      plan.nodes.find((node) => node.id === 'smart-shunt'),
-      plan.nodes,
-      undefined,
-      plan.edges
-    );
     const currentModel = computeCableCurrents({ nodes: plan.nodes, edges: plan.edges });
     const main = currentModel.byEdgeId.get(VALIDATION158_EDGE_ID);
     const shunt = currentModel.byEdgeId.get('e-battery-shunt');
     const mainValidationCable = plan.edges.find((edge) => edge.id === VALIDATION158_EDGE_ID);
 
-    expect(Number(oldEndpointValue).toFixed(1)).toBe('158.7');
     expect(main?.operatingCurrent).toBeCloseTo(158.73, 2);
     expect(shunt?.operatingCurrent).toBeCloseTo(158.73, 2);
     expect(

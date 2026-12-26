@@ -1,14 +1,14 @@
 'use client';
 
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, Cpu } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
-import { isStarterPlan, PLANNER_TEMPLATES, STARTER_TEMPLATE_ID } from './templates';
+import { isStarterPlan, PLANNER_TEMPLATES } from './templates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
 import { requestAutoFit } from '../../lib/planner/viewportIntent';
 import { vehicleTemplates } from '@/lib/vehicleTemplates';
@@ -210,30 +210,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     requestAutoFit({ delayMs: 50 });
   };
 
-  const handleStartWithStarter = async () => {
-    const state = usePlannerStore.getState();
-    if (!selectPlannerCapabilities(state).canMutatePlan) return;
-    const alreadyStarter =
-      state.nodes.length > 0 &&
-      isStarterPlan(state.nodes, state.edges, { layoutPending: state.templateStructurePending });
-    if (alreadyStarter) {
-      setHasOnboarded(true);
-      onComplete?.('template');
-      requestAutoFit({ delayMs: 50 });
-      return;
-    }
-    await handleApplyTemplate(STARTER_TEMPLATE_ID);
-  };
-
-  const shouldUseStarterFallback =
-    summary.totalSelected === 0 && systemVoltage === 12 && vehicleTemplateId === null;
-
   const handleBuildCustomPlan = async () => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
-    if (shouldUseStarterFallback) {
-      await handleStartWithStarter();
-      return;
-    }
     if (
       hasOwnPlan() &&
       !(await requestConfirm(
@@ -314,6 +292,11 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const showAcScopeNote = Boolean(sources.landstrom) || inverterEnabled;
+  const hasSelectedConsumers = Object.values(consumers).some(Boolean);
+  const showBoosterCable = Boolean(sources.booster);
+  const showSolarCable = Boolean(sources.solar);
+  const showConsumerCable = hasSelectedConsumers;
+  const showInverterCable = inverterEnabled;
 
   return (
     <AccessibleDialog
@@ -324,214 +307,318 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       showClose
       closeOnBackdrop
     >
-      {/* Schritt-Fortschrittsanzeige */}
-      {view === 'wizard' && (
-        <nav
-          aria-label="Fortschritt"
-          data-testid="onboarding-stepper"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-5 py-3 sm:gap-4"
-        >
-          {WIZARD_STEPS.map((entry, index) => {
-            const isActive = step === entry.step;
-            const isCompleted = step > entry.step;
-            return (
-              <div
-                key={entry.step}
-                className="flex min-w-0 flex-1 items-center gap-2 last:flex-none sm:gap-3"
-              >
-                <button
-                  type="button"
-                  onClick={() => setStep(entry.step)}
-                  aria-current={isActive ? 'step' : undefined}
-                  className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold ${
-                      isActive
-                        ? 'bg-primary text-primary-foreground'
-                        : isCompleted
-                          ? 'bg-moss text-on-signal'
-                          : 'bg-muted text-muted-foreground'
-                    }`}
-                  >
-                    {isCompleted ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : entry.step}
-                  </span>
-                  <span
-                    className={`truncate text-xs sm:text-sm ${
-                      isActive ? 'font-semibold text-foreground' : 'text-muted-foreground'
-                    }`}
-                  >
-                    <span className="sm:hidden">
-                      <span className="sr-only">{entry.step}. </span>
-                      {entry.shortTitle}
-                    </span>
-                    <span className="hidden sm:inline">{entry.title}</span>
-                  </span>
-                  {isCompleted && <span className="sr-only"> (abgeschlossen)</span>}
-                </button>
-                {index < WIZARD_STEPS.length - 1 && (
-                  <div className="hidden h-px flex-1 bg-border sm:block" aria-hidden="true" />
-                )}
-              </div>
-            );
-          })}
-        </nav>
-      )}
-
       <div
+        data-testid="onboarding-scroll-body"
         tabIndex={0}
         role="region"
         aria-label="Inhalt des Einrichtungsassistenten"
-        className="min-h-0 flex-1 overflow-y-auto p-5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+        className="min-h-0 flex-1 overflow-y-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
       >
-        {view === 'wizard' ? (
-          <>
-            {step === 1 && (
-              <div className="space-y-6" data-testid="onboarding-step-1">
-                <h3 ref={stepHeadingRef} tabIndex={-1} className="sr-only focus:outline-none">
-                  1. Fahrzeug &amp; Spannung
-                </h3>
-
-                {/* Fahrzeug-Profil wählen */}
-                <section aria-labelledby="onboarding-vehicle-title">
-                  <h4
-                    id="onboarding-vehicle-title"
-                    className="mb-3 font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
-                  >
-                    Fahrzeug-Profil wählen (für Kabellängen)
-                  </h4>
+        {/* Schritt-Fortschrittsanzeige: bleibt bei normaler Höhe oben angeheftet,
+            scrollt bei flachen Bildschirmen (≤ 500 px Höhe) mit dem Inhalt mit. */}
+        {view === 'wizard' && (
+          <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-5 py-2.5 sm:gap-4 [@media(max-height:500px)]:static [@media(max-height:500px)]:py-1.5">
+            <nav
+              aria-label="Fortschritt"
+              data-testid="onboarding-stepper"
+              className="flex min-w-0 flex-1 items-center justify-between gap-2 sm:gap-4"
+            >
+              {WIZARD_STEPS.map((entry, index) => {
+                const isActive = step === entry.step;
+                const isCompleted = step > entry.step;
+                return (
                   <div
-                    className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
-                    data-testid="onboarding-vehicle-grid"
+                    key={entry.step}
+                    className="flex min-w-0 flex-1 items-center gap-2 last:flex-none sm:gap-3"
                   >
-                    {vehicleTemplates.map((vehicle) => {
-                      const isSelected = vehicleTemplateId === vehicle.id;
-                      return (
-                        <button
-                          key={vehicle.id}
-                          type="button"
-                          aria-pressed={isSelected}
-                          data-testid={`vehicle-card-${vehicle.id}`}
-                          onClick={() => setVehicleTemplateId(isSelected ? null : vehicle.id)}
-                          className={`relative flex min-h-11 flex-col gap-1 rounded-lg border p-3.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                            isSelected
-                              ? 'border-2 border-primary bg-primary/8'
-                              : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
-                          }`}
-                        >
-                          {isSelected && (
-                            <CheckCircle2
-                              className="absolute top-3 right-3 h-4 w-4 text-primary"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span className="pr-6 text-sm font-semibold text-foreground">
-                            {vehicle.brand} {vehicle.model} {vehicle.version}
-                          </span>
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {formatMetersDe(vehicle.length)} m innen · {formatMetersDe(vehicle.roofLength)} m
-                            Dach
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="mt-3">
                     <button
                       type="button"
-                      onClick={handleSkipVehicle}
-                      className="min-h-11 py-1 text-xs text-muted-foreground underline underline-offset-4 transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      onClick={() => setStep(entry.step)}
+                      aria-current={isActive ? 'step' : undefined}
+                      className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
-                      Ohne Fahrzeug fortfahren
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold ${
+                          isActive
+                            ? 'bg-primary text-primary-foreground'
+                            : isCompleted
+                              ? 'bg-moss text-on-signal'
+                              : 'bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        {isCompleted ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : entry.step}
+                      </span>
+                      <span
+                        className={`truncate text-xs sm:text-sm ${
+                          isActive ? 'font-semibold text-foreground' : 'text-muted-foreground'
+                        }`}
+                      >
+                        <span className="sm:hidden">
+                          <span className="sr-only">{entry.step}. </span>
+                          {entry.shortTitle}
+                        </span>
+                        <span className="hidden sm:inline">{entry.title}</span>
+                      </span>
+                      {isCompleted && <span className="sr-only"> (abgeschlossen)</span>}
                     </button>
+                    {index < WIZARD_STEPS.length - 1 && (
+                      <div className="hidden h-px flex-1 bg-border sm:block" aria-hidden="true" />
+                    )}
                   </div>
-                </section>
+                );
+              })}
+            </nav>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="onboarding-open-ebl-wizard"
+              onClick={() => {
+                dismiss();
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('open-ebl-wizard'));
+                }
+              }}
+              className="shrink-0 gap-1.5 text-xs"
+            >
+              <Cpu className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              EBL-Umrüstung planen
+            </Button>
+          </div>
+        )}
 
-                {/* Systemspannung wählen */}
-                <section aria-labelledby="onboarding-voltage-title">
-                  <h4
-                    id="onboarding-voltage-title"
-                    className="mb-3 font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
-                  >
-                    Systemspannung wählen
-                  </h4>
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="onboarding-voltage-title"
-                    className="grid grid-cols-1 gap-3 sm:grid-cols-3"
-                    data-testid="onboarding-voltage-grid"
-                  >
-                    {SYSTEM_VOLTAGES.map((voltage, index) => {
-                      const option = getVoltageOption(voltage);
-                      const isSelected = systemVoltage === voltage;
-                      return (
-                        <button
-                          key={voltage}
-                          ref={(element) => {
-                            voltageButtonRefs.current[voltage] = element;
-                          }}
-                          type="button"
-                          role="radio"
-                          aria-checked={isSelected}
-                          tabIndex={isSelected ? 0 : -1}
-                          data-testid={`voltage-card-${voltage}v`}
-                          onClick={() => setSystemVoltage(voltage)}
-                          onKeyDown={(event) => handleVoltageKeyDown(event, index)}
-                          className={`flex min-h-11 items-start gap-3 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                            isSelected
-                              ? 'border-2 border-primary bg-primary/8'
-                              : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
-                          }`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                              isSelected ? 'border-2 border-primary' : 'border-muted-foreground'
+        <div className="p-5 [@media(max-height:500px)]:py-3.5">
+          {view === 'wizard' ? (
+            <>
+              {step === 1 && (
+                <div className="space-y-6" data-testid="onboarding-step-1">
+                  <h3 ref={stepHeadingRef} tabIndex={-1} className="sr-only focus:outline-none">
+                    1. Fahrzeug &amp; Spannung
+                  </h3>
+
+                  {/* Fahrzeug-Profil wählen */}
+                  <section aria-labelledby="onboarding-vehicle-title">
+                    <h4
+                      id="onboarding-vehicle-title"
+                      className="mb-3 font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+                    >
+                      Fahrzeug-Profil wählen (für Kabellängen)
+                    </h4>
+                    <div
+                      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                      data-testid="onboarding-vehicle-grid"
+                    >
+                      {vehicleTemplates.map((vehicle) => {
+                        const isSelected = vehicleTemplateId === vehicle.id;
+                        return (
+                          <button
+                            key={vehicle.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            data-testid={`vehicle-card-${vehicle.id}`}
+                            onClick={() => setVehicleTemplateId(isSelected ? null : vehicle.id)}
+                            className={`relative flex min-h-11 flex-col gap-1 rounded-lg border p-3.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                              isSelected
+                                ? 'border-2 border-primary bg-primary/8'
+                                : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
                             }`}
                           >
-                            {isSelected && <span className="h-2 w-2 rounded-full bg-primary" />}
-                          </span>
-                          <span className="flex flex-col gap-1">
-                            <span className="text-sm font-semibold text-foreground">{option.label}</span>
-                            <span className="text-xs leading-relaxed text-muted-foreground">
-                              {option.description}
+                            {isSelected && (
+                              <CheckCircle2
+                                className="absolute top-3 right-3 h-4 w-4 text-primary"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="pr-6 text-sm font-semibold text-foreground">
+                              {vehicle.brand} {vehicle.model} {vehicle.version}
+                            </span>
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {formatMetersDe(vehicle.length)} m innen · {formatMetersDe(vehicle.roofLength)}{' '}
+                              m Dach
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-3">
+                      <button
+                        type="button"
+                        onClick={handleSkipVehicle}
+                        className="min-h-11 py-1 text-xs text-muted-foreground underline underline-offset-4 transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        Ohne Fahrzeug fortfahren
+                      </button>
+                    </div>
+                  </section>
+
+                  {/* Systemspannung wählen */}
+                  <section aria-labelledby="onboarding-voltage-title">
+                    <h4
+                      id="onboarding-voltage-title"
+                      className="mb-3 font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+                    >
+                      Systemspannung wählen
+                    </h4>
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="onboarding-voltage-title"
+                      className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+                      data-testid="onboarding-voltage-grid"
+                    >
+                      {SYSTEM_VOLTAGES.map((voltage, index) => {
+                        const option = getVoltageOption(voltage);
+                        const isSelected = systemVoltage === voltage;
+                        return (
+                          <button
+                            key={voltage}
+                            ref={(element) => {
+                              voltageButtonRefs.current[voltage] = element;
+                            }}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            tabIndex={isSelected ? 0 : -1}
+                            data-testid={`voltage-card-${voltage}v`}
+                            onClick={() => setSystemVoltage(voltage)}
+                            onKeyDown={(event) => handleVoltageKeyDown(event, index)}
+                            className={`flex min-h-11 items-start gap-3 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                              isSelected
+                                ? 'border-2 border-primary bg-primary/8'
+                                : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                                isSelected ? 'border-2 border-primary' : 'border-muted-foreground'
+                              }`}
+                            >
+                              {isSelected && <span className="h-2 w-2 rounded-full bg-primary" />}
+                            </span>
+                            <span className="flex flex-col gap-1">
+                              <span className="text-sm font-semibold text-foreground">{option.label}</span>
+                              <span className="text-xs leading-relaxed text-muted-foreground">
+                                {option.description}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                </div>
+              )}
+
+              {step === 2 && (
+                <div className="space-y-5" data-testid="onboarding-step-2">
+                  <h3
+                    ref={stepHeadingRef}
+                    tabIndex={-1}
+                    className="text-sm font-bold tracking-wider text-foreground uppercase focus:outline-none"
+                  >
+                    2. Quellen &amp; Geräte
+                  </h3>
+
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    {/* Linke Spalte: Stromquellen & Wechselrichter */}
+                    <div className="space-y-5">
+                      <section aria-labelledby="onboarding-source-title" className="space-y-2">
+                        <h4
+                          id="onboarding-source-title"
+                          className="font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+                        >
+                          Stromquellen
+                        </h4>
+                        <div className="space-y-2">
+                          {STROMQUELLEN.map((source) => {
+                            const checked = Boolean(sources[source.id]);
+                            return (
+                              <label
+                                key={source.id}
+                                className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-sm transition-colors ${
+                                  checked
+                                    ? 'border-primary/45 bg-primary/8 font-medium text-foreground'
+                                    : 'border-border bg-card text-foreground hover:bg-accent'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="h-4 w-4 shrink-0 rounded accent-primary"
+                                  checked={checked}
+                                  onChange={(event) =>
+                                    setSources({ ...sources, [source.id]: event.target.checked })
+                                  }
+                                />
+                                <span>{source.label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </section>
+
+                      <section aria-labelledby="onboarding-inverter-title" className="space-y-2">
+                        <h4
+                          id="onboarding-inverter-title"
+                          className="font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+                        >
+                          230-V-Wechselrichter
+                        </h4>
+                        <label
+                          className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 text-sm transition-colors ${
+                            inverterEnabled
+                              ? 'border-primary/45 bg-primary/8 font-medium text-foreground'
+                              : 'border-border bg-card text-foreground hover:bg-accent'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 h-4 w-4 shrink-0 rounded accent-primary"
+                            checked={inverterEnabled}
+                            onChange={(event) => setInverterEnabled(event.target.checked)}
+                          />
+                          <span className="flex flex-col gap-0.5">
+                            <span>230-V-Wechselrichter ({voltageOption.defaultInverterW} W)</span>
+                            <span className="text-xs font-normal text-muted-foreground">
+                              Passend für {systemVoltage} V dimensioniert inkl. 230-V-Steckdose und FI-Schutz.
                             </span>
                           </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              </div>
-            )}
+                        </label>
+                      </section>
 
-            {step === 2 && (
-              <div className="space-y-5" data-testid="onboarding-step-2">
-                <h3
-                  ref={stepHeadingRef}
-                  tabIndex={-1}
-                  className="text-sm font-bold tracking-wider text-foreground uppercase focus:outline-none"
-                >
-                  2. Quellen &amp; Geräte
-                </h3>
+                      {/* AUD-002: Wer Landstrom oder Wechselrichter plant, plant 230 V.
+                        Die Modellgrenze gehört an diese Entscheidung, nicht erst in den Prüfbericht. */}
+                      <div role="status" aria-live="polite" aria-atomic="true">
+                        {showAcScopeNote && (
+                          <p
+                            className="rounded-md border border-border bg-accent p-3 text-xs leading-relaxed text-foreground"
+                            data-testid="onboarding-ac-scope-note"
+                          >
+                            <strong className="font-semibold">
+                              {sources.landstrom
+                                ? 'Landstrom bedeutet 230 V:'
+                                : 'Wechselrichter bedeutet 230 V:'}
+                            </strong>{' '}
+                            {AC_230V_PRODUCT_SCOPE_NOTE}
+                          </p>
+                        )}
+                      </div>
+                    </div>
 
-                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                  {/* Linke Spalte: Stromquellen & Wechselrichter */}
-                  <div className="space-y-5">
-                    <section aria-labelledby="onboarding-source-title" className="space-y-2">
+                    {/* Rechte Spalte: DC-Geräte */}
+                    <section aria-labelledby="onboarding-consumer-title" className="space-y-2">
                       <h4
-                        id="onboarding-source-title"
+                        id="onboarding-consumer-title"
                         className="font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
                       >
-                        Stromquellen
+                        DC-Geräte
                       </h4>
                       <div className="space-y-2">
-                        {STROMQUELLEN.map((source) => {
-                          const checked = Boolean(sources[source.id]);
+                        {VERBRAUCHER.map((consumer) => {
+                          const checked = Boolean(consumers[consumer.id]);
                           return (
                             <label
-                              key={source.id}
+                              key={consumer.id}
                               className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-sm transition-colors ${
                                 checked
                                   ? 'border-primary/45 bg-primary/8 font-medium text-foreground'
@@ -543,385 +630,337 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                                 className="h-4 w-4 shrink-0 rounded accent-primary"
                                 checked={checked}
                                 onChange={(event) =>
-                                  setSources({ ...sources, [source.id]: event.target.checked })
+                                  setConsumers({ ...consumers, [consumer.id]: event.target.checked })
                                 }
                               />
-                              <span>{source.label}</span>
+                              <span>{consumer.label}</span>
                             </label>
                           );
                         })}
                       </div>
                     </section>
+                  </div>
+                </div>
+              )}
 
-                    <section aria-labelledby="onboarding-inverter-title" className="space-y-2">
-                      <h4
-                        id="onboarding-inverter-title"
-                        className="font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+              {step === 3 && (
+                <div className="space-y-5" data-testid="onboarding-summary">
+                  <h3
+                    ref={stepHeadingRef}
+                    tabIndex={-1}
+                    className="text-sm font-bold tracking-wider text-foreground uppercase focus:outline-none"
+                  >
+                    3. Vorschau &amp; Leitungen
+                  </h3>
+
+                  {/* Kennzahlen-Übersicht */}
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-lg border border-border bg-surface-panel p-3">
+                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Systemspannung</p>
+                      <p
+                        className="mt-1 font-mono text-base font-semibold text-foreground"
+                        data-testid="preview-voltage"
                       >
-                        230-V-Wechselrichter
-                      </h4>
-                      <label
-                        className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 text-sm transition-colors ${
-                          inverterEnabled
-                            ? 'border-primary/45 bg-primary/8 font-medium text-foreground'
-                            : 'border-border bg-card text-foreground hover:bg-accent'
-                        }`}
+                        {summary.systemVoltage} V
+                      </p>
+                      <p className="font-mono text-xs text-muted-foreground">
+                        {formatRunMetersDe(summary.batteryNominalVoltage)} V LiFePO4
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border bg-surface-panel p-3">
+                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Batterie</p>
+                      <p
+                        className="mt-1 font-mono text-base font-semibold text-foreground"
+                        data-testid="preview-battery"
                       >
-                        <input
-                          type="checkbox"
-                          className="mt-0.5 h-4 w-4 shrink-0 rounded accent-primary"
-                          checked={inverterEnabled}
-                          onChange={(event) => setInverterEnabled(event.target.checked)}
-                        />
-                        <span className="flex flex-col gap-0.5">
-                          <span>230-V-Wechselrichter ({voltageOption.defaultInverterW} W)</span>
-                          <span className="text-xs font-normal text-muted-foreground">
-                            Passend für {systemVoltage} V dimensioniert inkl. 230-V-Steckdose und FI-Schutz.
-                          </span>
-                        </span>
-                      </label>
+                        {summary.batteryCapacityAh} Ah
+                      </p>
+                      <p className="font-mono text-xs text-muted-foreground">
+                        {formatKwhDe(summary.batteryEnergyWh)} kWh
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border bg-surface-panel p-3">
+                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Wechselrichter</p>
+                      <p
+                        className="mt-1 font-mono text-base font-semibold text-foreground"
+                        data-testid="preview-inverter"
+                      >
+                        {summary.inverterWatts > 0 ? `${summary.inverterWatts} W` : 'Ohne'}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {summary.inverterWatts > 0 ? '230 V inkl. FI' : 'Reines DC-Netz'}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border bg-surface-panel p-3">
+                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Fahrzeug</p>
+                      <p
+                        className="mt-1 truncate text-sm font-semibold text-foreground"
+                        data-testid="preview-vehicle"
+                      >
+                        {summary.vehicleTemplate
+                          ? `${summary.vehicleTemplate.brand} ${summary.vehicleTemplate.version}`
+                          : 'Ohne Fahrzeug'}
+                      </p>
+                      <p className="font-mono text-xs text-muted-foreground">
+                        {summary.vehicleTemplate
+                          ? `${formatMetersDe(summary.vehicleTemplate.length)} m innen`
+                          : 'Standardlängen'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Komponenten & Geschätzte Leitungslängen */}
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <section
+                      aria-labelledby="onboarding-components-title"
+                      className="flex flex-col justify-between rounded-lg border border-border bg-surface-panel p-4"
+                    >
+                      <div>
+                        <h4
+                          id="onboarding-components-title"
+                          className="mb-3 font-mono text-xs font-semibold tracking-wider text-foreground uppercase"
+                        >
+                          Komponenten im Schaltplan
+                        </h4>
+                        <ul className="space-y-2 text-sm text-foreground">
+                          {summary.coreAndSourceItems.map((item) => (
+                            <li key={item} className="flex items-center gap-2">
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+                                aria-hidden="true"
+                              />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+
+                        <div className="mt-3 border-t border-border pt-3">
+                          {summary.consumerItems.length > 0 ? (
+                            <ul className="space-y-1.5 text-sm text-muted-foreground">
+                              {summary.consumerItems.map((item) => (
+                                <li key={item} className="flex items-center gap-2">
+                                  <Check className="h-4 w-4 shrink-0 text-moss" aria-hidden="true" />
+                                  <span>{item}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-xs leading-relaxed text-muted-foreground">
+                              Noch keine Geräte gewählt. Du kannst sie im vorherigen Schritt ankreuzen oder
+                              später auf der Zeichenfläche ergänzen.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
+                        Automatisch nach DIN VDE 0100-721 dimensioniert und direkt bearbeitbar.
+                      </p>
                     </section>
 
-                    {/* AUD-002: Wer Landstrom oder Wechselrichter plant, plant 230 V.
-                        Die Modellgrenze gehört an diese Entscheidung, nicht erst in den Prüfbericht. */}
-                    <div role="status" aria-live="polite" aria-atomic="true">
-                      {showAcScopeNote && (
-                        <p
-                          className="rounded-md border border-border bg-accent p-3 text-xs leading-relaxed text-foreground"
-                          data-testid="onboarding-ac-scope-note"
+                    <section
+                      aria-labelledby="onboarding-cables-title"
+                      data-testid="onboarding-cable-runs"
+                      className="flex flex-col justify-between rounded-lg border border-border bg-surface-panel p-4"
+                    >
+                      <div>
+                        <h4
+                          id="onboarding-cables-title"
+                          className="mb-3 font-mono text-xs font-semibold tracking-wider text-foreground uppercase"
                         >
-                          <strong className="font-semibold">
-                            {sources.landstrom
-                              ? 'Landstrom bedeutet 230 V:'
-                              : 'Wechselrichter bedeutet 230 V:'}
-                          </strong>{' '}
-                          {AC_230V_PRODUCT_SCOPE_NOTE}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Rechte Spalte: DC-Geräte */}
-                  <section aria-labelledby="onboarding-consumer-title" className="space-y-2">
-                    <h4
-                      id="onboarding-consumer-title"
-                      className="font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
-                    >
-                      DC-Geräte
-                    </h4>
-                    <div className="space-y-2">
-                      {VERBRAUCHER.map((consumer) => {
-                        const checked = Boolean(consumers[consumer.id]);
-                        return (
-                          <label
-                            key={consumer.id}
-                            className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-sm transition-colors ${
-                              checked
-                                ? 'border-primary/45 bg-primary/8 font-medium text-foreground'
-                                : 'border-border bg-card text-foreground hover:bg-accent'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              className="h-4 w-4 shrink-0 rounded accent-primary"
-                              checked={checked}
-                              onChange={(event) =>
-                                setConsumers({ ...consumers, [consumer.id]: event.target.checked })
-                              }
-                            />
-                            <span>{consumer.label}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </section>
-                </div>
-              </div>
-            )}
-
-            {step === 3 && (
-              <div className="space-y-5" data-testid="onboarding-summary">
-                <h3
-                  ref={stepHeadingRef}
-                  tabIndex={-1}
-                  className="text-sm font-bold tracking-wider text-foreground uppercase focus:outline-none"
-                >
-                  3. Vorschau &amp; Leitungen
-                </h3>
-
-                {/* Kennzahlen-Übersicht */}
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-lg border border-border bg-surface-panel p-3">
-                    <p className="font-mono text-[11px] text-muted-foreground uppercase">Systemspannung</p>
-                    <p
-                      className="mt-1 font-mono text-base font-semibold text-foreground"
-                      data-testid="preview-voltage"
-                    >
-                      {summary.systemVoltage} V
-                    </p>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {formatRunMetersDe(summary.batteryNominalVoltage)} V LiFePO4
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-border bg-surface-panel p-3">
-                    <p className="font-mono text-[11px] text-muted-foreground uppercase">Batterie</p>
-                    <p
-                      className="mt-1 font-mono text-base font-semibold text-foreground"
-                      data-testid="preview-battery"
-                    >
-                      {summary.batteryCapacityAh} Ah
-                    </p>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {formatKwhDe(summary.batteryEnergyWh)} kWh
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-border bg-surface-panel p-3">
-                    <p className="font-mono text-[11px] text-muted-foreground uppercase">Wechselrichter</p>
-                    <p
-                      className="mt-1 font-mono text-base font-semibold text-foreground"
-                      data-testid="preview-inverter"
-                    >
-                      {summary.inverterWatts > 0 ? `${summary.inverterWatts} W` : 'Ohne'}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {summary.inverterWatts > 0 ? '230 V inkl. FI' : 'Reines DC-Netz'}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-border bg-surface-panel p-3">
-                    <p className="font-mono text-[11px] text-muted-foreground uppercase">Fahrzeug</p>
-                    <p
-                      className="mt-1 truncate text-sm font-semibold text-foreground"
-                      data-testid="preview-vehicle"
-                    >
-                      {summary.vehicleTemplate
-                        ? `${summary.vehicleTemplate.brand} ${summary.vehicleTemplate.version}`
-                        : 'Ohne Fahrzeug'}
-                    </p>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {summary.vehicleTemplate
-                        ? `${formatMetersDe(summary.vehicleTemplate.length)} m innen`
-                        : 'Standardlängen'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Komponenten & Geschätzte Leitungslängen */}
-                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                  <section
-                    aria-labelledby="onboarding-components-title"
-                    className="flex flex-col justify-between rounded-lg border border-border bg-surface-panel p-4"
-                  >
-                    <div>
-                      <h4
-                        id="onboarding-components-title"
-                        className="mb-3 font-mono text-xs font-semibold tracking-wider text-foreground uppercase"
-                      >
-                        Komponenten im Schaltplan
-                      </h4>
-                      <ul className="space-y-2 text-sm text-foreground">
-                        {summary.coreAndSourceItems.map((item) => (
-                          <li key={item} className="flex items-center gap-2">
-                            <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
-                              aria-hidden="true"
-                            />
-                            <span>{item}</span>
-                          </li>
-                        ))}
-                      </ul>
-
-                      <div className="mt-3 border-t border-border pt-3">
-                        {summary.consumerItems.length > 0 ? (
-                          <ul className="space-y-1.5 text-sm text-muted-foreground">
-                            {summary.consumerItems.map((item) => (
-                              <li key={item} className="flex items-center gap-2">
-                                <Check className="h-4 w-4 shrink-0 text-moss" aria-hidden="true" />
-                                <span>{item}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="text-xs leading-relaxed text-muted-foreground">
-                            Noch keine Geräte gewählt. Du kannst sie im vorherigen Schritt ankreuzen oder
-                            später auf der Zeichenfläche ergänzen.
+                          Geschätzte Leitungslängen
+                        </h4>
+                        <dl className="divide-y divide-border text-sm">
+                          <div className="flex items-center justify-between gap-3 py-2">
+                            <dt className="text-muted-foreground">Batterie → Busbar (Hauptstrang)</dt>
+                            <dd className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
+                              {formatRunMetersDe(cableRuns.backboneM)} m
+                            </dd>
+                          </div>
+                          {showBoosterCable && (
+                            <div className="flex items-center justify-between gap-3 py-2">
+                              <dt className="text-muted-foreground">Starter → Aufbau (Ladebooster)</dt>
+                              <dd className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
+                                {formatRunMetersDe(cableRuns.starterToHouseM)} m
+                              </dd>
+                            </div>
+                          )}
+                          {showSolarCable && (
+                            <div className="flex items-center justify-between gap-3 py-2">
+                              <dt className="text-muted-foreground">Dach → MPPT-Regler (Solar)</dt>
+                              <dd className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
+                                {formatRunMetersDe(cableRuns.roofToMpptM)} m
+                              </dd>
+                            </div>
+                          )}
+                          {showConsumerCable && (
+                            <div className="flex items-center justify-between gap-3 py-2">
+                              <dt className="text-muted-foreground">Verbraucher-Abzweige</dt>
+                              <dd className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
+                                {formatRunMetersDe(cableRuns.consumerBranchM)} m
+                              </dd>
+                            </div>
+                          )}
+                          {showInverterCable && (
+                            <div className="flex items-center justify-between gap-3 py-2">
+                              <dt className="text-muted-foreground">Wechselrichter → Busbar</dt>
+                              <dd className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
+                                {formatRunMetersDe(cableRuns.inverterToBusbarM)} m
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
+                        {summary.totalSelected === 0 && (
+                          <p className="mt-3 border-t border-border pt-2.5 text-xs leading-relaxed text-muted-foreground">
+                            Weitere Leitungen erscheinen, sobald Quellen oder Geräte gewählt sind.
                           </p>
                         )}
                       </div>
-                    </div>
 
-                    <p className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
-                      Automatisch nach DIN VDE 0100-721 dimensioniert und direkt bearbeitbar.
-                    </p>
-                  </section>
-
-                  <section
-                    aria-labelledby="onboarding-cables-title"
-                    data-testid="onboarding-cable-runs"
-                    className="flex flex-col justify-between rounded-lg border border-border bg-surface-panel p-4"
-                  >
-                    <div>
-                      <h4
-                        id="onboarding-cables-title"
-                        className="mb-3 font-mono text-xs font-semibold tracking-wider text-foreground uppercase"
-                      >
-                        Geschätzte Leitungslängen
-                      </h4>
-                      <dl className="divide-y divide-border text-sm">
-                        <div className="flex items-center justify-between py-2">
-                          <dt className="text-muted-foreground">Starter → Aufbau (Ladebooster)</dt>
-                          <dd className="font-mono font-semibold text-foreground">
-                            {formatRunMetersDe(cableRuns.starterToHouseM)} m
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between py-2">
-                          <dt className="text-muted-foreground">Dach → MPPT-Regler (Solar)</dt>
-                          <dd className="font-mono font-semibold text-foreground">
-                            {formatRunMetersDe(cableRuns.roofToMpptM)} m
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between py-2">
-                          <dt className="text-muted-foreground">Verbraucher-Abzweige</dt>
-                          <dd className="font-mono font-semibold text-foreground">
-                            {formatRunMetersDe(cableRuns.consumerBranchM)} m
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between py-2">
-                          <dt className="text-muted-foreground">Wechselrichter → Busbar</dt>
-                          <dd className="font-mono font-semibold text-foreground">
-                            {formatRunMetersDe(cableRuns.inverterToBusbarM)} m
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-
-                    <div className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
-                      {summary.vehicleTemplate ? (
-                        <p>
-                          Abgeleitet aus{' '}
-                          <strong className="font-medium text-foreground">
-                            {summary.vehicleTemplate.brand} {summary.vehicleTemplate.model}{' '}
-                            {summary.vehicleTemplate.version}
-                          </strong>{' '}
-                          — bleibt im Plan für späteres Auto-Wire gespeichert.
-                        </p>
-                      ) : (
-                        <p>
-                          Konservative Standardlängen (ohne Fahrzeugprofil). Alle Längen lassen sich später an
-                          jeder Leitung anpassen.
-                        </p>
-                      )}
-                    </div>
-                  </section>
+                      <div className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
+                        {summary.vehicleTemplate ? (
+                          <p>
+                            Abgeleitet aus{' '}
+                            <strong className="font-medium text-foreground">
+                              {summary.vehicleTemplate.brand} {summary.vehicleTemplate.model}{' '}
+                              {summary.vehicleTemplate.version}
+                            </strong>{' '}
+                            — bleibt im Plan für späteres Auto-Wire gespeichert.
+                          </p>
+                        ) : (
+                          <p>
+                            Konservative Standardlängen (ohne Fahrzeugprofil). Alle Längen lassen sich später
+                            an jeder Leitung anpassen.
+                          </p>
+                        )}
+                      </div>
+                    </section>
+                  </div>
                 </div>
+              )}
+            </>
+          ) : (
+            <section aria-labelledby="onboarding-template-title" className="space-y-4">
+              <div>
+                <h3
+                  ref={stepHeadingRef}
+                  id="onboarding-template-title"
+                  tabIndex={-1}
+                  className="text-base font-semibold text-foreground focus:outline-none"
+                >
+                  Feste Vorlagen
+                </h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Die Empfehlung richtet sich nach deiner aktuellen Auswahl ({systemVoltage} V,{' '}
+                  {summary.sourceCount} Stromquelle{summary.sourceCount === 1 ? '' : 'n'},{' '}
+                  {summary.consumerCount} Gerät{summary.consumerCount === 1 ? '' : 'e'}). Alle Werte lassen
+                  sich später anpassen.
+                </p>
               </div>
-            )}
-          </>
-        ) : (
-          <section aria-labelledby="onboarding-template-title" className="space-y-4">
-            <div>
-              <h3
-                ref={stepHeadingRef}
-                id="onboarding-template-title"
-                tabIndex={-1}
-                className="text-base font-semibold text-foreground focus:outline-none"
+              <div className="space-y-3">
+                {[...TEMPLATES]
+                  .sort((a, b) => (a.id === recommendedId ? -1 : b.id === recommendedId ? 1 : 0))
+                  .map((template) => (
+                    <button
+                      type="button"
+                      key={template.id}
+                      disabled={!capabilities.canMutatePlan}
+                      onClick={() => void handleApplyTemplate(template.id)}
+                      className={`flex min-h-11 w-full flex-col items-start gap-1 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                        template.id === recommendedId
+                          ? 'border-moss bg-moss/10 ring-1 ring-moss'
+                          : 'border-border hover:bg-accent'
+                      }`}
+                    >
+                      <span className="font-semibold text-foreground">
+                        {template.label}
+                        {template.id === recommendedId && (
+                          <>
+                            {' '}
+                            <span className="ml-2 rounded-full bg-moss px-2 py-1 text-xs font-bold text-on-signal uppercase">
+                              Empfohlen
+                            </span>
+                          </>
+                        )}
+                      </span>{' '}
+                      <span className="text-sm text-muted-foreground">{template.desc}</span>
+                    </button>
+                  ))}
+              </div>
+            </section>
+          )}
+
+          <div
+            data-testid="onboarding-secondary-actions"
+            className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border/60 pt-2"
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!capabilities.canResetPlan}
+              onClick={() => void startEmpty()}
+              className="min-h-11 px-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              Mit leerem Plan beginnen
+            </Button>
+            {view === 'wizard' && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setView('templates')}
+                className="min-h-11 px-1 text-xs text-primary hover:text-primary"
               >
-                Feste Vorlagen
-              </h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Die Empfehlung richtet sich nach deiner aktuellen Auswahl ({systemVoltage} V,{' '}
-                {summary.sourceCount} Stromquelle{summary.sourceCount === 1 ? '' : 'n'},{' '}
-                {summary.consumerCount} Gerät{summary.consumerCount === 1 ? '' : 'e'}). Alle Werte lassen sich
-                später anpassen.
-              </p>
-            </div>
-            <div className="space-y-3">
-              {[...TEMPLATES]
-                .sort((a, b) => (a.id === recommendedId ? -1 : b.id === recommendedId ? 1 : 0))
-                .map((template) => (
-                  <button
-                    type="button"
-                    key={template.id}
-                    disabled={!capabilities.canMutatePlan}
-                    onClick={() => void handleApplyTemplate(template.id)}
-                    className={`flex min-h-11 w-full flex-col items-start gap-1 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                      template.id === recommendedId
-                        ? 'border-moss bg-moss/10 ring-1 ring-moss'
-                        : 'border-border hover:bg-accent'
-                    }`}
-                  >
-                    <span className="font-semibold text-foreground">
-                      {template.label}
-                      {template.id === recommendedId && (
-                        <>
-                          {' '}
-                          <span className="ml-2 rounded-full bg-moss px-2 py-1 text-xs font-bold text-on-signal uppercase">
-                            Empfohlen
-                          </span>
-                        </>
-                      )}
-                    </span>{' '}
-                    <span className="text-sm text-muted-foreground">{template.desc}</span>
-                  </button>
-                ))}
-            </div>
-          </section>
-        )}
+                Feste Vorlagen ansehen
+              </Button>
+            )}
+          </div>
+        </div>
       </div>
 
       <div
         data-testid="onboarding-actions"
-        className="sticky bottom-0 flex shrink-0 flex-col-reverse gap-2 border-t border-border bg-surface-panel px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+        className="sticky bottom-0 flex shrink-0 items-center justify-between gap-2.5 border-t border-border bg-surface-panel px-4 py-3 sm:px-5 [@media(max-height:500px)]:py-2"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start">
-          {view === 'wizard' && step > 1 && (
-            <Button variant="outline" onClick={handlePreviousStep} className="min-h-11 gap-1.5">
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Zurück
-            </Button>
-          )}
+        {view === 'wizard' && step > 1 && (
           <Button
-            variant="ghost"
-            size="sm"
-            disabled={!capabilities.canResetPlan}
-            onClick={() => void startEmpty()}
-            className="min-h-11 px-2"
+            variant="outline"
+            onClick={handlePreviousStep}
+            className="min-h-11 shrink-0 gap-1.5 px-3 text-[13px] sm:px-4 sm:text-sm"
           >
-            Mit leerem Plan beginnen
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Zurück
           </Button>
-          {view === 'wizard' ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setView('templates')}
-              className="min-h-11 px-2 text-primary hover:text-primary"
-            >
-              Feste Vorlagen ansehen
-            </Button>
-          ) : (
-            <Button variant="outline" onClick={() => setView('wizard')} className="min-h-11 gap-1.5">
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Zurück zur Konfiguration
-            </Button>
-          )}
-        </div>
+        )}
+        {view === 'templates' && (
+          <Button variant="outline" onClick={() => setView('wizard')} className="min-h-11 gap-1.5">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Zurück zur Konfiguration
+          </Button>
+        )}
 
         {view === 'wizard' && step === 1 && (
-          <Button onClick={handleNextStep} className="min-h-11 w-full px-5 sm:w-auto">
+          <Button
+            onClick={handleNextStep}
+            className="min-h-11 flex-1 px-4 text-[13px] sm:ml-auto sm:w-auto sm:flex-none sm:px-5 sm:text-sm"
+          >
             Weiter zu Quellen &amp; Geräten
           </Button>
         )}
         {view === 'wizard' && step === 2 && (
-          <Button onClick={handleNextStep} className="min-h-11 w-full px-5 sm:w-auto">
-            Weiter zu Vorschau &amp; Leitungen
+          <Button
+            onClick={handleNextStep}
+            className="min-h-11 min-w-0 flex-1 px-3 text-[13px] sm:w-auto sm:flex-none sm:px-5 sm:text-sm"
+          >
+            <span className="truncate">Weiter zu Vorschau &amp; Leitungen</span>
           </Button>
         )}
         {view === 'wizard' && step === 3 && (
           <Button
             disabled={!capabilities.canMutatePlan}
             onClick={() => void handleBuildCustomPlan()}
-            className="min-h-11 w-full px-5 sm:w-auto"
+            className="min-h-11 flex-1 px-4 text-[13px] sm:w-auto sm:flex-none sm:px-5 sm:text-sm"
           >
-            {shouldUseStarterFallback ? 'Mit Beispielplan starten' : 'Schaltplan erstellen'}
+            Schaltplan erstellen
           </Button>
         )}
       </div>

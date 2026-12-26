@@ -3,7 +3,9 @@ import {
   EDITABLE_PLANNER_CAPABILITIES,
   ELECTRIC_DOMAIN_CAPABILITIES,
   READ_ONLY_PLANNER_CAPABILITIES,
+  SINGLE_LINE_PLANNER_CAPABILITIES,
   WATER_DOMAIN_CAPABILITIES,
+  WATER_PLANNER_CAPABILITIES,
   getDomainCapabilities,
   selectDomainCapabilities,
   selectPlannerCapabilities,
@@ -11,9 +13,14 @@ import {
 } from './plannerCapabilities';
 
 describe('selectPlannerCapabilities', () => {
-  it('enables all planner capabilities when not in read-only share mode', () => {
-    const capabilities = selectPlannerCapabilities({ readOnlyShare: false });
+  it('enables all planner capabilities in electric detail mode when not read-only', () => {
+    const capabilities = selectPlannerCapabilities({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'detail',
+    });
     expect(capabilities).toBe(EDITABLE_PLANNER_CAPABILITIES);
+    expect(Object.isFrozen(capabilities)).toBe(true);
     expect(capabilities).toEqual({
       isReadOnly: false,
       canMutatePlan: true,
@@ -22,24 +29,92 @@ describe('selectPlannerCapabilities', () => {
       canApplySizingHandoff: true,
       canOpenOnboarding: true,
       canResetPlan: true,
+      canEditDetailTopology: true,
+      canRunAutoLayout: true,
+      canUseComponentPalette: true,
+      canToggleBackboneGrouping: true,
     });
   });
 
-  it('disables all mutating, project, save, handoff, onboarding, and reset capabilities in read-only share mode', () => {
-    const capabilities = selectPlannerCapabilities({ readOnlyShare: true });
-    expect(capabilities).toBe(READ_ONLY_PLANNER_CAPABILITIES);
-    expect(capabilities).toEqual({
-      isReadOnly: true,
-      canMutatePlan: false,
-      canSwitchProject: false,
-      canSaveLocally: false,
-      canApplySizingHandoff: false,
-      canOpenOnboarding: false,
-      canResetPlan: false,
-    });
+  it('disables detail topology, auto-layout, palette, and backbone grouping in electric single-line and circuits views while keeping project/save/onboarding active', () => {
+    for (const planView of ['single-line', 'circuits'] as const) {
+      const capabilities = selectPlannerCapabilities({
+        readOnlyShare: false,
+        viewMode: 'electric',
+        planView,
+      });
+      expect(capabilities).toBe(SINGLE_LINE_PLANNER_CAPABILITIES);
+      expect(Object.isFrozen(capabilities)).toBe(true);
+      expect(capabilities).toEqual({
+        isReadOnly: false,
+        canMutatePlan: true,
+        canSwitchProject: true,
+        canSaveLocally: true,
+        canApplySizingHandoff: true,
+        canOpenOnboarding: true,
+        canResetPlan: true,
+        canEditDetailTopology: false,
+        canRunAutoLayout: false,
+        canUseComponentPalette: false,
+        canToggleBackboneGrouping: false,
+      });
+    }
+  });
+
+  it('keeps water mode editable regardless of electric planView while disabling electrical backbone grouping', () => {
+    for (const planView of ['detail', 'single-line', 'circuits'] as const) {
+      const capabilities = selectPlannerCapabilities({
+        readOnlyShare: false,
+        viewMode: 'water',
+        planView,
+      });
+      expect(capabilities).toBe(WATER_PLANNER_CAPABILITIES);
+      expect(Object.isFrozen(capabilities)).toBe(true);
+      expect(capabilities).toEqual({
+        isReadOnly: false,
+        canMutatePlan: true,
+        canSwitchProject: true,
+        canSaveLocally: true,
+        canApplySizingHandoff: true,
+        canOpenOnboarding: true,
+        canResetPlan: true,
+        canEditDetailTopology: true,
+        canRunAutoLayout: true,
+        canUseComponentPalette: true,
+        canToggleBackboneGrouping: false,
+      });
+    }
+  });
+
+  it('disables all mutating, project, save, handoff, onboarding, reset, and detail capabilities in read-only share mode across all viewMode and planView combinations', () => {
+    for (const viewMode of ['electric', 'water'] as const) {
+      for (const planView of ['detail', 'single-line', 'circuits'] as const) {
+        const capabilities = selectPlannerCapabilities({
+          readOnlyShare: true,
+          viewMode,
+          planView,
+        });
+        expect(capabilities).toBe(READ_ONLY_PLANNER_CAPABILITIES);
+        expect(Object.isFrozen(capabilities)).toBe(true);
+        expect(capabilities).toEqual({
+          isReadOnly: true,
+          canMutatePlan: false,
+          canSwitchProject: false,
+          canSaveLocally: false,
+          canApplySizingHandoff: false,
+          canOpenOnboarding: false,
+          canResetPlan: false,
+          canEditDetailTopology: false,
+          canRunAutoLayout: false,
+          canUseComponentPalette: false,
+          canToggleBackboneGrouping: false,
+        });
+      }
+    }
   });
 
   it('defaults safely to editable capabilities for partial or nullish states', () => {
+    expect(selectPlannerCapabilities({ readOnlyShare: false })).toBe(EDITABLE_PLANNER_CAPABILITIES);
     expect(selectPlannerCapabilities({})).toBe(EDITABLE_PLANNER_CAPABILITIES);
     expect(selectPlannerCapabilities(undefined)).toBe(EDITABLE_PLANNER_CAPABILITIES);
     expect(selectPlannerCapabilities(null)).toBe(EDITABLE_PLANNER_CAPABILITIES);
@@ -181,6 +256,25 @@ describe('selectPlannerContentCapabilities', () => {
       readOnlyShare: true,
       viewMode: 'electric',
       nodes: [{ id: 'b1' }],
+      edges: [{ id: 'e1' }],
+      waterNodes: [],
+    });
+    expect(caps).toEqual({
+      hasActiveNodes: true,
+      hasRoutableEdges: true,
+      canExportPlan: true,
+      canAutoWirePlan: false,
+      canLayoutPlan: false,
+      canOptimizeRoutingPlan: false,
+    });
+  });
+
+  it('allows export in electric single-line view on a non-empty plan while disabling auto-wire, layout, and routing optimization', () => {
+    const caps = selectPlannerContentCapabilities({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'single-line',
+      nodes: [{ id: 'b1' }, { id: 'c1' }],
       edges: [{ id: 'e1' }],
       waterNodes: [],
     });

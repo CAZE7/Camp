@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   AlertTriangle,
   Battery,
@@ -434,6 +434,7 @@ export interface ExpertPanelDrawerProps {
   dialogId: string;
   fabRef: RefObject<HTMLButtonElement | null>;
   returnFocusTestId?: string | null;
+  phoneSheet?: boolean;
   onClose: () => void;
   autoWireSummary: ExpertAutoWireSummary | null;
   onDismissAutoWireSummary: () => void;
@@ -443,11 +444,26 @@ export function ExpertPanelDrawer({
   dialogId,
   fabRef,
   returnFocusTestId,
+  phoneSheet = false,
   onClose,
   autoWireSummary,
   onDismissAutoWireSummary,
 }: ExpertPanelDrawerProps) {
   const [expandedTip, setExpandedTip] = useState<number | null>(0);
+  const phoneSheetRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!phoneSheet) return;
+    phoneSheetRef.current?.focus({ preventScroll: true });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phoneSheet, onClose]);
 
   // Read-only subscription to selection state
   const domainCapabilities = usePlannerStore(selectDomainCapabilities);
@@ -512,28 +528,8 @@ export function ExpertPanelDrawer({
     setExpandedTip(0);
   }
 
-  return (
-    <AccessibleDialog
-      open
-      onClose={onClose}
-      ariaLabel={currentKnowledge.title}
-      dialogId={dialogId}
-      data-testid="expert-panel-open"
-      portalContainer={null}
-      unstyledPanel
-      hideHeader
-      preventScroll
-      lockBodyScroll={false}
-      backdropButtonClassName="planner-sheet-backdrop pointer-events-auto"
-      backdropLabel="Fachwissen zuklappen"
-      returnFocusRef={fabRef}
-      returnFocusTestId={returnFocusTestId}
-      // Nachtest Bug 18: 28 rem zwangen den Fachwissen-Text in einen
-      // schmalen Schlitz mit Dauer-Scrollen. Auf Desktop darf das
-      // Panel deutlich höher wachsen (36 rem), begrenzt bleibt die
-      // Fensterhöhe minus Leisten.
-      className="pointer-events-auto relative z-sheet flex max-h-[min(28rem,100%)] min-h-0 ui-animate-fade-in flex-col overflow-hidden rounded border border-rule-strong bg-surface-panel focus:outline-none md:max-h-[min(36rem,100%)]"
-    >
+  const content = (
+    <>
       {/* Header — sticky, Token-Farben (bg-ink / text-bone) in hell und dunkel. */}
       <div className="sticky top-0 z-10 flex shrink-0 items-center gap-3 bg-ink px-5 py-4 text-bone">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border-bone/25 bg-bone/10">
@@ -725,6 +721,48 @@ export function ExpertPanelDrawer({
           </>
         )}
       </div>
+    </>
+  );
+
+  if (phoneSheet) {
+    return (
+      <div
+        ref={phoneSheetRef}
+        id={dialogId}
+        data-testid="expert-panel-open"
+        role="region"
+        aria-label={currentKnowledge.title}
+        tabIndex={-1}
+        className="pointer-events-auto relative z-sheet flex h-full min-h-0 w-full ui-animate-fade-in flex-col overflow-hidden bg-surface-panel focus:outline-none"
+      >
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <AccessibleDialog
+      open
+      onClose={onClose}
+      ariaLabel={currentKnowledge.title}
+      dialogId={dialogId}
+      data-testid="expert-panel-open"
+      portalContainer={null}
+      unstyledPanel
+      hideHeader
+      preventScroll
+      lockBodyScroll={false}
+      backdropButtonClassName="planner-sheet-backdrop pointer-events-auto"
+      backdropLabel="Fachwissen zuklappen"
+      returnFocusRef={fabRef}
+      returnFocusTestId={returnFocusTestId}
+      // Nachtest Bug 18: 28 rem zwangen den Fachwissen-Text in einen
+      // schmalen Schlitz mit Dauer-Scrollen. Auf Desktop darf das
+      // Panel deutlich höher wachsen (36 rem), begrenzt bleibt die
+      // Fensterhöhe minus Leisten.
+      className="pointer-events-auto relative z-sheet flex max-h-[min(28rem,100%)] min-h-0 ui-animate-fade-in flex-col overflow-hidden rounded border border-rule-strong bg-surface-panel focus:outline-none md:max-h-[min(36rem,100%)]"
+    >
+      {content}
     </AccessibleDialog>
   );
 }

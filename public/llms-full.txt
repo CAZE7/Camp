@@ -13,7 +13,7 @@ Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · RSS-F
 - [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.
 - [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
-- [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 37 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
+- [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 39 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
 - [Hardware-Presets & Bauteilmodelle (hardware-presets.json)](https://12v-planer.de/data/hardware-presets.json): Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.
 
 ---
@@ -5361,32 +5361,32 @@ Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er ze
 
 ### Camper-Schaltplan online zeichnen — so funktioniert der 12V-Planer
 
-#### Schritt 1: Bauteile auf die Zeichenfläche ziehen
+#### Schritt 1: Bauteile, Batteriebänke oder Wassermodus anlegen
 
-LiFePO4- oder AGM-Batterie, Ladebooster, MPPT-Solarregler, Wechselrichter, Sicherungskasten und Verbraucher aus dem Bauteilkatalog auf die Fläche ziehen und beschriften — Kapazität, Leistung und Ladeleistung lassen sich an jedem Bauteil direkt ändern.
+LiFePO4-, AGM- oder Gel-Batterien (auch als Einzel-, Reihen-, Parallel- oder Reihen-Parallel-Bank), Ladebooster, MPPT-Solarregler, Wechselrichter, Sicherungskasten und Verbraucher aus dem Bauteilkatalog auf die Fläche ziehen — oder in den Wassermodus mit Frischwasser-, Grauwassertank, Druckpumpe, Ausgleichsbehälter und Vorfilter wechseln.
 
-#### Schritt 2: Verkabeln und automatisch berechnen lassen
+#### Schritt 2: Verkabeln, Kabelplan pflegen und live prüfen
 
-Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten fachgerecht und berechnet für jede Leitung Kabelquerschnitt und Sicherung — aus Strombelastbarkeit und Spannungsabfall, nicht aus Schätzwerten.
+Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten, berücksichtigt gemeinsame Karosseriemasse-Rückleiterpfade, blockiert unverriegelte 230-V-Doppeleinspeisungen (AC-Backfeed-Wächter) und berechnet für jede Leitung Querschnitt und Sicherung. Im synchronisierten Kabelplan-Drawer filterst, sortierst und bearbeitest du Leitungslängen direkt.
 
-#### Schritt 3: Stückliste und Schaltplan exportieren
+#### Schritt 3: Stückliste, Kabelschuh-Liste und Druckpaket exportieren
 
-Stückliste mit Bauteilen, Leitungslängen, Querschnitten und Sicherungen öffnen, den Schaltplan als PNG-Bild für Foren und Gruppen exportieren oder den ganzen Plan als Link teilen — ohne Konto, der Plan bleibt lokal im Browser.
+Stückliste mit endbezogener Kabelschuh-Liste öffnen, strukturierte Daten als JSON, CSV oder Foren-Markdown exportieren, das Werkstatt-Druckpaket mit Schaltplan, Punkt-zu-Punkt-Kabelplan-Tabelle und beidseitigen Kabelmarkern zum Ausschneiden als PDF drucken oder den Plan als PNG und Link teilen — ohne Konto, lokal im Browser.
 
 ### 12 V und 230 V im Plan: Unterlagen für den Prüfer
 
-Du zeichnest die 12-V-Anlage und die 230-V-Seite im selben Plan. Landstrom, Wechselrichter und 230-V-Verbraucher sind eigene Bauteile. Am Landstrom steht, ob ein FI mit 30 mA vorhanden ist. Am Wechselrichter trägst du denselben FI am 230-V-Ausgang ein und, wenn du ihn kennst, den Fehlerstromtyp.
+Du zeichnest die 12-V-, 24-V- oder 48-V-Anlage (inklusive Einzel-, Reihen-, Parallel- und Reihen-Parallel-Batteriebänken sowie gemeinsamer Karosseriemasse-Leitung) und die 230-V-Seite im selben Plan. Landstrom, Wechselrichter, automatische Netzvorrangschaltung (ATS) und 230-V-Verbraucher sind eigene Bauteile; ein AC-Rückspeisungsschutz (Backfeed-Wächter) verhindert und meldet unverriegelte Doppeleinspeisungen.
 
-Querschnitt und Sicherung jeder 12-V-Leitung kommen aus dem Modell: Strombelastbarkeit nach DIN VDE 0298-4 mit dem Faktor 0,7 und Spannungsfall mit 3 % der Nennspannung. Die Stückliste nennt Bauteile, Querschnitte, Sicherungen und die 230-V-Mantelleitung.
+Querschnitt und Sicherung jeder DC-Leitung kommen aus dem Modell: Strombelastbarkeit nach DIN VDE 0298-4 mit dem Faktor 0,7 und Spannungsfall mit 3 % der Nennspannung. Stückliste, Kabelplan-Drawer und Exporte (JSON, CSV, Foren-Markdown) führen Bauteile, Querschnitte, Sicherungen, 230-V-Mantelleitungen und die endbezogene Kabelschuh-Liste aus derselben Quelle.
 
-Den Druckbericht öffnest du aus der Stückliste. Er enthält den Schaltplan ohne das Foren-Wasserzeichen, die Stückliste und die Prüfbefunde. Im Druckdialog des Browsers speicherst du ihn als PDF. „Plan als Bild exportieren“ schreibt ein PNG mit dem Hinweis „Erstellt mit 12v-planer.de“. Einen SVG-Export gibt es nicht.
+Das Werkstatt-Druckpaket (Druckbericht) öffnest du aus der Stückliste oder dem Kabelplan-Drawer. Es enthält den Schaltplan ohne das Foren-Wasserzeichen, die Stückliste, die Punkt-zu-Punkt-Kabelplan-Tabelle, beidseitige Kabelmarker zum Ausschneiden und die Prüfbefunde. Im Druckdialog des Browsers speicherst du es als PDF. „Plan als Bild exportieren“ schreibt ein PNG mit dem Hinweis „Erstellt mit 12v-planer.de“. Einen SVG-Export gibt es nicht.
 
 Die 230-V-Anlage nach DIN VDE 0100-721 führt und nimmt eine Elektrofachkraft ab. Der Planer ist Planung und Dokumentation. Er ersetzt diese Abnahme nicht.
 
 - Landstrom: Anschlusswert in Ampere, Netzform und FI 30 mA, ja oder nein.
-- Wechselrichter: Dauerleistung und FI am 230-V-Ausgang.
+- Wechselrichter & ATS: Dauerleistung, FI am 230-V-Ausgang und Schutz gegen unverriegelte Rückspeisung (AC-Backfeed-Wächter).
 - 230-V-Leitung: Leitungsschutzschalter oder FI/LS, wenn du sie im Plan angibst. Was fehlt, bleibt im Prüfbericht offen.
-- 12 V: Querschnitt und Sicherung aus demselben Modell wie die Kabelquerschnitt-Tabelle.
+- DC-Kreise & Werkstattpaket: Querschnitt, Sicherung, gemeinsame Karosseriemasse, Punkt-zu-Punkt-Kabelplan, Kabelschuh-Liste und beidseitige Kabelmarker aus demselben Modell.
 
 - [Wohnmobilzulassung](https://12v-planer.de/wohnmobilzulassung/): welche Unterlagen eine Prüfstelle sonst noch sehen will.
 
@@ -5394,16 +5394,22 @@ Die 230-V-Anlage nach DIN VDE 0100-721 führt und nimmt eine Elektrofachkraft ab
 
 Herleitung, Normgrenzen und Einzelrechner zu Querschnitt, Batteriekapazität und Solar stehen auf der Seite [Camper-Elektrik berechnen](https://12v-planer.de/elektrik-planung/) — der Planer oben wendet dieselben Regeln auf die ganze Anlage an.
 
-- 12-V-, 24-V- und 48-V-Schaltplan online zeichnen — kostenlos und ohne Anmeldung
-- Kabelquerschnitt berechnen aus Spannungsabfall und Strombelastbarkeit (DIN VDE 0298-4)
-- Sicherungen dimensionieren: Die Sicherung folgt der Leitung, nie umgekehrt
-- LiFePO4-, AGM- und Gel-Batterien mit Entladetiefe und Energiebilanz planen
-- Ladebooster statt Trennrelais: geregelte Ladung der Bordbatterie während der Fahrt
-- Solaranlage mit MPPT-Regler, Modulleistung und Ertragsabschätzung einbinden
-- Wechselrichter und 230V-Kreis mit FI/RCD-Schutz planen
-- Massepunkte, Sicherungskasten und Sammelschiene (Busbar, Prinzip Lynx Distributor) strukturieren
-- Stückliste mit Kabelquerschnitten, Sicherungen und Leitungslängen erzeugen
-- Schaltplan als PNG-Bild mit Wasserzeichen und als Link (#plan=) teilen
+- 12-V-, 24-V-, 48-V- und 230-V-Schaltplan online zeichnen — kostenlos, ohne Anmeldung und lokal im Browser
+- Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo
+- Wechselrichter, Kombi-Wechselrichter/Ladegerät, automatische Netzvorrangschaltung (ATS) und 230-V-Kreis mit FI/RCD-Schutz planen
+- Automatische Verdrahtung von Batterie, Shunt, Sammelschiene (Busbar, Prinzip Lynx Distributor), Sicherungskasten, MPPT-Solarregler und Ladebooster (Ladebooster statt Trennrelais: geregelte Ladung der Bordbatterie während der Fahrt)
+- Kabelquerschnitt berechnen aus Spannungsabfall und Strombelastbarkeit (DIN VDE 0298-4) sowie Sicherungen dimensionieren: Die Sicherung folgt der Leitung, nie umgekehrt
+- Live-Prüfung auf Überlast, Absicherung, Spannungsfall, Leerrohr-Füllgrad und FI/RCD-Schutz direkt im Plan
+- Stückliste mit hersteller-/modellgruppierten Bauteilen, Kabelquerschnitten, Sicherungen und Leitungslängen erstellen
+- Schaltplan als PNG-Bild mit Wasserzeichen exportieren, als Link (#plan=) teilen oder lokal im Browser speichern
+- Synchronisierter Kabelplan-Drawer mit Filtern nach 12 V DC, 230 V AC, Solar und Warnungen, Sortierung sowie direkter Bearbeitung von Leitungslängen
+- Kabelschuh-Liste mit endbezogener Zuordnung (Ende A und Ende B) für Rohrkabelschuhe und Aderendhülsen passend zu jedem Leitungsquerschnitt
+- Druckpaket für die Werkstatt (PDF über den Druckdialog) mit Schaltplan, Stückliste, Punkt-zu-Punkt-Kabelplan-Tabelle, Prüfbericht und beidseitigen Kabelmarkern zum Ausschneiden
+- Strukturierte Stücklisten- und Kabelplan-Exporte als JSON, CSV und Foren-Markdown für Einkauf, Dokumentation und Foren-Rückfragen
+- LiFePO4-, AGM- und Gel-Batteriebänke explizit als Einzel-, Reihen-, Parallel- und Reihen-Parallel-Verschaltung mit abgeleiteter Bankspannung, Kapazität und Energiebilanz modellieren
+- AC-Rückspeisungsschutz (Backfeed-Wächter) in Verdrahtungsregeln und Live-Prüfung gegen unverriegelte 230-V-Doppeleinspeisung aus Landstrom und Wechselrichter
+- Gemeinsame Karosseriemasse-Leitung im Fahrzeugkontext zur Modellierung von Rückleiterpfaden über mehrere Massepunkte
+- Wassermodus für die Camper-Wasseranlage mit Frischwassertank, Grauwassertank, Druckpumpe, Ausgleichsbehälter und Vorfilter
 
 ### Häufige Fragen
 
@@ -5435,9 +5441,9 @@ Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit 12 V, 24 V oder 48 V
 
 Der Planer ist kostenlos und ohne Konto nutzbar. Dein Plan wird nur lokal in deinem Browser gespeichert (localStorage) — es gibt keinen Server, auf den er hochgeladen wird. Weitergeben kannst du ihn trotzdem: als PNG-Bild mit dezentem Wasserzeichen für Foren und Facebook-Gruppen oder als Link, der den Plan komprimiert im Adress-Hash (#plan=) trägt und ihn beim Öffnen direkt wieder auf die Zeichenfläche lädt.
 
-### Elektrische Prüfregeln (37 Checks in 5 Passes)
+### Elektrische Prüfregeln (39 Checks in 5 Passes)
 
-Kompakte Übersicht aller 37 deterministischen Prüfregeln der Verifikations-Engine (Pass 1: Syntax & Konnektivität, Pass 2: Domäne, Polarität & Topologie, Pass 3: Ampazität & Schutz, Pass 4: Spannungsfall & Energiebilanz, Pass 5: Erdung & Personenschutz). Vollständige Spezifikation inkl. formalem Test, Abbruchkriterium und Modellgrenzen: [verification-rules.json](https://12v-planer.de/data/verification-rules.json).
+Kompakte Übersicht aller 39 deterministischen Prüfregeln der Verifikations-Engine (Pass 1: Syntax & Konnektivität, Pass 2: Domäne, Polarität & Topologie, Pass 3: Ampazität & Schutz, Pass 4: Spannungsfall & Energiebilanz, Pass 5: Erdung & Personenschutz). Vollständige Spezifikation inkl. formalem Test, Abbruchkriterium und Modellgrenzen: [verification-rules.json](https://12v-planer.de/data/verification-rules.json).
 
 | Regel-ID | Pass | Titel | Norm / Klausel | Herkunft | Schweregrad |
 | --- | --- | --- | --- | --- | --- |
@@ -5453,6 +5459,8 @@ Kompakte Übersicht aller 37 deterministischen Prüfregeln der Verifikations-Eng
 | `TOPO-004-ground-loop` | 2 | Geschlossene Masse-/Schutzleiterschleife | CAMP-Modell (Referenzsystem), Fachpraxis Einpunkt-Masse — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `TOPO-005-fluid-electrical-bridge` | 2 | Leitung zwischen Fluidik und Elektrik | CAMP-Datenmodell (getrennte Domänen) — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
 | `TOPO-006-dc-return-path` | 2 | DC-Rückleiter unterbrochen (offener Stromkreis) | CAMP-Modell (Graph-Invariante) + physikalische Stromkreisschließung — ohne belegte Klausel | DERIVED | CODE_VIOLATION |
+| `TOPO-007-ebl-trennrelais-loop` | 2 | EBL-Trennrelais parallel zum Ladebooster aktiv | Herstellervorgabe (EBL-/Booster-Handbuch) — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |
+| `TOPO-008-ebl-internal-shunt-conflict` | 2 | Konflikt mit internem EBL-Messshunt | Herstellervorgabe (EBL-Shunt-Handbuch) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `AMP-001-ib-in-iz` | 3 | Betriebsstrom ≤ Nennstrom ≤ Belastbarkeit | IEC 60364-4-43 (DIN VDE 0100-430) (§433.1 Bedingung (1)) | VERIFIED_NORM | CRITICAL_SAFETY |
 | `AMP-002-i2-vs-iz` | 3 | Großer Prüfstrom ≤ 1,45 × Belastbarkeit | IEC 60364-4-43 (DIN VDE 0100-430) (§433.1 Bedingung (2)) | VERIFIED_NORM | CRITICAL_SAFETY |
 | `AMP-003-source-protection-position` | 3 | Leitungsabgangsschutz an der Energiequelle | Planerinterne Planungsvorgabe 0,2 m; historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); ISO 13297:2020 Clause 12.1 (175 mm, Small Craft); ABYC E-11 (178 mm). Camper-Anwendbarkeit nicht nachgewiesen. — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |

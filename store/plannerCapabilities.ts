@@ -7,6 +7,8 @@
  * aus genau diesem Modul ab — kein zweiter, abweichender `readOnlyShare`-Pfad.
  */
 
+import type { PlanView } from './slices/types';
+
 export interface PlannerCapabilities {
   /** Schreibgeschützte Teilen-Ansicht (`#plan=...&view=ro`) aktiv. */
   isReadOnly: boolean;
@@ -22,10 +24,20 @@ export interface PlannerCapabilities {
   canOpenOnboarding: boolean;
   /** Darf den Plan leeren (`clearPlan` / Reset-Dialog). */
   canResetPlan: boolean;
+  /** Darf Einzeladern und Detail-Topologie bearbeiten (z. B. Automatisch verbinden). */
+  canEditDetailTopology: boolean;
+  /** Darf automatische Anordnung (ELK, Raster) und Kabelrouting-Optimierung ausführen. */
+  canRunAutoLayout: boolean;
+  /** Darf die Komponentenpalette öffnen und neue Bauteile daraus platzieren. */
+  canUseComponentPalette: boolean;
+  /** Darf die Hauptstromkreis-Gruppierung (`backboneGrouping`) umschalten. */
+  canToggleBackboneGrouping: boolean;
 }
 
 export interface PlannerCapabilityState {
   readOnlyShare?: boolean;
+  viewMode?: PlannerViewMode;
+  planView?: PlanView;
 }
 
 export const EDITABLE_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Object.freeze({
@@ -36,6 +48,38 @@ export const EDITABLE_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Obje
   canApplySizingHandoff: true,
   canOpenOnboarding: true,
   canResetPlan: true,
+  canEditDetailTopology: true,
+  canRunAutoLayout: true,
+  canUseComponentPalette: true,
+  canToggleBackboneGrouping: true,
+});
+
+export const SINGLE_LINE_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Object.freeze({
+  isReadOnly: false,
+  canMutatePlan: true,
+  canSwitchProject: true,
+  canSaveLocally: true,
+  canApplySizingHandoff: true,
+  canOpenOnboarding: true,
+  canResetPlan: true,
+  canEditDetailTopology: false,
+  canRunAutoLayout: false,
+  canUseComponentPalette: false,
+  canToggleBackboneGrouping: false,
+});
+
+export const WATER_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Object.freeze({
+  isReadOnly: false,
+  canMutatePlan: true,
+  canSwitchProject: true,
+  canSaveLocally: true,
+  canApplySizingHandoff: true,
+  canOpenOnboarding: true,
+  canResetPlan: true,
+  canEditDetailTopology: true,
+  canRunAutoLayout: true,
+  canUseComponentPalette: true,
+  canToggleBackboneGrouping: false,
 });
 
 export const READ_ONLY_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Object.freeze({
@@ -46,6 +90,10 @@ export const READ_ONLY_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Obj
   canApplySizingHandoff: false,
   canOpenOnboarding: false,
   canResetPlan: false,
+  canEditDetailTopology: false,
+  canRunAutoLayout: false,
+  canUseComponentPalette: false,
+  canToggleBackboneGrouping: false,
 });
 
 export type PlannerViewMode = 'electric' | 'water';
@@ -132,13 +180,18 @@ export function selectDomainCapabilities(
 /**
  * Zustand-Selektor für den Fähigkeitsvertrag des Planers.
  *
- * Gibt immer eine von zwei eingefrorenen Konstanten zurück — referenziell
- * stabil ohne `useShallow` und fehlertolerant gegenüber Teil-Mocks in Tests.
+ * Gibt immer eine eingefrorene Konstante zurück — referenziell stabil ohne
+ * `useShallow` und fehlertolerant gegenüber Teil-Mocks in Tests.
  */
 export function selectPlannerCapabilities(
   state: PlannerCapabilityState | null | undefined
 ): PlannerCapabilities {
-  return state?.readOnlyShare ? READ_ONLY_PLANNER_CAPABILITIES : EDITABLE_PLANNER_CAPABILITIES;
+  if (state?.readOnlyShare) return READ_ONLY_PLANNER_CAPABILITIES;
+  if (state?.viewMode === 'water') return WATER_PLANNER_CAPABILITIES;
+  if (state?.planView === 'single-line' || state?.planView === 'circuits') {
+    return SINGLE_LINE_PLANNER_CAPABILITIES;
+  }
+  return EDITABLE_PLANNER_CAPABILITIES;
 }
 
 /**
@@ -170,20 +223,20 @@ export interface PlannerContentCapabilityState extends PlannerCapabilityState, P
 }
 
 const PLANNER_CONTENT_CAPABILITY_TABLE: ReadonlyArray<Readonly<PlannerContentCapabilities>> = Array.from(
-  { length: 16 },
+  { length: 32 },
   (_, key) => {
-    const isReadOnly = (key & 1) !== 0;
-    const isWater = (key & 2) !== 0;
-    const hasActiveNodes = (key & 4) !== 0;
-    const hasRoutableEdges = (key & 8) !== 0;
-    const canMutatePlan = !isReadOnly;
+    const canEditDetailTopology = (key & 1) !== 0;
+    const canRunAutoLayout = (key & 2) !== 0;
+    const isWater = (key & 4) !== 0;
+    const hasActiveNodes = (key & 8) !== 0;
+    const hasRoutableEdges = (key & 16) !== 0;
     return Object.freeze({
       hasActiveNodes,
       hasRoutableEdges,
       canExportPlan: hasActiveNodes,
-      canAutoWirePlan: canMutatePlan && !isWater && hasActiveNodes,
-      canLayoutPlan: canMutatePlan && hasActiveNodes,
-      canOptimizeRoutingPlan: canMutatePlan && !isWater && hasRoutableEdges,
+      canAutoWirePlan: canEditDetailTopology && !isWater && hasActiveNodes,
+      canLayoutPlan: canRunAutoLayout && hasActiveNodes,
+      canOptimizeRoutingPlan: canRunAutoLayout && !isWater && hasRoutableEdges,
     });
   }
 );
@@ -191,17 +244,21 @@ const PLANNER_CONTENT_CAPABILITY_TABLE: ReadonlyArray<Readonly<PlannerContentCap
 /**
  * Zustand-Selektor für den inhaltsabhängigen Fähigkeitsvertrag des Planers.
  *
- * Gibt immer eine eingefrorene Konstante aus der 16-Einträge-Tabelle zurück —
+ * Gibt immer eine eingefrorene Konstante aus der 32-Einträge-Tabelle zurück —
  * referenziell stabil ohne `useShallow` und fehlertolerant gegenüber Teil-Mocks.
  */
 export function selectPlannerContentCapabilities(
   state: PlannerContentCapabilityState | null | undefined
 ): PlannerContentCapabilities {
-  const isReadOnly = Boolean(state?.readOnlyShare);
+  const capabilities = selectPlannerCapabilities(state);
   const isWater = state?.viewMode === 'water';
   const hasActiveNodes = isWater ? (state?.waterNodes?.length ?? 0) > 0 : (state?.nodes?.length ?? 0) > 0;
   const hasRoutableEdges = !isWater && (state?.edges?.length ?? 0) > 0;
   const key =
-    (isReadOnly ? 1 : 0) | (isWater ? 2 : 0) | (hasActiveNodes ? 4 : 0) | (hasRoutableEdges ? 8 : 0);
+    (capabilities.canEditDetailTopology ? 1 : 0) |
+    (capabilities.canRunAutoLayout ? 2 : 0) |
+    (isWater ? 4 : 0) |
+    (hasActiveNodes ? 8 : 0) |
+    (hasRoutableEdges ? 16 : 0);
   return PLANNER_CONTENT_CAPABILITY_TABLE[key]!;
 }

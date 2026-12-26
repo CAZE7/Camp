@@ -234,6 +234,31 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
     fireEvent.click(trigger);
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
   });
+
+  it('sperrt Automatisch verbinden in der Einlinien-Ansicht mit Tooltip und behält Lese-/Ausgabe-Aktionen aktiv', () => {
+    const onAutoWire = vi.fn();
+    renderToolbar({
+      viewMode: 'electric',
+      planView: 'single-line',
+      onAutoWire,
+      onToggleKabelplan: vi.fn(),
+    });
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    expect(autoWireBtn).toBeDisabled();
+    expect(autoWireBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
+    expect(autoWireBtn).toHaveAttribute('data-tooltip', 'Nur im Detailplan verfügbar');
+    expect(autoWireBtn).toHaveAttribute('aria-label', 'Automatisch verbinden — nur im Detailplan verfügbar');
+
+    fireEvent.click(autoWireBtn);
+    expect(onAutoWire).not.toHaveBeenCalled();
+
+    expect(screen.getByTestId('action-check')).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stückliste' })).not.toBeDisabled();
+    expect(screen.getByTestId('action-kabelplan')).not.toBeDisabled();
+    expect(screen.getByTestId('action-export')).not.toBeDisabled();
+    expect(screen.getByTestId('action-share')).not.toBeDisabled();
+  });
 });
 
 describe('Werkzeugleiste — Export-Steuerung', () => {
