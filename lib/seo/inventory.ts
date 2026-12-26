@@ -135,7 +135,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     searchIntent: 'Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.',
     topicId: 'start',
     priority: 'P0',
-    structuredData: ['WebPage'],
+    structuredData: ['WebPage', 'ItemList'],
     sitemap: { changeFrequency: 'monthly', priority: 1 },
     contentRevision: STATIC_CONTENT_REVISIONS['/'],
     source: 'app/page.tsx',

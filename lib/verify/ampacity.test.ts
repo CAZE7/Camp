@@ -2236,3 +2236,164 @@ describe('lib/verify/ampacity — AMP-010 (Dauerstrom DC-Sammelschiene) & AMP-01
     expect(shuntCheck.events[0]!.kind).toBe('UNVERIFIABLE');
   });
 });
+
+describe('lib/verify/ampacity — zielseitige fusedBusbar-Slot-Sicherungen (AMP-003 & AMP-004)', () => {
+  function fusedBusbarFeederPlan(opts: {
+    feederLength?: number | undefined;
+    feederCrossSection?: number;
+    feederFuseSize?: number;
+    feederFuseType?: string;
+    feederFuseOffset?: number;
+    slot1Rating?: number;
+    slot1FuseType?: string;
+    batteryInternalResistance?: number;
+  }): FixturePlan {
+    const feederData: Record<string, unknown> = {
+      crossSection: opts.feederCrossSection ?? 50,
+    };
+    if (opts.feederLength !== undefined) feederData.length = opts.feederLength;
+    if (opts.feederFuseSize !== undefined) feederData.fuseSize = opts.feederFuseSize;
+    if (opts.feederFuseType !== undefined) feederData.fuseType = opts.feederFuseType;
+    if (opts.feederFuseOffset !== undefined) feederData.fuseOffset = opts.feederFuseOffset;
+
+    return {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          internalResistance: opts.batteryInternalResistance ?? 5,
+        }),
+        fixtureNode('bus1', 'fusedBusbar', {
+          label: 'Lynx Distributor',
+          rating: 1000,
+          slot1Rating: opts.slot1Rating ?? 80,
+          slot1FuseType: opts.slot1FuseType ?? 'mega',
+          slot2Rating: 30,
+          slot2FuseType: 'mega',
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 256, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-bus', 'bat1', 'plus', 'bus1', 'slot-1-plus', feederData),
+        fixtureEdge('e-bat-bus-minus', 'bat1', 'minus', 'bus1', 'slot-1-minus', {
+          length: opts.feederLength ?? 3,
+          crossSection: opts.feederCrossSection ?? 50,
+        }),
+        fixtureEdge('e-bus-load', 'bus1', 'slot-2-plus', 'load1', 'plus', {
+          length: 2,
+          crossSection: 16,
+        }),
+        fixtureEdge('e-bus-load-minus', 'bus1', 'slot-2-minus', 'load1', 'minus', {
+          length: 2,
+          crossSection: 16,
+        }),
+      ],
+    };
+  }
+
+  it('AMP-003: meldet CRITICAL_SAFETY FAIL bei 3,0 m ungesicherter Batteriezuleitung an fusedBusbar slot-1-plus', () => {
+    const ctx = contextOf(fusedBusbarFeederPlan({ feederLength: 3 }));
+    const check = checkSourceProtectionPosition(ctx);
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]).toMatchObject({
+      ruleId: 'AMP-003-source-protection-position',
+      severity: 'CRITICAL_SAFETY',
+      kind: 'VIOLATION',
+      entity: { kind: 'edge', id: 'e-bat-bus' },
+      calculatedValue: 3,
+      allowedLimit: 0.2,
+    });
+
+    // Überlastschutz (AMP-001 & AMP-002) nutzt die Slot-Sicherung weiterhin für Zuleitung & Abgang.
+    expect(checkIbInIz(ctx).status).toBe('PASS');
+    expect(checkI2VsIz(ctx).evaluatedEntities).toBeGreaterThanOrEqual(2);
+  });
+
+  it('AMP-003: besteht bei kurzer Batteriezuleitung (≤ 0,2 m) an fusedBusbar slot-1-plus', () => {
+    const ctx = contextOf(fusedBusbarFeederPlan({ feederLength: 0.15 }));
+    const check = checkSourceProtectionPosition(ctx);
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
+
+  it('AMP-003: meldet UNPROVABLE bei unbekannter Länge der Batteriezuleitung an fusedBusbar', () => {
+    const ctx = contextOf(fusedBusbarFeederPlan({ feederLength: undefined }));
+    const check = checkSourceProtectionPosition(ctx);
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]).toMatchObject({
+      ruleId: 'AMP-003-source-protection-position',
+      kind: 'UNVERIFIABLE',
+      entity: { kind: 'edge', id: 'e-bat-bus' },
+    });
+  });
+
+  it('AMP-003: besteht bei 3,0 m Batteriezuleitung mit zusätzlicher Inline-Batteriesicherung am Pol', () => {
+    const withExplicitOffset = checkSourceProtectionPosition(
+      contextOf(
+        fusedBusbarFeederPlan({
+          feederLength: 3,
+          feederFuseSize: 150,
+          feederFuseType: 'mega',
+          feederFuseOffset: 0.1,
+        })
+      )
+    );
+    expect(withExplicitOffset.status).toBe('PASS');
+    expect(withExplicitOffset.events).toEqual([]);
+
+    const withAssumedAtSource = checkSourceProtectionPosition(
+      contextOf(
+        fusedBusbarFeederPlan({
+          feederLength: 3,
+          feederFuseSize: 150,
+          feederFuseType: 'mega',
+        })
+      )
+    );
+    expect(withAssumedAtSource.status).toBe('PASS');
+    expect(withAssumedAtSource.events).toEqual([]);
+  });
+
+  it('AMP-004: berücksichtigt Ziel-Offset bei shortCircuitAtFuseA und fällt bei unbekannter Länge konservativ auf 0 m zurück', () => {
+    // 12,8 V / 5 mΩ = 2560 A am Batteriepol (> 1000 A ATO-Abschaltvermögen → FAIL).
+    // Mit 3,0 m Leitung à 6 mm²: R_loop = 6 / (56 * 6) ≈ 17,86 mΩ → I_k ≈ 560 A (< 1000 A → PASS).
+    const farEnd = checkBreakingCapacity(
+      contextOf(
+        fusedBusbarFeederPlan({
+          feederLength: 3,
+          feederCrossSection: 6,
+          slot1Rating: 30,
+          slot1FuseType: 'ato',
+          batteryInternalResistance: 5,
+        })
+      )
+    );
+    const farEndEvents = farEnd.events.filter((ev) => ev.entity.id === 'e-bat-bus');
+    expect(farEndEvents).toEqual([]);
+
+    // Ohne bekannte Länge (positionFromSourceM: null -> undefined -> 0 m Fallback) greift der Pol-I_k (2560 A > 1000 A → FAIL).
+    const unknownLength = checkBreakingCapacity(
+      contextOf(
+        fusedBusbarFeederPlan({
+          feederLength: undefined,
+          feederCrossSection: 6,
+          slot1Rating: 30,
+          slot1FuseType: 'ato',
+          batteryInternalResistance: 5,
+        })
+      )
+    );
+    const unknownEvents = unknownLength.events.filter((ev) => ev.entity.id === 'e-bat-bus');
+    expect(unknownEvents).toHaveLength(1);
+    expect(unknownEvents[0]).toMatchObject({
+      ruleId: 'AMP-004-breaking-capacity',
+      kind: 'VIOLATION',
+      calculatedValue: 1000,
+    });
+    expect(unknownEvents[0]!.allowedLimit).toBeGreaterThan(2000);
+  });
+});

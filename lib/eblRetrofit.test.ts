@@ -237,11 +237,13 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
     expect(report.events.filter((e) => e.ruleId === 'AMP-001-ib-in-iz')).toEqual([]);
     expect(report.events.filter((e) => e.ruleId === 'AMP-005-selectivity')).toEqual([]);
+    const nvsLoopEvents = report.events.filter(
+      (e) => e.ruleId === 'RCD-005-loop-impedance' && e.entity.id === 'e-nvs-to-load230v'
+    );
+    expect(nvsLoopEvents.filter((e) => e.kind === 'VIOLATION')).toEqual([]);
     expect(
-      report.events.filter(
-        (e) => e.ruleId === 'RCD-005-loop-impedance' && e.entity.id === 'e-nvs-to-load230v'
-      )
-    ).toEqual([]);
+      nvsLoopEvents.every((e) => e.kind === 'UNVERIFIABLE' && e.message.includes('inverter-limited'))
+    ).toBe(true);
 
     const graph = buildConductionGraph(plan.nodes, plan.edges);
     const inv = graph.components.get('ebl-inverter');
