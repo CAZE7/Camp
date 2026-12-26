@@ -22,6 +22,7 @@ export interface AusbauFahrplanStep {
       description: string;
     }[];
   };
+  links?: readonly ContentLink[];
 }
 
 export const AUSBAU_FAHRPLAN_LEAD =
@@ -238,6 +239,14 @@ export const AUSBAU_FAHRPLAN_STEPS: readonly AusbauFahrplanStep[] = [
         },
       ],
     },
+    links: [
+      {
+        href: '/camper-elektrik/kuehlschrank-12v/',
+        label: '12-V-Kühlschrank im Camper verkabeln & absichern',
+        description:
+          'Kompressor vs. Absorber, Kabelquerschnitte, Unterspannungs-Diagnose, AES/D+ und Umrüstung.',
+      },
+    ],
   },
 ];
 
@@ -275,6 +284,7 @@ export function ausbauFahrplanLlmsContent(): {
       list: { ordered: true, items: step.schrittFuerSchritt },
       callout: { tone: 'warning', text: `Typische Fehler: ${step.typischeFehler}` },
       ...(subsections ? { subsections } : {}),
+      ...(step.links ? { links: step.links } : {}),
     };
   });
 
