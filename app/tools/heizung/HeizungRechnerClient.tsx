@@ -1005,9 +1005,6 @@ export function HeizungRechnerClient() {
 
   return (
     <div className="mx-auto w-full max-w-3xl px-5 py-10">
-      <Link href="/" className="mb-4 inline-flex min-h-11 items-center text-sm text-ink-soft hover:text-ink">
-        ← Zurück zur Startseite
-      </Link>
       {/* Header */}
       <div>
         <p className="kicker text-copper">Werkzeug</p>

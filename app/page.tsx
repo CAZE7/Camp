@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
-import { ArrowRight, BookOpen, CalendarCheck, Calculator, Flame, Sun, Zap } from 'lucide-react';
+import { ArrowRight, CalendarCheck, Flame, Sun, Zap } from 'lucide-react';
 import { metadataForPage } from '@/app/seoMetadata';
 import { GuideCard } from '@/components/brand/GuideCard';
 import { PageShell } from '@/components/brand/PageShell';
@@ -122,46 +122,7 @@ export default function Home() {
   return (
     <PageShell
       variant="article"
-      className="pb-16 md:pb-0"
       mainClassName="container-page w-full px-4 pt-4 pb-24 md:px-5 md:pt-8 md:pb-12"
-      bottomNav={
-        <nav
-          className="fixed inset-x-0 bottom-0 z-chrome border-t border-rule bg-surface-panel md:hidden"
-          aria-label="Schnellnavigation"
-        >
-          <div className="mx-auto flex h-16 max-w-lg items-center justify-around px-2">
-            <Link
-              href="/"
-              aria-current="page"
-              className="flex h-full flex-1 flex-col items-center justify-center gap-1 px-1 text-xs leading-none"
-            >
-              <BookOpen className="h-4 w-4" aria-hidden="true" />
-              <span>Start</span>
-            </Link>
-            <Link
-              href="/camper-elektrik"
-              className="flex h-full flex-1 flex-col items-center justify-center gap-1 px-1 text-xs leading-none"
-            >
-              <Zap className="h-4 w-4" aria-hidden="true" />
-              <span>Elektrik</span>
-            </Link>
-            <Link
-              href="/tools/dach"
-              className="flex h-full flex-1 flex-col items-center justify-center gap-1 px-1 text-xs leading-none"
-            >
-              <Sun className="h-4 w-4" aria-hidden="true" />
-              <span>Dach</span>
-            </Link>
-            <Link
-              href="/rechner"
-              className="flex h-full flex-1 flex-col items-center justify-center gap-1 px-1 text-xs leading-none"
-            >
-              <Calculator className="h-4 w-4" aria-hidden="true" />
-              <span>Rechner</span>
-            </Link>
-          </div>
-        </nav>
-      }
     >
       <PageStructuredData path="/" />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">

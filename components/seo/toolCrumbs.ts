@@ -1,4 +1,4 @@
-import { breadcrumbsFor } from './Breadcrumbs';
+import { breadcrumbsFor } from './breadcrumbsFor';
 
 /**
  * Sichtbare Brotkrumen der Werkzeugseiten — dieselbe Spur, die das

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { sizeCable } from '@/lib/cableSizing';
 import { calculateMaxFuse, FUSE_MAX_UNPROTECTED_LENGTH_M } from '@/lib/electrical';
 import { DESCRIPTION_MAX, TITLE_MAX } from '@/scripts/seo/checks';

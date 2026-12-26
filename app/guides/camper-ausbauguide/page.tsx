@@ -5,7 +5,7 @@ import RoadTripAnimationLazy from './RoadTripAnimationLazy';
 import { PageShell } from '@/components/brand/PageShell';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
-import { breadcrumbsFor } from '@/components/seo/Breadcrumbs';
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { pageByPath } from '@/lib/seo/inventory';
