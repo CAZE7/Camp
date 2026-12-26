@@ -2,11 +2,10 @@
 
 import type React from 'react';
 import { useCallback, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { BadgeCheck, ChevronDown, Info, ShieldAlert, ShieldQuestion, X } from 'lucide-react';
+import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import type { VerificationSummary } from '../utils/verificationWarnings';
 import { computeChromeAnchoredTop, useClampedPopoverPosition } from './useClampedPopoverPosition';
-import { useDismissableLayer } from './useDismissableLayer';
 
 /**
  * Prüfsiegel — der Bericht der Verifikations-Engine, sichtbar neben der
@@ -94,15 +93,6 @@ export function VerificationSeal({ summary, nextStep }: VerificationSealProps) {
   // Größe liest „29 Regeln" als wären 29 Prüfungen durchgeführt worden.
   const katalogRegeln = summary.exercised + summary.notApplicable;
 
-  useDismissableLayer({
-    open,
-    enableOutsidePointer: false,
-    enableEscape: true,
-    escapeCapture: true,
-    preventEscapeDefault: true,
-    onDismiss: () => setOpen(false),
-  });
-
   // Dynamische Verankerung unter dem Auslöser und allen sichtbaren Leisten
   // (Werkzeugleiste, ReadOnlyShareBanner, PlannerMessageSlot), analog zu
   // `TemplateMenuButton`. Unter 768 px übernimmt das mobile Blatt-Layout.
@@ -136,6 +126,7 @@ export function VerificationSeal({ summary, nextStep }: VerificationSealProps) {
         type="button"
         data-testid="verification-seal-toggle"
         aria-expanded={open}
+        aria-haspopup="dialog"
         aria-controls={panelId}
         // Der zugängliche Name sagt auf jeder Breite dasselbe. Auf schmalen
         // Geräten ist nur das Symbol sichtbar (Platz in der Kopfzeile, wie
@@ -179,166 +170,164 @@ export function VerificationSeal({ summary, nextStep }: VerificationSealProps) {
         />
       </button>
 
-      {open &&
-        typeof document !== 'undefined' &&
-        createPortal(
+      <AccessibleDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        ariaLabel="Prüfbericht"
+        dialogId={panelId}
+        data-testid="verification-seal-panel"
+        unstyledPanel
+        hideHeader
+        preventScroll
+        lockBodyScroll={false}
+        backdropButtonClassName="planner-sheet-backdrop"
+        backdropLabel="Prüfbericht zuklappen"
+        returnFocusRef={buttonRef}
+        panelRef={panelRef}
+        /* Portal am `body` mit gemessener Verankerung unter dem Auslöser
+           und aktiven Hinweisleisten (`--planner-verification-top`), analog
+           zu `TemplateMenuButton`. Unter 768 px bleibt das Blatt über der
+           Fußleiste erhalten. */
+        className="planner-verification-panel fixed inset-x-2 bottom-[calc(9.5rem+env(safe-area-inset-bottom))] z-sheet flex max-h-[60dvh] min-w-0 flex-col overflow-hidden overscroll-contain rounded border border-rule-strong bg-surface-panel text-xs shadow-[var(--cad-shadow-overlay)] focus:outline-none md:inset-x-auto md:right-3 md:bottom-auto md:w-[min(92vw,30rem)]"
+      >
+        {open && (
           <>
-            <button
-              type="button"
-              className="planner-sheet-backdrop"
-              aria-label="Prüfbericht zuklappen"
-              onClick={() => setOpen(false)}
-            />
-            <div
-              ref={panelRef}
-              id={panelId}
-              data-testid="verification-seal-panel"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Prüfbericht"
-              /* Portal am `body` mit gemessener Verankerung unter dem Auslöser
-                 und aktiven Hinweisleisten (`--planner-verification-top`), analog
-                 zu `TemplateMenuButton`. Unter 768 px bleibt das Blatt über der
-                 Fußleiste erhalten. */
-              className="planner-verification-panel fixed inset-x-2 bottom-[calc(9.5rem+env(safe-area-inset-bottom))] z-sheet flex max-h-[60dvh] min-w-0 flex-col overflow-hidden overscroll-contain rounded border border-rule-strong bg-surface-panel text-xs shadow-[var(--cad-shadow-overlay)] md:inset-x-auto md:right-3 md:bottom-auto md:w-[min(92vw,30rem)]"
-            >
-              <div className="planner-layer-header">
-                <h3 className="text-sm font-bold text-foreground">Prüfbericht</h3>
-                <button
-                  type="button"
-                  data-testid="verification-seal-close"
-                  onClick={() => setOpen(false)}
-                  className="planner-layer-close"
-                  aria-label="Prüfbericht schließen"
-                >
-                  <X className="h-5 w-5" aria-hidden="true" />
-                </button>
-              </div>
-              <p className="planner-sheet-header px-3 pt-2 font-semibold text-foreground">
-                {summary.headline}
-              </p>
-
-              <div
-                data-testid="verification-sheet-body"
-                className="planner-sheet-body min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-3"
+            <div className="planner-layer-header">
+              <h3 className="text-sm font-bold text-foreground">Prüfbericht</h3>
+              <button
+                type="button"
+                data-testid="verification-seal-close"
+                onClick={() => setOpen(false)}
+                className="planner-layer-close"
+                aria-label="Prüfbericht schließen"
               >
-                <div className="mb-3 grid grid-cols-2 gap-1.5">
-                  <Stat
-                    value={summary.passed}
-                    label="erfüllt"
-                    hint="Prüfungen, deren Bedingung im Plan eingehalten ist."
-                  />
-                  <Stat
-                    value={summary.failed}
-                    label="nicht erfüllt"
-                    hint="Prüfungen, deren Bedingung im Plan nicht eingehalten ist. Diese Punkte müssen korrigiert werden."
-                  />
-                  <Stat
-                    value={summary.unprovable}
-                    label="Angaben fehlen"
-                    hint="Für diese Prüfungen fehlen Werte im Plan — sie konnten noch nicht beurteilt werden."
-                  />
-                  <Stat
-                    value={summary.notApplicable}
-                    label="kommt nicht vor"
-                    hint="Prüfungen ohne passendes Bauteil im Plan (z. B. Solar-Regeln ohne Solarmodul). Sie zählen NICHT als erfüllt."
-                  />
-                </div>
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="planner-sheet-header px-3 pt-2 font-semibold text-foreground">{summary.headline}</p>
 
-                <div className="mb-3">
-                  <div className="mb-1 font-semibold text-foreground">Prüfungen (5 Durchgänge)</div>
-                  <p className="mb-1.5 text-xs text-muted-foreground">
-                    Der Katalog umfasst {katalogRegeln} Regeln; in diesem Plan hatten {summary.exercised}{' '}
-                    davon einen Gegenstand.
-                  </p>
-                  <ul className="space-y-0.5">
-                    {summary.passes.map((pass) => (
-                      <li
-                        key={pass.pass}
-                        className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5"
+            <div
+              data-testid="verification-sheet-body"
+              role="region"
+              aria-label="Prüfbericht Inhalt"
+              tabIndex={0}
+              className="planner-sheet-body min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+            >
+              <div className="mb-3 grid grid-cols-2 gap-1.5">
+                <Stat
+                  value={summary.passed}
+                  label="erfüllt"
+                  hint="Prüfungen, deren Bedingung im Plan eingehalten ist."
+                />
+                <Stat
+                  value={summary.failed}
+                  label="nicht erfüllt"
+                  hint="Prüfungen, deren Bedingung im Plan nicht eingehalten ist. Diese Punkte müssen korrigiert werden."
+                />
+                <Stat
+                  value={summary.unprovable}
+                  label="Angaben fehlen"
+                  hint="Für diese Prüfungen fehlen Werte im Plan — sie konnten noch nicht beurteilt werden."
+                />
+                <Stat
+                  value={summary.notApplicable}
+                  label="kommt nicht vor"
+                  hint="Prüfungen ohne passendes Bauteil im Plan (z. B. Solar-Regeln ohne Solarmodul). Sie zählen NICHT als erfüllt."
+                />
+              </div>
+
+              <div className="mb-3">
+                <div className="mb-1 font-semibold text-foreground">Prüfungen (5 Durchgänge)</div>
+                <p className="mb-1.5 text-xs text-muted-foreground">
+                  Der Katalog umfasst {katalogRegeln} Regeln; in diesem Plan hatten {summary.exercised} davon
+                  einen Gegenstand.
+                </p>
+                <ul className="space-y-0.5">
+                  {summary.passes.map((pass) => (
+                    <li
+                      key={pass.pass}
+                      className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5"
+                    >
+                      <span className="min-w-0 text-muted-foreground">
+                        {pass.pass}. {pass.name}
+                      </span>
+                      <span
+                        className="text-xs text-foreground"
+                        title={`${pass.appliedCount} von ${pass.ruleCount} Regeln des Katalogs hatten in diesem Plan einen Gegenstand.`}
                       >
-                        <span className="min-w-0 text-muted-foreground">
-                          {pass.pass}. {pass.name}
-                        </span>
-                        <span
-                          className="text-xs text-foreground"
-                          title={`${pass.appliedCount} von ${pass.ruleCount} Regeln des Katalogs hatten in diesem Plan einen Gegenstand.`}
-                        >
-                          {PASS_STATUS_LABEL[pass.displayStatus]}
-                          {' · '}
-                          {pass.appliedCount === pass.ruleCount
-                            ? `${pass.ruleCount} Regeln`
-                            : `${pass.appliedCount} von ${pass.ruleCount} Regeln`}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                        {PASS_STATUS_LABEL[pass.displayStatus]}
+                        {' · '}
+                        {pass.appliedCount === pass.ruleCount
+                          ? `${pass.ruleCount} Regeln`
+                          : `${pass.appliedCount} von ${pass.ruleCount} Regeln`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {summary.notAppliedRules.length > 0 && (
+                <p className="mb-3 text-muted-foreground">
+                  {summary.notAppliedRules.length} Prüfung(en) sind für dieses Profil nicht vorgesehen und
+                  wurden nicht angewendet (Liste unter „Technische Details“). Prüfungen ohne passendes Bauteil
+                  stehen unter „Modellgrenzen“.
+                </p>
+              )}
+
+              <div className="mb-3">
+                <div className="mb-1 flex items-center gap-1 font-semibold text-foreground">
+                  <Info className="h-3.5 w-3.5" aria-hidden="true" /> Modellgrenzen
                 </div>
+                <ul
+                  className="list-disc space-y-0.5 pl-4 text-muted-foreground"
+                  data-testid="verification-limitations"
+                >
+                  {summary.limitations.map((limitation) => (
+                    <li key={limitation}>{limitation}</li>
+                  ))}
+                </ul>
+              </div>
 
-                {summary.notAppliedRules.length > 0 && (
-                  <p className="mb-3 text-muted-foreground">
-                    {summary.notAppliedRules.length} Prüfung(en) sind für dieses Profil nicht vorgesehen und
-                    wurden nicht angewendet (Liste unter „Technische Details“). Prüfungen ohne passendes
-                    Bauteil stehen unter „Modellgrenzen“.
-                  </p>
-                )}
-
-                <div className="mb-3">
-                  <div className="mb-1 flex items-center gap-1 font-semibold text-foreground">
-                    <Info className="h-3.5 w-3.5" aria-hidden="true" /> Modellgrenzen
-                  </div>
-                  <ul
-                    className="list-disc space-y-0.5 pl-4 text-muted-foreground"
-                    data-testid="verification-limitations"
-                  >
-                    {summary.limitations.map((limitation) => (
-                      <li key={limitation}>{limitation}</li>
-                    ))}
-                  </ul>
-                </div>
-
-                {/* Nachtest Bug 4: Hashes, Engine-Version und Regel-Codes sind
+              {/* Nachtest Bug 4: Hashes, Engine-Version und Regel-Codes sind
               für Laien unverständliches Rauschen — sie bleiben für
               Nachweise verfügbar, aber hinter einem Aufklapp-Bereich. */}
-                <details className="border-t border-border pt-2">
-                  <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-foreground">
-                    Technische Details
-                  </summary>
-                  <p className="text-[10px] leading-relaxed break-words text-muted-foreground">
-                    Zertifikat {summary.certificateHash} · Plan {summary.planFingerprintHash}
-                    <br />
-                    Engine {summary.engineVersion} · Profil {summary.profile} · Kontext {summary.context}
+              <details className="border-t border-border pt-2">
+                <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-foreground">
+                  Technische Details
+                </summary>
+                <p className="text-[10px] leading-relaxed break-words text-muted-foreground">
+                  Zertifikat {summary.certificateHash} · Plan {summary.planFingerprintHash}
+                  <br />
+                  Engine {summary.engineVersion} · Profil {summary.profile} · Kontext {summary.context}
+                </p>
+                {summary.notAppliedRules.length > 0 && (
+                  <p className="mt-1 text-[10px] leading-relaxed break-words text-muted-foreground">
+                    Nicht angewandte Regeln: {summary.notAppliedRules.join(', ')}
                   </p>
-                  {summary.notAppliedRules.length > 0 && (
-                    <p className="mt-1 text-[10px] leading-relaxed break-words text-muted-foreground">
-                      Nicht angewandte Regeln: {summary.notAppliedRules.join(', ')}
-                    </p>
-                  )}
-                </details>
-                {/* Der nächste Schritt steht am ENDE des Fließtexts, nicht am
+                )}
+              </details>
+              {/* Der nächste Schritt steht am ENDE des Fließtexts, nicht am
               klebenden Kopf: `planner-sheet-header` ist auf schmalen Viewports
               `position: sticky` und gehört der Überschrift; ein zweites sticky
               Element verschöbe den Text beim Scrollen. Inhaltlich gehört die
               Handlungsaufforderung ohnehin hinter die Begründung. */}
-                {nextStep && (
-                  <p
-                    className="mt-2 rounded border border-rule-strong px-2 py-1.5 leading-relaxed text-foreground"
-                    data-testid="verification-next-step"
-                  >
-                    <strong className="font-semibold">Nächster Schritt: </strong>
-                    {nextStep}
-                  </p>
-                )}
-                <p className="mt-1 leading-relaxed text-muted-foreground">
-                  Das Siegel bewertet nur, was die Engine prüfen konnte. Die behebbaren Befunde stehen in den
-                  Prüfhinweisen. Planungshilfe — ersetzt keine Prüfung oder Abnahme durch eine
-                  Elektrofachkraft.
+              {nextStep && (
+                <p
+                  className="mt-2 rounded border border-rule-strong px-2 py-1.5 leading-relaxed text-foreground"
+                  data-testid="verification-next-step"
+                >
+                  <strong className="font-semibold">Nächster Schritt: </strong>
+                  {nextStep}
                 </p>
-              </div>
+              )}
+              <p className="mt-1 leading-relaxed text-muted-foreground">
+                Das Siegel bewertet nur, was die Engine prüfen konnte. Die behebbaren Befunde stehen in den
+                Prüfhinweisen. Planungshilfe — ersetzt keine Prüfung oder Abnahme durch eine Elektrofachkraft.
+              </p>
             </div>
-          </>,
-          document.body
+          </>
         )}
+      </AccessibleDialog>
     </div>
   );
 }
