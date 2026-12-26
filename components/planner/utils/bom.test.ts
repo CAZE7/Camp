@@ -846,4 +846,128 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(md).toContain('230 V 3G');
     expect(md).toContain('`abcdef12`');
   });
+
+  it('gruppiert Leerrohre nach conduitType, schätzt Längen aus zugeordneten Kabeln und dokumentiert Annahmen', () => {
+    const conduitA: Node = {
+      id: 'k1',
+      type: 'conduit',
+      position: { x: 100, y: 0 },
+      data: { label: 'Hauptkanal', conduitType: 'EN 20', assignedEdges: ['e1', 'e2'] },
+    };
+    const conduitB: Node = {
+      id: 'k2',
+      type: 'conduit',
+      position: { x: 150, y: 0 },
+      data: { label: 'Seitenkanal', conduitType: 'EN 20', assignedEdges: ['e1'] },
+    };
+    const conduitEmpty: Node = {
+      id: 'k3',
+      type: 'conduit',
+      position: { x: 200, y: 0 },
+      data: { label: 'Reserve', conduitType: 'EN 32', assignedEdges: [] },
+    };
+    const e1 = cable('e1', { length: 2.5, crossSection: 6 });
+    const e2 = cable('e2', { length: 4.0, crossSection: 2.5 });
+
+    const bom = buildBom(
+      {
+        nodes: [battery, consumer, conduitA, conduitB, conduitEmpty],
+        edges: [e1, e2],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    expect(bom.counts['conduit:EN 20']).toBe(2);
+    expect(bom.counts['conduit:EN 32']).toBe(1);
+    expect(bom.conduits).toEqual([
+      {
+        key: 'conduit:EN 20',
+        conduitType: 'EN 20',
+        label: 'Leerrohr (EN 20)',
+        count: 2,
+        estimatedLengthM: 6.5, // 4.0 m + 2.5 m
+        lengthSource: 'assigned-cables',
+      },
+      {
+        key: 'conduit:EN 32',
+        conduitType: 'EN 32',
+        label: 'Leerrohr (EN 32)',
+        count: 1,
+        estimatedLengthM: null,
+        lengthSource: 'missing',
+      },
+    ]);
+    expect(bom.lengthAssumptions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Hauptkanal (EN 20) (aus Kabelstrecken geschätzt)',
+          meters: 4.0,
+          source: 'assumed',
+        }),
+        expect.objectContaining({
+          label: 'Reserve (EN 32) (keine Kabellängen vorhanden)',
+          meters: 0,
+          source: 'fallback',
+        }),
+      ])
+    );
+
+    const csv = bomToCsv(bom, { planFingerprint: 'fp-conduit', documentStatus: 'Entwurf' });
+    expect(csv).toContain('Leerrohr;Leerrohr (EN 20);2;m;;6.5;aus Kabelstrecken geschätzt');
+    expect(csv).toContain('Leerrohr;Leerrohr (EN 32);1;Stk;;;keine Kabellängen vorhanden');
+
+    const md = bomToForumMarkdown(bom);
+    expect(md).toContain('Leerrohr (EN 20): ca. 6,5 m (aus Kabelstrecken geschätzt)');
+    expect(md).toContain('Leerrohr (EN 32): 1× (Länge offen)');
+
+    const json = JSON.parse(bomToJson(bom)) as {
+      conduits?: Array<{ conduitType: string | null; estimatedLengthM: number | null }>;
+    };
+    expect(json.conduits).toEqual([
+      expect.objectContaining({ conduitType: 'EN 20', estimatedLengthM: 6.5 }),
+      expect.objectContaining({ conduitType: 'EN 32', estimatedLengthM: null }),
+    ]);
+
+    // Leerrohr ohne Typ/Label, Fallback-Kabellänge sowie Zusammenführung von fehlender + geschätzter Länge
+    const untypedFirst: Node = {
+      id: 'k-untyped-1',
+      type: 'conduit',
+      position: { x: 250, y: 0 },
+      data: { label: '   ', assignedEdges: ['e-fallback'] },
+    };
+    const untypedSecond: Node = {
+      id: 'k-untyped-2',
+      type: 'conduit',
+      position: { x: 280, y: 0 },
+      data: { label: 'Nachgerüstet', assignedEdges: ['e1'] },
+    };
+    const untypedThird: Node = {
+      id: 'k-untyped-3',
+      type: 'conduit',
+      position: { x: 310, y: 0 },
+      data: { label: 'Leer', assignedEdges: [] },
+    };
+    const eFallback = cable('e-fallback', { crossSection: 2.5 });
+    const bomUntyped = buildBom(
+      {
+        nodes: [battery, consumer, untypedFirst, untypedSecond, untypedThird],
+        edges: [e1, eFallback],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+    expect(bomUntyped.counts.conduit).toBe(3);
+    expect(bomUntyped.conduits).toEqual([
+      expect.objectContaining({
+        key: 'conduit',
+        conduitType: null,
+        count: 3,
+        estimatedLengthM: 2.5,
+        lengthSource: 'assigned-cables',
+      }),
+    ]);
+  });
 });

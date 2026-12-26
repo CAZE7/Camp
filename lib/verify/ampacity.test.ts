@@ -477,6 +477,88 @@ describe('lib/verify/ampacity — AMP-006 (Leerrohr-Füllgrad)', () => {
     expect(check.status).toBe('PASS');
     expect(check.evaluatedEntities).toBe(0);
   });
+
+  it('meldet eine Häufungs-Warnung, wenn mehrere Stromkreise im Leerrohr einzeln (n = 1) bewertet werden', () => {
+    const plan = basePlan();
+    plan.nodes = [
+      ...plan.nodes,
+      fixtureNode('load2', 'consumer', { label: 'LED', watts: 18, hours: 4 }),
+      fixtureNode('k-bundle', 'conduit', {
+        label: 'Hauptkanal',
+        conduitType: 'EN 32',
+        assignedEdges: ['e-fuse-load', 'e-fuse-load2'],
+      }),
+    ];
+    plan.edges = [
+      ...plan.edges,
+      {
+        id: 'e-fuse-load2',
+        source: 'fuse1',
+        target: 'load2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 2.5, fuseSize: 10 },
+      },
+    ];
+
+    const check = checkConduitFill(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    const bundlingEvent = check.events.find((e) => e.unit === 'Stromkreise');
+    expect(bundlingEvent).toBeDefined();
+    expect(bundlingEvent?.severity).toBe('EFFICIENCY_WARNING');
+    expect(bundlingEvent?.calculatedValue).toBe(2);
+    expect(bundlingEvent?.allowedLimit).toBe(1);
+    expect(bundlingEvent?.counterexample).toEqual(['e-fuse-load', 'e-fuse-load2']);
+  });
+
+  it('bleibt still, wenn Plus- und Minusleitung desselben Stromkreises im Leerrohr liegen', () => {
+    const plan = withConduit('EN 40', ['e-fuse-load', 'e-shunt-load']);
+    const check = checkConduitFill(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
+
+  it('bleibt still, wenn gebündelte Kabel im Leerrohr bereits eine Häufungsabwertung tragen', () => {
+    const plan = basePlan();
+    plan.nodes = [
+      ...plan.nodes,
+      fixtureNode('load2', 'consumer', { label: 'LED', watts: 18, hours: 4 }),
+      fixtureNode('k-bundle-ok', 'conduit', {
+        label: 'Hauptkanal',
+        conduitType: 'EN 32',
+        assignedEdges: ['e-fuse-load', 'e-fuse-load2'],
+      }),
+    ];
+    plan.edges = [
+      ...plan.edges.map((edge) =>
+        edge.id === 'e-fuse-load'
+          ? {
+              ...edge,
+              data: { ...edge.data, installationCondition: 'custom', bundledCircuits: 2 },
+            }
+          : edge
+      ),
+      {
+        id: 'e-fuse-load2',
+        source: 'fuse1',
+        target: 'load2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V',
+          length: 2,
+          crossSection: 2.5,
+          fuseSize: 10,
+          installationCondition: 'custom',
+          bundledCircuits: 2,
+        },
+      },
+    ];
+
+    const check = checkConduitFill(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
 });
 
 describe('lib/verify/ampacity — Robustheit', () => {
@@ -1752,5 +1834,42 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
     const condCtx = contextOf(condEdgePlan);
     expect(checkIbInIz(condCtx).status).toBe('UNPROVABLE');
     expect(['PASS', 'UNPROVABLE', 'FAIL']).toContain(checkI2VsIz(condCtx).status);
+
+    // 17. AMP-006 Leerrohr-Häufungs-Quervergleich mit invalid, manufacturerIzA und resolved bundledCircuits <= 1
+    const conduitBundlePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Bat', capacity: 200, nominalVoltage: 12.8 }),
+        fixtureNode('c1', 'consumer', { label: 'Last 1', watts: 60 }),
+        fixtureNode('c2', 'consumer', { label: 'Last 2', watts: 60 }),
+        fixtureNode('c3', 'consumer', { label: 'Last 3', watts: 60 }),
+        fixtureNode('cond-bundle', 'conduit', {
+          label: 'Kanal',
+          conduitType: 'EN 32',
+          assignedEdges: ['e-inv', 'e-mfr', 'e-res-1'],
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-inv', 'bat1', 'plus', 'c1', 'plus', {
+          crossSection: 4,
+          length: 2,
+          ambientC: 999,
+        }),
+        fixtureEdge('e-mfr', 'bat1', 'plus', 'c2', 'plus', {
+          crossSection: 4,
+          length: 2,
+          manufacturerIzA: 45,
+          bundledCircuits: 1,
+        }),
+        fixtureEdge('e-res-1', 'bat1', 'plus', 'c3', 'plus', {
+          crossSection: 4,
+          length: 2,
+          ambientC: 40,
+          bundledCircuits: 1,
+        }),
+      ],
+    };
+    const bundleRes = checkConduitFill(contextOf(conduitBundlePlan));
+    const bundleEvent = bundleRes.events.find((e) => e.unit === 'Stromkreise');
+    expect(bundleEvent?.counterexample).toEqual(['e-res-1']);
   });
 });
