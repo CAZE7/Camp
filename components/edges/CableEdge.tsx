@@ -859,10 +859,20 @@ const CableEdge = function ({
     });
 
     // ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,56 × Isc —
-    // der Floor wird aus dem Panel-Endpunkt der Kante abgeleitet (0 bei Nicht-Solar).
+    // der Floor wird topologiebewusst über alle speisenden Parallel-Strings abgeleitet (0 bei Nicht-Solar).
     const fuseFloor =
       edgeDomain === 'Solar' && sourceNode && targetNode
-        ? solarEdgeFuseFloorOf(usePlannerStore.getState().nodes, { source, target })
+        ? solarEdgeFuseFloorOf(
+            usePlannerStore.getState().nodes,
+            {
+              id,
+              source,
+              target,
+              sourceHandle: resolvedSourceHandle,
+              targetHandle: resolvedTargetHandle,
+            },
+            usePlannerStore.getState().edges
+          )
         : undefined;
 
     // ELE-011: Die PRÜFUNG nutzt die zweistufige Grenze des verlegten

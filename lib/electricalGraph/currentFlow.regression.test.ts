@@ -359,23 +359,119 @@ describe('MPPT-Ladeausgang liegt auf Batteriespannung', () => {
     return { nodes, edges };
   };
 
-  it('400 W an 12,8 V: 32,9 A Batteriestrom, nicht 22,2 A Panelstrom', () => {
+  it('400 W an 12,8 V (95 % Wirkungsgrad): 29,69 A Batteriestrom (Energieerhaltung)', () => {
     const plan = solarPlan(400, 12.8, 50);
-    expect(currentOf(plan.nodes, plan.edges, 'MPPT', 'Batterie')).toBeCloseTo(400 / (12.8 * 0.95), 1);
+    expect(currentOf(plan.nodes, plan.edges, 'MPPT', 'Batterie')).toBeCloseTo((400 * 0.95) / 12.8, 2);
   });
 
-  it('200 W an 12,8 V: 16,4 A (vorher 11,1 A)', () => {
+  it('200 W an 12,8 V (95 % Wirkungsgrad): 14,84 A', () => {
     const plan = solarPlan(200, 12.8, 30);
-    expect(currentOf(plan.nodes, plan.edges, 'MPPT', 'Batterie')).toBeCloseTo(200 / (12.8 * 0.95), 1);
+    expect(currentOf(plan.nodes, plan.edges, 'MPPT', 'Batterie')).toBeCloseTo((200 * 0.95) / 12.8, 2);
   });
 
-  it('500 W an 25,6 V: 20,6 A (vorher 27,8 A)', () => {
+  it('500 W an 25,6 V (95 % Wirkungsgrad): 18,55 A', () => {
     const plan = solarPlan(500, 25.6, 30);
-    expect(currentOf(plan.nodes, plan.edges, 'MPPT', 'Batterie')).toBeCloseTo(500 / (25.6 * 0.95), 1);
+    expect(currentOf(plan.nodes, plan.edges, 'MPPT', 'Batterie')).toBeCloseTo((500 * 0.95) / 25.6, 2);
+  });
+
+  it('niedrigerer MPPT-Wirkungsgrad (80 %) reduziert den Batteriestrom statt Leistung zu erzeugen', () => {
+    const plan = solarPlan(400, 12.8, 50);
+    const mppt = plan.nodes.find((n) => n.id === 'mppt-1')!;
+    mppt.data.efficiency = 0.8;
+    const batteryA = currentOf(plan.nodes, plan.edges, 'MPPT', 'Batterie');
+    expect(batteryA).toBeCloseTo((400 * 0.8) / 12.8, 2);
+    expect(batteryA! * 12.8).toBeLessThanOrEqual(400);
   });
 
   it('begrenzt auf den Ausgangsnennstrom des Reglers', () => {
     const plan = solarPlan(600, 12.8, 30);
     expect(currentOf(plan.nodes, plan.edges, 'MPPT', 'Batterie')).toBeCloseTo(30, 2);
+  });
+});
+
+describe('PV-Stringströme und Erklärungen nutzen NsMp-Topologie und Panel-Vmp', () => {
+  it('36-V-Panel (400 W, vmp=36 V) rechnet 11,11 A bei 36 V statt 22,22 A bei 18 V', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT', amps: 50, maxPvVoltage: 100 }),
+      node('pv-1', 'solar', { label: '400W 36V', watts: 400, vmp: 36 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-pv', 'pv-1', 'mppt-1', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-bat', 'mppt-1', 'bat-1', 'plus', 'plus'),
+    ];
+    const model = computeCableCurrents({ nodes, edges });
+    const explanation = model.byEdgeId.get('e-pv');
+    expect(explanation?.operatingCurrent).toBeCloseTo(400 / 36, 2);
+    expect(explanation?.voltage).toBeCloseTo(36, 2);
+  });
+
+  it('2s1p Reihenschaltung (2 × 200 W / 18 V) trägt einfachen Stringstrom 11,11 A bei 36 V', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT', amps: 50, maxPvVoltage: 100 }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 200, vmp: 18 }),
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 200, vmp: 18 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-series', 'pv-1', 'pv-2', 'plus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-home', 'pv-2', 'mppt-1', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-bat', 'mppt-1', 'bat-1', 'plus', 'plus'),
+    ];
+    const model = computeCableCurrents({ nodes, edges });
+    const home = model.byEdgeId.get('e-home');
+    expect(home?.operatingCurrent).toBeCloseTo(200 / 18, 2);
+    expect(home?.voltage).toBeCloseTo(36, 2);
+    expect(home?.upstreamSources).toEqual(['pv-1', 'pv-2']);
+    // MPPT-Ausgang nutzt die volle 400-W-Leistung beider Panels: (400 * 0.95) / 12.8 = 29.69 A
+    expect(model.byEdgeId.get('e-bat')?.operatingCurrent).toBeCloseTo((400 * 0.95) / 12.8, 2);
+  });
+
+  it('1s2p Parallelschaltung (2 × 200 W / 18 V) addiert die Ströme auf dem Sammelkabel (22,22 A bei 18 V)', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT', amps: 50, maxPvVoltage: 100 }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 200, vmp: 18 }),
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 200, vmp: 18 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-par', 'pv-1', 'pv-2', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-home', 'pv-2', 'mppt-1', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-bat', 'mppt-1', 'bat-1', 'plus', 'plus'),
+    ];
+    const model = computeCableCurrents({ nodes, edges });
+    expect(model.byEdgeId.get('e-par')?.operatingCurrent).toBeCloseTo(200 / 18, 2);
+    expect(model.byEdgeId.get('e-home')?.operatingCurrent).toBeCloseTo(400 / 18, 2);
+    expect(model.byEdgeId.get('e-home')?.voltage).toBeCloseTo(18, 2);
+  });
+
+  it('mehrdeutige Solar-Speisung auf zwei MPPTs bleibt null', () => {
+    const nodes: PlanNode[] = [
+      node('mppt-1', 'mpptController', { label: 'MPPT 1', amps: 30 }),
+      node('mppt-2', 'mpptController', { label: 'MPPT 2', amps: 30 }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 200, vmp: 18 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e1', 'pv-1', 'mppt-1', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e2', 'pv-1', 'mppt-2', 'plus', 'plus', { edgeDomain: 'Solar' }),
+    ];
+    const model = computeCableCurrents({ nodes, edges });
+    expect(model.byEdgeId.get('e1')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e2')?.operatingCurrent).toBeNull();
   });
 });

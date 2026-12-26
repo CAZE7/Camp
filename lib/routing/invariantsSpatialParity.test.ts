@@ -350,16 +350,32 @@ function buildSeededOrthogonalPlan(seed: number, edgeCount: number, nodeCount: n
   return { edges, nodes };
 }
 
-function medianMs(fn: () => void, runs: number): number {
-  fn(); // warmup
-  const samples: number[] = [];
-  for (let i = 0; i < runs; i++) {
-    const start = performance.now();
-    fn();
-    samples.push(performance.now() - start);
+function cpuMs(fn: () => void): number {
+  const start = process.cpuUsage();
+  fn();
+  const delta = process.cpuUsage(start);
+  return (delta.user + delta.system) / 1000;
+}
+
+function medianScalingRatio(fn1x: () => void, fn3x: () => void, runs: number): number {
+  // Warm up both sizes twice so V8 JIT tiers and initial heap allocations
+  // stabilize before measuring, then interleave 1x/3x CPU-time samples so
+  // sibling Vitest workers or host load changes do not skew one size.
+  for (let w = 0; w < 2; w++) {
+    fn1x();
+    fn3x();
   }
-  samples.sort((a, b) => a - b);
-  return samples[Math.floor(samples.length / 2)]!;
+  const samples1x: number[] = [];
+  const samples3x: number[] = [];
+  for (let i = 0; i < runs; i++) {
+    samples1x.push(cpuMs(fn1x));
+    samples3x.push(cpuMs(fn3x));
+  }
+  samples1x.sort((a, b) => a - b);
+  samples3x.sort((a, b) => a - b);
+  const med1x = samples1x[Math.floor(samples1x.length / 2)]!;
+  const med3x = samples3x[Math.floor(samples3x.length / 2)]!;
+  return med3x / med1x;
 }
 
 // ---------------------------------------------------------------------------
@@ -417,33 +433,42 @@ describe('sub-quadratic scaling regression on 1x (134 edges) vs 3x (402 edges) t
     expect(report3x.counts.edgeEdgeOverlaps).toBe(report1x.counts.edgeEdgeOverlaps * 3);
     expect(report3x.counts.clearanceViolations).toBe(report1x.counts.clearanceViolations * 3);
 
-    const val1x = medianMs(() => {
-      validateFinalRouting(plan1x.routed, plan1x.rects);
-    }, 5);
-    const val3x = medianMs(() => {
-      validateFinalRouting(plan3x.routed, plan3x.rects);
-    }, 5);
-    expect(val3x / val1x).toBeLessThan(4.5);
+    const valRatio = medianScalingRatio(
+      () => {
+        validateFinalRouting(plan1x.routed, plan1x.rects);
+      },
+      () => {
+        validateFinalRouting(plan3x.routed, plan3x.rects);
+      },
+      5
+    );
+    expect(valRatio).toBeLessThan(4.5);
 
-    const qual1x = medianMs(() => {
-      measureRoutingQuality(plan1x.routed, plan1x.rects, report1x);
-    }, 5);
-    const qual3x = medianMs(() => {
-      measureRoutingQuality(plan3x.routed, plan3x.rects, report3x);
-    }, 5);
-    expect(qual3x / qual1x).toBeLessThan(4.5);
+    const qualRatio = medianScalingRatio(
+      () => {
+        measureRoutingQuality(plan1x.routed, plan1x.rects, report1x);
+      },
+      () => {
+        measureRoutingQuality(plan3x.routed, plan3x.rects, report3x);
+      },
+      5
+    );
+    expect(qualRatio).toBeLessThan(4.5);
 
     const nudgePaths1x: NudgePath[] = plan1x.routed.map((e) => ({ id: e.id, waypoints: e.waypoints }));
     const nudgePaths3x: NudgePath[] = plan3x.routed.map((e) => ({ id: e.id, waypoints: e.waypoints }));
     const obstacles1x = plan1x.rects.map(({ x, y, width, height }) => ({ x, y, width, height }));
     const obstacles3x = plan3x.rects.map(({ x, y, width, height }) => ({ x, y, width, height }));
 
-    const nudge1x = medianMs(() => {
-      nudgeOrthogonalPaths(nudgePaths1x, { obstacles: obstacles1x });
-    }, 3);
-    const nudge3x = medianMs(() => {
-      nudgeOrthogonalPaths(nudgePaths3x, { obstacles: obstacles3x });
-    }, 3);
-    expect(nudge3x / nudge1x).toBeLessThan(4.5);
+    const nudgeRatio = medianScalingRatio(
+      () => {
+        nudgeOrthogonalPaths(nudgePaths1x, { obstacles: obstacles1x });
+      },
+      () => {
+        nudgeOrthogonalPaths(nudgePaths3x, { obstacles: obstacles3x });
+      },
+      5
+    );
+    expect(nudgeRatio).toBeLessThan(4.5);
   }, 30_000);
 });
