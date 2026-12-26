@@ -83,4 +83,24 @@ describe('FuseNode Component', () => {
 
     expect(handles.find((h) => h.getAttribute('id') === 'minus')).toBeUndefined();
   });
+
+  it('renders fuseType and fuseBreakingCapacity when configured alongside rating', () => {
+    render(<FuseNode id="f-1" data={{ rating: 200, fuseType: 'classT', fuseBreakingCapacity: 20000 }} />);
+    expect(screen.getByText('Sicherung: 200 A')).toBeInTheDocument();
+    expect(screen.getByTestId('fuse-type')).toHaveTextContent('Bauform: Class T');
+    expect(screen.getByTestId('fuse-breaking-capacity')).toHaveTextContent('Abschaltvermögen: 20.000 A');
+  });
+
+  it('renders fuseType with FUSE_TYPE_LABELS and preserves missing-rating label when rating is absent', () => {
+    render(<FuseNode id="f-2" data={{ fuseType: 'mega' }} />);
+    expect(screen.getByText('Sicherung: nicht angegeben')).toBeInTheDocument();
+    expect(screen.getByTestId('fuse-type')).toHaveTextContent('Bauform: MEGA-Sicherung');
+    expect(screen.queryByTestId('fuse-breaking-capacity')).not.toBeInTheDocument();
+  });
+
+  it('omits fuseType and fuseBreakingCapacity when absent or invalid', () => {
+    render(<FuseNode id="f-3" data={{ rating: 50, fuseBreakingCapacity: 0 }} />);
+    expect(screen.queryByTestId('fuse-type')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('fuse-breaking-capacity')).not.toBeInTheDocument();
+  });
 });

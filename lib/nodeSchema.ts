@@ -226,6 +226,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   shorePower: {
     ...COMMON_FIELDS,
     hasRcd: { type: 'boolean' },
+    rcdType: { type: 'string', enumValues: ['AC', 'A', 'F', 'B'] },
     rating: { type: 'number', allowZero: true, min: 0, max: 10_000 },
     systemForm: { type: 'string', enumValues: ['TN-S', 'TN-C', 'TT', 'IT'] },
     acCurrentA: { type: 'number', allowZero: true, min: 0, max: 1_000 },

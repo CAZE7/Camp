@@ -291,6 +291,8 @@ export interface TransferSwitchNodeData extends CommonNodeData {
 export interface ShorePowerNodeData extends CommonNodeData {
   /** Vorhandensein eines 30-mA-RCD (DIN VDE 0100-721). */
   hasRcd?: boolean;
+  /** Fehlerstromtyp des 30-mA-RCD am Landstromanschluss (AC, A, F oder B). */
+  rcdType?: 'AC' | 'A' | 'F' | 'B';
   /** Absicherung/Anschlusswert der Landstromdose in A (ELEC-003). */
   rating?: number;
   /** Netzform der Einspeisung; TN-S ist die PEN-freie Fahrzeuganforderung. */

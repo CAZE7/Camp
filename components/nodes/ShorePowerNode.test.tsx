@@ -74,4 +74,17 @@ describe('ShorePowerNode Component', () => {
     expect(rcdBadge.className).toContain('text-warn-critical');
     expect(rcdBadge.className).toContain('bg-warn-critical-bg');
   });
+
+  it('renders RCD type label when hasRcd is true and rcdType is configured', () => {
+    const { rerender } = render(<ShorePowerNode id="1" data={{ hasRcd: true, rcdType: 'A' }} />);
+    const badge = screen.getByTestId('shore-rcd-badge');
+    expect(badge).toHaveTextContent('RCD (30mA): Typ A');
+    expect(badge).toHaveAttribute('data-rcd-status', 'ok');
+
+    rerender(<ShorePowerNode id="1" data={{ hasRcd: true, rcdType: 'B' }} />);
+    expect(screen.getByTestId('shore-rcd-badge')).toHaveTextContent('RCD (30mA): Typ B');
+
+    rerender(<ShorePowerNode id="1" data={{ hasRcd: false, rcdType: 'B' }} />);
+    expect(screen.getByTestId('shore-rcd-badge')).toHaveTextContent('RCD (30mA): Nein');
+  });
 });

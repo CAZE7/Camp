@@ -1124,6 +1124,33 @@ export function ShorePowerInspector({
               0100-721).
             </div>
           )}
+          {node.data?.hasRcd && (
+            <InspectorField
+              controlId={`${node.id}-rcdType`}
+              label="FI-Typ (RCD)"
+              help="Fehlerstromtyp des 30-mA-RCD am Landstromanschluss (z. B. Typ A als Standard oder Typ B bei möglichen glatten Gleichfehlerströmen)."
+            >
+              {(fieldProps) => (
+                <select
+                  {...fieldProps}
+                  value={node.data?.rcdType ?? ''}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    onUpdateNodeData?.(node.id, {
+                      rcdType: value === '' ? undefined : (value as 'AC' | 'A' | 'F' | 'B'),
+                    });
+                  }}
+                  className="insp-field__input"
+                >
+                  <option value="">— nicht angegeben —</option>
+                  <option value="A">A (Standard)</option>
+                  <option value="AC">AC</option>
+                  <option value="F">F</option>
+                  <option value="B">B (glatte Gleichfehlerströme)</option>
+                </select>
+              )}
+            </InspectorField>
+          )}
           {/*
             ELEC-003: `rating` ist die modellierte Absicherung des
             Landstromanschlusses (CEE 16 A / 32 A …). `sizeAcEdges` liest den

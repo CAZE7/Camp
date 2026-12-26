@@ -125,6 +125,25 @@ describe('DcdcChargerNode Component', () => {
     expect(handles).toHaveLength(4);
     expect(handles.filter((h) => h.getAttribute('type') === 'target')).toHaveLength(2);
     expect(handles.filter((h) => h.getAttribute('type') === 'source')).toHaveLength(2);
+    expect(screen.queryByTestId('dcdc-control-signal')).not.toBeInTheDocument();
+  });
+
+  it('renders controlSignal label through ChargerNodeShell when configured', () => {
+    const { rerender } = render(
+      <DcdcChargerNode id="dc-2" data={{ amps: 30, controlSignal: 'dplus' }} isConnectable={true} />
+    );
+    expect(screen.getByTestId('dcdc-control-signal')).toHaveTextContent('Steuersignal: D+ (Lichtmaschine)');
+
+    rerender(<DcdcChargerNode id="dc-2" data={{ amps: 30, controlSignal: 'ign' }} isConnectable={true} />);
+    expect(screen.getByTestId('dcdc-control-signal')).toHaveTextContent('Steuersignal: Zündplus (IGN)');
+
+    rerender(
+      <DcdcChargerNode id="dc-2" data={{ amps: 30, controlSignal: 'voltage' }} isConnectable={true} />
+    );
+    expect(screen.getByTestId('dcdc-control-signal')).toHaveTextContent('Steuersignal: Spannungserkennung');
+
+    rerender(<DcdcChargerNode id="dc-2" data={{ amps: 30, controlSignal: 'none' }} isConnectable={true} />);
+    expect(screen.getByTestId('dcdc-control-signal')).toHaveTextContent('Steuersignal: Kein Steuersignal');
   });
 });
 

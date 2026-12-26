@@ -376,6 +376,24 @@ describe('ShorePowerInspector — Netzform der Einspeisung', () => {
     fireEvent.change(screen.getByLabelText(/Netzform der Einspeisung/i), { target: { value: 'TN-S' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', { systemForm: 'TN-S' });
   });
+
+  it('zeigt FI-Typ-Auswahl nur bei installiertem RCD und schreibt rcdType', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const { rerender } = render(
+      <ShorePowerInspector node={shorePowerNode({ hasRcd: false })} onUpdateNodeData={onUpdateNodeData} />
+    );
+    expect(screen.queryByLabelText(/FI-Typ \(RCD\)/i)).not.toBeInTheDocument();
+
+    rerender(
+      <ShorePowerInspector node={shorePowerNode({ hasRcd: true })} onUpdateNodeData={onUpdateNodeData} />
+    );
+    const select = screen.getByLabelText(/FI-Typ \(RCD\)/i);
+    fireEvent.change(select, { target: { value: 'B' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', { rcdType: 'B' });
+
+    fireEvent.change(select, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', { rcdType: undefined });
+  });
 });
 
 describe('Consumer230VInspector — Modellgrenzen im Bauteil-Inspektor', () => {
