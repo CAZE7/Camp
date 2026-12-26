@@ -35,10 +35,12 @@ import SolarNode from '../nodes/SolarNode';
 import GroundNode from '../nodes/GroundNode';
 import ConduitNode from '../nodes/ConduitNode';
 import BusbarNode from '../nodes/BusbarNode';
+import FusedBusbarNode from '../nodes/FusedBusbarNode';
 import ShuntNode from '../nodes/ShuntNode';
 import WaterNode from '../nodes/WaterNode';
 
 import { BUILTIN_COMPONENT_DEFAULTS } from '../../lib/domain/componentDefaults';
+import { FUSED_BUSBAR_SLOTS, fusedBusbarSlotHandleId } from '../../lib/domain/fusedBusbar';
 import type { ComponentSpec, HandleSpec } from './componentRegistry';
 
 /**
@@ -147,6 +149,25 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     node: BusbarNode,
     handles: dcPassThrough,
     defaults: BUILTIN_COMPONENT_DEFAULTS.busbar,
+  },
+  {
+    id: 'fusedBusbar',
+    label: 'Sicherungsverteiler',
+    category: 'Strom verteilen',
+    description: 'Zweipoliger DC-Verteiler mit Plus-/Minusschiene und 4 integrierten Abgangssicherungen.',
+    purpose: 'Verteilt Plus und Minus zentral mit 4 abgesicherten Abgängen (z. B. Lynx Distributor).',
+    mode: 'electric',
+    domains: ['DC_12V'],
+    icon: Network,
+    node: FusedBusbarNode,
+    handles: [
+      ...dcPassThrough,
+      ...FUSED_BUSBAR_SLOTS.flatMap<HandleSpec>((slot) => [
+        { id: fusedBusbarSlotHandleId(slot, 'plus'), type: 'source', domain: 'DC_12V' },
+        { id: fusedBusbarSlotHandleId(slot, 'minus'), type: 'source', domain: 'DC_12V' },
+      ]),
+    ],
+    defaults: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar,
   },
 
   // ── Strom laden ───────────────────────────────────────────────────────────

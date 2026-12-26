@@ -23,6 +23,7 @@ export const NODE_TYPE_DESIGNATOR_BASE: Readonly<Record<string, string>> = {
   transferSwitch: 'K1',
   shunt: 'R1',
   busbar: 'W1',
+  fusedBusbar: 'W2',
   conduit: 'W0',
 };
 

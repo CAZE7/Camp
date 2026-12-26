@@ -2,6 +2,7 @@
 import type React from 'react';
 import { Handle, type Position } from '@xyflow/react';
 import { handleDomain, type HandleDomainValue, type HandleType } from '../../lib/domain/handleDomains';
+import { parseFusedBusbarSlotHandle } from '../../lib/domain/fusedBusbar';
 
 const HANDLE_BASE_STYLE: React.CSSProperties = {
   background: 'transparent',
@@ -21,7 +22,7 @@ const HANDLE_BASE_STYLE: React.CSSProperties = {
 export function getTerminalDotColor(nodeType: string, handleId: string, handleType: HandleType): string {
   const domain = handleDomain(nodeType, handleId, handleType);
   if (domain === 'AC_230V') return 'var(--wire-ac)';
-  if (handleId === 'minus') return 'var(--wire-dc-minus)';
+  if (handleId === 'minus' || handleId.endsWith('-minus')) return 'var(--wire-dc-minus)';
   if (domain === 'Solar') return 'var(--wire-solar)';
   return 'var(--wire-dc)';
 }
@@ -35,6 +36,12 @@ export function getTerminalPinLabel(nodeType: string, handleId: string, handleTy
     if (handleId === 'ac_shore_in') return 'Land';
     if (handleId === 'ac_inv_in') return 'WR';
     if (handleId === 'ac_out') return '230V';
+  }
+  if (nodeType === 'fusedBusbar') {
+    const slot = parseFusedBusbarSlotHandle(handleId);
+    if (slot) return `F${slot.slot}${slot.polarity === 'minus' ? '−' : '+'}`;
+    if (handleType === 'source') return handleId === 'minus' ? 'BUS−' : 'BUS+';
+    return handleId === 'minus' ? 'IN−' : 'IN+';
   }
   const domain = handleDomain(nodeType, handleId, handleType);
   if (domain === 'AC_230V') return '230V';
@@ -58,6 +65,14 @@ export function getTerminalAccessibleLabel(
     if (handleId === 'ac_shore_in') return 'Land – Landstrom 230V';
     if (handleId === 'ac_inv_in') return 'WR – Wechselrichter 230V';
     if (handleId === 'ac_out') return '230V';
+  }
+  if (nodeType === 'fusedBusbar') {
+    const slot = parseFusedBusbarSlotHandle(handleId);
+    if (slot) return `F${slot.slot} ${slot.polarity === 'minus' ? 'Minus' : 'Plus'} – Abgang`;
+    if (handleType === 'source') {
+      return handleId === 'minus' ? 'BUS Minus – Sammelschiene Ausgang' : 'BUS Plus – Sammelschiene Ausgang';
+    }
+    return handleId === 'minus' ? 'IN Minus – Sammelschiene Eingang' : 'IN Plus – Sammelschiene Eingang';
   }
   const domain = handleDomain(nodeType, handleId, handleType);
   if (domain === 'AC_230V') {

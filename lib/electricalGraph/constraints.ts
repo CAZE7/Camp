@@ -121,6 +121,7 @@ export const CONSTRAINT_FIELD_MAP: Readonly<Record<string, readonly FieldSpec[]>
     { key: 'bmsContinuousCharge', target: 'maxChargeCurrent' },
   ],
   busbar: [{ key: 'rating', target: 'continuousCurrent' }],
+  fusedBusbar: [{ key: 'rating', target: 'continuousCurrent' }],
   mainSwitch: [{ key: 'rating', target: 'continuousCurrent' }],
   shunt: [{ key: 'rating', target: 'continuousCurrent' }],
   fuse: [{ key: 'rating', target: 'preferredFuse' }],
@@ -159,6 +160,7 @@ export const COMPONENT_CONSTRAINT_DEFAULTS: Readonly<
 > = {
   battery: { allowedDomains: ['DC_12V'], requiredProtection: 'fuse' },
   busbar: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
+  fusedBusbar: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
   mainSwitch: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
   shunt: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
   fuse: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },

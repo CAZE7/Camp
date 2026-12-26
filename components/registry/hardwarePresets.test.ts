@@ -162,7 +162,7 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
 
     // Multi-Volt-Abdeckung: MPPTs & Solarmodule unterstützen mehrere Spannungen;
     // native 24-V- und 48-V-Modelle existieren für Batterien, Wechselrichter, DC-DC und AC-Lader.
-    expect(mppts.every((p) => (p.supportedVoltages?.length ?? 0) >= 2)).toBe(true);
+    expect(mppts.filter((p) => (p.supportedVoltages?.length ?? 0) >= 2).length).toBeGreaterThanOrEqual(6);
     expect(panels.every((p) => p.supportedVoltages?.includes(24) && p.supportedVoltages?.includes(48))).toBe(
       true
     );

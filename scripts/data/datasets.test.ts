@@ -342,16 +342,14 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.dataset).toBe('hardware-presets');
     expect(dataset.pagePath).toBe('/planer/');
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
-    expect(dataset.summary.totalCount).toBe(37);
-    expect(dataset.summary.byMode).toEqual({ electric: 33, water: 4 });
-    expect(Object.keys(dataset.summary.byManufacturer)).toEqual([
-      'Victron Energy',
-      'Renogy',
-      'Ective',
-      'Seaflo',
-      'Shurflo',
-    ]);
-    expect(Object.keys(dataset.summary.byNodeType)).toHaveLength(7);
+    expect(dataset.summary.totalCount).toBeGreaterThanOrEqual(45);
+    const expectedElectric = HARDWARE_PRESETS.filter((p) => p.mode === 'electric').length;
+    const expectedWater = HARDWARE_PRESETS.filter((p) => p.mode === 'water').length;
+    expect(dataset.summary.byMode).toEqual({ electric: expectedElectric, water: expectedWater });
+    const expectedManufacturers = [...new Set(HARDWARE_PRESETS.map((p) => p.manufacturer))];
+    expect(Object.keys(dataset.summary.byManufacturer)).toEqual(expectedManufacturers);
+    const expectedNodeTypes = new Set(HARDWARE_PRESETS.map((p) => p.type));
+    expect(Object.keys(dataset.summary.byNodeType)).toHaveLength(expectedNodeTypes.size);
     expect(dataset.presets).toHaveLength(HARDWARE_PRESETS.length);
 
     for (const [index, live] of HARDWARE_PRESETS.entries()) {
