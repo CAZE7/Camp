@@ -287,4 +287,16 @@ describe('CanvasSearchBar', () => {
   it('registers Strg + F in PLANNER_SHORTCUTS', () => {
     expect(PLANNER_SHORTCUTS).toContainEqual({ keys: 'Strg + F', label: 'Im Plan suchen' });
   });
+
+  it('uses relative slot positioning without absolute offsets when variant="slot"', async () => {
+    render(<CanvasSearchBar variant="slot" />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const bar = await screen.findByTestId('canvas-search-bar');
+    expect(bar.className).toContain('relative');
+    expect(bar.className).toContain('pointer-events-auto');
+    expect(bar.className).not.toContain('absolute');
+  });
 });

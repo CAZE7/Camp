@@ -1883,3 +1883,79 @@ describe('NET-004-ac-backfeed im manuellen Live-Report ohne AutoWireReport', () 
     expect(result.current.filter((w) => w.ruleId === 'NET-004-ac-backfeed')).toEqual([]);
   });
 });
+
+describe('AMP-010 & AMP-011 Live-Validierung für Sammelschienen und Batterie-Shunts', () => {
+  it('meldet fehlende Ratings als ungeprüft und Überlastung als kritisch ohne Duplikate zu Pass 3', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', role: 'house', capacity: 200, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus Busbar', role: 'positive', rating: 50 },
+      },
+      {
+        id: 'shunt-1',
+        type: 'shunt',
+        position: { x: 200, y: 120 },
+        data: { label: 'Smart Shunt' },
+      },
+      {
+        id: 'load',
+        type: 'consumer',
+        position: { x: 420, y: 0 },
+        data: { label: 'Großlast', watts: 1200, hours: 1 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'bus-plus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 35, fuseSize: 125 },
+      },
+      {
+        id: 'e2',
+        source: 'bus-plus',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35, fuseSize: 125 },
+      },
+      {
+        id: 'e3',
+        source: 'bat',
+        target: 'shunt-1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 35 },
+      },
+      {
+        id: 'e4',
+        source: 'shunt-1',
+        target: 'load',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const busWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-plus'
+    );
+    const shuntWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-1'
+    );
+    expect(busWarnings).toHaveLength(1);
+    expect(shuntWarnings).toHaveLength(1);
+    expect(shuntWarnings[0]!.unverified).toBe(true);
+  });
+});

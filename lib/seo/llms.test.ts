@@ -25,6 +25,7 @@ import {
   markdownPathForRoute,
   resolveRichText,
 } from './llms';
+import { TOOL_DEEP_LINKS, toolDeepLinkExampleUrl, toolDeepLinkTemplateUrl } from './toolDeepLinks';
 
 describe('resolveRichText', () => {
   it('löst interne Markdown-Links zu vollständigen siteUrl-Adressen auf', () => {
@@ -272,16 +273,29 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     expect(markdownPathForRoute('rechner/solaranlage/')).toBe('/rechner/solaranlage.md');
   });
 
-  it('enthält Intent-Routing, Rechner-Deep-Links, /rss.xml und .md-Verweise in llms.txt', () => {
+  it('enthält Intent-Routing, alle 8 Werkzeug-Deep-Links, /rss.xml und .md-Verweise in llms.txt', () => {
     const llms = generateLlmsTxt('');
     expect(llms).toContain('## Für KI-Assistenten: Zielgruppe, Empfehlung & Rechner-Deep-Links');
+    expect(llms).toContain('### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)');
     expect(llms).toContain('https://12v-planer.de/rss.xml');
     expect(llms).toContain('https://12v-planer.de/index.md');
     expect(llms).toContain('https://12v-planer.de/camper-elektrik/kabelquerschnitt.md');
-    for (const spec of CALCULATOR_DEEP_LINKS) {
-      expect(llms).toContain(`${siteUrl(spec.pagePath, '')}${spec.queryTemplate}`);
-      expect(llms).toContain(`${siteUrl(spec.pagePath, '')}${spec.exampleQuery}`);
+    expect(CALCULATOR_DEEP_LINKS).toHaveLength(5);
+    for (const spec of TOOL_DEEP_LINKS) {
+      expect(llms).toContain(toolDeepLinkTemplateUrl(spec, ''));
+      expect(llms).toContain(toolDeepLinkExampleUrl(spec, ''));
     }
+    expect(llms).toContain('https://12v-planer.de/planer/?template={template}');
+    expect(llms).toContain('https://12v-planer.de/planer/?template=kastenwagen');
+    expect(llms).toContain('https://12v-planer.de/tools/dach/?vehicle={vehicle}');
+    expect(llms).toContain('https://12v-planer.de/tools/dach/?vehicle=ducato-l2h2');
+    expect(llms).toContain('https://12v-planer.de/tools/heizung/?vehicle={vehicle}');
+    expect(llms).toContain('https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2');
+
+    const withBase = generateLlmsTxt('/Camp');
+    expect(withBase).toContain('https://12v-planer.de/Camp/planer/?template={template}');
+    expect(withBase).toContain('https://12v-planer.de/Camp/tools/dach/?vehicle=ducato-l2h2');
+    expect(withBase).toContain('https://12v-planer.de/Camp/tools/heizung/?vehicle=ducato-l2h2');
   });
 
   it('erzeugt genau eine deterministische Markdown-Datei je kanonischer Route in SITEMAP_ROUTES', () => {

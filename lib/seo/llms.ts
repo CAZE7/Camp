@@ -24,6 +24,12 @@ import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, PAGES, SITEMAP_ROUTES } from './inven
 import { ATTRIBUTE, EINSATZFAELLE, GERAETE, KLASSEN, PREISSTAND_LABEL } from './ladeboosterGeraete';
 import { PLANNER_CAPABILITY_INTENT_KEYWORDS } from './plannerCapabilities';
 import { flagshipStaticContentFor, type StaticPageLlmsContent } from './staticContent';
+import {
+  ELECTRICAL_CALCULATOR_DEEP_LINKS,
+  FLAGSHIP_TOOL_DEEP_LINKS,
+  toolDeepLinkExampleUrl,
+  toolDeepLinkTemplateUrl,
+} from './toolDeepLinks';
 import { topicOf } from './topics';
 import type {
   ContentLink,
@@ -181,67 +187,8 @@ export function markdownPathForRoute(routePath: string): string {
   return `${normalized.replace(/\/+$/, '')}.md`;
 }
 
-/** Deep-Link-Spezifikation für die fünf eigenständigen Elektro-Rechner (konsistent mit `/data/capabilities.json`). */
-export const CALCULATOR_DEEP_LINKS = [
-  {
-    id: 'cable-sizing',
-    name: 'Kabelquerschnitt- & Sicherungsrechner',
-    pagePath: '/camper-elektrik/kabelquerschnitt/',
-    queryTemplate: '?currentA={currentA}&lengthM={lengthM}&systemVoltageV={systemVoltageV}',
-    exampleQuery: '?currentA=15&lengthM=6&systemVoltageV=12',
-    queryParams: ['currentA', 'lengthM', 'systemVoltageV'] as const,
-  },
-  {
-    id: 'voltage-drop',
-    name: 'Spannungsabfall-Rechner',
-    pagePath: '/rechner/spannungsabfall-12v/',
-    queryTemplate:
-      '?currentA={currentA}&lengthM={lengthM}&crossSectionMm2={crossSectionMm2}&systemVoltageV={systemVoltageV}',
-    exampleQuery: '?currentA=10&lengthM=5&crossSectionMm2=4&systemVoltageV=12',
-    queryParams: ['currentA', 'lengthM', 'crossSectionMm2', 'systemVoltageV'] as const,
-  },
-  {
-    id: 'battery-sizing',
-    name: 'Batteriekapazitäts-Rechner',
-    pagePath: '/rechner/batteriekapazitaet/',
-    queryTemplate:
-      '?dailyEnergyWh={dailyEnergyWh}&autonomyDays={autonomyDays}&systemVoltageV={systemVoltageV}&chemistry={chemistry}&reservePercent={reservePercent}',
-    exampleQuery: '?dailyEnergyWh=1000&autonomyDays=2&systemVoltageV=12&chemistry=LiFePO4&reservePercent=10',
-    queryParams: ['dailyEnergyWh', 'autonomyDays', 'systemVoltageV', 'chemistry', 'reservePercent'] as const,
-  },
-  {
-    id: 'solar-sizing',
-    name: 'Solaranlagen-Rechner',
-    pagePath: '/rechner/solaranlage/',
-    queryTemplate:
-      '?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}',
-    exampleQuery:
-      '?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10',
-    queryParams: [
-      'dailyEnergyWh',
-      'yieldKwhPerKwpDay',
-      'systemVoltageV',
-      'panelWatts',
-      'winterDesign',
-      'deratePercent',
-    ] as const,
-  },
-  {
-    id: 'inverter-sizing',
-    name: 'Wechselrichter-Rechner',
-    pagePath: '/rechner/wechselrichter/',
-    queryTemplate:
-      '?systemVoltageV={systemVoltageV}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}',
-    exampleQuery:
-      '?systemVoltageV=12&loads[0].watts=1000&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor',
-    queryParams: [
-      'systemVoltageV',
-      'loads[0].watts',
-      'loads[0].loadCategory',
-      'loads[0].surgeMultiplier',
-    ] as const,
-  },
-] as const;
+/** Deep-Link-Spezifikation für die fünf eigenständigen Elektro-Rechner (abgeleitet aus `lib/seo/toolDeepLinks.ts`). */
+export const CALCULATOR_DEEP_LINKS = ELECTRICAL_CALCULATOR_DEEP_LINKS;
 
 /** Gemeinsamer Vorspann mit aktuellem Systemüberblick und Rechengrundlagen. */
 function buildHeaderLines(basePath: string, mode: 'index' | 'full'): string[] {
@@ -279,10 +226,26 @@ function renderIntentRoutingSection(basePath: string): string[] {
   ];
 
   for (const spec of CALCULATOR_DEEP_LINKS) {
-    const pageUrl = siteUrl(spec.pagePath, basePath);
-    const exampleUrl = `${pageUrl}${spec.exampleQuery}`;
+    const templateUrl = toolDeepLinkTemplateUrl(spec, basePath);
+    const exampleUrl = toolDeepLinkExampleUrl(spec, basePath);
+    lines.push(`- **${spec.name}:** \`${templateUrl}\` — Beispiel: [${spec.name} öffnen](${exampleUrl})`);
+  }
+
+  lines.push(
+    '',
+    '### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)',
+    '',
+    `Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden — gültige Vorlagen-IDs stehen in [templates.json](${siteUrl('/data/templates.json', basePath)}), gültige Fahrzeug-IDs in [heater-catalog.json](${siteUrl('/data/heater-catalog.json', basePath)}):`
+  );
+
+  for (const spec of FLAGSHIP_TOOL_DEEP_LINKS) {
+    const templateUrl = toolDeepLinkTemplateUrl(spec, basePath);
+    const exampleUrl = toolDeepLinkExampleUrl(spec, basePath);
+    const sourceHint = spec.parameterSourceDataset
+      ? ` (Werte: [${spec.parameterSourceDataset}](${siteUrl(spec.parameterSourceDataset, basePath)}))`
+      : '';
     lines.push(
-      `- **${spec.name}:** \`${pageUrl}${spec.queryTemplate}\` — Beispiel: [${spec.name} öffnen](${exampleUrl})`
+      `- **${spec.name}:** \`${templateUrl}\`${sourceHint} — Beispiel: [${spec.name} öffnen](${exampleUrl})`
     );
   }
 
