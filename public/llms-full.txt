@@ -140,10 +140,12 @@ Die folgende Liste hat sich als Prüfschritt vor dem ersten Schnitt bewährt. We
 
 ### Fahrzeugspezifische Leitfäden: Maße, Sitzkonsole und Kabelwege
 
-Die Rechenregeln gelten für jedes Fahrzeug — aber Batterieplatz, Kabeldurchführung, D+-Signal und Leitungslängen hängen direkt am Basisfahrzeug. Für die beiden häufigsten Ausbaubasen bündeln eigene Leitfäden Maße, Leitungslängen aus den Fahrzeugvorlagen und typische Einbau-Besonderheiten:
+Die Rechenregeln gelten für jedes Fahrzeug — aber Batterieplatz, Kabeldurchführung, D+-Signal und Leitungslängen hängen direkt am Basisfahrzeug. Für die häufigsten Ausbaubasen bündeln eigene Leitfäden Maße, Leitungslängen aus den Fahrzeugvorlagen und typische Einbau-Besonderheiten:
 
 - [Fiat Ducato Elektrik planen (auch Boxer & Jumper)](https://12v-planer.de/camper-elektrik/fiat-ducato/): Sitzkonsole, Leitungslängen L1H1–L4H2, Euro-6-D+ und Serien-EBL.
 - [VW T6 & T6.1 Elektrik planen (KR & LR)](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung, SmartShunt und Booster.
+- [Mercedes Sprinter Elektrik planen (906, 907 & VS30)](https://12v-planer.de/camper-elektrik/mercedes-sprinter/): Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul und Leitungslängen L1–L4.
+- [Ford Transit, VW Crafter & MAN TGE Elektrik planen](https://12v-planer.de/camper-elektrik/ford-transit-crafter/): Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen sowie Crafter-/TGE-CAN-Bus.
 
 ### Häufige Fragen
 
@@ -186,6 +188,8 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 - [Netzvorrangschaltung (NVS) planen](https://12v-planer.de/camper-elektrik/netzvorrangschaltung/)
 - [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/)
 - [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/)
+- [Mercedes Sprinter Elektrik planen](https://12v-planer.de/camper-elektrik/mercedes-sprinter/)
+- [Ford Transit, VW Crafter & MAN TGE Elektrik](https://12v-planer.de/camper-elektrik/ford-transit-crafter/)
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/)
 - [Ausbau dokumentieren](https://12v-planer.de/camper-ausbau/)
 - [Alle Rechner im Überblick](https://12v-planer.de/rechner/)
@@ -2416,7 +2420,7 @@ Minicamper und Bulli ohne 230 V: 100 Ah AGM, Sicherungskasten, LED-Licht, USB un
 
 #### Autarker Kastenwagen
 
-Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](https://12v-planer.de/beispiele/autarker-kastenwagen/). [Im Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen). Fahrzeugdetails: [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/).
+Sprinter, Ducato, Transit und Crafter: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](https://12v-planer.de/beispiele/autarker-kastenwagen/). [Im Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen). Fahrzeugdetails: [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/), [Mercedes Sprinter Elektrik planen](https://12v-planer.de/camper-elektrik/mercedes-sprinter/) und [Ford Transit, VW Crafter & MAN TGE](https://12v-planer.de/camper-elektrik/ford-transit-crafter/).
 
 #### Großes Autark-Setup
 
@@ -2460,6 +2464,8 @@ Nachrüstung am bestehenden Elektroblock (Schaudt EBL, CBE DS300, Nordelettronic
 - [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
 - [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/)
 - [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/)
+- [Mercedes Sprinter Elektrik planen](https://12v-planer.de/camper-elektrik/mercedes-sprinter/)
+- [Ford Transit, VW Crafter & MAN TGE Elektrik](https://12v-planer.de/camper-elektrik/ford-transit-crafter/)
 - [Schaltplan für den Camper aufbauen](https://12v-planer.de/camper-elektrik/schaltplan/)
 - [Schaltplan-Programme im Vergleich](https://12v-planer.de/camper-elektrik/schaltplan-programme/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
@@ -3703,6 +3709,8 @@ Die Ausgangsseite ist mit der Bordbatterie verbunden und liegt auch im Stand an 
 
 - [Ladebooster, D+ und EBL im Fiat Ducato](https://12v-planer.de/camper-elektrik/fiat-ducato/): Aufbaustecker in der B-Säule, Sitzkonsole und Leitungslängen L1–L4.
 - [Ladebooster und Zweitbatterie im VW T6 / T6.1](https://12v-planer.de/camper-elektrik/vw-t6/): Euro-6-Rekuperation, Trennrelais ersetzen und Kabelwege KR/LR.
+- [Ladebooster, EK1 und PSM im Mercedes Sprinter](https://12v-planer.de/camper-elektrik/mercedes-sprinter/): Sitzkasten, D+-Signal, Lichtmaschinenreserve und Leitungslängen L1–L4.
+- [Ladebooster im Ford Transit, VW Crafter & MAN TGE](https://12v-planer.de/camper-elektrik/ford-transit-crafter/): Euro 6d-Temp, CBE DS300-TR, CAN-Bus-Ruhestrom und Kabelquerschnitte.
 
 ### Was nach dem Einbau gemessen wird
 
@@ -3895,6 +3903,8 @@ Beobachtete Straßenpreise sind redaktionelle Momentaufnahmen (Stand 23.10.2026,
 - [EBL-Nachrüstung im 12V-Planer öffnen](https://12v-planer.de/planer/?template=ebl-retrofit): Vorkonfigurierte Vorlage mit Ladebooster, MPPT, Sammelschiene und EBL-Verteilung.
 - [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/): Sitzkonsole, D+-Signal, EBL und Leitungslängen L1–L4.
 - [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, SmartShunt und Euro-6-Booster.
+- [Mercedes Sprinter Elektrik planen](https://12v-planer.de/camper-elektrik/mercedes-sprinter/): Sitzkasten, EK1-Klemmleiste, PSM/D+ und Leitungslängen L1–L4.
+- [Ford Transit, VW Crafter & MAN TGE Elektrik](https://12v-planer.de/camper-elektrik/ford-transit-crafter/): Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen und CAN-Bus-Ruhestrom.
 - [kostenlosen Camper-Schaltplan erstellen](https://12v-planer.de/planer/): Booster, Batterie und Leitungen im Zusammenhang zeichnen.
 
 ---
@@ -4347,6 +4357,8 @@ Das hängt von der einfachen Leitungslänge ab: Im Ducato L2H2 rechnet das Model
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [Ladebooster im Camper auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): 30 A, 50 A oder 60 A, Euro-6-Steuerung und Kabelbemessung.
 - [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung und SmartShunt.
+- [Mercedes Sprinter Elektrik planen](https://12v-planer.de/camper-elektrik/mercedes-sprinter/): Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul und Leitungslängen L1–L4.
+- [Ford Transit, VW Crafter & MAN TGE Elektrik](https://12v-planer.de/camper-elektrik/ford-transit-crafter/): Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen und CAN-Bus-Ruhestrom.
 - [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/)
 - [Kabelquerschnitt 12 V berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
 - [Kastenwagen-Schaltplan im 12V-Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen)
@@ -4477,10 +4489,279 @@ In der Regel nein: Durch die Euro-6-Lichtmaschinensteuerung mit Rekuperation fä
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
 - [Ladebooster im Camper auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): Trennrelais vs. Booster bei Euro 6, 30 A vs. 50 A und Kabeltabelle.
 - [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/): Sitzkonsole, Leitungslängen L1–L4, D+ und EBL beim Kastenwagen.
+- [Mercedes Sprinter Elektrik planen](https://12v-planer.de/camper-elektrik/mercedes-sprinter/): Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul und Leitungslängen L1–L4.
+- [Ford Transit, VW Crafter & MAN TGE Elektrik](https://12v-planer.de/camper-elektrik/ford-transit-crafter/): Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen und CAN-Bus-Ruhestrom.
 - [230-V-Anlage im Camper](https://12v-planer.de/camper-elektrik/230v/)
 - [LiFePO4 im Camper](https://12v-planer.de/camper-elektrik/lifepo4/)
 - [Wochenend-Camper im 12V-Planer öffnen](https://12v-planer.de/planer/?template=wochenende)
 - [Dach-Planer für VW T6/T6.1](https://12v-planer.de/tools/dach/)
+
+---
+
+## Mercedes Sprinter Elektrik planen: Sitzkasten, EK1, PSM und Kabelwege
+
+- **URL:** https://12v-planer.de/camper-elektrik/mercedes-sprinter/
+- **Titel:** Mercedes Sprinter Elektrik: Sitzkasten, EK1 & Kabel
+- **Beschreibung:** Mercedes Sprinter (906/907/VS30) Elektrik planen: Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul, Lichtmaschine, Massepunkte & Leitungslängen L1–L4.
+- **Thema:** Mercedes Sprinter Elektrik
+- **Stand:** 2026-12
+
+Ob Mercedes-Benz Sprinter 906 (NCV3) oder 907/910 (VS30): Beim Elektrik-Ausbau entscheiden fahrzeugspezifische Schnittstellen über einen sauberen Plan. Wo findet die LiFePO4-Aufbaubatterie im Sitzkasten oder Aufbau Platz, wie nutzt man die EK1-Klemmleiste und das PSM für das D+-Signal, worauf muss man bei Lichtmaschine, SAM-Steuergerät, Massepunkten und Drehkonsolen achten — und welche Kabelquerschnitte fordern L1 bis L4? Dieser Leitfaden bündelt die Praxisdaten aus den Fahrzeugvorlagen.
+
+### Sitzkasten und Batterieplatz im Sprinter 906, 907 und VS30
+
+Die Starterbatterie sitzt beim Sprinter 906 und 907/VS30 gut geschützt im Bodenfach des Fahrerfußraums unter einer verschraubten Abdeckung. Im Fahrersitzkasten (Sitzkiste) konzentriert sich dagegen die Fahrzeugelektrik — dort sitzen Sicherungsträger, Relais, optional die EK1-Aufbauhersteller-Klemmleiste und bei entsprechender Ausstattung das Parametrierbare Sondermodul (PSM).
+
+Für eine kleine Aufbaubatterie (z. B. 100 Ah im kompakten DIN-Gehäuse) oder den Ladebooster wird häufig der Beifahrer-Sitzkasten genutzt, sofern dort keine werkseitige Zusatzbatterie (Code E28) oder der Beifahrer-Schwingsitz den Bauraum einschränkt. Wer eine größere LiFePO4-Bank (200 bis 400 Ah) samt Wechselrichter plant, weicht meist in einen eigenen Technikschrank über dem Hinterradkasten aus — dann zählen die längeren Haupttrassen aus der Tabelle unten.
+
+- Bauhöhe bei Drehkonsolen prüfen: Niedrige Sitzkästen (Code S87/S88 für Drehsitze ab Werk) reduzieren die verfügbare Innenhöhe deutlich. Vor dem Kauf einer Untersitz-LiFePO4 immer die lichte Höhe inklusive Polklemmen, Polabdeckung und Drehmechanik messen.
+- Werkseitige Zusatzbatterie (E28): Beim Sprinter 906 saß die optionale Zweitbatterie teils im Motorraum, beim 907/VS30 in der Regel unter dem Beifahrersitz. Bei einer Umrüstung auf LiFePO4 das Werks-Trennrelais stilllegen und durch einen geregelten DC-DC-Ladebooster ersetzen.
+- Polnahe Absicherung: Die Hauptsicherung der Aufbaubatterie gehört unmittelbar an den Pluspol (Planungsvorgabe im 12V-Planer maximal 20 cm ungeschützte Leitung). Ein MRBF-Polsicherungshalter oder ein kompakter Mega-/Class-T-Halter direkt an der Batterie verhindert ungeschützte Abschnitte im engen Sitzkasten.
+
+- [LiFePO4-Batterie im Camper richtig dimensionieren](https://12v-planer.de/camper-elektrik/lifepo4/): Entladetiefe, BMS-Stromgrenzen und Kälteschutz für den Sprinter-Ausbau.
+- [Hauptsicherung und Polabstand auslegen](https://12v-planer.de/camper-elektrik/sicherungen/): Warum Abschaltvermögen (MRBF/Class T) und Sicherungsabstand entscheidend sind.
+
+### Innenmaße, Dachfläche und Leitungslängen (L1 bis L4)
+
+Vom kompakten L1 bis zum extralangen L4 verdoppelt sich die Laderaumlänge im Sprinter beinahe — entsprechend stark steigen die einfachen Leitungslängen zwischen Starterbatterie im Fahrerfußraum, Ladebooster im Technikschrank, Solarmodulen auf dem Dach und Verbrauchern im Heck.
+
+Die folgenden beiden Tabellen stammen direkt aus den Sprinter-Fahrzeugvorlagen (906/907) und dem Leitungslängen-Modell des 12V-Planers. Im Sprinter L2 (Standard) (3,37 m Innenlänge) rechnet das Modell mit 3,4 m einfacher Strecke zwischen Starterbatterie und Ladebooster — das erfordert bei 30 A einen Querschnitt von 10,0 mm² und bei 50 A bereits 25,0 mm². Im L3 (Long) (4,2 m) fordert ein 50-A-Booster 25,0 mm².
+
+*Innen- und nutzbare Dachmaße Mercedes-Benz Sprinter 906/907 (Fahrzeugvorlagen)*
+
+| Variante | Innenlänge | Innenbreite | Innenhöhe | Nutzbare Dachfläche |
+| --- | --- | --- | --- | --- |
+| L1 (Compact) | 2,60 m | 1,78 m | 1,70 m | 2,60 × 1,35 m |
+| L2 (Standard) | 3,37 m | 1,78 m | 1,93 m | 3,37 × 1,35 m |
+| L3 (Long) | 4,41 m | 1,78 m | 1,93 m | 4,41 × 1,35 m |
+| L4 (Extra Long) | 4,90 m | 1,78 m | 1,93 m | 4,90 × 1,35 m |
+
+Hinweis zur Tabelle: Die nutzbare Dachbreite von 1,35 m berücksichtigt die gewölbte Dachkontur und Dachsicken des Sprinters. Im Dach-Planer lassen sich Solarmodule und Dachluken direkt auf allen vier Varianten anordnen.
+
+- [Solarbelegung für Sprinter L1–L4 im Dach-Planer prüfen](https://12v-planer.de/tools/dach/): Sprinter 906/907 L1 bis L4 direkt mit Solarmodulen und Dachluken planen.
+- [Kastenwagen-Schaltplan im 12V-Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen): 100 Ah LiFePO4, 200 W Solar, 30-A-Booster und Wechselrichter für den Sprinter anpassen.
+
+### Planungs-Leitungslängen und Booster-Querschnitt (L1–L4)
+
+Alle Längen sind einfache Strecken in Metern; das Berechnungsmodell berücksichtigt intern Hin- und Rückleitung (Faktor 2) bei 12 V Systemspannung, 3 % zulässigem Spannungsfall und Derating 0,7 nach DIN VDE 0298-4.
+
+*Planungs-Leitungslängen und Booster-Querschnitt (30 A / 50 A bei 12 V) für Sprinter L1–L4*
+
+| Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
+| --- | --- | --- | --- | --- | --- |
+| L1 (Compact) | 2,9 m | 3,1 m | 2,2 m | 2,6 m | 10,0 / 25,0 mm² |
+| L2 (Standard) | 3,4 m | 3,8 m | 2,6 m | 3,1 m | 10,0 / 25,0 mm² |
+| L3 (Long) | 4,2 m | 4,6 m | 3,1 m | 3,8 m | 16,0 / 25,0 mm² |
+| L4 (Extra Long) | 4,5 m | 5,0 m | 3,3 m | 4,1 m | 16,0 / 25,0 mm² |
+
+Hinweis zur Tabelle: Gerechnet für die modellierte Haupttrasse (Technikschrank im Aufbau). Sitzt der Ladebooster direkt im Beifahrer-Sitzkasten, verkürzt sich die Strecke Starter → Booster auf etwa 1,8 bis 2,5 m — dafür zählt immer die tatsächlich gemessene einfache Länge.
+
+- [Kabelquerschnitt für eigene Sprinter-Strecken berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Strom, gemessene Leitungslänge und Spannungsfall direkt prüfen.
+
+### EK1-Klemmleiste, PSM und D+-Signal richtig abgreifen
+
+Mercedes bietet ab Werk mit dem Ausstattungscode EK1 eine dreipolige Klemmleiste für Aufbauhersteller im Fahrersitzkasten an. Sie stellt übersichtlich drei abgesicherte Abgriffe bereit: Klemme D+ (Generator läuft, typischerweise mit 10 A abgesichert — ideal als reines Steuersignal für den Ladebooster), Klemme 30 (Dauerplus, typischerweise 25 A) und Klemme 15 (Zündungsplus, typischerweise 15 A).
+
+Wichtig für den Ladebooster: Die EK1-Klemme 30 darf niemals als Leistungszuleitung für einen 30-A- oder 50-A-Ladebooster missbraucht werden — sie ist nur für kleinere Verbraucher ausgelegt. Die eigentliche Hochstrom-Zuleitung des Boosters kommt über eine eigene, passend dimensionierte Sicherung direkt vom Vorsicherungsblock der Starterbatterie (bzw. dem freien Hochstrom-Abgang am Sicherungsträger im Fahrersitzkasten).
+
+- D+ ohne EK1-Klemmleiste: Fehlt Code EK1, bietet sich ein spannungsgesteuerter Ladebooster mit Motorlauferkennung oder ein programmierter Ausgang des Parametrierbaren Sondermoduls (PSM, Code ED5/ED8) an. Beim VS30 (907) das D+-Signal vor dem Anschluss immer mit dem Multimeter bei laufendem und stehendem Motor verifizieren.
+- PSM und Aufbaurichtlinien: Über das PSM lassen sich beim Sprinter (906 und 907) kundenspezifische Signale wie Motorlauf, Handbremse oder Unterspannungsschutz sauber herausführen, ohne in den Fahrzeug-CAN-Bus einzugreifen.
+- Keine Stromdiebe an Fahrzeugkabelbäumen: Abgriffe an werksseitigen Steuerleitungen über Schneidklemmen führen im Sprinter häufig zu Übergangswiderständen und schwer auffindbaren Steuergeräte-Fehlern.
+
+- [Ladebooster 30 A, 50 A oder 60 A auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): Euro-6-Lichtmaschine, D+-Steuerung und Kabelquerschnitte im Vergleich.
+
+### Lichtmaschine, Leistungsreserve und SAM-Steuergerät (VS30)
+
+Je nach Motorisierung und Ausstattung verbaut Mercedes im Sprinter Lichtmaschinen zwischen 180 A und 250 A (bei älteren NCV3/906 teils 180 A, häufig auf 220 A nachgerüstet; beim 907/VS30 teils 200 A bis 250 A als Sonderausstattung). Da Fahrzeugsysteme wie elektrische Servolenkung, Kühlerlüfter, Beleuchtung und ggf. Sitz- oder Frontscheibenheizung erheblichen Strom ziehen, sollte ein Ladebooster nicht an der absoluten Nennleistungsgrenze der Lichtmaschine betrieben werden — im Praxisbetrieb gelten 30 bis 50 A (bei 220–250-A-Generator bis 60 A mit Temperaturüberwachung) als betriebssichere Größenordnung.
+
+Besondere Vorsicht verlangt das SAM-Steuergerät (Signal-Erfassungs- und Ansteuerungsmodul) im Fahrerfußraum links beim Sprinter 907/VS30: Es überwacht zahlreiche Fahrzeugstromkreise und reagiert empfindlich auf Spannungsspitzen, nicht sauber getrennte Massepfade oder falsche Eingriffe in Serien-Sicherungsplätze. In DACH-Sprinter-Foren wird zudem regelmäßig vor Feuchtigkeitseintritt über undichte Frontscheiben- oder Spritzwand-Durchführungen im Bereich des SAM gewarnt — jede nachgerüstete Kabeldurchführung muss dauerhaft wasserdicht ausgeführt sein.
+
+> **Hinweis:** Vor Arbeiten am Fahrersitzkasten oder am Sicherungsblock des Sprinter 907/VS30 immer die Haupt-Trennstecker- bzw. Batterietrennstelle im Fahrerfußraum öffnen (nach Wartezeit für die Busruhe der Steuergeräte), damit das SAM-Modul und die Airbag-Steuerung keine Fehler im Fehlerspeicher ablegen.
+
+### Massepunkte, Drehkonsole und 230-V-Landstrom
+
+Im Sprinter stehen mehrere werkseitige Massepunkte (u. a. im Fahrersitzkasten, im Beifahrersitzkasten und im Bereich der A- bzw. B-Säulen) als verschraubte Massebolzen zur Verfügung. Bei Euro-6-Modellen mit Batteriesensor am Minuspol der Starterbatterie darf die Masse-Rückleitung der Aufbauelektrik niemals direkt an den Starterbatterie-Pol vor dem Sensor geklemmt werden — sondern immer an einen offiziellen Chassis-Massepunkt hinter dem Sensor oder über eine voll dimensionierte Rückleitung an die gemeinsame Aufbau-Sammelschiene.
+
+Bei nachgerüsteten Drehkonsolen auf Fahrer- und Beifahrersitz müssen alle Leitungen, die durch die zentrale Drehöffnung laufen (Sitzbelegung, Airbag-Leitung ab Werk sowie ggf. nachgeführte Steuerleitungen), knickfrei, mit großzügiger Biegeschlaufe, Wellrohr-Scheuerschutz und beidseitiger Zugentlastung verlegt werden. Leistungsleitungen mit großen Querschnitten (Booster, Wechselrichter) gehören nicht durch den beweglichen Drehteller, sondern fest verlegt unterhalb der Konsole.
+
+> **Warnung:** Die 230-V-Landstromanlage (CEE-Einspeisung, zweipoliger FI-Schutzschalter 30 mA, Leitungsschutzschalter, Schutzleiter/Potentialausgleich zur Sprinter-Karosserie und Erstprüfung nach DIN VDE 0100-600 sowie DIN VDE 0100-721) darf ausschließlich von einer Elektrofachkraft errichtet und abgenommen werden.
+
+- [230-V-Landstrom im Camper normgerecht planen](https://12v-planer.de/camper-elektrik/230v/): FI-Schutz, Schutzleiterquerschnitt und Prüfumfang nach DIN VDE 0100-721.
+- [Heizlast für deinen Sprinter L1–L4 berechnen](https://12v-planer.de/tools/heizung/): Standheizungsleistung direkt aus den Sprinter-Innenmaßen ermitteln.
+
+### Häufige Fragen
+
+#### Kann ich einen 30-A- oder 50-A-Ladebooster direkt an die EK1-Klemmleiste im Sprinter anschließen?
+
+Nein. Die EK1-Klemmleiste im Fahrersitzkasten liefert ein ideales D+-Steuersignal (typisch 10 A abgesichert), aber Klemme 30 ist meist nur mit 25 A abgesichert und nicht für den Dauerstrom eines 30-A- oder 50-A-Ladeboosters ausgelegt. Die Leistungsleitung kommt über eine eigene Sicherung direkt vom Starterbatterie-Vorsicherungsblock.
+
+#### Welcher Kabelquerschnitt passt für einen Ladebooster im Mercedes Sprinter L2 oder L3?
+
+Im Sprinter L2 (Standard) rechnet das Leitungsmodell für die Haupttrasse in den Aufbau mit 3,4 m einfacher Länge — das ergibt 10,0 mm² bei 30 A und 25,0 mm² bei 50 A. Im L3 (Long) (4,2 m) fordert ein 50-A-Booster 25,0 mm². Bei Montage des Boosters direkt im Sitzkasten zählt die tatsächlich gemessene, kürzere Strecke.
+
+#### Worauf muss ich beim Sprinter VS30 (907) wegen des SAM-Steuergeräts achten?
+
+Das SAM-Modul sitzt im Fahrerfußraum links und reagiert empfindlich auf Feuchtigkeit, Spannungsspitzen und unzulässige Abgriffe am Fahrzeugkabelbaum. Vor Arbeiten immer Busruhe abwarten und die Batterietrennstelle öffnen, keine Stromdiebe verwenden und alle Spritzwand-Durchführungen wasserdicht abdichten.
+
+#### Wo liegen geeignete Massepunkte im Mercedes Sprinter?
+
+Werkseitige verschraubte Massebolzen sitzen unter anderem im Fahrer- und Beifahrersitzkasten sowie im Bereich der A- und B-Säulen. Bei Euro-6-Fahrzeugen mit Batteriesensor gehört die Aufbaumasse immer an einen Chassis-Massepunkt hinter dem Sensor — niemals direkt an den Batteriepol vor dem Sensor.
+
+### Modellannahmen
+- Die Leitungslängen in der Tabelle sind Planungs-Schätzwerte aus Innenlänge und Innenbreite für einen Technikschrank im Aufbau; kürzere Wege im Sitzkasten sind am Fahrzeug nachzumessen.
+- Querschnitte gelten für 12 V Nennspannung, 3 % zulässigen Spannungsfall und Derating 0,7.
+
+### Grenzen
+- Belegung der EK1-Klemmleiste, PSM-Programmierung und Sicherungsträger unterscheiden sich zwischen Sprinter 906 (NCV3) und 907/910 (VS30) sowie je nach Ausstattungscode — vor dem Anschluss immer mit den Aufbaurichtlinien und dem Multimeter am Fahrzeug prüfen.
+- Errichtung und Abnahme jeder 230-V-Anlage gehören ausschließlich in die Hände einer Elektrofachkraft.
+
+### Quellen
+- **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (Sprinter 906/907 L1 bis L4) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen unmittelbar aus demselben Rechenmodell wie der Schaltplan-, Dach- und Heizlast-Planer.
+- **DIN VDE 0298-4 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Schutzanforderungen für Caravans und Motorcaravans.
+- **Praxisfragen aus dem Sprinter-Forum (DACH):** Wiederkehrende Ausbaufragen zu Sprinter 906 (NCV3) und 907/VS30: EK1-Klemmleiste, PSM/D+, Lichtmaschinen-Upgrade (180 A auf 220 A), SAM-Steuergerät, Massepunkte und Drehkonsole.
+
+### Weiterführende Seiten
+- [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
+- [Ladebooster im Camper auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): 30 A, 50 A oder 60 A, Euro-6-Steuerung und Kabelbemessung.
+- [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/): Vergleich zu Ducato, Boxer & Jumper: Sitzkonsole, D+ und L1–L4.
+- [Ford Transit, VW Crafter & MAN TGE Elektrik](https://12v-planer.de/camper-elektrik/ford-transit-crafter/): Euro-6d-Temp-Laden, CBE DS300-TR, CAN-Bus-Ruhestrom und Booster.
+- [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung und SmartShunt.
+- [Kastenwagen-Schaltplan im 12V-Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen)
+- [Dach-Planer für Mercedes Sprinter](https://12v-planer.de/tools/dach/)
+
+---
+
+## Ford Transit, VW Crafter & MAN TGE Elektrik planen
+
+- **URL:** https://12v-planer.de/camper-elektrik/ford-transit-crafter/
+- **Titel:** Ford Transit, VW Crafter & MAN TGE: Elektrik planen
+- **Beschreibung:** Ford Transit (Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3) sowie VW Crafter, MAN TGE & Grand California: Aufbaubatterie, CAN-Bus-Ruhestrom & Ladebooster.
+- **Thema:** Ford Transit, VW Crafter & MAN TGE Elektrik
+- **Stand:** 2026-12
+
+Neben Ducato, Sprinter und Bulli wachsen zwei Kastenwagen-Plattformen im Camper-Ausbau besonders stark: der Ford Transit (oft als Basis für Serien-Wohnmobile mit CBE-Verteilung und Euro-6d-Temp-Lademanagement) sowie die baugleichen VW Crafter (ab 2017), MAN TGE und der VW Grand California. Damit Steckerbelegungen, Batterieplätze und Maße niemals durcheinandergeraten, trennt dieser Leitfaden beide Plattformen strikt in eigene Abschnitte.
+
+### Ford Transit: Euro-6d-Temp-Lichtmaschine und CBE DS300-TR
+
+Beim Ford Transit ab Euro 6d-Temp regelt das Batteriemanagementsystem (BMS) die Lichtmaschine stark verbrauchsoptimiert: Nach dem Motorstart lädt der Generator kurzzeitig hoch, regelt bei konstanter Fahrt aber häufig auf 12,2 bis 12,6 V herunter. Ein klassisches Trennrelais reicht damit weder für eine volle LiFePO4-Ladung noch gegen Rückströme aus — ein geregelter DC-DC-Ladebooster ist bei Euro-6d-Temp-Modellen Pflicht.
+
+In vielen Serien-Wohnmobilen auf Ford-Transit-Basis (z. B. Challenger, Chausson, Benimar oder Rimor) übernimmt eine Verteilungsbox vom Typ CBE DS300-TR die 12-V-Verteilung. Wer hier eine LiFePO4-Batterie oder einen stärkeren Ladebooster nachrüstet, muss das interne Trennrelais der DS300-TR beachten: Wird der Booster einfach parallel angeschlossen, entsteht eine Rückspeiseschleife über das interne Relais. Stattdessen wird die Starter-Zuleitung sauber aufgetrennt oder das Relais nach Herstellervorgabe deaktiviert, während die Mess- und Schutzfunktionen der Verteilung erhalten bleiben.
+
+- Batterieplatz unter dem Fahrersitz (Ford Transit): Im Transit sitzt die Starterbatterie (oft auch als Doppelbatterie-Anlage ab Werk) unter dem Fahrersitz. Der Beifahrer-Sitzkasten bietet sich je nach Ausstattung für Ladebooster, Sicherungsverteiler oder eine kompakte Untersitz-LiFePO4 an.
+- Anschluss für Aufbauhersteller (CCP — Customer Connection Point): Viele Transit-Modelle besitzen am Fahrersitzkasten einen abgesicherten Aufbau-Anschlusspunkt mit Klemme 30 und optionalen Schnittstellen. Für 30-A- bis 50-A-Booster trotzdem immer Absicherung und Querschnitt gegen den tatsächlichen Dauerstrom prüfen und polnah absichern (Planungsvorgabe maximal 20 cm ungeschützte Leitung).
+- Massepunkt hinter dem BMS-Sensor: Auch beim Ford Transit misst ein Stromsensor direkt am Minuspol der Starterbatterie. Alle Aufbau-Masseleitungen gehören fahrzeugseitig hinter den Sensor an einen verschraubten Chassis-Massepunkt.
+
+- [CBE DS300 und EBL mit Ladebooster und LiFePO4 erweitern](https://12v-planer.de/camper-elektrik/ebl-integration/): Bypass-Verdrahtung, Trennrelais stilllegen und Shunt richtig setzen.
+- [Ladebooster 30 A oder 50 A für Euro 6d-Temp auslegen](https://12v-planer.de/camper-elektrik/ladebooster/): Kennlinien, D+-Ansteuerung und Kabelquerschnitte im Überblick.
+
+### Ford Transit: Innenmaße und Dachfläche (L2H2 und L3H3)
+
+Für den Ford Transit hinterlegt der 12V-Planer zwei häufige Kastenwagen-Vorlagen (L2H2 und L3H3). Die folgende Tabelle liest Innenmaße und nutzbare Dachfläche direkt aus den Fahrzeugvorlagen — ohne manuell gepflegte Kopien.
+
+*Innen- und nutzbare Dachmaße Ford Transit (Fahrzeugvorlagen)*
+
+| Variante | Innenlänge | Innenbreite | Innenhöhe | Nutzbare Dachfläche |
+| --- | --- | --- | --- | --- |
+| L2H2 | 2,94 m | 1,78 m | 1,88 m | 2,94 × 1,38 m |
+| L3H3 | 3,20 m | 1,78 m | 2,02 m | 3,20 × 1,38 m |
+
+Hinweis zur Tabelle: Die Werte gelten ausschließlich für die hinterlegten Ford-Transit-Vorlagen (L2H2 und L3H3) und nicht für VW Crafter oder MAN TGE.
+
+- [Solarbelegung für Ford Transit im Dach-Planer prüfen](https://12v-planer.de/tools/dach/): Transit L2H2 und L3H3 direkt mit Solarmodulen und Dachluken belegen.
+- [Heizlast für Ford Transit L2H2 oder L3H3 berechnen](https://12v-planer.de/tools/heizung/): Passende Standheizungsleistung aus den Transit-Innenmaßen ableiten.
+
+### Ford Transit: Planungs-Leitungslängen und Booster-Querschnitt
+
+Aus den Transit-Innenmaßen berechnet das Leitungsmodell des 12V-Planers die typischen einfachen Strecken bei einem Technikschrank im Aufbau. Im Transit L2H2 (3,1 m Starter → Booster) ergibt das bei 30 A 10,0 mm² und bei 50 A 25,0 mm²; im L3H3 (3,3 m) fordert ein 50-A-Booster 25,0 mm².
+
+Alle Angaben sind einfache Strecken in Metern; intern verdoppelt das Modell für Hin- und Rückleitung bei 12 V, 3 % zulässigem Spannungsfall und Derating 0,7 nach DIN VDE 0298-4.
+
+*Planungs-Leitungslängen und Booster-Querschnitt (30 A / 50 A bei 12 V) für Ford Transit L2H2 & L3H3*
+
+| Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
+| --- | --- | --- | --- | --- | --- |
+| L2H2 | 3,1 m | 3,4 m | 2,4 m | 2,8 m | 10,0 / 25,0 mm² |
+| L3H3 | 3,3 m | 3,6 m | 2,5 m | 3,0 m | 10,0 / 25,0 mm² |
+
+Hinweis zur Tabelle: Gilt nur für Ford Transit L2H2 und L3H3. Bei Montage des Boosters direkt unter dem Beifahrersitz zählt die tatsächlich gemessene einfache Leitungslänge.
+
+- [Kabelquerschnitt für eigene Transit-Längen berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Spannungsfall und Strombelastbarkeit für jede gemessene Strecke prüfen.
+
+### VW Crafter (ab 2017), MAN TGE & Grand California: Aufbaubatterie und Einbauorte
+
+VW Crafter der zweiten Generation (SY/SZ ab Baujahr 2017) und MAN TGE laufen vom selben Band und teilen sich Karosserie, Bordnetzarchitektur und Steuergeräte — sie sind technisch vollständig getrennt vom Ford Transit und vom älteren Crafter 1 (der bis 2016 auf der Sprinter-906-Plattform basierte). Der VW Grand California baut ebenfalls auf dieser Crafter-Plattform auf.
+
+Anders als beim Ford Transit sitzt die Starterbatterie im Crafter/MAN TGE im Bodenfach des Fahrerfußraums, während für eine optionale Zweitbatterie ab Werk ein Batteriefach im Motorraum (vorne links) oder — beim Grand California — der hintere Technikschrank im Heck genutzt wird. Für größere LiFePO4-Bänke ist der Innenraum (Sitzkasten oder Technikschrank) dem Motorraum klar vorzuziehen, weil LiFePO4-Zellen dort vor Motorhitze und winterlichem Frost geschützt sind.
+
+- Keine Vorlagenwerte für Crafter/MAN TGE raten: Im 12V-Planer sind aktuell noch keine eigenen Fahrzeugvorlagen für VW Crafter oder MAN TGE hinterlegt. Übernimm deshalb keine Transit- oder Sprinter-Tabellenwerte ungeprüft, sondern miss deine tatsächlichen einfachen Leitungslängen am Fahrzeug und prüfe sie direkt im Kabelquerschnitt-Rechner.
+- VW Grand California (600 / 680): Die Aufbaubatterie sitzt im Heck-Technikschrank zusammen mit dem werkseitigen Ladegerät und Trennrelais. Bei einer LiFePO4-Umrüstung die Ladekennlinie des Werksladers prüfen und für die Fahrt einen geregelten Ladebooster statt des einfachen Trennrelais einplanen.
+- KFG-Schnittstelle (Kundenspezifisches Funktionssteuergerät): Crafter und MAN TGE lassen sich ab Werk mit KFG und Aufbauhersteller-Klemmleiste unter dem Fahrersitz bestellen — für saubere D+- und Motorlauf-Signale ohne Eingriff in den CAN-Bus.
+
+- [Eigene Crafter- oder MAN-TGE-Leitungslängen im Rechner prüfen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Gemessene Strecken für 12 V, 24 V oder 48 V direkt nach DIN VDE 0298-4 bemessen.
+- [Kastenwagen-Schaltplan im 12V-Planer öffnen](https://12v-planer.de/planer/?template=kastenwagen): Vorlage öffnen und gemessene Leitungslängen für Crafter oder MAN TGE eintragen.
+
+### VW Crafter, MAN TGE & Grand California: CAN-Bus-Ruhestrom und Euro-6-Booster
+
+Ein Dauerthema in Caliboard- und Crafter-/TGE-Foren ist die schleichende Entladung der Starter- oder Aufbaubatterie durch nicht einschlaffende Steuergeräte (CAN-Bus-Ruhestrom). Nach dem Abstellen und Verriegeln des Fahrzeugs benötigen die Steuergeräte beim Crafter/MAN TGE typischerweise 20 bis 45 Minuten, bis die vollständige Busruhe erreicht ist. Werden nachgerüstete Verbraucher, USB-Dosen, Ladebooster-Steuerleitungen oder Nachrüst-Radios an falsche Dauerplus-Abgriffe oder ohne saubere Trennung geklemmt, wecken sie den CAN-Bus zyklisch wieder auf.
+
+Für die Euro-6-Ladung während der Fahrt gilt im Crafter/MAN TGE dasselbe Prinzip wie bei allen modernen Rekuperations-Lichtmaschinen: Ein DC-DC-Ladebooster (typisch 30 bis 50 A) ersetzt das einfache Trennrelais, schützt das Fahrzeugbordnetz vor unkontrollierten Ladeströmen und liefert eine saubere LiFePO4-Kennlinie. Beim Grand California empfiehlt sich zusätzlich eine saubere Prüfung, ob ein Standby-Charger zur Starterbatterie-Erhaltungsladung bei langen Standzeiten sinnvoll ist.
+
+- CAN-Bus-Ruhestrom richtig messen: Fahrzeug verriegeln (auch Motorhauben- bzw. Türkontakte brücken), mindestens 30 bis 45 Minuten warten und den Ruhestrom berührungslos mit einer DC-Stromzange oder über den SmartShunt prüfen — nicht durch Unterbrechen der Batterie während der Messung, weil das die Steuergeräte neu startet.
+- Zwei getrennte Sicherungen an der Booster-Leitung: Sowohl am Pluspol der Starterbatterie (Fahrerfußraum) als auch am Pluspol der Aufbaubatterie gehört jeweils eine eigene, polnahe Sicherung passend zum Leitungsquerschnitt.
+- Masseführung im Crafter/MAN TGE: Rückleitungen der Aufbauelektrik immer hinter dem werkseitigen Batteriesensor an einem zugelassenen Massepunkt oder über eine voll dimensionierte Minus-Rückleitung führen.
+
+> **Hinweis:** Wer einen älteren VW Crafter 1 (Baujahr 2006–2016) ausbaut, orientiert sich bei Karosserie, Sitzkasten und vielen Kabelwegen am weitgehend baugleichen Mercedes Sprinter 906 — nicht am neueren Crafter 2 / MAN TGE.
+
+- [Standby-Charger gegen leere Starterbatterie planen](https://12v-planer.de/camper-elektrik/standby-charger/): Erhaltungsladung der Starterbatterie bei langen Standzeiten und LiFePO4.
+- [Mercedes Sprinter (906/907) Leitfaden für Crafter-1-Plattform](https://12v-planer.de/camper-elektrik/mercedes-sprinter/): Sitzkasten, Lichtmaschine, Massepunkte und L1–L4-Leitungslängen.
+
+### 230-V-Landstrom, Schutzleiter und Fachkraft-Abnahme
+
+Ob Ford Transit, VW Crafter, MAN TGE oder Grand California: Sobald 230-V-Landstrom über eine CEE-Außensteckdose (blau, 16 A, mindestens IP44) eingespeist wird, gelten dieselben Schutzanforderungen nach DIN VDE 0100-721. Hinter der Einspeisung folgen eine möglichst kurze, geschützte Zuleitung im Wellrohr, ein zweipoliger FI-Schutzschalter (30 mA), Leitungsschutzschalter je Stromkreis und der niederohmige Potentialausgleich an die Fahrzeugkarosserie.
+
+> **Warnung:** Die 230-V-Landstromanlage (CEE-Einspeisung, FI-Schutzschalter 30 mA, Leitungsschutzschalter, Schutzleiter/Potentialausgleich und Erstprüfung nach DIN VDE 0100-600 und DIN VDE 0100-721) darf ausschließlich von einer Elektrofachkraft errichtet und abgenommen werden. Vor allen 12-V-Arbeiten Starter- und Aufbaubatterie abklemmen.
+
+- [230-V-Anlage im Camper richtig absichern](https://12v-planer.de/camper-elektrik/230v/): FI-Schutz, Schutzleiterquerschnitt und Prüfumfang im Detail.
+
+### Häufige Fragen
+
+#### Braucht der Ford Transit mit Euro 6d-Temp zwingend einen Ladebooster für LiFePO4?
+
+Ja, in der Praxis führt bei Euro-6d-Temp-Modellen kaum ein Weg am DC-DC-Ladebooster vorbei. Das Batteriemanagementsystem senkt die Lichtmaschinenspannung während der Fahrt häufig auf 12,2 bis 12,6 V ab — ein einfaches Trennrelais lädt eine LiFePO4-Batterie dann nicht mehr zuverlässig voll und verhindert keine Rückströme.
+
+#### Worauf muss ich bei einem Ford Transit mit CBE DS300-TR achten?
+
+Die CBE DS300-TR enthält ein internes Trennrelais zwischen Starter- und Aufbaubatterie. Bei der Nachrüstung eines Ladeboosters muss dieses interne Trennrelais deaktiviert bzw. die Starter-Ladeleitung sauber über den Booster geführt werden, damit kein Lade-Kurzschluss im Kreis entsteht.
+
+#### Gibt es im 12V-Planer bereits fertige Fahrzeugvorlagen für VW Crafter und MAN TGE?
+
+Noch nicht: Der 12V-Planer enthält aktuell Vorlagen für Fiat Ducato, Mercedes Sprinter (906/907), Ford Transit (L2H2/L3H3) und VW T6/T6.1. Für VW Crafter, MAN TGE und Grand California misst du deine einfachen Leitungslängen direkt am Fahrzeug und gibst sie im Kabelquerschnitt-Rechner oder im Schaltplan-Planer ein.
+
+#### Wie prüfe ich einen zu hohen Ruhestrom (CAN-Bus) im VW Crafter, MAN TGE oder Grand California?
+
+Fahrzeug vollständig verriegeln, mindestens 30 bis 45 Minuten bis zur vollständigen CAN-Bus-Ruhe warten und den Strom berührungslos mit einer DC-Stromzange oder am SmartShunt ablesen. Bleibt der Ruhestrom deutlich erhöht, nachgerüstete Verbraucher, USB-Dosen und Ladebooster-Steuerleitungen einzeln abklemmen, um den Wecker einzugrenzen.
+
+### Modellannahmen
+- Die Tabellenwerte gelten ausschließlich für die im 12V-Planer hinterlegten Ford-Transit-Vorlagen (L2H2 und L3H3); für VW Crafter, MAN TGE und Grand California sind eigene Messwerte in den Rechner einzutragen.
+- Querschnitte sind für 12 V Nennspannung, 3 % zulässigen Spannungsfall und Derating 0,7 gerechnet.
+
+### Grenzen
+- Ford Transit und VW Crafter / MAN TGE nutzen völlig unterschiedliche Bordnetze, Steckerbelegungen und Batterieplätze — Schaltpläne und Aufbaurichtlinien sind niemals zwischen beiden Plattformen übertragbar.
+- Errichtung und Abnahme jeder 230-V-Anlage gehören ausschließlich in die Hände einer Elektrofachkraft.
+
+### Quellen
+- **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen sowie Planungs-Leitungslängen und Kabelquerschnitte für Ford Transit (L2H2 und L3H3) stammen unmittelbar aus demselben Rechenmodell wie der Schaltplan-, Dach- und Heizlast-Planer.
+- **DIN VDE 0298-4 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Schutzanforderungen für Caravans und Motorcaravans.
+- **Praxisfragen aus DACH-Camper-Foren:** Wiederkehrende Einbaufragen aus Wohnmobilforum.de und Caliboard.de zu Ford Transit Euro 6d-Temp mit CBE DS300-TR sowie VW Crafter, MAN TGE und Grand California (Aufbaubatterie, CAN-Bus-Ruhestrom und Euro-6-Ladebooster).
+
+### Weiterführende Seiten
+- [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
+- [Mercedes Sprinter Elektrik planen](https://12v-planer.de/camper-elektrik/mercedes-sprinter/): Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul und L1–L4-Tabellen.
+- [Fiat Ducato Elektrik planen](https://12v-planer.de/camper-elektrik/fiat-ducato/): Sitzkonsole, Leitungslängen L1–L4, Euro-6-D+ und Serien-EBL.
+- [VW T6 & T6.1 Elektrik planen](https://12v-planer.de/camper-elektrik/vw-t6/): Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung und SmartShunt.
+- [EBL & CBE DS300 mit Ladebooster erweitern](https://12v-planer.de/camper-elektrik/ebl-integration/): Bypass-Verdrahtung, Trennrelais und SmartShunt-Einbau.
+- [Kabelquerschnitt 12 V berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
+- [Dach-Planer für Ford Transit](https://12v-planer.de/tools/dach/)
 
 ---
 
