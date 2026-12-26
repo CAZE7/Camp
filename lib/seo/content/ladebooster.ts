@@ -272,6 +272,16 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
           label: 'Ladebooster und Zweitbatterie im VW T6 / T6.1',
           description: 'Euro-6-Rekuperation, Trennrelais ersetzen und Kabelwege KR/LR.',
         },
+        {
+          href: '/camper-elektrik/mercedes-sprinter/',
+          label: 'Ladebooster, EK1 und PSM im Mercedes Sprinter',
+          description: 'Sitzkasten, D+-Signal, Lichtmaschinenreserve und Leitungslängen L1–L4.',
+        },
+        {
+          href: '/camper-elektrik/ford-transit-crafter/',
+          label: 'Ladebooster im Ford Transit, VW Crafter & MAN TGE',
+          description: 'Euro 6d-Temp, CBE DS300-TR, CAN-Bus-Ruhestrom und Kabelquerschnitte.',
+        },
       ],
     },
     {
@@ -386,6 +396,16 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
       href: '/camper-elektrik/vw-t6/',
       label: 'VW T6 & T6.1 Elektrik planen',
       description: 'Zweitbatterie unter dem Fahrersitz, SmartShunt und Euro-6-Booster.',
+    },
+    {
+      href: '/camper-elektrik/mercedes-sprinter/',
+      label: 'Mercedes Sprinter Elektrik planen',
+      description: 'Sitzkasten, EK1-Klemmleiste, PSM/D+ und Leitungslängen L1–L4.',
+    },
+    {
+      href: '/camper-elektrik/ford-transit-crafter/',
+      label: 'Ford Transit, VW Crafter & MAN TGE Elektrik',
+      description: 'Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen und CAN-Bus-Ruhestrom.',
     },
     {
       href: '/planer/',

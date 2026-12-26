@@ -44,7 +44,16 @@ import {
 } from '../../lib/electrical';
 import { peukertCapacityFactor } from '../../lib/peukert';
 import { computeCurrentBudget } from '../../lib/electricalGraph/currentBudget';
-import { amps } from '../../lib/units';
+import { amps, PX_PER_METER } from '../../lib/units';
+import { evaluateAcEdgeProtection, protectiveEarthCrossSectionMm2 } from '../../lib/acProtection';
+import { calculateEnergyBalance } from '../../lib/energyBalance';
+import { effectiveSurgeMultiplier, sizeInverter } from '../../lib/inverterSizing';
+import { sizeSolarArray } from '../../lib/solarSizing';
+import { csvCell, edgeLengthOf, lengthsDiverge } from '../../components/planner/utils/bom';
+import { deriveCircuitTable } from '../../components/planner/utils/circuitTable';
+import type { Node } from '../../lib/domain/graph';
+import type { Edge as ReactFlowEdge, Node as ReactFlowNode } from '@xyflow/react';
+import type { CableEdgeData } from '../../components/edges/CableEdge';
 
 describe('G4 — Grenzvergleiche sind gerichtet, nicht beliebig', () => {
   /**
@@ -211,6 +220,280 @@ describe('G4 — 20-cm-Grenze und Quellenzeile sind eingefroren', () => {
   });
 });
 
+describe('G4 — Erweiterte kritische Mutanten (BOM, CircuitTable, EnergyBalance, Solar, Inverter, AC)', () => {
+  /**
+   * bom.ts: Klemme `Math.max` bei Planungsannahmen, 10-%-Abweichungsgrenze und CSV-Formelschutz.
+   * Mutant: `Math.max` → `Math.min` in `edgeLengthOf`, `>` → `>=` in `lengthsDiverge`,
+   * oder Entfernen des Formelschutz-Präfixes in `csvCell`.
+   */
+  it('bom.ts: konservative Längenannahme, 10-%-Grenze und CSV-Formelschutz überleben keine Mutation', () => {
+    // Planungsannahme wählt immer das Maximum (konservativ), nie das Minimum
+    const assumed = edgeLengthOf(10 * PX_PER_METER, 2, 1, true);
+    expect(assumed.meters).toBeCloseTo(10, 9);
+    expect(assumed.source).toBe('routed');
+
+    // Ungültige negative/NaN-Längen fallen auf Fallback zurück, nie negative Meter
+    expect(edgeLengthOf(undefined, -5, 1.5).meters).toBe(1.5);
+    expect(edgeLengthOf(undefined, Number.NaN, 1.5).source).toBe('fallback');
+
+    // Abweichungsgrenze: exakt 10 % ist kein Widerspruch, > 10 % schon
+    expect(lengthsDiverge({ meters: 10, source: 'stored', storedM: 10, routedM: 11 })).toBe(false);
+    expect(lengthsDiverge({ meters: 10, source: 'stored', storedM: 10, routedM: 11.2 })).toBe(true);
+
+    // Formelinjektionsschutz für alle 4 gefährlichen Präfixe
+    for (const prefix of ['=', '+', '-', '@']) {
+      expect(csvCell(`${prefix}CMD()`).startsWith("'")).toBe(true);
+    }
+  });
+
+  /**
+   * circuitTable.ts: Winter-Heizfaktor (2×), Fail-Safe für getrennte Verbraucher und Fehler-Priorität.
+   * Mutant: Winterfaktor `* 2` → `* 0.5` oder immer aktiv; getrennter Verbraucher → `'ok'`;
+   * kritischer Fehler überschrieben statt vorrangig.
+   */
+  it('circuitTable.ts: Winter-Heizfaktor, getrennte Last und Fehler-Priorität sind mutationssicher', () => {
+    const nodes: ReactFlowNode[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Bat', capacity: 200, nominalVoltage: 12.8 },
+      },
+      {
+        id: 'c-heat',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Standheizung', watts: 64, hours: 5 },
+      },
+      {
+        id: 'c-loose',
+        type: 'consumer',
+        position: { x: 200, y: 80 },
+        data: { label: 'Lose Last', watts: 20, hours: 2 },
+      },
+      {
+        id: 'c-neg',
+        type: 'consumer',
+        position: { x: 200, y: 160 },
+        data: { label: 'Defekt', watts: -50, hours: 4 },
+      },
+    ];
+    const edges: ReactFlowEdge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat1',
+        target: 'c-heat',
+        data: { edgeDomain: 'DC_12V', crossSection: 4, length: 2, fuseSize: 15, fuseType: 'ato' },
+      },
+    ];
+
+    const summer = deriveCircuitTable(nodes, edges, { season: 'summer', plannerErrors: [] });
+    const winter = deriveCircuitTable(nodes, edges, { season: 'winter', plannerErrors: [] });
+    const heatSummer = summer.rows.find((r) => r.consumerNodeId === 'c-heat')!;
+    const heatWinter = winter.rows.find((r) => r.consumerNodeId === 'c-heat')!;
+    expect(heatWinter.dailyAh).toBeCloseTo(heatSummer.dailyAh * 2, 9);
+
+    // Negative Leistung darf Tagesbedarf niemals reduzieren
+    const negRow = summer.rows.find((r) => r.consumerNodeId === 'c-neg')!;
+    expect(negRow.dailyAh).toBe(0);
+
+    // Getrennter Verbraucher darf niemals 'ok' sein
+    const looseRow = summer.rows.find((r) => r.consumerNodeId === 'c-loose')!;
+    expect(looseRow.status).toBe('warning');
+
+    // Kritischer Planer-Fehler erzwingt status='error' und errorCount >= 1
+    const withCritical = deriveCircuitTable(nodes, edges, {
+      season: 'summer',
+      plannerErrors: [
+        {
+          code: 'CABLE_OVERLOAD',
+          category: 'cable',
+          severity: 'critical',
+          message: 'Überlast',
+          edgeIds: ['e1'],
+          nodeIds: [],
+        },
+      ],
+    });
+    expect(withCritical.rows.find((r) => r.consumerNodeId === 'c-heat')?.status).toBe('error');
+    expect(withCritical.totals.errorCount).toBeGreaterThanOrEqual(1);
+  });
+
+  /**
+   * energyBalance.ts: SoC-Klemme [0, 100], Vorzeichen der Nettobilanz, DoD-Grenze und Nullverbrauch-Fail-Safe.
+   * Mutant: `recharge - consumption` gedreht; `Math.max(0, Math.min(100, ...))` entfernt;
+   * `<=` bei DoD-Grenze zu `<`; Nullverbrauch liefert `Infinity`/`NaN`.
+   */
+  it('energyBalance.ts: SoC-Klemme [0, 100], Vorzeichen, DoD-Kante und Nullverbrauch-Fail-Safe', () => {
+    const bat: Node = {
+      id: 'b1',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: { label: 'Bat', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+    };
+
+    // Kein Verbrauch -> no_consumption, netAutonomyDays === null (nie Infinity/NaN)
+    const idle = calculateEnergyBalance({
+      nodes: [bat],
+      edges: [],
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+    expect(idle.status).toBe('no_consumption');
+    expect(idle.netAutonomyDays).toBeNull();
+
+    // Extremer Überschuss -> SoC bleibt auf <= 100 % geklemmt, Status self_sustaining
+    const surplus = calculateEnergyBalance({
+      nodes: [
+        bat,
+        {
+          id: 'c1',
+          type: 'consumer',
+          position: { x: 100, y: 0 },
+          data: { label: 'LED', watts: 10, hours: 2 },
+        },
+        { id: 's1', type: 'solar', position: { x: 100, y: 60 }, data: { label: 'Solar', watts: 1000 } },
+      ],
+      edges: [],
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+    expect(surplus.status).toBe('self_sustaining');
+    expect(surplus.netBalanceAh).toBeGreaterThan(0);
+    expect(surplus.fiveDaySoc.every((d) => d.endOfDaySocPercent <= 100)).toBe(true);
+
+    // Extremes Defizit -> SoC bleibt auf >= 0 % geklemmt, DoD-Unterschreitung am Tag 1 erkannt
+    const deficit = calculateEnergyBalance({
+      nodes: [
+        bat,
+        {
+          id: 'c1',
+          type: 'consumer',
+          position: { x: 100, y: 0 },
+          data: { label: 'Heizer', watts: 1280, hours: 2 },
+        },
+      ],
+      edges: [],
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof' },
+    });
+    expect(deficit.status).toBe('deficit');
+    expect(deficit.netBalanceAh).toBeLessThan(0);
+    expect(deficit.fiveDaySoc.every((d) => d.endOfDaySocPercent >= 0)).toBe(true);
+    expect(deficit.firstDodBreachDay).toBe(1);
+  });
+
+  /**
+   * solarSizing.ts: Abschlag-Klemme [0, 70], Winter-Richtung, Aufrunden (ceil) und 12/24/48-V-Stromskalierung.
+   * Mutant: `Math.ceil` → `Math.floor`; Winterfaktor multipliziert statt dividiert;
+   * Abschlag-Grenzen `0` / `70` gelockert oder verschoben.
+   */
+  it('solarSizing.ts: Abschlag-Grenzen [0, 70], Winter-Vergrößerung, ceil-Klemme und Spannungsskalierung', () => {
+    expect(() => sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, deratePercent: 0 })).not.toThrow();
+    expect(() => sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, deratePercent: 70 })).not.toThrow();
+    expect(() => sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, deratePercent: -0.01 })).toThrow(
+      RangeError
+    );
+    expect(() => sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, deratePercent: 70.01 })).toThrow(
+      RangeError
+    );
+
+    const summer = sizeSolarArray({
+      dailyEnergyWh: 1000,
+      systemVoltageV: 12,
+      panelWatts: 100,
+      winterDesign: false,
+    });
+    const winter = sizeSolarArray({
+      dailyEnergyWh: 1000,
+      systemVoltageV: 12,
+      panelWatts: 100,
+      winterDesign: true,
+    });
+    expect(winter.requiredPeakWatts).toBeGreaterThan(summer.requiredPeakWatts * 2.5);
+    expect(summer.recommendedPeakWatts).toBeGreaterThanOrEqual(summer.requiredPeakWatts);
+    expect(summer.panelCount).toBeGreaterThanOrEqual(1);
+
+    // Höhere Systemspannung halbiert den String-Ladestrom
+    const v24 = sizeSolarArray({ dailyEnergyWh: 1000, systemVoltageV: 24, panelWatts: 100 });
+    const v48 = sizeSolarArray({ dailyEnergyWh: 1000, systemVoltageV: 48, panelWatts: 100 });
+    expect(summer.expectedChargeCurrentA / v24.expectedChargeCurrentA).toBeCloseTo(2, 9);
+    expect(v24.expectedChargeCurrentA / v48.expectedChargeCurrentA).toBeCloseTo(2, 9);
+  });
+
+  /**
+   * inverterSizing.ts: Anlauffaktor-Klemme [1, 10], Wirkungsgrad-Division (nie Multiplikation) und Eingabe-Fail-Safe.
+   * Mutant: `surgeMultiplier < 1` durchgelassen; `continuousWatts / (U_min * η)` zu `* η`;
+   * negative Lastleistung oder η > 1 akzeptiert.
+   */
+  it('inverterSizing.ts: Anlauffaktor-Klemme [1, 10], DC-Strom-Richtung und Fail-Safe bei Fehleingaben', () => {
+    expect(effectiveSurgeMultiplier({ surgeMultiplier: 1 })).toBe(1);
+    expect(effectiveSurgeMultiplier({ surgeMultiplier: 10 })).toBe(10);
+    // Außerhalb [1, 10] darf nicht übernommen werden (sonst peak < continuous!)
+    expect(effectiveSurgeMultiplier({ loadCategory: 'motor', surgeMultiplier: 0.5 })).toBe(3);
+    expect(effectiveSurgeMultiplier({ loadCategory: 'motor', surgeMultiplier: 10.1 })).toBe(3);
+
+    const res = sizeInverter({
+      loads: [{ watts: 1000, loadCategory: 'compressor' }],
+      systemVoltageV: 12,
+      efficiency: 0.85,
+    });
+    expect(res.peakSurgeWatts).toBe(5000);
+    expect(res.peakSurgeWatts).toBeGreaterThanOrEqual(res.continuousWatts);
+    // DC-Strom muss größer als P / U_nenn sein (wegen U_min < U_nenn und η < 1)
+    expect(res.dcInputAmps).toBeGreaterThan(1000 / 12);
+    expect(res.peakDcInputAmps).toBeGreaterThan(res.dcInputAmps);
+
+    expect(() => sizeInverter({ loads: [{ watts: -10 }], systemVoltageV: 12 })).toThrow(RangeError);
+    expect(() => sizeInverter({ loads: [{ watts: 100 }], systemVoltageV: 0 })).toThrow(RangeError);
+    expect(() => sizeInverter({ loads: [{ watts: 100 }], systemVoltageV: 12, efficiency: 1.05 })).toThrow(
+      RangeError
+    );
+  });
+
+  /**
+   * acProtection.ts: Schleifenimpedanz-Kante, Abschaltvermögen, Insel-Verweigerung und PE-Tabelle 54.2.
+   * Mutant: fehlende Länge → `'ok'`; Wechselrichter-Quelle → `'ok'`; PE-Querschnitt halbiert zu früh.
+   */
+  it('acProtection.ts: fehlende Länge, Insel-Verweigerung, Abschaltvermögen und PE-Tabelle 54.2', () => {
+    // Fehlende Länge darf niemals 'ok' liefern
+    const missingLen = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+      crossSection: 2.5,
+      sourceKind: 'shore',
+    });
+    expect(missingLen.verdict).toBe('not-modeled');
+
+    // Wechselrichter-Insel darf niemals über TN-Schleife freigesprochen werden
+    const island = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+      lengthM: 2,
+      crossSection: 2.5,
+      sourceKind: 'inverter',
+    });
+    expect(island.verdict).toBe('inverter-limited');
+
+    // Zu geringes Abschaltvermögen muss als breaking-capacity-fail durchschlagen
+    const weakBreaker = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 0.1 },
+      lengthM: 2,
+      crossSection: 2.5,
+      sourceKind: 'shore',
+      supplyProspectiveIkA: 1500,
+    });
+    expect(weakBreaker.verdict).toBe('breaking-capacity-fail');
+
+    // IEC 60364-5-54 Tabelle 54.2 Kanten: 16 -> 16, 25 -> 16, 35 -> 16, 50 -> 25
+    expect(protectiveEarthCrossSectionMm2(16)).toBe(16);
+    expect(protectiveEarthCrossSectionMm2(25)).toBe(16);
+    expect(protectiveEarthCrossSectionMm2(35)).toBe(16);
+    expect(protectiveEarthCrossSectionMm2(50)).toBe(25);
+  });
+});
+
 describe('G4 — Bilanz des Gates', () => {
   it('jeder hier geprüfte kritische Mutant hat einen benannten Detektor', () => {
     // Selbstauskunft des Gates: die Zahl der geprüften Klassen. Sinkt sie,
@@ -223,8 +506,14 @@ describe('G4 — Bilanz des Gates', () => {
       'grenzwert-vorpruefung',
       'keine-grenze-vs-null',
       'sicherungsabstand-quellenanker',
+      'bom-laengenannahme-und-csv-schutz',
+      'circuit-table-winter-und-fehlerprioritaet',
+      'energy-balance-soc-klemme-und-vorzeichen',
+      'solar-sizing-grenzen-und-skalierung',
+      'inverter-sizing-anlauf-und-wirkungsgrad',
+      'ac-protection-failsafe-und-pe-tabelle',
     ];
-    expect(klassen).toHaveLength(7);
-    expect(new Set(klassen).size).toBe(7);
+    expect(klassen).toHaveLength(13);
+    expect(new Set(klassen).size).toBe(13);
   });
 });

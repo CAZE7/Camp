@@ -2327,12 +2327,17 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   }
 }
 
-/* Ausgabe-Gruppe (Prüfung/Kabelplan/Stückliste/Export): Ab 1024 px als kompakte
+/* Ausgabe-Gruppe (Prüfung/Stückliste/Kabelplan/Export): Ab 1024 px als kompakte
    Symbol-Knöpfe sichtbar, gekoppelt an `.cad-toolbar__desktop-group-sep`,
    damit zwischen 768 und 1023 px keine doppelten Trenner erscheinen.
-   Mit dem zusätzlichen Knopf „Kabelplan" klappen die Textbeschriftungen
-   (`.tool-btn__label`) erst ab 1760 px auf, damit bei 1640 px kein Überlapp
-   mit dem Bereichs-Umschalter entsteht.
+   Auf groben Zeigern (`pointer: coarse`) bleiben die 44-px-Touch-Ziele
+   erhalten; die Ausgabe-Gruppe erscheint dort erst ab 1120 px (bis dahin über
+   das `⋯`-Menü erreichbar).
+   Textbeschriftungen (`.tool-btn__label`) klappen zweistufig auf:
+   ab 1440 px die primären Ausgaben (`Kabelplan`, `Export`), ab 1760 px alle
+   übrigen (`Teilen`, `Prüfung`, `Stückliste`), damit auch bei vollem Plan
+   („Ungespeichert“ + Prüfsiegel-Text + Befund-Chip) kein Überlapp mit dem
+   Bereichs-Umschalter entsteht.
    Die Beschriftung bleibt in jedem Fall im `aria-label` und als Tooltip. */
 @media (min-width: 1024px) {
   .cad-toolbar__desktop-group {
@@ -2341,6 +2346,70 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
 
   .cad-toolbar__desktop-group-sep {
     display: block;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 1119.98px) {
+  .cad-toolbar__desktop-group,
+  .cad-toolbar__desktop-group-sep {
+    display: none;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 899.98px) and (pointer: fine) {
+  .cad-toolbar {
+    padding-inline: 0.375rem;
+    gap: 0.25rem;
+  }
+
+  .cad-toolbar__actions,
+  .cad-toolbar__status,
+  .cad-toolbar__actions .cad-toolbar__group {
+    gap: 0.125rem;
+  }
+
+  .cad-toolbar__actions .cad-toolbar__sep {
+    margin-inline: 0.125rem;
+  }
+
+  .cad-toolbar__actions .tool-btn,
+  .cad-toolbar__status .tool-btn,
+  .cad-toolbar__views button {
+    min-width: 36px;
+    padding-inline: 0.375rem;
+    justify-content: center;
+  }
+
+  .cad-toolbar [data-testid='action-templates'],
+  .cad-toolbar [data-testid='action-autowire'] {
+    padding-inline: 0.4375rem;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1159.98px) and (pointer: fine) {
+  .cad-toolbar__actions {
+    gap: 0.125rem;
+  }
+
+  .cad-toolbar__actions .cad-toolbar__group {
+    gap: 0.125rem;
+  }
+
+  .cad-toolbar__actions .cad-toolbar__sep {
+    margin-inline: 0.125rem;
+  }
+
+  .cad-toolbar__actions .tool-btn {
+    min-width: 36px;
+    padding-inline: 0.375rem;
+    justify-content: center;
+  }
+}
+
+@media (min-width: 1440px) {
+  .cad-toolbar [data-testid='action-kabelplan'] .tool-btn__label,
+  .cad-toolbar [data-testid='action-export'] .tool-btn__label {
+    display: inline;
   }
 }
 
@@ -2647,12 +2716,12 @@ html.planner-root-active body {
   }
 }
 
-/* Am Tablet und auf 1024–1439-px-Laptops bleibt der Speicherzustand als
+/* Am Tablet und auf 1024–1639-px-Laptops bleibt der Speicherzustand als
    kompakter Punkt (der volle Satz steht weiter in `aria-label`), damit
-   Ausgabe-Gruppe (`action-export`) und beschriftete Bereichs-Tabs
-   (`Elektrik`/`Wasser`) auch bei „Ungespeichert“ + Warnchip ohne Überlappung
-   nebeneinander passen. Ab 1440 px klappt der Text wieder auf. */
-@media (min-width: 768px) and (max-width: 1439.98px) {
+   Ausgabe-Gruppe (`Kabelplan`/`Export`) und beschriftete Bereichs-Tabs
+   (`Elektrik`/`Wasser`) auch bei „Ungespeichert“ + Prüfsiegel-Text + Warnchip
+   ohne Überlappung nebeneinander passen. Ab 1640 px klappt der Text wieder auf. */
+@media (min-width: 768px) and (max-width: 1639.98px) {
   .cad-toolbar [data-testid='save-indicator'] .cad-tb-explain {
     display: none;
   }
@@ -2709,12 +2778,24 @@ html.planner-root-active body {
   }
 }
 
+/* Tablet-Breitenbudget (768–1023 px): „Vorlage“ bleibt kompakt (als eigenes
+   Wort in `aria-label="Vorlage laden"`, WCAG 2.5.3 konform), während
+   „Automatisch verbinden“ seinen kanonischen Namen behält. */
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .cad-toolbar [data-testid='action-templates'] .tb-label--mittel {
+    display: none;
+  }
+  .cad-toolbar [data-testid='action-templates'] .tb-label--kurz {
+    display: inline;
+  }
+}
+
 /* Laptop-Breitenbudget (1024–1279 px): Mit sichtbarer Ausgabe-Gruppe
-   (Prüfung/Stückliste/Export) und beschrifteten Bereichs-Tabs (Elektrik/Wasser)
-   bleiben „Vorlage“ und „Auto“ kompakt, damit kein horizontaler Überlauf
-   gegen `.cad-toolbar__status` entsteht. Ab 1280 px klappen die vollen
-   Beschriftungen auf. Steht nach `@media (min-width: 520px)` wegen gleicher
-   Spezifität. */
+   (Prüfung/Stückliste/Kabelplan/Export) und beschrifteten Bereichs-Tabs
+   (Elektrik/Wasser) bleiben „Vorlage“ und „Auto“ kompakt, damit kein
+   horizontaler Überlauf gegen `.cad-toolbar__status` entsteht. Ab 1280 px
+   klappen die vollen Beschriftungen auf. Steht nach `@media (min-width: 520px)`
+   wegen gleicher Spezifität. */
 @media (min-width: 1024px) and (max-width: 1279.98px) {
   .cad-toolbar .tb-label--mittel {
     display: none;
@@ -4246,6 +4327,12 @@ html.planner-root-active body {
   }
 }
 
+/* Strompfad-Statuskachel ist rein lesend (`role="status"`): sie darf niemals
+   Pointer-/Touch-Treffer auf dahinterliegende Bauteil-Anschlüsse blockieren. */
+.planner-shell .react-flow__panel.planner-circuit-trace-panel {
+  pointer-events: none;
+}
+
 /* Desktop-Strompfad: deterministischer Platz unterhalb der MiniMap/Controls
    (ab md) mit 12 px Rand links, damit weder MiniMap noch Controls noch
    „Hilfe & Fachwissen“ überdeckt werden. */
@@ -4328,14 +4415,13 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 }
 
 /* L4 — Strompfad-Kachel auf dem Handy (Hochformat).
-   Gemessen 390×844: Modus-Beschriftung y 165–208, Kachel y 185, die
-   „React Flow“-Attribution (y ≈ 169, z-index über dem Panel) darüber.
-   Die Kachel rückt deshalb unter den Modus-Block (7rem ≈ 112 px in der
-   Canvas-Spalte ⇒ y ≈ 217). Nur Hochformat: Im flachen Querformat gelten
-   weiter die knapperen Werte der Blöcke „Flaches Querformat“. */
+   In der kompakten Handy-Hülle liegen Modus-Umschalter und Erklärung oberhalb
+   der Zeichenfläche in `PhoneCanvasTools` (nicht mehr im Canvas), sodass die
+   Statuskachel oben am Canvas-Rand (`0.35rem`) frei liegt, statt bei `7rem`
+   mitten über Bauteilkarten und deren Anschlüsse zu schneiden. */
 @media (max-width: 767px) and (orientation: portrait) {
   .react-flow__panel:has([data-testid='circuit-trace-info']) {
-    top: 7rem !important;
+    top: 0.35rem !important;
     right: 0.35rem !important;
     bottom: auto !important;
     left: 0.35rem !important;
@@ -4371,6 +4457,17 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
      nur Inhalt überdecken. */
   [data-testid='bom-actions'] {
     position: static !important;
+  }
+}
+
+@media (max-height: 500px) {
+  .planner-dialog-backdrop {
+    padding: 0.25rem;
+  }
+
+  .planner-dialog {
+    max-height: calc(100dvh - 0.5rem) !important;
+    margin-bottom: 0;
   }
 }
 
@@ -4705,10 +4802,52 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   z-index: calc(var(--z-sheet) - 1);
 }
 
-/* Im flachen Querformat ist die Höhe das knappe Gut (393 px). Der aufgeklappte
-   Bereich „Darstellung“ darf die Zeichenfläche nicht auf null drücken: Die
-   Zone bleibt auf ein Drittel der Fensterhöhe begrenzt, der Rest scrollt in
-   ihr. Gemessen 852×393: 197 px Zone ließen 19 px Fläche übrig. */
+/* Kompakte Handy-Werkzeugzone: Terrakotta-Pille für aktive Ansicht und
+   höhenbegrenztes Klappblatt (≤ 45dvh), damit der Schaltplan nie auf null
+   zusammengedrückt wird. */
+.planner-phone-toolbar__primary .cad-btn {
+  min-height: 44px;
+  padding-inline: 0.375rem;
+  font-size: 0.75rem;
+}
+
+.planner-phone-toolbar__primary .cad-btn[data-testid='mobile-undo'],
+.planner-phone-toolbar__primary .cad-btn[data-testid='mobile-redo'],
+.planner-phone-toolbar__primary .cad-btn[data-testid='phone-search'] {
+  width: 44px;
+  padding-inline: 0;
+}
+
+.planner-phone-summary-pill {
+  border-radius: 9999px;
+  padding-inline: 0.5rem;
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--oxide) 45%, var(--rule-strong));
+  background: color-mix(in srgb, var(--oxide) 10%, var(--surface-raised));
+  color: var(--oxide);
+}
+
+.planner-phone-summary-pill:hover:not(:disabled),
+.planner-phone-summary-pill--open {
+  border-color: var(--oxide);
+  background: color-mix(in srgb, var(--oxide) 16%, var(--surface-raised));
+  color: var(--oxide);
+}
+
+.planner-phone-controls-sheet {
+  max-height: 45dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.planner-phone-controls-sheet > * {
+  flex-shrink: 0;
+}
+
+/* Im flachen Querformat ist die Höhe das knappe Gut (390 px). Die Primärzeile
+   hält Kernaktionen, kompakte Modus-/Ansichts-Umschalter und den Auslöser
+   „Darstellung“ ohne horizontalen Überlauf; das aufgeklappte Blatt bleibt im
+   Fluss darunter auf 45dvh begrenzt und scrollt in sich. */
 @media (orientation: landscape) and (max-height: 500px) {
   /* Meldungsplatz: Bei 320 px Fensterhöhe fraß die vierzeilige
      Einstiegsmeldung 84 px — ein Viertel des Bildes, die Zeichenfläche
@@ -4727,12 +4866,8 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   }
 
   .planner-phone-toolbar {
-    /* Spec §6.2: Im flachen Querformat ist die Werkzeugzone EINE Zeile,
-       waagerecht scrollbar. Gestapelt (drei Zeilen à 48/57/9 px) fraß sie bei
-       640×320 114 px von 320 — die Zeichenfläche behielt 66 px. Als eine Zeile
-       bleiben ihr 48 px, die Fläche bekommt den Rest (AT-13: > 96 px). */
-    flex-direction: row;
-    align-items: center;
+    flex-direction: column;
+    align-items: stretch;
     max-height: none;
     min-width: 0;
     max-width: 100%;
@@ -4741,40 +4876,25 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
     scrollbar-width: thin;
   }
 
-  /* Die Zeilen behalten ihre Knopfhöhe. Ohne `flex-shrink: 0` verteilt der
-     Flex-Container den knappen Platz auf die Zeilen: Bei 640×320 wurde die
-     Knopfzeile 29 px hoch, die 44-px-Knöpfe ragten oben aus der Zeile
-     (y = 41 statt 49) und lagen hinter der Kopfzeile. */
-  .planner-phone-toolbar > div {
-    flex-shrink: 0;
+  .planner-phone-toolbar__primary {
+    flex-wrap: nowrap;
+    min-width: 0;
   }
 
-  /* In der einen Zeile stehen die Bausteine nebeneinander: Knopfzeile,
-     Modus-Zeile, Erklärung. Die Trennlinien wandern von oben nach links.
-     `overflow-x: auto` ist geerbt — die Zeile scrollt waagerecht (Spec §6.2
-     und AT-13: „Werkzeugzeile scrollbar“); Ziele dürfen außerhalb des ersten
-     Blickfelds liegen. */
-  .planner-phone-toolbar > * {
-    flex-shrink: 0;
-    border-top: 0;
-    border-left: 1px solid var(--rule, rgb(0 0 0 / 0.1));
+  /* Im Querformat verzichten die segmentierten Umschalter in der Primärzeile
+     auf Symbole und nutzen knappe Innenabstände, damit alle drei Modi, alle
+     drei Planansichten und „Darstellung“ ohne Scrollstreifen in 844 px passen. */
+  .planner-phone-toolbar__switch .planner-mode-icon {
+    display: none;
   }
 
-  .planner-phone-toolbar > *:first-child {
-    border-left: 0;
+  .planner-phone-toolbar__switch .cad-btn {
+    padding-inline: 0.4rem;
+    font-size: 0.75rem;
   }
 
-  /* Der Modus-Satz soll nicht über den Rand hinausragen, wenn man ihn
-     erreicht: Er bleibt am Stück, die Zeile scrollt. */
-  .planner-phone-toolbar > div:has([role='group'][aria-label='Arbeitsmodus']) {
-    scroll-margin-right: 0.5rem;
-  }
-
-  /* Der aufgeklappte Bereich „Darstellung“ bleibt in der Zone: Er bekommt
-     eine eigene Spalte mit begrenzter Höhe und scrollt in sich, statt die
-     eine Zeile beliebig hoch zu machen. */
-  .planner-phone-toolbar > [data-testid='phone-display-options'] {
-    max-height: calc(6.5rem - 8px);
+  .planner-phone-controls-sheet {
+    max-height: min(45dvh, calc(100dvh - 10rem));
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -4794,25 +4914,6 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
      (die 36-px-Ausnahme gilt nur für die alte Desktop-Leiste). */
   .planner-phone-header .cad-btn {
     min-height: 40px;
-  }
-}
-
-/* Flaches Querformat: EINE Zeile, waagerecht scrollbar (Spec §6.2). Im
-   Hochformat bricht die Zeile um — dort ist Scrollen nicht vorgesehen.
-   Mit dem zusätzlichen Such-Knopf (`phone-search`, 44 px) in der ersten Gruppe
-   rutschte `planner-mode-physisch` bei 852×393 unter den rechten Scroll-Pfeil.
-   Kompaktere Innenabstände und Trenner-Ränder gewinnen den Platz zurück, ohne
-   die 44-px-Trefferflächen zu verkleinern. */
-@media (orientation: landscape) and (max-height: 500px) {
-  .planner-phone-toolbar > div:first-child {
-    flex-wrap: nowrap;
-  }
-  .planner-phone-toolbar > div {
-    gap: 0.125rem;
-    padding-inline: 0.25rem;
-  }
-  .planner-phone-toolbar .cad-toolbar__sep {
-    margin-inline: 0.125rem;
   }
 }
 

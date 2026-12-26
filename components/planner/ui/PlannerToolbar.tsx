@@ -558,7 +558,7 @@ export function PlannerToolbar({
             label={
               viewMode === 'electric' && planView === 'circuits'
                 ? 'Export — Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien)'
-                : 'Plan als Bild exportieren'
+                : 'Export: Plan als Bild exportieren'
             }
             visibleLabel="Export"
             showLabel
@@ -627,7 +627,7 @@ export function PlannerToolbar({
           onClick={handleSearch}
           active={isSearchOpen}
           testId="action-search"
-          className="cad-toolbar__desktop-tool hidden md:inline-flex"
+          className="hidden lg:inline-flex"
         />
         <ToolButton
           label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
