@@ -139,6 +139,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     fuseType: { type: 'string', enumValues: FUSE_TYPES },
     i2A: { type: 'number', allowZero: false, min: 0, max: 100_000 },
     fuseBreakingCapacity: { type: 'number', allowZero: false, min: 0, max: 1_000_000 },
+    fuseMaxVoltageV: { type: 'number', allowZero: false, min: 0, max: 1_500 },
   },
   mainSwitch: { ...COMMON_FIELDS, rating: { type: 'number', allowZero: true, min: 0, max: 10_000 } },
   charger: {

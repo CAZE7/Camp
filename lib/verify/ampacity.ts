@@ -51,6 +51,7 @@ import {
   conventionalOperatingCurrentI2,
   describeDevice,
   isOvercurrentProtection,
+  maxVoltageVOf,
   type OvercurrentProtectionDevice,
 } from './deviceClasses';
 import { auditEvent, checkOrNotApplicable } from './events';
@@ -967,6 +968,23 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             message: `Kabel ${label}: prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar (Batterie-Innenwiderstand fehlt).`,
             autoFixRemedy:
               'Batterie-Innenwiderstand (mΩ, Datenblatt) oder Kapazität/Chemie der Batterie eintragen — damit ist I_k schätzbar.',
+          })
+        );
+        continue;
+      }
+
+      const maxVoltageV = maxVoltageVOf(device);
+      if (maxVoltageV !== null && context.graph.systemVoltageV > maxVoltageV) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'VIOLATION',
+            calculatedValue: context.graph.systemVoltageV,
+            allowedLimit: maxVoltageV,
+            unit: 'V',
+            message: `Kabel ${label}: ${describeDevice(device)} ist nur bis ${maxVoltageV} V DC zugelassen — bei ${context.graph.systemVoltageV.toFixed(1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`,
+            autoFixRemedy: `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${context.graph.systemVoltageV.toFixed(1)} V und \`fuseBreakingCapacity\`) eintragen.`,
           })
         );
         continue;

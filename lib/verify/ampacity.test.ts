@@ -337,6 +337,129 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
     expect(check.status).toBe('UNPROVABLE');
     expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
   });
+
+  describe('48-V-DC-Spannungsfestigkeit (51,2 V nominal)', () => {
+    const plan48V = (
+      edgeData: Record<string, unknown>,
+      fuseNodeData?: Record<string, unknown>
+    ): FixturePlan => {
+      const seriesData = {
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'bank-48v',
+        bankTopology: 'series',
+      };
+      const nodes = [
+        fixtureNode('b1', 'battery', { label: 'Batterie 1', ...seriesData }),
+        fixtureNode('b2', 'battery', { label: 'Batterie 2', ...seriesData }),
+        fixtureNode('b3', 'battery', { label: 'Batterie 3', ...seriesData }),
+        fixtureNode('b4', 'battery', { label: 'Batterie 4', ...seriesData }),
+        fixtureNode('load1', 'consumer', { label: '48V-Verbraucher', watts: 500 }),
+      ];
+      if (fuseNodeData) {
+        nodes.push(fixtureNode('f1', 'fuse', { label: 'Hauptsicherung', rating: 100, ...fuseNodeData }));
+      }
+      const edges = [
+        fixtureEdge('e-s1', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.2 }),
+        fixtureEdge('e-s2', 'b2', 'plus', 'b3', 'minus', { crossSection: 35, length: 0.2 }),
+        fixtureEdge('e-s3', 'b3', 'plus', 'b4', 'minus', { crossSection: 35, length: 0.2 }),
+        ...(fuseNodeData
+          ? [
+              fixtureEdge('e-bf', 'b4', 'plus', 'f1', 'in', { crossSection: 16, length: 0.15 }),
+              fixtureEdge('e-fl', 'f1', 'out', 'load1', 'plus', {
+                crossSection: 16,
+                length: 1.5,
+                ...edgeData,
+              }),
+            ]
+          : [
+              fixtureEdge('e-main', 'b4', 'plus', 'load1', 'plus', {
+                crossSection: 16,
+                length: 2,
+                fuseSize: 40,
+                fuseOffset: 0.15,
+                ...edgeData,
+              }),
+            ]),
+        fixtureEdge('e-minus', 'load1', 'minus', 'b1', 'minus', { crossSection: 16, length: 2 }),
+      ];
+      return { nodes, edges };
+    };
+
+    it.each(['ato', 'midi', 'mega', 'anl'] as const)(
+      'meldet CRITICAL_SAFETY VIOLATION für 32-V-Bauform %s auf einem 51,2-V-Plan',
+      (fuseType) => {
+        const ctx = contextOf(plan48V({ fuseType }));
+        expect(ctx.graph.systemVoltageV).toBeCloseTo(51.2, 5);
+        const check = checkBreakingCapacity(ctx);
+        expect(check.status).toBe('FAIL');
+        expect(check.events).toHaveLength(1);
+        const event = check.events[0]!;
+        expect(event.kind).toBe('VIOLATION');
+        expect(event.severity).toBe('CRITICAL_SAFETY');
+        expect(event.calculatedValue).toBeCloseTo(51.2, 5);
+        expect(event.allowedLimit).toBe(32);
+        expect(event.unit).toBe('V');
+        expect(event.message).toContain('32 V DC');
+        expect(event.message).toContain('51.2 V');
+        expect(event.message).toMatch(/MRBF|Class T/);
+      }
+    );
+
+    it('besteht AMP-004 bei 51,2 V mit Class T sowie mit MRBF bei Ik ≤ 2000 A', () => {
+      const classTCheck = checkBreakingCapacity(contextOf(plan48V({ fuseType: 'classT', fuseOffset: 0 })));
+      expect(classTCheck.status).toBe('PASS');
+
+      // 2,5 mm², fuseOffset = 1 m → R_cable ≈ 0,0138 Ω, Ri = 0,016 Ω → Ik ≈ 1719 A ≤ 2000 A
+      const mrbfPass = checkBreakingCapacity(
+        contextOf(plan48V({ fuseType: 'mrbf', crossSection: 2.5, fuseOffset: 1, fuseSize: 20 }))
+      );
+      expect(mrbfPass.status).toBe('PASS');
+
+      // Am Pol (fuseOffset = 0) → Ik = 3200 A > 2000 A MRBF @ 48 V → FAIL (Abschaltvermögen)
+      const mrbfFail = checkBreakingCapacity(contextOf(plan48V({ fuseType: 'mrbf', fuseOffset: 0 })));
+      expect(mrbfFail.status).toBe('FAIL');
+      expect(mrbfFail.events[0]?.unit).toBe('A');
+      expect(mrbfFail.events[0]?.calculatedValue).toBe(2000);
+    });
+
+    it('akzeptiert Spezial-58-V-MIDI / 70-V-MEGA mit expliziten Datenblattwerten (Kante und Sicherungsknoten)', () => {
+      const edgeCheck = checkBreakingCapacity(
+        contextOf(
+          plan48V({
+            fuseType: 'mega',
+            fuseMaxVoltageV: 70,
+            fuseBreakingCapacity: 5000,
+            fuseOffset: 0,
+          })
+        )
+      );
+      expect(edgeCheck.status).toBe('PASS');
+
+      const nodeCheck = checkBreakingCapacity(
+        contextOf(
+          plan48V(
+            {},
+            {
+              fuseType: 'midi',
+              fuseMaxVoltageV: 58,
+              fuseBreakingCapacity: 5000,
+            }
+          )
+        )
+      );
+      expect(nodeCheck.status).toBe('PASS');
+    });
+
+    it('behält UNVERIFIABLE bei fehlender Bauform ohne Datenblattwerte auf 51,2 V bei', () => {
+      const check = checkBreakingCapacity(contextOf(plan48V({ fuseType: undefined })));
+      expect(check.status).toBe('UNPROVABLE');
+      expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+    });
+  });
 });
 
 describe('lib/verify/ampacity — AMP-005 (Selektivität)', () => {

@@ -280,6 +280,7 @@ function fuseNodeDevice(data: Record<string, unknown> | undefined): ProtectionDe
     ratedCurrentA: rating ?? 0,
     i2A: numberField(data, 'i2A'),
     breakingCapacityA: numberField(data, 'fuseBreakingCapacity'),
+    maxVoltageV: numberField(data, 'fuseMaxVoltageV'),
   };
 }
 
@@ -408,6 +409,7 @@ export function edgeOvercurrentDevice(data: CableEdgeData | undefined): Protecti
     ratedCurrentA: size,
     i2A: numberField(data, 'i2A'),
     breakingCapacityA: typeof data?.fuseBreakingCapacity === 'number' ? data.fuseBreakingCapacity : null,
+    maxVoltageV: numberField(data, 'fuseMaxVoltageV'),
   };
 }
 
