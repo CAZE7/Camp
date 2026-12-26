@@ -5,16 +5,14 @@ import { fontVariables } from './fonts';
 
 import { Analytics } from '@/components/analytics/Analytics';
 import { SystemThemeSync } from '@/components/theme/SystemThemeSync';
-import { dataCatalogNode } from '@/lib/seo/jsonLd';
 import {
-  ORGANIZATION_SAME_AS,
-  SITE_BASE_PATH,
-  SITE_NAME,
-  SITE_ORIGIN,
-  siteNodeId,
-  siteUrl,
-} from '@/lib/site';
-import { SITE_LEGAL } from '@/lib/siteLegal';
+  dataCatalogNode,
+  jsonLdGraph,
+  organizationNode,
+  personNode,
+  serializeJsonLd,
+} from '@/lib/seo/jsonLd';
+import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/lib/site';
 
 /**
  * Kopfdaten der gesamten Auslieferung.
@@ -57,9 +55,8 @@ export const viewport: Viewport = {
 
 /** Beschreibung von Website und Organisation — einmal für die Auslieferung. */
 function siteDescriptionJsonLd() {
-  const graph = {
-    '@context': 'https://schema.org',
-    '@graph': [
+  return serializeJsonLd(
+    jsonLdGraph([
       {
         '@type': 'WebSite',
         '@id': siteNodeId('website'),
@@ -71,53 +68,11 @@ function siteDescriptionJsonLd() {
         inLanguage: 'de-DE',
         publisher: { '@id': siteNodeId('organization') },
       },
-      {
-        '@type': 'Organization',
-        '@id': siteNodeId('organization'),
-        name: SITE_NAME,
-        // Frühere Bezeichnung und Adresse (Namensbrücke für Suchmaschinen).
-        alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
-        description:
-          'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan nach DIN-VDE-Modellen inkl. Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
-        url: siteUrl('/'),
-        founder: { '@id': siteNodeId('author') },
-        knowsLanguage: 'de',
-        knowsAbout: [
-          'Camper-Elektrik 12 V, 24 V, 48 V und 230 V',
-          'Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatische Netzvorrangschaltung (ATS)',
-          'DIN VDE 0100-721',
-          'DIN VDE 0298-4',
-          'Kabelquerschnitt- und Spannungsfallberechnung',
-          'LiFePO4- und AGM-Batterieauslegung',
-          'Solaranlagen und MPPT-Laderegler für Wohnmobile',
-          'Camper-Heizlast und Dämmung',
-          'Wohnmobil-Dachplanung und Selbstausbau',
-        ],
-        areaServed: [
-          { '@type': 'Country', name: 'Deutschland' },
-          { '@type': 'Country', name: 'Österreich' },
-          { '@type': 'Country', name: 'Schweiz' },
-        ],
-        sameAs: [...ORGANIZATION_SAME_AS],
-        logo: {
-          '@type': 'ImageObject',
-          url: siteUrl('/og/12v-planer-mark.png'),
-          width: 512,
-          height: 512,
-        },
-      },
-      {
-        '@type': 'Person',
-        '@id': siteNodeId('author'),
-        name: SITE_LEGAL.providerName,
-        url: siteUrl('/ueber-12v-planer/#autor'),
-        worksFor: { '@id': siteNodeId('organization') },
-      },
+      organizationNode(),
+      personNode(),
       dataCatalogNode(),
-    ],
-  };
-
-  return JSON.stringify(graph).replaceAll('<', '\\u003c');
+    ])
+  );
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

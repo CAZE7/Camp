@@ -22,9 +22,19 @@ import {
 import { EINSATZFAELLE, GERAETE, PREISSTAND_LABEL } from './ladeboosterGeraete';
 import {
   CALCULATOR_DEEP_LINKS,
+  generateLlmsAusbauTxt,
+  generateLlmsElektrikPraxisTxt,
+  generateLlmsElektrikTxt,
   generateLlmsFullTxt,
+  generateLlmsToolsTxt,
+  generateLlmsTopicBundles,
   generateLlmsTxt,
   generatePageMarkdownFiles,
+  LLMS_FULL_FLAGSHIP_MAX_START_RATIO,
+  LLMS_INTENT_ROUTING_HEADING,
+  LLMS_STATIC_TOOLS_HEADING,
+  LLMS_TOPIC_BUNDLE_MAX_BYTES,
+  LLMS_TOPIC_BUNDLES,
   markdownPathForRoute,
   resolveRichText,
 } from './llms';
@@ -118,8 +128,17 @@ describe('generateLlmsTxt', () => {
     const withBase = generateLlmsTxt('/Camp');
     expect(withBase).toContain('https://12v-planer.de/Camp/');
     expect(withBase).toContain('https://12v-planer.de/Camp/llms-full.txt');
+    for (const bundle of LLMS_TOPIC_BUNDLES) {
+      expect(withBase).toContain(siteUrl(bundle.path, '/Camp'));
+    }
     expect(withBase).toContain('https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/');
     expect(withBase).toContain('https://12v-planer.de/Camp/data/capabilities.json');
+  });
+
+  it('verlinkt alle themenspezifischen llms-*.txt-Pakete im Kopfbereich', () => {
+    for (const bundle of LLMS_TOPIC_BUNDLES) {
+      expect(output).toContain(`[${bundle.label} (${bundle.fileName})](${siteUrl(bundle.path, '')})`);
+    }
   });
 
   it('verlinkt alle maschinenlesbaren JSON-Referenzdatensätze', () => {
@@ -142,6 +161,38 @@ describe('generateLlmsFullTxt', () => {
 
   it('erzeugt deterministische, byte-identische Ausgaben', () => {
     expect(generateLlmsFullTxt('')).toBe(full);
+  });
+
+  it('stellt Intent-Routing, Deep-Links, Datensätze und Flaggschiff-Werkzeuge in den ersten 20 % vor CONTENT_PAGES', () => {
+    const intentIndex = full.indexOf(LLMS_INTENT_ROUTING_HEADING);
+    const datasetsIndex = full.indexOf('## Maschinenlesbare Datensätze (JSON)');
+    const staticToolsIndex = full.indexOf(LLMS_STATIC_TOOLS_HEADING);
+    const contentPaths = new Set(CONTENT_PAGES.map((page) => page.path));
+    const firstContentRoute = SITEMAP_ROUTES.find((route) => contentPaths.has(route.path));
+    expect(firstContentRoute).toBeDefined();
+    const firstContentIndex = full.indexOf(`- **URL:** ${siteUrl(firstContentRoute!.path, '')}`);
+
+    expect(intentIndex).toBeGreaterThan(-1);
+    expect(datasetsIndex).toBeGreaterThan(intentIndex);
+    expect(staticToolsIndex).toBeGreaterThan(datasetsIndex);
+    expect(firstContentIndex).toBeGreaterThan(staticToolsIndex);
+
+    const totalBytes = Buffer.byteLength(full, 'utf8');
+    const staticToolsStartBytes = Buffer.byteLength(full.slice(0, staticToolsIndex), 'utf8');
+    expect(staticToolsStartBytes / totalBytes).toBeLessThan(LLMS_FULL_FLAGSHIP_MAX_START_RATIO);
+
+    // Alle 8 Werkzeug-Deep-Links und alle Themenpaket-Links stehen im Kopfbereich bzw. Intent-Routing
+    for (const spec of TOOL_DEEP_LINKS) {
+      expect(full.slice(0, staticToolsIndex)).toContain(toolDeepLinkTemplateUrl(spec, ''));
+    }
+    for (const bundle of LLMS_TOPIC_BUNDLES) {
+      expect(full.slice(0, intentIndex)).toContain(siteUrl(bundle.path, ''));
+    }
+
+    const withBase = generateLlmsFullTxt('/Camp');
+    for (const bundle of LLMS_TOPIC_BUNDLES) {
+      expect(withBase).toContain(siteUrl(bundle.path, '/Camp'));
+    }
   });
 
   it('exportiert alle CONTENT_PAGES mit Überschrift, Abschnitten, Formeln, Tabellen, FAQs und Quellen', () => {
@@ -364,6 +415,100 @@ describe('generateLlmsFullTxt', () => {
     expect(
       checkCapabilityParity('public/llms-full.txt', injectedTemplateDrift).map((finding) => finding.rule)
     ).toContain('capability-template-parity');
+  });
+});
+
+describe('generateLlmsTopicBundles', () => {
+  const bundles = generateLlmsTopicBundles('');
+
+  it('erzeugt alle themenspezifischen Pakete deterministisch, unter 250 KB und ohne HTML/relative Links', () => {
+    expect(bundles).toEqual(generateLlmsTopicBundles(''));
+    expect(bundles.map((bundle) => bundle.path)).toEqual([
+      '/llms-tools.txt',
+      '/llms-elektrik.txt',
+      '/llms-elektrik-praxis.txt',
+      '/llms-ausbau.txt',
+    ]);
+
+    for (const bundle of bundles) {
+      const bytes = Buffer.byteLength(bundle.content, 'utf8');
+      expect(bytes, `${bundle.fileName} überschreitet ${LLMS_TOPIC_BUNDLE_MAX_BYTES} B`).toBeLessThan(
+        LLMS_TOPIC_BUNDLE_MAX_BYTES
+      );
+      expect(bundle.content).toContain(LLMS_INTENT_ROUTING_HEADING);
+      expect(bundle.content).not.toMatch(/\]\(\/[^)]*\)/);
+      expect(bundle.content).not.toMatch(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/);
+      expect(checkCapabilityParity(`public/${bundle.fileName}`, bundle.content)).toEqual([]);
+      for (const routePath of bundle.routePaths) {
+        expect(bundle.content).toContain(`- **URL:** ${siteUrl(routePath, '')}`);
+      }
+      for (const peer of LLMS_TOPIC_BUNDLES) {
+        expect(bundle.content).toContain(siteUrl(peer.path, ''));
+      }
+    }
+  });
+
+  it('löst Basis-Pfade in allen Themenpaketen sauber über siteUrl auf', () => {
+    const withBase = generateLlmsTopicBundles('/Camp');
+    for (const bundle of withBase) {
+      expect(bundle.content).toContain('https://12v-planer.de/Camp/llms.txt');
+      expect(bundle.content).toContain('https://12v-planer.de/Camp/llms-full.txt');
+      expect(bundle.content).toContain(`https://12v-planer.de/Camp${bundle.path}`);
+      expect(bundle.content).not.toMatch(/\]\(\/[^)]*\)/);
+    }
+  });
+
+  it('bündelt in /llms-tools.txt Flaggschiff-Werkzeuge, Rechner, Datensätze und alle 39 Prüfregeln', () => {
+    const tools = generateLlmsToolsTxt('');
+    expect(tools).toContain('## Maschinenlesbare Datensätze (JSON)');
+    expect(tools).toContain(`- **URL:** ${siteUrl('/', '')}`);
+    expect(tools).toContain(`- **URL:** ${siteUrl('/elektrik-planung/', '')}`);
+    expect(tools).toContain(`- **URL:** ${siteUrl('/planer/', '')}`);
+    expect(tools).toContain(`- **URL:** ${siteUrl('/tools/dach/', '')}`);
+    expect(tools).toContain(`- **URL:** ${siteUrl('/tools/heizung/', '')}`);
+    expect(tools).toContain(`- **URL:** ${siteUrl('/rechner/', '')}`);
+    expect(tools).toContain(`### Elektrische Prüfregeln (${RULE_MATRIX.length} Checks in 5 Passes)`);
+    for (const ruleId of RULE_IDS) {
+      expect(tools, `Regel-ID ${ruleId} fehlt in llms-tools.txt`).toContain(`\`${ruleId}\``);
+    }
+  });
+
+  it('deckt in /llms-elektrik.txt und /llms-elektrik-praxis.txt alle Camper-Elektrik- und Beispiel-Seiten ab', () => {
+    const elektrik = generateLlmsElektrikTxt('');
+    const praxis = generateLlmsElektrikPraxisTxt('');
+
+    expect(elektrik).toContain(`- **URL:** ${siteUrl('/camper-elektrik/kabelquerschnitt/', '')}`);
+    expect(elektrik).toContain(`- **URL:** ${siteUrl('/camper-elektrik/lifepo4-umruesten/', '')}`);
+    expect(elektrik).toContain(`- **URL:** ${siteUrl('/camper-elektrik/mppt/', '')}`);
+    expect(elektrik).toContain(`- **URL:** ${siteUrl('/beispiele/autarker-kastenwagen/', '')}`);
+
+    expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/ladebooster/', '')}`);
+    expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/ebl-integration/', '')}`);
+    expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/fiat-ducato/', '')}`);
+    expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/mercedes-sprinter/', '')}`);
+
+    // Jede /camper-elektrik/- und /beispiele/-Route liegt in mindestens einem der beiden Elektrik-Pakete
+    for (const route of SITEMAP_ROUTES) {
+      if (route.path.startsWith('/camper-elektrik/') || route.path.startsWith('/beispiele/')) {
+        const marker = `- **URL:** ${siteUrl(route.path, '')}`;
+        expect(
+          elektrik.includes(marker) || praxis.includes(marker),
+          `Route ${route.path} fehlt in beiden Elektrik-Paketen`
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('bündelt in /llms-ausbau.txt Heizung, Ausbau & Guides sowie Dach- und Heizlast-Werkzeuge', () => {
+    const ausbau = generateLlmsAusbauTxt('');
+    expect(ausbau).toContain(`- **URL:** ${siteUrl('/heizung-daemmung/', '')}`);
+    expect(ausbau).toContain(`- **URL:** ${siteUrl('/heizung-daemmung/diesel-standheizung/', '')}`);
+    expect(ausbau).toContain(`- **URL:** ${siteUrl('/guides/', '')}`);
+    expect(ausbau).toContain(`- **URL:** ${siteUrl('/guides/ausbau-fahrplan/', '')}`);
+    expect(ausbau).toContain(`- **URL:** ${siteUrl('/camper-ausbau/', '')}`);
+    expect(ausbau).toContain(`- **URL:** ${siteUrl('/wohnmobilzulassung/', '')}`);
+    expect(ausbau).toContain(`- **URL:** ${siteUrl('/tools/dach/', '')}`);
+    expect(ausbau).toContain(`- **URL:** ${siteUrl('/tools/heizung/', '')}`);
   });
 });
 

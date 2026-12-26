@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
-import { siteNodeId, siteUrl } from '@/lib/site';
+import { ORGANIZATION_SAME_AS, SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
+import { LEGAL_PLACEHOLDER, SITE_LEGAL } from '@/lib/siteLegal';
 
 import {
   authorRef,
   breadcrumbNode,
+  collectionItemListNode,
   dataCatalogNode,
   howToNode,
   itemListNode,
+  organizationNode,
   pageNodeId,
+  personNode,
   techArticleNode,
   webApplicationNode,
   webPageNode,
@@ -17,6 +21,8 @@ import { normalizeContentRevision } from './contentRevision';
 import { DATA_CATALOG_LICENSE_URL, DATA_CATALOG_REVISION, DATA_SCHEMA_VERSION } from './datasetMeta';
 import { LLMS_DATA_DATASETS } from './llms';
 import { NORM_CATALOG } from './normCatalog';
+import { RECHNER_LEISTE } from './rechnerLeiste';
+import { HOME_GUIDES, HOME_TOOLS, homeCollectionItems } from './staticContent/home';
 import { DEFAULT_ACTION_PLATFORMS } from './toolDeepLinks';
 
 describe('breadcrumbNode', () => {
@@ -46,6 +52,154 @@ describe('breadcrumbNode', () => {
 describe('authorRef', () => {
   it('references the site-wide Person node', () => {
     expect(authorRef()).toEqual({ '@id': siteNodeId('author') });
+  });
+});
+
+describe('personNode', () => {
+  it('emits verified author credentials with knowsLanguage and knowsAbout without inLanguage', () => {
+    const node = personNode({ basePath: '' });
+
+    expect(node).toEqual({
+      '@type': 'Person',
+      '@id': siteNodeId('author', ''),
+      name: SITE_LEGAL.providerName,
+      url: siteUrl('/ueber-12v-planer/#autor', ''),
+      jobTitle: 'Selbstausbauer und Betreiber von 12v-planer.de',
+      description:
+        'Selbstausbauer und Betreiber von 12v-planer.de; Praxiserfahrung aus dem eigenen Ausbau eines Ducato L2H2 mit 12-V-System, LiFePO4, Ladebooster und Solaranlage.',
+      knowsLanguage: 'de',
+      knowsAbout: [
+        'Camper-Selbstausbau',
+        '12-V-Camper-Elektrik',
+        'Kabelquerschnitt',
+        'LiFePO4-Batterien',
+        'Ladebooster',
+        'Camper-Solaranlagen',
+      ],
+      worksFor: { '@id': siteNodeId('organization', '') },
+    });
+    expect('inLanguage' in node).toBe(false);
+  });
+
+  it('respects a custom basePath for @id, url, and worksFor', () => {
+    const node = personNode({ basePath: '/Camp' });
+    expect(node['@id']).toBe('https://12v-planer.de/Camp/#author');
+    expect(node['url']).toBe('https://12v-planer.de/Camp/ueber-12v-planer/#autor');
+    expect(node['worksFor']).toEqual({ '@id': 'https://12v-planer.de/Camp/#organization' });
+  });
+});
+
+describe('organizationNode', () => {
+  it('emits verified trust fields and city-level PostalAddress without streetAddress or inLanguage', () => {
+    const node = organizationNode({ basePath: '' });
+
+    expect(node['@type']).toBe('Organization');
+    expect(node['@id']).toBe(siteNodeId('organization', ''));
+    expect(node['name']).toBe(SITE_NAME);
+    expect(node['url']).toBe(siteUrl('/', ''));
+    expect(node['founder']).toEqual({ '@id': siteNodeId('author', '') });
+    expect(node['knowsLanguage']).toBe('de');
+    expect('inLanguage' in node).toBe(false);
+    expect(node['sameAs']).toEqual([...ORGANIZATION_SAME_AS]);
+    expect(node['email']).toBe(SITE_LEGAL.email);
+    expect(node['publishingPrinciples']).toBe(siteUrl('/ueber-12v-planer/#methodik', ''));
+    expect(node['correctionsPolicy']).toBe(siteUrl('/ueber-12v-planer/#kontakt', ''));
+    expect(node['contactPoint']).toEqual({
+      '@type': 'ContactPoint',
+      contactType: 'editorial',
+      email: SITE_LEGAL.email,
+      url: siteUrl('/impressum/', ''),
+      availableLanguage: 'de',
+    });
+    expect(node['address']).toEqual({
+      '@type': 'PostalAddress',
+      postalCode: '22547',
+      addressLocality: 'Hamburg',
+      addressCountry: 'DE',
+    });
+    expect('streetAddress' in (node['address'] as Record<string, unknown>)).toBe(false);
+  });
+
+  it('omits email, contactPoint, and address when SITE_LEGAL contains placeholder markers or unparseable city', () => {
+    const placeholderNode = organizationNode({
+      basePath: '',
+      legal: {
+        ...SITE_LEGAL,
+        email: `${LEGAL_PLACEHOLDER}@example.com`,
+        postalCodeAndCity: `${LEGAL_PLACEHOLDER} Musterstadt`,
+      },
+    });
+    expect('email' in placeholderNode).toBe(false);
+    expect('contactPoint' in placeholderNode).toBe(false);
+    expect('address' in placeholderNode).toBe(false);
+    expect(placeholderNode['publishingPrinciples']).toBe(siteUrl('/ueber-12v-planer/#methodik', ''));
+    expect(placeholderNode['correctionsPolicy']).toBe(siteUrl('/ueber-12v-planer/#kontakt', ''));
+
+    const unparseableCityNode = organizationNode({
+      basePath: '',
+      legal: {
+        ...SITE_LEGAL,
+        postalCodeAndCity: 'Hamburg',
+      },
+    });
+    expect('address' in unparseableCityNode).toBe(false);
+    expect(unparseableCityNode['email']).toBe(SITE_LEGAL.email);
+  });
+
+  it('keeps combined root JSON-LD growth under 1 KiB compared to legacy Organization and Person nodes', () => {
+    const org = organizationNode({ basePath: '' });
+    const person = personNode({ basePath: '' });
+    const legacyOrg = { ...org };
+    delete legacyOrg['email'];
+    delete legacyOrg['contactPoint'];
+    delete legacyOrg['publishingPrinciples'];
+    delete legacyOrg['correctionsPolicy'];
+    delete legacyOrg['address'];
+    const legacyPerson = {
+      '@type': 'Person',
+      '@id': person['@id'],
+      name: person['name'],
+      url: person['url'],
+      worksFor: person['worksFor'],
+    };
+
+    const currentBytes = Buffer.byteLength(JSON.stringify([org, person]), 'utf8');
+    const legacyBytes = Buffer.byteLength(JSON.stringify([legacyOrg, legacyPerson]), 'utf8');
+    expect(currentBytes - legacyBytes).toBeLessThan(1024);
+  });
+});
+
+describe('homeCollectionItems', () => {
+  it('deduplicates HOME_TOOLS, RECHNER_LEISTE, and HOME_GUIDES into 11 unique visible internal paths', () => {
+    const items = homeCollectionItems();
+    const paths = items.map((item) => item.path);
+
+    expect(HOME_TOOLS).toHaveLength(4);
+    expect(RECHNER_LEISTE).toHaveLength(6);
+    expect(HOME_GUIDES).toHaveLength(4);
+    expect(items).toHaveLength(11);
+    expect(new Set(paths).size).toBe(11);
+    expect(paths).toEqual([
+      '/planer/',
+      '/tools/dach/',
+      '/tools/heizung/',
+      '/guides/ausbau-fahrplan/',
+      '/camper-elektrik/kabelquerschnitt/',
+      '/rechner/batteriekapazitaet/',
+      '/rechner/solaranlage/',
+      '/rechner/spannungsabfall-12v/',
+      '/guides/camper-ausbauguide/',
+      '/guides/holzausbau/',
+      '/camper-ausbau/',
+    ]);
+
+    const listNode = collectionItemListNode({
+      path: '/',
+      name: 'Camper planen — erst der Plan, dann das Blech.',
+      items,
+    });
+    expect(listNode['numberOfItems']).toBe(11);
+    expect(listNode['itemListElement']).toHaveLength(11);
   });
 });
 
