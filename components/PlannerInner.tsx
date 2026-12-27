@@ -45,7 +45,8 @@ import { usePlannerStore } from '../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../store/plannerCapabilities';
 import { selectActiveProjectTitle, useProjectLibraryStore } from '../store/useProjectLibraryStore';
 import { forgetAuxiliaryBrowserStorage, plannerStorageState, restoreFirstVisit } from '../store/freshVisit';
-import { subscribePlannerStorageCleared } from '../store/storage';
+import { getSaveFailure, subscribePlannerStorageCleared } from '../store/storage';
+import { saveFailureNotice } from './planner/utils/saveFailureText';
 import { PlannerValidationProvider } from './planner/hooks/usePlannerValidation';
 import { track } from './analytics/Analytics';
 import { isStarterPlan } from './planner/templates';
@@ -433,6 +434,7 @@ function PlannerShell() {
    * Shell lebt auf beiden Geräteklassen; hier ist der Kanal für beide.
    */
   useEffect(() => {
+    let disposed = false;
     const onActionFeedback = (event: Event) => {
       const detail = (
         event as CustomEvent<{ type?: 'success' | 'warning' | 'error' | 'info'; message?: string }>
@@ -442,8 +444,16 @@ function PlannerShell() {
     };
     const onSave = () => {
       if (!selectPlannerCapabilities(usePlannerStore.getState()).canSaveLocally) return;
-      void useProjectLibraryStore.getState().flushActiveProject();
-      setPlannerMessage({ type: 'success', message: 'Plan gespeichert (lokal in diesem Browser).' });
+      void (async () => {
+        await useProjectLibraryStore.getState().flushActiveProject();
+        if (disposed) return;
+        const failure = getSaveFailure();
+        if (failure) {
+          setPlannerMessage({ type: 'error', message: saveFailureNotice(failure) });
+          return;
+        }
+        setPlannerMessage({ type: 'success', message: 'Plan gespeichert (lokal in diesem Browser).' });
+      })();
     };
     const onDismissEntry = () => dismissEntryNotice();
     const onOpenWarningCenter = () => {
@@ -457,6 +467,7 @@ function PlannerShell() {
     window.addEventListener('planner-dismiss-entry-notice', onDismissEntry);
     window.addEventListener('open-warning-center', onOpenWarningCenter);
     return () => {
+      disposed = true;
       window.removeEventListener('planner-action-feedback', onActionFeedback);
       window.removeEventListener('planner-save', onSave);
       window.removeEventListener('planner-dismiss-entry-notice', onDismissEntry);
