@@ -1728,6 +1728,36 @@ describe('checkCapabilityParity', () => {
       })
     ).toEqual([]);
   });
+
+  it('meldet veraltete 5-Rechner-Angaben und ignoriert legitime 5-Passes- oder 6-Rechner-Texte', () => {
+    const staleCalculators = [
+      'Einstieg, alle fünf Elektro-Rechner und JSON-Datensätze.',
+      'Alle 5 eigenständigen Elektro-Rechner im Überblick.',
+      'In allen fünf Rechnern verfügbar.',
+    ].join('\n');
+    const findings = checkCapabilityParity('public/llms-tools.txt', staleCalculators, {
+      checkStaleVoltages: false,
+      checkStaleTemplates: false,
+      checkStaleAmpacityCeiling: false,
+      checkStaleCalculators: true,
+    });
+    expect(findings.length).toBeGreaterThanOrEqual(3);
+    expect(findings.every((f) => f.rule === 'capability-calculator-parity')).toBe(true);
+
+    const clean = [
+      'Alle sechs eigenständigen Elektro-Rechner und alle 6 Elektro-Rechner im Überblick.',
+      'Alle 39 deterministischen Prüfregeln über 5 Passes (Syntax bis Erdung).',
+      'Alle fünf XML-Sonderzeichen werden maskiert.',
+    ].join('\n');
+    expect(
+      checkCapabilityParity('public/llms-tools.txt', clean, {
+        checkStaleVoltages: false,
+        checkStaleTemplates: false,
+        checkStaleAmpacityCeiling: false,
+        checkStaleCalculators: true,
+      })
+    ).toEqual([]);
+  });
 });
 
 describe('checkStructuredData expectedItemListCount', () => {

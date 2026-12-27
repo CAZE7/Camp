@@ -41,9 +41,16 @@ describe('lib/seo/toolDeepLinks — einheitliche Deep-Link-Registry', () => {
     expect(CALCULATOR_DEEP_LINKS).toBe(ELECTRICAL_CALCULATOR_DEEP_LINKS);
   });
 
-  it('schließt die zwei sekundären Einbettungsseiten explizit aus', () => {
+  it('schließt die drei sekundären Einbettungsseiten explizit aus', () => {
     expect(toolDeepLinkByPath('/elektrik-planung/')).toBeUndefined();
     expect(toolDeepLinkByPath('/camper-elektrik/batterie/')).toBeUndefined();
+    expect(toolDeepLinkByPath('/camper-elektrik/ladebooster/')).toBeUndefined();
+  });
+
+  it('dokumentiert loads[0].name in queryTemplate und queryParams des Wechselrichter-Rechners', () => {
+    const inverterSpec = toolDeepLinkById('inverter-sizing');
+    expect(inverterSpec.queryTemplate).toContain('loads[0].name={name}');
+    expect(inverterSpec.queryParams).toContain('loads[0].name');
   });
 
   it('löst IDs und Pfade deterministisch auf und lehnt unbekannte IDs ab', () => {
