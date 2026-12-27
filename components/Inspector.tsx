@@ -11,14 +11,17 @@ import { type Connection, type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
 import {
   BookmarkPlus,
+  Car,
   Check,
   CopyPlus,
   Layers,
   Lock,
   MousePointerClick,
+  RefreshCw,
   RotateCcw,
   Trash2,
   Unlink,
+  X,
 } from 'lucide-react';
 import type { AlignMode, DistributeMode } from '../lib/planner/alignDistribute';
 import { isPresentationOnlyNode } from './edges/utils/routableNodes';
@@ -44,6 +47,8 @@ import { HardwarePresetPicker } from './inspector/HardwarePresetPicker';
 import { type CableEdgeData } from './edges/CableEdge';
 import type { ReconnectEdgeResult } from '../store/slices/types';
 import { getSystemVoltage } from '../lib/vde-standards';
+import { getDisplaySystemVoltage } from './planner/utils/systemVoltageLabel';
+import { vehicleTemplates } from '../lib/vehicleTemplates';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
 import { InspectorReadOnlyContext } from './inspector/InspectorSection';
@@ -131,6 +136,9 @@ interface InspectorProps {
   viewMode?: PlannerViewMode;
   readOnly?: boolean;
   hideHeader?: boolean;
+  vehicleTemplateId?: string | null;
+  onChangeVehicleTemplateId?: (vehicleTemplateId: string | null) => void;
+  onRecalculateCableLengths?: () => void;
 }
 
 type PlannerViewMode = 'electric' | 'water';
@@ -141,7 +149,121 @@ type LegendEntry = {
   dash?: string;
 };
 
-function RoutingLegend({ viewMode }: { viewMode: PlannerViewMode }) {
+const VEHICLE_BRANDS_FOR_INSPECTOR: readonly string[] = Array.from(
+  new Set(vehicleTemplates.map((vehicle) => vehicle.brand))
+);
+
+function formatVehicleMetersDe(value: number): string {
+  return value.toLocaleString('de-DE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function VehicleProfileCard({
+  vehicleTemplateId,
+  readOnly,
+  onChangeVehicleTemplateId,
+  onRecalculateCableLengths,
+}: {
+  vehicleTemplateId: string | null;
+  readOnly: boolean;
+  onChangeVehicleTemplateId?: (vehicleTemplateId: string | null) => void;
+  onRecalculateCableLengths?: () => void;
+}) {
+  const activeVehicle = vehicleTemplateId
+    ? (vehicleTemplates.find((vehicle) => vehicle.id === vehicleTemplateId) ?? null)
+    : null;
+  const canEdit = !readOnly && Boolean(onChangeVehicleTemplateId);
+
+  return (
+    <section
+      className="space-y-2.5 border-t border-border pt-3"
+      aria-labelledby="inspector-vehicle-profile-title"
+      data-testid="inspector-vehicle-profile"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3
+          id="inspector-vehicle-profile-title"
+          className="cad-routing-legend__title mb-0 flex items-center gap-1.5"
+        >
+          <Car className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Fahrzeugprofil</span>
+        </h3>
+        {activeVehicle && canEdit && (
+          <button
+            type="button"
+            data-testid="inspector-vehicle-clear"
+            onClick={() => onChangeVehicleTemplateId?.(null)}
+            className="inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+            <span>Zurücksetzen</span>
+          </button>
+        )}
+      </div>
+
+      <div className="space-y-1">
+        <p className="text-xs font-medium text-foreground" data-testid="inspector-vehicle-summary">
+          {activeVehicle
+            ? `${activeVehicle.brand} ${activeVehicle.model} ${activeVehicle.version}`
+            : 'Kein Fahrzeug (Standardlängen)'}
+        </p>
+        <p className="font-mono text-[11px] text-muted-foreground">
+          {activeVehicle
+            ? `${formatVehicleMetersDe(activeVehicle.length)} m innen · ${formatVehicleMetersDe(activeVehicle.roofLength)} m Dach`
+            : 'Konservative Standardlängen für Auto-Wire'}
+        </p>
+      </div>
+
+      <div className="space-y-1.5">
+        <label htmlFor="inspector-vehicle-select" className="sr-only">
+          Fahrzeugprofil auswählen
+        </label>
+        <select
+          id="inspector-vehicle-select"
+          data-testid="inspector-vehicle-select"
+          value={activeVehicle?.id ?? ''}
+          disabled={!canEdit}
+          onChange={(event) => {
+            const nextValue = event.target.value;
+            onChangeVehicleTemplateId?.(nextValue === '' ? null : nextValue);
+          }}
+          className="min-h-9 w-full rounded border border-border bg-surface-raised px-2.5 py-1.5 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <option value="">Kein Fahrzeug (Standardlängen)</option>
+          {VEHICLE_BRANDS_FOR_INSPECTOR.map((brand) => (
+            <optgroup key={brand} label={brand}>
+              {vehicleTemplates
+                .filter((vehicle) => vehicle.brand === brand)
+                .map((vehicle) => (
+                  <option key={vehicle.id} value={vehicle.id}>
+                    {vehicle.model} {vehicle.version} ({formatVehicleMetersDe(vehicle.length)} m)
+                  </option>
+                ))}
+            </optgroup>
+          ))}
+        </select>
+
+        {!readOnly && onRecalculateCableLengths && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="inspector-recalculate-cables"
+            onClick={onRecalculateCableLengths}
+            className="w-full gap-1.5 text-xs"
+          >
+            <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Kabellängen neu berechnen</span>
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function RoutingLegend({ viewMode, displayVoltage }: { viewMode: PlannerViewMode; displayVoltage: number }) {
   // Dieselbe Quelle wie die gemalten Kanten (edgeColors.ts): die Legende kann
   // so nicht mehr hinter der Leitung herlaufen, wenn eine Rolle umzieht.
   const entries: LegendEntry[] =
@@ -152,8 +274,8 @@ function RoutingLegend({ viewMode }: { viewMode: PlannerViewMode }) {
           { label: 'Abwasser', stroke: PIPE_COLORS.gray, dash: '10 6' },
         ]
       : [
-          { label: '12 V DC · Plus', stroke: WIRE_COLORS.dcPlus },
-          { label: '12 V DC · Minus', stroke: WIRE_COLORS.dcMinus },
+          { label: `${displayVoltage} V DC · Plus`, stroke: WIRE_COLORS.dcPlus },
+          { label: `${displayVoltage} V DC · Minus`, stroke: WIRE_COLORS.dcMinus },
           { label: '230 V AC', stroke: WIRE_COLORS.acL, dash: '10 6' },
           { label: 'Solar', stroke: WIRE_COLORS.solar, dash: '3 5' },
         ];
@@ -191,7 +313,21 @@ function RoutingLegend({ viewMode }: { viewMode: PlannerViewMode }) {
   );
 }
 
-const EmptySelection = ({ viewMode }: { viewMode: PlannerViewMode }) => (
+const EmptySelection = ({
+  viewMode,
+  displayVoltage,
+  vehicleTemplateId,
+  readOnly,
+  onChangeVehicleTemplateId,
+  onRecalculateCableLengths,
+}: {
+  viewMode: PlannerViewMode;
+  displayVoltage: number;
+  vehicleTemplateId: string | null;
+  readOnly: boolean;
+  onChangeVehicleTemplateId?: (vehicleTemplateId: string | null) => void;
+  onRecalculateCableLengths?: () => void;
+}) => (
   <div className="cad-empty-selection">
     <div className="cad-empty-selection__intro">
       <span className="cad-empty-selection__icon" aria-hidden="true">
@@ -205,7 +341,16 @@ const EmptySelection = ({ viewMode }: { viewMode: PlannerViewMode }) => (
       </div>
     </div>
 
-    <RoutingLegend viewMode={viewMode} />
+    {viewMode === 'electric' && (
+      <VehicleProfileCard
+        vehicleTemplateId={vehicleTemplateId}
+        readOnly={readOnly}
+        onChangeVehicleTemplateId={onChangeVehicleTemplateId}
+        onRecalculateCableLengths={onRecalculateCableLengths}
+      />
+    )}
+
+    <RoutingLegend viewMode={viewMode} displayVoltage={displayVoltage} />
 
     <div className="cad-empty-selection__steps">
       <p className="panel-title">Schnellstart</p>
@@ -918,6 +1063,9 @@ export default function Inspector({
   viewMode = 'electric',
   readOnly = false,
   hideHeader = false,
+  vehicleTemplateId = null,
+  onChangeVehicleTemplateId,
+  onRecalculateCableLengths,
 }: InspectorProps) {
   const arrangeableSelectedNodes = selectedNodes
     ? selectedNodes.filter((node) => !isPresentationOnlyNode(node))
@@ -931,6 +1079,7 @@ export default function Inspector({
   const isMultiSelection = totalSelectedCount > 1;
   const hasSelection = isMultiSelection || Boolean(selectedNode || selectedEdge);
   const systemVoltage = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined;
+  const displayVoltage = nodes && nodes.length > 0 ? getDisplaySystemVoltage(nodes) : 12;
   const fallbackBundledCount =
     (selectedEdge?.data as { singleLineBundledEdgeIds?: readonly string[] } | undefined)
       ?.singleLineBundledEdgeIds?.length ?? 1;
@@ -961,7 +1110,14 @@ export default function Inspector({
         )}
 
         {!hasSelection ? (
-          <EmptySelection viewMode={viewMode} />
+          <EmptySelection
+            viewMode={viewMode}
+            displayVoltage={displayVoltage}
+            vehicleTemplateId={vehicleTemplateId}
+            readOnly={readOnly}
+            onChangeVehicleTemplateId={onChangeVehicleTemplateId}
+            onRecalculateCableLengths={onRecalculateCableLengths}
+          />
         ) : isMultiSelection ? (
           <MultiSelectionSummary
             nodesCount={resolvedNodesCount}

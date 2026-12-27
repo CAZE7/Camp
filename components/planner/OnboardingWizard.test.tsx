@@ -48,12 +48,29 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     expect(onComplete).toHaveBeenCalledWith('dismiss');
   });
 
-  it('zeigt in Schritt 1 alle zehn Fahrzeugkarten, die Skip-Option und den 12/24/48-V-Wähler', () => {
+  it('zeigt in Schritt 1 zuerst den 12/24/48-V-Wähler und darunter markengruppierte Fahrzeugkarten samt Skip-Option', () => {
     render(<OnboardingWizard />);
     expect(screen.queryByText(/Esc-Taste/)).not.toBeInTheDocument();
 
+    const voltageGrid = screen.getByTestId('onboarding-voltage-grid');
     const vehicleGrid = screen.getByTestId('onboarding-vehicle-grid');
-    expect(within(vehicleGrid).getAllByRole('button')).toHaveLength(vehicleTemplates.length);
+    expect(voltageGrid.compareDocumentPosition(vehicleGrid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const brandTabs = screen.getByTestId('onboarding-vehicle-brand-tabs');
+    expect(within(brandTabs).getAllByRole('tab')).toHaveLength(4);
+    expect(screen.getByTestId('vehicle-brand-tab-fiat-psa')).toHaveAttribute('aria-selected', 'true');
+    expect(within(vehicleGrid).getAllByRole('button')).toHaveLength(4);
+
+    // Alle 12 Fahrzeugvorlagen sind über die vier Marken-Tabs erreichbar.
+    let seenVehicles = within(vehicleGrid).getAllByRole('button').length;
+    for (const slug of ['mercedes-benz', 'ford', 'vw']) {
+      fireEvent.click(screen.getByTestId(`vehicle-brand-tab-${slug}`));
+      const cards = within(screen.getByTestId('onboarding-vehicle-grid')).getAllByRole('button');
+      expect(cards.length).toBeGreaterThanOrEqual(2);
+      expect(cards.length).toBeLessThanOrEqual(4);
+      seenVehicles += cards.length;
+    }
+    expect(seenVehicles).toBe(vehicleTemplates.length);
 
     expect(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' })).toBeInTheDocument();
     expect(screen.getByTestId('voltage-card-12v')).toHaveAttribute('aria-checked', 'true');
@@ -64,11 +81,70 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     expect(screen.getByRole('button', { name: 'Mit leerem Plan beginnen' })).toBeInTheDocument();
   });
 
+  it('übernimmt beim erneuten Öffnen das gespeicherte Fahrzeugprofil samt passendem Marken-Tab', () => {
+    usePlannerStore.setState({ vehicleTemplateId: 'sprinter-l3' });
+    render(<OnboardingWizard />);
+
+    expect(screen.getByTestId('vehicle-brand-tab-mercedes-benz')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('vehicle-card-sprinter-l3')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('übergibt vehicleTemplateId beim Laden einer festen Vorlage an applyTemplate und Auto-Wire', async () => {
+    const onComplete = vi.fn();
+    const { unmount } = render(<OnboardingWizard onComplete={onComplete} />);
+
+    fireEvent.click(screen.getByTestId('vehicle-brand-tab-mercedes-benz'));
+    fireEvent.click(screen.getByTestId('vehicle-card-sprinter-l3'));
+    fireEvent.click(screen.getByRole('button', { name: 'Feste Vorlagen ansehen' }));
+
+    const templatesRegion = screen.getByRole('region', { name: 'Feste Vorlagen' });
+    fireEvent.click(within(templatesRegion).getByRole('button', { name: /Kastenwagen/ }));
+
+    await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+    expect(onComplete).toHaveBeenCalledWith('template');
+    expect(usePlannerStore.getState().vehicleTemplateId).toBe('sprinter-l3');
+
+    const sprinterLengths = usePlannerStore
+      .getState()
+      .edges.map((edge) => ({ id: edge.id, length: edge.data?.length }));
+    expect(sprinterLengths.length).toBeGreaterThan(0);
+
+    unmount();
+
+    // Vergleich ohne Fahrzeugprofil: Kabellängen unterscheiden sich spürbar
+    usePlannerStore.getState().applyTemplate('kastenwagen', { vehicleTemplateId: null });
+    expect(usePlannerStore.getState().vehicleTemplateId).toBeNull();
+    const defaultLengths = usePlannerStore
+      .getState()
+      .edges.map((edge) => ({ id: edge.id, length: edge.data?.length }));
+    expect(sprinterLengths).not.toEqual(defaultLengths);
+  });
+
+  it('lädt bei gewähltem Fahrzeug und übersprungenem Schritt 2 die Starter-Vorlage statt des 5-Knoten-Skeletts', async () => {
+    const onComplete = vi.fn();
+    render(<OnboardingWizard onComplete={onComplete} />);
+
+    fireEvent.click(screen.getByTestId('vehicle-card-ducato-l2h2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+
+    await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+    expect(onComplete).toHaveBeenCalledWith('template');
+
+    const state = usePlannerStore.getState();
+    expect(state.vehicleTemplateId).toBe('ducato-l2h2');
+    // Starter-Vorlage (Kastenwagen) hat Solar/Verbraucher und mehr als das 5-Knoten-Skelett
+    expect(state.nodes.length).toBeGreaterThan(6);
+    expect(state.nodes.some((node) => node.type === 'consumer')).toBe(true);
+  });
+
   it('führt durch alle drei Schritte, zeigt Kennzahlen & Leitungslängen und speichert vehicleTemplateId', async () => {
     const onComplete = vi.fn();
     render(<OnboardingWizard onComplete={onComplete} />);
 
     // Schritt 1: Fahrzeug & Spannung wählen
+    fireEvent.click(screen.getByTestId('vehicle-brand-tab-mercedes-benz'));
     fireEvent.click(screen.getByTestId('vehicle-card-sprinter-l3'));
     fireEvent.click(screen.getByTestId('voltage-card-24v'));
     fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));

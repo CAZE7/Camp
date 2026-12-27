@@ -1827,7 +1827,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 1rem;
   padding: 1rem;
   color: var(--text-med);

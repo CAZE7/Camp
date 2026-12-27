@@ -2122,7 +2122,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
    * Rückgabe `false`, wenn die Vorlage unbekannt ist oder wegen fixierter
    * Leitungen nicht ersetzt werden durfte — der Aufrufer meldet das.
    */
-  applyTemplate: (templateId: string): boolean => {
+  applyTemplate: (templateId: string, options): boolean => {
     if (get().readOnlyShare) return false;
     const template = TEMPLATES_DICT[templateId];
     if (!template) return false;
@@ -2137,10 +2137,17 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return false;
     }
 
+    const nextVehicleTemplateId =
+      options && 'vehicleTemplateId' in options
+        ? (options.vehicleTemplateId ?? null)
+        : current.vehicleTemplateId;
+
     // Derselbe Pfad wie „Automatisch verbinden“: `performAutoWiring` prüft
     // den Graphen und ergänzt ihn; danach gilt der Vorschlag als übernommen
     // (hier ohne Dialog, weil es eine offizielle Vorlage ist).
-    const wired = performAutoWiring(templateNodes, templateEdges);
+    const wired = performAutoWiring(templateNodes, templateEdges, {
+      vehicleTemplateId: nextVehicleTemplateId,
+    });
 
     // Eine neue Vorlage überholt einen laufenden Strukturierungs-/Layout-Auftrag:
     // dessen Ergebnis gehört zum ersetzten Plan (AP-1). Der Canvas startet den
@@ -2151,6 +2158,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         isLayoutPending: false,
         nodes: wired ? wired.nodes : templateNodes,
         edges: wired ? wired.edges : templateEdges,
+        vehicleTemplateId: nextVehicleTemplateId,
         electricalRevision: state.electricalRevision + 1,
         ...(wired ? { autoWireReport: wired.report } : {}),
         // Wasserbewusst NICHT zurücksetzen: die Templates beschreiben nur

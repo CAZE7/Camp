@@ -446,7 +446,12 @@ export interface PlannerState {
     options?: ApplySizingHandoffOptions
   ) => SizingHandoffApplyResult;
   /** Lädt eine offizielle Vorlage über den Auto-Wire-Pfad; `false`, wenn sie nicht ersetzt werden durfte. */
-  applyTemplate: (templateId: string) => boolean;
+  applyTemplate: (
+    templateId: string,
+    options?: {
+      vehicleTemplateId?: string | null;
+    }
+  ) => boolean;
   /**
    * Erzeugt einen individuellen Plan aus einer synthetisierten Knotenliste über
    * denselben Auto-Wire- und ELK-Strukturpfad wie Vorlagen (ein Undo-Eintrag).

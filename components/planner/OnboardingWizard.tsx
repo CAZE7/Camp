@@ -8,7 +8,7 @@ import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
-import { isStarterPlan, PLANNER_TEMPLATES } from './templates';
+import { isStarterPlan, PLANNER_TEMPLATES, STARTER_TEMPLATE_ID } from './templates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
 import { requestAutoFit } from '../../lib/planner/viewportIntent';
 import { vehicleTemplates } from '@/lib/vehicleTemplates';
@@ -43,6 +43,21 @@ const WIZARD_STEPS: readonly { step: WizardStep; title: string; shortTitle: stri
   { step: 2, title: '2. Quellen & Geräte', shortTitle: 'Quellen' },
   { step: 3, title: '3. Vorschau & Leitungen', shortTitle: 'Vorschau' },
 ] as const;
+
+const VEHICLE_BRANDS: readonly string[] = Array.from(
+  new Set(vehicleTemplates.map((vehicle) => vehicle.brand))
+);
+
+const VEHICLES_BY_BRAND: ReadonlyMap<string, readonly (typeof vehicleTemplates)[number][]> = new Map(
+  VEHICLE_BRANDS.map((brand) => [brand, vehicleTemplates.filter((vehicle) => vehicle.brand === brand)])
+);
+
+function brandSlug(brand: string): string {
+  return brand
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
 
 function formatMetersDe(value: number, fractionDigits = 2): string {
   return value.toLocaleString('de-DE', {
@@ -99,9 +114,16 @@ function dismissEntryNotice(): void {
 }
 
 export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
+  const storeVehicleTemplateId = usePlannerStore((state) => state.vehicleTemplateId);
   const [view, setView] = useState<'wizard' | 'templates'>('wizard');
   const [step, setStep] = useState<WizardStep>(1);
-  const [vehicleTemplateId, setVehicleTemplateId] = useState<string | null>(null);
+  const [vehicleTemplateId, setVehicleTemplateId] = useState<string | null>(() => storeVehicleTemplateId);
+  const [activeBrand, setActiveBrand] = useState<string>(() => {
+    const savedVehicle = storeVehicleTemplateId
+      ? vehicleTemplates.find((vehicle) => vehicle.id === storeVehicleTemplateId)
+      : undefined;
+    return savedVehicle?.brand ?? VEHICLE_BRANDS[0] ?? 'Fiat/PSA';
+  });
   const [systemVoltage, setSystemVoltage] = useState<SystemVoltage>(12);
   const [sources, setSources] = useState<Record<string, boolean>>({});
   const [consumers, setConsumers] = useState<Record<string, boolean>>({});
@@ -110,6 +132,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousFocusKeyRef = useRef(`${view}-${step}`);
   const voltageButtonRefs = useRef<Partial<Record<SystemVoltage, HTMLButtonElement | null>>>({});
+  const brandTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const focusKey = `${view}-${step}`;
   useEffect(() => {
@@ -137,7 +160,6 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const applyTemplate = usePlannerStore((state) => state.applyTemplate);
   const applyCustomPlan = usePlannerStore((state) => state.applyCustomPlan);
-  const setStoreVehicleTemplateId = usePlannerStore((state) => state.setVehicleTemplateId);
   const clearPlan = usePlannerStore((state) => state.clearPlan);
   const capabilities = usePlannerStore(selectPlannerCapabilities);
 
@@ -188,16 +210,13 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     )
       return;
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
-    const applied = applyTemplate(templateId);
+    const applied = applyTemplate(templateId, { vehicleTemplateId });
     if (!applied) {
       notifyActionFeedback(
         'error',
         'Die Vorlage wurde nicht geladen: Der aktuelle Plan enthält fest verdrahtete Leitungen. Siehe Warnungen — oder löse die Fixierung und lade erneut.'
       );
       return;
-    }
-    if (vehicleTemplateId !== null) {
-      setStoreVehicleTemplateId(vehicleTemplateId);
     }
     dismissEntryNotice();
     const label = PLANNER_TEMPLATES.find((entry) => entry.id === templateId)?.label ?? templateId;
@@ -210,8 +229,20 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     requestAutoFit({ delayMs: 50 });
   };
 
+  const shouldUseStarterFallback = summary.totalSelected === 0 && vehicleTemplateId !== null;
+  const starterFallbackTemplateId =
+    systemVoltage === 48 ? 'autark-48v' : systemVoltage === 24 ? 'autark-24v' : STARTER_TEMPLATE_ID;
+
+  const handleStartWithStarter = async () => {
+    await handleApplyTemplate(starterFallbackTemplateId);
+  };
+
   const handleBuildCustomPlan = async () => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+    if (shouldUseStarterFallback) {
+      await handleStartWithStarter();
+      return;
+    }
     if (
       hasOwnPlan() &&
       !(await requestConfirm(
@@ -290,6 +321,36 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     setSystemVoltage(nextVoltage);
     voltageButtonRefs.current[nextVoltage]?.focus();
   };
+
+  const handleBrandTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    let nextIndex: number;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        nextIndex = (currentIndex + 1) % VEHICLE_BRANDS.length;
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        nextIndex = (currentIndex - 1 + VEHICLE_BRANDS.length) % VEHICLE_BRANDS.length;
+        break;
+      case 'Home':
+        nextIndex = 0;
+        break;
+      case 'End':
+        nextIndex = VEHICLE_BRANDS.length - 1;
+        break;
+      default:
+        return;
+    }
+
+    const nextBrand = VEHICLE_BRANDS[nextIndex];
+    if (!nextBrand) return;
+    event.preventDefault();
+    setActiveBrand(nextBrand);
+    brandTabRefs.current[nextBrand]?.focus();
+  };
+
+  const activeBrandVehicles = VEHICLES_BY_BRAND.get(activeBrand) ?? [];
 
   const showAcScopeNote = Boolean(sources.landstrom) || inverterEnabled;
   const hasSelectedConsumers = Object.values(consumers).some(Boolean);
@@ -388,82 +449,27 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
           </div>
         )}
 
-        <div className="p-5 [@media(max-height:500px)]:py-3.5">
+        <div className="p-4 sm:px-6 sm:py-4 [@media(max-height:500px)]:py-3">
           {view === 'wizard' ? (
             <>
               {step === 1 && (
-                <div className="space-y-6" data-testid="onboarding-step-1">
+                <div className="space-y-4" data-testid="onboarding-step-1">
                   <h3 ref={stepHeadingRef} tabIndex={-1} className="sr-only focus:outline-none">
                     1. Fahrzeug &amp; Spannung
                   </h3>
-
-                  {/* Fahrzeug-Profil wählen */}
-                  <section aria-labelledby="onboarding-vehicle-title">
-                    <h4
-                      id="onboarding-vehicle-title"
-                      className="mb-3 font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
-                    >
-                      Fahrzeug-Profil wählen (für Kabellängen)
-                    </h4>
-                    <div
-                      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
-                      data-testid="onboarding-vehicle-grid"
-                    >
-                      {vehicleTemplates.map((vehicle) => {
-                        const isSelected = vehicleTemplateId === vehicle.id;
-                        return (
-                          <button
-                            key={vehicle.id}
-                            type="button"
-                            aria-pressed={isSelected}
-                            data-testid={`vehicle-card-${vehicle.id}`}
-                            onClick={() => setVehicleTemplateId(isSelected ? null : vehicle.id)}
-                            className={`relative flex min-h-11 flex-col gap-1 rounded-lg border p-3.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                              isSelected
-                                ? 'border-2 border-primary bg-primary/8'
-                                : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
-                            }`}
-                          >
-                            {isSelected && (
-                              <CheckCircle2
-                                className="absolute top-3 right-3 h-4 w-4 text-primary"
-                                aria-hidden="true"
-                              />
-                            )}
-                            <span className="pr-6 text-sm font-semibold text-foreground">
-                              {vehicle.brand} {vehicle.model} {vehicle.version}
-                            </span>
-                            <span className="font-mono text-xs text-muted-foreground">
-                              {formatMetersDe(vehicle.length)} m innen · {formatMetersDe(vehicle.roofLength)}{' '}
-                              m Dach
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="mt-3">
-                      <button
-                        type="button"
-                        onClick={handleSkipVehicle}
-                        className="min-h-11 py-1 text-xs text-muted-foreground underline underline-offset-4 transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                      >
-                        Ohne Fahrzeug fortfahren
-                      </button>
-                    </div>
-                  </section>
 
                   {/* Systemspannung wählen */}
                   <section aria-labelledby="onboarding-voltage-title">
                     <h4
                       id="onboarding-voltage-title"
-                      className="mb-3 font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+                      className="mb-2 font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
                     >
                       Systemspannung wählen
                     </h4>
                     <div
                       role="radiogroup"
                       aria-labelledby="onboarding-voltage-title"
-                      className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+                      className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
                       data-testid="onboarding-voltage-grid"
                     >
                       {SYSTEM_VOLTAGES.map((voltage, index) => {
@@ -482,12 +488,18 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             data-testid={`voltage-card-${voltage}v`}
                             onClick={() => setSystemVoltage(voltage)}
                             onKeyDown={(event) => handleVoltageKeyDown(event, index)}
-                            className={`flex min-h-11 items-start gap-3 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                            className={`flex min-h-11 items-start justify-between gap-2.5 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                               isSelected
                                 ? 'border-2 border-primary bg-primary/8'
                                 : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
                             }`}
                           >
+                            <span className="flex flex-col gap-0.5">
+                              <span className="text-sm font-semibold text-foreground">{option.label}</span>
+                              <span className="text-xs leading-snug text-muted-foreground">
+                                {option.description}
+                              </span>
+                            </span>
                             <span
                               aria-hidden="true"
                               className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
@@ -496,15 +508,109 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             >
                               {isSelected && <span className="h-2 w-2 rounded-full bg-primary" />}
                             </span>
-                            <span className="flex flex-col gap-1">
-                              <span className="text-sm font-semibold text-foreground">{option.label}</span>
-                              <span className="text-xs leading-relaxed text-muted-foreground">
-                                {option.description}
-                              </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Fahrzeug-Profil wählen */}
+                  <section aria-labelledby="onboarding-vehicle-title">
+                    <h4
+                      id="onboarding-vehicle-title"
+                      className="mb-2 font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+                    >
+                      Fahrzeug-Profil wählen (für Kabellängen)
+                    </h4>
+
+                    <div
+                      role="tablist"
+                      aria-label="Fahrzeugmarken"
+                      data-testid="onboarding-vehicle-brand-tabs"
+                      className="mb-2.5 flex flex-wrap items-center gap-2"
+                    >
+                      {VEHICLE_BRANDS.map((brand, index) => {
+                        const slug = brandSlug(brand);
+                        const isActive = activeBrand === brand;
+                        const count = VEHICLES_BY_BRAND.get(brand)?.length ?? 0;
+                        return (
+                          <button
+                            key={brand}
+                            ref={(element) => {
+                              brandTabRefs.current[brand] = element;
+                            }}
+                            id={`vehicle-brand-tab-${slug}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            aria-controls="onboarding-vehicle-panel"
+                            tabIndex={isActive ? 0 : -1}
+                            data-testid={`vehicle-brand-tab-${slug}`}
+                            onClick={() => setActiveBrand(brand)}
+                            onKeyDown={(event) => handleBrandTabKeyDown(event, index)}
+                            className={`min-h-9 rounded-md px-3 py-1.5 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                              isActive
+                                ? 'bg-primary font-semibold text-primary-foreground shadow-sm'
+                                : 'bg-muted font-medium text-muted-foreground hover:bg-accent hover:text-foreground'
+                            }`}
+                          >
+                            {brand} ({count})
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      id="onboarding-vehicle-panel"
+                      role="tabpanel"
+                      aria-labelledby={`vehicle-brand-tab-${brandSlug(activeBrand)}`}
+                      className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                      data-testid="onboarding-vehicle-grid"
+                    >
+                      {activeBrandVehicles.map((vehicle) => {
+                        const isSelected = vehicleTemplateId === vehicle.id;
+                        return (
+                          <button
+                            key={vehicle.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            data-testid={`vehicle-card-${vehicle.id}`}
+                            onClick={() => setVehicleTemplateId(isSelected ? null : vehicle.id)}
+                            className={`relative flex min-h-11 flex-col gap-0.5 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                              isSelected
+                                ? 'border-2 border-primary bg-primary/8'
+                                : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
+                            }`}
+                          >
+                            {isSelected && (
+                              <CheckCircle2
+                                className="absolute top-3 right-3 h-4 w-4 text-primary"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="pr-6 text-xs font-semibold text-foreground sm:text-sm">
+                              {vehicle.brand} {vehicle.model} {vehicle.version}
+                            </span>
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {formatMetersDe(vehicle.length)} m innen · {formatMetersDe(vehicle.roofLength)}{' '}
+                              m Dach
                             </span>
                           </button>
                         );
                       })}
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSkipVehicle}
+                        className="min-h-9 py-1 text-xs text-muted-foreground underline underline-offset-4 transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        Ohne Fahrzeug fortfahren
+                      </button>
+                      <span className="text-xs text-muted-foreground">
+                        Fahrzeugprofil bleibt im Planer jederzeit änderbar.
+                      </span>
                     </div>
                   </section>
                 </div>
@@ -746,8 +852,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             </ul>
                           ) : (
                             <p className="text-xs leading-relaxed text-muted-foreground">
-                              Noch keine Geräte gewählt. Du kannst sie im vorherigen Schritt ankreuzen oder
-                              später auf der Zeichenfläche ergänzen.
+                              {shouldUseStarterFallback
+                                ? 'Ohne Geräteauswahl wird die passende Starter-Vorlage mit den Kabellängen deines Fahrzeugs geladen.'
+                                : 'Noch keine Geräte gewählt. Du kannst sie im vorherigen Schritt ankreuzen oder später auf der Zeichenfläche ergänzen.'}
                             </p>
                           )}
                         </div>
