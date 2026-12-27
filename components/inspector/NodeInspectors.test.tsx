@@ -394,10 +394,13 @@ describe('InverterInspector — Leistungs-Label & abgeleitete 185-mm²-Modellgre
     expect(voltageInput.value).toBe('24');
 
     fireEvent.change(voltageInput, { target: { value: '48' } });
-    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', { nominalVoltage: 48 });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', { nominalVoltage: 48, systemVoltageV: 48 });
 
     fireEvent.change(voltageInput, { target: { value: '' } });
-    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', { nominalVoltage: undefined });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', {
+      nominalVoltage: undefined,
+      systemVoltageV: undefined,
+    });
   });
 });
 

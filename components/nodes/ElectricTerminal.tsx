@@ -68,7 +68,10 @@ export function getTerminalAccessibleLabel(
   }
   if (nodeType === 'fusedBusbar') {
     const slot = parseFusedBusbarSlotHandle(handleId);
-    if (slot) return `F${slot.slot} ${slot.polarity === 'minus' ? 'Minus' : 'Plus'} – Abgang`;
+    if (slot) {
+      const pole = slot.polarity === 'minus' ? 'Minus' : 'Plus';
+      return handleType === 'target' ? `F${slot.slot} ${pole} – Eingang` : `F${slot.slot} ${pole} – Abgang`;
+    }
     if (handleType === 'source') {
       return handleId === 'minus' ? 'BUS Minus – Sammelschiene Ausgang' : 'BUS Plus – Sammelschiene Ausgang';
     }

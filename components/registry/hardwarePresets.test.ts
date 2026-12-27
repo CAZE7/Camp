@@ -12,6 +12,7 @@ import {
   getHardwarePreset,
   getHardwarePresetById,
   hasComponentSpec,
+  isUserOwnedPresetSwapKey,
   listAllHardwarePresetsForType,
   listHardwarePresets,
   listHardwarePresetsForType,
@@ -623,17 +624,20 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
   });
 
   it('PRESET_MANAGED_KEYS_BY_TYPE deckt sämtliche Datenblatt-Schlüssel aller HARDWARE_PRESETS ab', () => {
-    const ignored = new Set(['presetId', 'manufacturer', 'model', ...USER_OWNED_PRESET_SWAP_KEYS]);
+    const metadataKeys = new Set(['presetId', 'manufacturer', 'model']);
     for (const preset of HARDWARE_PRESETS) {
       const managed = new Set(PRESET_MANAGED_KEYS_BY_TYPE[preset.type]);
       for (const key of Object.keys(preset.data)) {
-        if (ignored.has(key)) continue;
+        if (metadataKeys.has(key) || isUserOwnedPresetSwapKey(preset.type, key)) continue;
         expect(
           managed.has(key),
           `${preset.id} (${preset.type}): Schlüssel "${key}" fehlt in PRESET_MANAGED_KEYS_BY_TYPE`
         ).toBe(true);
       }
     }
+    expect(USER_OWNED_PRESET_SWAP_KEYS.has('role')).toBe(false);
+    expect(isUserOwnedPresetSwapKey('battery', 'role')).toBe(true);
+    expect(isUserOwnedPresetSwapKey('busbar', 'role')).toBe(false);
   });
 
   it('löscht veraltete BMS-Felder beim Wechsel von LiFePO4 auf AGM und bewahrt Nutzerfelder', () => {
@@ -973,5 +977,113 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
     expect(swappedBusbar.data.slot1Label).toBe('MultiPlus 3000');
     expect(swappedBusbar.data.slot4Label).toBe('Kühlschrank & Licht');
     expect(compareNodeToPreset(swappedBusbar).isModified).toBe(false);
+  });
+
+  it('aktualisiert busbar role beim Preset-Wechsel, trennt inkompatible Kanten im Store und meldet keinen Drift', () => {
+    const dualBusbar = getHardwarePresetById('victron-lynx-distributor-1000')!;
+    const negativeBusbar = getHardwarePresetById('bluesea-2301-busbar-150a')!;
+
+    // 1. Wechsel von positiver Standard-Sammelschiene auf zweipoliges Preset bewahrt benutzerdefiniertes Label
+    const dualPatch = buildHardwarePresetPatch(dualBusbar, {
+      label: 'Hauptverteiler Heck',
+      role: 'positive',
+      rating: 100,
+    });
+    expect(dualPatch.role).toBe('dual');
+    expect('label' in dualPatch).toBe(false);
+    expect(
+      compareNodeToPreset({
+        type: 'busbar',
+        data: { label: 'Hauptverteiler Heck', role: 'positive', rating: 100, ...dualPatch },
+      }).isModified
+    ).toBe(false);
+
+    // 2. Wechsel von positiver auf negative Sammelschiene im Store aktualisiert role und trennt Plus-Leitung
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Aufbaubatterie', capacity: 100, nominalVoltage: 12.8 },
+        },
+        {
+          id: 'bus-1',
+          type: 'busbar',
+          position: { x: 240, y: 0 },
+          data: { label: 'Sammelschiene', role: 'positive', rating: 100 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-plus',
+          source: 'bat-1',
+          target: 'bus-1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1 },
+        },
+      ],
+    });
+
+    const busNode = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-1')!;
+    const negPatch = buildHardwarePresetPatch(negativeBusbar, busNode.data as Record<string, unknown>);
+    expect(negPatch.role).toBe('negative');
+
+    usePlannerStore.getState().updateNodeData('bus-1', negPatch);
+
+    const updatedBus = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-1')!;
+    expect(updatedBus.data.role).toBe('negative');
+    expect(usePlannerStore.getState().edges).toHaveLength(0);
+    expect(compareNodeToPreset(updatedBus).isModified).toBe(false);
+  });
+
+  it('löscht veraltete RCD-/Spannungs-, Sicherungs-i2A- und Landstrom-Felder beim Modellwechsel', () => {
+    // 1. Wechselrichter mit hasRcd/rcdType/rcdProofNoSmoothDc/systemVoltageV -> reiner Wechselrichter ohne RCD
+    const phoenix = getHardwarePresetById('victron-phoenix-12-500')!;
+    const inverterPatch = buildHardwarePresetPatch(phoenix, {
+      label: 'Kombi 24V',
+      nominalVoltage: 24,
+      systemVoltageV: 24,
+      hasRcd: true,
+      rcdType: 'A',
+      rcdProofNoSmoothDc: true,
+    });
+    expect(inverterPatch.nominalVoltage).toBe(12);
+    expect('systemVoltageV' in inverterPatch).toBe(true);
+    expect(inverterPatch.systemVoltageV).toBeUndefined();
+    expect('hasRcd' in inverterPatch).toBe(true);
+    expect(inverterPatch.hasRcd).toBeUndefined();
+    expect('rcdType' in inverterPatch).toBe(true);
+    expect(inverterPatch.rcdType).toBeUndefined();
+    expect('rcdProofNoSmoothDc' in inverterPatch).toBe(true);
+    expect(inverterPatch.rcdProofNoSmoothDc).toBeUndefined();
+
+    // 2. Sicherung mit i2A -> Preset ohne i2A
+    const megaFuse = getHardwarePresetById('victron-mega-fuse-200a-32v')!;
+    const fusePatch = buildHardwarePresetPatch(megaFuse, {
+      label: 'Sicherung',
+      rating: 100,
+      i2A: 145,
+    });
+    expect('i2A' in fusePatch).toBe(true);
+    expect(fusePatch.i2A).toBeUndefined();
+
+    // 3. Landstrom mit rcdType/acCurrentA/prospectiveIkA -> Preset ohne diese Felder
+    const shorePreset = listHardwarePresetsForType('shorePower')[0]!;
+    const shorePatch = buildHardwarePresetPatch(shorePreset, {
+      label: 'Landstrom',
+      hasRcd: true,
+      rcdType: 'B',
+      acCurrentA: 16,
+      prospectiveIkA: 1500,
+    });
+    expect('rcdType' in shorePatch).toBe(true);
+    expect(shorePatch.rcdType).toBeUndefined();
+    expect('acCurrentA' in shorePatch).toBe(true);
+    expect(shorePatch.acCurrentA).toBeUndefined();
+    expect('prospectiveIkA' in shorePatch).toBe(true);
+    expect(shorePatch.prospectiveIkA).toBeUndefined();
   });
 });
