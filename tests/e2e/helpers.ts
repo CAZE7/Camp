@@ -233,9 +233,9 @@ export async function autoWire(page: Page): Promise<void> {
   // Vorschau, alle autoWire-Specs waren rot).
   const preview = page.getByRole('dialog', { name: /Automatisch verbinden/ });
   await expect(preview).toBeVisible();
-  const applyButton = page.getByRole('button', { name: 'Vorschlag auf den Plan anwenden' });
+  const applyButton = preview.getByRole('button', { name: /^(Vorschlag|Trotzdem) anwenden$/ });
   if (await applyButton.isDisabled()) {
-    await page.getByRole('button', { name: 'Vorschlag verwerfen' }).click();
+    await preview.getByRole('button', { name: 'Abbrechen' }).click();
   } else {
     await applyButton.click();
   }

@@ -124,10 +124,15 @@ function EdgeValues({ values }: { values: AutoWireEdgeValues | null }) {
 }
 
 /** Desktop-Tabelle (ab `sm:`) und gestapelte Kartenliste (unter `sm:`) für Diff-Zeilen. */
-function EdgeDiffList({ rows }: { rows: readonly AutoWireEdgeDiff[] }) {
+function EdgeDiffList({ rows, labelledBy }: { rows: readonly AutoWireEdgeDiff[]; labelledBy: string }) {
   return (
     <>
-      <div className="mt-2 hidden max-h-64 overflow-auto sm:block">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-labelledby={labelledBy}
+        className="mt-2 hidden max-h-64 overflow-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:block"
+      >
         <table className="w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-border">
@@ -371,9 +376,12 @@ export function AutoWireReviewModal() {
       description="Die automatische Verkabelung hat einen Vorschlag berechnet. Prüfe die Änderungen vor der Übernahme."
       className="min-h-0 max-w-2xl min-w-0"
     >
-      <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-4 py-4 text-sm sm:px-5">
+      <div
+        tabIndex={0}
+        className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-4 py-4 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-5"
+      >
         {/* Kennzahlen */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat icon={Zap} tone={{ color: 'var(--ok)' }} label="Neue Leitungen" value={summary.safeNew} />
           <Stat icon={Wrench} tone={{ color: 'var(--warn-info)' }} label="Geheilt" value={summary.healed} />
           <Stat
@@ -388,7 +396,7 @@ export function AutoWireReviewModal() {
             label="Konflikte / Fragen"
             value={summary.warnings + summary.critical + summary.questions}
           />
-        </div>
+        </dl>
 
         {/* Ruhige Bestätigung bei 0 Änderungen (oder konfliktfreiem Vorschlag) */}
         {isNoOp && isClean && (
@@ -431,7 +439,7 @@ export function AutoWireReviewModal() {
         )}
 
         {/* P0-Nachlauf: Vorher/Nachher je Leitung mit Begründung. */}
-        <section aria-labelledby="aw-diff-heading" className="aw-section border-border bg-muted/20">
+        <section className="aw-section border-border bg-muted/20">
           <button
             type="button"
             onClick={() => setShowDiff((value) => !value)}
@@ -468,7 +476,9 @@ export function AutoWireReviewModal() {
             {diff.consistent && diff.rows.length === 0 && (
               <p className="mt-2 text-xs text-muted-foreground">Der Vorschlag enthält keine Leitungen.</p>
             )}
-            {diff.consistent && diff.activeRows.length > 0 && <EdgeDiffList rows={diff.activeRows} />}
+            {diff.consistent && diff.activeRows.length > 0 && (
+              <EdgeDiffList rows={diff.activeRows} labelledBy="aw-diff-heading" />
+            )}
             {diff.consistent && diff.activeRows.length > 0 && diff.unchangedRows.length > 0 && (
               <div className="mt-3 border-t border-border/60 pt-2">
                 <button
@@ -479,7 +489,9 @@ export function AutoWireReviewModal() {
                   data-testid="autowire-unchanged-toggle"
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                 >
-                  <span>{unchangedCountLabel(diff.unchangedRows.length, showUnchanged)}</span>
+                  <span id="aw-unchanged-heading">
+                    {unchangedCountLabel(diff.unchangedRows.length, showUnchanged)}
+                  </span>
                   {showUnchanged ? (
                     <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   ) : (
@@ -488,13 +500,13 @@ export function AutoWireReviewModal() {
                 </button>
                 {showUnchanged && (
                   <div id="aw-unchanged-body" data-testid="autowire-unchanged-rows">
-                    <EdgeDiffList rows={diff.unchangedRows} />
+                    <EdgeDiffList rows={diff.unchangedRows} labelledBy="aw-unchanged-heading" />
                   </div>
                 )}
               </div>
             )}
             {diff.consistent && isNoOp && diff.unchangedRows.length > 0 && (
-              <EdgeDiffList rows={diff.unchangedRows} />
+              <EdgeDiffList rows={diff.unchangedRows} labelledBy="aw-diff-heading" />
             )}
             <p className="mt-2 text-xs text-muted-foreground">
               Alle Werte stammen aus dem Vorschlag bzw. dem aktuellen Plan; die Anzeige berechnet keine
@@ -564,7 +576,7 @@ export function AutoWireReviewModal() {
 
         {/* Konflikte */}
         {preview.report.conflicts.length > 0 && (
-          <section aria-labelledby="aw-conflicts-heading" className="space-y-2">
+          <section className="space-y-2">
             <h3
               id="aw-conflicts-heading"
               className="flex items-center gap-2 font-semibold"
@@ -573,11 +585,18 @@ export function AutoWireReviewModal() {
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
               Hinweise und Konflikte ({preview.report.conflicts.length})
             </h3>
-            <ul className="max-h-64 space-y-2 overflow-auto pr-1" role={hasCritical ? 'alert' : undefined}>
-              {preview.report.conflicts.map((conflict, i) => (
-                <ConflictItem key={`${conflict.ruleId}-${i}`} conflict={conflict} />
-              ))}
-            </ul>
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby="aw-conflicts-heading"
+              className="max-h-64 overflow-auto pr-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <ul className="space-y-2">
+                {preview.report.conflicts.map((conflict, i) => (
+                  <ConflictItem key={`${conflict.ruleId}-${i}`} conflict={conflict} />
+                ))}
+              </ul>
+            </div>
           </section>
         )}
 
@@ -610,13 +629,7 @@ export function AutoWireReviewModal() {
             : 'Alle Änderungen lassen sich mit einem Schritt rückgängig machen'}
         </span>
         <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleCancel}
-            aria-label="Vorschlag verwerfen"
-            className="min-h-11"
-          >
+          <Button type="button" variant="outline" onClick={handleCancel} className="min-h-11">
             Abbrechen
           </Button>
           <Button
@@ -624,7 +637,6 @@ export function AutoWireReviewModal() {
             variant={hasCritical ? 'destructive' : 'default'}
             onClick={handleApply}
             disabled={!hasActiveChanges}
-            aria-label="Vorschlag auf den Plan anwenden"
             className="min-h-11"
           >
             {hasCritical ? 'Trotzdem anwenden' : 'Vorschlag anwenden'}
@@ -651,17 +663,11 @@ function Stat({
       className="rounded border border-border p-2 text-center"
       style={{ background: 'color-mix(in srgb, var(--surface-panel, white) 60%, transparent)' }}
     >
-      <div
-        className="flex items-center justify-center gap-1 text-xs font-semibold"
-        style={tone}
-        aria-hidden="true"
-      >
-        <Icon className="h-3.5 w-3.5" />
+      <dt className="flex items-center justify-center gap-1 text-xs font-semibold" style={tone}>
+        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
         {label}
-      </div>
-      <div className="mt-0.5 text-xl font-bold text-foreground" aria-label={`${value} ${label}`}>
-        {value}
-      </div>
+      </dt>
+      <dd className="mt-0.5 text-xl font-bold text-foreground">{value}</dd>
     </div>
   );
 }
