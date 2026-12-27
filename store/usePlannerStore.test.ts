@@ -138,12 +138,81 @@ describe('usePlannerStore', () => {
       expect(usePlannerStore.getState().season).toBe('winter');
     });
 
-    it('should set season', () => {
+    it('should set season and clear any pinned energyBalanceMonth', () => {
       const { result } = renderHook(() => usePlannerStore());
+      act(() => {
+        result.current.setEnergyBalanceRegionId('southern_europe');
+        result.current.setEnergyBalanceMonth(3);
+      });
+      expect(result.current.energyBalanceMonth).toBe(3);
+
       act(() => {
         result.current.setSeason('winter');
       });
       expect(result.current.season).toBe('winter');
+      expect(result.current.energyBalanceMonth).toBeNull();
+      expect(result.current.energyBalanceRegionId).toBe('southern_europe');
+
+      act(() => {
+        result.current.setEnergyBalanceMonth(10);
+        result.current.setSeason('summer');
+      });
+      expect(result.current.season).toBe('summer');
+      expect(result.current.energyBalanceMonth).toBeNull();
+    });
+
+    it('applies season, energyBalanceRegionId, and energyBalanceMonth from solar sizing handoff', () => {
+      act(() => {
+        usePlannerStore.getState().setSeason('summer');
+        usePlannerStore.getState().setEnergyBalanceRegionId('central_europe');
+        usePlannerStore.getState().setEnergyBalanceMonth(6);
+        usePlannerStore.getState().applySizingHandoff({
+          solar: {
+            recommendedPeakWatts: 400,
+            panelWatts: 200,
+            panelCount: 2,
+            expectedChargeCurrentA: 24,
+            winterDesign: true,
+            regionId: 'scandinavia',
+            month: 1,
+            updatedAt: Date.now(),
+          },
+        });
+      });
+
+      const state = usePlannerStore.getState();
+      expect(state.season).toBe('winter');
+      expect(state.energyBalanceRegionId).toBe('scandinavia');
+      expect(state.energyBalanceMonth).toBe(1);
+    });
+
+    it('preserves and restores energyBalanceRegionId and energyBalanceMonth across read-only share sessions', () => {
+      act(() => {
+        usePlannerStore.getState().setSeason('summer');
+        usePlannerStore.getState().setEnergyBalanceRegionId('alpine');
+        usePlannerStore.getState().setEnergyBalanceMonth(4);
+      });
+
+      act(() => {
+        usePlannerStore.getState().enterReadOnlyShare({
+          viewMode: 'electric',
+          season: 'winter',
+          energyBalanceRegionId: 'southern_europe',
+          energyBalanceMonth: 11,
+          nodes: [],
+          edges: [],
+          waterNodes: [],
+          waterEdges: [],
+        });
+      });
+      expect(usePlannerStore.getState().energyBalanceRegionId).toBe('southern_europe');
+      expect(usePlannerStore.getState().energyBalanceMonth).toBe(11);
+
+      act(() => {
+        usePlannerStore.getState().exitReadOnlyShare();
+      });
+      expect(usePlannerStore.getState().energyBalanceRegionId).toBe('alpine');
+      expect(usePlannerStore.getState().energyBalanceMonth).toBe(4);
     });
   });
 

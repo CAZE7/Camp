@@ -94,6 +94,27 @@ describe('importProject (Store)', () => {
     expect(state.edges.map((e) => e.id)).toEqual(TEMPLATE_MINIMALIST.edges.map((e) => e.id));
     expect(state.season).toBe('summer');
     expect(state.viewMode).toBe('electric');
+    expect(state.energyBalanceRegionId).toBe('central_europe');
+    expect(state.energyBalanceMonth).toBeNull();
+  });
+
+  it('übernimmt energyBalanceRegionId und energyBalanceMonth beim Import und setzt Altpläne auf Defaults zurück', () => {
+    act(() => {
+      usePlannerStore.getState().importProject({
+        ...importedPlan(),
+        energyBalanceRegionId: 'southern_europe',
+        energyBalanceMonth: 3,
+      });
+    });
+    expect(usePlannerStore.getState().energyBalanceRegionId).toBe('southern_europe');
+    expect(usePlannerStore.getState().energyBalanceMonth).toBe(3);
+
+    // Altplan ohne Region/Monat setzt zurück auf central_europe / null
+    act(() => {
+      usePlannerStore.getState().importProject(importedPlan());
+    });
+    expect(usePlannerStore.getState().energyBalanceRegionId).toBe('central_europe');
+    expect(usePlannerStore.getState().energyBalanceMonth).toBeNull();
   });
 });
 

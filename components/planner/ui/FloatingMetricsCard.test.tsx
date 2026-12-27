@@ -666,4 +666,39 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(noAcHint).toHaveClass('text-ink-soft');
     expect(noAcHint).not.toHaveClass('text-muted-ink');
   });
+
+  it('zeigt beim Fixieren eines Monats eine Lösen-Pille, hebt sie per Klick oder erneutem Balken-Klick auf', () => {
+    render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+
+    // Ohne manuelle Auswahl ist keine Fixiert-Pille sichtbar, Sommer-Default ist Juni.
+    expect(screen.queryByTestId('eb-unpin-month')).not.toBeInTheDocument();
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent(/Juni/);
+    expect(
+      screen.getByText('Region und Monat werden mit Plan, Link und Export gespeichert.')
+    ).toBeInTheDocument();
+
+    // Klick auf März fixiert März und zeigt „März fixiert ×“.
+    fireEvent.click(screen.getByTestId('eb-month-3'));
+    expect(useOverrideStore.getState().energyBalanceMonth).toBe(3);
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent(/März/);
+    const unpinBtn = screen.getByTestId('eb-unpin-month');
+    expect(unpinBtn).toHaveTextContent('März fixiert ×');
+
+    // Klick auf die Lösen-Pille setzt energyBalanceMonth auf null (zurück zu Juni).
+    fireEvent.click(unpinBtn);
+    expect(useOverrideStore.getState().energyBalanceMonth).toBeNull();
+    expect(screen.queryByTestId('eb-unpin-month')).not.toBeInTheDocument();
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent(/Juni/);
+
+    // Erneutes Fixieren auf März und zweiter Klick auf denselben Balken hebt die Fixierung wieder auf.
+    fireEvent.click(screen.getByTestId('eb-month-3'));
+    expect(useOverrideStore.getState().energyBalanceMonth).toBe(3);
+    expect(screen.getByTestId('eb-unpin-month')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('eb-month-3'));
+    expect(useOverrideStore.getState().energyBalanceMonth).toBeNull();
+    expect(screen.queryByTestId('eb-unpin-month')).not.toBeInTheDocument();
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent(/Juni/);
+  });
 });

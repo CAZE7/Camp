@@ -450,6 +450,18 @@ describe('bomToForumMarkdown', () => {
     expect(md).toContain('[WARNUNG] Spannungsfall prüfen');
     expect(md).toContain('https://camper-elektrik.de/planer/#plan=z.abc&view=ro');
     expect(md).toContain('12345678');
+
+    const regionalMetrics = computeForumMetrics(
+      [
+        { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { capacity: 200 } },
+        { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 400 } },
+        { id: 'c1', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 45, hours: 8 } },
+      ],
+      'summer',
+      { regionId: 'southern_europe', month: 3 }
+    );
+    const regionalMd = bomToForumMarkdown(bom, { metrics: regionalMetrics });
+    expect(regionalMd).toContain('Szenario: **März · Südeuropa**');
   });
 
   it('markiert den Entwurfsstatus bei kritischen Befunden ausdrücklich', () => {

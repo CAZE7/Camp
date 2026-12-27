@@ -689,6 +689,8 @@ export function usePlannerActions({
     const text = serializePlannerProject({
       viewMode: state.viewMode,
       season: state.season,
+      energyBalanceRegionId: state.energyBalanceRegionId,
+      energyBalanceMonth: state.energyBalanceMonth,
       nodes: state.nodes,
       edges: state.edges,
       waterNodes: state.waterNodes,
@@ -776,6 +778,8 @@ export function usePlannerActions({
     const applied = latest.importProject({
       viewMode: result.plan.viewMode,
       season: result.plan.season,
+      energyBalanceRegionId: result.plan.energyBalanceRegionId,
+      energyBalanceMonth: result.plan.energyBalanceMonth,
       nodes: result.plan.nodes as PlannerFlowNode[],
       edges: result.plan.edges as Edge<CableEdgeData>[],
       waterNodes: result.plan.waterNodes as PlannerFlowNode[],

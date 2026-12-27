@@ -112,6 +112,54 @@ describe('lib/sizingHandoff', () => {
       expect(sanitizeSizingHandoff(malformed)).toEqual({});
     });
 
+    it('validates optional regionId and month on solar handoff and strips invalid values', () => {
+      const withRegionMonth = sanitizeSizingHandoff({
+        solar: {
+          recommendedPeakWatts: 400,
+          panelWatts: 200,
+          panelCount: 2,
+          expectedChargeCurrentA: 24,
+          winterDesign: true,
+          regionId: 'scandinavia',
+          month: 1,
+          updatedAt: 2000,
+        },
+      });
+      expect(withRegionMonth.solar).toEqual({
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: true,
+        regionId: 'scandinavia',
+        month: 1,
+        updatedAt: 2000,
+      });
+
+      const withInvalidRegionMonth = sanitizeSizingHandoff({
+        solar: {
+          recommendedPeakWatts: 400,
+          panelWatts: 200,
+          panelCount: 2,
+          expectedChargeCurrentA: 24,
+          winterDesign: false,
+          regionId: 'atlantis',
+          month: 13,
+          updatedAt: 2000,
+        },
+      });
+      expect(withInvalidRegionMonth.solar).toEqual({
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: false,
+        updatedAt: 2000,
+      });
+      expect(withInvalidRegionMonth.solar?.regionId).toBeUndefined();
+      expect(withInvalidRegionMonth.solar?.month).toBeUndefined();
+    });
+
     it('rejects non-positive, non-finite, and malformed inverter payloads', () => {
       const base = {
         continuousWatts: 1200,
