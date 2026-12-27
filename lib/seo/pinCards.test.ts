@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PLANNER_TEMPLATES } from '@/components/planner/templates';
 import { siteUrl } from '../site';
-import { PAGES } from './inventory';
+import { SITEMAP_ROUTES } from './inventory';
 import {
   buildPinterestSaveUrl,
   PIN_CARDS,
@@ -38,7 +38,7 @@ describe('pinCards manifest & generated PNG assets', () => {
     expect(PIN_CARDS.length).toBeGreaterThanOrEqual(8);
   });
 
-  it('deckt alle 5 PLANNER_TEMPLATES-Vorlagen sowie Spickzettel und Rechner ab', () => {
+  it('deckt alle PLANNER_TEMPLATES-Vorlagen sowie Spickzettel und Rechner ab', () => {
     const blueprintTemplateIds = new Set(
       PIN_CARDS.filter((card) => card.layout === 'blueprint')
         .map((card) => card.templateId)
@@ -57,7 +57,7 @@ describe('pinCards manifest & generated PNG assets', () => {
   });
 
   it('besitzt eindeutige Dateinamen, gültige Routen und deutsche Beschreibungen', () => {
-    const knownRoutes = new Set(PAGES.map((page) => page.path));
+    const knownRoutes = new Set(SITEMAP_ROUTES.map((route) => route.path));
     const filenames = new Set<string>();
     const ids = new Set<string>();
 
@@ -93,6 +93,27 @@ describe('pinCards manifest & generated PNG assets', () => {
     expect(pinCardsForPath('/beispiele/autarker-kastenwagen/')).toHaveLength(1);
     expect(pinCardsForPath('/beispiele/')).toHaveLength(2);
     expect(pinCardsForPath('/nicht-vorhanden/')).toHaveLength(0);
+
+    const requiredCoveredRoutes = [
+      '/elektrik-planung/',
+      '/rechner/',
+      '/tools/dach/',
+      '/tools/heizung/',
+      '/camper-elektrik/fehler/',
+      '/guides/ausbau-fahrplan/',
+      '/camper-elektrik/mercedes-sprinter/',
+      '/camper-elektrik/ford-transit-crafter/',
+      '/camper-elektrik/fiat-ducato/',
+      '/camper-elektrik/vw-t6/',
+      '/camper-elektrik/kuehlschrank-12v/',
+      '/camper-elektrik/solartasche-und-verschaltung/',
+      '/camper-elektrik/lifepo4-umruesten/',
+      '/camper-elektrik/standby-charger/',
+      '/camper-elektrik/powerstation-oder-festverbau/',
+    ];
+    for (const route of requiredCoveredRoutes) {
+      expect(pinCardsForPath(route).length, `Keine Pin-Karte für Route ${route}`).toBeGreaterThanOrEqual(1);
+    }
   });
 
   it('erzeugt cookiefreie Pinterest-Save-Intent-URLs mit kanonischen Pfaden', () => {
