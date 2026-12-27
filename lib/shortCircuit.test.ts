@@ -11,6 +11,7 @@ import {
   internalResistanceMilliOhmOf,
   isFuseType,
   isFuseTypeRatedForVoltage,
+  maxCurrentAOfFuseType,
   maxVoltageVOfFuseType,
   shortCircuitAtFuseA,
 } from './shortCircuit';
@@ -462,5 +463,27 @@ describe('Spannungsskalierung des Batterie-Innenwiderstands (24 V / 48 V)', () =
     const ik = bankShortCircuitCurrentA(parallel48);
     expect(ik).toBeCloseTo(8533.33, 1);
     expect(ik!).toBeLessThan(breakingCapacityAOf('classT', undefined, 51.2)!);
+  });
+});
+
+describe('FUSE_SPECS — Nennstrom-Obergrenzen je Bauform', () => {
+  it('definiert belegte Hersteller-Obergrenzen für alle Bauformen', () => {
+    expect(FUSE_SPECS.ato.maxCurrentA).toBe(40);
+    expect(FUSE_SPECS.midi.maxCurrentA).toBe(200);
+    expect(FUSE_SPECS.mega.maxCurrentA).toBe(500);
+    expect(FUSE_SPECS.anl.maxCurrentA).toBe(500);
+    expect(FUSE_SPECS.mrbf.maxCurrentA).toBe(300);
+    expect(FUSE_SPECS.classT.maxCurrentA).toBe(400);
+  });
+
+  it('maxCurrentAOfFuseType liefert den Katalogwert oder null bei unbekannter Bauform', () => {
+    expect(maxCurrentAOfFuseType('ato')).toBe(40);
+    expect(maxCurrentAOfFuseType('midi')).toBe(200);
+    expect(maxCurrentAOfFuseType('mega')).toBe(500);
+    expect(maxCurrentAOfFuseType('anl')).toBe(500);
+    expect(maxCurrentAOfFuseType('mrbf')).toBe(300);
+    expect(maxCurrentAOfFuseType('classT')).toBe(400);
+    expect(maxCurrentAOfFuseType('unbekannt')).toBeNull();
+    expect(maxCurrentAOfFuseType(undefined)).toBeNull();
   });
 });
