@@ -22,6 +22,7 @@ const store = vi.hoisted(() => {
     onWaterNodesChange: vi.fn(),
     focusElement: vi.fn(),
     setInspectorOpen: vi.fn(),
+    setEdgeIntent: vi.fn(),
     setSelectedNodes: vi.fn((next: Node[]) => {
       state.selectedNodes = next;
     }),
@@ -377,6 +378,129 @@ describe('CanvasContextMenu', () => {
       />
     );
     expect(screen.queryByRole('menuitem', { name: 'Verbindung umhängen' })).not.toBeInTheDocument();
+  });
+
+  it('offers Verlauf zurücksetzen for editable electric detail-view edges with locked waypoints and resets to auto', () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Kabel';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    store.edges = [
+      {
+        id: 'edge-locked',
+        source: 'battery-1',
+        target: 'bus-1',
+        data: {
+          edgeDomain: 'DC_12V',
+          intent: 'locked',
+          locked: true,
+          lockedWaypoints: [
+            { x: 100, y: 50 },
+            { x: 100, y: 112 },
+            { x: 300, y: 112 },
+          ],
+        },
+      },
+    ];
+
+    const onClose = vi.fn();
+    const feedbackSpy = vi.fn();
+    window.addEventListener('planner-action-feedback', feedbackSpy);
+
+    try {
+      render(
+        <CanvasContextMenu
+          state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-locked', label: 'Leitung' }}
+          onClose={onClose}
+        />
+      );
+
+      const items = screen.getAllByRole('menuitem').map((item) => item.textContent?.trim());
+      expect(items.indexOf('Verlauf zurücksetzen')).toBe(items.indexOf('Verbindung umhängen') + 1);
+
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Verlauf zurücksetzen' }));
+
+      expect(store.setEdgeIntent).toHaveBeenCalledWith('edge-locked', 'auto');
+      expect(feedbackSpy).toHaveBeenCalledTimes(1);
+      const event = feedbackSpy.mock.calls[0]?.[0] as CustomEvent<{ type: string; message: string }>;
+      expect(event.detail).toEqual({ type: 'info', message: 'Kabelverlauf zurückgesetzt.' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(trigger).toHaveFocus();
+    } finally {
+      window.removeEventListener('planner-action-feedback', feedbackSpy);
+      trigger.remove();
+    }
+  });
+
+  it('hides Verlauf zurücksetzen without locked waypoints, in readOnlyShare, water mode, single-line view, or non-edge targets', () => {
+    const lockedEdge: Edge = {
+      id: 'edge-locked',
+      source: 'battery-1',
+      target: 'bus-1',
+      data: {
+        edgeDomain: 'DC_12V',
+        intent: 'locked',
+        locked: true,
+        lockedWaypoints: [
+          { x: 100, y: 50 },
+          { x: 100, y: 112 },
+        ],
+      },
+    };
+    const unlockedEdge: Edge = {
+      id: 'edge-unlocked',
+      source: 'battery-1',
+      target: 'bus-1',
+      data: { edgeDomain: 'DC_12V', lockedWaypoints: [{ x: 100, y: 50 }] },
+    };
+    store.edges = [lockedEdge, unlockedEdge];
+
+    const { rerender } = render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-unlocked', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verlauf zurücksetzen' })).not.toBeInTheDocument();
+
+    store.readOnlyShare = true;
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-locked', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verlauf zurücksetzen' })).not.toBeInTheDocument();
+
+    store.readOnlyShare = false;
+    store.viewMode = 'water';
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-locked', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verlauf zurücksetzen' })).not.toBeInTheDocument();
+
+    store.viewMode = 'electric';
+    store.planView = 'single-line';
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-locked', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verlauf zurücksetzen' })).not.toBeInTheDocument();
+
+    store.planView = 'detail';
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verlauf zurücksetzen' })).not.toBeInTheDocument();
   });
 
   it('preserves multi-selection on Duplicate with count-aware labels and live-region feedback', () => {
