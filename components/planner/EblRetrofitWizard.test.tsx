@@ -64,4 +64,36 @@ describe('EblRetrofitWizard', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('erzeugt kanonische Werte booster-loop und internal bei Auswahl von Bypass und internem EBL-Shunt', async () => {
+    const onClose = vi.fn();
+    render(<EblRetrofitWizard open onClose={onClose} />);
+
+    // Schritt 1 -> 2 -> 3
+    fireEvent.click(screen.getByTestId('ebl-wizard-next'));
+    fireEvent.click(screen.getByTestId('ebl-wizard-next'));
+
+    // Bypass-Modus (booster-loop) und interner Shunt (internal) wählen
+    fireEvent.click(screen.getByTestId('ebl-trennrelais-booster-loop'));
+    expect(screen.getByTestId('ebl-checklist-trennrelais')).toHaveAttribute('data-status', 'ok');
+    expect(screen.getByTestId('ebl-live-preview')).toHaveTextContent('TR Bypass');
+
+    fireEvent.click(screen.getByTestId('ebl-shunt-internal'));
+    expect(screen.getByTestId('ebl-checklist-shunt')).toHaveAttribute('data-status', 'warning');
+
+    // Schritt 4 -> Schaltplan erzeugen
+    fireEvent.click(screen.getByTestId('ebl-wizard-next'));
+    fireEvent.click(screen.getByTestId('ebl-wizard-generate'));
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    const state = usePlannerStore.getState();
+    const eblNode = state.nodes.find((n) => n.type === 'electroblock');
+    expect(eblNode).toBeDefined();
+    expect(eblNode?.data?.trennrelaisMode).toBe('booster-loop');
+    expect(eblNode?.data?.trennrelaisDisabled).toBe(true);
+    expect(eblNode?.data?.shuntRouting).toBe('internal');
+  });
 });

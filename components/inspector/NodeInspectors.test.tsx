@@ -1,5 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ReactFlowProvider } from '@xyflow/react';
 import {
   BatteryInspector,
   ChargerInspector,
@@ -7,6 +8,7 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  ElectroblockInspector,
   FusedBusbarInspector,
   FuseInspector,
   InverterInspector,
@@ -30,6 +32,9 @@ import { checkIslandFaultLoop } from '../../lib/verify/protection';
 import { voltageDropBudgetPercent } from '../../lib/verify/physics';
 import { VDE_CONDUIT_INNER_DIAMETERS } from '../../lib/vde-standards';
 import { HARDWARE_PRESETS } from '../registry/hardwarePresets';
+import ElectroblockNode from '../nodes/ElectroblockNode';
+import { computeCableCurrents } from '../../lib/electricalGraph/currentFlow';
+import { usePlannerStore } from '../../store/usePlannerStore';
 
 /**
  * AUDIT S1 — die Naht zwischen Anzeige und Modell.
@@ -2012,5 +2017,189 @@ describe('Schema-abgeleitete Obergrenzen in allen 9 Inspectoren & 100.000-W-Leis
     fireEvent.change(busBreaking, { target: { value: '' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseBreakingCapacity: undefined });
     bus.unmount();
+  });
+});
+
+describe('ElectroblockInspector — kanonischer Enum-Vertrag, Gruppen-Steuerung und Wirkungsgrad', () => {
+  beforeEach(() => {
+    usePlannerStore.getState().clearPlan();
+  });
+
+  function seedElectroblockInStore(data: Record<string, unknown> = {}) {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'ebl-1',
+          type: 'electroblock',
+          position: { x: 100, y: 100 },
+          data: {
+            label: 'Schaudt EBL 99',
+            eblModel: 'schaudt-ebl-99',
+            amps: 18,
+            efficiency: 88,
+            hasInternalTrennrelais: true,
+            trennrelaisMode: 'active',
+            trennrelaisDisabled: false,
+            hasInternalShunt: true,
+            shuntRouting: 'external',
+            ...data,
+          },
+        },
+      ],
+      edges: [],
+    });
+  }
+
+  function currentEblNode(): InspectorNode<'electroblock'> {
+    const found = usePlannerStore.getState().nodes.find((n) => n.id === 'ebl-1');
+    if (!found) throw new Error('ebl-1 not found in store');
+    return found as InspectorNode<'electroblock'>;
+  }
+
+  it('schreibt booster-loop und internal über updateNodeData in den Store und rendert passende Badges auf ElectroblockNode', () => {
+    seedElectroblockInStore();
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    const { rerender } = render(
+      <ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />
+    );
+
+    const relaySelect = screen.getByLabelText(/^Internes Trennrelais$/i) as HTMLSelectElement;
+    const shuntSelect = screen.getByLabelText(/Minus- \/ Shunt-Führung/i) as HTMLSelectElement;
+
+    fireEvent.change(relaySelect, { target: { value: 'booster-loop' } });
+    fireEvent.change(shuntSelect, { target: { value: 'internal' } });
+
+    const updated = currentEblNode();
+    expect(updated.data.trennrelaisMode).toBe('booster-loop');
+    expect(updated.data.trennrelaisDisabled).toBe(true);
+    expect(updated.data.shuntRouting).toBe('internal');
+
+    rerender(<ElectroblockInspector node={updated} onUpdateNodeData={updateNodeData} />);
+    expect((screen.getByLabelText(/^Internes Trennrelais$/i) as HTMLSelectElement).value).toBe(
+      'booster-loop'
+    );
+    expect((screen.getByLabelText(/Minus- \/ Shunt-Führung/i) as HTMLSelectElement).value).toBe('internal');
+
+    render(
+      <ReactFlowProvider>
+        <ElectroblockNode
+          id={updated.id}
+          type="electroblock"
+          data={updated.data}
+          selected={false}
+          dragging={false}
+          zIndex={0}
+          isConnectable
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+          selectable
+          deletable
+          draggable
+        />
+      </ReactFlowProvider>
+    );
+    expect(screen.getByText('Booster eingeschleift')).toBeInTheDocument();
+    expect(screen.getByText('Interner Shunt aktiv')).toBeInTheDocument();
+  });
+
+  it('deaktiviert die gekoppelten Dropdowns beim Abwählen von Trennrelais/Shunt und aktualisiert ElectroblockNode', () => {
+    seedElectroblockInStore({ trennrelaisMode: 'booster-loop', shuntRouting: 'internal' });
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    const { rerender } = render(
+      <ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />
+    );
+
+    const relayCheckbox = screen.getByLabelText(/EBL besitzt internes Trennrelais/i) as HTMLInputElement;
+    const shuntCheckbox = screen.getByLabelText(/EBL besitzt internen Mess-Shunt/i) as HTMLInputElement;
+    expect(relayCheckbox.checked).toBe(true);
+    expect(shuntCheckbox.checked).toBe(true);
+
+    fireEvent.click(relayCheckbox);
+    fireEvent.click(shuntCheckbox);
+
+    const updated = currentEblNode();
+    expect(updated.data.hasInternalTrennrelais).toBe(false);
+    expect(updated.data.hasInternalShunt).toBe(false);
+
+    rerender(<ElectroblockInspector node={updated} onUpdateNodeData={updateNodeData} />);
+    expect(screen.getByLabelText(/^Internes Trennrelais$/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Minus- \/ Shunt-Führung/i)).toBeDisabled();
+
+    render(
+      <ReactFlowProvider>
+        <ElectroblockNode
+          id={updated.id}
+          type="electroblock"
+          data={updated.data}
+          selected={false}
+          dragging={false}
+          zIndex={0}
+          isConnectable
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+          selectable
+          deletable
+          draggable
+        />
+      </ReactFlowProvider>
+    );
+    expect(screen.getByText('Kein Trennrelais')).toBeInTheDocument();
+    expect(screen.getByText('Ohne internen Shunt')).toBeInTheDocument();
+  });
+
+  it('aktualisiert efficiency im Store und speist die AC-Stromberechnung (acLoadDemandOf)', () => {
+    seedElectroblockInStore({ amps: 18, efficiency: 88 });
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    render(<ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />);
+    const effInput = screen.getByLabelText(/Wirkungsgrad \(%\)/i) as HTMLInputElement;
+    expect(effInput.value).toBe('88');
+
+    fireEvent.change(effInput, { target: { value: '75' } });
+    const updated = currentEblNode();
+    expect(updated.data.efficiency).toBe(75);
+
+    const basePlan = (eff: number) =>
+      computeCableCurrents({
+        nodes: [
+          { id: 'shore-1', type: 'shorePower', position: { x: 0, y: 0 }, data: { rating: 16 } },
+          {
+            id: 'ebl-1',
+            type: 'electroblock',
+            position: { x: 200, y: 0 },
+            data: { amps: 18, efficiency: eff },
+          },
+          {
+            id: 'bat-1',
+            type: 'battery',
+            position: { x: 400, y: 0 },
+            data: { capacity: 200, nominalVoltage: 12.8 },
+          },
+        ],
+        edges: [
+          {
+            id: 'e-ac',
+            source: 'shore-1',
+            sourceHandle: 'plus',
+            target: 'ebl-1',
+            targetHandle: 'ac_in',
+            data: { edgeDomain: 'AC_230V' },
+          },
+          {
+            id: 'e-dc',
+            source: 'ebl-1',
+            sourceHandle: 'plus',
+            target: 'bat-1',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+        ],
+      });
+
+    const acAt88 = basePlan(88).byEdgeId.get('e-ac')?.operatingCurrent ?? 0;
+    const acAt75 = basePlan(75).byEdgeId.get('e-ac')?.operatingCurrent ?? 0;
+    expect(acAt75).toBeGreaterThan(acAt88);
   });
 });

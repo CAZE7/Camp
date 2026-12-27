@@ -1,5 +1,6 @@
 import { type ResizeDragEvent, type Node, type NodeProps } from '@xyflow/react';
 import type { DcdcControlSignal } from '../../lib/alternator';
+import type { ElectroblockShuntRouting, ElectroblockTrennrelaisMode } from '../../lib/domain/electroblock';
 import type { InverterLoadCategory } from '../../lib/inverterSizing';
 import type { FuseType } from '../../lib/shortCircuit';
 import type { LoadClass } from '../../lib/verify/types';
@@ -343,11 +344,11 @@ export interface ElectroblockNodeData extends CommonNodeData {
   /** Ist das interne Trennrelais stillgelegt / gebrückt? */
   trennrelaisDisabled?: boolean;
   /** Betriebsart des internen Trennrelais bei Ladebooster-Umrüstung. */
-  trennrelaisMode?: 'disabled' | 'booster-loop' | 'active';
+  trennrelaisMode?: ElectroblockTrennrelaisMode;
   /** Besitzt das EBL einen internen Messshunt? */
   hasInternalShunt?: boolean;
   /** Messgrenze: externer Batteriemonitor oder interner EBL-Shunt. */
-  shuntRouting?: 'external' | 'internal';
+  shuntRouting?: ElectroblockShuntRouting;
   /** Speisende 230-V-Quelle am Landstrom-Eingang. */
   acSourceId?: string;
   /** Tägliche Landstrom-Ladedauer in h/Tag. */

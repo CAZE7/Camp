@@ -388,7 +388,7 @@ function LiveEblSchematicPreview({
           >
             {hasLoopError
               ? 'TR-Schleife!'
-              : config.trennrelaisMode === 'bypassed'
+              : config.trennrelaisMode === 'booster-loop'
                 ? 'TR Bypass'
                 : 'TR inaktiv'}
           </text>
@@ -812,7 +812,7 @@ export function EblRetrofitWizard({
                           desc: 'Trennrelais laut Herstellerhandbuch stilllegen; Ladebooster übernimmt die Ladung definiert.',
                         },
                         {
-                          value: 'bypassed',
+                          value: 'booster-loop',
                           title: 'Bypass-Schaltung (Booster direkt Starter → LiFePO4)',
                           desc: 'Ladebooster direkt zwischen Starter- und Aufbaubatterie; EBL-Trennrelais umgangen.',
                         },
@@ -871,7 +871,7 @@ export function EblRetrofitWizard({
                           desc: 'Einzige Messgrenze direkt an Batterie-Minus; alle Rückleiter an der Lastseite.',
                         },
                         {
-                          value: 'ebl_internal',
+                          value: 'internal',
                           title: 'Interner EBL-Shunt',
                           desc: 'Kein externer SmartShunt; Hochstromlasten direkt an Batterie werden nicht erfasst.',
                         },

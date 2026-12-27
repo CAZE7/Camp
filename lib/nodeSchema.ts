@@ -25,6 +25,7 @@
  */
 
 import { DCDC_CONTROL_SIGNALS } from './alternator';
+import { EBL_SHUNT_ROUTINGS, EBL_TRENNRELAIS_MODES } from './domain/electroblock';
 import {
   INVERTER_LOAD_CATEGORIES,
   INVERTER_SURGE_MULTIPLIER_MAX,
@@ -296,10 +297,10 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     efficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
     hasInternalTrennrelais: { type: 'boolean' },
     trennrelaisDisabled: { type: 'boolean' },
-    trennrelaisMode: { type: 'string', enumValues: ['disabled', 'booster-loop', 'active'] },
+    trennrelaisMode: { type: 'string', enumValues: EBL_TRENNRELAIS_MODES },
     hasInternalShunt: { type: 'boolean' },
-    shuntRouting: { type: 'string', enumValues: ['external', 'internal'] },
-    acSourceId: { type: 'string' },
+    shuntRouting: { type: 'string', enumValues: EBL_SHUNT_ROUTINGS },
+    acSourceId: { type: 'string', instanceScoped: true },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
   },
   solar: {

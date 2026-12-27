@@ -43,9 +43,8 @@ import {
   EBL_INVERTER_OPTIONS,
   EBL_MODELS,
   EBL_SOLAR_OPTIONS,
-  type EblShuntMode,
-  type EblTrennrelaisMode,
 } from '../../lib/eblRetrofit';
+import { EBL_SHUNT_ROUTINGS, EBL_TRENNRELAIS_MODES } from '../../lib/domain/electroblock';
 import { DEFAULT_HEATER, HEATER_CATALOG } from '../../lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
 import {
@@ -1338,8 +1337,6 @@ export function buildHardwarePresetsDataset(buildId: string) {
   };
 }
 
-const EBL_TRENNRELAIS_MODES: readonly EblTrennrelaisMode[] = ['disabled', 'bypassed', 'active'];
-const EBL_SHUNT_MODES: readonly EblShuntMode[] = ['external', 'ebl_internal'];
 const WATER_PRESSURE_FLOW_SAMPLES_LPM = [7, 10, 11.3, 15, 18] as const;
 const WATER_SYNC_FALLBACK_SYSTEM_VOLTAGE_V = 12.8;
 
@@ -1469,7 +1466,7 @@ export function buildEblRetrofitCatalogDataset(buildId: string) {
       EBL_SOLAR_OPTIONS: [...EBL_SOLAR_OPTIONS],
       EBL_INVERTER_OPTIONS: [...EBL_INVERTER_OPTIONS],
       trennrelaisModes: [...EBL_TRENNRELAIS_MODES],
-      shuntModes: [...EBL_SHUNT_MODES],
+      shuntModes: [...EBL_SHUNT_ROUTINGS],
     },
     defaultConfig: { ...DEFAULT_EBL_RETROFIT_CONFIG },
   };
