@@ -269,4 +269,44 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
       expect(inv.behavior.hasIntegratedRcd).toBe(true);
     }
   });
+
+  it('setzt numerische Strombelastbarkeiten (rating) auf SmartShunt und beide Sammelschienen', () => {
+    const defaultPlan = buildEblRetrofitPlan(DEFAULT_EBL_RETROFIT_CONFIG);
+    const shunt = defaultPlan.nodes.find((n) => n.id === 'ebl-shunt');
+    const busPlus = defaultPlan.nodes.find((n) => n.id === 'ebl-busbar-plus');
+    const busMinus = defaultPlan.nodes.find((n) => n.id === 'ebl-busbar-minus');
+
+    expect(shunt?.data?.rating).toBe(500);
+    expect(typeof busPlus?.data?.rating).toBe('number');
+    expect(typeof busMinus?.data?.rating).toBe('number');
+    expect(busPlus?.data?.rating as number).toBeGreaterThanOrEqual(defaultPlan.summary.mainFuseAmps);
+    expect(busMinus?.data?.rating as number).toBeGreaterThanOrEqual(defaultPlan.summary.mainFuseAmps);
+
+    // Hochstrom-Preset mit 200-A-Hauptsicherung (2000-W-Wechselrichter)
+    const highPowerPlan = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      inverterWatts: 2000,
+    });
+    const highBusPlus = highPowerPlan.nodes.find((n) => n.id === 'ebl-busbar-plus');
+    const highBusMinus = highPowerPlan.nodes.find((n) => n.id === 'ebl-busbar-minus');
+    expect(highPowerPlan.summary.mainFuseAmps).toBe(200);
+    expect(highBusPlus?.data?.rating as number).toBeGreaterThanOrEqual(200);
+    expect(highBusMinus?.data?.rating as number).toBeGreaterThanOrEqual(200);
+  });
+
+  it('exponiert keine internen Regel-Codes (TOPO-007, TOPO-008) in Checklisten-Titeln oder -Texten', () => {
+    const configs: EblRetrofitConfig[] = [
+      DEFAULT_EBL_RETROFIT_CONFIG,
+      { ...DEFAULT_EBL_RETROFIT_CONFIG, trennrelaisMode: 'active' },
+      { ...DEFAULT_EBL_RETROFIT_CONFIG, shuntMode: 'internal' },
+      { ...DEFAULT_EBL_RETROFIT_CONFIG, trennrelaisMode: 'active', shuntMode: 'internal' },
+    ];
+    for (const cfg of configs) {
+      const checklist = evaluateEblChecklist(cfg);
+      for (const item of checklist) {
+        expect(item.title).not.toMatch(/TOPO-00[78]/);
+        expect(item.detail).not.toMatch(/TOPO-00[78]/);
+      }
+    }
+  });
 });
