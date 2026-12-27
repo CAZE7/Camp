@@ -2099,4 +2099,91 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
     expect(bom.cableLugs?.some((lug) => lug.kind === 'unknown')).toBe(false);
   });
+
+  it('outputs fusedBusbar slot fuse labels and F1+ through F4- terminal labels in buildCableSchedule', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4 48V', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'dist-1',
+        type: 'fusedBusbar',
+        position: { x: 250, y: 0 },
+        data: {
+          label: 'Sicherungsverteiler',
+          rating: 1000,
+          slot1Rating: 200,
+          slot1FuseType: 'ul248-classT',
+          slot2Rating: 100,
+          slot2FuseType: 'mrbf',
+          slot4Rating: 40,
+          slot4FuseType: 'mega',
+        },
+      },
+      { id: 'inv-1', type: 'inverter', position: { x: 500, y: 0 }, data: { label: 'WR', watts: 3000 } },
+      {
+        id: 'dcdc-1',
+        type: 'dcdcCharger',
+        position: { x: 500, y: 120 },
+        data: { label: 'Booster', amps: 30 },
+      },
+      { id: 'cons-4', type: 'consumer', position: { x: 500, y: 240 }, data: { label: 'Last', watts: 100 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-f1-plus',
+        source: 'dist-1',
+        target: 'inv-1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 35, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-f1-minus',
+        source: 'dist-1',
+        target: 'inv-1',
+        sourceHandle: 'slot-1-minus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 35, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-f2-plus',
+        source: 'dist-1',
+        target: 'dcdc-1',
+        sourceHandle: 'slot-2-plus',
+        targetHandle: 'plus',
+        data: { length: 1.5, crossSection: 16, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-f4-minus',
+        source: 'dist-1',
+        target: 'cons-4',
+        sourceHandle: 'slot-4-minus',
+        targetHandle: 'minus',
+        data: { length: 2, crossSection: 6, edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    const f1Plus = schedule.find((r) => r.edgeId === 'e-f1-plus');
+    expect(f1Plus?.fromPolarity).toBe('F1+');
+    expect(f1Plus?.fuseSizeA).toBe(200);
+    expect(f1Plus?.fuseLabel).toBe('200 A Class T');
+
+    const f1Minus = schedule.find((r) => r.edgeId === 'e-f1-minus');
+    expect(f1Minus?.fromPolarity).toBe('F1-');
+    expect(f1Minus?.fuseLabel).toBe('—');
+
+    const f2Plus = schedule.find((r) => r.edgeId === 'e-f2-plus');
+    expect(f2Plus?.fromPolarity).toBe('F2+');
+    expect(f2Plus?.fuseSizeA).toBe(100);
+    expect(f2Plus?.fuseLabel).toBe('100 A MRBF');
+
+    const f4Minus = schedule.find((r) => r.edgeId === 'e-f4-minus');
+    expect(f4Minus?.fromPolarity).toBe('F4-');
+    expect(f4Minus?.fuseLabel).toBe('—');
+  });
 });

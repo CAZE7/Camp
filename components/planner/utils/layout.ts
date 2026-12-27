@@ -29,7 +29,7 @@ export const NODE_SIZE_BY_TYPE: Record<string, { width: number; height: number }
   shunt: { width: 192, height: 126 },
   busbar: { width: 192, height: 126 },
   electroblock: { width: 208, height: 156 },
-  fusedBusbar: { width: 288, height: 340 },
+  fusedBusbar: { width: 288, height: 460 },
   fuse: { width: 192, height: 126 },
   mpptController: { width: 192, height: 146 },
   dcdcCharger: { width: 192, height: 146 },

@@ -11,13 +11,23 @@ import {
   readFusedBusbarSlots,
   type FusedBusbarSlotNumber,
 } from '../../lib/domain/fusedBusbar';
+import { FUSE_TYPE_LABELS } from '../../lib/shortCircuit';
+
+const BUS_HANDLE_TOPS = {
+  plus: '8%',
+  minus: '17%',
+} as const;
 
 const SLOT_HANDLE_TOPS: Record<FusedBusbarSlotNumber, { plus: string; minus: string }> = {
-  1: { plus: '36%', minus: '43%' },
-  2: { plus: '52%', minus: '59%' },
-  3: { plus: '68%', minus: '75%' },
-  4: { plus: '84%', minus: '91%' },
+  1: { plus: '27%', minus: '36%' },
+  2: { plus: '46%', minus: '55%' },
+  3: { plus: '65%', minus: '74%' },
+  4: { plus: '84%', minus: '93%' },
 };
+
+function handleTopStyle(top: string): React.CSSProperties {
+  return { '--fused-busbar-handle-top': top } as React.CSSProperties;
+}
 
 const FusedBusbarNode = function ({
   id,
@@ -35,7 +45,7 @@ const FusedBusbarNode = function ({
     <div
       data-selected={selected || undefined}
       data-testid="fused-busbar-node"
-      className={`node-card de-node-card custom-drag-handle min-h-[340px] w-72 p-3 ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
+      className={`node-card de-node-card custom-drag-handle min-h-[460px] w-72 p-3 ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
     >
       <NodeSymbol kind="fusedBusbar" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
@@ -85,23 +95,25 @@ const FusedBusbarNode = function ({
         )}
       </div>
 
-      <div className="mt-3 flex flex-col gap-1.5 px-4">
+      <div className="mt-4 flex flex-col gap-3 px-4">
         {slots.map((slot) => (
           <div
             key={slot.slot}
             data-testid={`fused-busbar-slot-${slot.slot}`}
-            className="flex min-h-[44px] flex-col justify-center rounded border border-border bg-muted/40 px-2 py-1 text-left"
+            className="flex min-h-[68px] flex-col justify-center rounded border border-border bg-muted/40 px-2.5 py-2 text-left"
           >
-            <div className="flex items-center justify-between gap-1 text-[11px] leading-tight font-semibold text-foreground">
-              <span className="font-mono">
-                F{slot.slot} · {slot.rating} A
+            <div className="flex items-center justify-between gap-1.5 text-[11px] leading-tight font-semibold text-foreground">
+              <span className="shrink-0 font-mono">
+                {slot.rating !== null ? `F${slot.slot} · ${slot.rating} A` : `F${slot.slot} · offen`}
               </span>
-              <span className="rounded bg-card px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
-                {slot.fuseType}
-              </span>
+              {slot.fuseType !== null && (
+                <span className="truncate rounded bg-card px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+                  {FUSE_TYPE_LABELS[slot.fuseType]}
+                </span>
+              )}
             </div>
             <div
-              className="truncate text-[11px] text-muted-foreground"
+              className="mt-0.5 truncate text-[11px] text-muted-foreground"
               title={slot.label || `Abgang ${slot.slot}`}
             >
               {slot.label || `Abgang ${slot.slot}`}
@@ -115,7 +127,8 @@ const FusedBusbarNode = function ({
         type="target"
         position={Position.Left}
         id="plus"
-        top="12%"
+        top={BUS_HANDLE_TOPS.plus}
+        style={handleTopStyle(BUS_HANDLE_TOPS.plus)}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -123,7 +136,8 @@ const FusedBusbarNode = function ({
         type="target"
         position={Position.Left}
         id="minus"
-        top="20%"
+        top={BUS_HANDLE_TOPS.minus}
+        style={handleTopStyle(BUS_HANDLE_TOPS.minus)}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -131,7 +145,8 @@ const FusedBusbarNode = function ({
         type="source"
         position={Position.Right}
         id="plus"
-        top="12%"
+        top={BUS_HANDLE_TOPS.plus}
+        style={handleTopStyle(BUS_HANDLE_TOPS.plus)}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -139,7 +154,8 @@ const FusedBusbarNode = function ({
         type="source"
         position={Position.Right}
         id="minus"
-        top="20%"
+        top={BUS_HANDLE_TOPS.minus}
+        style={handleTopStyle(BUS_HANDLE_TOPS.minus)}
         isConnectable={isConnectable}
       />
       {slots.map((slot) => (
@@ -150,6 +166,7 @@ const FusedBusbarNode = function ({
             position={Position.Left}
             id={fusedBusbarSlotHandleId(slot.slot, 'plus')}
             top={SLOT_HANDLE_TOPS[slot.slot].plus}
+            style={handleTopStyle(SLOT_HANDLE_TOPS[slot.slot].plus)}
             isConnectable={isConnectable}
           />
           <ElectricTerminal
@@ -158,6 +175,7 @@ const FusedBusbarNode = function ({
             position={Position.Left}
             id={fusedBusbarSlotHandleId(slot.slot, 'minus')}
             top={SLOT_HANDLE_TOPS[slot.slot].minus}
+            style={handleTopStyle(SLOT_HANDLE_TOPS[slot.slot].minus)}
             isConnectable={isConnectable}
           />
           <ElectricTerminal
@@ -166,6 +184,7 @@ const FusedBusbarNode = function ({
             position={Position.Right}
             id={fusedBusbarSlotHandleId(slot.slot, 'plus')}
             top={SLOT_HANDLE_TOPS[slot.slot].plus}
+            style={handleTopStyle(SLOT_HANDLE_TOPS[slot.slot].plus)}
             isConnectable={isConnectable}
           />
           <ElectricTerminal
@@ -174,6 +193,7 @@ const FusedBusbarNode = function ({
             position={Position.Right}
             id={fusedBusbarSlotHandleId(slot.slot, 'minus')}
             top={SLOT_HANDLE_TOPS[slot.slot].minus}
+            style={handleTopStyle(SLOT_HANDLE_TOPS[slot.slot].minus)}
             isConnectable={isConnectable}
           />
         </React.Fragment>

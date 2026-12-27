@@ -79,7 +79,8 @@ export function readFusedBusbarSlot(
 ): FusedBusbarSlotConfig {
   const rating = parsePositiveNumber(data?.[`slot${slot}Rating`]);
   const rawType = data?.[`slot${slot}FuseType`];
-  const fuseType: FuseType | null = isFuseType(rawType) ? rawType : null;
+  const fuseType: FuseType | null =
+    rawType === 'ul248-classT' ? 'classT' : isFuseType(rawType) ? rawType : null;
   const rawLabel = data?.[`slot${slot}Label`];
   const label = typeof rawLabel === 'string' ? rawLabel.trim() : '';
   const maxVoltageV = parsePositiveNumber(data?.[`slot${slot}MaxVoltageV`]);

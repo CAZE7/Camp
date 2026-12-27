@@ -479,6 +479,35 @@ describe('Inspector Component', () => {
       expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { branchFuseRating: 100 });
     });
 
+    it('propagates 48V systemVoltage from battery nodes to FusedBusbarInspector and fused busbar inspector', () => {
+      const battery48: PlannerFlowNode = {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4 48V', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4' },
+      };
+      const fusedBusbarNode: PlannerFlowNode = {
+        id: 'fb-48',
+        type: 'fusedBusbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Sicherungsverteiler', rating: 1000, slot1Rating: 60, slot1FuseType: 'mega' },
+      };
+      const busbarNode: PlannerFlowNode = {
+        id: 'bus-48',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Busbar', role: 'dual', rating: 1000, fused: true, fuseType: 'mega' },
+      };
+
+      const { rerender } = render(
+        <Inspector selectedNode={fusedBusbarNode} nodes={[battery48, fusedBusbarNode]} />
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent(/51,2 V/i);
+
+      rerender(<Inspector selectedNode={busbarNode} nodes={[battery48, busbarNode]} />);
+      expect(screen.getByRole('alert')).toHaveTextContent(/51,2 V/i);
+    });
+
     it('saves the selected node as a custom preset in localStorage', () => {
       window.localStorage.removeItem('elektroplaner-custom-presets-v1');
       const onUpdateNodeData = vi.fn();
