@@ -5,7 +5,7 @@ import { getNodeLayoutSize } from './utils/layout';
 import { performAutoWiring } from '../../lib/autoWire';
 import { ELECTROBLOCK_DEFAULTS } from '../../lib/domain/electroblock';
 import { DEFAULT_EBL_RETROFIT_CONFIG, EBL_MODELS } from '../../lib/eblRetrofit';
-import { PLANNER_TEMPLATES, type PlannerTemplate } from '../../lib/planner/templateCatalog';
+import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 
 const DEFAULT_EBL_MODEL =
   EBL_MODELS.find((m) => m.id === DEFAULT_EBL_RETROFIT_CONFIG.eblModelId) ?? EBL_MODELS[0]!;
@@ -1710,7 +1710,7 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   'schaudt-ebl': TEMPLATE_EBL_RETROFIT,
 };
 
-export { PLANNER_TEMPLATES, type PlannerTemplate };
+export { PLANNER_TEMPLATES };
 
 /**
  * Vorlage des ersten Starts. Wer noch keinen eigenen Plan gespeichert hat,

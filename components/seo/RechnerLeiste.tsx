@@ -1,14 +1,9 @@
 import Link from 'next/link';
 
-import {
-  RECHNER_LEISTE,
-  RECHNER_LEISTE_HEADING,
-  RECHNER_LEISTE_SUBTITLE,
-  type RechnerEintrag,
-} from '@/lib/seo/rechnerLeiste';
+import { RECHNER_LEISTE, RECHNER_LEISTE_HEADING, RECHNER_LEISTE_SUBTITLE } from '@/lib/seo/rechnerLeiste';
 import { cn } from '@/lib/utils';
 
-export { RECHNER_LEISTE, type RechnerEintrag };
+export { RECHNER_LEISTE };
 
 /**
  * components/seo/RechnerLeiste.tsx — die Schnellzugriffsleiste auf die
