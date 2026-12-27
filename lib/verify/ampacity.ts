@@ -339,9 +339,9 @@ function deratingExplanation(result: ReturnType<typeof effectiveAmpacityA>): str
   const physics = result.ambientFactor * result.groupingFactor;
   if (Math.abs(result.combinedFactor - DERATE_FACTOR) <= 1e-12 && physics > DERATE_FACTOR + 1e-12) {
     return (
-      ` — die ${DERATE_FACTOR.toFixed(3).replace('.', ',')} ist die pauschale Planer-Abminderung ` +
-      `(DERATE_FACTOR, AUDIT ELE-001), nicht f₁/f₂: Umgebung und Häufung liegen auf Tabellenreferenz, ` +
-      `die Pauschale ist hier der strengere der beiden Werte`
+      ` — der Faktor ${DERATE_FACTOR.toFixed(3).replace('.', ',')} ist die pauschale Planer-Abminderung: ` +
+      `Umgebungstemperatur und Häufung liegen auf Tabellenreferenz, ` +
+      `die Pauschale ist hier der strengere Wert`
     );
   }
   return '';
