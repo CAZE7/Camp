@@ -51,7 +51,12 @@ import {
   resolveSizingHandoffForSchematic,
 } from '../../lib/sizingHandoffPlanner';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
-import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEdgeData';
+import {
+  CABLE_EDGE_TYPE,
+  normalizeCableEdgeType,
+  type CableEdgeData,
+  type CableWaypoint,
+} from '../../lib/domain/cableEdgeData';
 import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
 import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
 import { getComponentDefaults } from '../../lib/domain/componentDefaults';
@@ -1668,7 +1673,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       sourceHandle: connection.sourceHandle,
       targetHandle: connection.targetHandle,
       id: newEntityId(),
-      type: 'cableEdge',
+      type: CABLE_EDGE_TYPE,
       data: {
         // A2: Keine pauschalen 3 m mehr — ohne eingetragene Länge gilt die
         // geroutete Verlegelänge (CableEdge, Bauteil-I/M-Lesungen und BOM
@@ -2198,7 +2203,10 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         : current.vehicleTemplateId;
 
     if (options?.edges) {
-      const prebuiltEdges = options.edges;
+      const prebuiltEdges = options.edges.map((edge) => {
+        const normalizedType = normalizeCableEdgeType(edge.type);
+        return normalizedType === edge.type ? edge : { ...edge, type: normalizedType };
+      });
       ++layoutV2Seq;
       set((state) =>
         withHistory(state, {
