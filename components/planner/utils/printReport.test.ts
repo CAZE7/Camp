@@ -470,4 +470,66 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
     expect(html48).toContain('48 V DC');
     expect(html48).not.toContain('12 V DC');
   });
+
+  it('erzeugt im Wassermodus einen reinen Wasserbericht ohne Kabelplan, Kabelmarker und Elektro-Prüfbericht', () => {
+    const html = buildPrintReportHtml({
+      bom: {
+        counts: { freshTank: 1, pump: 1 },
+        cableLengths: {},
+        pipeLengths: { cold: 3.5 },
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e1',
+            fromNodeId: 'b1',
+            fromLabel: 'Batterie',
+            toNodeId: 'inv1',
+            toLabel: 'Wechselrichter',
+            domain: 'DC_12V',
+            currentA: 80,
+            lengthM: 2.5,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 16,
+            recommendedCrossSectionMm2: 16,
+            undersized: false,
+            voltageDropPercent: 1.8,
+            hasDropError: false,
+            fuseLabel: '100 A',
+            fromTermination: 'Rohrkabelschuh 16 mm² M8',
+            toTermination: 'Rohrkabelschuh 16 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 16 mm² M8',
+            hasWarning: false,
+          },
+        ],
+      },
+      summary: summary(),
+      assessment: {
+        status: 'entwurf',
+        label: 'Entwurf',
+        explanation:
+          'Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach Herstellerangaben selbst auslegen.',
+        blockers: [],
+        openPoints: 0,
+        counts: { critical: 0, warning: 0, info: 0, total: 0 },
+        canExportDocument: true,
+        planFingerprintHash: null,
+      },
+      generatedAt: '2026-10-12T10:00:00.000Z',
+      projectName: 'Mein Camper',
+      planImage,
+      planViewMode: 'water',
+    });
+
+    expect(html).toContain('Wasserplan (Übersicht)');
+    expect(html).toContain('<h2>Stückliste</h2>');
+    expect(html).toContain('Frischwasserrohr');
+    expect(html).toContain('3,5');
+    expect(html).toContain('Planungsübersicht für das Wasser-Gewerk');
+    expect(html).not.toContain('<h2>Kabelplan (Punkt-zu-Punkt)</h2>');
+    expect(html).not.toContain('<h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>');
+    expect(html).not.toContain('<h2>Prüfbericht</h2>');
+    expect(html).not.toContain('Elektrofachkraft');
+  });
 });
