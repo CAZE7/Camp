@@ -1689,6 +1689,45 @@ describe('checkCapabilityParity', () => {
     expect(findings.length).toBeGreaterThanOrEqual(3);
     expect(findings.every((f) => f.rule === 'capability-template-parity')).toBe(true);
   });
+
+  it('meldet veraltete 70-mm²- und 120,4-A-Obergrenzen-Behauptungen', () => {
+    const staleCeilings = [
+      'Normreihe 1,5 bis 70 mm².',
+      'Die Reihe endet bei 70 mm².',
+      'Oberhalb von 70 mm² oder 120,4 A wird keine Sicherung ausgegeben.',
+      'Design-Grenze von 70 mm² im Planer.',
+      'Nur die Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 mm².',
+      'Außerhalb der Normreihe (> 70 mm²).',
+      '<p>Außerhalb (&gt; 70 mm²).</p>',
+    ].join('\n');
+    const findings = checkCapabilityParity('out/camper-elektrik/kabelquerschnitt/index.html', staleCeilings, {
+      checkStaleVoltages: false,
+      checkStaleTemplates: false,
+      checkStaleAmpacityCeiling: true,
+    });
+    expect(findings.length).toBeGreaterThanOrEqual(7);
+    expect(findings.every((f) => f.rule === 'capability-ampacity-ceiling-parity')).toBe(true);
+  });
+
+  it('akzeptiert sachliche 70-mm²-Aussagen, Normtabellen und aktuelle 185-mm²-/205,8-A-Grenzen', () => {
+    const factual = [
+      '100 A verlangen nach dem Modell 70 mm² (Design-Belastbarkeit 120,4 A).',
+      'Die Strombelastbarkeit von 70 mm² liegt bei 172 A; mit Derating 0,7 sind das 120,4 A.',
+      '98 A verlangen 70 mm² (Design 120,4 A). Größte zulässige Sicherung: 100 A.',
+      '| 70,0 mm² | 172 A | 120,4 A | 100 A |',
+      '<tr><td>70,0 mm²</td><td>172 A</td><td>120,4 A</td><td>100 A</td></tr>',
+      '<option value="70">70 mm²</option>',
+      '100-A-Class-T-Hauptsicherung auf 70 mm².',
+      'Normreihe 1,5 bis 185 mm² (1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 · 95 · 120 · 150 · 185 mm²), max. 205,8 A.',
+    ].join('\n');
+    expect(
+      checkCapabilityParity('out/camper-ausbau/index.html', factual, {
+        checkStaleVoltages: false,
+        checkStaleTemplates: false,
+        checkStaleAmpacityCeiling: true,
+      })
+    ).toEqual([]);
+  });
 });
 
 describe('checkStructuredData expectedItemListCount', () => {

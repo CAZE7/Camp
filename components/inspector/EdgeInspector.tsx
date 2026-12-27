@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorReadOnlyContext, InspectorSection, useInspectorReadOnly } from './InspectorSection';
+import { formatFuseTypeOption, RcdTypeSelectField } from './ProtectionControls';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { useCableRoute } from '../edges/utils/cableRouteStore';
 import { PX_PER_METER } from '../../lib/units';
@@ -13,11 +14,9 @@ import type { ReconnectEdgeResult } from '../../store/slices/types';
 import { connectionRejectionMessage } from '../planner/utils/connectionFeedback';
 import { decodeEndpointValue, encodeEndpointValue, listCompatibleEndpoints } from './edgeEndpoints';
 import {
-  FUSE_BREAKING_CAPACITY_A,
   FUSE_TYPE_LABELS,
   FUSE_TYPES,
   isFuseType,
-  isFuseTypeRatedForVoltage,
   maxVoltageVOfFuseType,
   type FuseType,
 } from '../../lib/shortCircuit';
@@ -100,23 +99,6 @@ const FUSE_TYPE_SHORT_LABELS: Record<FuseType, string> = {
   mrbf: 'MRBF',
   classT: 'Class T',
 };
-
-function formatFuseTypeOption(ft: FuseType, systemVoltage?: number): string {
-  const maxV = maxVoltageVOfFuseType(ft);
-  const rating =
-    ft === 'mrbf'
-      ? `bis ${maxV} V DC · ≈ 10 kA @ 12 V / 5 kA @ 24 V / 2 kA @ 48 V`
-      : `bis ${maxV} V DC · ≈ ${(FUSE_BREAKING_CAPACITY_A[ft] / 1000).toLocaleString('de-DE')} kA`;
-  const incompatible =
-    typeof systemVoltage === 'number' &&
-    Number.isFinite(systemVoltage) &&
-    systemVoltage > 0 &&
-    !isFuseTypeRatedForVoltage(ft, systemVoltage);
-  const suffix = incompatible
-    ? ` — nicht für ${systemVoltage.toLocaleString('de-DE', { maximumFractionDigits: 1 })} V geeignet`
-    : '';
-  return `${FUSE_TYPE_LABELS[ft]} (${rating})${suffix}`;
-}
 
 export function EdgeInspector({
   edge,
@@ -737,31 +719,13 @@ export function EdgeInspector({
                       </InspectorField>
 
                       {acKind === 'rcbo' && (
-                        <InspectorField
+                        <RcdTypeSelectField
                           controlId="ac-residual-select"
                           label="Fehlerstromtyp"
                           help="Typ B ist für Wechselrichter-Inseln die belegte Wahl; Typ A/F braucht einen Herstellernachweis, Typ AC ist unzureichend."
-                        >
-                          {(fieldProps) => (
-                            <select
-                              {...fieldProps}
-                              value={acResidual}
-                              onChange={(event) => {
-                                const value = event.target.value;
-                                updateAcProtection({
-                                  residualType: value === '' ? undefined : (value as 'AC' | 'A' | 'F' | 'B'),
-                                });
-                              }}
-                              className="insp-field__input"
-                            >
-                              <option value="">— nicht angegeben —</option>
-                              <option value="A">A (Standard)</option>
-                              <option value="AC">AC</option>
-                              <option value="F">F</option>
-                              <option value="B">B (glatte Gleichfehlerströme)</option>
-                            </select>
-                          )}
-                        </InspectorField>
+                          value={acResidual}
+                          onChange={(residualType) => updateAcProtection({ residualType })}
+                        />
                       )}
                     </>
                   )}

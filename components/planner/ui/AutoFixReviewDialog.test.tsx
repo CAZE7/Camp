@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AutoFixReviewDialog } from './AutoFixReviewDialog';
 import { WarningCenter } from './WarningCenter';
 import { computeAutoFixPlan } from '../../../lib/verify/autoFixPlan';
@@ -221,5 +221,69 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
       /Koordiniert Sicherungsschutz: .* bleibt unter der zulässigen Belastbarkeit/
     );
     expect(battPlusCard.textContent).not.toMatch(/höchstens|mindestens|I_[bnz]|[≤≥]/);
+  });
+
+  it('erfüllt Tastatur-Scrollbarkeit, Live-Status-Regionen und Checkbox-Beschreibungen (WCAG 2.2)', () => {
+    const { nodes, edges } = buildFixture();
+    const plan = computeAutoFixPlan(nodes, edges, PLANNER_VERIFICATION_OPTIONS);
+
+    render(
+      <AutoFixReviewDialog
+        open
+        onClose={vi.fn()}
+        plan={plan}
+        nodes={nodes}
+        edges={edges}
+        canMutatePlan
+        onApply={vi.fn()}
+      />
+    );
+
+    // 1. Scrollbarer Ergebnisbereich ist genau einmal als tastaturfokussierbare Region vorhanden
+    const verdictRegions = screen.getAllByRole('region', { name: 'Ergebnis nach Übernahme' });
+    expect(verdictRegions).toHaveLength(1);
+    const verdictRegion = verdictRegions[0]!;
+    expect(verdictRegion).toHaveAttribute('tabindex', '0');
+
+    // 2. Live-Status-Regionen für simuliertes Urteil und Zähler der manuellen Punkte
+    const simulatedVerdict = screen.getByTestId('auto-fix-simulated-verdict');
+    expect(simulatedVerdict).toHaveAttribute('role', 'status');
+    expect(simulatedVerdict).toHaveAttribute('aria-live', 'polite');
+    expect(simulatedVerdict).toHaveAttribute('aria-atomic', 'true');
+
+    const manualItemsContainer = screen.getByTestId('auto-fix-manual-items');
+    const manualCountStatus = within(manualItemsContainer).getByRole('status');
+    expect(manualCountStatus).toHaveAttribute('aria-live', 'polite');
+    expect(manualCountStatus).toHaveAttribute('aria-atomic', 'true');
+    expect(manualCountStatus).toHaveTextContent(
+      `Verbleibende manuelle Punkte (${plan.remainingManualItems.length})`
+    );
+
+    // 3. Jede Checkbox verknüpft Titel via aria-labelledby sowie Diff-Werte und Begründung via aria-describedby
+    for (const diff of plan.edgeDiffs) {
+      const checkbox = screen.getByRole('checkbox', { name: diff.label });
+      expect(checkbox).toHaveAccessibleName(diff.label);
+      expect(checkbox).not.toHaveAttribute('aria-label');
+
+      const labelledById = checkbox.getAttribute('aria-labelledby');
+      expect(labelledById).toBeTruthy();
+      expect(document.getElementById(labelledById!)).toHaveTextContent(diff.label);
+
+      const describedByIds = (checkbox.getAttribute('aria-describedby') ?? '').trim().split(/\s+/);
+      expect(describedByIds).toHaveLength(2);
+      const valuesEl = document.getElementById(describedByIds[0]!);
+      const reasonEl = document.getElementById(describedByIds[1]!);
+      expect(valuesEl).not.toBeNull();
+      expect(reasonEl).not.toBeNull();
+
+      const plainReasons =
+        diff.reasons.length > 0
+          ? diff.reasons.map((reason) => toPlainGerman(reason))
+          : ['Aktualisiert Leitungsparameter gemäß Prüfbericht'];
+      for (const reason of plainReasons) {
+        expect(reasonEl).toHaveTextContent(reason);
+      }
+      expect(checkbox).toHaveAccessibleDescription(`${valuesEl!.textContent} ${plainReasons.join(' ')}`);
+    }
   });
 });

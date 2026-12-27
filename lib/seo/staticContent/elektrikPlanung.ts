@@ -7,6 +7,7 @@
  * auch `lib/seo/llms.ts` aus derselben Quelle lesen.
  */
 
+import { formatCrossSectionList, formatCrossSectionRange } from '../../ampacityFormat';
 import {
   FUSE_MAP,
   FUSE_MAX_UNPROTECTED_LENGTH_M,
@@ -20,6 +21,8 @@ import { pageByPath } from '../inventory';
 import type { ContentLink, ContentSection, FaqEntry, RichText } from '../types';
 
 const PLANER_PAGE = pageByPath('/elektrik-planung/');
+const CROSS_SECTION_LIST = formatCrossSectionList();
+const CROSS_SECTION_RANGE = formatCrossSectionRange();
 
 /** Einleitungssatz unter der Überschrift. */
 export const PAGE_LEAD =
@@ -75,8 +78,7 @@ export const ELEKTRIK_FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Wie berechnet man den Kabelquerschnitt für Kupferleitungen?',
-    answer:
-      'Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 mm².',
+    answer: `Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: ${CROSS_SECTION_LIST}.`,
   },
   {
     question: 'Wie tief dürfen LiFePO4- und AGM-Batterien entladen werden?',
@@ -118,7 +120,7 @@ export function elektrikPlanungLlmsContent(): {
       id: 'rechner',
       heading: 'Kabelquerschnitt und Absicherung berechnen',
       body: [
-        'Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5 bis 70 mm².',
+        `Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe ${CROSS_SECTION_RANGE}.`,
         `Gerechnet wird mit 3 % zulässigem Spannungsfall, κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) für Kupfer und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.`,
       ],
     },
