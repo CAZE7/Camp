@@ -786,4 +786,55 @@ describe('usePlannerStore.applySizingHandoff', () => {
     const house = usePlannerStore.getState().nodes.find((n) => n.data?.role === 'house');
     expect(house?.data.capacity).toBe(200);
   });
+
+  it('prefers inverter nominalVoltage over stale systemVoltageV under keep-schematic', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'bat-24',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 25.6,
+            role: 'house',
+          },
+        },
+        {
+          id: 'inv-1',
+          type: 'inverter',
+          position: { x: 240, y: 0 },
+          data: {
+            label: 'MultiPlus 24/2000',
+            continuousPower: 1600,
+            watts: 1600,
+            nominalVoltage: 24,
+            systemVoltageV: 12,
+          },
+        },
+      ],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff(
+      {
+        inverter: {
+          continuousWatts: 2000,
+          peakSurgeWatts: 4000,
+          dcInputAmps: 190,
+          systemVoltageV: 12,
+          updatedAt: 500,
+        },
+      },
+      0,
+      { voltagePolicy: 'keep-schematic' }
+    );
+
+    expect(result.updatedNodeIds).toEqual(['inv-1']);
+    const inverter = usePlannerStore.getState().nodes.find((n) => n.id === 'inv-1');
+    expect(inverter?.data.nominalVoltage).toBe(24);
+    expect(inverter?.data.systemVoltageV).toBe(24);
+    expect(inverter?.data.continuousPower).toBe(2000);
+  });
 });

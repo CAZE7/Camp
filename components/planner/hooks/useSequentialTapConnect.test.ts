@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useSequentialTapConnect } from './useSequentialTapConnect';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { withSelector } from '../../../test-helpers/reactflowMocks';
-import { connectionRejectionMessage } from '../utils/connectionFeedback';
+import { SINGLE_LINE_WIRING_HINT, connectionRejectionMessage } from '../utils/connectionFeedback';
 
 // Mock the store
 vi.mock('../../../store/usePlannerStore', () => ({
@@ -271,5 +271,140 @@ describe('useSequentialTapConnect', () => {
       targetHandle: 'plus',
     });
     expect(currentFirstTappedHandle).toBeNull();
+  });
+
+  it('should skip handle pairing in single-line view and display SINGLE_LINE_WIRING_HINT', () => {
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        onConnect: mockOnConnect,
+        evaluateConnection: mockEvaluateConnection,
+        setFirstTappedHandle: mockSetFirstTappedHandle,
+        viewMode: 'electric',
+        planView: 'single-line',
+        readOnlyShare: false,
+      }) as typeof usePlannerStore
+    );
+
+    const onFeedback = vi.fn();
+    renderHook(() => useSequentialTapConnect(onFeedback));
+
+    // Handle without .connectable (as rendered when nodesConnectable={false})
+    const handle1 = document.createElement('div');
+    handle1.classList.add('react-flow__handle', 'source');
+    handle1.setAttribute('data-nodeid', 'bat-1');
+    handle1.setAttribute('data-handleid', 'plus');
+    document.body.appendChild(handle1);
+
+    // Handle even if .connectable were still present
+    const handle2 = document.createElement('div');
+    handle2.classList.add('react-flow__handle', 'connectable', 'target');
+    handle2.setAttribute('data-nodeid', 'cons-1');
+    handle2.setAttribute('data-handleid', 'plus');
+    document.body.appendChild(handle2);
+
+    handle1.click();
+    handle2.click();
+
+    expect(mockEvaluateConnection).not.toHaveBeenCalled();
+    expect(mockOnConnect).not.toHaveBeenCalled();
+    expect(currentFirstTappedHandle).toBeNull();
+    expect(onFeedback).toHaveBeenCalledWith(SINGLE_LINE_WIRING_HINT, 3500);
+    expect(onFeedback).toHaveBeenCalledTimes(2);
+  });
+
+  it('should clear pending firstTappedHandle immediately when switching from detail to single-line view', () => {
+    const storeState = {
+      onConnect: mockOnConnect,
+      evaluateConnection: mockEvaluateConnection,
+      setFirstTappedHandle: mockSetFirstTappedHandle,
+      viewMode: 'electric' as const,
+      planView: 'detail' as 'detail' | 'single-line',
+      readOnlyShare: false,
+    };
+    vi.mocked(usePlannerStore).mockImplementation(withSelector(storeState) as typeof usePlannerStore);
+
+    const onFeedback = vi.fn();
+    const { rerender } = renderHook(() => useSequentialTapConnect(onFeedback));
+
+    const handle1 = document.createElement('div');
+    handle1.classList.add('react-flow__handle', 'connectable', 'source');
+    handle1.setAttribute('data-nodeid', 'bat-1');
+    handle1.setAttribute('data-handleid', 'plus');
+    document.body.appendChild(handle1);
+
+    handle1.click();
+    expect(currentFirstTappedHandle).toEqual({
+      nodeId: 'bat-1',
+      handleId: 'plus',
+      handleType: 'source',
+    });
+
+    // Switch to single-line view mid-tap
+    storeState.planView = 'single-line';
+    rerender();
+
+    expect(currentFirstTappedHandle).toBeNull();
+  });
+
+  it('should ignore handle taps silently in readOnlyShare mode and allow tap-connect in water view', () => {
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        onConnect: mockOnConnect,
+        evaluateConnection: mockEvaluateConnection,
+        setFirstTappedHandle: mockSetFirstTappedHandle,
+        viewMode: 'electric',
+        planView: 'single-line',
+        readOnlyShare: true,
+      }) as typeof usePlannerStore
+    );
+
+    const onFeedback = vi.fn();
+    const { unmount } = renderHook(() => useSequentialTapConnect(onFeedback));
+
+    const handle = document.createElement('div');
+    handle.classList.add('react-flow__handle', 'source');
+    handle.setAttribute('data-nodeid', 'bat-1');
+    handle.setAttribute('data-handleid', 'plus');
+    document.body.appendChild(handle);
+
+    handle.click();
+    expect(onFeedback).not.toHaveBeenCalled();
+    expect(mockOnConnect).not.toHaveBeenCalled();
+    unmount();
+
+    // Water mode keeps tap-to-connect working even when planView is 'single-line'
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        onConnect: mockOnConnect,
+        evaluateConnection: mockEvaluateConnection,
+        setFirstTappedHandle: mockSetFirstTappedHandle,
+        viewMode: 'water',
+        planView: 'single-line',
+        readOnlyShare: false,
+      }) as typeof usePlannerStore
+    );
+    renderHook(() => useSequentialTapConnect(onFeedback));
+
+    const waterOut = document.createElement('div');
+    waterOut.classList.add('react-flow__handle', 'connectable', 'source');
+    waterOut.setAttribute('data-nodeid', 'tank-1');
+    waterOut.setAttribute('data-handleid', 'out');
+    document.body.appendChild(waterOut);
+
+    const waterIn = document.createElement('div');
+    waterIn.classList.add('react-flow__handle', 'connectable', 'target');
+    waterIn.setAttribute('data-nodeid', 'pump-1');
+    waterIn.setAttribute('data-handleid', 'in');
+    document.body.appendChild(waterIn);
+
+    waterOut.click();
+    waterIn.click();
+
+    expect(mockOnConnect).toHaveBeenCalledWith({
+      source: 'tank-1',
+      target: 'pump-1',
+      sourceHandle: 'out',
+      targetHandle: 'in',
+    });
   });
 });

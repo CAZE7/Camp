@@ -153,7 +153,13 @@ export const crossSectionForDrop = (current: Amps, length: Meters, allowedDrop: 
 export const nextStandardCrossSection = (required: Mm2): Mm2 =>
   mm2(VDE_SIZES.find((size) => size >= required) ?? required);
 
-export const CHARGER_TYPES = ['charger', 'mpptController', 'dcdcCharger', 'acBatteryCharger'] as const;
+export const CHARGER_TYPES = [
+  'charger',
+  'mpptController',
+  'dcdcCharger',
+  'acBatteryCharger',
+  'electroblock',
+] as const;
 
 export type CableEdge = Edge<CableEdgeData>;
 

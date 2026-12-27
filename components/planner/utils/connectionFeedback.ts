@@ -3,6 +3,9 @@ import type { ConnectionRejectionReason } from '../../../lib/connectionRules';
 export const GENERIC_CONNECTION_ERROR =
   'Diese Verbindung ist nicht möglich. Prüfe Spannung, Polung und Richtung; möglicherweise besteht die Verbindung bereits.';
 
+export const SINGLE_LINE_WIRING_HINT =
+  'Leitungen können nur im Detailplan verbunden werden. Wechsle dazu in den Detailplan.';
+
 export const CONNECTION_REJECTION_MESSAGES: Record<ConnectionRejectionReason, string> = {
   'missing-endpoint': 'Verbindung unvollständig: Start- oder Zielanschluss fehlt.',
   'self-loop': 'Ein Bauteil kann nicht mit sich selbst verbunden werden.',

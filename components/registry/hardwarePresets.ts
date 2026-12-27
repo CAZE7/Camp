@@ -2146,7 +2146,6 @@ export const USER_OWNED_PRESET_SWAP_KEYS: ReadonlySet<string> = new Set([
   'designator',
   'starterAutoLayoutX',
   'starterAutoLayoutY',
-  'role',
   'bankId',
   'bankTopology',
   'bankSeries',
@@ -2163,6 +2162,23 @@ export const USER_OWNED_PRESET_SWAP_KEYS: ReadonlySet<string> = new Set([
   'slot3Label',
   'slot4Label',
 ]);
+
+/**
+ * Typ-spezifische Nutzerfelder, die nur für bestimmte Knotentypen beim
+ * Modellwechsel erhalten bleiben (z. B. `role` für Starter-/Aufbaubatterien,
+ * nicht aber für Sammelschienen-Polaritäten).
+ */
+export const USER_OWNED_PRESET_SWAP_KEYS_BY_TYPE: Readonly<
+  Partial<Record<HardwarePresetNodeType, ReadonlySet<string>>>
+> = {
+  battery: new Set(['role']),
+};
+
+export function isUserOwnedPresetSwapKey(nodeType: HardwarePresetNodeType, key: string): boolean {
+  return (
+    USER_OWNED_PRESET_SWAP_KEYS.has(key) || (USER_OWNED_PRESET_SWAP_KEYS_BY_TYPE[nodeType]?.has(key) ?? false)
+  );
+}
 
 /**
  * Datenblatt-Felder je Hardware-Preset-Typ, die beim Modellwechsel vollständig
@@ -2190,6 +2206,7 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
   solar: ['watts', 'vmp', 'amps', 'voc', 'isc', 'tempCoefficient'],
   inverter: [
     'nominalVoltage',
+    'systemVoltageV',
     'continuousPower',
     'watts',
     'idleWatts',
@@ -2200,6 +2217,9 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
     'hasTransferSwitch',
     'transferSwitchAmps',
     'acInputLimitAmps',
+    'hasRcd',
+    'rcdType',
+    'rcdProofNoSmoothDc',
     'neutralEarthBond',
   ],
   pump: ['watts', 'kind', 'flowRateLpm', 'cutoffPressureBar', 'dailyDutyMinutes'],
@@ -2224,6 +2244,7 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
     'slot4BreakingCapacityA',
   ],
   busbar: [
+    'role',
     'rating',
     'fused',
     'fuseSlots',
@@ -2234,16 +2255,17 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
   ],
   shunt: ['rating'],
   mainSwitch: ['rating'],
-  fuse: ['rating', 'fuseType', 'fuseMaxVoltageV', 'fuseBreakingCapacity'],
+  fuse: ['rating', 'fuseType', 'i2A', 'fuseMaxVoltageV', 'fuseBreakingCapacity'],
   transferSwitch: ['interlocked', 'transferSwitchAmps'],
-  shorePower: ['hasRcd', 'rating', 'systemForm'],
+  shorePower: ['hasRcd', 'rcdType', 'rating', 'systemForm', 'acCurrentA', 'prospectiveIkA'],
 };
 
 /**
  * Erzeugt einen `NodeDataPatch`, der ein Hardware-Preset sauber auf einen
  * bestehenden Knoten anwendet:
  * - löscht veraltete Datenblatt-Felder des vorherigen Modells (`undefined`)
- * - bewahrt nutzereigene Felder (`designator`, `role`, `bank*`, `hours`, `acSourceId`, …)
+ * - bewahrt nutzereigene Felder (`designator`, `bank*`, `hours`, `acSourceId`,
+ *   sowie `role` bei Batterien)
  * - aktualisiert `label` nur, wenn das bisherige Label leer ist, dem
  *   Bauteil-Standardnamen entspricht oder dem Namen des vorherigen Presets gleicht.
  */
@@ -2260,7 +2282,7 @@ export function buildHardwarePresetPatch(
   }
 
   for (const [key, value] of Object.entries(preset.data)) {
-    if (USER_OWNED_PRESET_SWAP_KEYS.has(key)) {
+    if (isUserOwnedPresetSwapKey(preset.type, key)) {
       if (currentData && currentData[key] !== undefined) continue;
     }
     patch[key] = value;

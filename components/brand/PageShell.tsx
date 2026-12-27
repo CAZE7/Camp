@@ -62,7 +62,7 @@ export function PageShell({
     <div
       className={cn(
         'flex min-h-dvh flex-col bg-paper text-ink',
-        resolvedBottomNav && 'pb-16 md:pb-0',
+        resolvedBottomNav && 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0',
         className
       )}
     >

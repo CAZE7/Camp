@@ -1,6 +1,15 @@
 'use client';
 
-import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
@@ -29,6 +38,15 @@ type CanvasSearchBarProps = {
   variant?: 'floating' | 'slot';
 };
 
+type CanvasSearchPanelProps = {
+  variant: 'floating' | 'slot';
+  query: string;
+  onQueryChange: (nextQuery: string) => void;
+  onClose: () => void;
+  containerRef: RefObject<HTMLDivElement | null>;
+  inputRef: RefObject<HTMLInputElement | null>;
+};
+
 function isFocusableVisible(element: HTMLElement): boolean {
   if (element.closest('[inert], [hidden], [aria-hidden="true"]')) return false;
   if ('disabled' in element && Boolean((element as HTMLButtonElement).disabled)) return false;
@@ -47,130 +65,70 @@ function isFocusableVisible(element: HTMLElement): boolean {
   return true;
 }
 
-export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps = {}) {
+function CanvasSearchPanel({
+  variant,
+  query,
+  onQueryChange,
+  onClose,
+  containerRef,
+  inputRef,
+}: CanvasSearchPanelProps) {
   const instanceId = useId();
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const hasFocusedCurrentRef = useRef(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const openRafRef = useRef<number | null>(null);
-  const openRef = useRef(open);
 
-  useEffect(() => {
-    openRef.current = open;
-    usePlannerStore.getState().setCanvasSearchOpen?.(open);
-    window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open } }));
-  }, [open]);
+  const {
+    viewMode,
+    contentRevision,
+    planNodeCount,
+    planEdgeCount,
+    fallbackNodes,
+    fallbackEdges,
+    fallbackWaterNodes,
+    fallbackWaterEdges,
+  } = usePlannerStore(
+    useShallow((state) => {
+      const isWater = state.viewMode === 'water';
+      const hasContentRev = typeof state.contentRevision === 'number';
+      return {
+        viewMode: state.viewMode,
+        contentRevision: state.contentRevision,
+        planNodeCount: isWater ? (state.waterNodes?.length ?? 0) : (state.nodes?.length ?? 0),
+        planEdgeCount: isWater ? (state.waterEdges?.length ?? 0) : (state.edges?.length ?? 0),
+        fallbackNodes: hasContentRev ? null : state.nodes,
+        fallbackEdges: hasContentRev ? null : state.edges,
+        fallbackWaterNodes: hasContentRev ? null : state.waterNodes,
+        fallbackWaterEdges: hasContentRev ? null : state.waterEdges,
+      };
+    })
+  );
 
-  useEffect(() => {
-    return () => {
-      if (openRafRef.current !== null) {
-        window.cancelAnimationFrame(openRafRef.current);
-        openRafRef.current = null;
-      }
-      if (openRef.current) {
-        usePlannerStore.getState().setCanvasSearchOpen?.(false);
-        window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open: false } }));
-      }
+  const graphSource = useMemo(() => {
+    const state = usePlannerStore.getState();
+    return {
+      viewMode,
+      nodes: fallbackNodes ?? state.nodes,
+      edges: fallbackEdges ?? state.edges,
+      waterNodes: fallbackWaterNodes ?? state.waterNodes,
+      waterEdges: fallbackWaterEdges ?? state.waterEdges,
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Graph-Arrays werden gezielt bei Änderungen von viewMode, contentRevision oder Elementanzahl (bzw. Fallback-Arrays in Teil-Mocks) über getState() gelesen.
+  }, [
+    viewMode,
+    contentRevision,
+    planNodeCount,
+    planEdgeCount,
+    fallbackNodes,
+    fallbackEdges,
+    fallbackWaterNodes,
+    fallbackWaterEdges,
+  ]);
 
-  const { viewMode, nodes, edges, waterNodes, waterEdges } = usePlannerStore(
-    useShallow((state) => ({
-      viewMode: state.viewMode,
-      nodes: state.nodes,
-      edges: state.edges,
-      waterNodes: state.waterNodes,
-      waterEdges: state.waterEdges,
-    }))
-  );
+  const totalElements = useMemo(() => countSearchableElements(graphSource), [graphSource]);
 
-  const totalElements = useMemo(
-    () => countSearchableElements({ viewMode, nodes, edges, waterNodes, waterEdges }),
-    [viewMode, nodes, edges, waterNodes, waterEdges]
-  );
-
-  const matches = useMemo(
-    () => searchCanvasElements(query, { viewMode, nodes, edges, waterNodes, waterEdges }),
-    [query, viewMode, nodes, edges, waterNodes, waterEdges]
-  );
+  const matches = useMemo(() => searchCanvasElements(query, graphSource), [query, graphSource]);
 
   const safeActiveIndex = matches.length === 0 ? -1 : Math.min(activeIndex, matches.length - 1);
-
-  const focusInputAndSelect = useCallback(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.focus();
-    input.select();
-  }, []);
-
-  const restorePreviousFocus = useCallback(() => {
-    const previous = previousFocusRef.current;
-    previousFocusRef.current = null;
-    if (
-      previous &&
-      document.body.contains(previous) &&
-      previous !== document.body &&
-      previous !== document.documentElement &&
-      isFocusableVisible(previous)
-    ) {
-      previous.focus({ preventScroll: true });
-    }
-  }, []);
-
-  const cancelPendingOpenFocus = useCallback(() => {
-    if (openRafRef.current !== null) {
-      window.cancelAnimationFrame(openRafRef.current);
-      openRafRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    const handleOpen = () => {
-      if (openRef.current) {
-        focusInputAndSelect();
-        return;
-      }
-      const active = document.activeElement;
-      previousFocusRef.current =
-        active instanceof HTMLElement && active !== document.body && active !== document.documentElement
-          ? active
-          : null;
-      openRef.current = true;
-      setOpen(true);
-      cancelPendingOpenFocus();
-      openRafRef.current = window.requestAnimationFrame(() => {
-        openRafRef.current = null;
-        focusInputAndSelect();
-      });
-    };
-    const handleCloseEvent = () => {
-      if (!openRef.current) return;
-      cancelPendingOpenFocus();
-      const active = document.activeElement;
-      const focusMovedOutside =
-        active instanceof HTMLElement &&
-        active !== document.body &&
-        active !== document.documentElement &&
-        !(containerRef.current?.contains(active) ?? false);
-      if (focusMovedOutside) {
-        previousFocusRef.current = null;
-      } else {
-        restorePreviousFocus();
-      }
-      openRef.current = false;
-      setOpen(false);
-    };
-    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
-    window.addEventListener(CLOSE_CANVAS_SEARCH_EVENT, handleCloseEvent);
-    return () => {
-      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
-      window.removeEventListener(CLOSE_CANVAS_SEARCH_EVENT, handleCloseEvent);
-    };
-  }, [cancelPendingOpenFocus, focusInputAndSelect, restorePreviousFocus]);
 
   const focusMatch = useCallback((match: CanvasSearchMatch | undefined, index: number) => {
     if (!match) return;
@@ -195,24 +153,17 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
   );
 
   const handleQueryChange = (nextQuery: string) => {
-    setQuery(nextQuery);
+    onQueryChange(nextQuery);
     setActiveIndex(0);
     hasFocusedCurrentRef.current = false;
   };
-
-  const handleClose = useCallback(() => {
-    cancelPendingOpenFocus();
-    restorePreviousFocus();
-    openRef.current = false;
-    setOpen(false);
-  }, [cancelPendingOpenFocus, restorePreviousFocus]);
 
   const handleContainerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       event.nativeEvent.stopImmediatePropagation();
-      handleClose();
+      onClose();
     }
   };
 
@@ -228,8 +179,6 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
       stepMatch(-1, false);
     }
   };
-
-  if (!open) return null;
 
   const trimmedQuery = query.trim();
   const isEmptyPlanWithoutQuery = totalElements === 0 && trimmedQuery.length === 0;
@@ -319,7 +268,7 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
         <button
           type="button"
           data-testid="canvas-search-close"
-          onClick={handleClose}
+          onClick={onClose}
           aria-label="Suche schließen"
           title="Schließen (Esc)"
           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -382,5 +331,126 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
         )}
       </div>
     </div>
+  );
+}
+
+export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps = {}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const openRafRef = useRef<number | null>(null);
+  const openRef = useRef(open);
+
+  useEffect(() => {
+    openRef.current = open;
+    usePlannerStore.getState().setCanvasSearchOpen?.(open);
+    window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open } }));
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (openRafRef.current !== null) {
+        window.cancelAnimationFrame(openRafRef.current);
+        openRafRef.current = null;
+      }
+      if (openRef.current) {
+        usePlannerStore.getState().setCanvasSearchOpen?.(false);
+        window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open: false } }));
+      }
+    };
+  }, []);
+
+  const focusInputAndSelect = useCallback(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, []);
+
+  const restorePreviousFocus = useCallback(() => {
+    const previous = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (
+      previous &&
+      document.body.contains(previous) &&
+      previous !== document.body &&
+      previous !== document.documentElement &&
+      isFocusableVisible(previous)
+    ) {
+      previous.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const cancelPendingOpenFocus = useCallback(() => {
+    if (openRafRef.current !== null) {
+      window.cancelAnimationFrame(openRafRef.current);
+      openRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleOpen = () => {
+      if (openRef.current) {
+        focusInputAndSelect();
+        return;
+      }
+      const active = document.activeElement;
+      previousFocusRef.current =
+        active instanceof HTMLElement && active !== document.body && active !== document.documentElement
+          ? active
+          : null;
+      openRef.current = true;
+      setOpen(true);
+      cancelPendingOpenFocus();
+      openRafRef.current = window.requestAnimationFrame(() => {
+        openRafRef.current = null;
+        focusInputAndSelect();
+      });
+    };
+    const handleCloseEvent = () => {
+      if (!openRef.current) return;
+      cancelPendingOpenFocus();
+      const active = document.activeElement;
+      const focusMovedOutside =
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        !(containerRef.current?.contains(active) ?? false);
+      if (focusMovedOutside) {
+        previousFocusRef.current = null;
+      } else {
+        restorePreviousFocus();
+      }
+      openRef.current = false;
+      setOpen(false);
+    };
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
+    window.addEventListener(CLOSE_CANVAS_SEARCH_EVENT, handleCloseEvent);
+    return () => {
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
+      window.removeEventListener(CLOSE_CANVAS_SEARCH_EVENT, handleCloseEvent);
+    };
+  }, [cancelPendingOpenFocus, focusInputAndSelect, restorePreviousFocus]);
+
+  const handleClose = useCallback(() => {
+    cancelPendingOpenFocus();
+    restorePreviousFocus();
+    openRef.current = false;
+    setOpen(false);
+  }, [cancelPendingOpenFocus, restorePreviousFocus]);
+
+  if (!open) return null;
+
+  return (
+    <CanvasSearchPanel
+      variant={variant}
+      query={query}
+      onQueryChange={setQuery}
+      onClose={handleClose}
+      containerRef={containerRef}
+      inputRef={inputRef}
+    />
   );
 }

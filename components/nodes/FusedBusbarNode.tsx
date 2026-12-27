@@ -85,7 +85,7 @@ const FusedBusbarNode = function ({
         )}
       </div>
 
-      <div className="mt-3 flex flex-col gap-1.5 pr-4">
+      <div className="mt-3 flex flex-col gap-1.5 px-4">
         {slots.map((slot) => (
           <div
             key={slot.slot}
@@ -115,7 +115,7 @@ const FusedBusbarNode = function ({
         type="target"
         position={Position.Left}
         id="plus"
-        top="30%"
+        top="12%"
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -123,7 +123,7 @@ const FusedBusbarNode = function ({
         type="target"
         position={Position.Left}
         id="minus"
-        top="70%"
+        top="20%"
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -144,6 +144,22 @@ const FusedBusbarNode = function ({
       />
       {slots.map((slot) => (
         <React.Fragment key={`handles-${slot.slot}`}>
+          <ElectricTerminal
+            nodeType="fusedBusbar"
+            type="target"
+            position={Position.Left}
+            id={fusedBusbarSlotHandleId(slot.slot, 'plus')}
+            top={SLOT_HANDLE_TOPS[slot.slot].plus}
+            isConnectable={isConnectable}
+          />
+          <ElectricTerminal
+            nodeType="fusedBusbar"
+            type="target"
+            position={Position.Left}
+            id={fusedBusbarSlotHandleId(slot.slot, 'minus')}
+            top={SLOT_HANDLE_TOPS[slot.slot].minus}
+            isConnectable={isConnectable}
+          />
           <ElectricTerminal
             nodeType="fusedBusbar"
             type="source"
