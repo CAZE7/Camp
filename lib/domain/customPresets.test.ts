@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { HARDWARE_PRESET_NODE_TYPES } from './hardwarePresetMetadata';
 import {
   buildCustomPresetDraftFromNode,
   createCustomPreset,
+  CUSTOM_PRESET_NODE_TYPES,
   deleteCustomPreset,
   deriveSpecsSummary,
   duplicateCustomPreset,
@@ -121,5 +123,122 @@ describe('lib/domain/customPresets', () => {
 
     expect(buildCustomPresetDraftFromNode({ type: 'ground', data: {} })).toBeNull();
     expect(deriveSpecsSummary('transferSwitch', { transferSwitchAmps: 16 }, [12])).toBe('16 A ATS · 12 V');
+  });
+
+  it('derives CUSTOM_PRESET_NODE_TYPES from HARDWARE_PRESET_NODE_TYPES including electroblock and shorePower', () => {
+    expect(CUSTOM_PRESET_NODE_TYPES).toEqual(HARDWARE_PRESET_NODE_TYPES);
+    expect(CUSTOM_PRESET_NODE_TYPES).toHaveLength(15);
+    expect(CUSTOM_PRESET_NODE_TYPES).toContain('electroblock');
+    expect(CUSTOM_PRESET_NODE_TYPES).toContain('shorePower');
+
+    expect(
+      deriveSpecsSummary(
+        'electroblock',
+        { amps: 20, hasInternalTrennrelais: true, hasInternalShunt: true },
+        [12, 24]
+      )
+    ).toBe('20 A Lader · Internes Trennrelais · Interner Shunt · 12/24 V');
+
+    expect(
+      deriveSpecsSummary('shorePower', { rating: 16, systemForm: 'TN-S', hasRcd: true }, [12, 24, 48])
+    ).toBe('16 A · 230 V AC · TN-S · FI/LS · 12/24/48 V');
+  });
+
+  it('infers voltage from nominalVoltage for batteries and defaults non-battery electric parts to [12, 24, 48]', () => {
+    const bat12 = buildCustomPresetDraftFromNode({
+      type: 'battery',
+      data: { label: '12V Akku', capacity: 100, nominalVoltage: 12.8 },
+    });
+    const bat24 = buildCustomPresetDraftFromNode({
+      type: 'battery',
+      data: { label: '24V Akku', capacity: 200, nominalVoltage: 25.6 },
+    });
+    const bat48 = buildCustomPresetDraftFromNode({
+      type: 'battery',
+      data: { label: '48V Akku', capacity: 100, nominalVoltage: 51.2 },
+    });
+    expect(bat12?.supportedVoltages).toEqual([12]);
+    expect(bat24?.supportedVoltages).toEqual([24]);
+    expect(bat48?.supportedVoltages).toEqual([48]);
+
+    for (const type of ['mpptController', 'electroblock', 'shorePower', 'fuse', 'fusedBusbar'] as const) {
+      const draft = buildCustomPresetDraftFromNode({
+        type,
+        data: { label: `Mein ${type}` },
+      });
+      expect(draft?.supportedVoltages, `${type} should default to [12, 24, 48]`).toEqual([12, 24, 48]);
+    }
+
+    const pumpDraft = buildCustomPresetDraftFromNode({
+      type: 'pump',
+      data: { label: 'Meine Pumpe', watts: 80 },
+    });
+    expect(pumpDraft?.supportedVoltages).toBeUndefined();
+  });
+
+  it('strips instance-scoped keys (bankId, bankTopology, bankSeries, bankParallel, acSourceId, concurrentDevices) when drafting and creating presets', () => {
+    const batteryDraft = buildCustomPresetDraftFromNode({
+      type: 'battery',
+      data: {
+        label: 'Bank-Akku',
+        designator: 'G1',
+        starterAutoLayoutX: 100,
+        starterAutoLayoutY: 200,
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 25.6,
+        bankId: 'house-bank',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+        concurrentDevices: ['c1'],
+      },
+    });
+    expect(batteryDraft).not.toBeNull();
+    for (const leakedKey of [
+      'label',
+      'designator',
+      'starterAutoLayoutX',
+      'starterAutoLayoutY',
+      'bankId',
+      'bankTopology',
+      'bankSeries',
+      'bankParallel',
+      'concurrentDevices',
+    ]) {
+      expect(leakedKey in (batteryDraft?.data ?? {}), `${leakedKey} leaked in draft`).toBe(false);
+    }
+
+    const eblDraft = buildCustomPresetDraftFromNode({
+      type: 'electroblock',
+      data: {
+        label: 'Mein EBL',
+        amps: 18,
+        acSourceId: 'shore-1',
+        concurrentDevices: ['c2'],
+        designator: 'U1',
+      },
+    });
+    expect(eblDraft).not.toBeNull();
+    expect('acSourceId' in (eblDraft?.data ?? {})).toBe(false);
+    expect('concurrentDevices' in (eblDraft?.data ?? {})).toBe(false);
+
+    const { created } = createCustomPreset([], {
+      type: 'electroblock',
+      label: 'Mein EBL 24V',
+      manufacturer: 'Schaudt',
+      model: 'EBL-Custom',
+      supportedVoltages: [12, 24, 48],
+      data: {
+        amps: 22,
+        acSourceId: 'shore-99',
+        concurrentDevices: ['load-1'],
+        designator: 'U9',
+      },
+    });
+    expect('acSourceId' in created.data).toBe(false);
+    expect('concurrentDevices' in created.data).toBe(false);
+    expect('designator' in created.data).toBe(false);
+    expect(created.data.amps).toBe(22);
   });
 });

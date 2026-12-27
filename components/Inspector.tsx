@@ -20,14 +20,21 @@ import {
 import type { AlignMode, DistributeMode } from '../lib/planner/alignDistribute';
 import { isPresentationOnlyNode } from './edges/utils/routableNodes';
 import { ALIGN_ACTIONS, DISTRIBUTE_ACTIONS } from './planner/ui/SelectionArrangeBar';
-import { buildCustomPresetDraftFromNode, isCustomPresetNodeType } from '../lib/domain/customPresets';
-import { addCustomPresetToLibrary } from './sidebar/useCustomPresets';
+import {
+  buildCustomPresetDraftFromNode,
+  CUSTOM_PRESET_VOLTAGES,
+  isCustomPresetNodeType,
+  modeForCustomPresetType,
+  type CustomPresetVoltage,
+} from '../lib/domain/customPresets';
+import { cn } from '@/lib/utils';
+import { addCustomPresetToLibrary, useCustomPresets } from './sidebar/useCustomPresets';
 import {
   buildDetachHardwarePresetPatch,
   buildHardwarePresetPatch,
   compareNodeToPreset,
-  listHardwarePresetsForType,
-  type HardwarePreset,
+  listAllHardwarePresetsForType,
+  type ResolvableHardwarePreset,
 } from './registry';
 import { HardwarePresetPicker } from './inspector/HardwarePresetPicker';
 import { type CableEdgeData } from './edges/CableEdge';
@@ -501,7 +508,9 @@ const NodeInspector = ({
   const [presetLabel, setPresetLabel] = useState(node.data?.label || '');
   const [presetManufacturer, setPresetManufacturer] = useState(node.data?.manufacturer || '');
   const [presetModel, setPresetModel] = useState(node.data?.model || '');
+  const [presetVoltages, setPresetVoltages] = useState<CustomPresetVoltage[]>([...CUSTOM_PRESET_VOLTAGES]);
   const [presetSavedMessage, setPresetSavedMessage] = useState<string | null>(null);
+  const { presets: customPresets } = useCustomPresets();
 
   // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> neues Label,
   // zur Render-Zeit statt in einem zweiten Commit.
@@ -523,20 +532,28 @@ const NodeInspector = ({
     if (readOnly) return;
     if (onUpdate && label !== (node.data?.label || '')) onUpdate(node.id, { label });
   };
-  const presetComparison = compareNodeToPreset(node);
-  const availablePresets = listHardwarePresetsForType(node.type);
+  const presetComparison = compareNodeToPreset(node, customPresets);
+  const availablePresets = listAllHardwarePresetsForType(node.type, customPresets);
   const presetMetaText = [node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ');
 
-  const handleSelectPreset = (preset: HardwarePreset) => {
+  const handleSelectPreset = (preset: ResolvableHardwarePreset) => {
     if (!onUpdate) return;
-    onUpdate(node.id, buildHardwarePresetPatch(preset, node.data as Record<string, unknown>));
+    onUpdate(
+      node.id,
+      buildHardwarePresetPatch(preset, node.data as Record<string, unknown>, undefined, customPresets)
+    );
   };
 
   const handleResetToPreset = () => {
     if (!onUpdate || !presetComparison.preset) return;
     onUpdate(
       node.id,
-      buildHardwarePresetPatch(presetComparison.preset, node.data as Record<string, unknown>)
+      buildHardwarePresetPatch(
+        presetComparison.preset,
+        node.data as Record<string, unknown>,
+        undefined,
+        customPresets
+      )
     );
   };
 
@@ -547,11 +564,25 @@ const NodeInspector = ({
 
   const openSavePresetForm = () => {
     const currentLabel = (label || node.data?.label || node.type || '').trim();
+    const baseDraft = buildCustomPresetDraftFromNode({
+      type: node.type,
+      data: { ...(node.data as Record<string, unknown>), label: currentLabel },
+    });
     setPresetLabel(currentLabel);
     setPresetManufacturer(typeof node.data?.manufacturer === 'string' ? node.data.manufacturer : '');
     setPresetModel(typeof node.data?.model === 'string' ? node.data.model : currentLabel);
+    setPresetVoltages(baseDraft?.supportedVoltages ? [...baseDraft.supportedVoltages] : []);
     setPresetSavedMessage(null);
     setSavingPresetOpen(true);
+  };
+
+  const togglePresetVoltage = (voltage: CustomPresetVoltage) => {
+    setPresetVoltages((prev) => {
+      if (prev.includes(voltage)) {
+        return prev.length > 1 ? prev.filter((v) => v !== voltage) : prev;
+      }
+      return [...prev, voltage].sort((a, b) => a - b);
+    });
   };
 
   const handleSaveCustomPreset = (event: React.FormEvent) => {
@@ -563,11 +594,13 @@ const NodeInspector = ({
       data: { ...(node.data as Record<string, unknown>), label: effectiveLabel },
     });
     if (!baseDraft) return;
+    const isElectricPreset = modeForCustomPresetType(baseDraft.type) === 'electric';
     const saved = addCustomPresetToLibrary({
       ...baseDraft,
       label: effectiveLabel,
       manufacturer: presetManufacturer.trim() || baseDraft.manufacturer,
       model: presetModel.trim() || effectiveLabel,
+      ...(isElectricPreset && presetVoltages.length > 0 ? { supportedVoltages: presetVoltages } : {}),
     });
     onUpdate?.(node.id, {
       presetId: saved.id,
@@ -739,6 +772,33 @@ const NodeInspector = ({
                     placeholder="z. B. Lynx Distributor 1000A"
                   />
                 </div>
+                {isCustomPresetNodeType(node.type) && modeForCustomPresetType(node.type) === 'electric' && (
+                  <fieldset className="flex flex-col gap-1 border-0 p-0">
+                    <legend className="insp-field__label">Systemspannung</legend>
+                    <div className="grid grid-cols-3 gap-1.5" data-testid="inspector-save-preset-voltages">
+                      {CUSTOM_PRESET_VOLTAGES.map((voltage) => {
+                        const active = presetVoltages.includes(voltage);
+                        return (
+                          <button
+                            key={voltage}
+                            type="button"
+                            aria-pressed={active}
+                            data-testid={`inspector-save-preset-voltage-${voltage}`}
+                            onClick={() => togglePresetVoltage(voltage)}
+                            className={cn(
+                              'flex min-h-11 items-center justify-center rounded border px-2 font-mono text-xs font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                              active
+                                ? 'border-primary bg-primary/10 text-primary'
+                                : 'border-border bg-surface-raised text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                            )}
+                          >
+                            {voltage} V
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                )}
                 <div className="flex items-center gap-2 pt-1">
                   <Button
                     type="submit"
