@@ -16,6 +16,12 @@ import { chemistriesParallelSafe } from '../../../lib/autoWire/primitives'; // A
 import { isHouseBattery, reachesHouseBattery } from '../../../lib/autoWire/validation'; // TOPO-002
 import type { VerificationReport } from '../../../lib/verify';
 
+import {
+  hasAcConverterTransferSwitchScope,
+  hasExplicitAcConverterField,
+  isAcConverterNodeType,
+  isCombiAcConverterData,
+} from '../../../lib/domain/acConverter';
 import { getSystemVoltage } from '../utils/voltage';
 import { isInverterLoadCategory, sizeInverter } from '../../../lib/inverterSizing';
 import { getBaseBatteryVoltage } from '../../../lib/vde-standards';
@@ -267,12 +273,16 @@ export function useLiveValidation(
     const batteries: Node[] = [];
     const powerstations: Node[] = [];
     const consumers: Node[] = [];
-    const inverters: Node[] = [];
+    const acConverters: Node[] = [];
     const dcdcChargers: Node[] = [];
     const shunts: Node[] = [];
 
     for (const node of nodes) {
       nodeMap.set(node.id, node);
+
+      if (isAcConverterNodeType(node.type)) {
+        acConverters.push(node);
+      }
 
       switch (node.type) {
         case 'shorePower':
@@ -295,9 +305,6 @@ export function useLiveValidation(
         case 'consumer':
         case 'consumer230v':
           consumers.push(node);
-          break;
-        case 'inverter':
-          inverters.push(node);
           break;
         case 'dcdcCharger':
           dcdcChargers.push(node);
@@ -1075,12 +1082,15 @@ export function useLiveValidation(
       });
     }
 
-    // --- Rule INV-SURGE: Wechselrichter-Anlaufspitze vs. surgePower ---
+    // --- Rule INV-SURGE: Wechselrichter- & Powerstation-Anlaufspitze vs. surgePower ---
     // Prüft die gleichzeitig ausgewählten 230-V-Verbraucher (`concurrentDevices`)
-    // gegen die eingetragene Spitzenleistung (`surgePower`) des Wechselrichters.
+    // gegen die eingetragene Spitzenleistung (`surgePower`) des AC-Wandlers.
     // Fehlt `surgePower`, wird kein stiller Default erfunden — stattdessen meldet
     // das Modell die Prüfung explizit als ungeprüft (Regel M).
-    for (const inverter of inverters) {
+    for (const inverter of acConverters) {
+      const isPowerstation = inverter.type === 'powerstation';
+      const deviceName = isPowerstation ? 'Powerstation' : 'Wechselrichter';
+      const inspectorName = isPowerstation ? 'Powerstation-Inspektor' : 'Wechselrichter-Inspektor';
       const inverterData = inverter.data as Record<string, unknown> | undefined;
       const rawConcurrent = inverterData?.concurrentDevices;
       const selectedIds = new Set(
@@ -1121,7 +1131,9 @@ export function useLiveValidation(
           type: 'info',
           status: 'incomplete',
           unverified: true,
-          title: 'Wechselrichter-Spitzenleistung nicht angegeben — Anlaufstrom ungeprüft',
+          title: isPowerstation
+            ? 'Powerstation-Spitzenleistung nicht angegeben — Anlaufstrom ungeprüft'
+            : 'Wechselrichter-Spitzenleistung nicht angegeben — Anlaufstrom ungeprüft',
           focusId: inverter.id,
           focusType: 'node',
           ruleId: 'ELE-011-inverter-surge-unknown',
@@ -1129,11 +1141,10 @@ export function useLiveValidation(
           expectedValue: 'Spitzenleistung (W) laut Datenblatt eintragen',
           unit: '',
           source: 'Regel M: fehlende Datenblatt-Spitzenleistung ⇒ ungeprüft statt still angenommen',
-          remedy:
-            'Spitzenleistung (W) im Wechselrichter-Inspektor eintragen, damit der Anlaufstrom geprüft werden kann.',
-          message: `Hinweis: Am Wechselrichter „${nodeLabel(
+          remedy: `Spitzenleistung (W) im ${inspectorName} eintragen, damit der Anlaufstrom geprüft werden kann.`,
+          message: `Hinweis: ${isPowerstation ? 'An der Powerstation' : 'Am Wechselrichter'} „${nodeLabel(
             inverter,
-            'Wechselrichter'
+            deviceName
           )}“ ist keine Spitzenleistung eingetragen. Die berechnete Anlaufspitze der gleichzeitig gewählten 230-V-Verbraucher liegt bei ≈ ${Math.round(
             sizing.peakSurgeWatts
           )} W (Dauerlast ${Math.round(
@@ -1148,7 +1159,9 @@ export function useLiveValidation(
           id: `inverter-surge-${inverter.id}`,
           category: 'safety',
           type: 'warning',
-          title: 'Wechselrichter-Spitzenleistung überschritten',
+          title: isPowerstation
+            ? 'Powerstation-Spitzenleistung überschritten'
+            : 'Wechselrichter-Spitzenleistung überschritten',
           focusId: inverter.id,
           focusType: 'node',
           ruleId: 'ELE-011-inverter-surge',
@@ -1156,16 +1169,16 @@ export function useLiveValidation(
           expectedValue: `max. ${Math.round(surgePower)} W`,
           unit: 'W',
           source: 'Wechselrichter-Anlaufstrommodell (Lastkategorie vs. Datenblatt-Spitzenleistung)',
-          remedy:
-            'Wechselrichter mit höherer Spitzenleistung wählen oder gleichzeitig laufende 230-V-Verbraucher reduzieren.',
+          remedy: `${deviceName} mit höherer Spitzenleistung wählen oder gleichzeitig laufende 230-V-Verbraucher reduzieren.`,
           message: `Warnung: Die berechnete Anlaufspitze der gleichzeitig laufenden 230-V-Geräte liegt bei ≈ ${Math.round(
             sizing.peakSurgeWatts
-          )} W (Dauerlast ${Math.round(sizing.continuousWatts)} W), der Wechselrichter „${nodeLabel(
-            inverter,
-            'Wechselrichter'
-          )}“ erlaubt aber nur ${Math.round(
+          )} W (Dauerlast ${Math.round(sizing.continuousWatts)} W), ${
+            isPowerstation ? 'die Powerstation' : 'der Wechselrichter'
+          } „${nodeLabel(inverter, deviceName)}“ erlaubt aber nur ${Math.round(
             surgePower
-          )} W Spitzenleistung. Beim Einschalten von Motoren, Pumpen oder Kompressoren kann der Wechselrichter abschalten.`,
+          )} W Spitzenleistung. Beim Einschalten von Motoren, Pumpen oder Kompressoren kann ${
+            isPowerstation ? 'die Powerstation' : 'der Wechselrichter'
+          } abschalten.`,
         });
       }
     }
@@ -1272,24 +1285,25 @@ export function useLiveValidation(
       }
     }
 
-    for (const inverter of inverters) {
+    for (const inverter of acConverters) {
+      const isPowerstation = inverter.type === 'powerstation';
+      const combiName = isPowerstation ? 'Powerstation' : 'Kombi-Wechselrichter';
+      const combiLocative = isPowerstation ? 'an der Powerstation' : 'am Kombi-Wechselrichter';
+      const combiLocativeCap = isPowerstation ? 'An der Powerstation' : 'Am Kombi-Wechselrichter';
+      const inspectorName = isPowerstation ? 'Powerstation-Inspektor' : 'Wechselrichter-Inspektor';
       const inverterData = inverter.data as Record<string, unknown> | undefined;
       const constraints = resolveComponentConstraints({
         type: inverter.type,
         data: inverterData,
       });
-      const label = nodeLabel(inverter, 'Wechselrichter');
+      const label = nodeLabel(inverter, isPowerstation ? 'Powerstation' : 'Wechselrichter');
       const acEdges = edges.filter(
         (edge) => (edge.source === inverter.id || edge.target === inverter.id) && isAcEdge(edge)
       );
       const acInEdges = acEdges.filter((edge) => isInverterAcInEdge(edge, inverter.id));
       const acOutEdges = acEdges.filter((edge) => !isInverterAcInEdge(edge, inverter.id));
 
-      const hasRawAts =
-        inverterData?.transferSwitchAmps !== undefined &&
-        inverterData?.transferSwitchAmps !== null &&
-        inverterData?.transferSwitchAmps !== '';
-      const hasAtsScope = inverterData?.hasTransferSwitch === true || hasRawAts;
+      const hasAtsScope = hasAcConverterTransferSwitchScope(inverterData);
 
       if (hasAtsScope && !hasRuleWarningForNode('AMP-008-transfer-switch-ampacity', inverter.id)) {
         const atsLimitA = constraints.transferSwitchCurrent;
@@ -1301,7 +1315,7 @@ export function useLiveValidation(
             type: 'info',
             status: 'incomplete',
             unverified: true,
-            title: 'Transferschalter-Nennstrom am Kombi-Wechselrichter nicht prüfbar',
+            title: `Transferschalter-Nennstrom ${combiLocative} nicht prüfbar`,
             focusId: inverter.id,
             focusType: 'node',
             ruleId: 'AMP-008-transfer-switch-ampacity',
@@ -1309,9 +1323,8 @@ export function useLiveValidation(
             expectedValue: 'Transferschalter-Nennstrom (A) eintragen',
             unit: 'A',
             source: 'Regel M: fehlender oder ungültiger Transferschalter-Nennstrom ⇒ ungeprüft',
-            remedy:
-              'Transferschalter-Nennstrom (z. B. 16 A oder 32 A) im Wechselrichter-Inspektor eintragen.',
-            message: `Hinweis: Am Kombi-Wechselrichter „${label}“ fehlt ein gültiger Transferschalter-Nennstrom (transferSwitchAmps) — die ATS-Belastbarkeit ist ungeprüft.`,
+            remedy: `Transferschalter-Nennstrom (z. B. 16 A oder 32 A) im ${inspectorName} eintragen.`,
+            message: `Hinweis: ${combiLocativeCap} „${label}“ fehlt ein gültiger Transferschalter-Nennstrom (transferSwitchAmps) — die ATS-Belastbarkeit ist ungeprüft.`,
           });
         } else if (acEdges.length > 0) {
           const allCurrents = acEdges.map(
@@ -1324,7 +1337,7 @@ export function useLiveValidation(
               type: 'info',
               status: 'incomplete',
               unverified: true,
-              title: 'AC-Strom am Kombi-Wechselrichter nicht bestimmbar',
+              title: `AC-Strom ${combiLocative} nicht bestimmbar`,
               focusId: inverter.id,
               focusType: 'node',
               ruleId: 'AMP-008-transfer-switch-ampacity',
@@ -1333,7 +1346,7 @@ export function useLiveValidation(
               unit: 'A',
               source: 'Topologie-Strommodell (getCableCurrents)',
               remedy: 'Leistung (W) aller angeschlossenen 230-V-Verbraucher eintragen.',
-              message: `Hinweis: Der AC-Strom am Kombi-Wechselrichter „${label}“ ist nicht bestimmbar — Prüfung gegen ${atsLimitA} A ATS-Nennstrom nicht möglich.`,
+              message: `Hinweis: Der AC-Strom ${combiLocative} „${label}“ ist nicht bestimmbar — Prüfung gegen ${atsLimitA} A ATS-Nennstrom nicht möglich.`,
             });
           } else {
             const acInA = acInEdges.reduce(
@@ -1350,7 +1363,9 @@ export function useLiveValidation(
                 id: `inverter-ats-overload-${inverter.id}`,
                 category: 'safety',
                 type: 'critical',
-                title: 'Transferschalter im Kombi-Wechselrichter überlastet',
+                title: isPowerstation
+                  ? 'Transferschalter in der Powerstation überlastet'
+                  : 'Transferschalter im Kombi-Wechselrichter überlastet',
                 focusId: inverter.id,
                 focusType: 'node',
                 ruleId: 'AMP-008-transfer-switch-ampacity',
@@ -1358,7 +1373,7 @@ export function useLiveValidation(
                 expectedValue: `max. ${atsLimitA} A`,
                 unit: 'A',
                 source: 'Topologie-Strommodell (getCableCurrents) vs. transferSwitchAmps',
-                remedy: `Kombi-Wechselrichter mit höherem Transferschalter-Nennstrom (mindestens ${Math.ceil(effectiveA)} A) wählen oder 230-V-Last bzw. Ladestrom reduzieren.`,
+                remedy: `${combiName} mit höherem Transferschalter-Nennstrom (mindestens ${Math.ceil(effectiveA)} A) wählen oder 230-V-Last bzw. Ladestrom reduzieren.`,
                 message: `Kritisch: Der integrierte Transferschalter von „${label}“ wird mit ${effectiveA.toFixed(1)} A belastet, erlaubt aber nur ${atsLimitA} A.`,
               });
             }
@@ -1366,11 +1381,8 @@ export function useLiveValidation(
         }
       }
 
-      const hasRawInputLimit =
-        inverterData?.acInputLimitAmps !== undefined &&
-        inverterData?.acInputLimitAmps !== null &&
-        inverterData?.acInputLimitAmps !== '';
-      const isCombi = inverterData?.hasTransferSwitch === true || constraints.maxChargeCurrent !== undefined;
+      const hasRawInputLimit = hasExplicitAcConverterField(inverterData?.acInputLimitAmps);
+      const isCombi = isCombiAcConverterData(inverterData);
       const hasInputLimitScope = hasRawInputLimit || (isCombi && acInEdges.length > 0);
 
       if (hasInputLimitScope && !hasRuleWarningForNode('AMP-009-ac-input-limit', inverter.id)) {
@@ -1383,7 +1395,7 @@ export function useLiveValidation(
             type: 'info',
             status: 'incomplete',
             unverified: true,
-            title: 'AC-Eingangslimit am Kombi-Wechselrichter nicht prüfbar',
+            title: `AC-Eingangslimit ${combiLocative} nicht prüfbar`,
             focusId: inverter.id,
             focusType: 'node',
             ruleId: 'AMP-009-ac-input-limit',
@@ -1391,8 +1403,8 @@ export function useLiveValidation(
             expectedValue: 'AC-Eingangslimit (A) eintragen',
             unit: 'A',
             source: 'Regel M: fehlendes oder ungültiges AC-Eingangslimit ⇒ ungeprüft',
-            remedy: 'AC-Eingangslimit (z. B. 16 A) im Wechselrichter-Inspektor eintragen.',
-            message: `Hinweis: Am Kombi-Wechselrichter „${label}“ fehlt ein gültiges AC-Eingangslimit (acInputLimitAmps) — der Landstrom-Eingang ist ungeprüft.`,
+            remedy: `AC-Eingangslimit (z. B. 16 A) im ${inspectorName} eintragen.`,
+            message: `Hinweis: ${combiLocativeCap} „${label}“ fehlt ein gültiges AC-Eingangslimit (acInputLimitAmps) — der Landstrom-Eingang ist ungeprüft.`,
           });
         } else if (acInEdges.length > 0) {
           const inCurrents = acInEdges.map(
@@ -1405,7 +1417,7 @@ export function useLiveValidation(
               type: 'info',
               status: 'incomplete',
               unverified: true,
-              title: 'AC-Eingangsstrom am Kombi-Wechselrichter nicht bestimmbar',
+              title: `AC-Eingangsstrom ${combiLocative} nicht bestimmbar`,
               focusId: inverter.id,
               focusType: 'node',
               ruleId: 'AMP-009-ac-input-limit',

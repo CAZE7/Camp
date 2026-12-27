@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { ShortcutOverlay } from './ShortcutOverlay';
 
@@ -77,5 +77,44 @@ describe('ShortcutOverlay', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(closeShortcut).toHaveBeenCalledTimes(1);
     expect(closeOuter).not.toHaveBeenCalled();
+  });
+
+  it('renders the shortcut list as a focusable region with inset focus ring', () => {
+    render(<ShortcutOverlay open onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Tastaturkürzel' });
+    const scrollRegion = within(dialog).getByRole('region', { name: 'Liste der Tastaturkürzel' });
+
+    expect(scrollRegion).toHaveAttribute('tabindex', '0');
+    expect(scrollRegion).toHaveClass(
+      'overflow-y-auto',
+      'focus-visible:ring-2',
+      'focus-visible:ring-ring',
+      'focus-visible:outline-none',
+      'focus-visible:ring-inset'
+    );
+  });
+
+  it('cycles Tab and Shift+Tab focus between the close button and the scrollable region', async () => {
+    render(<ShortcutOverlay open onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Tastaturkürzel' });
+    const closeButton = within(dialog).getByRole('button', { name: 'Tastaturkürzel schließen' });
+    const scrollRegion = within(dialog).getByRole('region', { name: 'Liste der Tastaturkürzel' });
+
+    await waitFor(() => {
+      expect(closeButton).toHaveFocus();
+    });
+
+    // Tab from closeButton is not prevented by the focus trap so browser focus advances to scrollRegion.
+    const tabFromClose = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    fireEvent(document, tabFromClose);
+    expect(tabFromClose.defaultPrevented).toBe(false);
+
+    // Shift+Tab from closeButton wraps to the last focusable element (scrollRegion).
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(scrollRegion).toHaveFocus();
+
+    // Tab from scrollRegion wraps back to closeButton.
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(closeButton).toHaveFocus();
   });
 });

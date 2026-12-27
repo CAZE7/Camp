@@ -5,6 +5,7 @@ import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittR
 import { LadeboosterVergleich } from '@/components/seo/LadeboosterVergleich';
 import { useAppStore } from '@/lib/store';
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
+import { CALCULATOR_SELECT_CLASS } from './CalculatorPrimitives';
 import { SolaranlageRechner } from './SolaranlageRechner';
 import { SpannungsabfallRechner } from './SpannungsabfallRechner';
 import { WechselrichterRechner } from './WechselrichterRechner';
@@ -353,6 +354,55 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect(status().textContent).toContain('MPPT-Ladestrom (51,2 V)');
     expect(status().textContent).toContain('48 V');
     expect(status().textContent).toContain('1,44 V');
+  });
+
+  it('SolaranlageRechner gleicht manuellen Ertrag im Monatschart ab, behält ihn beim Balkenklick und nutzt CALCULATOR_SELECT_CLASS', () => {
+    render(<SolaranlageRechner />);
+
+    const regionSelect = screen.getByLabelText('Reiseregion (Flachdach)');
+    const monthSelect = screen.getByLabelText('Zielmonat');
+    expect(regionSelect).toHaveClass(CALCULATOR_SELECT_CLASS);
+    expect(monthSelect).toHaveClass(CALCULATOR_SELECT_CLASS);
+
+    expect(screen.getByText('100 %')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
+    fireEvent.change(monthSelect, { target: { value: '12' } });
+    const yieldInput = screen.getByLabelText('Spezifischer Ertrag in kWh je kWp und Tag') as HTMLInputElement;
+    fireEvent.change(yieldInput, { target: { value: '2,0' } });
+
+    expect(screen.getByTestId('solar-manual-chart-note')).toHaveTextContent(
+      'Zielmonat manuell (2,00 kWh/kWp/Tag) · übrige Monate: Flachdach'
+    );
+    expect(screen.getByTestId('solar-selected-month-readout')).toHaveTextContent(
+      'Dezember (Manuell): 104 % Deckung · 1.200 Wh/Tag'
+    );
+    expect(status().textContent).toContain('600 Wp');
+
+    const chart = screen.getByTestId('solar-monthly-coverage');
+    const decBar = chart.querySelector('button[data-month="12"]') as HTMLButtonElement;
+    expect(decBar).toHaveAttribute('data-status', 'self_sustaining');
+    expect(decBar).toHaveAttribute('data-manual', 'true');
+
+    // Klick auf einen anderen Monatsbalken behält den manuellen Ertrag bei und verschiebt ihn auf den gewählten Monat.
+    const novBar = chart.querySelector('button[data-month="11"]') as HTMLButtonElement;
+    fireEvent.click(novBar);
+    expect(yieldInput.value).toBe('2.0');
+    expect(screen.getByTestId('solar-manual-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('solar-manual-chart-note')).toBeInTheDocument();
+    expect(screen.getByTestId('solar-selected-month-readout')).toHaveTextContent(
+      'November (Manuell): 104 % Deckung · 1.200 Wh/Tag'
+    );
+    expect(novBar).toHaveAttribute('data-status', 'self_sustaining');
+    expect(novBar).toHaveAttribute('data-manual', 'true');
+    expect(decBar).not.toHaveAttribute('data-manual');
+    expect(status().textContent).toContain('600 Wp');
+
+    // Explizites Zurücksetzen über „Regionswert nutzen“ hebt den manuellen Ertrag auf.
+    fireEvent.click(screen.getByRole('button', { name: /Regionswert nutzen/i }));
+    expect(screen.queryByTestId('solar-manual-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('solar-manual-chart-note')).not.toBeInTheDocument();
+    expect(screen.getByTestId('solar-selected-month-readout')).not.toHaveTextContent('(Manuell)');
   });
 
   it('WechselrichterRechner berechnet Dauerleistung, Anlaufspitze und DC-Strom für 12 V / 24 V / 48 V', () => {

@@ -8,6 +8,7 @@ import {
 } from '@/components/nodes/types';
 import { type Node, type Edge } from '@xyflow/react';
 import { getSystemVoltage } from '../utils/voltage';
+import { isAcConverterNodeType, readAcConverterChargerAmps } from '../../../lib/domain/acConverter';
 import {
   converterEfficiencyFraction,
   DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
@@ -563,13 +564,11 @@ function categorizeNodes(nodes: Node[]) {
         result.consumers230v.push(n);
         break;
       case 'inverter':
-        result.inverters.push(n);
-        if (Math.max(0, Number((n.data as InverterNodeData | undefined)?.chargerAmps) || 0) > 0) {
-          result.chargers.push(n);
-        }
-        break;
       case 'powerstation':
         result.inverters.push(n);
+        if (readAcConverterChargerAmps(n.data as Record<string, unknown> | undefined) > 0) {
+          result.chargers.push(n);
+        }
         break;
       case 'solar':
       case 'roofSolar':
@@ -787,10 +786,9 @@ function calculateChargingTime(
     // AUSGANGS-Nennstrom des Ladegeräts. Der Wirkungsgrad gehört auf die
     // Eingangsseite; ihn hier abzuziehen verkürzte die angezeigte Ladezeit
     // künstlich (Regression).
-    const rawAmps =
-      ch.type === 'inverter'
-        ? Math.max(0, Number((ch.data as InverterNodeData | undefined)?.chargerAmps) || 0)
-        : Math.max(0, Number((ch.data as ChargerNodeData | undefined)?.amps) || 0);
+    const rawAmps = isAcConverterNodeType(ch.type)
+      ? readAcConverterChargerAmps(ch.data as Record<string, unknown> | undefined)
+      : Math.max(0, Number((ch.data as ChargerNodeData | undefined)?.amps) || 0);
     totalChargerAmps += rawAmps;
   }
 

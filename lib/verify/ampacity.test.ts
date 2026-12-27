@@ -1589,6 +1589,94 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
     expect(checkAcInputLimitAmpacity(missingCtx).status).toBe('UNPROVABLE');
   });
 
+  it('AMP-008 & AMP-009: prüfen Powerstation-Knoten (VIOLATION, PASS, UNVERIFIABLE & Powerstation-Label)', () => {
+    const powerstationPlan = (
+      overrides: Record<string, unknown>,
+      loadWatts: number | undefined
+    ): FixturePlan => ({
+      nodes: [
+        fixtureNode('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+        fixtureNode('ps', 'powerstation', {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          continuousPower: 2400,
+          chargerAmps: 100,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 10,
+          acInputLimitAmps: 10,
+          ...overrides,
+        }),
+        fixtureNode('load', 'consumer230v', {
+          label: 'Kaffeemaschine',
+          ...(loadWatts !== undefined ? { watts: loadWatts } : {}),
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-ac-in', 'shore', 'plus', 'ps', 'ac_in', { edgeDomain: 'AC_230V', length: 2 }),
+        fixtureEdge('e-ac-out', 'ps', 'ac_out', 'load', 'plus', { edgeDomain: 'AC_230V', length: 1.5 }),
+      ],
+    });
+
+    // 1. Überlast: 1200 W / 230 V (5,22 A) + 100 A * 12 V / 230 V / 0,9 (5,80 A) = 11,02 A > 10 A
+    const overloadCtx = contextOf(powerstationPlan({}, 1200));
+    const atsOverload = checkTransferSwitchAmpacity(overloadCtx);
+    expect(atsOverload.status).toBe('FAIL');
+    expect(atsOverload.events[0]!.entity).toEqual({ kind: 'node', id: 'ps' });
+    expect(atsOverload.events[0]!.calculatedValue).toBeGreaterThan(10);
+    expect(atsOverload.events[0]!.message).toContain('Powerstation');
+    expect(atsOverload.events[0]!.message).not.toContain('Kombi-Wechselrichter');
+
+    const inputOverload = checkAcInputLimitAmpacity(overloadCtx);
+    expect(inputOverload.status).toBe('FAIL');
+    expect(inputOverload.events[0]!.entity).toEqual({ kind: 'node', id: 'ps' });
+    expect(inputOverload.events[0]!.calculatedValue).toBeGreaterThan(10);
+    expect(inputOverload.events[0]!.message).toContain('Powerstation');
+
+    // 2. Innerhalb 16 A -> PASS
+    const passCtx = contextOf(powerstationPlan({ transferSwitchAmps: 16, acInputLimitAmps: 16 }, 1200));
+    expect(checkTransferSwitchAmpacity(passCtx).status).toBe('PASS');
+    expect(checkAcInputLimitAmpacity(passCtx).status).toBe('PASS');
+
+    // 3. Fehlende Nennströme -> UNVERIFIABLE (Regel M)
+    const missingRatingCtx = contextOf(
+      powerstationPlan({ transferSwitchAmps: undefined, acInputLimitAmps: undefined }, 1200)
+    );
+    const atsMissing = checkTransferSwitchAmpacity(missingRatingCtx);
+    expect(atsMissing.status).toBe('UNPROVABLE');
+    expect(atsMissing.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(atsMissing.events[0]!.message).toContain('Powerstation');
+
+    const inputMissing = checkAcInputLimitAmpacity(missingRatingCtx);
+    expect(inputMissing.status).toBe('UNPROVABLE');
+    expect(inputMissing.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(inputMissing.events[0]!.message).toContain('Powerstation');
+
+    // 4. Fehlende Verbraucherleistung -> UNVERIFIABLE
+    const missingLoadCtx = contextOf(
+      powerstationPlan({ transferSwitchAmps: 16, acInputLimitAmps: 16 }, undefined)
+    );
+    expect(checkTransferSwitchAmpacity(missingLoadCtx).status).toBe('UNPROVABLE');
+    expect(checkAcInputLimitAmpacity(missingLoadCtx).status).toBe('UNPROVABLE');
+
+    // 5. Powerstation ohne ATS/chargerAmps/Limits (nur maxDcInAmps) -> NOT_APPLICABLE
+    const dcOnlyPsCtx = contextOf(
+      powerstationPlan(
+        {
+          hasTransferSwitch: false,
+          transferSwitchAmps: undefined,
+          acInputLimitAmps: undefined,
+          chargerAmps: undefined,
+          maxDcInAmps: 60,
+        },
+        1200
+      )
+    );
+    expect(checkTransferSwitchAmpacity(dcOnlyPsCtx).evaluatedEntities).toBe(0);
+    expect(checkAcInputLimitAmpacity(dcOnlyPsCtx).evaluatedEntities).toBe(0);
+  });
+
   it('AMP-001: meldet UNPROVABLE bei ungültigen Verlegebedingungen und nutzt Hersteller-I_z sowie erhöhte Temperatur', () => {
     const invalidCondPlan = withEdge(basePlan(), 'e-fuse-load', { ambientC: 99 });
     const invalidCheck = checkIbInIz(contextOf(invalidCondPlan));

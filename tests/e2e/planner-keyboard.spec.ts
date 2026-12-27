@@ -194,6 +194,9 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
     await expect(closeHelp).toBeFocused();
     await expect(help).toContainText('Verbindung beginnen oder abschließen');
     await expect(help).toContainText('Ausgewähltes Bauteil verschieben');
+    const shortcutList = help.getByRole('region', { name: 'Liste der Tastaturkürzel' });
+    await page.keyboard.press('Tab');
+    await expect(shortcutList).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(closeHelp).toBeFocused();
     await page.keyboard.press('Escape');
