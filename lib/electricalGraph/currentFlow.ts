@@ -1917,33 +1917,34 @@ function runNetFlows(
 
 /**
  * Eine Kante ist UNBESTIMMBAR, wenn mindestens eine Last ohne Stromangabe
- * (loadDemand = null) existiert, von der JEDE Leitungspfad zur flexiblen
- * Quelle durch diese Kante läuft. Dann ist ihr Strom nicht berechenbar —
- * und darf nicht als 0 A ausgegeben werden.
+ * (loadDemand = null) existiert, die eine speisende Quelle (flexible Quelle
+ * oder fixe Quelle mit supply > 0) erreichen kann und deren JEDER
+ * Leitungspfad zu einer solchen Quelle durch diese Kante läuft. Dann ist ihr
+ * Strom nicht berechenbar — und darf nicht als 0 A ausgegeben werden.
  */
 function undeterminedEdge(net: FlowNet, edgeId: string): boolean {
   const nullSinks: string[] = [];
-  let hasFlexibleSource = false;
+  let hasSource = false;
+  const isSupplyingSource = (member: NetMember | undefined): boolean =>
+    member !== undefined &&
+    (member.isFlexibleSource || (member.isFixedSource && member.supply !== null && member.supply > 0));
+
   for (const [nodeId, member] of net.members) {
     if (member.isSink && member.loadDemand === null) nullSinks.push(nodeId);
-    if (member.isFlexibleSource) hasFlexibleSource = true;
+    if (isSupplyingSource(member)) hasSource = true;
   }
-  if (nullSinks.length === 0 || !hasFlexibleSource) return false;
+  if (nullSinks.length === 0 || !hasSource) return false;
 
-  const isFlexible = (nodeId: string): boolean => net.members.get(nodeId)?.isFlexibleSource === true;
+  const isSource = (nodeId: string): boolean => isSupplyingSource(net.members.get(nodeId));
   const canPass = (nodeId: string): boolean => {
     const member = net.members.get(nodeId);
     return member !== undefined && !member.isFlexibleSource && !member.isSink;
   };
 
   for (const sinkId of nullSinks) {
-    const anySourceReachable = canReach(
-      net,
-      sinkId,
-      (nodeId) => nodeId !== sinkId && isFlexible(nodeId),
-      canPass,
-      edgeId
-    );
+    const isTarget = (nodeId: string): boolean => nodeId !== sinkId && isSource(nodeId);
+    if (!canReach(net, sinkId, isTarget, canPass)) continue;
+    const anySourceReachable = canReach(net, sinkId, isTarget, canPass, edgeId);
     if (!anySourceReachable) return true;
   }
   return false;
