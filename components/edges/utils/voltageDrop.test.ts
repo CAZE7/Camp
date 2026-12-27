@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Node, Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../CableEdge';
-import { hasVoltageDropError, edgeDropInputs } from './voltageDrop';
+import { hasVoltageDropError, edgeDropInputs, evaluateCableEdge, resolveCableLength } from './voltageDrop';
 
 describe('hasVoltageDropError', () => {
   it('flaggt eine AC-Leitung oberhalb der 2-%-Grenze (4,6 V von 230 V)', () => {
@@ -296,5 +296,136 @@ describe('AUDIT ELE-001 — die Anzeige rechnet mit dem VERLEGTEN Querschnitt', 
     expect(inputs.crossSection).toBe(10);
     expect(inputs.undersized).toBe(false);
     expect(hasVoltageDropError({ ...inputs, cumulativeDropVolts: 0 }).hasDropError).toBe(false);
+  });
+});
+
+describe('Gemeinsame Kanten-Bewertung — 48V, 2s Solar und Verlegebedingungen', () => {
+  it('berechnet für einen 2s-Solarstring bei 10A, 5m, 4mm² exakt ~1,11 % Spannungsfall an 38,8 V ohne Fehler', () => {
+    const nodes = [
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 194, vmp: 19.4 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 50 }, data: { watts: 194, vmp: 19.4 } },
+      { id: 'm1', type: 'mpptController', position: { x: 200, y: 0 }, data: {} },
+    ] as Node[];
+    const edges = [
+      {
+        id: 'e-series',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-mppt',
+        source: 's2',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 5, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+    ] as Edge<CableEdgeData>[];
+
+    const inputs = edgeDropInputs(edges[1]!, nodes[1], nodes[2], nodes, edges);
+    expect(inputs.sysVoltage).toBeCloseTo(38.8, 2);
+    expect(inputs.I).toBeCloseTo(10, 2);
+    expect(inputs.undersized).toBe(false);
+
+    const drop = hasVoltageDropError({ ...inputs, cumulativeDropVolts: 0 });
+    expect(drop.totalDropPercentage).toBeCloseTo(1.11, 2);
+    expect(drop.hasDropError).toBe(false);
+  });
+
+  it('bewertet eine 48V-Leitung (20A, 5m, 4mm²) ohne falschen Querschnitts- oder Spannungsfallfehler', () => {
+    const nodes = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { nominalVoltage: 48, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      { id: 'load', type: 'consumer', position: { x: 200, y: 0 }, data: { watts: 900 } },
+    ] as Node[];
+    const e: Edge<CableEdgeData> = {
+      id: 'e1',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 5, crossSection: 4, edgeDomain: 'DC_12V' },
+    };
+
+    const inputs = edgeDropInputs(e, nodes[0], nodes[1], nodes, [e]);
+    expect(inputs.sysVoltage).toBeGreaterThanOrEqual(48);
+    expect(inputs.I).toBeCloseTo(20, 1);
+    expect(inputs.recommendedCrossSection).toBe(4);
+    expect(inputs.undersized).toBe(false);
+    expect(hasVoltageDropError({ ...inputs, cumulativeDropVolts: 0 }).hasDropError).toBe(false);
+  });
+
+  it('berücksichtigt Verlegebedingungen (engine-bay) bei der Querschnittsempfehlung in edgeDropInputs', () => {
+    const nodes = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { nominalVoltage: 48, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      { id: 'load', type: 'consumer', position: { x: 200, y: 0 }, data: { watts: 1920 } },
+    ] as Node[];
+    const e: Edge<CableEdgeData> = {
+      id: 'e1',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 1, crossSection: 16, edgeDomain: 'DC_12V', installationCondition: 'engine-bay' },
+    };
+
+    const inputs = edgeDropInputs(e, nodes[0], nodes[1], nodes, [e]);
+    expect(inputs.recommendedCrossSection).toBe(25);
+    expect(inputs.undersized).toBe(true);
+  });
+
+  it('nutzt bei lengthIsAssumption das Maximum aus Planungsannahme und gerouteter Länge (1 m Annahme, 8 m Route → 8 m)', () => {
+    expect(resolveCableLength(1, { x: 0, y: 0 }, { x: 100, y: 0 }, 800, 1, true)).toEqual({
+      length: 8,
+      estimated: true,
+    });
+    expect(resolveCableLength(1, { x: 0, y: 0 }, { x: 100, y: 0 }, 800, 1, false)).toEqual({
+      length: 1,
+      estimated: false,
+    });
+
+    const nodes = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      { id: 'load', type: 'consumer', position: { x: 200, y: 0 }, data: { watts: 128 } },
+    ] as Node[];
+    const e: Edge<CableEdgeData> = {
+      id: 'e-assumed',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 1, lengthIsAssumption: true, crossSection: 1.5, edgeDomain: 'DC_12V' },
+    };
+
+    const evaluation = evaluateCableEdge({
+      edge: e,
+      sourceNode: nodes[0],
+      targetNode: nodes[1],
+      nodes,
+      edges: [e],
+      routeLengthPx: 800,
+    });
+    expect(evaluation.length).toBe(8);
+    expect(evaluation.lengthIsEstimated).toBe(true);
+    expect(evaluation.recommendedCrossSection).toBeGreaterThan(1.5);
+    expect(evaluation.undersized).toBe(true);
+    expect(hasVoltageDropError({ ...evaluation, cumulativeDropVolts: 0 }).hasDropError).toBe(true);
   });
 });

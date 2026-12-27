@@ -15,6 +15,7 @@ import {
   VOLTAGE_DROP_BOUNDS,
   fieldIssue,
   isWithinBounds,
+  parseCalculatorInput,
   parseDecimal,
   rangeMessage,
 } from './inputBounds';
@@ -108,9 +109,9 @@ describe('Spannungsfall-Rechner', () => {
     expect(status().textContent).not.toContain('Spannungsfall der Leitung');
   });
 
-  it('zeigt bei einer Strecke jenseits der Normreihe keine 70,0-mm²-Empfehlung', () => {
+  it('zeigt bei einer Strecke jenseits der Normreihe keine 185,0-mm²-Empfehlung', () => {
     render(<SpannungsabfallRechner />);
-    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '30' } });
     fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
       target: { value: '100' },
     });
@@ -120,7 +121,7 @@ describe('Spannungsfall-Rechner', () => {
 
     expect(status().textContent).toContain('außerhalb der Normreihe');
     expect(status().textContent).toContain('größte modellierte Normgröße');
-    expect(status().textContent).not.toContain('70,0 mm²');
+    expect(status().textContent).not.toContain('185,0 mm²');
   });
 
   it('spiegelt die Bereichsgrenzen in den Feld-Attributen', () => {
@@ -204,6 +205,22 @@ describe('inputBounds-Helfer', () => {
     // 0 ist innerhalb der Grenze und damit ausdrücklich kein Problem.
     expect(fieldIssue('0', 'Die Fensterfläche', HEIZUNG_BOUNDS.windowAreaM2, 'm²')).toBeNull();
   });
+
+  it('parseCalculatorInput akzeptiert Komma- und Punkt-Dezimalzahlen und trennt 0 von null', () => {
+    expect(parseCalculatorInput('3,5')).toBe(3.5);
+    expect(parseCalculatorInput(' 12,25 ')).toBe(12.25);
+    expect(parseCalculatorInput('3.5')).toBe(3.5);
+    expect(parseCalculatorInput('0')).toBe(0);
+    expect(parseCalculatorInput('0,0')).toBe(0);
+    expect(parseCalculatorInput('')).toBeNull();
+    expect(parseCalculatorInput('   ')).toBeNull();
+    expect(parseCalculatorInput('abc')).toBeNull();
+    expect(parseCalculatorInput('Infinity')).toBeNull();
+    expect(parseCalculatorInput('NaN')).toBeNull();
+    expect(parseCalculatorInput('1,2,3')).toBeNull();
+    // parseDecimal bleibt unverändert ohne Komma-Ersetzung.
+    expect(parseDecimal('3,5')).toBeNull();
+  });
 });
 
 describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
@@ -269,12 +286,12 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
 
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
-    expect(status().textContent).toContain('22,2 A');
-    expect(status().textContent).toContain('MPP 18 V');
+    expect(status().textContent).toContain('29,7 A');
+    expect(status().textContent).toContain('MPPT-Ladestrom (12,8 V)');
 
     fireEvent.change(select, { target: { value: '48' } });
-    expect(status().textContent).toContain('5,6 A');
-    expect(status().textContent).toContain('MPP 72 V');
+    expect(status().textContent).toContain('7,4 A');
+    expect(status().textContent).toContain('MPPT-Ladestrom (51,2 V)');
     expect(status().textContent).toContain('48 V');
     expect(status().textContent).toContain('1,44 V');
   });
@@ -547,5 +564,20 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(handoff?.updatedAt).toBeGreaterThan(0);
 
     useAppStore.getState().clearSizingHandoff();
+  });
+
+  it('KabelquerschnittRechner und SpannungsabfallRechner nutzen präzise Kabel-/Hinweis-Übergabetexte', () => {
+    const { unmount } = render(<KabelquerschnittRechner />);
+    fireEvent.change(screen.getByLabelText(/Betriebsstrom/i), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText(/Leitungslänge/i), { target: { value: '4' } });
+    expect(screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).toBeInTheDocument();
+    expect(screen.getByText(/auf ein wählbares DC-Kabel im Schaltplan/i)).toBeInTheDocument();
+    unmount();
+
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText(/Betriebsstrom/i), { target: { value: '15' } });
+    fireEvent.change(screen.getByLabelText(/Leitungslänge/i), { target: { value: '4' } });
+    expect(screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).toBeInTheDocument();
+    expect(screen.getByText(/ohne DC-Kabel erscheint der Wert dort als Hinweis/i)).toBeInTheDocument();
   });
 });

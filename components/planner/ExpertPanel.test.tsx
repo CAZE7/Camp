@@ -177,6 +177,23 @@ describe('ExpertPanel', () => {
     expect(screen.getByText(/11,1 A/)).toBeInTheDocument();
   });
 
+  it('uses configured inverter efficiency (92%) for live cable current recommendation', () => {
+    const selectedState = {
+      selectedNodes: [{ id: '1', type: 'inverter', data: { continuousPower: 1000, efficiency: 92 } }],
+      nodes: [{ id: 'b1', type: 'battery', data: { nominalVoltage: 12.8, chemistry: 'LiFePO4' } }],
+      edges: [{ id: 'e1', source: 'b1', target: '1', data: { length: 2 } }],
+    };
+    vi.mocked(usePlannerStore).mockImplementation(withSelector(selectedState) as typeof usePlannerStore);
+
+    render(<ExpertPanel />);
+
+    const toggleBtn = screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i });
+    fireEvent.click(toggleBtn);
+
+    // I = 1000 / (12.8 * 0.9375 * 0.92) = 90.58 A → 90,6 A
+    expect(screen.getByText(/90,6 A/)).toBeInTheDocument();
+  });
+
   it('toggles tip sections', () => {
     const selectedState = {
       selectedNodes: [{ id: '1', type: 'battery', data: {} }],
@@ -285,5 +302,93 @@ describe('ExpertPanel', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Fachwissen' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i })).toHaveFocus();
+  });
+
+  it('zeigt im Wasserplan Wasser-Hinweise ohne Auto-Wire-Banner, 12-V-Empfehlungskarte oder 230-V-Warnung', () => {
+    const waterState = {
+      viewMode: 'water' as const,
+      selectedNodes: [{ id: 'pump-1', type: 'pump', data: { watts: 60 } }],
+      nodes: [],
+      edges: [{ id: 'e1', source: 'pump-1', target: '2', data: { length: 2 } }],
+    };
+    vi.mocked(usePlannerStore).mockImplementation(withSelector(waterState) as typeof usePlannerStore);
+    Object.assign(usePlannerStore, { getState: () => waterState });
+
+    render(<ExpertPanel />);
+    fireEvent(window, new CustomEvent('planner-auto-wired', { detail: { edgeCount: 4 } }));
+    fireEvent(window, new Event('planner-open-expert-panel'));
+
+    expect(screen.getByTestId('expert-panel-open')).toBeInTheDocument();
+    expect(screen.getByText('Wassersystem — Hilfe')).toBeInTheDocument();
+    expect(screen.getByTestId('expert-water-no-check')).toHaveTextContent(
+      'Der Wasserplan wird nicht fachlich geprüft'
+    );
+    expect(screen.queryByTestId('autowire-summary-banner')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aktuelle Empfehlung/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/230-V-Anlagen/)).not.toBeInTheDocument();
+  });
+
+  it('rendert im phoneSheet-Modus als nicht-modales role="region"-Blatt ohne Backdrop und stellt Fokus bei Escape/Schließen wieder her', async () => {
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector(defaultPlannerStoreState) as typeof usePlannerStore
+    );
+
+    const { useState } = await import('react');
+    function PhoneHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <nav data-testid="planner-bottom-nav">
+            <button type="button" data-testid="nav-tab-bauteile" onClick={() => setOpen(false)}>
+              Bauteile
+            </button>
+          </nav>
+          {!open && (
+            <button
+              type="button"
+              data-testid="action-help"
+              onClick={() => window.dispatchEvent(new CustomEvent('planner-open-expert-panel'))}
+            >
+              Hilfe &amp; Fachwissen
+            </button>
+          )}
+          <ExpertPanel open={open} onOpenChange={setOpen} phoneSheet />
+        </div>
+      );
+    }
+
+    render(<PhoneHarness />);
+
+    const helpTrigger = screen.getByTestId('action-help');
+    helpTrigger.focus();
+    fireEvent.click(helpTrigger);
+
+    const sheet = screen.getByTestId('expert-panel-open');
+    expect(sheet).toHaveAttribute('role', 'region');
+    expect(sheet).toHaveAttribute('aria-label', 'Fachwissen');
+    expect(sheet).not.toHaveAttribute('aria-modal');
+    expect(document.querySelector('.planner-sheet-backdrop')).toBeNull();
+    expect(screen.getByTestId('planner-bottom-nav')).not.toHaveAttribute('inert');
+    expect(sheet).toHaveFocus();
+
+    // Escape closes and restores focus to the remounted action-help trigger.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
+    expect(screen.getByTestId('action-help')).toHaveFocus();
+
+    // Close button also restores focus to action-help.
+    fireEvent.click(screen.getByTestId('action-help'));
+    expect(screen.getByTestId('expert-panel-open')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('expert-panel-close'));
+    expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
+    expect(screen.getByTestId('action-help')).toHaveFocus();
+
+    // External close (e.g., bottom nav tab tap) closes without stealing focus to action-help.
+    fireEvent.click(screen.getByTestId('action-help'));
+    const bauteileTab = screen.getByTestId('nav-tab-bauteile');
+    bauteileTab.focus();
+    fireEvent.click(bauteileTab);
+    expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
+    expect(bauteileTab).toHaveFocus();
   });
 });

@@ -3,11 +3,12 @@ import type { CableEdgeData } from '../../edges/CableEdge';
 import { edgeDropInputs, hasVoltageDropError } from '../../edges/utils/voltageDrop';
 
 /**
- * Fehler-Kanten (Spannungsfall > 3 %) erhalten einen hohen zIndex, damit sie
- * über den Nodes gerendert werden und sofort auffallen. React Flow gruppiert
- * Kanten nach zIndex in eigenen Layern. Ohne gespeicherte Kabellänge bekommt
- * dieselbe geroutete Weglänge Vorrang wie in `CableEdge`; nur bis zur ersten
- * verfügbaren Route bleibt die Endpunktdistanz der Fallback.
+ * Fehler-Kanten (Spannungsfall über Planungslimit: 3 % DC / 2 % AC) erhalten
+ * einen hohen zIndex, damit sie über den Nodes gerendert werden und sofort
+ * auffallen. React Flow gruppiert Kanten nach zIndex in eigenen Layern. Ohne
+ * gespeicherte Kabellänge bekommt dieselbe geroutete Weglänge Vorrang wie in
+ * `CableEdge`; nur bis zur ersten verfügbaren Route bleibt die
+ * Endpunktdistanz der Fallback.
  */
 export const ERROR_EDGE_Z_INDEX = 1000;
 

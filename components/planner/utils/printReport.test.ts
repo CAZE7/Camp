@@ -222,4 +222,252 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
     expect(html).not.toContain('onload="alert(1)');
     expect(html).toContain('&quot;');
   });
+
+  it('enthält hersteller-/modellgruppierte Komponenten, Kabelplan und beidseitige Kabelmarker bei freiem Plan', () => {
+    const html = buildPrintReportHtml({
+      ...input(),
+      bom: {
+        counts: { battery: 1, inverter: 1 },
+        componentItems: [
+          {
+            key: 'model:battery:Victron Energy:LiFePO4 12,8V 200Ah',
+            type: 'battery',
+            label: 'Victron Energy LiFePO4 12,8V 200Ah',
+            purpose: 'Speichert Energie für das 12-V-Bordnetz.',
+            manufacturer: 'Victron Energy',
+            model: 'LiFePO4 12,8V 200Ah',
+            count: 1,
+          },
+        ],
+        cableLengths: { '16': 2.5 },
+        pipeLengths: {},
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e1',
+            fromNodeId: 'b1',
+            fromLabel: 'Aufbaubatterie',
+            toNodeId: 'inv1',
+            toLabel: 'MultiPlus 12/1600',
+            domain: 'DC_12V',
+            currentA: 80,
+            lengthM: 2.5,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 16,
+            recommendedCrossSectionMm2: 16,
+            undersized: false,
+            voltageDropPercent: 1.8,
+            hasDropError: false,
+            fuseLabel: '100 A',
+            fuseSizeA: 100,
+            fromTermination: 'Rohrkabelschuh 16 mm² M8',
+            toTermination: 'Rohrkabelschuh 16 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 16 mm² M8',
+            hasWarning: false,
+          },
+          {
+            wireId: '-W02',
+            edgeId: 'e2',
+            fromNodeId: 'mppt1',
+            fromLabel: 'SmartSolar 100/30',
+            toNodeId: 'fuse1',
+            toLabel: 'Sicherungsblock',
+            domain: 'Solar',
+            currentA: 25,
+            lengthM: 1.8,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 6,
+            recommendedCrossSectionMm2: 6,
+            undersized: false,
+            voltageDropPercent: 1.1,
+            hasDropError: false,
+            fuseLabel: '30 A',
+            fuseSizeA: 30,
+            fromTermination: 'Aderendhülse 6 mm²',
+            toTermination: 'Aderendhülse 6 mm²',
+            terminationSummary: 'Aderendhülse 6 mm²',
+            hasWarning: false,
+          },
+        ],
+      },
+    });
+    expect(html).toContain('Victron Energy');
+    expect(html).toContain('LiFePO4 12,8V 200Ah');
+    expect(html).toContain('<h2>Kabelplan (Punkt-zu-Punkt)</h2>');
+    expect(html).toContain('<h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>');
+    expect(html).toContain('-W01 · Ende A');
+    expect(html).toContain('-W01 · Ende B');
+    expect(html).toContain('Rohrkabelschuh 16 mm² M8');
+    expect(html).toContain('Aderendhülse 6 mm²');
+  });
+
+  it('unterdrückt Kabelplan und Kabelmarker bei gesperrtem Plan', () => {
+    const blocked = summary({
+      verdict: 'NON_COMPLIANT',
+      failed: 1,
+      passed: 0,
+      findings: [criticalFinding('Sicherung zu groß für die Leitung.')],
+    });
+    const html = buildPrintReportHtml({
+      ...input({ summary: blocked }),
+      bom: {
+        counts: { battery: 1 },
+        cableLengths: { '16': 2.5 },
+        pipeLengths: {},
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e1',
+            fromNodeId: 'b1',
+            fromLabel: 'Batterie',
+            toNodeId: 'inv1',
+            toLabel: 'Wechselrichter',
+            domain: 'DC_12V',
+            currentA: 80,
+            lengthM: 2.5,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 16,
+            recommendedCrossSectionMm2: 16,
+            undersized: false,
+            voltageDropPercent: 1.8,
+            hasDropError: false,
+            fuseLabel: '100 A',
+            fromTermination: 'Rohrkabelschuh 16 mm² M8',
+            toTermination: 'Rohrkabelschuh 16 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 16 mm² M8',
+            hasWarning: true,
+          },
+        ],
+      },
+    });
+    expect(html).not.toContain('<h2>Kabelplan (Punkt-zu-Punkt)</h2>');
+    expect(html).not.toContain('<h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>');
+    expect(html).not.toContain('-W01 · Ende A');
+  });
+
+  it('zeigt 24 V DC / 48 V DC, Betriebsmittelkennzeichen und Polarität auf parallelen Leitungen und Kabelmarkern', () => {
+    const html = buildPrintReportHtml({
+      ...input(),
+      bom: {
+        systemVoltageV: 24,
+        counts: { battery: 1, inverter: 1 },
+        cableLengths: { '25': 4 },
+        pipeLengths: {},
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e-plus',
+            fromNodeId: 'b1',
+            fromLabel: 'Aufbaubatterie',
+            fromDesignator: 'G1',
+            fromPolarity: '+',
+            toNodeId: 'inv1',
+            toLabel: 'Wechselrichter',
+            toDesignator: 'U1',
+            toPolarity: '+',
+            domain: 'DC_12V',
+            displayVoltageV: 24,
+            currentA: 60,
+            lengthM: 2,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 25,
+            recommendedCrossSectionMm2: 25,
+            undersized: false,
+            voltageDropPercent: 1.4,
+            hasDropError: false,
+            fuseLabel: '80 A MEGA',
+            fromTermination: 'Rohrkabelschuh 25 mm² M8',
+            toTermination: 'Rohrkabelschuh 25 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 25 mm² M8',
+            hasWarning: false,
+          },
+          {
+            wireId: '-W02',
+            edgeId: 'e-minus',
+            fromNodeId: 'b1',
+            fromLabel: 'Aufbaubatterie',
+            fromDesignator: 'G1',
+            fromPolarity: '-',
+            toNodeId: 'inv1',
+            toLabel: 'Wechselrichter',
+            toDesignator: 'U1',
+            toPolarity: '-',
+            domain: 'DC_12V',
+            displayVoltageV: 24,
+            currentA: 60,
+            lengthM: 2,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 25,
+            recommendedCrossSectionMm2: 25,
+            undersized: false,
+            voltageDropPercent: 1.4,
+            hasDropError: false,
+            fuseLabel: '—',
+            fromTermination: 'Rohrkabelschuh 25 mm² M8',
+            toTermination: 'Rohrkabelschuh 25 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 25 mm² M8',
+            hasWarning: false,
+          },
+        ],
+      },
+    });
+
+    expect(html).toContain('24 V DC');
+    expect(html).not.toContain('12 V DC');
+    expect(html).toContain('G1 Aufbaubatterie (+)');
+    expect(html).toContain('U1 Wechselrichter (+)');
+    expect(html).toContain('G1 Aufbaubatterie (-)');
+    expect(html).toContain('U1 Wechselrichter (-)');
+    expect(html).toContain('-W01 · Ende A (+)');
+    expect(html).toContain('-W01 · Ende B (+)');
+    expect(html).toContain('-W02 · Ende A (-)');
+    expect(html).toContain('-W02 · Ende B (-)');
+
+    const html48 = buildPrintReportHtml({
+      ...input(),
+      bom: {
+        systemVoltageV: 48,
+        counts: { battery: 1, consumer: 1 },
+        cableLengths: { '4': 3 },
+        pipeLengths: {},
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e-48v',
+            fromNodeId: 'b48',
+            fromLabel: '48V LiFePO4',
+            toNodeId: 'c48',
+            toLabel: 'Last',
+            domain: 'DC_12V',
+            displayVoltageV: 48,
+            currentA: 10,
+            lengthM: 3,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 4,
+            recommendedCrossSectionMm2: 4,
+            undersized: false,
+            voltageDropPercent: 0.51,
+            hasDropError: false,
+            fuseLabel: '20 A ATO',
+            fromTermination: 'Rohrkabelschuh 4 mm² M6',
+            toTermination: 'Aderendhülse 4 mm²',
+            terminationSummary: 'Rohrkabelschuh 4 mm² M6 / Aderendhülse 4 mm²',
+            hasWarning: false,
+          },
+        ],
+      },
+    });
+    expect(html48).toContain('48 V DC');
+    expect(html48).not.toContain('12 V DC');
+  });
 });

@@ -6,10 +6,12 @@ import {
   VDE_SIZES,
   FUSE_MAP,
   calculateMaxFuse,
+  getSingleConductorModelLimit,
   fuseLimitForInstalledCrossSection,
   maxFuseForDisplay,
   lookupThermalCrossSection,
   calculateCrossSection,
+  voltageDropBudgetVolts,
   assessCableSelection,
   getEdgeDomain,
   getHandleDomain,
@@ -87,6 +89,20 @@ describe('electrical safety refactoring tests', () => {
 
     // Current 30A, length 10m, but overridden by larger dataCrossSection (16.0):
     expect(calculateCrossSection(30, 10, 16.0, 'AC_230V')).toBe(16.0);
+  });
+
+  it('skaliert DC-Spannungsfall-Budget und Querschnitt über optionales systemVoltageV (12 V / 24 V / 48 V)', () => {
+    expect(voltageDropBudgetVolts('DC_12V')).toBeCloseTo(0.36, 6);
+    expect(voltageDropBudgetVolts('DC_12V', 24)).toBeCloseTo(0.72, 6);
+    expect(voltageDropBudgetVolts('DC_12V', 48)).toBeCloseTo(1.44, 6);
+    expect(voltageDropBudgetVolts('AC_230V', 24)).toBeCloseTo(4.6, 6);
+
+    // 35 A über 5 m: bei 12 V (ΔU ≤ 0,36 V) → 25 mm²; bei 24 V (ΔU ≤ 0,72 V) → 10 mm²
+    expect(calculateCrossSection(35, 5, undefined, 'DC_12V', 12)).toBe(25);
+    expect(calculateCrossSection(35, 5, undefined, 'DC_12V', 24)).toBe(10);
+    // 40 A über 5 m: bei 12 V → 25 mm²; bei 24 V → 16 mm² (thermisch nach VDE begrenzt, dropArea = 9,92 mm²)
+    expect(calculateCrossSection(40, 5, undefined, 'DC_12V', 12)).toBe(25);
+    expect(calculateCrossSection(40, 5, undefined, 'DC_12V', 24)).toBe(16);
   });
 
   it('should identify inverter AC handles correctly in getEdgeDomain', () => {
@@ -223,8 +239,8 @@ describe('M11-1: maxFuseForDisplay — Anzeige-Klemmung statt Render-Crash', () 
 
   it('klemmt Nicht-Normquerschnitte auf die größte Normstufe darunter ein', () => {
     expect(maxFuseForDisplay(2.75)).toBe(calculateMaxFuse(2.5));
-    expect(maxFuseForDisplay(95)).toBe(calculateMaxFuse(70)); // Import-Fall
-    expect(() => calculateMaxFuse(95)).toThrow(RangeError); // strikt bleibt strikt
+    expect(maxFuseForDisplay(240)).toBe(calculateMaxFuse(185)); // Import-Fall oberhalb 185 mm²
+    expect(() => calculateMaxFuse(240)).toThrow(RangeError); // strikt bleibt strikt
   });
 
   it('ELE-012: unter 1,5 mm² keine Behauptung mehr (0 statt 1,5-mm²-Zeile)', () => {
@@ -242,7 +258,7 @@ describe('M11-1: maxFuseForDisplay — Anzeige-Klemmung statt Render-Crash', () 
 
 describe('ELE-011: fuseLimitForInstalledCrossSection — zweistufige Sicherungsgrenze', () => {
   it('liefert für Normquerschnitte die Tabellenzeile (kritisch = konservativ)', () => {
-    for (const cs of [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70]) {
+    for (const cs of [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185]) {
       expect(fuseLimitForInstalledCrossSection(cs)).toEqual({
         status: 'modelCapped',
         maxFuse: FUSE_MAP[cs],
@@ -267,14 +283,14 @@ describe('ELE-011: fuseLimitForInstalledCrossSection — zweistufige Sicherungsg
   });
 
   it('führt Nicht-Norm oberhalb des Modellrands zu noModelAbove (kein kritisches Urteil)', () => {
-    // 95 mm²: Modell endet bei 70 mm² — keine Normstufe darüber mit Tabellenzeile.
-    expect(fuseLimitForInstalledCrossSection(95)).toEqual({
-      status: 'noModelAbove',
-      conservativeMaxFuse: 100,
-    });
+    // 240 mm² / 300 mm²: Modell endet bei 185 mm² — keine Normstufe darüber mit Tabellenzeile.
     expect(fuseLimitForInstalledCrossSection(240)).toEqual({
       status: 'noModelAbove',
-      conservativeMaxFuse: 100,
+      conservativeMaxFuse: FUSE_MAP[185],
+    });
+    expect(fuseLimitForInstalledCrossSection(300)).toEqual({
+      status: 'noModelAbove',
+      conservativeMaxFuse: FUSE_MAP[185],
     });
   });
 });
@@ -327,7 +343,7 @@ describe('ELE-012: Sub-1,5-mm²-Querschnitte und ungültige Eingaben (Safety Rev
     expect(maxFuseForDisplay(1.5)).toBe(FUSE_MAP[1.5]);
     expect(maxFuseForDisplay(2)).toBe(FUSE_MAP[1.5]); // geklemmt auf 1,5 mm² (unchanged)
     expect(maxFuseForDisplay(2.5)).toBe(FUSE_MAP[2.5]);
-    expect(maxFuseForDisplay(95)).toBe(FUSE_MAP[70]);
+    expect(maxFuseForDisplay(240)).toBe(FUSE_MAP[185]);
   });
 
   it('assessCableSelection: gespeicherte Sub-1,5-Werte werden als VERBAUT bewertet (nicht aufgerundet)', () => {
@@ -362,8 +378,8 @@ describe('ELE-012: Sub-1,5-mm²-Querschnitte und ungültige Eingaben (Safety Rev
           expect(maxFuseForDisplay(cs)).toBe(0);
           return;
         }
-        if (cs <= 70) {
-          // 1,5 ≤ cs ≤ 70: immer entscheidbar (eigene Zeile oder aufrundende
+        if (cs <= 185) {
+          // 1,5 ≤ cs ≤ 185: immer entscheidbar (eigene Zeile oder aufrundende
           // Normstufe) — Status ist die Urteilsgrundlage, echte Narrowing:
           if (limit.status !== 'modelCapped') {
             throw new Error(`cs=${cs}: unerwarteter Status ${limit.status}`);
@@ -389,7 +405,7 @@ describe('ELE-012: Sub-1,5-mm²-Querschnitte und ungültige Eingaben (Safety Rev
           expect(maxFuseForDisplay(cs)).toBeLessThanOrEqual(FUSE_MAP[nextRow]);
           return;
         }
-        expect(limit).toEqual({ status: 'noModelAbove', conservativeMaxFuse: FUSE_MAP[70] });
+        expect(limit).toEqual({ status: 'noModelAbove', conservativeMaxFuse: FUSE_MAP[185] });
       }),
       { numRuns: 500 }
     );
@@ -408,5 +424,103 @@ describe('AUDIT ELE-004 — 20-cm-Regel als Planungsvorgabe', () => {
     expect(FUSE_MAX_UNPROTECTED_SOURCE).not.toContain('ISO 13297:2020 §8.1');
     expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('Amd 1:2022');
     expect(FUSE_MAX_UNPROTECTED_SOURCE).toContain('178 mm');
+  });
+});
+
+describe('Nennspannungs-Skalierung und Verlegebedingungen (calculateCrossSection / assessCableSelection)', () => {
+  it('skaliert voltageDropBudgetVolts auf 12V, 24V, 48V, Solar-Vmp und 230V AC', () => {
+    expect(voltageDropBudgetVolts('DC_12V')).toBeCloseTo(0.36, 6);
+    expect(voltageDropBudgetVolts('DC_12V', 24)).toBeCloseTo(0.72, 6);
+    expect(voltageDropBudgetVolts('DC_12V', 48)).toBeCloseTo(1.44, 6);
+    expect(voltageDropBudgetVolts('DC_12V', 38.8)).toBeCloseTo(1.164, 6);
+    expect(voltageDropBudgetVolts('AC_230V')).toBeCloseTo(4.6, 6);
+    expect(() => voltageDropBudgetVolts('DC_12V', 0)).toThrow(RangeError);
+    expect(() => voltageDropBudgetVolts('DC_12V', -12)).toThrow(RangeError);
+    expect(() => voltageDropBudgetVolts('DC_12V', NaN)).toThrow(RangeError);
+  });
+
+  it('48V, 20A, 5m auf 4 mm² ist nicht unterdimensioniert (recommendedCrossSection = 4)', () => {
+    const sel = assessCableSelection(20, 5, 4, 'DC_12V', 48);
+    expect(sel.undersized).toBe(false);
+    expect(sel.recommendedCrossSection).toBe(4);
+    expect(sel.installedCrossSection).toBe(4);
+    expect(sel.conditionsValid).toBe(true);
+  });
+
+  it('24V skaliert das 3-%-Budget korrekt und empfiehlt dünnere Leitungen als 12V', () => {
+    // 20 A, 5 m: bei 12 V (0,36 V) → 10 mm²; bei 24 V (0,72 V) → 6 mm² (4,79 mm² → 6 mm²)
+    expect(calculateCrossSection(20, 5, undefined, 'DC_12V')).toBe(10);
+    expect(calculateCrossSection(20, 5, undefined, 'DC_12V', 24)).toBe(6);
+  });
+
+  it('berücksichtigt Derating aus Verlegebedingungen (engine-bay) bei Empfehlung und Sicherungsgrenzen', () => {
+    // 40 A im Motorraum (60 °C PVC, f₁ = 0,5): 16 mm² trägt nur 34,5 A (< 40 A),
+    // erst 25 mm² (90 × 0,5 = 45 A) reicht thermisch.
+    expect(calculateCrossSection(40, 1, undefined, 'DC_12V', 48)).toBe(16);
+    expect(
+      calculateCrossSection(40, 1, undefined, 'DC_12V', 48, { installationCondition: 'engine-bay' })
+    ).toBe(25);
+
+    const sel = assessCableSelection(40, 1, 16, 'DC_12V', 48, { installationCondition: 'engine-bay' });
+    expect(sel.undersized).toBe(true);
+    expect(sel.recommendedCrossSection).toBe(25);
+    expect(sel.conditionsValid).toBe(true);
+
+    // Sicherungsgrenze für 16 mm² im Motorraum: 34,5 A → 32 A (statt 40 A Referenz)
+    expect(maxFuseForDisplay(16, { installationCondition: 'engine-bay' })).toBe(32);
+    expect(fuseLimitForInstalledCrossSection(16, { installationCondition: 'engine-bay' })).toEqual({
+      status: 'modelCapped',
+      maxFuse: 32,
+      conservativeMaxFuse: 32,
+    });
+  });
+
+  it('fällt bei ungültigen Verlegebedingungen niemals still auf Referenz-Ampazität zurück', () => {
+    const invalid = { installationCondition: 'custom', ambientC: 80, cableInsulation: 'FLRY-B' };
+    expect(() => calculateCrossSection(20, 2, undefined, 'DC_12V', 12, invalid)).toThrow(RangeError);
+
+    const sel = assessCableSelection(20, 2, 6, 'DC_12V', 12, invalid);
+    expect(sel.conditionsValid).toBe(false);
+    expect(sel.conditionsError).toBeTruthy();
+    expect(maxFuseForDisplay(16, invalid)).toBe(0);
+    expect(fuseLimitForInstalledCrossSection(16, invalid)).toEqual({
+      status: 'belowModel',
+      maxFuse: 0,
+      conservativeMaxFuse: 0,
+    });
+  });
+
+  it('erweitert VDE_SIZES, VDE_AMPACITY und abgeleitete FUSE_MAP konsistent für 95–185 mm²', () => {
+    expect(VDE_SIZES.slice(-4)).toEqual([95, 120, 150, 185]);
+    expect(VDE_AMPACITY[95]).toBe(201);
+    expect(VDE_AMPACITY[120]).toBe(232);
+    expect(VDE_AMPACITY[150]).toBe(258);
+    expect(VDE_AMPACITY[185]).toBe(294);
+    expect(FUSE_MAP[95]).toBe(125);
+    expect(FUSE_MAP[120]).toBe(160);
+    expect(FUSE_MAP[150]).toBe(160);
+    expect(FUSE_MAP[185]).toBe(200);
+    for (const cs of [95, 120, 150, 185]) {
+      expect(FUSE_MAP[cs]!).toBeLessThanOrEqual(VDE_AMPACITY[cs]! * DERATE_FACTOR + 1e-9);
+    }
+  });
+
+  it('leitet getSingleConductorModelLimit konsistent aus VDE_SIZES, VDE_AMPACITY, DERATE_FACTOR und FUSE_MAP ab', () => {
+    const limit = getSingleConductorModelLimit();
+    const expectedMaxCrossSection = VDE_SIZES[VDE_SIZES.length - 1]!;
+    const expectedRawAmpacity = VDE_AMPACITY[expectedMaxCrossSection]!;
+    const expectedDeratedAmpacity = Math.round(expectedRawAmpacity * DERATE_FACTOR * 10) / 10;
+    const expectedMaxFuse = FUSE_MAP[expectedMaxCrossSection]!;
+
+    expect(limit).toEqual({
+      maxCrossSectionMm2: 185,
+      rawAmpacityA: 294,
+      deratedAmpacityA: 205.8,
+      maxStandardFuseA: 200,
+    });
+    expect(limit.maxCrossSectionMm2).toBe(expectedMaxCrossSection);
+    expect(limit.rawAmpacityA).toBe(expectedRawAmpacity);
+    expect(limit.deratedAmpacityA).toBe(expectedDeratedAmpacity);
+    expect(limit.maxStandardFuseA).toBe(expectedMaxFuse);
   });
 });

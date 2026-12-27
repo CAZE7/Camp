@@ -1,9 +1,18 @@
 import { addEdge, applyNodeChanges, applyEdgeChanges } from '@xyflow/react';
 import type { Node, Edge } from '@xyflow/react';
-import { getLayoutedElements } from '../../components/planner/utils/layout';
+import { getLayoutedElements, getNodeLayoutSize } from '../../components/planner/utils/layout';
 import { collidingNodeIds, findNearestFreePosition } from '../../components/planner/utils/collision';
 import { PLANNER_SNAP_GRID } from '../../components/planner/grid';
 import { isPresentationOnlyNode } from '../../components/edges/utils/routableNodes';
+import { normalizeLockedWaypoints } from '../../components/edges/utils/segmentDrag';
+import {
+  computeAlignedPositions,
+  computeDistributedPositions,
+  type AlignMode,
+  type AlignRect,
+  type DistributeMode,
+  type SnappedPosition,
+} from '../../lib/planner/alignDistribute';
 import { normalizeLegacyChargerEdges, stripNodeMeasurement } from './persistence';
 import { applyAdvancedLayout } from '../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
 import {
@@ -12,25 +21,36 @@ import {
   stampStarterAutoLayoutAnchor,
   TEMPLATES_DICT,
 } from '../../components/planner/templates';
-import { designatorMapFor, nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
+import { nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
 import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
 import { evaluateConnection as evaluateConnectionRule } from '../../lib/connectionRules'; // ARCH-002
 import { allowedPoleForNode, busbarRoleOf, handlePolarity } from '../../lib/domain/connectionPolicy';
-import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
+import {
+  isNodeDataFieldValid,
+  sanitizeNodeDataBySchema,
+  stripInstanceScopedNodeData,
+} from '../../lib/nodeSchema';
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
 import { solarVmpOf } from '../../lib/solar';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
+import { pruneConduitNodes } from '../../lib/conduitAssignments';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
 import { createPlannerError } from '../../lib/planner/plannerError';
 import {
+  checkHandoffVoltageCompatibility,
   effectiveSolarHandoff,
   findUndersizedMpptControllers,
   isHeaterConsumerNode,
+  type VoltageConflictPolicy,
 } from '../../lib/sizingHandoff';
+import { effectiveCableCrossSectionHandoff, listEligibleDcCableEdges } from '../../lib/sizingHandoffPlanner';
+import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEdgeData';
+import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
+import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
 import { getComponentDefaults } from '../../lib/domain/componentDefaults';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
 import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
@@ -97,19 +117,25 @@ export type GraphSlice = Pick<
   | 'duplicateSelected'
   | 'copySelected'
   | 'pasteClipboard'
+  | 'alignSelectedNodes'
+  | 'distributeSelectedNodes'
   | 'updateNodeData'
   | 'handleChangeLength'
+  | 'handleChangeCrossSection'
   | 'handleChangeFuseSize'
   | 'handleChangeFuseOffset'
+  | 'applyAutoFixPlan'
   | 'handleChangeFuseType'
   | 'handleChangeCableConditions'
   | 'handleChangeFuseI2'
   | 'setEdgeIntent'
   | 'captureLockedWaypoints'
+  | 'setEdgeLockedWaypoints'
   | 'handleChangeAcProtection'
   | 'evaluateConnection'
   | 'isValidConnection'
   | 'onConnect'
+  | 'reconnectEdge'
   | 'autoWireSystem'
   | 'previewAutoWire'
   | 'applyAutoWirePreview'
@@ -211,7 +237,7 @@ function cloneNodeForClipboard(node: PlannerFlowNode): PlannerFlowNode {
   const clone: PlannerFlowNode = {
     ...stripped,
     position: { x: stripped.position.x, y: stripped.position.y },
-    data: structuredClone(stripped.data ?? {}),
+    data: structuredClone(stripInstanceScopedNodeData(stripped.type, stripped.data ?? {})),
   };
   delete clone.selected;
   delete clone.dragging;
@@ -323,6 +349,103 @@ function reportLockedMutation(
 }
 
 const lockedElectricalEdges = (edges: readonly Edge<CableEdgeData>[]) => edges.filter(isRouteLocked);
+
+function resolveSingleLineBundleIds(
+  state: Pick<PlannerState, 'viewMode' | 'planView' | 'nodes' | 'edges' | 'electricalRevision'>,
+  edgeId: string
+): readonly string[] {
+  if (state.viewMode !== 'electric' || state.planView !== 'single-line') {
+    return [edgeId];
+  }
+  const projection = getMemoizedSingleLineProjection(state.nodes, state.edges, state.electricalRevision);
+  const primaryId = projection.edgeIdToPrimaryId.get(edgeId) ?? edgeId;
+  return projection.primaryIdToBundledIds.get(primaryId) ?? [edgeId];
+}
+
+function expandSingleLineEdgeIds(
+  state: Pick<PlannerState, 'viewMode' | 'planView' | 'nodes' | 'edges' | 'electricalRevision'>,
+  edgeIds: Iterable<string>
+): Set<string> {
+  const requested = new Set(edgeIds);
+  if (requested.size === 0 || state.viewMode !== 'electric' || state.planView !== 'single-line') {
+    return requested;
+  }
+  const projection = getMemoizedSingleLineProjection(state.nodes, state.edges, state.electricalRevision);
+  const expanded = new Set<string>();
+  for (const id of requested) {
+    const primaryId = projection.edgeIdToPrimaryId.get(id) ?? id;
+    const bundled = projection.primaryIdToBundledIds.get(primaryId);
+    if (bundled && bundled.length > 0) {
+      for (const bundledId of bundled) {
+        expanded.add(bundledId);
+      }
+    } else {
+      expanded.add(id);
+    }
+  }
+  return expanded;
+}
+
+function applyArrangedPositions(
+  current: PlannerState,
+  set: Parameters<PlannerSlice<GraphSlice>>[0],
+  isWater: boolean,
+  domainNodes: PlannerFlowNode[],
+  targets: Map<string, SnappedPosition>
+): void {
+  if (targets.size === 0) return;
+
+  const lockedByNode = new Map<string, Edge<CableEdgeData>[]>();
+  if (!isWater) {
+    for (const edge of lockedElectricalEdges(current.edges)) {
+      for (const endpointId of [edge.source, edge.target]) {
+        const list = lockedByNode.get(endpointId) ?? [];
+        list.push(edge);
+        lockedByNode.set(endpointId, list);
+      }
+    }
+  }
+
+  const blocked = new Map<string, { edge: Edge<CableEdgeData>; nodeId: string }>();
+  const movedPositions = new Map<string, SnappedPosition>();
+
+  for (const node of domainNodes) {
+    const target = targets.get(node.id);
+    if (!target) continue;
+    if (target.x === node.position.x && target.y === node.position.y) continue;
+    const protectingEdges = lockedByNode.get(node.id) ?? [];
+    if (protectingEdges.length > 0) {
+      for (const edge of protectingEdges) {
+        blocked.set(edge.id, { edge, nodeId: node.id });
+      }
+      continue;
+    }
+    movedPositions.set(node.id, target);
+  }
+
+  for (const { edge, nodeId } of blocked.values()) {
+    reportLockedMutation(current, edge, 'move', nodeId);
+  }
+
+  if (movedPositions.size === 0) return;
+
+  set((state) => {
+    const activeNodes = isWater ? state.waterNodes : state.nodes;
+    const nextNodes = activeNodes.map((node) => {
+      const nextPos = movedPositions.get(node.id);
+      if (!nextPos) return node;
+      return { ...node, position: nextPos };
+    });
+    const updatedById = new Map(nextNodes.map((node) => [node.id, node]));
+    const nextSelectedNodes = state.selectedNodes.map((node) => updatedById.get(node.id) ?? node);
+    return withHistory(
+      state,
+      isWater
+        ? { waterNodes: nextNodes, selectedNodes: nextSelectedNodes }
+        : { nodes: nextNodes, selectedNodes: nextSelectedNodes }
+    );
+  });
+}
 
 const isCableWaypoint = (point: unknown): point is CableWaypoint => {
   if (typeof point !== 'object' || point === null) return false;
@@ -453,7 +576,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       for (const edge of changedLocked) reportLockedMutation(current, edge, 'replace');
       return;
     }
-    set((state) => withHistory(state, { edges, electricalRevision: state.electricalRevision + 1 }));
+    set((state) => {
+      const nextNodes = pruneConduitNodes(state.nodes, edges);
+      return withHistory(state, {
+        ...(nextNodes !== state.nodes ? { nodes: nextNodes } : {}),
+        edges,
+        electricalRevision: state.electricalRevision + 1,
+      });
+    });
   },
   waterNodes: [],
   waterEdges: [],
@@ -540,8 +670,11 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         const remaining = state.edges.filter(
           (e) => !deletedNodeIds.has(e.source) && !deletedNodeIds.has(e.target)
         );
+        const normalizedNodes =
+          newNodes.length !== state.nodes.length ? nodesWithUniqueDesignators(newNodes) : newNodes;
+        const prunedNodes = pruneConduitNodes(normalizedNodes, remaining);
         return withHistory(state, {
-          nodes: newNodes,
+          nodes: prunedNodes,
           edges: remaining,
           electricalRevision: state.electricalRevision + 1,
         });
@@ -573,17 +706,42 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     }
     const lockedById = new Map(lockedElectricalEdges(current.edges).map((edge) => [edge.id, edge]));
     const blocked = new Map<string, { edge: Edge<CableEdgeData>; action: 'delete' | 'replace' }>();
-    const safeChanges = changes.filter((change) => {
+    const safeChanges: typeof changes = [];
+    const seenRemoveIds = new Set<string>();
+    for (const change of changes) {
       const id = change.type === 'add' ? change.item.id : 'id' in change ? change.id : undefined;
-      if (!id || change.type === 'select') return true;
+      if (!id || change.type === 'select') {
+        safeChanges.push(change);
+        continue;
+      }
+      if (change.type === 'remove') {
+        const bundleIds = resolveSingleLineBundleIds(current, id);
+        const lockedInBundle = bundleIds
+          .map((bundledId) => lockedById.get(bundledId))
+          .filter((edge): edge is Edge<CableEdgeData> => Boolean(edge));
+        if (lockedInBundle.length > 0) {
+          for (const locked of lockedInBundle) {
+            blocked.set(locked.id, { edge: locked, action: 'delete' });
+          }
+          continue;
+        }
+        for (const bundledId of bundleIds) {
+          if (seenRemoveIds.has(bundledId)) continue;
+          seenRemoveIds.add(bundledId);
+          safeChanges.push({ type: 'remove', id: bundledId });
+        }
+        continue;
+      }
       const locked = lockedById.get(id);
-      if (!locked) return true;
-      blocked.set(locked.id, {
-        edge: locked,
-        action: change.type === 'remove' ? 'delete' : 'replace',
-      });
-      return false;
-    });
+      if (locked) {
+        blocked.set(locked.id, {
+          edge: locked,
+          action: 'replace',
+        });
+        continue;
+      }
+      safeChanges.push(change);
+    }
     for (const { edge, action } of blocked.values()) reportLockedMutation(current, edge, action);
     if (safeChanges.length === 0) return;
 
@@ -594,10 +752,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       const electricalChanged = safeChanges.some(
         (change) => change.type === 'add' || change.type === 'remove' || change.type === 'replace'
       );
+      const nextNodes = safeChanges.some((change) => change.type === 'remove' || change.type === 'replace')
+        ? pruneConduitNodes(state.nodes, nextEdges)
+        : state.nodes;
+      const nodesPatch = nextNodes !== state.nodes ? { nodes: nextNodes } : {};
       const revisionPatch = electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {};
       return structural
-        ? withHistory(state, { edges: nextEdges, ...revisionPatch })
-        : { edges: nextEdges, ...revisionPatch };
+        ? withHistory(state, { ...nodesPatch, edges: nextEdges, ...revisionPatch })
+        : { ...nodesPatch, edges: nextEdges, ...revisionPatch };
     });
   },
   onWaterNodesChange: (changes) =>
@@ -675,6 +837,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   // markiert sie als ausgewählt (ReactFlow-Highlight + Inspector) und passt die Ansicht ein.
   focusElement: (id, elementType) => {
     set((state) => {
+      const nextPlanView =
+        state.viewMode === 'electric' && state.planView === 'circuits' ? 'detail' : state.planView;
+      const planViewChanged = state.planView !== nextPlanView;
       if (elementType === 'edge') {
         const edges = withSelection(state.edges, id);
         const waterEdges = withSelection(state.waterEdges, id);
@@ -685,6 +850,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // Ist schon alles so, wie es sein soll (z. B. wiederholtes „Beheben“
         // an derselben Leitung), bleibt der Zustand unberührt.
         if (
+          !planViewChanged &&
           sameElements(state.edges, edges) &&
           sameElements(state.waterEdges, waterEdges) &&
           sameElements(state.nodes, nodes) &&
@@ -694,6 +860,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           return state;
         }
         return {
+          ...(planViewChanged ? { planView: nextPlanView } : {}),
           edges: keepIfSame(state.edges, edges),
           waterEdges: keepIfSame(state.waterEdges, waterEdges),
           nodes: keepIfSame(state.nodes, nodes),
@@ -708,6 +875,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       const selectedNodes = target ? [target] : [];
       const selectedEdges = state.selectedEdges.length === 0 ? state.selectedEdges : [];
       if (
+        !planViewChanged &&
         sameElements(state.nodes, nodes) &&
         sameElements(state.waterNodes, waterNodes) &&
         sameElements(state.edges, edges) &&
@@ -717,6 +885,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         return state;
       }
       return {
+        ...(planViewChanged ? { planView: nextPlanView } : {}),
         nodes: keepIfSame(state.nodes, nodes),
         waterNodes: keepIfSame(state.waterNodes, waterNodes),
         edges: keepIfSame(state.edges, edges),
@@ -737,42 +906,76 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const requestedNodeIds = new Set(current.selectedNodes.map((node) => node.id));
     const requestedEdgeIds = new Set(current.selectedEdges.map((edge) => edge.id));
     const locked = lockedElectricalEdges(current.edges);
+    const lockedById = new Map(locked.map((edge) => [edge.id, edge]));
     const protectedNodeIds = new Set<string>();
     const protectedEdgeIds = new Set<string>();
+    const expandedEdgeIds = new Set<string>();
+    const reportedLockedEdgeIds = new Set<string>();
+
     for (const edge of locked) {
       const requestedEndpoints = [edge.source, edge.target].filter((id) => requestedNodeIds.has(id));
       for (const requestedEndpoint of requestedEndpoints) {
         protectedNodeIds.add(requestedEndpoint);
         reportLockedMutation(current, edge, 'delete', requestedEndpoint);
       }
-      if (requestedEdgeIds.has(edge.id)) {
-        protectedEdgeIds.add(edge.id);
-        reportLockedMutation(current, edge, 'delete');
+    }
+
+    for (const edgeId of requestedEdgeIds) {
+      const bundleIds = resolveSingleLineBundleIds(current, edgeId);
+      const lockedInBundle = bundleIds
+        .map((bundledId) => lockedById.get(bundledId))
+        .filter((edge): edge is Edge<CableEdgeData> => Boolean(edge));
+      if (lockedInBundle.length > 0) {
+        for (const bundledId of bundleIds) {
+          protectedEdgeIds.add(bundledId);
+        }
+        for (const lockedEdge of lockedInBundle) {
+          if (reportedLockedEdgeIds.has(lockedEdge.id)) continue;
+          reportedLockedEdgeIds.add(lockedEdge.id);
+          reportLockedMutation(current, lockedEdge, 'delete');
+        }
+        continue;
+      }
+      for (const bundledId of bundleIds) {
+        expandedEdgeIds.add(bundledId);
       }
     }
 
     const nodeIdsSet = new Set([...requestedNodeIds].filter((id) => !protectedNodeIds.has(id)));
-    const edgeIdsSet = new Set([...requestedEdgeIds].filter((id) => !protectedEdgeIds.has(id)));
+    const edgeIdsSet = new Set([...expandedEdgeIds].filter((id) => !protectedEdgeIds.has(id)));
     if (nodeIdsSet.size === 0 && edgeIdsSet.size === 0) return;
 
     set((state) => {
       const filterNode = (n: Node) => !nodeIdsSet.has(n.id);
       const filterEdge = (e: Edge) =>
         !nodeIdsSet.has(e.source) && !nodeIdsSet.has(e.target) && !edgeIdsSet.has(e.id);
-      const nextNodes = state.nodes.filter(filterNode);
+      const filteredNodes = state.nodes.filter(filterNode);
+      const nextNodes =
+        filteredNodes.length !== state.nodes.length ? nodesWithUniqueDesignators(filteredNodes) : state.nodes;
+      const filteredWaterNodes = state.waterNodes.filter(filterNode);
+      const nextWaterNodes =
+        filteredWaterNodes.length !== state.waterNodes.length
+          ? nodesWithUniqueDesignators(filteredWaterNodes)
+          : state.waterNodes;
       const nextEdges = state.edges.filter((edge) =>
         isRouteLocked(edge) ? !nodeIdsSet.has(edge.source) && !nodeIdsSet.has(edge.target) : filterEdge(edge)
       );
+      const prunedNodes = pruneConduitNodes(nextNodes, nextEdges);
       const electricalChanged =
-        nextNodes.length !== state.nodes.length || nextEdges.length !== state.edges.length;
+        prunedNodes.length !== state.nodes.length ||
+        prunedNodes !== nextNodes ||
+        nextEdges.length !== state.edges.length;
+      const retainedById = new Map([...prunedNodes, ...nextWaterNodes].map((node) => [node.id, node]));
       return withHistory(state, {
-        nodes: nextNodes,
+        nodes: prunedNodes,
         // Defense in depth: even if an endpoint slips into `nodeIdsSet`, a
         // locked connection is never silently removed with it.
         edges: nextEdges,
-        waterNodes: state.waterNodes.filter(filterNode),
+        waterNodes: nextWaterNodes,
         waterEdges: state.waterEdges.filter(filterEdge),
-        selectedNodes: state.selectedNodes.filter((node) => protectedNodeIds.has(node.id)),
+        selectedNodes: state.selectedNodes
+          .filter((node) => protectedNodeIds.has(node.id))
+          .map((node) => retainedById.get(node.id) ?? node),
         selectedEdges: state.selectedEdges.filter((edge) => protectedEdgeIds.has(edge.id)),
         ...(electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {}),
       });
@@ -810,28 +1013,127 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     if (sources.length === 0) return;
     set((state) => commitClonedNodes(state, sources));
   },
+  alignSelectedNodes: (mode: AlignMode) => {
+    const current = get();
+    if (current.readOnlyShare) return;
+    const isWater = current.viewMode === 'water';
+    const domainNodes = isWater ? current.waterNodes : current.nodes;
+    const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
+    const candidates = domainNodes.filter(
+      (node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node)
+    );
+    if (candidates.length < 2) return;
+
+    const rects: AlignRect[] = candidates.map((node) => {
+      const size = getNodeLayoutSize(node);
+      return {
+        id: node.id,
+        x: node.position.x,
+        y: node.position.y,
+        width: size.width,
+        height: size.height,
+      };
+    });
+    const targets = computeAlignedPositions(rects, mode, PLANNER_SNAP_GRID[0]);
+    applyArrangedPositions(current, set, isWater, domainNodes, targets);
+  },
+  distributeSelectedNodes: (mode: DistributeMode) => {
+    const current = get();
+    if (current.readOnlyShare) return;
+    const isWater = current.viewMode === 'water';
+    const domainNodes = isWater ? current.waterNodes : current.nodes;
+    const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
+    const candidates = domainNodes.filter(
+      (node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node)
+    );
+    if (candidates.length < 3) return;
+
+    const rects: AlignRect[] = candidates.map((node) => {
+      const size = getNodeLayoutSize(node);
+      return {
+        id: node.id,
+        x: node.position.x,
+        y: node.position.y,
+        width: size.width,
+        height: size.height,
+      };
+    });
+    const targets = computeDistributedPositions(rects, mode, PLANNER_SNAP_GRID[0]);
+    applyArrangedPositions(current, set, isWater, domainNodes, targets);
+  },
   updateNodeData: (id, data) =>
     set((state) => {
       if (state.readOnlyShare) return state;
-      const targetNode = state.nodes.find((n) => n.id === id);
+
+      const filterValidPatch = (
+        nodeType: string | null | undefined,
+        patch: Record<string, unknown>
+      ): Record<string, unknown> => {
+        const valid: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(patch)) {
+          if (isNodeDataFieldValid(nodeType, key, value)) {
+            valid[key] = value;
+          }
+        }
+        return valid;
+      };
+
+      const applyNodeDataPatch = (
+        currentData: Record<string, unknown>,
+        validPatch: Record<string, unknown>
+      ): { nextData: Record<string, unknown>; changedKeys: string[] } => {
+        const nextData: Record<string, unknown> = { ...currentData };
+        const changedKeys: string[] = [];
+        for (const [key, value] of Object.entries(validPatch)) {
+          if (value === undefined) {
+            if (Object.prototype.hasOwnProperty.call(nextData, key)) {
+              delete nextData[key];
+              changedKeys.push(key);
+            }
+          } else {
+            nextData[key] = value;
+            changedKeys.push(key);
+          }
+        }
+        return { nextData, changedKeys };
+      };
+
+      let electricChanged = false;
+      let appliedBusbarRole = false;
+      const appliedKeys = new Set<string>();
+      const rawPatch = data as Record<string, unknown>;
+
       const nextNodes = state.nodes.map((n) => {
-        if (n.id === id) {
-          return { ...n, data: { ...n.data, ...data } };
+        if (n.id !== id) return n;
+        const validPatch = filterValidPatch(n.type, rawPatch);
+        const { nextData, changedKeys } = applyNodeDataPatch(n.data as Record<string, unknown>, validPatch);
+        if (changedKeys.length === 0) return n;
+        electricChanged = true;
+        for (const key of changedKeys) appliedKeys.add(key);
+        if (n.type === 'busbar' && changedKeys.includes('role')) {
+          appliedBusbarRole = true;
         }
-        return n;
+        return { ...n, data: nextData };
       });
+
+      let waterChanged = false;
       const nextWaterNodes = state.waterNodes.map((n) => {
-        if (n.id === id) {
-          return { ...n, data: { ...n.data, ...data } };
-        }
-        return n;
+        if (n.id !== id) return n;
+        const validPatch = filterValidPatch(n.type, rawPatch);
+        const { nextData, changedKeys } = applyNodeDataPatch(n.data as Record<string, unknown>, validPatch);
+        if (changedKeys.length === 0) return n;
+        waterChanged = true;
+        for (const key of changedKeys) appliedKeys.add(key);
+        return { ...n, data: nextData };
       });
+
+      if (!electricChanged && !waterChanged) return state;
 
       // Beim Polaritätswechsel einer Sammelschiene werden nicht passende
       // angehängte Leitungen sauber getrennt, damit keine hängenden Alt-Handles
       // auf dem Canvas verbleiben.
       let nextEdges = state.edges;
-      if (targetNode?.type === 'busbar' && Object.prototype.hasOwnProperty.call(data, 'role')) {
+      if (appliedBusbarRole) {
         const updatedNode = nextNodes.find((n) => n.id === id);
         const allowedPole = allowedPoleForNode(
           updatedNode?.type,
@@ -855,44 +1157,64 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         }
       }
 
+      const coalesceKey = appliedKeys.has('presetId')
+        ? undefined
+        : `node-data:${id}:${Array.from(appliedKeys).sort().join('+')}`;
+
       return withHistoryIfChanged(
         state,
         withElectricalRevisionIfChanged(state, {
-          nodes: nextNodes,
-          waterNodes: nextWaterNodes,
+          nodes: electricChanged ? nextNodes : state.nodes,
+          waterNodes: waterChanged ? nextWaterNodes : state.waterNodes,
           ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
         }),
         // N4 (Nachtest): Tippen in einem Feld = EIN Verlaufsschritt,
         // nicht einer pro Tastendruck (Schlüssel: Bauteil + Feldmenge).
-        `node-data:${id}:${Object.keys(data).sort().join('+')}`
+        // Modellwechsel (`presetId`) werden nie zusammengefasst, damit jeder
+        // Wechsel sauber einzeln rückgängig gemacht werden kann.
+        coalesceKey
       );
     }),
   handleChangeLength: (id, length) =>
-    set((state) =>
-      state.readOnlyShare
-        ? state
-        : withHistoryIfChanged(
-            state,
-            withElectricalRevisionIfChanged(state, {
-              edges: state.edges.map((e) => {
-                if (e.id === id) {
-                  // Mit der Nutzereingabe endet der Annahme-Status: Der Wert ist ab
-                  // jetzt ein Messwert des Nutzers (dreißigste Fassung) — sonst
-                  // stünde am Ende seine eigene Zahl als „Planungsannahme" da.
-                  return { ...e, data: { ...e.data!, length, lengthIsAssumption: false } };
-                }
-                return e;
-              }),
-              waterEdges: state.waterEdges.map((e) => {
-                if (e.id === id) {
-                  return { ...e, data: { ...e.data!, length } };
-                }
-                return e;
-              }),
-            }),
-            `edge-length:${id}`
-          )
-    ),
+    set((state) => {
+      if (state.readOnlyShare) return state;
+      const targetIds = expandSingleLineEdgeIds(state, [id]);
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: state.edges.map((e) => {
+            if (targetIds.has(e.id)) {
+              // Mit der Nutzereingabe endet der Annahme-Status: Der Wert ist ab
+              // jetzt ein Messwert des Nutzers (dreißigste Fassung) — sonst
+              // stünde am Ende seine eigene Zahl als „Planungsannahme" da.
+              return { ...e, data: { ...e.data!, length, lengthIsAssumption: false } };
+            }
+            return e;
+          }),
+          waterEdges: state.waterEdges.map((e) => {
+            if (e.id === id) {
+              return { ...e, data: { ...e.data!, length } };
+            }
+            return e;
+          }),
+        }),
+        `edge-length:${id}`
+      );
+    }),
+  handleChangeCrossSection: (id, crossSection) =>
+    set((state) => {
+      if (state.readOnlyShare || !Number.isFinite(crossSection) || crossSection <= 0) return state;
+      const targetIds = expandSingleLineEdgeIds(state, [id]);
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: state.edges.map((e) =>
+            targetIds.has(e.id) ? { ...e, data: { ...e.data!, crossSection } } : e
+          ),
+        }),
+        `edge-cross-section:${id}`
+      );
+    }),
   handleChangeFuseSize: (id, fuseSize) =>
     set((state) =>
       state.readOnlyShare
@@ -926,6 +1248,74 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
             `edge-fuse-offset:${id}`
           )
     ),
+  applyAutoFixPlan: (patches) => {
+    let appliedCount = 0;
+    set((state) => {
+      if (state.readOnlyShare || patches.length === 0) return state;
+
+      const patchById = new Map<string, AutoFixEdgePatch>();
+      for (const patch of patches) {
+        patchById.set(patch.edgeId, patch);
+      }
+
+      let changed = false;
+      const nextEdges = state.edges.map((edge) => {
+        const patch = patchById.get(edge.id);
+        if (!patch) return edge;
+
+        const currentData = edge.data ?? {};
+        const nextData: CableEdgeData = { ...currentData };
+        let edgeChanged = false;
+
+        if (
+          typeof patch.crossSection === 'number' &&
+          Number.isFinite(patch.crossSection) &&
+          patch.crossSection > 0 &&
+          patch.crossSection !== currentData.crossSection
+        ) {
+          nextData.crossSection = patch.crossSection;
+          edgeChanged = true;
+        }
+
+        if (
+          typeof patch.fuseSize === 'number' &&
+          Number.isFinite(patch.fuseSize) &&
+          patch.fuseSize > 0 &&
+          patch.fuseSize !== currentData.fuseSize
+        ) {
+          nextData.fuseSize = patch.fuseSize;
+          // Produktwechsel: ein alter Datenblatt-Prüfstrom I₂ darf nicht weiter gelten.
+          nextData.i2A = undefined;
+          edgeChanged = true;
+        }
+
+        if (
+          typeof patch.fuseOffset === 'number' &&
+          Number.isFinite(patch.fuseOffset) &&
+          patch.fuseOffset >= 0 &&
+          patch.fuseOffset !== currentData.fuseOffset
+        ) {
+          nextData.fuseOffset = patch.fuseOffset;
+          edgeChanged = true;
+        }
+
+        if (!edgeChanged) return edge;
+        changed = true;
+        appliedCount += 1;
+        return { ...edge, data: nextData };
+      });
+
+      if (!changed) return state;
+
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: nextEdges,
+        })
+      );
+    });
+    return appliedCount;
+  },
   handleChangeFuseType: (id, fuseType) =>
     set((state) =>
       state.readOnlyShare
@@ -1022,11 +1412,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           ...(patch.manufacturerIzA !== undefined ? { manufacturerIzA: patch.manufacturerIzA } : {}),
         };
       };
+      const targetIds = expandSingleLineEdgeIds(state, [id]);
       return withHistoryIfChanged(
         state,
         withElectricalRevisionIfChanged(state, {
           edges: state.edges.map((edge) =>
-            edge.id === id ? { ...edge, data: nextData(edge.data ?? {}) } : edge
+            targetIds.has(edge.id) ? { ...edge, data: nextData(edge.data ?? {}) } : edge
           ),
         }),
         `edge-cable-conditions:${id}`
@@ -1084,24 +1475,28 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       current.addLockedMutationError(error);
       return;
     }
+    const targetIdsForClear = intent === 'locked' ? new Set([id]) : expandSingleLineEdgeIds(current, [id]);
     if (intent !== 'locked') {
-      current.clearLockedMutationErrors(id);
+      for (const targetId of targetIdsForClear) {
+        current.clearLockedMutationErrors(targetId);
+      }
       current.setPlannerErrors(
         current.plannerErrors.filter(
           (error) =>
             !(
-              error.edgeIds.includes(id) &&
+              error.edgeIds.some((edgeId) => targetIdsForClear.has(edgeId)) &&
               (error.code === 'ROUTING_LOCKED_MUTATION' || error.code === 'ROUTING_LOCKED_MISSING_PATH')
             )
         )
       );
     }
-    set((state) =>
-      withHistoryIfChanged(
+    set((state) => {
+      const targetIds = intent === 'locked' ? new Set([id]) : expandSingleLineEdgeIds(state, [id]);
+      return withHistoryIfChanged(
         state,
         withElectricalRevisionIfChanged(state, {
           edges: state.edges.map((e) => {
-            if (e.id !== id) return e;
+            if (!targetIds.has(e.id)) return e;
             const nextIntent = intent === 'auto' ? undefined : intent;
             const nextLocked = intent === 'locked';
             // Nur der explizite Auto-Modus gibt AutoWire wieder das Eigentum.
@@ -1127,8 +1522,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
             return { ...e, data: nextData };
           }),
         })
-      )
-    );
+      );
+    });
   },
   captureLockedWaypoints: (id, lockedWaypoints) =>
     set((state) => {
@@ -1152,22 +1547,49 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       });
       return changed ? { edges, electricalRevision: state.electricalRevision + 1 } : state;
     }),
+  setEdgeLockedWaypoints: (id, lockedWaypoints) =>
+    set((state) => {
+      if (state.readOnlyShare) return state;
+      if (!validLockedWaypoints(lockedWaypoints)) return state;
+      const normalized = normalizeLockedWaypoints(lockedWaypoints);
+      if (!validLockedWaypoints(normalized)) return state;
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: state.edges.map((edge) => {
+            if (edge.id !== id) return edge;
+            const previousData = edge.data ?? {};
+            const nextData = {
+              ...previousData,
+              intent: 'locked' as const,
+              locked: true,
+              autoWired: false,
+              lockedWaypoints: normalized.map((point) => ({ x: point.x, y: point.y })),
+            };
+            if (JSON.stringify(previousData) === JSON.stringify(nextData)) return edge;
+            return { ...edge, data: nextData };
+          }),
+        })
+      );
+    }),
   handleChangeAcProtection: (id, acProtection) =>
-    set((state) =>
-      state.readOnlyShare
-        ? state
-        : withHistoryIfChanged(
-            state,
-            withElectricalRevisionIfChanged(state, {
-              // AUDIT DOM-001: AC-Schutzorgan (LS/RCBO, B/C, 6/10 kA); die
-              // Regelauswertung (A8) validiert defensiv erneut, hier wird die
-              // Auswahl des Inspektors ehrlich gespeichert. `undefined` löscht
-              // den Stempel — unbewertet ist dann wieder die ehrliche Anzeige.
-              edges: state.edges.map((e) => (e.id === id ? { ...e, data: { ...e.data!, acProtection } } : e)),
-            })
-          )
-    ),
-  evaluateConnection: (connection) => {
+    set((state) => {
+      if (state.readOnlyShare) return state;
+      const targetIds = expandSingleLineEdgeIds(state, [id]);
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          // AUDIT DOM-001: AC-Schutzorgan (LS/RCBO, B/C, 6/10 kA); die
+          // Regelauswertung (A8) validiert defensiv erneut, hier wird die
+          // Auswahl des Inspektors ehrlich gespeichert. `undefined` löscht
+          // den Stempel — unbewertet ist dann wieder die ehrliche Anzeige.
+          edges: state.edges.map((e) =>
+            targetIds.has(e.id) ? { ...e, data: { ...e.data!, acProtection } } : e
+          ),
+        })
+      );
+    }),
+  evaluateConnection: (connection, options) => {
     // AUDIT ARCH-002: Fachregeln (Domänen-Trennung, Polarität, Serien-,
     // Duplikat-Prüfung) sind als reine Funktion in lib/connectionRules.ts
     // ausgelagert und dort direkt testbar — der Store delegiert nur.
@@ -1181,9 +1603,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       getNode: (id) => nodesMap.get(id),
       viewMode,
       activeEdges,
+      ignoreEdgeId: options?.ignoreEdgeId,
     });
   },
-  isValidConnection: (connection) => !get().readOnlyShare && get().evaluateConnection(connection).allowed,
+  isValidConnection: (connection) => {
+    if (get().readOnlyShare) return false;
+    const ignoreEdgeId = 'id' in connection && typeof connection.id === 'string' ? connection.id : undefined;
+    return get().evaluateConnection(connection, ignoreEdgeId ? { ignoreEdgeId } : undefined).allowed;
+  },
   onConnect: (connection) => {
     if (get().readOnlyShare) return;
     if (!connection.source || !connection.target) return;
@@ -1263,6 +1690,128 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         electricalRevision: state.electricalRevision + 1,
       })
     );
+  },
+  reconnectEdge: (edgeId, newConnection) => {
+    const current = get();
+    if (current.readOnlyShare) return { status: 'blocked', reason: 'read-only' };
+
+    const { viewMode, nodes, edges, waterNodes, waterEdges } = current;
+    const nextSourceHandle = newConnection.sourceHandle ?? null;
+    const nextTargetHandle = newConnection.targetHandle ?? null;
+
+    if (viewMode === 'water') {
+      const existingEdge = waterEdges.find((edge) => edge.id === edgeId);
+      if (!existingEdge) return { status: 'blocked', reason: 'not-found' };
+
+      if (
+        existingEdge.source === newConnection.source &&
+        existingEdge.target === newConnection.target &&
+        (existingEdge.sourceHandle ?? null) === nextSourceHandle &&
+        (existingEdge.targetHandle ?? null) === nextTargetHandle
+      ) {
+        return { status: 'unchanged' };
+      }
+
+      const evaluation = current.evaluateConnection(newConnection, { ignoreEdgeId: edgeId });
+      if (!evaluation.allowed) {
+        return { status: 'rejected', reason: evaluation.reason };
+      }
+
+      const { nodesMap, waterNodesMap } = getDerivedSystemState(nodes, waterNodes);
+      const sourceNode = nodesMap.get(newConnection.source) || waterNodesMap.get(newConnection.source);
+      const targetNode = nodesMap.get(newConnection.target) || waterNodesMap.get(newConnection.target);
+      if (sourceNode?.type === 'pump' && targetNode?.type === 'sink') {
+        current.setWaterWarning('Ein Accumulator schont die Pumpe und verhindert stotternden Wasserfluss.');
+        setTimeout(() => get().setWaterWarning(null), 5000);
+      }
+
+      set((state) =>
+        withHistoryIfChanged(state, {
+          waterEdges: state.waterEdges.map((edge) =>
+            edge.id === edgeId
+              ? {
+                  ...edge,
+                  source: newConnection.source,
+                  target: newConnection.target,
+                  sourceHandle: nextSourceHandle,
+                  targetHandle: nextTargetHandle,
+                }
+              : edge
+          ),
+        })
+      );
+      return { status: 'reconnected', unlockedRoute: false };
+    }
+
+    const existingEdge = edges.find((edge) => edge.id === edgeId);
+    if (!existingEdge) return { status: 'blocked', reason: 'not-found' };
+
+    if (
+      existingEdge.source === newConnection.source &&
+      existingEdge.target === newConnection.target &&
+      (existingEdge.sourceHandle ?? null) === nextSourceHandle &&
+      (existingEdge.targetHandle ?? null) === nextTargetHandle
+    ) {
+      return { status: 'unchanged' };
+    }
+
+    const evaluation = current.evaluateConnection(newConnection, { ignoreEdgeId: edgeId });
+    if (!evaluation.allowed) {
+      return { status: 'rejected', reason: evaluation.reason };
+    }
+
+    const { nodesMap } = getDerivedSystemState(nodes, []);
+    const sourceNode = nodesMap.get(newConnection.source);
+    const targetNode = nodesMap.get(newConnection.target);
+    const edgeDomain = getEdgeDomain(sourceNode?.type, targetNode?.type, nextSourceHandle, nextTargetHandle);
+    const wasLocked = isRouteLocked(existingEdge);
+
+    if (wasLocked) {
+      current.clearLockedMutationErrors(edgeId);
+      current.setPlannerErrors(
+        current.plannerErrors.filter(
+          (error) =>
+            !(
+              error.edgeIds.includes(edgeId) &&
+              (error.code === 'ROUTING_LOCKED_MUTATION' || error.code === 'ROUTING_LOCKED_MISSING_PATH')
+            )
+        )
+      );
+    }
+
+    set((state) =>
+      withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: state.edges.map((edge) => {
+            if (edge.id !== edgeId) return edge;
+            const previousData = edge.data ?? {};
+            const { lockedWaypoints: _staleWaypoints, ...dataWithoutWaypoints } = previousData;
+            const prevIntent = previousData.intent;
+            const nextIntent =
+              wasLocked || !prevIntent || prevIntent === 'auto' || prevIntent === 'suggested'
+                ? 'user'
+                : prevIntent;
+            const nextData: CableEdgeData = {
+              ...(wasLocked ? dataWithoutWaypoints : previousData),
+              edgeDomain,
+              autoWired: false,
+              intent: nextIntent,
+              ...(wasLocked ? { locked: false } : {}),
+            };
+            return {
+              ...edge,
+              source: newConnection.source,
+              target: newConnection.target,
+              sourceHandle: nextSourceHandle,
+              targetHandle: nextTargetHandle,
+              data: nextData,
+            };
+          }),
+        })
+      )
+    );
+    return { status: 'reconnected', unlockedRoute: wasLocked };
   },
   autoWireSystem: () => {
     if (get().readOnlyShare) return;
@@ -1354,17 +1903,19 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     }
     // Die neue Struktur überholt einen laufenden Auftrag (letzte Anfrage gewinnt).
     ++layoutV2Seq;
-    set((state) =>
-      withHistory(state, {
+    set((state) => {
+      const nextEdges = [...preview.edges];
+      const nextNodes = pruneConduitNodes([...preview.nodes], nextEdges);
+      return withHistory(state, {
         isLayoutPending: false,
-        nodes: [...preview.nodes],
-        edges: [...preview.edges],
+        nodes: nextNodes,
+        edges: nextEdges,
         electricalRevision: state.electricalRevision + 1,
         autoStructurePending: true,
         autoWireReport: preview.report,
         autoWirePreview: null,
-      })
-    );
+      });
+    });
 
     // ── DIAGNOSTIC: State B (nach AutoWire + Platzierung, vor Routing) ──
     recordPostAutoWireState(
@@ -1635,6 +2186,24 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         ? (options.vehicleTemplateId ?? null)
         : current.vehicleTemplateId;
 
+    if (options?.edges) {
+      ++layoutV2Seq;
+      set((state) =>
+        withHistory(state, {
+          isLayoutPending: false,
+          nodes: planNodes,
+          edges: options.edges ?? [],
+          vehicleTemplateId: nextVehicleTemplateId,
+          electricalRevision: state.electricalRevision + 1,
+          selectedNodes: [],
+          selectedEdges: [],
+          autoStructurePending: false,
+          templateStructurePending: false,
+        })
+      );
+      return true;
+    }
+
     const wired = performAutoWiring(planNodes, [], { vehicleTemplateId: nextVehicleTemplateId });
     ++layoutV2Seq;
     set((state) =>
@@ -1794,51 +2363,71 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
     }
 
-    const peers = get().viewMode === 'water' ? get().waterNodes : get().nodes;
-    const designator = designatorMapFor([...peers, { id: newNode.id, type: newNode.type }]).get(newNode.id);
-    if (designator) newNode.data = { ...newNode.data, designator };
-
     const { viewMode } = get();
     if (viewMode === 'water') {
       set((state) => {
         if (!shouldSelect) {
-          return withHistory(state, { waterNodes: state.waterNodes.concat(newNode) });
+          return withHistory(state, {
+            waterNodes: nodesWithUniqueDesignators(state.waterNodes.concat(newNode)),
+          });
         }
-        const waterNodes = withoutSelection(state.waterNodes).concat(newNode);
+        const waterNodes = nodesWithUniqueDesignators(withoutSelection(state.waterNodes).concat(newNode));
         const waterEdges = withoutSelection(state.waterEdges);
+        const addedNode = waterNodes[waterNodes.length - 1] ?? newNode;
         return withHistory(state, {
           waterNodes,
           waterEdges,
-          selectedNodes: [newNode],
+          selectedNodes: [addedNode],
           selectedEdges: state.selectedEdges.length === 0 ? state.selectedEdges : [],
         });
       });
     } else {
       set((state) => {
         if (!shouldSelect) {
-          const nodes = state.nodes.concat(newNode);
+          const nodes = nodesWithUniqueDesignators(state.nodes.concat(newNode));
           return withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 });
         }
-        const nodes = withoutSelection(state.nodes).concat(newNode);
+        const nodes = nodesWithUniqueDesignators(withoutSelection(state.nodes).concat(newNode));
         const edges = withoutSelection(state.edges);
+        const addedNode = nodes[nodes.length - 1] ?? newNode;
         return withHistory(state, {
           nodes,
           edges,
           electricalRevision: state.electricalRevision + 1,
-          selectedNodes: [newNode],
+          selectedNodes: [addedNode],
           selectedEdges: state.selectedEdges.length === 0 ? state.selectedEdges : [],
         });
       });
     }
   },
-  applySizingHandoff: (handoff, fallbackCalculatedSolarWatts = 0) => {
+  applySizingHandoff: (handoff, fallbackCalculatedSolarWatts = 0, options) => {
     if (get().readOnlyShare) {
-      return { appliedCount: 0, updatedNodeIds: [], createdNodeIds: [], undersizedMppt: [] };
+      return {
+        appliedCount: 0,
+        updatedNodeIds: [],
+        createdNodeIds: [],
+        updatedEdgeIds: [],
+        undersizedMppt: [],
+        voltageConflict: false,
+        appliedVoltagePolicy: null,
+        preservedVehicleId: null,
+      };
     }
     const currentNodes = get().nodes;
+    const currentEdges = get().edges;
+    const schematicVoltageV = currentNodes.length > 0 ? Number(getSystemVoltage(currentNodes)) : null;
+    const voltageCheck = checkHandoffVoltageCompatibility(handoff, schematicVoltageV);
+    const appliedVoltagePolicy: VoltageConflictPolicy | null = voltageCheck.compatible
+      ? null
+      : (options?.voltagePolicy ?? 'keep-schematic');
+    const shouldConvertVoltage = !voltageCheck.compatible && appliedVoltagePolicy === 'apply-handoff';
+    const keptSchematicVoltage = Math.round(voltageCheck.schematicVoltageV * 10) / 10;
+
     let nextNodes = [...currentNodes];
+    let nextEdges = currentEdges;
     const updatedNodeIds: string[] = [];
     const createdNodeIds: string[] = [];
+    const updatedEdgeIds: string[] = [];
 
     const buildElectricNode = (
       type: string,
@@ -1857,15 +2446,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         position: freePosition,
         data: { label, ...extraData },
       };
-      const designator = designatorMapFor([...nextNodes, { id: newNode.id, type: newNode.type }]).get(
-        newNode.id
-      );
-      if (designator) newNode.data = { ...newNode.data, designator };
       return newNode;
     };
 
     if (handoff.battery) {
       const { recommendedNominalAh, chemistry, systemVoltageV } = handoff.battery;
+      const nextBatteryVoltage = voltageCheck.compatible || shouldConvertVoltage ? systemVoltageV : undefined;
       const existingBattery =
         nextNodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter') ??
         nextNodes.find((n) => n.type === 'battery');
@@ -1878,7 +2464,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                   ...n.data,
                   capacity: recommendedNominalAh,
                   chemistry,
-                  nominalVoltage: systemVoltageV,
+                  ...(nextBatteryVoltage !== undefined ? { nominalVoltage: nextBatteryVoltage } : {}),
                 },
               }
             : n
@@ -1892,7 +2478,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           {
             capacity: recommendedNominalAh,
             chemistry,
-            nominalVoltage: systemVoltageV,
+            nominalVoltage: nextBatteryVoltage ?? keptSchematicVoltage,
             role: 'house',
           }
         );
@@ -1902,6 +2488,10 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     }
 
     const solarTarget = effectiveSolarHandoff(handoff, fallbackCalculatedSolarWatts);
+    const preservedVehicleId =
+      solarTarget?.vehicleId && vehicleTemplates.some((v) => v.id === solarTarget.vehicleId)
+        ? solarTarget.vehicleId
+        : null;
     if (solarTarget) {
       const existingSolar = nextNodes.find((n) => n.type === 'solar');
       if (existingSolar) {
@@ -1971,8 +2561,18 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     }
 
     if (handoff.inverter) {
-      const { continuousWatts, peakSurgeWatts } = handoff.inverter;
+      const { continuousWatts, peakSurgeWatts, systemVoltageV } = handoff.inverter;
       const existingInverter = nextNodes.find((n) => n.type === 'inverter');
+      const existingInverterVoltage =
+        typeof existingInverter?.data?.systemVoltageV === 'number' &&
+        Number.isFinite(existingInverter.data.systemVoltageV) &&
+        existingInverter.data.systemVoltageV > 0
+          ? existingInverter.data.systemVoltageV
+          : null;
+      const nextInverterVoltage =
+        voltageCheck.compatible || shouldConvertVoltage
+          ? systemVoltageV
+          : (existingInverterVoltage ?? keptSchematicVoltage);
       if (existingInverter) {
         const currentLabel =
           typeof existingInverter.data?.label === 'string' ? existingInverter.data.label.trim() : '';
@@ -1990,6 +2590,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                   continuousPower: continuousWatts,
                   watts: continuousWatts,
                   surgePower: peakSurgeWatts,
+                  systemVoltageV: nextInverterVoltage,
+                  nominalVoltage: nextInverterVoltage,
                 },
               }
             : n
@@ -2004,6 +2606,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
             continuousPower: continuousWatts,
             watts: continuousWatts,
             surgePower: peakSurgeWatts,
+            systemVoltageV: nextInverterVoltage,
+            nominalVoltage: nextInverterVoltage,
           }
         );
         nextNodes = nextNodes.concat(created);
@@ -2011,7 +2615,73 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
     }
 
-    set((state) => withHistoryIfChanged(state, withElectricalRevisionIfChanged(state, { nodes: nextNodes })));
+    // Ausdrücklich bestätigte Spannungsumstellung: übrige kompatible
+    // Aufbaubatterien und Wechselrichter im selben Undo-Schritt angleichen
+    // (Starterbatterien bleiben unberührt bei 12 V).
+    if (shouldConvertVoltage && voltageCheck.targetVoltageV !== null) {
+      const targetV = voltageCheck.targetVoltageV;
+      nextNodes = nextNodes.map((n) => {
+        if (n.type === 'battery' && n.data?.role !== 'starter') {
+          if (n.data?.nominalVoltage === targetV) return n;
+          if (!updatedNodeIds.includes(n.id) && !createdNodeIds.includes(n.id)) {
+            updatedNodeIds.push(n.id);
+          }
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              nominalVoltage: targetV,
+            },
+          };
+        }
+        if (n.type === 'inverter') {
+          if (n.data?.systemVoltageV === targetV && n.data?.nominalVoltage === targetV) return n;
+          if (!updatedNodeIds.includes(n.id) && !createdNodeIds.includes(n.id)) {
+            updatedNodeIds.push(n.id);
+          }
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              systemVoltageV: targetV,
+              nominalVoltage: targetV,
+            },
+          };
+        }
+        return n;
+      });
+    }
+
+    if (createdNodeIds.length > 0) {
+      nextNodes = nodesWithUniqueDesignators(nextNodes);
+    }
+
+    const cableTarget = effectiveCableCrossSectionHandoff(handoff);
+    const targetEdgeId = options?.targetEdgeId ?? null;
+    if (cableTarget && targetEdgeId) {
+      const eligibleIds = new Set(listEligibleDcCableEdges(currentEdges, currentNodes).map((e) => e.id));
+      if (eligibleIds.has(targetEdgeId)) {
+        nextEdges = currentEdges.map((edge) =>
+          edge.id === targetEdgeId
+            ? {
+                ...edge,
+                data: {
+                  ...edge.data,
+                  crossSection: cableTarget.crossSectionMm2,
+                },
+              }
+            : edge
+        );
+        updatedEdgeIds.push(targetEdgeId);
+      }
+    }
+
+    const statePatch: Partial<PlannerState> = {
+      nodes: nextNodes,
+      ...(updatedEdgeIds.length > 0 ? { edges: nextEdges } : {}),
+      ...(preservedVehicleId !== null ? { vehicleTemplateId: preservedVehicleId } : {}),
+    };
+    set((state) => withHistoryIfChanged(state, withElectricalRevisionIfChanged(state, statePatch)));
 
     const undersizedMppt = solarTarget
       ? findUndersizedMpptControllers(nextNodes, solarTarget.watts, getSystemVoltage(nextNodes))
@@ -2038,10 +2708,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     }
 
     return {
-      appliedCount: updatedNodeIds.length + createdNodeIds.length,
+      appliedCount: updatedNodeIds.length + createdNodeIds.length + updatedEdgeIds.length,
       updatedNodeIds,
       createdNodeIds,
+      updatedEdgeIds,
       undersizedMppt,
+      voltageConflict: !voltageCheck.compatible,
+      appliedVoltagePolicy,
+      preservedVehicleId,
     };
   },
   // ELK-Layout (Knotenpositionen, ADR 0018). Die Kabelgeometrie entsteht
@@ -2243,10 +2917,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       for (const edge of locked) reportLockedMutation(current, edge, 'replace-plan');
       return false;
     }
-    set((state) =>
-      withHistory(state, {
-        nodes: nodesWithUniqueDesignators(plan.nodes),
-        edges: normalizeLegacyChargerEdges(plan.nodes, plan.edges),
+    set((state) => {
+      const normalizedEdges = normalizeLegacyChargerEdges(plan.nodes, plan.edges);
+      const normalizedNodes = pruneConduitNodes(nodesWithUniqueDesignators(plan.nodes), normalizedEdges);
+      return withHistory(state, {
+        nodes: normalizedNodes,
+        edges: normalizedEdges,
         electricalRevision: state.electricalRevision + 1,
         waterNodes: nodesWithUniqueDesignators(plan.waterNodes),
         waterEdges: plan.waterEdges,
@@ -2256,8 +2932,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // Eine offene ELK-Strukturierung gehört zum ersetzten Plan.
         autoStructurePending: false,
         templateStructurePending: false,
-      })
-    );
+      });
+    });
     // Jahreszeit und Ansichtsmodus gehören zur Projektdatei, aber nicht zur
     // Graph-Historie: Sie werden nach dem undo-fähigen Graph-Austausch gesetzt.
     set({ season: plan.season, viewMode: plan.viewMode });

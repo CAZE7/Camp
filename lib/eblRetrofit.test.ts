@@ -1,0 +1,272 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildEblRetrofitPlan,
+  DEFAULT_EBL_RETROFIT_CONFIG,
+  EBL_MODELS,
+  evaluateEblChecklist,
+  type EblRetrofitConfig,
+} from './eblRetrofit';
+import { verifyPlan } from './verify';
+import { buildConductionGraph } from './verify/graph';
+import { buildPortGraph } from './verify/topology';
+import { computeCableCurrents, getCableCurrents } from './electricalGraph/currentFlow';
+import { calculateEnergyBalance } from './energyBalance';
+
+describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () => {
+  it('enthält alle 6 unterstützten OEM-EBL-Modelle mit eindeutigen IDs', () => {
+    expect(EBL_MODELS).toHaveLength(6);
+    const ids = new Set(EBL_MODELS.map((m) => m.id));
+    expect(ids.size).toBe(6);
+    expect(ids).toContain('schaudt-ebl-99');
+    expect(ids).toContain('schaudt-ebl-119');
+    expect(ids).toContain('schaudt-ebl-211');
+    expect(ids).toContain('schaudt-ebl-227');
+    expect(ids).toContain('cbe-ds300');
+    expect(ids).toContain('nordelettronica-ne355');
+  });
+
+  it('erzeugt deterministische Pläne bei identischer Konfiguration', () => {
+    const first = buildEblRetrofitPlan(DEFAULT_EBL_RETROFIT_CONFIG);
+    const second = buildEblRetrofitPlan(DEFAULT_EBL_RETROFIT_CONFIG);
+    expect(first).toEqual(second);
+  });
+
+  for (const model of EBL_MODELS) {
+    it(`Standard-Umrüstung für ${model.label}: null SYN-002 und null TOPO-007/008 Verstöße`, () => {
+      const config: EblRetrofitConfig = {
+        ...DEFAULT_EBL_RETROFIT_CONFIG,
+        eblModelId: model.id,
+      };
+      const plan = buildEblRetrofitPlan(config);
+      expect(plan.nodes.some((n) => n.type === 'electroblock')).toBe(true);
+      expect(plan.edges.length).toBeGreaterThanOrEqual(10);
+
+      const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+      const syn002 = report.events.filter((f) => f.ruleId === 'SYN-002-unmodeled-component');
+      const topo007 = report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-trennrelais-loop');
+      const topo008 = report.events.filter((f) => f.ruleId === 'TOPO-008-ebl-internal-shunt-conflict');
+      const critical = report.events.filter((f) => f.severity === 'CRITICAL_SAFETY');
+
+      expect(syn002, `SYN-002 für ${model.id}`).toEqual([]);
+      expect(topo007, `TOPO-007 für ${model.id}`).toEqual([]);
+      expect(topo008, `TOPO-008 für ${model.id}`).toEqual([]);
+      expect(critical, `CRITICAL_SAFETY für ${model.id}`).toEqual([]);
+
+      // Stromfluss-Solver muss ohne Fehler laufen und Ströme liefern
+      const currents = getCableCurrents(plan.nodes, plan.edges);
+      expect(Object.keys(currents).length).toBeGreaterThan(0);
+    });
+  }
+
+  it('erzeugt einen validen Plan mit 2000-W-Wechselrichter und Netzvorrangschaltung (NVS)', () => {
+    const config: EblRetrofitConfig = {
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      eblModelId: 'schaudt-ebl-119',
+      lifepo4CapacityAh: 280,
+      boosterAmps: 50,
+      solarWp: 400,
+      inverterWatts: 2000,
+      enableNvs: true,
+      keepShorePower: true,
+    };
+    const plan = buildEblRetrofitPlan(config);
+    expect(plan.nodes.some((n) => n.type === 'inverter')).toBe(true);
+    expect(plan.nodes.some((n) => n.type === 'transferSwitch')).toBe(true);
+    expect(plan.nodes.some((n) => n.type === 'consumer230v')).toBe(true);
+
+    const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+    expect(report.events.filter((f) => f.ruleId === 'SYN-002-unmodeled-component')).toEqual([]);
+    expect(report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-trennrelais-loop')).toEqual([]);
+    expect(report.events.filter((f) => f.ruleId === 'TOPO-008-ebl-internal-shunt-conflict')).toEqual([]);
+    expect(report.events.filter((f) => f.ruleId === 'NET-004-ac-backfeed')).toEqual([]);
+  });
+
+  it('meldet TOPO-007 in Checkliste und Pass 2, wenn internes Trennrelais trotz Ladebooster aktiv bleibt', () => {
+    const unsafeConfig: EblRetrofitConfig = {
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      eblModelId: 'schaudt-ebl-99',
+      boosterAmps: 30,
+      trennrelaisMode: 'active',
+    };
+    const checklist = evaluateEblChecklist(unsafeConfig);
+    expect(checklist.find((item) => item.id === 'trennrelais')?.status).toBe('error');
+
+    const plan = buildEblRetrofitPlan(unsafeConfig);
+    expect(plan.summary.hasBlockingWarning).toBe(true);
+
+    const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+    const topo007 = report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-trennrelais-loop');
+    expect(topo007).toHaveLength(1);
+    expect(topo007[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(topo007[0]?.clause).toBeNull();
+  });
+
+  it('meldet TOPO-008 in Pass 2 bei internem EBL-Shunt + externem Shunt im Konflikt', () => {
+    const plan = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      eblModelId: 'schaudt-ebl-99',
+      shuntMode: 'external',
+    });
+    // Simuliere Fehlkonfiguration im Inspector: Nutzer schaltet im EBL auf internal trotz SmartShunt
+    const misconfiguredNodes = plan.nodes.map((node) =>
+      node.type === 'electroblock' ? { ...node, data: { ...node.data, shuntRouting: 'internal' } } : node
+    );
+    const report = verifyPlan({ nodes: misconfiguredNodes, edges: plan.edges });
+    const topo008 = report.events.filter((f) => f.ruleId === 'TOPO-008-ebl-internal-shunt-conflict');
+    expect(topo008).toHaveLength(1);
+    expect(topo008[0]?.severity).toBe('CODE_VIOLATION');
+    expect(topo008[0]?.clause).toBeNull();
+  });
+
+  it('schreibt kanonische Enum-Werte booster-loop und internal auf den erzeugten EBL-Knoten', () => {
+    const config: EblRetrofitConfig = {
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      trennrelaisMode: 'booster-loop',
+      shuntMode: 'internal',
+    };
+    const checklist = evaluateEblChecklist(config);
+    expect(checklist.find((item) => item.id === 'trennrelais')?.status).toBe('ok');
+    expect(checklist.find((item) => item.id === 'trennrelais')?.title).toMatch(/Bypass/i);
+
+    const plan = buildEblRetrofitPlan(config);
+    const eblNode = plan.nodes.find((n) => n.type === 'electroblock');
+    expect(eblNode?.data?.trennrelaisMode).toBe('booster-loop');
+    expect(eblNode?.data?.trennrelaisDisabled).toBe(true);
+    expect(eblNode?.data?.shuntRouting).toBe('internal');
+  });
+
+  it('berechnet 18 A DC-Ladestrom und 1,14 A AC-Aufnahme am Standard-EBL-99 bei Landstrom EIN ohne 12-V-Last', () => {
+    const plan = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      eblModelId: 'schaudt-ebl-99',
+      keepShorePower: true,
+      boosterAmps: 0,
+      solarWp: 0,
+    });
+    const noLoadNodes = plan.nodes.filter((n) => n.id !== 'ebl-load-12v');
+    const noLoadEdges = plan.edges.filter((e) => e.source !== 'ebl-load-12v' && e.target !== 'ebl-load-12v');
+
+    const model = computeCableCurrents({ nodes: noLoadNodes, edges: noLoadEdges });
+    expect(model.byEdgeId.get('e-busplus-to-ebl')?.operatingCurrent).toBe(18);
+    expect(model.byEdgeId.get('e-busminus-to-ebl')?.operatingCurrent).toBe(18);
+    expect(model.byEdgeId.get('e-shore-to-ebl-ac')?.operatingCurrent).toBeCloseTo(1.14, 2);
+
+    // Ohne AC-Landstromkante an ac_in kein DC-Ladestrom
+    const noShoreEdges = noLoadEdges.filter((e) => e.id !== 'e-shore-to-ebl-ac');
+    const offShoreModel = computeCableCurrents({ nodes: noLoadNodes, edges: noShoreEdges });
+    expect(offShoreModel.byEdgeId.get('e-busplus-to-ebl')?.operatingCurrent ?? 0).toBe(0);
+    expect(offShoreModel.byEdgeId.get('e-busminus-to-ebl')?.operatingCurrent ?? 0).toBe(0);
+  });
+
+  it('zählt den EBL-99-Landstromlader in calculateEnergyBalance mit 6-h-Override', () => {
+    const plan = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      eblModelId: 'schaudt-ebl-99',
+      keepShorePower: true,
+    });
+    const balance = calculateEnergyBalance({
+      nodes: plan.nodes,
+      edges: plan.edges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu', shoreChargingEnabled: true, shoreHoursOverride: 6 },
+    });
+    expect(balance.assumptions.hasShoreCharger).toBe(true);
+    expect(balance.recharge.shoreAcAh).toBeGreaterThan(0);
+  });
+
+  it('erkennt Kurzschluss, offene Minus-Rückleitung und invertierte Sicherungskaskade hinter ebl-block bei galvanischer AC/DC-Trennung', () => {
+    const plan = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      eblModelId: 'schaudt-ebl-99',
+      keepShorePower: true,
+    });
+
+    // Galvanische Trennung im Port-Graphen: ac_in hat keine internen series-Kanten zu DC-Ports
+    const conduction = buildConductionGraph(plan.nodes, plan.edges);
+    const portGraph = buildPortGraph(conduction);
+    const eblComp = conduction.components.get('ebl-block');
+    expect(eblComp?.behavior.kind).toBe('CONVERTER');
+    if (eblComp?.behavior.kind === 'CONVERTER') {
+      expect(eblComp.behavior.inputDomain).toBe('AC_LV');
+      expect(eblComp.behavior.dcPassThrough).toBe(true);
+    }
+    const acInPort = eblComp?.ports.find((p) => p.handleId === 'ac_in');
+    expect(acInPort).toBeDefined();
+    const acInSeries = (portGraph.adjacency.get(acInPort!.key) ?? []).filter((e) => e.kind === 'series');
+    expect(acInSeries).toEqual([]);
+
+    // 1) Injizierter ungesicherter Kurzschluss (ebl-block.plus → ebl-busbar-minus.minus)
+    const unfusedNodes = plan.nodes.filter((n) => n.id !== 'ebl-main-fuse');
+    const unfusedEdges = [
+      ...plan.edges
+        .filter((e) => e.id !== 'e-house-to-mainfuse' && e.id !== 'e-mainfuse-to-busplus')
+        .map((e) => (e.id === 'e-busplus-to-ebl' ? { ...e, data: { ...e.data, fuseSize: undefined } } : e)),
+      {
+        id: 'e-house-direct-busplus',
+        type: 'cable',
+        source: 'ebl-house-batt',
+        target: 'ebl-busbar-plus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 0.5, crossSection: 50, edgeDomain: 'DC_12V' as const },
+      },
+      {
+        id: 'e-injected-short',
+        type: 'cable',
+        source: 'ebl-block',
+        target: 'ebl-busbar-minus',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 0.5, crossSection: 6, edgeDomain: 'DC_12V' as const },
+      },
+    ];
+    const shortReport = verifyPlan({ nodes: unfusedNodes, edges: unfusedEdges });
+    expect(shortReport.events.some((e) => e.ruleId === 'TOPO-001-short-path')).toBe(true);
+
+    // 2) Offene 12-V-Rückleitung hinter ebl-block (EBL-Minus schwebend: e-busminus-to-ebl entfernt)
+    const floatingReturnEdges = plan.edges.filter((e) => e.id !== 'e-busminus-to-ebl');
+    const returnReport = verifyPlan({ nodes: plan.nodes, edges: floatingReturnEdges });
+    expect(
+      returnReport.events.some(
+        (e) => e.ruleId === 'TOPO-006-dc-return-path' && e.entity.id === 'ebl-load-12v'
+      )
+    ).toBe(true);
+
+    // 3) Invertierte Sicherungskaskade 50 A (e-busplus-to-ebl) → 60 A (e-ebl-to-load12v-plus)
+    const invertedFuseEdges = plan.edges.map((e) =>
+      e.id === 'e-ebl-to-load12v-plus' ? { ...e, data: { ...e.data, fuseSize: 60 } } : e
+    );
+    const selectivityReport = verifyPlan({ nodes: plan.nodes, edges: invertedFuseEdges });
+    expect(
+      selectivityReport.events.some(
+        (e) => e.ruleId === 'AMP-005-selectivity' && e.entity.id === 'e-ebl-to-load12v-plus'
+      )
+    ).toBe(true);
+  });
+
+  it('2000-W-NVS-Preset besteht verifyPlan ohne AMP-001, ohne AMP-005 und ohne RCD-005 auf e-nvs-to-load230v', () => {
+    const plan = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      inverterWatts: 2000,
+      enableNvs: true,
+      keepShorePower: true,
+    });
+    const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+    expect(report.events.filter((e) => e.ruleId === 'AMP-001-ib-in-iz')).toEqual([]);
+    expect(report.events.filter((e) => e.ruleId === 'AMP-005-selectivity')).toEqual([]);
+    const nvsLoopEvents = report.events.filter(
+      (e) => e.ruleId === 'RCD-005-loop-impedance' && e.entity.id === 'e-nvs-to-load230v'
+    );
+    expect(nvsLoopEvents.filter((e) => e.kind === 'VIOLATION')).toEqual([]);
+    expect(
+      nvsLoopEvents.every((e) => e.kind === 'UNVERIFIABLE' && e.message.includes('inverter-limited'))
+    ).toBe(true);
+
+    const graph = buildConductionGraph(plan.nodes, plan.edges);
+    const inv = graph.components.get('ebl-inverter');
+    expect(inv?.behavior.kind).toBe('CONVERTER');
+    if (inv?.behavior.kind === 'CONVERTER') {
+      expect(inv.behavior.hasIntegratedRcd).toBe(true);
+    }
+  });
+});

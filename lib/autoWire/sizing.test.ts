@@ -193,6 +193,32 @@ describe('AUDIT DOM-002 — applyFuseTypes: Bauform nach Abschaltvermögen', () 
     applyFuseTypes(edges, weak, 12.8);
     expect(edges[0]!.data?.fuseType).toBeUndefined();
   });
+
+  it('48-V-Bank (4s 51,2 V 100 Ah): überspringt 32-V-Bauformen und wählt MRBF (≤ 2 kA) bzw. Class T (> 2 kA)', () => {
+    // 4 × 12,8 V 100 Ah @ 4 mΩ in Reihe → U = 51,2 V, Ri = 16 mΩ, Bank-Ik = 3200 A
+    const series48 = {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      internalResistance: 4,
+      bankId: 'house-48v',
+      bankTopology: 'series',
+    };
+    const bank48Nodes = [
+      battery(series48, 'b1'),
+      battery(series48, 'b2'),
+      battery(series48, 'b3'),
+      battery(series48, 'b4'),
+      n('bus1', 'busbar', {}),
+    ];
+    // Hauptkabel am Pol (fuseOffset = 0): Ik = 3200 A > 2000 A → Class T (nie ANL/MEGA)
+    const mainEdge = fusedEdge(100, { crossSection: 35, fuseOffset: 0 });
+    // Abzweig ≤ 30 A mit Leitungsdämpfung (2,5 mm², 1 m → R_cable ≈ 0,0138 Ω → Ik ≈ 1719 A ≤ 2000 A) → MRBF (nie ATO/MIDI/MEGA/ANL)
+    const branchEdge = fusedEdge(15, { crossSection: 2.5, fuseOffset: 1 });
+    applyFuseTypes([mainEdge, branchEdge], bank48Nodes, 51.2);
+    expect(mainEdge.data?.fuseType).toBe('classT');
+    expect(branchEdge.data?.fuseType).toBe('mrbf');
+  });
 });
 
 const dcEdge = (
@@ -445,24 +471,24 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
     expect(edge.data?.fuseWarning).toBe(true);
   });
 
-  it('markInfeasibleSizing crasht nicht mit RangeError bei importierten 95-mm²-Leitungen', () => {
+  it('markInfeasibleSizing crasht nicht mit RangeError bei importierten 240-mm²-Leitungen', () => {
     const nodes: Node[] = [
       n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
       n('load', 'consumer', { watts: 600 }), // ~50 A
     ];
-    const plus95 = dcEdge('e-plus-95', 'bat', 'load', 1, {
-      crossSection: 95,
+    const plus240 = dcEdge('e-plus-240', 'bat', 'load', 1, {
+      crossSection: 240,
       installationCondition: 'engine-bay',
     });
-    const minus95 = minusEdge('e-minus-95', 'load', 'bat', 1, {
-      crossSection: 95,
+    const minus240 = minusEdge('e-minus-240', 'load', 'bat', 1, {
+      crossSection: 240,
       installationCondition: 'engine-bay',
     });
-    const edges = [plus95, minus95];
+    const edges = [plus240, minus240];
 
     expect(() => markInfeasibleSizing(edges, nodes, volts(12.8), edges)).not.toThrow();
-    expect(plus95.data?.fuseWarning).toBe(false);
-    expect(minus95.data?.fuseWarning).toBe(false);
+    expect(plus240.data?.fuseWarning).toBe(false);
+    expect(minus240.data?.fuseWarning).toBe(false);
   });
 
   it('markInfeasibleSizing setzt fuseWarning = true, wenn I_z < 5 A (maxFuse = 0)', () => {

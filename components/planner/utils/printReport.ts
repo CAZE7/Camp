@@ -13,8 +13,15 @@
  *  - Jeder Bericht trägt Entwurf/Softwareprüfung-Status, Planstand, Engine-Version,
  *    Modellgrenzen und den Hinweis, dass dies keine normative Abnahme ist.
  */
+import { formatFixedComma } from '../../nodes/formatNumber';
 import type { BomData } from './bom';
-import { componentTypeInfo, formatCrossSectionDe, lengthsDiverge, sortedCableEntries } from './bom';
+import {
+  componentTypeInfo,
+  formatCrossSectionDe,
+  formatScheduleEndpoint,
+  lengthsDiverge,
+  sortedCableEntries,
+} from './bom';
 import type { ReleaseAssessment } from './releaseStatus';
 import type { VerificationSummary } from './verificationWarnings';
 import { toPlainGerman } from './plainGerman';
@@ -77,10 +84,6 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function num(value: number): string {
-  return value.toFixed(1).replace('.', ',');
-}
-
 const DISCLAIMER =
   'Dieser Bericht ist eine Software-Auswertung des Planungsstands. Er ersetzt keine Prüfung durch eine qualifizierte Elektrofachkraft, keine normative Abnahme und keine Herstellerfreigabe. Offene Angaben und Modellgrenzen sind unten ausgewiesen.';
 
@@ -101,12 +104,23 @@ function blockersBlock(assessment: ReleaseAssessment): string {
 }
 
 function bomBlock(bom: BomData): string {
-  const components = Object.entries(bom.counts)
-    .map(
-      ([type, count]) =>
-        `<tr><td>${escapeHtml(componentTypeInfo(type).label)}</td><td class="num">${count}</td><td>Stk</td></tr>`
-    )
-    .join('');
+  const components =
+    bom.componentItems && bom.componentItems.length > 0
+      ? bom.componentItems
+          .map((item) => {
+            const meta =
+              item.manufacturer || item.model
+                ? `<br><span class="meta">${escapeHtml([item.manufacturer, item.model].filter(Boolean).join(' · '))}</span>`
+                : '';
+            return `<tr><td>${escapeHtml(item.label)}${meta}</td><td class="num">${item.count}</td><td>Stk</td></tr>`;
+          })
+          .join('')
+      : Object.entries(bom.counts)
+          .map(
+            ([type, count]) =>
+              `<tr><td>${escapeHtml(componentTypeInfo(type).label)}</td><td class="num">${count}</td><td>Stk</td></tr>`
+          )
+          .join('');
   const fuses = (bom.fuses ?? [])
     .map(
       (fuse) => `<tr><td>${escapeHtml(fuse.label)}</td><td class="num">${fuse.count}</td><td>Stk</td></tr>`
@@ -118,16 +132,16 @@ function bomBlock(bom: BomData): string {
       const ret = dcReturn[cs] ?? 0;
       const label =
         ret > 0
-          ? `Leitung ${formatCrossSectionDe(cs)} mm² (inkl. ${num(ret)} m Minus-Rückleitung)`
+          ? `Leitung ${formatCrossSectionDe(cs)} mm² (inkl. ${formatFixedComma(ret)} m Minus-Rückleitung)`
           : `Leitung ${formatCrossSectionDe(cs)} mm²`;
-      return `<tr><td>${escapeHtml(label)}</td><td class="num">${num(meters + ret)}</td><td>m</td></tr>`;
+      return `<tr><td>${escapeHtml(label)}</td><td class="num">${formatFixedComma(meters + ret)}</td><td>m</td></tr>`;
     })
     .join('');
   const acCables = bom.acCableLengths
     ? sortedCableEntries(bom.acCableLengths)
         .map(
           ([cs, meters]) =>
-            `<tr><td>230-V-Mantelleitung 3G ${escapeHtml(formatCrossSectionDe(cs))} mm²</td><td class="num">${num(meters)}</td><td>m</td></tr>`
+            `<tr><td>230-V-Mantelleitung 3G ${escapeHtml(formatCrossSectionDe(cs))} mm²</td><td class="num">${formatFixedComma(meters)}</td><td>m</td></tr>`
         )
         .join('')
     : '';
@@ -140,19 +154,30 @@ function bomBlock(bom: BomData): string {
         `<tr><td>${escapeHtml(item.label)} (Empfehlung)</td><td class="num">${item.count}</td><td>Stk</td></tr>`
     )
     .join('');
+  const conduits = (bom.conduits ?? [])
+    .map((entry) =>
+      entry.estimatedLengthM !== null
+        ? `<tr><td>${escapeHtml(entry.label)} (aus Kabelstrecken geschätzt)</td><td class="num">${formatFixedComma(entry.estimatedLengthM)}</td><td>m</td></tr>`
+        : `<tr><td>${escapeHtml(entry.label)}</td><td class="num">${entry.count}</td><td>Stk</td></tr>`
+    )
+    .join('');
   const pipes = Object.entries(bom.pipeLengths)
     .map(
       ([type, meters]) =>
-        `<tr><td>${type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}</td><td class="num">${num(meters)}</td><td>m</td></tr>`
+        `<tr><td>${type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}</td><td class="num">${formatFixedComma(meters)}</td><td>m</td></tr>`
     )
     .join('');
-  const rows = components + fuses + cables + acCables + lugs + recommended + pipes;
+  const rows = components + fuses + cables + acCables + conduits + lugs + recommended + pipes;
   const assumptions = bom.lengthAssumptions
     .map((entry) => {
       const text =
         entry.source === 'fallback'
-          ? `${num(entry.meters)} m Platzhalter (keine Länge eingetragen, keine Route)`
-          : `${num(entry.meters)} m verwendet (eingetragen ${entry.storedM !== undefined ? num(entry.storedM) : '–'} m, geroutet ${entry.routedM !== undefined ? num(entry.routedM) : '–'} m${lengthsDiverge(entry) ? ', Abweichung > 10 %' : ''})`;
+          ? entry.meters === 0
+            ? 'keine Kabellängen vorhanden'
+            : `${formatFixedComma(entry.meters)} m Platzhalter (keine Länge eingetragen, keine Route)`
+          : entry.source === 'assumed' && entry.storedM === undefined && entry.routedM === undefined
+            ? `ca. ${formatFixedComma(entry.meters)} m (aus Kabelstrecken geschätzt)`
+            : `${formatFixedComma(entry.meters)} m verwendet (eingetragen ${entry.storedM !== undefined ? formatFixedComma(entry.storedM) : '–'} m, geroutet ${entry.routedM !== undefined ? formatFixedComma(entry.routedM) : '–'} m${lengthsDiverge(entry) ? ', Abweichung > 10 %' : ''})`;
       return `<li><strong>${escapeHtml(entry.label)}</strong>: ${escapeHtml(text)}</li>`;
     })
     .join('');
@@ -160,6 +185,93 @@ function bomBlock(bom: BomData): string {
     <h2>Stückliste</h2>
     ${rows ? `<table><thead><tr><th>Position</th><th class="num">Menge</th><th>Einheit</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>Keine Bauteile oder Leitungen im Plan.</p>'}
     ${assumptions ? `<h3>Längenhinweise</h3><ul>${assumptions}</ul>` : ''}
+  </section>`;
+}
+
+function cableScheduleBlock(bom: BomData): string {
+  const schedule = bom.cableSchedule ?? [];
+  if (schedule.length === 0) return '';
+  const rows = schedule
+    .map((row) => {
+      const dcVoltage = row.displayVoltageV ?? bom.systemVoltageV;
+      const domainLabel =
+        row.domain === 'AC_230V'
+          ? '230 V AC'
+          : row.domain === 'Solar'
+            ? 'Solar'
+            : dcVoltage !== undefined
+              ? `${dcVoltage} V DC`
+              : 'DC';
+      const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
+      const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
+      const dropText = `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %${row.hasDropError ? ' (!)' : ''}`;
+      return `<tr>
+        <td class="mono"><strong>${escapeHtml(row.wireId)}</strong></td>
+        <td>${escapeHtml(fromText)}</td>
+        <td>${escapeHtml(toText)}</td>
+        <td>${escapeHtml(domainLabel)}</td>
+        <td class="num mono">${escapeHtml(formatFixedComma(row.currentA))} A</td>
+        <td class="num mono">${escapeHtml(formatFixedComma(row.lengthM))} m</td>
+        <td class="num mono">${escapeHtml(formatCrossSectionDe(row.crossSectionMm2))} mm²</td>
+        <td class="num mono">${escapeHtml(dropText)}</td>
+        <td class="mono">${escapeHtml(row.fuseLabel)}</td>
+        <td>${escapeHtml(row.terminationSummary)}</td>
+      </tr>`;
+    })
+    .join('');
+  return `<section class="cable-schedule-sheet">
+    <h2>Kabelplan (Punkt-zu-Punkt)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Kabel-ID</th>
+          <th>Von</th>
+          <th>Nach</th>
+          <th>Domäne</th>
+          <th class="num">Strom</th>
+          <th class="num">Länge</th>
+          <th class="num">Querschnitt</th>
+          <th class="num">ΔU</th>
+          <th>Sicherung</th>
+          <th>Anschlüsse (Von / Nach)</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </section>`;
+}
+
+function cableMarkersBlock(bom: BomData): string {
+  const schedule = bom.cableSchedule ?? [];
+  if (schedule.length === 0) return '';
+  const cards = schedule
+    .map((row) => {
+      const cs = `${formatCrossSectionDe(row.crossSectionMm2)} mm²`;
+      const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
+      const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
+      const endAHeader = row.fromPolarity
+        ? `${row.wireId} · Ende A (${row.fromPolarity})`
+        : `${row.wireId} · Ende A`;
+      const endBHeader = row.toPolarity
+        ? `${row.wireId} · Ende B (${row.toPolarity})`
+        : `${row.wireId} · Ende B`;
+      const endA = `<div class="marker-strip">
+        <div class="marker-id">${escapeHtml(endAHeader)}</div>
+        <div class="marker-route">${escapeHtml(fromText)} → ${escapeHtml(toText)}</div>
+        <div class="marker-meta">${escapeHtml(cs)} · ${escapeHtml(row.fromTermination)}</div>
+      </div>`;
+      const endB = `<div class="marker-strip">
+        <div class="marker-id">${escapeHtml(endBHeader)}</div>
+        <div class="marker-route">${escapeHtml(toText)} ← ${escapeHtml(fromText)}</div>
+        <div class="marker-meta">${escapeHtml(cs)} · ${escapeHtml(row.toTermination)}</div>
+      </div>`;
+      return `<div class="marker-pair">${endA}${endB}</div>`;
+    })
+    .join('');
+  return `<section class="markers-sheet">
+    <h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>
+    <p class="meta">Jede Leitung erhält zwei Markierungsstreifen (Ende A am Abgang, Ende B am Ziel) für die eindeutige Zuordnung bei Montage und Wartung.</p>
+    <div class="marker-grid">${cards}</div>
   </section>`;
 }
 
@@ -252,6 +364,8 @@ export function buildPrintReportHtml(input: PrintReportInput): string {
         // dann die Materialliste. Bei gesperrtem Plan kein Bild (wie keine BOM).
         planImageBlock(input.planImage, input.planImageError, input.planViewMode),
     blocked ? '' : bomBlock(bom),
+    blocked ? '' : cableScheduleBlock(bom),
+    blocked ? '' : cableMarkersBlock(bom),
     verificationBlock(summary),
   ].join('\n');
 
@@ -274,6 +388,7 @@ export function buildPrintReportHtml(input: PrintReportInput): string {
   th, td { border: 1px solid gray; padding: 3pt 5pt; text-align: left; vertical-align: top; }
   th { background: whitesmoke; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.5pt; }
   .meta { color: dimgray; font-size: 9pt; }
   .status { border: 1px solid black; padding: 6pt 8pt; margin-top: 8pt; }
   .status-blocked { border: 4px double black; }
@@ -293,6 +408,14 @@ export function buildPrintReportHtml(input: PrintReportInput): string {
      wird — ein unvollständiger Plan ist schlechter als ein kleinerer. */
   .plan-sheet { break-before: page; }
   .plan-image { display: block; width: 100%; height: auto; object-fit: contain; border: 1px solid gray; }
+  .cable-schedule-sheet table { font-size: 9pt; }
+  .markers-sheet { break-before: page; }
+  .marker-grid { display: grid; grid-template-columns: 1fr; gap: 6pt; margin-top: 6pt; }
+  .marker-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6pt; break-inside: avoid-page; }
+  .marker-strip { border: 1px dashed black; padding: 4pt 6pt; }
+  .marker-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 10pt; }
+  .marker-route { font-size: 8.5pt; margin-top: 1pt; }
+  .marker-meta { font-size: 8pt; color: dimgray; margin-top: 1pt; }
   @media print { .print-actions { display: none; } }
 </style>
 </head>

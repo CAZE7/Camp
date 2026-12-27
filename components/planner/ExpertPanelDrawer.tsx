@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   AlertTriangle,
   Battery,
@@ -21,15 +21,12 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectDomainCapabilities } from '../../store/plannerCapabilities';
 import { calculateCrossSection, calculateMaxFuse } from '../../lib/electrical';
+import { calculateInverterDcInputCurrent } from '../../lib/domain/converterEfficiency';
 import { verificationReportFor } from './utils/verificationWarnings';
 import { useCableRouteFinalValidation } from '../edges/utils/cableRouteStore';
-import {
-  VDE_INVERTER_EFFICIENCY,
-  VDE_SOLAR_VMP_VOLTAGE,
-  dischargeFloorVoltage,
-  getSystemVoltage,
-} from '../../lib/vde-standards';
+import { VDE_SOLAR_VMP_VOLTAGE, dischargeFloorVoltage, getSystemVoltage } from '../../lib/vde-standards';
 import { cn } from '@/lib/utils';
 import { type Node, type Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
@@ -346,10 +343,11 @@ function LiveRecommendationCard({
   // AUDIT ELE-006: continuousPower zuerst — dieselbe Priorität wie calculateEdgeCurrent.
   // AUDIT ELE-005: Entladeschlussspannung statt Nennspannung (Strom-Maximum).
   if (node.type === 'inverter')
-    I =
-      (Number(node.data.continuousPower || node.data.watts) || 1000) /
-      dischargeFloorVoltage(sysVoltage) /
-      VDE_INVERTER_EFFICIENCY;
+    I = calculateInverterDcInputCurrent(
+      Number(node.data.continuousPower || node.data.watts) || 1000,
+      dischargeFloorVoltage(sysVoltage),
+      node.data.efficiency
+    );
   else if (node.type === 'solar') I = (Number(node.data.watts) || 100) / VDE_SOLAR_VMP_VOLTAGE;
   else if (isAC)
     I = (Number(node.data.watts) || 0) / 230; // AC current at 230V
@@ -436,6 +434,7 @@ export interface ExpertPanelDrawerProps {
   dialogId: string;
   fabRef: RefObject<HTMLButtonElement | null>;
   returnFocusTestId?: string | null;
+  phoneSheet?: boolean;
   onClose: () => void;
   autoWireSummary: ExpertAutoWireSummary | null;
   onDismissAutoWireSummary: () => void;
@@ -445,13 +444,29 @@ export function ExpertPanelDrawer({
   dialogId,
   fabRef,
   returnFocusTestId,
+  phoneSheet = false,
   onClose,
   autoWireSummary,
   onDismissAutoWireSummary,
 }: ExpertPanelDrawerProps) {
   const [expandedTip, setExpandedTip] = useState<number | null>(0);
+  const phoneSheetRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!phoneSheet) return;
+    phoneSheetRef.current?.focus({ preventScroll: true });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phoneSheet, onClose]);
 
   // Read-only subscription to selection state
+  const domainCapabilities = usePlannerStore(selectDomainCapabilities);
   const selectedNodes = usePlannerStore((s) => s.selectedNodes);
   const edges = usePlannerStore((s) => s.edges);
   const nodes = usePlannerStore((s) => s.nodes);
@@ -471,6 +486,9 @@ export function ExpertPanelDrawer({
   }, [autoWireSummary, edges, nodes, routingValidation]);
 
   const currentKnowledge = useMemo(() => {
+    if (!domainCapabilities.hasElectricalVerification) {
+      return EXPERT_KNOWLEDGE.water ?? DEFAULT_TIP;
+    }
     const firstSelected = selectedNodes.at(0);
     if (!firstSelected) return DEFAULT_TIP;
     let nodeType = firstSelected.type;
@@ -481,15 +499,25 @@ export function ExpertPanelDrawer({
       nodeType = 'charger';
     }
     if (
-      ['freshWaterTank', 'grayWaterTank', 'pump', 'accumulator', 'preFilter', 'sink', 'shower'].includes(
-        nodeType
-      )
+      [
+        'freshWaterTank',
+        'grayWaterTank',
+        'pump',
+        'accumulator',
+        'preFilter',
+        'boiler',
+        'mixingValve',
+        'drinkingFilter',
+        'frostDrain',
+        'sink',
+        'shower',
+      ].includes(nodeType)
     ) {
       nodeType = 'water';
     }
 
     return EXPERT_KNOWLEDGE[nodeType] || DEFAULT_TIP;
-  }, [selectedNodes]);
+  }, [domainCapabilities.hasElectricalVerification, selectedNodes]);
 
   // Reset expanded tip when the knowledge context changes
   // AUDIT T1 (react-hooks/set-state-in-effect): zur Render-Zeit statt in einem
@@ -500,28 +528,8 @@ export function ExpertPanelDrawer({
     setExpandedTip(0);
   }
 
-  return (
-    <AccessibleDialog
-      open
-      onClose={onClose}
-      ariaLabel={currentKnowledge.title}
-      dialogId={dialogId}
-      data-testid="expert-panel-open"
-      portalContainer={null}
-      unstyledPanel
-      hideHeader
-      preventScroll
-      lockBodyScroll={false}
-      backdropButtonClassName="planner-sheet-backdrop pointer-events-auto"
-      backdropLabel="Fachwissen zuklappen"
-      returnFocusRef={fabRef}
-      returnFocusTestId={returnFocusTestId}
-      // Nachtest Bug 18: 28 rem zwangen den Fachwissen-Text in einen
-      // schmalen Schlitz mit Dauer-Scrollen. Auf Desktop darf das
-      // Panel deutlich höher wachsen (36 rem), begrenzt bleibt die
-      // Fensterhöhe minus Leisten.
-      className="pointer-events-auto relative z-sheet flex max-h-[min(28rem,100%)] min-h-0 ui-animate-fade-in flex-col overflow-hidden rounded border border-rule-strong bg-surface-panel focus:outline-none md:max-h-[min(36rem,100%)]"
-    >
+  const content = (
+    <>
       {/* Header — sticky, Token-Farben (bg-ink / text-bone) in hell und dunkel. */}
       <div className="sticky top-0 z-10 flex shrink-0 items-center gap-3 bg-ink px-5 py-4 text-bone">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border-bone/25 bg-bone/10">
@@ -530,7 +538,7 @@ export function ExpertPanelDrawer({
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-black break-words text-bone">{currentKnowledge.title}</h3>
           <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-bone/80 uppercase">
-            Fachwissen &amp; Normen
+            {domainCapabilities.hasElectricalVerification ? 'Fachwissen & Normen' : 'Wasserplan · Hilfe'}
           </p>
         </div>
         <button
@@ -557,7 +565,7 @@ export function ExpertPanelDrawer({
       </div>
 
       {/* Automatische Verbindung Zusammenfassung (grün nur ohne offene Fehler) */}
-      {autoWireSummary && autoWireSummary.topology === currentTopology && (
+      {domainCapabilities.canAutoWire && autoWireSummary && autoWireSummary.topology === currentTopology && (
         <div
           data-testid="autowire-summary-banner"
           className={`mx-4 mt-4 ui-animate-fade-in rounded border p-3.5 ${
@@ -612,10 +620,11 @@ export function ExpertPanelDrawer({
       )}
 
       {/* Dynamic Calculation Card */}
-      {(() => {
-        const first = selectedNodes.at(0);
-        return first ? <LiveRecommendationCard node={first} nodes={nodes} edges={edges} /> : null;
-      })()}
+      {domainCapabilities.hasElectricalVerification &&
+        (() => {
+          const first = selectedNodes.at(0);
+          return first ? <LiveRecommendationCard node={first} nodes={nodes} edges={edges} /> : null;
+        })()}
 
       {/* Tip Accordion */}
       <div data-testid="expert-sheet-body" className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -689,15 +698,71 @@ export function ExpertPanelDrawer({
 
       {/* Footer */}
       <div className="shrink-0 border-t border-rule bg-paper px-5 py-3">
-        {currentKnowledge === DEFAULT_TIP ? (
-          <p className="text-xs font-medium text-ink-soft">Wähle eine Komponente für passende Tipps.</p>
+        {domainCapabilities.hasElectricalVerification ? (
+          <>
+            {currentKnowledge === DEFAULT_TIP ? (
+              <p className="text-xs font-medium text-ink-soft">Wähle eine Komponente für passende Tipps.</p>
+            ) : (
+              <p className="text-xs font-medium text-ink-soft">Tipps zur ausgewählten Komponente.</p>
+            )}
+            <p className="mt-1 text-xs font-semibold text-signal">
+              230-V-Anlagen müssen von einer Elektrofachkraft geprüft und angeschlossen werden.
+            </p>
+          </>
         ) : (
-          <p className="text-xs font-medium text-ink-soft">Tipps zur ausgewählten Komponente.</p>
+          <>
+            <p className="text-xs font-medium text-ink-soft">
+              Hinweise zum Wassersystem (Frisch- und Abwasser).
+            </p>
+            <p className="mt-1 text-xs font-semibold text-ink-soft" data-testid="expert-water-no-check">
+              Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach
+              Herstellerangaben selbst auslegen.
+            </p>
+          </>
         )}
-        <p className="mt-1 text-xs font-semibold text-signal">
-          230-V-Anlagen müssen von einer Elektrofachkraft geprüft und angeschlossen werden.
-        </p>
       </div>
+    </>
+  );
+
+  if (phoneSheet) {
+    return (
+      <div
+        ref={phoneSheetRef}
+        id={dialogId}
+        data-testid="expert-panel-open"
+        role="region"
+        aria-label={currentKnowledge.title}
+        tabIndex={-1}
+        className="pointer-events-auto relative z-sheet flex h-full min-h-0 w-full ui-animate-fade-in flex-col overflow-hidden bg-surface-panel focus:outline-none"
+      >
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <AccessibleDialog
+      open
+      onClose={onClose}
+      ariaLabel={currentKnowledge.title}
+      dialogId={dialogId}
+      data-testid="expert-panel-open"
+      portalContainer={null}
+      unstyledPanel
+      hideHeader
+      preventScroll
+      lockBodyScroll={false}
+      backdropButtonClassName="planner-sheet-backdrop pointer-events-auto"
+      backdropLabel="Fachwissen zuklappen"
+      returnFocusRef={fabRef}
+      returnFocusTestId={returnFocusTestId}
+      // Nachtest Bug 18: 28 rem zwangen den Fachwissen-Text in einen
+      // schmalen Schlitz mit Dauer-Scrollen. Auf Desktop darf das
+      // Panel deutlich höher wachsen (36 rem), begrenzt bleibt die
+      // Fensterhöhe minus Leisten.
+      className="pointer-events-auto relative z-sheet flex max-h-[min(28rem,100%)] min-h-0 ui-animate-fade-in flex-col overflow-hidden rounded border border-rule-strong bg-surface-panel focus:outline-none md:max-h-[min(36rem,100%)]"
+    >
+      {content}
     </AccessibleDialog>
   );
 }

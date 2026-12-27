@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Edge, Node } from './domain/graph';
 import {
   ALTERNATOR_CRITICAL_THRESHOLD_PERCENT,
   ALTERNATOR_WARN_THRESHOLD_PERCENT,
@@ -10,6 +11,7 @@ import {
   isDcdcControlSignal,
   normalizeEfficiency,
   recommendMinimumFuseAmps,
+  resolveDcdcSideVoltages,
 } from './alternator';
 
 describe('lib/alternator — normalizeEfficiency', () => {
@@ -153,5 +155,325 @@ describe('lib/alternator — Steuersignal-Helfer', () => {
     expect(recommendMinimumFuseAmps(69.0)).toBe(80);
     expect(recommendMinimumFuseAmps(0)).toBeNull();
     expect(recommendMinimumFuseAmps(500)).toBeNull();
+  });
+});
+
+describe('lib/alternator — resolveDcdcSideVoltages mit Serien-Batteriebänken und gemeinsamer Minus-Schiene', () => {
+  const pos = { x: 0, y: 0 };
+
+  it('löst 12 V Starter → 2s 25,6 V Aufbaubank über gemeinsame Minus-Schiene auf (71,11 A bei 30 A / 90 %)', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: pos,
+        data: { label: 'Starterbatterie', role: 'starter', chemistry: 'AGM', nominalVoltage: 12 },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: pos,
+        data: { label: 'Ladebooster 30A', amps: 30, efficiency: 0.9 },
+      },
+      {
+        id: 'neg-bus',
+        type: 'busbar',
+        position: pos,
+        data: { label: 'Gemeinsame Minus-Schiene', role: 'negative' },
+      },
+      {
+        id: 'h1',
+        type: 'battery',
+        position: pos,
+        data: {
+          label: 'Aufbau 1',
+          role: 'house',
+          chemistry: 'LiFePO4',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          bankId: 'house-24v',
+          bankTopology: 'series',
+        },
+      },
+      {
+        id: 'h2',
+        type: 'battery',
+        position: pos,
+        data: {
+          label: 'Aufbau 2',
+          role: 'house',
+          chemistry: 'LiFePO4',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          bankId: 'house-24v',
+          bankTopology: 'series',
+        },
+      },
+    ];
+
+    const edges: Edge[] = [
+      // Pluspfad: Starter(+) → Booster(+) → Aufbau-2(+)
+      {
+        id: 'e-in-plus',
+        source: 'starter',
+        sourceHandle: 'plus',
+        target: 'dcdc',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-out-plus',
+        source: 'dcdc',
+        sourceHandle: 'plus',
+        target: 'h2',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      // Serienbrücke: Aufbau-1(+) → Aufbau-2(-)
+      {
+        id: 'e-series',
+        source: 'h1',
+        sourceHandle: 'plus',
+        target: 'h2',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      // Gemeinsame Minus-Schiene verbindet Starter, Booster und Aufbaubank
+      {
+        id: 'e-starter-neg',
+        source: 'starter',
+        sourceHandle: 'minus',
+        target: 'neg-bus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-dcdc-neg',
+        source: 'dcdc',
+        sourceHandle: 'minus',
+        target: 'neg-bus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-house-neg',
+        source: 'h1',
+        sourceHandle: 'minus',
+        target: 'neg-bus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    const { vIn, vOut } = resolveDcdcSideVoltages('dcdc', nodes, edges, 25.6);
+    expect(vIn).toBeCloseTo(12, 4);
+    expect(vOut).toBeCloseTo(25.6, 4);
+
+    const inputCurrent = calculateBoosterInputCurrent({
+      outputAmps: 30,
+      efficiency: 0.9,
+      vIn,
+      vOut,
+    });
+    expect(inputCurrent).toBeCloseTo(71.1111, 2);
+  });
+
+  it('löst 12 V Starter → 4s 51,2 V Aufbaubank über gemeinsame Minus-Schiene auf (142,22 A bei 30 A / 90 %)', () => {
+    const mkHouse = (id: string): Node => ({
+      id,
+      type: 'battery',
+      position: pos,
+      data: {
+        role: 'house',
+        chemistry: 'LiFePO4',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        bankId: 'house-48v',
+        bankTopology: 'series',
+      },
+    });
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: pos,
+        data: { role: 'starter', chemistry: 'AGM' },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: pos,
+        data: { amps: 30, efficiency: 90 },
+      },
+      {
+        id: 'neg-bus',
+        type: 'busbar',
+        position: pos,
+        data: { role: 'negative' },
+      },
+      mkHouse('h1'),
+      mkHouse('h2'),
+      mkHouse('h3'),
+      mkHouse('h4'),
+    ];
+
+    const edges: Edge[] = [
+      {
+        id: 'e-in-plus',
+        source: 'starter',
+        sourceHandle: 'plus',
+        target: 'dcdc',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-out-plus',
+        source: 'dcdc',
+        sourceHandle: 'plus',
+        target: 'h4',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-s1',
+        source: 'h1',
+        sourceHandle: 'plus',
+        target: 'h2',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-s2',
+        source: 'h2',
+        sourceHandle: 'plus',
+        target: 'h3',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-s3',
+        source: 'h3',
+        sourceHandle: 'plus',
+        target: 'h4',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-starter-neg',
+        source: 'starter',
+        sourceHandle: 'minus',
+        target: 'neg-bus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-dcdc-neg',
+        source: 'dcdc',
+        sourceHandle: 'minus',
+        target: 'neg-bus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-house-neg',
+        source: 'h1',
+        sourceHandle: 'minus',
+        target: 'neg-bus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    const { vIn, vOut } = resolveDcdcSideVoltages('dcdc', nodes, edges, 51.2);
+    expect(vIn).toBeCloseTo(12, 4);
+    expect(vOut).toBeCloseTo(51.2, 4);
+
+    const inputCurrent = calculateBoosterInputCurrent({
+      outputAmps: 30,
+      efficiency: 90,
+      vIn,
+      vOut,
+    });
+    expect(inputCurrent).toBeCloseTo(142.2222, 2);
+  });
+
+  it('bleibt abwärtskompatibel für 12-V-Pläne ohne explizite nominalVoltage und ohne Serienbank', () => {
+    const nodes: Node[] = [
+      { id: 'starter', type: 'battery', position: pos, data: { role: 'starter', chemistry: 'AGM' } },
+      { id: 'dcdc', type: 'dcdcCharger', position: pos, data: { amps: 30, efficiency: 90 } },
+      { id: 'house', type: 'battery', position: pos, data: { role: 'house', chemistry: 'LiFePO4' } },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-in',
+        source: 'starter',
+        sourceHandle: 'plus',
+        target: 'dcdc',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-out',
+        source: 'dcdc',
+        sourceHandle: 'plus',
+        target: 'house',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8)).toEqual({ vIn: 12.8, vOut: 12.8 });
+  });
+
+  it('folgt Plus-Sammelschienen per BFS und löst 2s2p-Bänke auch im Kanten-Fallback auf', () => {
+    const sp = {
+      role: 'house',
+      chemistry: 'LiFePO4',
+      capacity: 100,
+      nominalVoltage: 12.8,
+      bankId: 'bank-2s2p',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const nodes: Node[] = [
+      { id: 'starter', type: 'battery', position: pos, data: { label: 'Starterbatterie', chemistry: 'AGM' } },
+      { id: 'dcdc', type: 'dcdcCharger', position: pos, data: { amps: 30, efficiency: 90 } },
+      { id: 'pos-bus', type: 'busbar', position: pos, data: { role: 'positive' } },
+      { id: 'h1', type: 'battery', position: pos, data: sp },
+      { id: 'h2', type: 'battery', position: pos, data: sp },
+      { id: 'h3', type: 'battery', position: pos, data: sp },
+      { id: 'h4', type: 'battery', position: pos, data: sp },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-in',
+        source: 'starter',
+        sourceHandle: 'plus',
+        target: 'dcdc',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-out-bus',
+        source: 'dcdc',
+        sourceHandle: 'plus',
+        target: 'pos-bus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-bus-bat',
+        source: 'pos-bus',
+        sourceHandle: 'plus',
+        target: 'h4',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 25.6)).toEqual({ vIn: 12, vOut: 25.6 });
+    // Ohne Kanten greift der Starter-/Aufbau-Fallback ebenfalls auf die 2s2p-Bankspannung zurück
+    expect(resolveDcdcSideVoltages('dcdc', nodes, [], 25.6)).toEqual({ vIn: 12, vOut: 25.6 });
   });
 });

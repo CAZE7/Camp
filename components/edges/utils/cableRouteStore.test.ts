@@ -1,6 +1,9 @@
+import React from 'react';
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Position, type Edge, type Node } from '@xyflow/react';
+import { Position, ReactFlowProvider, type Edge, type Node } from '@xyflow/react';
 import {
+  CableRouteSync,
   clearCableRoutes,
   computeCableRouteFinalValidation,
   createThrottledRunner,
@@ -10,6 +13,7 @@ import {
   nodeLayoutSignature,
   publishCableRoutes,
   publishCableRouteFinalValidation,
+  requestCableRouteOptimization,
   ROUTE_THROTTLE_MS,
 } from './cableRouteStore';
 import { collectRoutableNodes } from './routableNodes';
@@ -486,5 +490,26 @@ describe('cableRouteStore-Publikation (R-9)', () => {
     publishCableRoutes(new Map());
     expect(getCableRoute('e1')).toBeUndefined();
     clearCableRoutes();
+  });
+
+  it('requestCableRouteOptimization meldet bei null Kanten kein „Kabelführung verbessert.“', () => {
+    clearCableRoutes();
+    const feedbackSpy = vi.fn();
+    window.addEventListener('planner-action-feedback', feedbackSpy);
+    try {
+      render(
+        React.createElement(ReactFlowProvider, {
+          initialNodes: [],
+          initialEdges: [],
+          children: React.createElement(CableRouteSync),
+        })
+      );
+      requestCableRouteOptimization();
+      expect(feedbackSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('planner-action-feedback', feedbackSpy);
+      cleanup();
+      clearCableRoutes();
+    }
   });
 });

@@ -27,6 +27,10 @@ export const ROBOTS_ALLOW = [
   INDEXNOW_KEY_PATH,
   '/llms.txt',
   '/llms-full.txt',
+  '/llms-tools.txt',
+  '/llms-elektrik.txt',
+  '/llms-elektrik-praxis.txt',
+  '/llms-ausbau.txt',
   '/.well-known/llms.txt',
   '/robots.txt',
 ] as const;
@@ -130,6 +134,10 @@ export function robotsExportViolations(
       path === INDEXNOW_KEY_PATH ||
       path === '/llms.txt' ||
       path === '/llms-full.txt' ||
+      path === '/llms-tools.txt' ||
+      path === '/llms-elektrik.txt' ||
+      path === '/llms-elektrik-praxis.txt' ||
+      path === '/llms-ausbau.txt' ||
       path === '/.well-known/llms.txt'
     ) {
       consider(path, true, 'erlaubte Datei');
@@ -158,6 +166,10 @@ export function robotsExportViolations(
   consider('/camper-elektrik/kabelquerschnitt/', true, 'Inhaltsseite');
   consider('/camper-elektrik/kabelquerschnitt.md', true, 'Markdown-Seite');
   consider('/.well-known/llms.txt', true, 'LLMs-Index (.well-known)');
+  consider('/llms-tools.txt', true, 'LLMs-Themenpaket (Werkzeuge)');
+  consider('/llms-elektrik.txt', true, 'LLMs-Themenpaket (Elektrik)');
+  consider('/llms-elektrik-praxis.txt', true, 'LLMs-Themenpaket (Elektrik-Praxis)');
+  consider('/llms-ausbau.txt', true, 'LLMs-Themenpaket (Ausbau)');
   consider('/rss.xml', true, 'RSS-Feed');
   consider('/data/capabilities.json', true, 'JSON-Referenzdatensatz');
   consider('/_next/static/chunks/app.js', true, 'JavaScript');

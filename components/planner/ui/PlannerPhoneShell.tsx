@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -37,6 +37,7 @@ import {
 import { VerificationSeal } from './VerificationSeal';
 import { PLANNER_TEMPLATES } from '../templates';
 import { PHONE_CHROME_QUERY as PHONE_CHROME_QUERY_SOURCE } from './breakpoints';
+import { usePhoneSheetFocus } from './usePhoneSheetFocus';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import { toPlainGerman } from '../utils/plainGerman';
 import { useRoutingStatusView } from './routingStatusView';
@@ -470,39 +471,45 @@ function PhonePartsList({
           </button>
         )}
       </div>
-      <ul
-        data-testid="phone-parts-list"
-        className="min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain"
-      >
-        {list.map((node) => {
-          const selected = selectedNodes.some((entry) => entry.id === node.id);
-          const typeLabel = labelOfType(node.type, 'Bauteil');
-          const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
-          return (
-            <li key={node.id}>
-              <button
-                type="button"
-                data-testid={`phone-part-${node.id}`}
-                aria-current={selected ? 'true' : undefined}
-                onClick={() => {
-                  setSelectedNodes([node]);
-                  setSelectedEdges([]);
-                  onOpenDetail();
-                }}
-                className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                  selected ? 'bg-accent' : ''
-                }`}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
-                  <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
-                </span>
-                <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <ul
+          data-testid="phone-parts-list"
+          className="min-h-0 flex-1 scroll-pb-6 divide-y divide-border overflow-y-auto overscroll-contain pb-6"
+        >
+          {list.map((node) => {
+            const selected = selectedNodes.some((entry) => entry.id === node.id);
+            const typeLabel = labelOfType(node.type, 'Bauteil');
+            const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
+            return (
+              <li key={node.id}>
+                <button
+                  type="button"
+                  data-testid={`phone-part-${node.id}`}
+                  aria-current={selected ? 'true' : undefined}
+                  onClick={() => {
+                    setSelectedNodes([node]);
+                    setSelectedEdges([]);
+                    onOpenDetail();
+                  }}
+                  className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                    selected ? 'bg-accent' : ''
+                  }`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
+                    <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
+                  </span>
+                  <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-surface-panel to-transparent"
+        />
+      </div>
       <p
         className="shrink-0 border-t border-border px-3 py-2 text-xs text-ink-soft"
         data-testid="phone-selection-hint"
@@ -634,26 +641,23 @@ function PhoneCheckView({
   );
 }
 
-function PhoneEnergyBalanceSheet({ onClose }: { onClose: () => void }) {
+function PhoneEnergyBalanceSheet({
+  onClose,
+  sheetRef,
+}: {
+  onClose: () => void;
+  sheetRef?: RefObject<HTMLDivElement | null>;
+}) {
   const state = useEnergyBalanceState();
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
 
   return (
     <div
+      ref={sheetRef}
+      tabIndex={-1}
       data-testid="phone-energy-balance-sheet"
       role="region"
       aria-label="Energiebilanz"
-      className="flex min-h-0 flex-1 flex-col bg-surface-panel"
+      className="flex min-h-0 flex-1 flex-col bg-surface-panel focus:outline-none"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
         <div className="min-w-0">
@@ -710,9 +714,20 @@ function PhoneMoreView({
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
+  const energyBalanceTriggerRef = useRef<HTMLButtonElement>(null);
+  const energyBalanceSheetRef = useRef<HTMLDivElement>(null);
+  const isEnergyBalanceSheetOpen = viewMode === 'electric' && energyBalanceOpen;
+  const closeEnergyBalance = useCallback(() => setEnergyBalanceOpen(false), []);
 
-  if (viewMode === 'electric' && energyBalanceOpen) {
-    return <PhoneEnergyBalanceSheet onClose={() => setEnergyBalanceOpen(false)} />;
+  usePhoneSheetFocus({
+    open: isEnergyBalanceSheetOpen,
+    sheetRef: energyBalanceSheetRef,
+    onClose: closeEnergyBalance,
+    returnFocusTo: energyBalanceTriggerRef,
+  });
+
+  if (isEnergyBalanceSheetOpen) {
+    return <PhoneEnergyBalanceSheet sheetRef={energyBalanceSheetRef} onClose={closeEnergyBalance} />;
   }
 
   const row = (
@@ -724,6 +739,7 @@ function PhoneMoreView({
   ) => (
     <button
       key={testId}
+      ref={testId === 'phone-energy-balance' ? energyBalanceTriggerRef : undefined}
       type="button"
       data-testid={testId}
       disabled={disabled}
@@ -764,14 +780,16 @@ function PhoneMoreView({
               'Automatisch verbinden',
               'Vorschlag berechnen und erst nach Bestätigung übernehmen',
               actions.runAutoWire,
-              'action-autowire'
+              'action-autowire',
+              actions.autoWireDisabled
             )}
           {capabilities.canMutatePlan &&
             row(
               'Anordnung anpassen',
               'Leitungen bleiben, wie sie sind',
               () => void actions.runLayoutV2(),
-              'action-layout-v2-menu'
+              'action-layout-v2-menu',
+              actions.layoutDisabled
             )}
           {capabilities.canMutatePlan &&
             row(
@@ -791,7 +809,13 @@ function PhoneMoreView({
             'action-check'
           )}
           {capabilities.canMutatePlan &&
-            row('Am Raster ausrichten', 'einfache Raster-Ordnung', actions.runGridLayout, 'action-layout')}
+            row(
+              'Am Raster ausrichten',
+              'einfache Raster-Ordnung',
+              actions.runGridLayout,
+              'action-layout',
+              actions.layoutDisabled
+            )}
         </section>
 
         {capabilities.canMutatePlan && (
@@ -850,16 +874,38 @@ function PhoneMoreView({
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Ausgabe</p>
           {row('Stückliste', '', actions.openBom, 'action-bom')}
           {row(
+            'Kabelplan',
+            viewMode === 'water'
+              ? 'Nur im Elektrikplan verfügbar'
+              : 'Leitungsliste, Querschnitte und Kabelschuhe',
+            () => {
+              if (viewMode === 'water') return;
+              if (typeof actions.toggleKabelplan === 'function') {
+                actions.toggleKabelplan();
+                return;
+              }
+              const current = usePlannerStore.getState();
+              if (current.planView === 'circuits') {
+                current.setPlanView?.(current.lastCanvasView ?? 'detail');
+              }
+              current.setKabelplanOpen?.(true);
+            },
+            'action-kabelplan',
+            viewMode === 'water'
+          )}
+          {row(
             'Plan als Bild exportieren',
             'PNG, für Foren und Doku',
             () => void actions.exportImage(),
-            'action-export-image'
+            'action-export-image',
+            actions.exportDisabled
           )}
           {row(
             'Plan als Vektorgrafik exportieren (SVG)',
             'Skalierbarer Schaltplan für Druck & Doku',
             () => void actions.exportSvg(),
-            'action-export-svg'
+            'action-export-svg',
+            actions.exportDisabled
           )}
           {row(
             'Teilen & Forum-Export…',

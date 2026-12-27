@@ -3,6 +3,12 @@ import { type CableEdgeData } from '../edges/CableEdge';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
 import { getNodeLayoutSize } from './utils/layout';
 import { performAutoWiring } from '../../lib/autoWire';
+import { ELECTROBLOCK_DEFAULTS } from '../../lib/domain/electroblock';
+import { DEFAULT_EBL_RETROFIT_CONFIG, EBL_MODELS } from '../../lib/eblRetrofit';
+import { PLANNER_TEMPLATES, type PlannerTemplate } from '../../lib/planner/templateCatalog';
+
+const DEFAULT_EBL_MODEL =
+  EBL_MODELS.find((m) => m.id === DEFAULT_EBL_RETROFIT_CONFIG.eblModelId) ?? EBL_MODELS[0]!;
 
 /**
  * Konventioneller Auslösestrom der in den Vorlagen verwendeten 40-A-MIDI-
@@ -167,8 +173,18 @@ export const TEMPLATE_ALLROUNDER = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster', amps: 30 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 440 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 620 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 440 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 620 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -386,8 +402,18 @@ export const TEMPLATE_AUTARK = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -635,7 +661,7 @@ export const TEMPLATE_KASTENWAGEN = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 620 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
   ] as Node[],
   edges: [
@@ -718,7 +744,7 @@ export const TEMPLATE_AUTARK_24V = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 688 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
     {
       id: 'charger-1',
@@ -732,8 +758,18 @@ export const TEMPLATE_AUTARK_24V = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster 24V', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -979,7 +1015,7 @@ export const TEMPLATE_AUTARK_48V = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 688 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
     {
       id: 'charger-1',
@@ -993,8 +1029,18 @@ export const TEMPLATE_AUTARK_48V = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster 48V', amps: 15 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -1225,8 +1271,18 @@ export const TEMPLATE_NVS_230V = {
       position: { x: 380, y: 60 },
       data: { label: '230-V-Ladegerät 20 A', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 340 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 520 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 340 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 520 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'inverter-1',
       type: 'inverter',
@@ -1416,7 +1472,7 @@ export const TEMPLATE_EBL_RETROFIT = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 688 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
     {
       id: 'charger-1',
@@ -1436,13 +1492,36 @@ export const TEMPLATE_EBL_RETROFIT = {
       position: { x: 380, y: 420 },
       data: { label: '230V LiFePO4-Ladegerät (20A)', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 640, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 640, y: 688 }, data: { label: 'Minus Busbar' } },
     {
-      id: 'fusebox-1',
-      type: 'fuse',
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 640, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 640, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
+    {
+      id: 'ebl-block',
+      type: 'electroblock',
       position: { x: 900, y: 240 },
-      data: { label: 'EBL-Verteilung (Bestand)', rating: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+      data: {
+        label: DEFAULT_EBL_MODEL.label,
+        presetId: DEFAULT_EBL_MODEL.id,
+        manufacturer: DEFAULT_EBL_MODEL.manufacturer,
+        model: DEFAULT_EBL_MODEL.shortName,
+        eblModel: DEFAULT_EBL_MODEL.id,
+        amps: DEFAULT_EBL_MODEL.chargerAmps,
+        efficiency: ELECTROBLOCK_DEFAULTS.efficiency,
+        hasInternalTrennrelais: DEFAULT_EBL_MODEL.hasInternalTrennrelais,
+        trennrelaisMode: DEFAULT_EBL_RETROFIT_CONFIG.trennrelaisMode,
+        trennrelaisDisabled: DEFAULT_EBL_RETROFIT_CONFIG.trennrelaisMode !== 'active',
+        hasInternalShunt: DEFAULT_EBL_MODEL.hasInternalShunt,
+        shuntRouting: DEFAULT_EBL_RETROFIT_CONFIG.shuntMode,
+      },
     },
     {
       id: 'cons-fridge',
@@ -1552,17 +1631,17 @@ export const TEMPLATE_EBL_RETROFIT = {
       data: { length: 1, crossSection: 10, fuseSize: 25, fuseType: 'ato' },
     },
     {
-      id: 'e-busbar-fuse',
+      id: 'e-busbar-ebl',
       source: 'busbar-plus',
       sourceHandle: 'plus',
-      target: 'fusebox-1',
+      target: 'ebl-block',
       targetHandle: 'plus',
       type: 'cableEdge',
       data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
     },
     {
-      id: 'e-fuse-fridge',
-      source: 'fusebox-1',
+      id: 'e-ebl-fridge',
+      source: 'ebl-block',
       sourceHandle: 'plus',
       target: 'cons-fridge',
       targetHandle: 'plus',
@@ -1570,8 +1649,8 @@ export const TEMPLATE_EBL_RETROFIT = {
       data: { length: 3, crossSection: 4, fuseSize: 10, fuseType: 'ato' },
     },
     {
-      id: 'e-fuse-heat',
-      source: 'fusebox-1',
+      id: 'e-ebl-heat',
+      source: 'ebl-block',
       sourceHandle: 'plus',
       target: 'cons-heat',
       targetHandle: 'plus',
@@ -1579,8 +1658,8 @@ export const TEMPLATE_EBL_RETROFIT = {
       data: { length: 4, crossSection: 4, fuseSize: 15, fuseType: 'ato' },
     },
     {
-      id: 'e-fuse-light',
-      source: 'fusebox-1',
+      id: 'e-ebl-light',
+      source: 'ebl-block',
       sourceHandle: 'plus',
       target: 'cons-light',
       targetHandle: 'plus',
@@ -1631,84 +1710,7 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   'schaudt-ebl': TEMPLATE_EBL_RETROFIT,
 };
 
-/** Eine anwählbare Vorlage: kanonische Kennung plus alle Deep-Link-Namen. */
-export type PlannerTemplate = {
-  /** Kanonische Kennung in `TEMPLATES_DICT` (wird auch persistiert/verlinkt). */
-  id: string;
-  /** Sichtbarer Name, z. B. in der Toolbar-Auswahl „Vorlage laden“. */
-  label: string;
-  /** Ein Satz, was die Vorlage enthält — ehrlich zu den Werten im Graphen. */
-  description: string;
-  /** Alle Namen, die `?template=` zusätzlich zur Kennung akzeptiert. */
-  aliases: readonly string[];
-  /** Fertiger Deep-Link auf den Planer mit genau dieser Vorlage. */
-  href: string;
-};
-
-/**
- * Die Ausbaustufen der Vorlagen-Auswahl (12 V, 24 V und 48 V) — EINE Liste für
- * Toolbar, Onboarding, Deep-Links aus dem Ratgeber und den SEO-Text unter dem
- * Planer. Zwei Listen wären zwei Gelegenheiten, einen Namen zu verlinken, den
- * der Planer nicht kennt.
- */
-export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
-  {
-    id: 'minimalist',
-    label: 'Wochenend-Camper',
-    description:
-      'Minicamper und Bulli ohne 230 V: Batterie, Sicherungskasten, LED-Licht, USB-Anschlüsse und Kühlbox.',
-    aliases: ['wochenende', 'wochenend-camper', 'minimal'],
-    href: '/planer/?template=wochenende',
-  },
-  {
-    id: 'kastenwagen',
-    label: 'Autarker Kastenwagen',
-    description:
-      'Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30 A Ladebooster, Sicherungskasten und 500 W Wechselrichter.',
-    aliases: ['ladebooster-solar', 'autarker-kastenwagen', 'allrounder'],
-    href: '/planer/?template=kastenwagen',
-  },
-  {
-    id: 'autark',
-    label: 'Großes Autark-Setup',
-    description:
-      'Für lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, Ladebooster, Landstrom, Standheizung und 600 W Wechselrichter für 230-V-Verbraucher.',
-    aliases: ['winter-autark', 'grosses-autark-setup'],
-    href: '/planer/?template=autark',
-  },
-  {
-    id: 'autark-24v',
-    label: 'Autark 24 V',
-    description:
-      '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1200 W Wechselrichter.',
-    aliases: ['24v', '24v-autark'],
-    href: '/planer/?template=autark-24v',
-  },
-  {
-    id: 'autark-48v',
-    label: 'Expedition 48 V',
-    description:
-      '48-V-Bordnetz für maximale Leistung bei dünneren Kabeln: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2000 W Wechselrichter.',
-    aliases: ['48v', 'expedition-48v', '48v-autark'],
-    href: '/planer/?template=autark-48v',
-  },
-  {
-    id: 'nvs-230v',
-    label: '230 V mit Netzvorrangschaltung',
-    description:
-      'Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät vor der Umschaltung, verriegelte 16-A-NVS, 200 Ah LiFePO4 und 600 W Wechselrichter.',
-    aliases: ['nvs', 'netzvorrangschaltung'],
-    href: '/planer/?template=nvs-230v',
-  },
-  {
-    id: 'ebl-retrofit',
-    label: 'EBL-Nachrüstung',
-    description:
-      'Serien-Wohnmobil mit Elektroblock (Schaudt EBL, CBE DS300): 200 Ah LiFePO4 mit Smart Shunt, 30 A Ladebooster, 200 W Solar mit MPPT, 230-V-Ladegerät und EBL-Verteilung.',
-    aliases: ['ebl', 'schaudt-ebl'],
-    href: '/planer/?template=ebl-retrofit',
-  },
-];
+export { PLANNER_TEMPLATES, type PlannerTemplate };
 
 /**
  * Vorlage des ersten Starts. Wer noch keinen eigenen Plan gespeichert hat,

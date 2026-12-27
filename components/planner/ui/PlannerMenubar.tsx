@@ -1,11 +1,15 @@
 'use client';
 
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Menu, X } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import type { PlannerMenuGroup, PlannerMenuId, PlannerMenus } from '../hooks/usePlannerActions';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
+import { PlannerMenuGroupList } from './PlannerMenuGroupList';
+import { computeHorizontalOverflowShift, useClampedPopoverPosition } from './useClampedPopoverPosition';
+import { useDismissableLayer } from './useDismissableLayer';
 
 /**
  * Menüleiste der Planer-Anwendung (klassische Anwendungsstruktur).
@@ -46,57 +50,6 @@ const MENU_LABELS: Record<PlannerMenuId, string> = {
   hilfe: 'Hilfe',
 };
 
-function MenuGroupList({
-  groups,
-  onClose,
-}: {
-  groups: PlannerMenuGroup[];
-  onClose: (restoreFocus?: boolean) => void;
-}) {
-  return (
-    <>
-      {groups.map((group, index) => (
-        <React.Fragment key={group.label ?? `g${index}`}>
-          {index > 0 && <div className="cad-menu__sep" role="separator" />}
-          {group.label && (
-            <p className="cad-menu__label" role="presentation">
-              {group.label}
-            </p>
-          )}
-          {group.items.map((item) => {
-            const Icon = item.icon;
-            const checkable = item.checked !== undefined;
-            return (
-              <button
-                key={item.label}
-                type="button"
-                role={checkable ? 'menuitemcheckbox' : 'menuitem'}
-                aria-checked={checkable ? item.checked : undefined}
-                {...(item.testId ? { 'data-testid': item.testId } : {})}
-                disabled={item.disabled}
-                onClick={() => {
-                  item.run();
-                  onClose(true);
-                }}
-                className={`cad-menu__item ${item.danger ? 'text-destructive' : ''}`}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 text-left whitespace-normal">{item.label}</span>
-                {item.checked && (
-                  <span className="cad-menu__check" aria-hidden="true">
-                    ◆
-                  </span>
-                )}
-                {item.hint && <span className="cad-menu__hint">{item.hint}</span>}
-              </button>
-            );
-          })}
-        </React.Fragment>
-      ))}
-    </>
-  );
-}
-
 function MenuDropdown({
   id,
   groups,
@@ -119,23 +72,15 @@ function MenuDropdown({
   // Zeilen quetschen. Ein Menü am rechten Rand („Werkzeuge“ bei 768 px:
   // 385–918 px) ragt dadurch aus dem Fenster. Es wird nach dem Öffnen so
   // weit nach links geschoben, dass seine rechte Kante im Bild bleibt.
-  useLayoutEffect(() => {
+  const place = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    const margin = 8;
-    const place = () => {
-      el.style.transform = '';
-      const rect = el.getBoundingClientRect();
-      const overflowRight = rect.right - (window.innerWidth - margin);
-      if (overflowRight > 0) el.style.transform = `translateX(-${Math.ceil(overflowRight)}px)`;
-      const shifted = el.getBoundingClientRect();
-      const overflowLeft = margin - shifted.left;
-      if (overflowLeft > 0) el.style.transform = `translateX(${Math.ceil(overflowLeft)}px)`;
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    el.style.transform = '';
+    const shift = computeHorizontalOverflowShift(el.getBoundingClientRect(), window.innerWidth);
+    if (shift !== 0) el.style.transform = `translateX(${shift}px)`;
   }, []);
+
+  useClampedPopoverPosition({ open: true, onPosition: place });
 
   return (
     <div
@@ -149,7 +94,7 @@ function MenuDropdown({
       className="cad-menu planner-menubar-sheet left-0"
       onKeyDown={(event) => handleMenuKeyDown(event, onClose)}
     >
-      <MenuGroupList groups={groups} onClose={onClose} />
+      <PlannerMenuGroupList groups={groups} onClose={onClose} />
     </div>
   );
 }
@@ -265,7 +210,7 @@ export function PlannerPhoneMenu({
                 </button>
                 {expanded && (
                   <div role="menu" aria-label={MENU_LABELS[menu]} className="planner-phone-menu-sheet__menu">
-                    <MenuGroupList groups={menus[menu]} onClose={close} />
+                    <PlannerMenuGroupList groups={menus[menu]} onClose={close} />
                   </div>
                 )}
               </div>
@@ -300,21 +245,12 @@ export function PlannerMenubar({
   );
 
   // Klick außerhalb schließt, Escape schließt und stellt den Fokus wieder her.
-  useEffect(() => {
-    if (!openMenu) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (barRef.current && !barRef.current.contains(event.target as Node)) closeMenu();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) closeMenu(true);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [openMenu, closeMenu]);
+  useDismissableLayer({
+    open: Boolean(openMenu),
+    refs: [barRef],
+    respectDefaultPrevented: true,
+    onDismiss: (reason) => closeMenu(reason === 'escape'),
+  });
 
   return (
     /* `barRef` bleibt auf der Titelleiste: Sie ist der Bezug für „Klick

@@ -1,3 +1,4 @@
+import type { CustomHardwarePreset } from '../../../lib/domain/customPresets';
 import type { PlannerState } from '../../../store/slices/types';
 import type { PlannerValidationState } from '../hooks/usePlannerValidation';
 import {
@@ -49,10 +50,11 @@ export interface PlanExportSnapshot {
 /** Pure snapshot builder shared by `BOMModal` and `SharePlanModal`. */
 export function buildPlanExportSnapshot(
   state: PlanExportStateInput,
-  sharedValidation: SharedValidationInput = null
+  sharedValidation: SharedValidationInput = null,
+  customPresets?: readonly CustomHardwarePreset[]
 ): PlanExportSnapshot {
   const { nodes, edges, waterNodes, waterEdges, lockedMutationErrors, waterWarning, season } = state;
-  const bom = buildBom({ nodes, edges, waterNodes, waterEdges });
+  const bom = buildBom({ nodes, edges, waterNodes, waterEdges, customPresets });
   const report = verificationReportFor(nodes, edges);
   const rawSummary = verificationSummary(report);
   const componentCount = nodes.length + waterNodes.length;
@@ -64,11 +66,13 @@ export function buildPlanExportSnapshot(
     sharedValidation.verificationSummary.planFingerprintHash === rawSummary.planFingerprintHash
       ? sharedValidation.domainWarnings
       : buildDomainWarnings({
-          viewMode: 'electric',
+          viewMode,
           nodes,
           edges,
-          liveWarnings: verificationWarnings(report),
-          lockedMutationErrors,
+          waterNodes,
+          waterEdges,
+          liveWarnings: viewMode === 'electric' ? verificationWarnings(report) : [],
+          lockedMutationErrors: viewMode === 'electric' ? lockedMutationErrors : [],
           waterWarning,
         });
   const summary = componentCount > 0 ? rawSummary : null;
@@ -83,6 +87,6 @@ export function buildPlanExportSnapshot(
     empty,
     viewMode,
     planFingerprint: assessment.planFingerprintHash ?? 'kein-planstand',
-    hasCriticalFindings: !assessment.canExportDocument && !empty,
+    hasCriticalFindings: viewMode === 'electric' && !assessment.canExportDocument && !empty,
   };
 }

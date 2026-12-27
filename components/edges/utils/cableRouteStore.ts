@@ -560,6 +560,7 @@ export function CableRouteSync() {
       const all = [...state.nodeLookup.values()] as unknown as RoutableNode[];
       const { routable: nodes } = collectRoutableNodes(all);
       const edgeRefs = state.edges as RouteEdgeRef[];
+      if (edgeRefs.length === 0) return;
       const hash = routingInputHash(nodeLayoutSignature(nodes), edgeTopologySignature(edgeRefs));
       const generationBefore = currentGeneration;
       const status = tracker.begin(hash);

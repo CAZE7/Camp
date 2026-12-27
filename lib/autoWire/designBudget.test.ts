@@ -149,9 +149,9 @@ describe('evaluateDesignBudget — vier getrennte Aussagen', () => {
     expect(verdict.notAssessable).toEqual([]);
   });
 
-  it('95-mm²-Importkabel unter Motorraum-Bedingungen wirft keinen RangeError und nutzt 70-mm²-Modellgrenze', () => {
-    const { nodes, edges } = plan({ watts: 720, bms: 150, crossSection: 95, fuseSize: 80 });
-    const hot95Edges = edges.map((edge) =>
+  it('240-mm²-Importkabel unter Motorraum-Bedingungen wirft keinen RangeError und nutzt 185-mm²-Modellgrenze', () => {
+    const { nodes, edges } = plan({ watts: 720, bms: 150, crossSection: 240, fuseSize: 80 });
+    const hot240Edges = edges.map((edge) =>
       edge.id === 'e-plus'
         ? {
             ...edge,
@@ -160,10 +160,10 @@ describe('evaluateDesignBudget — vier getrennte Aussagen', () => {
         : edge
     ) as CableEdge[];
 
-    expect(() => evaluateDesignBudget(nodes, hot95Edges, SYS_VOLTAGE, 'bat')).not.toThrow();
-    const verdict = evaluateDesignBudget(nodes, hot95Edges, SYS_VOLTAGE, 'bat');
-    // 70 mm² bei 60 °C / PVC: 172 A × 0,5 = 86 A (konservative Modellgrenze)
-    expect(verdict.cableLimit).toBeCloseTo(86, 1);
+    expect(() => evaluateDesignBudget(nodes, hot240Edges, SYS_VOLTAGE, 'bat')).not.toThrow();
+    const verdict = evaluateDesignBudget(nodes, hot240Edges, SYS_VOLTAGE, 'bat');
+    // 185 mm² bei 60 °C / PVC: 294 A × 0,5 = 147 A (konservative Modellgrenze)
+    expect(verdict.cableLimit).toBeCloseTo(147, 1);
     expect(verdict.cableCanCarry).toBe(true);
     expect(verdict.notAssessable).toEqual([]);
   });
@@ -324,5 +324,108 @@ describe('performAutoWiring — BMS als Design-Constraint (Review-Beispiel)', ()
     const first = performAutoWiring(reviewPlan(50))!.report;
     const second = performAutoWiring(reviewPlan(50))!.report;
     expect(first.conflicts).toEqual(second.conflicts);
+  });
+});
+
+describe('evaluateDesignBudget — DC-Backbone-Verteilung (Hauptschalter, Plus/Minus-Schiene, Shunt)', () => {
+  const backbonePlan = (ratings: {
+    mainSwitch?: number;
+    plusBusbar?: number;
+    shunt?: number;
+    minusBusbar?: number;
+  }) => {
+    const nodes: Node[] = [
+      battery({ bmsContinuousDischarge: 200, bmsContinuousCharge: 200 }),
+      {
+        id: 'sw',
+        type: 'mainSwitch',
+        position: { x: 150, y: 0 },
+        data: {
+          label: 'Hauptschalter',
+          ...(ratings.mainSwitch !== undefined ? { rating: ratings.mainSwitch } : {}),
+        },
+      },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 300, y: 0 },
+        data: {
+          label: 'Plus-Schiene',
+          role: 'positive',
+          ...(ratings.plusBusbar !== undefined ? { rating: ratings.plusBusbar } : {}),
+        },
+      },
+      {
+        id: 'shunt',
+        type: 'shunt',
+        position: { x: 150, y: 120 },
+        data: { label: 'Smart Shunt', ...(ratings.shunt !== undefined ? { rating: ratings.shunt } : {}) },
+      },
+      {
+        id: 'bus-minus',
+        type: 'busbar',
+        position: { x: 300, y: 120 },
+        data: {
+          label: 'Minus-Schiene',
+          role: 'negative',
+          ...(ratings.minusBusbar !== undefined ? { rating: ratings.minusBusbar } : {}),
+        },
+      },
+      { id: 'load', type: 'consumer', position: { x: 600, y: 0 }, data: { watts: 720 } },
+    ];
+    const cable = (id: string, source: string, target: string, handle: string, extra = {}): CableEdge => ({
+      id,
+      source,
+      target,
+      sourceHandle: handle,
+      targetHandle: handle,
+      data: { edgeDomain: 'DC_12V', crossSection: 50, length: 0.5, ...extra },
+    });
+    const edges: CableEdge[] = [
+      cable('e-bat-sw', 'bat', 'sw', 'plus', { fuseSize: 150 }),
+      cable('e-sw-plus', 'sw', 'bus-plus', 'plus'),
+      cable('e-plus-load', 'bus-plus', 'load', 'plus'),
+      cable('e-bat-shunt', 'bat', 'shunt', 'minus'),
+      cable('e-shunt-minus', 'shunt', 'bus-minus', 'minus'),
+      cable('e-minus-load', 'bus-minus', 'load', 'minus'),
+    ];
+    return { nodes, edges };
+  };
+
+  it('erkennt Engpass an Plus-Sammelschiene hinter dem Batterie-Hauptschalter', () => {
+    const { nodes, edges } = backbonePlan({ mainSwitch: 300, plusBusbar: 50, shunt: 500, minusBusbar: 250 });
+    const verdict = evaluateDesignBudget(nodes, edges, SYS_VOLTAGE, 'bat');
+    expect(verdict.componentLimit).toBe(50);
+    expect(verdict.budget.limitedBy).toBe('component');
+    expect(verdict.feasibility.feasible).toBe(false);
+  });
+
+  it('erkennt Engpass an der Minus-Sammelschiene hinter dem Shunt', () => {
+    const { nodes, edges } = backbonePlan({ mainSwitch: 300, plusBusbar: 250, shunt: 500, minusBusbar: 40 });
+    const verdict = evaluateDesignBudget(nodes, edges, SYS_VOLTAGE, 'bat');
+    expect(verdict.componentLimit).toBe(40);
+    expect(verdict.budget.limitedBy).toBe('component');
+    expect(verdict.feasibility.feasible).toBe(false);
+  });
+
+  it('erkennt Engpass am Batterie-Shunt im Minus-Backbone', () => {
+    const { nodes, edges } = backbonePlan({ mainSwitch: 300, plusBusbar: 250, shunt: 45, minusBusbar: 250 });
+    const verdict = evaluateDesignBudget(nodes, edges, SYS_VOLTAGE, 'bat');
+    expect(verdict.componentLimit).toBe(45);
+    expect(verdict.budget.limitedBy).toBe('component');
+    expect(verdict.feasibility.feasible).toBe(false);
+  });
+
+  it('meldet fehlende Dauerstrom-Angaben auf Backbone-Verteilorganen in notAssessable', () => {
+    const { nodes, edges } = backbonePlan({
+      mainSwitch: 300,
+      plusBusbar: undefined,
+      shunt: undefined,
+      minusBusbar: 250,
+    });
+    const verdict = evaluateDesignBudget(nodes, edges, SYS_VOLTAGE, 'bat');
+    expect(verdict.notAssessable.some((msg) => msg.includes('Plus-Schiene'))).toBe(true);
+    expect(verdict.notAssessable.some((msg) => msg.includes('Smart Shunt'))).toBe(true);
+    expect(verdict.assessment).toBe('not-assessable');
   });
 });

@@ -1780,3 +1780,182 @@ describe('Netzvorrangschaltung (ATS) & Kombi-Wechselrichter AC-Grenzen im Live-R
     expect(inputWarnings).toHaveLength(1);
   });
 });
+
+describe('NET-004-ac-backfeed im manuellen Live-Report ohne AutoWireReport', () => {
+  it('zeigt eine kritische Sicherheitswarnung bei paralleler Einspeisung von Landstrom und Wechselrichter auf einen consumer230v', () => {
+    const nodes: Node[] = [
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 0, y: 160 },
+        data: { label: 'Wechselrichter', continuousPower: 1500 },
+      },
+      {
+        id: 'tv',
+        type: 'consumer230v',
+        position: { x: 320, y: 80 },
+        data: { label: 'Steckdose', watts: 800 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-shore-tv',
+        source: 'shore',
+        target: 'tv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+      {
+        id: 'e-inv-tv',
+        source: 'inv',
+        target: 'tv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const backfeedWarnings = result.current.filter((w) => w.ruleId === 'NET-004-ac-backfeed');
+    expect(backfeedWarnings).toHaveLength(1);
+    expect(backfeedWarnings[0]).toMatchObject({
+      type: 'critical',
+      category: 'safety',
+      severity: 'critical',
+      status: 'violated',
+      focusId: 'tv',
+      focusType: 'node',
+    });
+  });
+
+  it('zeigt keine NET-004-ac-backfeed Warnung bei verriegelter Netzvorrangschaltung (interlocked: true)', () => {
+    const nodes: Node[] = [
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 0, y: 160 },
+        data: { label: 'Wechselrichter', continuousPower: 1500 },
+      },
+      {
+        id: 'ats',
+        type: 'transferSwitch',
+        position: { x: 200, y: 80 },
+        data: { label: 'ATS', transferSwitchAmps: 16, interlocked: true },
+      },
+      {
+        id: 'tv',
+        type: 'consumer230v',
+        position: { x: 400, y: 80 },
+        data: { label: 'Steckdose', watts: 800 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'shore',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_shore_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+      {
+        id: 'e2',
+        source: 'inv',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_inv_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+      {
+        id: 'e3',
+        source: 'ats',
+        target: 'tv',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    expect(result.current.filter((w) => w.ruleId === 'NET-004-ac-backfeed')).toEqual([]);
+  });
+});
+
+describe('AMP-010 & AMP-011 Live-Validierung für Sammelschienen und Batterie-Shunts', () => {
+  it('meldet fehlende Ratings als ungeprüft und Überlastung als kritisch ohne Duplikate zu Pass 3', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', role: 'house', capacity: 200, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus Busbar', role: 'positive', rating: 50 },
+      },
+      {
+        id: 'shunt-1',
+        type: 'shunt',
+        position: { x: 200, y: 120 },
+        data: { label: 'Smart Shunt' },
+      },
+      {
+        id: 'load',
+        type: 'consumer',
+        position: { x: 420, y: 0 },
+        data: { label: 'Großlast', watts: 1200, hours: 1 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'bus-plus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 35, fuseSize: 125 },
+      },
+      {
+        id: 'e2',
+        source: 'bus-plus',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35, fuseSize: 125 },
+      },
+      {
+        id: 'e3',
+        source: 'bat',
+        target: 'shunt-1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 35 },
+      },
+      {
+        id: 'e4',
+        source: 'shunt-1',
+        target: 'load',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const busWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-plus'
+    );
+    const shuntWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-1'
+    );
+    expect(busWarnings).toHaveLength(1);
+    expect(shuntWarnings).toHaveLength(1);
+    expect(shuntWarnings[0]!.unverified).toBe(true);
+  });
+});

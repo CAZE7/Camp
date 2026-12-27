@@ -1,0 +1,72 @@
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import {
+  hasOpenModalDialog,
+  resolveDismissableLayerTarget,
+  type DismissableLayerTarget,
+} from './useDismissableLayer';
+
+export interface UsePhoneSheetFocusOptions {
+  open: boolean;
+  /** Sheet container ref (`tabIndex={-1}`) to focus with `preventScroll: true` when opened. */
+  sheetRef?: RefObject<HTMLElement | null>;
+  /** Called when `Escape` is pressed while open and no modal dialog is mounted above the sheet. */
+  onClose?: () => void;
+  /** Trigger element ref or getter to restore focus to after `open` transitions from `true` to `false`. */
+  returnFocusTo?: DismissableLayerTarget;
+}
+
+/**
+ * Shared focus lifecycle hook for in-flow phone sheets (`role="region"`, `tabIndex={-1}`).
+ *
+ * Mirrors the verified pattern from `ExpertPanelDrawer` / `ExpertPanel`:
+ * - Moves focus into the sheet container on open (`preventScroll: true`).
+ * - Listens for `Escape` on `window`, ignoring it when a `[role="dialog"][aria-modal="true"]`
+ *   modal is open above the sheet.
+ * - Restores focus to the originating trigger element (`isConnected` guarded,
+ *   `preventScroll: true`) after `open` transitions from `true` to `false`.
+ */
+export function usePhoneSheetFocus({
+  open,
+  sheetRef,
+  onClose,
+  returnFocusTo,
+}: UsePhoneSheetFocusOptions): void {
+  const prevOpenRef = useRef(false);
+  const latestRef = useRef({ sheetRef, onClose, returnFocusTo });
+
+  useLayoutEffect(() => {
+    latestRef.current = { sheetRef, onClose, returnFocusTo };
+  });
+
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+
+    if (open) {
+      if (!wasOpen) {
+        const sheet = latestRef.current.sheetRef?.current;
+        if (sheet?.isConnected) {
+          sheet.focus({ preventScroll: true });
+        }
+      }
+
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return;
+        if (hasOpenModalDialog()) return;
+        if (!latestRef.current.onClose) return;
+        event.preventDefault();
+        latestRef.current.onClose();
+      };
+
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }
+
+    if (wasOpen) {
+      const target = resolveDismissableLayerTarget(latestRef.current.returnFocusTo);
+      if (target?.isConnected) {
+        target.focus({ preventScroll: true });
+      }
+    }
+  }, [open]);
+}

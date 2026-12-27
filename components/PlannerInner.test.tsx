@@ -35,11 +35,37 @@ vi.mock('./planner/PlannerInspector', () => ({
 vi.mock('./planner/PlannerDashboard', () => ({
   PlannerDashboard: () => <div data-testid="planner-dashboard">PlannerDashboard</div>,
 }));
-vi.mock('./planner/FlowCanvas', () => ({
-  FlowCanvas: () => <div data-testid="flow-canvas">FlowCanvas</div>,
-}));
+vi.mock('./planner/FlowCanvas', async () => {
+  const { CanvasSearchBar } = await import('./planner/ui/CanvasSearchBar');
+  return {
+    FlowCanvas: () => (
+      <div data-testid="flow-canvas">
+        FlowCanvas
+        <CanvasSearchBar variant="slot" />
+      </div>
+    ),
+  };
+});
 vi.mock('./planner/ExpertPanel', () => ({
-  ExpertPanel: () => <div data-testid="expert-panel">ExpertPanel</div>,
+  ExpertPanel: ({
+    open,
+    onOpenChange,
+    phoneSheet,
+  }: {
+    open?: boolean;
+    onOpenChange?: (next: boolean) => void;
+    phoneSheet?: boolean;
+  }) => (
+    <div
+      data-testid="expert-panel"
+      data-open={open ? 'true' : 'false'}
+      data-phone-sheet={phoneSheet ? 'true' : 'false'}
+    >
+      <button type="button" data-testid="mock-open-expert" onClick={() => onOpenChange?.(true)}>
+        ExpertPanel
+      </button>
+    </div>
+  ),
 }));
 const onboardingMock = vi.hoisted(() => ({
   hasOnboarded: true,
@@ -131,13 +157,22 @@ const setInspectorOpen = vi.fn();
 const setSidebarOpen = vi.fn();
 const setSelectedNodes = vi.fn();
 const setSelectedEdges = vi.fn();
+const setKabelplanOpen = vi.fn();
+const setFocusMode = vi.fn();
 const plannerState: Record<string, unknown> = {
   viewMode: 'electric',
   setViewMode: vi.fn(),
+  planView: 'detail',
+  lastCanvasView: 'detail',
+  setPlanView: vi.fn(),
   isInspectorOpen: true,
   setInspectorOpen,
   isSidebarOpen: false,
   setSidebarOpen,
+  isKabelplanOpen: false,
+  setKabelplanOpen,
+  focusMode: false,
+  setFocusMode,
   selectedNodes: [],
   selectedEdges: [],
   // Die Statuszeile liest Umfang und Prüfstand direkt aus dem Store.
@@ -203,6 +238,10 @@ describe('PlannerInner — responsives Layout', () => {
     plannerState.nodes = [];
     plannerState.waterNodes = [];
     plannerState.viewMode = 'electric';
+    plannerState.planView = 'detail';
+    plannerState.lastCanvasView = 'detail';
+    plannerState.isKabelplanOpen = false;
+    plannerState.focusMode = false;
     plannerState.canUndo = false;
     plannerState.canRedo = false;
     entryPlanMock.notice = null;
@@ -797,6 +836,40 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       expect(setFocusMode).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       expect(setSelectedEdges).not.toHaveBeenCalled();
+
+      // Erneut öffnen, Fokus auf die Zeichenfläche legen und global Escape drücken:
+      // schließt zuerst die Suchleiste, bevor Fokusmodus oder Auswahl betroffen sind.
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }));
+      });
+      const reopenedInput = await screen.findByTestId('canvas-search-input');
+      (reopenedInput as HTMLInputElement).blur();
+      expect(reopenedInput).not.toHaveFocus();
+
+      // Bei offenem Dialog hat der Dialog weiterhin Vorrang vor dem Schließen der Suche.
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      document.body.appendChild(modal);
+      try {
+        act(() => {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+        });
+        expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
+      } finally {
+        modal.remove();
+      }
+
+      const globalEscape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      act(() => {
+        document.dispatchEvent(globalEscape);
+      });
+      expect(globalEscape.defaultPrevented).toBe(true);
+      await waitFor(() => {
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      });
+      expect(setFocusMode).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      expect(setSelectedEdges).not.toHaveBeenCalled();
     } finally {
       plannerState.focusMode = false;
       plannerState.setFocusMode = previousSetFocusMode;
@@ -841,6 +914,105 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       expect(plannerState.setPlannerMessage).not.toHaveBeenCalled();
     } finally {
       plannerState.readOnlyShare = false;
+    }
+  });
+
+  it('schließt das mobile Fachwissen-Blatt bei jedem Fußtab in einem Tippen und hält die Fläche inert', () => {
+    viewportMock.phone = true;
+    try {
+      render(<PlannerInner />);
+
+      const expertPanel = screen.getByTestId('expert-panel');
+      expect(expertPanel).toHaveAttribute('data-phone-sheet', 'true');
+      expect(expertPanel).toHaveAttribute('data-open', 'false');
+
+      // Auf Schaltplan öffnen: Fläche muss inert/aria-hidden sein und Werkzeuge weichen.
+      fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+      expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+      fireEvent.click(screen.getByTestId('mock-open-expert'));
+      expect(expertPanel).toHaveAttribute('data-open', 'true');
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.queryByTestId('phone-canvas-tools')).not.toBeInTheDocument();
+
+      // Ein Tippen auf einen Fußtab schließt das Fachwissen-Blatt und wechselt direkt die Ansicht.
+      fireEvent.click(screen.getByRole('button', { name: 'pruefung' }));
+      expect(expertPanel).toHaveAttribute('data-open', 'false');
+      expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-active', 'pruefung');
+      expect(screen.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'pruefung');
+    } finally {
+      viewportMock.phone = false;
+    }
+  });
+
+  it('blendet den Kabelplan-Drawer im Fokusmodus und in der Stromkreis-Ansicht aus und stellt ihn danach wieder her', () => {
+    plannerState.isKabelplanOpen = true;
+    const { rerender } = render(<PlannerInner />);
+    expect(screen.getByTestId('kabelplan-drawer')).toBeInTheDocument();
+
+    plannerState.focusMode = true;
+    rerender(<PlannerInner />);
+    expect(screen.queryByTestId('kabelplan-drawer')).not.toBeInTheDocument();
+
+    plannerState.focusMode = false;
+    rerender(<PlannerInner />);
+    expect(screen.getByTestId('kabelplan-drawer')).toBeInTheDocument();
+
+    plannerState.planView = 'circuits';
+    rerender(<PlannerInner />);
+    expect(screen.queryByTestId('kabelplan-drawer')).not.toBeInTheDocument();
+
+    plannerState.planView = 'detail';
+    rerender(<PlannerInner />);
+    expect(screen.getByTestId('kabelplan-drawer')).toBeInTheDocument();
+  });
+
+  it('schließt mit Escape zuerst den offenen Kabelplan-Drawer vor dem Aufheben der Auswahl', () => {
+    plannerState.isKabelplanOpen = true;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    render(<PlannerInner />);
+
+    const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    document.dispatchEvent(escEvent);
+
+    expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+    expect(setSelectedNodes).not.toHaveBeenCalled();
+    expect(setSelectedEdges).not.toHaveBeenCalled();
+  });
+
+  it('verlässt den Fokusmodus mit Escape sauber ohne sichtbaren Kabelplan-Drawer', () => {
+    plannerState.focusMode = true;
+    plannerState.isKabelplanOpen = true;
+    try {
+      render(<PlannerInner />);
+      expect(screen.queryByTestId('kabelplan-drawer')).not.toBeInTheDocument();
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+
+      expect(setFocusMode).toHaveBeenCalledWith(false);
+      expect(setKabelplanOpen).not.toHaveBeenCalled();
+    } finally {
+      plannerState.focusMode = false;
+      plannerState.isKabelplanOpen = false;
+    }
+  });
+
+  it('rendert den Kabelplan auf dem Handy als Vollflächen-Blatt und hält die Zeichenfläche inert', () => {
+    viewportMock.phone = true;
+    plannerState.isKabelplanOpen = true;
+    try {
+      render(<PlannerInner />);
+      const drawer = screen.getByTestId('kabelplan-drawer');
+      expect(drawer).toHaveAttribute('data-phone-sheet', 'true');
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+      expect(screen.queryByTestId('planner-phone-view')).not.toBeInTheDocument();
+
+      // Ein Tippen auf einen Fußtab schließt auch das mobile Kabelplan-Blatt.
+      fireEvent.click(screen.getByRole('button', { name: 'bauteile' }));
+      expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+    } finally {
+      viewportMock.phone = false;
+      plannerState.isKabelplanOpen = false;
     }
   });
 });

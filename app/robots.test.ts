@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { INDEXNOW_KEY, INDEXNOW_KEY_FILE, INDEXNOW_KEY_PATH } from '@/lib/seo/indexnow';
+import { LLMS_TOPIC_BUNDLE_PATHS } from '@/lib/seo/llms';
 import { ROBOTS_ALLOW, ROBOTS_DISALLOW, robotsAllows, robotsExportViolations } from '@/lib/seo/robotsPolicy';
 import { siteUrl } from '@/lib/site';
 
@@ -18,6 +19,9 @@ describe('robots', () => {
     expect(first?.disallow).toEqual([...ROBOTS_DISALLOW]);
     expect(first?.allow).toContain('/llms.txt');
     expect(first?.allow).toContain('/llms-full.txt');
+    for (const bundlePath of LLMS_TOPIC_BUNDLE_PATHS) {
+      expect(first?.allow).toContain(bundlePath);
+    }
     expect(first?.allow).toContain('/.well-known/llms.txt');
     expect(first?.allow).toContain('/robots.txt');
     expect(first?.allow).toContain(INDEXNOW_KEY_PATH);
@@ -38,6 +42,9 @@ describe('robots', () => {
     expect(robotsAllows('/index.md')).toBe(true);
     expect(robotsAllows('/llms.txt')).toBe(true);
     expect(robotsAllows('/llms-full.txt')).toBe(true);
+    for (const bundlePath of LLMS_TOPIC_BUNDLE_PATHS) {
+      expect(robotsAllows(bundlePath)).toBe(true);
+    }
     expect(robotsAllows('/.well-known/llms.txt')).toBe(true);
     expect(robotsAllows('/rss.xml')).toBe(true);
     expect(robotsAllows('/robots.txt')).toBe(true);
@@ -62,6 +69,7 @@ describe('robots', () => {
         '/__next._tree.txt',
         '/llms.txt',
         '/llms-full.txt',
+        ...LLMS_TOPIC_BUNDLE_PATHS,
         '/.well-known/llms.txt',
         '/rss.xml',
         '/index.md',

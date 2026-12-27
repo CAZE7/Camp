@@ -37,6 +37,7 @@
  */
 
 import type { Node } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
+import { pruneConduitNodes } from './conduitAssignments';
 import { getBaseBatteryVoltage, getSystemVoltage, isStarterBatteryLabel } from './vde-standards';
 import {
   addWatts,
@@ -70,6 +71,9 @@ import {
   markInfeasibleSizing,
   sizeAcEdges,
 } from './autoWire/sizing';
+import { BUILTIN_COMPONENT_DEFAULTS } from './domain/componentDefaults';
+import { handlePolarity } from './domain/connectionPolicy';
+import { fusedBusbarSlotHandleId, type FusedBusbarSlotNumber } from './domain/fusedBusbar';
 import {
   acSourceHandleFor,
   buildDictionaries,
@@ -77,11 +81,13 @@ import {
   addDcEdge,
   addDcSeriesEdge,
   addAcEdge,
+  FusedBusbarSlotAllocator,
   resolveRails,
   findOrCreate,
   healUserEdges,
   pickHouseBattery,
   pickExistingStarter,
+  type FusedBusbarBranchRole,
 } from './autoWire/routing';
 import { createConflictCollector, type AutoWireReport } from './autoWire/conflicts';
 import { addDesignBudgetConflicts } from './autoWire/designBudget';
@@ -294,7 +300,8 @@ export function performAutoWiring(
     'shunt',
     'Smart Shunt',
     280,
-    80
+    80,
+    { rating: BUILTIN_COMPONENT_DEFAULTS.shunt.rating }
   );
   const mainSwitchNode = findOrCreate(
     currentNodes,
@@ -367,6 +374,72 @@ export function performAutoWiring(
     existingConnections,
     report: conflicts,
   });
+
+  // ── Sicherungsverteiler (`fusedBusbar`): deterministische Slot-Vergabe ──
+  // Zweige (Wechselrichter, Ladebooster, MPPT/Ladegerät, 12-V-Sicherungskasten)
+  // werden in fester Rollen- und ID-Reihenfolge auf die 4 zweipoligen Plätze
+  // (`slot-1`..`slot-4`) verteilt. Batterie-Hauptstrang, Shunt, Masse,
+  // `acBatteryCharger` (kein DC-Eingang) und Überlauf >4 bleiben auf `plus`/`minus`.
+  const fusedBusbarNode =
+    rails.plus.type === 'fusedBusbar' && rails.plus.id === rails.minus.id ? rails.plus : undefined;
+  const allocatedSlotByNodeId = new Map<string, FusedBusbarSlotNumber>();
+  if (fusedBusbarNode) {
+    const slotAllocator = new FusedBusbarSlotAllocator(fusedBusbarNode, userEdges);
+    const branchCandidates: Array<{ node: Node; role: FusedBusbarBranchRole }> = [
+      ...[...(nodesByType['inverter'] || [])]
+        .sort((left, right) => compareIds(left.id, right.id))
+        .map((node) => ({ node, role: 'inverter' as const })),
+      ...[...dcdcChargers]
+        .sort((left, right) => compareIds(left.id, right.id))
+        .map((node) => ({ node, role: 'dcdcCharger' as const })),
+      ...[...(nodesByType['mpptController'] || []), ...(nodesByType['charger'] || [])]
+        .sort((left, right) => compareIds(left.id, right.id))
+        .map((node) => ({
+          node,
+          role: (node.type === 'charger' ? 'charger' : 'mpptController') as FusedBusbarBranchRole,
+        })),
+      { node: fuseBoxNode, role: 'fuse' as const },
+    ];
+    for (const { node: branchNode, role } of branchCandidates) {
+      const slot = slotAllocator.allocate(branchNode.id, role);
+      if (slot !== null) {
+        allocatedSlotByNodeId.set(branchNode.id, slot);
+      } else {
+        conflicts.add({
+          kind: 'fused-busbar-slot-overflow',
+          severity: 'warning',
+          ruleId: 'AUTO-FUSED-BUSBAR-OVERFLOW',
+          message: `Alle 4 Sicherungsplätze am Sicherungsverteiler „${safeText(fusedBusbarNode.data?.label) || fusedBusbarNode.id}“ sind belegt — „${safeText(branchNode.data?.label) || branchNode.id}“ wurde auf die ungesicherte Durchgangsklemme (plus/minus) mit eigener Leitungssicherung gelegt.`,
+          edgeIds: [],
+          nodeIds: [fusedBusbarNode.id, branchNode.id],
+        });
+      }
+    }
+  }
+
+  const wireFusedBusbarSlotEdge = (
+    targetId: string,
+    slot: FusedBusbarSlotNumber,
+    polarity: 'plus' | 'minus',
+    length: ReturnType<typeof meters>
+  ): void => {
+    if (!fusedBusbarNode) return;
+    const slotHandle = fusedBusbarSlotHandleId(slot, polarity);
+    // Vermeide doppelte Rückrichtung, falls eine Nutzerkante bereits auf diesen Slot zeigt.
+    if (existingConnections.has(`${targetId}|${fusedBusbarNode.id}|${polarity}|${slotHandle}`)) {
+      return;
+    }
+    addDcEdge(
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      fusedBusbarNode.id,
+      targetId,
+      { sourceHandle: slotHandle, targetHandle: polarity },
+      length
+    );
+  };
 
   // ── Backbone: Batteriebank → Plus-Schiene & Shunt → Minus-Schiene ──
   const voltageOf = (b: Node): Volts => quantityOr(b.data?.nominalVoltage, volts, baseBatteryVoltage);
@@ -484,16 +557,21 @@ export function performAutoWiring(
     'minus',
     meters(0.5)
   );
-  addDcEdge(
-    newEdges,
-    dcEdges,
-    edgeIdRef,
-    existingConnections,
-    rails.plus.id,
-    fuseBoxNode.id,
-    'plus',
-    meters(1)
-  );
+  const fuseBoxSlot = allocatedSlotByNodeId.get(fuseBoxNode.id);
+  if (fuseBoxSlot !== undefined) {
+    wireFusedBusbarSlotEdge(fuseBoxNode.id, fuseBoxSlot, 'plus', meters(1));
+  } else {
+    addDcEdge(
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      rails.plus.id,
+      fuseBoxNode.id,
+      'plus',
+      meters(1)
+    );
+  }
 
   // ── Weitere Aufbaubatterien: ERKLÄRTE Bank statt geratener Parallelschaltung ──
   const acceptedParallel: Node[] = [batteryNode];
@@ -603,26 +681,32 @@ export function performAutoWiring(
     if (!inverter.data.continuousPower && inverter.data.watts) {
       inverter.data.continuousPower = inverter.data.watts;
     }
-    addDcEdge(
-      newEdges,
-      dcEdges,
-      edgeIdRef,
-      existingConnections,
-      rails.plus.id,
-      inverter.id,
-      'plus',
-      meters(cableRuns.inverterToBusbarM)
-    );
-    addDcEdge(
-      newEdges,
-      dcEdges,
-      edgeIdRef,
-      existingConnections,
-      rails.minus.id,
-      inverter.id,
-      'minus',
-      meters(cableRuns.inverterToBusbarM)
-    );
+    const inverterSlot = allocatedSlotByNodeId.get(inverter.id);
+    if (inverterSlot !== undefined) {
+      wireFusedBusbarSlotEdge(inverter.id, inverterSlot, 'plus', meters(cableRuns.inverterToBusbarM));
+      wireFusedBusbarSlotEdge(inverter.id, inverterSlot, 'minus', meters(cableRuns.inverterToBusbarM));
+    } else {
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        rails.plus.id,
+        inverter.id,
+        'plus',
+        meters(cableRuns.inverterToBusbarM)
+      );
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        rails.minus.id,
+        inverter.id,
+        'minus',
+        meters(cableRuns.inverterToBusbarM)
+      );
+    }
   }
 
   if (solars.length > 0 && mpptNode) {
@@ -650,26 +734,32 @@ export function performAutoWiring(
         'Solar'
       );
     }
-    addDcEdge(
-      newEdges,
-      dcEdges,
-      edgeIdRef,
-      existingConnections,
-      mpptNode.id,
-      rails.plus.id,
-      'plus',
-      meters(cableRuns.chargerToBusbarM)
-    );
-    addDcEdge(
-      newEdges,
-      dcEdges,
-      edgeIdRef,
-      existingConnections,
-      mpptNode.id,
-      rails.minus.id,
-      'minus',
-      meters(cableRuns.chargerToBusbarM)
-    );
+    const mpptSlot = allocatedSlotByNodeId.get(mpptNode.id);
+    if (mpptSlot !== undefined) {
+      wireFusedBusbarSlotEdge(mpptNode.id, mpptSlot, 'plus', meters(cableRuns.chargerToBusbarM));
+      wireFusedBusbarSlotEdge(mpptNode.id, mpptSlot, 'minus', meters(cableRuns.chargerToBusbarM));
+    } else {
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        mpptNode.id,
+        rails.plus.id,
+        'plus',
+        meters(cableRuns.chargerToBusbarM)
+      );
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        mpptNode.id,
+        rails.minus.id,
+        'minus',
+        meters(cableRuns.chargerToBusbarM)
+      );
+    }
   }
 
   const allChargers = [
@@ -680,26 +770,33 @@ export function performAutoWiring(
   ];
   for (const charger of allChargers) {
     if (mpptNode && charger.id === mpptNode.id) continue;
-    addDcEdge(
-      newEdges,
-      dcEdges,
-      edgeIdRef,
-      existingConnections,
-      charger.id,
-      rails.plus.id,
-      'plus',
-      meters(options?.vehicleTemplateId ? cableRuns.chargerToBusbarM : 3)
-    );
-    addDcEdge(
-      newEdges,
-      dcEdges,
-      edgeIdRef,
-      existingConnections,
-      charger.id,
-      rails.minus.id,
-      'minus',
-      meters(options?.vehicleTemplateId ? cableRuns.chargerToBusbarM : 3)
-    );
+    const chargerLength = meters(options?.vehicleTemplateId ? cableRuns.chargerToBusbarM : 3);
+    const chargerSlot = allocatedSlotByNodeId.get(charger.id);
+    if (chargerSlot !== undefined) {
+      wireFusedBusbarSlotEdge(charger.id, chargerSlot, 'plus', chargerLength);
+      wireFusedBusbarSlotEdge(charger.id, chargerSlot, 'minus', chargerLength);
+    } else {
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        charger.id,
+        rails.plus.id,
+        'plus',
+        chargerLength
+      );
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        charger.id,
+        rails.minus.id,
+        'minus',
+        chargerLength
+      );
+    }
   }
 
   if (starterBatteryNode) {
@@ -924,16 +1021,12 @@ export function performAutoWiring(
     }
   }
 
-  // Landstrom → Wechselrichter-Eingang: Nur für Kombi-Wechselrichter mit
-  // integriertem Transferschalter (`hasTransferSwitch === true`) bzw. im
-  // Bestandsfall ohne ATS und ohne explizites `hasTransferSwitch: false`.
-  // Reine Wechselrichter mit ATS werden stattdessen über `transferSwitch:ac_inv_in`
-  // geführt.
+  // Landstrom → Wechselrichter-Eingang: Nur für explizite Kombi-Wechselrichter
+  // mit integriertem Transferschalter (`hasTransferSwitch === true`). Reine
+  // Wechselrichter erhalten keinen Landstrom-Durchgang auf `inverter:ac_in`.
   for (const inverter of orderedInverters) {
     if (shorePowers.length === 0) continue;
-    const allowShoreFeed =
-      isCombiTransferInverter(inverter) ||
-      (transferSwitches.length === 0 && inverter.data?.hasTransferSwitch !== false);
+    const allowShoreFeed = isCombiTransferInverter(inverter);
     if (!allowShoreFeed) continue;
     const feed = acSourceFor(inverter, false);
     if (!feed || feed.type !== 'shorePower') continue;
@@ -1082,6 +1175,7 @@ export function performAutoWiring(
     if (isFuseType(previous.fuseType)) edge.data.fuseType = previous.fuseType;
     if (Number(previous.fuseBreakingCapacity) > 0)
       edge.data.fuseBreakingCapacity = previous.fuseBreakingCapacity;
+    if (Number(previous.fuseMaxVoltageV) > 0) edge.data.fuseMaxVoltageV = previous.fuseMaxVoltageV;
     if (previous.acProtection !== undefined) edge.data.acProtection = previous.acProtection;
   }
 
@@ -1127,7 +1221,8 @@ export function performAutoWiring(
   addDesignBudgetConflicts(currentNodes, allEdges, sysVoltage, batteryNode.id, conflicts);
 
   const fuseBoxFeed = allDcEdges.find(
-    (e) => e.source === rails.plus.id && e.target === fuseBoxNode.id && e.sourceHandle === 'plus'
+    (e) =>
+      e.source === rails.plus.id && e.target === fuseBoxNode.id && handlePolarity(e.sourceHandle) === 'plus'
   );
   if (fuseBoxFeed?.data?.fuseSize) {
     const currentRating = Number(fuseBoxNode.data.rating) || 0;
@@ -1145,5 +1240,6 @@ export function performAutoWiring(
     autoCreatedNodeIds
   );
 
-  return { nodes: currentNodes, edges: allEdges, report: conflicts.report() };
+  const prunedNodes = pruneConduitNodes(currentNodes, allEdges);
+  return { nodes: prunedNodes, edges: allEdges, report: conflicts.report() };
 }

@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PlannerToolbar, type PlannerToolbarProps } from './PlannerToolbar';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
 const baseProps: PlannerToolbarProps = {
   busy: null,
@@ -67,7 +68,7 @@ describe('Vorlagenmenü der Werkzeugleiste', () => {
     fireEvent.click(trigger);
     expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
 
-    fireEvent.mouseDown(document.body);
+    fireEvent.pointerDown(document.body);
 
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
   });
@@ -201,6 +202,20 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
       }
     }
 
+    for (const testId of ['viewmode-electric', 'viewmode-water'] as const) {
+      const button = screen.getByTestId(testId);
+      const name = button.getAttribute('aria-label') ?? '';
+      const labels = Array.from(button.querySelectorAll('span')).map((span) => span.textContent ?? '');
+
+      expect(name).not.toBe('');
+      expect(labels.length).toBeGreaterThan(0);
+      for (const label of labels) {
+        expect(label).not.toBe('');
+        const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        expect(name).toMatch(new RegExp(`(^|[\\s:–-])${escaped}($|[\\s:–-])`));
+      }
+    }
+
     expect(screen.getByTestId('action-share')).toHaveAttribute(
       'aria-label',
       'Teilen: Link zum Plan kopieren'
@@ -208,24 +223,64 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
   });
 
   it('nennt auch im Wasserplan die sichtbare Aktion und den Grund der Sperre', () => {
-    renderToolbar({ viewMode: 'water' });
+    const { trigger } = renderToolbar({ viewMode: 'water' });
 
     const button = screen.getByTestId('action-autowire');
     const name = button.getAttribute('aria-label') ?? '';
     expect(name).toContain('Automatisch verbinden');
     expect(name).toContain('nur im Elektrikplan verfügbar');
+
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAttribute('aria-label', 'Vorlage laden — nur im Elektrikplan verfügbar');
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+  });
+
+  it('sperrt Automatisch verbinden in der Einlinien-Ansicht mit Tooltip und behält Lese-/Ausgabe-Aktionen aktiv', () => {
+    const onAutoWire = vi.fn();
+    renderToolbar({
+      viewMode: 'electric',
+      planView: 'single-line',
+      onAutoWire,
+      onToggleKabelplan: vi.fn(),
+    });
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    expect(autoWireBtn).toBeDisabled();
+    expect(autoWireBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
+    expect(autoWireBtn).toHaveAttribute('data-tooltip', 'Nur im Detailplan verfügbar');
+    expect(autoWireBtn).toHaveAttribute('aria-label', 'Automatisch verbinden — nur im Detailplan verfügbar');
+
+    fireEvent.click(autoWireBtn);
+    expect(onAutoWire).not.toHaveBeenCalled();
+
+    expect(screen.getByTestId('action-check')).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stückliste' })).not.toBeDisabled();
+    expect(screen.getByTestId('action-kabelplan')).not.toBeDisabled();
+    expect(screen.getByTestId('action-export')).not.toBeDisabled();
+    expect(screen.getByTestId('action-share')).not.toBeDisabled();
   });
 });
 
 describe('Werkzeugleiste — Export-Steuerung', () => {
-  it('sperrt den Export-Knopf bei leerem Plan', () => {
+  it('sperrt den Export-Knopf bei leerem Plan über exportDisabled', () => {
     const onExport = vi.fn();
-    renderToolbar({ isEmpty: true, onExport });
+    renderToolbar({ exportDisabled: true, onExport });
 
     const exportBtn = screen.getByTestId('action-export');
     expect(exportBtn).toBeDisabled();
     fireEvent.click(exportBtn);
     expect(onExport).not.toHaveBeenCalled();
+  });
+
+  it('sperrt Automatisch verbinden über autoWireDisabled', () => {
+    const onAutoWire = vi.fn();
+    renderToolbar({ autoWireDisabled: true, onAutoWire });
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    expect(autoWireBtn).toBeDisabled();
+    fireEvent.click(autoWireBtn);
+    expect(onAutoWire).not.toHaveBeenCalled();
   });
 
   it('sperrt den Export-Knopf während eines laufenden Exports und animiert das Lade-Symbol', () => {
@@ -238,5 +293,72 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
     expect(icon).not.toBeNull();
     expect(icon?.getAttribute('class')).toContain('animate-spin');
     expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
+  });
+
+  it('sperrt den Export-Knopf in der Stromkreise-Ansicht mit Hinweis auf Schaltplan-Ansicht', () => {
+    const onExport = vi.fn();
+    renderToolbar({ viewMode: 'electric', planView: 'circuits', onExport });
+
+    const exportBtn = screen.getByTestId('action-export');
+    expect(exportBtn).toBeDisabled();
+    expect(exportBtn.getAttribute('title') ?? '').toContain('Schaltplan-Ansicht');
+    expect(exportBtn.getAttribute('aria-label') ?? '').toContain('Export');
+    expect(exportBtn.getAttribute('aria-label') ?? '').toContain('Schaltplan-Ansicht');
+
+    fireEvent.click(exportBtn);
+    expect(onExport).not.toHaveBeenCalled();
+  });
+
+  it('lässt den Export-Knopf in Detailplan, Einlinien und Wasserplan aktiv', () => {
+    for (const props of [
+      { viewMode: 'electric' as const, planView: 'detail' as const },
+      { viewMode: 'electric' as const, planView: 'single-line' as const },
+      { viewMode: 'water' as const, planView: 'circuits' as const },
+    ]) {
+      const { unmount } = render(<PlannerToolbar {...baseProps} {...props} />);
+      expect(screen.getByTestId('action-export')).not.toBeDisabled();
+      unmount();
+    }
+  });
+});
+
+describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
+  it('koppelt die Trenner neben der Ausgabe-Gruppe an deren Sichtbarkeitsklasse', () => {
+    renderToolbar();
+    const toolbar = screen.getByTestId('planner-toolbar');
+    const desktopGroup = toolbar.querySelector('.cad-toolbar__desktop-group');
+    expect(desktopGroup).not.toBeNull();
+    expect(desktopGroup?.previousElementSibling).toHaveClass('cad-toolbar__desktop-group-sep');
+    expect(desktopGroup?.nextElementSibling).toHaveClass('cad-toolbar__desktop-group-sep');
+  });
+
+  it('blendet Elektrik- und Wasser-Beschriftungen ab lg (1024 px) ein und hält sie im DOM', () => {
+    renderToolbar();
+    const electricLabel = screen.getByText('Elektrik');
+    const waterLabel = screen.getByText('Wasser');
+    expect(electricLabel).toHaveClass('hidden', 'lg:inline');
+    expect(waterLabel).toHaveClass('hidden', 'lg:inline');
+  });
+
+  it('bietet einen Suchknopf (Im Plan suchen, Strg+F), der onSearch oder OPEN_CANVAS_SEARCH_EVENT auslöst', () => {
+    const onSearch = vi.fn();
+    const { unmount } = render(<PlannerToolbar {...baseProps} onSearch={onSearch} isSearchOpen />);
+    const button = screen.getByTestId('action-search');
+    expect(button).toHaveAttribute('aria-label', 'Im Plan suchen');
+    expect(button).toHaveAttribute('title', 'Im Plan suchen (Strg+F)');
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button);
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const eventSpy = vi.fn();
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, eventSpy);
+    try {
+      renderToolbar();
+      fireEvent.click(screen.getByTestId('action-search'));
+      expect(eventSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, eventSpy);
+    }
   });
 });

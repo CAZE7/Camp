@@ -6,7 +6,13 @@ import { Plus, Trash2 } from 'lucide-react';
 import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
 import { buttonVariants } from '@/components/ui/button';
-import { INVERTER_BOUNDS, isWithinBounds, rangeMessage } from '@/components/rechner/inputBounds';
+import { formatFixedDe } from '@/components/nodes/formatNumber';
+import {
+  INVERTER_BOUNDS,
+  isWithinBounds,
+  parseCalculatorInput,
+  rangeMessage,
+} from '@/components/rechner/inputBounds';
 import { parseInverterSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
@@ -74,16 +80,6 @@ const PRESET_APPLIANCES: readonly {
 type State =
   { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: InverterSizingResult };
 
-function parseInput(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === '') return null;
-  const value = Number(trimmed.replace(',', '.'));
-  return Number.isFinite(value) ? value : null;
-}
-
-const format = (value: number, digits: number): string =>
-  value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-
 const ERROR_ID = 'wechselrichter-fehler';
 
 type ValidationField = 'watts' | 'multiplier';
@@ -145,7 +141,7 @@ export function WechselrichterRechner() {
   for (const row of appliances) {
     if (row.wattsRaw.trim() === '') continue;
     let rowValid = true;
-    const watts = parseInput(row.wattsRaw);
+    const watts = parseCalculatorInput(row.wattsRaw);
     if (watts === null) {
       rowValid = false;
       invalidWattsRowIds.add(row.id);
@@ -166,7 +162,7 @@ export function WechselrichterRechner() {
 
     let surgeMultiplier: number | undefined;
     if (row.customMultiplierRaw.trim() !== '') {
-      const parsedMultiplier = parseInput(row.customMultiplierRaw);
+      const parsedMultiplier = parseCalculatorInput(row.customMultiplierRaw);
       if (parsedMultiplier === null) {
         rowValid = false;
         invalidMultiplierRowIds.add(row.id);
@@ -265,7 +261,7 @@ export function WechselrichterRechner() {
               const catFactor = LOAD_CATEGORY_SURGE_MULTIPLIERS[row.loadCategory];
               const activeMultiplier = effectiveSurgeMultiplier({
                 loadCategory: row.loadCategory,
-                surgeMultiplier: parseInput(row.customMultiplierRaw) ?? undefined,
+                surgeMultiplier: parseCalculatorInput(row.customMultiplierRaw) ?? undefined,
               });
               const wattsInvalid = invalidWattsRowIds.has(row.id);
               const multiplierInvalid = invalidMultiplierRowIds.has(row.id);
@@ -282,7 +278,7 @@ export function WechselrichterRechner() {
                           : 'block w-full text-xs leading-5 font-medium text-ink-soft'
                       }
                     >
-                      {`Verbraucher ${index + 1} · Faktor ${format(activeMultiplier, activeMultiplier % 1 === 0 ? 0 : 2)}×`}
+                      {`Verbraucher ${index + 1} · Faktor ${formatFixedDe(activeMultiplier, activeMultiplier % 1 === 0 ? 0 : 2)}×`}
                     </legend>
                     {appliances.length > 1 && (
                       <button
@@ -362,7 +358,7 @@ export function WechselrichterRechner() {
                             }
                             aria-invalid={multiplierInvalid || undefined}
                             aria-describedby={multiplierDescribedByError ? ERROR_ID : undefined}
-                            placeholder={`Standard: ${format(catFactor, catFactor % 1 === 0 ? 0 : 2)}`}
+                            placeholder={`Standard: ${formatFixedDe(catFactor, catFactor % 1 === 0 ? 0 : 2)}`}
                           />
                         </div>
                       </div>
@@ -399,13 +395,13 @@ export function WechselrichterRechner() {
               <div>
                 <p className="panel-title">Erforderliche Dauerleistung</p>
                 <p className="font-mono text-2xl font-semibold text-ink">
-                  {format(state.result.continuousWatts, 0)} W
+                  {formatFixedDe(state.result.continuousWatts, 0)} W
                 </p>
               </div>
               <div>
                 <p className="panel-title">Erforderliche Spitzenleistung</p>
                 <p className="font-mono text-2xl font-semibold text-ink">
-                  {format(state.result.peakSurgeWatts, 0)} W
+                  {formatFixedDe(state.result.peakSurgeWatts, 0)} W
                 </p>
               </div>
             </div>
@@ -413,21 +409,21 @@ export function WechselrichterRechner() {
             <dl className="space-y-2 text-base">
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Geschätzter DC-Dauerstrom</dt>
-                <dd className="font-mono text-ink">{format(state.result.dcInputAmps, 1)} A</dd>
+                <dd className="font-mono text-ink">{formatFixedDe(state.result.dcInputAmps, 1)} A</dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">DC-Spitzenstrom beim Anlauf</dt>
-                <dd className="font-mono text-ink">{format(state.result.peakDcInputAmps, 1)} A</dd>
+                <dd className="font-mono text-ink">{formatFixedDe(state.result.peakDcInputAmps, 1)} A</dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Systemspannung · U_min</dt>
                 <dd className="font-mono text-ink">
-                  {format(systemVoltageV, 0)} V · {format(state.result.floorVoltageV, 2)} V
+                  {formatFixedDe(systemVoltageV, 0)} V · {formatFixedDe(state.result.floorVoltageV, 2)} V
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
                 <dt className="text-ink-soft">Wirkungsgrad (Modellwert)</dt>
-                <dd className="font-mono text-ink">{format(state.result.efficiency * 100, 0)} %</dd>
+                <dd className="font-mono text-ink">{formatFixedDe(state.result.efficiency * 100, 0)} %</dd>
               </div>
             </dl>
 
@@ -445,7 +441,7 @@ export function WechselrichterRechner() {
             </p>
 
             <SizingHandoffFooter
-              summary={`Übergibt ${format(state.result.continuousWatts, 0)} W Dauerleistung (${format(state.result.peakSurgeWatts, 0)} W Spitze, ${format(systemVoltageV, 0)} V) an den Schaltplan.`}
+              summary={`Übergibt ${formatFixedDe(state.result.continuousWatts, 0)} W Dauerleistung (${formatFixedDe(state.result.peakSurgeWatts, 0)} W Spitze, ${formatFixedDe(systemVoltageV, 0)} V) an den Schaltplan.`}
               onTransfer={() => {
                 useAppStore.getState().setSizingHandoff('inverter', {
                   continuousWatts: state.result.continuousWatts,

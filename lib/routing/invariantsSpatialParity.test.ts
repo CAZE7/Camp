@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { routeAllCables, type RouteEdgeRef } from '../../components/edges/utils/routeAll';
-import type { RoutableNode } from '../../components/edges/utils/nodeGeometry';
-import { nodeObstacleMap } from '../../components/edges/utils/pathfinding';
-import {
-  nudgeOrthogonalPaths,
-  nudgeQuality,
-  type NudgePath,
-  type NudgeQuality,
-} from '../../components/edges/utils/nudge';
+import { buildTiledReferencePlan } from '../../benchmarks/tiledReferencePlan';
+import { nudgeQuality, type NudgeQuality } from '../../components/edges/utils/nudge';
 import {
   countBends,
   EPS,
@@ -232,73 +225,6 @@ function refNudgeQuality(paths: Point[][]): NudgeQuality {
 // Plan builders (deterministic)
 // ---------------------------------------------------------------------------
 
-function buildTiledReferencePlan(tiles: number) {
-  const baseNodes: RoutableNode[] = [];
-  const baseEdges: RouteEdgeRef[] = [];
-  for (let i = 0; i < 36; i++) {
-    baseNodes.push({
-      id: `n${i}`,
-      type: i % 4 === 0 ? 'battery' : i % 4 === 1 ? 'shunt' : i % 4 === 2 ? 'fuse' : 'consumer',
-      position: { x: (i % 8) * 220, y: Math.floor(i / 8) * 160 },
-      width: 192,
-      height: 120,
-      data: {},
-    } as RoutableNode);
-  }
-  for (let i = 1; i < 36; i++) {
-    for (let j = 0; j < 4; j++) {
-      const target = i - 1 - j;
-      if (target < 0) break;
-      baseEdges.push({
-        id: `e${baseEdges.length}`,
-        source: `n${target}`,
-        target: `n${i}`,
-        sourceHandle: 'plus',
-        targetHandle: 'plus',
-        data: {},
-      });
-    }
-  }
-  const baseRoutes = routeAllCables(baseNodes, baseEdges);
-  const obstacleById = nodeObstacleMap(baseNodes);
-  const baseRects: NodeRect[] = [];
-  for (const node of baseNodes) {
-    const rect = obstacleById.get(node.id);
-    if (rect) baseRects.push({ id: node.id, ...rect });
-  }
-  const baseRouted: RoutedEdge[] = [];
-  for (const edge of baseEdges) {
-    const route = baseRoutes.get(edge.id);
-    if (route) {
-      baseRouted.push({ id: edge.id, source: edge.source, target: edge.target, waypoints: route.waypoints });
-    }
-  }
-
-  if (tiles === 1) {
-    return { rects: baseRects, routed: baseRouted };
-  }
-
-  const tileOffsetX = 4000;
-  const rects: NodeRect[] = [];
-  const routed: RoutedEdge[] = [];
-  for (let t = 0; t < tiles; t++) {
-    const ox = t * tileOffsetX;
-    const prefix = `t${t}_`;
-    for (const rect of baseRects) {
-      rects.push({ ...rect, id: `${prefix}${rect.id}`, x: rect.x + ox });
-    }
-    for (const edge of baseRouted) {
-      routed.push({
-        id: `${prefix}${edge.id}`,
-        source: `${prefix}${edge.source}`,
-        target: `${prefix}${edge.target}`,
-        waypoints: edge.waypoints.map((p) => ({ x: p.x + ox, y: p.y })),
-      });
-    }
-  }
-  return { rects, routed };
-}
-
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -350,20 +276,9 @@ function buildSeededOrthogonalPlan(seed: number, edgeCount: number, nodeCount: n
   return { edges, nodes };
 }
 
-function medianMs(fn: () => void, runs: number): number {
-  fn(); // warmup
-  const samples: number[] = [];
-  for (let i = 0; i < runs; i++) {
-    const start = performance.now();
-    fn();
-    samples.push(performance.now() - start);
-  }
-  samples.sort((a, b) => a - b);
-  return samples[Math.floor(samples.length / 2)]!;
-}
-
 // ---------------------------------------------------------------------------
-// Differential parity & sub-quadratic scaling tests
+// Differential parity & deterministic 3x count scaling tests
+// (Wall-clock 3x/1x runtime scaling ratios live in benchmarks/edgeRoutingPerf.bench.ts)
 // ---------------------------------------------------------------------------
 
 describe('spatial-grid differential parity against all-pairs reference', () => {
@@ -406,8 +321,8 @@ describe('spatial-grid differential parity against all-pairs reference', () => {
   });
 });
 
-describe('sub-quadratic scaling regression on 1x (134 edges) vs 3x (402 edges) tiled plans', () => {
-  it('keeps 3x runtime below 4.5x of 1x runtime for validateFinalRouting, measureRoutingQuality, and nudgeOrthogonalPaths', () => {
+describe('deterministic 3x count scaling on 1x (134 edges) vs 3x (402 edges) tiled plans', () => {
+  it('scales violation, quality, and nudge counts linearly by 3x across disjoint tiled plans', () => {
     const plan1x = buildTiledReferencePlan(1);
     const plan3x = buildTiledReferencePlan(3);
 
@@ -417,33 +332,17 @@ describe('sub-quadratic scaling regression on 1x (134 edges) vs 3x (402 edges) t
     expect(report3x.counts.edgeEdgeOverlaps).toBe(report1x.counts.edgeEdgeOverlaps * 3);
     expect(report3x.counts.clearanceViolations).toBe(report1x.counts.clearanceViolations * 3);
 
-    const val1x = medianMs(() => {
-      validateFinalRouting(plan1x.routed, plan1x.rects);
-    }, 5);
-    const val3x = medianMs(() => {
-      validateFinalRouting(plan3x.routed, plan3x.rects);
-    }, 5);
-    expect(val3x / val1x).toBeLessThan(4.5);
+    const quality1x = measureRoutingQuality(plan1x.routed, plan1x.rects, report1x);
+    const quality3x = measureRoutingQuality(plan3x.routed, plan3x.rects, report3x);
+    expect(quality3x.hardViolations).toBe(quality1x.hardViolations * 3);
+    expect(quality3x.crossings).toBe(quality1x.crossings * 3);
+    expect(quality3x.bends).toBe(quality1x.bends * 3);
+    expect(quality3x.defects).toBe(quality1x.defects * 3);
 
-    const qual1x = medianMs(() => {
-      measureRoutingQuality(plan1x.routed, plan1x.rects, report1x);
-    }, 5);
-    const qual3x = medianMs(() => {
-      measureRoutingQuality(plan3x.routed, plan3x.rects, report3x);
-    }, 5);
-    expect(qual3x / qual1x).toBeLessThan(4.5);
-
-    const nudgePaths1x: NudgePath[] = plan1x.routed.map((e) => ({ id: e.id, waypoints: e.waypoints }));
-    const nudgePaths3x: NudgePath[] = plan3x.routed.map((e) => ({ id: e.id, waypoints: e.waypoints }));
-    const obstacles1x = plan1x.rects.map(({ x, y, width, height }) => ({ x, y, width, height }));
-    const obstacles3x = plan3x.rects.map(({ x, y, width, height }) => ({ x, y, width, height }));
-
-    const nudge1x = medianMs(() => {
-      nudgeOrthogonalPaths(nudgePaths1x, { obstacles: obstacles1x });
-    }, 3);
-    const nudge3x = medianMs(() => {
-      nudgeOrthogonalPaths(nudgePaths3x, { obstacles: obstacles3x });
-    }, 3);
-    expect(nudge3x / nudge1x).toBeLessThan(4.5);
-  }, 30_000);
+    const nudge1x = nudgeQuality(plan1x.routed.map((edge) => edge.waypoints));
+    const nudge3x = nudgeQuality(plan3x.routed.map((edge) => edge.waypoints));
+    expect(nudge3x.overlaps).toBe(nudge1x.overlaps * 3);
+    expect(nudge3x.crossings).toBe(nudge1x.crossings * 3);
+    expect(nudge3x.bends).toBe(nudge1x.bends * 3);
+  });
 });

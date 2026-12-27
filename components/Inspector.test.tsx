@@ -1,7 +1,11 @@
 import { beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
+import { addCustomPresetToLibrary, resetCustomPresetsCacheForTests } from './sidebar/useCustomPresets';
+import { loadCustomPresets } from '../lib/domain/customPresets';
+import { CUSTOM_PRESETS_STORAGE_KEY } from '../lib/storageKeys';
 import Inspector from './Inspector';
+import type { PlannerFlowNode } from './nodes/types';
 import { type Edge } from '@xyflow/react';
 import { type CableEdgeData } from './edges/CableEdge';
 
@@ -146,7 +150,7 @@ describe('Inspector Component', () => {
     };
 
     it('renders the node delete action as an outlined error button, not a filled one', () => {
-      render(<Inspector selectedNode={knoten} onDeleteNode={vi.fn()} />);
+      render(<Inspector selectedNode={knoten} onDelete={vi.fn()} />);
       loeschKnopfErwarten(screen.getByRole('button', { name: /^Löschen$/ }));
     });
 
@@ -156,15 +160,15 @@ describe('Inspector Component', () => {
     });
 
     it('keeps the destructive path named and confirmed', async () => {
-      const onDeleteNode = vi.fn();
-      render(<Inspector selectedNode={knoten} onDeleteNode={onDeleteNode} />);
+      const onDelete = vi.fn();
+      render(<Inspector selectedNode={knoten} onDelete={onDelete} />);
       fireEvent.click(screen.getByRole('button', { name: /^Löschen$/ }));
       // Die Rückfrage ist der benannte Weg; ohne sie wäre der Knopf gefährlich.
       // `requestConfirm` ist ein imperativer Modul-Dialog — in jsdom erscheint
       // kein role="dialog", geprüft wird deshalb der Aufruf selbst.
       await waitFor(() => expect(rückfrage).toHaveBeenCalledTimes(1));
       expect(rückfrage.mock.calls[0]?.[0]).toMatch(/wirklich löschen\?/);
-      expect(onDeleteNode).not.toHaveBeenCalled();
+      expect(onDelete).not.toHaveBeenCalled();
     });
 
     it('renders the multi-selection delete action as an outlined error button', () => {
@@ -298,36 +302,38 @@ describe('Inspector Component', () => {
     const allNodes = [shoreNode, inverterNode, consumer230vNode, acChargerNode];
 
     it('reicht nodes an Consumer230VInspector weiter und erlaubt acSourceId-Auswahl', () => {
-      const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={consumer230vNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+      const onUpdateNodeData = vi.fn();
+      render(
+        <Inspector selectedNode={consumer230vNode} nodes={allNodes} onUpdateNodeData={onUpdateNodeData} />
+      );
 
       const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
       expect(screen.getByRole('option', { name: /CEE Landstrom \(Landstrom\)/i })).toBeInTheDocument();
       expect(screen.getByRole('option', { name: /MultiPlus 1600 \(Wechselrichter\)/i })).toBeInTheDocument();
 
       fireEvent.change(select, { target: { value: 'inv-1' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('c230-1', { acSourceId: 'inv-1' });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('c230-1', { acSourceId: 'inv-1' });
     });
 
     it('reicht nodes an ChargerInspector (acBatteryCharger) weiter und bewahrt den Union-Typ', () => {
-      const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={acChargerNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+      const onUpdateNodeData = vi.fn();
+      render(<Inspector selectedNode={acChargerNode} nodes={allNodes} onUpdateNodeData={onUpdateNodeData} />);
 
       const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
       fireEvent.change(select, { target: { value: 'shore-1' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('achg-1', { acSourceId: 'shore-1' });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('achg-1', { acSourceId: 'shore-1' });
     });
 
     it('reicht nodes an InverterInspector weiter und schließt den eigenen Knoten als Quelle aus', () => {
-      const onUpdateNode = vi.fn();
-      render(<Inspector selectedNode={inverterNode} nodes={allNodes} onUpdateNode={onUpdateNode} />);
+      const onUpdateNodeData = vi.fn();
+      render(<Inspector selectedNode={inverterNode} nodes={allNodes} onUpdateNodeData={onUpdateNodeData} />);
 
       const select = screen.getByLabelText(/Speisende 230-V-Quelle/i);
       expect(screen.getByRole('option', { name: /CEE Landstrom \(Landstrom\)/i })).toBeInTheDocument();
       expect(screen.queryByRole('option', { name: /MultiPlus 1600/i })).not.toBeInTheDocument();
 
       fireEvent.change(select, { target: { value: 'shore-1' } });
-      expect(onUpdateNode).toHaveBeenCalledWith('inv-1', { acSourceId: 'shore-1' });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', { acSourceId: 'shore-1' });
     });
   });
 
@@ -340,6 +346,549 @@ describe('Inspector Component', () => {
       rerender(<Inspector selectedEdge={null} readOnly hideHeader />);
       expect(screen.queryByRole('heading', { name: 'Details' })).not.toBeInTheDocument();
       expect(screen.queryByTestId('inspector-readonly-badge')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('ShuntInspector, dual-pole Busbar & Eigene Modelle speichern', () => {
+    it('renders ShuntInspector with editable Nennstrom (A)', () => {
+      const onUpdateNodeData = vi.fn();
+      const shuntNode: PlannerFlowNode = {
+        id: 'shunt-1',
+        type: 'shunt',
+        position: { x: 0, y: 0 },
+        data: { label: 'SmartShunt 500A', rating: 500 },
+      };
+
+      render(<Inspector selectedNode={shuntNode} onUpdateNodeData={onUpdateNodeData} />);
+      const input = screen.getByLabelText(/Nennstrom \(A\)/i) as HTMLInputElement;
+      expect(input.value).toBe('500');
+
+      fireEvent.change(input, { target: { value: '1000' } });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('shunt-1', { rating: 1000 });
+    });
+
+    it('supports dual-pole role and integrated fuse fields for busbars', () => {
+      const onUpdateNodeData = vi.fn();
+      const busbarNode: PlannerFlowNode = {
+        id: 'bus-1',
+        type: 'busbar',
+        position: { x: 0, y: 0 },
+        data: { label: 'Lynx Distributor', role: 'dual', rating: 1000, fused: true, fuseSlots: 4 },
+      };
+
+      render(<Inspector selectedNode={busbarNode} onUpdateNodeData={onUpdateNodeData} />);
+      const roleSelect = screen.getByLabelText(/Polarität \/ Rolle/i) as HTMLSelectElement;
+      expect(roleSelect.value).toBe('dual');
+      expect(screen.getByRole('option', { name: 'Zweipolig (+/-)' })).toBeInTheDocument();
+
+      const fusedCheckbox = screen.getByLabelText(/Integrierte Sicherungen/i) as HTMLInputElement;
+      expect(fusedCheckbox.checked).toBe(true);
+      expect((screen.getByLabelText(/Sicherungsplätze/i) as HTMLInputElement).value).toBe('4');
+
+      fireEvent.change(screen.getByLabelText(/Abgangssicherung \(A\)/i), { target: { value: '100' } });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { branchFuseRating: 100 });
+    });
+
+    it('saves the selected node as a custom preset in localStorage', () => {
+      window.localStorage.removeItem('elektroplaner-custom-presets-v1');
+      const onUpdateNodeData = vi.fn();
+      const shuntNode: PlannerFlowNode = {
+        id: 'shunt-save',
+        type: 'shunt',
+        position: { x: 0, y: 0 },
+        data: { label: 'Mein Shunt 500A', rating: 500 },
+      };
+
+      render(<Inspector selectedNode={shuntNode} onUpdateNodeData={onUpdateNodeData} />);
+      fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
+      fireEvent.click(screen.getByTestId('inspector-save-custom-preset-submit'));
+
+      expect(screen.getByTestId('inspector-save-custom-preset-status')).toHaveTextContent(
+        '„Mein Shunt 500A“ unter Eigene Modelle gespeichert.'
+      );
+      const raw = window.localStorage.getItem('elektroplaner-custom-presets-v1');
+      expect(raw).toContain('Mein Shunt 500A');
+      window.localStorage.removeItem('elektroplaner-custom-presets-v1');
+    });
+  });
+
+  describe('Hardware-Preset-Drift (Abweichung, Zurücksetzen, Modellbezug lösen)', () => {
+    const stockMpptNode = {
+      id: 'mppt-1',
+      type: 'mpptController',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Mein Solarregler',
+        presetId: 'victron-smartsolar-mppt-100-30',
+        manufacturer: 'Victron Energy',
+        model: 'SmartSolar MPPT 100/30',
+        amps: 30,
+        maxPvVoltage: 100,
+        maxPvIsc: 35,
+        startupVoltageOffset: 5,
+        efficiency: 98,
+      },
+    };
+
+    const modifiedMpptNode = {
+      ...stockMpptNode,
+      data: {
+        ...stockMpptNode.data,
+        amps: 45,
+      },
+    };
+
+    it('zeigt bei unverändertem Preset normale Metadaten ohne Drift-Hinweis (auch bei geändertem Label)', () => {
+      render(<Inspector selectedNode={stockMpptNode} onUpdateNodeData={vi.fn()} />);
+
+      expect(screen.getByTestId('inspector-preset-meta')).toHaveTextContent(
+        'Victron Energy · SmartSolar MPPT 100/30'
+      );
+      expect(screen.queryByTestId('inspector-preset-modified')).not.toBeInTheDocument();
+    });
+
+    it('zeigt bei geänderten elektrischen Werten den Drift-Hinweis mit Zurücksetzen- und Lösen-Aktionen', () => {
+      const onUpdateNodeData = vi.fn();
+      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNodeData={onUpdateNodeData} />);
+
+      const banner = screen.getByTestId('inspector-preset-modified');
+      expect(banner).toHaveTextContent('Abweichend vom Modell');
+      expect(banner).toHaveTextContent('Victron Energy · SmartSolar MPPT 100/30');
+      expect(screen.queryByTestId('inspector-preset-meta')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('inspector-preset-reset'));
+      expect(onUpdateNodeData).toHaveBeenCalledWith(
+        'mppt-1',
+        expect.objectContaining({
+          presetId: 'victron-smartsolar-mppt-100-30',
+          manufacturer: 'Victron Energy',
+          model: 'SmartSolar MPPT 100/30',
+          amps: 30,
+          maxPvVoltage: 100,
+          maxPvIsc: 35,
+          efficiency: 98,
+        })
+      );
+
+      fireEvent.click(screen.getByTestId('inspector-preset-detach'));
+      expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', {
+        presetId: undefined,
+        manufacturer: undefined,
+        model: undefined,
+      });
+    });
+
+    it('zeigt den Drift-Hinweis im Schreibschutz-Modus ohne Bearbeitungs-Buttons', () => {
+      render(<Inspector selectedNode={modifiedMpptNode} onUpdateNodeData={vi.fn()} readOnly />);
+
+      expect(screen.getByTestId('inspector-preset-modified')).toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-preset-reset')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-preset-detach')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Inline Hardware-Modell-Picker (HardwarePresetPicker)', () => {
+    it.each([
+      ['battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'AGM' }],
+      ['mpptController', { label: 'Solarregler', amps: 20 }],
+      ['dcdcCharger', { label: 'Ladebooster', amps: 30 }],
+      ['acBatteryCharger', { label: 'Landstrom-Ladegerät', amps: 15 }],
+      ['solar', { label: 'Solarmodul', watts: 200 }],
+      ['inverter', { label: 'Wechselrichter', continuousPower: 1000 }],
+      ['pump', { label: 'Druckwasserpumpe', watts: 60 }],
+    ] as const)('rendert den Hardware-Modell-Picker für Typ "%s"', (type, data) => {
+      const node: PlannerFlowNode = {
+        id: `node-${type}`,
+        type,
+        position: { x: 0, y: 0 },
+        data,
+      };
+      render(<Inspector selectedNode={node} onUpdateNodeData={vi.fn()} />);
+
+      expect(screen.getByTestId('hardware-preset-picker')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-preset-picker-toggle')).toBeInTheDocument();
+    });
+
+    it.each(['consumer', 'consumer230v', 'ground'] as const)(
+      'blendet den Hardware-Modell-Picker für nicht unterstützten Typ "%s" aus',
+      (type) => {
+        const node: PlannerFlowNode = {
+          id: `node-${type}`,
+          type,
+          position: { x: 0, y: 0 },
+          data: { label: 'Test-Knoten' },
+        };
+        render(<Inspector selectedNode={node} onUpdateNodeData={vi.fn()} />);
+
+        expect(screen.queryByTestId('hardware-preset-picker')).not.toBeInTheDocument();
+      }
+    );
+
+    it('filtert nach Hersteller, Modell und specsSummary und wählt ein Modell per Klick oder Tastatur aus', () => {
+      const onUpdateNodeData = vi.fn();
+      const batteryNode: PlannerFlowNode = {
+        id: 'bat-picker',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Meine Aufbaubatterie',
+          designator: 'G1',
+          capacity: 100,
+          chemistry: 'AGM',
+          role: 'house',
+        },
+      };
+
+      render(<Inspector selectedNode={batteryNode} onUpdateNodeData={onUpdateNodeData} />);
+
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      const searchInput = screen.getByTestId('hardware-preset-search');
+      expect(searchInput).toBeInTheDocument();
+
+      // Filtern nach specsSummary ("400 A BMS" trifft Victron 200Ah Smart)
+      fireEvent.change(searchInput, { target: { value: '400 A BMS' } });
+      expect(screen.getByTestId('hardware-preset-option-victron-lifepo4-12-200-smart')).toBeInTheDocument();
+      expect(screen.queryByTestId('hardware-preset-option-victron-agm-12-110')).not.toBeInTheDocument();
+
+      // Tastatur-Auswahl mit Enter
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+
+      expect(onUpdateNodeData).toHaveBeenCalledWith(
+        'bat-picker',
+        expect.objectContaining({
+          presetId: 'victron-lifepo4-12-200-smart',
+          manufacturer: 'Victron Energy',
+          model: 'LiFePO4 Battery 12,8V/200Ah Smart',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bmsContinuousDischarge: 400,
+          bmsPeakDischarge: 600,
+          bmsContinuousCharge: 200,
+        })
+      );
+      // Benutzerdefiniertes Label und Nutzer-Rolle bleiben unberührt
+      const patch = onUpdateNodeData.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect('label' in patch).toBe(false);
+      expect('role' in patch).toBe(false);
+      expect('designator' in patch).toBe(false);
+      // Dropdown schließt nach Auswahl
+      expect(screen.queryByTestId('hardware-preset-listbox')).not.toBeInTheDocument();
+    });
+
+    it('unterstützt ArrowDown / Escape Navigation und zeigt specsSummary + "Vom Modell lösen" bei aktivem Modell', () => {
+      const onUpdateNodeData = vi.fn();
+      const lifepo4Node: PlannerFlowNode = {
+        id: 'bat-active',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron LiFePO4 12,8V 200Ah Smart',
+          presetId: 'victron-lifepo4-12-200-smart',
+          manufacturer: 'Victron Energy',
+          model: 'LiFePO4 Battery 12,8V/200Ah Smart',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          hasInternalBms: false,
+          hasExternalBms: true,
+          bmsContinuousDischarge: 400,
+          bmsPeakDischarge: 600,
+          bmsContinuousCharge: 200,
+          peukertExponent: 1.05,
+        },
+      };
+
+      render(<Inspector selectedNode={lifepo4Node} onUpdateNodeData={onUpdateNodeData} />);
+
+      expect(screen.getByTestId('inspector-preset-meta')).toHaveTextContent(
+        'Victron Energy · LiFePO4 Battery 12,8V/200Ah Smart'
+      );
+      expect(screen.getByTestId('hardware-preset-specs-summary')).toHaveTextContent(
+        '200 Ah · LiFePO4 · 12,8 V · 400 A BMS'
+      );
+
+      // Öffnen, ArrowDown drücken, Escape schließt wieder
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      const searchInput = screen.getByTestId('hardware-preset-search');
+      fireEvent.keyDown(searchInput, { key: 'ArrowDown' });
+      fireEvent.keyDown(searchInput, { key: 'Escape' });
+      expect(screen.queryByTestId('hardware-preset-listbox')).not.toBeInTheDocument();
+
+      // Vom Modell lösen entfernt nur Metadaten
+      fireEvent.click(screen.getByTestId('inspector-preset-detach'));
+      expect(onUpdateNodeData).toHaveBeenCalledWith('bat-active', {
+        presetId: undefined,
+        manufacturer: undefined,
+        model: undefined,
+      });
+    });
+
+    it('zeigt das "Angepasst"-Badge bei manuellem Drift und erlaubt Zuweisung einer Wasserpumpe', () => {
+      const onUpdateNodeData = vi.fn();
+      const driftedBattery: PlannerFlowNode = {
+        id: 'bat-drift',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron LiFePO4 12,8V 200Ah Smart',
+          presetId: 'victron-lifepo4-12-200-smart',
+          manufacturer: 'Victron Energy',
+          model: 'LiFePO4 Battery 12,8V/200Ah Smart',
+          capacity: 250,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        },
+      };
+
+      const { rerender } = render(
+        <Inspector selectedNode={driftedBattery} onUpdateNodeData={onUpdateNodeData} />
+      );
+      expect(screen.getByTestId('hardware-preset-adapted-badge')).toHaveTextContent('Angepasst');
+
+      // Wechsel auf Pumpe im Wasser-Modus
+      const pumpNode: PlannerFlowNode = {
+        id: 'pump-1',
+        type: 'pump',
+        position: { x: 0, y: 0 },
+        data: { label: 'Druckpumpe' },
+      };
+      rerender(<Inspector selectedNode={pumpNode} onUpdateNodeData={onUpdateNodeData} viewMode="water" />);
+
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      fireEvent.change(screen.getByTestId('hardware-preset-search'), { target: { value: 'Seaflo' } });
+      const firstSeaflo = screen.getAllByRole('option')[0]!;
+      fireEvent.click(firstSeaflo);
+
+      expect(onUpdateNodeData).toHaveBeenCalledWith(
+        'pump-1',
+        expect.objectContaining({
+          manufacturer: 'Seaflo',
+          kind: 'fresh',
+        })
+      );
+      const pumpPatch = onUpdateNodeData.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+      expect(typeof pumpPatch.watts).toBe('number');
+    });
+
+    it('sperrt Picker-Toggle und Lösen-Button im Schreibschutz-Modus', () => {
+      const batteryNode: PlannerFlowNode = {
+        id: 'bat-ro',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron AGM Deep Cycle 12V 110Ah',
+          presetId: 'victron-agm-12-110',
+          manufacturer: 'Victron Energy',
+          model: 'AGM Deep Cycle 12V/110Ah',
+          capacity: 110,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+        },
+      };
+
+      render(<Inspector selectedNode={batteryNode} onUpdateNodeData={vi.fn()} readOnly />);
+
+      expect(screen.queryByTestId('hardware-preset-picker-toggle')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-preset-detach')).not.toBeInTheDocument();
+      expect(screen.getByTestId('inspector-preset-meta')).toHaveTextContent(
+        'Victron Energy · AGM Deep Cycle 12V/110Ah'
+      );
+    });
+
+    it('gruppiert Eigene Modelle über Standardmodelle, zeigt Eigenes-Modell-Badge und unterstützt Drift-Reset/Lösen', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      const savedCustom = addCustomPresetToLibrary({
+        type: 'mpptController',
+        label: 'Mein 24V MPPT 40A',
+        manufacturer: 'Eigenes Modell',
+        model: 'MPPT 150/40',
+        supportedVoltages: [12, 24, 48],
+        data: { amps: 40, maxPvVoltage: 150, efficiency: 98 },
+      });
+
+      const onUpdateNodeData = vi.fn();
+      const driftedCustomNode: PlannerFlowNode = {
+        id: 'mppt-custom',
+        type: 'mpptController',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'MPPT Dach',
+          presetId: savedCustom.id,
+          manufacturer: savedCustom.manufacturer,
+          model: savedCustom.model,
+          amps: 50,
+          maxPvVoltage: 150,
+          efficiency: 98,
+        },
+      };
+
+      render(<Inspector selectedNode={driftedCustomNode} onUpdateNodeData={onUpdateNodeData} />);
+
+      expect(screen.getByTestId('hardware-preset-custom-badge')).toHaveTextContent('Eigenes Modell');
+      expect(screen.getByTestId('hardware-preset-adapted-badge')).toHaveTextContent('Angepasst');
+      expect(screen.getByTestId('inspector-preset-modified')).toBeInTheDocument();
+
+      // Auf Modellwerte zurücksetzen stellt die Custom-Werte wieder her
+      fireEvent.click(screen.getByTestId('inspector-preset-reset'));
+      expect(onUpdateNodeData).toHaveBeenCalledWith(
+        'mppt-custom',
+        expect.objectContaining({
+          presetId: savedCustom.id,
+          amps: 40,
+          maxPvVoltage: 150,
+        })
+      );
+
+      // Dropdown zeigt Eigene Modelle über Standardmodelle
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      const customGroup = screen.getByTestId('hardware-preset-group-custom');
+      const standardGroup = screen.getByTestId('hardware-preset-group-standard');
+      expect(customGroup).toHaveTextContent('Eigene Modelle');
+      expect(standardGroup).toHaveTextContent('Standardmodelle');
+      expect(
+        customGroup.compareDocumentPosition(standardGroup) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+
+      // Custom-Modell aus Dropdown auswählbar
+      fireEvent.click(screen.getByTestId(`hardware-preset-option-${savedCustom.id}`));
+      expect(onUpdateNodeData).toHaveBeenLastCalledWith(
+        'mppt-custom',
+        expect.objectContaining({
+          presetId: savedCustom.id,
+          amps: 40,
+        })
+      );
+
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+    });
+
+    it('bietet 12/24/48-V-Chips im Speichern-Formular und speichert EBL-/24V-Modelle mit gewählten Spannungen', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      const onUpdateNodeData = vi.fn();
+      const eblNode: PlannerFlowNode = {
+        id: 'ebl-custom',
+        type: 'electroblock',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Schaudt EBL 24V Umbau',
+          amps: 20,
+          acSourceId: 'shore-1',
+        },
+      };
+
+      render(<Inspector selectedNode={eblNode} onUpdateNodeData={onUpdateNodeData} />);
+
+      fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
+      expect(screen.getByTestId('inspector-save-preset-voltage-12')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('inspector-save-preset-voltage-24')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('inspector-save-preset-voltage-48')).toHaveAttribute('aria-pressed', 'true');
+
+      // 48 V abwählen → [12, 24]
+      fireEvent.click(screen.getByTestId('inspector-save-preset-voltage-48'));
+      expect(screen.getByTestId('inspector-save-preset-voltage-48')).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(screen.getByTestId('inspector-save-custom-preset-submit'));
+
+      const stored = loadCustomPresets();
+      expect(stored).toHaveLength(1);
+      expect(stored[0]?.type).toBe('electroblock');
+      expect(stored[0]?.supportedVoltages).toEqual([12, 24]);
+      expect('acSourceId' in (stored[0]?.data ?? {})).toBe(false);
+
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+    });
+  });
+
+  describe('Multi-Selection Arrange & Bulk Actions', () => {
+    const selectedTwo: PlannerFlowNode[] = [
+      { id: 'c1', type: 'consumer', position: { x: 0, y: 0 }, data: { label: 'Kühlschrank', watts: 45 } },
+      { id: 'c2', type: 'consumer', position: { x: 240, y: 80 }, data: { label: 'LED', watts: 15 } },
+    ];
+    const selectedThree: PlannerFlowNode[] = [
+      ...selectedTwo,
+      { id: 'c3', type: 'consumer', position: { x: 480, y: 160 }, data: { label: 'USB', watts: 20 } },
+    ];
+
+    it('renders multi-select arrange controls with distribute disabled for 2 nodes', () => {
+      const onAlign = vi.fn();
+      const onDistribute = vi.fn();
+      const onDuplicate = vi.fn();
+      render(
+        <Inspector
+          selectedNodes={selectedTwo}
+          selectedEdgesCount={0}
+          onAlign={onAlign}
+          onDistribute={onDistribute}
+          onDuplicate={onDuplicate}
+          onDelete={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId('inspector-multi-selection')).toHaveTextContent('2 Elemente ausgewählt');
+      expect(screen.getByTestId('multi-selection-nodes-count')).toHaveTextContent('2');
+
+      fireEvent.click(screen.getByTestId('inspector-align-left'));
+      expect(onAlign).toHaveBeenCalledWith('left');
+
+      expect(screen.getByTestId('inspector-distribute-horizontal')).toBeDisabled();
+      expect(screen.getByTestId('inspector-distribute-vertical')).toBeDisabled();
+
+      fireEvent.click(screen.getByTestId('inspector-multi-duplicate'));
+      expect(onDuplicate).toHaveBeenCalledTimes(1);
+    });
+
+    it('enables distribute controls when 3 or more nodes are selected', () => {
+      const onAlign = vi.fn();
+      const onDistribute = vi.fn();
+      render(
+        <Inspector
+          selectedNodes={selectedThree}
+          selectedEdgesCount={0}
+          onAlign={onAlign}
+          onDistribute={onDistribute}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId('inspector-multi-selection')).toHaveTextContent('3 Elemente ausgewählt');
+
+      const horizBtn = screen.getByTestId('inspector-distribute-horizontal');
+      const vertBtn = screen.getByTestId('inspector-distribute-vertical');
+      expect(horizBtn).toBeEnabled();
+      expect(vertBtn).toBeEnabled();
+
+      fireEvent.click(horizBtn);
+      expect(onDistribute).toHaveBeenCalledWith('horizontal');
+      fireEvent.click(vertBtn);
+      expect(onDistribute).toHaveBeenCalledWith('vertical');
+    });
+
+    it('hides arrange and bulk mutation buttons in readOnly mode', () => {
+      render(
+        <Inspector
+          selectedNodes={selectedThree}
+          selectedEdgesCount={0}
+          onAlign={vi.fn()}
+          onDistribute={vi.fn()}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+          readOnly
+        />
+      );
+
+      expect(screen.getByTestId('inspector-multi-selection')).toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-align-left')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-distribute-horizontal')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-multi-duplicate')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-multi-delete')).not.toBeInTheDocument();
     });
   });
 });

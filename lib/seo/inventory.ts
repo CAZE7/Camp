@@ -18,38 +18,15 @@
  */
 
 import { SYSTEM_VOLTAGES } from '../cableSizing';
+import { formatHyphenatedVoltageList, formatVoltageList } from '../voltageFormat';
 import { CONTENT_PAGES } from './content';
 import { queriesForPage } from './opportunities';
+import { PLANNER_CAPABILITY_MANIFEST_FEATURES } from './plannerCapabilities';
 import { STATIC_CONTENT_REVISIONS } from './staticRevisions';
 import { topicOf } from './topics';
 import type { CalculatorId, PageEntry, StructuredDataType, WebApplicationCapabilities } from './types';
 
 const DEFAULT_BROWSER_REQUIREMENTS = 'HTML5, JavaScript';
-
-/** Formatiert Systemspannungen als lesbare Liste (`12 V, 24 V und 48 V`). */
-function formatVoltageList(voltages: readonly number[], conjunction: 'und' | 'oder' = 'und'): string {
-  if (voltages.length === 0) return '';
-  if (voltages.length === 1) return `${voltages[0]} V`;
-  const head = voltages
-    .slice(0, -1)
-    .map((voltage) => `${voltage} V`)
-    .join(', ');
-  return `${head} ${conjunction} ${voltages[voltages.length - 1]} V`;
-}
-
-/** Formatiert Systemspannungen als gekoppelte Vorsilbe (`12-V-, 24-V- und 48-V-`). */
-function formatHyphenatedVoltageList(
-  voltages: readonly number[],
-  conjunction: 'und' | 'oder' = 'und'
-): string {
-  if (voltages.length === 0) return '';
-  if (voltages.length === 1) return `${voltages[0]}-V-`;
-  const head = voltages
-    .slice(0, -1)
-    .map((voltage) => `${voltage}-V-`)
-    .join(', ');
-  return `${head} ${conjunction} ${voltages[voltages.length - 1]}-V-`;
-}
 
 const DC_VOLTAGES_UND = formatVoltageList(SYSTEM_VOLTAGES, 'und');
 const DC_VOLTAGES_ODER = formatVoltageList(SYSTEM_VOLTAGES, 'oder');
@@ -115,6 +92,20 @@ export function webApplicationForCalculator(calculatorId: CalculatorId): WebAppl
   return CALCULATOR_WEB_APPLICATIONS[calculatorId];
 }
 
+/**
+ * Fähigkeitsangaben für den eingebetteten Ladestrom-Rechner auf
+ * `/camper-elektrik/ladebooster/` (`LadeboosterVergleich`).
+ */
+const LADEBOOSTER_WEB_APPLICATION: WebApplicationCapabilities = {
+  browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+  features: [
+    'Benötigten Ladestrom aus Batteriekapazität, Batteriechemie (LiFePO4 oder AGM/Gel/Blei) und gewünschter Fahrzeit berechnen',
+    'Passende Ladebooster-Geräteklasse (30 A, 60 A oder 90 A) im passenden C-Fenster einordnen',
+    'Lichtmaschinenlast inklusive 90-%-Wirkungsgrad, 20-A-Fahrzeuglast und Konstantspannungszuschlag abschätzen',
+    'Warnhinweis bei Lichtmaschinenlast über 80 % ausgeben',
+  ],
+};
+
 /** Open-Graph-Typ einer Seite — abgeleitet aus ihren deklarierten Schema-Typen. */
 export function expectedOgTypeFor(entry: Pick<PageEntry, 'structuredData'>): 'website' | 'article' {
   return entry.structuredData.includes('TechArticle') || entry.structuredData.includes('HowTo')
@@ -144,7 +135,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     searchIntent: 'Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.',
     topicId: 'start',
     priority: 'P0',
-    structuredData: ['WebPage'],
+    structuredData: ['WebPage', 'ItemList'],
     sitemap: { changeFrequency: 'monthly', priority: 1 },
     contentRevision: STATIC_CONTENT_REVISIONS['/'],
     source: 'app/page.tsx',
@@ -228,15 +219,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     structuredData: ['WebPage', 'BreadcrumbList', 'WebApplication', 'FAQPage'],
     webApplication: {
       browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
-      features: [
-        `${ALL_SYSTEM_HYPHEN_UND}Schaltplan interaktiv im Browser zeichnen`,
-        'Kombi-Wechselrichter/Ladegerät und automatische Netzvorrangschaltung (ATS) konfigurieren und verdrahten',
-        'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
-        'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
-        'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
-        'Stückliste mit Bauteilen, Querschnitten und Leitungslängen erstellen',
-        'Schaltplan als PNG-Bild exportieren oder lokal im Browser speichern',
-      ],
+      features: PLANNER_CAPABILITY_MANIFEST_FEATURES,
     },
     ogImage: {
       path: '/og/elektrik-planung.png',
@@ -513,13 +496,14 @@ export const TECHNICAL_PAGES: readonly string[] = ['/404/', '/_not-found/'];
 function structuredDataOf(
   hasFaq: boolean,
   hasCalculator: boolean,
-  isCollection: boolean
+  isCollection: boolean,
+  hasItemList: boolean
 ): StructuredDataType[] {
   const types: StructuredDataType[] = [isCollection ? 'CollectionPage' : 'WebPage', 'BreadcrumbList'];
   if (!isCollection) types.push('TechArticle');
   if (hasFaq) types.push('FAQPage');
   if (hasCalculator) types.push('WebApplication');
-  if (isCollection) types.push('ItemList');
+  if (isCollection || hasItemList) types.push('ItemList');
   return types;
 }
 
@@ -530,8 +514,20 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
   ];
   const hasCalculator = calculators.length > 0;
   const primaryCalculator = calculators[0];
+  const isLadeboosterPage = page.path === '/camper-elektrik/ladebooster/';
   const isCollection = (page.collection?.length ?? 0) > 0;
-  const types = structuredDataOf((page.faq?.length ?? 0) > 0, hasCalculator, isCollection);
+  const hasItemList = (page.itemList?.length ?? 0) > 0;
+  const types = structuredDataOf(
+    (page.faq?.length ?? 0) > 0,
+    hasCalculator || isLadeboosterPage,
+    isCollection,
+    hasItemList
+  );
+  const webApplication = primaryCalculator
+    ? webApplicationForCalculator(primaryCalculator)
+    : isLadeboosterPage
+      ? LADEBOOSTER_WEB_APPLICATION
+      : undefined;
   return {
     path: page.path,
     label: page.h1,
@@ -542,10 +538,11 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
     topicId: page.topicId,
     priority: page.priority,
     targetQueries: queriesForPage(page.path),
-    // Die Vergleichsseite zeigt eine Rangliste aus neun Geräten. Der Knoten
-    // wird aus DERSELBEN Datenquelle erzeugt wie Tabelle und Karten; das
-    // Inventar muss ihn ankündigen, sonst meldet das Gate json-ld-inventar.
-    structuredData: page.path === '/camper-elektrik/ladebooster/' ? [...types, 'ItemList' as const] : types,
+    // Die Vergleichsseite zeigt eine Rangliste aus neun Geräten und den
+    // Ladestrom-Rechner. Beide Knoten werden aus derselben Datenquelle erzeugt
+    // wie das sichtbare HTML; das Inventar muss sie ankündigen, sonst meldet
+    // das Gate json-ld-inventar.
+    structuredData: isLadeboosterPage ? [...types, 'ItemList' as const] : types,
     sitemap: { changeFrequency: page.changeFrequency, priority: page.sitemapPriority },
     contentRevision: page.contentRevision,
     source: page.path.startsWith('/beispiele/')
@@ -556,7 +553,7 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
     ...(page.absoluteTitle ? { absoluteTitle: true } : {}),
     ...(page.ogImage ? { ogImage: page.ogImage } : {}),
     ...(hasCalculator ? { calculators } : {}),
-    ...(primaryCalculator ? { webApplication: webApplicationForCalculator(primaryCalculator) } : {}),
+    ...(webApplication ? { webApplication } : {}),
   };
 }
 

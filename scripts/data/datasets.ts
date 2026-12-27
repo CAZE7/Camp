@@ -20,6 +20,7 @@ import {
   allowedVoltageDropFor,
   sizeCable,
 } from '../../lib/cableSizing';
+import { formatHardwarePresetDatasetDescription } from '../../lib/domain/hardwarePresetMetadata';
 import {
   DERATE_FACTOR,
   FUSE_MAP,
@@ -35,6 +36,15 @@ import {
   VOLTAGE_DROP_PCT_PLAN_LIMIT,
   VOLTAGE_DROP_PCT_TARGET,
 } from '../../lib/electrical';
+import {
+  DEFAULT_EBL_RETROFIT_CONFIG,
+  EBL_BOOSTER_OPTIONS,
+  EBL_CAPACITY_OPTIONS,
+  EBL_INVERTER_OPTIONS,
+  EBL_MODELS,
+  EBL_SOLAR_OPTIONS,
+} from '../../lib/eblRetrofit';
+import { EBL_SHUNT_ROUTINGS, EBL_TRENNRELAIS_MODES } from '../../lib/domain/electroblock';
 import { DEFAULT_HEATER, HEATER_CATALOG } from '../../lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
 import {
@@ -46,6 +56,7 @@ import {
 } from '../../lib/inverterSizing';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2, COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
+import { DATA_SCHEMA_VERSION } from '../../lib/seo/datasetMeta';
 import { pageByPath } from '../../lib/seo/inventory';
 import {
   ATTRIBUTE,
@@ -55,7 +66,16 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
-import { CALCULATOR_DEEP_LINKS, LLMS_CALCULATION_DISCLAIMER } from '../../lib/seo/llms';
+import { LLMS_CALCULATION_DISCLAIMER, VERIFICATION_PASS_NAMES } from '../../lib/seo/llms';
+import {
+  CANONICAL_PLANNER_TEMPLATE_IDS,
+  EXAMPLE_PLANNER_TEMPLATE_ID,
+  TOOL_DEEP_LINKS,
+  toolDeepLinkById,
+  toolDeepLinkExampleUrl,
+  toolDeepLinkTemplateUrl,
+  type ToolDeepLinkId,
+} from '../../lib/seo/toolDeepLinks';
 import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, KWP_REFERENCE_WATTS } from '../../lib/solarSizing';
 import {
@@ -67,7 +87,36 @@ import {
   VDE_SOLAR_WINTER_REDUCTION,
 } from '../../lib/vde-standards';
 import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates } from '../../lib/vehicleTemplates';
+import { RULE_MATRIX } from '../../lib/verify/rules';
+import {
+  FINDING_KINDS,
+  INSTALLATION_CONTEXTS,
+  PROVENANCES,
+  SEVERITY_ORDER,
+  VERIFICATION_PROFILES,
+  type PassNumber,
+  type Provenance,
+  type VerificationSeverity,
+} from '../../lib/verify/types';
+import {
+  BOILER_HEAT_SOURCES,
+  BOILER_HEAT_SOURCE_LABELS,
+  MAX_PRESSURE_PIPE_VELOCITY_MPS,
+  MIN_GRAY_DRAIN_DIAMETER_MM,
+  MIN_GRAY_TO_FRESH_RATIO,
+  WATER_PIPE_INNER_DIAMETERS,
+  WATER_PIPE_TYPES,
+  WATER_PIPE_TYPE_LABELS,
+  WATER_PRESSURE_DIAMETER_THRESHOLDS,
+  WATER_RULE_CATEGORIES,
+  WATER_RULE_MATRIX,
+  WATER_RULE_SEVERITIES,
+  recommendedPressureDiameterMm,
+  type WaterFindingSeverity,
+  type WaterRuleCategory,
+} from '../../lib/water';
 import { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID, TEMPLATES_DICT } from '../../components/planner/templates';
+import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
   BATTERY_BOUNDS,
   HEIZUNG_BOUNDS,
@@ -77,8 +126,7 @@ import {
 } from '../../components/rechner/inputBounds';
 import { type Finding } from '../seo/checks';
 
-/** Version des JSON-Schemas aller veröffentlichten Referenzdatensätze. */
-export const DATA_SCHEMA_VERSION = '1.1.0';
+export { DATA_SCHEMA_VERSION };
 
 /** Dateinamen aller generierten Datensätze unter `/data/`. */
 export const DATA_FILE_NAMES = [
@@ -88,6 +136,10 @@ export const DATA_FILE_NAMES = [
   'heater-catalog.json',
   'ladebooster-catalog.json',
   'templates.json',
+  'verification-rules.json',
+  'hardware-presets.json',
+  'water-rules.json',
+  'ebl-retrofit-catalog.json',
 ] as const;
 
 export type DataFileName = (typeof DATA_FILE_NAMES)[number];
@@ -147,13 +199,11 @@ function datasetEntry(fileName: DataFileName, description: string) {
 
 export function buildCapabilitiesDataset(buildId: string) {
   const maxDesignCurrentA = roundTo(MAX_MODELED_AMPACITY_A * DERATE_FACTOR, 2);
-  const deepLinkById = new Map(CALCULATOR_DEEP_LINKS.map((spec) => [spec.id, spec]));
-  const deepLinkFor = (id: (typeof CALCULATOR_DEEP_LINKS)[number]['id']) => {
-    const spec = deepLinkById.get(id)!;
-    const basePageUrl = siteUrl(spec.pagePath);
+  const deepLinkFor = (id: ToolDeepLinkId) => {
+    const spec = toolDeepLinkById(id);
     return {
-      template: `${basePageUrl}${spec.queryTemplate}`,
-      exampleUrl: `${basePageUrl}${spec.exampleQuery}`,
+      template: toolDeepLinkTemplateUrl(spec),
+      exampleUrl: toolDeepLinkExampleUrl(spec),
       queryParams: [...spec.queryParams],
     };
   };
@@ -194,6 +244,19 @@ export function buildCapabilitiesDataset(buildId: string) {
       datasetEntry(
         'templates.json',
         'Kanonische Schaltplan-Vorlagen mit Metadaten, Deep-Links und vereinfachten Knoten- und Leitungszusammenfassungen.'
+      ),
+      datasetEntry(
+        'verification-rules.json',
+        `Alle ${RULE_MATRIX.length} deterministischen Prüfregeln des Planers über 5 Passes mit Normbezügen, Provenance, Schweregraden, formalen Tests und Modellgrenzen.`
+      ),
+      datasetEntry('hardware-presets.json', formatHardwarePresetDatasetDescription()),
+      datasetEntry(
+        'water-rules.json',
+        `Alle ${WATER_RULE_MATRIX.length} deterministischen Hydraulik- und Winterfestigkeitsregeln des Wasserplaners mit Rohr-Innendurchmessern (${WATER_PIPE_INNER_DIAMETERS[0]}–${WATER_PIPE_INNER_DIAMETERS[WATER_PIPE_INNER_DIAMETERS.length - 1]} mm), Tankverhältnis-Grenzwert (${Math.round(MIN_GRAY_TO_FRESH_RATIO * 100)} %), Druckleitungs-Staffelung und Energiebilanz-Kopplungsformel.`
+      ),
+      datasetEntry(
+        'ebl-retrofit-catalog.json',
+        `OEM-Elektroblock-Katalog mit ${EBL_MODELS.length} Modellen (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355), Nachrüstoptionen für LiFePO4, Ladebooster, Solar und Wechselrichter sowie Herstellerhandbuch-Hinweisen.`
       ),
     ],
     calculators: [
@@ -470,12 +533,12 @@ export function buildCapabilitiesDataset(buildId: string) {
         formulas: {
           effectiveYield: `E_eff = yieldKwhPerKwpDay * (winterDesign ? ${VDE_SOLAR_WINTER_REDUCTION} : 1) * (1 - deratePercent / 100)`,
           requiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000)) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
-          effectiveMppVoltageV: `U_mpp = ${VDE_SOLAR_VMP_VOLTAGE} * (systemVoltageV / 12)`,
-          expectedChargeCurrentA: 'I_mpp = recommendedPeakWatts / U_mpp',
+          effectiveChargeVoltageV: 'U_bat = 12.8 * (systemVoltageV / 12)',
+          expectedChargeCurrentA: 'I_bat = (recommendedPeakWatts * 0.95) / U_bat',
         },
         modelLimits: [
           'Standort-, Neigungs- und Verschattungseinflüsse müssen über yieldKwhPerKwpDay und deratePercent abgebildet werden.',
-          `MPP-Bezugsspannung ist auf ${VDE_SOLAR_VMP_VOLTAGE} V je 12-V-Systemstufe skaliert.`,
+          'Batterieseitiger MPPT-Ladestrom rechnet mit 12,8 V Nennspannung je 12-V-Systemstufe und 95 % MPPT-Wirkungsgrad.',
         ],
         disclaimer: PLANNING_AID_DISCLAIMER,
       },
@@ -554,6 +617,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         name: 'Heizlast-Rechner Camper',
         pagePath: '/tools/heizung/',
         pageUrl: siteUrl('/tools/heizung/'),
+        deepLink: deepLinkFor('heat-load'),
         datasetPath: '/data/heater-catalog.json',
         datasetUrl: siteUrl('/data/heater-catalog.json'),
         inputs: [
@@ -655,22 +719,41 @@ export function buildCapabilitiesDataset(buildId: string) {
     tools: [
       (() => {
         const page = pageByPath('/planer/');
+        const verificationSummary = summarizeVerificationRules();
+        const verificationFeature = `Live-Verifikation mit ${verificationSummary.totalRules} deterministischen Prüfregeln in ${verificationSummary.passes.length} Passes (${verificationSummary.passes.map((entry) => `Pass ${entry.pass}: ${entry.name} (${entry.ruleCount})`).join(', ')})`;
+        const rawFeatures = page?.webApplication?.features
+          ? [...page.webApplication.features]
+          : [
+              '12-V-, 24-V- und 230-V-Schaltplan interaktiv im Browser zeichnen',
+              'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
+              'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
+              'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
+            ];
+        const features = rawFeatures.map((feature) =>
+          feature.startsWith('Live-Prüfung') ? verificationFeature : feature
+        );
+        if (!features.includes(verificationFeature)) {
+          features.push(verificationFeature);
+        }
         return {
           id: 'wiring-planner',
           name: page?.h1 ?? 'Camper-Schaltplan kostenlos erstellen',
           pagePath: '/planer/',
           pageUrl: siteUrl('/planer/'),
+          deepLink: deepLinkFor('wiring-planner'),
           description:
             page?.description ??
             'Interaktiver Schaltplan-Editor für 12-V-, 24-V-, 48-V- und 230-V-Camper-Elektrik mit automatischer Verdrahtung, Querschnitts- und Sicherungsprüfung.',
-          features: page?.webApplication?.features
-            ? [...page.webApplication.features]
-            : [
-                '12-V-, 24-V- und 230-V-Schaltplan interaktiv im Browser zeichnen',
-                'Automatische Verdrahtung von Batterie, Shunt, Sammelschienen und Sicherungskasten',
-                'Kabelquerschnitt und Sicherung nach DIN VDE 0298-4 und Spannungsfall berechnen',
-                'Live-Prüfung auf Überlast, Absicherung, Leerrohr-Füllgrad und RCD-Schutz',
-              ],
+          features,
+          verification: {
+            totalRules: verificationSummary.totalRules,
+            passes: verificationSummary.passes,
+            byGroup: verificationSummary.summary.byGroup,
+            bySeverity: verificationSummary.summary.bySeverity,
+            byProvenance: verificationSummary.summary.byProvenance,
+            datasetPath: '/data/verification-rules.json',
+            datasetUrl: siteUrl('/data/verification-rules.json'),
+          },
           datasets: [
             { path: '/data/cable-sizing-tables.json', url: siteUrl('/data/cable-sizing-tables.json') },
             {
@@ -678,6 +761,10 @@ export function buildCapabilitiesDataset(buildId: string) {
               url: siteUrl('/data/battery-solar-constants.json'),
             },
             { path: '/data/templates.json', url: siteUrl('/data/templates.json') },
+            { path: '/data/verification-rules.json', url: siteUrl('/data/verification-rules.json') },
+            { path: '/data/hardware-presets.json', url: siteUrl('/data/hardware-presets.json') },
+            { path: '/data/water-rules.json', url: siteUrl('/data/water-rules.json') },
+            { path: '/data/ebl-retrofit-catalog.json', url: siteUrl('/data/ebl-retrofit-catalog.json') },
           ],
           modelLimits: [
             'Läuft vollständig lokal im Browser ohne Konto oder Server-Speicherung.',
@@ -693,6 +780,7 @@ export function buildCapabilitiesDataset(buildId: string) {
           name: page?.h1 ?? 'Dach-Planer',
           pagePath: '/tools/dach/',
           pageUrl: siteUrl('/tools/dach/'),
+          deepLink: deepLinkFor('roof-planner'),
           description:
             page?.description ??
             'Solarpanels, Dachluken und Kabeldurchlässe auf der Dachfläche platzieren, Belegung prüfen und die Gesamtleistung in Watt ablesen.',
@@ -986,6 +1074,14 @@ function summarizeNodeData(data: Record<string, unknown> | undefined) {
     'hasTransferSwitch',
     'transferSwitchAmps',
     'acInputLimitAmps',
+    'eblModel',
+    'manufacturer',
+    'model',
+    'hasInternalTrennrelais',
+    'trennrelaisMode',
+    'trennrelaisDisabled',
+    'hasInternalShunt',
+    'shuntRouting',
   ] as const;
 
   for (const key of keys) {
@@ -1094,6 +1190,288 @@ export function buildTemplatesDataset(buildId: string) {
   };
 }
 
+const VERIFICATION_PASS_ORDER: readonly PassNumber[] = [1, 2, 3, 4, 5];
+
+function summarizeVerificationRules() {
+  const byPass: Record<string, number> = {};
+  for (const pass of VERIFICATION_PASS_ORDER) {
+    byPass[String(pass)] = 0;
+  }
+
+  const byGroup: Record<string, number> = {};
+  const bySeverity: Record<VerificationSeverity, number> = {
+    CRITICAL_SAFETY: 0,
+    CODE_VIOLATION: 0,
+    EFFICIENCY_WARNING: 0,
+  };
+  const byProvenance: Record<Provenance, number> = {
+    VERIFIED_NORM: 0,
+    VERIFIED_DATASHEET: 0,
+    MODEL_ASSUMPTION: 0,
+    UNVERIFIED: 0,
+    DERIVED: 0,
+  };
+
+  for (const rule of RULE_MATRIX) {
+    const passKey = String(rule.pass);
+    byPass[passKey] = (byPass[passKey] ?? 0) + 1;
+
+    const group = rule.id.split('-')[0] ?? rule.id;
+    byGroup[group] = (byGroup[group] ?? 0) + 1;
+
+    bySeverity[rule.severity] += 1;
+    byProvenance[rule.provenance] += 1;
+  }
+
+  const passes = VERIFICATION_PASS_ORDER.map((pass) => ({
+    pass,
+    name: VERIFICATION_PASS_NAMES[pass],
+    ruleCount: byPass[String(pass)] ?? 0,
+  }));
+
+  return {
+    totalRules: RULE_MATRIX.length,
+    passes,
+    summary: {
+      totalRules: RULE_MATRIX.length,
+      byPass,
+      byGroup,
+      bySeverity,
+      byProvenance,
+    },
+  };
+}
+
+export function buildVerificationRulesDataset(buildId: string) {
+  const { passes, summary } = summarizeVerificationRules();
+  const rules = RULE_MATRIX.map((rule) => ({
+    id: rule.id,
+    pass: rule.pass,
+    title: rule.title,
+    requirement: rule.requirement,
+    standard: rule.standard,
+    clause: rule.clause,
+    provenance: rule.provenance,
+    testProvenance: rule.testProvenance,
+    formalTest: rule.formalTest,
+    abortCriterion: rule.abortCriterion,
+    severity: rule.severity,
+    defaultKind: rule.defaultKind,
+    profile: rule.profile,
+    contexts: [...rule.contexts],
+    ...(rule.limitation !== undefined ? { limitation: rule.limitation } : {}),
+  }));
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'verification-rules',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Das Verifikationsmodell ist einleiterig: L/N/PE bzw. Plus/Minus sind als je eine Kante abgebildet; Aussagen zu einzelnen Leitern stützen sich auf deklarierte Felder.',
+      'Klauselnummern (`clause`) stehen nur dort, wo sie im Repository belegt sind; unbelegte Abschnitte bleiben bewusst `null` und werden nie erfunden.',
+      'Regeln mit `provenance: "MODEL_ASSUMPTION"` oder `"UNVERIFIED"` stellen dokumentierte Planer-Annahmen bzw. offene Prüfpunkte dar, keine Normzitate.',
+      'Die 230-V-Prüfung und Abnahme nach DIN VDE 0100-721 dürfen ausschließlich durch eine Elektrofachkraft erfolgen.',
+    ],
+    summary,
+    passes,
+    enums: {
+      severities: [...SEVERITY_ORDER],
+      findingKinds: [...FINDING_KINDS],
+      provenances: [...PROVENANCES],
+      profiles: [...VERIFICATION_PROFILES],
+      contexts: [...INSTALLATION_CONTEXTS],
+    },
+    rules,
+  };
+}
+
+export function buildHardwarePresetsDataset(buildId: string) {
+  const byMode: Record<string, number> = {};
+  const byManufacturer: Record<string, number> = {};
+  const byNodeType: Record<string, number> = {};
+
+  const presets = HARDWARE_PRESETS.map((preset) => {
+    byMode[preset.mode] = (byMode[preset.mode] ?? 0) + 1;
+    byManufacturer[preset.manufacturer] = (byManufacturer[preset.manufacturer] ?? 0) + 1;
+    byNodeType[preset.type] = (byNodeType[preset.type] ?? 0) + 1;
+
+    return {
+      id: preset.id,
+      type: preset.type,
+      mode: preset.mode,
+      label: preset.label,
+      manufacturer: preset.manufacturer,
+      model: preset.model,
+      category: preset.category,
+      description: preset.description,
+      specsSummary: preset.specsSummary,
+      supportedVoltages: preset.supportedVoltages ? [...preset.supportedVoltages] : null,
+      data: { ...preset.data },
+    };
+  });
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'hardware-presets',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Hardware-Presets sind kuratierte Startkonfigurationen aus den Hersteller-Datenblättern und ersetzen nicht das aktuelle Original-Datenblatt des verbauten Geräts.',
+      'Alle Presets bilden auf die kanonischen Planer-Knotentypen ab; VDE-, AutoWire- und Schutzprüfungen laufen auf denselben konservativen Regeln wie für manuell konfigurierte Bauteile.',
+      '230-V-Wechselrichter und Kombi-Geräte erfordern zwingend eine fachgerechte Schutzbeschaltung (FI/LS, Schutzleiter) und Erstprüfung durch eine Elektrofachkraft.',
+    ],
+    pagePath: '/planer/',
+    pageUrl: siteUrl('/planer/'),
+    summary: {
+      totalCount: presets.length,
+      byMode,
+      byManufacturer,
+      byNodeType,
+    },
+    presets,
+  };
+}
+
+const WATER_PRESSURE_FLOW_SAMPLES_LPM = [7, 10, 11.3, 15, 18] as const;
+const WATER_SYNC_FALLBACK_SYSTEM_VOLTAGE_V = 12.8;
+
+export function buildWaterRulesDataset(buildId: string) {
+  const bySeverity: Record<WaterFindingSeverity, number> = {
+    critical: 0,
+    warning: 0,
+    info: 0,
+  };
+  const byCategory: Record<WaterRuleCategory, number> = {
+    safety: 0,
+    topology: 0,
+    estimation: 0,
+  };
+
+  for (const rule of WATER_RULE_MATRIX) {
+    bySeverity[rule.severity] += 1;
+    byCategory[rule.category] += 1;
+  }
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'water-rules',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Die Hydraulikprüfung bewertet Topologie, Tankverhältnis, Rohrdurchmesser, Boiler-Druckgrenzen, Warmwassertrennung, Frostschutz und Energiebilanz-Duplikate deterministisch auf Basis der eingetragenen Bauteilwerte.',
+      'Regel M (keine stillen Defaults): Fehlende Tankvolumen, Fördermengen, Abschaltdrücke, Boiler-Maximaldrücke oder Rohr-Innendurchmesser werden explizit als offene Prüflücken gemeldet.',
+      'Druckangaben, Sicherheitsventile und Temperaturbeständigkeiten müssen immer aus den Original-Datenblättern von Pumpe, Boiler und Leitungen übernommen werden.',
+    ],
+    pagePath: '/planer/',
+    pageUrl: siteUrl('/planer/'),
+    summary: {
+      totalRules: WATER_RULE_MATRIX.length,
+      bySeverity,
+      byCategory,
+    },
+    constants: {
+      WATER_PIPE_TYPES: [...WATER_PIPE_TYPES],
+      WATER_PIPE_TYPE_LABELS: { ...WATER_PIPE_TYPE_LABELS },
+      WATER_PIPE_INNER_DIAMETERS: [...WATER_PIPE_INNER_DIAMETERS],
+      BOILER_HEAT_SOURCES: [...BOILER_HEAT_SOURCES],
+      BOILER_HEAT_SOURCE_LABELS: { ...BOILER_HEAT_SOURCE_LABELS },
+      MIN_GRAY_TO_FRESH_RATIO,
+      MIN_GRAY_DRAIN_DIAMETER_MM,
+      MAX_PRESSURE_PIPE_VELOCITY_MPS,
+      VDE_INVERTER_EFFICIENCY,
+    },
+    pressurePipeSizing: {
+      formula: 'v = Q / A <= MAX_PRESSURE_PIPE_VELOCITY_MPS',
+      maxVelocityMps: MAX_PRESSURE_PIPE_VELOCITY_MPS,
+      thresholds: WATER_PRESSURE_DIAMETER_THRESHOLDS.map((entry) => ({ ...entry })),
+      sampleRecommendations: WATER_PRESSURE_FLOW_SAMPLES_LPM.map((flowRateLpm) => ({
+        flowRateLpm,
+        minInnerDiameterMm: recommendedPressureDiameterMm(flowRateLpm),
+      })),
+    },
+    energyBalanceSync: {
+      fallbackSystemVoltageV: WATER_SYNC_FALLBACK_SYSTEM_VOLTAGE_V,
+      inverterEfficiency: VDE_INVERTER_EFFICIENCY,
+      formulas: {
+        hours: 'min(24, dailyDutyMinutes / 60)',
+        pump: '(watts / systemVoltage) * hours',
+        boilerElectric12v: '(watts / systemVoltage) * hours',
+        boilerElectric230v: '((watts / systemVoltage) * hours) / VDE_INVERTER_EFFICIENCY',
+        boilerNonElectric:
+          '0 (gas, diesel, engine_coolant, combo werden nicht als direkte elektrische Last addiert)',
+      },
+    },
+    enums: {
+      severities: [...WATER_RULE_SEVERITIES],
+      categories: [...WATER_RULE_CATEGORIES],
+    },
+    rules: WATER_RULE_MATRIX.map((rule) => ({
+      id: rule.id,
+      title: rule.title,
+      severity: rule.severity,
+      severities: [...rule.severities],
+      category: rule.category,
+      categories: [...rule.categories],
+      requirement: rule.requirement,
+      threshold: rule.threshold,
+      remedy: rule.remedy,
+      ...(rule.unverifiedOnMissingInput !== undefined
+        ? { unverifiedOnMissingInput: rule.unverifiedOnMissingInput }
+        : {}),
+    })),
+  };
+}
+
+export function buildEblRetrofitCatalogDataset(buildId: string) {
+  const manufacturers = [...new Set(EBL_MODELS.map((model) => model.manufacturer))].sort();
+  const modelsWithInternalTrennrelais = EBL_MODELS.filter((model) => model.hasInternalTrennrelais).length;
+  const modelsWithInternalShunt = EBL_MODELS.filter((model) => model.hasInternalShunt).length;
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'ebl-retrofit-catalog',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Physische Steckverbinder-Pinouts, Klemmenbelegungen und Brücken (z. B. zur Trennrelais-Deaktivierung) werden nicht erfunden; maßgeblich ist stets das jeweilige Herstellerhandbuch (Schaudt/Lippert, CBE, Nordelettronica).',
+      'Die angegebenen OEM-Ladeströme (chargerAmps) beziehen sich auf die serienmäßigen EBL-/Begleit-Ladegeräte; die Eignung der Ladekennlinie für LiFePO4 muss laut Herstellerhandbuch geprüft werden.',
+      'Ein aktives internes EBL-Trennrelais parallel zu einem DC-DC-Ladebooster erzeugt eine Rückstrom-Parallelschleife (Prüfregel TOPO-007-ebl-trennrelais-loop).',
+      '230-V-Landstromanschlüsse, Wechselrichter und Netzvorrangschaltungen (NVS) erfordern zwingend eine Prüfung durch eine Elektrofachkraft nach DIN VDE 0100-721.',
+    ],
+    pagePath: '/camper-elektrik/ebl-integration/',
+    pageUrl: siteUrl('/camper-elektrik/ebl-integration/'),
+    plannerTemplateId: 'ebl-retrofit',
+    plannerTemplateUrl: siteUrl('/planer/?template=ebl-retrofit'),
+    oemManualDisclaimer:
+      'Physische Steckverbinder-Pinouts und Brücken (z. B. Trennrelais-Deaktivierung oder Shunt-Umgehung) werden nicht erfunden; für jeden Umbau gilt ausschließlich das Original-Herstellerhandbuch des verbauten Elektroblocks.',
+    summary: {
+      totalModels: EBL_MODELS.length,
+      manufacturers,
+      modelsWithInternalTrennrelais,
+      modelsWithInternalShunt,
+    },
+    models: EBL_MODELS.map((model) => ({ ...model })),
+    options: {
+      EBL_CAPACITY_OPTIONS: [...EBL_CAPACITY_OPTIONS],
+      EBL_BOOSTER_OPTIONS: [...EBL_BOOSTER_OPTIONS],
+      EBL_SOLAR_OPTIONS: [...EBL_SOLAR_OPTIONS],
+      EBL_INVERTER_OPTIONS: [...EBL_INVERTER_OPTIONS],
+      trennrelaisModes: [...EBL_TRENNRELAIS_MODES],
+      shuntModes: [...EBL_SHUNT_ROUTINGS],
+    },
+    defaultConfig: { ...DEFAULT_EBL_RETROFIT_CONFIG },
+  };
+}
+
 export function buildAllDatasets(buildId: string): Record<DataFileName, unknown> {
   return {
     'capabilities.json': buildCapabilitiesDataset(buildId),
@@ -1102,6 +1480,10 @@ export function buildAllDatasets(buildId: string): Record<DataFileName, unknown>
     'heater-catalog.json': buildHeaterCatalogDataset(buildId),
     'ladebooster-catalog.json': buildLadeboosterCatalogDataset(buildId),
     'templates.json': buildTemplatesDataset(buildId),
+    'verification-rules.json': buildVerificationRulesDataset(buildId),
+    'hardware-presets.json': buildHardwarePresetsDataset(buildId),
+    'water-rules.json': buildWaterRulesDataset(buildId),
+    'ebl-retrofit-catalog.json': buildEblRetrofitCatalogDataset(buildId),
   };
 }
 
@@ -1283,6 +1665,126 @@ export function validateExportedDatasets(
             message: `${check.label} verlinkt nicht auf ${expectedUrl}.`,
           });
         }
+      }
+    }
+  }
+
+  // Parität der kanonischen Planer-Vorlagen-IDs zwischen lib/seo/toolDeepLinks.ts
+  // und components/planner/templates.ts (verhindert Drift ohne ADR-0008 zu verletzen).
+  const livePlannerTemplateIds = PLANNER_TEMPLATES.map((template) => template.id);
+  if (
+    CANONICAL_PLANNER_TEMPLATE_IDS.length !== livePlannerTemplateIds.length ||
+    CANONICAL_PLANNER_TEMPLATE_IDS.some((id, index) => id !== livePlannerTemplateIds[index])
+  ) {
+    findings.push({
+      severity: 'fehler',
+      file: join(dataDir, 'templates.json'),
+      rule: 'deep-link-vorlagen-drift',
+      message: `CANONICAL_PLANNER_TEMPLATE_IDS (${CANONICAL_PLANNER_TEMPLATE_IDS.join(', ')}) weicht von PLANNER_TEMPLATES (${livePlannerTemplateIds.join(', ')}) ab.`,
+    });
+  }
+  if (EXAMPLE_PLANNER_TEMPLATE_ID !== STARTER_TEMPLATE_ID) {
+    findings.push({
+      severity: 'fehler',
+      file: join(dataDir, 'templates.json'),
+      rule: 'deep-link-vorlagen-drift',
+      message: `EXAMPLE_PLANNER_TEMPLATE_ID ("${EXAMPLE_PLANNER_TEMPLATE_ID}") weicht von STARTER_TEMPLATE_ID ("${STARTER_TEMPLATE_ID}") ab.`,
+    });
+  }
+
+  // Parität der 8 Werkzeug-Deep-Links in capabilities.json und llms.txt sowie
+  // Gültigkeit der Beispiel-Parameter gegen die Laufzeit-Listen.
+  const validVehicleIds = new Set(vehicleTemplates.map((template) => template.id));
+  const validPlannerTemplateIds = new Set(livePlannerTemplateIds);
+  const capabilitiesRecord = parsedFiles.get('capabilities.json');
+  const capabilitiesFile = join(dataDir, 'capabilities.json');
+  const capabilityEntries = new Map<string, Record<string, unknown>>();
+  if (capabilitiesRecord) {
+    const calculators = Array.isArray(capabilitiesRecord['calculators'])
+      ? (capabilitiesRecord['calculators'] as unknown[])
+      : [];
+    const tools = Array.isArray(capabilitiesRecord['tools'])
+      ? (capabilitiesRecord['tools'] as unknown[])
+      : [];
+    for (const item of [...calculators, ...tools]) {
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const record = item as Record<string, unknown>;
+        if (typeof record['id'] === 'string') {
+          capabilityEntries.set(record['id'], record);
+        }
+      }
+    }
+  }
+
+  const llmsTxtContent = llmsChecks[0]?.content ?? null;
+  const llmsTxtFile = llmsChecks[0]?.file ?? join(outDir, 'llms.txt');
+
+  for (const spec of TOOL_DEEP_LINKS) {
+    const expectedTemplate = toolDeepLinkTemplateUrl(spec);
+    const expectedExample = toolDeepLinkExampleUrl(spec);
+
+    // Beispiel-Query gegen reale Laufzeit-Werte prüfen
+    const exampleParams = new URLSearchParams(spec.exampleQuery);
+    if (spec.id === 'wiring-planner') {
+      const templateParam = exampleParams.get('template');
+      if (!templateParam || !validPlannerTemplateIds.has(templateParam)) {
+        findings.push({
+          severity: 'fehler',
+          file: capabilitiesFile,
+          rule: 'deep-link-beispiel-ungueltig',
+          message: `Beispiel-Vorlage "${templateParam ?? ''}" für ${spec.id} existiert nicht in PLANNER_TEMPLATES.`,
+        });
+      }
+    }
+    if (spec.id === 'roof-planner' || spec.id === 'heat-load') {
+      const vehicleParam = exampleParams.get('vehicle');
+      if (!vehicleParam || !validVehicleIds.has(vehicleParam)) {
+        findings.push({
+          severity: 'fehler',
+          file: capabilitiesFile,
+          rule: 'deep-link-beispiel-ungueltig',
+          message: `Beispiel-Fahrzeug "${vehicleParam ?? ''}" für ${spec.id} existiert nicht in vehicleTemplates.`,
+        });
+      }
+    }
+
+    if (capabilitiesRecord) {
+      const entry = capabilityEntries.get(spec.id);
+      const deepLink =
+        entry &&
+        entry['deepLink'] &&
+        typeof entry['deepLink'] === 'object' &&
+        !Array.isArray(entry['deepLink'])
+          ? (entry['deepLink'] as Record<string, unknown>)
+          : null;
+      const queryParams = Array.isArray(deepLink?.['queryParams']) ? deepLink['queryParams'] : null;
+      const paramsMatch =
+        queryParams !== null &&
+        queryParams.length === spec.queryParams.length &&
+        spec.queryParams.every((param, index) => queryParams[index] === param);
+      if (
+        !deepLink ||
+        deepLink['template'] !== expectedTemplate ||
+        deepLink['exampleUrl'] !== expectedExample ||
+        !paramsMatch
+      ) {
+        findings.push({
+          severity: 'fehler',
+          file: capabilitiesFile,
+          rule: 'deep-link-capabilities-drift',
+          message: `capabilities.json: deepLink für "${spec.id}" fehlt oder weicht von lib/seo/toolDeepLinks.ts ab.`,
+        });
+      }
+    }
+
+    if (llmsTxtContent !== null) {
+      if (!llmsTxtContent.includes(expectedTemplate) || !llmsTxtContent.includes(expectedExample)) {
+        findings.push({
+          severity: 'fehler',
+          file: llmsTxtFile,
+          rule: 'llms-deep-link-fehlt',
+          message: `llms.txt enthält nicht Template und Beispiel-URL für "${spec.id}" (${expectedTemplate}).`,
+        });
       }
     }
   }

@@ -1,25 +1,53 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Node } from '@xyflow/react';
+import type { Edge, Node } from '@xyflow/react';
 import { CanvasContextMenu } from './CanvasContextMenu';
 
-const store = vi.hoisted(() => ({
-  nodes: [] as Node[],
-  waterNodes: [] as Node[],
-  onNodesChange: vi.fn(),
-  onWaterNodesChange: vi.fn(),
-  focusElement: vi.fn(),
-  setSelectedNodes: vi.fn(),
-  setSelectedEdges: vi.fn(),
-  deleteSelected: vi.fn(),
-  duplicateSelected: vi.fn(),
-}));
+const store = vi.hoisted(() => {
+  const state = {
+    nodes: [] as Node[],
+    edges: [] as Edge[],
+    waterNodes: [] as Node[],
+    waterEdges: [] as Edge[],
+    selectedNodes: [] as Node[],
+    selectedEdges: [] as Edge[],
+    clipboardNodes: [] as Node[],
+    clipboardDomain: null as 'electric' | 'water' | null,
+    plannerMessage: null as { type: 'info' | 'warning' | 'error'; message: string } | null,
+    viewMode: 'electric' as 'electric' | 'water',
+    planView: 'detail' as 'detail' | 'single-line' | 'circuits',
+    electricalRevision: 0,
+    readOnlyShare: false,
+    onNodesChange: vi.fn(),
+    onWaterNodesChange: vi.fn(),
+    focusElement: vi.fn(),
+    setInspectorOpen: vi.fn(),
+    setSelectedNodes: vi.fn((next: Node[]) => {
+      state.selectedNodes = next;
+    }),
+    setSelectedEdges: vi.fn((next: Edge[]) => {
+      state.selectedEdges = next;
+    }),
+    setPlannerMessage: vi.fn((msg: { type: 'info' | 'warning' | 'error'; message: string } | null) => {
+      state.plannerMessage = msg;
+    }),
+    deleteSelected: vi.fn(),
+    duplicateSelected: vi.fn(),
+    copySelected: vi.fn(),
+    pasteClipboard: vi.fn(),
+  };
+  return state;
+});
 
-const requestConfirmMock = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
+const requestConfirmMock = vi.hoisted(() => vi.fn<(message?: string) => Promise<boolean>>());
 
-vi.mock('../../../store/usePlannerStore', () => ({
-  usePlannerStore: { getState: () => store },
-}));
+vi.mock('../../../store/usePlannerStore', () => {
+  const usePlannerStore = Object.assign(
+    <T,>(selector?: (s: typeof store) => T) => (selector ? selector({ ...store }) : { ...store }),
+    { getState: () => ({ ...store }) }
+  );
+  return { usePlannerStore };
+});
 
 vi.mock('../../ui/ConfirmDialog', () => ({
   requestConfirm: requestConfirmMock,
@@ -32,7 +60,52 @@ describe('CanvasContextMenu', () => {
     store.nodes = [
       { id: 'battery-1', type: 'battery', position: { x: 32, y: 48 }, data: { label: 'Batterie' } },
     ];
+    store.edges = [];
     store.waterNodes = [];
+    store.waterEdges = [];
+    store.selectedNodes = [];
+    store.selectedEdges = [];
+    store.clipboardNodes = [];
+    store.clipboardDomain = null;
+    store.plannerMessage = null;
+    store.viewMode = 'electric';
+    store.planView = 'detail';
+    store.electricalRevision = 0;
+    store.readOnlyShare = false;
+    store.setSelectedNodes.mockImplementation((next: Node[]) => {
+      store.selectedNodes = next;
+    });
+    store.setSelectedEdges.mockImplementation((next: Edge[]) => {
+      store.selectedEdges = next;
+    });
+    store.setPlannerMessage.mockImplementation(
+      (msg: { type: 'info' | 'warning' | 'error'; message: string } | null) => {
+        store.plannerMessage = msg;
+      }
+    );
+    store.duplicateSelected.mockImplementation(() => {
+      const domainKey = store.viewMode === 'water' ? 'waterNodes' : 'nodes';
+      const clones = store.selectedNodes.map((node, index) => ({
+        ...node,
+        id: `${node.id}-copy-${index + 1}`,
+        position: { x: node.position.x + 32, y: node.position.y + 32 },
+      }));
+      store[domainKey] = [...store[domainKey], ...clones];
+      store.selectedNodes = clones;
+    });
+    store.copySelected.mockImplementation(() => {
+      store.clipboardNodes = store.selectedNodes.map((node) => ({ ...node }));
+      store.clipboardDomain = store.viewMode;
+    });
+    store.pasteClipboard.mockImplementation(() => {
+      const domainKey = store.viewMode === 'water' ? 'waterNodes' : 'nodes';
+      const clones = store.clipboardNodes.map((node, index) => ({
+        ...node,
+        id: `${node.id}-paste-${index + 1}`,
+      }));
+      store[domainKey] = [...store[domainKey], ...clones];
+      store.selectedNodes = clones;
+    });
   });
 
   it('offers an undoable, one-tap nudge alternative to dragging a node', () => {
@@ -117,7 +190,7 @@ describe('CanvasContextMenu', () => {
 
     const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
     const items = screen.getAllByRole('menuitem');
-    expect(items).toHaveLength(9);
+    expect(items).toHaveLength(11);
     expect(items[0]).toHaveFocus();
     expect(screen.queryByRole('menuitem', { name: 'Verschieben aktivieren' })).not.toBeInTheDocument();
     expect(screen.getByRole('separator')).toBeInTheDocument();
@@ -129,16 +202,17 @@ describe('CanvasContextMenu', () => {
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitem', { name: 'Batterie nach links verschieben' })).toHaveFocus();
 
+    // Auswahl aufheben is disabled when nothing is selected, so End focuses Ganzen Plan einpassen.
     fireEvent.keyDown(menu, { key: 'End' });
-    expect(screen.getByRole('menuitem', { name: 'Auswahl aufheben' })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: 'Home' });
     expect(screen.getByRole('menuitem', { name: 'Batterie nach oben verschieben' })).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: 'ArrowUp' });
-    expect(screen.getByRole('menuitem', { name: 'Auswahl aufheben' })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toHaveFocus();
 
-    // Changing the context target refocuses the first item of the updated menu.
+    // Changing the context target refocuses the first enabled item of the updated menu (skipping disabled Einfügen).
     rerender(<CanvasContextMenu state={{ x: 200, y: 200, targetType: 'pane' }} onClose={vi.fn()} />);
     expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toHaveFocus();
   });
@@ -251,5 +325,401 @@ describe('CanvasContextMenu', () => {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: origHeight });
     }
+  });
+
+  it('offers Verbindung umhängen for electric edges, focuses the edge, opens inspector, and dispatches endpoint focus event', () => {
+    const onClose = vi.fn();
+    const openSpy = vi.fn();
+    window.addEventListener('planner-open-edge-endpoints', openSpy);
+    try {
+      render(
+        <CanvasContextMenu
+          state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-42', label: 'Leitung' }}
+          onClose={onClose}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Verbindung umhängen' }));
+
+      expect(store.focusElement).toHaveBeenCalledWith('edge-42', 'edge');
+      expect(store.setInspectorOpen).toHaveBeenCalledWith(true);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('planner-open-edge-endpoints', openSpy);
+    }
+  });
+
+  it('hides Verbindung umhängen for nodes, panes, readOnlyShare, and single-line view', () => {
+    const { rerender } = render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verbindung umhängen' })).not.toBeInTheDocument();
+
+    store.planView = 'single-line';
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-42', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verbindung umhängen' })).not.toBeInTheDocument();
+
+    store.planView = 'detail';
+    store.readOnlyShare = true;
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'edge-42', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Verbindung umhängen' })).not.toBeInTheDocument();
+  });
+
+  it('preserves multi-selection on Duplicate with count-aware labels and live-region feedback', () => {
+    const nodeA: Node = {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 32, y: 48 },
+      data: { label: 'Batterie' },
+    };
+    const nodeB: Node = {
+      id: 'inverter-1',
+      type: 'inverter',
+      position: { x: 200, y: 48 },
+      data: { label: 'Wechselrichter' },
+    };
+    store.nodes = [nodeA, nodeB];
+    store.selectedNodes = [nodeA, nodeB];
+
+    const onClose = vi.fn();
+    render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={onClose}
+      />
+    );
+
+    expect(screen.getByText('2 Bauteile ausgewählt')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '2 Bauteile kopieren' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '2 Elemente löschen' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '2 Bauteile duplizieren' }));
+
+    expect(store.setSelectedNodes).not.toHaveBeenCalled();
+    expect(store.duplicateSelected).toHaveBeenCalledTimes(1);
+    expect(store.nodes).toHaveLength(4);
+    expect(store.selectedNodes).toHaveLength(2);
+    expect(store.setPlannerMessage).toHaveBeenCalledWith({
+      type: 'info',
+      message: '2 Bauteile dupliziert.',
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves multi-selection on Delete and prompts with plural confirmation via confirmDeleteSelection', async () => {
+    const nodeA: Node = {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 32, y: 48 },
+      data: { label: 'Batterie' },
+    };
+    const nodeB: Node = {
+      id: 'inverter-1',
+      type: 'inverter',
+      position: { x: 200, y: 48 },
+      data: { label: 'Wechselrichter' },
+    };
+    store.nodes = [nodeA, nodeB];
+    store.selectedNodes = [nodeA, nodeB];
+    requestConfirmMock.mockResolvedValueOnce(true);
+
+    const onClose = vi.fn();
+    render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={onClose}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '2 Elemente löschen' }));
+
+    await waitFor(() => {
+      expect(store.deleteSelected).toHaveBeenCalledTimes(1);
+    });
+    expect(store.setSelectedNodes).not.toHaveBeenCalled();
+    expect(requestConfirmMock).toHaveBeenCalledWith(
+      '2 ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('nudges all selected nodes in electric and water domains when right-clicked node is multi-selected', () => {
+    const nodeA: Node = {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 32, y: 48 },
+      data: { label: 'Batterie' },
+    };
+    const nodeB: Node = {
+      id: 'inverter-1',
+      type: 'inverter',
+      position: { x: 200, y: 80 },
+      data: { label: 'Wechselrichter' },
+    };
+    store.nodes = [nodeA, nodeB];
+    store.selectedNodes = [nodeA, nodeB];
+
+    const { rerender } = render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '2 Bauteile nach rechts verschieben' }));
+    expect(store.onNodesChange).toHaveBeenCalledWith([
+      { type: 'position', id: 'battery-1', position: { x: 48, y: 48 }, dragging: false },
+      { type: 'position', id: 'inverter-1', position: { x: 216, y: 80 }, dragging: false },
+    ]);
+
+    const pump: Node = {
+      id: 'pump-1',
+      type: 'pump',
+      position: { x: 64, y: 64 },
+      data: { label: 'Pumpe' },
+    };
+    const tank: Node = {
+      id: 'tank-1',
+      type: 'freshWaterTank',
+      position: { x: 128, y: 96 },
+      data: { label: 'Frischwassertank' },
+    };
+    store.viewMode = 'water';
+    store.waterNodes = [pump, tank];
+    store.selectedNodes = [pump, tank];
+
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'pump-1', label: 'Pumpe' }}
+        onClose={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '2 Bauteile nach unten verschieben' }));
+    expect(store.onWaterNodesChange).toHaveBeenCalledWith([
+      { type: 'position', id: 'pump-1', position: { x: 64, y: 80 }, dragging: false },
+      { type: 'position', id: 'tank-1', position: { x: 128, y: 112 }, dragging: false },
+    ]);
+  });
+
+  it('copies selected nodes to clipboard and enables Paste in both node and pane context menus', () => {
+    const nodeA: Node = {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 32, y: 48 },
+      data: { label: 'Batterie' },
+    };
+    const nodeB: Node = {
+      id: 'inverter-1',
+      type: 'inverter',
+      position: { x: 200, y: 48 },
+      data: { label: 'Wechselrichter' },
+    };
+    store.nodes = [nodeA, nodeB];
+    store.selectedNodes = [nodeA, nodeB];
+
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={onClose}
+      />
+    );
+
+    const pasteBeforeCopy = screen.getByRole('menuitem', { name: 'Einfügen' });
+    expect(pasteBeforeCopy).toBeDisabled();
+    expect(pasteBeforeCopy).toHaveAttribute('aria-disabled', 'true');
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '2 Bauteile kopieren' }));
+    expect(store.copySelected).toHaveBeenCalledTimes(1);
+    expect(store.clipboardNodes).toHaveLength(2);
+    expect(store.setPlannerMessage).toHaveBeenCalledWith({
+      type: 'info',
+      message: '2 Bauteile kopiert.',
+    });
+
+    // Re-render node menu with populated clipboard
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 120, y: 120, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+        onClose={onClose}
+      />
+    );
+    const pasteInNodeMenu = screen.getByRole('menuitem', { name: 'Einfügen' });
+    expect(pasteInNodeMenu).not.toBeDisabled();
+    expect(pasteInNodeMenu).not.toHaveAttribute('aria-disabled');
+
+    // Re-render pane menu and click Paste
+    rerender(<CanvasContextMenu state={{ x: 220, y: 220, targetType: 'pane' }} onClose={onClose} />);
+    const pasteInPaneMenu = screen.getByRole('menuitem', { name: 'Einfügen' });
+    expect(pasteInPaneMenu).not.toBeDisabled();
+    fireEvent.click(pasteInPaneMenu);
+
+    expect(store.pasteClipboard).toHaveBeenCalledTimes(1);
+    expect(store.setPlannerMessage).toHaveBeenCalledWith({
+      type: 'info',
+      message: '2 Bauteile eingefügt.',
+    });
+  });
+
+  it('scopes actions to only the right-clicked unselected node while 2 other nodes are selected', async () => {
+    const nodeA: Node = {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 32, y: 48 },
+      data: { label: 'Batterie' },
+    };
+    const nodeB: Node = {
+      id: 'inverter-1',
+      type: 'inverter',
+      position: { x: 200, y: 48 },
+      data: { label: 'Wechselrichter' },
+    };
+    const nodeC: Node = {
+      id: 'mppt-1',
+      type: 'mppt',
+      position: { x: 360, y: 48 },
+      data: { label: 'Solarregler' },
+    };
+    store.nodes = [nodeA, nodeB, nodeC];
+    store.selectedNodes = [nodeA, nodeB];
+
+    render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'mppt-1', label: 'Solarregler' }}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Solarregler')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Duplizieren' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Kopieren' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Löschen' })).toBeInTheDocument();
+
+    // Nudge moves only mppt-1
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Solarregler nach links verschieben' }));
+    expect(store.onNodesChange).toHaveBeenCalledWith([
+      { type: 'position', id: 'mppt-1', position: { x: 344, y: 48 }, dragging: false },
+    ]);
+
+    // Delete on unselected node prompts for 1 element and restores previous selection if canceled
+    requestConfirmMock.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Löschen' }));
+    await waitFor(() => {
+      expect(requestConfirmMock).toHaveBeenCalledWith(
+        '1 ausgewähltes Element wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
+      );
+    });
+    expect(store.deleteSelected).not.toHaveBeenCalled();
+    expect(store.selectedNodes).toEqual([nodeA, nodeB]);
+  });
+
+  it('disables Fit View, Clear Selection, and Paste on an empty plan and skips them in keyboard navigation', () => {
+    store.nodes = [];
+    store.waterNodes = [];
+    store.selectedNodes = [];
+    store.selectedEdges = [];
+    store.clipboardNodes = [];
+
+    render(<CanvasContextMenu state={{ x: 100, y: 100, targetType: 'pane' }} onClose={vi.fn()} />);
+
+    const pasteBtn = screen.getByRole('menuitem', { name: 'Einfügen' });
+    const fitBtn = screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' });
+    const clearBtn = screen.getByRole('menuitem', { name: 'Auswahl aufheben' });
+
+    for (const btn of [pasteBtn, fitBtn, clearBtn]) {
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveAttribute('aria-disabled', 'true');
+      expect(btn).not.toHaveFocus();
+    }
+
+    const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(pasteBtn).not.toHaveFocus();
+    expect(fitBtn).not.toHaveFocus();
+    expect(clearBtn).not.toHaveFocus();
+  });
+
+  it('disables Paste when readOnlyShare is true or clipboard belongs to another domain', () => {
+    store.clipboardNodes = [
+      { id: 'pump-1', type: 'pump', position: { x: 0, y: 0 }, data: { label: 'Pumpe' } },
+    ];
+    store.clipboardDomain = 'water';
+    store.viewMode = 'electric';
+
+    const { rerender } = render(
+      <CanvasContextMenu state={{ x: 100, y: 100, targetType: 'pane' }} onClose={vi.fn()} />
+    );
+
+    const wrongDomainPaste = screen.getByRole('menuitem', { name: 'Einfügen' });
+    expect(wrongDomainPaste).toBeDisabled();
+    expect(wrongDomainPaste).toHaveAttribute('aria-disabled', 'true');
+
+    store.clipboardDomain = 'electric';
+    store.readOnlyShare = true;
+    rerender(<CanvasContextMenu state={{ x: 120, y: 120, targetType: 'pane' }} onClose={vi.fn()} />);
+
+    const readOnlyPaste = screen.getByRole('menuitem', { name: 'Einfügen' });
+    expect(readOnlyPaste).toBeDisabled();
+    expect(readOnlyPaste).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('shows bundled conductor count in menu item and delete confirmation in single-line view', async () => {
+    store.nodes = [
+      { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+      { id: 'inv-1', type: 'inverter', position: { x: 300, y: 0 }, data: { label: 'WR' } },
+    ];
+    store.edges = [
+      {
+        id: 'e-plus',
+        source: 'bat-1',
+        sourceHandle: 'plus',
+        target: 'inv-1',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-minus',
+        source: 'bat-1',
+        sourceHandle: 'minus',
+        target: 'inv-1',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+    ];
+    store.electricalRevision = 42;
+    store.planView = 'single-line';
+    requestConfirmMock.mockResolvedValueOnce(false);
+
+    render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'e-plus', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+
+    const deleteItem = screen.getByRole('menuitem', { name: 'Bündel löschen (2 Leiter)' });
+    expect(deleteItem).toBeInTheDocument();
+    fireEvent.click(deleteItem);
+
+    await waitFor(() => {
+      expect(requestConfirmMock).toHaveBeenCalledWith(
+        'Dieses Leitungsbündel (2 Leiter) wirklich löschen? Alle gebündelten Leiter werden gemeinsam entfernt. Du kannst die Aktion anschließend rückgängig machen.'
+      );
+    });
   });
 });

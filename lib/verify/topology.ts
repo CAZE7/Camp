@@ -42,10 +42,10 @@ import type {
 // 0. HILFSSTRUKTUREN
 // ============================================================================
 
-/** Kante im Port-Graphen: Leitung (Kabel) oder bauteilinterne Durchführung. */
+/** Kante im Port-Graphen: Leitung (Kabel), bauteilinterne Durchführung oder Fahrzeug-Chassis. */
 interface PortEdge {
   to: PortKey;
-  kind: 'cable' | 'series';
+  kind: 'cable' | 'series' | 'chassis';
   cableId: string | null;
 }
 
@@ -78,30 +78,87 @@ export function buildPortGraph(graph: ConductionGraph): PortGraph {
     else adjacency.set(from, [edge]);
   };
 
+  const referenceRepresentatives: PortRef[] = [];
+
   for (const component of [...graph.components.values()].sort((a, b) => a.nodeId.localeCompare(b.nodeId))) {
     const behavior = component.behavior;
     for (const port of component.ports) ports.set(port.key, port);
 
-    if (behavior.kind !== 'PASSIVE' && behavior.kind !== 'PROTECTION' && behavior.kind !== 'MEASUREMENT') {
+    if (behavior.kind === 'REFERENCE') {
+      const uniquePorts = [...new Map(component.ports.map((port) => [port.key, port])).values()].sort(
+        (a, b) => a.key.localeCompare(b.key)
+      );
+      for (let i = 0; i < uniquePorts.length; i += 1) {
+        for (let j = i + 1; j < uniquePorts.length; j += 1) {
+          const a = uniquePorts[i];
+          const b = uniquePorts[j];
+          if (!a || !b) continue;
+          link(a.key, { to: b.key, kind: 'series', cableId: null });
+          link(b.key, { to: a.key, kind: 'series', cableId: null });
+        }
+      }
+      if (uniquePorts[0]) referenceRepresentatives.push(uniquePorts[0]);
       continue;
     }
-    const groups = new Map<string, PortRef[]>();
-    for (const port of component.ports) {
-      const key = walkPolarity(port);
-      const list = groups.get(key);
-      if (list) list.push(port);
-      else groups.set(key, [port]);
+
+    const isDcPassThroughConverter = behavior.kind === 'CONVERTER' && behavior.dcPassThrough === true;
+    if (
+      behavior.kind !== 'PASSIVE' &&
+      behavior.kind !== 'PROTECTION' &&
+      behavior.kind !== 'MEASUREMENT' &&
+      behavior.kind !== 'TRANSFER_SWITCH' &&
+      !isDcPassThroughConverter
+    ) {
+      continue;
     }
-    for (const list of [...groups.values()]) {
-      const sorted = [...list].sort((a, b) => a.key.localeCompare(b.key));
+    const isInterlockedTransferSwitch = behavior.kind === 'TRANSFER_SWITCH' && behavior.interlocked === true;
+    const groups = new Map<string, Map<PortKey, PortRef>>();
+    for (const port of component.ports) {
+      if (isDcPassThroughConverter) {
+        // Nur DC-Ports (`DC_ELV`, plus/minus) durchverbinden; `ac_in` (`AC_LV`)
+        // bleibt galvanisch vollständig isoliert.
+        if (port.domain !== 'DC_ELV' || (port.polarity !== 'positive' && port.polarity !== 'negative')) {
+          continue;
+        }
+      }
+      const key = walkPolarity(port);
+      const group = groups.get(key);
+      if (group) group.set(port.key, port);
+      else groups.set(key, new Map([[port.key, port]]));
+    }
+    for (const group of [...groups.values()]) {
+      const sorted = [...group.values()].sort((a, b) => a.key.localeCompare(b.key));
       for (let i = 0; i < sorted.length; i += 1) {
         for (let j = i + 1; j < sorted.length; j += 1) {
           const a = sorted[i];
           const b = sorted[j];
           if (!a || !b) continue;
+          if (isInterlockedTransferSwitch) {
+            const pairAllowed =
+              a.handleId === b.handleId ||
+              (a.handleId === 'ac_shore_in' && b.handleId === 'ac_out') ||
+              (a.handleId === 'ac_out' && b.handleId === 'ac_shore_in') ||
+              (a.handleId === 'ac_inv_in' && b.handleId === 'ac_out') ||
+              (a.handleId === 'ac_out' && b.handleId === 'ac_inv_in');
+            if (!pairAllowed) continue;
+          }
           link(a.key, { to: b.key, kind: 'series', cableId: null });
           link(b.key, { to: a.key, kind: 'series', cableId: null });
         }
+      }
+    }
+  }
+
+  // Im Fahrzeugkontext bilden alle Massepunkte (REFERENCE) über die leitende
+  // Karosserie ein gemeinsames Äquipotential.
+  if ((graph.context ?? 'VEHICLE') === 'VEHICLE' && referenceRepresentatives.length > 1) {
+    for (let i = 0; i < referenceRepresentatives.length; i += 1) {
+      for (let j = i + 1; j < referenceRepresentatives.length; j += 1) {
+        const a = referenceRepresentatives[i];
+        const b = referenceRepresentatives[j];
+        if (!a || !b) continue;
+        link(a.key, { to: b.key, kind: 'chassis', cableId: null });
+        link(b.key, { to: a.key, kind: 'chassis', cableId: null });
       }
     }
   }
@@ -422,8 +479,10 @@ function checkPositiveToReference(graph: ConductionGraph): CheckResult {
 }
 
 /**
- * Findet gerichtete, ungeschützte Reihenverbindungen (Batterie+ → Batterie−)
- * zwischen gültigen Serien-Partnerbatterien über beliebig viele PASSIVE Knoten.
+ * Findet gerichtete Reihenverbindungen (Batterie+ → Batterie−) zwischen
+ * gültigen Serien-Partnerbatterien über DC_ELV-Leitungen (mit oder ohne
+ * Sicherung) sowie beliebig viele Durchführungen (PASSIVE, PROTECTION,
+ * MEASUREMENT).
  */
 function findSeriesBatteryTargets(
   graph: ConductionGraph,
@@ -441,7 +500,7 @@ function findSeriesBatteryTargets(
       if (seen.has(edge.to)) continue;
       if (edge.kind === 'cable') {
         const cable = edge.cableId === null ? null : graph.cableById.get(edge.cableId);
-        if (!cable || cable.domain !== 'DC_ELV' || cable.protections.length > 0) continue;
+        if (!cable || cable.domain !== 'DC_ELV') continue;
       }
       const port = portGraph.ports.get(edge.to);
       if (!port) continue;
@@ -457,7 +516,10 @@ function findSeriesBatteryTargets(
         }
         continue;
       }
-      if (behaviorOf(graph, port.nodeId).kind !== 'PASSIVE') continue;
+      const behaviorKind = behaviorOf(graph, port.nodeId).kind;
+      if (behaviorKind !== 'PASSIVE' && behaviorKind !== 'PROTECTION' && behaviorKind !== 'MEASUREMENT') {
+        continue;
+      }
       seen.add(edge.to);
       parent.set(edge.to, current);
       queue.push(edge.to);
@@ -605,9 +667,14 @@ function checkShortPathWithoutLoad(graph: ConductionGraph, portGraph: PortGraph)
         if (!cable) return cableId === null;
         return cable.domain === 'DC_ELV' && cable.protections.length === 0;
       },
-      // … und als Zwischenschritt ausschließlich PASSIVE Bauteile (keine Last,
-      // kein Wandler, kein Schutzorgan, keine Messung).
-      acceptIntermediate: (port) => behaviorOf(graph, port.nodeId).kind === 'PASSIVE',
+      // … und als Zwischenschritt ausschließlich PASSIVE Bauteile sowie
+      // DC-Durchleitungs-Wandler (z. B. EBL) auf der DC-Seite (keine Last,
+      // kein normaler Wandler, kein Schutzorgan, keine Messung).
+      acceptIntermediate: (port) => {
+        const behavior = behaviorOf(graph, port.nodeId);
+        if (behavior.kind === 'PASSIVE') return true;
+        return behavior.kind === 'CONVERTER' && behavior.dcPassThrough === true && port.domain === 'DC_ELV';
+      },
     });
     if (!result) continue;
     const path = describePath(graph, result.ports, portGraph);
@@ -906,6 +973,220 @@ function checkFluidBridges(graph: ConductionGraph): CheckResult {
   );
 }
 
+/**
+ * TOPO-006: Geschlossener DC-Rückpfad für positiv versorgte Verbraucher/Wandler
+ * mit modelliertem Minusanschluss.
+ *
+ * Jeder DC-Verbraucher (`LOAD`) oder DC-Wandler (`CONVERTER`), der positiv von
+ * einer DC-Quelle (`battery`) erreicht wird UND mindestens eine DC-Minusleitung
+ * führt, muss über einen leitenden Rückpfad (Minusleitung, Shunt, Schiene oder
+ * Fahrzeugmasse) den Minuspol einer DC-Quelle erreichen. Zweige ohne eigene
+ * Minusleitung folgen dem dokumentierten Einleiter-Modell (`ENGINE_LIMITATIONS`)
+ * und werden nicht als Fehler gemeldet; Solar-Panels in Reihe sind `SOURCE`.
+ */
+function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckResult {
+  const dcSourceIds = new Set(dcSourceNodeIds(graph));
+  if (dcSourceIds.size === 0) {
+    return passedCheck('TOPO-006-dc-return-path', 0);
+  }
+
+  const events: AuditEvent[] = [];
+  let evaluated = 0;
+
+  const isPositiveSource = (port: PortRef): boolean =>
+    dcSourceIds.has(port.nodeId) && port.domain === 'DC_ELV' && port.polarity === 'positive';
+  const isNegativeSource = (port: PortRef): boolean =>
+    dcSourceIds.has(port.nodeId) && port.domain === 'DC_ELV' && port.polarity === 'negative';
+
+  const acceptPositiveCable = (cableId: string | null): boolean => {
+    const cable = cableId === null ? null : graph.cableById.get(cableId);
+    if (!cable) return cableId === null;
+    return (
+      cable.domain === 'DC_ELV' && cable.from.polarity === 'positive' && cable.to.polarity === 'positive'
+    );
+  };
+  const isDcPassThroughPort = (port: PortRef): boolean => {
+    if (port.domain !== 'DC_ELV') return false;
+    const behavior = behaviorOf(graph, port.nodeId);
+    return behavior.kind === 'CONVERTER' && behavior.dcPassThrough === true;
+  };
+  const acceptPositiveIntermediate = (port: PortRef): boolean => {
+    if (port.domain !== 'DC_ELV' || port.polarity !== 'positive') return false;
+    const kind = behaviorOf(graph, port.nodeId).kind;
+    return kind === 'PASSIVE' || kind === 'PROTECTION' || kind === 'MEASUREMENT' || isDcPassThroughPort(port);
+  };
+
+  const acceptNegativeCable = (cableId: string | null): boolean => {
+    const cable = cableId === null ? null : graph.cableById.get(cableId);
+    if (!cable) return cableId === null;
+    return (
+      cable.domain === 'DC_ELV' &&
+      REFERENCE_POLARITIES.has(cable.from.polarity) &&
+      REFERENCE_POLARITIES.has(cable.to.polarity)
+    );
+  };
+  const acceptNegativeIntermediate = (port: PortRef): boolean => {
+    if (!REFERENCE_POLARITIES.has(port.polarity)) return false;
+    const kind = behaviorOf(graph, port.nodeId).kind;
+    return (
+      kind === 'PASSIVE' ||
+      kind === 'PROTECTION' ||
+      kind === 'MEASUREMENT' ||
+      kind === 'REFERENCE' ||
+      isDcPassThroughPort(port)
+    );
+  };
+
+  const candidates = [...graph.components.values()]
+    .filter((component) => isConsuming(component.behavior))
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+
+  for (const component of candidates) {
+    const plusPorts = component.ports.filter(
+      (port) => port.domain === 'DC_ELV' && port.polarity === 'positive'
+    );
+    if (plusPorts.length === 0) continue;
+
+    const minusPorts = component.ports.filter(
+      (port) => port.domain === 'DC_ELV' && port.polarity === 'negative'
+    );
+    if (minusPorts.length === 0) continue;
+
+    const positiveSupply = walk(portGraph, plusPorts, isPositiveSource, {
+      acceptCable: acceptPositiveCable,
+      acceptIntermediate: acceptPositiveIntermediate,
+    });
+    if (!positiveSupply) continue;
+
+    evaluated += 1;
+    const returnPath = walk(portGraph, minusPorts, isNegativeSource, {
+      acceptCable: acceptNegativeCable,
+      acceptIntermediate: acceptNegativeIntermediate,
+    });
+    if (returnPath) continue;
+
+    const label = labelOfNode(graph, component.nodeId);
+    events.push(
+      auditEvent({
+        ruleId: 'TOPO-006-dc-return-path',
+        entity: { kind: 'node', id: component.nodeId },
+        calculatedValue: null,
+        allowedLimit: null,
+        message: `DC-Verbraucher „${label}“ ist positiv versorgt, aber sein Minusanschluss hat keinen geschlossenen Rückpfad zum Minuspol einer DC-Quelle.`,
+        autoFixRemedy:
+          'Minusanschluss über die Minussammelschiene bzw. die Lastseite (LOAD−) des Shunts oder die Fahrzeugmasse mit dem Minuspol der Batterie verbinden.',
+        counterexample: [`${label} [minus] (kein Rückpfad zur DC-Quelle)`],
+      })
+    );
+  }
+
+  return checkOrNotApplicable('TOPO-006-dc-return-path', events, evaluated);
+}
+
+/**
+ * TOPO-007: Aktives internes EBL-Trennrelais parallel zum DC-DC-Ladebooster.
+ *
+ * Wenn ein Werks-Elektroblock ein aktives internes Trennrelais besitzt und
+ * gleichzeitig ein Ladebooster im Plan vorhanden ist, entsteht bei laufendem
+ * Motor eine Parallelschleife zwischen Starter- und LiFePO4-Aufbaubatterie
+ * (Rückstrom / Überlastung der EBL-Klemmen).
+ */
+function checkEblTrennrelaisLoop(graph: ConductionGraph): CheckResult {
+  if (graph.electroblocks.length === 0) {
+    return passedCheck('TOPO-007-ebl-trennrelais-loop', 0);
+  }
+  const boosters = [...graph.components.values()]
+    .filter((component) => component.nodeType === 'dcdcCharger')
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+  if (boosters.length === 0) {
+    return passedCheck('TOPO-007-ebl-trennrelais-loop', graph.electroblocks.length);
+  }
+
+  const events: AuditEvent[] = [];
+  for (const ebl of graph.electroblocks) {
+    if (!ebl.hasInternalTrennrelais || ebl.trennrelaisDisabled || ebl.trennrelaisMode !== 'active') {
+      continue;
+    }
+    const boosterLabels = boosters.map((b) => labelOfNode(graph, b.nodeId)).join(', ');
+    events.push(
+      auditEvent({
+        ruleId: 'TOPO-007-ebl-trennrelais-loop',
+        entity: { kind: 'node', id: ebl.nodeId },
+        calculatedValue: null,
+        allowedLimit: null,
+        message: `Internes Trennrelais im Elektroblock „${labelOfNode(graph, ebl.nodeId)}“ ist aktiv, während ein Ladebooster (${boosterLabels}) vorhanden ist. Das erzeugt eine Trennrelais-Parallelschleife mit Rückstrom zwischen Starter- und Aufbaubatterie.`,
+        autoFixRemedy:
+          'Internes Trennrelais laut Herstellerhandbuch stilllegen (oder den Ladebooster direkt in die Starter-Zuleitung einschleifen) und den Status im Inspektor auf „Stillgelegt“ bzw. „Eingeschleift“ setzen.',
+        counterexample: [
+          `${labelOfNode(graph, ebl.nodeId)} (internes Trennrelais aktiv)`,
+          ...boosters.map((b) => `${labelOfNode(graph, b.nodeId)} (Ladebooster parallel)`),
+        ],
+      })
+    );
+  }
+  return checkFromEvents('TOPO-007-ebl-trennrelais-loop', events, graph.electroblocks.length);
+}
+
+/**
+ * TOPO-008: Konflikt mit internem EBL-Messshunt.
+ *
+ * Wenn der interne EBL-Shunt genutzt werden soll (`shuntRouting === 'internal'`),
+ * aber gleichzeitig ein externer Shunt oder ein direkt an der Batterie hängender
+ * Wechselrichter vorhanden ist, entstehen widersprüchliche oder ungemessene
+ * Strompfade am Serien-Bedienpanel.
+ */
+function checkEblInternalShuntConflict(graph: ConductionGraph): CheckResult {
+  const eblsWithShunt = graph.electroblocks.filter((ebl) => ebl.hasInternalShunt);
+  if (eblsWithShunt.length === 0) {
+    return passedCheck('TOPO-008-ebl-internal-shunt-conflict', 0);
+  }
+
+  const hasExternalShunt = graph.shunts.length > 0;
+  const inverters = [...graph.components.values()]
+    .filter((component) => component.nodeType === 'inverter')
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+  const events: AuditEvent[] = [];
+
+  for (const ebl of eblsWithShunt) {
+    if (ebl.shuntRouting !== 'internal') continue;
+    if (hasExternalShunt) {
+      events.push(
+        auditEvent({
+          ruleId: 'TOPO-008-ebl-internal-shunt-conflict',
+          entity: { kind: 'node', id: ebl.nodeId },
+          calculatedValue: null,
+          allowedLimit: null,
+          message: `Im Elektroblock „${labelOfNode(graph, ebl.nodeId)}“ ist der interne EBL-Shunt aktiv, obwohl ein externer Batteriemonitor (Shunt) im Plan verbaut ist. Zwei konkurrierende Shunt-Messgrenzen führen zu falschen Ladezustandsanzeigen.`,
+          autoFixRemedy:
+            'Externen Batteriemonitor als alleinige Messgrenze am Batterie-Minuspol nutzen (EBL-Shunt umgehen) und im EBL-Inspektor „Externer Batteriemonitor“ wählen.',
+          counterexample: [
+            `${labelOfNode(graph, ebl.nodeId)} (interner Shunt aktiv)`,
+            ...graph.shunts.map((s) => `${labelOfNode(graph, s.nodeId)} (externer Shunt)`),
+          ],
+        })
+      );
+    } else if (inverters.length > 0) {
+      const invLabels = inverters.map((inv) => labelOfNode(graph, inv.nodeId)).join(', ');
+      events.push(
+        auditEvent({
+          ruleId: 'TOPO-008-ebl-internal-shunt-conflict',
+          entity: { kind: 'node', id: ebl.nodeId },
+          calculatedValue: null,
+          allowedLimit: null,
+          message: `Der interne Shunt von „${labelOfNode(graph, ebl.nodeId)}“ erfasst den direkt an der Batterie angeschlossenen Wechselrichter (${invLabels}) nicht — der Ladezustand am Serienpanel weicht ab.`,
+          autoFixRemedy:
+            'Für präzise Ladezustandserfassung aller Verbraucher einen externen Batteriemonitor (Shunt) direkt am Minuspol der Aufbaubatterie einsetzen und im EBL-Inspektor „Externer Batteriemonitor“ wählen.',
+          counterexample: [
+            `${labelOfNode(graph, ebl.nodeId)} (interner Shunt)`,
+            ...inverters.map((inv) => `${labelOfNode(graph, inv.nodeId)} (umgeht EBL-Shunt)`),
+          ],
+        })
+      );
+    }
+  }
+  return checkFromEvents('TOPO-008-ebl-internal-shunt-conflict', events, eblsWithShunt.length);
+}
+
 /** Pass 2 vollständig. */
 export function runPass2(graph: ConductionGraph): CheckResult[] {
   const portGraph = buildPortGraph(graph);
@@ -917,6 +1198,9 @@ export function runPass2(graph: ConductionGraph): CheckResult[] {
     checkShuntCut(graph, portGraph),
     checkGroundLoops(graph),
     checkFluidBridges(graph),
+    checkDcReturnPath(graph, portGraph),
+    checkEblTrennrelaisLoop(graph),
+    checkEblInternalShuntConflict(graph),
   ];
 }
 

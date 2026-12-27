@@ -8,16 +8,39 @@ import type { PlannerError } from '../../lib/planner/plannerError';
 import type { PlannerOverlay, PlannerOverlayId } from '../../components/planner/ui/overlayRoute';
 import type { PlannerMessage } from '../../components/planner/ui/PlannerMessageSlot';
 import type { Domain } from '../../lib/domain/plannerDomains';
-import type { SizingHandoffState, UndersizedMpptFinding } from '../../lib/sizingHandoff';
-import type { ConnectionEvaluation } from '../../lib/connectionRules';
+import type {
+  SizingHandoffState,
+  UndersizedMpptFinding,
+  VoltageConflictPolicy,
+} from '../../lib/sizingHandoff';
+import type { ConnectionEvaluation, ConnectionRejectionReason } from '../../lib/connectionRules';
+import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
+import type { AlignMode, DistributeMode } from '../../lib/planner/alignDistribute';
+
+export type ReconnectEdgeResult =
+  | { status: 'reconnected'; unlockedRoute: boolean }
+  | { status: 'unchanged' }
+  | { status: 'rejected'; reason: ConnectionRejectionReason }
+  | { status: 'blocked'; reason: 'read-only' | 'not-found' };
 
 export type { PlannerFlowNode };
+
+export interface ApplySizingHandoffOptions {
+  /** Umgang mit Spannungskonflikten (Standard bei Konflikt: `'keep-schematic'`). */
+  voltagePolicy?: VoltageConflictPolicy;
+  /** Optionale DC-Zielkante für Kabelquerschnitt-/Spannungsfall-Übergaben. */
+  targetEdgeId?: string | null;
+}
 
 export interface SizingHandoffApplyResult {
   appliedCount: number;
   updatedNodeIds: string[];
   createdNodeIds: string[];
+  updatedEdgeIds: string[];
   undersizedMppt: UndersizedMpptFinding[];
+  voltageConflict: boolean;
+  appliedVoltagePolicy: VoltageConflictPolicy | null;
+  preservedVehicleId: string | null;
 }
 
 /** Wasserleitung mit ihrer Datenform (Rohrtyp, Länge). */
@@ -92,6 +115,13 @@ export interface PlannerState {
   isInspectorOpen: boolean;
   setInspectorOpen: (isOpen: boolean) => void;
   toggleInspector: () => void;
+
+  isKabelplanOpen: boolean;
+  setKabelplanOpen: (isOpen: boolean) => void;
+  toggleKabelplan: () => void;
+
+  isCanvasSearchOpen: boolean;
+  setCanvasSearchOpen: (isOpen: boolean) => void;
 
   systemMessage: string | null;
   setSystemMessage: (msg: string | null) => void;
@@ -222,6 +252,8 @@ export interface PlannerState {
 
   /** Darstellungsart Detailplan / Einlinien / Stromkreise — siehe `PlanView`. */
   planView: PlanView;
+  /** Zuletzt aktive Zeichenflächen-Ansicht (für Rückkehr aus `circuits`). */
+  lastCanvasView: Exclude<PlanView, 'circuits'>;
   setPlanView: (view: PlanView) => void;
 
   /**
@@ -249,8 +281,11 @@ export interface PlannerState {
   duplicateSelected: () => void;
   copySelected: () => void;
   pasteClipboard: () => void;
+  alignSelectedNodes: (mode: AlignMode) => void;
+  distributeSelectedNodes: (mode: DistributeMode) => void;
   updateNodeData: (id: string, data: NodeDataPatch) => void;
   handleChangeLength: (id: string, length: number) => void;
+  handleChangeCrossSection: (id: string, crossSection: number) => void;
   handleChangeFuseSize: (id: string, fuseSize: number) => void;
   handleChangeFuseType: (id: string, fuseType: string | undefined) => void;
   /** P0-3: Verlegebedingungen einer Leitung setzen/zurücksetzen. */
@@ -280,6 +315,12 @@ export interface PlannerState {
   /** Speichert den deterministisch ermittelten Startweg für eine gesperrte Alt-Kante ohne Snapshot. */
   captureLockedWaypoints: (id: string, lockedWaypoints: readonly CableWaypoint[]) => void;
   /**
+   * Aktualisiert die manuell gezogenen Wegpunkte einer Leitung, normalisiert
+   * kollineare Zwischenpunkte, fixiert die Leitung (`intent: 'locked'`,
+   * `locked: true`) und schreibt genau einen Undo-Schritt.
+   */
+  setEdgeLockedWaypoints: (id: string, lockedWaypoints: readonly CableWaypoint[]) => void;
+  /**
    * AUDIT DOM-001: AC-Schutzorgan an einer AC-Kante ändern
    * (Bauform/Charakteristik/Abschaltvermögen nach IEC 60898-1).
    * `undefined` setzt das Feld zurück (kein Stempel mehr).
@@ -290,12 +331,21 @@ export interface PlannerState {
    * Batteriepol — Grundlage der 20-cm-Regel in collectEdgeErrors.
    */
   handleChangeFuseOffset: (id: string, fuseOffset: number) => void;
+  /**
+   * Wendet ausgewählte Auto-Fix-Kanten-Patches atomar in einem einzigen
+   * Undo-Schritt an. Sperrt bei `readOnlyShare`, validiert Zahlenfelder und
+   * leert `i2A` bei geändertem `fuseSize`. Gibt die Anzahl geänderter Kanten zurück.
+   */
+  applyAutoFixPlan: (patches: readonly AutoFixEdgePatch[]) => number;
 
   /**
    * Bewertet eine geplante Verbindung gegen den aktiven Modus, Knoten und
    * Kanten und liefert bei Ablehnung den konkreten Regelgrund.
    */
-  evaluateConnection: (connection: Connection | Edge<CableEdgeData>) => ConnectionEvaluation;
+  evaluateConnection: (
+    connection: Connection | Edge<CableEdgeData>,
+    options?: { ignoreEdgeId?: string }
+  ) => ConnectionEvaluation;
   /**
    * v12: React Flow prüft mit `IsValidConnection<EdgeType>` — der Callback
    * bekommt beim Verschieben eines Kantenendes die bestehende Kante statt
@@ -303,6 +353,12 @@ export interface PlannerState {
    */
   isValidConnection: (connection: Connection | Edge<CableEdgeData>) => boolean;
   onConnect: (connection: Connection) => void;
+  /**
+   * Hängt eine bestehende elektrische oder Wasser-Leitung zerstörungsfrei an
+   * einen neuen Quell- oder Zielanschluss um (UX-009). Behält Kanten-ID und
+   * konfigurierte Kabeldaten bei und erzeugt bei No-Op keinen History-Eintrag.
+   */
+  reconnectEdge: (edgeId: string, newConnection: Connection) => ReconnectEdgeResult;
   autoWireSystem: () => void;
   /**
    * AUTO-WIRE-REVIEW (Spec #29): Berechnet den Auto-Wire-Vorschlag, wendet
@@ -377,7 +433,8 @@ export interface PlannerState {
    */
   applySizingHandoff: (
     handoff: SizingHandoffState,
-    fallbackCalculatedSolarWatts?: number
+    fallbackCalculatedSolarWatts?: number,
+    options?: ApplySizingHandoffOptions
   ) => SizingHandoffApplyResult;
   /** Lädt eine offizielle Vorlage über den Auto-Wire-Pfad; `false`, wenn sie nicht ersetzt werden durfte. */
   applyTemplate: (templateId: string) => boolean;
@@ -387,7 +444,13 @@ export interface PlannerState {
    * Gibt `false` zurück, wenn die Liste leer ist oder fixierte Leitungen das
    * Ersetzen blockieren.
    */
-  applyCustomPlan: (nodes: PlannerFlowNode[], options?: { vehicleTemplateId?: string | null }) => boolean;
+  applyCustomPlan: (
+    nodes: PlannerFlowNode[],
+    options?: {
+      vehicleTemplateId?: string | null;
+      edges?: Edge<CableEdgeData>[];
+    }
+  ) => boolean;
   /**
    * Kumulierter Spannungsfall bis zu einem Knoten — in Volt (typsicher).
    * Aufrufer, die weiterhin mit `number` rechnen, funktionieren unverändert,

@@ -206,6 +206,12 @@ export const LIFEPO4_UMRUESTEN_CONTENT: SeoPageContent = {
       normId: 'iso-13297-2020',
     },
     {
+      label: 'DIN VDE 0100-721 (230-V-Anlagen in Caravans und Motorcaravans)',
+      detail:
+        'Schutzanforderungen für 230-V-Landstromanschlüsse, Ladegeräte und Steckdosen hinter Wechselrichtern in Freizeitfahrzeugen (Errichtung und Prüfung durch eine Elektrofachkraft).',
+      normId: 'din-vde-0100-721',
+    },
+    {
       label: 'Smart-Shunt-Topologie im 12V-Planer',
       detail:
         'Die LiFePO4-Vorlagen im 12V-Planer modellieren den Smart Shunt seriell zwischen Batterie-Minuspol und Minus-Sammelschiene, sodass sämtliche Lade- und Lastströme erfasst werden.',

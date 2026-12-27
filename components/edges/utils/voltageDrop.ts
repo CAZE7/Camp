@@ -1,6 +1,11 @@
 import type { Node, Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../CableEdge';
-import { assessCableSelection, getEdgeDomain, voltageDropLimitPercent } from '../../../lib/electrical';
+import {
+  assessCableSelection,
+  getEdgeDomain,
+  voltageDropLimitPercent,
+  type CableSelection,
+} from '../../../lib/electrical';
 import { AC_SYSTEM_VOLTAGE, getSystemVoltage } from '../../../lib/vde-standards';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { solarDropBasisVoltageOf, solarPanelEndOf } from '../../../lib/solar';
@@ -20,22 +25,38 @@ export type CableLengthResolution = { length: number; estimated: boolean };
 
 /**
  * Resolves the electrical length shown/used for a cable edge. Explicit plan
- * data wins; otherwise use the routed path in canvas pixels, then the endpoint
- * distance, and finally the caller's fallback when geometry is unavailable.
+ * data wins; for planning assumptions (`lengthIsAssumption`), the conservative
+ * maximum of stored and routed length is used when both exist. Otherwise use
+ * the routed path in canvas pixels, then the endpoint distance, and finally
+ * the caller's fallback when geometry is unavailable.
  */
 export function resolveCableLength(
   rawLength: unknown,
   sourcePosition: { x: number; y: number } | undefined,
   targetPosition: { x: number; y: number } | undefined,
   routeLengthPx?: number,
-  fallbackMeters = 1
+  fallbackMeters = 1,
+  lengthIsAssumption = false
 ): CableLengthResolution {
-  if (typeof rawLength === 'number' && Number.isFinite(rawLength) && rawLength >= 0) {
-    return { length: rawLength, estimated: false };
+  const storedM =
+    typeof rawLength === 'number' && Number.isFinite(rawLength) && rawLength >= 0 ? rawLength : undefined;
+  const routedM =
+    typeof routeLengthPx === 'number' && Number.isFinite(routeLengthPx) && routeLengthPx >= 0
+      ? routeLengthPx / PX_PER_METER
+      : undefined;
+
+  if (storedM !== undefined) {
+    if (lengthIsAssumption) {
+      return {
+        length: routedM !== undefined ? Math.max(storedM, routedM) : storedM,
+        estimated: true,
+      };
+    }
+    return { length: storedM, estimated: false };
   }
 
-  if (typeof routeLengthPx === 'number' && Number.isFinite(routeLengthPx) && routeLengthPx >= 0) {
-    return { length: routeLengthPx / PX_PER_METER, estimated: true };
+  if (routedM !== undefined) {
+    return { length: routedM, estimated: true };
   }
 
   if (sourcePosition && targetPosition) {
@@ -69,6 +90,136 @@ export type EdgeDropInputs = {
   sysVoltage: number;
 };
 
+export type CableEdgeEvaluationInput = {
+  edge: Pick<Edge<CableEdgeData>, 'id' | 'source' | 'target' | 'sourceHandle' | 'targetHandle' | 'data'>;
+  sourceNode: Node | undefined;
+  targetNode: Node | undefined;
+  nodes?: readonly Node[];
+  edges?: readonly Edge[];
+  routeLengthPx?: number;
+  sourcePosition?: { x: number; y: number };
+  targetPosition?: { x: number; y: number };
+  /** Optionaler bereits aufgelöster Betriebsstrom (vermeidet doppelten Lookup in CableEdge). */
+  operatingCurrent?: number;
+  /** Optionale bereits aufgelöste DC-Systemspannung (vermeidet doppelten Lookup in CableEdge). */
+  dcSystemVoltage?: number;
+  /** Optionaler Fallback für Länge ohne Geometrie (Default: 2 m für AC, 1 m für DC/Solar). */
+  fallbackLengthMeters?: number;
+  /** Optionale bereits aufgelöste Kabellänge in Metern (z. B. aus `edgeLengthOf` im Kabelplan). */
+  resolvedLengthMeters?: number;
+};
+
+export type CableEdgeEvaluation = EdgeDropInputs & {
+  edgeDomain: 'DC_12V' | 'AC_230V' | 'Solar';
+  lengthIsEstimated: boolean;
+  selection: CableSelection;
+};
+
+/**
+ * Gemeinsame Kanten-Auswertung für `CableEdge`, `errorEdges` und `leitungAria`:
+ * löst Domäne, Länge, Betriebsstrom, Bezugsspannung (inkl. Solar-String-Vmp über
+ * `solarDropBasisVoltageOf`) sowie verlegten/empfohlenen Querschnitt inkl.
+ * Verlegebedingungen an genau EINER Stelle auf.
+ */
+export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEvaluation {
+  const {
+    edge,
+    sourceNode,
+    targetNode,
+    nodes,
+    edges,
+    routeLengthPx,
+    sourcePosition,
+    targetPosition,
+    operatingCurrent,
+    dcSystemVoltage,
+    fallbackLengthMeters,
+    resolvedLengthMeters,
+  } = input;
+
+  let edgeDomain: 'DC_12V' | 'AC_230V' | 'Solar' =
+    edge.data?.edgeDomain ??
+    getEdgeDomain(sourceNode?.type, targetNode?.type, edge.sourceHandle, edge.targetHandle);
+  if (
+    ['solar', 'roofSolar'].includes(sourceNode?.type ?? '') ||
+    ['solar', 'roofSolar'].includes(targetNode?.type ?? '')
+  ) {
+    edgeDomain = 'Solar';
+  }
+  const isAC = edgeDomain === 'AC_230V';
+  const isSolarPanelEdge = Boolean(solarPanelEndOf(sourceNode, targetNode));
+
+  const lengthIsAssumption = edge.data?.lengthIsAssumption === true;
+  const lengthResolution =
+    typeof resolvedLengthMeters === 'number' &&
+    Number.isFinite(resolvedLengthMeters) &&
+    resolvedLengthMeters >= 0
+      ? { length: resolvedLengthMeters, estimated: lengthIsAssumption }
+      : resolveCableLength(
+          edge.data?.length,
+          sourcePosition ?? sourceNode?.position,
+          targetPosition ?? targetNode?.position,
+          routeLengthPx,
+          fallbackLengthMeters ?? (isAC ? 2 : 1),
+          lengthIsAssumption
+        );
+  const { length, estimated: lengthIsEstimated } = lengthResolution;
+
+  const I =
+    operatingCurrent !== undefined
+      ? operatingCurrent
+      : nodes && edges
+        ? (getCableCurrents(nodes as Node[], edges as Edge<CableEdgeData>[]).byEdgeId.get(edge.id)
+            ?.operatingCurrent ?? 0)
+        : 0;
+
+  let sysVoltage: number;
+  if (isAC) {
+    sysVoltage = AC_SYSTEM_VOLTAGE;
+  } else if (isSolarPanelEdge) {
+    sysVoltage = solarDropBasisVoltageOf(nodes && edges ? { nodes, edges, edge } : undefined);
+  } else {
+    sysVoltage = dcSystemVoltage ?? getSystemVoltage((nodes ?? []) as Node[]);
+  }
+
+  const data = edge.data;
+  const hasConditionFields =
+    data !== undefined &&
+    (data.installationCondition !== undefined ||
+      data.ambientC !== undefined ||
+      data.bundledCircuits !== undefined ||
+      data.cableInsulation !== undefined ||
+      data.manufacturerIzA !== undefined);
+  const cableConditions = hasConditionFields ? data : undefined;
+
+  const storedCrossSection =
+    typeof data?.crossSection === 'number' && Number.isFinite(data.crossSection) && data.crossSection > 0
+      ? data.crossSection
+      : undefined;
+
+  const selection = assessCableSelection(
+    I,
+    length,
+    storedCrossSection,
+    isAC ? 'AC_230V' : 'DC_12V',
+    sysVoltage,
+    cableConditions
+  );
+
+  return {
+    edgeDomain,
+    isAC,
+    I,
+    length,
+    lengthIsEstimated,
+    crossSection: selection.installedCrossSection,
+    recommendedCrossSection: selection.recommendedCrossSection,
+    undersized: selection.undersized,
+    sysVoltage,
+    selection,
+  };
+}
+
 /**
  * Rechnet Nennstrom, Länge, Querschnitt und Systemspannung einer Kante aus —
  * identisch zur Anzeige in CableEdge.
@@ -84,69 +235,16 @@ export function edgeDropInputs(
   edges: Edge[] = [],
   routeLengthPx?: number
 ): EdgeDropInputs {
-  const domain =
-    edge.data?.edgeDomain ||
-    getEdgeDomain(sourceNode?.type, targetNode?.type, edge.sourceHandle, edge.targetHandle);
-  const { length } = resolveCableLength(
-    edge.data?.length,
-    sourceNode?.position,
-    targetNode?.position,
-    routeLengthPx,
-    domain === 'AC_230V' ? 2 : 1
-  );
-
-  if (domain === 'AC_230V') {
-    // AC-Leitungen tragen den AC-Laststrom; der Querschnitt wird mit dem
-    // AC-Spannungsfall-Budget (2 % konservativ) dimensioniert — nicht mehr
-    // pauschal 0 A / 1,5 mm².
-    // Die Länge folgt derselben Priorität wie CableEdge: gespeicherter Wert,
-    // gerouteter Verlegeweg, Luftlinie; 2 m nur ohne verwertbare Geometrie.
-    // AUDIT §13/§19: EINE Stromquelle für die ganze Schicht — Anzeige,
-    // Dimensionierung und Validierung lesen dieselbe topologieabhängige
-    // Rechnung aus dem Strommodell (Referenz-Cache, keine Doppelrechnung).
-    // Die frühere Endpunkt-Heuristik (`acCurrentA`) summte die Insel an
-    // jeder Kante neu und lief von der Validierung auseinander.
-    const I =
-      getCableCurrents(nodes, edges as Edge<CableEdgeData>[]).byEdgeId.get(edge.id)?.operatingCurrent ?? 0;
-    const selection = assessCableSelection(I, length, edge.data?.crossSection, 'AC_230V');
-    return {
-      isAC: true,
-      I,
-      length,
-      crossSection: selection.installedCrossSection,
-      recommendedCrossSection: selection.recommendedCrossSection,
-      undersized: selection.undersized,
-      sysVoltage: AC_SYSTEM_VOLTAGE,
-    };
-  }
-
-  const sysVoltage = getSystemVoltage(nodes);
-  // Dieselbe Quelle wie AC-Zweig, AutoWire und Validierung (AUDIT §13).
-  const I =
-    getCableCurrents(nodes, edges as Edge<CableEdgeData>[]).byEdgeId.get(edge.id)?.operatingCurrent ?? 0;
-  // `resolveCableLength` erhält gespeicherte Nullen, schätzt fehlende/ungültige
-  // Werte aus Route oder Geometrie und vermeidet einen 1-m-Mindestclamp.
-  const selection = assessCableSelection(I, length, edge.data?.crossSection, 'DC_12V');
-  const crossSection = selection.installedCrossSection;
-  const recommendedCrossSection = selection.recommendedCrossSection;
-  const undersized = selection.undersized;
-
-  // AUDIT ELE-007 / NsMp: Panel-Zuleitungen (Panel → Laderegler) werden an
-  // der aufgelösten String-Vmp bemessen (z. B. ~38,8 V bei 2s statt pauschal
-  // 18 V oder 12,8-V-Systemreferenz; Quelle: lib/solar.ts).
-  if (solarPanelEndOf(sourceNode, targetNode)) {
-    return {
-      isAC: false,
-      I,
-      length,
-      crossSection,
-      recommendedCrossSection,
-      undersized,
-      sysVoltage: solarDropBasisVoltageOf({ nodes, edges, edge }),
-    };
-  }
-
-  return { isAC: false, I, length, crossSection, recommendedCrossSection, undersized, sysVoltage };
+  const { isAC, I, length, crossSection, recommendedCrossSection, undersized, sysVoltage } =
+    evaluateCableEdge({
+      edge,
+      sourceNode,
+      targetNode,
+      nodes,
+      edges,
+      routeLengthPx,
+    });
+  return { isAC, I, length, crossSection, recommendedCrossSection, undersized, sysVoltage };
 }
 
 /**

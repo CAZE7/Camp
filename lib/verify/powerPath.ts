@@ -10,10 +10,13 @@
  *   3. PWR-001: Deckt die Peukert-gewichtete nutzbare Kapazität den Tagesbedarf?
  *
  * Der Pfadwert läuft auf dem Port-Graphen (Dijkstra über die ΔU-Gewichte),
- * damit ein Verbraucher niemals »durch eine Last hindurch« erreicht wird. Als
- * Quellen eines Segments gelten Energiequellen UND Wandlerausgänge: Der
- * Wechselrichter/Ladegerät bildet ein eigenes Segment, und die Suche läuft an
- * seinem Ausgangsport weiter (er ist im Port-Graphen keine Durchführung).
+ * damit ein Verbraucher niemals »durch eine Last hindurch« erreicht wird. In
+ * jedem DC-Segment haben primäre Energiequellen (`SOURCE`) Vorrang vor
+ * Wandlerausgängen; DC-Eingänge von Wandlern (`role: 'target'`) gelten niemals
+ * als Quelle. Ein Wandlerausgang (`CONVERTER` mit `outputDomain: 'DC_ELV'` und
+ * `role: 'source'`) dient nur dann als Segmentursprung, wenn das DC-Segment
+ * keine primäre Quelle enthält (der Wandler ist im Port-Graphen keine
+ * Durchführung).
  *
  * Pfadregel ohne stille Annahme: Hat ein Kabel auf dem günstigsten Weg keine
  * Länge/keinen Querschnitt/keinen Strom, wird der Verbraucher UNPROVABLE — es
@@ -23,7 +26,7 @@
 import type { PassContext } from './context';
 import { auditEvent, checkOrNotApplicable, passedCheck } from './events';
 import { behaviorOf, labelOfNode } from './graph';
-import { normalizeBatteryChemistry, usableCapacityWithPeukertAh, peukertExponentOf } from '../peukert';
+import { summarizeHouseBankCapacity } from '../electricalGraph/houseBankCapacity';
 import {
   copperResistivityAt,
   voltageDropBudgetPercent,
@@ -34,7 +37,7 @@ import {
 import { buildPortGraph, type PortGraph } from './topology';
 import { nominalVoltageOfCable } from './graph';
 import { sortedCables } from './pathSearch';
-import { VDE_BATTERY_DOD, VDE_DOD_REFERENCE, VDE_INVERTER_EFFICIENCY } from '../vde-standards';
+import { resolveConsumer230vEfficiency } from '../domain/converterEfficiency';
 import type { AuditEvent, CableModel, CheckResult, LoadClass } from './types';
 
 /** Lastklasse des Verbrauchers am Ende einer Leitung (sonst 'standard'). */
@@ -229,23 +232,77 @@ interface PathResult {
 }
 
 /**
+ * Bestimmt die zulässigen Segmentursprünge für `targetPortKey` innerhalb seiner
+ * strukturell erreichbaren DC-Komponente (über `series`-Kanten und positive
+ * `dc`/`solar`-Leitungen, unabhängig von fehlenden Leitungsmaßen).
+ *
+ * Primäre DC-Quellen (`SOURCE`, `polarity: 'positive'`) haben Vorrang vor
+ * Wandlerausgängen, damit ein parallel angeschlossenes Ladegerät oder ein
+ * Wechselrichter eine fehlerhafte/unvollständige Batteriezuleitung nicht
+ * überbrückt. Wandler-DC-Eingänge (`role: 'target'`) werden niemals als Quelle
+ * angesetzt. Nur wenn das DC-Segment keine primäre Quelle enthält, fallen
+ * DC-Ausgänge von Wandlern (`outputDomain: 'DC_ELV'`, `role: 'source'`) als
+ * Segmentursprung ein.
+ */
+function selectSegmentSources(
+  context: PassContext,
+  portGraph: PortGraph,
+  targetPortKey: string
+): ReadonlySet<string> {
+  const primarySources = new Set<string>();
+  const converterSources = new Set<string>();
+  const seen = new Set<string>([targetPortKey]);
+  const queue: string[] = [targetPortKey];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) continue;
+
+    const port = portGraph.ports.get(current);
+    if (port && port.polarity === 'positive') {
+      const component = context.graph.components.get(port.nodeId);
+      if (component?.behavior.kind === 'SOURCE') {
+        primarySources.add(port.key);
+      } else if (
+        component?.behavior.kind === 'CONVERTER' &&
+        component.behavior.outputDomain === 'DC_ELV' &&
+        port.role === 'source'
+      ) {
+        converterSources.add(port.key);
+      }
+    }
+
+    for (const edge of portGraph.adjacency.get(current) ?? []) {
+      if (seen.has(edge.to)) continue;
+      if (edge.kind !== 'series') {
+        if (edge.kind !== 'cable' || !edge.cableId) continue;
+        const cable = context.graph.cableById.get(edge.cableId);
+        if (!cable) continue;
+        if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
+        if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
+      }
+      seen.add(edge.to);
+      queue.push(edge.to);
+    }
+  }
+
+  return primarySources.size > 0 ? primarySources : converterSources;
+}
+
+/**
  * Günstigster Pfad (kleinster ΔU) von irgendeinem Segmentursprung zu einem
  * Ziel-Port. Nur Leitungen mit vollständigen Daten sind traversierbar — ein
  * Kabel mit Datenlücke macht den Pfad UNPROVABLE, nicht »kurz«.
  */
 function bestPathTo(context: PassContext, portGraph: PortGraph, targetPortKey: string): PathResult | null {
-  // Versorgungspfad = PLUSpotential von der Quelle/Umrichterausgang bis zur
-  // Last. Der Rückweg steckt im Round-Trip-Faktor 2 von `dropOfCable` — ein
-  // Pfad über Minus-/Masseleitungen würde ihn doppelt zählen und die Summe
-  // zudem kleiner rechnen (Minusleitung ohne Laststromabfall am Gerät).
-  const sources = new Set<string>();
-  for (const component of context.graph.components.values()) {
-    if (component.behavior.kind === 'SOURCE' || component.behavior.kind === 'CONVERTER') {
-      for (const port of component.ports) {
-        if (port.polarity === 'positive') sources.add(port.key);
-      }
-    }
-  }
+  // Versorgungspfad = PLUSpotential von der primären DC-Quelle (bzw. in einem
+  // reinen Wandlersegment vom DC-Wandlerausgang) bis zur Last; Wandler-Eingänge
+  // wirken niemals als Quelle. Der Rückweg steckt im Round-Trip-Faktor 2 von
+  // `dropOfCable` — ein Pfad über Minus-/Masseleitungen würde ihn doppelt
+  // zählen und die Summe zudem kleiner rechnen (Minusleitung ohne
+  // Laststromabfall am Gerät).
+  const sources = selectSegmentSources(context, portGraph, targetPortKey);
+  if (sources.size === 0) return null;
 
   const best = new Map<string, number>();
   // Auch bauteilinterne Durchführungen (kind 'series') werden als Schritt
@@ -448,23 +505,11 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     );
   }
 
-  let capacityAh = 0;
-  let exponentK = 1;
-  let dod = VDE_DOD_REFERENCE;
-  let capacityKnown = false;
-  for (const battery of houseBatteries) {
-    const node = context.nodes.find((entry) => entry.id === battery.nodeId);
-    const data = node?.data as Record<string, unknown> | undefined;
-    const capacity = typeof data?.capacity === 'number' && data.capacity > 0 ? data.capacity : null;
-    if (capacity === null) continue;
-    capacityKnown = true;
-    capacityAh += capacity;
-    const chemistry = normalizeBatteryChemistry(data?.chemistry) ?? 'LiFePO4';
-    dod = Math.min(dod, VDE_BATTERY_DOD[chemistry] ?? VDE_DOD_REFERENCE);
-    exponentK = Math.max(exponentK, peukertExponentOf(data));
-  }
+  const initialBankSummary = summarizeHouseBankCapacity(context.nodes, {
+    bankModel: context.graph.batteryBanks,
+  });
 
-  if (!capacityKnown || capacityAh <= 0) {
+  if (initialBankSummary.houseBankCount === 0 || initialBankSummary.nominalCapacityAh <= 0) {
     events.push(
       auditEvent({
         ruleId,
@@ -512,15 +557,26 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     }
     const energyWh = watts * hours;
     // 230-V-Lasten ziehen über den Wechselrichter mehr aus der Batterie als
-    // ihre Wirkleistung: P_DC = P_AC / η. Das Dashboard rechnet bereits so.
-    dailyWh += node?.type === 'consumer230v' ? energyWh / VDE_INVERTER_EFFICIENCY : energyWh;
+    // ihre Wirkleistung: P_DC = P_AC / η (maßgeblicher WR oder Standard 85 %).
+    const inverterEff =
+      node?.type === 'consumer230v'
+        ? resolveConsumer230vEfficiency(node, context.nodes, context.edges).fraction
+        : 1;
+    dailyWh += node?.type === 'consumer230v' ? energyWh / inverterEff : energyWh;
   }
   dailyWh += context.options.additionalDailyEnergyWh ?? 0;
 
   evaluated += 1;
   const loadAh = dailyWh / context.graph.systemVoltageV;
   const referenceCurrentA = context.options.energyReferenceCurrentA ?? loadAh / 24;
-  const usableAh = usableCapacityWithPeukertAh(capacityAh, dod, referenceCurrentA, exponentK);
+  const bankSummary = summarizeHouseBankCapacity(context.nodes, {
+    bankModel: context.graph.batteryBanks,
+    averageSystemCurrentA: referenceCurrentA,
+  });
+  const capacityAh = bankSummary.nominalCapacityAh;
+  const usableAh = bankSummary.usableCapacityAh;
+  const dod = bankSummary.effectiveDod;
+  const exponentK = bankSummary.maxPeukertExponent;
   if (usableAh + 1e-9 < loadAh) {
     events.push(
       auditEvent({

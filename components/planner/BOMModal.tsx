@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '@/components/analytics/Analytics';
+import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
@@ -11,6 +12,7 @@ import {
   bomToForumMarkdown,
   bomToJson,
   formatCrossSectionDe,
+  formatScheduleEndpoint,
   LENGTH_DIVERGENCE_TOLERANCE,
   componentTypeInfo,
   sortedCableEntries,
@@ -28,12 +30,13 @@ import {
 } from './utils/printReport';
 import { planCaptureIdentity } from './utils/planCaptureIdentity';
 import { subscribeToBomModalOpen } from './utils/modalEvents';
+import { useCustomPresets } from '../sidebar/useCustomPresets';
 import { buildPlanExportSnapshot, type PlanExportSnapshot } from './utils/planExportSnapshot';
 import { useClipboardCopy } from './hooks/useClipboardCopy';
 
 function fmtMeters(value: number | undefined): string {
   if (value === undefined) return '–';
-  return value.toFixed(1).replace('.', ',');
+  return formatFixedComma(value);
 }
 
 /**
@@ -84,11 +87,20 @@ export function BOMModal() {
   useEffect(() => {
     sharedValidationRef.current = sharedValidation;
   }, [sharedValidation]);
+  const { presets: customPresets } = useCustomPresets();
+  const customPresetsRef = useRef(customPresets);
+  useEffect(() => {
+    customPresetsRef.current = customPresets;
+  }, [customPresets]);
 
   useEffect(() => {
     const handleShowBom = () => {
       const state = usePlannerStore.getState();
-      const exportSnapshot = buildPlanExportSnapshot(state, sharedValidationRef.current);
+      const exportSnapshot = buildPlanExportSnapshot(
+        state,
+        sharedValidationRef.current,
+        customPresetsRef.current
+      );
       const captureIdentity = planCaptureIdentity(state);
       const shouldBuildShareUrl = exportSnapshot.componentCount > 0 && typeof window !== 'undefined';
       setSnapshot({
@@ -126,6 +138,8 @@ export function BOMModal() {
   }, [resetCopyState]);
 
   const componentEntries = useMemo(() => Object.entries(bomData.counts), [bomData.counts]);
+  const componentItems = useMemo(() => bomData.componentItems ?? [], [bomData.componentItems]);
+  const cableSchedule = useMemo(() => bomData.cableSchedule ?? [], [bomData.cableSchedule]);
   const cableEntries = useMemo(() => sortedCableEntries(bomData.cableLengths), [bomData.cableLengths]);
   const acCableEntries = useMemo(
     () => (bomData.acCableLengths ? sortedCableEntries(bomData.acCableLengths) : []),
@@ -135,7 +149,10 @@ export function BOMModal() {
   const fuseEntries = bomData.fuses ?? [];
   const lugEntries = bomData.cableLugs ?? [];
   const recommendedEntries = bomData.recommendedItems ?? [];
+  const conduitEntries = useMemo(() => bomData.conduits ?? [], [bomData.conduits]);
   const pipeEntries = useMemo(() => Object.entries(bomData.pipeLengths), [bomData.pipeLengths]);
+  const waterPipeEntries = bomData.waterPipes ?? [];
+  const waterFittingEntries = bomData.waterFittings ?? [];
   const lengthAssumptions: LengthAssumption[] = bomData.lengthAssumptions;
   const inventedLengths = lengthAssumptions.filter((entry) => entry.source === 'fallback');
   const divergingLengths = lengthAssumptions.filter((entry) => entry.source !== 'fallback');
@@ -331,24 +348,39 @@ export function BOMModal() {
           </div>
         ) : (
           <>
-            {componentEntries.length > 0 && (
+            {(componentItems.length > 0 || componentEntries.length > 0) && (
               <section aria-labelledby="bom-components">
                 <h3 id="bom-components" className="mb-1.5 text-sm font-semibold">
                   Bauteile
                 </h3>
                 <ul className="divide-y divide-border rounded-lg border border-border">
-                  {componentEntries.map(([type, count]) => {
-                    const info = componentTypeInfo(type);
-                    return (
-                      <li key={type} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
-                        <span className="min-w-9 shrink-0 font-mono text-sm font-bold">{count} ×</span>
-                        <span className="min-w-0 break-words">
-                          <strong className="text-sm">{info.label}</strong>
-                          <span className="block text-xs text-muted-foreground">{info.purpose}</span>
-                        </span>
-                      </li>
-                    );
-                  })}
+                  {componentItems.length > 0
+                    ? componentItems.map((item) => (
+                        <li key={item.key} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
+                          <span className="min-w-9 shrink-0 font-mono text-sm font-bold">{item.count} ×</span>
+                          <span className="min-w-0 break-words">
+                            <strong className="text-sm">{item.label}</strong>
+                            {(item.manufacturer || item.model) && (
+                              <span className="block font-mono text-xs text-muted-foreground">
+                                {[item.manufacturer, item.model].filter(Boolean).join(' · ')}
+                              </span>
+                            )}
+                            <span className="block text-xs text-muted-foreground">{item.purpose}</span>
+                          </span>
+                        </li>
+                      ))
+                    : componentEntries.map(([type, count]) => {
+                        const info = componentTypeInfo(type);
+                        return (
+                          <li key={type} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
+                            <span className="min-w-9 shrink-0 font-mono text-sm font-bold">{count} ×</span>
+                            <span className="min-w-0 break-words">
+                              <strong className="text-sm">{info.label}</strong>
+                              <span className="block text-xs text-muted-foreground">{info.purpose}</span>
+                            </span>
+                          </li>
+                        );
+                      })}
                 </ul>
               </section>
             )}
@@ -422,6 +454,62 @@ export function BOMModal() {
               </section>
             )}
 
+            {cableSchedule.length > 0 && (
+              <section aria-labelledby="bom-cable-schedule" data-testid="bom-cable-schedule">
+                <h3 id="bom-cable-schedule" className="mb-2 font-semibold">
+                  Kabelplan &amp; Anschlüsse
+                </h3>
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Kabelplan und Anschlüsse"
+                  className="overflow-x-auto rounded-lg border border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                >
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead className="border-b border-border bg-accent/50">
+                      <tr>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          ID
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          Strecke
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 text-right font-semibold">
+                          Länge / Querschnitt
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          Sicherung
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          Anschluss (Von / Nach)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {cableSchedule.map((row) => (
+                        <tr key={row.edgeId}>
+                          <td className="px-2.5 py-1.5 font-mono font-semibold whitespace-nowrap tabular-nums">
+                            {row.wireId}
+                          </td>
+                          <td className="px-2.5 py-1.5 break-words">
+                            {formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity)} →{' '}
+                            {formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity)}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap tabular-nums">
+                            {fmtMeters(row.lengthM)} m · {formatCrossSectionDe(row.crossSectionMm2)} mm²
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono whitespace-nowrap tabular-nums">
+                            {row.fuseLabel}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-muted-foreground">{row.terminationSummary}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+
             {(lugEntries.length > 0 || recommendedEntries.length > 0) && (
               <section aria-labelledby="bom-accessories">
                 <h3 id="bom-accessories" className="mb-2 font-semibold">
@@ -429,12 +517,17 @@ export function BOMModal() {
                 </h3>
                 <ul className="divide-y divide-border rounded-lg border border-border">
                   {lugEntries.map((lug) => (
-                    <li key={lug.crossSection} className="flex min-w-0 gap-3 p-3">
+                    <li
+                      key={lug.key ?? `${lug.crossSection}:${lug.label}`}
+                      className="flex min-w-0 gap-3 p-3"
+                    >
                       <span className="min-w-10 shrink-0 font-mono font-bold">{lug.count} ×</span>
                       <span className="min-w-0 break-words">
                         <strong>{lug.label}</strong>
                         <span className="block text-sm text-muted-foreground">
-                          2 Anschlüsse je DC-Leitung gerechnet; Lochdurchmesser (M6/M8/M10) am Bauteil prüfen.
+                          {lug.kind === 'unknown'
+                            ? 'Anschlussart am Bauteil prüfen und passendes Anschlussmaterial ergänzen.'
+                            : 'Direkt aus den Leitungsenden im Kabelplan abgeleitet (inkl. 3-adriger AC-Enden und modellierter Minus-Rückleitungen).'}
                         </span>
                       </span>
                     </li>
@@ -452,23 +545,95 @@ export function BOMModal() {
               </section>
             )}
 
-            {pipeEntries.length > 0 && (
-              <section aria-labelledby="bom-pipes">
-                <h3 id="bom-pipes" className="mb-2 font-semibold">
-                  Wasserleitungen
+            {conduitEntries.length > 0 && (
+              <section aria-labelledby="bom-conduits" data-testid="bom-conduits">
+                <h3 id="bom-conduits" className="mb-2 font-semibold">
+                  Leerrohre
                 </h3>
-                <ul className="space-y-2 rounded-lg border border-border p-3">
-                  {pipeEntries.map(([type, length]) => (
-                    <li key={type}>
-                      <strong>
-                        {fmtMeters(length)} m {type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}
-                      </strong>
-                      <span className="block text-sm text-muted-foreground">
-                        Durchmesser, Anschlüsse und Reserve passend zu deinen Bauteilen ergänzen.
+                <ul className="divide-y divide-border rounded-lg border border-border">
+                  {conduitEntries.map((entry) => (
+                    <li key={entry.key} className="flex min-w-0 gap-3 p-3">
+                      <span className="min-w-10 shrink-0 font-mono font-bold">{entry.count} ×</span>
+                      <span className="min-w-0 break-words">
+                        <strong>{entry.label}</strong>
+                        <span className="block text-sm text-muted-foreground">
+                          {entry.estimatedLengthM !== null
+                            ? `ca. ${fmtMeters(entry.estimatedLengthM)} m (aus zugeordneten Kabelstrecken geschätzt; Montageweg und Reserve prüfen)`
+                            : 'Länge nicht bestimmbar — keine zugeordneten Kabel mit bekannter Länge.'}
+                        </span>
                       </span>
                     </li>
                   ))}
                 </ul>
+              </section>
+            )}
+
+            {(waterPipeEntries.length > 0 || pipeEntries.length > 0) && (
+              <section aria-labelledby="bom-pipes">
+                <h3 id="bom-pipes" className="mb-2 font-semibold">
+                  Wasserleitungen &amp; Anschlüsse
+                </h3>
+                <ul className="space-y-2 rounded-lg border border-border p-3">
+                  {waterPipeEntries.length > 0
+                    ? waterPipeEntries.map((pipe) => (
+                        <li key={pipe.key}>
+                          <strong>
+                            {fmtMeters(pipe.meters)} m {pipe.label}
+                          </strong>
+                          <span className="block text-sm text-muted-foreground">
+                            {pipe.pipeType === 'hot'
+                              ? 'Temperatur- und druckfester Trinkwasserschlauch (z. B. ≥ 70 °C) für die Warmwasserstrecke.'
+                              : pipe.pipeType === 'gray'
+                                ? 'Abwasserleitung mit ausreichendem Gefälle zum Grauwassertank; Reserve einplanen.'
+                                : 'Trinkwasserschlauch (KTW/DVGW-geeignet) für Kaltwasser / Druckseite; Reserve einplanen.'}
+                          </span>
+                        </li>
+                      ))
+                    : pipeEntries.map(([type, length]) => (
+                        <li key={type}>
+                          <strong>
+                            {fmtMeters(length)} m{' '}
+                            {type === 'gray'
+                              ? 'Abwasserrohr'
+                              : type === 'hot'
+                                ? 'Warmwasserrohr'
+                                : 'Frischwasserrohr'}
+                          </strong>
+                          <span className="block text-sm text-muted-foreground">
+                            Durchmesser, Anschlüsse und Reserve passend zu deinen Bauteilen ergänzen.
+                          </span>
+                        </li>
+                      ))}
+                </ul>
+                {waterFittingEntries.length > 0 && (
+                  <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+                    {waterFittingEntries.map((fitting) => {
+                      const dim =
+                        fitting.innerDiameterMm !== null
+                          ? `Ø ${fitting.innerDiameterMm} mm`
+                          : 'Ø nicht angegeben';
+                      return (
+                        <li
+                          key={fitting.innerDiameterMm ?? 'none'}
+                          className="flex min-w-0 gap-3 p-3 text-sm"
+                        >
+                          <span className="min-w-10 shrink-0 font-mono font-bold">
+                            {fitting.clampCount} ×
+                          </span>
+                          <span className="min-w-0 break-words">
+                            <strong>
+                              Schlauchschellen (W4) &amp; {fitting.fittingCount} × Fittings ({dim})
+                            </strong>
+                            <span className="block text-xs text-muted-foreground">
+                              2 Schellen und 2 Anschlüsse/Tüllen je Leitungsstrecke; Gewinde (½&quot; /
+                              Steckverbinder) am Bauteil prüfen.
+                            </span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </section>
             )}
 
@@ -507,9 +672,19 @@ export function BOMModal() {
                     <li key={`${entry.label}-${entry.source}`} className="min-w-0 break-words">
                       <span className="font-medium">{entry.label}</span>:{' '}
                       {entry.source === 'fallback' ? (
+                        entry.meters === 0 ? (
+                          <em>keine Kabellängen vorhanden (Länge vor Kauf am Fahrzeug messen)</em>
+                        ) : (
+                          <>
+                            {fmtMeters(entry.meters)} m{' '}
+                            <em>(Platzhalter — Länge im Leitungs-Inspektor eintragen)</em>
+                          </>
+                        )
+                      ) : entry.source === 'assumed' &&
+                        entry.storedM === undefined &&
+                        entry.routedM === undefined ? (
                         <>
-                          {fmtMeters(entry.meters)} m{' '}
-                          <em>(Platzhalter — Länge im Leitungs-Inspektor eintragen)</em>
+                          ca. {fmtMeters(entry.meters)} m <em>(aus zugeordneten Kabelstrecken geschätzt)</em>
                         </>
                       ) : (
                         <>

@@ -107,6 +107,9 @@ const actionSpies = vi.hoisted(() => ({
   runAutoWire: vi.fn(),
   runLayoutV2: vi.fn().mockResolvedValue({ applied: true }),
   runOptimizeRouting: vi.fn(),
+  exportDisabled: false,
+  autoWireDisabled: false,
+  layoutDisabled: false,
   optimizeRoutingDisabled: false,
   runCheck: vi.fn(),
   runGridLayout: vi.fn(),
@@ -117,6 +120,8 @@ const actionSpies = vi.hoisted(() => ({
   pasteDisabled: false,
   duplicateDisabled: false,
   openBom: vi.fn(),
+  toggleKabelplan: vi.fn(),
+  kabelplanDisabled: false,
   exportImage: vi.fn().mockResolvedValue(undefined),
   exportSvg: vi.fn().mockResolvedValue(undefined),
   sharePlan: vi.fn().mockResolvedValue(undefined),
@@ -163,6 +168,10 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     planState.detailLevel = 'detail';
     planState.season = 'summer';
     planState.focusMode = false;
+    actionSpies.exportDisabled = false;
+    actionSpies.autoWireDisabled = false;
+    actionSpies.layoutDisabled = false;
+    actionSpies.optimizeRoutingDisabled = false;
     actionSpies.copyDisabled = false;
     actionSpies.pasteDisabled = false;
     actionSpies.duplicateDisabled = false;
@@ -335,6 +344,9 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(within(list).getByTestId('phone-part-tank-1')).toHaveTextContent('Frischwassertank');
     expect(list.textContent).not.toContain('freshWaterTank');
     expect(screen.queryByTestId('phone-part-battery-1')).not.toBeInTheDocument();
+    expect(list.className).toContain('pb-6');
+    expect(list.className).toContain('scroll-pb-6');
+    expect(screen.getByTestId('phone-selection-hint')).toBeInTheDocument();
   });
 
   it('Prüfung: zeigt Befunde und springt über „Im Schaltplan zeigen“ zur Fläche', () => {
@@ -467,9 +479,59 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Winter Flachdach' }));
     expect(within(sheet).getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
 
+    // WCAG 2.5.3: Accessible Name des Landstrom-Schalters enthält den sichtbaren Zustandstext
+    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom Aus' });
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(shoreSwitch).toHaveTextContent('Aus');
+    fireEvent.click(shoreSwitch);
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(within(sheet).getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
+    expect(shoreSwitch).toHaveTextContent('Aktiv');
+
     fireEvent.click(screen.getByTestId('phone-energy-balance-close'));
     expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
     expect(screen.getByTestId('phone-energy-balance')).toBeInTheDocument();
+  });
+
+  it('Mehr: Energiebilanz-Sheet übernimmt den Fokus beim Öffnen, schützt Escape vor Modalen und stellt den Fokus beim Schließen wieder her', () => {
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const trigger = screen.getByTestId('phone-energy-balance');
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const sheet = screen.getByTestId('phone-energy-balance-sheet');
+    expect(sheet).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(sheet);
+
+    // Ein geöffneter Modal-Dialog über dem Sheet schützt das Sheet vor Escape.
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.getByTestId('phone-energy-balance-sheet')).toBeInTheDocument();
+    } finally {
+      modal.remove();
+    }
+
+    // Escape ohne Modal schließt das Sheet und stellt den Fokus auf den Auslöser zurück.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance'));
+
+    // Erneut öffnen und über den Schließen-Knopf schließen -> Fokus kehrt zurück.
+    fireEvent.click(screen.getByTestId('phone-energy-balance'));
+    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance-sheet'));
+
+    const closeBtn = screen.getByTestId('phone-energy-balance-close');
+    closeBtn.focus();
+    fireEvent.click(closeBtn);
+    expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance'));
   });
 
   it('Mehr: Energiebilanz bleibt im Wassermodus ausgeblendet', () => {
@@ -592,5 +654,48 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     }
     expect(screen.getByTestId('phone-onboarding')).toBeDisabled();
     planState.readOnlyShare = false;
+  });
+
+  it('Mehr: übernimmt die gemeinsamen Sperrzustände für Export, Auto-Wire, Layout und Kabeloptimierung', () => {
+    actionSpies.exportDisabled = true;
+    actionSpies.autoWireDisabled = true;
+    actionSpies.layoutDisabled = true;
+    actionSpies.optimizeRoutingDisabled = true;
+
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    for (const testId of [
+      'action-autowire',
+      'action-layout-v2-menu',
+      'action-optimize-routing',
+      'action-layout',
+      'action-export-image',
+      'action-export-svg',
+    ]) {
+      expect(screen.getByTestId(testId)).toBeDisabled();
+    }
+  });
+
+  it('Mehr: bietet Kabelplan unter Ausgabe im Elektrikplan an und deaktiviert ihn im Wasserplan', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const ausgabe = screen.getByRole('region', { name: 'Ausgabe' });
+    const kabelplanBtn = within(ausgabe).getByTestId('action-kabelplan');
+    expect(kabelplanBtn).toHaveTextContent('Kabelplan');
+    expect(kabelplanBtn).not.toBeDisabled();
+    fireEvent.click(kabelplanBtn);
+    expect(actionSpies.toggleKabelplan).toHaveBeenCalledTimes(1);
+
+    planState.viewMode = 'water';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    expect(
+      within(screen.getByRole('region', { name: 'Ausgabe' })).getByTestId('action-kabelplan')
+    ).toBeDisabled();
   });
 });

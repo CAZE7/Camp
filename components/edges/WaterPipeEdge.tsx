@@ -8,11 +8,9 @@ import { calculateEdgePath, edgeLabelNudge } from './utils/pathUtils';
 import { findCablePath, nodesToObstacles } from './utils/pathfinding';
 import { fanOutLanesForEdge, type RouteEdgeRef } from './utils/routeAll';
 import { useCableRoute } from './utils/cableRouteStore';
+import type { WaterPipeEdgeData, WaterPipeType } from '../../lib/water';
 
-export type WaterPipeEdgeData = {
-  pipeType?: 'fresh' | 'gray';
-  length?: number;
-};
+export type { WaterPipeEdgeData, WaterPipeType };
 
 /**
  * React Flow 12 typisiert `EdgeProps` über den KANTEN-Typ statt über die
@@ -94,18 +92,46 @@ const WaterPipeEdge = function ({
     [id, source, target, siblingEdges]
   );
 
-  const isGrayWater = useMemo(() => {
+  const resolvedPipeType = useMemo<WaterPipeType>(() => {
+    if (data?.pipeType === 'gray' || data?.pipeType === 'hot' || data?.pipeType === 'fresh') {
+      return data.pipeType;
+    }
     const sourceNode = getNode(source);
-    if (data?.pipeType === 'gray') return true;
-    if (data?.pipeType === 'fresh') return false;
-    return (
-      sourceNode?.type === 'sink' || sourceNode?.type === 'shower' || sourceNode?.type === 'grayWaterTank'
-    );
+    if (
+      sourceNode?.type === 'sink' ||
+      sourceNode?.type === 'shower' ||
+      sourceNode?.type === 'grayWaterTank'
+    ) {
+      return 'gray';
+    }
+    if (sourceNode?.type === 'boiler' || sourceNode?.type === 'mixingValve') {
+      return 'hot';
+    }
+    return 'fresh';
   }, [getNode, source, data?.pipeType]);
 
-  const strokeColor = selected ? PIPE_COLORS.selected : isGrayWater ? PIPE_COLORS.gray : PIPE_COLORS.fresh;
+  const isGrayWater = resolvedPipeType === 'gray';
+  const isHotWater = resolvedPipeType === 'hot';
+  const strokeColor = selected
+    ? PIPE_COLORS.selected
+    : isGrayWater
+      ? PIPE_COLORS.gray
+      : isHotWater
+        ? PIPE_COLORS.hot
+        : PIPE_COLORS.fresh;
   const strokeWidth = 6;
-  const label = isGrayWater ? 'Abwasser →' : 'Frischwasser →';
+  const label = isGrayWater ? 'Abwasser →' : isHotWater ? 'Warmwasser →' : 'Frischwasser →';
+  const diameterText =
+    typeof data?.innerDiameterMm === 'number' &&
+    Number.isFinite(data.innerDiameterMm) &&
+    data.innerDiameterMm > 0
+      ? ` · ${data.innerDiameterMm} mm`
+      : '';
+  const edgeLabelToneClass = isGrayWater
+    ? 'edge-label--water-gray'
+    : isHotWater
+      ? 'edge-label--water-hot'
+      : 'edge-label--water-fresh';
 
   return (
     <>
@@ -134,9 +160,9 @@ const WaterPipeEdge = function ({
       </circle>
       <EdgeLabelRenderer>
         <div
-          className={`nodrag nopan edge-label edge-label--water ${
-            isGrayWater ? 'edge-label--water-gray' : 'edge-label--water-fresh'
-          } ${selected ? 'edge-label--selected' : ''}`}
+          className={`nodrag nopan edge-label edge-label--water ${edgeLabelToneClass} ${
+            selected ? 'edge-label--selected' : ''
+          }`}
           style={{
             position: 'absolute',
             transform: `translate(-50%, -50%) translate(${labelX}px,${labelY + labelNudgeY}px)`,
@@ -144,6 +170,7 @@ const WaterPipeEdge = function ({
           }}
         >
           {label}
+          {diameterText}
           {data?.length ? ` · ${data.length.toFixed(1).replace('.', ',')} m` : ''}
         </div>
       </EdgeLabelRenderer>

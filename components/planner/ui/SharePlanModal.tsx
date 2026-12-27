@@ -9,6 +9,7 @@ import { buildShareUrl, type ShareLinkMode } from '../../../store/sharePlan';
 import { bomToForumMarkdown } from '../utils/bom';
 import { useSharedPlannerValidation } from '../hooks/usePlannerValidation';
 import { subscribeToShareModalOpen } from '../utils/modalEvents';
+import { useCustomPresets } from '../../sidebar/useCustomPresets';
 import { buildPlanExportSnapshot, type PlanExportSnapshot } from '../utils/planExportSnapshot';
 import { useClipboardCopy } from '../hooks/useClipboardCopy';
 
@@ -49,11 +50,20 @@ export function SharePlanModal() {
   useEffect(() => {
     sharedValidationRef.current = sharedValidation;
   }, [sharedValidation]);
+  const { presets: customPresets } = useCustomPresets();
+  const customPresetsRef = useRef(customPresets);
+  useEffect(() => {
+    customPresetsRef.current = customPresets;
+  }, [customPresets]);
 
   useEffect(() => {
     const handleOpen = async () => {
       const state = usePlannerStore.getState();
-      const exportSnapshot = buildPlanExportSnapshot(state, sharedValidationRef.current);
+      const exportSnapshot = buildPlanExportSnapshot(
+        state,
+        sharedValidationRef.current,
+        customPresetsRef.current
+      );
 
       let roUrl: string | null = null;
       let editUrl: string | null = null;
@@ -100,8 +110,9 @@ export function SharePlanModal() {
   const forumMarkdown = useMemo(() => {
     if (!snapshot || snapshot.empty) return '';
     return bomToForumMarkdown(snapshot.bom, {
+      viewMode: snapshot.viewMode,
       shareUrl: snapshot.roUrl,
-      metrics: snapshot.metrics,
+      metrics: snapshot.viewMode === 'water' ? undefined : snapshot.metrics,
       warnings: snapshot.warnings,
       hasCriticalFindings: snapshot.hasCriticalFindings,
       planFingerprint: snapshot.planFingerprint,

@@ -11,17 +11,22 @@ const CONNECTABLE_ELECTRIC_SPECS = BUILTIN_COMPONENT_SPECS.filter(
   (spec) => spec.mode === 'electric' && spec.id !== 'conduit'
 );
 
-describe('ElectricTerminal — unified domain handles across all 16 electric nodes', () => {
-  it('covers all 16 connectable electric components', () => {
-    expect(CONNECTABLE_ELECTRIC_SPECS).toHaveLength(16);
+describe('ElectricTerminal — unified domain handles across all 18 electric nodes', () => {
+  it('covers all 18 connectable electric components', () => {
+    expect(CONNECTABLE_ELECTRIC_SPECS).toHaveLength(18);
   });
 
   it.each(CONNECTABLE_ELECTRIC_SPECS.map((spec) => [spec.id, spec] as const))(
     '%s renders visible pin markings, domain metadata, and preserved handle IDs',
     (nodeType, spec) => {
       const NodeComponent = spec.node;
-      // Busbar with unknown role renders all 4 handles matching builtinComponents.ts
-      const data = nodeType === 'busbar' ? { rating: 250 } : { ...(spec.defaults ?? {}) };
+      // Busbar with unknown role and combi inverter render all declared handles matching builtinComponents.ts
+      const data =
+        nodeType === 'busbar'
+          ? { rating: 250 }
+          : nodeType === 'inverter'
+            ? { ...(spec.defaults ?? {}), hasTransferSwitch: true }
+            : { ...(spec.defaults ?? {}) };
       const { container } = render(
         <ReactFlowProvider>
           <NodeComponent

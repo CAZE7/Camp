@@ -1,33 +1,47 @@
 /**
- * Laufende Anlagenkennungen (G1, G1.2, …) ohne React.
+ * Laufende Anlagenkennungen nach IEC-81346-Kennbuchstaben (G1, G2, W1, W2, W3, …) ohne React.
  *
  * Vorlagen und die SEO-Seite importieren dieses Modul aus Server-Komponenten.
  * Der Canvas-Kontext lebt getrennt in `designators.ts`.
  */
 
-/** Bauteiltyp → Basis-Kürzel (Spiegel der `dinCode`s in `NodeSymbol`). */
+/** Bauteiltyp → kollisionsfreies Basis-Kürzel (Spiegel der `dinCode`s in `NodeSymbol`). */
 export const NODE_TYPE_DESIGNATOR_BASE: Readonly<Record<string, string>> = {
   battery: 'G1',
   charger: 'G2',
+  solar: 'G3',
   mpptController: 'G4',
   dcdcCharger: 'G5',
   acBatteryCharger: 'G6',
-  solar: 'G3',
   consumer: 'E1',
   consumer230v: 'E2',
   fuse: 'F1',
   mainSwitch: 'Q1',
-  ground: 'PE',
-  inverter: 'U1',
+  ground: 'GND',
+  inverter: 'T1',
   shorePower: 'X1',
   transferSwitch: 'K1',
+  electroblock: 'A1',
   shunt: 'R1',
   busbar: 'W1',
-  conduit: 'W0',
+  fusedBusbar: 'W2',
+  conduit: 'W3',
 };
 
+/** Extrahiert den IEC-81346-Kennbuchstaben bzw. das Klassen-Präfix (z. B. `G1` → `G`, `W2` → `W`, `GND` → `GND`). */
+export function designatorClassOf(base: string): string {
+  const prefix = base.replace(/\d+$/, '');
+  return prefix === '' ? base : prefix;
+}
+
+/** 1-basierte sequenzielle Nummerierung je Klasse ohne Punkt-Suffix (`G1`, `G2`, `W1`, `W2`, `GND`, `GND2`). */
 export function designatorForIndex(base: string, index: number): string {
-  return index <= 0 ? base : `${base}.${index + 1}`;
+  const classPrefix = designatorClassOf(base);
+  const number = Math.max(0, Math.floor(index)) + 1;
+  if (classPrefix === 'GND') {
+    return number === 1 ? 'GND' : `GND${number}`;
+  }
+  return `${classPrefix}${number}`;
 }
 
 function asNodeData(data: unknown): Record<string, unknown> {
@@ -35,7 +49,7 @@ function asNodeData(data: unknown): Record<string, unknown> {
 }
 
 /**
- * Knoten-ID → Bezeichnung, in Plan-Reihenfolge durchnummeriert.
+ * Knoten-ID → Bezeichnung, in Plan-Reihenfolge je IEC-81346-Klasse durchnummeriert.
  * Unbekannte Typen (Wasser, Dach, Altpläne) bekommen keinen Eintrag —
  * ihre Karten zeigen weiter das Basis-Kürzel ihrer Art.
  */
@@ -47,9 +61,10 @@ export function designatorMapFor(
   for (const node of nodes) {
     const base = node.type ? NODE_TYPE_DESIGNATOR_BASE[node.type] : undefined;
     if (!base) continue;
-    const index = counters.get(base) ?? 0;
-    counters.set(base, index + 1);
-    map.set(node.id, designatorForIndex(base, index));
+    const classPrefix = designatorClassOf(base);
+    const index = counters.get(classPrefix) ?? 0;
+    counters.set(classPrefix, index + 1);
+    map.set(node.id, designatorForIndex(classPrefix, index));
   }
   return map;
 }

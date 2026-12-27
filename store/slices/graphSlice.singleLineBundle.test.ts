@@ -1,0 +1,380 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Edge } from '@xyflow/react';
+import type { CableEdgeData } from '../../lib/domain/cableEdgeData';
+import {
+  projectSingleLineGraph,
+  resetSingleLineProjectionCache,
+} from '../../lib/domain/singleLineProjection';
+import { buildCableSchedule } from '../../components/planner/utils/bom';
+import { usePlannerStore } from '../usePlannerStore';
+import type { PlannerFlowNode } from './types';
+
+function makeDualBusbarPlan(): { nodes: PlannerFlowNode[]; edges: Edge<CableEdgeData>[] } {
+  const nodes: PlannerFlowNode[] = [
+    {
+      id: 'bat-1',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: { label: 'Aufbaubatterie', voltage: 12, capacity: 200 },
+    },
+    {
+      id: 'bus-plus',
+      type: 'busbar',
+      position: { x: 250, y: 0 },
+      data: { label: 'Plus-Sammelschiene' },
+    },
+    {
+      id: 'bus-minus',
+      type: 'busbar',
+      position: { x: 250, y: 180 },
+      data: { label: 'Minus-Sammelschiene' },
+    },
+    {
+      id: 'inv-1',
+      type: 'inverter',
+      position: { x: 520, y: 0 },
+      data: { label: 'Wechselrichter', power: 1200 },
+    },
+    {
+      id: 'c-1',
+      type: 'consumer',
+      position: { x: 520, y: 180 },
+      data: { label: 'Kühlbox', watts: 45, hours: 8 },
+    },
+  ];
+  const edges: Edge<CableEdgeData>[] = [
+    {
+      id: 'e-bat-plus',
+      source: 'bat-1',
+      sourceHandle: 'plus',
+      target: 'bus-plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 35, fuseSize: 150, lengthIsAssumption: true },
+    },
+    {
+      id: 'e-bat-minus',
+      source: 'bat-1',
+      sourceHandle: 'minus',
+      target: 'bus-minus',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 35, lengthIsAssumption: true },
+    },
+    {
+      id: 'e-inv-plus',
+      source: 'bus-plus',
+      sourceHandle: 'plus',
+      target: 'inv-1',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 2.0, crossSection: 25, fuseSize: 125, lengthIsAssumption: true },
+    },
+    {
+      id: 'e-inv-minus',
+      source: 'bus-minus',
+      sourceHandle: 'minus',
+      target: 'inv-1',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 2.0, crossSection: 25, lengthIsAssumption: true },
+    },
+    {
+      id: 'e-c1-plus',
+      source: 'bus-plus',
+      sourceHandle: 'plus',
+      target: 'c-1',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 3.0, crossSection: 4, fuseSize: 15, lengthIsAssumption: true },
+    },
+    {
+      id: 'e-c1-minus',
+      source: 'bus-minus',
+      sourceHandle: 'minus',
+      target: 'c-1',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 3.0, crossSection: 4, lengthIsAssumption: true },
+    },
+  ];
+  return { nodes, edges };
+}
+
+function makeAcBundlePlan(): { nodes: PlannerFlowNode[]; edges: Edge<CableEdgeData>[] } {
+  const nodes: PlannerFlowNode[] = [
+    {
+      id: 'inv-ac',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: 'Wechselrichter', power: 1500 },
+    },
+    {
+      id: 'socket-1',
+      type: 'consumer230V',
+      position: { x: 300, y: 0 },
+      data: { label: 'Steckdose 230 V', watts: 800 },
+    },
+  ];
+  const edges: Edge<CableEdgeData>[] = [
+    {
+      id: 'e-ac-l',
+      source: 'inv-ac',
+      sourceHandle: 'ac_out',
+      target: 'socket-1',
+      targetHandle: 'ac_in',
+      data: { edgeDomain: 'AC_230V', length: 4.0, crossSection: 2.5, fuseSize: 16 },
+    },
+    {
+      id: 'e-ac-n',
+      source: 'inv-ac',
+      sourceHandle: 'output_n',
+      target: 'socket-1',
+      targetHandle: 'n',
+      data: { edgeDomain: 'AC_230V', length: 4.0, crossSection: 2.5, fuseSize: 16 },
+    },
+    {
+      id: 'e-ac-pe',
+      source: 'inv-ac',
+      sourceHandle: 'pe',
+      target: 'socket-1',
+      targetHandle: 'pe',
+      data: { edgeDomain: 'AC_230V', length: 4.0, crossSection: 2.5, fuseSize: 16 },
+    },
+  ];
+  return { nodes, edges };
+}
+
+function seedStore(
+  plan: { nodes: PlannerFlowNode[]; edges: Edge<CableEdgeData>[] },
+  planView: 'detail' | 'single-line' = 'single-line'
+) {
+  resetSingleLineProjectionCache();
+  usePlannerStore.setState({
+    readOnlyShare: false,
+    viewMode: 'electric',
+    planView,
+    nodes: plan.nodes,
+    edges: plan.edges,
+    waterNodes: [],
+    waterEdges: [],
+    selectedNodes: [],
+    selectedEdges: [],
+    electricalRevision: 1,
+    historyPast: [],
+    historyFuture: [],
+    canUndo: false,
+    canRedo: false,
+    plannerErrors: [],
+    lockedMutationErrors: [],
+  });
+}
+
+describe('graphSlice single-line bundle mutations', () => {
+  beforeEach(() => {
+    resetSingleLineProjectionCache();
+  });
+
+  it('deleteSelected in single-line view removes all bundled DC conductors in one undo step and keeps minus busbar hidden', () => {
+    const plan = makeDualBusbarPlan();
+    seedStore(plan, 'single-line');
+
+    // Before delete: minus busbar is hidden because all its edges are bundled.
+    const beforeProj = projectSingleLineGraph(
+      usePlannerStore.getState().nodes,
+      usePlannerStore.getState().edges
+    );
+    expect(beforeProj.hiddenNodeIds.has('bus-minus')).toBe(true);
+
+    const primaryInvEdge = usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-plus')!;
+    usePlannerStore.setState({ selectedEdges: [primaryInvEdge] });
+
+    usePlannerStore.getState().deleteSelected();
+
+    const afterDelete = usePlannerStore.getState();
+    const remainingIds = afterDelete.edges.map((e) => e.id);
+    expect(remainingIds).not.toContain('e-inv-plus');
+    expect(remainingIds).not.toContain('e-inv-minus');
+    expect(afterDelete.historyPast).toHaveLength(1);
+
+    // Minus busbar must stay hidden (no orphaned return wire exposed).
+    const afterProj = projectSingleLineGraph(afterDelete.nodes, afterDelete.edges);
+    expect(afterProj.hiddenNodeIds.has('bus-minus')).toBe(true);
+
+    // Undo restores both conductors atomically.
+    usePlannerStore.getState().undo();
+    const restoredIds = usePlannerStore.getState().edges.map((e) => e.id);
+    expect(restoredIds).toContain('e-inv-plus');
+    expect(restoredIds).toContain('e-inv-minus');
+  });
+
+  it('onEdgesChange remove in single-line view removes all bundled conductors in one undo step', () => {
+    const plan = makeAcBundlePlan();
+    seedStore(plan, 'single-line');
+
+    usePlannerStore.getState().onEdgesChange([{ type: 'remove', id: 'e-ac-l' }]);
+
+    const afterDelete = usePlannerStore.getState();
+    expect(afterDelete.edges).toHaveLength(0);
+    expect(afterDelete.historyPast).toHaveLength(1);
+
+    usePlannerStore.getState().undo();
+    expect(
+      usePlannerStore
+        .getState()
+        .edges.map((e) => e.id)
+        .sort()
+    ).toEqual(['e-ac-l', 'e-ac-n', 'e-ac-pe']);
+  });
+
+  it('blocks entire bundle deletion when a secondary conductor in the bundle is route-locked', () => {
+    const plan = makeDualBusbarPlan();
+    plan.edges = plan.edges.map((edge) =>
+      edge.id === 'e-inv-minus'
+        ? {
+            ...edge,
+            data: {
+              ...edge.data,
+              intent: 'locked',
+              locked: true,
+              lockedWaypoints: [
+                { x: 250, y: 180 },
+                { x: 520, y: 0 },
+              ],
+            },
+          }
+        : edge
+    );
+    seedStore(plan, 'single-line');
+
+    const primaryInvEdge = usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-plus')!;
+    usePlannerStore.setState({ selectedEdges: [primaryInvEdge] });
+
+    // Try deleteSelected
+    usePlannerStore.getState().deleteSelected();
+    expect(usePlannerStore.getState().edges.map((e) => e.id)).toContain('e-inv-plus');
+    expect(usePlannerStore.getState().edges.map((e) => e.id)).toContain('e-inv-minus');
+    expect(usePlannerStore.getState().historyPast).toHaveLength(0);
+    expect(
+      usePlannerStore.getState().lockedMutationErrors.some((err) => err.edgeIds.includes('e-inv-minus'))
+    ).toBe(true);
+
+    // Clear errors and try onEdgesChange remove
+    usePlannerStore.setState({ lockedMutationErrors: [], plannerErrors: [] });
+    usePlannerStore.getState().onEdgesChange([{ type: 'remove', id: 'e-inv-plus' }]);
+    expect(usePlannerStore.getState().edges.map((e) => e.id)).toContain('e-inv-plus');
+    expect(usePlannerStore.getState().edges.map((e) => e.id)).toContain('e-inv-minus');
+    expect(usePlannerStore.getState().historyPast).toHaveLength(0);
+    expect(
+      usePlannerStore.getState().lockedMutationErrors.some((err) => err.edgeIds.includes('e-inv-minus'))
+    ).toBe(true);
+  });
+
+  it('propagates length, cross-section, and installation conditions to all bundled conductors and keeps buildCableSchedule aligned', () => {
+    const plan = makeDualBusbarPlan();
+    seedStore(plan, 'single-line');
+
+    usePlannerStore.getState().handleChangeLength('e-inv-plus', 4.5);
+    expect(usePlannerStore.getState().historyPast).toHaveLength(1);
+
+    usePlannerStore.getState().handleChangeCrossSection('e-inv-plus', 35);
+    expect(usePlannerStore.getState().historyPast).toHaveLength(2);
+
+    usePlannerStore.getState().handleChangeCableConditions('e-inv-plus', {
+      installationCondition: 'engine-bay',
+    });
+    expect(usePlannerStore.getState().historyPast).toHaveLength(3);
+
+    const state = usePlannerStore.getState();
+    const plusEdge = state.edges.find((e) => e.id === 'e-inv-plus')!;
+    const minusEdge = state.edges.find((e) => e.id === 'e-inv-minus')!;
+
+    expect(plusEdge.data?.length).toBe(4.5);
+    expect(minusEdge.data?.length).toBe(4.5);
+    expect(plusEdge.data?.lengthIsAssumption).toBe(false);
+    expect(minusEdge.data?.lengthIsAssumption).toBe(false);
+    expect(plusEdge.data?.crossSection).toBe(35);
+    expect(minusEdge.data?.crossSection).toBe(35);
+    expect(plusEdge.data?.installationCondition).toBe('engine-bay');
+    expect(minusEdge.data?.installationCondition).toBe('engine-bay');
+
+    const schedule = buildCableSchedule(state.nodes, state.edges);
+    const plusRow = schedule.find((row) => row.edgeId === 'e-inv-plus')!;
+    const minusRow = schedule.find((row) => row.edgeId === 'e-inv-minus')!;
+    expect(plusRow.lengthM).toBe(4.5);
+    expect(minusRow.lengthM).toBe(4.5);
+    expect(plusRow.crossSectionMm2).toBe(35);
+    expect(minusRow.crossSectionMm2).toBe(35);
+  });
+
+  it('keeps DC fuse fields and locked intent scoped to primary conductor while syncing non-locked intent and AC protection across bundle', () => {
+    const dcPlan = makeDualBusbarPlan();
+    seedStore(dcPlan, 'single-line');
+
+    // DC fuse fields stay primary-scoped
+    usePlannerStore.getState().handleChangeFuseSize('e-inv-plus', 150);
+    usePlannerStore.getState().handleChangeFuseOffset('e-inv-plus', 0.15);
+    usePlannerStore.getState().handleChangeFuseType('e-inv-plus', 'mega');
+    usePlannerStore.getState().handleChangeFuseI2('e-inv-plus', 210);
+
+    const dcState = usePlannerStore.getState();
+    const plusEdge = dcState.edges.find((e) => e.id === 'e-inv-plus')!;
+    const minusEdge = dcState.edges.find((e) => e.id === 'e-inv-minus')!;
+    expect(plusEdge.data?.fuseSize).toBe(150);
+    expect(minusEdge.data?.fuseSize).toBeUndefined();
+    expect(plusEdge.data?.fuseOffset).toBe(0.15);
+    expect(minusEdge.data?.fuseOffset).toBeUndefined();
+    expect(plusEdge.data?.fuseType).toBe('mega');
+    expect(minusEdge.data?.fuseType).toBeUndefined();
+    expect(plusEdge.data?.i2A).toBe(210);
+    expect(minusEdge.data?.i2A).toBeUndefined();
+
+    // Locking stays primary-scoped
+    usePlannerStore.getState().setEdgeIntent('e-inv-plus', 'locked', [
+      { x: 250, y: 0 },
+      { x: 520, y: 0 },
+    ]);
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-plus')?.data?.locked).toBe(true);
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-minus')?.data?.locked).not.toBe(true);
+
+    // Non-locked intent ('user', 'auto') syncs across bundle
+    usePlannerStore.getState().setEdgeIntent('e-inv-plus', 'user');
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-plus')?.data?.intent).toBe('user');
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-minus')?.data?.intent).toBe('user');
+
+    usePlannerStore.getState().setEdgeIntent('e-inv-plus', 'auto');
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-plus')?.data?.autoWired).toBe(true);
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-minus')?.data?.autoWired).toBe(true);
+
+    // AC protection syncs across bundled AC conductors
+    const acPlan = makeAcBundlePlan();
+    seedStore(acPlan, 'single-line');
+    usePlannerStore.getState().handleChangeAcProtection('e-ac-l', {
+      kind: 'rcbo',
+      characteristic: 'B',
+      breakingCapacityKA: 6,
+      poles: 2,
+      residualType: 'A',
+    });
+    for (const edge of usePlannerStore.getState().edges) {
+      expect(edge.data?.acProtection).toEqual({
+        kind: 'rcbo',
+        characteristic: 'B',
+        breakingCapacityKA: 6,
+        poles: 2,
+        residualType: 'A',
+      });
+    }
+  });
+
+  it('does not alter detail-view single-edge edit or delete behavior', () => {
+    const plan = makeDualBusbarPlan();
+    seedStore(plan, 'detail');
+
+    usePlannerStore.getState().handleChangeLength('e-inv-plus', 5.2);
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-plus')?.data?.length).toBe(5.2);
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-minus')?.data?.length).toBe(2.0);
+
+    const primaryInvEdge = usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-plus')!;
+    usePlannerStore.setState({ selectedEdges: [primaryInvEdge] });
+    usePlannerStore.getState().deleteSelected();
+
+    const remainingIds = usePlannerStore.getState().edges.map((e) => e.id);
+    expect(remainingIds).not.toContain('e-inv-plus');
+    expect(remainingIds).toContain('e-inv-minus');
+  });
+});

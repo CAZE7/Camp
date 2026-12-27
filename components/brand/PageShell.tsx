@@ -1,5 +1,6 @@
 import { Breadcrumbs, type Crumb } from '@/components/seo/Breadcrumbs';
 
+import { MobileBottomNav } from './MobileBottomNav';
 import { SiteFooter } from './SiteFooter';
 import { SiteHeader } from './SiteHeader';
 import { cn } from '@/lib/utils';
@@ -55,8 +56,16 @@ export function PageShell({
     );
   }
 
+  const resolvedBottomNav = bottomNav === undefined ? <MobileBottomNav /> : bottomNav;
+
   return (
-    <div className={cn('flex min-h-dvh flex-col bg-paper text-ink', className)}>
+    <div
+      className={cn(
+        'flex min-h-dvh flex-col bg-paper text-ink',
+        resolvedBottomNav && 'pb-16 md:pb-0',
+        className
+      )}
+    >
       <SiteHeader />
       {breadcrumbs && breadcrumbs.length > 0 && (
         <div className="border-b border-rule bg-surface-panel">
@@ -67,6 +76,7 @@ export function PageShell({
       )}
       <main
         id="main"
+        tabIndex={-1}
         className={cn(
           'flex-1',
           variant === 'tool' ? 'flex flex-col' : undefined,
@@ -77,7 +87,7 @@ export function PageShell({
         {children}
       </main>
       <SiteFooter />
-      {bottomNav}
+      {resolvedBottomNav}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import type { Node } from '../domain/graph'; // ARCH-001
+import { readFusedBusbarSlotForHandle, type FusedBusbarSlotConfig } from '../domain/fusedBusbar';
 import { VDE_SIZES, calculateCrossSection, isFuseFeasible, crossSectionForFuse } from '../electrical';
 import { getCableCurrents } from '../electricalGraph/currentFlow';
 import {
@@ -38,7 +39,13 @@ import {
   solarFuseFloorOf,
   solarPanelEndOf,
 } from '../solar'; // ELE-007
-import { breakingCapacityAOf, isFuseType, shortCircuitAtFuseA, type FuseType } from '../shortCircuit'; // DOM-002
+import {
+  breakingCapacityAOf,
+  isFuseType,
+  isFuseTypeRatedForVoltage,
+  shortCircuitAtFuseA,
+  type FuseType,
+} from '../shortCircuit'; // DOM-002
 
 // lib/autoWire/sizing.ts — Spannungsfall, Querschnitt- und Sicherungsdimensionierung (M6-6).
 
@@ -384,6 +391,46 @@ export function sizeDcEdges(
   }
 }
 
+function fusedBusbarPlusSlotForEdge(
+  edge: CableEdge,
+  sourceNode: Node | undefined,
+  targetNode: Node | undefined
+): (FusedBusbarSlotConfig & { polarity: 'plus' | 'minus' }) | null {
+  const fromSource =
+    sourceNode?.type === 'fusedBusbar'
+      ? readFusedBusbarSlotForHandle(
+          sourceNode.data as Record<string, unknown> | undefined,
+          edge.sourceHandle
+        )
+      : null;
+  if (fromSource && fromSource.polarity === 'plus' && fromSource.rating !== null && fromSource.rating > 0) {
+    return fromSource;
+  }
+  const fromTarget =
+    targetNode?.type === 'fusedBusbar'
+      ? readFusedBusbarSlotForHandle(
+          targetNode.data as Record<string, unknown> | undefined,
+          edge.targetHandle
+        )
+      : null;
+  if (fromTarget && fromTarget.polarity === 'plus' && fromTarget.rating !== null && fromTarget.rating > 0) {
+    return fromTarget;
+  }
+  return null;
+}
+
+function isFusedBusbarSlotUnsafe(
+  slotRating: number,
+  fuseCurrent: number,
+  cs: Mm2,
+  sizing: ReturnType<typeof cableSizingFor>
+): boolean {
+  if (!sizing.valid) return true;
+  if (fuseCurrent > 0 && slotRating < fuseCurrent) return true;
+  const boundedCs = cs > MAX_CROSS_SECTION ? MAX_CROSS_SECTION : cs;
+  return slotRating > sizing.maxFuse(boundedCs);
+}
+
 /** @internal für Unit-Tests exportiert. */
 
 export function applyFuseSizes(
@@ -405,7 +452,10 @@ export function applyFuseSizes(
     // vorgelagerte Hauptsicherung (Batterie → Hauptschalter) geschützt. Eine
     // zweite identische Sicherung direkt hinter dem Schalter wäre doppelt und
     // würde eine falsche AMP-005-Selektivitätsverletzung erzeugen.
-    if (sourceNode?.type === 'mainSwitch' && targetNode?.type === 'busbar') {
+    if (
+      sourceNode?.type === 'mainSwitch' &&
+      (targetNode?.type === 'busbar' || targetNode?.type === 'fusedBusbar')
+    ) {
       delete edge.data.fuseSize;
       delete edge.data.fuseType;
       continue;
@@ -431,6 +481,18 @@ export function applyFuseSizes(
     if (!VDE_SIZES.includes(cs)) {
       cs = nextStandardCrossSection(cs);
       edge.data.crossSection = cs;
+    }
+
+    const fusedBusbarSlot = fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
+    if (fusedBusbarSlot && fusedBusbarSlot.rating !== null) {
+      edge.data.fuseSize = fusedBusbarSlot.rating;
+      if (fusedBusbarSlot.fuseType) edge.data.fuseType = fusedBusbarSlot.fuseType;
+      if (fusedBusbarSlot.maxVoltageV !== null) edge.data.fuseMaxVoltageV = fusedBusbarSlot.maxVoltageV;
+      if (fusedBusbarSlot.breakingCapacityA !== null) {
+        edge.data.fuseBreakingCapacity = fusedBusbarSlot.breakingCapacityA;
+      }
+      edge.data.fuseWarning = isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, fuseCurrent, cs, sizing);
+      continue;
     }
 
     if (cs > MAX_CROSS_SECTION) {
@@ -484,7 +546,7 @@ export function applyFuseSizes(
   for (let pass = 0; pass < 4; pass++) {
     let raised = false;
     for (const node of nodes) {
-      if (node.type !== 'busbar' && node.type !== 'fuse') continue;
+      if (node.type !== 'busbar' && node.type !== 'fusedBusbar' && node.type !== 'fuse') continue;
       const downstreamEdges = plusOutgoingBySource.get(node.id);
       if (!downstreamEdges) continue;
       let maxDownstreamFuse = 0;
@@ -512,7 +574,12 @@ export function applyFuseSizes(
       }
       for (const upstream of upstreamEdges) {
         const srcNode = nodeMap.get(upstream.source);
-        if (srcNode?.type !== 'battery' && srcNode?.type !== 'busbar' && srcNode?.type !== 'fuse') {
+        if (
+          srcNode?.type !== 'battery' &&
+          srcNode?.type !== 'busbar' &&
+          srcNode?.type !== 'fusedBusbar' &&
+          srcNode?.type !== 'fuse'
+        ) {
           continue;
         }
         if (!upstream.data) upstream.data = {};
@@ -551,7 +618,11 @@ export function applyFuseSizes(
     if (!edge.sourceHandle?.includes('plus')) continue;
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
-    if (sourceNode?.type !== 'mainSwitch' || targetNode?.type !== 'busbar') continue;
+    if (
+      sourceNode?.type !== 'mainSwitch' ||
+      (targetNode?.type !== 'busbar' && targetNode?.type !== 'fusedBusbar')
+    )
+      continue;
     const incoming = plusIncomingByTarget.get(sourceNode.id);
     if (!incoming || incoming.length === 0) continue;
     let maxUpstreamCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
@@ -731,19 +802,24 @@ export function markInfeasibleSizing(
     // maßgeblich ist Iz = Tabellenwert × 0,7. Beide Fälle sind für den Nutzer
     // derselbe Befund: „diese Leitung ist bei diesem Strom nicht ausführbar“.
     const isPlusConductor = edge.sourceHandle?.includes('plus') ?? false;
-    const solarPanel = isPlusConductor
-      ? solarPanelEndOf(nodeMap.get(edge.source), nodeMap.get(edge.target))
-      : undefined;
+    const sourceNode = nodeMap.get(edge.source);
+    const targetNode = nodeMap.get(edge.target);
+    const solarPanel = isPlusConductor ? solarPanelEndOf(sourceNode, targetNode) : undefined;
     const checkCurrent = solarPanel ? Math.max(I, solarFuseFloorOf(solarPanel)) : I;
     const sizing = cableSizingFor(edge.data ?? {});
     const noStandardFuse = isPlusConductor && sizing.maxFuse(lookupCs) === 0;
     const infeasible = isPlusConductor
       ? !sizing.isFuseFeasible(checkCurrent, lookupCs)
       : checkCurrent > sizing.iz(lookupCs);
+    const fusedBusbarSlot = isPlusConductor ? fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode) : null;
+    const slotUnsafe =
+      fusedBusbarSlot !== null && fusedBusbarSlot.rating !== null
+        ? isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, checkCurrent, cs, sizing)
+        : false;
     // Ungültige Verlegebedingungen sind eine DATENLÜCKE, kein Rechenfehler:
     // die Leitung wird als nicht ausführbar markiert, statt still mit der
     // 30-°C-Referenz weiterzurechnen (Regel M).
-    edge.data.fuseWarning = !sizing.valid || noStandardFuse || (checkCurrent > 0 && infeasible);
+    edge.data.fuseWarning = !sizing.valid || noStandardFuse || (checkCurrent > 0 && infeasible) || slotUnsafe;
   }
 }
 
@@ -768,11 +844,15 @@ export function applyFuseTypes(dcEdges: CableEdge[], nodes: Node[], sysVoltage: 
       Number(data.fuseSize) > 30
         ? ['mega', 'anl', 'mrbf', 'classT']
         : ['ato', 'mega', 'anl', 'mrbf', 'classT'];
-    const nominees = [...base].sort(
-      (a, b) =>
-        (breakingCapacityAOf(a, undefined, sysVoltage) ?? 0) -
-        (breakingCapacityAOf(b, undefined, sysVoltage) ?? 0)
-    );
+    // Nur Bauformen berücksichtigen, deren DC-Spannungsfestigkeit die
+    // Systemspannung trägt (z. B. kein 32-V-ATO/MEGA/ANL auf 48-V-Systemen).
+    const nominees = base
+      .filter((t) => isFuseTypeRatedForVoltage(t, sysVoltage))
+      .sort(
+        (a, b) =>
+          (breakingCapacityAOf(a, undefined, sysVoltage) ?? 0) -
+          (breakingCapacityAOf(b, undefined, sysVoltage) ?? 0)
+      );
     data.fuseType =
       nominees.find((t) => (breakingCapacityAOf(t, undefined, sysVoltage) ?? 0) >= ik) ?? 'classT';
   }

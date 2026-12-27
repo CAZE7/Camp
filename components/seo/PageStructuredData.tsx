@@ -13,8 +13,11 @@ import {
   webPageNode,
   type BreadcrumbItem,
   type HowToStep,
+  type SoftwareHelpReference,
 } from '@/lib/seo/jsonLd';
 import { pageByPath } from '@/lib/seo/inventory';
+import type { NormEntry } from '@/lib/seo/normCatalog';
+import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
 import type { FaqEntry } from '@/lib/seo/types';
 import { siteUrl } from '@/lib/site';
@@ -38,12 +41,16 @@ export function PageStructuredData({
   breadcrumbItems,
   howToSteps,
   collectionItems,
+  citations,
+  softwareHelp,
 }: {
   path: string;
   faqEntries?: readonly FaqEntry[];
   breadcrumbItems?: readonly BreadcrumbItem[];
   howToSteps?: readonly HowToStep[];
   collectionItems?: readonly { name: string; path: string }[];
+  citations?: readonly NormEntry[];
+  softwareHelp?: readonly SoftwareHelpReference[];
 }) {
   const page = pageByPath(path);
   if (!page) throw new Error(`Strukturierte Daten: Route "${path}" fehlt im SEO-Inventar.`);
@@ -53,9 +60,10 @@ export function PageStructuredData({
   }
 
   const pageId = pageNodeId(page.path, 'webpage');
-  const topicLabel = topicOf(page.topicId).label;
+  const topic = topicOf(page.topicId);
   const hasApplication = page.structuredData.includes('WebApplication');
   const applicationId = hasApplication ? pageNodeId(page.path, 'webapplication') : undefined;
+  const deepLink = hasApplication ? toolDeepLinkByPath(page.path) : undefined;
   const hasTechArticle = page.structuredData.includes('TechArticle');
   const articleId = hasTechArticle ? pageNodeId(page.path, 'article') : undefined;
   const hasHowTo = page.structuredData.includes('HowTo') && howToSteps !== undefined && howToSteps.length > 0;
@@ -103,13 +111,18 @@ export function PageStructuredData({
             path: page.path,
             name: page.h1,
             description: page.description,
-            subCategory: topicLabel,
+            subCategory: topic.label,
+            pageId,
+            ...(page.contentRevision ? { dateModified: page.contentRevision } : {}),
+            screenshot: articleImage,
             ...(page.webApplication
               ? {
                   features: page.webApplication.features,
                   browserRequirements: page.webApplication.browserRequirements,
                 }
               : {}),
+            ...(deepLink ? { potentialAction: potentialActionInputForTool(deepLink) } : {}),
+            ...(softwareHelp && softwareHelp.length > 0 ? { softwareHelp } : {}),
           }),
         ]
       : []),
@@ -123,8 +136,9 @@ export function PageStructuredData({
               ? { datePublished: page.contentRevision, dateModified: page.contentRevision }
               : {}),
             image: articleImage,
-            about: topicLabel,
+            about: topic,
             pageId,
+            ...(citations && citations.length > 0 ? { citations } : {}),
           }),
         ]
       : []),

@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+
+import { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID } from '@/components/planner/templates';
+import { SITE_ORIGIN, siteUrl } from '@/lib/site';
+import { vehicleTemplates } from '@/lib/vehicleTemplates';
+
+import { CALCULATOR_DEEP_LINKS } from './llms';
+import {
+  CANONICAL_PLANNER_TEMPLATE_IDS,
+  DEFAULT_ACTION_PLATFORMS,
+  ELECTRICAL_CALCULATOR_DEEP_LINKS,
+  EXAMPLE_PLANNER_TEMPLATE_ID,
+  EXAMPLE_VEHICLE_TEMPLATE_ID,
+  FLAGSHIP_TOOL_DEEP_LINKS,
+  TOOL_DEEP_LINKS,
+  VEHICLE_TEMPLATE_IDS,
+  potentialActionInputForTool,
+  toolDeepLinkById,
+  toolDeepLinkByPath,
+  toolDeepLinkExampleUrl,
+  toolDeepLinkTemplateUrl,
+  type ToolDeepLinkId,
+} from './toolDeepLinks';
+
+describe('lib/seo/toolDeepLinks — einheitliche Deep-Link-Registry', () => {
+  it('deckt exakt die 8 kanonischen parametrisierten Werkzeuge ab (5 Rechner + 3 Flaggschiff-Tools)', () => {
+    expect(TOOL_DEEP_LINKS).toHaveLength(8);
+    expect(TOOL_DEEP_LINKS.map((spec) => spec.id)).toEqual([
+      'cable-sizing',
+      'voltage-drop',
+      'battery-sizing',
+      'solar-sizing',
+      'inverter-sizing',
+      'heat-load',
+      'wiring-planner',
+      'roof-planner',
+    ]);
+    expect(ELECTRICAL_CALCULATOR_DEEP_LINKS).toHaveLength(5);
+    expect(FLAGSHIP_TOOL_DEEP_LINKS).toHaveLength(3);
+    expect(CALCULATOR_DEEP_LINKS).toBe(ELECTRICAL_CALCULATOR_DEEP_LINKS);
+  });
+
+  it('schließt die zwei sekundären Einbettungsseiten explizit aus', () => {
+    expect(toolDeepLinkByPath('/elektrik-planung/')).toBeUndefined();
+    expect(toolDeepLinkByPath('/camper-elektrik/batterie/')).toBeUndefined();
+  });
+
+  it('löst IDs und Pfade deterministisch auf und lehnt unbekannte IDs ab', () => {
+    for (const spec of TOOL_DEEP_LINKS) {
+      expect(toolDeepLinkById(spec.id)).toBe(spec);
+      expect(toolDeepLinkByPath(spec.pagePath)).toBe(spec);
+    }
+    expect(() => toolDeepLinkById('unknown-tool' as ToolDeepLinkId)).toThrow(/Unbekannte Werkzeug-ID/);
+  });
+
+  it('hält Planer-Vorlagen-IDs und Fahrzeug-IDs exakt synchron mit den Laufzeit-Quellen', () => {
+    expect([...CANONICAL_PLANNER_TEMPLATE_IDS]).toEqual(PLANNER_TEMPLATES.map((template) => template.id));
+    expect(EXAMPLE_PLANNER_TEMPLATE_ID).toBe(STARTER_TEMPLATE_ID);
+    expect(VEHICLE_TEMPLATE_IDS).toEqual(vehicleTemplates.map((template) => template.id));
+    expect(VEHICLE_TEMPLATE_IDS).toContain(EXAMPLE_VEHICLE_TEMPLATE_ID);
+
+    const plannerSpec = toolDeepLinkById('wiring-planner');
+    expect(new URLSearchParams(plannerSpec.exampleQuery).get('template')).toBe(STARTER_TEMPLATE_ID);
+
+    const roofSpec = toolDeepLinkById('roof-planner');
+    expect(new URLSearchParams(roofSpec.exampleQuery).get('vehicle')).toBe(EXAMPLE_VEHICLE_TEMPLATE_ID);
+
+    const heatSpec = toolDeepLinkById('heat-load');
+    expect(new URLSearchParams(heatSpec.exampleQuery).get('vehicle')).toBe(EXAMPLE_VEHICLE_TEMPLATE_ID);
+  });
+
+  it('erzeugt SITE_ORIGIN-konforme urlTemplate-, Beispiel- und potentialAction-Objekte (mit und ohne basePath)', () => {
+    for (const spec of TOOL_DEEP_LINKS) {
+      const templateUrl = toolDeepLinkTemplateUrl(spec, '');
+      const exampleUrl = toolDeepLinkExampleUrl(spec, '');
+      expect(new URL(templateUrl).origin).toBe(SITE_ORIGIN);
+      expect(new URL(exampleUrl).origin).toBe(SITE_ORIGIN);
+      expect(templateUrl).toBe(`${siteUrl(spec.pagePath, '')}${spec.queryTemplate}`);
+      expect(exampleUrl).toBe(`${siteUrl(spec.pagePath, '')}${spec.exampleQuery}`);
+
+      const action = potentialActionInputForTool(spec, '/Camp');
+      expect(action).toEqual({
+        name: spec.actionName,
+        urlTemplate: `${siteUrl(spec.pagePath, '/Camp')}${spec.queryTemplate}`,
+        httpMethod: 'GET',
+        actionPlatform: DEFAULT_ACTION_PLATFORMS,
+      });
+      expect(new URL(action.urlTemplate).origin).toBe(SITE_ORIGIN);
+    }
+  });
+});

@@ -53,35 +53,35 @@ describe('sizeCable', () => {
   });
 
   it('meldet den Überlauf der Normreihe, statt einen ungeprüften Wert auszuweisen', () => {
-    // 200 A über 10 m: A = 4000 / 20,88 = 191,6 mm² — das ist jenseits von 70 mm².
-    const result = sizeCable(200, 10);
+    // 250 A über 10 m: A = 5000 / 20,88 = 239,5 mm² — das ist jenseits von 185 mm².
+    const result = sizeCable(250, 10);
 
     expect(result.requiredCrossSectionMm2).toBeGreaterThan(MAX_STANDARD_CROSS_SECTION_MM2);
     expect(result.exceedsStandardRange).toBe(true);
-    // 200 A liegt zugleich über der thermischen Modellgrenze (120,4 A).
+    // 250 A liegt zugleich über der thermischen Modellgrenze (205,8 A).
     expect(result.beyondModeledRange).toBe(true);
     expect(result.fuseA).toBeNull();
     expect(result.maxFuseA).toBeNull();
   });
 
   it('meldet auch den THERMISCHEN Modellrand, nicht nur den Spannungsfall-Überlauf', () => {
-    // 200 A auf 0,5 m: Spannungsfall fordert 9,6 mm², thermisch endet die
-    // Tabelle bei 70 mm² / 120,4 A. 70 mm² ist hier KEINE gültige Antwort.
-    const result = sizeCable(200, 0.5);
+    // 250 A auf 0,5 m: Spannungsfall fordert 12,0 mm², thermisch endet die
+    // Tabelle bei 185 mm² / 205,8 A. 185 mm² ist hier KEINE gültige Antwort.
+    const result = sizeCable(250, 0.5);
 
     expect(result.beyondModeledRange).toBe(true);
     expect(result.exceedsStandardRange).toBe(true);
     expect(result.crossSectionMm2).toBe(MAX_STANDARD_CROSS_SECTION_MM2);
-    expect(result.maximumModeledCurrentA).toBeCloseTo(120.4, 6);
+    expect(result.maximumModeledCurrentA).toBeCloseTo(205.8, 6);
     expect(result.voltageDropRequiresBeyondStandard).toBe(false);
     expect(result.fuseA).toBeNull();
     expect(result.maxFuseA).toBeNull();
   });
 
   it('meldet thermischen Überlauf auch dann, wenn der Spannungsfall allein noch passt', () => {
-    // 196 A über 1,5 m: Spannungsfall fordert ~28,2 mm², thermisch 196 / 0,7 = 280 A.
-    // Die Tabelle endet bei 172 A (70 mm²); 70 mm² ist keine ausreichende Empfehlung.
-    const result = sizeCable(196, 1.5);
+    // 220 A über 1,5 m: Spannungsfall fordert ~31,6 mm², thermisch 220 / 0,7 = 314,3 A.
+    // Die Tabelle endet bei 294 A (185 mm²); 185 mm² ist keine ausreichende Empfehlung.
+    const result = sizeCable(220, 1.5);
 
     expect(result.requiredCrossSectionMm2).toBeGreaterThan(MAX_STANDARD_CROSS_SECTION_MM2);
     expect(result.exceedsStandardRange).toBe(true);
@@ -90,8 +90,8 @@ describe('sizeCable', () => {
     expect(result.maxFuseA).toBeNull();
   });
 
-  it('meldet den thermischen Modellrand auch bei 130 A auf kurzer Strecke', () => {
-    const result = sizeCable(130, 0.5);
+  it('meldet den thermischen Modellrand auch bei 210 A auf kurzer Strecke', () => {
+    const result = sizeCable(210, 0.5);
 
     expect(result.beyondModeledRange).toBe(true);
     expect(result.exceedsStandardRange).toBe(true);
