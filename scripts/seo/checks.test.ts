@@ -7,6 +7,7 @@ import {
   checkContentRevisionTime,
   checkDataAlternateLink,
   checkEditorialMarkers,
+  checkEmptyMarkdownTables,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
@@ -19,6 +20,7 @@ import {
   checkPage,
   checkSitemap,
   checkStructuredData,
+  checkUnexpandedTemplateTokens,
   checkUnlinkedSourceNorms,
   exportFileCandidates,
   heavyLibrariesLoaded,
@@ -1846,5 +1848,63 @@ describe('checkUnlinkedSourceNorms', () => {
       },
     ]);
     expect(findings).toEqual([]);
+  });
+});
+
+describe('checkUnexpandedTemplateTokens & checkEmptyMarkdownTables', () => {
+  it('akzeptiert sauberes Markdown inkl. einfacher URL-Platzhalter ({template}) und gefüllter Tabellen', () => {
+    const clean = [
+      '# Beispiel',
+      '',
+      'Deep-Link: `https://12v-planer.de/planer/?template={template}`',
+      '',
+      '| Bauteil | Kennwert |',
+      '| --- | --- |',
+      '| Bordbatterie | 100 Ah LiFePO4 |',
+      '',
+      '```markdown',
+      '| Ignoriert | Im Codeblock |',
+      '| --- | --- |',
+      '```',
+    ].join('\n');
+
+    expect(checkUnexpandedTemplateTokens('out/llms-elektrik.txt', clean)).toEqual([]);
+    expect(checkEmptyMarkdownTables('out/llms-elektrik.txt', clean)).toEqual([]);
+  });
+
+  it('meldet unersetzte {{...}}-Template-Platzhalter deterministisch', () => {
+    const withTokens = 'Tagesenergie: {{tagesWh}} Wh und {{tagesWh}} Wh sowie {{otherToken}}.';
+    const findings = checkUnexpandedTemplateTokens('out/llms-elektrik.txt', withTokens);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'fehler',
+      file: 'out/llms-elektrik.txt',
+      rule: 'llms-platzhalter',
+    });
+    expect(findings[0]?.message).toContain('{{tagesWh}}');
+    expect(findings[0]?.message).toContain('{{otherToken}}');
+  });
+
+  it('meldet Kopfzeilen-Tabellen ohne Datenzeilen (vor Leerzeile, Hinweis oder Dateiende)', () => {
+    const emptyTables = [
+      '## Bauteile',
+      '',
+      '| Bauteil | Kennwert |',
+      '| --- | --- |',
+      '',
+      '## Verkabelung',
+      '',
+      '| Leitung | Länge | Querschnitt | Sicherung |',
+      '| :--- | ---: | :---: | --- |',
+    ].join('\n');
+
+    const findings = checkEmptyMarkdownTables('out/beispiele/test.md', emptyTables);
+    expect(findings).toHaveLength(2);
+    expect(findings.map((finding) => finding.rule)).toEqual([
+      'markdown-tabelle-leer',
+      'markdown-tabelle-leer',
+    ]);
+    expect(findings[0]?.message).toContain('Zeile 3');
+    expect(findings[1]?.message).toContain('Zeile 8');
   });
 });
