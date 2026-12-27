@@ -760,7 +760,7 @@ test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2
 
   test('Mobilnavigation schließt mit Escape und gibt Fokus an den Menü-Toggle zurück', async ({ page }) => {
     const width = page.viewportSize()?.width ?? 0;
-    test.skip(width >= 640, 'Mobilnavigation ist nur unter 640 px (sm) aktiv.');
+    test.skip(width >= 768, 'Mobilnavigation ist nur unter 768 px (md) aktiv.');
 
     await page.goto('/');
     const toggle = page.getByRole('banner').locator('button[aria-controls="site-mobile-nav"]');
@@ -789,7 +789,7 @@ test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2
     page,
   }) => {
     const width = page.viewportSize()?.width ?? 0;
-    test.skip(width >= 640, 'Mobilnavigation ist nur unter 640 px (sm) aktiv.');
+    test.skip(width >= 768, 'Mobilnavigation ist nur unter 768 px (md) aktiv.');
 
     await page.goto('/');
     const toggle = page.getByRole('banner').locator('button[aria-controls="site-mobile-nav"]');
