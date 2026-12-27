@@ -88,6 +88,9 @@ describe('SharePlanModal', () => {
     expect(preview.textContent).toContain('&view=ro');
 
     const copyMarkdownBtn = screen.getByTestId('share-copy-markdown');
+    const shareActions = screen.getByTestId('share-actions');
+    expect(shareActions).toContainElement(copyMarkdownBtn);
+    expect(shareActions).toContainElement(screen.getByRole('button', { name: 'Schließen' }));
     copyMarkdownBtn.focus();
     fireEvent.click(copyMarkdownBtn);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));

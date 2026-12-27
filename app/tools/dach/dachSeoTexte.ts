@@ -6,7 +6,4 @@
  * `/tools/dach/` exakt mit dem ausgelieferten JSON-LD übereinstimmen.
  */
 
-import type { FaqEntry } from '@/lib/seo/types';
-
-export type { FaqEntry };
 export { DACH_FAQ } from '@/lib/seo/staticContent/dach';

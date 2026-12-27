@@ -484,12 +484,20 @@ for (const viewport of [
       expect(scrollHeight).toBeGreaterThan(120);
       const sideways = await scrollBody.evaluate((element) => element.scrollWidth - element.clientWidth);
       expect(sideways).toBeLessThanOrEqual(1);
-      for (const name of [/CSV exportieren/, /Druckbericht/, /Forum-Zusammenfassung kopieren/]) {
+      for (const name of [/Exportieren/, /Druckbericht/]) {
         const action = bom.getByRole('button', { name });
         const mark = action.locator('svg');
         await expect(mark).toBeVisible();
         expect((await boxOf(mark)).width).toBeGreaterThan(10);
       }
+      await bom.getByTestId('bom-export-menu-trigger').click();
+      for (const testId of ['bom-export-csv', 'bom-copy-markdown']) {
+        const item = bom.getByTestId(testId);
+        const mark = item.locator('svg');
+        await expect(mark).toBeVisible();
+        expect((await boxOf(mark)).width).toBeGreaterThan(10);
+      }
+      await bom.getByTestId('bom-export-menu-trigger').click();
       await bom.getByRole('button', { name: 'Dialog schließen' }).click();
 
       // Nach dem Bericht steht die Ansicht „Mehr“ wieder da (das Blatt war

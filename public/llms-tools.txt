@@ -16,12 +16,13 @@ Themenpakete (< 250 KB): [Werkzeuge & Rechner (llms-tools.txt)](https://12v-plan
 
 ### Rechner-Deep-Links (vorausgefüllte Berechnungen)
 
-Alle fünf eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parameter beim Laden direkt in die Eingabefelder und zeigen sofort das Rechenergebnis:
+Alle sechs eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parameter beim Laden direkt in die Eingabefelder und zeigen sofort das Rechenergebnis:
 - **Kabelquerschnitt- & Sicherungsrechner:** `https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA={currentA}&lengthM={lengthM}&systemVoltageV={systemVoltageV}` — Beispiel: [Kabelquerschnitt- & Sicherungsrechner öffnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA=15&lengthM=6&systemVoltageV=12)
 - **Spannungsabfall-Rechner:** `https://12v-planer.de/rechner/spannungsabfall-12v/?currentA={currentA}&lengthM={lengthM}&crossSectionMm2={crossSectionMm2}&systemVoltageV={systemVoltageV}` — Beispiel: [Spannungsabfall-Rechner öffnen](https://12v-planer.de/rechner/spannungsabfall-12v/?currentA=10&lengthM=5&crossSectionMm2=4&systemVoltageV=12)
 - **Batteriekapazitäts-Rechner:** `https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh={dailyEnergyWh}&autonomyDays={autonomyDays}&systemVoltageV={systemVoltageV}&chemistry={chemistry}&reservePercent={reservePercent}` — Beispiel: [Batteriekapazitäts-Rechner öffnen](https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh=1000&autonomyDays=2&systemVoltageV=12&chemistry=LiFePO4&reservePercent=10)
 - **Solaranlagen-Rechner:** `https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}` — Beispiel: [Solaranlagen-Rechner öffnen](https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10)
 - **Wechselrichter-Rechner:** `https://12v-planer.de/rechner/wechselrichter/?systemVoltageV={systemVoltageV}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}` — Beispiel: [Wechselrichter-Rechner öffnen](https://12v-planer.de/rechner/wechselrichter/?systemVoltageV=12&loads[0].watts=1000&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor)
+- **Ladestrom-Rechner (Ladebooster):** `https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh={batteryAh}&chemistry={chemistry}&driveHours={driveHours}&alternatorA={alternatorA}` — Beispiel: [Ladestrom-Rechner (Ladebooster) öffnen](https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh=330&chemistry=lifepo4&driveHours=5&alternatorA=180)
 
 ### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)
 
@@ -118,7 +119,7 @@ Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Span
 
 ### Kabelquerschnitt und Absicherung berechnen
 
-Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5 bis 70 mm².
+Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5 bis 185 mm².
 
 Gerechnet wird mit 3 % zulässigem Spannungsfall, κ = 58 m/(Ω·mm²) für Kupfer und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.
 
@@ -215,7 +216,7 @@ Der Rechner dimensioniert mit 3 % der Nennspannung, bei 12 V also mit 0,36 V. F�
 
 #### Wie berechnet man den Kabelquerschnitt für Kupferleitungen?
 
-Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 mm².
+Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 · 95 · 120 · 150 · 185 mm².
 
 #### Wie tief dürfen LiFePO4- und AGM-Batterien entladen werden?
 
@@ -325,7 +326,7 @@ Nein. Der Planer ist eine Web-Anwendung: Er öffnet sich im Browser, es gibt nic
 
 #### Wie berechnet der Planer den Kabelquerschnitt?
 
-Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 70 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
+Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 185 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
 
 #### Trennrelais oder Ladebooster — was gehört in den Schaltplan?
 

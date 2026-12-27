@@ -31,6 +31,7 @@ import { type CableEdgeData } from '../edges/CableEdge';
 import { buildSchemaRules, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
 import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorSection } from './InspectorSection';
+import { formatFuseTypeOption, RcdTypeSelectField } from './ProtectionControls';
 import { BatteryBankSection } from './BatteryBankSection'; // AUD-001: Bank-Erklärung
 import {
   calculateBoosterInputCurrent,
@@ -46,11 +47,9 @@ import { QUALIFIED_PERSONNEL_NOTICE } from '../../lib/verify/acScope'; // NET-00
 import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
 import { normalizeBatteryChemistry, PEUKERT_EXPONENT } from '../../lib/peukert';
 import {
-  FUSE_BREAKING_CAPACITY_A,
   FUSE_TYPE_LABELS,
   FUSE_TYPES,
   isFuseType,
-  isFuseTypeRatedForVoltage,
   maxVoltageVOfFuseType,
   type FuseType,
 } from '../../lib/shortCircuit';
@@ -1232,26 +1231,11 @@ export function FuseInspector({
                 className="insp-field__input min-h-11"
               >
                 <option value="">— nicht angegeben —</option>
-                {FUSE_TYPES.map((ft) => {
-                  const maxV = maxVoltageVOfFuseType(ft);
-                  const rating =
-                    ft === 'mrbf'
-                      ? `bis ${maxV} V DC · ≈ 10 kA @ 12 V / 5 kA @ 24 V / 2 kA @ 48 V`
-                      : `bis ${maxV} V DC · ≈ ${(FUSE_BREAKING_CAPACITY_A[ft] / 1000).toLocaleString('de-DE')} kA`;
-                  const incompatible =
-                    typeof systemVoltage === 'number' &&
-                    Number.isFinite(systemVoltage) &&
-                    systemVoltage > 0 &&
-                    !isFuseTypeRatedForVoltage(ft, systemVoltage);
-                  const suffix = incompatible
-                    ? ` — nicht für ${systemVoltage.toLocaleString('de-DE', { maximumFractionDigits: 1 })} V geeignet`
-                    : '';
-                  return (
-                    <option key={ft} value={ft}>
-                      {`${FUSE_TYPE_LABELS[ft]} (${rating})${suffix}`}
-                    </option>
-                  );
-                })}
+                {FUSE_TYPES.map((ft) => (
+                  <option key={ft} value={ft}>
+                    {formatFuseTypeOption(ft, systemVoltage)}
+                  </option>
+                ))}
               </select>
             )}
           </InspectorField>
@@ -1392,31 +1376,13 @@ export function ShorePowerInspector({
             </div>
           )}
           {node.data?.hasRcd && (
-            <InspectorField
+            <RcdTypeSelectField
               controlId={`${node.id}-rcdType`}
               label="FI-Typ (RCD)"
               help="Fehlerstromtyp des 30-mA-RCD am Landstromanschluss (z. B. Typ A als Standard oder Typ B bei möglichen glatten Gleichfehlerströmen)."
-            >
-              {(fieldProps) => (
-                <select
-                  {...fieldProps}
-                  value={node.data?.rcdType ?? ''}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    onUpdateNodeData?.(node.id, {
-                      rcdType: value === '' ? undefined : (value as 'AC' | 'A' | 'F' | 'B'),
-                    });
-                  }}
-                  className="insp-field__input"
-                >
-                  <option value="">— nicht angegeben —</option>
-                  <option value="A">A (Standard)</option>
-                  <option value="AC">AC</option>
-                  <option value="F">F</option>
-                  <option value="B">B (glatte Gleichfehlerströme)</option>
-                </select>
-              )}
-            </InspectorField>
+              value={node.data?.rcdType}
+              onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
+            />
           )}
           {/*
             ELEC-003: `rating` ist die modellierte Absicherung des
@@ -1778,31 +1744,13 @@ export function InverterInspector({
             )}
             {node.data?.hasRcd && (
               <div className="mt-2 flex flex-col gap-2 rounded border border-border p-3">
-                <InspectorField
+                <RcdTypeSelectField
                   controlId={`${node.id}-rcdType`}
                   label="FI-Typ des integrierten FI/LS"
                   help="Typ B ist für Halbleiterquellen belegt. Typ A/F gilt nur mit Herstellernachweis; Typ AC ist unzureichend."
-                >
-                  {(fieldProps) => (
-                    <select
-                      {...fieldProps}
-                      value={node.data?.rcdType ?? ''}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        onUpdateNodeData?.(node.id, {
-                          rcdType: value === '' ? undefined : (value as 'AC' | 'A' | 'F' | 'B'),
-                        });
-                      }}
-                      className="insp-field__input"
-                    >
-                      <option value="">— nicht angegeben —</option>
-                      <option value="A">A (Standard)</option>
-                      <option value="AC">AC</option>
-                      <option value="F">F</option>
-                      <option value="B">B (glatte Gleichfehlerströme)</option>
-                    </select>
-                  )}
-                </InspectorField>
+                  value={node.data?.rcdType}
+                  onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
+                />
                 <label className="flex items-center gap-2 text-sm text-foreground">
                   <input
                     type="checkbox"

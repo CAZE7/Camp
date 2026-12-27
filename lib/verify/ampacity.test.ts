@@ -1072,6 +1072,9 @@ describe('lib/verify/ampacity — Abhilfe bei thermischer Sättigung', () => {
     )?.message;
     expect(message).toContain('f₁ = 1.000');
     expect(message).toContain('pauschale Planer-Abminderung');
+    expect(message).not.toContain('DERATE_FACTOR');
+    expect(message).not.toContain('AUDIT ELE-001');
+    expect(message).not.toContain('f₁/f₂');
 
     // Ist die Physik strenger als die Pauschale (55 °C ⇒ f₁ = 0,612 < 0,7),
     // entscheidet f₁ — dann darf die Pauschale nicht als Grund genannt werden.

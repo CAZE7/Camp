@@ -22,12 +22,15 @@ import {
   maxLoopImpedanceOhm,
   protectiveEarthCrossSectionMm2,
 } from '@/lib/acProtection';
+import { formatMaxCrossSectionLabel, formatMaxDesignCurrentLabel } from '@/lib/ampacityFormat';
 import { sizeCable } from '@/lib/cableSizing';
 import { DEFAULT_SYSTEM_VOLTAGE, VDE_INVERTER_EFFICIENCY, dischargeFloorVoltage } from '@/lib/vde-standards';
 
 import type { SeoPageContent } from '../types';
 
 const FLOOR_V = dischargeFloorVoltage(DEFAULT_SYSTEM_VOLTAGE);
+const MAX_CROSS_SECTION_LABEL = formatMaxCrossSectionLabel();
+const MAX_DESIGN_CURRENT_LABEL = formatMaxDesignCurrentLabel();
 
 /** DC-Eingangsstrom am 12-V-Bordnetz nach Modellwirkungsgrad und Entladeschlussspannung. */
 const inverterInputCurrentA = (outputWatts: number): number =>
@@ -139,7 +142,7 @@ export const NETZVORRANGSCHALTUNG_CONTENT: SeoPageContent = {
           'DC-Sicherung',
         ],
         rows: INVERTER_FEED_ROWS,
-        note: 'Berechnet mit denselben Funktionen wie im Planer (`sizeCable`, `dischargeFloorVoltage`, `VDE_INVERTER_EFFICIENCY`). Ab 2.000 W überschreitet der 12-V-Eingangsstrom die modellierte Normreihe bis 70 mm² — dann sind ein 24-V-Bordnetz oder eine fachlich ausgelegte Sonderleitung nötig.',
+        note: `Berechnet mit denselben Funktionen wie im Planer (\`sizeCable\`, \`dischargeFloorVoltage\`, \`VDE_INVERTER_EFFICIENCY\`). Bei 2.000 W (${inverterInputCurrentA(2000).toFixed(0)} A) erreicht die 12-V-Zuleitung über 1,5 m bereits die größte Normstufe (${MAX_CROSS_SECTION_LABEL} / 200 A); oberhalb von ${MAX_DESIGN_CURRENT_LABEL} (etwa bei 3.000 W) überschreitet der Strom die modellierte Normreihe bis ${MAX_CROSS_SECTION_LABEL} — dann sind ein 24-V-Bordnetz oder eine fachlich ausgelegte Sonderleitung nötig.`,
       },
       links: [
         {

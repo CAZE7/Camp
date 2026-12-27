@@ -195,7 +195,7 @@ export function evaluateEblChecklist(config: EblRetrofitConfig): readonly EblChe
     trennrelais = {
       id: 'trennrelais',
       status: 'error',
-      title: 'Trennrelais-Schleife (TOPO-007)',
+      title: 'Trennrelais-Schleife: Rückspeisung möglich',
       detail: `${model.shortName}: Internes Trennrelais aktiv trotz ${config.boosterAmps}-A-Ladebooster. Zwingend deaktivieren oder im Bypass umgehen (Herstellerhandbuch beachten).`,
     };
   } else if (config.boosterAmps > 0 && config.trennrelaisMode === 'booster-loop') {
@@ -236,7 +236,7 @@ export function evaluateEblChecklist(config: EblRetrofitConfig): readonly EblChe
     shunt = {
       id: 'shunt',
       status: 'warning',
-      title: 'Interner EBL-Shunt (TOPO-008 beachten)',
+      title: 'Interner EBL-Shunt: Hochstromlasten nicht erfasst',
       detail: `${model.shortName} misst nur Ströme über den EBL. Direkt an der Batterie angeschlossene Hochstromgeräte (Booster/Wechselrichter) umgehen die Messung.`,
     };
   } else {
@@ -528,6 +528,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       data: {
         label: 'SmartShunt 500A',
         designator: 'P1',
+        rating: 500,
       },
     });
   }
@@ -543,6 +544,8 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
   });
 
   // ── Spalte 3: Sammelschienen, Elektroblock (EBL), optional Wechselrichter ─
+  const busbarRating = Math.max(backbone.fuseSize, backbone.fuseSize >= 200 ? 250 : 150);
+
   nodes.push({
     id: 'ebl-busbar-plus',
     type: 'busbar',
@@ -551,6 +554,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       label: 'Plus-Sammelschiene (+12V)',
       designator: 'X2',
       pole: 'plus',
+      rating: busbarRating,
     },
   });
 
@@ -562,6 +566,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       label: 'Minus-Sammelschiene (GND)',
       designator: 'X3',
       pole: 'minus',
+      rating: busbarRating,
     },
   });
 

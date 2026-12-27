@@ -17,9 +17,6 @@
  * auseinanderläuft.
  */
 
-import type { FaqEntry } from '@/lib/seo/types';
-
-export type { FaqEntry };
 export {
   PLANER_FAQ,
   PLANER_FUNKTIONEN,

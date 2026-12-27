@@ -12,11 +12,18 @@
  * sind als solche gekennzeichnet.
  */
 
+import {
+  formatCrossSectionList,
+  formatCrossSectionNumber,
+  formatCrossSectionRange,
+  formatDerateFactorLabel,
+  formatMaxCrossSectionLabel,
+  formatMaxDesignCurrentLabel,
+  formatMinCrossSectionLabel,
+} from '@/lib/ampacityFormat';
 import { maxCurrentForPlanLimit, sizeCable } from '@/lib/cableSizing';
 import {
-  DERATE_FACTOR,
   FUSE_MAP,
-  MAX_MODELED_AMPACITY_A,
   VDE_AMPACITY,
   VDE_SIZES,
   VOLTAGE_DROP_PCT_PLAN_LIMIT,
@@ -49,27 +56,25 @@ const NORM_ROWS = VDE_SIZES.map((size) => [
 
 const AMPERE_CURRENTS = [10, 15, 20, 25, 32, 40, 50, 63, 80, 100, 150] as const;
 const AMPERE_LENGTHS = [1, 2, 3, 5, 7.5, 10] as const;
-/** Größter Strom, den 70 mm² im Design (Tabelle × 0,7) noch trägt. */
-const MAX_DESIGN_CURRENT_A = MAX_MODELED_AMPACITY_A * DERATE_FACTOR;
-const MAX_DESIGN_CURRENT_LABEL = MAX_DESIGN_CURRENT_A.toLocaleString('de-DE', {
-  maximumFractionDigits: 1,
-});
+const MIN_CROSS_SECTION_LABEL = formatMinCrossSectionLabel();
+const MAX_CROSS_SECTION_LABEL = formatMaxCrossSectionLabel();
+const CROSS_SECTION_RANGE = formatCrossSectionRange();
+const CROSS_SECTION_LIST = formatCrossSectionList();
+const MAX_DESIGN_CURRENT_LABEL = formatMaxDesignCurrentLabel();
+const DERATE_FACTOR_LABEL = formatDerateFactorLabel();
 
 /**
- * Nur zum Erkennen der mit * markierten Aufschläge. 0,75 / 1 / 95 mm² sind
- * KEINE Größen des Belastbarkeitsmodells dieser Seite; die veröffentlichte
- * Tabelle bleibt bei 1,5–70 mm² plus dem ausdrücklich markierten 95-mm²-Ausweg.
+ * Nur zum Erkennen der mit * markierten Aufschläge: 0,75 und 1 mm² ergänzen die
+ * Normreihe `VDE_SIZES` nach unten, damit reine Spannungsfall-Querschnitte unter
+ * dem Fahrzeug-Mindestquerschnitt (1,5 mm²) als Aufschlag erkennbar bleiben.
  */
-const VOLTAGE_DROP_ROUNDING_SIZES = [0.75, 1, 1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95] as const;
-
-const formatCrossSection = (size: number): string =>
-  size.toFixed(Number.isInteger(size) ? 0 : 1).replace('.', ',');
+const VOLTAGE_DROP_ROUNDING_SIZES: readonly number[] = [0.75, 1, ...VDE_SIZES];
 
 /**
  * Ampere × Leitungslänge-Tabelle aus demselben Dimensionierungsmodell wie der
  * Rechner: Spannungsfall, thermische Belastbarkeit und Sicherungsgrenze.
- * 95 mm² wird nur als außer-Modell-Größe für die Spannungsfallrechnung gezeigt;
- * bei mehr als 95 mm² wird die Zelle ausdrücklich als nicht ausreichend markiert.
+ * Liegt der Bedarf über der größten Normgröße, wird die Zelle ausdrücklich als
+ * außerhalb der Normreihe markiert.
  */
 const AMPERE_ANCHORS = AMPERE_CURRENTS.map((current) => ({
   id: `${current}-ampere`,
@@ -77,8 +82,8 @@ const AMPERE_ANCHORS = AMPERE_CURRENTS.map((current) => ({
 }));
 const AMPERE_ROW_IDS = AMPERE_ANCHORS.map((anchor) => anchor.id);
 
-/** Hinweis, wenn der Strom über der modellierten 70-mm²-Reihe liegt. */
-const BEYOND_MODEL_CELL = 'über 70 mm², bitte Fachbetrieb hinzuziehen';
+/** Hinweis, wenn der Strom über der modellierten Normreihe liegt. */
+const BEYOND_MODEL_CELL = `über ${MAX_CROSS_SECTION_LABEL}, bitte Fachbetrieb hinzuziehen`;
 
 const AMPERE_ROWS = AMPERE_CURRENTS.map((current) => {
   // Die Modellgrenze hängt nur am Strom, nicht an der Länge.
@@ -92,12 +97,11 @@ const AMPERE_ROWS = AMPERE_CURRENTS.map((current) => {
       const rawVoltageDropArea = current / maxCurrentForPlanLimit(1, length);
       const dropOnlySize = VOLTAGE_DROP_ROUNDING_SIZES.find((size) => size >= rawVoltageDropArea);
 
-      if (!dropOnlySize) return '—†';
-      if (sizing.exceedsStandardRange) return rawVoltageDropArea <= 95 ? '95‡' : '—†';
+      if (!dropOnlySize || sizing.exceedsStandardRange) return '—';
 
       const chosen = sizing.crossSectionMm2;
       const upliftMarker = chosen > dropOnlySize ? '*' : '';
-      return `${formatCrossSection(chosen)}${upliftMarker}`;
+      return `${formatCrossSectionNumber(chosen)}${upliftMarker}`;
     }),
   ];
 });
@@ -125,7 +129,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
       body: [
         'Ob eine geplante oder bereits verlegte Leitung die Grenze einhält, prüfst du im [Spannungsabfall-Rechner für 12 V](/rechner/spannungsabfall-12v/): Strom, einfache Länge und Querschnitt eintragen und den Verlust in Volt und Prozent ablesen.',
         'Plane mit höchstens 3 % Spannungsfall (0,36 V bei 12 V), setze für L die einfache Länge von der Batterie bis zum Verbraucher ein — der Faktor 2 in der Formel berücksichtigt Hin- und Rückleiter — und runde auf die nächste Normgröße auf. Bei empfindlichen Verbrauchern wie einer Kompressor-Kühlbox, einem Funkgerät oder einem Laderegler sind 2 % (0,24 V) die bessere Zielmarke.',
-        `Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, von 10 A bis 150 A. Bei 12 V entscheidet bei längeren Leitungen oft der Spannungsfall; bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit nach DIN VDE 0298-4 maßgeblich. ${MAX_DESIGN_CURRENT_LABEL} A ist die Grenze des Modells.`,
+        `Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, von 10 A bis 150 A. Bei 12 V entscheidet bei längeren Leitungen oft der Spannungsfall; bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit nach DIN VDE 0298-4 maßgeblich. ${MAX_DESIGN_CURRENT_LABEL} ist die Grenze des Modells.`,
       ],
       table: {
         caption:
@@ -133,7 +137,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
         head: ['Strom', '1 m', '2 m', '3 m', '5 m', '7,5 m', '10 m'],
         rows: AMPERE_ROWS,
         rowIds: AMPERE_ROW_IDS,
-        note: `Ströme über etwa 120 A überschreiten die Design-Grenze von 70 mm² im Planer (${MAX_DESIGN_CURRENT_LABEL} A, Tabellenwert × 0,7). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt. ‡ 95 mm² liegt außerhalb der modellierten Belastbarkeitsreihe (1,5 bis 70 mm²). † Bei 100 A über 10 m reicht auch 95 mm² nicht (0,363 V, 3,02 %).`,
+        note: `Ströme über ${MAX_DESIGN_CURRENT_LABEL} überschreiten die Design-Grenze von ${MAX_CROSS_SECTION_LABEL} im Planer (Tabellenwert × ${DERATE_FACTOR_LABEL}). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens ${MIN_CROSS_SECTION_LABEL} gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt.`,
       },
     },
     {
@@ -183,7 +187,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
       heading: 'Rechenbeispiele für typische Camper-Verbraucher',
       body: [
         'Die Tabelle unten zeigt die Bemessung über 5 m einfache Leitungslänge bei 12 V, berechnet mit dem eigenen 12V-Planer. Alle Werte folgen der Formel und werden auf verfügbare Normgrößen aufgerundet.',
-        'Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, nicht die Wärme. Die hier modellierte Normreihe endet bei 70 mm² — reicht sie nicht, helfen eine kürzere Strecke, eine aufgeteilte Leitung oder ein 24-V-Bordnetz.',
+        `Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, nicht die Wärme. Die hier modellierte Normreihe endet bei ${MAX_CROSS_SECTION_LABEL} — reicht sie nicht, helfen eine kürzere Strecke, eine aufgeteilte Leitung oder ein 24-V-Bordnetz.`,
       ],
       callout: {
         tone: 'experience',
@@ -205,8 +209,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
         'Normverweis: DIN VDE 0100-721 verlangt für die Leitungen im Fahrzeug mindestens 1,5 mm² — auch wenn die Formel für eine 20-W-LED weniger ergeben würde. Für die Landstrom-Verlängerung gilt Tabelle 721.1 (bei 16 A mindestens 2,5 mm²). Massive Leiter der Klasse 1 (typische NYM-J) sind im Fahrzeug unzulässig; zulässig sind Leiter der Klasse 5 oder Klasse 2 mit mindestens 7 Drähten beziehungsweise umhüllte flexible Leitungen. Die 12-V-Anlage wird zusätzlich nach DIN EN 1648-1/-2 ausgelegt.',
       ],
       table: {
-        caption:
-          'Normreihe 1,5 bis 70 mm² — Modellwerte (Tabellenwerte nach DIN VDE 0298-4, B2; Derating 0,7 als Modellannahme)',
+        caption: `Normreihe ${CROSS_SECTION_RANGE} — Modellwerte (Tabellenwerte nach DIN VDE 0298-4, B2; Derating ${DERATE_FACTOR_LABEL} als Modellannahme)`,
         head: ['Querschnitt', 'Tabelle', 'Design (×0,7)', 'Größte Sicherung'],
         rows: NORM_ROWS,
         note: '„Größte Sicherung" schützt den Leiter. Ein Verbraucher mit 8 A bekommt nicht automatisch eine 8-A-Sicherung, sondern die kleinste Größe, die den Betriebsstrom führt und unter der Leitungsgrenze bleibt.',
@@ -316,8 +319,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
     },
     {
       question: 'Warum rundet der Rechner immer auf?',
-      answer:
-        'Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 mm² empfiehlt. Zwischengrößen sind am Markt zwar erhältlich, aber nicht Teil dieser modellierten Reihe. Aufrunden ist die konservative Richtung: mehr Querschnitt bedeutet weniger Spannungsfall und mehr Sicherungsreserve.',
+      answer: `Weil der Planer nur die genormte Reihe ${CROSS_SECTION_LIST} empfiehlt. Zwischengrößen sind am Markt zwar erhältlich, aber nicht Teil dieser modellierten Reihe. Aufrunden ist die konservative Richtung: mehr Querschnitt bedeutet weniger Spannungsfall und mehr Sicherungsreserve.`,
     },
   ],
   related: [

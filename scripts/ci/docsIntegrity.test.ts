@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+import { buildMainRulesetPayload } from '../maintenance/syncMainRuleset';
+
 /**
  * Doku-Integrität: Der ADR-Index darf nicht auseinanderlaufen.
  *
@@ -234,9 +236,30 @@ describe('docs/CI.md — Repository Ruleset & Merge Queue auf main', () => {
     expect(ciDoc).toContain('"bypass_actors": []');
     expect(ciDoc).toContain('"merge_queue"');
     expect(ciDoc).toContain('"grouping_strategy": "ALLGREEN"');
+    expect(ciDoc).toContain('"merge_method": "SQUASH"');
+    expect(ciDoc).not.toContain('"merge_method": "MERGE"');
     expect(ciDoc).toContain('"strict_required_status_checks_policy": true');
     expect(ciDoc).toContain('Quality Gate / Typecheck, Tests & Build');
     expect(ciDoc).toContain('Quality Gate / End-to-End (Playwright)');
     expect(ciDoc).toContain('merge_group');
+  });
+
+  it('hält SQUASH-Parität zwischen docs/CI.md, auto-merge-stitch.yml und syncMainRuleset.ts ein', () => {
+    const autoMergeWorkflow = readFileSync(
+      join(REPO_ROOT, '.github', 'workflows', 'auto-merge-stitch.yml'),
+      'utf8'
+    );
+    expect(autoMergeWorkflow).toContain('--squash');
+
+    const payloadMatch = ciDoc.match(/--input - <<'EOF'\n([\s\S]*?)\nEOF/);
+    expect(payloadMatch, 'Ruleset-JSON-Block in docs/CI.md nicht gefunden').not.toBeNull();
+    const docPayload = JSON.parse(payloadMatch![1]!) as unknown;
+    expect(docPayload).toEqual(buildMainRulesetPayload());
+  });
+
+  it('dokumentiert den lokalen Ruleset-Drift-Check in docs/CI.md und AGENTS.md', () => {
+    expect(ciDoc).toContain('npm run maintenance:sync-main-ruleset -- --dry-run');
+    expect(ciDoc).toContain('npm run maintenance:sync-main-ruleset -- --execute');
+    expect(agents).toContain('npm run maintenance:sync-main-ruleset -- --dry-run');
   });
 });
