@@ -32,7 +32,7 @@ describe('PageShell', () => {
     const bottomNav = screen.getByRole('navigation', { name: 'Schnellnavigation' });
     expect(bottomNav).toBeInTheDocument();
     expect(bottomNav).toHaveAttribute('data-mobile-bottom-nav');
-    expect(container.firstElementChild?.className).toContain('pb-16');
+    expect(container.firstElementChild?.className).toContain('pb-[calc(4rem+env(safe-area-inset-bottom))]');
     expect(container.firstElementChild?.className).toContain('md:pb-0');
 
     const main = screen.getByRole('main');
@@ -50,11 +50,12 @@ describe('PageShell', () => {
     const bottomNav = screen.getByRole('navigation', { name: 'Schnellnavigation' });
     expect(bottomNav).toBeInTheDocument();
     expect(bottomNav).toHaveAttribute('data-mobile-bottom-nav');
-    expect(container.firstElementChild?.className).toContain('pb-16');
+    expect(container.firstElementChild?.className).toContain('pb-[calc(4rem+env(safe-area-inset-bottom))]');
+    expect(container.firstElementChild?.className).toContain('md:pb-0');
     expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
   });
 
-  it('omits MobileBottomNav and pb-16 for app variant', () => {
+  it('omits MobileBottomNav and mobile bottom padding for app variant', () => {
     const { container } = render(
       <PageShell variant="app">
         <p>Planer</p>
@@ -63,10 +64,12 @@ describe('PageShell', () => {
 
     expect(screen.queryByRole('navigation', { name: 'Schnellnavigation' })).not.toBeInTheDocument();
     expect(container.querySelector('nav[data-mobile-bottom-nav]')).toBeNull();
-    expect(container.firstElementChild?.className).not.toContain('pb-16');
+    expect(container.firstElementChild?.className).not.toContain(
+      'pb-[calc(4rem+env(safe-area-inset-bottom))]'
+    );
   });
 
-  it('allows opting out of MobileBottomNav and pb-16 via bottomNav={null}', () => {
+  it('allows opting out of MobileBottomNav and mobile bottom padding via bottomNav={null}', () => {
     const { container } = render(
       <PageShell variant="article" bottomNav={null}>
         <p>Ohne Leiste</p>
@@ -75,7 +78,9 @@ describe('PageShell', () => {
 
     expect(screen.queryByRole('navigation', { name: 'Schnellnavigation' })).not.toBeInTheDocument();
     expect(container.querySelector('nav[data-mobile-bottom-nav]')).toBeNull();
-    expect(container.firstElementChild?.className).not.toContain('pb-16');
+    expect(container.firstElementChild?.className).not.toContain(
+      'pb-[calc(4rem+env(safe-area-inset-bottom))]'
+    );
     expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
   });
 });
