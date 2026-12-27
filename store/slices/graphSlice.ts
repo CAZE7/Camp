@@ -2874,27 +2874,33 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     if (resolvedCable && targetEdgeId) {
       const eligibleIds = new Set(listEligibleDcCableEdges(currentEdges, currentNodes).map((e) => e.id));
       if (eligibleIds.has(targetEdgeId)) {
-        if (resolvedCable.exceedsStandardRange) {
+        if (resolvedCable.exceedsStandardRange || resolvedCable.crossSectionMm2 === null) {
           cableSkippedExceedsStandardRange = true;
+          const warningVoltageV = resolvedCable.recomputed
+            ? keptSchematicVoltage
+            : (resolvedCable.effectiveVoltageV ?? keptSchematicVoltage);
           get().addPlannerError(
             createPlannerError({
               code: 'CABLE_OVERLOAD',
               severity: 'warning',
               category: 'cable',
               edgeIds: [targetEdgeId],
-              message: `Kabelübergabe übersprungen: Bei ${keptSchematicVoltage} V überschreitet die Leitung (${resolvedCable.currentA} A, ${resolvedCable.lengthM} m) die ${MAX_STANDARD_CROSS_SECTION_MM2}-mm²-Normreihe.`,
-              explanation: `Die Neuberechnung des Kabelquerschnitts für die beibehaltene Bordnetzspannung erfordert mehr als die größte modellierte Normgröße (${MAX_STANDARD_CROSS_SECTION_MM2} mm²). Die Zielkante wurde daher nicht verändert.`,
+              message: `Kabelübergabe übersprungen: Bei ${warningVoltageV} V überschreitet die Leitung (${resolvedCable.currentA} A, ${resolvedCable.lengthM} m) die ${MAX_STANDARD_CROSS_SECTION_MM2}-mm²-Normreihe.`,
+              explanation: resolvedCable.recomputed
+                ? `Die Neuberechnung des Kabelquerschnitts für die beibehaltene Bordnetzspannung erfordert mehr als die größte modellierte Normgröße (${MAX_STANDARD_CROSS_SECTION_MM2} mm²). Die Zielkante wurde daher nicht verändert.`
+                : `Die übergebene Leitung erfordert mehr als die größte modellierte Normgröße (${MAX_STANDARD_CROSS_SECTION_MM2} mm²). Die Zielkante wurde daher nicht verändert.`,
               suggestedFix:
                 'Leitung aufteilen, Strecke verkürzen oder den Schaltplan auf die höhere Spannungsebene umstellen.',
               details: {
                 currentA: resolvedCable.currentA,
                 lengthM: resolvedCable.lengthM,
-                schematicVoltageV: keptSchematicVoltage,
+                schematicVoltageV: warningVoltageV,
                 requiredCrossSectionMm2: resolvedCable.requiredCrossSectionMm2,
               },
             })
           );
         } else {
+          const nextCrossSectionMm2 = resolvedCable.crossSectionMm2;
           const targetEdge = currentEdges.find((edge) => edge.id === targetEdgeId);
           const fuseUpdate = resolveEdgeFuseUpdate(targetEdge?.data?.fuseSize, resolvedCable);
           nextEdges = currentEdges.map((edge) =>
@@ -2903,7 +2909,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                   ...edge,
                   data: {
                     ...edge.data,
-                    crossSection: resolvedCable.crossSectionMm2,
+                    crossSection: nextCrossSectionMm2,
                     ...(fuseUpdate.nextFuseSize !== null
                       ? {
                           fuseSize: fuseUpdate.nextFuseSize,

@@ -85,4 +85,32 @@ describe('lib/ladeboosterSizing', () => {
     expect(badCase.deviceClass).toBe(LADEBOOSTER_DEVICE_CLASS_FALLBACK);
     expect(badCase.alternatorState).toBe('bad');
   });
+
+  it('klassifiziert deviceClass aus dem geklemmten sizedCurrentA konsistent zur Lichtmaschinenlast', () => {
+    // Oberhalb des Blei-Fensters: 100 Ah Blei, 1 h, 90 A -> target 120 A, geklemmt auf 30 A (0.3 C)
+    // boosterInput = 30 / 0.9 = 33.33 A; totalLoad = 53.33 A -> 59.26% auf 90-A-Lichtmaschine (ok)
+    const clampedAbove = calculateLadeboosterSizing({
+      batteryAh: 100,
+      chemistry: 'lead',
+      driveHours: 1,
+      alternatorA: 90,
+    });
+    expect(clampedAbove.targetCurrentA).toBeCloseTo(120, 6);
+    expect(clampedAbove.windowPosition).toBe('above');
+    expect(clampedAbove.sizedCurrentA).toBeCloseTo(30, 6);
+    expect(clampedAbove.deviceClass).toBe('30-A-Klasse');
+    expect(clampedAbove.alternatorState).toBe('ok');
+
+    // Unterhalb des LiFePO4-Fensters: 400 Ah LiFePO4, 12 h, 180 A -> target 40 A, angehoben auf 120 A (0.3 C)
+    const clampedBelow = calculateLadeboosterSizing({
+      batteryAh: 400,
+      chemistry: 'lifepo4',
+      driveHours: 12,
+      alternatorA: 180,
+    });
+    expect(clampedBelow.targetCurrentA).toBeCloseTo(40, 6);
+    expect(clampedBelow.windowPosition).toBe('below');
+    expect(clampedBelow.sizedCurrentA).toBeCloseTo(120, 6);
+    expect(clampedBelow.deviceClass).toBe('100–120-A-Klasse');
+  });
 });

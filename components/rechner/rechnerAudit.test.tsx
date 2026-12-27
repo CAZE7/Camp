@@ -127,6 +127,23 @@ describe('Spannungsfall-Rechner', () => {
     expect(status().textContent).toContain('außerhalb der Normreihe');
     expect(status().textContent).toContain('größte modellierte Normgröße');
     expect(status().textContent).not.toContain('185,0 mm²');
+    expect(screen.queryByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).not.toBeInTheDocument();
+  });
+
+  it('blendet SizingHandoffFooter bei 200 A, 10 m, 2,5 mm² und 12 V aus, damit kein 2,5-mm²-Fallback übergeben wird', () => {
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '200' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '10' },
+    });
+    fireEvent.change(screen.getByLabelText('Vorhandener Querschnitt in mm²'), {
+      target: { value: '2.5' },
+    });
+    fireEvent.change(screen.getByLabelText('Systemspannung'), { target: { value: '12' } });
+
+    expect(status().textContent).toContain('außerhalb der Normreihe');
+    expect(status().textContent).toContain('größte modellierte Normgröße');
+    expect(screen.queryByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).not.toBeInTheDocument();
   });
 
   it('KabelquerschnittRechner nennt bei Überschreitung die aktuelle 185-mm²- und 205,8-A-Grenze statt 70 mm²', () => {

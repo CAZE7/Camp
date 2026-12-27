@@ -85,4 +85,43 @@ describe('LadeboosterRechner', () => {
     expect(handoff?.driveHours).toBe(5);
     expect(handoff?.alternatorA).toBe(180);
   });
+
+  it('zeigt geklemmten Auslegungsstrom, konsistente 30-A-Klasse und passenden Hinweistext oberhalb des Blei-Fensters', () => {
+    render(<LadeboosterRechner />);
+
+    fireEvent.change(screen.getByLabelText('Batteriekapazität (Ah)'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('Batteriechemie'), { target: { value: 'lead' } });
+    fireEvent.change(screen.getByLabelText('Gewünschte Fahrzeit (h)'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Lichtmaschine (A)'), { target: { value: '90' } });
+
+    expect(screen.getByText('30-A-Klasse')).toBeInTheDocument();
+    expect(screen.getByText('120 A · 1,20 C')).toBeInTheDocument();
+    expect(screen.getByText('Auslegungsstrom (im C-Fenster)')).toBeInTheDocument();
+    expect(screen.getByText(/30 A \(begrenzt auf 0,3 C\)/)).toBeInTheDocument();
+    expect(screen.getByText(/53 A · 59 % \(Reserve\)/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Für 1,0 Stunden wären 120 A nötig\. Das obere Blei-Fenster begrenzt den Auslegungsstrom auf 30 A \(0,30 C\) — daraus ergibt sich die 30-A-Klasse\./
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('zeigt angehobenen Auslegungsstrom und 100–120-A-Klasse unterhalb des LiFePO4-Fensters', () => {
+    render(<LadeboosterRechner />);
+
+    fireEvent.change(screen.getByLabelText('Batteriekapazität (Ah)'), { target: { value: '400' } });
+    fireEvent.change(screen.getByLabelText('Batteriechemie'), { target: { value: 'lifepo4' } });
+    fireEvent.change(screen.getByLabelText('Gewünschte Fahrzeit (h)'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Lichtmaschine (A)'), { target: { value: '180' } });
+
+    expect(screen.getByText('100–120-A-Klasse')).toBeInTheDocument();
+    expect(screen.getByText('40 A · 0,10 C')).toBeInTheDocument();
+    expect(screen.getByText('Auslegungsstrom (im C-Fenster)')).toBeInTheDocument();
+    expect(screen.getByText(/120 A \(angehoben auf 0,3 C\)/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Das untere LiFePO4-Fenster hebt den Auslegungsstrom auf 120 A \(0,30 C\) an — daraus ergibt sich die 100–120-A-Klasse\./
+      )
+    ).toBeInTheDocument();
+  });
 });
