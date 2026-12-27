@@ -1284,3 +1284,121 @@ describe('usePlannerActions — Ausrichten und Verteilen im Bearbeiten-Menü', (
     expect(usePlannerStore.getState().nodes.map((n) => n.position.y)).toEqual([16, 16, 16]);
   });
 });
+
+describe('usePlannerActions — Gemeinsames Domänen-, Ansichts- und Automatik-Hinweismodell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', readOnlyShare: false });
+  });
+
+  const findWerkzeug = (groups: PlannerMenuGroup[], testId: string) =>
+    groups.flatMap((g) => g.items).find((item) => item.testId === testId);
+
+  it.each([
+    {
+      name: 'Elektrik Detailplan',
+      viewMode: 'electric' as const,
+      planView: 'detail' as const,
+      expectedSingleLine: false,
+      expectedCircuits: false,
+      expectedCanLoadTemplates: true,
+      expectedHasCardDetailLevel: true,
+      expectedHasSeasonSelection: true,
+      expectedHints: {
+        autoWire: 'Übernahme erst nach Bestätigung',
+        layoutV2: 'Leitungen bleiben, wie sie sind',
+        optimizeRouting: 'Geräte bleiben stehen',
+        gridLayout: 'einfache Raster-Ordnung',
+      },
+    },
+    {
+      name: 'Elektrik Einlinien-Ansicht',
+      viewMode: 'electric' as const,
+      planView: 'single-line' as const,
+      expectedSingleLine: true,
+      expectedCircuits: false,
+      expectedCanLoadTemplates: true,
+      expectedHasCardDetailLevel: true,
+      expectedHasSeasonSelection: true,
+      expectedHints: {
+        autoWire: 'Nur im Detailplan',
+        layoutV2: 'Nur im Detailplan',
+        optimizeRouting: 'Nur im Detailplan',
+        gridLayout: 'Nur im Detailplan',
+      },
+    },
+    {
+      name: 'Elektrik Stromkreise-Ansicht',
+      viewMode: 'electric' as const,
+      planView: 'circuits' as const,
+      expectedSingleLine: false,
+      expectedCircuits: true,
+      expectedCanLoadTemplates: true,
+      expectedHasCardDetailLevel: true,
+      expectedHasSeasonSelection: true,
+      expectedHints: {
+        autoWire: 'Nur im Detailplan',
+        layoutV2: 'Nur im Detailplan',
+        optimizeRouting: 'Nur im Detailplan',
+        gridLayout: 'Nur im Detailplan',
+      },
+    },
+    {
+      name: 'Wasserplan',
+      viewMode: 'water' as const,
+      planView: 'detail' as const,
+      expectedSingleLine: false,
+      expectedCircuits: false,
+      expectedCanLoadTemplates: false,
+      expectedHasCardDetailLevel: false,
+      expectedHasSeasonSelection: false,
+      expectedHints: {
+        autoWire: 'nur im Elektrikplan',
+        layoutV2: 'Leitungen bleiben, wie sie sind',
+        optimizeRouting: 'nur im Elektrikplan',
+        gridLayout: 'einfache Raster-Ordnung',
+      },
+    },
+  ])(
+    'liefert identische Fähigkeitsflags und Automatik-Hinweise in $name',
+    ({
+      viewMode,
+      planView,
+      expectedSingleLine,
+      expectedCircuits,
+      expectedCanLoadTemplates,
+      expectedHasCardDetailLevel,
+      expectedHasSeasonSelection,
+      expectedHints,
+    }) => {
+      usePlannerStore.setState({ viewMode, planView });
+      const { result } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+      );
+
+      expect(result.current.domainCapabilities.viewMode).toBe(viewMode);
+      expect(result.current.domainCapabilities.canLoadTemplates).toBe(expectedCanLoadTemplates);
+      expect(result.current.domainCapabilities.hasCardDetailLevel).toBe(expectedHasCardDetailLevel);
+      expect(result.current.domainCapabilities.hasSeasonSelection).toBe(expectedHasSeasonSelection);
+      expect(result.current.isSingleLineView).toBe(expectedSingleLine);
+      expect(result.current.isCircuitsView).toBe(expectedCircuits);
+      expect(result.current.automationHints).toEqual(expectedHints);
+
+      // Parität zwischen automationHints und Desktop-Menü `menus.werkzeuge`
+      expect(findWerkzeug(result.current.menus.werkzeuge, 'action-autowire-menu')?.hint).toBe(
+        expectedHints.autoWire
+      );
+      expect(findWerkzeug(result.current.menus.werkzeuge, 'action-layout-v2-menu')?.hint).toBe(
+        expectedHints.layoutV2
+      );
+      expect(findWerkzeug(result.current.menus.werkzeuge, 'action-optimize-routing')?.hint).toBe(
+        expectedHints.optimizeRouting
+      );
+      expect(findWerkzeug(result.current.menus.werkzeuge, 'action-layout')?.hint).toBe(
+        expectedHints.gridLayout
+      );
+    }
+  );
+});

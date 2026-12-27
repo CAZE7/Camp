@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { useAppStore } from '../../../lib/store';
 import { SaveIndicator } from './SaveIndicator';
@@ -27,7 +27,7 @@ import {
   useDialogOpen,
   type PlannerMessage,
 } from './PlannerMessageSlot';
-import { usePlannerActions, type PlannerActions } from '../hooks/usePlannerActions';
+import { getAutomationHints, usePlannerActions, type PlannerActions } from '../hooks/usePlannerActions';
 import type { ValidationWarning } from '../hooks/useLiveValidation';
 import {
   WithPlannerValidation,
@@ -704,19 +704,28 @@ function PhoneMoreView({
   actions: PlannerActions;
   onSelectView: (view: PhoneView) => void;
 }) {
-  const viewMode = usePlannerStore((state) => state.viewMode);
   const detailLevel = usePlannerStore((state) => state.detailLevel);
   const setDetailLevel = usePlannerStore((state) => state.setDetailLevel);
   const season = usePlannerStore((state) => state.season);
   const setSeason = usePlannerStore((state) => state.setSeason);
   const storeCapabilities = usePlannerStore(selectPlannerCapabilities);
+  const storeDomainCapabilities = usePlannerStore(selectDomainCapabilities);
+  const storePlanView = usePlannerStore((state) => state.planView ?? 'detail');
   const capabilities = actions.capabilities ?? storeCapabilities;
+  const domainCapabilities = actions.domainCapabilities ?? storeDomainCapabilities;
+  const isSingleLineView =
+    actions.isSingleLineView ??
+    (domainCapabilities.viewMode === 'electric' && storePlanView === 'single-line');
+  const isCircuitsView =
+    actions.isCircuitsView ?? (domainCapabilities.viewMode === 'electric' && storePlanView === 'circuits');
+  const automationHints =
+    actions.automationHints ?? getAutomationHints({ domainCapabilities, isSingleLineView, isCircuitsView });
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
   const energyBalanceTriggerRef = useRef<HTMLButtonElement>(null);
   const energyBalanceSheetRef = useRef<HTMLDivElement>(null);
-  const isEnergyBalanceSheetOpen = viewMode === 'electric' && energyBalanceOpen;
+  const isEnergyBalanceSheetOpen = domainCapabilities.viewMode === 'electric' && energyBalanceOpen;
   const closeEnergyBalance = useCallback(() => setEnergyBalanceOpen(false), []);
 
   usePhoneSheetFocus({
@@ -761,7 +770,7 @@ function PhoneMoreView({
         <p className="text-xs text-ink-soft">Aktionen und Einstellungen — alles an einem Ort.</p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
-        {viewMode === 'electric' && (
+        {domainCapabilities.viewMode === 'electric' && (
           <section aria-label="Energie">
             <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Energie</p>
             {row(
@@ -778,7 +787,7 @@ function PhoneMoreView({
           {capabilities.canMutatePlan &&
             row(
               'Automatisch verbinden',
-              'Vorschlag berechnen und erst nach Bestätigung übernehmen',
+              automationHints.autoWire,
               actions.runAutoWire,
               'action-autowire',
               actions.autoWireDisabled
@@ -786,7 +795,7 @@ function PhoneMoreView({
           {capabilities.canMutatePlan &&
             row(
               'Anordnung anpassen',
-              'Leitungen bleiben, wie sie sind',
+              automationHints.layoutV2,
               () => void actions.runLayoutV2(),
               'action-layout-v2-menu',
               actions.layoutDisabled
@@ -794,7 +803,7 @@ function PhoneMoreView({
           {capabilities.canMutatePlan &&
             row(
               'Kabelwege optimieren',
-              'Geräte bleiben stehen',
+              automationHints.optimizeRouting,
               actions.runOptimizeRouting,
               'action-optimize-routing',
               actions.optimizeRoutingDisabled
@@ -811,14 +820,14 @@ function PhoneMoreView({
           {capabilities.canMutatePlan &&
             row(
               'Am Raster ausrichten',
-              'einfache Raster-Ordnung',
+              automationHints.gridLayout,
               actions.runGridLayout,
               'action-layout',
               actions.layoutDisabled
             )}
         </section>
 
-        {capabilities.canMutatePlan && (
+        {capabilities.canMutatePlan && domainCapabilities.canLoadTemplates && (
           <section aria-label="Vorlagen">
             <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Vorlagen</p>
             <div className="px-3 py-2">
@@ -875,11 +884,11 @@ function PhoneMoreView({
           {row('Stückliste', '', actions.openBom, 'action-bom')}
           {row(
             'Kabelplan',
-            viewMode === 'water'
+            !domainCapabilities.hasKabelplan
               ? 'Nur im Elektrikplan verfügbar'
               : 'Leitungsliste, Querschnitte und Kabelschuhe',
             () => {
-              if (viewMode === 'water') return;
+              if (!domainCapabilities.hasKabelplan) return;
               if (typeof actions.toggleKabelplan === 'function') {
                 actions.toggleKabelplan();
                 return;
@@ -891,7 +900,7 @@ function PhoneMoreView({
               current.setKabelplanOpen?.(true);
             },
             'action-kabelplan',
-            viewMode === 'water'
+            !domainCapabilities.hasKabelplan
           )}
           {row(
             'Plan als Bild exportieren',
@@ -920,33 +929,44 @@ function PhoneMoreView({
               der Ansicht **Bauteile** (Spec §6.1, AC-K1). */}
         </section>
 
-        <section aria-label="Darstellung">
-          <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Darstellung</p>
-          {row(
-            detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
-            'Detailgrad der Bauteilkarte',
-            () => setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail'),
-            'phone-detail-level'
-          )}
-          <div className="flex gap-2 border-b border-border px-3 py-2">
-            <button
-              type="button"
-              onClick={() => setSeason('summer')}
-              aria-pressed={season === 'summer'}
-              className={`cad-btn min-h-11 flex-1 ${season === 'summer' ? 'cad-btn--active' : 'cad-btn--line'}`}
-            >
-              Sommer
-            </button>
-            <button
-              type="button"
-              onClick={() => setSeason('winter')}
-              aria-pressed={season === 'winter'}
-              className={`cad-btn min-h-11 flex-1 ${season === 'winter' ? 'cad-btn--active' : 'cad-btn--line'}`}
-            >
-              Winter
-            </button>
-          </div>
-        </section>
+        {(domainCapabilities.hasCardDetailLevel || domainCapabilities.hasSeasonSelection) && (
+          <section aria-label="Darstellung">
+            <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">
+              Darstellung
+            </p>
+            {domainCapabilities.hasCardDetailLevel &&
+              row(
+                detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
+                isCircuitsView ? 'Nur im Detailplan' : 'Detailgrad der Bauteilkarte',
+                () => {
+                  if (isCircuitsView) return;
+                  setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail');
+                },
+                'phone-detail-level',
+                isCircuitsView
+              )}
+            {domainCapabilities.hasSeasonSelection && (
+              <div className="flex gap-2 border-b border-border px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => setSeason('summer')}
+                  aria-pressed={season === 'summer'}
+                  className={`cad-btn min-h-11 flex-1 ${season === 'summer' ? 'cad-btn--active' : 'cad-btn--line'}`}
+                >
+                  Sommer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSeason('winter')}
+                  aria-pressed={season === 'winter'}
+                  className={`cad-btn min-h-11 flex-1 ${season === 'winter' ? 'cad-btn--active' : 'cad-btn--line'}`}
+                >
+                  Winter
+                </button>
+              </div>
+            )}
+          </section>
+        )}
 
         <section aria-label="Hilfe">
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Hilfe</p>
